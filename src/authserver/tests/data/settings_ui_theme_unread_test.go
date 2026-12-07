@@ -14,57 +14,48 @@ import (
 // decision 2). The settings record no longer carries it: a save of any section leaves the column
 // as stored, so a theme an old replica saves during a rolling upgrade is not overwritten by this
 // one; and an insert, which must name the NOT NULL column with no default, fills it with the
-// empty value. On isolated databases, so the raw reads and writes reach only this test's rows.
-
-func TestUpdateSettings_LeavesUIThemeAsStored(t *testing.T) {
+// empty value. On one isolated database, so the raw reads and writes reach only this test's rows.
+func TestSettings_UIThemeRemainsUnread(t *testing.T) {
 	t.Parallel()
 
 	h := migratedIsolatedDB(t)
 	ctx := context.Background()
 
-	settings := initialSettings("Before")
-	require.NoError(t, h.DB.CreateSettings(ctx, nil, settings))
+	t.Run("CreateInitialSettings_fills_with_empty", func(t *testing.T) {
+		settings := initialSettings("Initial")
+		require.NoError(t, h.DB.RunInTransaction(ctx, func(tx *sql.Tx) error {
+			return h.DB.CreateInitialSettings(ctx, tx, settings)
+		}))
 
-	// An old replica saves a theme after this one read the row and before it saves its own.
-	loaded, err := h.DB.GetSettingsByID(ctx, nil, settings.ID)
-	require.NoError(t, err)
-	require.NotNil(t, loaded)
-	setUIThemeUnread(t, h, settings.ID, "dark")
+		assert.Emptyf(t, uiThemeUnread(t, h, 1), "the first start stores the empty ui_theme on %s", dbType())
+	})
 
-	loaded.AppName = "After"
-	require.NoError(t, h.DB.UpdateSettings(ctx, nil, loaded))
+	t.Run("CreateSettings_fills_with_empty", func(t *testing.T) {
+		settings := initialSettings("Ordinary")
+		require.NoError(t, h.DB.CreateSettings(ctx, nil, settings))
 
-	assert.Equalf(t, "dark", uiThemeUnread(t, h, settings.ID),
-		"a settings save leaves ui_theme as stored on %s", dbType())
-	stored, err := h.DB.GetSettingsByID(ctx, nil, settings.ID)
-	require.NoError(t, err)
-	assert.Equal(t, "After", stored.AppName, "the save itself is written")
-}
+		assert.Emptyf(t, uiThemeUnread(t, h, settings.ID), "an insert stores the empty ui_theme on %s", dbType())
+	})
 
-func TestCreateSettings_FillsUIThemeWithTheEmptyValue(t *testing.T) {
-	t.Parallel()
+	t.Run("UpdateSettings_leaves_stored_value", func(t *testing.T) {
+		settings := initialSettings("Before")
+		require.NoError(t, h.DB.CreateSettings(ctx, nil, settings))
 
-	h := migratedIsolatedDB(t)
-	ctx := context.Background()
+		// An old replica saves a theme after this one read the row and before it saves its own.
+		loaded, err := h.DB.GetSettingsByID(ctx, nil, settings.ID)
+		require.NoError(t, err)
+		require.NotNil(t, loaded)
+		setUIThemeUnread(t, h, settings.ID, "dark")
 
-	settings := initialSettings("Ordinary")
-	require.NoError(t, h.DB.CreateSettings(ctx, nil, settings))
+		loaded.AppName = "After"
+		require.NoError(t, h.DB.UpdateSettings(ctx, nil, loaded))
 
-	assert.Emptyf(t, uiThemeUnread(t, h, settings.ID), "an insert stores the empty ui_theme on %s", dbType())
-}
-
-func TestCreateInitialSettings_FillsUIThemeWithTheEmptyValue(t *testing.T) {
-	t.Parallel()
-
-	h := migratedIsolatedDB(t)
-	ctx := context.Background()
-
-	settings := initialSettings("Initial")
-	require.NoError(t, h.DB.RunInTransaction(ctx, func(tx *sql.Tx) error {
-		return h.DB.CreateInitialSettings(ctx, tx, settings)
-	}))
-
-	assert.Emptyf(t, uiThemeUnread(t, h, 1), "the first start stores the empty ui_theme on %s", dbType())
+		assert.Equalf(t, "dark", uiThemeUnread(t, h, settings.ID),
+			"a settings save leaves ui_theme as stored on %s", dbType())
+		stored, err := h.DB.GetSettingsByID(ctx, nil, settings.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "After", stored.AppName, "the save itself is written")
+	})
 }
 
 // setUIThemeUnread writes a settings row's ui_theme with raw SQL, as the previous release does.

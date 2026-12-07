@@ -25,7 +25,10 @@ import (
 //   - reason is a short pinned string and revoked_at a microsecond datetime, both NOT NULL;
 //   - there is no foreign key, because first_refresh_token_jti is not unique in refresh_tokens,
 //     which holds one row per member, and no index beside the key: the key is the lookup;
-//   - nothing else in the schema changes, and the down migration drops the table it created.
+//   - nothing else in the schema changes.
+//
+// That the down migration drops the table and 000054 applies again is held by
+// TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -42,24 +45,15 @@ func TestMigration000054_RefreshTokenFamilyRevocations(t *testing.T) {
 		"the table must not exist at 000053, so what is found afterwards is what 000054 added")
 
 	require.NoError(t, h.Migrator.Migrate(ctx, 54), "apply 000054")
-	assertRefreshTokenFamilyRevocationsShape(t, h, "after apply")
-	assertRefreshTokenFamilyRevocationsKey(t, h, "after apply")
+	assertRefreshTokenFamilyRevocationsShape(t, h)
+	assertRefreshTokenFamilyRevocationsKey(t, h)
 	assert.ElementsMatch(t, append(append([]string{}, before...), "refresh_token_family_revocations"), listTables(t, h),
 		"000054 must add the one table and no other")
-
-	// Down, then up again. SQL Server's and MySQL's DDL behave differently in both directions, and
-	// the table is empty again after the round trip, which the key check below relies on.
-	require.NoError(t, h.Migrator.Migrate(ctx, 53), "roll back to 53")
-	assert.Equal(t, before, listTables(t, h), "the down migration must drop refresh_token_family_revocations and nothing else")
-
-	require.NoError(t, h.Migrator.Migrate(ctx, 54), "apply 000054 again")
-	assertRefreshTokenFamilyRevocationsShape(t, h, "after down then up")
-	assertRefreshTokenFamilyRevocationsKey(t, h, "after down then up")
 }
 
 // assertRefreshTokenFamilyRevocationsShape holds the table to the shape the migration's comments
 // promise.
-func assertRefreshTokenFamilyRevocationsShape(t *testing.T, h *isolatedDB, when string) {
+func assertRefreshTokenFamilyRevocationsShape(t *testing.T, h *isolatedDB) {
 	t.Helper()
 
 	// The pin each engine's catalog reports for a string column: MySQL and SQL Server spell the
@@ -82,27 +76,27 @@ func assertRefreshTokenFamilyRevocationsShape(t *testing.T, h *isolatedDB, when 
 	shape := dumpTable(t, h, "refresh_token_family_revocations")
 
 	jti := shape.column(t, "first_refresh_token_jti")
-	assert.Equalf(t, stringType[engine], jti.Type, "first_refresh_token_jti's type %s", when)
-	assert.Falsef(t, jti.Nullable, "first_refresh_token_jti is NOT NULL %s", when)
+	assert.Equal(t, stringType[engine], jti.Type, "first_refresh_token_jti's type")
+	assert.False(t, jti.Nullable, "first_refresh_token_jti is NOT NULL")
 	// The isolated database is created at the case-sensitive collation, so a column that lost its pin
 	// would still read as pinned here: TestMigrationSource_TheFourCommittedDirectories holds the
 	// pin's presence, and this holds that the column ends up case-sensitive.
-	assert.Equalf(t, stringCollation[engine], jti.Collation,
-		"first_refresh_token_jti's effective collation is the case-sensitive one %s", when)
+	assert.Equal(t, stringCollation[engine], jti.Collation,
+		"first_refresh_token_jti's effective collation is the case-sensitive one")
 
 	reason := shape.column(t, "reason")
-	assert.Equalf(t, stringType[engine], reason.Type, "reason's type %s", when)
-	assert.Falsef(t, reason.Nullable, "reason is NOT NULL %s", when)
-	assert.Equalf(t, stringCollation[engine], reason.Collation, "reason is pinned like the jti %s", when)
+	assert.Equal(t, stringType[engine], reason.Type, "reason's type")
+	assert.False(t, reason.Nullable, "reason is NOT NULL")
+	assert.Equal(t, stringCollation[engine], reason.Collation, "reason is pinned like the jti")
 
 	revokedAt := shape.column(t, "revoked_at")
-	assert.Equalf(t, revokedAtType[engine], revokedAt.Type,
-		"revoked_at keeps the microseconds Go writes, on every engine %s", when)
-	assert.Falsef(t, revokedAt.Nullable, "revoked_at is NOT NULL %s", when)
+	assert.Equal(t, revokedAtType[engine], revokedAt.Type,
+		"revoked_at keeps the microseconds Go writes, on every engine")
+	assert.False(t, revokedAt.Nullable, "revoked_at is NOT NULL")
 
-	assert.Lenf(t, shape.Columns, 3, "the three columns and no more %s", when)
-	assert.Emptyf(t, shape.ForeignKeys,
-		"first_refresh_token_jti is not unique in refresh_tokens, so nothing can reference it %s", when)
+	assert.Len(t, shape.Columns, 3, "the three columns and no more")
+	assert.Empty(t, shape.ForeignKeys,
+		"first_refresh_token_jti is not unique in refresh_tokens, so nothing can reference it")
 
 	var primaryKeys []indexShape
 	for _, index := range shape.Indexes {
@@ -110,10 +104,10 @@ func assertRefreshTokenFamilyRevocationsShape(t *testing.T, h *isolatedDB, when 
 			primaryKeys = append(primaryKeys, index)
 		}
 	}
-	require.Lenf(t, primaryKeys, 1, "the jti is the primary key %s; indexes read: %v", when, shape.Indexes)
-	assert.Truef(t, primaryKeys[0].Unique, "and the key is unique %s", when)
-	assert.Equalf(t, []string{"first_refresh_token_jti"}, primaryKeys[0].Columns, "over the jti alone %s", when)
-	assert.Lenf(t, shape.Indexes, 1, "the key is the lookup, so there is no index beside it %s", when)
+	require.Lenf(t, primaryKeys, 1, "the jti is the primary key; indexes read: %v", shape.Indexes)
+	assert.True(t, primaryKeys[0].Unique, "and the key is unique")
+	assert.Equal(t, []string{"first_refresh_token_jti"}, primaryKeys[0].Columns, "over the jti alone")
+	assert.Len(t, shape.Indexes, 1, "the key is the lookup, so there is no index beside it")
 }
 
 // assertRefreshTokenFamilyRevocationsKey holds the key to what it does, rather than to what the
@@ -122,8 +116,8 @@ func assertRefreshTokenFamilyRevocationsShape(t *testing.T, h *isolatedDB, when 
 // a mistake in the statement, which differs from the control in the one value.
 //
 // Literals rather than placeholders because the four dialects disagree on placeholder syntax, and
-// every value here is test-controlled. The table is empty on entry, both times this is called.
-func assertRefreshTokenFamilyRevocationsKey(t *testing.T, h *isolatedDB, when string) {
+// every value here is test-controlled.
+func assertRefreshTokenFamilyRevocationsKey(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	ctx := context.Background()
 
@@ -142,22 +136,18 @@ func assertRefreshTokenFamilyRevocationsKey(t *testing.T, h *isolatedDB, when st
 	// The prefix puts a lower-case letter in the jti, so its upper-case spelling is another string.
 	jti := "fam-" + fake.UUID()
 	require.NotEqual(t, jti, strings.ToUpper(jti))
-	require.Zerof(t, count(), "the table starts empty %s", when)
+	require.Zero(t, count(), "the table starts empty")
 
-	require.NoErrorf(t, insert(jti), "the first record of a family is accepted %s", when)
-	require.Errorf(t, insert(jti), "a second record of the same family is refused by the key %s", when)
-	assert.Equalf(t, 1, count(), "and writes nothing %s", when)
+	require.NoError(t, insert(jti), "the first record of a family is accepted")
+	require.Error(t, insert(jti), "a second record of the same family is refused by the key")
+	assert.Equal(t, 1, count(), "and writes nothing")
 
-	assert.NoErrorf(t, insert("fam-"+fake.UUID()), "a record of another family is accepted %s", when)
-	assert.NoErrorf(t, insert(strings.ToUpper(jti)), "and so is the same jti in another case: the key is case-sensitive %s", when)
-	assert.Equalf(t, 3, count(), "three families, three rows %s", when)
+	assert.NoError(t, insert("fam-"+fake.UUID()), "a record of another family is accepted")
+	assert.NoError(t, insert(strings.ToUpper(jti)), "and so is the same jti in another case: the key is case-sensitive")
+	assert.Equal(t, 3, count(), "three families, three rows")
 
 	_, err := h.SQL.ExecContext(ctx, fmt.Sprintf(
 		"INSERT INTO refresh_token_family_revocations (first_refresh_token_jti, reason, revoked_at) "+
 			"VALUES ('fam-%s', NULL, '2026-01-02 03:04:05')", fake.UUID()))
-	require.Errorf(t, err, "a record with no reason is refused: reason is NOT NULL %s", when)
-
-	// Leave the table as it was found, so the second call in this test starts empty too.
-	_, err = h.SQL.ExecContext(ctx, "DELETE FROM refresh_token_family_revocations")
-	require.NoErrorf(t, err, "empty the table again %s", when)
+	require.Error(t, err, "a record with no reason is refused: reason is NOT NULL")
 }

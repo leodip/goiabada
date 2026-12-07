@@ -141,41 +141,36 @@ func TestBrand_TheDefaultAndAClientsPageBrandReadThePalette(t *testing.T) {
 	require.NotNil(t, drawnIn)
 	assert.Equal(t, own.ID, drawnIn.ID)
 	assert.Equal(t, &record.BrandPalette{Mode: "basic", Light: darkColors(), Dark: lightColors()}, drawnIn.Palette)
-}
 
-// A brand with no palette stores NULL, the value migration 000093 gives every existing brand, and
-// not some other spelling of nothing.
-func TestBrand_NoPaletteIsStoredAsNull(t *testing.T) {
-	t.Parallel()
+	// A brand with no palette stores NULL, the value migration 000093 gives every existing brand,
+	// and not some other spelling of nothing.
+	t.Run("no_palette_stored_as_null", func(t *testing.T) {
+		brand := record.NewBrand("No palette", "auto", "blueberry")
+		require.NoError(t, h.DB.CreateBrand(ctx, nil, &brand))
 
-	ctx := context.Background()
-	h := migratedIsolatedDB(t)
+		isNull := func(phase string) {
+			t.Helper()
+			var nulls int
+			require.NoError(t, h.SQL.QueryRow(fmt.Sprintf(
+				"SELECT COUNT(*) FROM brands WHERE id = %d AND palette IS NULL", brand.ID)).Scan(&nulls))
+			assert.Equalf(t, 1, nulls, "[%s] a brand with no palette stores NULL on %s", phase, dbType())
+		}
+		isNull("create")
 
-	brand := record.NewBrand("No palette", "auto", "blueberry")
-	require.NoError(t, h.DB.CreateBrand(ctx, nil, &brand))
+		brand.Theme = "custom"
+		brand.Palette = &record.BrandPalette{Mode: record.BrandPaletteModeBasic, Light: lightColors(), Dark: darkColors()}
+		require.NoError(t, h.DB.UpdateBrand(ctx, nil, &brand))
+		var stored string
+		require.NoError(t, h.SQL.QueryRow(fmt.Sprintf("SELECT palette FROM brands WHERE id = %d", brand.ID)).Scan(&stored))
+		var asJSON map[string]any
+		require.NoErrorf(t, json.Unmarshal([]byte(stored), &asJSON), "the stored palette is JSON text on %s", dbType())
+		assert.Equal(t, "basic", asJSON["mode"])
 
-	isNull := func(phase string) {
-		t.Helper()
-		var nulls int
-		require.NoError(t, h.SQL.QueryRow(fmt.Sprintf(
-			"SELECT COUNT(*) FROM brands WHERE id = %d AND palette IS NULL", brand.ID)).Scan(&nulls))
-		assert.Equalf(t, 1, nulls, "[%s] a brand with no palette stores NULL on %s", phase, dbType())
-	}
-	isNull("create")
-
-	brand.Theme = "custom"
-	brand.Palette = &record.BrandPalette{Mode: record.BrandPaletteModeBasic, Light: lightColors(), Dark: darkColors()}
-	require.NoError(t, h.DB.UpdateBrand(ctx, nil, &brand))
-	var stored string
-	require.NoError(t, h.SQL.QueryRow(fmt.Sprintf("SELECT palette FROM brands WHERE id = %d", brand.ID)).Scan(&stored))
-	var asJSON map[string]any
-	require.NoErrorf(t, json.Unmarshal([]byte(stored), &asJSON), "the stored palette is JSON text on %s", dbType())
-	assert.Equal(t, "basic", asJSON["mode"])
-
-	brand.Theme = "blueberry"
-	brand.Palette = nil
-	require.NoError(t, h.DB.UpdateBrand(ctx, nil, &brand))
-	isNull("update")
+		brand.Theme = "blueberry"
+		brand.Palette = nil
+		require.NoError(t, h.DB.UpdateBrand(ctx, nil, &brand))
+		isNull("update")
+	})
 }
 
 // A write never stores a palette a read would refuse: the data layer refuses it, and the brand is
@@ -234,7 +229,9 @@ func withColor(mode map[string]string, token string, value any) map[string]any {
 // colors reads as no palette, logged, and the brand is still read: only a complete palette of
 // #rrggbb values ever reaches a stylesheet (#815 decision 3).
 //
-// Stays serial: captures the global logger through logtest.CaptureSlog.
+// Stays serial: captures the global logger through logtest.CaptureSlog. Takes ~1-2 s on MySQL and
+// SQL Server because brandsIsolatedDB creates and migrates a fresh isolated database so
+// GetDefaultBrand and GetAllBrands observe the one seeded brand without touching the shared row.
 func TestBrand_AStoredPaletteThatDoesNotParseReadsAsNone(t *testing.T) {
 	ctx := context.Background()
 	h, def := brandsIsolatedDB(t)

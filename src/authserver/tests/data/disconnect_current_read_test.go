@@ -34,7 +34,7 @@ import (
 type hookAfterDisconnectRead struct {
 	data.Database
 	afterClientRead func()
-	afterTokenRead  func()
+	afterTokenRead  func(tx *sql.Tx)
 }
 
 func (d *hookAfterDisconnectRead) GetClientsByIDs(ctx context.Context, tx *sql.Tx, clientIDs []int64) ([]record.Client, error) {
@@ -53,7 +53,7 @@ func (d *hookAfterDisconnectRead) GetRefreshTokensByUserIDAndClientID(ctx contex
 	if err == nil && d.afterTokenRead != nil {
 		hook := d.afterTokenRead
 		d.afterTokenRead = nil
-		hook()
+		hook(tx)
 	}
 	return tokens, err
 }
@@ -154,7 +154,8 @@ func TestDisconnect_RevokesAGrantAndAConsentCommittedAfterItsFirstRead(t *testin
 // commits its writes first reports the token and the family; the other changed nothing and reports
 // nothing, so its caller answers 404 and audits nothing (#135 decision 2). On PostgreSQL and SQL
 // Server the second runs to its commit inside the hook; on MySQL the first's locking read makes it
-// wait until the first commits, so the hook gives up waiting and lets the first go on.
+// wait until the first commits, so the hook polls the engine's lock-wait view and lets the first
+// go on as soon as the second is queued behind it.
 func TestDisconnect_OverlappingCallsReportOneRevocation(t *testing.T) {
 	skipOnSQLite(t)
 	ctx := context.Background()
@@ -167,15 +168,34 @@ func TestDisconnect_OverlappingCallsReportOneRevocation(t *testing.T) {
 		err    error
 	}
 	second := make(chan outcome, 1)
-	db := &hookAfterDisconnectRead{Database: database, afterTokenRead: func() {
+	db := &hookAfterDisconnectRead{Database: database, afterTokenRead: func(tx *sql.Tx) {
+		var behind blocker
+		if dbType() == data.MySQL {
+			behind = identify(t, tx)
+		}
 		go func() {
 			result, err := revocation.DisconnectClientTx(ctx, database, user.ID, client.ID, nil, nil)
 			second <- outcome{result, err}
 		}()
-		select {
-		case done := <-second:
-			second <- done
-		case <-time.After(2 * time.Second):
+		deadline := time.Now().Add(blockedCeiling)
+		for {
+			select {
+			case done := <-second:
+				second <- done
+				return
+			default:
+			}
+			if behind.known {
+				waiting, err := waitersBehind(behind)
+				require.NoError(t, err, "polling MySQL lock-wait view for overlapping disconnect")
+				if waiting > 0 {
+					return
+				}
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("second disconnect neither finished nor queued behind the first within %s", blockedCeiling)
+			}
+			time.Sleep(pollEvery)
 		}
 	}}
 

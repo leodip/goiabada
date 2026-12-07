@@ -1127,6 +1127,52 @@ shard_tests() {
         paste -sd'|'
 }
 
+# go_max_procs prints Go's runtime.GOMAXPROCS(0) for this process — honoring an
+# explicit GOMAXPROCS, CPU affinity, and any container CPU quota — by asking the
+# pinned Go toolchain directly.
+go_max_procs() {
+    [ -d "$LOG_DIR" ] || return 1
+    local probe="$LOG_DIR/gomaxprocs.go"
+    printf '%s\n' \
+        'package main' \
+        '' \
+        'import (' \
+        '	"fmt"' \
+        '	"runtime"' \
+        ')' \
+        '' \
+        'func main() {' \
+        '	fmt.Println(runtime.GOMAXPROCS(0))' \
+        '}' > "$probe"
+    local n
+    n=$(GOFLAGS="" go run "$probe" 2>/dev/null) || return 1
+    case "$n" in
+        ''|*[!0-9]*) return 1 ;;
+    esac
+    [ "$n" -gt 0 ] || return 1
+    echo "$n"
+}
+
+# data_tier_parallel prints the -parallel value for a data-tier engine that
+# benefits from running at least eight tests at once (postgres and mssql): Go's
+# runtime.GOMAXPROCS(0), raised to 8 when lower. SQLite (in-process behind a
+# migration mutex) and MySQL (saturated at four on a four-core server) do not
+# speed up and keep go test's default command unchanged (#1055).
+data_tier_parallel() {
+    local db=$1
+    case "$db" in
+        postgres|mssql) ;;
+        *) return 1 ;;
+    esac
+    local procs
+    procs=$(go_max_procs) || return 1
+    if [ "$procs" -lt 8 ]; then
+        echo 8
+    else
+        echo "$procs"
+    fi
+}
+
 # Run go test for the given test sub-directory (data|integration).
 # Honors $RUN_PATTERN when set so you can target a single test by name, and --shard's part.
 #
@@ -1163,6 +1209,12 @@ run_tests() {
     local log="$LOG_DIR/${test_type}-${GOIABADA_DB_TYPE:-unknown}.log"
     echo "Log: $log"
     local db="${GOIABADA_DB_TYPE:-unknown}"
+    if [ "$test_type" = "data" ]; then
+        local data_parallel
+        if data_parallel=$(data_tier_parallel "$db"); then
+            args+=(-parallel "$data_parallel")
+        fi
+    fi
     # Spelled out rather than using ${test_type^}, which needs bash 4+; nothing
     # else in this script does.
     local tier

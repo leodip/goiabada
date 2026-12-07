@@ -49,10 +49,6 @@ import (
 //     one commit: with the field kept and the column gone every session query names a column that
 //     is not there, and with the field gone and the column kept every insert omits a NOT NULL
 //     column with no default on three engines.
-//  6. Down, then up again. That is where SQL Server's default constraints bite in both directions:
-//     the down has to drop the two new columns' named constraints before their columns, and the
-//     second up has to drop the default constraint the down gave the restored boolean, which the
-//     original schema never had.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -109,43 +105,13 @@ func TestMigration000031_OTPConfigGeneration(t *testing.T) {
 		"the user's counter is untouched by the seed: only sessions are seeded behind it")
 
 	// 3 and 4.
-	assertShape000031(t, h, "after apply")
+	assertShape000031(t, h)
 	assert.EqualValues(t, 0, readUserGeneration000031(t, h, notEnrolled),
 		"a users row that predates the column must land at generation 0")
 
 	// 5. The old column is gone.
 	exists, _, _ = columnShape000031(t, h, "user_sessions", "level2_auth_config_has_changed")
 	assert.False(t, exists, "user_sessions.level2_auth_config_has_changed must be gone after 000031")
-
-	// 6. Down, then up again.
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 30), "roll back 000031")
-
-	exists, notNull, def := columnShape000031(t, h, "user_sessions", "level2_auth_config_has_changed")
-	require.True(t, exists, "the down migration must restore level2_auth_config_has_changed")
-	assert.True(t, notNull, "the restored column must be NOT NULL, as it was")
-	// Whether the restored column carries a default is decided by the column being restored,
-	// and the four engines do not agree on it. SQLite's 000002 adds it with DEFAULT 0, so its
-	// down restores one; MySQL's 000002 and PostgreSQL's and SQL Server's 000001 declare it NOT
-	// NULL with none, so their downs add a default only because those engines will not add a
-	// NOT NULL column to a populated table without one, and drop it again immediately. Leaving
-	// it behind would restore a column a fresh install of 000030 does not have, which the
-	// chain-wide round trip reads as a broken down (#268 decision 12).
-	if dbType() == data.SQLite {
-		restoredDefault, _ := boolLiterals000031()
-		assert.Equal(t, restoredDefault, def,
-			"SQLite's 000002 declares this column DEFAULT 0, so rolling 000031 back must restore it with one")
-	} else {
-		assert.Empty(t, def,
-			"%s declares this column NOT NULL with no default, so rolling 000031 back must not leave one behind",
-			dbType())
-	}
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 31), "re-apply 000031")
-
-	assertShape000031(t, h, "after down/up round trip")
-	exists, _, _ = columnShape000031(t, h, "user_sessions", "level2_auth_config_has_changed")
-	assert.False(t, exists, "the re-applied migration must drop the restored column, which on SQL "+
-		"Server means dropping the default constraint the down migration gave it first")
 }
 
 // seedPreMigration000031User inserts a minimal users row with literal SQL, covering exactly the
@@ -239,14 +205,14 @@ func readUserGeneration000031(t *testing.T, h *isolatedDB, userID int64) int64 {
 	return generation
 }
 
-func assertShape000031(t *testing.T, h *isolatedDB, phase string) {
+func assertShape000031(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	for _, table := range []string{"users", "user_sessions"} {
 		exists, notNull, def := columnShape000031(t, h, table, "otp_config_generation")
-		require.Truef(t, exists, "[%s] %s.otp_config_generation must exist", phase, table)
-		assert.Truef(t, notNull, "[%s] %s.otp_config_generation must be NOT NULL", phase, table)
+		require.Truef(t, exists, "%s.otp_config_generation must exist", table)
+		assert.Truef(t, notNull, "%s.otp_config_generation must be NOT NULL", table)
 		assert.Equalf(t, "0", def,
-			"[%s] %s.otp_config_generation must default to 0, got %q", phase, table, def)
+			"%s.otp_config_generation must default to 0, got %q", table, def)
 	}
 }
 

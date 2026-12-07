@@ -28,9 +28,10 @@ const (
 //   - the column is absent at 000085, so what is found afterwards is what 000086 added;
 //   - it is a 64-wide string, pinned case-sensitive, NULLABLE with no default: NULL is an unbound
 //     family, which every existing row is;
-//   - a refresh token written before the migration reads NULL, so no existing token is bound;
-//   - nothing else in refresh_tokens changes, and the down migration drops the column, round trip
-//     included.
+//   - a refresh token written before the migration reads NULL, so no existing token is bound, and
+//     survives a down-then-up round trip (86 -> 85 -> 86) still reading NULL;
+//   - nothing else in refresh_tokens changes. That the down migration drops the column and 000086
+//     applies again is held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -48,18 +49,15 @@ func TestMigration000086_RefreshTokenDPoPJkt(t *testing.T) {
 	jti := seedPreMigration000086RefreshToken(t, h)
 
 	require.NoError(t, h.Migrator.Migrate(ctx, refreshTokenDPoPJkt000086), "apply 000086")
-	assertDPoPJktShape000086(t, h, before, "after apply")
+	assertDPoPJktShape000086(t, h, before)
 	assertSeededTokenUnbound000086(t, h, jti, "after apply")
 
 	require.NoError(t, h.Migrator.Migrate(ctx, beforeRefreshTokenDPoPJkt000086), "roll back to 85")
-	assert.Equal(t, before, dumpTable(t, h, "refresh_tokens"), "the down migration must drop dpop_jkt and nothing else")
-
 	require.NoError(t, h.Migrator.Migrate(ctx, refreshTokenDPoPJkt000086), "apply 000086 again")
-	assertDPoPJktShape000086(t, h, before, "after down then up")
 	assertSeededTokenUnbound000086(t, h, jti, "after down then up")
 }
 
-func assertDPoPJktShape000086(t *testing.T, h *isolatedDB, before tableShape, when string) {
+func assertDPoPJktShape000086(t *testing.T, h *isolatedDB, before tableShape) {
 	t.Helper()
 
 	stringCollation := map[data.Dialect]string{
@@ -75,10 +73,10 @@ func assertDPoPJktShape000086(t *testing.T, h *isolatedDB, before tableShape, wh
 
 	after := dumpTable(t, h, "refresh_tokens")
 	jkt := after.column(t, "dpop_jkt")
-	assert.Equalf(t, jktType[engine], jkt.Type, "dpop_jkt's type %s", when)
-	assert.Truef(t, jkt.Nullable, "dpop_jkt is nullable: NULL is an unbound family %s", when)
-	assert.Falsef(t, jkt.HasDefault, "dpop_jkt has no default %s", when)
-	assert.Equalf(t, stringCollation[engine], jkt.Collation, "dpop_jkt's effective collation is the case-sensitive one %s", when)
+	assert.Equal(t, jktType[engine], jkt.Type, "dpop_jkt's type")
+	assert.True(t, jkt.Nullable, "dpop_jkt is nullable: NULL is an unbound family")
+	assert.False(t, jkt.HasDefault, "dpop_jkt has no default")
+	assert.Equal(t, stringCollation[engine], jkt.Collation, "dpop_jkt's effective collation is the case-sensitive one")
 
 	var others []columnShape
 	for _, c := range after.Columns {
@@ -86,9 +84,9 @@ func assertDPoPJktShape000086(t *testing.T, h *isolatedDB, before tableShape, wh
 			others = append(others, c)
 		}
 	}
-	assert.Equalf(t, before.Columns, others, "every other column is as it was %s", when)
-	assert.Equalf(t, before.Indexes, after.Indexes, "the indexes are as they were %s", when)
-	assert.Equalf(t, before.ForeignKeys, after.ForeignKeys, "the foreign keys are as they were %s", when)
+	assert.Equal(t, before.Columns, others, "every other column is as it was")
+	assert.Equal(t, before.Indexes, after.Indexes, "the indexes are as they were")
+	assert.Equal(t, before.ForeignKeys, after.ForeignKeys, "the foreign keys are as they were")
 }
 
 // seedPreMigration000086RefreshToken inserts an ROPC refresh token as a release before 000086 wrote

@@ -22,7 +22,6 @@ func TestSchemaDump_RefusesWhatItCannotRead(t *testing.T) {
 	t.Parallel()
 
 	h := newIsolatedDB(t)
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 35), "migrate to 000035")
 
 	// An unrecognised dialect. Every switch this package replaced fell through its default
 	// arm to SQLite, so in the generator's four-engine process a misspelling would have read

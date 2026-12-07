@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
-	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/stretchr/testify/assert"
@@ -82,10 +81,6 @@ type repair000034 struct {
 //  6. It bites. A second identical (origin, client_id) is refused while the same
 //     origin against another client is accepted.
 //
-//  7. The down migration runs and re-applying is clean. The down is not an
-//     inverse: the repaired values stay repaired and the deleted rows stay
-//     deleted, which the file says.
-//
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
 //	--run TestMigration000034_CanonicalizeWebOrigins
@@ -94,16 +89,9 @@ func TestMigration000034_CanonicalizeWebOrigins(t *testing.T) {
 
 	h := newIsolatedDB(t)
 
-	// Seeded at 000033 after a round trip to head, on
-	// migration_000029_created_via_dcr_test.go's pattern. The client and web
-	// origins are seeded with SQL naming only the columns 000033 carries
-	// (seedClient000034, seedWebOrigin000034), so the seed does not need the trip;
-	// it is kept as the existing pattern. ErrNoChange is tolerated from when
-	// 000034 was head.
-	if err := h.Migrator.Up(context.Background()); err != nil && !errors.Is(err, migrator.ErrNoChange) {
-		require.NoError(t, err, "migrate to head")
-	}
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 33), "roll back to 000033")
+	// Migrate straight up to 000033; the client and web origins are seeded with SQL
+	// naming only the columns 000033 carries (seedClient000034, seedWebOrigin000034).
+	require.NoError(t, h.Migrator.Migrate(context.Background(), 33), "migrate to 000033")
 
 	// 2. Control: a known non-unique index must read as non-unique here. This is
 	// what makes the "unique" assertion below mean something.
@@ -173,15 +161,7 @@ func TestMigration000034_CanonicalizeWebOrigins(t *testing.T) {
 	}
 
 	// 5 and 6.
-	assertWebOriginsIndex000034(t, h, clientA.ID, clientB.ID, "after apply")
-
-	// 7. Down, then up again.
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 33), "roll back 000034")
-	assert.False(t, describeIndex(t, h, "web_origins", webOriginsIndex000034).Exists,
-		"%s must be gone after rolling back to 000033", webOriginsIndex000034)
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 34), "re-apply 000034")
-	assertWebOriginsIndex000034(t, h, clientA.ID, clientB.ID, "after down/up round trip")
+	assertWebOriginsIndex000034(t, h, clientA.ID, clientB.ID)
 }
 
 // repairCases000034 is the table, plus the assertion that ties it to the write
@@ -298,18 +278,18 @@ func repairCases000034(t *testing.T) []repair000034 {
 
 // assertWebOriginsIndex000034 checks the index's shape in the catalog and then
 // checks that the engine actually enforces it.
-func assertWebOriginsIndex000034(t *testing.T, h *isolatedDB, clientAID, clientBID int64, phase string) {
+func assertWebOriginsIndex000034(t *testing.T, h *isolatedDB, clientAID, clientBID int64) {
 	t.Helper()
 
 	shape := describeIndex(t, h, "web_origins", webOriginsIndex000034)
 
-	require.Truef(t, shape.Exists, "[%s] %s is missing", phase, webOriginsIndex000034)
+	require.Truef(t, shape.Exists, "%s is missing", webOriginsIndex000034)
 	assert.Truef(t, shape.Unique,
-		"[%s] %s must be UNIQUE: without it the table expresses no invariant at all", phase, webOriginsIndex000034)
+		"%s must be UNIQUE: without it the table expresses no invariant at all", webOriginsIndex000034)
 	assert.Equalf(t, []string{"origin", "client_id"}, shape.Columns,
-		"[%s] %s must lead with origin. The CORS lookup asks about an origin with no client in hand, "+
+		"%s must lead with origin. The CORS lookup asks about an origin with no client in hand, "+
 			"since a browser's preflight carries no client identity, so (client_id, origin) would enforce "+
-			"the same invariant and be unusable by WebOriginExists", phase, webOriginsIndex000034)
+			"the same invariant and be unusable by WebOriginExists", webOriginsIndex000034)
 
 	// Enforced, not merely declared.
 	// The probe is SQL rather than the ORM, and held to its cause: the index is the subject
@@ -318,11 +298,11 @@ func assertWebOriginsIndex000034(t *testing.T, h *isolatedDB, clientAID, clientB
 	_, dupErr := h.SQL.Exec(fmt.Sprintf(
 		"INSERT INTO web_origins (origin, client_id) VALUES ('https://dup.example.com', %d)", clientAID))
 	assertUniqueRefusal(t, dupErr, "web_origins.origin, web_origins.client_id", webOriginsIndex000034,
-		fmt.Sprintf("[%s] a second row with the same origin for the same client must be refused", phase))
+		"a second row with the same origin for the same client must be refused")
 
 	// And enforced no more widely than that.
 	spareID := seedWebOrigin(t, h, clientBID, "https://spare.example.com")
-	require.NoError(t, h.DB.DeleteWebOrigin(context.Background(), nil, spareID), "[%s] clean up the spare row", phase)
+	require.NoError(t, h.DB.DeleteWebOrigin(context.Background(), nil, spareID), "clean up the spare row")
 }
 
 // seedClient000034 writes the client in SQL rather than through the ORM: the database is at 000033,

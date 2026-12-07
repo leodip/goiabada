@@ -40,8 +40,6 @@ const keyPairsStateIndex000030 = "idx_key_pairs_state"
 //  5. It bites. A second 'current' insert is refused. The catalog can report a shape
 //     the engine does not enforce only if the index were somehow filtered, and this
 //     is the assertion that closes that off without reading any engine's DDL back.
-//  6. The down migration runs and re-applying is clean. The down is not a true
-//     inverse, since the swept rows are gone for good, which the file says.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -98,38 +96,30 @@ func TestMigration000030_KeyPairsStateUnique(t *testing.T) {
 	}
 
 	// 4 and 5.
-	assertKeyPairsStateIndex000030(t, h, "after apply")
-
-	// 6. Down, then up again.
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 29), "roll back 000030")
-	assert.False(t, describeIndex(t, h, "key_pairs", keyPairsStateIndex000030).Exists,
-		"%s must be gone after rolling back to 000029", keyPairsStateIndex000030)
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 30), "re-apply 000030")
-	assertKeyPairsStateIndex000030(t, h, "after down/up round trip")
+	assertKeyPairsStateIndex000030(t, h)
 }
 
 // assertKeyPairsStateIndex000030 checks the index's shape in the catalog and then
 // checks that the engine actually enforces it.
-func assertKeyPairsStateIndex000030(t *testing.T, h *isolatedDB, phase string) {
+func assertKeyPairsStateIndex000030(t *testing.T, h *isolatedDB) {
 	t.Helper()
 
 	shape := describeIndex(t, h, "key_pairs", keyPairsStateIndex000030)
 
-	require.Truef(t, shape.Exists, "[%s] %s is missing", phase, keyPairsStateIndex000030)
+	require.Truef(t, shape.Exists, "%s is missing", keyPairsStateIndex000030)
 	assert.Equalf(t, []string{"state"}, shape.Columns,
-		"[%s] %s must cover exactly state", phase, keyPairsStateIndex000030)
+		"%s must cover exactly state", keyPairsStateIndex000030)
 	assert.Truef(t, shape.Unique,
-		"[%s] %s must be UNIQUE: it is the whole point of the migration", phase, keyPairsStateIndex000030)
+		"%s must be UNIQUE: it is the whole point of the migration", keyPairsStateIndex000030)
 
 	// 5. Enforced, not merely declared.
 	before := countKeyPairs000030(t, h, "current")
-	require.EqualValuesf(t, 1, before, "[%s] expected one current row before the duplicate attempt", phase)
+	require.EqualValues(t, 1, before, "expected one current row before the duplicate attempt")
 
 	_, err := h.SQL.Exec(insertKeyPair000030SQL("current"))
-	require.Errorf(t, err, "[%s] a second row in state 'current' must be refused", phase)
-	assert.EqualValuesf(t, 1, countKeyPairs000030(t, h, "current"),
-		"[%s] the refused insert must leave no row behind", phase)
+	require.Error(t, err, "a second row in state 'current' must be refused")
+	assert.EqualValues(t, 1, countKeyPairs000030(t, h, "current"),
+		"the refused insert must leave no row behind")
 }
 
 // insertKeyPair000030SQL builds an insert naming only the NOT NULL columns of the

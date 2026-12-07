@@ -49,10 +49,23 @@ func (uncountedFailures) RecordCredentialFailure(*http.Request) {}
 // request's checks and its deletion transaction is refused, and the account is kept (#783 decision
 // 1): the row read under the deletion's lock no longer holds the credentials the request carried.
 // An isolated database, so the early check counts only this test's holders of manage.
+//
+// Takes ~2-4 s on MySQL and SQL Server because migratedIsolatedDB creates and migrates one
+// isolated database shared across the two subtests (each creating its own user).
 func TestAccountDeletion_RefusesCredentialsReplacedBeforeTheDeletion(t *testing.T) {
 	t.Parallel()
 
+	ctx := context.Background()
+	h := migratedIsolatedDB(t)
+	resource := &record.Resource{ResourceIdentifier: builtin.AuthServerResourceIdentifier}
+	require.NoError(t, h.DB.CreateResource(ctx, nil, resource))
+	manage := &record.Permission{ResourceID: resource.ID, PermissionIdentifier: builtin.ManagePermissionIdentifier}
+	require.NoError(t, h.DB.CreatePermission(ctx, nil, manage))
+
 	const password = "D3letion-test-password!"
+	hash, err := passwordhash.Hash(password)
+	require.NoError(t, err)
+
 	for _, tc := range []struct {
 		name     string
 		wantCode string
@@ -61,15 +74,7 @@ func TestAccountDeletion_RefusesCredentialsReplacedBeforeTheDeletion(t *testing.
 		{"authenticator replaced", "INVALID_OTP_CODE"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ctx := context.Background()
-			h := migratedIsolatedDB(t)
-			resource := &record.Resource{ResourceIdentifier: builtin.AuthServerResourceIdentifier}
-			require.NoError(t, h.DB.CreateResource(ctx, nil, resource))
-			manage := &record.Permission{ResourceID: resource.ID, PermissionIdentifier: builtin.ManagePermissionIdentifier}
-			require.NoError(t, h.DB.CreatePermission(ctx, nil, manage))
 			user := newHolder(t, h.DB, true)
-			hash, err := passwordhash.Hash(password)
-			require.NoError(t, err)
 			require.NoError(t, h.DB.SetUserPasswordHash(ctx, nil, user.ID, hash))
 			user, err = h.DB.GetUserByID(ctx, nil, user.ID)
 			require.NoError(t, err)

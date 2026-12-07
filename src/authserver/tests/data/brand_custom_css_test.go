@@ -69,25 +69,9 @@ func TestBrand_CustomCSSReadsBackWhatWasWritten(t *testing.T) {
 	assert.Equal(t, "plum", cleared.Theme)
 }
 
-// A brand with no custom CSS stores ”, the value migration 000094 gives every existing brand, and
-// not NULL.
-func TestBrand_NoCustomCSSIsStoredAsEmpty(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	h := migratedIsolatedDB(t)
-
-	brand := record.NewBrand("No CSS", "auto", "blueberry")
-	require.NoError(t, h.DB.CreateBrand(ctx, nil, &brand))
-
-	var empty int
-	require.NoError(t, h.SQL.QueryRow(fmt.Sprintf(
-		"SELECT COUNT(*) FROM brands WHERE id = %d AND custom_css = ''", brand.ID)).Scan(&empty))
-	assert.Equalf(t, 1, empty, "a brand with no custom CSS stores '' on %s", dbType())
-}
-
 // The brand a client's pages are drawn in and the default brand read the CSS as the brand's own
-// read does.
+// read does, and a brand written with no custom CSS stores ”, the value migration 000094 gives
+// every existing brand, and not NULL.
 func TestBrand_TheDefaultAndAClientsPageBrandReadTheCustomCSS(t *testing.T) {
 	t.Parallel()
 
@@ -119,4 +103,14 @@ func TestBrand_TheDefaultAndAClientsPageBrandReadTheCustomCSS(t *testing.T) {
 	require.NotNil(t, drawnIn)
 	assert.Equal(t, own.ID, drawnIn.ID)
 	assert.Equal(t, ".auth-title { letter-spacing: 0.05em; }", drawnIn.CustomCSS)
+
+	t.Run("no_custom_css_stored_as_empty", func(t *testing.T) {
+		brand := record.NewBrand("No CSS", "auto", "blueberry")
+		require.NoError(t, h.DB.CreateBrand(ctx, nil, &brand))
+
+		var empty int
+		require.NoError(t, h.SQL.QueryRow(fmt.Sprintf(
+			"SELECT COUNT(*) FROM brands WHERE id = %d AND custom_css = ''", brand.ID)).Scan(&empty))
+		assert.Equalf(t, 1, empty, "a brand with no custom CSS stores '' on %s", dbType())
+	})
 }

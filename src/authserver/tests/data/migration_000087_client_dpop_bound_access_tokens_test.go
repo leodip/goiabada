@@ -35,8 +35,9 @@ const (
 //  3. CreateClient writes it and every reader of a client row reads it back, both ways round;
 //     SetClientDPoPBoundAccessTokens switches it on the one client it names, and the whole-row
 //     UpdateClient writes it in neither direction.
-//  4. The down migration restores clients to exactly the shape 000086 built, and 000087 applies
-//     again after it.
+//
+// That the down migration restores clients to the shape 000086 built and 000087 applies again is
+// held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -59,7 +60,7 @@ func TestMigration000087_ClientDPoPBoundAccessTokens(t *testing.T) {
 	insertClientWithoutDPoP000087(t, h, existing)
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, clientDPoP000087), "apply 000087 on %s", dbType())
-	assertClientDPoPShape000087(t, h, before, "after apply")
+	assertClientDPoPShape000087(t, h, before)
 
 	// The round trips write through the data layer, which writes every column the record carries,
 	// so they run at head.
@@ -138,41 +139,34 @@ func TestMigration000087_ClientDPoPBoundAccessTokens(t *testing.T) {
 		require.NoError(t, readErr)
 		assert.True(t, bystander.DPoPBoundAccessTokens, "the client not switched is left as it was")
 	}
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeClientDPoP000087), "roll back to 000086 on %s", dbType())
-	assert.Equalf(t, before, dumpTable(t, h, "clients"),
-		"000087's down must restore clients to the shape 000086 built on %s", dbType())
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, clientDPoP000087), "re-apply 000087 on %s", dbType())
-	assertClientDPoPShape000087(t, h, before, "after a down/up round trip")
 }
 
 // assertClientDPoPShape000087 holds clients to the shape 000086 built plus the one column, with
 // remember_consent's type, collation and default (false) on the same engine, the default named on
 // SQL Server.
-func assertClientDPoPShape000087(t *testing.T, h *isolatedDB, before tableShape, phase string) {
+func assertClientDPoPShape000087(t *testing.T, h *isolatedDB, before tableShape) {
 	t.Helper()
 	after := schemadump.TableShape(dumpTable(t, h, "clients"))
 
 	sibling, ok := after.Column("remember_consent")
-	require.Truef(t, ok, "[%s] clients.remember_consent must exist on %s", phase, dbType())
+	require.Truef(t, ok, "clients.remember_consent must exist on %s", dbType())
 	column, ok := after.Column("dpop_bound_access_tokens")
-	require.Truef(t, ok, "[%s] clients.dpop_bound_access_tokens must exist on %s", phase, dbType())
-	assert.Falsef(t, column.Nullable, "[%s] dpop_bound_access_tokens must be NOT NULL on %s", phase, dbType())
-	assert.Equalf(t, sibling.Type, column.Type, "[%s] dpop_bound_access_tokens type on %s", phase, dbType())
-	assert.Equalf(t, sibling.Collation, column.Collation, "[%s] dpop_bound_access_tokens collation on %s", phase, dbType())
-	assert.Truef(t, column.HasDefault, "[%s] dpop_bound_access_tokens must carry a default on %s", phase, dbType())
-	assert.Equalf(t, sibling.Default, column.Default, "[%s] dpop_bound_access_tokens must default to false on %s", phase, dbType())
+	require.Truef(t, ok, "clients.dpop_bound_access_tokens must exist on %s", dbType())
+	assert.Falsef(t, column.Nullable, "dpop_bound_access_tokens must be NOT NULL on %s", dbType())
+	assert.Equalf(t, sibling.Type, column.Type, "dpop_bound_access_tokens type on %s", dbType())
+	assert.Equalf(t, sibling.Collation, column.Collation, "dpop_bound_access_tokens collation on %s", dbType())
+	assert.Truef(t, column.HasDefault, "dpop_bound_access_tokens must carry a default on %s", dbType())
+	assert.Equalf(t, sibling.Default, column.Default, "dpop_bound_access_tokens must default to false on %s", dbType())
 	if dbType() == data.MSSQL {
-		assert.Equalf(t, "df_clients_dpop_bound_access_tokens", column.DefaultName,
-			"[%s] the default constraint is named, so the down can drop it", phase)
+		assert.Equal(t, "df_clients_dpop_bound_access_tokens", column.DefaultName,
+			"the default constraint is named, so the down can drop it")
 	}
 
 	withoutAdded := after
 	withoutAdded.Columns = slices.DeleteFunc(slices.Clone(after.Columns),
 		func(c schemadump.ColumnShape) bool { return c.Name == "dpop_bound_access_tokens" })
 	assert.Equalf(t, schemadump.TableShape(before), withoutAdded,
-		"[%s] 000087 must add the one column and touch nothing else of clients on %s", phase, dbType())
+		"000087 must add the one column and touch nothing else of clients on %s", dbType())
 }
 
 // insertClientWithoutDPoP000087 inserts a client in SQL, naming none of the columns that have a

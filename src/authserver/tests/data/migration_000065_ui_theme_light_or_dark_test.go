@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/leodip/goiabada/authserver/internal/bootstrap"
 	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
@@ -67,19 +66,15 @@ func TestMigration000065_UIThemeLightOrDark(t *testing.T) {
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	// Seeded through the ORM at head, then carried down to 000064 and back up, as 000061's test
-	// does and for its reason: the ORM writes every column the record carries. The record no longer
-	// carries ui_theme (#810 decision 2), so each row's value is written over the insert's empty one
-	// with raw SQL. 000065's down is a no-op, so the rows keep what the seed wrote until the up runs
-	// again. One settings row per value, which no constraint refuses, so the one up is held to every
-	// value at once.
-	migrateToHead000065(t, h)
+	// Migrate straight to 000065 and seed via SQL rather than walking to head and rolling back:
+	// 000065's down is a no-op, so stepping down to 000064 keeps what the seed wrote until the up
+	// runs again. One settings row per value, which no constraint refuses, so the one up is held to
+	// every value at once.
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, uiThemeLightOrDark000065), "migrate to 000065 on %s", dbType())
 	ids := make([]int64, len(uiThemes000065))
 	for i, c := range uiThemes000065 {
-		settings := settings000065()
-		require.NoErrorf(t, h.DB.CreateSettings(ctx, nil, settings), "seed a settings row for %q on %s", c.stored, dbType())
-		setUIThemeUnread(t, h, settings.ID, c.stored)
-		ids[i] = settings.ID
+		ids[i] = seedSettings(t, h)
+		setUIThemeUnread(t, h, ids[i], c.stored)
 	}
 
 	// 4. Down to 000064 changes nothing.
@@ -105,25 +100,6 @@ func TestMigration000065_UIThemeLightOrDark(t *testing.T) {
 	for i, c := range uiThemes000065 {
 		assert.Equalf(t, c.want, uiThemeOf000065(t, h, ids[i]), "a later start leaves %q as %q on %s", c.stored, c.want, dbType())
 	}
-}
-
-// TestSeed_ANewInstallationFollowsTheDevice holds a fresh deployment to the automatic theme, the
-// empty value, on every engine: the seed runs after every migration, 000065 included, so nothing
-// maps its empty value to dark (#617).
-func TestSeed_ANewInstallationFollowsTheDevice(t *testing.T) {
-	t.Parallel()
-
-	h := migratedIsolatedDB(t)
-	ctx := context.Background()
-
-	outcome, err := bootstrap.Run(ctx, h.DB, dataCipher, seedConfig("admin@example.com"))
-	require.NoError(t, err)
-	require.Equal(t, bootstrap.Continue, outcome)
-
-	assert.Emptyf(t, uiThemeOf000065(t, h, 1), "a new installation stores the automatic theme on %s", dbType())
-
-	migrateToHead000065(t, h)
-	assert.Emptyf(t, uiThemeOf000065(t, h, 1), "and keeps it on the next start on %s", dbType())
 }
 
 func migrateToHead000065(t *testing.T, h *isolatedDB) {

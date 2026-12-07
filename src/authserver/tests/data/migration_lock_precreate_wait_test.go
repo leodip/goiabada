@@ -117,10 +117,14 @@ func TestMigrationLock_AStopWhileQueuedAtThePreCreateEndsTheWait(t *testing.T) {
 // a stack trace. The acknowledgement is written before the wait is cancelled, so it comes first (#487).
 //
 // The binary is built from this tree, since the subcommand's entry point is package main and no
-// other seam reaches the classification of its preparation step against a real lock.
+// other seam reaches the classification of its preparation step against a real lock. Takes about
+// 1 s on PostgreSQL and SQL Server because building the binary and creating the isolated database
+// dominate the runtime.
 //
 // Run via: ./run-tests.sh --type data --db <postgres|mssql> --run TestMigrationLock
 func TestMigrationLock_MigrateToInterruptedAtThePreCreateLeavesTheDatabaseUnchanged(t *testing.T) {
+	t.Parallel()
+
 	if !preCreateTakesTheLock() {
 		t.Skipf("%s pre-creates schema_migrations with one atomic statement, under no lock", dbType())
 	}

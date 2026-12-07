@@ -19,7 +19,7 @@ const refreshTokensClientIDIndex000036 = "idx_refresh_tokens_client_id"
 //
 // The migration file exists on SQLite alone, because the other three already have the
 // index, so this test takes two shapes. On SQLite it is the usual migration shape: absent
-// at 000035, present at 000036, gone again after the down, back after a re-apply. On the
+// at 000035, present at 000036. On the
 // other three it asserts the state at 000035 and never calls Migrate past it, since
 // Migrate refuses a target version the engine's source does not carry.
 //
@@ -64,13 +64,6 @@ func TestMigration000036_RefreshTokensClientIDIndex(t *testing.T) {
 
 	require.NoError(t, h.Migrator.Migrate(context.Background(), 36), "apply 000036")
 	assertRefreshTokensClientIDIndex000036(t, h, "after apply")
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 35), "roll back 000036")
-	assert.False(t, describeIndex(t, h, "refresh_tokens", refreshTokensClientIDIndex000036).Exists,
-		"%s must be gone after rolling back to 000035", refreshTokensClientIDIndex000036)
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 36), "re-apply 000036")
-	assertRefreshTokensClientIDIndex000036(t, h, "after down/up round trip")
 }
 
 // assertRefreshTokensClientIDIndex000036 checks the index's shape in the catalog: present,

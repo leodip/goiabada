@@ -23,7 +23,10 @@ import (
 //     case-sensitive collation;
 //   - client_id NOT NULL, its foreign key cascading from clients;
 //   - the same indexes as redirect_uris, and no unique one: duplicates are refused by the list save;
-//   - nothing else in the schema changes, and the down migration drops the table it created.
+//   - nothing else in the schema changes.
+//
+// That the down migration drops the table and 000071 applies again is held by
+// TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -41,21 +44,14 @@ func TestMigration000071_PostLogoutRedirectURIs(t *testing.T) {
 	redirectURIs := dumpTable(t, h, "redirect_uris")
 
 	require.NoError(t, h.Migrator.Migrate(ctx, 71), "apply 000071")
-	assertPostLogoutRedirectURIsShape(t, h, redirectURIs, "after apply")
-	assertPostLogoutRedirectURIsBehaviour(t, h, "after apply")
+	assertPostLogoutRedirectURIsShape(t, h, redirectURIs)
+	assertPostLogoutRedirectURIsBehaviour(t, h)
 	assert.ElementsMatch(t, append(append([]string{}, before...), "post_logout_redirect_uris"), listTables(t, h),
 		"000071 must add the one table and no other")
 	assert.Equal(t, redirectURIs, dumpTable(t, h, "redirect_uris"), "000071 leaves redirect_uris as it was")
-
-	require.NoError(t, h.Migrator.Migrate(ctx, 70), "roll back to 70")
-	assert.Equal(t, before, listTables(t, h), "the down migration must drop post_logout_redirect_uris and nothing else")
-
-	require.NoError(t, h.Migrator.Migrate(ctx, 71), "apply 000071 again")
-	assertPostLogoutRedirectURIsShape(t, h, redirectURIs, "after down then up")
-	assertPostLogoutRedirectURIsBehaviour(t, h, "after down then up")
 }
 
-func assertPostLogoutRedirectURIsShape(t *testing.T, h *isolatedDB, redirectURIs tableShape, when string) {
+func assertPostLogoutRedirectURIsShape(t *testing.T, h *isolatedDB, redirectURIs tableShape) {
 	t.Helper()
 	idType := map[data.Dialect]string{
 		data.MySQL: "bigint unsigned", data.Postgres: "bigint", data.MSSQL: "bigint", data.SQLite: "INTEGER",
@@ -72,42 +68,42 @@ func assertPostLogoutRedirectURIsShape(t *testing.T, h *isolatedDB, redirectURIs
 	engine := dbType()
 
 	shape := dumpTable(t, h, "post_logout_redirect_uris")
-	assert.Lenf(t, shape.Columns, 4, "id, created_at, uri and client_id %s", when)
+	assert.Len(t, shape.Columns, 4, "id, created_at, uri and client_id")
 
 	id := shape.column(t, "id")
-	assert.Equalf(t, idType[engine], id.Type, "id's type %s", when)
-	assert.Truef(t, id.Generated, "id is generated %s", when)
+	assert.Equal(t, idType[engine], id.Type, "id's type")
+	assert.True(t, id.Generated, "id is generated")
 
 	createdAt := shape.column(t, "created_at")
-	assert.Equalf(t, createdAtType[engine], createdAt.Type, "created_at keeps the microseconds Go writes %s", when)
-	assert.Truef(t, createdAt.Nullable, "created_at is nullable, as redirect_uris' is %s", when)
+	assert.Equal(t, createdAtType[engine], createdAt.Type, "created_at keeps the microseconds Go writes")
+	assert.True(t, createdAt.Nullable, "created_at is nullable, as redirect_uris' is")
 
 	uri := shape.column(t, "uri")
-	assert.Equalf(t, uriType[engine], uri.Type, "uri is as wide as redirect_uris.uri %s", when)
-	assert.Falsef(t, uri.Nullable, "uri is NOT NULL %s", when)
-	assert.Equalf(t, uriCollation[engine], uri.Collation, "uri compares case-sensitively %s", when)
+	assert.Equal(t, uriType[engine], uri.Type, "uri is as wide as redirect_uris.uri")
+	assert.False(t, uri.Nullable, "uri is NOT NULL")
+	assert.Equal(t, uriCollation[engine], uri.Collation, "uri compares case-sensitively")
 
 	clientID := shape.column(t, "client_id")
-	assert.Equalf(t, idType[engine], clientID.Type, "client_id has the type of the id it names %s", when)
-	assert.Falsef(t, clientID.Nullable, "client_id is NOT NULL %s", when)
+	assert.Equal(t, idType[engine], clientID.Type, "client_id has the type of the id it names")
+	assert.False(t, clientID.Nullable, "client_id is NOT NULL")
 
 	fk := shape.foreignKey(t, "client_id")
-	assert.Equalf(t, "clients", fk.RefTable, "client_id references clients %s", when)
-	assert.Equalf(t, "id", fk.RefColumn, "by id %s", when)
-	assert.Equalf(t, "CASCADE", fk.OnDelete, "deleting the client removes its sign-out redirect URIs %s", when)
-	assert.Lenf(t, shape.ForeignKeys, 1, "the one foreign key %s", when)
+	assert.Equal(t, "clients", fk.RefTable, "client_id references clients")
+	assert.Equal(t, "id", fk.RefColumn, "by id")
+	assert.Equal(t, "CASCADE", fk.OnDelete, "deleting the client removes its sign-out redirect URIs")
+	assert.Len(t, shape.ForeignKeys, 1, "the one foreign key")
 
 	for _, index := range shape.Indexes {
 		assert.Falsef(t, index.Unique && index.Origin != schemadump.OriginPrimaryKey,
-			"no unique index but the key: a duplicate is the list save's to refuse %s; indexes read: %v", when, shape.Indexes)
+			"no unique index but the key: a duplicate is the list save's to refuse; indexes read: %v", shape.Indexes)
 	}
 
 	// The mirror: every column and foreign key reads as redirect_uris' does, and the indexes cover the
 	// same columns with the same origins, whatever each engine names them.
-	assert.Equalf(t, columnsOutside(redirectURIs, "redirect_uris"), columnsOutside(shape, "post_logout_redirect_uris"),
-		"the columns mirror redirect_uris' %s", when)
-	assert.Equalf(t, redirectURIs.ForeignKeys, shape.ForeignKeys, "the foreign key mirrors redirect_uris' %s", when)
-	assert.Equalf(t, indexOutlines(redirectURIs), indexOutlines(shape), "the indexes mirror redirect_uris' %s", when)
+	assert.Equal(t, columnsOutside(redirectURIs, "redirect_uris"), columnsOutside(shape, "post_logout_redirect_uris"),
+		"the columns mirror redirect_uris'")
+	assert.Equal(t, redirectURIs.ForeignKeys, shape.ForeignKeys, "the foreign key mirrors redirect_uris'")
+	assert.Equal(t, indexOutlines(redirectURIs), indexOutlines(shape), "the indexes mirror redirect_uris'")
 }
 
 // columnsOutside is a table's columns with its own name taken out of their defaults: PostgreSQL's id
@@ -135,7 +131,7 @@ func indexOutlines(shape tableShape) []string {
 // in SQL by seedClient, since the data layer writes every column the record carries at head; the
 // rows are plain SQL on the table under test, with literals because the four dialects disagree on
 // placeholder syntax and every value is test-controlled.
-func assertPostLogoutRedirectURIsBehaviour(t *testing.T, h *isolatedDB, when string) {
+func assertPostLogoutRedirectURIsBehaviour(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	ctx := context.Background()
 	exec := func(query string, args ...any) error {
@@ -151,11 +147,11 @@ func assertPostLogoutRedirectURIsBehaviour(t *testing.T, h *isolatedDB, when str
 	}
 
 	row := "INSERT INTO post_logout_redirect_uris (uri, client_id) VALUES ('https://app.example/bye', %d)"
-	require.NoErrorf(t, exec(row, client.ID), "the first row is accepted %s", when)
-	require.NoErrorf(t, exec(row, client.ID), "and so is a duplicate: no unique index %s", when)
-	assert.Equalf(t, int64(2), count(), "two rows %s", when)
-	require.Errorf(t, exec(row, client.ID+1_000_000), "a row naming no client is refused %s", when)
+	require.NoError(t, exec(row, client.ID), "the first row is accepted")
+	require.NoError(t, exec(row, client.ID), "and so is a duplicate: no unique index")
+	assert.Equal(t, int64(2), count(), "two rows")
+	require.Error(t, exec(row, client.ID+1_000_000), "a row naming no client is refused")
 
 	require.NoError(t, exec("DELETE FROM clients WHERE id = %d", client.ID))
-	assert.Equalf(t, int64(0), count(), "deleting the client removed its rows %s", when)
+	assert.Equal(t, int64(0), count(), "deleting the client removed its rows")
 }

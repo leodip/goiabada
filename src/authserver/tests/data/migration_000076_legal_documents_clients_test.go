@@ -25,7 +25,8 @@ import (
 //   - a document lists an app once, so the pair is unique;
 //   - each side's foreign key cascades, so deleting a document or a client removes its links and
 //     the other side stays;
-//   - nothing else in the schema changes, and the down migration drops what it added.
+//   - nothing else in the schema changes. That the down migration drops what it added and 000076
+//     applies again is held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -48,21 +49,10 @@ func TestMigration000076_LegalDocumentsClients(t *testing.T) {
 
 	require.NoError(t, h.Migrator.Migrate(ctx, 76), "apply 000076")
 	assert.True(t, appliesToAllApps(t, h, "before-076"), "a document written before 000076 applies to all apps")
-	assertLegalDocumentsClientsShape(t, h, documentColumns, "after apply")
-	assertLegalDocumentsClientsBehaviour(t, h, "after apply")
+	assertLegalDocumentsClientsShape(t, h, documentColumns)
+	assertLegalDocumentsClientsBehaviour(t, h)
 	assert.ElementsMatch(t, append(append([]string{}, before...), "legal_documents_clients"), listTables(t, h),
 		"000076 must add the one table and no other")
-
-	require.NoError(t, h.Migrator.Migrate(ctx, 75), "roll back to 75")
-	assert.Equal(t, before, listTables(t, h), "the down migration must drop legal_documents_clients and nothing else")
-	documents := dumpTable(t, h, "legal_documents")
-	assert.Len(t, documents.Columns, documentColumns, "the down migration drops applies_to_all_apps")
-	_, hasColumn := schemadump.TableShape(documents).Column("applies_to_all_apps")
-	assert.False(t, hasColumn, "applies_to_all_apps is gone after the down migration")
-
-	require.NoError(t, h.Migrator.Migrate(ctx, 76), "apply 000076 again")
-	assertLegalDocumentsClientsShape(t, h, documentColumns, "after down then up")
-	assertLegalDocumentsClientsBehaviour(t, h, "after down then up")
 
 	_, err = h.SQL.ExecContext(ctx, "DELETE FROM legal_documents")
 	require.NoError(t, err)
@@ -77,7 +67,7 @@ func appliesToAllApps(t *testing.T, h *isolatedDB, shortName string) bool {
 	return all
 }
 
-func assertLegalDocumentsClientsShape(t *testing.T, h *isolatedDB, documentColumnsBefore int, when string) {
+func assertLegalDocumentsClientsShape(t *testing.T, h *isolatedDB, documentColumnsBefore int) {
 	t.Helper()
 	engine := dbType()
 	idType := map[data.Dialect]string{
@@ -91,52 +81,52 @@ func assertLegalDocumentsClientsShape(t *testing.T, h *isolatedDB, documentColum
 	}[engine]
 
 	documents := dumpTable(t, h, "legal_documents")
-	assert.Lenf(t, documents.Columns, documentColumnsBefore+1, "legal_documents gains one column %s", when)
+	assert.Len(t, documents.Columns, documentColumnsBefore+1, "legal_documents gains one column")
 	all := documents.column(t, "applies_to_all_apps")
-	assert.Equalf(t, boolType, all.Type, "applies_to_all_apps is the engine's boolean %s", when)
-	assert.Falsef(t, all.Nullable, "applies_to_all_apps is NOT NULL %s", when)
-	assert.Truef(t, all.HasDefault, "applies_to_all_apps has a default %s", when)
+	assert.Equal(t, boolType, all.Type, "applies_to_all_apps is the engine's boolean")
+	assert.False(t, all.Nullable, "applies_to_all_apps is NOT NULL")
+	assert.True(t, all.HasDefault, "applies_to_all_apps has a default")
 
 	shape := dumpTable(t, h, "legal_documents_clients")
-	assert.Lenf(t, shape.Columns, 4, "id, created_at, legal_document_id and client_id %s", when)
+	assert.Len(t, shape.Columns, 4, "id, created_at, legal_document_id and client_id")
 
 	id := shape.column(t, "id")
-	assert.Equalf(t, idType, id.Type, "id's type %s", when)
-	assert.Truef(t, id.Generated, "id is generated %s", when)
+	assert.Equal(t, idType, id.Type, "id's type")
+	assert.True(t, id.Generated, "id is generated")
 
-	assert.Equalf(t, createdAtType, shape.column(t, "created_at").Type, "created_at keeps the microseconds Go writes %s", when)
+	assert.Equal(t, createdAtType, shape.column(t, "created_at").Type, "created_at keeps the microseconds Go writes")
 
 	for _, column := range []string{"legal_document_id", "client_id"} {
 		c := shape.column(t, column)
-		assert.Equalf(t, idType, c.Type, "%s has the type of the id it names %s", column, when)
-		assert.Falsef(t, c.Nullable, "%s is NOT NULL %s", column, when)
+		assert.Equalf(t, idType, c.Type, "%s has the type of the id it names", column)
+		assert.Falsef(t, c.Nullable, "%s is NOT NULL", column)
 	}
 
 	for column, table := range map[string]string{"legal_document_id": "legal_documents", "client_id": "clients"} {
 		fk := shape.foreignKey(t, column)
-		assert.Equalf(t, table, fk.RefTable, "%s references %s %s", column, table, when)
-		assert.Equalf(t, "id", fk.RefColumn, "by id %s", when)
-		assert.Equalf(t, "CASCADE", fk.OnDelete, "deleting the %s row removes its links %s", table, when)
+		assert.Equalf(t, table, fk.RefTable, "%s references %s", column, table)
+		assert.Equal(t, "id", fk.RefColumn, "by id")
+		assert.Equalf(t, "CASCADE", fk.OnDelete, "deleting the %s row removes its links", table)
 	}
-	assert.Lenf(t, shape.ForeignKeys, 2, "the two foreign keys and no more %s", when)
+	assert.Len(t, shape.ForeignKeys, 2, "the two foreign keys and no more")
 
 	pair := shape.index("idx_legal_documents_clients_document_client")
-	require.Truef(t, pair.Exists, "the pair's unique index %s; indexes read: %v", when, shape.Indexes)
-	assert.Truef(t, pair.Unique, "a document lists an app once %s", when)
-	assert.Equalf(t, []string{"legal_document_id", "client_id"}, pair.Columns, "over the pair, document first %s", when)
-	assert.NotEqualf(t, schemadump.OriginPrimaryKey, pair.Origin, "and it is not the key %s", when)
+	require.Truef(t, pair.Exists, "the pair's unique index; indexes read: %v", shape.Indexes)
+	assert.True(t, pair.Unique, "a document lists an app once")
+	assert.Equal(t, []string{"legal_document_id", "client_id"}, pair.Columns, "over the pair, document first")
+	assert.NotEqual(t, schemadump.OriginPrimaryKey, pair.Origin, "and it is not the key")
 
 	client := shape.index("idx_legal_documents_clients_client_id")
-	require.Truef(t, client.Exists, "the client side's index, for a client's documents and its cascade %s; indexes read: %v", when, shape.Indexes)
-	assert.Falsef(t, client.Unique, "many documents list one app %s", when)
-	assert.Equalf(t, []string{"client_id"}, client.Columns, "over client_id alone %s", when)
+	require.Truef(t, client.Exists, "the client side's index, for a client's documents and its cascade; indexes read: %v", shape.Indexes)
+	assert.False(t, client.Unique, "many documents list one app")
+	assert.Equal(t, []string{"client_id"}, client.Columns, "over client_id alone")
 }
 
 // assertLegalDocumentsClientsBehaviour holds the default, the key and the cascades to what they do.
 // The client is written through the isolated handle's own data layer; the documents, the links and
 // the deletions are plain SQL on the tables under test, with literals because the four dialects
 // disagree on placeholder syntax, and every value here is test-controlled.
-func assertLegalDocumentsClientsBehaviour(t *testing.T, h *isolatedDB, when string) {
+func assertLegalDocumentsClientsBehaviour(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	ctx := context.Background()
 	exec := func(query string, args ...any) error {
@@ -151,7 +141,7 @@ func assertLegalDocumentsClientsBehaviour(t *testing.T, h *isolatedDB, when stri
 	newDocument := func() int64 {
 		shortName := "applies-" + fake.LetterN(8)
 		require.NoError(t, exec("INSERT INTO legal_documents (short_name, kind) VALUES ('%s', 'must_accept')", shortName))
-		assert.Truef(t, appliesToAllApps(t, h, shortName), "a document written without the column applies to all apps %s", when)
+		assert.True(t, appliesToAllApps(t, h, shortName), "a document written without the column applies to all apps")
 		return scalar("SELECT id FROM legal_documents WHERE short_name = '%s'", shortName)
 	}
 	// Seeded in SQL: the data layer writes every column the record carries at head, which a
@@ -168,23 +158,23 @@ func assertLegalDocumentsClientsBehaviour(t *testing.T, h *isolatedDB, when stri
 	otherClientID := newClient()
 
 	link := "INSERT INTO legal_documents_clients (legal_document_id, client_id) VALUES (%d, %d)"
-	require.NoErrorf(t, exec(link, documentID, clientID), "the first link is accepted %s", when)
-	require.Errorf(t, exec(link, documentID, clientID), "a second link of the pair is refused by the key %s", when)
-	assert.Equalf(t, int64(1), links("legal_document_id", documentID), "and writes nothing %s", when)
-	require.Errorf(t, exec(link, documentID, clientID+1_000_000), "a link to no client is refused %s", when)
-	require.Errorf(t, exec(link, documentID+1_000_000, clientID), "a link from no document is refused %s", when)
+	require.NoError(t, exec(link, documentID, clientID), "the first link is accepted")
+	require.Error(t, exec(link, documentID, clientID), "a second link of the pair is refused by the key")
+	assert.Equal(t, int64(1), links("legal_document_id", documentID), "and writes nothing")
+	require.Error(t, exec(link, documentID, clientID+1_000_000), "a link to no client is refused")
+	require.Error(t, exec(link, documentID+1_000_000, clientID), "a link from no document is refused")
 	require.NoError(t, exec(link, documentID, otherClientID))
 
 	require.NoError(t, exec("DELETE FROM clients WHERE id = %d", clientID))
-	assert.Equalf(t, int64(1), links("legal_document_id", documentID),
-		"deleting a client removed its link and left the document's other app %s", when)
-	assert.Equalf(t, int64(1), scalar("SELECT COUNT(*) FROM legal_documents WHERE id = %d", documentID),
-		"the document stays %s", when)
+	assert.Equal(t, int64(1), links("legal_document_id", documentID),
+		"deleting a client removed its link and left the document's other app")
+	assert.Equal(t, int64(1), scalar("SELECT COUNT(*) FROM legal_documents WHERE id = %d", documentID),
+		"the document stays")
 
 	require.NoError(t, exec("DELETE FROM legal_documents WHERE id = %d", documentID))
-	assert.Equalf(t, int64(0), links("client_id", otherClientID), "deleting the document removed its links %s", when)
-	assert.Equalf(t, int64(1), scalar("SELECT COUNT(*) FROM clients WHERE id = %d", otherClientID),
-		"the client stays %s", when)
+	assert.Equal(t, int64(0), links("client_id", otherClientID), "deleting the document removed its links")
+	assert.Equal(t, int64(1), scalar("SELECT COUNT(*) FROM clients WHERE id = %d", otherClientID),
+		"the client stays")
 
 	require.NoError(t, exec("DELETE FROM clients WHERE id = %d", otherClientID))
 }

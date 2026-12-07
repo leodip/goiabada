@@ -319,29 +319,13 @@ func TestGetClientPageBrand(t *testing.T) {
 // that lands first is moved by the deletion and counted, and one that comes second finds the brand
 // gone and is refused as a brand that does not exist, rather than by the foreign key.
 //
-// Stays serial: its blocking assertion (awaitBlocked) depends on elapsed time (500 ms).
+// Takes about 1-2 s on MySQL and SQL Server because brandsIsolatedDB creates and migrates a fresh
+// isolated database so settings row 1's default pointer is its own.
 func TestClientBrand_AnAssignmentRacingADeletion(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	h, _ := brandsIsolatedDB(t)
-
-	awaitBlocked := func(t *testing.T, done <-chan error, what string) {
-		t.Helper()
-		select {
-		case err := <-done:
-			t.Fatalf("%s completed while the other write held the settings row uncommitted (err %v)", what, err)
-		case <-time.After(500 * time.Millisecond):
-		}
-	}
-	awaitDone := func(t *testing.T, done <-chan error, what string) error {
-		t.Helper()
-		select {
-		case err := <-done:
-			return err
-		case <-time.After(30 * time.Second):
-			t.Fatalf("%s never returned after the other write committed", what)
-			return nil
-		}
-	}
 
 	t.Run("an assignment in flight, then a deletion of the brand it assigns", func(t *testing.T) {
 		target := createIsolatedBrand(t, h, "Assigned then deleted")
@@ -354,18 +338,22 @@ func TestClientBrand_AnAssignmentRacingADeletion(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, changed)
 
-		var moved int
-		done := make(chan error, 1)
-		go func() {
-			var deleteErr error
-			moved, deleteErr = deleteBrandMoving(h, target.ID)
-			done <- deleteErr
-		}()
-		awaitBlocked(t, done, "the deletion")
+		type deleteOutcome struct {
+			moved int
+			err   error
+		}
+		deletion := goBlockedOn(t, "the deletion", h.SQL, assignment, func(reached func()) deleteOutcome {
+			reached()
+			moved, deleteErr := deleteBrandMoving(h, target.ID)
+			return deleteOutcome{moved: moved, err: deleteErr}
+		})
+		deletion.requireBlocked(t)
+		deletion.requireStillWaiting(t)
 
 		require.NoError(t, h.DB.CommitTransaction(ctx, assignment))
-		require.NoError(t, awaitDone(t, done, "the deletion"), "the deletion moves the client the assignment committed")
-		assert.Equal(t, 1, moved, "and counts it")
+		got := deletion.await(t)
+		require.NoError(t, got.err, "the deletion moves the client the assignment committed")
+		assert.Equal(t, 1, got.moved, "and counts it")
 		assert.Equal(t, sql.NullInt64{}, clientBrandIDOf(t, h, client.ID), "the client is back on the default")
 		gone, err := h.DB.GetBrandByID(ctx, nil, target.ID)
 		require.NoError(t, err)
@@ -383,15 +371,16 @@ func TestClientBrand_AnAssignmentRacingADeletion(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, 0, moved)
 
-		done := make(chan error, 1)
-		go func() {
+		assignment := goBlockedOn(t, "the assignment", h.SQL, deletion, func(reached func()) error {
+			reached()
 			_, assignErr := assignBrand(h, client.ID, brandID(doomed.ID))
-			done <- assignErr
-		}()
-		awaitBlocked(t, done, "the assignment")
+			return assignErr
+		})
+		assignment.requireBlocked(t)
+		assignment.requireStillWaiting(t)
 
 		require.NoError(t, h.DB.CommitTransaction(ctx, deletion))
-		err = awaitDone(t, done, "the assignment")
+		err = assignment.await(t)
 		require.ErrorIs(t, err, data.ErrBrandNotFound, "the assignment decides on the committed deletion")
 		assert.Equal(t, sql.NullInt64{}, clientBrandIDOf(t, h, client.ID), "the client keeps following the default")
 	})

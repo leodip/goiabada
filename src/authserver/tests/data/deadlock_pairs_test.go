@@ -158,7 +158,8 @@ func skipIfSQLite(t *testing.T) {
 // not conflict with the sweep's FOR NO KEY UPDATE, so issuance never blocks and there is no cycle:
 // PostgreSQL is clean on this pair by design, so the test records whether the block happened rather
 // than requiring it. Either way both transactions finish, the password is the new one and the
-// session is gone.
+// session is gone. Stays serial (uses the shared database) and takes up to 5 s on SQL Server
+// waiting for SQL Server's 5-second deadlock monitor interval.
 func TestDeadlockRetry_CredentialSweepAgainstIssuance(t *testing.T) {
 	skipIfSQLite(t)
 
@@ -262,7 +263,9 @@ func TestDeadlockRetry_CredentialSweepAgainstIssuance(t *testing.T) {
 // party the engine aborts, both finish and the user ends gone. If DeleteUser won, the sweep's rerun
 // finds no user and IncrementUserAuthStateGeneration refuses with "user not found", which is the
 // correct answer and is deliberate: the retry's promise is that an operation still applicable
-// succeeds, not that a removed precondition is conjured back (decision 7, #301).
+// succeeds, not that a removed precondition is conjured back (decision 7, #301). Stays serial
+// (uses the shared database) and takes ~1 s on PostgreSQL (default deadlock_timeout) and up to 5 s
+// on SQL Server (5-second deadlock monitor interval).
 func TestDeadlockRetry_DeleteUserAgainstCredentialSweep(t *testing.T) {
 	skipIfSQLite(t)
 
@@ -334,7 +337,9 @@ func TestDeadlockRetry_DeleteUserAgainstCredentialSweep(t *testing.T) {
 // clients row, whose ON DELETE CASCADE to codes wants the codes rows the termination holds, so it
 // blocks. Releasing the termination sends its token update at the token row DeleteClient deleted,
 // and the cycle closes without depending on any statement-internal lock order. Both finish and the
-// client, its tokens and the session are gone.
+// client, its tokens and the session are gone. Stays serial (uses the shared database) and takes
+// ~1 s on PostgreSQL (default deadlock_timeout) and up to 5 s on SQL Server (5-second deadlock
+// monitor interval).
 func TestDeadlockRetry_DeleteClientAgainstTermination(t *testing.T) {
 	skipIfSQLite(t)
 

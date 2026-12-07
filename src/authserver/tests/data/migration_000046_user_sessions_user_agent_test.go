@@ -36,8 +36,9 @@ import (
 //     useragent.BoundRaw proved on the engine that does not count bytes: SQL Server's NVARCHAR(512)
 //     counts UTF-16 units and a 4-byte rune is two of them, so 128 runes is 256 units and fits,
 //     where a 512-RUNE bound would have handed it 1024 units and been refused.
-//   - Down then up again leaves the column present with its default. On SQL Server that only
-//     works because the default constraint is named, which is what the down drops first.
+//
+// That the down migration restores the catalog and 000046 applies again is held by
+// TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -53,7 +54,7 @@ func TestMigration000046_UserSessionsUserAgent(t *testing.T) {
 	require.False(t, exists, "user_sessions.user_agent must not exist at 000045 on any engine")
 
 	require.NoError(t, h.Migrator.Migrate(context.Background(), 46), "apply 000046")
-	assertUserAgentColumn000046(t, h, "after apply")
+	assertUserAgentColumn000046(t, h)
 
 	// Decision 7's legacy row, seeded exactly as a pre-upgrade row arrives: a session written by
 	// a binary that did not know the column, which the migration defaults rather than backfills.
@@ -77,41 +78,28 @@ func TestMigration000046_UserSessionsUserAgent(t *testing.T) {
 	require.Len(t, fourByteRunes, 512, "the 4-byte-rune fixture must be exactly 512 bytes")
 	require.Equal(t, 128, utf8.RuneCountInString(fourByteRunes), "512 bytes of 4-byte runes is 128 runes")
 	assertUserAgentRoundTrip000046(t, h, userID, "512 bytes of 4-byte runes", fourByteRunes)
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 45), "roll back 000046")
-	_, exists = columnNames000046(dumpTable(t, h, "user_sessions"))["user_agent"]
-	assert.False(t, exists, "user_sessions.user_agent must be gone after rolling back 000046")
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 46), "re-apply 000046")
-	assertUserAgentColumn000046(t, h, "after down/up round trip")
-
-	// The default survives the round trip, which on SQL Server is the named constraint working: an
-	// unnamed one would have blocked the down, and a down that dropped it without the up putting
-	// it back would leave the column with no default at all.
-	roundTripped := seedSessionWithoutUserAgent000046(t, h, seedUser000046(t, h))
-	assert.Empty(t, userAgentOf000046(t, h, roundTripped), "the default must still apply after down then up")
 }
 
 // assertUserAgentColumn000046 holds the declared shape: present, NOT NULL, defaulted, and the type
 // this engine's migration file spells. The type is compared per dialect because the four files
 // deliberately differ, and comparing them is the whole reason this test runs on four engines.
-func assertUserAgentColumn000046(t *testing.T, h *isolatedDB, phase string) {
+func assertUserAgentColumn000046(t *testing.T, h *isolatedDB) {
 	t.Helper()
 
 	column := dumpTable(t, h, "user_sessions").column(t, "user_agent")
 
-	assert.Falsef(t, column.Nullable, "[%s] user_sessions.user_agent must be NOT NULL on %s", phase, dbType())
+	assert.Falsef(t, column.Nullable, "user_sessions.user_agent must be NOT NULL on %s", dbType())
 	assert.Truef(t, column.HasDefault,
-		"[%s] user_sessions.user_agent must carry a default on %s: a pre-upgrade row has nothing to be backfilled from",
-		phase, dbType())
+		"user_sessions.user_agent must carry a default on %s: a pre-upgrade row has nothing to be backfilled from",
+		dbType())
 	assert.Equalf(t, userAgentType000046(), column.Type,
-		"[%s] user_sessions.user_agent must be declared %s on %s", phase, userAgentType000046(), dbType())
+		"user_sessions.user_agent must be declared %s on %s", userAgentType000046(), dbType())
 
 	// codes.user_agent is the column this one mirrors, and 512 serving both is what lets one
 	// useragent.BoundRaw width cut for both writers. Widening one without the other breaks that, so
 	// the two are compared rather than each asserted against a literal.
 	assert.Equalf(t, dumpTable(t, h, "codes").column(t, "user_agent").Type, column.Type,
-		"[%s] user_sessions.user_agent must be declared exactly as codes.user_agent is on %s", phase, dbType())
+		"user_sessions.user_agent must be declared exactly as codes.user_agent is on %s", dbType())
 }
 
 // assertUserAgentRoundTrip000046 writes a value through CreateUserSession and reads it back through

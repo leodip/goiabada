@@ -2,11 +2,8 @@ package datatests
 
 import (
 	"context"
-	"errors"
 	"testing"
 
-	"github.com/leodip/goiabada/authserver/internal/data/migrator"
-	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -38,18 +35,18 @@ func TestMigration000072_AdminConsoleSignOutRedirectURI(t *testing.T) {
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	// Seeded through the data layer at head, then carried down to 000071, as 000060's test does: the
-	// data layer writes every column the record carries, so seeding at 000071 would break the moment
-	// a later migration adds one. Only redirect URIs are seeded, so 000072's own down, run on the way
-	// to 000071, has nothing to move back.
-	if err := h.Migrator.Up(ctx); err != nil && !errors.Is(err, migrator.ErrNoChange) {
-		require.NoError(t, err, "migrate to head before seeding through the data layer")
-	}
+	// Migrate straight to 000071 and seed via SQL rather than walking to head and rolling back
+	// (#510): the down and re-apply checks below then step 000072 <-> 000071 directly.
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeAdminConsoleSignOutRedirectURI000072), "migrate to 000071 on %s", dbType())
 
-	console := &record.Client{ClientIdentifier: "admin-console-client"}
-	require.NoError(t, h.DB.CreateClient(ctx, nil, console))
-	other := &record.Client{ClientIdentifier: "portal-000072"}
-	require.NoError(t, h.DB.CreateClient(ctx, nil, other))
+	consoleID := seedClient(t, h, "admin-console-client")
+	otherID := seedClient(t, h, "portal-000072")
+
+	seedRedirectURI := func(clientID int64, uri string) {
+		_, err := h.SQL.ExecContext(ctx,
+			"INSERT INTO redirect_uris (uri, client_id) VALUES ("+seedBinds(2)+")", uri, clientID)
+		require.NoErrorf(t, err, "seed redirect URI %q on %s", uri, dbType())
+	}
 
 	consoleRows := []string{
 		"https://admin.example.com",
@@ -67,18 +64,17 @@ func TestMigration000072_AdminConsoleSignOutRedirectURI(t *testing.T) {
 		"https://padded.example.com/auth/callback ",
 	}
 	for _, uri := range consoleRows {
-		require.NoError(t, h.DB.CreateRedirectURI(ctx, nil, &record.RedirectURI{ClientID: console.ID, URI: uri}))
+		seedRedirectURI(consoleID, uri)
 	}
 	for _, uri := range []string{"https://admin.example.com", "https://admin.example.com/auth/callback"} {
-		require.NoError(t, h.DB.CreateRedirectURI(ctx, nil, &record.RedirectURI{ClientID: other.ID, URI: uri}))
+		seedRedirectURI(otherID, uri)
 	}
 
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeAdminConsoleSignOutRedirectURI000072), "roll back to 000071 on %s", dbType())
-	unmoved := map[int64][]string{console.ID: consoleRows, other.ID: {"https://admin.example.com", "https://admin.example.com/auth/callback"}}
-	assertAdminConsoleRows000072(t, h, console.ID, other.ID, unmoved, map[int64][]string{}, "at 000071")
+	unmoved := map[int64][]string{consoleID: consoleRows, otherID: {"https://admin.example.com", "https://admin.example.com/auth/callback"}}
+	assertAdminConsoleRows000072(t, h, consoleID, otherID, unmoved, map[int64][]string{}, "at 000071")
 
 	moved := map[int64][]string{
-		console.ID: {
+		consoleID: {
 			"https://admin.example.com/auth/callback",
 			"https://old-admin.example.com/auth/callback",
 			"https://admin.example.com/landing",
@@ -87,18 +83,18 @@ func TestMigration000072_AdminConsoleSignOutRedirectURI(t *testing.T) {
 			"https://padded.example.com",
 			"https://padded.example.com/auth/callback ",
 		},
-		other.ID: {"https://admin.example.com", "https://admin.example.com/auth/callback"},
+		otherID: {"https://admin.example.com", "https://admin.example.com/auth/callback"},
 	}
-	signOut := map[int64][]string{console.ID: {"https://admin.example.com", "https://old-admin.example.com"}}
+	signOut := map[int64][]string{consoleID: {"https://admin.example.com", "https://old-admin.example.com"}}
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, adminConsoleSignOutRedirectURI000072), "apply 000072 on %s", dbType())
-	assertAdminConsoleRows000072(t, h, console.ID, other.ID, moved, signOut, "after apply")
+	assertAdminConsoleRows000072(t, h, consoleID, otherID, moved, signOut, "after apply")
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeAdminConsoleSignOutRedirectURI000072), "roll back to 000071 on %s", dbType())
-	assertAdminConsoleRows000072(t, h, console.ID, other.ID, unmoved, map[int64][]string{}, "after the down migration")
+	assertAdminConsoleRows000072(t, h, consoleID, otherID, unmoved, map[int64][]string{}, "after the down migration")
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, adminConsoleSignOutRedirectURI000072), "re-apply 000072 on %s", dbType())
-	assertAdminConsoleRows000072(t, h, console.ID, other.ID, moved, signOut, "after a down/up round trip")
+	assertAdminConsoleRows000072(t, h, consoleID, otherID, moved, signOut, "after a down/up round trip")
 }
 
 // assertAdminConsoleRows000072 holds both clients' redirect URIs and sign-out redirect URIs to the

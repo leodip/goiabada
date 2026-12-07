@@ -19,7 +19,8 @@ import (
 //     column pinned case-sensitive and the Markdown unbounded;
 //   - the versions' columns, all NOT NULL, one version of each number per document, and a foreign
 //     key to the document with no cascade, so a document with a version cannot be deleted;
-//   - nothing else in the schema changes, and the down migration drops both tables.
+//   - nothing else in the schema changes. That the down migration drops both tables and 000075
+//     applies again is held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -36,20 +37,13 @@ func TestMigration000075_LegalDocuments(t *testing.T) {
 	assert.NotContains(t, before, "legal_document_versions")
 
 	require.NoError(t, h.Migrator.Migrate(ctx, 75), "apply 000075")
-	assertLegalDocumentsShape(t, h, "after apply")
-	assertLegalDocumentsBehaviour(t, h, "after apply")
+	assertLegalDocumentsShape(t, h)
+	assertLegalDocumentsBehaviour(t, h)
 	assert.ElementsMatch(t, append(append([]string{}, before...), "legal_documents", "legal_document_versions"),
 		listTables(t, h), "000075 must add the two tables and no other")
-
-	require.NoError(t, h.Migrator.Migrate(ctx, 74), "roll back to 74")
-	assert.Equal(t, before, listTables(t, h), "the down migration must drop both tables and nothing else")
-
-	require.NoError(t, h.Migrator.Migrate(ctx, 75), "apply 000075 again")
-	assertLegalDocumentsShape(t, h, "after down then up")
-	assertLegalDocumentsBehaviour(t, h, "after down then up")
 }
 
-func assertLegalDocumentsShape(t *testing.T, h *isolatedDB, when string) {
+func assertLegalDocumentsShape(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	engine := dbType()
 	idType := map[data.Dialect]string{
@@ -81,18 +75,18 @@ func assertLegalDocumentsShape(t *testing.T, h *isolatedDB, when string) {
 	}
 	check := func(shape tableShape, table string, columns map[string]want) {
 		t.Helper()
-		assert.Lenf(t, shape.Columns, len(columns), "%s has exactly its columns %s", table, when)
+		assert.Lenf(t, shape.Columns, len(columns), "%s has exactly its columns", table)
 		for name, w := range columns {
 			c := shape.column(t, name)
-			assert.Equalf(t, w.typ, c.Type, "%s.%s's type %s", table, name, when)
+			assert.Equalf(t, w.typ, c.Type, "%s.%s's type", table, name)
 			if name != "id" || engine != data.SQLite {
-				assert.Equalf(t, w.nullable, c.Nullable, "%s.%s's nullability %s", table, name, when)
+				assert.Equalf(t, w.nullable, c.Nullable, "%s.%s's nullability", table, name)
 			}
 			if w.text {
-				assert.Equalf(t, collation, c.Collation, "%s.%s compares case-sensitively %s", table, name, when)
+				assert.Equalf(t, collation, c.Collation, "%s.%s compares case-sensitively", table, name)
 			}
 		}
-		assert.Truef(t, shape.column(t, "id").Generated, "%s.id is generated %s", table, when)
+		assert.Truef(t, shape.column(t, "id").Generated, "%s.id is generated", table)
 	}
 
 	documents := dumpTable(t, h, "legal_documents")
@@ -107,9 +101,9 @@ func assertLegalDocumentsShape(t *testing.T, h *isolatedDB, when string) {
 		"retired_at":     {typ: timeType, nullable: true},
 	})
 	shortName := documents.index("idx_legal_documents_short_name")
-	assert.Truef(t, shortName.Exists && shortName.Unique, "short_name is unique %s: %v", when, documents.Indexes)
-	assert.Equalf(t, []string{"short_name"}, shortName.Columns, "on short_name alone %s", when)
-	assert.Emptyf(t, documents.ForeignKeys, "a document references nothing yet %s", when)
+	assert.Truef(t, shortName.Exists && shortName.Unique, "short_name is unique: %v", documents.Indexes)
+	assert.Equal(t, []string{"short_name"}, shortName.Columns, "on short_name alone")
+	assert.Empty(t, documents.ForeignKeys, "a document references nothing yet")
 
 	versions := dumpTable(t, h, "legal_document_versions")
 	check(versions, "legal_document_versions", map[string]want{
@@ -121,24 +115,24 @@ func assertLegalDocumentsShape(t *testing.T, h *isolatedDB, when string) {
 		"markdown":          {typ: unboundedType, text: true},
 	})
 	number := versions.index("idx_legal_document_versions_document_version")
-	assert.Truef(t, number.Exists && number.Unique, "one version of each number per document %s: %v", when, versions.Indexes)
-	assert.Equalf(t, []string{"legal_document_id", "version_number"}, number.Columns, "keyed document first %s", when)
+	assert.Truef(t, number.Exists && number.Unique, "one version of each number per document: %v", versions.Indexes)
+	assert.Equal(t, []string{"legal_document_id", "version_number"}, number.Columns, "keyed document first")
 	for _, index := range versions.Indexes {
 		if index.Origin == schemadump.OriginPrimaryKey || index.Name == number.Name {
 			continue
 		}
-		assert.Failf(t, "an index the migration did not ask for", "%v %s: the unique index serves the foreign key, MySQL's included", index, when)
+		assert.Failf(t, "an index the migration did not ask for", "%v: the unique index serves the foreign key, MySQL's included", index)
 	}
 	fk := versions.foreignKey(t, "legal_document_id")
-	assert.Equalf(t, "legal_documents", fk.RefTable, "a version references its document %s", when)
-	assert.Equalf(t, "id", fk.RefColumn, "by id %s", when)
-	assert.Equalf(t, "NO ACTION", fk.OnDelete, "deleting a published document is refused, never cascaded %s", when)
-	assert.Lenf(t, versions.ForeignKeys, 1, "the one foreign key %s", when)
+	assert.Equal(t, "legal_documents", fk.RefTable, "a version references its document")
+	assert.Equal(t, "id", fk.RefColumn, "by id")
+	assert.Equal(t, "NO ACTION", fk.OnDelete, "deleting a published document is refused, never cascaded")
+	assert.Len(t, versions.ForeignKeys, 1, "the one foreign key")
 }
 
 // assertLegalDocumentsBehaviour holds the tables to what they do, in plain SQL with literals because
 // the four dialects disagree on placeholder syntax and every value is test-controlled.
-func assertLegalDocumentsBehaviour(t *testing.T, h *isolatedDB, when string) {
+func assertLegalDocumentsBehaviour(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	ctx := context.Background()
 	exec := func(query string, args ...any) error {
@@ -152,24 +146,24 @@ func assertLegalDocumentsBehaviour(t *testing.T, h *isolatedDB, when string) {
 	}
 	now := "'2026-10-31 12:00:00'"
 
-	require.NoErrorf(t, exec("INSERT INTO legal_documents (short_name, kind) VALUES ('privacy', 'for_information')"),
-		"a document needs only its short name and kind %s", when)
-	require.Errorf(t, exec("INSERT INTO legal_documents (short_name, kind) VALUES ('privacy', 'must_accept')"),
-		"a second document with the same short name is refused %s", when)
-	require.NoErrorf(t, exec("INSERT INTO legal_documents (short_name, kind) VALUES ('Privacy', 'must_accept')"),
-		"another case is another short name %s", when)
+	require.NoError(t, exec("INSERT INTO legal_documents (short_name, kind) VALUES ('privacy', 'for_information')"),
+		"a document needs only its short name and kind")
+	require.Error(t, exec("INSERT INTO legal_documents (short_name, kind) VALUES ('privacy', 'must_accept')"),
+		"a second document with the same short name is refused")
+	require.NoError(t, exec("INSERT INTO legal_documents (short_name, kind) VALUES ('Privacy', 'must_accept')"),
+		"another case is another short name")
 	id := scalar("SELECT id FROM legal_documents WHERE short_name = 'privacy'")
 
 	version := "INSERT INTO legal_document_versions (published_at, legal_document_id, version_number, title, markdown) VALUES (%s, %d, %d, 'Privacy', 'Text')"
-	require.NoErrorf(t, exec(version, now, id, 1), "version 1 %s", when)
-	require.NoErrorf(t, exec(version, now, id, 2), "version 2 %s", when)
-	require.Errorf(t, exec(version, now, id, 2), "a second version 2 of one document is refused %s", when)
-	require.Errorf(t, exec(version, now, id+1_000_000, 1), "a version naming no document is refused %s", when)
+	require.NoError(t, exec(version, now, id, 1), "version 1")
+	require.NoError(t, exec(version, now, id, 2), "version 2")
+	require.Error(t, exec(version, now, id, 2), "a second version 2 of one document is refused")
+	require.Error(t, exec(version, now, id+1_000_000, 1), "a version naming no document is refused")
 
-	require.Errorf(t, exec("DELETE FROM legal_documents WHERE id = %d", id),
-		"a document with a published version cannot be deleted %s", when)
-	assert.Equalf(t, int64(2), scalar("SELECT COUNT(*) FROM legal_document_versions WHERE legal_document_id = %d", id),
-		"its versions stay %s", when)
+	require.Error(t, exec("DELETE FROM legal_documents WHERE id = %d", id),
+		"a document with a published version cannot be deleted")
+	assert.Equal(t, int64(2), scalar("SELECT COUNT(*) FROM legal_document_versions WHERE legal_document_id = %d", id),
+		"its versions stay")
 
 	require.NoError(t, exec("DELETE FROM legal_document_versions"))
 	require.NoError(t, exec("DELETE FROM legal_documents"))

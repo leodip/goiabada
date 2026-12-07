@@ -60,8 +60,9 @@ func TestEmailTemplate_ASavedEditReadsBack(t *testing.T) {
 		ButtonLabel:   templateText("Redefinir"),
 		Body:          templateText("Olá {{name}},\n\n{{button}}"),
 	}
-	before := time.Now().UTC().Add(-time.Second)
+	before := time.Now().UTC()
 	saveEmailTemplate(t, edit)
+	after := time.Now().UTC()
 	require.NotZero(t, edit.ID, "the save answers the row's id")
 
 	got, err := database.GetEmailTemplate(ctx, nil, email, "pt-BR")
@@ -75,8 +76,14 @@ func TestEmailTemplate_ASavedEditReadsBack(t *testing.T) {
 	assert.Equal(t, templateText("Olá {{name}},\n\n{{button}}"), got.Body)
 	require.True(t, got.CreatedAt.Valid, "created_at is stamped")
 	require.True(t, got.UpdatedAt.Valid, "updated_at is stamped")
-	assert.True(t, got.CreatedAt.Time.After(before), "created_at is the save's time: %v", got.CreatedAt.Time)
-	assert.True(t, got.UpdatedAt.Time.After(before), "updated_at is the save's time: %v", got.UpdatedAt.Time)
+	assert.Falsef(t, got.CreatedAt.Time.Before(before.Add(-time.Minute)),
+		"created_at must not precede the save by more than a minute: %v vs %v", got.CreatedAt.Time, before)
+	assert.Falsef(t, got.CreatedAt.Time.After(after.Add(time.Minute)),
+		"created_at must not follow the save by more than a minute: %v vs %v", got.CreatedAt.Time, after)
+	assert.Falsef(t, got.UpdatedAt.Time.Before(before.Add(-time.Minute)),
+		"updated_at must not precede the save by more than a minute: %v vs %v", got.UpdatedAt.Time, before)
+	assert.Falsef(t, got.UpdatedAt.Time.After(after.Add(time.Minute)),
+		"updated_at must not follow the save by more than a minute: %v vs %v", got.UpdatedAt.Time, after)
 
 	rows := storedEmailTemplates(t, email)
 	require.Len(t, rows, 1, "the list holds the edit")

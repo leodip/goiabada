@@ -218,7 +218,6 @@ func TestSchemadumpTables_RefusesAnAlreadyCancelledContext(t *testing.T) {
 	t.Parallel()
 
 	h := newIsolatedDB(t)
-	require.NoError(t, h.Migrator.Up(context.Background()), "migrate to head")
 
 	names, err := schemadump.Tables(cancelled(), h.SQL, dbType())
 

@@ -20,8 +20,9 @@ import (
 //     users.email column (TEXT on SQLite, 254 characters on the other three, case-sensitive), and
 //     carries no index and no unique constraint (two accounts may have the same address pending);
 //   - a users row that predates it reads NULL in pending_email and keeps its email unchanged;
-//   - the down migration drops pending_email and nothing else (decision 13), and re-applying is
-//     clean.
+//   - rolling back 000100 leaves the existing email untouched (decision 13), and re-applying 000100
+//     leaves the populated pending_email cleared back to NULL. That the down drops pending_email
+//     and 000100 applies again is held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -40,7 +41,7 @@ func TestMigration000100_UsersPendingEmail(t *testing.T) {
 	userID := seedUser(t, h, userSeed{Enabled: true, Email: existingEmail})
 
 	require.NoError(t, h.Migrator.Migrate(ctx, 100), "apply 000100")
-	assertPendingEmailShape000100(t, h, "after apply")
+	assertPendingEmailShape000100(t, h)
 	assert.ElementsMatch(t, append(append([]string{}, before...), "pending_email"), usersColumns000100(t, h),
 		"000100 must add the one column and no other")
 	assertPendingEmailNullAndEmailIntact000100(t, h, userID, existingEmail, "after apply")
@@ -56,14 +57,11 @@ func TestMigration000100_UsersPendingEmail(t *testing.T) {
 	}
 
 	require.NoError(t, h.Migrator.Migrate(ctx, 99), "roll back 000100")
-	assert.Equal(t, before, usersColumns000100(t, h), "the down migration must drop pending_email and nothing else")
-
 	var emailAfterDown string
 	require.NoError(t, h.SQL.QueryRowContext(ctx, fmt.Sprintf("SELECT email FROM users WHERE id = %d", userID)).Scan(&emailAfterDown))
 	assert.Equal(t, existingEmail, emailAfterDown, "rolling back 000100 must leave existing email untouched")
 
 	require.NoError(t, h.Migrator.Migrate(ctx, 100), "re-apply 000100")
-	assertPendingEmailShape000100(t, h, "after down then up")
 	assertPendingEmailNullAndEmailIntact000100(t, h, userID, existingEmail, "after down then up")
 }
 
@@ -87,7 +85,7 @@ func assertPendingEmailNullAndEmailIntact000100(t *testing.T, h *isolatedDB, use
 	assert.Falsef(t, pending.Valid, "a users row that predates pending_email must read NULL %s", when)
 }
 
-func assertPendingEmailShape000100(t *testing.T, h *isolatedDB, when string) {
+func assertPendingEmailShape000100(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	columnType := map[data.Dialect]string{
 		data.MySQL: "varchar(254)", data.Postgres: "character varying(254)", data.MSSQL: "nvarchar(254)", data.SQLite: "TEXT",
@@ -102,16 +100,16 @@ func assertPendingEmailShape000100(t *testing.T, h *isolatedDB, when string) {
 	emailCol := table.column(t, "email")
 	c := table.column(t, "pending_email")
 
-	assert.Equalf(t, columnType[engine], c.Type, "pending_email matches the engine's email type %s", when)
-	assert.Equalf(t, emailCol.Type, c.Type, "pending_email matches users.email type %s", when)
-	assert.Equalf(t, collation[engine], c.Collation, "pending_email compares case-sensitively %s", when)
-	assert.Equalf(t, emailCol.Collation, c.Collation, "pending_email matches users.email collation %s", when)
-	assert.Truef(t, c.Nullable, "pending_email is nullable %s", when)
-	assert.Falsef(t, c.HasDefault, "pending_email has no default %s", when)
+	assert.Equal(t, columnType[engine], c.Type, "pending_email matches the engine's email type")
+	assert.Equal(t, emailCol.Type, c.Type, "pending_email matches users.email type")
+	assert.Equal(t, collation[engine], c.Collation, "pending_email compares case-sensitively")
+	assert.Equal(t, emailCol.Collation, c.Collation, "pending_email matches users.email collation")
+	assert.True(t, c.Nullable, "pending_email is nullable")
+	assert.False(t, c.HasDefault, "pending_email has no default")
 
 	for _, idx := range table.Indexes {
 		for _, col := range idx.Columns {
-			assert.NotEqualf(t, "pending_email", col, "pending_email must carry no index %s (found %s)", when, idx.Name)
+			assert.NotEqualf(t, "pending_email", col, "pending_email must carry no index (found %s)", idx.Name)
 		}
 	}
 }

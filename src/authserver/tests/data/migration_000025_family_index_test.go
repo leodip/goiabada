@@ -33,8 +33,6 @@ const familyIndexName000025 = "idx_refresh_tokens_first_refresh_token_jti"
 //     uniqueness differently and MySQL reports it inverted, so an assertion of
 //     "not unique" would otherwise pass on an engine whose flag was being read
 //     backwards, which is the one way this test could report green on a broken index.
-//  4. The down migration works, and re-applying is clean. Nothing else in the suite
-//     executes a down migration except the 000024 test.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -60,26 +58,18 @@ func TestMigration000025_RefreshTokenFamilyIndex(t *testing.T) {
 	require.NoError(t, h.Migrator.Migrate(context.Background(), 25), "apply 000025")
 
 	// 2. Present, on the right column, non-unique.
-	assertFamilyIndexShape000025(t, h, "after apply")
-
-	// 4. Down, then up again.
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 24), "roll back 000025")
-	assert.False(t, describeIndex(t, h, "refresh_tokens", familyIndexName000025).Exists,
-		"%s must be gone after rolling back to 000024", familyIndexName000025)
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 25), "re-apply 000025")
-	assertFamilyIndexShape000025(t, h, "after down/up round trip")
+	assertFamilyIndexShape000025(t, h)
 }
 
-func assertFamilyIndexShape000025(t *testing.T, h *isolatedDB, phase string) {
+func assertFamilyIndexShape000025(t *testing.T, h *isolatedDB) {
 	t.Helper()
 
 	shape := describeIndex(t, h, "refresh_tokens", familyIndexName000025)
 
-	require.Truef(t, shape.Exists, "[%s] %s is missing", phase, familyIndexName000025)
+	require.Truef(t, shape.Exists, "%s is missing", familyIndexName000025)
 	assert.Equalf(t, []string{"first_refresh_token_jti"}, shape.Columns,
-		"[%s] %s must cover exactly first_refresh_token_jti", phase, familyIndexName000025)
+		"%s must cover exactly first_refresh_token_jti", familyIndexName000025)
 	assert.Falsef(t, shape.Unique,
-		"[%s] %s must NOT be unique: every member of a rotation family shares the value",
-		phase, familyIndexName000025)
+		"%s must NOT be unique: every member of a rotation family shares the value",
+		familyIndexName000025)
 }

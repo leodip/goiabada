@@ -29,9 +29,10 @@ const (
 //     account, as a new one is seeded to.
 //  3. A settings save the previous release makes during a rolling upgrade, naming no
 //     account_deletion_enabled, leaves it as stored.
-//  4. At head both values round-trip through the data layer.
-//  5. The down migration drops the column and keeps the row, and 000083 applies again after it
-//     with the setting on. On SQL Server that is the named default constraint working.
+//  4. Rolling back 000083 before walking to head keeps the settings row, and the value dropped
+//     with the column reads on once 000083 applies again on the way to head. That the down
+//     restores the catalog shape is held by TestMigrationChain_EveryDownRestoresTheCatalog.
+//  5. At head both values round-trip through the data layer.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -42,75 +43,65 @@ func TestMigration000083_SettingsAccountDeletion(t *testing.T) {
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	// Seeded through the data layer at head, then carried down to 000082, as 000081's test does.
-	// The value written is off, not the default, so reading on after the re-apply shows the
-	// migration put it there.
-	migrateToHead000063(t, h)
-	settings := settings000063(20)
-	settings.AccountDeletionEnabled = false
-	require.NoError(t, h.DB.CreateSettings(ctx, nil, settings))
-
-	// 1.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeSettingsAccountDeletion000083), "roll back to 000082 on %s", dbType())
-	assertColumnAbsent000083(t, h, "at 000082")
+	// 1. Migrate straight to 000082 and seed via SQL rather than walking to head and rolling back
+	// (#510): the roll back for property 4 then steps 000083 -> 000082 before walking to head.
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeSettingsAccountDeletion000083), "migrate to 000082 on %s", dbType())
+	assertColumnAbsent000083(t, h)
+	settingsID := seedSettings(t, h)
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, settingsAccountDeletion000083), "apply 000083 on %s", dbType())
-	assertColumn000083(t, h, "after apply")
+	assertColumn000083(t, h)
 
 	// 2.
-	assert.Truef(t, accountDeletionOf000083(t, h, settings.ID),
+	assert.Truef(t, accountDeletionOf000083(t, h, settingsID),
 		"2. an existing installation lets users delete their own account on %s", dbType())
 
 	// 3.
 	_, err := h.SQL.Exec("UPDATE settings SET account_deletion_enabled = " + boolLiteral000083(false) +
-		" WHERE id = " + fmt.Sprint(settings.ID))
+		" WHERE id = " + fmt.Sprint(settingsID))
 	require.NoErrorf(t, err, "turn account deletion off on %s", dbType())
-	_, err = h.SQL.Exec("UPDATE settings SET app_name = 'Previous release' WHERE id = " + fmt.Sprint(settings.ID))
+	_, err = h.SQL.Exec("UPDATE settings SET app_name = 'Previous release' WHERE id = " + fmt.Sprint(settingsID))
 	require.NoErrorf(t, err, "save the settings as the previous release does on %s", dbType())
-	assert.Falsef(t, accountDeletionOf000083(t, h, settings.ID),
+	assert.Falsef(t, accountDeletionOf000083(t, h, settingsID),
 		"3. a save naming no account_deletion_enabled leaves it as stored on %s", dbType())
 
-	// 4.
+	// 4. Roll back 000083 -> 000082 before walking to head: the down keeps the settings row, and
+	// the dropped value returns as on when Up re-applies 000083.
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeSettingsAccountDeletion000083), "roll back 000083 on %s", dbType())
+	assert.Equalf(t, 1, count000062(t, h, "settings"), "4. the down keeps the settings row on %s", dbType())
+
+	// 5. Walk to head once: re-applies 000083 and lets the ORM round-trip both values.
 	migrateToHead000063(t, h)
-	stored, err := h.DB.GetSettingsByID(ctx, nil, settings.ID)
+	assert.Truef(t, accountDeletionOf000083(t, h, settingsID),
+		"4. the value dropped with the column reads on once it is back on %s", dbType())
+
+	stored, err := h.DB.GetSettingsByID(ctx, nil, settingsID)
 	require.NoError(t, err)
 	require.NotNil(t, stored)
 	for _, enabled := range []bool{true, false, true} {
 		stored.AccountDeletionEnabled = enabled
 		require.NoError(t, h.DB.UpdateSettings(ctx, nil, stored))
-		read, err := h.DB.GetSettingsByID(ctx, nil, settings.ID)
+		read, err := h.DB.GetSettingsByID(ctx, nil, settingsID)
 		require.NoError(t, err)
 		require.NotNil(t, read)
-		assert.Equalf(t, enabled, read.AccountDeletionEnabled, "4. %v round-trips on %s", enabled, dbType())
+		assert.Equalf(t, enabled, read.AccountDeletionEnabled, "5. %v round-trips on %s", enabled, dbType())
 	}
-
-	// 5.
-	stored.AccountDeletionEnabled = false
-	require.NoError(t, h.DB.UpdateSettings(ctx, nil, stored))
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeSettingsAccountDeletion000083), "roll back 000083 on %s", dbType())
-	assertColumnAbsent000083(t, h, "after rolling back")
-	assert.Equalf(t, 1, count000062(t, h, "settings"), "5. the down keeps the settings row on %s", dbType())
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, settingsAccountDeletion000083), "re-apply 000083 on %s", dbType())
-	assertColumn000083(t, h, "after down/up round trip")
-	assert.Truef(t, accountDeletionOf000083(t, h, settings.ID),
-		"5. the value dropped with the column reads on once it is back on %s", dbType())
 }
 
 // assertColumn000083 holds the declared shape of the column. The type is compared per dialect
 // because the four files deliberately differ.
-func assertColumn000083(t *testing.T, h *isolatedDB, phase string) {
+func assertColumn000083(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	column := dumpTable(t, h, "settings").column(t, "account_deletion_enabled")
-	assert.Falsef(t, column.Nullable, "[%s] settings.account_deletion_enabled must be NOT NULL on %s", phase, dbType())
-	assert.Truef(t, column.HasDefault, "[%s] settings.account_deletion_enabled must carry a default on %s", phase, dbType())
-	assert.Equalf(t, accountDeletionType000083(), column.Type, "[%s] settings.account_deletion_enabled's type on %s", phase, dbType())
+	assert.Falsef(t, column.Nullable, "settings.account_deletion_enabled must be NOT NULL on %s", dbType())
+	assert.Truef(t, column.HasDefault, "settings.account_deletion_enabled must carry a default on %s", dbType())
+	assert.Equalf(t, accountDeletionType000083(), column.Type, "settings.account_deletion_enabled's type on %s", dbType())
 }
 
-func assertColumnAbsent000083(t *testing.T, h *isolatedDB, phase string) {
+func assertColumnAbsent000083(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	_, exists := columnNames000046(dumpTable(t, h, "settings"))["account_deletion_enabled"]
-	assert.Falsef(t, exists, "[%s] settings.account_deletion_enabled must not exist on %s", phase, dbType())
+	assert.Falsef(t, exists, "settings.account_deletion_enabled must not exist at 000082 on %s", dbType())
 }
 
 // accountDeletionType000083 is the type each engine's 000083 file declares, written out rather than

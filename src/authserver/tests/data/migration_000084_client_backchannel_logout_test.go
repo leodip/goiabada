@@ -37,8 +37,9 @@ var columns000084 = []string{"backchannel_logout_uri", "backchannel_logout_sessi
 //  2. A client written without them reads back neither, and one written with them reads them back
 //     byte for byte through CreateClient and GetClientByID, at 2048 bytes. SetClientBackchannelLogout
 //     changes both on the one client, and the whole-row UpdateClient writes neither.
-//  3. The down migration restores clients to exactly the shape 000083 built, and 000084 applies
-//     again after it.
+//
+// That the down migration restores clients to the shape 000083 built and 000084 applies again is
+// held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -59,7 +60,7 @@ func TestMigration000084_ClientBackchannelLogout(t *testing.T) {
 	}
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, clientBackchannelLogout000084), "apply 000084 on %s", dbType())
-	assertClientBackchannelLogoutShape000084(t, h, before, "after apply")
+	assertClientBackchannelLogoutShape000084(t, h, before)
 
 	// The round trips write through the ORM, which writes every column the record carries, so they
 	// run at head.
@@ -114,51 +115,44 @@ func TestMigration000084_ClientBackchannelLogout(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "https://other.example.com/bcl", other.BackchannelLogoutURI)
 	assert.True(t, other.BackchannelLogoutSessionRequired)
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeClientBackchannelLogout000084), "roll back to 000083 on %s", dbType())
-	assert.Equalf(t, before, dumpTable(t, h, "clients"),
-		"000084's down must restore clients to the shape 000083 built on %s", dbType())
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, clientBackchannelLogout000084), "re-apply 000084 on %s", dbType())
-	assertClientBackchannelLogoutShape000084(t, h, before, "after a down/up round trip")
 }
 
 // assertClientBackchannelLogoutShape000084 holds clients to the shape 000083 built plus the two
 // columns: the URI to post_logout_redirect_uris.uri's type and collation, defaulting to ” as
 // website_url does, and the flag to remember_consent's type and default (false) on the same engine,
 // each default named on SQL Server.
-func assertClientBackchannelLogoutShape000084(t *testing.T, h *isolatedDB, before tableShape, phase string) {
+func assertClientBackchannelLogoutShape000084(t *testing.T, h *isolatedDB, before tableShape) {
 	t.Helper()
 	after := schemadump.TableShape(dumpTable(t, h, "clients"))
 
 	uriSibling, ok := schemadump.TableShape(dumpTable(t, h, "post_logout_redirect_uris")).Column("uri")
-	require.Truef(t, ok, "[%s] post_logout_redirect_uris.uri must exist on %s", phase, dbType())
+	require.Truef(t, ok, "post_logout_redirect_uris.uri must exist on %s", dbType())
 	emptyDefault, ok := after.Column("website_url")
-	require.Truef(t, ok, "[%s] clients.website_url must exist on %s", phase, dbType())
+	require.Truef(t, ok, "clients.website_url must exist on %s", dbType())
 	flagSibling, ok := after.Column("remember_consent")
-	require.Truef(t, ok, "[%s] clients.remember_consent must exist on %s", phase, dbType())
+	require.Truef(t, ok, "clients.remember_consent must exist on %s", dbType())
 
 	uri, ok := after.Column("backchannel_logout_uri")
-	require.Truef(t, ok, "[%s] clients.backchannel_logout_uri must exist on %s", phase, dbType())
-	assert.Falsef(t, uri.Nullable, "[%s] backchannel_logout_uri must be NOT NULL on %s", phase, dbType())
-	assert.Equalf(t, uriSibling.Type, uri.Type, "[%s] backchannel_logout_uri type on %s", phase, dbType())
-	assert.Equalf(t, uriSibling.Collation, uri.Collation, "[%s] backchannel_logout_uri collation on %s", phase, dbType())
-	assert.Truef(t, uri.HasDefault, "[%s] backchannel_logout_uri must carry a default on %s", phase, dbType())
-	assert.Equalf(t, emptyDefault.Default, uri.Default, "[%s] backchannel_logout_uri must default to '' on %s", phase, dbType())
+	require.Truef(t, ok, "clients.backchannel_logout_uri must exist on %s", dbType())
+	assert.Falsef(t, uri.Nullable, "backchannel_logout_uri must be NOT NULL on %s", dbType())
+	assert.Equalf(t, uriSibling.Type, uri.Type, "backchannel_logout_uri type on %s", dbType())
+	assert.Equalf(t, uriSibling.Collation, uri.Collation, "backchannel_logout_uri collation on %s", dbType())
+	assert.Truef(t, uri.HasDefault, "backchannel_logout_uri must carry a default on %s", dbType())
+	assert.Equalf(t, emptyDefault.Default, uri.Default, "backchannel_logout_uri must default to '' on %s", dbType())
 
 	flag, ok := after.Column("backchannel_logout_session_required")
-	require.Truef(t, ok, "[%s] clients.backchannel_logout_session_required must exist on %s", phase, dbType())
-	assert.Falsef(t, flag.Nullable, "[%s] backchannel_logout_session_required must be NOT NULL on %s", phase, dbType())
-	assert.Equalf(t, flagSibling.Type, flag.Type, "[%s] backchannel_logout_session_required type on %s", phase, dbType())
-	assert.Truef(t, flag.HasDefault, "[%s] backchannel_logout_session_required must carry a default on %s", phase, dbType())
-	assert.Equalf(t, flagSibling.Default, flag.Default, "[%s] backchannel_logout_session_required must default to false on %s", phase, dbType())
-	assert.Equalf(t, flagSibling.Collation, flag.Collation, "[%s] backchannel_logout_session_required collation on %s", phase, dbType())
+	require.Truef(t, ok, "clients.backchannel_logout_session_required must exist on %s", dbType())
+	assert.Falsef(t, flag.Nullable, "backchannel_logout_session_required must be NOT NULL on %s", dbType())
+	assert.Equalf(t, flagSibling.Type, flag.Type, "backchannel_logout_session_required type on %s", dbType())
+	assert.Truef(t, flag.HasDefault, "backchannel_logout_session_required must carry a default on %s", dbType())
+	assert.Equalf(t, flagSibling.Default, flag.Default, "backchannel_logout_session_required must default to false on %s", dbType())
+	assert.Equalf(t, flagSibling.Collation, flag.Collation, "backchannel_logout_session_required collation on %s", dbType())
 
 	if dbType() == data.MSSQL {
 		for _, column := range columns000084 {
 			added, _ := after.Column(column)
 			assert.Equalf(t, "df_clients_"+column, added.DefaultName,
-				"[%s] clients.%s's default constraint is named, so the down can drop it", phase, column)
+				"clients.%s's default constraint is named, so the down can drop it", column)
 		}
 	}
 
@@ -166,5 +160,5 @@ func assertClientBackchannelLogoutShape000084(t *testing.T, h *isolatedDB, befor
 	withoutAdded.Columns = slices.DeleteFunc(slices.Clone(after.Columns),
 		func(c schemadump.ColumnShape) bool { return slices.Contains(columns000084, c.Name) })
 	assert.Equalf(t, schemadump.TableShape(before), withoutAdded,
-		"[%s] 000084 must add the two columns and touch nothing else of clients on %s", phase, dbType())
+		"000084 must add the two columns and touch nothing else of clients on %s", dbType())
 }

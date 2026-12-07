@@ -367,7 +367,8 @@ func TestRefreshRotation_AContainmentBetweenTheClaimAndTheInsertLeavesAChildThat
 // A client made public while a rotation holds its claim. The flip's sweep read the client's tokens
 // before the child existed, so the child is live after the flip commits on every engine: it is the
 // family's record, written by the flip in its own transaction for every family the client holds a
-// token of, that refuses it (#259).
+// token of, that refuses it (#259). Stays serial (uses the shared database) and takes up to 5 s on
+// SQL Server when the forced cycle waits for SQL Server's 5-second deadlock monitor interval.
 func TestRefreshRotation_AClientMadePublicBetweenTheClaimAndTheInsertLeavesAChildThatCannotBeRedeemed(t *testing.T) {
 	skipWhereTransactionsCannotOverlap(t)
 
@@ -411,7 +412,9 @@ func TestRefreshRotation_AClientMadePublicBetweenTheClaimAndTheInsertLeavesAChil
 // offline grant of that session holds its claim. Either sweep read the family before the child
 // existed, so the child can be left live after both commit; recording every family it read refuses
 // both the refresh token and the access token the rotation minted at once (#676 decision 1, #949
-// decision 1), and an offline grant is the shape whose token has no session to end it.
+// decision 1), and an offline grant is the shape whose token has no session to end it. Stays
+// serial (uses the shared database) and takes up to 5 s on SQL Server when the forced cycle waits
+// for SQL Server's 5-second deadlock monitor interval.
 func TestRefreshRotation_ASessionRevocationBetweenTheClaimAndTheInsertEndsTheNewAccessToken(t *testing.T) {
 	skipWhereTransactionsCannotOverlap(t)
 

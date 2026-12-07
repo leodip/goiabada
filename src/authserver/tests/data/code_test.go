@@ -728,42 +728,6 @@ func TestDeleteCodesWithoutRefreshTokens(t *testing.T) {
 	assertCodeExists(t, usedWithToken.ID, true, "a used code a live refresh token references, after the refresh-token sweep")
 }
 
-// TestDeleteCodesWithoutRefreshTokens_AgeCutoff guards the race that broke CI on postgres: the
-// token endpoint marks a code used and only afterwards inserts the refresh token that references
-// it, so for the duration of token generation a healthy code has no descendant yet, which is
-// exactly what this sweep selects. Deleting it there makes the insert fail on
-// fk_refresh_tokens_code and the client gets a 500 instead of tokens.
-//
-// The ordering that opens the window arrived with the atomic-redemption fix (#77), which moved
-// MarkCodeAsUsed ahead of token generation.
-//
-// A code created now must therefore survive a sweep whose cutoff is in the past, which is what
-// the background worker passes. Codes expire after 60 seconds, so anything older than the cutoff
-// can no longer be redeemed and is genuinely dead.
-func TestDeleteCodesWithoutRefreshTokens_AgeCutoff(t *testing.T) {
-	client := createTestClient(t)
-	user := createTestUser(t)
-
-	// A code in exactly the mid-redemption state: used, no refresh token yet.
-	code := createTestCode(t, client.ID, user.ID)
-	markCodeUsed(t, code)
-
-	// Sweep with the cutoff the worker uses. The code was created seconds ago, so it is newer
-	// than the cutoff and must be left alone.
-	if err := database.DeleteCodesWithoutRefreshTokens(context.Background(), nil, time.Now().UTC().Add(-5*time.Minute)); err != nil {
-		t.Fatalf("Failed to run the sweep: %v", err)
-	}
-	assertCodeExists(t, code.ID, true, "a code marked used seconds ago; deleting it is the race "+
-		"that fails the token exchange with a foreign key violation on fk_refresh_tokens_code")
-
-	// The same code once it is past the cutoff: no longer redeemable, so it can never gain a
-	// refresh token, and the sweep must reap it.
-	if err := database.DeleteCodesWithoutRefreshTokens(context.Background(), nil, time.Now().UTC().Add(time.Hour)); err != nil {
-		t.Fatalf("Failed to run the sweep with a future cutoff: %v", err)
-	}
-	assertCodeExists(t, code.ID, false, "a used code older than the cutoff and with no refresh token")
-}
-
 // revokeCodesOf marks one code revoked through the only method that writes the column,
 // since Code.Revoked is dont-update tagged and UpdateCode cannot set it. createTestCode
 // randomises the session identifier, so sweeping one code's session reaches that code

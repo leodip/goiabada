@@ -3,7 +3,6 @@ package datatests
 import (
 	"context"
 	"testing"
-	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/fake"
@@ -155,11 +154,17 @@ func TestSetClientPublic_TurnsRememberConsentOffOnTheRealTransition(t *testing.T
 }
 
 // TestSetClientPublic_TurnsRememberConsentOffOverACommittedConcurrentSwitchToConfidential is
-// decision 5's race on a real engine. The client starts public with Remember consent on, and a save
-// arrives to keep it public. While that save is in flight another administrator switches the client
-// to confidential, which turns Remember consent on, and commits. The save then makes the client
-// public again: that is a real transition, so it must leave Remember consent off, never the on the
-// confidential switch wrote.
+// #711 decision 5's and #245's race on a real engine. The client starts public with Remember
+// consent on, and a save arrives to keep it public. While that save is in flight another
+// administrator switches the client to confidential, which turns Remember consent on and sets a
+// secret, and commits. The save then makes the client public again: that is a real transition, so
+// SetClientPublic must report becamePublic=true (for grant revocation) and leave Remember consent
+// off.
+//
+// This also distinguishes AcquireClientRow from the conditional UPDATE inside SetClientPublic:
+// without the unconditional acquisition, PostgreSQL's READ COMMITTED never makes the row a target
+// of a predicate the committed version fails, so the conditional statement returns 0 without
+// waiting behind the uncommitted writer (#245).
 func TestSetClientPublic_TurnsRememberConsentOffOverACommittedConcurrentSwitchToConfidential(t *testing.T) {
 	if dbType() == data.SQLite {
 		t.Skip("sqlite is limited to one connection (SetMaxOpenConns(1)), so a second write " +
@@ -180,26 +185,18 @@ func TestSetClientPublic_TurnsRememberConsentOffOverACommittedConcurrentSwitchTo
 		becamePublic bool
 		err          error
 	}
-	done := make(chan outcome, 1)
-	go func() {
+	save := goBlocked(t, "SetClientPublic", other, func(reached func()) outcome {
+		reached()
 		becamePublic, err := database.SetClientPublic(ctx, saver, client.ID)
-		done <- outcome{becamePublic, err}
-	}()
+		return outcome{becamePublic, err}
+	})
 
-	select {
-	case o := <-done:
-		t.Fatalf("SetClientPublic answered %v while another transaction held the row uncommitted", o.becamePublic)
-	case <-time.After(500 * time.Millisecond):
-	}
+	save.requireBlocked(t)
+	save.requireStillWaiting(t)
 
 	require.NoError(t, database.CommitTransaction(ctx, other))
 
-	var o outcome
-	select {
-	case o = <-done:
-	case <-time.After(30 * time.Second):
-		t.Fatalf("SetClientPublic never returned after the concurrent transaction committed")
-	}
+	o := save.await(t)
 	require.NoError(t, o.err)
 	require.True(t, o.becamePublic)
 	require.NoError(t, database.CommitTransaction(ctx, saver))

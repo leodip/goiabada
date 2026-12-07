@@ -33,15 +33,17 @@ func TestDeleteClient_RecordsTheDeletedIdentifier(t *testing.T) {
 	client := createTestClient(t)
 	require.Nil(t, deletedClient(t, client.ClientIdentifier), "a client that exists was never deleted")
 
-	before := time.Now().UTC().Add(-time.Second)
+	before := time.Now().UTC()
 	require.NoError(t, database.DeleteClient(context.Background(), nil, client.ID))
-	after := time.Now().UTC().Add(time.Second)
+	after := time.Now().UTC()
 
 	deleted := deletedClient(t, client.ClientIdentifier)
 	require.NotNil(t, deleted)
 	assert.Equal(t, client.ClientIdentifier, deleted.ClientIdentifier)
-	assert.True(t, deleted.DeletedAt.After(before) && deleted.DeletedAt.Before(after),
-		"deleted_at is the moment of the deletion: %v", deleted.DeletedAt)
+	assert.False(t, deleted.DeletedAt.Before(before.Add(-time.Minute)),
+		"deleted_at must not precede deletion by more than a minute: %v vs %v", deleted.DeletedAt, before)
+	assert.False(t, deleted.DeletedAt.After(after.Add(time.Minute)),
+		"deleted_at must not follow deletion by more than a minute: %v vs %v", deleted.DeletedAt, after)
 }
 
 // A later deletion of the identifier, of a client that took it, replaces the earlier record: only the

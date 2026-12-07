@@ -33,10 +33,10 @@ var brandFooterColumns000092 = []string{"support_email", "support_url", "support
 //  3. Every brand that predates the migration has an empty contact and no links: each contact
 //     value is the empty string and footer_links holds the empty list, [], which the data layer
 //     reads as no links. Its name, appearance and theme are kept.
-//  4. A new installation, migrated with no brand, has the same shape.
-//  5. The down migration restores brands to exactly the shape 000091 built, keeping every brand,
-//     also one whose contact and links were filled; 000092 applies again after it, and the brand
-//     comes back empty.
+//  4. Rolling back 000092 before walking to head (with a brand's contact and links filled) keeps
+//     every brand, and the brand comes back empty once 000092 re-applies on the way to head. That
+//     the down restores the catalog shape is held by
+//     TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -45,15 +45,12 @@ func TestMigration000092_BrandFooter(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	h := migratedIsolatedDB(t)
+	h := newIsolatedDB(t)
 
-	// 4.
-	assertBrandFooterShape000092(t, h, nil, "on a new installation")
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrandFooter000092), "roll back to 000091 on %s", dbType())
-	// 1.
+	// 1. Migrate straight to 000091 rather than walking to head and rolling back (#510).
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrandFooter000092), "migrate to 000091 on %s", dbType())
 	before := dumpTable(t, h, "brands")
-	assertNoBrandFooter000092(t, h, "at 000091")
+	assertNoBrandFooter000092(t, h)
 
 	// Brands that predate the columns, inserted in SQL because the data layer at head names them.
 	predating := []struct {
@@ -69,10 +66,10 @@ func TestMigration000092_BrandFooter(t *testing.T) {
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, brandFooter000092), "apply 000092 on %s", dbType())
 	// 2.
-	assertBrandFooterShape000092(t, h, &before, "after apply")
+	assertBrandFooterShape000092(t, h, before)
 
 	// 3.
-	assertEmpty000092 := func(phase string) {
+	assertEmptySQL000092 := func(phase string) {
 		t.Helper()
 		for _, p := range predating {
 			var email, url, phone, links string
@@ -84,29 +81,11 @@ func TestMigration000092_BrandFooter(t *testing.T) {
 			assert.Emptyf(t, phone, "[%s] 3. %q has no support phone on %s", phase, p.name, dbType())
 			assert.Equalf(t, "[]", links, "[%s] 3. %q stores the empty list of links on %s", phase, p.name, dbType())
 		}
-
-		// The data layer's brand reads name the columns of later migrations, so these are read at head.
-		if upErr := h.Migrator.Up(ctx); upErr != nil && !errors.Is(upErr, migrator.ErrNoChange) {
-			require.NoErrorf(t, upErr, "migrate to head on %s", dbType())
-		}
-		for _, p := range predating {
-			brand, err := h.DB.GetBrandByID(ctx, nil, p.id)
-			require.NoError(t, err)
-			require.NotNilf(t, brand, "[%s] the brand %q is kept on %s", phase, p.name, dbType())
-			assert.Equalf(t, p.name, brand.Name, "[%s] its name", phase)
-			assert.Equalf(t, p.theme, brand.Theme, "[%s] its theme", phase)
-			assert.Emptyf(t, brand.SupportEmail, "[%s] 3. %q reads with no support email on %s", phase, p.name, dbType())
-			assert.Emptyf(t, brand.SupportURL, "[%s] 3. %q reads with no support page on %s", phase, p.name, dbType())
-			assert.Emptyf(t, brand.SupportPhone, "[%s] 3. %q reads with no support phone on %s", phase, p.name, dbType())
-			assert.Nilf(t, brand.FooterLinks, "[%s] 3. %q reads with no links on %s", phase, p.name, dbType())
-		}
-		if downErr := h.Migrator.Migrate(ctx, brandFooter000092); downErr != nil && !errors.Is(downErr, migrator.ErrNoChange) {
-			require.NoErrorf(t, downErr, "roll back to 000092 on %s", dbType())
-		}
 	}
-	assertEmpty000092("after apply")
+	assertEmptySQL000092("after apply")
 
-	// 5. With a brand's contact and links filled, so the down drops columns that hold values.
+	// 4. Roll back 000092 -> 000091 before walking to head, with a brand's contact and links
+	// filled so the down drops populated columns and keeps every brand.
 	night := predating[1].id
 	_, err := h.SQL.Exec(fmt.Sprintf("UPDATE brands SET support_email = 'help@example.com', "+
 		"support_url = 'https://help.example.com', support_phone = '+5511999990000', "+
@@ -114,42 +93,49 @@ func TestMigration000092_BrandFooter(t *testing.T) {
 	require.NoErrorf(t, err, "fill a brand's contact and links on %s", dbType())
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrandFooter000092), "roll back 000092 on %s", dbType())
-	assert.Equalf(t, before, dumpTable(t, h, "brands"),
-		"5. 000092's down must restore brands to the shape 000091 built on %s", dbType())
-	assertNoBrandFooter000092(t, h, "after rolling back")
-	assert.Equalf(t, len(predating), count000062(t, h, "brands"), "5. the down keeps every brand on %s", dbType())
+	assert.Equalf(t, len(predating), count000062(t, h, "brands"), "4. the down keeps every brand on %s", dbType())
 
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, brandFooter000092), "re-apply 000092 on %s", dbType())
-	assertBrandFooterShape000092(t, h, &before, "after a down/up round trip")
-	assertEmpty000092("after a down/up round trip")
+	// Walk to head once: re-applies 000092 and lets the ORM read every brand back.
+	if upErr := h.Migrator.Up(ctx); upErr != nil && !errors.Is(upErr, migrator.ErrNoChange) {
+		require.NoErrorf(t, upErr, "migrate to head on %s", dbType())
+	}
+	assertEmptySQL000092("after down/up to head")
+	for _, p := range predating {
+		brand, readErr := h.DB.GetBrandByID(ctx, nil, p.id)
+		require.NoError(t, readErr)
+		require.NotNilf(t, brand, "the brand %q is kept on %s", p.name, dbType())
+		assert.Equal(t, p.name, brand.Name, "its name")
+		assert.Equal(t, p.theme, brand.Theme, "its theme")
+		assert.Emptyf(t, brand.SupportEmail, "3. %q reads with no support email on %s", p.name, dbType())
+		assert.Emptyf(t, brand.SupportURL, "3. %q reads with no support page on %s", p.name, dbType())
+		assert.Emptyf(t, brand.SupportPhone, "3. %q reads with no support phone on %s", p.name, dbType())
+		assert.Nilf(t, brand.FooterLinks, "3. %q reads with no links on %s", p.name, dbType())
+	}
 }
 
-// assertBrandFooterShape000092 holds the four columns to the shape 000092 declares. With before,
-// it also holds brands to that shape plus the four columns, and nothing else.
-func assertBrandFooterShape000092(t *testing.T, h *isolatedDB, before *tableShape, phase string) {
+// assertBrandFooterShape000092 holds the four columns to the shape 000092 declares, and holds
+// brands to before plus the four columns, and nothing else.
+func assertBrandFooterShape000092(t *testing.T, h *isolatedDB, before tableShape) {
 	t.Helper()
 	brands := dumpTable(t, h, "brands")
 	for _, name := range brandFooterColumns000092 {
 		column := brands.column(t, name)
-		assert.Falsef(t, column.Nullable, "[%s] brands.%s is NOT NULL on %s", phase, name, dbType())
-		assert.Truef(t, column.HasDefault, "[%s] brands.%s has the default existing brands take on %s", phase, name, dbType())
+		assert.Falsef(t, column.Nullable, "brands.%s is NOT NULL on %s", name, dbType())
+		assert.Truef(t, column.HasDefault, "brands.%s has the default existing brands take on %s", name, dbType())
 	}
 
-	if before == nil {
-		return
-	}
 	withoutAdded := brands
 	withoutAdded.Columns = slices.DeleteFunc(slices.Clone(brands.Columns),
 		func(c schemadump.ColumnShape) bool { return slices.Contains(brandFooterColumns000092, c.Name) })
-	assert.Equalf(t, *before, withoutAdded,
-		"[%s] 000092 must add the four columns and touch nothing else of brands on %s", phase, dbType())
+	assert.Equalf(t, before, withoutAdded,
+		"000092 must add the four columns and touch nothing else of brands on %s", dbType())
 }
 
-func assertNoBrandFooter000092(t *testing.T, h *isolatedDB, phase string) {
+func assertNoBrandFooter000092(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	columns := columnNames000046(dumpTable(t, h, "brands"))
 	for _, name := range brandFooterColumns000092 {
 		_, exists := columns[name]
-		assert.Falsef(t, exists, "[%s] brands.%s must not exist on %s", phase, name, dbType())
+		assert.Falsef(t, exists, "brands.%s must not exist at 000091 on %s", name, dbType())
 	}
 }

@@ -3,13 +3,10 @@ package datatests
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"testing"
 
-	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -44,13 +41,10 @@ func TestMigration000061_DCRClientsLegacyFlowsOff(t *testing.T) {
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	// Seeded through the ORM at head, then carried down to 000060 and back up, as 000060's test
-	// does and for its reason: the ORM writes every column the record carries, so seeding at
-	// 000060 would break the moment a later migration adds one. 000061's down is a no-op, so the
-	// rows keep what the seed wrote until the up runs again.
-	if err := h.Migrator.Up(ctx); err != nil && !errors.Is(err, migrator.ErrNoChange) {
-		require.NoError(t, err, "migrate to head before seeding through the ORM")
-	}
+	// Migrate straight to 000061 and seed via SQL rather than walking to head and rolling back:
+	// 000061's down is a no-op, so stepping down to 000060 keeps what the seed wrote until the up
+	// runs again.
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, dcrLegacyFlowsOff000061), "migrate to 000061 on %s", dbType())
 
 	on, off := true, false
 	random := fake.LetterN(6)
@@ -79,15 +73,12 @@ func TestMigration000061_DCRClientsLegacyFlowsOff(t *testing.T) {
 
 	ids := make([]int64, len(cases))
 	for i, c := range cases {
-		client := &record.Client{
-			ClientIdentifier:                        c.identifier,
-			Description:                             "Migration 000061 test client",
-			CreatedViaDCR:                           c.createdByDCR,
-			ImplicitGrantEnabled:                    c.implicit,
-			ResourceOwnerPasswordCredentialsEnabled: c.ropc,
-		}
-		require.NoErrorf(t, h.DB.CreateClient(ctx, nil, client), "seed client %s on %s", c.identifier, dbType())
-		ids[i] = client.ID
+		ids[i] = seedClient(t, h, c.identifier)
+		_, err := h.SQL.ExecContext(ctx,
+			fmt.Sprintf("UPDATE clients SET created_via_dcr = %s, implicit_grant_enabled = %s, resource_owner_password_credentials_enabled = %s WHERE id = %s",
+				seedBindAt(1), seedBindAt(2), seedBindAt(3), seedBindAt(4)),
+			c.createdByDCR, nullBoolOf(c.implicit), nullBoolOf(c.ropc), ids[i])
+		require.NoErrorf(t, err, "set legacy flow switches for %s on %s", c.identifier, dbType())
 	}
 
 	// 4. Down to 000060 changes nothing: the seeded values are still what the seed wrote.

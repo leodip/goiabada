@@ -26,7 +26,12 @@ import (
 // answers nil, because droptestdb runs before a tier whose database may never have been created.
 //
 // SQLite is skipped: it has no server to drop a database from, only a file.
+//
+// Takes about 3-4 s on SQL Server to create a fresh database, open a live session on it, and
+// force-drop it through SINGLE_USER WITH ROLLBACK IMMEDIATE.
 func TestDropDatabase_DropsTheDatabaseAndToleratesAnAbsentOne(t *testing.T) {
+	t.Parallel()
+
 	if dbType() == data.SQLite {
 		t.Skip("sqlite has no server to drop a database from, only a file")
 	}

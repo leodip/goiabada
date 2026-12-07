@@ -478,13 +478,14 @@ func TestNewDatabase_CreateTrue_AnUnrelatedLockHolderDoesNotBlockAnOrdinaryResta
 }
 
 // TestNewDatabase_CreateTrue_AHeldCreationLockWaitEndsWithTheCallersContext is #438 decision 3:
-// a constructor waiting on the creation lock gives up when its caller's context ends.
+// a constructor waiting on the creation lock gives up when its caller's context deadline expires.
 //
 // The lock has no timeout of its own, by #293 decision 5, so before the constructors took a
 // context the wait was on a root nobody could cancel: a start behind a stuck holder blocked until
 // that holder let go, whatever the caller wanted. The database is absent here, so the constructor
-// passes the catalog check and reaches for the lock another session holds, and the only thing
-// that can end the wait is the deadline on the context it was handed.
+// passes the catalog check and reaches for the lock another session holds. Once the engine's
+// lock-wait view reports the constructor queued behind the holder, the test expires the caller's
+// deadline and requires context.DeadlineExceeded.
 //
 // The 10s bound is the regression's failure rather than a hang: a lock wait that ignores the
 // context never returns while the holder lives, which is until this test's cleanup.
@@ -506,42 +507,88 @@ func TestNewDatabase_CreateTrue_AHeldCreationLockWaitEndsWithTheCallersContext(t
 	t.Cleanup(func() { dropServerDatabase(t, cfg, name) })
 	require.False(t, serverDatabaseExists(t, name), "the database must be absent, or the constructor never reaches for the lock")
 
-	holdCreationLock(t, cfg, name)
+	holder := holdCreationLock(t, cfg, name)
 
-	const deadline = 2 * time.Second
 	const bound = 10 * time.Second
 
-	// The stopwatch starts before the deadline does, so a constructor that waits out the deadline
-	// is measured at no less than it, however late its goroutine is scheduled.
-	start := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), deadline)
-	defer cancel()
+	ctx, expire := newControllableDeadlineContext(time.Now().Add(bound))
+	defer expire()
 
-	type outcome struct {
-		err     error
-		elapsed time.Duration
-	}
-	done := make(chan outcome, 1)
+	done := make(chan error, 1)
 	go func() {
 		h, err := constructCreating(ctx, cfg, name)
 		if h != nil {
 			_ = h.Close()
 		}
-		done <- outcome{err, time.Since(start)}
+		done <- err
 	}()
 
+	// Wait until the engine reports the constructor queued behind the held creation lock, then
+	// expire its deadline. This proves the wait was on the lock (rather than an earlier failure)
+	// and exercises the real driver's deadline-exceeded error contract without sleeping out a fixed
+	// timeout.
+	waitDeadline := time.After(bound)
+	tick := time.NewTicker(pollEvery)
+	defer tick.Stop()
+	for holder.waiters(t) == 0 {
+		select {
+		case err := <-done:
+			t.Fatalf("the constructor returned (err %v) before queueing behind the held creation lock", err)
+		case <-waitDeadline:
+			t.Fatalf("the constructor was never seen queued behind the held creation lock within %s", bound)
+		case <-tick.C:
+		}
+	}
+
+	expire()
+
 	select {
-	case got := <-done:
-		require.Errorf(t, got.err, "a constructor whose context ended while it waited on the creation lock must fail, not construct")
-		require.ErrorIsf(t, got.err, context.DeadlineExceeded,
-			"the wait must end because the caller's context did, and say so through errors.Is; got %v", got.err)
-		require.GreaterOrEqualf(t, got.elapsed, deadline,
-			"the constructor returned after %s, before the deadline: it failed for some other reason than the held lock", got.elapsed)
+	case err := <-done:
+		require.Errorf(t, err, "a constructor whose context deadline expired while it waited on the creation lock must fail, not construct")
+		require.ErrorIsf(t, err, context.DeadlineExceeded,
+			"the wait must end with context.DeadlineExceeded through errors.Is; got %v", err)
 	case <-time.After(bound):
-		t.Fatalf("the constructor was still waiting on the creation lock %s after its context's %s deadline: the wait does not run under the caller's context (#438 decision 3)", bound, deadline)
+		t.Fatalf("the constructor was still waiting on the creation lock %s after its context deadline expired: the wait does not run under the caller's context (#438 decision 3)", bound)
 	}
 
 	require.False(t, serverDatabaseExists(t, name), "a constructor that gave up on the lock created nothing")
+}
+
+// controllableDeadlineContext is a context.Context carrying a constant deadline that can be
+// expired on demand once the test observes the database query blocked on a lock, causing Err to
+// return context.DeadlineExceeded so the real driver exercises the deadline-expiry error path.
+type controllableDeadlineContext struct {
+	context.Context
+	deadline time.Time
+	done     chan struct{}
+	once     sync.Once
+	mu       sync.Mutex
+	err      error
+}
+
+func newControllableDeadlineContext(deadline time.Time) (*controllableDeadlineContext, func()) {
+	c := &controllableDeadlineContext{
+		Context:  context.Background(),
+		deadline: deadline,
+		done:     make(chan struct{}),
+	}
+	expire := func() {
+		c.once.Do(func() {
+			c.mu.Lock()
+			c.err = context.DeadlineExceeded
+			c.mu.Unlock()
+			close(c.done)
+		})
+	}
+	return c, expire
+}
+
+func (c *controllableDeadlineContext) Deadline() (time.Time, bool) { return c.deadline, true }
+func (c *controllableDeadlineContext) Done() <-chan struct{}       { return c.done }
+func (c *controllableDeadlineContext) Err() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err
 }
 
 // constructCreating builds one constructor on the configured engine with Create true, which is
@@ -574,6 +621,20 @@ func constructCreating(ctx context.Context, cfg *config.DatabaseConfig, name str
 	}
 }
 
+// heldCreationLock identifies the session holding the creation lock so a test can observe
+// another constructor queueing behind it on the maintenance database.
+type heldCreationLock struct {
+	pool   *sql.DB
+	behind blocker
+}
+
+func (h *heldCreationLock) waiters(t *testing.T) int {
+	t.Helper()
+	n, err := waitersBehindOn(h.pool, h.behind)
+	require.NoError(t, err, "polling lock-wait view behind the creation-lock holder")
+	return n
+}
+
 // holdCreationLock takes the exact resource the creating path serialises on, from a session that
 // has nothing to do with any constructor, and releases it when the test ends.
 //
@@ -585,7 +646,7 @@ func constructCreating(ctx context.Context, cfg *config.DatabaseConfig, name str
 // Both locks are session-scoped, so each is taken on one connection pinned out of the pool and
 // released on that same connection. Released through t.Cleanup rather than at the end of the
 // body, so a failing assertion still frees whatever the constructor under test is waiting on.
-func holdCreationLock(t *testing.T, cfg *config.DatabaseConfig, name string) {
+func holdCreationLock(t *testing.T, cfg *config.DatabaseConfig, name string) *heldCreationLock {
 	t.Helper()
 	ctx := context.Background()
 
@@ -601,14 +662,25 @@ func holdCreationLock(t *testing.T, cfg *config.DatabaseConfig, name string) {
 
 	pool, err := sql.Open(driver, dsn)
 	require.NoError(t, err, "open the maintenance database to hold the creation lock")
+	t.Cleanup(func() { _ = pool.Close() })
+
 	conn, err := pool.Conn(ctx)
 	require.NoError(t, err, "pin a connection for the creation lock")
+	t.Cleanup(func() { _ = conn.Close() })
 
+	var holderID int64
 	switch dbType() {
 	case data.Postgres:
+		require.NoError(t, conn.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&holderID),
+			"read the holding session's PostgreSQL backend pid")
 		_, err = conn.ExecContext(ctx, "SELECT pg_advisory_lock($1)", postgresdb.AdvisoryLockKey(name))
 		require.NoError(t, err, "take the advisory lock the creating path serialises on")
+		t.Cleanup(func() {
+			_, _ = conn.ExecContext(ctx, "SELECT pg_advisory_unlock($1)", postgresdb.AdvisoryLockKey(name))
+		})
 	case data.MSSQL:
+		require.NoError(t, conn.QueryRowContext(ctx, "SELECT @@SPID").Scan(&holderID),
+			"read the holding session's SQL Server SPID")
 		const takeLock = `DECLARE @lockResult int;
 			EXEC @lockResult = sp_getapplock @Resource = @p1, @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = -1;
 			SELECT @lockResult;`
@@ -616,18 +688,12 @@ func holdCreationLock(t *testing.T, cfg *config.DatabaseConfig, name string) {
 		require.NoError(t, conn.QueryRowContext(ctx, takeLock, mssqldb.CreateDatabaseResource).Scan(&status),
 			"take the application lock the creating path serialises on")
 		require.GreaterOrEqual(t, status, 0, "sp_getapplock refused the lock, so nothing below is held")
+		t.Cleanup(func() {
+			_, _ = conn.ExecContext(ctx, `EXEC sp_releaseapplock @Resource = @p1, @LockOwner = 'Session'`, mssqldb.CreateDatabaseResource)
+		})
 	}
 
-	t.Cleanup(func() {
-		switch dbType() {
-		case data.Postgres:
-			_, _ = conn.ExecContext(ctx, "SELECT pg_advisory_unlock($1)", postgresdb.AdvisoryLockKey(name))
-		case data.MSSQL:
-			_, _ = conn.ExecContext(ctx, `EXEC sp_releaseapplock @Resource = @p1, @LockOwner = 'Session'`, mssqldb.CreateDatabaseResource)
-		}
-		_ = conn.Close()
-		_ = pool.Close()
-	})
+	return &heldCreationLock{pool: pool, behind: blocker{known: true, id: holderID}}
 }
 
 // countServerDatabases is serverDatabaseExists with the number kept, which the case-variant case

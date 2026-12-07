@@ -25,9 +25,6 @@ import (
 //     are.
 //  3. A users row seeded BEFORE the migration reads NULL in both, which is property 2 proved on
 //     the engine rather than inferred from its catalogue.
-//  4. The down drops both, and a down-then-up round trip lands back at 2 and 3. That is where
-//     SQLite's refusal to DROP COLUMN under an index or constraint would bite, and where a named
-//     default constraint on SQL Server would too if either file had grown one.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -53,19 +50,8 @@ func TestMigration000032_OTPEnrollment(t *testing.T) {
 	require.NoError(t, h.Migrator.Migrate(context.Background(), 32), "apply 000032")
 
 	// 2 and 3.
-	assertPendingEnrollmentShape000032(t, h, "after apply")
-	assertPendingEnrollmentIsNull000032(t, h, userID, "after apply")
-
-	// 4. Down, then up again.
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 31), "roll back 000032")
-	for _, col := range otpEnrollmentColumns000032 {
-		exists, _, _ := columnShape000031(t, h, "users", col)
-		assert.Falsef(t, exists, "the down migration must drop users.%s", col)
-	}
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 32), "re-apply 000032")
-	assertPendingEnrollmentShape000032(t, h, "after down/up round trip")
-	assertPendingEnrollmentIsNull000032(t, h, userID, "after down/up round trip")
+	assertPendingEnrollmentShape000032(t, h)
+	assertPendingEnrollmentIsNull000032(t, h, userID)
 }
 
 var otpEnrollmentColumns000032 = []string{
@@ -100,24 +86,23 @@ func seedPreMigration000032User(t *testing.T, h *isolatedDB) int64 {
 // columnShape000031 is reused rather than copied: it is already generalised over the table and the
 // column, and it returns exactly what this migration has to assert. Duplicating its forty lines of
 // four-dialect catalogue SQL to change a number in the name would be the worse trade.
-func assertPendingEnrollmentShape000032(t *testing.T, h *isolatedDB, phase string) {
+func assertPendingEnrollmentShape000032(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	for _, col := range otpEnrollmentColumns000032 {
 		exists, notNull, _ := columnShape000031(t, h, "users", col)
-		require.Truef(t, exists, "[%s] users.%s must exist", phase, col)
-		assert.Falsef(t, notNull, "[%s] users.%s must be nullable: NULL is the dormant "+
-			"'no enrolment pending' state, and it is what the clear writes back", phase, col)
+		require.Truef(t, exists, "users.%s must exist", col)
+		assert.Falsef(t, notNull, "users.%s must be nullable: NULL is the dormant "+
+			"'no enrolment pending' state, and it is what the clear writes back", col)
 	}
 }
 
-func assertPendingEnrollmentIsNull000032(t *testing.T, h *isolatedDB, userID int64, phase string) {
+func assertPendingEnrollmentIsNull000032(t *testing.T, h *isolatedDB, userID int64) {
 	t.Helper()
 	for _, col := range otpEnrollmentColumns000032 {
 		var isNull bool
 		q := fmt.Sprintf("SELECT CASE WHEN %s IS NULL THEN 1 ELSE 0 END FROM users WHERE id = %d",
 			col, userID)
-		require.NoErrorf(t, h.SQL.QueryRow(q).Scan(&isNull), "[%s] read users.%s", phase, col)
-		assert.Truef(t, isNull, "[%s] a users row that predates the column must read NULL in %s",
-			phase, col)
+		require.NoErrorf(t, h.SQL.QueryRow(q).Scan(&isNull), "read users.%s", col)
+		assert.Truef(t, isNull, "a users row that predates the column must read NULL in %s", col)
 	}
 }

@@ -3,13 +3,10 @@ package datatests
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"testing"
 
-	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -28,10 +25,9 @@ import (
 //
 // The properties, in the order they appear below:
 //
-//  1. The four seeded clients still hold what they were seeded with once the migration is
-//     rolled back. That is what makes property 2 mean anything: without it, "became true"
-//     could be describing the seed rather than the UPDATE. It also pins that the down
-//     migration is a genuine no-op that neither errors nor touches data.
+//  1. The seeded clients hold what they were seeded with at 000032. That is what makes
+//     property 2 mean anything: without it, "became true" could be describing the seed
+//     rather than the UPDATE.
 //
 //  2. The conversion, and its boundary. Four clients, each varying one thing:
 //
@@ -51,15 +47,8 @@ import (
 //     NULL means "inherit the global setting" and is exactly what decision 7 migrates away
 //     from.
 //
-//  3. Re-applying is harmless. The round trip performs the UPDATE a second time over rows it
-//     has already converted, which is what the "one predicate covers both and re-running is
-//     harmless" claim in the migration's own comment amounts to.
-//
-// Seeded through the ORM at HEAD and then carried down and back up, following 000029: a
-// hand-written insert would have to cover every NOT NULL column of clients with per-dialect
-// boolean literals, and it would break the moment a later migration adds one. The down being
-// a documented no-op is what makes the round trip work here, since it leaves the seeded
-// values in place for the re-applied up to convert.
+// Seeded at 000032 through the shared SQL helper (plus UPDATE for is_public and
+// pkce_required), then migrated up to 000033.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -69,13 +58,7 @@ func TestMigration000033_PublicClientsRequirePKCE(t *testing.T) {
 
 	h := newIsolatedDB(t)
 
-	// ErrNoChange is tolerated because 000033 is currently head, so Up() may have nothing to
-	// do. Calling it anyway is what keeps the seed at head once later migrations land: the ORM
-	// writes every column the Go models carry, so seeding at 000033 would break the moment a
-	// migration adds one.
-	if err := h.Migrator.Up(context.Background()); err != nil && !errors.Is(err, migrator.ErrNoChange) {
-		require.NoError(t, err, "migrate to head before seeding through the ORM")
-	}
+	require.NoError(t, h.Migrator.Migrate(context.Background(), 32), "migrate to 000032")
 
 	no, yes := false, true
 	random := fake.LetterN(6)
@@ -113,25 +96,34 @@ func TestMigration000033_PublicClientsRequirePKCE(t *testing.T) {
 			// found it rather than only rows it changes.
 			name: "public_already_true", isPublic: true, seeded: &yes,
 			want: sql.NullBool{Bool: true, Valid: true},
-			why:  "already compliant, and re-running the conversion over it must be a no-op",
+			why:  "already compliant, and running the conversion over it must be a no-op",
 		},
 	}
 
+	falseLit, trueLit := boolLiterals000031()
 	ids := make([]int64, len(cases))
 	for i, c := range cases {
-		client := &record.Client{
-			ClientIdentifier: fmt.Sprintf("mig33_%s_%s", c.name, random),
-			Description:      "Migration 000033 test client",
-			IsPublic:         c.isPublic,
-			PKCERequired:     c.seeded,
+		id := seedClient(t, h, fmt.Sprintf("mig33_%s_%s", c.name, random))
+		isPublicLit := falseLit
+		if c.isPublic {
+			isPublicLit = trueLit
 		}
-		require.NoErrorf(t, h.DB.CreateClient(context.Background(), nil, client), "seed client %s", c.name)
-		ids[i] = client.ID
+		pkceLit := "NULL"
+		if c.seeded != nil {
+			if *c.seeded {
+				pkceLit = trueLit
+			} else {
+				pkceLit = falseLit
+			}
+		}
+		_, err := h.SQL.Exec(fmt.Sprintf(
+			"UPDATE clients SET is_public = %s, pkce_required = %s WHERE id = %d",
+			isPublicLit, pkceLit, id))
+		require.NoErrorf(t, err, "set fixture flags on client %s", c.name)
+		ids[i] = id
 	}
 
-	// 1. The down is a no-op: it must not error, and the seeded values must survive it. This
-	// is what stops property 2 below describing the seed instead of the UPDATE.
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 32), "roll back to 000032")
+	// 1. Assert the seeded values at 000032 so property 2 proves the UPDATE ran.
 	for i, c := range cases {
 		seeded := sql.NullBool{Valid: false}
 		if c.seeded != nil {
@@ -142,9 +134,8 @@ func TestMigration000033_PublicClientsRequirePKCE(t *testing.T) {
 				"assertion after the migration proves nothing", c.name)
 	}
 
-	// 2 and 3. Re-apply, which is also the second time this UPDATE runs over the rows it
-	// already converted.
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 33), "re-apply 000033")
+	// 2. Apply 000033 and assert every boundary.
+	require.NoError(t, h.Migrator.Migrate(context.Background(), 33), "apply 000033")
 	for i, c := range cases {
 		assert.Equalf(t, c.want, readPKCERequired000033(t, h, ids[i]),
 			"%s: pkce_required after 000033, because %s", c.name, c.why)

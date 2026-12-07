@@ -51,7 +51,6 @@ func createTestBrandAsset(t *testing.T, db data.Database, kind record.BrandAsset
 
 func TestCreateBrandAsset_ReadsBackWithItsBytes(t *testing.T) {
 	ctx := context.Background()
-	before := time.Now().UTC().Add(-time.Minute)
 
 	for _, c := range []struct {
 		kind          record.BrandAssetKind
@@ -72,7 +71,9 @@ func TestCreateBrandAsset_ReadsBackWithItsBytes(t *testing.T) {
 			Height:      c.height,
 			Content:     content,
 		}
+		before := time.Now().UTC()
 		require.NoError(t, database.CreateBrandAsset(ctx, nil, asset))
+		after := time.Now().UTC()
 		require.Positivef(t, asset.ID, "the create answers the %s's id", c.kind)
 
 		stored, err := database.GetBrandAssetByID(ctx, nil, asset.ID)
@@ -86,7 +87,10 @@ func TestCreateBrandAsset_ReadsBackWithItsBytes(t *testing.T) {
 		assert.Equal(t, c.height, stored.Height)
 		assert.Truef(t, bytes.Equal(content, stored.Content), "the %s's bytes read back unchanged: %d bytes stored, %d read",
 			c.kind, len(content), len(stored.Content))
-		assert.Truef(t, stored.CreatedAt.After(before), "created_at is the time of the create, read %v", stored.CreatedAt)
+		assert.Falsef(t, stored.CreatedAt.Before(before.Add(-time.Minute)),
+			"created_at must not precede creation by more than a minute: %v vs %v", stored.CreatedAt, before)
+		assert.Falsef(t, stored.CreatedAt.After(after.Add(time.Minute)),
+			"created_at must not follow creation by more than a minute: %v vs %v", stored.CreatedAt, after)
 	}
 }
 

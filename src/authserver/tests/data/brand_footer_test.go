@@ -154,7 +154,9 @@ func TestBrand_NoLinksAreStoredAsTheEmptyList(t *testing.T) {
 // no links, logged, and the brand is still read: its page is drawn without a footer link rather than
 // not at all (#814 decision 8).
 //
-// Stays serial: captures the global logger through logtest.CaptureSlog.
+// Stays serial: captures the global logger through logtest.CaptureSlog. Takes ~1-2 s on MySQL and
+// SQL Server because brandsIsolatedDB creates and migrates a fresh isolated database so
+// GetDefaultBrand and GetAllBrands observe the one seeded brand without touching the shared row.
 func TestBrand_AStoredLinksValueThatDoesNotParseReadsAsNone(t *testing.T) {
 	ctx := context.Background()
 	h, def := brandsIsolatedDB(t)

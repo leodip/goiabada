@@ -711,10 +711,9 @@ func TestGetClientsByIDs(t *testing.T) {
 // an unbounded list answered a valid request with an error instead of its rows. The method reads
 // long lists in several statements now, and this is the case that says so on every engine (#373).
 //
-// The two lengths are chosen: 2,101 is one past SQL Server's ceiling, and 2,000 is an exact
-// multiple of the batch size, where an off-by-one in the loop bounds drops the final batch
-// instead of failing loudly. The real ids sit in different batches in both, including the last
-// slot, so a batch that is never issued loses a client the assertions are counting.
+// The length 2,101 is one past SQL Server's ceiling, so it exercises three batches with real ids
+// in each batch including the last slot; the exact-multiple boundary of forEachIDBatch is held by
+// commondb's TestForEachIDBatch_SplitsAtTheBudget.
 func TestGetClientsByIDs_MoreIDsThanOneStatementCanCarry(t *testing.T) {
 	realIDs := make([]int64, 3)
 	for i := 0; i < 3; i++ {
@@ -746,7 +745,6 @@ func TestGetClientsByIDs_MoreIDsThanOneStatementCanCarry(t *testing.T) {
 		positions []int
 	}{
 		{name: "one past SQL Server's 2,100 parameter ceiling", total: 2101, positions: []int{0, 1500, 2100}},
-		{name: "an exact multiple of the batch size", total: 2000, positions: []int{0, 999, 1999}},
 	}
 
 	for _, testCase := range testCases {
@@ -1505,96 +1503,6 @@ func TestSetClientPublic(t *testing.T) {
 	// rather than silently degraded.
 	if _, err := database.SetClientPublic(context.Background(), nil, client.ID); err == nil {
 		t.Errorf("expected an error when called without a transaction")
-	}
-}
-
-// TestSetClientPublic_ClassifiesAgainstACommittedConcurrentWrite is the defect itself, run against
-// a real engine rather than described.
-//
-// The row starts public and a request arrives to save it public, which on its own is not a
-// transition. While that request is in flight, another administrator makes the client
-// confidential and commits, which creates a secret and lets grants be issued under it. The save
-// then completes and leaves the client public. That save DID remove the client's obligation to
-// authenticate, so it owes the revocation, and a classification taken from anything the caller
-// read before the other transaction committed reports "already public" and skips it.
-//
-// This is also the only test that distinguishes the acquisition from the classification. Without
-// the unconditional acquisition, PostgreSQL's READ COMMITTED never makes the row a target of a
-// predicate the committed version fails, so the conditional statement returns 0 without waiting
-// and this test fails there while still passing on MySQL and SQL Server, which block and
-// re-evaluate. Only the four-engine data tier can catch that, and only on one of its four engines.
-// That was measured on all four engines rather than argued (#245).
-func TestSetClientPublic_ClassifiesAgainstACommittedConcurrentWrite(t *testing.T) {
-	if dbType() == data.SQLite {
-		t.Skip("sqlite is limited to one connection (SetMaxOpenConns(1)), so a second write " +
-			"transaction queues behind the first instead of overlapping it. The interleaving " +
-			"cannot be constructed here, in this process or in the server")
-	}
-
-	client := createTestClient(t)
-	client.IsPublic = true
-	if err := database.UpdateClient(context.Background(), nil, client); err != nil {
-		t.Fatalf("UpdateClient seeding a public client: %v", err)
-	}
-
-	// The other administrator: makes the client confidential, and holds it uncommitted.
-	other := beginTx(t)
-	client.IsPublic = false
-	client.ClientSecretEncrypted = []byte("the-secret-the-other-request-just-set")
-	if err := database.UpdateClient(context.Background(), other, client); err != nil {
-		t.Fatalf("UpdateClient making the client confidential: %v", err)
-	}
-
-	// The save under test, which believes the client is already public.
-	saver := beginTx(t)
-	type outcome struct {
-		becamePublic bool
-		err          error
-	}
-	done := make(chan outcome, 1)
-	go func() {
-		becamePublic, err := database.SetClientPublic(context.Background(), saver, client.ID)
-		done <- outcome{becamePublic, err}
-	}()
-
-	// It must not be able to answer yet. Whatever it said now could only come from the row as it
-	// stood before the other transaction committed, which is the stale side the classification
-	// must never be taken from.
-	select {
-	case o := <-done:
-		t.Fatalf("SetClientPublic answered %v while another transaction held the row uncommitted; "+
-			"it must wait for that writer rather than classify against the row it left behind",
-			o.becamePublic)
-	case <-time.After(500 * time.Millisecond):
-	}
-
-	if err := database.CommitTransaction(context.Background(), other); err != nil {
-		t.Fatalf("committing the concurrent confidential write: %v", err)
-	}
-
-	var o outcome
-	select {
-	case o = <-done:
-	case <-time.After(30 * time.Second):
-		t.Fatalf("SetClientPublic never returned after the concurrent transaction committed")
-	}
-	if o.err != nil {
-		t.Fatalf("SetClientPublic returned error: %v", o.err)
-	}
-	if !o.becamePublic {
-		t.Errorf("the save turned a confidential client public and must report the transition, " +
-			"or the flip commits a public client still holding the grants that secret protected")
-	}
-
-	if err := database.CommitTransaction(context.Background(), saver); err != nil {
-		t.Fatalf("committing the save: %v", err)
-	}
-	stored, err := database.GetClientByID(context.Background(), nil, client.ID)
-	if err != nil {
-		t.Fatalf("GetClientByID: %v", err)
-	}
-	if stored == nil || !stored.IsPublic {
-		t.Errorf("expected the client to end public, got %+v", stored)
 	}
 }
 

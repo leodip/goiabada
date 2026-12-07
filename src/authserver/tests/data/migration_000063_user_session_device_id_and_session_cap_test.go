@@ -39,10 +39,12 @@ const deviceID000063 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b
 //     new installation (decision 5).
 //  3. A session inserted as the previous release inserts one during a rolling upgrade, naming no
 //     device_id, is stored with an empty identifier rather than refused.
-//  4. At head both round-trip: a 64-character identifier, and caps of 0 (no limit) and 1000 (the
-//     bound), each stored as written rather than replaced by the default.
-//  5. The down migration drops both columns and keeps the rows, and 000063 applies again after it
-//     with its defaults. On SQL Server that is the named default constraints working.
+//  4. Rolling back 000063 before walking to head keeps the sessions and settings rows, and the
+//     values dropped with the columns read the defaults once 000063 applies again on the way to
+//     head. That the down restores the catalog shape is held by
+//     TestMigrationChain_EveryDownRestoresTheCatalog.
+//  5. At head both round-trip through the data layer: a 64-character identifier, and caps of 0
+//     (no limit) and 1000 (the bound), each stored as written rather than replaced by the default.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -53,87 +55,74 @@ func TestMigration000063_UserSessionDeviceIDAndSessionCap(t *testing.T) {
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	// Seeded through the ORM at head, then carried down to 000062: the ORM writes every column the
-	// record carries, so it can only write at head. The values written here are not the defaults, so
-	// reading the defaults back after the re-apply shows the migration put them there.
-	migrateToHead000063(t, h)
-	user := &record.User{Subject: fake.UUID(), Email: fake.Email(), Enabled: true}
-	require.NoError(t, h.DB.CreateUser(ctx, nil, user))
-	settings := settings000063(7)
-	require.NoError(t, h.DB.CreateSettings(ctx, nil, settings))
-	stored := session000063(user.ID, deviceID000063)
-	require.NoError(t, h.DB.CreateUserSession(ctx, nil, stored))
+	// 1. Migrate straight to 000062 and seed via SQL rather than walking to head and rolling back
+	// (#510): the roll back for property 4 then steps 000063 -> 000062 before walking to head.
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeDeviceIDAndSessionCap000063), "migrate to 000062 on %s", dbType())
+	assertColumnsAbsent000063(t, h)
 
-	// 1.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeDeviceIDAndSessionCap000063), "roll back to 000062 on %s", dbType())
-	assertColumnsAbsent000063(t, h, "at 000062")
+	userID := seedUser(t, h, userSeed{Enabled: true})
+	settingsID := seedSettings(t, h)
+	storedIdentifier := insertSessionWithoutDeviceID000063(t, h, userID)
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, deviceIDAndSessionCap000063), "apply 000063 on %s", dbType())
-	assertColumns000063(t, h, "after apply")
+	assertColumns000063(t, h)
 
 	// 2.
-	assert.Emptyf(t, deviceIDOf000063(t, h, stored.SessionIdentifier),
+	assert.Emptyf(t, deviceIDOf000063(t, h, storedIdentifier),
 		"2. a session stored before the upgrade has an empty device identifier on %s", dbType())
-	assert.Equalf(t, 20, sessionCapOf000063(t, h, settings.ID),
+	assert.Equalf(t, 20, sessionCapOf000063(t, h, settingsID),
 		"2. an existing installation's cap is 20, as a new one's is, on %s", dbType())
 
 	// 3.
-	previousRelease := insertSessionWithoutDeviceID000063(t, h, user.ID)
+	previousRelease := insertSessionWithoutDeviceID000063(t, h, userID)
 	assert.Emptyf(t, deviceIDOf000063(t, h, previousRelease),
 		"3. a session the previous release inserts is stored with an empty device identifier on %s", dbType())
 
-	// 4.
+	// 4. Write non-default values at 000063 and roll back 000063 -> 000062 before walking to head:
+	// the down keeps the rows, and the dropped values return as defaults when Up re-applies 000063.
+	_, err := h.SQL.ExecContext(ctx,
+		fmt.Sprintf("UPDATE user_sessions SET device_id = %s WHERE session_identifier = %s", seedBindAt(1), seedBindAt(2)),
+		deviceID000063, storedIdentifier)
+	require.NoError(t, err)
+	_, err = h.SQL.ExecContext(ctx,
+		fmt.Sprintf("UPDATE settings SET max_user_sessions_per_user = 7 WHERE id = %d", settingsID))
+	require.NoError(t, err)
+
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeDeviceIDAndSessionCap000063), "roll back 000063 on %s", dbType())
+	assert.Equalf(t, 2, count000062(t, h, "user_sessions"), "4. the down keeps the sessions on %s", dbType())
+	assert.Equalf(t, 1, count000062(t, h, "settings"), "4. and the settings row on %s", dbType())
+
+	// 5. Walk to head once: re-applies 000063 and lets the ORM round-trip both columns.
 	migrateToHead000063(t, h)
-	written := session000063(user.ID, deviceID000063)
+	assert.Emptyf(t, deviceIDOf000063(t, h, storedIdentifier),
+		"4. the identifier dropped with the column reads empty once it is back on %s", dbType())
+	assert.Equalf(t, 20, sessionCapOf000063(t, h, settingsID),
+		"4. the cap dropped with the column reads 20 once it is back on %s", dbType())
+
+	written := session000063(userID, deviceID000063)
 	require.NoError(t, h.DB.CreateUserSession(ctx, nil, written))
 	read, err := h.DB.GetUserSessionByID(ctx, nil, written.ID)
 	require.NoError(t, err)
 	require.NotNil(t, read)
-	assert.Equalf(t, deviceID000063, read.DeviceID, "4. the device identifier round-trips on %s", dbType())
+	assert.Equalf(t, deviceID000063, read.DeviceID, "5. the device identifier round-trips on %s", dbType())
 
+	settings, err := h.DB.GetSettingsByID(ctx, nil, settingsID)
+	require.NoError(t, err)
+	require.NotNil(t, settings)
 	for _, sessionCap := range []int{0, 1000} {
 		settings.MaxUserSessionsPerUser = sessionCap
 		require.NoError(t, h.DB.UpdateSettings(ctx, nil, settings))
 		readSettings, err := h.DB.GetSettingsByID(ctx, nil, settings.ID)
 		require.NoError(t, err)
 		require.NotNil(t, readSettings)
-		assert.Equalf(t, sessionCap, readSettings.MaxUserSessionsPerUser, "4. a cap of %d round-trips on %s", sessionCap, dbType())
+		assert.Equalf(t, sessionCap, readSettings.MaxUserSessionsPerUser, "5. a cap of %d round-trips on %s", sessionCap, dbType())
 	}
-
-	// 5.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeDeviceIDAndSessionCap000063), "roll back 000063 on %s", dbType())
-	assertColumnsAbsent000063(t, h, "after rolling back")
-	assert.Equalf(t, 3, count000062(t, h, "user_sessions"), "5. the down keeps the sessions on %s", dbType())
-	assert.Equalf(t, 1, count000062(t, h, "settings"), "5. and the settings row on %s", dbType())
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, deviceIDAndSessionCap000063), "re-apply 000063 on %s", dbType())
-	assertColumns000063(t, h, "after down/up round trip")
-	assert.Emptyf(t, deviceIDOf000063(t, h, written.SessionIdentifier),
-		"5. the identifier dropped with the column reads empty once it is back on %s", dbType())
-	assert.Equalf(t, 20, sessionCapOf000063(t, h, settings.ID),
-		"5. the cap dropped with the column reads 20 once it is back on %s", dbType())
-	roundTripped := insertSessionWithoutDeviceID000063(t, h, user.ID)
-	assert.Emptyf(t, deviceIDOf000063(t, h, roundTripped), "5. the default still applies after down then up on %s", dbType())
 }
 
 func migrateToHead000063(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	if err := h.Migrator.Up(context.Background()); err != nil && !errors.Is(err, migrator.ErrNoChange) {
 		require.NoErrorf(t, err, "migrate to head on %s", dbType())
-	}
-}
-
-func settings000063(sessionCap int) *record.Settings {
-	return &record.Settings{
-		AppName:                         "Migration 000063",
-		Issuer:                          "https://m63.test",
-		PasswordPolicy:                  record.PasswordPolicyLow,
-		TokenExpirationInSeconds:        300,
-		UserSessionIdleTimeoutInSeconds: 7200,
-		UserSessionMaxLifetimeInSeconds: 86400,
-		MaxUserSessionsPerUser:          sessionCap,
-		AESEncryptionKeyLegacy:          []byte{},
-		SMTPPasswordEncrypted:           []byte{},
 	}
 }
 
@@ -148,26 +137,26 @@ func session000063(userID int64, deviceID string) *record.UserSession {
 // assertColumns000063 holds the declared shape of both columns: present, NOT NULL, defaulted, and the
 // type this engine's migration file spells. The type is compared per dialect because the four files
 // deliberately differ.
-func assertColumns000063(t *testing.T, h *isolatedDB, phase string) {
+func assertColumns000063(t *testing.T, h *isolatedDB) {
 	t.Helper()
 
 	deviceID := dumpTable(t, h, "user_sessions").column(t, "device_id")
-	assert.Falsef(t, deviceID.Nullable, "[%s] user_sessions.device_id must be NOT NULL on %s", phase, dbType())
-	assert.Truef(t, deviceID.HasDefault, "[%s] user_sessions.device_id must carry a default on %s", phase, dbType())
-	assert.Equalf(t, deviceIDType000063(), deviceID.Type, "[%s] user_sessions.device_id's type on %s", phase, dbType())
+	assert.Falsef(t, deviceID.Nullable, "user_sessions.device_id must be NOT NULL on %s", dbType())
+	assert.Truef(t, deviceID.HasDefault, "user_sessions.device_id must carry a default on %s", dbType())
+	assert.Equalf(t, deviceIDType000063(), deviceID.Type, "user_sessions.device_id's type on %s", dbType())
 
 	sessionCap := dumpTable(t, h, "settings").column(t, "max_user_sessions_per_user")
-	assert.Falsef(t, sessionCap.Nullable, "[%s] settings.max_user_sessions_per_user must be NOT NULL on %s", phase, dbType())
-	assert.Truef(t, sessionCap.HasDefault, "[%s] settings.max_user_sessions_per_user must carry a default on %s", phase, dbType())
-	assert.Equalf(t, sessionCapType000063(), sessionCap.Type, "[%s] settings.max_user_sessions_per_user's type on %s", phase, dbType())
+	assert.Falsef(t, sessionCap.Nullable, "settings.max_user_sessions_per_user must be NOT NULL on %s", dbType())
+	assert.Truef(t, sessionCap.HasDefault, "settings.max_user_sessions_per_user must carry a default on %s", dbType())
+	assert.Equalf(t, sessionCapType000063(), sessionCap.Type, "settings.max_user_sessions_per_user's type on %s", dbType())
 }
 
-func assertColumnsAbsent000063(t *testing.T, h *isolatedDB, phase string) {
+func assertColumnsAbsent000063(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	_, exists := columnNames000046(dumpTable(t, h, "user_sessions"))["device_id"]
-	assert.Falsef(t, exists, "[%s] user_sessions.device_id must not exist on %s", phase, dbType())
+	assert.Falsef(t, exists, "user_sessions.device_id must not exist at 000062 on %s", dbType())
 	_, exists = columnNames000046(dumpTable(t, h, "settings"))["max_user_sessions_per_user"]
-	assert.Falsef(t, exists, "[%s] settings.max_user_sessions_per_user must not exist on %s", phase, dbType())
+	assert.Falsef(t, exists, "settings.max_user_sessions_per_user must not exist at 000062 on %s", dbType())
 }
 
 // deviceIDType000063 and sessionCapType000063 are the types each engine's 000063 file declares,

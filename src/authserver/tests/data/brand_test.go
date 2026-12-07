@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/leodip/goiabada/authserver/internal/bootstrap"
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -36,7 +35,6 @@ func createTestBrand(t *testing.T, appearance record.BrandAppearance, theme stri
 
 func TestCreateBrand_ReadsBackWhatWasWritten(t *testing.T) {
 	ctx := context.Background()
-	before := time.Now().UTC().Add(-time.Minute)
 
 	for _, c := range []struct {
 		appearance record.BrandAppearance
@@ -45,7 +43,9 @@ func TestCreateBrand_ReadsBackWhatWasWritten(t *testing.T) {
 		{"auto", "blueberry"}, {"light", "plum"}, {"dark", "high-contrast"},
 	} {
 		brand := &record.Brand{Name: "Brand " + fake.LetterN(16), Appearance: c.appearance, Theme: c.theme}
+		before := time.Now().UTC()
 		require.NoError(t, database.CreateBrand(ctx, nil, brand))
+		after := time.Now().UTC()
 		require.Positive(t, brand.ID, "the create answers the brand's id")
 
 		stored, err := database.GetBrandByID(ctx, nil, brand.ID)
@@ -56,7 +56,10 @@ func TestCreateBrand_ReadsBackWhatWasWritten(t *testing.T) {
 		assert.Equal(t, c.theme, stored.Theme)
 		require.True(t, stored.CreatedAt.Valid, "created_at is stamped")
 		require.True(t, stored.UpdatedAt.Valid, "updated_at is stamped")
-		assert.True(t, stored.CreatedAt.Time.After(before), "created_at is the time of the create")
+		assert.Falsef(t, stored.CreatedAt.Time.Before(before.Add(-time.Minute)),
+			"created_at must not precede creation by more than a minute: %v vs %v", stored.CreatedAt.Time, before)
+		assert.Falsef(t, stored.CreatedAt.Time.After(after.Add(time.Minute)),
+			"created_at must not follow creation by more than a minute: %v vs %v", stored.CreatedAt.Time, after)
 	}
 }
 
@@ -304,29 +307,13 @@ func TestGetDefaultBrand_NoSettingsRowIsNil(t *testing.T) {
 // On SQLite the pool has one connection, so the second write's transaction cannot open until the
 // first commits: it waits in a different place, and what it then decides is the same.
 //
-// Stays serial: its blocking assertion (awaitBlocked) depends on elapsed time (500 ms).
+// Takes about 1-2 s on MySQL and SQL Server because brandsIsolatedDB creates and migrates a fresh
+// isolated database so settings row 1's default pointer is its own.
 func TestBrands_ADeletionRacingAChangeOfDefault(t *testing.T) {
+	t.Parallel()
+
 	ctx := context.Background()
 	h, seeded := brandsIsolatedDB(t)
-
-	awaitBlocked := func(t *testing.T, done <-chan error, what string) {
-		t.Helper()
-		select {
-		case err := <-done:
-			t.Fatalf("%s completed while the other write held the settings row uncommitted (err %v)", what, err)
-		case <-time.After(500 * time.Millisecond):
-		}
-	}
-	awaitDone := func(t *testing.T, done <-chan error, what string) error {
-		t.Helper()
-		select {
-		case err := <-done:
-			return err
-		case <-time.After(30 * time.Second):
-			t.Fatalf("%s never returned after the other write committed", what)
-			return nil
-		}
-	}
 
 	t.Run("a move in flight, then a deletion of the brand it moves to", func(t *testing.T) {
 		target := &record.Brand{Name: "Move target", Appearance: "light", Theme: "tangerine"}
@@ -339,12 +326,15 @@ func TestBrands_ADeletionRacingAChangeOfDefault(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, seeded.ID, previous)
 
-		done := make(chan error, 1)
-		go func() { done <- deleteBrand(h, target.ID) }()
-		awaitBlocked(t, done, "the deletion")
+		deletion := goBlockedOn(t, "the deletion", h.SQL, move, func(reached func()) error {
+			reached()
+			return deleteBrand(h, target.ID)
+		})
+		deletion.requireBlocked(t)
+		deletion.requireStillWaiting(t)
 
 		require.NoError(t, h.DB.CommitTransaction(ctx, move))
-		err = awaitDone(t, done, "the deletion")
+		err = deletion.await(t)
 		require.ErrorIs(t, err, data.ErrDefaultBrandNotDeletable, "the deletion decides on the committed move")
 
 		assert.Equal(t, sql.NullInt64{Int64: target.ID, Valid: true}, defaultBrandIDOf(t, h))
@@ -364,15 +354,16 @@ func TestBrands_ADeletionRacingAChangeOfDefault(t *testing.T) {
 		_, err = h.DB.DeleteBrand(ctx, deletion, doomed.ID)
 		require.NoError(t, err)
 
-		done := make(chan error, 1)
-		go func() {
+		move := goBlockedOn(t, "the move", h.SQL, deletion, func(reached func()) error {
+			reached()
 			_, moveErr := makeDefault(h, doomed.ID)
-			done <- moveErr
-		}()
-		awaitBlocked(t, done, "the move")
+			return moveErr
+		})
+		move.requireBlocked(t)
+		move.requireStillWaiting(t)
 
 		require.NoError(t, h.DB.CommitTransaction(ctx, deletion))
-		err = awaitDone(t, done, "the move")
+		err = move.await(t)
 		require.ErrorIs(t, err, data.ErrBrandNotFound, "the move decides on the committed deletion")
 
 		assert.Equal(t, before, defaultBrandIDOf(t, h), "the pointer stays where it was")
@@ -380,34 +371,4 @@ func TestBrands_ADeletionRacingAChangeOfDefault(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, gone, "the brand is deleted")
 	})
-}
-
-// TestSeed_ANewInstallationHasADefaultBrand holds the first start to decision 1 on every engine:
-// the seed writes a brand named Default, automatic, on Blueberry, and points the settings row at
-// it in the same transaction.
-func TestSeed_ANewInstallationHasADefaultBrand(t *testing.T) {
-	t.Parallel()
-
-	h := migratedIsolatedDB(t)
-	ctx := context.Background()
-
-	outcome, err := bootstrap.Run(ctx, h.DB, dataCipher, seedConfig("admin@example.com"))
-	require.NoError(t, err)
-	require.Equal(t, bootstrap.Continue, outcome)
-
-	brands, err := h.DB.GetAllBrands(ctx, nil)
-	require.NoError(t, err)
-	require.Lenf(t, brands, 1, "the seed writes one brand on %s", dbType())
-	assert.Equal(t, "Default", brands[0].Name)
-	assert.Equal(t, record.BrandAppearance("auto"), brands[0].Appearance)
-	assert.Equal(t, "blueberry", brands[0].Theme)
-	assertBrandKit(t, &record.Brand{Corners: "rounded", Font: "system-ui", BackgroundFit: "cover"}, &brands[0],
-		"the seeded brand is drawn as before the kit (#813)")
-
-	assert.Equal(t, sql.NullInt64{Int64: brands[0].ID, Valid: true}, defaultBrandIDOf(t, h),
-		"the settings row points at the seeded brand")
-	def, err := h.DB.GetDefaultBrand(ctx, nil)
-	require.NoError(t, err)
-	require.NotNil(t, def)
-	assert.Equal(t, brands[0].ID, def.ID)
 }

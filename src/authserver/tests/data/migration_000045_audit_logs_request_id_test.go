@@ -28,9 +28,8 @@ import (
 //   - Not the column's width or type spelling. That is engine vocabulary and the four
 //     schema.golden files already record it, checked by the per-engine schema assertion.
 //
-// The down is exercised rather than described, because it is the statement most likely to be
-// wrong and least likely to be run: on SQL Server the default is a named constraint that has to
-// be dropped before the column, and on every engine the index has to go first.
+// That the down migration restores the catalog and 000045 applies again is held by
+// TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -71,18 +70,6 @@ func TestMigration000045_AuditLogsRequestID(t *testing.T) {
 	seedAuditLogWithoutRequestID000045(t, h, "omitting-at-000045")
 	assert.Emptyf(t, readRequestID000045(t, h, "omitting-at-000045"),
 		"an insert that names no request_id must be accepted and default to '' on %s", dbType())
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 44), "roll back 000045")
-	assert.Falsef(t, auditLogsHasRequestID000045(t, h),
-		"the column must be gone after rolling back to 000044 on %s", dbType())
-	assert.Falsef(t, describeIndex(t, h, "audit_logs", "idx_audit_logs_request_id").Exists,
-		"the index must be gone after rolling back to 000044 on %s", dbType())
-
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 45), "re-apply 000045")
-	assert.Truef(t, auditLogsHasRequestID000045(t, h),
-		"the column must return after a down/up round trip on %s", dbType())
-	assert.Truef(t, describeIndex(t, h, "audit_logs", "idx_audit_logs_request_id").Exists,
-		"the index must return after a down/up round trip on %s", dbType())
 }
 
 // auditLogsHasRequestID000045 reads the catalog rather than attempting a statement, because the

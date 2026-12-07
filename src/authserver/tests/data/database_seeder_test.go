@@ -39,104 +39,100 @@ func migratedIsolatedDB(t *testing.T) *isolatedDB {
 	return h
 }
 
-// TestSeederLowercasesAdminEmail pins the first-run half of #221: GOIABADA_ADMIN_EMAIL used to
-// reach users.email verbatim, with no ToLower anywhere on the path, so an operator who set
-// Admin@Example.com got an admin account that could not sign in AT ALL on SQLite or PostgreSQL.
-// Both compare "=" exactly, and the password form and the ROPC grant each look the account up
-// by the lowercased address, so the two spellings never met.
+// TestSeed_FreshInstallation holds a freshly seeded deployment's read-only invariants on every
+// engine over one isolated database:
+//   - GOIABADA_ADMIN_EMAIL is stored lowercased (#221), asserted on the stored column as well as
+//     the lookup so case-folding collations cannot hide a verbatim write;
+//   - the authserver resource carries exactly the 7 built-in permissions (#449);
+//   - each built-in permission carries the boundary description #402 decision 3 sets (matching
+//     migration 000058 and fitting the API's 100-character limit);
+//   - a default brand named Default (auto, Blueberry, pre-kit defaults) is written and linked from
+//     settings row 1 (#810 decision 1, #813);
+//   - settings.ui_theme is empty (automatic) and stays empty after a subsequent Up() (#617).
 //
-// It runs against an ISOLATED database (see migration_testdb_helper_test.go) because it seeds a
-// whole deployment, which the shared test database already has.
-//
-// The stored value is asserted, not merely the lookup. On MySQL and SQL Server the lookup
-// answers today whatever the case, because the collation folds it, so a test that only asked
-// whether the admin can be found would pass on two of the four engines with the defect intact
-// and stop passing on those two the moment #283 pins a case-sensitive collation.
-//
-// Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
-//
-//	--run TestSeederLowercasesAdminEmail
-func TestSeederLowercasesAdminEmail(t *testing.T) {
+// Takes ~2-5 s because migratedIsolatedDB creates and migrates a fresh isolated database and
+// bootstrap.Run generates two 4096-bit RSA signing keys and hashes the admin password.
+func TestSeed_FreshInstallation(t *testing.T) {
 	t.Parallel()
 
 	h := migratedIsolatedDB(t)
+	ctx := context.Background()
 
 	const givenEmail = "Admin@Example.com"
 	const wantEmail = "admin@example.com"
 
-	outcome, err := bootstrap.Run(context.Background(), h.DB, dataCipher, seedConfig(givenEmail))
+	outcome, err := bootstrap.Run(ctx, h.DB, dataCipher, seedConfig(givenEmail))
 	require.NoError(t, err, "seed a fresh deployment with a mixed-case admin address")
 	require.Equal(t, bootstrap.Continue, outcome)
 
-	user, err := h.DB.GetUserByEmail(context.Background(), nil, wantEmail)
-	require.NoError(t, err, "look the admin up the way both credential paths do")
-	require.NotNilf(t, user,
-		"the seeded admin must be reachable by the lowercased address: that is the only spelling the password form and the ROPC grant ever ask for")
+	t.Run("lowercases admin email", func(t *testing.T) {
+		user, err := h.DB.GetUserByEmail(ctx, nil, wantEmail)
+		require.NoError(t, err, "look the admin up the way both credential paths do")
+		require.NotNilf(t, user,
+			"the seeded admin must be reachable by the lowercased address: that is the only spelling the password form and the ROPC grant ever ask for")
 
-	assert.Equalf(t, wantEmail, user.Email,
-		"the seeder must store %q lowercased. Storing %q verbatim is what locks the admin out on the two engines that compare exactly, and it is invisible on the two that fold",
-		givenEmail, givenEmail)
-}
+		assert.Equalf(t, wantEmail, user.Email,
+			"the seeder must store %q lowercased. Storing %q verbatim is what locks the admin out on the two engines that compare exactly, and it is invisible on the two that fold",
+			givenEmail, givenEmail)
+	})
 
-// TestSeed_TheAuthServerPermissionsAreTheBuiltIns holds a fresh deployment's authserver resource
-// to exactly the built-in permissions, on every engine. The list and the seed have to agree: the
-// resource's permissions save demands every built-in by its row, so a built-in the seed does not
-// write answers every save of that resource with a 500. userinfo is in neither since #449.
-func TestSeed_TheAuthServerPermissionsAreTheBuiltIns(t *testing.T) {
-	t.Parallel()
+	t.Run("authserver permissions are the built-ins", func(t *testing.T) {
+		resource, err := h.DB.GetResourceByResourceIdentifier(ctx, nil, builtin.AuthServerResourceIdentifier)
+		require.NoError(t, err)
+		require.NotNil(t, resource)
+		permissions, err := h.DB.GetPermissionsByResourceID(ctx, nil, resource.ID)
+		require.NoError(t, err)
+		identifiers := make([]string, 0, len(permissions))
+		for _, p := range permissions {
+			identifiers = append(identifiers, p.PermissionIdentifier)
+		}
+		assert.ElementsMatchf(t, builtin.AuthServerPermissionIdentifiers(), identifiers,
+			"the seed must write the built-in permissions and no other on %s", dbType())
+		assert.Len(t, identifiers, 7)
+	})
 
-	h := migratedIsolatedDB(t)
-	ctx := context.Background()
+	t.Run("administrative descriptions state the boundary", func(t *testing.T) {
+		resource, err := h.DB.GetResourceByResourceIdentifier(ctx, nil, builtin.AuthServerResourceIdentifier)
+		require.NoError(t, err)
+		require.NotNil(t, resource)
+		permissions, err := h.DB.GetPermissionsByResourceID(ctx, nil, resource.ID)
+		require.NoError(t, err)
+		descriptions := map[string]string{}
+		for _, p := range permissions {
+			descriptions[p.PermissionIdentifier] = p.Description
+		}
+		assert.Equalf(t, boundaryDescriptions000058, descriptions,
+			"the seed must write the built-in permissions with the descriptions that state the boundary on %s", dbType())
+		for identifier, description := range descriptions {
+			assert.LessOrEqualf(t, len(description), 100,
+				"%s's description must fit the API's 100-character limit, so the console can save it back unchanged", identifier)
+		}
+	})
 
-	outcome, err := bootstrap.Run(ctx, h.DB, dataCipher, seedConfig("admin@example.com"))
-	require.NoError(t, err)
-	require.Equal(t, bootstrap.Continue, outcome)
+	t.Run("default brand", func(t *testing.T) {
+		brands, err := h.DB.GetAllBrands(ctx, nil)
+		require.NoError(t, err)
+		require.Lenf(t, brands, 1, "the seed writes one brand on %s", dbType())
+		assert.Equal(t, "Default", brands[0].Name)
+		assert.Equal(t, record.BrandAppearance("auto"), brands[0].Appearance)
+		assert.Equal(t, "blueberry", brands[0].Theme)
+		assertBrandKit(t, &record.Brand{Corners: "rounded", Font: "system-ui", BackgroundFit: "cover"}, &brands[0],
+			"the seeded brand is drawn as before the kit (#813)")
 
-	resource, err := h.DB.GetResourceByResourceIdentifier(ctx, nil, builtin.AuthServerResourceIdentifier)
-	require.NoError(t, err)
-	require.NotNil(t, resource)
-	permissions, err := h.DB.GetPermissionsByResourceID(ctx, nil, resource.ID)
-	require.NoError(t, err)
-	identifiers := make([]string, 0, len(permissions))
-	for _, p := range permissions {
-		identifiers = append(identifiers, p.PermissionIdentifier)
-	}
-	assert.ElementsMatchf(t, builtin.AuthServerPermissionIdentifiers(), identifiers,
-		"the seed must write the built-in permissions and no other on %s", dbType())
-	assert.Len(t, identifiers, 7)
-}
+		assert.Equal(t, sql.NullInt64{Int64: brands[0].ID, Valid: true}, defaultBrandIDOf(t, h),
+			"the settings row points at the seeded brand")
+		def, err := h.DB.GetDefaultBrand(ctx, nil)
+		require.NoError(t, err)
+		require.NotNil(t, def)
+		assert.Equal(t, brands[0].ID, def.ID)
+	})
 
-// TestSeed_TheAdministrativeDescriptionsStateTheBoundary holds a fresh deployment's built-in
-// permission descriptions to the wording #402 decision 3 sets, which the console shows where an
-// operator picks a permission to grant: manage, manage-users, manage-clients and manage-settings
-// say what reaches an administrator and what does not, and the other three keep theirs. Migration
-// 000058 writes the same wording on an installation seeded before it, and the two must not drift,
-// which is why the expected map is the migration test's own.
-func TestSeed_TheAdministrativeDescriptionsStateTheBoundary(t *testing.T) {
-	t.Parallel()
+	t.Run("follows the device", func(t *testing.T) {
+		assert.Emptyf(t, uiThemeOf000065(t, h, 1), "a new installation stores the automatic theme on %s", dbType())
 
-	h := migratedIsolatedDB(t)
-	ctx := context.Background()
-
-	outcome, err := bootstrap.Run(ctx, h.DB, dataCipher, seedConfig("admin@example.com"))
-	require.NoError(t, err)
-	require.Equal(t, bootstrap.Continue, outcome)
-
-	resource, err := h.DB.GetResourceByResourceIdentifier(ctx, nil, builtin.AuthServerResourceIdentifier)
-	require.NoError(t, err)
-	require.NotNil(t, resource)
-	permissions, err := h.DB.GetPermissionsByResourceID(ctx, nil, resource.ID)
-	require.NoError(t, err)
-	descriptions := map[string]string{}
-	for _, p := range permissions {
-		descriptions[p.PermissionIdentifier] = p.Description
-	}
-	assert.Equalf(t, boundaryDescriptions000058, descriptions,
-		"the seed must write the built-in permissions with the descriptions that state the boundary on %s", dbType())
-	for identifier, description := range descriptions {
-		assert.LessOrEqualf(t, len(description), 100,
-			"%s's description must fit the API's 100-character limit, so the console can save it back unchanged", identifier)
-	}
+		migrateToHead000065(t, h)
+		assert.Emptyf(t, uiThemeOf000065(t, h, 1), "and keeps it on the next start on %s", dbType())
+	})
 }
 
 var errSeedFault = errors.New("injected seed failure")
@@ -191,11 +187,23 @@ func seededRowCounts(t *testing.T, h *isolatedDB) map[string]int {
 // TestSeed_AFailedFirstSeedLeavesNothingAndTheNextSeeds is #424's atomicity on every engine. The
 // unit tier proves it on SQLite, where a write made outside the transaction hangs; here, a write
 // that escaped the transaction would survive the rollback and be counted, and the reseed would
-// fail on it. And on PostgreSQL, MySQL and SQL Server the failed attempt consumes the settings
+// fail on it. And on PostgreSQL, MySQL and SQL Server the failed attempts consume the settings
 // row's id, which the engines do not give back: the reseed's row is asserted at id 1 and IsEmpty
 // false, which held only on SQLite before the seed named the id (decision 14).
+//
+// Both fault points (after CreateInitialSettings executes and at commit) run in order on the same
+// isolated database before the clean seed: each failed attempt must leave every table empty, so the
+// second fault exercises a second CreateInitialSettings after the first rollback, and the clean
+// seed exercises seeding at id 1 after both rollbacks.
+//
+// Takes ~4-8 s because it creates and migrates one isolated database and runs bootstrap.Run three
+// times (each generating two 4096-bit RSA keys and hashing the admin password).
 func TestSeed_AFailedFirstSeedLeavesNothingAndTheNextSeeds(t *testing.T) {
 	t.Parallel()
+
+	h := migratedIsolatedDB(t)
+	ctx := context.Background()
+	before := seededRowCounts(t, h)
 
 	for _, tc := range []struct {
 		name  string
@@ -205,9 +213,6 @@ func TestSeed_AFailedFirstSeedLeavesNothingAndTheNextSeeds(t *testing.T) {
 		{"at the commit", seedFaultDB{failCommit: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := migratedIsolatedDB(t)
-			ctx := context.Background()
-			before := seededRowCounts(t, h)
 			faults := tc.fault
 			faults.Database = h.DB
 
@@ -219,62 +224,24 @@ func TestSeed_AFailedFirstSeedLeavesNothingAndTheNextSeeds(t *testing.T) {
 			require.NoError(t, err)
 			assert.True(t, isEmpty, "the failed seed left the database empty")
 			assert.Equal(t, before, seededRowCounts(t, h), "and every one of its writes was rolled back")
-
-			outcome, err = bootstrap.Run(ctx, h.DB, dataCipher, seedConfig("admin@example.com"))
-
-			require.NoError(t, err, "the next start seeds")
-			assert.Equal(t, bootstrap.Continue, outcome)
-			settings, err := h.DB.GetSettingsByID(ctx, nil, 1)
-			require.NoError(t, err)
-			require.NotNil(t, settings, "the reseed's settings row is at id 1, whatever the failed attempt drew")
-			isEmpty, err = h.DB.IsEmpty(ctx)
-			require.NoError(t, err)
-			assert.False(t, isEmpty)
-			client, err := h.DB.GetClientByClientIdentifier(ctx, nil, builtin.AdminConsoleClientIdentifier)
-			require.NoError(t, err)
-			assert.NotNil(t, client)
 		})
 	}
-}
 
-// TestSeed_SeveralStartsOnOneEmptyDatabaseAllCarryOn is several replicas starting at once on an
-// empty database, on every engine (#542 decision 2). Each finds it empty and seeds; one seed
-// commits, and every other loses its first insert on the admin console client's unique key, which
-// each engine reports its own way and the data layer answers as ErrUniqueViolation. Each loser
-// rolls back whole and carries on with the database the winner seeded, where it used to exit 1 on
-// the duplicate key and be restarted to find just that.
-//
-// The starts are held together after their emptiness checks, so every one of them seeds: left to
-// themselves, a start arriving after the winner's commit would read the database as seeded and
-// carry on without racing at all, and the test would pass with the race unhandled.
-func TestSeed_SeveralStartsOnOneEmptyDatabaseAllCarryOn(t *testing.T) {
-	t.Parallel()
+	t.Run("the next start seeds", func(t *testing.T) {
+		outcome, err := bootstrap.Run(ctx, h.DB, dataCipher, seedConfig("admin@example.com"))
 
-	h := migratedIsolatedDB(t)
-	const starts = 3
-
-	var together sync.WaitGroup
-	together.Add(starts)
-	outcomes := make([]bootstrap.Outcome, starts)
-	failures := make([]error, starts)
-	var done sync.WaitGroup
-	for i := range starts {
-		done.Go(func() {
-			db := &checkEmptinessTogether{Database: h.DB, together: &together}
-			outcomes[i], failures[i] = bootstrap.Run(context.Background(), db, dataCipher, seedConfig("admin@example.com"))
-		})
-	}
-	done.Wait()
-
-	for i := range starts {
-		require.NoErrorf(t, failures[i], "start %d carries on, whichever of them seeded", i)
-		assert.Equalf(t, bootstrap.Continue, outcomes[i], "start %d", i)
-	}
-	counts := seededRowCounts(t, h)
-	assert.Equal(t, 1, counts["clients"], "one seed committed, and only one")
-	assert.Equal(t, 1, counts["users"])
-	assert.Equal(t, 1, counts["settings"])
-	assert.Equal(t, 2, counts["key_pairs"])
+		require.NoError(t, err, "the next start seeds")
+		assert.Equal(t, bootstrap.Continue, outcome)
+		settings, err := h.DB.GetSettingsByID(ctx, nil, 1)
+		require.NoError(t, err)
+		require.NotNil(t, settings, "the reseed's settings row is at id 1, whatever the failed attempts drew")
+		isEmpty, err := h.DB.IsEmpty(ctx)
+		require.NoError(t, err)
+		assert.False(t, isEmpty)
+		client, err := h.DB.GetClientByClientIdentifier(ctx, nil, builtin.AdminConsoleClientIdentifier)
+		require.NoError(t, err)
+		assert.NotNil(t, client)
+	})
 }
 
 // checkEmptinessTogether holds each start after its first emptiness check until every start has
@@ -298,12 +265,19 @@ func (c *checkEmptinessTogether) IsEmpty(ctx context.Context) (bool, error) {
 // it up to the listener, NewDatabase and then the seed, made by three replicas at once on one empty
 // database (#542 decision 2). Every one comes up: one migrates while the others wait for the
 // migration lock and then find nothing to migrate, the email case pre-flight runs under that lock
-// and never reads a schema part way up, and the seeds race as the case above has them race.
+// and never reads a schema part way up, and all three are held together after their emptiness
+// checks so every one of them seeds: one commits, and every other loses its first insert on the
+// admin console client's unique key (reported as ErrUniqueViolation), rolls back whole, and carries
+// on with the database the winner seeded.
 //
 // The migration half is not forced the way the seed is: whether a waiting start would have read the
 // schema mid-chain before the pre-flight moved under the lock depends on timing, and the migrator's
-// own tests are where that is proved deterministically. This is the composition, on the engines that
-// have replicas.
+// own tests are where that is proved deterministically. On SQLite, a single-process engine with no
+// replicas, TestRun_ASeedThatLosesTheRaceCarriesOn in internal/bootstrap holds the seed-race path.
+//
+// Takes ~4-7 s on PostgreSQL, MySQL and SQL Server because it creates an empty isolated database,
+// runs NewDatabase (migrating to head) across three concurrent replicas, and runs three concurrent
+// bootstrap.Run calls (each generating two 4096-bit RSA signing keys).
 func TestFirstStart_SeveralReplicasOnOneEmptyDatabaseAllComeUp(t *testing.T) {
 	t.Parallel()
 
@@ -345,5 +319,7 @@ func TestFirstStart_SeveralReplicasOnOneEmptyDatabaseAllComeUp(t *testing.T) {
 	assert.False(t, dirty)
 	counts := seededRowCounts(t, h)
 	assert.Equal(t, 1, counts["clients"], "one seed committed, and only one")
+	assert.Equal(t, 1, counts["users"])
 	assert.Equal(t, 1, counts["settings"])
+	assert.Equal(t, 2, counts["key_pairs"])
 }
