@@ -4,6 +4,7 @@
 // compute.
 import { createHash, generateKeyPairSync, randomUUID, sign, type KeyObject } from "node:crypto";
 import { expect, type APIRequestContext } from "@playwright/test";
+import { errorCodeOr } from "./oauth";
 import { expectNoStore, postToken, tokenEndpoint, type RawAnswer } from "./rfc6749";
 
 export interface DPoPKey {
@@ -72,8 +73,8 @@ export async function postTokenWithDPoP(
 
 // Section 8's refusal: 400 use_dpop_nonce, with a nonce to retry with, and nothing cached.
 export function expectUseDPoPNonce(answer: RawAnswer) {
-  expect(answer.status, answer.text).toBe(400);
-  expect(answer.body.error, answer.text).toBe("use_dpop_nonce");
+  expect(answer.status, errorCodeOr(answer.body, "DPoP nonce challenge status")).toBe(400);
+  expect(answer.body.error, "DPoP nonce challenge error").toBe("use_dpop_nonce");
   expect(answer.body.access_token).toBeUndefined();
   nonceOf(answer);
   expectNoStore(answer);
@@ -82,7 +83,7 @@ export function expectUseDPoPNonce(answer: RawAnswer) {
 // Section 5: a token response whose access token is bound to key: token_type DPoP and cnf.jkt the
 // key's thumbprint (section 6.1), with a fresh nonce for the next request.
 export function expectBoundTokenResponse(answer: RawAnswer, key: DPoPKey) {
-  expect(answer.status, answer.text).toBe(200);
+  expect(answer.status, errorCodeOr(answer.body, "DPoP-bound token response")).toBe(200);
   expect(answer.body.token_type).toBe("DPoP");
   const claims = JSON.parse(Buffer.from(String(answer.body.access_token).split(".")[1], "base64url").toString("utf8"));
   expect(claims.cnf, "cnf.jkt is the proof key's thumbprint").toEqual({ jkt: key.thumbprint });

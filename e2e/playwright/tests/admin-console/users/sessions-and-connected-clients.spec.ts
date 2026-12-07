@@ -5,7 +5,7 @@ import { cancelDialog, clientUrl, confirmDialog, idFromListLink, rowWithCell, us
 import { openSignIn, signInThroughClient, submitPassword, testRedirectUri } from "../../../lib/browser-sign-in";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
-import { codeToken, jwtClaims, refreshToken } from "../../../lib/oauth";
+import { codeToken, errorCodeOr, jwtClaims, refreshToken } from "../../../lib/oauth";
 import { browserSignInClient } from "../../../lib/test-clients";
 
 const noUserSessions = "This user isn't signed in anywhere.";
@@ -47,7 +47,7 @@ test("a browser sign-in is listed as a session, signs the user in again, and end
 
   // The code is good for tokens naming the user.
   const tokens = await codeToken(request, client.identifier, secret, signIn.code, signIn.codeVerifier, testRedirectUri);
-  expect(tokens.status, JSON.stringify(tokens.body)).toBe(200);
+  expect(tokens.status, errorCodeOr(tokens.body, "authorization code token response")).toBe(200);
   expect(jwtClaims(tokens.body.id_token as string).email).toBe(user.email);
 
   await page.goto(userUrl(user.id, "sessions"));
@@ -195,7 +195,7 @@ test("a client that never asked for consent is listed with what it holds, and di
     scope: "openid profile",
   });
   const tokens = await codeToken(request, client.identifier, secret, signIn.code, signIn.codeVerifier, testRedirectUri);
-  expect(tokens.status, JSON.stringify(tokens.body)).toBe(200);
+  expect(tokens.status, errorCodeOr(tokens.body, "authorization code token response")).toBe(200);
 
   await page.goto(userUrl(user.id, "connected-clients"));
   const row = rowWithCell(page, client.identifier);
@@ -208,7 +208,7 @@ test("a client that never asked for consent is listed with what it holds, and di
   await expect(row.getByText("Disconnected", { exact: true })).toBeVisible();
 
   const refused = await refreshToken(request, client.identifier, secret, tokens.body.refresh_token as string);
-  expect(refused.status, JSON.stringify(refused.body)).toBe(400);
+  expect(refused.status, errorCodeOr(refused.body, "disconnected client refresh request")).toBe(400);
   expect(refused.body.error).toBe("invalid_grant");
   await page.reload();
   await expect(page.getByText(noConnectedClients)).toBeVisible();

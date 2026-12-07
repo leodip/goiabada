@@ -6,6 +6,7 @@
 import { clientIdFromList, clientUrl, confirmDialog, deleteClient } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
+import { errorCodeOr } from "../../../lib/oauth";
 import { readAnswer } from "../../../lib/rfc6749";
 import { fillSettingsForm, saveSettings, withSettingsRestored } from "../../../lib/settings";
 
@@ -33,7 +34,7 @@ test("a self-registered confidential client's tab names its method, and the swit
             failOnStatusCode: false,
           }),
         );
-        expect(answer.status, answer.text).toBe(201);
+        expect(answer.status, errorCodeOr(answer.body, "client registration response")).toBe(201);
         const identifier = answer.body.client_id as string;
         registered.push(identifier);
         return clientIdFromList(page, identifier);

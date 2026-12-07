@@ -10,7 +10,7 @@ import {
   saveResourcePermissions,
 } from "../../../lib/admin-console";
 import { expect, test } from "../../../lib/fixtures";
-import { clientCredentialsToken } from "../../../lib/oauth";
+import { clientCredentialsToken, errorCodeOr } from "../../../lib/oauth";
 
 test("renaming or removing a permission, or deleting its resource, updates the clients that held it and the token endpoint", async ({
   page,
@@ -36,7 +36,7 @@ test("renaming or removing a permission, or deleting its resource, updates the c
   await saveResourcePermissions(page);
 
   const renamed = await clientCredentialsToken(request, client.identifier, secret, `${resource.identifier}:view`);
-  expect(renamed.status, JSON.stringify(renamed.body)).toBe(200);
+  expect(renamed.status, errorCodeOr(renamed.body, "renamed permission token response")).toBe(200);
   const old = await clientCredentialsToken(request, client.identifier, secret, `${resource.identifier}:read`);
   expect(old.body.error).toBe("invalid_scope");
   await page.goto(clientUrl(client.id, "permissions"));

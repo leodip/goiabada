@@ -7,7 +7,7 @@
 import { signInThroughClient, testRedirectUri } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
-import { codeToken } from "../../lib/oauth";
+import { codeToken, errorCodeOr } from "../../lib/oauth";
 import { browserSignInClient } from "../../lib/test-clients";
 import { expectResult, resultBody, signInToWebApp, testapp, userBrowser } from "../../lib/testapp";
 
@@ -158,7 +158,7 @@ test("a page on another site posting another session's ID token asks the visitor
     attackerSignIn.codeVerifier,
     testRedirectUri,
   );
-  expect(attackerTokens.status, JSON.stringify(attackerTokens.body)).toBe(200);
+  expect(attackerTokens.status, errorCodeOr(attackerTokens.body, "attacker code token response")).toBe(200);
   const attackerIdToken = attackerTokens.body.id_token as string;
   await attackerSignIn.context.close();
 

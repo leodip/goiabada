@@ -1,6 +1,6 @@
 import { clientUrl, expectFieldRefusal, grantClientPermission, readClientSecret, saveAndExpectSaved } from "../../../lib/admin-console";
 import { expect, test } from "../../../lib/fixtures";
-import { clientCredentialsToken } from "../../../lib/oauth";
+import { clientCredentialsToken, errorCodeOr } from "../../../lib/oauth";
 
 const saved = "Token settings saved.";
 
@@ -123,7 +123,7 @@ test("Require DPoP for token requests is saved, shown, and applied by the token 
     await page.reload();
     await expect(requireDPoP).toBeChecked();
     const refused = await clientCredentialsToken(request, client.identifier, secret, "authserver:manage-account");
-    expect(refused.status, JSON.stringify(refused.body)).toBe(400);
+    expect(refused.status, errorCodeOr(refused.body, "token request without DPoP proof")).toBe(400);
     expect(refused.body.error).toBe("invalid_dpop_proof");
     expect(refused.body.error_description).toBe("This client requires a DPoP proof with every token request.");
   });
@@ -142,7 +142,7 @@ test("Require DPoP for token requests is saved, shown, and applied by the token 
     await page.reload();
     await expect(requireDPoP).not.toBeChecked();
     const answered = await clientCredentialsToken(request, client.identifier, secret, "authserver:manage-account");
-    expect(answered.status, JSON.stringify(answered.body)).toBe(200);
+    expect(answered.status, errorCodeOr(answered.body, "token request after DPoP disabled")).toBe(200);
     expect(answered.body.token_type).toBe("Bearer");
   });
 });

@@ -16,6 +16,7 @@ import {
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { linksIn, waitForMail } from "../../../lib/mailpit";
+import { errorCodeOr } from "../../../lib/oauth";
 import { fillSettingsForm, readSettingsForm, saveSettings, withSettingsRestored } from "../../../lib/settings";
 import { uniqueIdentifier } from "../../../lib/unique";
 
@@ -318,8 +319,9 @@ test("dynamic client registration opens the registration endpoint, and closes it
     await saveSettings(page);
     expect((await discovery()).registration_endpoint).toBe(`${env.authUrl}/connect/register`);
     const response = await register();
-    expect(response.status(), await response.text()).toBe(201);
-    const { client_id } = (await response.json()) as { client_id: string };
+    const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    expect(response.status(), errorCodeOr(body, "dynamic client registration response")).toBe(201);
+    const client_id = body.client_id as string;
 
     // The registered client is listed as self-registered, read-only identifier and all, and removed
     // again here, pass or fail: its identifier is the server's, which the next run's sweep would not

@@ -6,7 +6,7 @@ import { openSignIn, submitPassword } from "../../../lib/browser-sign-in";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { solidPng } from "../../../lib/images";
-import { jwtClaims, passwordToken } from "../../../lib/oauth";
+import { errorCodeOr, jwtClaims, passwordToken } from "../../../lib/oauth";
 import { browserSignInClient } from "../../../lib/test-clients";
 
 // Saves the client's settings after edit, whose changes the page saves without asking first.
@@ -68,7 +68,7 @@ test("allowing the administrative scopes asks first, and lets the client take th
   const adminGrant = () => passwordToken(request, client.identifier, secret, env.adminEmail, env.adminPassword, "openid authserver:manage");
 
   let answer = await adminGrant();
-  expect(answer.body.error, JSON.stringify(answer.body)).toBe("invalid_scope");
+  expect(answer.body.error, errorCodeOr(answer.body, "administrative scope refusal")).toBe("invalid_scope");
 
   await page.goto(clientUrl(client.id, "settings"));
   await page.locator("#administrativeScopesAllowed").check();
@@ -78,6 +78,6 @@ test("allowing the administrative scopes asks first, and lets the client take th
   await expect(page.locator("#administrativeScopesAllowed")).toBeChecked();
 
   answer = await adminGrant();
-  expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+  expect(answer.status, errorCodeOr(answer.body, "administrative scope token response")).toBe(200);
   expect(String(jwtClaims(answer.body.access_token as string).scope).split(" ")).toContain("authserver:manage");
 });

@@ -5,6 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { expect, type APIRequestContext, type Browser } from "@playwright/test";
 import { testRedirectUri } from "./browser-sign-in";
 import { env } from "./environment";
+import { errorCodeOr } from "./oauth";
 
 export const tokenEndpoint = `${env.authUrl}/auth/token`;
 export const authorizeEndpoint = `${env.authUrl}/auth/authorize`;
@@ -63,9 +64,9 @@ export function expectNoStore(answer: RawAnswer) {
 // Section 5.1: 200, JSON, an access token of a type the client understands (compared ignoring case),
 // its lifetime as a JSON number, and nothing cached.
 export function expectTokenResponse(answer: RawAnswer) {
-  expect(answer.status, answer.text).toBe(200);
+  expect(answer.status, errorCodeOr(answer.body, "token response status")).toBe(200);
   expect(answer.headers["content-type"]).toMatch(/^application\/json\b/);
-  expect(typeof answer.body.access_token, answer.text).toBe("string");
+  expect(typeof answer.body.access_token, "token response carries access_token").toBe("string");
   expect(String(answer.body.token_type).toLowerCase()).toBe("bearer");
   expect(typeof answer.body.expires_in, "expires_in is a JSON number").toBe("number");
   expectNoStore(answer);
@@ -74,9 +75,12 @@ export function expectTokenResponse(answer: RawAnswer) {
 // Section 5.2: the status, a JSON body whose error is this code (or one of these), error,
 // error_description and error_uri within the characters the RFC allows, no token, and nothing cached.
 export function expectTokenError(answer: RawAnswer, error: string | string[], status = 400) {
-  expect(answer.status, answer.text).toBe(status);
+  expect(answer.status, errorCodeOr(answer.body, "token error response status")).toBe(status);
   expect(answer.headers["content-type"]).toMatch(/^application\/json\b/);
-  expect([error].flat().includes(String(answer.body.error)), `error is ${[error].flat().join(" or ")}: ${answer.text}`).toBe(true);
+  expect(
+    [error].flat().includes(String(answer.body.error)),
+    `error is ${[error].flat().join(" or ")}, got ${errorCodeOr(answer.body, "none")}`,
+  ).toBe(true);
   expect(answer.body.error).toMatch(errorChars);
   if (answer.body.error_description !== undefined) expect(answer.body.error_description).toMatch(errorChars);
   if (answer.body.error_uri !== undefined) expect(answer.body.error_uri).toMatch(errorUriChars);
@@ -156,7 +160,7 @@ function responseParams(url: URL): URLSearchParams {
 // the RFC allows, and the state exactly as sent (none when none was).
 export function expectAuthorizeError(url: URL, error: string, state: string | undefined) {
   const params = responseParams(url);
-  expect(params.get("error"), url.href).toBe(error);
+  expect(params.get("error"), `authorization error ${params.get("error") ?? "none"}`).toBe(error);
   expect(params.get("error")).toMatch(errorChars);
   if (params.has("error_description")) expect(params.get("error_description")).toMatch(errorChars);
   if (params.has("error_uri")) expect(params.get("error_uri")).toMatch(errorUriChars);

@@ -1,7 +1,7 @@
 import { deleteUser, detail, expectFieldRefusal, expectPasswordRules, idFromListLink, nistPasswordRules, rowWithCell, submitNewUser, userUrl } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
-import { passwordToken } from "../../../lib/oauth";
+import { errorCodeOr, passwordToken } from "../../../lib/oauth";
 import { passwordGrantClient } from "../../../lib/test-clients";
 import { uniqueIdentifier } from "../../../lib/unique";
 
@@ -34,7 +34,7 @@ test("a user is created, shown on their page, found by search, and can sign in",
 
     const { client, secret } = await passwordGrantClient(page, clients);
     const answer = await passwordToken(request, client.identifier, secret, email, "a-good-password", "openid");
-    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    expect(answer.status, errorCodeOr(answer.body, "created user token response")).toBe(200);
   } finally {
     await deleteUser(page, id);
   }

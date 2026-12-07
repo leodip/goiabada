@@ -9,7 +9,7 @@ import { confirmDialog, grantClientPermission, readClientSecret } from "./admin-
 import { env } from "./environment";
 import { solidPng } from "./images";
 import type { TestClient } from "./fixtures";
-import { clientCredentialsToken } from "./oauth";
+import { clientCredentialsToken, errorCodeOr } from "./oauth";
 import { uniqueIdentifier } from "./unique";
 
 export const brandingPath = "/admin/settings/branding";
@@ -440,7 +440,7 @@ async function brandApiToken(
   const caller = await clients.create({ authorizationCode: false, clientCredentials: true });
   await grantClientPermission(page, caller.id, "authserver", permission);
   const token = await clientCredentialsToken(request, caller.identifier, await readClientSecret(page, caller.id), `authserver:${permission}`);
-  expect(token.status, JSON.stringify(token.body)).toBe(200);
+  expect(token.status, errorCodeOr(token.body, "brand API token response")).toBe(200);
   return String(token.body.access_token);
 }
 

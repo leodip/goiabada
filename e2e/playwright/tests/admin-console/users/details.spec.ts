@@ -2,7 +2,7 @@ import { cancelDialog, confirmDialog, rowWithCell, userUrl } from "../../../lib/
 import { openSignIn, submitPassword } from "../../../lib/browser-sign-in";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
-import { passwordToken } from "../../../lib/oauth";
+import { errorCodeOr, passwordToken } from "../../../lib/oauth";
 import { browserSignInClient, passwordGrantClient } from "../../../lib/test-clients";
 
 const saved = "Changes saved.";
@@ -33,7 +33,7 @@ test("disabling asks first: Cancel leaves the user enabled, confirming blocks si
   await expect(rowWithCell(page, user.email).getByText("Disabled", { exact: true })).toBeVisible();
 
   const refused = await signIn();
-  expect(refused.status, JSON.stringify(refused.body)).toBe(400);
+  expect(refused.status, errorCodeOr(refused.body, "disabled user token request")).toBe(400);
   expect(refused.body.error).toBe("invalid_grant");
 
   // The browser sign-in refuses too, on the password page.
