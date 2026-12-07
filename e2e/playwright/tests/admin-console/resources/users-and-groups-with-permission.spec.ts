@@ -55,6 +55,12 @@ test("a permission is granted to a user found by search, listed, and removed", a
   await expect(row.getByText("Granted", { exact: true })).toBeVisible();
   await expect(page.locator("#row-actions-status")).toHaveText("Permission granted to the user.");
 
+  // Reloading and searching again shows the user already holds the permission.
+  await page.reload();
+  await page.locator("#search").pressSequentially(user.email.split("@")[0]);
+  await expect(rowWithCell(page, user.email).getByText("Granted", { exact: true })).toBeVisible();
+  await expect(rowWithCell(page, user.email).getByRole("button", { name: /^Grant/ })).toHaveCount(0);
+
   await page.getByRole("link", { name: "Back to users with permission", exact: true }).click();
   await expect(rowWithCell(page, user.email)).toHaveCount(1);
   // Only the permission granted: the other one has no users.
@@ -87,20 +93,6 @@ test("removing a user's permission can be cancelled", async ({ page, resources, 
   await expect(remove).toBeVisible();
   await page.reload();
   await expect(rowWithCell(page, user.email)).toHaveCount(1);
-});
-
-test("a user who already holds the permission shows so in the search", async ({ page, resources, users }) => {
-  const resource = await resources.create({ permissions: ["read"] });
-  const user = await users.create();
-  await page.goto(resourceUrl(resource.id, "users-with-permission"));
-  const found = await searchToGrant(page, user.email);
-  await found.getByRole("button", { name: `Grant ${user.email}`, exact: true }).click();
-  await expect(found.getByText("Granted", { exact: true })).toBeVisible();
-
-  await page.reload();
-  await page.locator("#search").pressSequentially(user.email.split("@")[0]);
-  await expect(rowWithCell(page, user.email).getByText("Granted", { exact: true })).toBeVisible();
-  await expect(rowWithCell(page, user.email).getByRole("button", { name: /^Grant/ })).toHaveCount(0);
 });
 
 test("Enter in the search box only searches: it grants nothing and stays on the page", async ({ page, resources, users }) => {

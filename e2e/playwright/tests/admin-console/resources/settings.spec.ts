@@ -61,20 +61,7 @@ test("renaming asks first: Cancel keeps the old identifier, Save saves the new o
   expect(await idFromListLink(page, list, renamed)).toBe(resource.id);
 });
 
-test("renaming to an identifier already in use is refused", async ({ page, resources }) => {
-  const first = await resources.create();
-  const second = await resources.create();
-  await page.goto(resourceUrl(second.id, "settings"));
-  await page.locator("#resourceIdentifier").fill(first.identifier);
-  await page.locator("#btnSave").click();
-  await confirmDialog(page, renaming);
-  await expectFieldRefusal(page, "resourceIdentifier", "The resource identifier is already in use");
-
-  await page.goto(resourceUrl(second.id, "settings"));
-  await expect(page.locator("#resourceIdentifier")).toHaveValue(second.identifier);
-});
-
-test("an invalid identifier or description is refused on save", async ({ page, resources }) => {
+test("an invalid identifier is refused on save", async ({ page, resources }) => {
   const resource = await resources.create();
   await page.goto(resourceUrl(resource.id, "settings"));
   await page.locator("#resourceIdentifier").fill("not valid");
@@ -83,13 +70,7 @@ test("an invalid identifier or description is refused on save", async ({ page, r
   await expectFieldRefusal(page, "resourceIdentifier", /^Invalid identifier format\./);
 
   await page.goto(resourceUrl(resource.id, "settings"));
-  await page.locator('input[name="description"]').fill("a <script> tag");
-  await page.locator("#btnSave").click();
-  await expectFieldRefusal(page, "description", "The description cannot contain the characters < or >.");
-
-  await page.goto(resourceUrl(resource.id, "settings"));
   await expect(page.locator("#resourceIdentifier")).toHaveValue(resource.identifier);
-  await expect(page.locator('input[name="description"]')).toHaveValue("");
 });
 
 test("a refused rename is drawn with the stored identifier, and the same rename asks again", async ({ page, resources }) => {

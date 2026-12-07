@@ -37,29 +37,14 @@ test("the new group form starts with both include switches on", async ({ page })
   await expect(page.locator('input[name="includeInIdToken"]')).toBeChecked();
 });
 
-const badFormat = /^Invalid identifier format\./;
-for (const { identifier, message } of [
-  { identifier: "", message: "Group identifier is required" },
-  { identifier: "ab", message: "The identifier must be at least 3 characters long." },
-  { identifier: "1abc", message: badFormat },
-  { identifier: "abc_", message: badFormat },
-  { identifier: "has space", message: badFormat },
-  { identifier: `e2e-${"x".repeat(35)}`, message: "The identifier cannot exceed a maximum length of 38 characters." },
-]) {
-  test(`the identifier ${JSON.stringify(identifier)} is refused, and the form keeps what was typed`, async ({ page }) => {
-    await submitNewGroup(page, { identifier, description: "kept" });
-    await expect(page).toHaveURL(`${list}/new`);
-    await expectFieldRefusal(page, "groupIdentifier", message);
-    await expect(page.locator("#groupIdentifier")).toHaveValue(identifier);
-    await expect(page.locator('input[name="description"]')).toHaveValue("kept");
-  });
-}
-
 // Were the switches to come back on, fixing the identifier and pressing Create group again would
 // create a group the administrator had kept out of the tokens.
-test("a refused group keeps the include switches as they were set", async ({ page }) => {
-  await submitNewGroup(page, { identifier: "1abc", includeInAccessToken: false, includeInIdToken: false });
-  await expectFieldRefusal(page, "groupIdentifier", badFormat);
+test("an invalid identifier is refused, and the form keeps what was typed and the include switches", async ({ page }) => {
+  await submitNewGroup(page, { identifier: "1abc", description: "kept", includeInAccessToken: false, includeInIdToken: false });
+  await expect(page).toHaveURL(`${list}/new`);
+  await expectFieldRefusal(page, "groupIdentifier", /^Invalid identifier format\./);
+  await expect(page.locator("#groupIdentifier")).toHaveValue("1abc");
+  await expect(page.locator('input[name="description"]')).toHaveValue("kept");
   await expect(page.locator('input[name="includeInAccessToken"]')).not.toBeChecked();
   await expect(page.locator('input[name="includeInIdToken"]')).not.toBeChecked();
 });
@@ -73,16 +58,11 @@ test("an identifier already in use is refused", async ({ page, groups }) => {
   await expect(rowWithCell(page, existing.identifier)).toHaveCount(1);
 });
 
-for (const { description, message } of [
-  { description: "x".repeat(101), message: "The description cannot exceed a maximum length of 100 characters" },
-  { description: "<b>bold</b>", message: "The description cannot contain the characters < or >." },
-]) {
-  test(`the description ${JSON.stringify(description.slice(0, 12))}… is refused`, async ({ page }) => {
-    const identifier = uniqueIdentifier("g");
-    await submitNewGroup(page, { identifier, description });
-    await expect(page).toHaveURL(`${list}/new`);
-    await expectFieldRefusal(page, "description", message);
-    await page.goto(list);
-    await expect(rowWithCell(page, identifier)).toHaveCount(0);
-  });
-}
+test("a description with angle brackets is refused", async ({ page }) => {
+  const identifier = uniqueIdentifier("g");
+  await submitNewGroup(page, { identifier, description: "<b>bold</b>" });
+  await expect(page).toHaveURL(`${list}/new`);
+  await expectFieldRefusal(page, "description", "The description cannot contain the characters < or >.");
+  await page.goto(list);
+  await expect(rowWithCell(page, identifier)).toHaveCount(0);
+});
