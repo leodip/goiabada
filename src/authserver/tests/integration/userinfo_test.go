@@ -2,6 +2,11 @@ package integration
 
 import (
 	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -300,4 +305,63 @@ func TestUserinfo_LegacyAppendedUserinfoScopeIsRefused(t *testing.T) {
 	legacyAccessToken := resignWithCurrentKey(t, claims, "at+jwt")
 
 	assertUserinfoRefuses(t, legacyAccessToken, http.StatusUnauthorized, "invalid_token")
+}
+
+// Security rule (RFC 6749 section 10.3): the authorization server MUST ensure that access tokens
+// cannot be generated, modified, or guessed into valid ones. /userinfo refuses tokens whose
+// payload was modified, whose signature was stripped, whose header declares alg:none, or that
+// were signed with a key other than the server's own under the server's kid.
+func TestUserinfo_ForgedAccessTokensAreRefused(t *testing.T) {
+	accessToken, user := createUserAccessTokenWithScope(t, "openid")
+	_, otherUser := createUserAccessTokenWithScope(t, "openid")
+	assertUserinfoAdmits(t, accessToken, user.Subject)
+
+	parts := strings.Split(accessToken, ".")
+	require.Len(t, parts, 3)
+	rawHeader, rawPayload, rawSignature := parts[0], parts[1], parts[2]
+
+	decodePart := func(segment string) map[string]interface{} {
+		raw, err := base64.RawURLEncoding.DecodeString(segment)
+		require.NoError(t, err)
+		var out map[string]interface{}
+		require.NoError(t, json.Unmarshal(raw, &out))
+		return out
+	}
+	encodePart := func(v map[string]interface{}) string {
+		raw, err := json.Marshal(v)
+		require.NoError(t, err)
+		return base64.RawURLEncoding.EncodeToString(raw)
+	}
+
+	alteredPayload := decodePart(rawPayload)
+	alteredPayload["sub"] = otherUser.Subject
+	alteredToken := rawHeader + "." + encodePart(alteredPayload) + "." + rawSignature
+
+	strippedSigToken := rawHeader + "." + rawPayload + "."
+
+	algNoneHeader := decodePart(rawHeader)
+	algNoneHeader["alg"] = "none"
+	algNoneToken := encodePart(algNoneHeader) + "." + rawPayload + "."
+
+	foreignKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	signingInput := rawHeader + "." + rawPayload
+	digest := sha256.Sum256([]byte(signingInput))
+	foreignSig, err := rsa.SignPKCS1v15(rand.Reader, foreignKey, crypto.SHA256, digest[:])
+	require.NoError(t, err)
+	foreignKeyToken := signingInput + "." + base64.RawURLEncoding.EncodeToString(foreignSig)
+
+	for _, tc := range []struct {
+		name  string
+		token string
+	}{
+		{"another user's subject with signature kept", alteredToken},
+		{"stripped signature", strippedSigToken},
+		{"alg none", algNoneToken},
+		{"signed by a foreign key under the server's kid", foreignKeyToken},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assertUserinfoRefuses(t, tc.token, http.StatusUnauthorized, "invalid_token")
+		})
+	}
 }

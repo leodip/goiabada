@@ -1,12 +1,13 @@
 // RFC 6749 sections 1.6, 3.1, 3.2 and 10.9 require TLS at the authorization and token endpoints and on
 // every page a user sees; RFC 8996 retires TLS 1.0 and 1.1. TLS is the reverse proxy's, set up as the
 // docs' Reverse proxy page describes, so these check the documented deployment as much as the server.
-// Section 5.1's no-store reaches every response carrying a credential, the admin API's included.
+// Through the proxy, Basic client authentication reaches the token endpoint and cache directives on an
+// admin API refusal survive to the caller.
 import { connect } from "node:tls";
 import { grantClientPermission, readClientSecret } from "../../lib/admin-console";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
-import { basicAuth, codeRequest, expectNoStore, readAnswer } from "../../lib/rfc6749";
+import { basicAuth, codeRequest, expectNoStore, expectTokenResponse, postToken, readAnswer } from "../../lib/rfc6749";
 
 const authHost = new URL(env.authUrl).hostname;
 const plainHttp = (path: string) => `http://${authHost}${path}`;
@@ -57,7 +58,23 @@ test("TLS 1.2 and 1.3 are accepted, TLS 1.0 and 1.1 refused (RFC 8996)", async (
   }
 });
 
-test("the admin API, which returns client secrets, is never cached, its refusals included (section 5.1)", async ({ request }) => {
+test("through the proxy, Basic client authentication reaches the token endpoint and an admin API refusal carries no-store", async ({
+  page,
+  clients,
+  request,
+}) => {
+  const client = await clients.create({ authorizationCode: false, clientCredentials: true });
+  await grantClientPermission(page, client.id, "authserver", "manage-account");
+  const secret = await readClientSecret(page, client.id);
+
+  expectTokenResponse(
+    await postToken(
+      request,
+      { grant_type: "client_credentials", scope: "authserver:manage-account" },
+      { headers: { Authorization: basicAuth(client.identifier, secret) } },
+    ),
+  );
+
   const refused = await readAnswer(await request.get(`${env.authUrl}/api/v1/admin/clients/1/secret`, { failOnStatusCode: false }));
   expect(refused.status).toBe(401);
   expectNoStore(refused);

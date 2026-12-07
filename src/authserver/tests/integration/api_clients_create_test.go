@@ -336,3 +336,47 @@ func TestAPIClientCreate_ClashingWithAResourceIdentifier(t *testing.T) {
 	_ = json.NewDecoder(resp.Body).Decode(&errResp)
 	assert.Equal(t, "The client identifier is already in use by a resource.", errResp.ErrorDescription)
 }
+
+// RFC 6749 section 10.10: generated client secrets must carry at least 128 bits of entropy
+// (>= 22 printable VSCHAR characters from a 64-character alphabet; Goiabada generates 60) and
+// must not repeat across clients.
+func TestAPIClientCreate_GeneratedSecretIsLongAndDistinct(t *testing.T) {
+	accessToken, _ := createAdminClientWithToken(t)
+	createURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients"
+
+	createAndReadSecret := func() string {
+		ident := "secret-ent-" + strings.ToLower(fake.LetterN(8))
+		resp := makeAPIRequest(t, "POST", createURL, accessToken, api.CreateClientRequest{
+			ClientIdentifier:         ident,
+			AuthorizationCodeEnabled: true,
+		})
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusCreated, resp.StatusCode)
+
+		var created struct {
+			Client struct {
+				ID int64 `json:"id"`
+			} `json:"client"`
+		}
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&created))
+		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, created.Client.ID) })
+
+		secretResp, secretBody, _ := readClientSecret(t, accessToken, created.Client.ID)
+		defer func() { _ = secretResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, secretResp.StatusCode)
+		secret, ok := secretBody["clientSecret"].(string)
+		require.True(t, ok)
+		return secret
+	}
+
+	first := createAndReadSecret()
+	second := createAndReadSecret()
+
+	for _, secret := range []string{first, second} {
+		assert.GreaterOrEqual(t, len(secret), 22, "client secret must be at least 22 VSCHAR characters (128 bits)")
+		for i := 0; i < len(secret); i++ {
+			assert.True(t, secret[i] >= 0x21 && secret[i] <= 0x7E, "client secret byte %d (%q) must be VSCHAR", i, secret[i])
+		}
+	}
+	assert.NotEqual(t, first, second, "distinct clients must receive distinct generated secrets")
+}

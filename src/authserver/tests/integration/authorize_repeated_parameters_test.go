@@ -335,4 +335,26 @@ func TestToken_RepeatedParameters(t *testing.T) {
 		assert.Equal(t, http.StatusOK, status, "%v", body)
 		assert.NotEmpty(t, body["access_token"])
 	})
+
+	// RFC 6749 section 3.2 MUST ignore unrecognized parameters, and erratum 5708 limits the
+	// repetition prohibition to parameters defined by the RFC.
+	for _, tc := range []struct {
+		name  string
+		extra []string
+	}{
+		{"an unknown parameter sent once is ignored", []string{"bar"}},
+		{"an unknown parameter sent twice is ignored", []string{"1", "2"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			status, body := post(t, url.Values{
+				"grant_type":    {"client_credentials"},
+				"client_id":     {client.ClientIdentifier},
+				"client_secret": {clientSecret},
+				"scope":         {resource.ResourceIdentifier + ":" + permission.PermissionIdentifier},
+				"foo":           tc.extra,
+			})
+			assert.Equal(t, http.StatusOK, status, "%v", body)
+			assert.NotEmpty(t, body["access_token"])
+		})
+	}
 }

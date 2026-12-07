@@ -637,3 +637,27 @@ func TestROPC_RefreshToken_StopsWhenROPCDisabled(t *testing.T) {
 		})
 	}
 }
+
+// RFC 6749 Appendix B: application/x-www-form-urlencoded values are decoded as UTF-8 with '+' as
+// space. A non-ASCII password with spaces verifies decoding across the HTTP wire at /auth/token.
+func TestROPC_UTF8AndPlusFormEncodedPassword(t *testing.T) {
+	changeSettings(t, func(settings *record.Settings) { settings.ResourceOwnerPasswordCredentialsEnabled = true })
+
+	password := "Pässwörd £€ " + fake.LetterN(8)
+	clientSecret := fake.Password(32)
+	client := createROPCClient(t, clientSecret, false)
+	user := createROPCUser(t, password)
+
+	formData := url.Values{
+		"grant_type": {"password"},
+		"username":   {user.Email},
+		"password":   {password},
+		"scope":      {"openid"},
+	}
+	require.Contains(t, formData.Encode(), "P%C3%A4ssw%C3%B6rd+%C2%A3%E2%82%AC+")
+
+	data := postToTokenEndpointWithBasicAuth(t, createHTTPClient(t), appConfig.AuthServer.BaseURL+"/auth/token/",
+		formData, client.ClientIdentifier, clientSecret)
+	assert.NotEmpty(t, data["access_token"])
+	assert.Equal(t, "Bearer", data["token_type"])
+}

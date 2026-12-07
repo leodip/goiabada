@@ -730,3 +730,83 @@ func TestToken_ClientCred_TokenLifetime(t *testing.T) {
 		})
 	}
 }
+
+// Security rule (RFC 6749 sections 2.3 and 4.4.2): a client authenticated via HTTP Basic MUST NOT
+// receive a token for another client named in the request body's client_id parameter, nor obtain
+// permissions held only by that other client.
+func TestToken_ClientCred_BasicAuthWithAnotherClientIDInBody(t *testing.T) {
+	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
+
+	sharedRes := createResourceWithID(t, "impersonate-shared-"+fake.LetterN(8))
+	sharedPerm := createPermissionWithID(t, sharedRes.ID, "read")
+	sharedScope := sharedRes.ResourceIdentifier + ":" + sharedPerm.PermissionIdentifier
+
+	onlyBRes := createResourceWithID(t, "impersonate-only-b-"+fake.LetterN(8))
+	onlyBPerm := createPermissionWithID(t, onlyBRes.ID, "admin")
+	onlyBScope := onlyBRes.ResourceIdentifier + ":" + onlyBPerm.PermissionIdentifier
+
+	makeClient := func(prefix string, perms ...int64) (*record.Client, string) {
+		secret := fake.Password(32)
+		enc, err := dataCipher.Encrypt(secret)
+		require.NoError(t, err)
+		c := &record.Client{
+			ClientIdentifier:         prefix + "-" + fake.LetterN(8),
+			Enabled:                  true,
+			ClientCredentialsEnabled: true,
+			DefaultACRLevel:          record.ACRLevel2Optional,
+			IsPublic:                 false,
+			ClientSecretEncrypted:    enc,
+		}
+		require.NoError(t, database.CreateClient(context.Background(), nil, c))
+		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, c.ID) })
+		for _, permID := range perms {
+			require.NoError(t, database.CreateClientPermission(context.Background(), nil, &record.ClientPermission{
+				ClientID:     c.ID,
+				PermissionID: permID,
+			}))
+		}
+		return c, secret
+	}
+
+	clientA, secretA := makeClient("client-a", sharedPerm.ID)
+	clientB, secretB := makeClient("client-b", sharedPerm.ID, onlyBPerm.ID)
+
+	t.Run("shared scope issues a token for the Basic-authenticated client, never the body client", func(t *testing.T) {
+		data := postToTokenEndpointWithBasicAuth(t, createHTTPClient(t), destURL, url.Values{
+			"grant_type": {"client_credentials"},
+			"scope":      {sharedScope},
+			"client_id":  {clientB.ClientIdentifier},
+		}, clientA.ClientIdentifier, secretA)
+
+		accessToken, ok := data["access_token"].(string)
+		require.True(t, ok, "expected access_token: %v", data)
+		claims := decodeJWTPayload(t, accessToken)
+		assert.Equal(t, clientA.ClientIdentifier, claims["sub"])
+		assert.Equal(t, clientA.ClientIdentifier, claims["client_id"])
+		assert.NotEqual(t, clientB.ClientIdentifier, claims["sub"])
+		assert.NotEqual(t, clientB.ClientIdentifier, claims["client_id"])
+	})
+
+	t.Run("body client's exclusive permission is refused to the Basic-authenticated client", func(t *testing.T) {
+		refusal := postTokenRequest(t, url.Values{
+			"grant_type": {"client_credentials"},
+			"scope":      {onlyBScope},
+			"client_id":  {clientB.ClientIdentifier},
+		}, true, clientA.ClientIdentifier, secretA)
+
+		assert.Equal(t, http.StatusBadRequest, refusal.status)
+		assert.Equal(t, "invalid_scope", refusal.body["error"])
+		assert.NotContains(t, refusal.body, "access_token")
+	})
+
+	t.Run("control: client B authenticated as itself obtains its own permission", func(t *testing.T) {
+		data := postToTokenEndpointWithBasicAuth(t, createHTTPClient(t), destURL, url.Values{
+			"grant_type": {"client_credentials"},
+			"scope":      {onlyBScope},
+		}, clientB.ClientIdentifier, secretB)
+
+		accessToken, ok := data["access_token"].(string)
+		require.True(t, ok, "expected access_token: %v", data)
+		assert.Equal(t, clientB.ClientIdentifier, decodeJWTPayload(t, accessToken)["sub"])
+	})
+}
