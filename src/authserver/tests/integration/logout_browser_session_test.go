@@ -341,12 +341,10 @@ func TestLogout_ConfirmedHint_AgedBrowserSessionAndDeadPointer_UpkeepKeepsConten
 
 // TestLogout_ConfirmedHint_TimedOutSessionRowStillPresent verifies #948 decision 6 against the
 // mounted route: a browser holding a user_sessions row past its idle timeout or maximum lifetime
-// counts as not signed in. Both when the hint names that timed-out session and when it names
-// another session, no question is asked, the hinted app's part ends on the server, and the
-// browser's session (with its sign-in in progress) is kept.
-//
-// Takes >1 s on SQL Server (~1.1 s; ~0.14 s on SQLite) because its four subtests run ten full
-// sign-in ceremonies across both timeout kinds and both hint targets (#1056).
+// counts as not signed in. Both when the hint names that timed-out session (past idle timeout) and
+// when it names another session (past max lifetime), no question is asked, the hinted app's part
+// ends on the server, and the browser's session (with its sign-in in progress) is kept; the full
+// 2x2 timeout-by-target matrix is held in handlers/handler_logout_browser_session_test.go.
 func TestLogout_ConfirmedHint_TimedOutSessionRowStillPresent(t *testing.T) {
 	holdOffCleanupSweep(t)
 
@@ -357,109 +355,89 @@ func TestLogout_ConfirmedHint_TimedOutSessionRowStillPresent(t *testing.T) {
 	idleTimeout := time.Duration(settings.UserSessionIdleTimeoutInSeconds) * time.Second
 	maxLifetime := time.Duration(settings.UserSessionMaxLifetimeInSeconds) * time.Second
 
-	timeoutCases := []struct {
-		name     string
-		backdate func(s *record.UserSession)
-	}{
-		{
-			name: "past idle timeout",
-			backdate: func(s *record.UserSession) {
-				past := time.Now().UTC().Add(-(idleTimeout + 5*time.Minute))
-				s.Started = past
-				s.LastAccessed = past
-			},
-		},
-		{
-			name: "past max lifetime",
-			backdate: func(s *record.UserSession) {
-				now := time.Now().UTC()
-				s.Started = now.Add(-(maxLifetime + 5*time.Minute))
-				s.LastAccessed = now.Add(-1 * time.Minute)
-			},
-		},
-	}
+	t.Run("hint names the browser's own timed-out session (past idle timeout)", func(t *testing.T) {
+		visitor := createLogoutHintSession(t)
 
-	for _, tc := range timeoutCases {
-		t.Run("hint names the browser's own timed-out session ("+tc.name+")", func(t *testing.T) {
-			visitor := createLogoutHintSession(t)
+		// Start a sign-in in progress on the same browser session before the user_sessions row
+		// times out, so we can prove the browser session's contents survive.
+		client, redirectURI, user, password := newLevel1Actors(t)
+		authResp := beginAuthorizeWithPromptLogin(t, visitor.httpClient, client, redirectURI)
+		defer func() { _ = authResp.Body.Close() }()
 
-			// Start a sign-in in progress on the same browser session before the user_sessions row
-			// times out, so we can prove the browser session's contents survive.
-			client, redirectURI, user, password := newLevel1Actors(t)
-			authResp := beginAuthorizeWithPromptLogin(t, visitor.httpClient, client, redirectURI)
-			defer func() { _ = authResp.Body.Close() }()
+		visitorSession, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, visitor.sessionIdentifier)
+		require.NoError(t, err)
+		require.NotNil(t, visitorSession)
+		past := time.Now().UTC().Add(-(idleTimeout + 5*time.Minute))
+		visitorSession.Started = past
+		visitorSession.LastAccessed = past
+		require.NoError(t, database.UpdateUserSession(context.Background(), nil, visitorSession))
 
-			visitorSession, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, visitor.sessionIdentifier)
-			require.NoError(t, err)
-			require.NotNil(t, visitorSession)
-			tc.backdate(visitorSession)
-			require.NoError(t, database.UpdateUserSession(context.Background(), nil, visitorSession))
+		cookieBefore := requireSessionCookie(t, visitor.httpClient)
+		browserSessionIDBefore := decodeSessionIdentifier(t, cookieBefore)
 
-			cookieBefore := requireSessionCookie(t, visitor.httpClient)
-			browserSessionIDBefore := decodeSessionIdentifier(t, cookieBefore)
+		logoutResp, err := visitor.httpClient.Get(appConfig.AuthServer.BaseURL + "/auth/logout?id_token_hint=" + url.QueryEscape(visitor.idToken))
+		require.NoError(t, err)
+		defer func() { _ = logoutResp.Body.Close() }()
 
-			logoutResp, err := visitor.httpClient.Get(appConfig.AuthServer.BaseURL + "/auth/logout?id_token_hint=" + url.QueryEscape(visitor.idToken))
-			require.NoError(t, err)
-			defer func() { _ = logoutResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, logoutResp.StatusCode)
+		assertSignedOutPage(t, logoutResp, signedOutEnglish, false)
+		assertResponseCookiesKeepSameBrowserSession(t, logoutResp, browserSessionIDBefore)
 
-			require.Equal(t, http.StatusOK, logoutResp.StatusCode)
-			assertSignedOutPage(t, logoutResp, signedOutEnglish, false)
-			assertResponseCookiesKeepSameBrowserSession(t, logoutResp, browserSessionIDBefore)
+		// The server-side session row was still ended by the confirmed hint.
+		sessionAfter, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, visitor.sessionIdentifier)
+		require.NoError(t, err)
+		assert.Nil(t, sessionAfter, "the hinted app's part must still end on the server")
 
-			// The server-side session row was still ended by the confirmed hint.
-			sessionAfter, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, visitor.sessionIdentifier)
-			require.NoError(t, err)
-			assert.Nil(t, sessionAfter, "the hinted app's part must still end on the server")
+		// The browser's session stayed intact and its sign-in in progress completes.
+		cookieAfter := requireSessionCookie(t, visitor.httpClient)
+		assert.Equal(t, browserSessionIDBefore, decodeSessionIdentifier(t, cookieAfter))
+		completeLevel1(t, visitor.httpClient, authResp, user.Email, password)
+	})
 
-			// The browser's session stayed intact and its sign-in in progress completes.
-			cookieAfter := requireSessionCookie(t, visitor.httpClient)
-			assert.Equal(t, browserSessionIDBefore, decodeSessionIdentifier(t, cookieAfter))
-			completeLevel1(t, visitor.httpClient, authResp, user.Email, password)
-		})
+	t.Run("hint names another session while browser holds a timed-out session (past max lifetime)", func(t *testing.T) {
+		visitorBrowser, _, _, visitorUser := createSessionWithACRLevel1(t)
+		visitorSessions, err := database.GetUserSessionsByUserID(context.Background(), nil, visitorUser.ID)
+		require.NoError(t, err)
+		require.Len(t, visitorSessions, 1)
+		visitorSessionID := visitorSessions[0].SessionIdentifier
 
-		t.Run("hint names another session while browser holds a timed-out session ("+tc.name+")", func(t *testing.T) {
-			visitorBrowser, _, _, visitorUser := createSessionWithACRLevel1(t)
-			visitorSessions, err := database.GetUserSessionsByUserID(context.Background(), nil, visitorUser.ID)
-			require.NoError(t, err)
-			require.Len(t, visitorSessions, 1)
-			visitorSessionID := visitorSessions[0].SessionIdentifier
+		client, redirectURI, user, password := newLevel1Actors(t)
+		authResp := beginAuthorizeWithPromptLogin(t, visitorBrowser, client, redirectURI)
+		defer func() { _ = authResp.Body.Close() }()
 
-			client, redirectURI, user, password := newLevel1Actors(t)
-			authResp := beginAuthorizeWithPromptLogin(t, visitorBrowser, client, redirectURI)
-			defer func() { _ = authResp.Body.Close() }()
+		other := createLogoutHintSession(t)
 
-			other := createLogoutHintSession(t)
+		visitorSession, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, visitorSessionID)
+		require.NoError(t, err)
+		require.NotNil(t, visitorSession)
+		now := time.Now().UTC()
+		visitorSession.Started = now.Add(-(maxLifetime + 5*time.Minute))
+		visitorSession.LastAccessed = now.Add(-1 * time.Minute)
+		require.NoError(t, database.UpdateUserSession(context.Background(), nil, visitorSession))
 
-			visitorSession, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, visitorSessionID)
-			require.NoError(t, err)
-			require.NotNil(t, visitorSession)
-			tc.backdate(visitorSession)
-			require.NoError(t, database.UpdateUserSession(context.Background(), nil, visitorSession))
+		cookieBefore := requireSessionCookie(t, visitorBrowser)
+		browserSessionIDBefore := decodeSessionIdentifier(t, cookieBefore)
 
-			cookieBefore := requireSessionCookie(t, visitorBrowser)
-			browserSessionIDBefore := decodeSessionIdentifier(t, cookieBefore)
+		logoutResp, err := visitorBrowser.Get(appConfig.AuthServer.BaseURL + "/auth/logout?id_token_hint=" + url.QueryEscape(other.idToken))
+		require.NoError(t, err)
+		defer func() { _ = logoutResp.Body.Close() }()
 
-			logoutResp, err := visitorBrowser.Get(appConfig.AuthServer.BaseURL + "/auth/logout?id_token_hint=" + url.QueryEscape(other.idToken))
-			require.NoError(t, err)
-			defer func() { _ = logoutResp.Body.Close() }()
+		// No question asked: the timed-out session is no current sign-in to conflict with.
+		require.Equal(t, http.StatusOK, logoutResp.StatusCode)
+		assertSignedOutPage(t, logoutResp, signedOutEnglish, false)
+		assertResponseCookiesKeepSameBrowserSession(t, logoutResp, browserSessionIDBefore)
 
-			// No question asked: the timed-out session is no current sign-in to conflict with.
-			require.Equal(t, http.StatusOK, logoutResp.StatusCode)
-			assertSignedOutPage(t, logoutResp, signedOutEnglish, false)
-			assertResponseCookiesKeepSameBrowserSession(t, logoutResp, browserSessionIDBefore)
+		// The hinted session ended; the visitor's timed-out row was untouched.
+		otherSessionAfter, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, other.sessionIdentifier)
+		require.NoError(t, err)
+		assert.Nil(t, otherSessionAfter)
+		visitorSessionAfter, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, visitorSessionID)
+		require.NoError(t, err)
+		assert.NotNil(t, visitorSessionAfter)
 
-			// The hinted session ended; the visitor's timed-out row was untouched.
-			otherSessionAfter, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, other.sessionIdentifier)
-			require.NoError(t, err)
-			assert.Nil(t, otherSessionAfter)
-			visitorSessionAfter, err := database.GetUserSessionBySessionIdentifier(context.Background(), nil, visitorSessionID)
-			require.NoError(t, err)
-			assert.NotNil(t, visitorSessionAfter)
-
-			// The visitor's browser session and sign-in in progress survived intact.
-			cookieAfter := requireSessionCookie(t, visitorBrowser)
-			assert.Equal(t, browserSessionIDBefore, decodeSessionIdentifier(t, cookieAfter))
-			completeLevel1(t, visitorBrowser, authResp, user.Email, password)
-		})
-	}
+		// The visitor's browser session and sign-in in progress survived intact.
+		cookieAfter := requireSessionCookie(t, visitorBrowser)
+		assert.Equal(t, browserSessionIDBefore, decodeSessionIdentifier(t, cookieAfter))
+		completeLevel1(t, visitorBrowser, authResp, user.Email, password)
+	})
 }

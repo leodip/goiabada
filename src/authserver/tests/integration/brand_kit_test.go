@@ -119,6 +119,8 @@ func TestAPIBrands_SlotRefusals(t *testing.T) {
 	kit := uploadKit(t, accessToken)
 	ref := func(asset brandAssetAnswer) map[string]any { return map[string]any{"id": asset.ID} }
 
+	// Representative slot-kind and cross-slot combination refusals on both routes; the full 15-case
+	// refusal matrix is held at the unit tier in apihandlers/handler_api_brand_slots_test.go.
 	refusals := []struct {
 		name  string
 		slots map[string]any
@@ -127,24 +129,8 @@ func TestAPIBrands_SlotRefusals(t *testing.T) {
 	}{
 		{"a logo naming a favicon", map[string]any{"logo": ref(kit.favicon)},
 			"handler.brand.logo_asset_invalid", "The logo is not a stored logo. Upload it again."},
-		{"a logo naming no asset", map[string]any{"logo": map[string]any{"id": 999999999}},
-			"handler.brand.logo_asset_invalid", "The logo is not a stored logo. Upload it again."},
-		{"a dark logo naming a background", map[string]any{"logo": ref(kit.logo), "darkLogo": ref(kit.background)},
-			"handler.brand.dark_logo_asset_invalid", "The dark logo is not a stored logo. Upload it again."},
-		{"a favicon naming a logo", map[string]any{"favicon": ref(kit.logo)},
-			"handler.brand.favicon_asset_invalid", "The favicon is not a stored favicon. Upload it again."},
-		{"a background naming a font", map[string]any{"background": ref(kit.regularFont)},
-			"handler.brand.background_asset_invalid", "The background image is not a stored background image. Upload it again."},
-		{"a regular font naming a logo", map[string]any{"regularFont": ref(kit.logo)},
-			"handler.brand.regular_font_asset_invalid", "The regular font file is not a stored font. Upload it again."},
-		{"a bold font naming a favicon", map[string]any{"regularFont": ref(kit.regularFont), "boldFont": ref(kit.favicon)},
-			"handler.brand.bold_font_asset_invalid", "The bold font file is not a stored font. Upload it again."},
 		{"a dark logo without a logo", map[string]any{"darkLogo": ref(kit.darkLogo)},
 			"handler.brand.dark_logo_logo_required", "Upload a logo to use a dark logo."},
-		{"a bold font without a regular one", map[string]any{"boldFont": ref(kit.boldFont)},
-			"handler.brand.bold_font_regular_required", "Upload a regular font file to use a bold one."},
-		{"the uploaded font with a bold file alone", map[string]any{"font": "uploaded", "boldFont": ref(kit.boldFont)},
-			"handler.brand.uploaded_font_regular_required", "Upload a regular font file to use the uploaded font."},
 	}
 	for _, c := range refusals {
 		body := func() map[string]any {
