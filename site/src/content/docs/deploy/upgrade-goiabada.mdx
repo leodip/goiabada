@@ -7,7 +7,7 @@ import { Aside, CardGrid, LinkCard, Steps, Tabs, TabItem } from '@astrojs/starli
 
 This page helps you move a deployment to a new release of Goiabada, and back again if you need to.
 
-When a newer stable release is published, the admin console's admin pages show a notice with links to its release notes and this guide, unless [`GOIABADA_ADMINCONSOLE_RELEASE_CHECK_ENABLED`](/reference/environment-variables/#release-check) is `false`.
+When the admin console finds a newer stable release, its admin pages show a notice with links to the release notes and this guide. Set [`GOIABADA_ADMINCONSOLE_RELEASE_CHECK_ENABLED`](/reference/environment-variables/#release-check) to `false` to turn the check off.
 
 You don't migrate the database yourself. The auth server brings the schema up to date when it starts, before it listens. The admin console holds no database connection of its own, since it reaches the auth server through its API, so restarting it migrates nothing.
 

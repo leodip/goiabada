@@ -43,12 +43,13 @@ const (
 	userAgent = "goiabada"
 )
 
-// Options configures a Checker for tests (stand-in HTTPS server, timeout and controlled waits).
+// Options configures a Checker for tests (stand-in HTTPS server, request deadline and controlled
+// waits).
 type Options struct {
-	URL        string
-	HTTPClient *http.Client
-	Timeout    time.Duration
-	Wait       func(ctx context.Context, d time.Duration) bool
+	URL         string
+	HTTPClient  *http.Client
+	Wait        func(ctx context.Context, d time.Duration) bool
+	WithTimeout func(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc)
 }
 
 // Checker polls GitHub in the background for the latest stable Goiabada release and holds the last
@@ -58,9 +59,10 @@ type Checker struct {
 	runningValid   bool
 	enabled        bool
 
-	endpoint   string
-	httpClient *http.Client
-	wait       func(ctx context.Context, d time.Duration) bool
+	endpoint    string
+	httpClient  *http.Client
+	wait        func(ctx context.Context, d time.Duration) bool
+	withTimeout func(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc)
 
 	mu     sync.RWMutex
 	latest string
@@ -79,13 +81,13 @@ func NewWithOptions(runningVersion string, enabled bool, opts Options) *Checker 
 	if endpoint == "" {
 		endpoint = DefaultURL
 	}
-	timeout := opts.Timeout
-	if timeout <= 0 {
-		timeout = DefaultTimeout
-	}
 	wait := opts.Wait
 	if wait == nil {
 		wait = waitWithTimer
+	}
+	withTimeout := opts.WithTimeout
+	if withTimeout == nil {
+		withTimeout = context.WithTimeout
 	}
 
 	var expectedHost string
@@ -100,7 +102,7 @@ func NewWithOptions(runningVersion string, enabled bool, opts Options) *Checker 
 	if opts.HTTPClient != nil {
 		client = *opts.HTTPClient
 	}
-	client.Timeout = timeout
+	client.Timeout = DefaultTimeout
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if len(via) >= maxRedirects {
 			return errs.Errorf("stopped after %d redirects", maxRedirects)
@@ -123,6 +125,7 @@ func NewWithOptions(runningVersion string, enabled bool, opts Options) *Checker 
 		endpoint:       endpoint,
 		httpClient:     &client,
 		wait:           wait,
+		withTimeout:    withTimeout,
 	}
 }
 
@@ -201,7 +204,10 @@ func (c *Checker) checkOnce(ctx context.Context) (string, error) {
 		return "", errs.Errorf("release check URL must use https with a host, got %q", c.endpoint)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint, nil)
+	reqCtx, cancel := c.withTimeout(ctx, DefaultTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, c.endpoint, nil)
 	if err != nil {
 		return "", errs.Wrap(err, "unable to build release check request")
 	}
@@ -223,16 +229,23 @@ func (c *Checker) checkOnce(ctx context.Context) (string, error) {
 		return "", err
 	}
 
-	var payload struct {
-		TagName string `json:"tag_name"`
-	}
+	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return "", errs.Wrap(err, "unable to decode release response")
 	}
 
-	version, ok := parseReleaseTag(payload.TagName)
+	rawTag, ok := payload["tag_name"]
 	if !ok {
-		return "", errs.Errorf("release endpoint returned invalid tag_name %q", payload.TagName)
+		return "", errs.New("release endpoint response missing tag_name")
+	}
+	var tagName string
+	if err := json.Unmarshal(rawTag, &tagName); err != nil {
+		return "", errs.New("release endpoint returned invalid tag_name")
+	}
+
+	version, ok := parseReleaseTag(tagName)
+	if !ok {
+		return "", errs.New("release endpoint returned invalid tag_name")
 	}
 	return version, nil
 }

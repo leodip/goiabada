@@ -3,6 +3,7 @@ package renderintegration
 import (
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -35,9 +36,74 @@ func (s stubReleaseChecker) RunningVersion() string {
 
 const (
 	releaseNoticeEnglishText = "Goiabada 1.13.0 is available. You&#39;re running 1.12.0. Upgrade to stay current with security fixes."
-	releaseNotesLinkHTML     = `<a class="text-link" href="https://github.com/leodip/goiabada/releases/tag/v1.13.0">Release notes</a>`
-	upgradeGuideLinkHTML     = `<a class="text-link" href="https://goiabada.dev/deploy/upgrade-goiabada/">How to upgrade</a>`
+	releaseNotesHref         = "https://github.com/leodip/goiabada/releases/tag/v1.13.0"
+	upgradeGuideHref         = "https://goiabada.dev/deploy/upgrade-goiabada/"
 )
+
+var (
+	cautionNoticeOpenRe = regexp.MustCompile(`<div class="notice notice-caution mb-6" role="status">`)
+	divTagRe            = regexp.MustCompile(`(?i)</?div(?:\s|>|/)`)
+	anchorRe            = regexp.MustCompile(`(?is)<a\b([^>]*)>(.*?)</a>`)
+	hrefAttrRe          = regexp.MustCompile(`(?i)\bhref="([^"]*)"`)
+	targetAttrRe        = regexp.MustCompile(`(?i)\btarget=`)
+	dismissControlRe    = regexp.MustCompile(`(?i)<(?:button|input|form)\b|\brole\s*=\s*"button"|\bonclick\s*=`)
+)
+
+// extractCautionNotices returns every complete <div class="notice notice-caution mb-6" role="status">...</div>
+// element in out, balancing nested <div> elements so each returned block runs through its matching
+// closing </div>.
+func extractCautionNotices(t *testing.T, out string) []string {
+	t.Helper()
+	var notices []string
+	offset := 0
+	for {
+		loc := cautionNoticeOpenRe.FindStringIndex(out[offset:])
+		if loc == nil {
+			return notices
+		}
+		start := offset + loc[0]
+		depth := 0
+		end := -1
+		for _, m := range divTagRe.FindAllStringIndex(out[start:], -1) {
+			tag := out[start+m[0] : start+m[1]]
+			if strings.HasPrefix(tag, "</") {
+				depth--
+				if depth == 0 {
+					closeEnd := strings.IndexByte(out[start+m[0]:], '>')
+					require.NotEqual(t, -1, closeEnd, "unclosed </div> tag in caution notice")
+					end = start + m[0] + closeEnd + 1
+					break
+				}
+			} else {
+				depth++
+			}
+		}
+		require.NotEqual(t, -1, end, "caution notice opening <div> has no matching closing </div>")
+		notices = append(notices, out[start:end])
+		offset = end
+	}
+}
+
+func assertReleaseNoticeLinksAndNoDismiss(t *testing.T, notice string, wantTexts []string) {
+	t.Helper()
+
+	assert.False(t, dismissControlRe.MatchString(notice), "release notice must not contain dismiss controls")
+
+	anchors := anchorRe.FindAllStringSubmatch(notice, -1)
+	require.Len(t, anchors, 2, "release notice must contain only the release notes and upgrade guide links")
+
+	wantHrefs := []string{releaseNotesHref, upgradeGuideHref}
+	for i, a := range anchors {
+		attrs, text := a[1], strings.TrimSpace(a[2])
+		hrefMatch := hrefAttrRe.FindStringSubmatch(attrs)
+		require.Len(t, hrefMatch, 2, "link %d must have an href attribute", i)
+		assert.Equal(t, wantHrefs[i], hrefMatch[1], "link %d href", i)
+		assert.False(t, targetAttrRe.MatchString(attrs), "link %d must open in the same tab", i)
+		if len(wantTexts) == len(anchors) {
+			assert.Equal(t, wantTexts[i], text, "link %d label", i)
+		}
+	}
+}
 
 func renderConsolePageWithRelease(t *testing.T, p consolePage, lang string, brand *api.PublicBrandResponse, safe bool, checker render.ReleaseChecker) string {
 	t.Helper()
@@ -66,34 +132,22 @@ func TestRender_ReleaseNotice(t *testing.T) {
 	t.Run("admin page with a newer release draws the notice and both same-tab links", func(t *testing.T) {
 		out := renderConsolePageWithRelease(t, adminConsolePage, "en", safeKitBrand(), false, newer)
 
-		assert.Contains(t, out, `<div class="notice notice-caution mb-6" role="status">`)
-		assert.Contains(t, out, releaseNoticeEnglishText)
-		assert.Contains(t, out, releaseNotesLinkHTML)
-		assert.Contains(t, out, upgradeGuideLinkHTML)
+		notices := extractCautionNotices(t, out)
+		require.Len(t, notices, 1)
+		notice := notices[0]
 
-		// Extract the notice block to verify same-tab links and no dismiss control.
-		start := strings.Index(out, `<div class="notice notice-caution mb-6" role="status">`)
-		require.NotEqual(t, -1, start)
-		rest := out[start:]
-		textIdx := strings.Index(rest, releaseNoticeEnglishText)
-		require.NotEqual(t, -1, textIdx)
-		upgradeIdx := strings.Index(rest, upgradeGuideLinkHTML)
-		require.NotEqual(t, -1, upgradeIdx)
-		block := rest[:upgradeIdx+len(upgradeGuideLinkHTML)]
-		assert.NotContains(t, block, `target="_blank"`)
-		assert.NotContains(t, block, "<button")
+		assert.Contains(t, notice, releaseNoticeEnglishText)
+		assertReleaseNoticeLinksAndNoDismiss(t, notice, []string{"Release notes", "How to upgrade"})
 	})
 
 	t.Run("admin page with safe mode on draws the release notice after the safe-mode notice", func(t *testing.T) {
 		out := renderConsolePageWithRelease(t, adminConsolePage, "en", safeKitBrand(), true, newer)
 
-		safeIdx := strings.Index(out, sessionNotice)
-		releaseIdx := strings.Index(out, releaseNoticeEnglishText)
-		require.NotEqual(t, -1, safeIdx, "safe-mode notice should be drawn")
-		require.NotEqual(t, -1, releaseIdx, "release notice should be drawn")
-		assert.Less(t, safeIdx, releaseIdx, "release notice must come after the safe-mode notice")
-		assert.Contains(t, out, releaseNotesLinkHTML)
-		assert.Contains(t, out, upgradeGuideLinkHTML)
+		notices := extractCautionNotices(t, out)
+		require.Len(t, notices, 2, "safe-mode notice and release notice should both be drawn")
+		assert.Contains(t, notices[0], sessionNotice, "safe-mode notice should come first")
+		assert.Contains(t, notices[1], releaseNoticeEnglishText, "release notice must come after the safe-mode notice")
+		assertReleaseNoticeLinksAndNoDismiss(t, notices[1], []string{"Release notes", "How to upgrade"})
 	})
 
 	t.Run("Account page draws no release notice", func(t *testing.T) {
@@ -135,9 +189,10 @@ func TestRender_ReleaseNotice(t *testing.T) {
 		out := renderConsolePageWithRelease(t, adminConsolePage, "ar", safeKitBrand(), false, newer)
 
 		assert.Contains(t, out, `<html lang="ar" dir="rtl"`)
-		assert.Contains(t, out, consoleLRI+"1.13.0"+consolePDI)
-		assert.Contains(t, out, consoleLRI+"1.12.0"+consolePDI)
-		assert.Contains(t, out, `href="https://github.com/leodip/goiabada/releases/tag/v1.13.0"`)
-		assert.Contains(t, out, `href="https://goiabada.dev/deploy/upgrade-goiabada/"`)
+		notices := extractCautionNotices(t, out)
+		require.Len(t, notices, 1)
+		assert.Contains(t, notices[0], consoleLRI+"1.13.0"+consolePDI)
+		assert.Contains(t, notices[0], consoleLRI+"1.12.0"+consolePDI)
+		assertReleaseNoticeLinksAndNoDismiss(t, notices[0], nil)
 	})
 }

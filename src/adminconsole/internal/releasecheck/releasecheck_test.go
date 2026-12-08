@@ -19,6 +19,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
 func waitForDuration(t *testing.T, waited <-chan time.Duration, done <-chan struct{}) time.Duration {
 	t.Helper()
 	select {
@@ -290,6 +296,52 @@ func TestChecker_AcceptsAndRefusesAnswers(t *testing.T) {
 		})
 	})
 
+	t.Run("refuses response missing exact tag_name member", func(t *testing.T) {
+		t.Parallel()
+
+		cases := []struct {
+			name string
+			body string
+		}{
+			{name: "uppercase TAG_NAME only", body: `{"TAG_NAME":"v1.14.0"}`},
+			{name: "mixed case Tag_Name only", body: `{"Tag_Name":"v1.14.0"}`},
+			{name: "empty object", body: `{}`},
+			{name: "null tag_name", body: `{"tag_name":null}`},
+			{name: "non-string tag_name", body: `{"tag_name":123}`},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				runAfterGoodAnswer(t, func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(tc.body))
+				})
+			})
+		}
+	})
+
+	t.Run("ignores differently cased tag_name member when exact tag_name is present", func(t *testing.T) {
+		t.Parallel()
+
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"tag_name":"v1.13.0","TAG_NAME":"v1.14.0"}`))
+		}))
+		defer srv.Close()
+
+		checker := releasecheck.NewWithOptions("1.12.0", true, releasecheck.Options{
+			URL:        srv.URL,
+			HTTPClient: srv.Client(),
+			Wait:       func(_ context.Context, _ time.Duration) bool { return false },
+		})
+		checker.Run(context.Background())
+
+		got, ok := checker.AvailableRelease()
+		assert.True(t, ok)
+		assert.Equal(t, "1.13.0", got)
+	})
+
 	badTags := []struct {
 		name string
 		tag  string
@@ -425,35 +477,79 @@ func TestChecker_AcceptsAndRefusesAnswers(t *testing.T) {
 		assert.Equal(t, "1.15.0", got)
 	})
 
+	t.Run("bounds each request with the 10-second production deadline", func(t *testing.T) {
+		t.Parallel()
+
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"tag_name":"v1.13.0"}`))
+		}))
+		defer srv.Close()
+
+		var (
+			deadline    time.Time
+			hasDeadline bool
+		)
+		baseTransport := srv.Client().Transport
+		client := &http.Client{
+			Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				deadline, hasDeadline = req.Context().Deadline()
+				return baseTransport.RoundTrip(req)
+			}),
+		}
+
+		checker := releasecheck.NewWithOptions("1.12.0", true, releasecheck.Options{
+			URL:        srv.URL,
+			HTTPClient: client,
+			Wait:       func(_ context.Context, _ time.Duration) bool { return false },
+		})
+
+		before := time.Now()
+		checker.Run(context.Background())
+		after := time.Now()
+
+		require.True(t, hasDeadline, "production request context must carry a deadline")
+		assert.False(t, deadline.Before(before.Add(10*time.Second)), "deadline %v is earlier than 10s after start %v", deadline, before)
+		assert.False(t, deadline.After(after.Add(10*time.Second)), "deadline %v is later than 10s after end %v", deadline, after)
+	})
+
 	t.Run("refuses an answer slower than the timeout", func(t *testing.T) {
 		t.Parallel()
 
+		stalled := make(chan struct{})
 		var call atomic.Int32
 		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/warmup" {
-				w.WriteHeader(http.StatusOK)
-				return
-			}
 			if call.Add(1) == 1 {
 				w.WriteHeader(http.StatusOK)
 				_, _ = w.Write([]byte(`{"tag_name":"v1.13.0"}`))
 				return
 			}
+			close(stalled)
 			<-r.Context().Done()
 		}))
 		defer srv.Close()
 
-		// Warm up the TLS keep-alive connection before installing the short timeout so call #1
-		// cannot race a cold TLS handshake under parallel load or -race.
-		warmupResp, err := srv.Client().Get(srv.URL + "/warmup")
-		require.NoError(t, err)
-		_ = warmupResp.Body.Close()
-
-		var waits atomic.Int32
+		var (
+			timeoutCalls atomic.Int32
+			waits        atomic.Int32
+		)
 		checker := releasecheck.NewWithOptions("1.12.0", true, releasecheck.Options{
 			URL:        srv.URL + "/latest",
 			HTTPClient: srv.Client(),
-			Timeout:    200 * time.Millisecond,
+			WithTimeout: func(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+				assert.Equal(t, 10*time.Second, d, "each check must request the 10-second timeout")
+				reqCtx, cancelCause := context.WithCancelCause(ctx)
+				if timeoutCalls.Add(1) == 2 {
+					go func() {
+						select {
+						case <-stalled:
+							cancelCause(context.DeadlineExceeded)
+						case <-reqCtx.Done():
+						}
+					}()
+				}
+				return reqCtx, func() { cancelCause(nil) }
+			},
 			Wait: func(_ context.Context, d time.Duration) bool {
 				if waits.Add(1) == 1 {
 					assert.Equal(t, 24*time.Hour, d)
@@ -691,6 +787,57 @@ func TestChecker_ShutdownCancelsInFlightRequest(t *testing.T) {
 	}
 
 	assert.Empty(t, logs.Records(), "shutdown cancellation should not write a failure warning")
+}
+
+// TestChecker_RejectedTagLogsReasonWithoutValue verifies that an invalid tag_name is rejected
+// without leaking the unchecked tag value into Warn or Debug log records (#1050 decision 1).
+func TestChecker_RejectedTagLogsReasonWithoutValue(t *testing.T) {
+	logs := logtest.CaptureSlog(t)
+
+	replies := []string{
+		`{"tag_name":"v1.13.0"}`,
+		`{"tag_name":"not a release"}`,
+		`{"tag_name":"rejected-probe-value-98765"}`,
+	}
+	var call atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		idx := int(call.Add(1)) - 1
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(replies[idx]))
+	}))
+	defer srv.Close()
+
+	var waits atomic.Int32
+	checker := releasecheck.NewWithOptions("1.12.0", true, releasecheck.Options{
+		URL:        srv.URL,
+		HTTPClient: srv.Client(),
+		Wait: func(_ context.Context, d time.Duration) bool {
+			n := waits.Add(1)
+			if n == 1 {
+				assert.Equal(t, 24*time.Hour, d)
+				return true
+			}
+			assert.Equal(t, 1*time.Hour, d)
+			return n < 3
+		},
+	})
+	checker.Run(context.Background())
+
+	got, ok := checker.AvailableRelease()
+	assert.True(t, ok, "invalid tag_name must keep the last good answer")
+	assert.Equal(t, "1.13.0", got)
+
+	records := logs.Records()
+	require.Len(t, records, 2)
+	assert.Equal(t, slog.LevelWarn, records[0].Level)
+	assert.Equal(t, slog.LevelDebug, records[1].Level)
+	for i, forbidden := range []string{"not a release", "rejected-probe-value-98765"} {
+		assert.Equal(t, "unable to check for a newer goiabada release", records[i].Message)
+		loggedErr, hasErr := records[i].Attrs["error"].(error)
+		require.True(t, hasErr && loggedErr != nil, "record %d must carry an error attribute", i)
+		assert.Contains(t, loggedErr.Error(), "tag_name", "record %d should explain why the reply was rejected", i)
+		assert.NotContains(t, loggedErr.Error(), forbidden, "record %d must not include the rejected tag value", i)
+	}
 }
 
 // TestChecker_ConcurrentReadsDuringUpdates exercises AvailableRelease concurrently with Run under
