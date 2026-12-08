@@ -280,13 +280,14 @@ func TestHandleDynamicClientRegistrationPost_SignOutRedirectURINewRulesAndOrder(
 	longSyntaxURI := "https://app.example.com/" + strings.Repeat("a", 1000) + "[bad]"
 
 	tests := []struct {
-		name       string
-		public     bool
-		uri        string
-		wantExact  string
-		wantPrefix string
-		wantTrunc  bool
-		forbid     []string
+		name          string
+		public        bool
+		uri           string
+		wantExact     string
+		wantLogReason string
+		wantPrefix    string
+		wantTrunc     bool
+		forbid        []string
 	}{
 		{
 			name:      "IPvFuture literal is still refused by the parse step",
@@ -296,10 +297,32 @@ func TestHandleDynamicClientRegistrationPost_SignOutRedirectURINewRulesAndOrder(
 		{
 			// A space in the password fails the parse; the refusal names the credentials instead of
 			// repeating them, in the answer and in the Warn log (#712 decision 19).
-			name:      "a password that fails the parse is refused without the URI",
-			uri:       "https://alice:s3 cr3t@app.example.com/signed-out",
-			wantExact: "an http or https post_logout_redirect_uris entry cannot carry a user name or password",
-			forbid:    []string{"alice", "s3 cr3t", "app.example.com"},
+			name:          "a password that fails the parse is refused without the URI",
+			uri:           "https://alice:s3 cr3t@app.example.com/signed-out",
+			wantExact:     "an http or https post_logout_redirect_uris entry cannot carry a user name or password",
+			wantLogReason: "an http or https post_logout_redirect_uris entry cannot carry a user name or password",
+			forbid:        []string{"alice", "s3 cr3t", "app.example.com"},
+		},
+		{
+			name:          "leading white space with @ fails the parse without repeating the URI",
+			uri:           " https://user:secret@app.example.com/signed-out",
+			wantExact:     "invalid post_logout_redirect_uris entry format",
+			wantLogReason: "invalid post_logout_redirect_uris entry format",
+			forbid:        []string{"user", "secret", "app.example.com", "@"},
+		},
+		{
+			name:          "a password holding a slash fails the parse without repeating the URI",
+			uri:           "https://user:pa/ss@app.example.com/signed-out",
+			wantExact:     "invalid post_logout_redirect_uris entry format",
+			wantLogReason: "invalid post_logout_redirect_uris entry format",
+			forbid:        []string{"user", "pa/ss", "app.example.com", "@"},
+		},
+		{
+			name:          "a malformed scheme with @ fails the parse without repeating the URI",
+			uri:           "ht tp://user:secret@app.example.com/signed-out",
+			wantExact:     "invalid post_logout_redirect_uris entry format",
+			wantLogReason: "invalid post_logout_redirect_uris entry format",
+			forbid:        []string{"user", "secret", "app.example.com", "@"},
 		},
 		{
 			name:      "https URI with a port and no hostname",
@@ -424,6 +447,9 @@ func TestHandleDynamicClientRegistrationPost_SignOutRedirectURINewRulesAndOrder(
 			records := logs.Records()
 			require.Len(t, records, 1)
 			reason, _ := records[0].Attrs["reason"].(string)
+			if tc.wantLogReason != "" {
+				assert.Equal(t, tc.wantLogReason, reason)
+			}
 			for _, bad := range tc.forbid {
 				assert.NotContains(t, envelope.ErrorDescription, bad, "response must not leak %q", bad)
 				assert.NotContains(t, reason, bad, "Warn log must not leak %q", bad)

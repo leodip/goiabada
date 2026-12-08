@@ -442,6 +442,14 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			portuguese: "URI de redirecionamento inválida: not a uri",
 		},
 		{
+			name:       "a redirect URI carrying @ that does not parse",
+			serve:      save(codeFlow(), []string{"https://user:pa/ss@app.example.com/cb"}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_redirect_uris.invalid",
+			english:    "Invalid redirect URI.",
+			portuguese: "URI de redirecionamento inválida.",
+		},
+		{
 			name:       "a redirect URI that is not absolute",
 			serve:      save(codeFlow(), []string{"https://example.com/cb#fragment"}),
 			status:     http.StatusBadRequest,
@@ -574,6 +582,14 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			code:       "handler.client_post_logout_redirect_uris.invalid",
 			english:    "Invalid sign-out redirect URI: not a uri",
 			portuguese: "URI de redirecionamento de saída inválida: not a uri",
+		},
+		{
+			name:       "a sign-out redirect URI carrying @ that does not parse",
+			serve:      save(codeFlow(), []string{"https://user:pa/ss@app.example.com/bye"}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_post_logout_redirect_uris.invalid",
+			english:    "Invalid sign-out redirect URI.",
+			portuguese: "URI de redirecionamento de saída inválida.",
 		},
 		{
 			name:       "a sign-out redirect URI that is not absolute",

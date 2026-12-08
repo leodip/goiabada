@@ -86,6 +86,14 @@ func CheckRedirectURIRules(uri string, list RedirectURIList) []RedirectURIProble
 	return problems
 }
 
+// OmitURIInRefusal reports whether a refusal, warning or log message must leave raw out instead
+// of repeating it: any text containing "@" anywhere is treated as possible credentials so a
+// password is never echoed back or written to logs, whatever the scheme, its length and whether
+// it parses (RFC 3986 section 3.2.1, #738, #1034).
+func OmitURIInRefusal(raw string) bool {
+	return strings.ContainsRune(raw, '@')
+}
+
 // HasHTTPUserinfo reports whether raw is an http or https URI whose authority carries a userinfo
 // subcomponent (including an empty user name before "@"). RFC 9110 section 4.2.4 forbids
 // generating userinfo and its "@" delimiter in http and https URIs.

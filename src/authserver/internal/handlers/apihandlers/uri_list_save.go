@@ -25,6 +25,7 @@ type uriListRefusals struct {
 	tooLong                string // Args: {"length": int, "max": int, "prefix": string}
 	tooLongNoURI           string // Args: {"length": int, "max": int}; omits prefix when HTTP credentials may be present
 	invalid                string // Args: {"uri": string}
+	invalidNoURI           string // Sentence without URI when raw text contains "@" (#1034)
 	notAbsolute            string // Args: {"uri": string}
 	notAbsoluteNoURI       string // Sentence without URI when http(s) userinfo is present (#712 decision 19)
 	userinfo               string
@@ -42,6 +43,7 @@ var redirectURIRefusals = uriListRefusals{
 	tooLong:                i18n.ErrCodeClientRedirectURITooLong,
 	tooLongNoURI:           errcode.ClientRedirectURITooLongNoURI,
 	invalid:                i18n.ErrCodeClientRedirectURIInvalid,
+	invalidNoURI:           errcode.ClientRedirectURIInvalidNoURI,
 	notAbsolute:            i18n.ErrCodeClientRedirectURINotAbsolute,
 	notAbsoluteNoURI:       errcode.ClientRedirectURINotAbsoluteNoURI,
 	userinfo:               i18n.ErrCodeClientRedirectURIUserinfo,
@@ -59,6 +61,7 @@ var postLogoutRedirectURIRefusals = uriListRefusals{
 	tooLong:           i18n.ErrCodeClientPostLogoutRedirectURITooLong,
 	tooLongNoURI:      errcode.ClientPostLogoutRedirectURITooLongNoURI,
 	invalid:           i18n.ErrCodeClientPostLogoutRedirectURIInvalid,
+	invalidNoURI:      errcode.ClientPostLogoutRedirectURIInvalidNoURI,
 	notAbsolute:       i18n.ErrCodeClientPostLogoutRedirectURINotAbsolute,
 	notAbsoluteNoURI:  errcode.ClientPostLogoutRedirectURINotAbsoluteNoURI,
 	userinfo:          i18n.ErrCodeClientPostLogoutRedirectURIUserinfo,
@@ -153,11 +156,18 @@ func normalizeURIList(wanted, expectedRaw []string, list urlmatch.RedirectURILis
 		}
 		if _, parseErr := url.ParseRequestURI(uri); parseErr != nil {
 			// A password holding a space or a character such as ^ is what fails the parse, so the
-			// refusal names the credentials rather than repeating them (#712 decision 19).
+			// refusal names the credentials rather than repeating them (#712 decision 19). Any
+			// other text containing "@" leaves the URI out under the same invalid code (#1034).
 			if urlmatch.HasHTTPUserinfo(uri) {
 				return nil, nil, &codedRefusal{
 					code:    refusals.invalid,
 					message: i18n.NewLocalizedError(refusals.userinfo, nil),
+				}
+			}
+			if urlmatch.OmitURIInRefusal(uri) {
+				return nil, nil, &codedRefusal{
+					code:    refusals.invalid,
+					message: i18n.NewLocalizedError(refusals.invalidNoURI, nil),
 				}
 			}
 			return nil, nil, i18n.NewLocalizedError(refusals.invalid, map[string]any{"uri": uri})

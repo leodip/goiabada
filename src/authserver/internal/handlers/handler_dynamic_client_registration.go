@@ -570,9 +570,12 @@ func validateRedirectURI(uri string, isPublic bool, field dcrURIField) error {
 	if err != nil {
 		// A password holding a space or a character such as ^ is what fails the parse, so the
 		// refusal, which refuseDCR also logs, names the credentials rather than repeating them
-		// (#712 decision 19).
+		// (#712 decision 19). Any other text containing "@" leaves the URI out (#1034).
 		if urlmatch.HasHTTPUserinfo(uri) {
 			return errs.Errorf("an http or https %s cannot carry a user name or password", field.entry)
+		}
+		if urlmatch.OmitURIInRefusal(uri) {
+			return errs.Errorf("invalid %s format", field.entry)
 		}
 		return errs.Errorf("invalid %s format: %s", field.entry, uri)
 	}

@@ -933,14 +933,15 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAndOrder(t *testing
 	longReservedURI := "https://app.example.com/" + strings.Repeat("a", 1000) + "?error_description=1"
 
 	tests := []struct {
-		name         string
-		authMethod   string
-		uri          string
-		wantExact    string   // exact error_description when non-empty
-		wantContains []string // substrings that must appear in error_description
-		wantPrefix   string   // prefix of error_description when non-empty
-		wantTrunc    bool     // error_description must be truncated to 512 bytes ending with "..."
-		forbid       []string // substrings forbidden in both error_description and the Warn log
+		name          string
+		authMethod    string
+		uri           string
+		wantExact     string   // exact error_description when non-empty
+		wantLogReason string   // exact Warn log reason when non-empty
+		wantContains  []string // substrings that must appear in error_description
+		wantPrefix    string   // prefix of error_description when non-empty
+		wantTrunc     bool     // error_description must be truncated to 512 bytes ending with "..."
+		forbid        []string // substrings forbidden in both error_description and the Warn log
 	}{
 		// --- parse step still answers first (IPvFuture is valid RFC 3986 grammar)
 		{
@@ -951,10 +952,32 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAndOrder(t *testing
 		{
 			// A space in the password fails the parse; the refusal names the credentials instead of
 			// repeating them, in the answer and in the Warn log (#712 decision 19).
-			name:      "a password that fails the parse is refused without the URI",
-			uri:       "https://alice:s3 cr3t@app.example.com/cb",
-			wantExact: "an http or https redirect_uri cannot carry a user name or password",
-			forbid:    []string{"alice", "s3 cr3t", "app.example.com"},
+			name:          "a password that fails the parse is refused without the URI",
+			uri:           "https://alice:s3 cr3t@app.example.com/cb",
+			wantExact:     "an http or https redirect_uri cannot carry a user name or password",
+			wantLogReason: "an http or https redirect_uri cannot carry a user name or password",
+			forbid:        []string{"alice", "s3 cr3t", "app.example.com"},
+		},
+		{
+			name:          "leading white space with @ fails the parse without repeating the URI",
+			uri:           " https://user:secret@app.example.com/cb",
+			wantExact:     "invalid redirect_uri format",
+			wantLogReason: "invalid redirect_uri format",
+			forbid:        []string{"user", "secret", "app.example.com", "@"},
+		},
+		{
+			name:          "a password holding a slash fails the parse without repeating the URI",
+			uri:           "https://user:pa/ss@app.example.com/cb",
+			wantExact:     "invalid redirect_uri format",
+			wantLogReason: "invalid redirect_uri format",
+			forbid:        []string{"user", "pa/ss", "app.example.com", "@"},
+		},
+		{
+			name:          "a malformed scheme with @ fails the parse without repeating the URI",
+			uri:           "ht tp://user:secret@app.example.com/cb",
+			wantExact:     "invalid redirect_uri format",
+			wantLogReason: "invalid redirect_uri format",
+			forbid:        []string{"user", "secret", "app.example.com", "@"},
 		},
 
 		// --- missing host (RFC 9110 sections 4.2.1-4.2.2) answers before loopback check
@@ -1176,6 +1199,9 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAndOrder(t *testing
 			records := logs.Records()
 			require.Len(t, records, 1)
 			reason, _ := records[0].Attrs["reason"].(string)
+			if tc.wantLogReason != "" {
+				assert.Equal(t, tc.wantLogReason, reason)
+			}
 			for _, bad := range tc.forbid {
 				assert.NotContains(t, envelope.ErrorDescription, bad, "response must not leak %q", bad)
 				assert.NotContains(t, reason, bad, "Warn log must not leak %q", bad)

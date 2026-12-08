@@ -345,11 +345,12 @@ func TestHandleClientPostLogoutRedirectURIsPut_ARefusedSaveNeverOpensTheTransact
 	}
 
 	tests := []struct {
-		name            string
-		body            string
-		wantCode        string
-		wantDescription string
-		forbidInDesc    []string
+		name                 string
+		body                 string
+		wantCode             string
+		wantDescription      string
+		wantExactDescription string
+		forbidInDesc         []string
 	}{
 		{
 			name:            "the loaded list is absent",
@@ -417,11 +418,27 @@ func TestHandleClientPostLogoutRedirectURIsPut_ARefusedSaveNeverOpensTheTransact
 		{
 			// A space in the password fails the parse; the refusal keeps its code and names the
 			// credentials instead of repeating them (#712 decision 19).
-			name:            "an https URI whose password fails the parse omits the URI",
-			body:            postLogoutRedirectURIsBody(t, []string{"https://alice:s3 cr3t@app.example.com/bye"}, []string{}),
-			wantCode:        "handler.client_post_logout_redirect_uris.invalid",
-			wantDescription: "An http or https sign-out redirect URI must not carry a user name or password.",
-			forbidInDesc:    []string{"alice", "s3 cr3t", "app.example.com"},
+			name:                 "an https URI whose password fails the parse omits the URI",
+			body:                 postLogoutRedirectURIsBody(t, []string{"https://alice:s3 cr3t@app.example.com/bye"}, []string{}),
+			wantCode:             "handler.client_post_logout_redirect_uris.invalid",
+			wantExactDescription: "An http or https sign-out redirect URI must not carry a user name or password.",
+			forbidInDesc:         []string{"alice", "s3 cr3t", "app.example.com"},
+		},
+		{
+			// A password holding "/" hides "@" from the http/https authority scan; any "@" in raw
+			// text still leaves the URI out under the invalid code (#1034).
+			name:                 "an https URI whose password holds a slash omits the URI",
+			body:                 postLogoutRedirectURIsBody(t, []string{"https://user:pa/ss@app.example.com/bye"}, []string{}),
+			wantCode:             "handler.client_post_logout_redirect_uris.invalid",
+			wantExactDescription: "Invalid sign-out redirect URI.",
+			forbidInDesc:         []string{"user", "pa/ss", "app.example.com", "@"},
+		},
+		{
+			name:                 "a custom-scheme URI carrying @ that fails the parse omits the URI",
+			body:                 postLogoutRedirectURIsBody(t, []string{"myapp://user:sec ret@host/bye"}, []string{}),
+			wantCode:             "handler.client_post_logout_redirect_uris.invalid",
+			wantExactDescription: "Invalid sign-out redirect URI.",
+			forbidInDesc:         []string{"user", "sec ret", "myapp://", "host", "@"},
 		},
 		{
 			name:            "a scheme-relative URI",
@@ -605,7 +622,11 @@ func TestHandleClientPostLogoutRedirectURIsPut_ARefusedSaveNeverOpensTheTransact
 			assert.Equal(t, http.StatusBadRequest, rr.Code)
 			code, description := decodeErrorEnvelope(t, rr)
 			assert.Equal(t, test.wantCode, code)
-			assert.Contains(t, description, test.wantDescription)
+			if test.wantExactDescription != "" {
+				assert.Equal(t, test.wantExactDescription, description)
+			} else {
+				assert.Contains(t, description, test.wantDescription)
+			}
 			for _, forbidden := range test.forbidInDesc {
 				assert.NotContains(t, description, forbidden)
 			}
