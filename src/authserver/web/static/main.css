@@ -844,6 +844,7 @@
     display: flex;
     align-items: flex-start;
     gap: 0.75rem;
+    min-width: 0;
     padding: 0.875rem 1rem;
     border: 1px solid var(--color-line);
     border-radius: var(--radius-box);
@@ -864,6 +865,13 @@
     height: 1.125rem;
     margin-top: 0.1875rem;
     accent-color: var(--color-brand);
+  }
+  .option-card > :not(input) {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .option-card .choice-label {
+    overflow-wrap: anywhere;
   }
   .check-list {
     border: 1px solid var(--color-line);
@@ -2221,7 +2229,7 @@
   }
   .option-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.25rem), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
     gap: 0.75rem;
   }
   .brand-editor {

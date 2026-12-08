@@ -418,3 +418,83 @@ test("the safe mode notice stays within a phone's screen", async ({ browser }) =
     await context.close();
   }
 });
+
+// What of an option card reaches past its content box (inside its border and padding, a pixel's
+// rounding allowed): its swatch, any rendered line of its name (measured from a range over the
+// name's text rather than the name's element box, which can fit while its text runs past it), and
+// its hint when it has one.
+function optionCardOverflow(card: Locator, { hasHint }: { hasHint: boolean }): Promise<string[]> {
+  return card.evaluate((el, checkHint) => {
+    const box = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const left = box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+    const right = box.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+    const top = box.top + parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop);
+    const bottom = box.bottom - parseFloat(style.borderBottomWidth) - parseFloat(style.paddingBottom);
+    const problems: string[] = [];
+
+    const check = (label: string, rect: DOMRect) => {
+      if (rect.left < left - 1 || rect.right > right + 1 || rect.top < top - 1 || rect.bottom > bottom + 1) {
+        problems.push(
+          `${label} [${Math.round(rect.left)}..${Math.round(rect.right)}, ${Math.round(rect.top)}..${Math.round(rect.bottom)}] outside card content [${Math.round(left)}..${Math.round(right)}, ${Math.round(top)}..${Math.round(bottom)}]`,
+        );
+      }
+    };
+
+    const swatch = el.querySelector<HTMLElement>(".theme-swatch");
+    if (!swatch) problems.push("missing .theme-swatch");
+    else check("swatch", swatch.getBoundingClientRect());
+
+    const name = el.querySelector<HTMLElement>(".choice-label");
+    if (!name) {
+      problems.push("missing .choice-label");
+    } else {
+      const range = document.createRange();
+      range.selectNodeContents(name);
+      const rects = Array.from(range.getClientRects()).filter((rect) => rect.width > 0 && rect.height > 0);
+      if (rects.length === 0) problems.push("name has no rendered lines");
+      rects.forEach((rect, i) => check(`name line ${i + 1}`, rect));
+    }
+
+    if (checkHint) {
+      const hint = el.querySelector<HTMLElement>(".field-hint");
+      if (!hint) problems.push("missing .field-hint");
+      else check("hint", hint.getBoundingClientRect());
+    }
+
+    return problems;
+  }, hasHint);
+}
+
+// An option card's name longer than the card itself stays inside the card (#1047 decision 3b), in
+// one column (390 px) and in several (1024 px): a long Latin compound on a Theme card and a long
+// Japanese phrase (marked lang="ja" so the Japanese phrase-breaking rule applies whatever the
+// page's language) on an Appearance card. Both swatches, both names' rendered lines and the
+// Appearance card's hint stay inside each card's border and padding, and the page does not scroll
+// sideways.
+test("brand editor option cards keep a name longer than the card inside it", async ({ page }) => {
+  const longLatin = "Hochkontrastfarbschemaunternehmensbrandingoptionen";
+  const longJapanese = "スーパーカリフラジリスティックエクスピアリドーシャス";
+
+  for (const width of [390, 1024]) {
+    await test.step(`${width}px`, async () => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(newBrandUrl);
+
+      const themeCard = page.locator("label.option-card", { has: page.locator("#theme-blueberry") });
+      const appearanceCard = page.locator("label.option-card", { has: page.locator("#appearance-auto") });
+
+      await themeCard.locator(".choice-label").evaluate((el, text) => {
+        el.textContent = text;
+      }, longLatin);
+      await appearanceCard.locator(".choice-label").evaluate((el, text) => {
+        el.setAttribute("lang", "ja");
+        el.textContent = text;
+      }, longJapanese);
+
+      expect.soft(await optionCardOverflow(themeCard, { hasHint: false }), `${width}px: Theme card overflow`).toEqual([]);
+      expect.soft(await optionCardOverflow(appearanceCard, { hasHint: true }), `${width}px: Appearance card overflow`).toEqual([]);
+      expect.soft(await sidewaysScroll(page), `${width}px: no sideways scroll`).toBeLessThanOrEqual(0);
+    });
+  }
+});
