@@ -149,7 +149,7 @@ func HandleClientBackchannelLogoutPut(
 		// httpRefusal is the refusal of an http URI the row under the lock no longer allows, and
 		// refusedRow/refusedURI the row and resolved URI the ceiling refused under the lock, each
 		// assigned by the attempt that returned its error.
-		var httpRefusal *i18n.LocalizedError
+		var httpRefusal error
 		var refusedRow *record.Client
 		var refusedURI string
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
@@ -248,7 +248,7 @@ func backchannelLogoutURIRefusal(uri string, client *record.Client, unchanged bo
 		}
 		return nil
 	case urlmatch.BackchannelLogoutURITooLong:
-		if urlmatch.HasHTTPUserinfoWithin(uri, urlmatch.BackchannelLogoutURIMaxBytes) {
+		if urlmatch.OmitURIInRefusal(uri) {
 			return &codedRefusal{
 				code:    i18n.ErrCodeClientBackchannelLogoutURITooLong,
 				message: i18n.NewLocalizedError(errcode.ClientBackchannelLogoutURITooLongNoURI, map[string]any{"length": len(uri), "max": urlmatch.BackchannelLogoutURIMaxBytes}),
@@ -258,13 +258,19 @@ func backchannelLogoutURIRefusal(uri string, client *record.Client, unchanged bo
 		return i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutURITooLong, map[string]any{
 			"length": len(uri), "max": urlmatch.BackchannelLogoutURIMaxBytes, "prefix": strings.ToValidUTF8(uri[:80], "")})
 	case urlmatch.BackchannelLogoutURISchemeNotHTTP:
+		if urlmatch.OmitURIInRefusal(uri) {
+			return &codedRefusal{
+				code:    i18n.ErrCodeClientBackchannelLogoutURISchemeInvalid,
+				message: i18n.NewLocalizedError(errcode.ClientBackchannelLogoutURISchemeInvalidNoURI, nil),
+			}
+		}
 		return i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutURISchemeInvalid, map[string]any{"uri": uri})
 	case urlmatch.BackchannelLogoutURIUserinfo:
 		return i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutURIUserinfo, nil)
 	case urlmatch.BackchannelLogoutURIPlainHTTP:
 		return backchannelLogoutHTTPRefusal(uri, client)
 	default:
-		if urlmatch.HasHTTPUserinfo(uri) {
+		if urlmatch.OmitURIInRefusal(uri) {
 			return &codedRefusal{
 				code:    i18n.ErrCodeClientBackchannelLogoutURIInvalid,
 				message: i18n.NewLocalizedError(errcode.ClientBackchannelLogoutURIInvalidNoURI, nil),
@@ -275,10 +281,23 @@ func backchannelLogoutURIRefusal(uri string, client *record.Client, unchanged bo
 }
 
 // backchannelLogoutHTTPRefusal is the refusal of an http URI on client, which may not have one: a
-// self-registered client, of either type, or a public one an administrator created.
-func backchannelLogoutHTTPRefusal(uri string, client *record.Client) *i18n.LocalizedError {
+// self-registered client, of either type, or a public one an administrator created. It leaves the
+// URI out whenever its raw text contains "@" (#1034).
+func backchannelLogoutHTTPRefusal(uri string, client *record.Client) error {
 	if client.CreatedViaDCR {
+		if urlmatch.OmitURIInRefusal(uri) {
+			return &codedRefusal{
+				code:    i18n.ErrCodeClientBackchannelLogoutURIHTTPSelfRegistered,
+				message: i18n.NewLocalizedError(errcode.ClientBackchannelLogoutURIHTTPSelfRegisteredNoURI, nil),
+			}
+		}
 		return i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutURIHTTPSelfRegistered, map[string]any{"uri": uri})
+	}
+	if urlmatch.OmitURIInRefusal(uri) {
+		return &codedRefusal{
+			code:    i18n.ErrCodeClientBackchannelLogoutURIHTTPPublicClient,
+			message: i18n.NewLocalizedError(errcode.ClientBackchannelLogoutURIHTTPPublicClientNoURI, nil),
+		}
 	}
 	return i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutURIHTTPPublicClient, map[string]any{"uri": uri})
 }

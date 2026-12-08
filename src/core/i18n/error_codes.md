@@ -218,6 +218,9 @@ key per cause, each a whole sentence.
 | `handler.client_post_logout_redirect_uris.invalid_syntax_no_uri` | (none) | Sign-out redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address). |
 | `handler.client_backchannel_logout.uri_too_long_no_uri` | `length` (int), `max` (int) | Back-channel logout URI is too long ({{.length}} bytes, the maximum is {{.max}}). |
 | `handler.client_backchannel_logout.uri_invalid_no_uri` | (none) | Back-channel logout URI must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no spaces or characters a URI excludes. |
+| `handler.client_backchannel_logout.uri_scheme_invalid_no_uri` | (none) | Back-channel logout URI must use https or http. |
+| `handler.client_backchannel_logout.uri_http_public_client_no_uri` | (none) | Back-channel logout URI must use https on a public client. Plain http is allowed only on a confidential client an administrator created. |
+| `handler.client_backchannel_logout.uri_http_self_registered_no_uri` | (none) | Back-channel logout URI must use https on a client that registered itself, whatever its type. Plain http is allowed only on a confidential client an administrator created. |
 
 ## Refusals the admin API answers by key
 

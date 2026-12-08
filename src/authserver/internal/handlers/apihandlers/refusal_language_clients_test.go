@@ -871,6 +871,14 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			portuguese: "A URI de logout back-channel precisa usar https ou http: ftp://example.com/bcl",
 		},
 		{
+			name:       "a URI of another scheme carrying @",
+			serve:      saveURI(codeFlow(), "ftp://alice:s3cr3t@example.com/bcl"),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_backchannel_logout.uri_scheme_invalid",
+			english:    "Back-channel logout URI must use https or http.",
+			portuguese: "A URI de logout back-channel precisa usar https ou http.",
+		},
+		{
 			name:       "a URI with userinfo",
 			serve:      saveURI(codeFlow(), "https://me@example.com/bcl"),
 			status:     http.StatusBadRequest,
@@ -888,6 +896,15 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			portuguese: "A URI de logout back-channel precisa usar https em um cliente público. http simples só é permitido em um cliente confidencial criado por um administrador: http://app.internal/bcl",
 		},
 		{
+			name:    "an http URI carrying @ on a public client",
+			serve:   saveURI(publicCodeFlow(), "http://app.internal/bcl?email=a@example.com"),
+			status:  http.StatusBadRequest,
+			code:    "handler.client_backchannel_logout.uri_http_public_client",
+			english: "Back-channel logout URI must use https on a public client. Plain http is allowed only on a confidential client an administrator created.",
+			//nolint:misspell // the pt-BR catalog's text: "confidencial" is Portuguese, not a misspelling of "confidential"
+			portuguese: "A URI de logout back-channel precisa usar https em um cliente público. http simples só é permitido em um cliente confidencial criado por um administrador.",
+		},
+		{
 			name:    "an http URI on a confidential client that registered itself",
 			serve:   saveURI(selfRegisteredCodeFlow(), "http://app.internal/bcl"),
 			status:  http.StatusBadRequest,
@@ -895,6 +912,15 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			english: "Back-channel logout URI must use https on a client that registered itself, whatever its type. Plain http is allowed only on a confidential client an administrator created: http://app.internal/bcl",
 			//nolint:misspell // the pt-BR catalog's text: "confidencial" is Portuguese, not a misspelling of "confidential"
 			portuguese: "A URI de logout back-channel precisa usar https em um cliente que se registrou sozinho, seja qual for o tipo. http simples só é permitido em um cliente confidencial criado por um administrador: http://app.internal/bcl",
+		},
+		{
+			name:    "an http URI carrying @ on a confidential client that registered itself",
+			serve:   saveURI(selfRegisteredCodeFlow(), "http://app.internal/bcl?email=a@example.com"),
+			status:  http.StatusBadRequest,
+			code:    "handler.client_backchannel_logout.uri_http_self_registered",
+			english: "Back-channel logout URI must use https on a client that registered itself, whatever its type. Plain http is allowed only on a confidential client an administrator created.",
+			//nolint:misspell // the pt-BR catalog's text: "confidencial" is Portuguese, not a misspelling of "confidential"
+			portuguese: "A URI de logout back-channel precisa usar https em um cliente que se registrou sozinho, seja qual for o tipo. http simples só é permitido em um cliente confidencial criado por um administrador.",
 		},
 		{
 			name:       "a URI breaking RFC 3986 syntax",

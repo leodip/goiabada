@@ -112,30 +112,6 @@ func HasHTTPUserinfo(raw string) bool {
 	return strings.ContainsRune(authority, '@')
 }
 
-// HasHTTPUserinfoWithin reports whether raw begins with an http or https authority that either
-// contains "@" within its first maxBytes bytes or has not closed its authority ("/", "?" or "#")
-// before that bound. It inspects at most maxBytes bytes so length-refusal paths stay bounded even
-// on very large inputs while still omitting URI previews when a long password pushes "@" past the
-// preview or scan window.
-func HasHTTPUserinfoWithin(raw string, maxBytes int) bool {
-	truncated := len(raw) > maxBytes
-	if truncated {
-		raw = raw[:maxBytes]
-	}
-	scheme, rest, hasColon := strings.Cut(raw, ":")
-	if !hasColon || !isHTTPScheme(scheme) {
-		return false
-	}
-	if !strings.HasPrefix(rest, "//") {
-		return false
-	}
-	authority := rest[2:]
-	if end := strings.IndexAny(authority, "/?#"); end >= 0 {
-		return strings.ContainsRune(authority[:end], '@')
-	}
-	return truncated || strings.ContainsRune(authority, '@')
-}
-
 func isHTTPScheme(s string) bool {
 	if len(s) != 4 && len(s) != 5 {
 		return false

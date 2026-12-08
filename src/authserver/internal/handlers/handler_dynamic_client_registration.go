@@ -395,8 +395,8 @@ func validateDCRPostLogoutRedirectURIs(req *oidc.DynamicClientRegistrationReques
 // with no such flow: such a client has no session to end. An empty URI is no URI.
 //
 // Each description names the field. The length, userinfo, RFC 3986 syntax and grant-type
-// refusals leave the URI out, and the malformed-URI refusal leaves it out when the URI carries
-// http or https userinfo.
+// refusals leave the URI out, and the https-only and malformed-URI refusals leave it out whenever
+// the raw URI contains "@" (#1034).
 func validateDCRBackchannelLogout(req *oidc.DynamicClientRegistrationRequest) error {
 	uri := req.BackchannelLogoutURI
 	if uri == "" {
@@ -407,11 +407,14 @@ func validateDCRBackchannelLogout(req *oidc.DynamicClientRegistrationRequest) er
 	case urlmatch.BackchannelLogoutURITooLong:
 		return errs.Errorf("backchannel_logout_uri cannot exceed %d bytes", urlmatch.BackchannelLogoutURIMaxBytes)
 	case urlmatch.BackchannelLogoutURISchemeNotHTTP, urlmatch.BackchannelLogoutURIPlainHTTP:
+		if urlmatch.OmitURIInRefusal(uri) {
+			return errs.Errorf("backchannel_logout_uri must use https on a self-registered client")
+		}
 		return errs.Errorf("backchannel_logout_uri must use https on a self-registered client: %s", uri)
 	case urlmatch.BackchannelLogoutURIUserinfo:
 		return errs.Errorf("backchannel_logout_uri cannot carry a user name or password")
 	default:
-		if urlmatch.HasHTTPUserinfo(uri) {
+		if urlmatch.OmitURIInRefusal(uri) {
 			return errs.Errorf("backchannel_logout_uri must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no characters a URI excludes")
 		}
 		return errs.Errorf("backchannel_logout_uri must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no characters a URI excludes: %s", uri)
