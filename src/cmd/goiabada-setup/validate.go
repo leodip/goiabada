@@ -228,14 +228,13 @@ func validatePort(port string) error {
 		if c < '0' || c > '9' {
 			return errs.Errorf("port must be a number")
 		}
-		portNum = portNum*10 + int(c-'0')
-		// Reject as soon as the value is out of range, so that a long enough
-		// string cannot wrap back into 1-65535 and be accepted.
-		if portNum > 65535 {
-			return errs.Errorf("port must be between 1 and 65535")
+		// Stop accumulating once past 65535 so a long string cannot wrap back
+		// into 1-65535, while still checking every remaining rune is a digit.
+		if portNum <= 65535 {
+			portNum = portNum*10 + int(c-'0')
 		}
 	}
-	if portNum < 1 {
+	if portNum < 1 || portNum > 65535 {
 		return errs.Errorf("port must be between 1 and 65535")
 	}
 	return nil
