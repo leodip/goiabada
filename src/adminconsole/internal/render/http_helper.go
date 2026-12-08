@@ -38,11 +38,18 @@ import (
 // exists to remove. Drift between the two copies is the accepted price; a change worth making in
 // one is worth reading the other for (#385).
 
+// ReleaseChecker reports a newer Goiabada release available to the running console, if one is known.
+type ReleaseChecker interface {
+	AvailableRelease() (string, bool)
+	RunningVersion() string
+}
+
 // Renderer renders pages from the template file system it was built over, and writes JSON.
 type Renderer struct {
-	templateFS fs.FS
-	sets       *templateSets
-	assets     *assetFingerprints
+	templateFS     fs.FS
+	sets           *templateSets
+	assets         *assetFingerprints
+	releaseChecker ReleaseChecker
 }
 
 // New returns a Renderer over templateFS, which holds the layouts and pages, and staticFS, the
@@ -50,6 +57,14 @@ type Renderer struct {
 // function.
 func New(templateFS fs.FS, staticFS fs.FS) *Renderer {
 	return &Renderer{templateFS: templateFS, sets: newTemplateSets(), assets: newAssetFingerprints(staticFS)}
+}
+
+// WithReleaseChecker returns a copy of h that binds a newer-release notice on admin pages from
+// checker. Passing nil returns a copy with no release check attached.
+func (h *Renderer) WithReleaseChecker(checker ReleaseChecker) *Renderer {
+	copyRenderer := *h
+	copyRenderer.releaseChecker = checker
+	return &copyRenderer
 }
 
 // InternalServerError logs err once, with a stack and the request id the page shows, and renders
@@ -272,6 +287,11 @@ func (h *Renderer) renderToBuffer(r *http.Request, layoutName string, templateNa
 	if notice := safeModeNotice(settings.Brand, adminPage, safeMode); notice != "" {
 		data["safeModeNotice"] = notice
 	}
+	// An admin page shows a caution notice when the background release check knows of a newer
+	// stable release (#1050 decision 4). End-user and Account pages never bind or draw it.
+	if notice := h.adminReleaseNotice(adminPage); notice != nil {
+		data["releaseNotice"] = notice
+	}
 	// Both layouts write dataPage on <body>, the value an end-user page names in its data-page
 	// template, so custom CSS can aim a rule at one page or keep it off the console's (#816
 	// decisions 6 and 7). An admin page names none and carries no data-page.
@@ -416,6 +436,43 @@ func safeModeNotice(brand *api.PublicBrandResponse, adminPage, safeMode bool) st
 		return "adminconsole.layout.safe_mode_session"
 	}
 	return ""
+}
+
+const (
+	releaseNotesURLPrefix = "https://github.com/leodip/goiabada/releases/tag/v"
+	upgradeGuideURL       = "https://goiabada.dev/deploy/upgrade-goiabada/"
+)
+
+// releaseNotice is the newer-release data bound for admin pages while the running console knows
+// of a newer stable release (#1050 decision 4). Both URLs are built by the console from the
+// validated version rather than taken from any remote response.
+type releaseNotice struct {
+	Latest          string
+	Current         string
+	ReleaseNotesURL string
+	UpgradeGuideURL string
+}
+
+// adminReleaseNotice returns the release notice for an admin page when the checker knows of a
+// newer stable release, or nil otherwise.
+func (h *Renderer) adminReleaseNotice(adminPage bool) *releaseNotice {
+	if !adminPage || h.releaseChecker == nil {
+		return nil
+	}
+	latest, ok := h.releaseChecker.AvailableRelease()
+	if !ok || latest == "" {
+		return nil
+	}
+	current := h.releaseChecker.RunningVersion()
+	if current == "" {
+		return nil
+	}
+	return &releaseNotice{
+		Latest:          latest,
+		Current:         current,
+		ReleaseNotesURL: releaseNotesURLPrefix + latest,
+		UpgradeGuideURL: upgradeGuideURL,
+	}
 }
 
 // pageSet is the template set a page is drawn from, its layout, its template and every shared

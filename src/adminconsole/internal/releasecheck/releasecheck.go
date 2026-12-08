@@ -171,7 +171,7 @@ func (c *Checker) Run(ctx context.Context) {
 // AvailableRelease returns the latest stable release version learned from the last successful check
 // when it is newer than the running console version, or ("", false) otherwise.
 func (c *Checker) AvailableRelease() (string, bool) {
-	if !c.enabled || !c.runningValid {
+	if c == nil || !c.enabled || !c.runningValid {
 		return "", false
 	}
 	c.mu.RLock()
@@ -182,6 +182,14 @@ func (c *Checker) AvailableRelease() (string, bool) {
 		return "", false
 	}
 	return latest, true
+}
+
+// RunningVersion returns the version string the checker compares releases against.
+func (c *Checker) RunningVersion() string {
+	if c == nil {
+		return ""
+	}
+	return c.runningVersion
 }
 
 func (c *Checker) checkOnce(ctx context.Context) (string, error) {

@@ -45,6 +45,9 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 	identifierValidator := inputvalidation.NewIdentifierValidator()
 
 	httpHelper := render.New(s.templateFS, s.staticFS)
+	if s.releaseChecker != nil {
+		httpHelper = httpHelper.WithReleaseChecker(s.releaseChecker)
+	}
 	authHelper := oauthclient.NewAuthHelper(s.sessionStore, baseURL, s.cfg.AuthServer.BaseURL, reqctx.SafeModeFrom)
 
 	// Initialize middleware
