@@ -229,8 +229,13 @@ func validatePort(port string) error {
 			return errs.Errorf("port must be a number")
 		}
 		portNum = portNum*10 + int(c-'0')
+		// Reject as soon as the value is out of range, so that a long enough
+		// string cannot wrap back into 1-65535 and be accepted.
+		if portNum > 65535 {
+			return errs.Errorf("port must be between 1 and 65535")
+		}
 	}
-	if portNum < 1 || portNum > 65535 {
+	if portNum < 1 {
 		return errs.Errorf("port must be between 1 and 65535")
 	}
 	return nil
