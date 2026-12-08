@@ -1,0 +1,184 @@
+package datatests
+
+import (
+	"context"
+	"database/sql"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/usersession"
+	"github.com/stretchr/testify/require"
+)
+
+// On SQL Server under its default locking READ COMMITTED (READ_COMMITTED_SNAPSHOT off), a sign-in
+// inserts its new user_sessions and user_session_clients rows inside its transaction and then reads
+// the user's sessions and, for each still-valid removed session, that session's apps. Without an
+// index seek hint, SQL Server can scan those tables and wait on another user's uncommitted sign-in,
+// forming deadlock cycles that exhaust transaction retries (#1071). A bind of a second app to an
+// existing session hits the same wait when it reads that session's apps.
+//
+// Each read carries WITH (FORCESEEK) on SQL Server so it seeks its index and never waits on another
+// user's uncommitted rows. This test holds one user's sign-in open right after both inserts and
+// proves unrelated users' operations finish before a short deadline in a single transaction attempt.
+
+// holdAfterSignInInsertsDatabase counts a sign-in's transaction attempts and holds the transaction
+// open after its new session's app association has been inserted (so both the user_sessions row and
+// the user_session_clients row are uncommitted) until release is closed or ctx is cancelled.
+type holdAfterSignInInsertsDatabase struct {
+	data.Database
+	attempts atomic.Int64
+	held     chan struct{}
+	heldOnce sync.Once
+	release  chan struct{}
+}
+
+func (d *holdAfterSignInInsertsDatabase) RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	return d.Database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		d.attempts.Add(1)
+		return fn(tx)
+	})
+}
+
+func (d *holdAfterSignInInsertsDatabase) CreateUserSessionClient(ctx context.Context, tx *sql.Tx, usc *record.UserSessionClient) error {
+	if err := d.Database.CreateUserSessionClient(ctx, tx, usc); err != nil {
+		return err
+	}
+	d.heldOnce.Do(func() {
+		close(d.held)
+		select {
+		case <-d.release:
+		case <-ctx.Done():
+		}
+	})
+	return nil
+}
+
+// txAttemptCounter counts how many times RunInTransaction invokes its body for one operation.
+type txAttemptCounter struct {
+	data.Database
+	attempts atomic.Int64
+}
+
+func (d *txAttemptCounter) RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	return d.Database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		d.attempts.Add(1)
+		return fn(tx)
+	})
+}
+
+// TestSessionReads_DoNotWaitOnAnotherUsersUncommittedSignIn holds one user's sign-in inside its
+// transaction after inserting its session and app association, and verifies on SQL Server that:
+//   - another user's sign-in replacing a still-valid same-device session (which reads the user's
+//     sessions and the removed session's apps as committed) completes before a short deadline in
+//     one transaction attempt and reports the earlier session removed;
+//   - a second app binding to a third user's session (which reads that session's apps) completes
+//     before a short deadline in one transaction attempt;
+//   - once released, the held sign-in commits in one transaction attempt.
+//
+// Runs on SQL Server only: PostgreSQL never waits on uncommitted rows here, MySQL's FOR SHARE read
+// of a session's apps can wait on an adjacent index key without cycling, and SQLite has one
+// connection. Stays serial because it uses the package's shared database and secondDatabase.
+func TestSessionReads_DoNotWaitOnAnotherUsersUncommittedSignIn(t *testing.T) {
+	if dbType() != data.MSSQL {
+		t.Skip("only SQL Server's locking READ COMMITTED scans past other users' uncommitted sign-in rows")
+	}
+	other := secondDatabase(t) // before anything is held: see secondDatabase for why
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	const stepDeadline = 3 * time.Second
+	limits := usersession.SessionLimits{
+		IdleTimeoutInSeconds: 3600,
+		MaxLifetimeInSeconds: 86400,
+		MaxSessionsPerUser:   100,
+	}
+	now := time.Now().UTC()
+
+	userA := createTestUser(t)
+	userB := createTestUser(t)
+	userC := createTestUser(t)
+	client1 := createTestClient(t)
+	client2 := createTestClient(t)
+	require.NoError(t, database.SetClientBackchannelLogout(ctx, nil, client1.ID, "https://client1.example/backchannel", false))
+
+	deviceB := "concurrent-signin-device-b-" + fake.UUID()
+	earlierB, removedInit, err := usersession.NewManager(database).StartNewUserSession(ctx, client1.ID, usersession.Authentication{
+		UserID: userB.ID, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
+		AuthTime: &now, PasswordAuthTime: &now,
+	}, userB.AuthStateGeneration, nil, usersession.Device{Identifier: deviceB, New: true}, "127.0.0.1", nil, limits)
+	require.NoError(t, err)
+	require.Empty(t, removedInit)
+
+	sessionC := createTestUserSessionWithClient(t, userC.ID, client1.ID)
+
+	heldDB := &holdAfterSignInInsertsDatabase{
+		Database: database,
+		held:     make(chan struct{}),
+		release:  make(chan struct{}),
+	}
+	releaseHeld := sync.OnceFunc(func() { close(heldDB.release) })
+	heldFinished := make(chan struct{})
+	var heldErr error
+	go func() {
+		defer close(heldFinished)
+		_, _, heldErr = usersession.NewManager(heldDB).StartNewUserSession(ctx, client1.ID, usersession.Authentication{
+			UserID: userA.ID, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
+			AuthTime: &now, PasswordAuthTime: &now,
+		}, userA.AuthStateGeneration, nil, usersession.Device{Identifier: "concurrent-signin-device-a-" + fake.UUID(), New: true}, "127.0.0.1", nil, limits)
+	}()
+	defer func() {
+		releaseHeld()
+		<-heldFinished
+	}()
+
+	select {
+	case <-heldDB.held:
+	case <-heldFinished:
+		t.Fatalf("the held sign-in returned before inserting its session and app: %v", heldErr)
+	case <-ctx.Done():
+		t.Fatal("the held sign-in never reached its hold point")
+	}
+
+	// While user A holds its uncommitted session and app rows, user B signs in on the same device,
+	// reading user B's sessions (GetUserSessionsByUserID) and the earlier still-valid session's
+	// apps as committed (GetCommittedUserSessionClients).
+	signInDB := &txAttemptCounter{Database: other}
+	signInCtx, cancelSignIn := context.WithTimeout(ctx, stepDeadline)
+	defer cancelSignIn()
+	newB, removedB, err := usersession.NewManager(signInDB).StartNewUserSession(signInCtx, client1.ID, usersession.Authentication{
+		UserID: userB.ID, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
+		AuthTime: &now, PasswordAuthTime: &now,
+	}, userB.AuthStateGeneration, nil, usersession.Device{Identifier: deviceB, New: false}, "127.0.0.1", nil, limits)
+	require.NoError(t, err, "another user's same-device sign-in must not wait on the held sign-in")
+	require.NotNil(t, newB)
+	require.Equal(t, int64(1), signInDB.attempts.Load(), "the same-device sign-in must finish in one transaction attempt")
+	require.Len(t, removedB, 1, "the earlier same-device session must be reported removed")
+	require.Equal(t, earlierB.ID, removedB[0].Session.ID)
+	require.Equal(t, audit.DeletedUserSessionSameDevice, removedB[0].Reason)
+	require.Len(t, removedB[0].LogoutDeliveries, 1)
+	require.Equal(t, client1.ID, removedB[0].LogoutDeliveries[0].ClientID)
+
+	// Still while user A holds its uncommitted rows, bind a second app to user C's session
+	// (GetUserSessionClientsByUserSessionID).
+	bindDB := &txAttemptCounter{Database: other}
+	bindCtx, cancelBind := context.WithTimeout(ctx, stepDeadline)
+	defer cancelBind()
+	bumpedC, err := usersession.NewManager(bindDB).BumpUserSession(bindCtx, sessionC.SessionIdentifier, client2.ID, "", "", "")
+	require.NoError(t, err, "binding a second app to another user's session must not wait on the held sign-in")
+	require.NotNil(t, bumpedC)
+	require.Equal(t, int64(1), bindDB.attempts.Load(), "the bind must finish in one transaction attempt")
+	require.Len(t, bumpedC.Clients, 2)
+
+	// Release user A's held sign-in and verify it commits in one attempt.
+	releaseHeld()
+	<-heldFinished
+	require.NoError(t, heldErr, "the held sign-in must commit once released")
+	require.Equal(t, int64(1), heldDB.attempts.Load(), "the held sign-in must finish in one transaction attempt")
+}

@@ -103,21 +103,39 @@ Preserve the row locks that make security decisions atomic:
 There is no additional global lock order. Concurrent transactions on the same account can still
 deadlock on MySQL, PostgreSQL or SQL Server; the loser rolls back and is retried. Add a test that
 forces a suspected deadlock and proves the retry resolves it, rather than changing the locking
-policy to hide it (#301). A lock order is the answer only when that test shows the retry does not
-resolve it — exhaustion, callers losing all three attempts, as on a row many requests claim at once
-where each rerun victim rejoins the same cycle. A deadlock the retry resolves is not that evidence.
-The one such case today is the parked request's read on SQL Server
-(`GetParkedRequestByEndpointAndHandleHash`, `WITH (UPDLOCK, ROWLOCK)`): competing consumers of one
-handle otherwise hold shared locks on the handle index against the winner's `DELETE` by id and
-rejoin the cycle on retry (210 of 6000 calls at 20 consumers lost all three attempts, and CI's
-concurrent authorize test saw a 500, whereas 6 consumers' 12 deadlocks had all resolved on retry;
-#890). The other three engines keep the plain read. `parked_request_test.go`'s
-`TestParkedRequest_ConcurrentConsumersHaveExactlyOneWinner` (and its `_RCSI` counterpart on SQL
-Server) holds the claim to the stronger guarantee that lock gives: one winner, no error and no
-rerun of any consumer's transaction body, while
-`TestParkedRequest_TwoOverlappingConsumersHaveExactlyOneWinner` shows on SQL Server that the second
-read waits before the first consumer deletes. SQLite's pool has one connection and cannot deadlock
-this way.
+policy to hide it (#301). A change is justified only when a test shows the retry does not resolve
+it — exhaustion, callers losing all three attempts, where each rerun victim rejoins the same
+cycle. A deadlock the retry resolves is not that evidence. Two cases have shown that exhaustion,
+both on SQL Server:
+
+- **Lock order on parked requests (#890):** `GetParkedRequestByEndpointAndHandleHash` carries
+  `WITH (UPDLOCK, ROWLOCK)` on SQL Server because competing consumers of one handle otherwise hold
+  shared locks on the handle index against the winner's `DELETE` by id and rejoin the cycle on
+  retry (210 of 6000 calls at 20 consumers lost all three attempts, and CI's concurrent authorize
+  test saw a 500, whereas 6 consumers' 12 deadlocks had all resolved on retry). The other three
+  engines keep the plain read. `parked_request_test.go`'s
+  `TestParkedRequest_ConcurrentConsumersHaveExactlyOneWinner` (and its `_RCSI` counterpart on SQL
+  Server) holds the claim to the stronger guarantee that lock gives: one winner, no error and no
+  rerun of any consumer's transaction body, while
+  `TestParkedRequest_TwoOverlappingConsumersHaveExactlyOneWinner` shows on SQL Server that the
+  second read waits before the first consumer deletes.
+- **Index access path on session reads (#1071):** under SQL Server's default locking READ
+  COMMITTED (`READ_COMMITTED_SNAPSHOT` off), unrelated users signing in at once exhausted all three
+  attempts (190 of 200 sign-ins failed at 20 users × 10 rounds) because the sign-in inserts its new
+  `user_sessions` and `user_session_clients` rows and then reads the user's sessions and any
+  removed session's apps; on a small table SQL Server scanned past other users' uncommitted rows
+  and formed deadlock cycles, and a bind of a second app to an existing session met the same wait.
+  The answer is an index access path, not a lock order: on SQL Server, `GetUserSessionsByUserID`,
+  `GetUserSessionClientsByUserSessionID` and `GetCommittedUserSessionClients` carry
+  `WITH (FORCESEEK)` so they seek their indexes (`idx_user_sessions_user_id` and
+  `idx_user_session_clients_user_session_id_client_id`) instead of scanning past other users'
+  uncommitted rows, while transaction isolation and the explicit row locks above still govern what
+  they see. The other three engines stay unchanged. `session_concurrent_reads_test.go`'s
+  `TestSessionReads_DoNotWaitOnAnotherUsersUncommittedSignIn` holds one user's sign-in after its
+  inserts on SQL Server and shows another user's same-device sign-in and a bind to another user's
+  session each finish before a short deadline in one transaction attempt.
+
+SQLite's pool has one connection and cannot deadlock this way.
 
 A commit failure other than a classified deadlock is never retried: the server may have committed
 before the failure reached the caller. It carries `data.ErrCommitOutcomeUnknown`; the refresh

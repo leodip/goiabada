@@ -59,23 +59,30 @@ var selectUserSessionClientByID = statement{
 	mssql:    "SELECT " + userSessionClientColumns.mssql + " FROM user_session_clients WHERE id = @p1",
 }
 
+// selectUserSessionClientsByUserSessionID forces an index seek on SQL Server
+// (idx_user_session_clients_user_session_id_client_id) so under locking READ COMMITTED a session
+// bind does not scan past another user's uncommitted sign-in (#1071). The hint is an access path
+// only: isolation and the explicit row locks still govern what the read sees.
 var selectUserSessionClientsByUserSessionID = statement{
 	sqlite:   "SELECT " + userSessionClientColumns.sqlite + " FROM user_session_clients WHERE user_session_id = ?",
 	mysql:    "SELECT " + userSessionClientColumns.mysql + " FROM user_session_clients WHERE user_session_id = ?",
 	postgres: "SELECT " + userSessionClientColumns.postgres + " FROM user_session_clients WHERE user_session_id = $1",
-	mssql:    "SELECT " + userSessionClientColumns.mssql + " FROM user_session_clients WHERE user_session_id = @p1",
+	mssql:    "SELECT " + userSessionClientColumns.mssql + " FROM user_session_clients WITH (FORCESEEK) WHERE user_session_id = @p1",
 }
 
 // selectCommittedUserSessionClientsByUserSessionID and selectCommittedClientByID are the reads
 // GetCommittedUserSessionClients runs: the same rows as selectUserSessionClientsByUserSessionID and
 // selectClientByID, read as last committed. On MySQL that takes a locking read, FOR SHARE; the
 // other three already read what was committed when each statement started (see
-// GetCommittedUserSessionClients).
+// GetCommittedUserSessionClients). On SQL Server the session-clients read also forces an index
+// seek (idx_user_session_clients_user_session_id_client_id) so a sign-in removing an earlier
+// session does not scan past other users' uncommitted sign-ins (#1071); the hint is an access
+// path only and adds no lock.
 var selectCommittedUserSessionClientsByUserSessionID = statement{
 	sqlite:   "SELECT " + userSessionClientColumns.sqlite + " FROM user_session_clients WHERE user_session_id = ?",
 	mysql:    "SELECT " + userSessionClientColumns.mysql + " FROM user_session_clients WHERE user_session_id = ? FOR SHARE",
 	postgres: "SELECT " + userSessionClientColumns.postgres + " FROM user_session_clients WHERE user_session_id = $1",
-	mssql:    "SELECT " + userSessionClientColumns.mssql + " FROM user_session_clients WHERE user_session_id = @p1",
+	mssql:    "SELECT " + userSessionClientColumns.mssql + " FROM user_session_clients WITH (FORCESEEK) WHERE user_session_id = @p1",
 }
 
 var selectCommittedClientByID = statement{
