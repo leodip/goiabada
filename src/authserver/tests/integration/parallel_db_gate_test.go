@@ -20,9 +20,9 @@ import (
 	sqlitedriver "modernc.org/sqlite"
 )
 
-// Engine-specific harness gates for parallel waiting tests in the integration tier (#1056):
+// Engine-specific harness gate for parallel waiting tests in the integration tier (#1056):
 //
-// 1. SQLite (two-process WAL): in this tier two OS processes write the same SQLite file — the
+// SQLite (two-process WAL): in this tier two OS processes write the same SQLite file — the
 // started goiabada-authserver binary and this test binary's direct database handle (for fixture
 // setup and cleanup). Production runs one auth-server process on one connection (sqlitedb.Pool),
 // so SQLite's RunInTransaction treats SQLITE_BUSY as non-retryable. Under parallel tests, a direct
@@ -31,27 +31,17 @@ import (
 // holds RLock around HTTP requests (keeping requests concurrent on the server's single connection)
 // and Lock around direct SQLite writes/transactions in the test binary. WAL reads take no lock.
 //
-// 2. SQL Server (non-RCSI): goiabada_integration runs under SQL Server's default READ COMMITTED
-// isolation without READ_COMMITTED_SNAPSHOT. When many waiting tests sign in simultaneously on a
-// small user_sessions table, StartNewUserSession (INSERT user_sessions followed by SELECT WHERE
-// user_id = ?) deadlocks across unrelated users (error 1205) and can exhaust RunInTransaction's
-// three attempts. While parallel waiting tests are active (parallelWaitingActive > 0), their brief
-// HTTP round-trips serialize through mssqlParallelHTTPMu so all 1–15s waits still overlap without
-// triggering that deadlock. Serial tests — including concurrent double-spend and refresh-race
-// tests — see parallelWaitingActive == 0 and take no lock.
-//
-// MySQL and PostgreSQL need neither gate.
+// MySQL, PostgreSQL and SQL Server need no gate.
 var (
 	sqliteGateEnabled     bool
 	sqliteProcessGate     sync.RWMutex
-	mssqlGateEnabled      bool
-	mssqlParallelHTTPMu   sync.Mutex
 	parallelWaitingActive atomic.Int32
 )
 
-// waitInParallel marks a waiting integration test as parallel and opts it into the SQL Server
-// round-trip gate while it runs, leaving all of its waits (quietPeriod, browserPause, retry)
-// overlapping with the other waiting tests.
+// waitInParallel marks a waiting integration test as parallel and tracks it in
+// parallelWaitingActive while it runs (so helpers like holdOffCleanupSweep can refuse writes to
+// the shared settings row during the parallel phase), leaving all of its waits (quietPeriod,
+// browserPause, retry) overlapping with the other waiting tests.
 func waitInParallel(t *testing.T) {
 	t.Helper()
 	t.Parallel()
@@ -67,17 +57,14 @@ func (r integrationGateRoundTripper) RoundTrip(req *http.Request) (*http.Respons
 	if sqliteGateEnabled {
 		sqliteProcessGate.RLock()
 		defer sqliteProcessGate.RUnlock()
-	} else if mssqlGateEnabled && parallelWaitingActive.Load() > 0 {
-		mssqlParallelHTTPMu.Lock()
-		defer mssqlParallelHTTPMu.Unlock()
 	}
 	return r.base.RoundTrip(req)
 }
 
-// wrapTransportForIntegrationGate wraps base on SQLite and SQL Server, and returns base unchanged
-// on MySQL and PostgreSQL.
+// wrapTransportForIntegrationGate wraps base on SQLite, and returns base unchanged on MySQL,
+// PostgreSQL and SQL Server.
 func wrapTransportForIntegrationGate(base http.RoundTripper) http.RoundTripper {
-	if (!sqliteGateEnabled && !mssqlGateEnabled) || base == nil {
+	if !sqliteGateEnabled || base == nil {
 		return base
 	}
 	if _, already := base.(integrationGateRoundTripper); already {
@@ -107,13 +94,6 @@ func enableSQLiteProcessGate(sqliteDB *sqlitedb.Database, dsn string) error {
 	sqliteGateEnabled = true
 	http.DefaultTransport = wrapTransportForIntegrationGate(http.DefaultTransport)
 	return nil
-}
-
-// enableMSSQLParallelHTTPGate activates mssqlParallelHTTPMu for HTTP round-trips made while
-// parallel waiting tests are running.
-func enableMSSQLParallelHTTPGate() {
-	mssqlGateEnabled = true
-	http.DefaultTransport = wrapTransportForIntegrationGate(http.DefaultTransport)
 }
 
 type sqliteGatedConnector struct {
@@ -406,7 +386,7 @@ func (s *sqliteGatedStmt) CheckNamedValue(nv *driver.NamedValue) error {
 	return driver.ErrSkip
 }
 
-// TestParallelHarnessGates guards the harness gates used by parallel waiting tests (#1056):
+// TestParallelHarnessGates guards the harness gate used by parallel waiting tests (#1056):
 // the export helper's custom transport goes through wrapTransportForIntegrationGate, and on
 // SQLite direct row-returning writes (INSERT ... RETURNING) acquire sqliteProcessGate.Lock().
 func TestParallelHarnessGates(t *testing.T) {
@@ -422,26 +402,23 @@ func TestParallelHarnessGates(t *testing.T) {
 					writerAcquired = true
 					sqliteProcessGate.Unlock()
 				}
-			} else if mssqlGateEnabled {
-				if mssqlParallelHTTPMu.TryLock() {
-					writerAcquired = true
-					mssqlParallelHTTPMu.Unlock()
-				}
 			}
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`{}`))
 		}))
 		defer srv.Close()
 
-		if mssqlGateEnabled {
-			parallelWaitingActive.Add(1)
-			defer parallelWaitingActive.Add(-1)
+		if !sqliteGateEnabled {
+			_, wrapped := http.DefaultTransport.(integrationGateRoundTripper)
+			assert.False(t, wrapped, "non-SQLite engines must not wrap http.DefaultTransport with the integration gate")
+			base := &http.Transport{}
+			assert.Equal(t, base, wrapTransportForIntegrationGate(base), "non-SQLite engines must return custom transports unchanged")
 		}
 
 		ans := getExportURL(t, "", srv.URL, "")
 		require.Equal(t, http.StatusOK, ans.status)
 		assert.Empty(t, acceptEncoding, "DisableCompression must keep Go from injecting Accept-Encoding")
-		assert.False(t, writerAcquired, "export round trip must hold the engine integration gate")
+		assert.False(t, writerAcquired, "export round trip must hold the SQLite integration gate")
 	})
 
 	t.Run("sqlite_returning_write_acquires_writer_lock", func(t *testing.T) {
