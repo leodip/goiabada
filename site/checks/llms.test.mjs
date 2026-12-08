@@ -10,7 +10,8 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import buildChecks from './build-checks.mjs';
-import { assertLlmsFiles, findLlmsProblems } from './llms.mjs';
+import { assertLlmsFiles, findLlmsProblems, writeLlmsFiles } from './llms.mjs';
+import { parseDocsRelease } from './release.mjs';
 
 const site = 'https://goiabada.dev';
 
@@ -31,9 +32,10 @@ const sidebar = `<sl-sidebar-pane id="starlight__sidebar"><ul class="top-level">
 </ul></sl-sidebar-pane>`;
 
 // A built page as Starlight renders one: the title in og:title and as the h1,
-// the description, the sidebar, the content, and the footer with its edit link
-// and pagination.
-function page({ title, description, body, withSidebar = true }) {
+// the description, the sidebar, the content, Starlight's footer with its edit
+// link and pagination, and the site-meta row (optional release line beside the
+// Privacy and Cookie settings links) from src/components/Footer.astro.
+function page({ title, description, body, withSidebar = true, releaseHtml = '' }) {
 	const meta = description === undefined ? '' : `<meta name="description" content="${description}"/>`;
 	return `<!doctype html><html lang="en"><head><title>${title} | Goiabada</title>
 <meta property="og:title" content="${title}"/>${meta}</head><body>
@@ -42,6 +44,7 @@ ${withSidebar ? sidebar : ''}
 <div class="content-panel"><div class="sl-container"><div class="sl-markdown-content">${body}</div>
 <footer class="sl-flex"><div class="meta sl-flex"><a href="https://github.com/leodip/goiabada/edit/main/site/x.md" class="sl-flex">Edit page</a></div>
 <div class="pagination-links"><a href="/get-started/quickstart/" rel="next"><span>Next<br/><span class="link-title">Quickstart</span></span></a></div></footer>
+<div class="site-meta">${releaseHtml}<nav class="site-links" aria-label="Privacy"><a href="/about/privacy/">Privacy</a><button type="button" class="cookie-settings" data-cc="show-preferencesModal">Cookie settings</button></nav></div>
 </div></div></main></body></html>`;
 }
 
@@ -90,7 +93,7 @@ function builtSite(pages) {
 // Runs the integration as `astro build` does, on a fixture build and a source
 // tree holding one link, to a page the build has, and returns what it threw, if
 // anything.
-async function runBuild(root, link = 'https://goiabada.dev/') {
+async function runBuild(root, link = 'https://goiabada.dev/', { release = null } = {}) {
 	const logged = [];
 	const logger = {
 		info: (m) => logged.push(m),
@@ -102,6 +105,7 @@ async function runBuild(root, link = 'https://goiabada.dev/') {
 	const integration = buildChecks({
 		srcDir: join(root, 'src'),
 		llms: { title: 'Goiabada', summary: 'An open-source OAuth2 and OpenID Connect server.' },
+		release,
 	});
 	try {
 		await integration.hooks['astro:config:done']({ config: { site } });
@@ -528,8 +532,8 @@ function checkedSite({ index = goodIndex, full = goodFull, pages = checkedPages 
 	return builtSite(files);
 }
 
-function problems(root) {
-	return findLlmsProblems({ distDir: join(root, 'site/dist'), site }).sort();
+function problems(root, { release = null } = {}) {
+	return findLlmsProblems({ distDir: join(root, 'site/dist'), site, release }).sort();
 }
 
 test('llms files that match the pages pass', (t) => {
@@ -687,4 +691,429 @@ test('a build without the site URL stops rather than write relative links', asyn
 		async () => integration.hooks['astro:build:done']({ dir: pathToFileURL(join(root, 'site/dist') + '/'), logger: { info() {} } }),
 		{ message: /the llms files need the site's URL: set site in astro\.config\.mjs/ },
 	);
+});
+
+test('the footer row (release line, Privacy and Cookie settings) is left out of llms-full.txt while body links stay', async (t) => {
+	const root = builtSite({
+		'index.html': page({
+			title: 'Welcome',
+			description: 'The home page.',
+			body: '<p>Read our <a href="/about/privacy/">privacy notice</a>.</p>',
+			// Deliberately omit data-pagefind-ignore on site-release to verify the whole
+			// site-meta row is dropped by llms.mjs, not only via data-pagefind-ignore.
+			releaseHtml:
+				'<p class="site-release"><a href="https://github.com/leodip/goiabada/releases/tag/v1.13.0">Goiabada 1.13.0</a></p>',
+		}),
+	});
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+
+	const distDir = join(root, 'site/dist');
+	writeLlmsFiles({ distDir, site, title: 'Goiabada', summary: 'Summary.' });
+	assertLlmsFiles({ distDir, site });
+
+	assert.equal(
+		read(root, 'llms-full.txt'),
+		`# Welcome
+
+Source: https://goiabada.dev/
+
+Read our [privacy notice](https://goiabada.dev/about/privacy/).
+`,
+	);
+});
+
+test('when a version is given, llms.txt states it after its summary and llms-full.txt as its first line', async (t) => {
+	const exactRelease = parseDocsRelease({ DOCS_VERSION: '1.13.0' });
+	const exactLine =
+		'<p class="site-release" data-pagefind-ignore><a href="https://github.com/leodip/goiabada/releases/tag/v1.13.0">Goiabada 1.13.0</a></p>';
+	const exactPages = {
+		'index.html': page({ title: 'Welcome', description: 'The home page.', body: '<p>Welcome home.</p>', releaseHtml: exactLine }),
+		'get-started/introduction/index.html': page({
+			title: 'Introduction',
+			description: 'What Goiabada is.',
+			body: '<p>Goiabada is an authentication server.</p>',
+			releaseHtml: exactLine,
+		}),
+	};
+
+	const exactRoot = builtSite(exactPages);
+	t.after(() => rmSync(exactRoot, { recursive: true, force: true }));
+
+	const exactResult = await runBuild(exactRoot, 'https://goiabada.dev/', { release: exactRelease });
+	assert.equal(exactResult.error, undefined);
+	assert.equal(
+		read(exactRoot, 'llms.txt'),
+		`# Goiabada
+
+> An open-source OAuth2 and OpenID Connect server.
+
+These docs describe Goiabada 1.13.0.
+
+Every page below, in full and as Markdown, is in one file: [llms-full.txt](https://goiabada.dev/llms-full.txt)
+
+## Get started
+
+- [Introduction](https://goiabada.dev/get-started/introduction/): What Goiabada is.
+
+## Other pages
+
+- [Welcome](https://goiabada.dev/): The home page.
+`,
+	);
+	assert.equal(
+		read(exactRoot, 'llms-full.txt'),
+		`These docs describe Goiabada 1.13.0.
+
+# Introduction
+
+Source: https://goiabada.dev/get-started/introduction/
+
+Goiabada is an authentication server.
+
+# Welcome
+
+Source: https://goiabada.dev/
+
+Welcome home.
+`,
+	);
+
+	const laterRelease = parseDocsRelease({ DOCS_VERSION: '1.13.0', DOCS_LATER_CHANGES: 'true' });
+	const laterLine =
+		'<p class="site-release" data-pagefind-ignore><a href="https://github.com/leodip/goiabada/releases/tag/v1.13.0">Goiabada 1.13.0</a> and later changes</p>';
+	const laterPages = {
+		'index.html': page({ title: 'Welcome', description: 'The home page.', body: '<p>Welcome home.</p>', releaseHtml: laterLine }),
+		'get-started/introduction/index.html': page({
+			title: 'Introduction',
+			description: 'What Goiabada is.',
+			body: '<p>Goiabada is an authentication server.</p>',
+			releaseHtml: laterLine,
+		}),
+	};
+
+	const laterRoot = builtSite(laterPages);
+	t.after(() => rmSync(laterRoot, { recursive: true, force: true }));
+
+	const laterResult = await runBuild(laterRoot, 'https://goiabada.dev/', { release: laterRelease });
+	assert.equal(laterResult.error, undefined);
+	assert.equal(
+		read(laterRoot, 'llms.txt'),
+		`# Goiabada
+
+> An open-source OAuth2 and OpenID Connect server.
+
+These docs describe Goiabada 1.13.0 and later changes.
+
+Every page below, in full and as Markdown, is in one file: [llms-full.txt](https://goiabada.dev/llms-full.txt)
+
+## Get started
+
+- [Introduction](https://goiabada.dev/get-started/introduction/): What Goiabada is.
+
+## Other pages
+
+- [Welcome](https://goiabada.dev/): The home page.
+`,
+	);
+	assert.equal(
+		read(laterRoot, 'llms-full.txt'),
+		`These docs describe Goiabada 1.13.0 and later changes.
+
+# Introduction
+
+Source: https://goiabada.dev/get-started/introduction/
+
+Goiabada is an authentication server.
+
+# Welcome
+
+Source: https://goiabada.dev/
+
+Welcome home.
+`,
+	);
+});
+
+const indexWithSentence = (sentence) => `# Goiabada
+
+> An authentication server.
+
+${sentence}
+
+Everything: [llms-full.txt](https://goiabada.dev/llms-full.txt)
+
+## Pages
+
+- [Welcome](https://goiabada.dev/): The home page.
+- [Proxy](https://goiabada.dev/guides/proxy/): Run behind a proxy.
+- [Errors](https://goiabada.dev/reference/errors/): Every error code.
+`;
+
+const fullWithSentence = (sentence) => `${sentence}\n\n${goodFull}`;
+
+test('the read-back check passes valid versioned heads, including after a Base URL line in llms.txt', (t) => {
+	const exact = parseDocsRelease({ DOCS_VERSION: '1.13.0' });
+	const later = parseDocsRelease({ DOCS_VERSION: '1.13.0', DOCS_LATER_CHANGES: 'true' });
+
+	const exactRoot = checkedSite({
+		index: indexWithSentence('These docs describe Goiabada 1.13.0.'),
+		full: fullWithSentence('These docs describe Goiabada 1.13.0.'),
+	});
+	t.after(() => rmSync(exactRoot, { recursive: true, force: true }));
+	assert.deepEqual(problems(exactRoot, { release: exact }), []);
+	assert.doesNotThrow(() => assertLlmsFiles({ distDir: join(exactRoot, 'site/dist'), site, release: exact }));
+
+	const laterRoot = checkedSite({
+		index: indexWithSentence('These docs describe Goiabada 1.13.0 and later changes.'),
+		full: fullWithSentence('These docs describe Goiabada 1.13.0 and later changes.'),
+	});
+	t.after(() => rmSync(laterRoot, { recursive: true, force: true }));
+	assert.deepEqual(problems(laterRoot, { release: later }), []);
+
+	const baseUrlIndex = `# Goiabada
+
+> An authentication server.
+
+Base URL: https://goiabada.dev
+
+These docs describe Goiabada 1.13.0.
+
+Everything: [llms-full.txt](https://goiabada.dev/llms-full.txt)
+
+## Pages
+
+- [Welcome](https://goiabada.dev/): The home page.
+- [Proxy](https://goiabada.dev/guides/proxy/): Run behind a proxy.
+- [Errors](https://goiabada.dev/reference/errors/): Every error code.
+`;
+	const baseUrlRoot = checkedSite({
+		index: baseUrlIndex,
+		full: fullWithSentence('These docs describe Goiabada 1.13.0.'),
+	});
+	t.after(() => rmSync(baseUrlRoot, { recursive: true, force: true }));
+	assert.deepEqual(problems(baseUrlRoot, { release: exact }), []);
+});
+
+test('llms.txt head check fails on a missing, reworded, misplaced or duplicated sentence when versioned', (t) => {
+	const exact = parseDocsRelease({ DOCS_VERSION: '1.13.0' });
+	const later = parseDocsRelease({ DOCS_VERSION: '1.13.0', DOCS_LATER_CHANGES: 'true' });
+	const validExactFull = fullWithSentence('These docs describe Goiabada 1.13.0.');
+	const validLaterFull = fullWithSentence('These docs describe Goiabada 1.13.0 and later changes.');
+
+	const cases = [
+		{ name: 'missing', release: exact, full: validExactFull, index: goodIndex },
+		{ name: 'wrong version', release: exact, full: validExactFull, index: indexWithSentence('These docs describe Goiabada 1.12.0.') },
+		{
+			name: 'later changes when exact expected',
+			release: exact,
+			full: validExactFull,
+			index: indexWithSentence('These docs describe Goiabada 1.13.0 and later changes.'),
+		},
+		{
+			name: 'exact when later changes expected',
+			release: later,
+			full: validLaterFull,
+			index: indexWithSentence('These docs describe Goiabada 1.13.0.'),
+		},
+		{ name: 'missing period', release: exact, full: validExactFull, index: indexWithSentence('These docs describe Goiabada 1.13.0') },
+		{
+			name: 'linked instead of plain text',
+			release: exact,
+			full: validExactFull,
+			index: indexWithSentence('These docs describe [Goiabada 1.13.0](https://github.com/leodip/goiabada/releases/tag/v1.13.0).'),
+		},
+		{
+			name: 'before title',
+			release: exact,
+			full: validExactFull,
+			index: `These docs describe Goiabada 1.13.0.\n\n${goodIndex}`,
+		},
+		{
+			name: 'between title and summary',
+			release: exact,
+			full: validExactFull,
+			index: goodIndex.replace(
+				'# Goiabada\n\n> An authentication server.',
+				'# Goiabada\n\nThese docs describe Goiabada 1.13.0.\n\n> An authentication server.',
+			),
+		},
+		{
+			name: 'after the full-file paragraph',
+			release: exact,
+			full: validExactFull,
+			index: goodIndex.replace(
+				'Everything: [llms-full.txt](https://goiabada.dev/llms-full.txt)',
+				'Everything: [llms-full.txt](https://goiabada.dev/llms-full.txt)\n\nThese docs describe Goiabada 1.13.0.',
+			),
+		},
+		{
+			name: 'after the sections',
+			release: exact,
+			full: validExactFull,
+			index: `${goodIndex}\nThese docs describe Goiabada 1.13.0.\n`,
+		},
+		{
+			name: 'before Base URL instead of after',
+			release: exact,
+			full: validExactFull,
+			index: indexWithSentence('These docs describe Goiabada 1.13.0.\n\nBase URL: https://goiabada.dev'),
+		},
+		{
+			name: 'merged with next paragraph',
+			release: exact,
+			full: validExactFull,
+			index: goodIndex.replace(
+				'Everything: [llms-full.txt](https://goiabada.dev/llms-full.txt)',
+				'These docs describe Goiabada 1.13.0.\nEverything: [llms-full.txt](https://goiabada.dev/llms-full.txt)',
+			),
+		},
+		{
+			name: 'duplicated in head',
+			release: exact,
+			full: validExactFull,
+			index: indexWithSentence('These docs describe Goiabada 1.13.0.\n\nThese docs describe Goiabada 1.13.0.'),
+			pattern: /^llms\.txt: unexpected extra release sentence:/,
+		},
+		{
+			name: 'extra release bullet in preamble',
+			release: exact,
+			full: validExactFull,
+			index: indexWithSentence('These docs describe Goiabada 1.13.0.\n\n- These docs describe Goiabada 1.13.0.'),
+			pattern: /^llms\.txt: unexpected extra release sentence:/,
+		},
+		{
+			name: 'leading space before sentence',
+			release: exact,
+			full: validExactFull,
+			index: indexWithSentence(' These docs describe Goiabada 1.13.0.'),
+		},
+	];
+
+	for (const c of cases) {
+		const root = checkedSite({ index: c.index, full: c.full });
+		t.after(() => rmSync(root, { recursive: true, force: true }));
+		const found = problems(root, { release: c.release });
+		assert.equal(found.length, 1, `${c.name}: expected 1 finding, got ${JSON.stringify(found)}`);
+		const pattern = c.pattern ?? /^llms\.txt: head lacks the release sentence after the title and summary:/;
+		assert.match(found[0], pattern, `${c.name}: ${found[0]}`);
+	}
+});
+
+test('llms.txt head check fails when a release sentence is present and no version was given', (t) => {
+	const cases = [
+		{ name: 'after summary', index: indexWithSentence('These docs describe Goiabada 1.13.0.') },
+		{ name: 'later changes form', index: indexWithSentence('These docs describe Goiabada 1.13.0 and later changes.') },
+		{
+			name: 'after full-file paragraph',
+			index: goodIndex.replace(
+				'Everything: [llms-full.txt](https://goiabada.dev/llms-full.txt)',
+				'Everything: [llms-full.txt](https://goiabada.dev/llms-full.txt)\n\nThese docs describe Goiabada 1.13.0.',
+			),
+		},
+		{
+			name: 'bullet in preamble',
+			index: goodIndex.replace('## Pages', '- These docs describe Goiabada 1.13.0.\n\n## Pages'),
+		},
+	];
+
+	for (const c of cases) {
+		const root = checkedSite({ index: c.index, full: goodFull });
+		t.after(() => rmSync(root, { recursive: true, force: true }));
+		const found = problems(root, { release: null });
+		assert.equal(found.length, 1, `${c.name}: expected 1 finding, got ${JSON.stringify(found)}`);
+		assert.match(found[0], /^llms\.txt:/, `${c.name}: ${found[0]}`);
+	}
+});
+
+test('llms-full.txt head check fails on anything other than the exact sentence when versioned', (t) => {
+	const exact = parseDocsRelease({ DOCS_VERSION: '1.13.0' });
+	const later = parseDocsRelease({ DOCS_VERSION: '1.13.0', DOCS_LATER_CHANGES: 'true' });
+	const validExactIndex = indexWithSentence('These docs describe Goiabada 1.13.0.');
+	const validLaterIndex = indexWithSentence('These docs describe Goiabada 1.13.0 and later changes.');
+
+	const cases = [
+		{ name: 'missing', release: exact, index: validExactIndex, full: goodFull },
+		{ name: 'wrong version', release: exact, index: validExactIndex, full: fullWithSentence('These docs describe Goiabada 1.12.0.') },
+		{
+			name: 'later changes when exact expected',
+			release: exact,
+			index: validExactIndex,
+			full: fullWithSentence('These docs describe Goiabada 1.13.0 and later changes.'),
+		},
+		{
+			name: 'exact when later changes expected',
+			release: later,
+			index: validLaterIndex,
+			full: fullWithSentence('These docs describe Goiabada 1.13.0.'),
+		},
+		{ name: 'missing period', release: exact, index: validExactIndex, full: fullWithSentence('These docs describe Goiabada 1.13.0') },
+		{
+			name: 'linked instead of plain text',
+			release: exact,
+			index: validExactIndex,
+			full: fullWithSentence('These docs describe [Goiabada 1.13.0](https://github.com/leodip/goiabada/releases/tag/v1.13.0).'),
+		},
+		{
+			name: 'extra heading before sentence',
+			release: exact,
+			index: validExactIndex,
+			full: `# Goiabada\n\nThese docs describe Goiabada 1.13.0.\n\n${goodFull}`,
+		},
+		{
+			name: 'extra paragraph after sentence',
+			release: exact,
+			index: validExactIndex,
+			full: `These docs describe Goiabada 1.13.0.\n\nExtra preamble.\n\n${goodFull}`,
+		},
+		{
+			name: 'no blank line before first entry',
+			release: exact,
+			index: validExactIndex,
+			full: `These docs describe Goiabada 1.13.0.\n${goodFull}`,
+		},
+		{
+			name: 'leading blank line before sentence',
+			release: exact,
+			index: validExactIndex,
+			full: `\nThese docs describe Goiabada 1.13.0.\n\n${goodFull}`,
+		},
+		{
+			name: 'leading space before sentence',
+			release: exact,
+			index: validExactIndex,
+			full: ` These docs describe Goiabada 1.13.0.\n\n${goodFull}`,
+		},
+		{
+			name: 'extra blank line before first entry',
+			release: exact,
+			index: validExactIndex,
+			full: `These docs describe Goiabada 1.13.0.\n\n\n${goodFull}`,
+		},
+	];
+
+	for (const c of cases) {
+		const root = checkedSite({ index: c.index, full: c.full });
+		t.after(() => rmSync(root, { recursive: true, force: true }));
+		const found = problems(root, { release: c.release });
+		assert.equal(found.length, 1, `${c.name}: expected 1 finding, got ${JSON.stringify(found)}`);
+		assert.match(found[0], /^llms-full\.txt:/, `${c.name}: ${found[0]}`);
+	}
+});
+
+test('llms-full.txt head check fails on any text before the first entry when no version was given', (t) => {
+	const cases = [
+		{ name: 'release sentence', full: fullWithSentence('These docs describe Goiabada 1.13.0.') },
+		{ name: 'arbitrary paragraph', full: `Some preamble.\n\n${goodFull}` },
+		{ name: 'stray heading', full: `# Goiabada\n\n${goodFull}` },
+		{ name: 'leading blank line', full: `\n${goodFull}` },
+		{ name: 'leading space', full: ` ${goodFull}` },
+	];
+
+	for (const c of cases) {
+		const root = checkedSite({ index: goodIndex, full: c.full });
+		t.after(() => rmSync(root, { recursive: true, force: true }));
+		const found = problems(root, { release: null });
+		assert.equal(found.length, 1, `${c.name}: expected 1 finding, got ${JSON.stringify(found)}`);
+		assert.match(found[0], /^llms-full\.txt:/, `${c.name}: ${found[0]}`);
+	}
 });

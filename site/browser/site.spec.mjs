@@ -1,6 +1,7 @@
 // The docs site in a real browser, against a running docs image (checks/docs-browser.sh): its pages
-// work under their Content-Security-Policy, and the consent prompt holds Google Analytics back until
-// the visitor accepts. Every test fails on a policy violation (fixtures.mjs).
+// work under their Content-Security-Policy, the consent prompt holds Google Analytics back until
+// the visitor accepts, and the footer shows the release line the image was built with (or none)
+// while search leaves it out. Every test fails on a policy violation (fixtures.mjs).
 import { expect, googleHitUrl, googleTagUrl, isGoogle, settle, test } from './fixtures.mjs';
 
 // Pages that between them hold what the policy must let run: Starlight's own scripts, Expressive
@@ -156,6 +157,160 @@ test('a browser sending Global Privacy Control gets no prompt and nothing from G
 	// Cookie settings still opens, so the visitor can opt in.
 	await cookieSettings(page).click();
 	await expect(page.getByRole('dialog', { name: 'Cookie settings' })).toBeVisible();
+});
+
+// Reads DOCS_VERSION and DOCS_LATER_CHANGES independently of the site's build checks so a wrong
+// wording or link format in the build still fails here. Empty means absent.
+function expectedFooterRelease(env = process.env) {
+	const version = env.DOCS_VERSION ?? '';
+	const later = env.DOCS_LATER_CHANGES ?? '';
+	if (later !== '' && later !== 'true' && later !== 'false') {
+		throw new Error(`invalid DOCS_LATER_CHANGES ${JSON.stringify(later)}: expected "true", "false", or empty`);
+	}
+	if (later === 'true' && version === '') {
+		throw new Error('invalid DOCS_LATER_CHANGES "true": cannot be set without DOCS_VERSION');
+	}
+	if (version === '') return null;
+	const linkText = `Goiabada ${version}`;
+	return {
+		version,
+		linkText,
+		linkHref: `https://github.com/leodip/goiabada/releases/tag/v${version}`,
+		text: later === 'true' ? `${linkText} and later changes` : linkText,
+	};
+}
+
+test('the home page footer shows the release line beside Privacy and search leaves it out', async ({ page }) => {
+	const expected = expectedFooterRelease();
+
+	if (!expected) {
+		await page.goto('/');
+		await expect(page.getByRole('navigation', { name: 'Privacy' })).toBeVisible();
+		await expect(page.locator('.site-release')).toHaveCount(0);
+		await expect(page.locator('.site-meta a[href^="https://github.com/leodip/goiabada/releases/tag/"]')).toHaveCount(0);
+		return;
+	}
+
+	for (const { width, height, sideBySide } of [
+		{ width: 1280, height: 900, sideBySide: true },
+		{ width: 375, height: 667, sideBySide: false },
+	]) {
+		await page.setViewportSize({ width, height });
+		await page.goto('/');
+
+		const privacy = page.getByRole('navigation', { name: 'Privacy' });
+		const release = page.locator('.site-release');
+		await expect(privacy).toBeVisible();
+		await expect(release).toHaveCount(1);
+		await expect(release).toBeVisible();
+		await expect(release).toHaveText(expected.text);
+
+		const link = release.getByRole('link', { name: expected.linkText, exact: true });
+		await expect(link).toHaveCount(1);
+		await expect(link).toBeVisible();
+		await expect(link).toHaveAttribute('href', expected.linkHref);
+
+		// Beside the Privacy navigation, not inside it, and before it in the same row.
+		await expect(privacy.locator('.site-release')).toHaveCount(0);
+		await expect(privacy.getByRole('link', { name: expected.linkText })).toHaveCount(0);
+
+		const layout = await page.evaluate(() => {
+			const rel = document.querySelector('.site-release');
+			const nav = document.querySelector('nav[aria-label="Privacy"]');
+			const rect = (el) => {
+				const { x, y, width, height } = el.getBoundingClientRect();
+				return { x, y, width, height };
+			};
+			return {
+				sameParent: rel.parentElement === nav.parentElement,
+				contains: nav.contains(rel),
+				beforeNav: Boolean(rel.compareDocumentPosition(nav) & Node.DOCUMENT_POSITION_FOLLOWING),
+				release: rect(rel),
+				privacy: rect(nav),
+				scrollWidth: document.documentElement.scrollWidth,
+			};
+		});
+
+		expect(layout.sameParent, `release line and Privacy navigation share a row at ${width}px`).toBe(true);
+		expect(layout.contains, `release line is outside Privacy navigation at ${width}px`).toBe(false);
+		expect(layout.beforeNav, `release line comes before Privacy navigation at ${width}px`).toBe(true);
+		expect(layout.scrollWidth, `no horizontal overflow at ${width}px`).toBeLessThanOrEqual(width);
+
+		for (const [label, box] of [
+			['release line', layout.release],
+			['Privacy navigation', layout.privacy],
+		]) {
+			expect(box.width, `${label} has width at ${width}px`).toBeGreaterThan(0);
+			expect(box.height, `${label} has height at ${width}px`).toBeGreaterThan(0);
+			expect(box.x, `${label} stays within left edge at ${width}px`).toBeGreaterThanOrEqual(0);
+			expect(box.x + box.width, `${label} stays within right edge at ${width}px`).toBeLessThanOrEqual(width);
+		}
+
+		const onOneRow =
+			Math.abs(layout.release.y - layout.privacy.y) < 5 &&
+			layout.release.x + layout.release.width <= layout.privacy.x + 1;
+		const wrappedCleanly = layout.release.y + layout.release.height <= layout.privacy.y + 1;
+
+		if (sideBySide && expected.text.length <= 50) {
+			expect(Math.abs(layout.release.y - layout.privacy.y), `release line and Privacy on one row at ${width}px`).toBeLessThan(5);
+			expect(layout.release.x + layout.release.width, `release line to the left of Privacy at ${width}px`).toBeLessThanOrEqual(
+				layout.privacy.x + 1,
+			);
+		} else {
+			// When the row wraps (on a phone or with an unusually long prerelease version), it wraps cleanly without overlap.
+			expect(onOneRow || wrappedCleanly, `release line and Privacy do not overlap at ${width}px`).toBe(true);
+		}
+
+		if (!sideBySide) {
+			// A long unbroken prerelease version token must shrink and wrap inside the phone viewport.
+			const longVersion = '1.14.0-rc.0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+			const longLayout = await page.evaluate((longText) => {
+				const rel = document.querySelector('.site-release');
+				const anchor = rel.querySelector('a');
+				const nav = document.querySelector('nav[aria-label="Privacy"]');
+				const rect = (el) => {
+					const { x, y, width, height } = el.getBoundingClientRect();
+					return { x, y, width, height };
+				};
+				const original = anchor.textContent;
+				anchor.textContent = longText;
+				const measured = {
+					release: rect(rel),
+					link: rect(anchor),
+					privacy: rect(nav),
+					scrollWidth: document.documentElement.scrollWidth,
+				};
+				anchor.textContent = original;
+				return measured;
+			}, `Goiabada ${longVersion}`);
+
+			expect(longLayout.scrollWidth, `no horizontal overflow with a long version at ${width}px`).toBeLessThanOrEqual(width);
+			for (const [label, box] of [
+				['long release line', longLayout.release],
+				['long release link', longLayout.link],
+				['Privacy navigation with long release', longLayout.privacy],
+			]) {
+				expect(box.x, `${label} stays within left edge at ${width}px`).toBeGreaterThanOrEqual(0);
+				expect(box.x + box.width, `${label} stays within right edge at ${width}px`).toBeLessThanOrEqual(width);
+			}
+			expect(
+				longLayout.release.y + longLayout.release.height,
+				`wrapped long release line sits above Privacy at ${width}px`,
+			).toBeLessThanOrEqual(longLayout.privacy.y + 1);
+		}
+	}
+
+	// Search must leave the footer's release line out (data-pagefind-ignore). Quoted as an exact
+	// phrase because Pagefind splits hyphens and strips dots, so unquoted "0.0.0-check" would match
+	// pages containing both "000" (such as 0.0.0.0 or 1,000) and the word "check".
+	const versionQuery = `"${expected.version}"`;
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await page.getByRole('button', { name: 'Search' }).click();
+	const search = page.locator('#starlight__search');
+	await search.locator('input').fill(versionQuery);
+	await expect(search.locator('.pagefind-ui__message')).toHaveText(`No results for ${versionQuery}`);
+	await expect(search.locator('.pagefind-ui__result')).toHaveCount(0);
+	await page.keyboard.press('Escape');
 });
 
 for (const { width, height } of [

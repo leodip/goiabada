@@ -10,7 +10,12 @@ import { writeApiReference } from './checks/api-reference.mjs';
 import { apiReferences } from './checks/api-reference-links.mjs';
 import buildChecks from './checks/build-checks.mjs';
 import { fullFile, indexFile } from './checks/llms.mjs';
+import { parseDocsRelease } from './checks/release.mjs';
 import { tableCodeWords } from './plugins/table-code-words.mjs';
+
+// Read DOCS_VERSION and DOCS_LATER_CHANGES up front so malformed values fail
+// the build before any page is rendered.
+const release = parseDocsRelease(process.env);
 
 // The Admin API and the Account API reference, rendered from the auth server's
 // openapi.yaml, the same file it serves at /openapi.yaml. It is split into the
@@ -64,9 +69,10 @@ export default defineConfig({
 				}),
 			],
 			social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/leodip/goiabada' }],
-			// The Footer override adds the Privacy and Cookie settings links to every page, and
-			// mounts the consent prompt that holds Google Analytics back until the visitor
-			// accepts it (src/consent/config.mjs).
+			// The Footer override adds the release line (when DOCS_VERSION is set) beside
+			// the Privacy and Cookie settings links to every page, and mounts the consent
+			// prompt that holds Google Analytics back until the visitor accepts it
+			// (src/consent/config.mjs).
 			components: {
 				Footer: './src/components/Footer.astro',
 				SocialIcons: './src/components/SocialIcons.astro',
@@ -234,12 +240,14 @@ export default defineConfig({
 		// src/ is beside this directory, in a checkout and in the docs image's build.
 		// It also writes /llms.txt and /llms-full.txt, which llms heads, checks the
 		// links into the generated API reference, that no page loads anything from
-		// another site, and that every page carries the consent prompt and the
-		// footer's links to the Privacy page and Cookie settings.
+		// another site, that every page carries the consent prompt and the footer's
+		// links to the Privacy page and Cookie settings, and that every page carries
+		// the expected footer release line (or none when DOCS_VERSION is not set).
 		buildChecks({
 			srcDir: fileURLToPath(new URL('../src/', import.meta.url)),
 			apiReferences,
 			privacyPage: '/about/privacy/',
+			release,
 			llms: {
 				title: 'Goiabada',
 				summary: 'An open-source OAuth2 and OpenID Connect server for simple, secure authentication.',

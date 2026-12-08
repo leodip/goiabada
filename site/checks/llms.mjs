@@ -2,7 +2,10 @@
 // URL and description, and /llms-full.txt, every page's content as Markdown, each
 // headed by its title and URL. Both are written from the pages the build
 // published, so the generated API reference is in them like any other page, and
-// the sync check reads them back and fails the build when they and the pages
+// when the build was given a release version both state it once in their head
+// (after title and summary in llms.txt, as the first line in llms-full.txt). The
+// sync check reads them back and fails the build when either file's head
+// disagrees with the build's release version or when the entries and the pages
 // disagree: a page missing from either file, an entry naming no page, or an
 // entry missing text its page renders. The 404 page documents nothing and is in
 // neither.
@@ -51,12 +54,13 @@ const droppedElements = new Set(['script', 'style', 'svg', 'template', 'button']
 
 // Every page the build published under distDir, ordered by URL, as
 // { url, title, description, content, tree }. content is the page's main
-// content as hast, without what Starlight renders around it (the page footer)
-// or for screen readers and controls only, and without the title heading, which
-// heads the page's entry instead. description is the page's description meta
-// tag, or, on a page with none, as on every page of the generated API
-// reference, the first sentence of the first paragraph it renders; it is empty
-// on a page with neither, which the sync check refuses.
+// content as hast, without what Starlight and Footer.astro render around it
+// (the page footer and the site-meta row holding the release line, Privacy and
+// Cookie settings) or for screen readers and controls only, and without the
+// title heading, which heads the page's entry instead. description is the page's
+// description meta tag, or, on a page with none, as on every page of the
+// generated API reference, the first sentence of the first paragraph it renders;
+// it is empty on a page with neither, which the sync check refuses.
 function readPages(distDir, site) {
 	const pages = [];
 	for (const file of htmlFiles(distDir)) {
@@ -93,7 +97,7 @@ function prune(nodes, title, inMarkdown) {
 		if (droppedElements.has(node.tagName)) continue;
 		if (node.properties.dataPagefindIgnore !== undefined) continue;
 		if (classes.includes('sr-only') || classes.includes('sl-anchor-link')) continue;
-		if (node.tagName === 'footer' && !inMarkdown) continue;
+		if (!inMarkdown && (node.tagName === 'footer' || classes.includes('site-meta'))) continue;
 		if (node.tagName === 'h1' && node.properties.id === '_top' && oneLine(textOf(node)) === title) continue;
 		const markdown = inMarkdown || classes.includes('sl-markdown-content');
 		kept.push({ ...node, children: prune(node.children, title, markdown) });
@@ -154,15 +158,27 @@ function sections(pages, site) {
 	return result;
 }
 
+// The release sentence carried by llms.txt and llms-full.txt when the build was
+// given a version, or null when none was.
+function releaseSentence(release) {
+	if (!release) return null;
+	return release.laterChanges
+		? `These docs describe Goiabada ${release.version} and later changes.`
+		: `These docs describe Goiabada ${release.version}.`;
+}
+
 // Writes llms.txt and llms-full.txt into distDir, from the pages there, and
-// returns how many pages they hold. title and summary head llms.txt.
-export function writeLlmsFiles({ distDir, site, title, summary }) {
+// returns how many pages they hold. title and summary head llms.txt; when
+// release is given, both files carry the release sentence in their head.
+export function writeLlmsFiles({ distDir, site, title, summary, release = null }) {
 	const ordered = sections(readPages(distDir, site), site);
 	const fullUrl = new URL(`/${fullFile}`, site).href;
+	const sentence = releaseSentence(release);
 
 	const index = [
 		{ type: 'heading', depth: 1, children: [text(title)] },
 		{ type: 'blockquote', children: [paragraph([text(summary)])] },
+		...(sentence ? [paragraph([text(sentence)])] : []),
 		paragraph([text('Every page below, in full and as Markdown, is in one file: '), link(fullUrl, fullFile)]),
 	];
 	for (const section of ordered) {
@@ -190,7 +206,8 @@ export function writeLlmsFiles({ distDir, site, title, summary }) {
 		];
 		return toMarkdown({ type: 'root', children: entry }, markdownOptions);
 	});
-	writeFileSync(join(distDir, fullFile), entries.join('\n'));
+	const fullParts = sentence ? [`${sentence}\n`, ...entries] : entries;
+	writeFileSync(join(distDir, fullFile), fullParts.join('\n'));
 
 	return entries.length;
 }
@@ -496,7 +513,7 @@ function renderedText(content) {
 
 // The entries of llms.txt: each list item that opens with a link, as
 // { url, title, description }.
-function indexEntries(markdown) {
+function indexEntries(tree) {
 	const entries = [];
 	const walk = (node) => {
 		if (node.type === 'listItem') {
@@ -512,34 +529,132 @@ function indexEntries(markdown) {
 		}
 		for (const child of node.children ?? []) walk(child);
 	};
-	walk(fromMarkdown(markdown));
+	walk(tree);
 	return entries;
 }
 
-// The entries of llms-full.txt: each top-level heading followed by its Source
-// line, holding everything up to the next, as { url, title, text }.
-function fullEntries(markdown) {
+// The head and entries of llms-full.txt: every node preceding the first page's
+// entry as head, that entry's heading as firstEntry, and each top-level heading
+// followed by its Source line holding everything up to the next, as
+// { url, title, text }.
+function parseFull(markdown) {
 	const nodes = fromMarkdown(markdown).children;
 	const sourceOf = (index) => {
 		const [heading, next] = [nodes[index], nodes[index + 1]];
 		if (heading.type !== 'heading' || heading.depth !== 1 || next?.type !== 'paragraph') return undefined;
 		return /^Source: (\S+)$/.exec(toString(next, textOptions))?.[1];
 	};
+	const head = [];
 	const entries = [];
+	let firstEntry;
 	for (let index = 0; index < nodes.length; index++) {
 		const url = sourceOf(index);
 		if (url === undefined) {
-			entries.at(-1)?.body.push(nodes[index]);
+			if (entries.length === 0) head.push(nodes[index]);
+			else entries.at(-1).body.push(nodes[index]);
 			continue;
 		}
+		if (firstEntry === undefined) firstEntry = nodes[index];
 		entries.push({ url, title: oneLine(toString(nodes[index], textOptions)), body: [] });
 		index++;
 	}
-	return entries.map(({ url, title, body }) => ({
-		url,
-		title,
-		text: toString({ type: 'root', children: body }, textOptions),
-	}));
+	return {
+		head,
+		firstEntry,
+		entries: entries.map(({ url, title, body }) => ({
+			url,
+			title,
+			text: toString({ type: 'root', children: body }, textOptions),
+		})),
+	};
+}
+
+function isExactParagraph(node, markdown, expected) {
+	return (
+		node?.type === 'paragraph' &&
+		node.position?.start.column === 1 &&
+		markdown.slice(node.position.start.offset, node.position.end.offset) === expected
+	);
+}
+
+function isBaseUrl(node) {
+	return node?.type === 'paragraph' && /^Base URL: \S+$/.test(toString(node, textOptions));
+}
+
+function hasReleaseSentence(node) {
+	return /\bThese docs describe Goiabada\b/i.test(oneLine(toString(node, textOptions)));
+}
+
+// Checks llms.txt's head against expected (the release sentence, or null when
+// no version was given). When expected is set, the exact sentence must sit
+// right after the title and summary (and an optional Base URL line), with no
+// extra release sentence in the preamble or outside page-entry list items. When
+// expected is null, no release sentence may appear in the preamble or outside
+// page-entry list items.
+function checkIndexHead(markdown, tree, expected, findings) {
+	const nodes = tree.children;
+	const firstSection = nodes.findIndex((node) => node.type === 'heading' && node.depth === 2);
+	const preambleEnd = firstSection === -1 ? nodes.length : firstSection;
+	const checkUnexpected = (skip, message) => {
+		for (let index = 0; index < nodes.length; index++) {
+			if (index === skip) continue;
+			const node = nodes[index];
+			if (index < preambleEnd || node.type !== 'list') {
+				if (hasReleaseSentence(node)) {
+					findings.push(`${indexFile}: ${message}: "${oneLine(toString(node, textOptions))}"`);
+				}
+				continue;
+			}
+			for (const item of node.children ?? []) {
+				const [first] = item.children ?? [];
+				const isPageEntry = first?.type === 'paragraph' && first.children[0]?.type === 'link';
+				if (!isPageEntry && hasReleaseSentence(item)) {
+					findings.push(`${indexFile}: ${message}: "${oneLine(toString(item, textOptions))}"`);
+				}
+			}
+		}
+	};
+
+	if (expected === null) {
+		checkUnexpected(-1, 'unexpected release sentence when no version was given');
+		return;
+	}
+	const head = nodes.slice(0, preambleEnd);
+	let slot = 2;
+	if (isBaseUrl(head[slot])) slot = 3;
+	const valid =
+		head[0]?.type === 'heading' &&
+		head[0].depth === 1 &&
+		head[1]?.type === 'blockquote' &&
+		isExactParagraph(head[slot], markdown, expected) &&
+		!head.slice(slot + 1).some(isBaseUrl);
+	if (!valid) {
+		findings.push(`${indexFile}: head lacks the release sentence after the title and summary: "${expected}"`);
+		return;
+	}
+	checkUnexpected(slot, 'unexpected extra release sentence');
+}
+
+// Checks the raw prefix before the first page's entry in llms-full.txt: when
+// expected is set, only the exact release sentence starting at byte 0 followed
+// by a blank line before the first entry; when null, nothing at all.
+function checkFullHead(markdown, head, firstEntry, expected, findings) {
+	const prefix = firstEntry ? markdown.slice(0, firstEntry.position.start.offset) : markdown;
+	if (expected === null) {
+		if (prefix !== '') {
+			const preview = oneLine(toString({ type: 'root', children: head }, textOptions));
+			findings.push(
+				preview
+					? `${fullFile}: unexpected text before the first entry when no version was given: "${preview}"`
+					: `${fullFile}: unexpected content before the first entry when no version was given`,
+			);
+		}
+		return;
+	}
+	const valid = firstEntry ? prefix === `${expected}\n\n` : prefix === `${expected}\n`;
+	if (!valid) {
+		findings.push(`${fullFile}: head must be only the release sentence before the first entry: "${expected}"`);
+	}
 }
 
 function readText(path) {
@@ -558,15 +673,16 @@ function canonical(url) {
 	}
 }
 
-// Every way llms.txt and llms-full.txt in distDir disagree with the pages there,
-// as one line each. Throws when there is no page to check, or a file cannot be
-// read.
-export function findLlmsProblems({ distDir, site }) {
+// Every way llms.txt and llms-full.txt in distDir disagree with the pages there
+// or with release, as one line each. Throws when there is no page to check, or
+// a file cannot be read.
+export function findLlmsProblems({ distDir, site, release = null }) {
 	const pages = readPages(distDir, site);
 	if (pages.length === 0) {
 		throw new Error(`found no built page under ${distDir}: the llms check reached nothing`);
 	}
 	const byUrl = new Map(pages.map((page) => [page.url, page]));
+	const expected = releaseSentence(release);
 	const findings = [];
 
 	const check = (file, entries, checkEntry) => {
@@ -588,14 +704,21 @@ export function findLlmsProblems({ distDir, site }) {
 		}
 	};
 
-	check(indexFile, indexEntries(readText(join(distDir, indexFile))), (entry, page) => {
+	const indexMarkdown = readText(join(distDir, indexFile));
+	const indexTree = fromMarkdown(indexMarkdown);
+	checkIndexHead(indexMarkdown, indexTree, expected, findings);
+	check(indexFile, indexEntries(indexTree), (entry, page) => {
 		if (!page.description) {
 			findings.push(`llms.txt: the page ${page.url} renders no description, neither a description meta tag nor a paragraph`);
 		} else if (entry.description !== page.description) {
 			findings.push(`llms.txt: the entry ${page.url} lacks the description its page renders: "${page.description}"`);
 		}
 	});
-	check(fullFile, fullEntries(readText(join(distDir, fullFile))), (entry, page) => {
+
+	const fullMarkdown = readText(join(distDir, fullFile));
+	const full = parseFull(fullMarkdown);
+	checkFullHead(fullMarkdown, full.head, full.firstEntry, expected, findings);
+	check(fullFile, full.entries, (entry, page) => {
 		const entryText = squash(entry.text);
 		for (const piece of renderedText(page.content)) {
 			if (!entryText.includes(piece.key)) {
@@ -607,9 +730,9 @@ export function findLlmsProblems({ distDir, site }) {
 }
 
 // Throws an error naming every disagreement between the llms files in distDir
-// and the pages there.
-export function assertLlmsFiles({ distDir, site }) {
-	const findings = findLlmsProblems({ distDir, site });
+// and the pages or release version there.
+export function assertLlmsFiles({ distDir, site, release = null }) {
+	const findings = findLlmsProblems({ distDir, site, release });
 	if (findings.length > 0) {
 		throw new Error(
 			`the llms files and the pages disagree in ${findings.length} place(s):\n${findings.map((f) => `  ${f}`).join('\n')}`,

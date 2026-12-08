@@ -24,10 +24,17 @@ COPY site/ ./
 
 # Build the static site, with /llms.txt and /llms-full.txt. The build fails on a
 # broken internal link or heading anchor, on a goiabada.dev link in src/ that
-# names no built page, and when the llms files disagree with the pages.
+# names no built page, when the llms files disagree with the pages, and when the
+# release version arguments are malformed or a page disagrees with them.
+# docsVersion (without a leading v) and docsLaterChanges (true when past that
+# release's commit) are handed to the site's build as DOCS_VERSION and
+# DOCS_LATER_CHANGES; leaving both unset builds without a release line.
 FROM sources AS builder
 
-RUN npm run build
+ARG docsVersion=
+ARG docsLaterChanges=
+
+RUN DOCS_VERSION="${docsVersion}" DOCS_LATER_CHANGES="${docsLaterChanges}" npm run build
 
 # Pre-compress compressible text assets >= 1024 bytes so nginx serves them via
 # gzip_static with distinct strong ETags and consistent Vary on 200 and 304,

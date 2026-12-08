@@ -22,6 +22,13 @@ npm run preview   # serves dist/ as built
 npm test          # the tests of the site's own checks
 ```
 
+To show a release version in the footer and in `/llms.txt` and `/llms-full.txt`, set `DOCS_VERSION`
+(without a leading `v`, for example `DOCS_VERSION=1.13.0 npm run build`). Set
+`DOCS_LATER_CHANGES=true` as well when the build is past that release's commit, so the footer reads
+"Goiabada 1.13.0 and later changes" and the llms files read "These docs describe Goiabada 1.13.0
+and later changes.". Leaving `DOCS_VERSION` unset or empty omits the footer line and the llms
+sentence.
+
 ## The API reference
 
 The Admin API and Account API reference under `/reference/api/admin/` and
@@ -52,13 +59,21 @@ and errors are handwritten pages beside the generated ones, in `src/content/docs
   a page the build published, and a fragment on it must name a heading on that page. When you move
   a page or reword a heading, update those links in the same change. This check is ours, in
   `checks/shipped-links.mjs`, run from `checks/build-checks.mjs` once the pages are written.
-- **The llms files disagree with the pages:** the build writes `/llms.txt`, the
-  [llmstxt.org](https://llmstxt.org) index of every page with its title, URL and description,
+- **The llms files disagree with the pages or the release version:** the build writes `/llms.txt`,
+  the [llmstxt.org](https://llmstxt.org) index of every page with its title, URL and description,
   and `/llms-full.txt`, every page's content as Markdown headed by its title and URL, from the
-  pages it has just written, the 404 page left out. It then reads them back and fails when a page
-  is missing from either file, an entry names no page, or an entry lacks text its page renders.
-  This step is ours, in `checks/llms.mjs`. The project title and summary that head `llms.txt`
-  are in `astro.config.mjs`, and its sections follow the sidebar.
+  pages it has just written, leaving out the 404 page, Starlight's footer, and the footer's
+  version/Privacy row. When `DOCS_VERSION` is set, both files state the release once ("These docs
+  describe Goiabada `<version>`." or "These docs describe Goiabada `<version>` and later
+  changes."): after the title and summary in `llms.txt`, and as the first line before the first
+  page's entry in `llms-full.txt`; both omit it when `DOCS_VERSION` is unset or empty. It then
+  reads them back and fails when either file's head disagrees with the release version (missing,
+  reworded, misplaced or duplicated in `llms.txt`, anything other than the exact sentence before
+  the first entry in `llms-full.txt`, or present—or any text before the first entry in
+  `llms-full.txt`—when no version was given), when a page is missing from either file, an entry
+  names no page, or an entry lacks text its page renders. This step is ours, in `checks/llms.mjs`.
+  The project title and summary that head `llms.txt` are in `astro.config.mjs`, and its sections
+  follow the sidebar.
 - **A page or stylesheet loads anything from another site:** a script, a stylesheet, a preload,
   modulepreload, prefetch, preconnect or dns-prefetch link, an icon or manifest, an image or
   `srcset` candidate, a frame, media or an embedded object, or a CSS `url()` or `@import` in a
@@ -71,6 +86,15 @@ and errors are handwritten pages beside the generated ones, in `src/content/docs
   Cookie settings button. Both come from the `Footer` override in `src/components/Footer.astro`,
   so a page that doesn't render Starlight's footer fails. So does moving the Privacy page without
   updating the link.
+- **The release version variables are malformed, or a page disagrees with them:** `DOCS_VERSION`
+  must be empty or unset, or shaped `<major>.<minor>.<patch>` with an optional `-prerelease` part
+  of letters, digits, dots and hyphens (the Release workflow's tag shape with the leading `v`
+  removed). `DOCS_LATER_CHANGES` must be `true`, `false`, empty or unset, and cannot be `true`
+  without `DOCS_VERSION`. When `DOCS_VERSION` is set, every page, the 404 page included, must carry
+  the exact footer line ("Goiabada `<version>`" linked to that release's tag on GitHub, followed by
+  " and later changes" when `DOCS_LATER_CHANGES=true`), first in the footer row beside the Privacy
+  navigation and marked `data-pagefind-ignore`. When `DOCS_VERSION` is unset or empty, no page may
+  carry a footer release line.
 - **A page's Content-Security-Policy is missing, misplaced or incomplete, or a page has an inline
   event handler:** the build's last step writes into every page a
   `<meta http-equiv="Content-Security-Policy">` as the first element of its `<head>`, with the
@@ -84,8 +108,8 @@ and errors are handwritten pages beside the generated ones, in `src/content/docs
   whose charset declaration ends later, or that declares no encoding. No step may change a page
   after this one, or its hashes go stale.
 
-These last three checks are ours, in `checks/privacy.mjs` and `checks/csp.mjs`, run from
-`checks/build-checks.mjs`.
+These last four checks are ours, in `checks/privacy.mjs`, `checks/release.mjs` and `checks/csp.mjs`,
+run from `checks/build-checks.mjs`.
 
 `npm test` runs the checks' tests on small fixtures with Node's built-in test runner.
 
@@ -98,6 +122,11 @@ build reads `src/`:
 docker build -f site/Dockerfile -t goiabada-docs .
 site/checks/docs-image.sh goiabada-docs
 ```
+
+To show a release line in the image's footer and llms files, pass `--build-arg
+docsVersion=<version>` (without a leading `v`) and optionally `--build-arg
+docsLaterChanges=true`, which `Dockerfile` hands to the site's build as `DOCS_VERSION` and
+`DOCS_LATER_CHANGES`. Leaving both unset builds without a release line.
 
 `checks/docs-image.sh` starts the image and verifies nginx's HTTP responses:
 
@@ -134,7 +163,11 @@ before the visitor accepts Analytics, when Google's tag isn't requested after Ac
 anything is sent after the visitor withdraws from Cookie settings or rejects, or from a browser
 sending Global Privacy Control. It checks that the prompt's Accept and Reject sit side by side on
 a wide screen and a phone, and that the consent buttons' text has at least 4.5:1 contrast in both
-themes, under the pointer too. Google's requests are answered with a stand-in, so a run sends
+themes, under the pointer too. When `DOCS_VERSION` is set in the environment (with optional
+`DOCS_LATER_CHANGES=true`), it also checks that the home page's footer shows that release line with
+its link beside the Privacy navigation and not inside it, on a wide screen and at a phone width,
+and that searching for the version finds nothing; with neither set, it checks that no release line
+is shown. Google's requests are answered with a stand-in, so a run sends
 nothing to Analytics. These are what a dependency update can break without failing the build:
 search stopping, code losing its colours, Analytics refused after Accept. After a failure,
 `npx playwright show-report` in `site/` opens the traces.
@@ -143,7 +176,15 @@ search stopping, code losing its colours, Analytics refused after Accept. After 
 
 ## CI
 
-CI's Check workflow runs the checks' tests, the build, the image's answers and the browser tests on
-every pull request, and uploads the browser tests' report when they fail. The Docs workflow builds
-and pushes the image when `site/` or `src/authserver/web/openapi.yaml` changes on `main`, and on
-every release.
+CI's Check workflow runs the checks' tests, builds the docs image with sample version arguments
+(`docsVersion=0.0.0-check` and `docsLaterChanges=true`), checks the image's answers, runs the
+browser tests with the same `DOCS_VERSION` and `DOCS_LATER_CHANGES` values to verify the release
+line end to end, and uploads the browser tests' report when they fail. The Docs workflow builds
+and pushes `docs-<version>` on every published release (prereleases included, passing that tag's
+version with `docsLaterChanges=false`) and refreshes `docs-latest` from `main`'s current head on
+every published release, manual dispatch, or docs change on `main` (`site/` or
+`src/authserver/web/openapi.yaml`). For `docs-latest`, it asks GitHub's API for the latest
+published release with the job's read-only token, resolves that release's tag on `origin` to its
+commit, passes that version with `docsLaterChanges=false` when `main`'s head is that commit or
+`docsLaterChanges=true` otherwise, and fails before building or pushing if the release or its tag
+is malformed or cannot be read.

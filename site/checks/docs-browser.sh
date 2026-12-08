@@ -5,6 +5,10 @@
 #
 #   site/checks/docs-browser.sh <image> [playwright args]
 #
+# Set DOCS_VERSION (and DOCS_LATER_CHANGES=true) to assert that the served footer shows
+# that release line and search leaves it out; leave them unset for an image built without
+# a version.
+#
 # Needs docker, the site's dependencies (npm ci in site/) and Playwright's Chromium
 # (npx playwright install chromium). Exits non-zero when a test fails; the report is in
 # site/playwright-report/.

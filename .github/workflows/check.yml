@@ -613,11 +613,17 @@ jobs:
   # image's own stages, so the checks' tests and the build use the Node version
   # the image is built with, and the build is the one a release pushes: it fails
   # on a broken internal link or heading anchor, on a goiabada.dev link in src/
-  # that names no built page, and on llms files that disagree with the pages.
-  # The last two steps run the image: one asserts nginx's answers, the other
-  # opens its pages in a real browser, under their Content-Security-Policy, and
-  # checks that nothing reaches Google before the visitor accepts Analytics. Both
-  # show only in a running image.
+  # that names no built page, on llms files that disagree with the pages, and on
+  # malformed release version arguments or a page that disagrees with them.
+  # The image build passes sample version arguments (docsVersion=0.0.0-check and
+  # docsLaterChanges=true, never published), and the browser step gets the same
+  # two values in DOCS_VERSION and DOCS_LATER_CHANGES so the browser suite
+  # verifies the path through the build arguments, Dockerfile, site build,
+  # served footer, phone layout, and search exclusion. The last two steps run
+  # the image: one asserts nginx's answers, the other opens its pages in a real
+  # browser, under their Content-Security-Policy, and checks that nothing
+  # reaches Google before the visitor accepts Analytics. Both show only in a
+  # running image.
   #
   # Both builds pass baseRegistry, so the image's node and nginx bases come from
   # CI's mirror and not from Docker Hub (#867); the Docs workflow's build, which
@@ -635,7 +641,7 @@ jobs:
           docker build --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci --target sources -f site/Dockerfile -t goiabada-docs-sources:ci .
           docker run --rm goiabada-docs-sources:ci npm test
       - name: Build the site and the docs image
-        run: docker build --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci -f site/Dockerfile -t goiabada-docs:ci .
+        run: docker build --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci --build-arg docsVersion=0.0.0-check --build-arg docsLaterChanges=true -f site/Dockerfile -t goiabada-docs:ci .
       - name: Docs server answers
         run: site/checks/docs-image.sh goiabada-docs:ci
       # Playwright runs on the runner, which the docs image's Alpine Node can't host, with the
@@ -653,7 +659,12 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
       # Google's requests are answered with a stand-in, so CI never sends a hit to Analytics.
+      # DOCS_VERSION and DOCS_LATER_CHANGES match the image build's sample values so the
+      # browser suite verifies that the Dockerfile handed them into the served footer.
       - name: Docs in a browser
+        env:
+          DOCS_VERSION: 0.0.0-check
+          DOCS_LATER_CHANGES: "true"
         run: site/checks/docs-browser.sh goiabada-docs:ci
       - name: Upload the browser test report
         if: failure()

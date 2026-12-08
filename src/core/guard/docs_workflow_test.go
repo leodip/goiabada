@@ -14,8 +14,8 @@ package guard
 //        env.
 //     2. The docs-latest job runs on every trigger with no job-level if:, inside one shared
 //        concurrency group with a static name, queue: max, and no cancellation in progress,
-//        receives no value from the release, and runs .github/docs/docs.sh latest directly by its
-//        path.
+//        gives the .github/docs/docs.sh latest step the run's token as GH_TOKEN, receives no value
+//        from the release, and runs .github/docs/docs.sh latest directly by its path.
 //   - Every run: step in the workflow is one of those two direct script invocations, and no run:
 //     script expands a GitHub expression (${{ ... }}).
 //
@@ -37,8 +37,9 @@ import (
 const docsWorkflow = ".github/workflows/docs.yml"
 
 // docsWorkflowFindings reads the Docs workflow as YAML and returns every violation of its
-// triggers, job wiring, checkout ref, concurrency group, release-value isolation (including
-// inherited workflow env), direct script invocation, and expression-free scripts.
+// triggers, job wiring, checkout ref, concurrency group, GH_TOKEN and TAG_NAME env wiring,
+// release-value isolation (including inherited workflow env), direct script invocation, and
+// expression-free scripts.
 func docsWorkflowFindings(file, text string) []string {
 	wf, err := readWorkflow(text)
 	if err != nil {
@@ -117,7 +118,7 @@ func docsWorkflowFindings(file, text string) []string {
 			if mode == "versioned" {
 				findings = append(findings, checkDocsVersionedJob(file, jobs[0].job, jobs[0].step)...)
 			} else {
-				findings = append(findings, checkDocsLatestJob(file, jobs[0].job)...)
+				findings = append(findings, checkDocsLatestJob(file, jobs[0].job, jobs[0].step)...)
 			}
 		default:
 			findings = append(findings, fmt.Sprintf("docs workflow: %s has %d jobs running %s %s, expected 1", file, len(jobs), docsScript, mode))
@@ -216,7 +217,7 @@ func checkDocsVersionedJob(file string, job workflowJob, step workflowStep) []st
 	return findings
 }
 
-func checkDocsLatestJob(file string, job workflowJob) []string {
+func checkDocsLatestJob(file string, job workflowJob, step workflowStep) []string {
 	var findings []string
 	if ifLine, _ := job.field("if"); ifLine != 0 {
 		findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) must have no job-level if: so docs-latest refreshes on every trigger", file, ifLine, job.name))
@@ -238,10 +239,17 @@ func checkDocsLatestJob(file string, job workflowJob) []string {
 			}
 		}
 	}
+	_, stepEnv := yamlField(step.node, "env")
+	_, tokenNode := yamlField(stepEnv, "GH_TOKEN")
+	tokenVal, hasToken := yamlScalar(tokenNode)
+	tokenTrimmed := strings.TrimSpace(tokenVal)
+	if !hasToken || (tokenTrimmed != "${{ github.token }}" && tokenTrimmed != "${{ secrets.GITHUB_TOKEN }}") {
+		findings = append(findings, fmt.Sprintf("docs workflow: %s:%d (%s) must pass GH_TOKEN: ${{ github.token }} through the %s step's env", file, step.line, job.name, docsScript))
+	}
 	findings = append(findings, findReleaseRefs(file, "("+job.name+")", job.node)...)
 	findings = append(findings, checkNoReleaseEnv(file, "("+job.name+")", job.node, false)...)
-	for _, step := range job.steps {
-		findings = append(findings, checkNoReleaseEnv(file, "("+job.name+")", step.node, false)...)
+	for _, s := range job.steps {
+		findings = append(findings, checkNoReleaseEnv(file, "("+job.name+")", s.node, false)...)
 	}
 	return findings
 }
@@ -382,6 +390,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Build and push latest docs
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: .github/docs/docs.sh latest
 `
 	edit := func(t *testing.T, old, replacement string) string {
@@ -403,6 +413,10 @@ jobs:
 	})
 	t.Run("versioned checkout with persist-credentials passes", func(t *testing.T) {
 		src := edit(t, "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n      - name: Build and push versioned docs", "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          persist-credentials: false\n      - name: Build and push versioned docs")
+		assertFindings(t, docsWorkflowFindings("docs.yml", src))
+	})
+	t.Run("latest step passing secrets.GITHUB_TOKEN passes", func(t *testing.T) {
+		src := edit(t, "GH_TOKEN: ${{ github.token }}", "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}")
 		assertFindings(t, docsWorkflowFindings("docs.yml", src))
 	})
 
@@ -477,8 +491,33 @@ jobs:
 			[]string{"(versioned) must check out the triggering release commit with actions/checkout"},
 		},
 		{
+			"docs-latest step missing GH_TOKEN",
+			edit(t, "        env:\n          GH_TOKEN: ${{ github.token }}\n        run: .github/docs/docs.sh latest", "        run: .github/docs/docs.sh latest"),
+			[]string{"(latest) must pass GH_TOKEN: ${{ github.token }} through the .github/docs/docs.sh step's env"},
+		},
+		{
+			"docs-latest step passes literal GH_TOKEN",
+			edit(t, "GH_TOKEN: ${{ github.token }}", "GH_TOKEN: github.token"),
+			[]string{"(latest) must pass GH_TOKEN: ${{ github.token }} through the .github/docs/docs.sh step's env"},
+		},
+		{
+			"docs-latest step passes unrelated secret as GH_TOKEN",
+			edit(t, "GH_TOKEN: ${{ github.token }}", "GH_TOKEN: ${{ secrets.OTHER_TOKEN }}"),
+			[]string{"(latest) must pass GH_TOKEN: ${{ github.token }} through the .github/docs/docs.sh step's env"},
+		},
+		{
+			"docs-latest job sets GH_TOKEN at job level instead of script step",
+			strings.Replace(
+				edit(t, "    name: Docs (latest)\n", "    name: Docs (latest)\n    env:\n      GH_TOKEN: ${{ github.token }}\n"),
+				"        env:\n          GH_TOKEN: ${{ github.token }}\n        run: .github/docs/docs.sh latest",
+				"        run: .github/docs/docs.sh latest",
+				1,
+			),
+			[]string{"(latest) must pass GH_TOKEN: ${{ github.token }} through the .github/docs/docs.sh step's env"},
+		},
+		{
 			"docs-latest job given the release tag via env",
-			edit(t, "      - name: Build and push latest docs\n        run: .github/docs/docs.sh latest", "      - name: Build and push latest docs\n        env:\n          TAG_NAME: ${{ github.event.release.tag_name }}\n        run: .github/docs/docs.sh latest"),
+			edit(t, "        env:\n          GH_TOKEN: ${{ github.token }}\n        run: .github/docs/docs.sh latest", "        env:\n          GH_TOKEN: ${{ github.token }}\n          TAG_NAME: ${{ github.event.release.tag_name }}\n        run: .github/docs/docs.sh latest"),
 			[]string{
 				"(latest) references github.event.release",
 				"(latest) sets TAG_NAME in env",
@@ -486,12 +525,12 @@ jobs:
 		},
 		{
 			"docs-latest job references release under another env name",
-			edit(t, "      - name: Build and push latest docs\n        run: .github/docs/docs.sh latest", "      - name: Build and push latest docs\n        env:\n          RELEASE_TAG: ${{ github.event.release.tag_name }}\n        run: .github/docs/docs.sh latest"),
+			edit(t, "        env:\n          GH_TOKEN: ${{ github.token }}\n        run: .github/docs/docs.sh latest", "        env:\n          GH_TOKEN: ${{ github.token }}\n          RELEASE_TAG: ${{ github.event.release.tag_name }}\n        run: .github/docs/docs.sh latest"),
 			[]string{"(latest) references github.event.release"},
 		},
 		{
 			"docs-latest job sets TAG_NAME from a non-release expression",
-			edit(t, "      - name: Build and push latest docs\n        run: .github/docs/docs.sh latest", "      - name: Build and push latest docs\n        env:\n          TAG_NAME: ${{ github.ref_name }}\n        run: .github/docs/docs.sh latest"),
+			edit(t, "        env:\n          GH_TOKEN: ${{ github.token }}\n        run: .github/docs/docs.sh latest", "        env:\n          GH_TOKEN: ${{ github.token }}\n          TAG_NAME: ${{ github.ref_name }}\n        run: .github/docs/docs.sh latest"),
 			[]string{"(latest) sets TAG_NAME in env"},
 		},
 		{
