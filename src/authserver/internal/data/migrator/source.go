@@ -111,6 +111,12 @@ func (s *source) exists(v int) bool {
 	return up || down
 }
 
+// hasDown reports whether the set carries a .down.sql file for v.
+func (s *source) hasDown(v int) bool {
+	_, ok := s.downs[v]
+	return ok
+}
+
 // next is the lowest version above v, or NilVersion when v is at or above the head.
 func (s *source) next(v int) int {
 	i := sort.SearchInts(s.versions, v+1)
@@ -137,9 +143,9 @@ func (s *source) neighbours(v int) (below, above int) {
 }
 
 // readUp and readDown answer the file body for a version and direction, and (false) when the set
-// carries no file there. A missing file is not an error: the library ran nothing and still moved
-// the marker, which is how a version present in one direction only behaves, and the four
-// migration sets rely on it.
+// carries no file there. Going up, a missing file is not an error: the runner runs nothing and
+// still moves the marker, matching golang-migrate. Going down, stepsFrom refuses any path across
+// a version without a down file (hasDown) before any file runs.
 func (s *source) readUp(v int) ([]byte, string, bool, error) {
 	return s.read(s.ups, v)
 }

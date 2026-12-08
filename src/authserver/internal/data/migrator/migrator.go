@@ -10,10 +10,11 @@
 //
 // What it does differently is narrow and deliberate. Every read of the version table is
 // fail-closed, where the library's SQLite driver answered "never migrated" on any read error and
-// so re-ran the chain from the first migration against a populated database. And it takes a
+// so re-ran the chain from the first migration against a populated database. It takes a
 // connection out of the pool for the duration of one operation and gives it back, where the
 // library pinned one connection per pool for the life of the process; there is nothing here for a
-// caller to close.
+// caller to close. And a step down across a version with no down file is refused whole before any
+// file runs, where the library ran nothing and still recorded the lower version.
 package migrator
 
 import (
@@ -137,8 +138,11 @@ func (m *Migrator) up(ctx context.Context, progress Progress, beforeMigrating Be
 }
 
 // Migrate steps the schema to target in whichever direction that is, one migration at a time.
-// Pass NilVersion to step all the way down to an unmigrated database. It answers ErrNoChange when
-// the database is already there, and StoppedError when ctx ends between two files.
+// Pass NilVersion to step all the way down to an unmigrated database when every migration on the
+// path carries a down file. A step down whose path crosses a version with no down file is refused
+// whole with MissingDownError before any file runs and before schema_migrations is touched. It
+// answers ErrNoChange when the database is already there, and StoppedError when ctx ends between
+// two files.
 func (m *Migrator) Migrate(ctx context.Context, target int) error {
 	return m.run(ctx, noProgress{}, func(ctx context.Context, conn *sql.Conn) error {
 		current, err := m.currentVersion(ctx, conn)
@@ -402,6 +406,10 @@ type step struct {
 // walks the versions this engine actually carries rather than counting, because the four sets
 // have different gaps: PostgreSQL has no 000002, three engines have no 000015, and 000036 to
 // 000043 are each on one or two engines.
+//
+// Going down, every version being rolled back must carry a .down.sql file; if any version along
+// the path lacks one, stepsFrom returns MissingDownError so Plan and Migrate both refuse the
+// whole step down before any file runs.
 func (m *Migrator) stepsFrom(current, target int) ([]step, error) {
 	if current == target {
 		return nil, ErrNoChange
@@ -429,11 +437,17 @@ func (m *Migrator) stepsFrom(current, target int) ([]step, error) {
 	}
 
 	for current > target && current != NilVersion {
+		if !m.src.hasDown(current) {
+			return nil, MissingDownError{
+				Version: current,
+				Engine:  m.eng.name,
+			}
+		}
 		prev := m.src.prev(current)
 		steps = append(steps, step{apply: current, up: false, marker: prev})
 		if prev == NilVersion {
-			// The floor: the first migration has just been rolled back and the database is
-			// unmigrated again.
+			// The bottom of the set: the first migration has just been rolled back and the
+			// database is unmigrated again.
 			break
 		}
 		current = prev
@@ -487,8 +501,9 @@ func (m *Migrator) applyStep(ctx context.Context, conn *sql.Conn, s step) error 
 					Above: NilVersion, Carried: true})
 		}
 	}
-	// A version with no file in the direction being travelled runs nothing and still moves
-	// the marker, which golang-migrate did too and which the four migration sets rely on.
+	// Going up, a version with no up file runs nothing and still moves the marker, matching
+	// golang-migrate. Going down, stepsFrom already refused any path across a version with no
+	// down file before apply began.
 
 	if err := m.setVersion(ctx, conn, s.marker, false); err != nil {
 		return err

@@ -245,23 +245,59 @@ func TestMigrate_NoChangeWhenAlreadyThere(t *testing.T) {
 	assertPoolReturned(t, db)
 }
 
-func TestMigrate_AVersionWithNoFileInThisDirectionRunsNothingAndStillMoves(t *testing.T) {
-	// 000002 has an up and no down, which is what an intentional no-op looked like before the
-	// pairing rule, and what the library did here: run nothing, move the marker.
+func TestMigrate_RefusesAStepDownAcrossAVersionWithNoDownFile(t *testing.T) {
+	// 000002 has an up and no down; 000003 sits above it with a present, state-changing down.
+	// Starting at 000003 puts 000003's down first on any path that crosses 000002, so a refusal
+	// made step by step would drop t3 before discovering 000002 has no down file.
 	files := set(map[string]string{
 		"000001_first.up.sql":   "CREATE TABLE t1 (id INTEGER);",
 		"000001_first.down.sql": "DROP TABLE t1;",
 		"000002_second.up.sql":  "CREATE TABLE t2 (id INTEGER);",
+		"000003_third.up.sql":   "CREATE TABLE t3 (id INTEGER);",
+		"000003_third.down.sql": "DROP TABLE t3;",
 	})
 	db := openTestDB(t)
 	m := newTestMigrator(t, db, files)
 	require.NoError(t, m.Up(context.Background()))
+	require.True(t, tableExists(t, db, "t1"))
 	require.True(t, tableExists(t, db, "t2"))
+	require.True(t, tableExists(t, db, "t3"))
 
-	require.NoError(t, m.Migrate(context.Background(), 1))
+	// Crossing 000002 to 000001 or all the way to NilVersion is refused whole by both Plan and
+	// Migrate, before 000003's down runs and before schema_migrations is touched.
+	for _, target := range []int{1, NilVersion} {
+		var planMissing MissingDownError
+		_, planErr := m.Plan(context.Background(), target)
+		require.ErrorAs(t, planErr, &planMissing)
+		assert.Equal(t, 2, planMissing.Version)
+		assert.Equal(t, "sqlite", planMissing.Engine)
+		assert.Contains(t, planMissing.Error(), "000002")
 
-	assert.Equal(t, []RecordedVersion{{Version: 1, Dirty: false}}, recorded(t, db))
-	assert.True(t, tableExists(t, db, "t2"), "000002 has no down file, so nothing undid it")
+		var migrateMissing MissingDownError
+		err := m.Migrate(context.Background(), target)
+		require.ErrorAs(t, err, &migrateMissing)
+		assert.Equal(t, 2, migrateMissing.Version)
+		assert.Equal(t, "sqlite", migrateMissing.Engine)
+		assert.Contains(t, migrateMissing.Error(), "000002")
+
+		assert.True(t, tableExists(t, db, "t1"), "t1 is still intact")
+		assert.True(t, tableExists(t, db, "t2"), "t2 is still intact")
+		assert.True(t, tableExists(t, db, "t3"), "000003's down did not run before the refusal")
+		assert.Equal(t, []RecordedVersion{{Version: 3, Dirty: false}}, recorded(t, db),
+			"schema_migrations is still clean at the starting version")
+	}
+
+	// Over the same set, stepping down to 000002 stays above the missing down (only 000003's
+	// down runs) and succeeds.
+	plan, err := m.Plan(context.Background(), 2)
+	require.NoError(t, err)
+	assert.Equal(t, []int{3}, plan)
+
+	require.NoError(t, m.Migrate(context.Background(), 2))
+	assert.Equal(t, []RecordedVersion{{Version: 2, Dirty: false}}, recorded(t, db))
+	assert.True(t, tableExists(t, db, "t1"))
+	assert.True(t, tableExists(t, db, "t2"))
+	assert.False(t, tableExists(t, db, "t3"), "000003's down ran")
 	assertPoolReturned(t, db)
 }
 
