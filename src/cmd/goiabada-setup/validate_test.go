@@ -356,6 +356,7 @@ func TestValidateNamesAndPort(t *testing.T) {
 			"65536abc": "port must be a number",
 			"0":        "port must be between 1 and 65535",
 			"65536":    "port must be between 1 and 65535",
+			"655350":   "port must be between 1 and 65535",
 			// Values above 65535 must be refused even when they overflow int:
 			// 2^64+80 wraps to 80 on 64-bit, and 2^32+80 wraps to 80 on 32-bit.
 			"18446744073709551696": "port must be between 1 and 65535",
