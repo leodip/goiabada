@@ -361,7 +361,7 @@ atomically so overlapping or repeated runs never mix records).
 
 ## Browser e2e tests
 
-The Playwright suites in `e2e/` need the maintainer's VPS and SSH access, which external
+The Playwright suites in `e2e/` run on the maintainer's local Docker lanes or VPS, which external
 contributors do not have. Test contributions are welcome. Check their types locally and report that
 execution needs a maintainer; see [Contribute tests](../../e2e/README.md#contribute-tests). These
 are separate from the Go integration tier, which runs in the dev container.
