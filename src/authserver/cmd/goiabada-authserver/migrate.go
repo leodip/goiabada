@@ -19,24 +19,6 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 )
 
-// rollbackFloor is the lowest schema version `migrate to` will step down to: the head of the
-// migration set when the command was added (#268), so the first release carrying `migrate to`
-// carries this schema too. The head has moved past it since; the floor does not move with the
-// head, and no release is named beside it, because the binary printing a refusal is not the
-// release that set the floor.
-//
-// Rolling further back would put the schema where an older release expects it while leaving that
-// release unable to read the data. Goiabada v1.6.0 moved every TOTP secret into an encrypted
-// column and blanked the plaintext one, and moved the data-encryption key out of the database into
-// the environment; neither is a SQL migration, so no .down.sql reverses either, and no release
-// before v1.6.0 can read what a later one wrote whatever the schema says. Rollback is therefore
-// supported between releases carrying this schema or a later one, and the floor is what enforces
-// it.
-//
-// It moves only when a later release introduces another one-way data change, and that release says
-// so in its notes. The runner itself is unrestricted, so the tests can step anywhere (#268).
-const rollbackFloor = 44
-
 // migrateUsage is printed for every malformed invocation, and is the only place the two
 // subcommands are spelled out.
 const migrateUsage = `usage:
@@ -150,7 +132,7 @@ func runMigrateCommand(inv migrateInvocation, stdout, stderr io.Writer) int {
 		return migrateExitError
 	}
 
-	return runMigrate(ctx, inv.positional, database, m, rollbackFloor, stdout)
+	return runMigrate(ctx, inv.positional, database, m, migrator.RollbackFloor, stdout)
 }
 
 // migrateInvocation is what parseMigrateArgs made of the arguments after `migrate`.
@@ -273,7 +255,7 @@ type emailCaseReader interface {
 // and this command is the only path to a migrator that does not come through datafactory.NewDatabase,
 // where the startup half of the same check lives.
 //
-// It takes the floor as a parameter rather than reading rollbackFloor so that a test can place a
+// It takes the floor as a parameter rather than reading migrator.RollbackFloor so that a test can place a
 // database above the floor and step it down. On a release where the floor is the head, which is
 // this one, no downward step is reachable through the constant at all, and the direction the
 // command exists for would go untested.

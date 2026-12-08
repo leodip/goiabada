@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"github.com/leodip/goiabada/core/docsreader"
 	"github.com/leodip/goiabada/core/guard"
 )
@@ -36,7 +37,7 @@ func TestUpgradePage_TheRollbackIsWhatMigrateDoes(t *testing.T) {
 		assert.Containsf(t, section, "`"+command+"`", "%s: the rollback section names %q as the usage spells it", page, command)
 	}
 
-	assert.Containsf(t, section, fmt.Sprintf("`%06d`", rollbackFloor), "%s: the rollback section names the floor `migrate to` refuses below", page)
+	assert.Containsf(t, section, fmt.Sprintf("`%06d`", migrator.RollbackFloor), "%s: the rollback section names the floor `migrate to` refuses below", page)
 }
 
 // TestUpgradePage_TheNativeRollbackRunsAsTheService: the rollback command the Native binaries tab

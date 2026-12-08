@@ -28,6 +28,24 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 )
 
+// RollbackFloor is the lowest schema version `migrate to` will step down to: the head of the
+// migration set when the command was added (#268), so the first release carrying `migrate to`
+// carries this schema too. The head has moved past it since; the floor does not move with the
+// head, and no release is named beside it, because the binary printing a refusal is not the
+// release that set the floor.
+//
+// Rolling further back would put the schema where an older release expects it while leaving that
+// release unable to read the data. Goiabada v1.6.0 moved every TOTP secret into an encrypted
+// column and blanked the plaintext one, and moved the data-encryption key out of the database into
+// the environment; neither is a SQL migration, so no .down.sql reverses either, and no release
+// before v1.6.0 can read what a later one wrote whatever the schema says. Rollback is therefore
+// supported between releases carrying this schema or a later one, and the floor is what enforces
+// it.
+//
+// It moves only when a later release introduces another one-way data change, and that release says
+// so in its notes. The runner itself is unrestricted, so the tests can step anywhere (#268).
+const RollbackFloor = 44
+
 // Migrator applies one engine's migration set to one database.
 type Migrator struct {
 	db  *sql.DB

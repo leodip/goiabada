@@ -474,7 +474,7 @@ func TestMigrateTo_AStopBeforeAnyFileRunsLeavesTheDatabaseUnchanged(t *testing.T
 	ctx, stop := context.WithCancel(context.Background())
 	stop()
 	var out bytes.Buffer
-	code := runMigrate(ctx, []string{"to", strconv.Itoa(head(m))}, db, m, rollbackFloor, &out)
+	code := runMigrate(ctx, []string{"to", strconv.Itoa(head(m))}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 1, code, out.String())
 	assert.Contains(t, out.String(), "stopped by a signal before any migration ran: the database is unchanged")
