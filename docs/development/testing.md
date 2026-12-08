@@ -12,7 +12,8 @@ guide](../../site/src/content/docs/about/contributing.mdx).
 
 Guard each behavior a caller relies on once, at the cheapest tier that can see it break. Coverage is
 not the goal: a test that restates the code, repeats another tier's check or waits on the clock
-makes the suite slower and harder to change, and protects nothing more. The test audit (#1051)
+makes the suite slower and harder to change, and protects nothing more. The
+[test audit (#1051)](https://github.com/leodip/goiabada/issues/1051#issuecomment-7500799624)
 reviewed the test suites against these rules (leaving repository guards to #1049) and showed that
 most of the time saved came from making slow tests cheaper rather than removing them, without losing
 statement coverage or mutation catches.
