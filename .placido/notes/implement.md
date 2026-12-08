@@ -77,14 +77,25 @@
 - **Each test at its tier:** the one the agreement names, by "Choosing a tier" in
   `docs/development/testing.md`. Extend the test that already covers the area before
   adding one, and give a new test no sleep and no wait on the real clock.
-- **Browser tests:** the Playwright suite under `e2e/` runs against a whole
-  deployment on a lane of this computer, and placido runs it whole as the last gate,
-  after the review. Do not run `e2e` or the scripts under `e2e/` yourself, with one exception:
-  `e2e/screenshots.sh` reaches no VPS and no shared environment, and when your change
-  touches what a screenshot shows (the sign-in page, the account Phone page, the users
-  list, the console's menus), run it on the host, from the worktree's root, and leave
-  the images it writes in the worktree. Look at
-  `e2e/playwright/tests/`, update the specs the change breaks, and add the ones the
-  agreement names. Add no other spec for what a cheaper tier can guard: the e2e
-  README's "What belongs in it". Follow `e2e/README.md`, and check the types on the
-  host with `cd e2e/playwright && npm ci && npm run typecheck`.
+- **Browser tests:** the Playwright suites under `e2e/` run against a whole
+  deployment on a lane of this computer. Placido runs the whole browser suite once
+  as the last gate, after the review, and no agent ever runs the whole browser
+  suite; the rate-limits suite stays out of every run's gate and runs before a
+  release.
+  - When your slice adds or changes a spec under `e2e/playwright/tests/`, run those
+    spec files, and nothing wider, with `.placido/e2e.sh --only <spec>...` (a free
+    lane, the environment built from this worktree, the setup sweep, then only the
+    named specs: one to three minutes), and name the specs you ran in your result.
+  - When your slice changes a spec under `e2e/playwright/rate-limits/` or the rate
+    limiter's behavior, run `.placido/e2e.sh --rate-limits` (about four minutes,
+    confirming the rate limiter is off afterward), and report the run in your
+    result.
+  - Otherwise do not run `.placido/e2e.sh` or the scripts under `e2e/`, with one
+    exception: `e2e/screenshots.sh` reaches no VPS and no shared environment, and
+    when your change touches what a screenshot shows (the sign-in page, the account
+    Phone page, the users list, the console's menus), run it on the host, from the
+    worktree's root, and leave the images it writes in the worktree.
+  Look at `e2e/playwright/tests/`, update the specs the change breaks, and add the
+  ones the agreement names. Add no other spec for what a cheaper tier can guard:
+  the e2e README's "What belongs in it". Follow `e2e/README.md`, and check the
+  types on the host with `cd e2e/playwright && npm ci && npm run typecheck`.

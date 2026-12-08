@@ -55,15 +55,24 @@
   admin console looks, name in the agreement the pages and states to look at, such as
   the brand editor in light and dark and at a phone width. The implementer and the
   reviewer open them in a browser, through `.placido/stack.sh serve`.
-- **Browser tests:** `e2e/` holds a Playwright suite that runs against a real
-  deployment, on a lane of this computer (`e2e/lane.sh`; see `e2e/README.md`). Placido runs it whole as the last gate,
-  after the review; no agent runs it. That holds for the interview too, and for a
-  copy of the suite run against the local stack: a whole pass takes about ten minutes
-  (it took 25 to 35 minutes when #995's interview ran five). To see how a change meets the existing tests, read
-  the specs, and run in a probe at most the one or two spec files that settle a
-  question; the last gate finds what is left and the run fixes it. In every interview,
-  look at `e2e/playwright/tests/` for the specs this change breaks, and name them in
-  the agreement, in the slices that change that behavior. Add a spec only for what a
+- **Browser tests:** `e2e/` holds the Playwright suites that run against a real
+  deployment on a lane of this computer (`e2e/lane.sh`; see `e2e/README.md`).
+  Placido runs the whole browser suite once as the last gate, after the review, and
+  no agent ever runs the whole suite; the rate-limits suite
+  (`e2e/playwright/rate-limits/`) stays out of every run's gate and runs before a
+  release. That holds for the interview too, and for a copy of the suite run
+  against the local stack: a whole pass takes about ten minutes (it took 25 to 35
+  minutes when #995's interview ran five). To see how a change meets the existing
+  tests during the interview, read the specs, and run in a probe at most the one or
+  two spec files that settle a question; the last gate finds what is left and the
+  run fixes it. In every interview, look at `e2e/playwright/tests/` for the specs
+  this change breaks, and name in the agreement the slices that add or change specs
+  (with the spec files they change), or that change `e2e/playwright/rate-limits/`
+  or the rate limiter's behavior: a slice that adds or changes specs under
+  `e2e/playwright/tests/` runs those spec files, and nothing wider, with
+  `.placido/e2e.sh --only <spec>...` (one to three minutes), and one that changes
+  `e2e/playwright/rate-limits/` or the rate limiter's behavior runs
+  `.placido/e2e.sh --rate-limits` (about four minutes). Add a spec only for what a
   browser or the deployment alone shows (the e2e README's "What belongs in it"): a
-  protocol rule or a form's validation is the integration tier's, and one spec walks a
-  new journey once, not each of its rules.
+  protocol rule or a form's validation is the integration tier's, and one spec walks
+  a new journey once, not each of its rules.
