@@ -11,6 +11,7 @@ COPY entrypoint.sh /usr/local/bin/lane-entrypoint
 COPY systemctl certbot /usr/local/bin/
 COPY nginx.conf /etc/nginx/nginx.conf
 COPY sshd_config /etc/ssh/sshd_config
+COPY daemon.json /etc/docker/daemon.json
 COPY servers.yml testapp.yml /etc/goiabada-e2e/
 RUN chmod 755 /usr/local/bin/lane-entrypoint /usr/local/bin/systemctl /usr/local/bin/certbot \
  && mkdir -p /etc/nginx/conf.d /var/www/certbot /run/nginx /root/.ssh && chmod 700 /root/.ssh

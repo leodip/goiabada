@@ -365,7 +365,7 @@ e2e/reset.sh --source           # then as above: build this checkout's src/ on t
 e2e/test.sh
 e2e/lane.sh status              # the lanes, and which one this checkout uses
 e2e/lane.sh off                 # point this checkout back at the VPS (e2e/.env)
-e2e/lane.sh down 1 [--purge]    # stop lane 1; --purge also drops its Docker cache
+e2e/lane.sh down 1 [--purge]    # stop lane 1; --purge also removes its Docker data volume
 ```
 
 Lane `n` answers on `127.0.2.n` as `auth`, `admin`, `webtest1` and `webtest2` under
@@ -377,9 +377,24 @@ the authority on the computer and in Chromium's store, so curl, Chromium and Web
 certificate. Two settings `e2e/.lane` holds do the same for the rest: `NODE_EXTRA_CA_CERTS` for the
 suite's own requests, and `PLAYWRIGHT_FIREFOX_POLICIES_JSON` for Playwright's Firefox, which keeps a
 store of its own and reads that policy file as it starts.
-What the lanes keep lives in `~/.local/share/goiabada-e2e-lanes`: the authority, and each lane's
-certificate and SSH host key. A lane's Docker cache is a volume of its own, so building it again is
-quick.
+What the lanes keep lives in `~/.local/share/goiabada-e2e-lanes` (or
+`$XDG_DATA_HOME/goiabada-e2e-lanes` when `XDG_DATA_HOME` is set): the authority, and each lane's
+certificate and SSH host key. Each lane keeps its Docker data in its own volume
+(`goiabada-lane-<n>-docker`), so building it again is quick. Its Docker engine (`lane/daemon.json`)
+collects the build cache periodically down to a 10 GiB target, least recently used first, in place
+of Docker's default policy; a build may exceed the target while it runs, so it bounds the cache over
+time while keeping warm builds warm.
+
+`e2e/lane.sh down <n> --purge` stops and removes lane `n`'s container, removes `e2e/.lane` when this
+checkout uses lane `n`, and removes its Docker data volume (`goiabada-lane-<n>-docker`, build cache
+included) when that removal succeeds. It leaves:
+
+- the shared lane image (`goiabada-e2e-lane:local`), removed with
+  `docker image rm goiabada-e2e-lane:local` once no lane container uses it;
+- the lanes' certificate authority, certificates and SSH host keys on the computer, removed with
+  `rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/goiabada-e2e-lanes"`;
+- the checkout's own e2e state (`e2e/.state`, and `e2e/.lane` if pointing to another lane), removed
+  with `rm -rf e2e/.state` and `e2e/lane.sh off`.
 
 On the lane, `remote-prepare.sh` and `remote-testapp.sh` add the lane's `servers.yml` and
 `testapp.yml` to the Compose project: they have the servers and the test app trust the authority. The

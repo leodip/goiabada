@@ -1,0 +1,14 @@
+{
+  "builder": {
+    "gc": {
+      "enabled": true,
+      "policy": [
+        {
+          "all": true,
+          "reservedSpace": "10GB",
+          "maxUsedSpace": "10GB"
+        }
+      ]
+    }
+  }
+}
