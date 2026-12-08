@@ -28,7 +28,7 @@ Everything you need, Go, the linters, the Tailwind CLI and the four databases, r
 </Steps>
 
 Run the commands below inside the container, from the directory each names, except the npm
-commands and `e2e/screenshots.sh`, which run on your own machine.
+commands and the scripts under `e2e/`, which run on your own machine.
 
 ## Run Goiabada from source
 
@@ -98,15 +98,32 @@ Three more options narrow a run:
 
 ### Browser e2e tests
 
-The Playwright suites in `e2e/` run on the maintainer's local Docker lanes or VPS, which external
-contributors don't have. You're welcome to write or improve these tests. Follow the
-[e2e README](https://github.com/leodip/goiabada/blob/main/e2e/README.md#contribute-tests), run
-`npm ci` and `npm run typecheck` from `e2e/playwright` on your machine first, and say in your pull
-request that the browser suites need a maintainer to run them. CI checks the suites' types on pull
-requests targeting `main` too.
+You can run the Playwright suites in `e2e/` on a local Docker lane of your own. Local lanes are
+supported and tried on Debian or Ubuntu under WSL 2, expected to work (but untried) on native
+Debian or Ubuntu, and not supported on macOS yet.
 
-One script in `e2e/` needs no VPS: `e2e/screenshots.sh`, which retakes the screenshots the docs show
-(see [Commit what you generate](#commit-what-you-generate)).
+From the repository root, on your own machine:
+
+```sh
+e2e/lane.sh trust 1
+e2e/lane.sh up 1
+e2e/reset.sh --source
+e2e/test.sh --project=setup --no-deps
+e2e/test.sh --no-deps <spec>...
+```
+
+`e2e/lane.sh trust 1` prints one-time `sudo` commands to run yourself. See the
+[e2e README](https://github.com/leodip/goiabada/blob/main/e2e/README.md#contribute-tests) for the
+prerequisites, one-time setup, running `*.system.ts` or rate-limit specs, and test conventions.
+
+When you add or change specs, run those spec files on your lane and say which you ran in your pull
+request (running the whole suite is welcome but not asked; a maintainer runs it before merging). If
+you can't run a lane (for example on macOS or without Docker), run `npm ci` and `npm run typecheck`
+from `e2e/playwright` and say so in your pull request so a maintainer can run them. CI checks the
+suites' types on pull requests targeting `main` too.
+
+To retake the screenshots the docs show, run `e2e/screenshots.sh` — it needs only Docker, with no
+lane, Node.js or SSH setup (see [Commit what you generate](#commit-what-you-generate)).
 
 ## Commit what you generate
 

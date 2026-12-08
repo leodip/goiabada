@@ -362,7 +362,8 @@ atomically so overlapping or repeated runs never mix records).
 
 ## Browser e2e tests
 
-The Playwright suites in `e2e/` run on the maintainer's local Docker lanes or VPS, which external
-contributors do not have. Test contributions are welcome. Check their types locally and report that
-execution needs a maintainer; see [Contribute tests](../../e2e/README.md#contribute-tests). These
-are separate from the Go integration tier, which runs in the dev container.
+Contributors can run the Playwright suites in `e2e/` on a local Docker lane of their own (supported
+and tried on Debian or Ubuntu under WSL 2, untried on native Linux, macOS not yet supported); see
+[Contribute tests](../../e2e/README.md#contribute-tests) for the one-time setup, commands and what
+to run before a pull request. These suites are separate from the Go integration tier, which runs in
+the dev container.

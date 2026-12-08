@@ -101,7 +101,7 @@ func TestContributingPage_NamesEveryRegenerator(t *testing.T) {
 
 // Contributing's section on generated files names e2e/screenshots.sh, which retakes the
 // screenshots, on a row of its table run from the repository root, and the command is a file that
-// exists. Its e2e section says the command needs no VPS.
+// exists. Its e2e section also names the command.
 func TestContributingPage_NamesTheScreenshotsCommand(t *testing.T) {
 	root := SourceRoot(t)
 	_, err := os.Stat(filepath.Join(root, filepath.FromSlash(screenshotsCommand)))
