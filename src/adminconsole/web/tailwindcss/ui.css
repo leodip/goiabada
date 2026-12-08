@@ -2649,15 +2649,21 @@
   }
 
   /* A grid of option cards that reflows to the width it is given, rather than to the window's, as
-     in the brand editor's narrower column of fields. Each column is at least 12rem so every
-     built-in appearance and theme name in every built-in language (up to Japanese
-     "ハイコントラスト", which breaks only between phrases) fits beside the radio without breaking
-     inside a word (#1047). */
+     in the brand editor's narrower column of fields. Each column is at least 12rem and its cards
+     trim the gap and inline padding slightly so every built-in appearance and theme name in every
+     built-in language (up to Japanese "ハイコントラスト", which breaks only between phrases and
+     measures slightly over 8rem in medium weight) fits beside the radio without breaking inside a
+     word (#1047). */
 
   .option-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
     gap: 0.75rem;
+  }
+
+  .option-grid > .option-card {
+    gap: 0.5rem;
+    padding-inline: 0.875rem;
   }
 
   /* The brand editor (#811): its form, and the preview of the brand beside it, which stays in view

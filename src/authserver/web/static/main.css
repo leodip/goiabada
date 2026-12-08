@@ -2232,6 +2232,10 @@
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
     gap: 0.75rem;
   }
+  .option-grid > .option-card {
+    gap: 0.5rem;
+    padding-inline: 0.875rem;
+  }
   .brand-editor {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
