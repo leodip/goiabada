@@ -195,12 +195,12 @@ func TestKubernetesManifest_RedirectsPlainHTTPToHTTPS(t *testing.T) {
 	}
 }
 
-// completionYAMLBlocks is each YAML block the completion message asks the operator to save and
-// apply: every run of lines from a `---` to the next blank line, less the message's five-space
-// indent.
-func completionYAMLBlocks(t *testing.T, message string) []string {
+// completionYAMLNodes is the YAML the completion message asks the operator to save and apply:
+// every run of lines from a `---` to the next blank line, less the message's five-space indent,
+// parsed once as yaml.Node trees so scalar quoting is preserved.
+func completionYAMLNodes(t *testing.T, message string) []*yaml.Node {
 	t.Helper()
-	var blocks []string
+	var nodes []*yaml.Node
 	var block []string
 	inBlock := false
 	for _, line := range strings.Split(message, "\n") {
@@ -209,7 +209,7 @@ func completionYAMLBlocks(t *testing.T, message string) []string {
 			inBlock = true
 			block = append(block, "---")
 		case inBlock && strings.TrimSpace(line) == "":
-			blocks = append(blocks, strings.Join(block, "\n"))
+			nodes = append(nodes, yamlDocumentNodes(t, strings.Join(block, "\n"))...)
 			block, inBlock = nil, false
 		case inBlock:
 			if !strings.HasPrefix(line, "     ") {
@@ -217,27 +217,6 @@ func completionYAMLBlocks(t *testing.T, message string) []string {
 			}
 			block = append(block, strings.TrimPrefix(line, "     "))
 		}
-	}
-	return blocks
-}
-
-// completionYAML is the YAML the completion message asks the operator to save and apply, decoded
-// as maps.
-func completionYAML(t *testing.T, message string) []map[string]any {
-	t.Helper()
-	var docs []map[string]any
-	for _, block := range completionYAMLBlocks(t, message) {
-		docs = append(docs, yamlDocuments(t, block)...)
-	}
-	return docs
-}
-
-// completionYAMLNodes is the same printed YAML as yaml.Node trees, preserving scalar quoting.
-func completionYAMLNodes(t *testing.T, message string) []*yaml.Node {
-	t.Helper()
-	var nodes []*yaml.Node
-	for _, block := range completionYAMLBlocks(t, message) {
-		nodes = append(nodes, yamlDocumentNodes(t, block)...)
 	}
 	return nodes
 }
@@ -275,8 +254,17 @@ func TestKubernetesInstructions_SetUpWhatTheManifestNames(t *testing.T) {
 			}
 
 			byKind := map[string]map[string]any{}
-			for _, doc := range completionYAML(t, message) {
-				byKind[at[string](t, doc, "kind")] = doc
+			var issuerNode *yaml.Node
+			for _, node := range completionYAMLNodes(t, message) {
+				var doc map[string]any
+				if err := node.Decode(&doc); err != nil {
+					t.Fatalf("decoding completion YAML document: %v", err)
+				}
+				kind := at[string](t, doc, "kind")
+				byKind[kind] = doc
+				if kind == "ClusterIssuer" {
+					issuerNode = node
+				}
 			}
 			if len(byKind) != 3 {
 				t.Fatalf("the message's YAML is %d kinds, want EnvoyProxy, GatewayClass and ClusterIssuer", len(byKind))
@@ -321,17 +309,12 @@ func TestKubernetesInstructions_SetUpWhatTheManifestNames(t *testing.T) {
 			}
 			solver := only[map[string]any](t, at[[]any](t, issuer, "spec", "acme", "solvers"), "the issuer's solvers")
 			parent := only[map[string]any](t, at[[]any](t, solver, "http01", "gatewayHTTPRoute", "parentRefs"), "the solver's parentRefs")
-			if at[string](t, parent, "kind") != "Gateway" || at[string](t, parent, "name") != at[string](t, gateway, "metadata", "name") ||
-				at[string](t, parent, "namespace") != config.K8sNamespace {
-				t.Errorf("the solver attaches to %v, want the Gateway %s in %s", parent, gateway["metadata"], config.K8sNamespace)
+			if at[string](t, parent, "kind") != "Gateway" || at[string](t, parent, "name") != at[string](t, gateway, "metadata", "name") {
+				t.Errorf("the solver attaches to %v, want the Gateway %s", parent, gateway["metadata"])
 			}
-			// Also check that the ClusterIssuer's namespace is written quoted, so YAML 1.1 parsers
-			// such as Kubernetes's read values like yes or no as strings rather than booleans.
-			for _, node := range completionYAMLNodes(t, message) {
-				if yamlNodeAt(t, node, "kind").Value == "ClusterIssuer" {
-					assertQuotedYAMLString(t, node, config.K8sNamespace, "spec", "acme", "solvers", 0, "http01", "gatewayHTTPRoute", "parentRefs", 0, "namespace")
-				}
-			}
+			// Check the ClusterIssuer's namespace through the node tree so both its string value
+			// and its quoting are verified once (YAML 1.1 parsers read unquoted yes/no as booleans).
+			assertQuotedYAMLString(t, issuerNode, config.K8sNamespace, "spec", "acme", "solvers", 0, "http01", "gatewayHTTPRoute", "parentRefs", 0, "namespace")
 
 			for _, command := range []string{
 				"kubectl get gateway goiabada -n " + config.K8sNamespace + " -o jsonpath='{.status.addresses[0].value}'",

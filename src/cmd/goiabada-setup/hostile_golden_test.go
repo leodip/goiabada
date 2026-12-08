@@ -24,24 +24,18 @@ func hostileCase(t *testing.T, name string) goldenCase {
 	return goldenCase{}
 }
 
-// yamlDocuments decodes every document of a YAML stream as yaml.v3 reads it.
+// yamlDocuments decodes every non-empty document of a YAML stream as yaml.v3 reads it.
 func yamlDocuments(t *testing.T, content string) []map[string]any {
 	t.Helper()
 	var docs []map[string]any
-	decoder := yaml.NewDecoder(strings.NewReader(content))
-	for {
+	for _, node := range yamlDocumentNodes(t, content) {
 		var doc map[string]any
-		err := decoder.Decode(&doc)
-		if errors.Is(err, io.EOF) {
-			return docs
-		}
-		if err != nil {
+		if err := node.Decode(&doc); err != nil {
 			t.Fatalf("yaml.v3 refuses the file: %v\n%s", err, content)
 		}
-		if doc != nil {
-			docs = append(docs, doc)
-		}
+		docs = append(docs, doc)
 	}
+	return docs
 }
 
 // at walks a decoded YAML document by keys, failing the test where a key is missing.
@@ -216,6 +210,16 @@ func TestHostileGolden_KubernetesReadsBackEveryAnswer(t *testing.T) {
 	}
 }
 
+// isEmptyYAMLDocument reports whether doc has no content or only a YAML null scalar, matching
+// what yaml.v3 decodes as a nil map.
+func isEmptyYAMLDocument(doc *yaml.Node) bool {
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
+		return true
+	}
+	root := doc.Content[0]
+	return root.Kind == 0 || (root.Kind == yaml.ScalarNode && root.Tag == "!!null")
+}
+
 // yamlDocumentNodes decodes every non-empty document of a YAML stream into its yaml.Node tree,
 // preserving scalar quoting styles that map[string]any decoding drops.
 func yamlDocumentNodes(t *testing.T, content string) []*yaml.Node {
@@ -231,10 +235,20 @@ func yamlDocumentNodes(t *testing.T, content string) []*yaml.Node {
 		if err != nil {
 			t.Fatalf("yaml.v3 refuses the file: %v\n%s", err, content)
 		}
-		if doc.Kind == yaml.DocumentNode && len(doc.Content) > 0 && doc.Content[0].Kind != 0 {
+		if !isEmptyYAMLDocument(&doc) {
 			nodes = append(nodes, &doc)
 		}
 	}
+}
+
+func TestYAMLDocumentNodes_SkipsEmptyDocuments(t *testing.T) {
+	stream := "---\n---\napiVersion: v1\nkind: Namespace\nmetadata:\n  name: \"123\"\n---\n"
+	nodes := yamlDocumentNodes(t, stream)
+	docs := yamlDocuments(t, stream)
+	if len(nodes) != 1 || len(docs) != 1 {
+		t.Fatalf("got %d nodes and %d docs, want 1 of each", len(nodes), len(docs))
+	}
+	assertQuotedYAMLString(t, nodes[0], "123", "metadata", "name")
 }
 
 // yamlNodeAt walks a yaml.Node by mapping keys (string) and sequence indices (int).
@@ -276,6 +290,35 @@ func yamlNodeAt(t *testing.T, node *yaml.Node, path ...any) *yaml.Node {
 	return cur
 }
 
+// yamlStringAt returns the decoded string scalar at path, failing if the scalar does not decode as
+// a string.
+func yamlStringAt(t *testing.T, node *yaml.Node, path ...any) string {
+	t.Helper()
+	leaf := yamlNodeAt(t, node, path...)
+	if leaf.Kind != yaml.ScalarNode {
+		t.Fatalf("node at %v is kind %v, want scalar", path, leaf.Kind)
+	}
+	var decoded any
+	if err := leaf.Decode(&decoded); err != nil {
+		t.Fatalf("decoding scalar at %v: %v", path, err)
+	}
+	s, ok := decoded.(string)
+	if !ok {
+		t.Fatalf("scalar at %v decodes as %T(%v), want string", path, decoded, decoded)
+	}
+	return s
+}
+
+// yamlSequenceAt returns the items of the sequence node at path, failing if it is not a sequence.
+func yamlSequenceAt(t *testing.T, node *yaml.Node, path ...any) []*yaml.Node {
+	t.Helper()
+	seq := yamlNodeAt(t, node, path...)
+	if seq.Kind != yaml.SequenceNode {
+		t.Fatalf("node at %v is kind %v, want sequence", path, seq.Kind)
+	}
+	return seq.Content
+}
+
 // assertQuotedYAMLString asserts that the scalar at path is written quoted and decodes as the
 // string want, so YAML 1.1 parsers (such as Kubernetes's) read yes/no and YAML 1.2 parsers read
 // 123/1e3/true/null as strings rather than booleans, numbers or null.
@@ -300,17 +343,11 @@ func assertQuotedYAMLString(t *testing.T, node *yaml.Node, want string, path ...
 	}
 }
 
-// yamlDocPair pairs one decoded document with its yaml.Node tree.
-type yamlDocPair struct {
-	doc  map[string]any
-	node *yaml.Node
-}
-
 // Names YAML would misread (numbers, scientific notation, booleans, null, and YAML 1.1's yes/no)
 // stay strings in every Kubernetes manifest field, every secrets-file object, and the answers file,
 // and round-trip through a wizard run from that answers file (#1065 decision 4).
 func TestKubernetes_NamesYAMLWouldMisreadReadBackAsStrings(t *testing.T) {
-	type checkFunc func(t *testing.T, byKind map[string]map[string]yamlDocPair)
+	type checkFunc func(t *testing.T, byKind map[string]map[string]*yaml.Node)
 
 	cases := []struct {
 		name        string
@@ -338,30 +375,26 @@ func TestKubernetes_NamesYAMLWouldMisreadReadBackAsStrings(t *testing.T) {
 				"proxy-namespace":   "1e3",
 				"metrics-namespace": "true",
 			},
-			checkMode: func(t *testing.T, byKind map[string]map[string]yamlDocPair) {
+			checkMode: func(t *testing.T, byKind map[string]map[string]*yaml.Node) {
 				gw, ok := byKind["Gateway"]["goiabada"]
 				if !ok {
 					t.Fatal("no Gateway named goiabada")
 				}
-				if got := at[string](t, gw.doc, "spec", "gatewayClassName"); got != "null" {
-					t.Errorf("gatewayClassName = %q, want %q", got, "null")
-				}
-				assertQuotedYAMLString(t, gw.node, "null", "spec", "gatewayClassName")
+				assertQuotedYAMLString(t, gw, "null", "spec", "gatewayClassName")
 
 				wantSecrets := map[string]string{authHTTPSListener: "123", adminHTTPSListener: "1e3"}
 				seenListeners := 0
-				for i, raw := range at[[]any](t, gw.doc, "spec", "listeners") {
-					listener := raw.(map[string]any)
-					name := at[string](t, listener, "name")
+				for i, listener := range yamlSequenceAt(t, gw, "spec", "listeners") {
+					name := yamlStringAt(t, listener, "name")
 					wantSecret, wantsTLS := wantSecrets[name]
 					if !wantsTLS {
 						continue
 					}
-					ref := only[map[string]any](t, at[[]any](t, listener, "tls", "certificateRefs"), name+"'s certificateRefs")
-					if got := at[string](t, ref, "name"); got != wantSecret {
-						t.Errorf("listener %s certificateRefs[0].name = %q, want %q", name, got, wantSecret)
+					refs := yamlSequenceAt(t, listener, "tls", "certificateRefs")
+					if len(refs) != 1 {
+						t.Fatalf("listener %s has %d certificateRefs, want 1", name, len(refs))
 					}
-					assertQuotedYAMLString(t, gw.node, wantSecret, "spec", "listeners", i, "tls", "certificateRefs", 0, "name")
+					assertQuotedYAMLString(t, gw, wantSecret, "spec", "listeners", i, "tls", "certificateRefs", 0, "name")
 					seenListeners++
 				}
 				if seenListeners != len(wantSecrets) {
@@ -373,21 +406,20 @@ func TestKubernetes_NamesYAMLWouldMisreadReadBackAsStrings(t *testing.T) {
 					if !ok {
 						t.Fatalf("no NetworkPolicy named %s", name)
 					}
-					rules := at[[]any](t, np.doc, "spec", "ingress")
+					rules := yamlSequenceAt(t, np, "spec", "ingress")
 					if len(rules) != 2 {
 						t.Fatalf("NetworkPolicy %s has %d ingress rules, want 2", name, len(rules))
 					}
-					proxyFrom := at[[]any](t, rules[0], "from")[0]
-					if got := at[string](t, proxyFrom, "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name"); got != "1e3" {
-						t.Errorf("NetworkPolicy %s proxy namespaceSelector = %q, want %q", name, got, "1e3")
+					if len(yamlSequenceAt(t, rules[0], "from")) == 0 {
+						t.Fatalf("NetworkPolicy %s proxy ingress rule has no from entries", name)
 					}
-					assertQuotedYAMLString(t, np.node, "1e3", "spec", "ingress", 0, "from", 0, "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name")
+					assertQuotedYAMLString(t, np, "1e3", "spec", "ingress", 0, "from", 0, "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name")
 
-					scraperFrom := only[map[string]any](t, at[[]any](t, rules[1], "from"), name+"'s scraper from")
-					if got := at[string](t, scraperFrom, "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name"); got != "true" {
-						t.Errorf("NetworkPolicy %s scraper namespaceSelector = %q, want %q", name, got, "true")
+					scraperFrom := yamlSequenceAt(t, rules[1], "from")
+					if len(scraperFrom) != 1 {
+						t.Fatalf("NetworkPolicy %s scraper ingress rule has %d from entries, want 1", name, len(scraperFrom))
 					}
-					assertQuotedYAMLString(t, np.node, "true", "spec", "ingress", 1, "from", 0, "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name")
+					assertQuotedYAMLString(t, np, "true", "spec", "ingress", 1, "from", 0, "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name")
 				}
 			},
 			checkRerun: func(t *testing.T, got *Config) {
@@ -399,6 +431,38 @@ func TestKubernetes_NamesYAMLWouldMisreadReadBackAsStrings(t *testing.T) {
 					"ImagePullSecret":  {got.ImagePullSecret, "true"},
 					"ProxyNamespace":   {got.ProxyNamespace, "1e3"},
 					"MetricsNamespace": {got.MetricsNamespace, "true"},
+				} {
+					if pair[0] != pair[1] {
+						t.Errorf("rerun %s = %q, want %q", field, pair[0], pair[1])
+					}
+				}
+			},
+		},
+		{
+			name: "gateway with issuer",
+			configure: func(c *Config) {
+				c.K8sNamespace = "true"
+				c.Routing, c.GatewayClass = routingGateway, "no"
+				c.TLS, c.TLSIssuer = tlsIssuer, "1e3"
+			},
+			wantAnswers: map[string]string{
+				"namespace":     "true",
+				"gateway-class": "no",
+				"tls-issuer":    "1e3",
+			},
+			checkMode: func(t *testing.T, byKind map[string]map[string]*yaml.Node) {
+				gw, ok := byKind["Gateway"]["goiabada"]
+				if !ok {
+					t.Fatal("no Gateway named goiabada")
+				}
+				assertQuotedYAMLString(t, gw, "no", "spec", "gatewayClassName")
+				assertQuotedYAMLString(t, gw, "1e3", "metadata", "annotations", "cert-manager.io/issuer")
+			},
+			checkRerun: func(t *testing.T, got *Config) {
+				for field, pair := range map[string][2]string{
+					"K8sNamespace": {got.K8sNamespace, "true"},
+					"GatewayClass": {got.GatewayClass, "no"},
+					"TLSIssuer":    {got.TLSIssuer, "1e3"},
 				} {
 					if pair[0] != pair[1] {
 						t.Errorf("rerun %s = %q, want %q", field, pair[0], pair[1])
@@ -419,7 +483,7 @@ func TestKubernetes_NamesYAMLWouldMisreadReadBackAsStrings(t *testing.T) {
 				"auth-listener":     "true",
 				"admin-listener":    "null",
 			},
-			checkMode: func(t *testing.T, byKind map[string]map[string]yamlDocPair) {
+			checkMode: func(t *testing.T, byKind map[string]map[string]*yaml.Node) {
 				for routeName, wantListener := range map[string]string{
 					"goiabada-authserver":   "true",
 					"goiabada-adminconsole": "null",
@@ -428,21 +492,13 @@ func TestKubernetes_NamesYAMLWouldMisreadReadBackAsStrings(t *testing.T) {
 					if !ok {
 						t.Fatalf("no HTTPRoute named %s", routeName)
 					}
-					parent := only[map[string]any](t, at[[]any](t, route.doc, "spec", "parentRefs"), routeName+"'s parentRefs")
-					if got := at[string](t, parent, "name"); got != "123" {
-						t.Errorf("HTTPRoute %s parentRefs[0].name = %q, want %q", routeName, got, "123")
+					parents := yamlSequenceAt(t, route, "spec", "parentRefs")
+					if len(parents) != 1 {
+						t.Fatalf("HTTPRoute %s has %d parentRefs, want 1", routeName, len(parents))
 					}
-					assertQuotedYAMLString(t, route.node, "123", "spec", "parentRefs", 0, "name")
-
-					if got := at[string](t, parent, "namespace"); got != "1e3" {
-						t.Errorf("HTTPRoute %s parentRefs[0].namespace = %q, want %q", routeName, got, "1e3")
-					}
-					assertQuotedYAMLString(t, route.node, "1e3", "spec", "parentRefs", 0, "namespace")
-
-					if got := at[string](t, parent, "sectionName"); got != wantListener {
-						t.Errorf("HTTPRoute %s parentRefs[0].sectionName = %q, want %q", routeName, got, wantListener)
-					}
-					assertQuotedYAMLString(t, route.node, wantListener, "spec", "parentRefs", 0, "sectionName")
+					assertQuotedYAMLString(t, route, "123", "spec", "parentRefs", 0, "name")
+					assertQuotedYAMLString(t, route, "1e3", "spec", "parentRefs", 0, "namespace")
+					assertQuotedYAMLString(t, route, wantListener, "spec", "parentRefs", 0, "sectionName")
 				}
 			},
 			checkRerun: func(t *testing.T, got *Config) {
@@ -472,7 +528,7 @@ func TestKubernetes_NamesYAMLWouldMisreadReadBackAsStrings(t *testing.T) {
 				"auth-tls-secret":  "true",
 				"admin-tls-secret": "null",
 			},
-			checkMode: func(t *testing.T, byKind map[string]map[string]yamlDocPair) {
+			checkMode: func(t *testing.T, byKind map[string]map[string]*yaml.Node) {
 				for ingressName, wantSecret := range map[string]string{
 					"goiabada-authserver":   "true",
 					"goiabada-adminconsole": "null",
@@ -481,16 +537,13 @@ func TestKubernetes_NamesYAMLWouldMisreadReadBackAsStrings(t *testing.T) {
 					if !ok {
 						t.Fatalf("no Ingress named %s", ingressName)
 					}
-					if got := at[string](t, ing.doc, "spec", "ingressClassName"); got != "123" {
-						t.Errorf("Ingress %s ingressClassName = %q, want %q", ingressName, got, "123")
-					}
-					assertQuotedYAMLString(t, ing.node, "123", "spec", "ingressClassName")
+					assertQuotedYAMLString(t, ing, "123", "spec", "ingressClassName")
 
-					tls := only[map[string]any](t, at[[]any](t, ing.doc, "spec", "tls"), ingressName+"'s tls")
-					if got := at[string](t, tls, "secretName"); got != wantSecret {
-						t.Errorf("Ingress %s tls[0].secretName = %q, want %q", ingressName, got, wantSecret)
+					tls := yamlSequenceAt(t, ing, "spec", "tls")
+					if len(tls) != 1 {
+						t.Fatalf("Ingress %s has %d tls entries, want 1", ingressName, len(tls))
 					}
-					assertQuotedYAMLString(t, ing.node, wantSecret, "spec", "tls", 0, "secretName")
+					assertQuotedYAMLString(t, ing, wantSecret, "spec", "tls", 0, "secretName")
 				}
 			},
 			checkRerun: func(t *testing.T, got *Config) {
@@ -518,21 +571,14 @@ func TestKubernetes_NamesYAMLWouldMisreadReadBackAsStrings(t *testing.T) {
 				"ingress-class": "yes",
 				"tls-issuer":    "1e3",
 			},
-			checkMode: func(t *testing.T, byKind map[string]map[string]yamlDocPair) {
+			checkMode: func(t *testing.T, byKind map[string]map[string]*yaml.Node) {
 				for _, ingressName := range []string{"goiabada-authserver", "goiabada-adminconsole"} {
 					ing, ok := byKind["Ingress"][ingressName]
 					if !ok {
 						t.Fatalf("no Ingress named %s", ingressName)
 					}
-					if got := at[string](t, ing.doc, "spec", "ingressClassName"); got != "yes" {
-						t.Errorf("Ingress %s ingressClassName = %q, want %q", ingressName, got, "yes")
-					}
-					assertQuotedYAMLString(t, ing.node, "yes", "spec", "ingressClassName")
-
-					if got := at[string](t, ing.doc, "metadata", "annotations", "cert-manager.io/cluster-issuer"); got != "1e3" {
-						t.Errorf("Ingress %s issuer annotation = %q, want %q", ingressName, got, "1e3")
-					}
-					assertQuotedYAMLString(t, ing.node, "1e3", "metadata", "annotations", "cert-manager.io/cluster-issuer")
+					assertQuotedYAMLString(t, ing, "yes", "spec", "ingressClassName")
+					assertQuotedYAMLString(t, ing, "1e3", "metadata", "annotations", "cert-manager.io/cluster-issuer")
 				}
 			},
 			checkRerun: func(t *testing.T, got *Config) {
@@ -555,52 +601,39 @@ func TestKubernetes_NamesYAMLWouldMisreadReadBackAsStrings(t *testing.T) {
 			tc.configure(config)
 
 			description, secrets := generatedConfiguration(config)
-			docs := append(yamlDocuments(t, description.content), yamlDocuments(t, secrets.content)...)
 			nodes := append(yamlDocumentNodes(t, description.content), yamlDocumentNodes(t, secrets.content)...)
-			if len(docs) == 0 || len(docs) != len(nodes) {
-				t.Fatalf("decoded %d docs and %d nodes", len(docs), len(nodes))
+			if len(nodes) == 0 {
+				t.Fatal("decoded 0 YAML documents")
 			}
 
-			byKind := map[string]map[string]yamlDocPair{}
+			byKind := map[string]map[string]*yaml.Node{}
 			namespaces, deploymentsSeen := 0, 0
-			for i, doc := range docs {
-				node := nodes[i]
-				kind := at[string](t, doc, "kind")
-				name := at[string](t, doc, "metadata", "name")
-				if byKind[kind] == nil {
-					byKind[kind] = map[string]yamlDocPair{}
-				}
-				byKind[kind][name] = yamlDocPair{doc: doc, node: node}
-
+			for _, node := range nodes {
+				kind := yamlStringAt(t, node, "kind")
+				var name string
 				if kind == "Namespace" {
 					namespaces++
-					if name != config.K8sNamespace {
-						t.Errorf("Namespace metadata.name = %q, want %q", name, config.K8sNamespace)
-					}
 					assertQuotedYAMLString(t, node, config.K8sNamespace, "metadata", "name")
+					name = config.K8sNamespace
 				} else {
-					if got := at[string](t, doc, "metadata", "namespace"); got != config.K8sNamespace {
-						t.Errorf("%s/%s metadata.namespace = %q, want %q", kind, name, got, config.K8sNamespace)
-					}
+					name = yamlStringAt(t, node, "metadata", "name")
 					assertQuotedYAMLString(t, node, config.K8sNamespace, "metadata", "namespace")
 				}
-
-				if got := at[string](t, doc, "metadata", "labels", "app.kubernetes.io/instance"); got != config.K8sNamespace {
-					t.Errorf("%s/%s instance label = %q, want %q", kind, name, got, config.K8sNamespace)
+				if byKind[kind] == nil {
+					byKind[kind] = map[string]*yaml.Node{}
 				}
+				byKind[kind][name] = node
+
 				assertQuotedYAMLString(t, node, config.K8sNamespace, "metadata", "labels", "app.kubernetes.io/instance")
 
 				if kind == "Deployment" {
 					deploymentsSeen++
-					if got := at[string](t, doc, "spec", "template", "metadata", "labels", "app.kubernetes.io/instance"); got != config.K8sNamespace {
-						t.Errorf("Deployment %s pod template instance label = %q, want %q", name, got, config.K8sNamespace)
-					}
 					assertQuotedYAMLString(t, node, config.K8sNamespace, "spec", "template", "metadata", "labels", "app.kubernetes.io/instance")
 
 					if config.ImagePullSecret != "" {
-						pullSecret := only[map[string]any](t, at[[]any](t, doc, "spec", "template", "spec", "imagePullSecrets"), name+"'s imagePullSecrets")
-						if got := at[string](t, pullSecret, "name"); got != config.ImagePullSecret {
-							t.Errorf("Deployment %s imagePullSecrets[0].name = %q, want %q", name, got, config.ImagePullSecret)
+						pullSecrets := yamlSequenceAt(t, node, "spec", "template", "spec", "imagePullSecrets")
+						if len(pullSecrets) != 1 {
+							t.Fatalf("Deployment %s has %d imagePullSecrets, want 1", name, len(pullSecrets))
 						}
 						assertQuotedYAMLString(t, node, config.ImagePullSecret, "spec", "template", "spec", "imagePullSecrets", 0, "name")
 					}
@@ -618,15 +651,11 @@ func TestKubernetes_NamesYAMLWouldMisreadReadBackAsStrings(t *testing.T) {
 			dir := t.TempDir()
 			paths := writeDeployment(t, config, dir)
 			answersContent := readFile(t, paths.answers)
-			answersDocs := yamlDocuments(t, answersContent)
 			answersNodes := yamlDocumentNodes(t, answersContent)
-			if len(answersDocs) != 1 || len(answersNodes) != 1 {
-				t.Fatalf("answers file has %d docs and %d nodes, want 1", len(answersDocs), len(answersNodes))
+			if len(answersNodes) != 1 {
+				t.Fatalf("answers file has %d documents, want 1", len(answersNodes))
 			}
 			for key, want := range tc.wantAnswers {
-				if got := at[string](t, answersDocs[0], key); got != want {
-					t.Errorf("answers %s = %q, want %q", key, got, want)
-				}
 				assertQuotedYAMLString(t, answersNodes[0], want, key)
 			}
 
