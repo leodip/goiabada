@@ -60,7 +60,9 @@ E2E_ALL_HOSTS=("$E2E_AUTH_HOST" "$E2E_ADMIN_HOST" "$E2E_WEBTEST1_HOST" "$E2E_WEB
 # use, and when four in a row go unanswered ssh ends the connection, within about a minute and a
 # quarter, rather than leaving it to hang.
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
-# A lane's host key is in a file of its own, which e2e/lane.sh writes, rather than in ~/.ssh/known_hosts.
+# A lane's host key is in a file of its own, which e2e/lane.sh writes, rather than in ~/.ssh/known_hosts,
+# and its SSH listens on a port of its own so a host SSH server on 22 does not block it.
+if [[ -n "${E2E_SSH_PORT:-}" ]]; then SSH_OPTS+=(-o "Port=$E2E_SSH_PORT"); fi
 if [[ -n "${E2E_SSH_KNOWN_HOSTS:-}" ]]; then SSH_OPTS+=(-o "UserKnownHostsFile=$E2E_SSH_KNOWN_HOSTS"); fi
 # shellcheck disable=SC2029 # the remote command is built on this side on purpose
 ssh_vps() { ssh "${SSH_OPTS[@]}" "$E2E_VPS_USER@$E2E_VPS_HOST" "$@"; }

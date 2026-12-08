@@ -369,8 +369,10 @@ e2e/lane.sh down 1 [--purge]    # stop lane 1; --purge also drops its Docker cac
 ```
 
 Lane `n` answers on `127.0.2.n` as `auth`, `admin`, `webtest1` and `webtest2` under
-`lane<n>.goiabada.test`, through `/etc/hosts`. `e2e/lane.sh trust` prints the lines for it, and tells
-WSL to keep the file as it is, since WSL otherwise writes it anew each time it starts. It also trusts
+`lane<n>.goiabada.test`, through `/etc/hosts`. It publishes HTTP on port 80, HTTPS on port 443 and
+SSH on port 2222 on `127.0.2.n` (so a host SSH server on port 22 does not block it); ports 80 and
+443 must be free on `127.0.2.n`. `e2e/lane.sh trust` prints the lines for `/etc/hosts` and, under
+WSL, tells WSL to keep the file as it is, since WSL otherwise writes it anew each time it starts. It also trusts
 the authority on the computer and in Chromium's store, so curl, Chromium and WebKit see a valid
 certificate. Two settings `e2e/.lane` holds do the same for the rest: `NODE_EXTRA_CA_CERTS` for the
 suite's own requests, and `PLAYWRIGHT_FIREFOX_POLICIES_JSON` for Playwright's Firefox, which keeps a
@@ -395,9 +397,10 @@ Wait for mail with `waitForMail` or `waitForSubject` there rather than polling `
 read again when Mailpit does not answer, and say so when the wait ends on such a read.
 `tests/mailpit.spec.ts` checks them against a Mailpit of its own and needs no environment:
 `npx playwright test tests/mailpit.spec.ts --project chromium --no-deps`. To look at the mail
-yourself: `ssh -o ServerAliveInterval=15 -L 8025:127.0.0.1:18025 root@<vps>` and open
-http://localhost:8025. The keepalive stops a network that drops idle connections from cutting the
-tunnel off while you read.
+yourself: `ssh -o ServerAliveInterval=15 -L 8025:127.0.0.1:18025 root@<vps>` on the VPS, or run
+`e2e/deploy.sh --show` for the command with a lane's port (`-p 2222`) and `known_hosts` file, then
+open http://localhost:8025. The keepalive stops a network that drops idle connections from cutting
+the tunnel off while you read.
 
 ## Test app
 

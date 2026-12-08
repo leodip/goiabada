@@ -13,9 +13,10 @@
 # Then, in this checkout: e2e/reset.sh --source builds the environment from its src/ on the lane,
 # e2e/test.sh runs the suite against it, and e2e/deploy.sh --show says how to reach it.
 #
-# Lane n answers on 127.0.2.n, as auth, admin, webtest1 and webtest2 under lane<n>.goiabada.test.
-# Its certificate comes from a certificate authority kept on this computer, which may sign names under
-# goiabada.test and nothing else. What the lanes keep lives in ~/.local/share/goiabada-e2e-lanes.
+# Lane n answers on 127.0.2.n (ports 80 and 443 for HTTP/HTTPS, and 2222 for SSH), as auth, admin,
+# webtest1 and webtest2 under lane<n>.goiabada.test. Its certificate comes from a certificate authority
+# kept on this computer, which may sign names under goiabada.test and nothing else. What the lanes
+# keep lives in ~/.local/share/goiabada-e2e-lanes.
 set -euo pipefail
 E2E_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOME_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/goiabada-e2e-lanes"
@@ -27,11 +28,17 @@ if [[ -t 1 ]]; then BOLD=$'\e[1m'; RED=$'\e[31m'; GREEN=$'\e[32m'; RESET=$'\e[0m
 step() { printf '\n%s==> %s%s\n' "$BOLD" "$*" "$RESET"; }
 die() { printf '%sERROR%s %s\n' "$RED" "$RESET" "$*" >&2; exit 1; }
 
+# Read the lane's SSH port from its sshd_config so that changing the port there updates the published
+# port, known_hosts, e2e/.lane, and the goiabada-lane.made hash together.
+SSH_PORT="$(awk '$1 == "Port" {print $2; exit}' "$E2E_DIR/lane/sshd_config")"
+[[ "$SSH_PORT" =~ ^[0-9]+$ ]] || die "no Port in $E2E_DIR/lane/sshd_config"
+
 lane_number() { [[ "${1:-}" =~ ^[1-9]$ ]] || die "a lane is a number from 1 to 9, not '${1:-}'"; }
 address() { echo "127.0.2.$1"; }
 hosts() { echo "auth.lane$1.$DOMAIN admin.lane$1.$DOMAIN webtest1.lane$1.$DOMAIN webtest2.lane$1.$DOMAIN"; }
 container() { echo "goiabada-lane-$1"; }
 lane_dir() { echo "$HOME_DIR/lane-$1"; }
+is_wsl() { grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null; }
 
 # The certificate authority, made once for this computer. Its name constraints let it sign names under
 # goiabada.test only, and no IP address, so trusting it trusts nothing else.
@@ -92,7 +99,7 @@ apply_certificate() { # n
   local n="$1"
   [[ "${RENEWED:-false}" == true ]] || return 0
   [[ "$(docker inspect -f '{{.State.Running}}' "$(container "$n")" 2>/dev/null)" == true ]] || return 0
-  ssh -o BatchMode=yes -o ConnectTimeout=10 -o "UserKnownHostsFile=$(lane_dir "$n")/known_hosts" "root@$(address "$n")" \
+  ssh -p "$SSH_PORT" -o BatchMode=yes -o ConnectTimeout=10 -o "UserKnownHostsFile=$(lane_dir "$n")/known_hosts" "root@$(address "$n")" \
     'rm -rf /etc/letsencrypt && cp -r /lane/letsencrypt /etc/letsencrypt && nginx -s reload' ||
     die "lane $n runs, and its new certificate did not reach its nginx"
   echo "lane $n's nginx serves the new certificate"
@@ -122,7 +129,10 @@ CONF
   keys="$(cat "$HOME"/.ssh/id_*.pub 2>/dev/null || true)"
   [[ -n "$keys" ]] || die "no public key in ~/.ssh (id_*.pub) to sign in to the lane with: make one with ssh-keygen"
   printf '%s\n' "$keys" >"$dir/ssh/authorized_keys"
-  printf '%s %s\n' "$(address "$n")" "$(cut -d' ' -f1,2 "$dir/ssh/ssh_host_ed25519_key.pub")" >"$dir/known_hosts"
+  local host_entry
+  host_entry="$(address "$n")"
+  [[ "$SSH_PORT" == 22 ]] || host_entry="[$host_entry]:$SSH_PORT"
+  printf '%s %s\n' "$host_entry" "$(cut -d' ' -f1,2 "$dir/ssh/ssh_host_ed25519_key.pub")" >"$dir/known_hosts"
 }
 
 # Every name of the lane must reach its address on this computer, through the hosts file.
@@ -163,13 +173,13 @@ start_lane() { # n
     docker run -d --name "$name" --hostname "lane$n" --privileged --restart unless-stopped --label "goiabada-lane.made=$made" \
       --sysctl net.ipv6.conf.all.disable_ipv6=0 \
       -e LANE_HOSTS="$(hosts "$n")" \
-      -p "$ip:22:22" -p "$ip:80:80" -p "$ip:443:443" \
+      -p "$ip:$SSH_PORT:$SSH_PORT" -p "$ip:80:80" -p "$ip:443:443" \
       -v "goiabada-lane-$n-docker:/var/lib/docker" \
       -v "$(lane_dir "$n"):/lane:ro" \
       "$IMAGE" >/dev/null || die "lane $n's machine did not start"
     echo "lane $n's machine started on $ip"
   fi
-  local ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5 -o "UserKnownHostsFile=$(lane_dir "$n")/known_hosts")
+  local ssh_opts=(-p "$SSH_PORT" -o BatchMode=yes -o ConnectTimeout=5 -o "UserKnownHostsFile=$(lane_dir "$n")/known_hosts")
   for _ in $(seq 1 60); do
     ssh "${ssh_opts[@]}" "root@$(address "$n")" 'docker info >/dev/null 2>&1' 2>/dev/null && return
     sleep 2
@@ -188,6 +198,7 @@ point_checkout() { # n
 E2E_LANE=$n
 E2E_VPS_HOST=$(address "$n")
 E2E_VPS_USER=root
+E2E_SSH_PORT=$SSH_PORT
 E2E_SSH_KNOWN_HOSTS=$dir/known_hosts
 E2E_AUTH_HOST=$auth
 E2E_ADMIN_HOST=$admin
@@ -202,7 +213,7 @@ SETTINGS
 
 cmd="${1:-}"
 case "$cmd" in
-  -h | --help | "") sed -n '2,20s/^# \{0,1\}//p' "$0"; exit 0 ;;
+  -h | --help | "") sed -n '2,${/^#/!q; s/^# \{0,1\}//p}' "$0"; exit 0 ;;
   up)
     lane_number "${2:-}"
     n="$2"
@@ -253,8 +264,16 @@ case "$cmd" in
     cat <<TEXT
 Run these once, in a terminal of your own: they need sudo.
 
+TEXT
+    if is_wsl; then
+      cat <<'TEXT'
 # 1. The lanes' names. WSL writes /etc/hosts anew each time it starts, so tell it not to first.
 grep -q '^generateHosts *= *false' /etc/wsl.conf 2>/dev/null || printf '\n[network]\ngenerateHosts = false\n' | sudo tee -a /etc/wsl.conf >/dev/null
+TEXT
+    else
+      echo "# 1. The lanes' names."
+    fi
+    cat <<TEXT
 sudo tee -a /etc/hosts >/dev/null <<'HOSTS'
 ${lines%$'\n'}
 HOSTS
