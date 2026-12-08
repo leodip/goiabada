@@ -442,6 +442,14 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			portuguese: "URI de redirecionamento inválida: not a uri",
 		},
 		{
+			name:       "a redirect URI carrying @ that does not parse",
+			serve:      save(codeFlow(), []string{"https://user:pa/ss@app.example.com/cb"}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_redirect_uris.invalid",
+			english:    "Invalid redirect URI.",
+			portuguese: "URI de redirecionamento inválida.",
+		},
+		{
 			name:       "a redirect URI that is not absolute",
 			serve:      save(codeFlow(), []string{"https://example.com/cb#fragment"}),
 			status:     http.StatusBadRequest,
@@ -576,6 +584,14 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			portuguese: "URI de redirecionamento de saída inválida: not a uri",
 		},
 		{
+			name:       "a sign-out redirect URI carrying @ that does not parse",
+			serve:      save(codeFlow(), []string{"https://user:pa/ss@app.example.com/bye"}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_post_logout_redirect_uris.invalid",
+			english:    "Invalid sign-out redirect URI.",
+			portuguese: "URI de redirecionamento de saída inválida.",
+		},
+		{
 			name:       "a sign-out redirect URI that is not absolute",
 			serve:      save(codeFlow(), []string{"https://example.com/bye#fragment"}),
 			status:     http.StatusBadRequest,
@@ -642,7 +658,7 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 }
 
 // TestClientWebOriginRefusals_AreInTheRequestsLanguage covers the web origins save, whose
-// refusals name the value refused.
+// refusals name the value refused unless its submitted text contains "@".
 func TestClientWebOriginRefusals_AreInTheRequestsLanguage(t *testing.T) {
 	save := func(origins, expected []string) func(*testing.T, string) *httptest.ResponseRecorder {
 		return func(t *testing.T, acceptLanguage string) *httptest.ResponseRecorder {
@@ -666,12 +682,21 @@ func TestClientWebOriginRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			portuguese: "A origem web não pode ficar vazia",
 		},
 		{
+			name:    "a web origin that is no origin",
+			serve:   save([]string{"ftp://example.com"}, []string{}),
+			status:  http.StatusBadRequest,
+			code:    "handler.client_web_origins.invalid",
+			english: "Invalid web origin: ftp://example.com. A web origin is a scheme, a host and an optional port, with nothing after the host: for example https://www.example.com or https://myapp:8080. The scheme must be http or https; the host must be ASCII, must carry no user information, and must not be an IPv6 literal or an abbreviated IPv4 address; and a port, if present, must be plain decimal below 65536 with no leading zero.",
+			portuguese: "Origem web inválida: ftp://example.com. Uma origem web é um esquema, um host e uma porta opcional, sem nada depois do host: por exemplo https://www.example.com ou https://myapp:8080. " +
+				"O esquema precisa ser http ou https; o host precisa ser ASCII, não pode conter informações de usuário e não pode ser um literal IPv6 nem um endereço IPv4 abreviado; e a porta, se houver, precisa ser decimal simples abaixo de 65536, sem zero à esquerda.",
+		},
+		{
 			name:    "a web origin carrying user information",
 			serve:   save([]string{"https://user@example.com"}, []string{}),
 			status:  http.StatusBadRequest,
 			code:    "handler.client_web_origins.invalid",
-			english: "Invalid web origin: https://user@example.com. A web origin is a scheme, a host and an optional port, with nothing after the host: for example https://www.example.com or https://myapp:8080. The scheme must be http or https; the host must be ASCII, must carry no user information, and must not be an IPv6 literal or an abbreviated IPv4 address; and a port, if present, must be plain decimal below 65536 with no leading zero.",
-			portuguese: "Origem web inválida: https://user@example.com. Uma origem web é um esquema, um host e uma porta opcional, sem nada depois do host: por exemplo https://www.example.com ou https://myapp:8080. " +
+			english: "Invalid web origin. A web origin is a scheme, a host and an optional port, with nothing after the host: for example https://www.example.com or https://myapp:8080. The scheme must be http or https; the host must be ASCII, must carry no user information, and must not be an IPv6 literal or an abbreviated IPv4 address; and a port, if present, must be plain decimal below 65536 with no leading zero.",
+			portuguese: "Origem web inválida. Uma origem web é um esquema, um host e uma porta opcional, sem nada depois do host: por exemplo https://www.example.com ou https://myapp:8080. " +
 				"O esquema precisa ser http ou https; o host precisa ser ASCII, não pode conter informações de usuário e não pode ser um literal IPv6 nem um endereço IPv4 abreviado; e a porta, se houver, precisa ser decimal simples abaixo de 65536, sem zero à esquerda.",
 		},
 		{
@@ -681,6 +706,14 @@ func TestClientWebOriginRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			code:       "handler.client_web_origins.too_long",
 			english:    "Web origin is too long (268 characters, the maximum is 267): " + overlong,
 			portuguese: "A origem web é longa demais (268 caracteres, o máximo é 267): " + overlong,
+		},
+		{
+			name:       "a web origin past the bound carrying @ after its host",
+			serve:      save([]string{overlong + "/@s3cr3t"}, []string{}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_web_origins.too_long",
+			english:    "Web origin is too long (268 characters, the maximum is 267).",
+			portuguese: "A origem web é longa demais (268 caracteres, o máximo é 267).",
 		},
 		{
 			name:       "a web origin twice",
@@ -697,6 +730,14 @@ func TestClientWebOriginRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			code:       "handler.client_web_origins.expected_invalid",
 			english:    "Invalid web origin in expectedWebOrigins: ftp://example.com. Send the web origins exactly as you last read them.",
 			portuguese: "Origem web inválida em expectedWebOrigins: ftp://example.com. Envie as origens web exatamente como as leu pela última vez.",
+		},
+		{
+			name:       "a loaded web origin carrying user information",
+			serve:      save([]string{"https://example.com"}, []string{"https://user@example.com"}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_web_origins.expected_invalid",
+			english:    "Invalid web origin in expectedWebOrigins. Send the web origins exactly as you last read them.",
+			portuguese: "Origem web inválida em expectedWebOrigins. Envie as origens web exatamente como as leu pela última vez.",
 		},
 	})
 }
@@ -855,6 +896,14 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			portuguese: "A URI de logout back-channel precisa usar https ou http: ftp://example.com/bcl",
 		},
 		{
+			name:       "a URI of another scheme carrying @",
+			serve:      saveURI(codeFlow(), "ftp://alice:s3cr3t@example.com/bcl"),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_backchannel_logout.uri_scheme_invalid",
+			english:    "Back-channel logout URI must use https or http.",
+			portuguese: "A URI de logout back-channel precisa usar https ou http.",
+		},
+		{
 			name:       "a URI with userinfo",
 			serve:      saveURI(codeFlow(), "https://me@example.com/bcl"),
 			status:     http.StatusBadRequest,
@@ -872,6 +921,15 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			portuguese: "A URI de logout back-channel precisa usar https em um cliente público. http simples só é permitido em um cliente confidencial criado por um administrador: http://app.internal/bcl",
 		},
 		{
+			name:    "an http URI carrying @ on a public client",
+			serve:   saveURI(publicCodeFlow(), "http://app.internal/bcl?email=a@example.com"),
+			status:  http.StatusBadRequest,
+			code:    "handler.client_backchannel_logout.uri_http_public_client",
+			english: "Back-channel logout URI must use https on a public client. Plain http is allowed only on a confidential client an administrator created.",
+			//nolint:misspell // the pt-BR catalog's text: "confidencial" is Portuguese, not a misspelling of "confidential"
+			portuguese: "A URI de logout back-channel precisa usar https em um cliente público. http simples só é permitido em um cliente confidencial criado por um administrador.",
+		},
+		{
 			name:    "an http URI on a confidential client that registered itself",
 			serve:   saveURI(selfRegisteredCodeFlow(), "http://app.internal/bcl"),
 			status:  http.StatusBadRequest,
@@ -879,6 +937,15 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			english: "Back-channel logout URI must use https on a client that registered itself, whatever its type. Plain http is allowed only on a confidential client an administrator created: http://app.internal/bcl",
 			//nolint:misspell // the pt-BR catalog's text: "confidencial" is Portuguese, not a misspelling of "confidential"
 			portuguese: "A URI de logout back-channel precisa usar https em um cliente que se registrou sozinho, seja qual for o tipo. http simples só é permitido em um cliente confidencial criado por um administrador: http://app.internal/bcl",
+		},
+		{
+			name:    "an http URI carrying @ on a confidential client that registered itself",
+			serve:   saveURI(selfRegisteredCodeFlow(), "http://app.internal/bcl?email=a@example.com"),
+			status:  http.StatusBadRequest,
+			code:    "handler.client_backchannel_logout.uri_http_self_registered",
+			english: "Back-channel logout URI must use https on a client that registered itself, whatever its type. Plain http is allowed only on a confidential client an administrator created.",
+			//nolint:misspell // the pt-BR catalog's text: "confidencial" is Portuguese, not a misspelling of "confidential"
+			portuguese: "A URI de logout back-channel precisa usar https em um cliente que se registrou sozinho, seja qual for o tipo. http simples só é permitido em um cliente confidencial criado por um administrador.",
 		},
 		{
 			name:       "a URI breaking RFC 3986 syntax",

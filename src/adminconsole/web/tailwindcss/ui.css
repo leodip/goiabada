@@ -807,12 +807,16 @@
     opacity: 0.55;
   }
 
-  /* An option card: a radio and its label and description, laid out as one large target. */
+  /* An option card: a radio and its label and description, laid out as one large target. Its
+     content column is clamped to the card's width, and a name too long for the card breaks inside
+     it as a last resort so neither a long translation nor a wider font pushes the swatch, name or
+     hint past the card's border (#1047). */
 
   .option-card {
     display: flex;
     align-items: flex-start;
     gap: 0.75rem;
+    min-width: 0;
     padding: 0.875rem 1rem;
     border: 1px solid var(--color-line);
     border-radius: var(--radius-box);
@@ -836,6 +840,15 @@
     height: 1.125rem;
     margin-top: 0.1875rem;
     accent-color: var(--color-brand);
+  }
+
+  .option-card > :not(input) {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .option-card .choice-label {
+    overflow-wrap: anywhere;
   }
 
   /* A checklist: several of many, each a checkbox row with its description, in one box. An
@@ -2636,12 +2649,21 @@
   }
 
   /* A grid of option cards that reflows to the width it is given, rather than to the window's, as
-     in the brand editor's narrower column of fields. */
+     in the brand editor's narrower column of fields. Each column is at least 12rem and its cards
+     trim the gap and inline padding slightly so every built-in appearance and theme name in every
+     built-in language (up to Japanese "ハイコントラスト", which breaks only between phrases and
+     measures slightly over 8rem in medium weight) fits beside the radio without breaking inside a
+     word (#1047). */
 
   .option-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.25rem), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 12rem), 1fr));
     gap: 0.75rem;
+  }
+
+  .option-grid > .option-card {
+    gap: 0.5rem;
+    padding-inline: 0.875rem;
   }
 
   /* The brand editor (#811): its form, and the preview of the brand beside it, which stays in view

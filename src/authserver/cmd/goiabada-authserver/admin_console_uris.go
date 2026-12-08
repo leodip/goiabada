@@ -4,10 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
-	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/recovery"
+	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/core/builtin"
 )
 
@@ -15,7 +15,7 @@ import (
 // carrying user info (RFC 3986 section 3.2.1) never writes credentials to startup logs; otherwise
 // it returns raw unchanged.
 func redactURLWithAt(raw string) string {
-	if strings.Contains(raw, "@") {
+	if urlmatch.OmitURIInRefusal(raw) {
 		return "[redacted]"
 	}
 	return raw

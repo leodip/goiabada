@@ -1108,10 +1108,17 @@ func TestHandleClientWebOriginsPut_ALoadedListEqualAsASetProceeds(t *testing.T) 
 // case. The loaded list is required, and each of its values must canonicalize, since one that does
 // not can match no stored row (#428); the wanted list's rules are #250's.
 func TestHandleClientWebOriginsPut_ARefusedSaveNeverOpensTheTransaction(t *testing.T) {
+	// 268 bytes, one past record.WebOriginMaxBytes, already canonical.
+	overlongOrigin := "https://" + strings.Repeat("a", 63) + "." + strings.Repeat("a", 63) + "." + strings.Repeat("a", 63) + "." + strings.Repeat("b", 62) + ":65535"
+	require.Len(t, overlongOrigin, record.WebOriginMaxBytes+1)
+
 	tests := []struct {
-		name            string
-		body            string
-		wantDescription string
+		name                 string
+		body                 string
+		wantCode             string
+		wantDescription      string
+		wantExactDescription string
+		forbidInDesc         []string
 	}{
 		{
 			name:            "the loaded list is absent",
@@ -1129,6 +1136,14 @@ func TestHandleClientWebOriginsPut_ARefusedSaveNeverOpensTheTransaction(t *testi
 			wantDescription: "Invalid web origin in expectedWebOrigins: ftp://a.example.com",
 		},
 		{
+			// An expectedWebOrigins entry carrying "@" omits the value under its existing code (#1034).
+			name:                 "the loaded list carries an origin with a user name and password",
+			body:                 webOriginsBody(t, []string{"https://a.example.com"}, []string{"https://alice:s3cr3t@app.example.com"}),
+			wantCode:             "handler.client_web_origins.expected_invalid",
+			wantExactDescription: "Invalid web origin in expectedWebOrigins. Send the web origins exactly as you last read them.",
+			forbidInDesc:         []string{"alice", "s3cr3t", "app.example.com", "@"},
+		},
+		{
 			name:            "an empty origin",
 			body:            webOriginsBody(t, []string{"https://a.example.com", "  "}, []string{}),
 			wantDescription: "Web origin cannot be empty",
@@ -1137,6 +1152,23 @@ func TestHandleClientWebOriginsPut_ARefusedSaveNeverOpensTheTransaction(t *testi
 			name:            "a value that is not an origin",
 			body:            webOriginsBody(t, []string{"ftp://a.example.com"}, []string{}),
 			wantDescription: "Invalid web origin: ftp://a.example.com",
+		},
+		{
+			// An origin carrying "@" omits the value under its existing invalid code (#1034).
+			name:                 "an origin with a user name and password",
+			body:                 webOriginsBody(t, []string{"https://alice:s3cr3t@app.example.com"}, []string{}),
+			wantCode:             "handler.client_web_origins.invalid",
+			wantExactDescription: "Invalid web origin. A web origin is a scheme, a host and an optional port, with nothing after the host: for example https://www.example.com or https://myapp:8080. The scheme must be http or https; the host must be ASCII, must carry no user information, and must not be an IPv6 literal or an abbreviated IPv4 address; and a port, if present, must be plain decimal below 65536 with no leading zero.",
+			forbidInDesc:         []string{"alice", "s3cr3t", "app.example.com", "@"},
+		},
+		{
+			// CanonicalOrigin drops everything after the host, so too_long judges "@" on the
+			// submitted (trimmed) text rather than the canonical origin (#1034 decision 5).
+			name:                 "an overlong origin with @ after its host",
+			body:                 webOriginsBody(t, []string{overlongOrigin + "/cb?user=alice:s3cr3t@app.example.com"}, []string{}),
+			wantCode:             "handler.client_web_origins.too_long",
+			wantExactDescription: "Web origin is too long (268 characters, the maximum is 267).",
+			forbidInDesc:         []string{"aaaaa", "bbbbb", "65535", "alice", "s3cr3t", "app.example.com", "@"},
 		},
 		{
 			name:            "an origin repeated in another spelling",
@@ -1158,12 +1190,22 @@ func TestHandleClientWebOriginsPut_ARefusedSaveNeverOpensTheTransaction(t *testi
 			code, description := decodeErrorEnvelope(t, rr)
 			// A refusal of a value answers its catalog key; the loaded list missing is an
 			// integrator's mistake, answered in English with VALIDATION_ERROR.
-			if strings.HasPrefix(test.wantDescription, "expected") {
+			switch {
+			case test.wantCode != "":
+				assert.Equal(t, test.wantCode, code)
+			case strings.HasPrefix(test.wantDescription, "expected"):
 				assert.Equal(t, "VALIDATION_ERROR", code)
-			} else {
+			default:
 				assert.Regexp(t, `^handler\.client_web_origins\.[a-z_]+$`, code, "the refusal answers its catalog key")
 			}
-			assert.Contains(t, description, test.wantDescription)
+			if test.wantExactDescription != "" {
+				assert.Equal(t, test.wantExactDescription, description)
+			} else {
+				assert.Contains(t, description, test.wantDescription)
+			}
+			for _, forbidden := range test.forbidInDesc {
+				assert.NotContains(t, description, forbidden)
+			}
 			database.AssertExpectations(t)
 			assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction")
 		})
@@ -1461,11 +1503,12 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 	}
 
 	tests := []struct {
-		name            string
-		body            string
-		wantCode        string
-		wantDescription string
-		forbidInDesc    []string
+		name                 string
+		body                 string
+		wantCode             string
+		wantDescription      string
+		wantExactDescription string
+		forbidInDesc         []string
 	}{
 		{
 			name:            "the loaded list is absent",
@@ -1540,6 +1583,15 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			forbidInDesc:    []string{"alice", "s3cr3t", "pppp", "app.example.com"},
 		},
 		{
+			// Any "@" anywhere in the raw address omits the 80-byte beginning, even in a custom
+			// scheme whose "@" sits past the 2048-byte bound (#1034).
+			name:                 "an overlong custom-scheme URI whose @ sits past byte 2048 omits the prefix",
+			body:                 redirectURIsBody(t, []string{"myapp://user:" + strings.Repeat("p", 2100) + "@host/cb"}, []string{}),
+			wantCode:             "handler.client_redirect_uris.too_long",
+			wantExactDescription: "Redirect URI is too long (2121 bytes, the maximum is 2048).",
+			forbidInDesc:         []string{"myapp://", "user", "pppp", "host", "@"},
+		},
+		{
 			// IPvFuture is valid RFC 3986 grammar, but the earlier parse step refuses it.
 			name:            "an IPvFuture literal is still refused by the parse step",
 			body:            redirectURIsBody(t, []string{"https://[v1.x]/cb"}, []string{}),
@@ -1549,11 +1601,27 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 		{
 			// A space in the password fails the parse; the refusal keeps its code and names the
 			// credentials instead of repeating them (#712 decision 19).
-			name:            "an https URI whose password fails the parse omits the URI",
-			body:            redirectURIsBody(t, []string{"https://alice:s3 cr3t@app.example.com/cb"}, []string{}),
-			wantCode:        "handler.client_redirect_uris.invalid",
-			wantDescription: "An http or https redirect URI must not carry a user name or password.",
-			forbidInDesc:    []string{"alice", "s3 cr3t", "app.example.com"},
+			name:                 "an https URI whose password fails the parse omits the URI",
+			body:                 redirectURIsBody(t, []string{"https://alice:s3 cr3t@app.example.com/cb"}, []string{}),
+			wantCode:             "handler.client_redirect_uris.invalid",
+			wantExactDescription: "An http or https redirect URI must not carry a user name or password.",
+			forbidInDesc:         []string{"alice", "s3 cr3t", "app.example.com"},
+		},
+		{
+			// A password holding "/" hides "@" from the http/https authority scan; any "@" in raw
+			// text still leaves the URI out under the invalid code (#1034).
+			name:                 "an https URI whose password holds a slash omits the URI",
+			body:                 redirectURIsBody(t, []string{"https://user:pa/ss@app.example.com/cb"}, []string{}),
+			wantCode:             "handler.client_redirect_uris.invalid",
+			wantExactDescription: "Invalid redirect URI.",
+			forbidInDesc:         []string{"user", "pa/ss", "app.example.com", "@"},
+		},
+		{
+			name:                 "a custom-scheme URI carrying @ that fails the parse omits the URI",
+			body:                 redirectURIsBody(t, []string{"myapp://user:sec ret@host/cb"}, []string{}),
+			wantCode:             "handler.client_redirect_uris.invalid",
+			wantExactDescription: "Invalid redirect URI.",
+			forbidInDesc:         []string{"user", "sec ret", "myapp://", "host", "@"},
 		},
 		{
 			// RFC 9110 sections 4.2.1 and 4.2.2 require a non-empty host identifier on http and
@@ -1616,6 +1684,15 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			wantCode:        "handler.client_redirect_uris.not_absolute",
 			wantDescription: "Redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host).",
 			forbidInDesc:    []string{"alice", "s3cr3t", ":443", "/return"},
+		},
+		{
+			// A single-slash https address is parsed as missing its host, outside the http/https
+			// authority scan; any "@" still leaves the URI out (#1034).
+			name:                 "a single-slash https URI carrying @ omits the URI",
+			body:                 redirectURIsBody(t, []string{"https:/user:secret@app.example.com/cb"}, []string{}),
+			wantCode:             "handler.client_redirect_uris.not_absolute",
+			wantExactDescription: "Redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host).",
+			forbidInDesc:         []string{"user", "secret", "app.example.com", "@"},
 		},
 		{
 			name:            "an https URI carrying a user name and password",
@@ -1695,6 +1772,13 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			wantDescription: "loopback interface (127.0.0.1, [::1] or localhost): HTTP://intranet.example.com/cb",
 		},
 		{
+			name:                 "a plain-http URI with @ in its query omits the URI",
+			body:                 redirectURIsBody(t, []string{"http://app.example.com/cb?x=a@b"}, []string{}),
+			wantCode:             "handler.client_redirect_uris.insecure_http",
+			wantExactDescription: "Redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost).",
+			forbidInDesc:         []string{"app.example.com", "a@b", "@"},
+		},
+		{
 			name:            "a URI with unencoded brackets in its path",
 			body:            redirectURIsBody(t, []string{"https://app.example.com/cb[bad]"}, []string{}),
 			wantCode:        "handler.client_redirect_uris.invalid_syntax",
@@ -1732,6 +1816,13 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			wantDescription: "https://app.example.com/cb[bad]?state=1",
 		},
 		{
+			name:                 "a URI breaking RFC 3986 syntax with @ in its query omits the URI",
+			body:                 redirectURIsBody(t, []string{"https://app.example.com/cb[bad]?x=a@b"}, []string{}),
+			wantCode:             "handler.client_redirect_uris.invalid_syntax",
+			wantExactDescription: "Redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address).",
+			forbidInDesc:         []string{"app.example.com", "[bad]", "a@b", "@"},
+		},
+		{
 			name:            "a URI with reserved query parameter state",
 			body:            redirectURIsBody(t, []string{"https://app.example.com/cb?state=fixed"}, []string{}),
 			wantCode:        "handler.client_redirect_uris.reserved_query_parameter",
@@ -1757,6 +1848,13 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			wantDescription: "reserved query parameter code",
 		},
 		{
+			name:                 "a URI with a reserved query parameter and @ in its query omits the URI",
+			body:                 redirectURIsBody(t, []string{"https://app.example.com/cb?state=fixed&x=a@b"}, []string{}),
+			wantCode:             "handler.client_redirect_uris.reserved_query_parameter",
+			wantExactDescription: "Redirect URI must not use the reserved query parameter state (code, state, error, error_description and iss are reserved for authorization responses).",
+			forbidInDesc:         []string{"app.example.com", "fixed", "a@b", "@"},
+		},
+		{
 			name:            "a repeated URI",
 			body:            redirectURIsBody(t, []string{"https://a.example.com/cb", " https://a.example.com/cb"}, []string{}),
 			wantCode:        "handler.client_redirect_uris.duplicate",
@@ -1776,7 +1874,11 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			assert.Equal(t, http.StatusBadRequest, rr.Code)
 			code, description := decodeErrorEnvelope(t, rr)
 			assert.Equal(t, test.wantCode, code)
-			assert.Contains(t, description, test.wantDescription)
+			if test.wantExactDescription != "" {
+				assert.Equal(t, test.wantExactDescription, description)
+			} else {
+				assert.Contains(t, description, test.wantDescription)
+			}
 			for _, forbidden := range test.forbidInDesc {
 				assert.NotContains(t, description, forbidden)
 			}

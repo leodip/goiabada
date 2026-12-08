@@ -395,8 +395,8 @@ func validateDCRPostLogoutRedirectURIs(req *oidc.DynamicClientRegistrationReques
 // with no such flow: such a client has no session to end. An empty URI is no URI.
 //
 // Each description names the field. The length, userinfo, RFC 3986 syntax and grant-type
-// refusals leave the URI out, and the malformed-URI refusal leaves it out when the URI carries
-// http or https userinfo.
+// refusals leave the URI out, and the https-only and malformed-URI refusals leave it out whenever
+// the raw URI contains "@" (#1034).
 func validateDCRBackchannelLogout(req *oidc.DynamicClientRegistrationRequest) error {
 	uri := req.BackchannelLogoutURI
 	if uri == "" {
@@ -407,11 +407,14 @@ func validateDCRBackchannelLogout(req *oidc.DynamicClientRegistrationRequest) er
 	case urlmatch.BackchannelLogoutURITooLong:
 		return errs.Errorf("backchannel_logout_uri cannot exceed %d bytes", urlmatch.BackchannelLogoutURIMaxBytes)
 	case urlmatch.BackchannelLogoutURISchemeNotHTTP, urlmatch.BackchannelLogoutURIPlainHTTP:
+		if urlmatch.OmitURIInRefusal(uri) {
+			return errs.Errorf("backchannel_logout_uri must use https on a self-registered client")
+		}
 		return errs.Errorf("backchannel_logout_uri must use https on a self-registered client: %s", uri)
 	case urlmatch.BackchannelLogoutURIUserinfo:
 		return errs.Errorf("backchannel_logout_uri cannot carry a user name or password")
 	default:
-		if urlmatch.HasHTTPUserinfo(uri) {
+		if urlmatch.OmitURIInRefusal(uri) {
 			return errs.Errorf("backchannel_logout_uri must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no characters a URI excludes")
 		}
 		return errs.Errorf("backchannel_logout_uri must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no characters a URI excludes: %s", uri)
@@ -493,6 +496,9 @@ func validateDCRURIList(uris []string, isPublic bool, field dcrURIField) error {
 		// leave the other copy live. Matching at the authorization endpoint and at sign-out is
 		// exact, so the comparison here is too.
 		if seen[uri] {
+			if urlmatch.OmitURIInRefusal(uri) {
+				return errs.Errorf("%s is listed more than once", field.entry)
+			}
 			return errs.Errorf("%s is listed more than once: %s", field.entry, uri)
 		}
 		seen[uri] = true
@@ -570,9 +576,12 @@ func validateRedirectURI(uri string, isPublic bool, field dcrURIField) error {
 	if err != nil {
 		// A password holding a space or a character such as ^ is what fails the parse, so the
 		// refusal, which refuseDCR also logs, names the credentials rather than repeating them
-		// (#712 decision 19).
+		// (#712 decision 19). Any other text containing "@" leaves the URI out (#1034).
 		if urlmatch.HasHTTPUserinfo(uri) {
 			return errs.Errorf("an http or https %s cannot carry a user name or password", field.entry)
+		}
+		if urlmatch.OmitURIInRefusal(uri) {
+			return errs.Errorf("invalid %s format", field.entry)
 		}
 		return errs.Errorf("invalid %s format: %s", field.entry, uri)
 	}
@@ -589,7 +598,7 @@ func validateRedirectURI(uri string, isPublic bool, field dcrURIField) error {
 	// matching, which is what covers rows stored before any of these rules existed. Keep the
 	// rule in the predicate rather than here, so the three cannot drift (#122).
 	if !urlmatch.IsAbsoluteRedirectURI(uri) {
-		if urlmatch.HasHTTPUserinfo(uri) {
+		if urlmatch.OmitURIInRefusal(uri) {
 			return errs.Errorf("%s must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host", field.entry)
 		}
 		return errs.Errorf("%s must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host: %s", field.entry, uri)
@@ -611,6 +620,9 @@ func validateRedirectURI(uri string, isPublic bool, field dcrURIField) error {
 	// check below is what stops that class. This gate stops the schemes that are valid RFC
 	// 3986 syntax, such as javascript: and ftp:.
 	if deniedRedirectURISchemes[strings.ToLower(parsed.Scheme)] {
+		if urlmatch.OmitURIInRefusal(uri) {
+			return errs.Errorf("%s scheme %q is not permitted", field.entry, parsed.Scheme)
+		}
 		return errs.Errorf("%s scheme %q is not permitted: %s", field.entry, parsed.Scheme, uri)
 	}
 
@@ -620,6 +632,9 @@ func validateRedirectURI(uri string, isPublic bool, field dcrURIField) error {
 	// strings.HasPrefix test, which accepted any host merely starting with a loopback name,
 	// localhost.attacker.com included, in both client-type branches below (#105).
 	if loopback.IsPlainHTTPOff(uri) {
+		if urlmatch.OmitURIInRefusal(uri) {
+			return errs.Errorf("http %s must use the loopback hosts 127.0.0.1, [::1] or localhost", field.list)
+		}
 		return errs.Errorf("http %s must use the loopback hosts 127.0.0.1, [::1] or localhost: %s", field.list, uri)
 	}
 
@@ -631,8 +646,14 @@ func validateRedirectURI(uri string, isPublic bool, field dcrURIField) error {
 	for _, problem := range problems {
 		switch problem.Rule {
 		case urlmatch.RedirectURIRuleInvalidSyntax:
+			if urlmatch.OmitURIInRefusal(uri) {
+				return errs.Errorf("%s must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)", field.entry)
+			}
 			return errs.Errorf("%s must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): %s", field.entry, uri)
 		case urlmatch.RedirectURIRuleReservedQueryParameter:
+			if urlmatch.OmitURIInRefusal(uri) {
+				return errs.Errorf("%s cannot use reserved query parameter %s (code, state, error, error_description and iss are reserved for authorization responses)", field.entry, problem.Parameter)
+			}
 			return errs.Errorf("%s cannot use reserved query parameter %s (code, state, error, error_description and iss are reserved for authorization responses): %s", field.entry, problem.Parameter, uri)
 		}
 	}
@@ -650,6 +671,9 @@ func validateRedirectURI(uri string, isPublic bool, field dcrURIField) error {
 		}
 
 		// Reject HTTPS for public clients registered via DCR
+		if urlmatch.OmitURIInRefusal(uri) {
+			return errs.Errorf("public clients registered via DCR cannot use https %s (security restriction)", field.list)
+		}
 		return errs.Errorf("public clients registered via DCR cannot use https %s (security restriction): %s", field.list, uri)
 	}
 
@@ -660,6 +684,9 @@ func validateRedirectURI(uri string, isPublic bool, field dcrURIField) error {
 
 	// Custom schemes are for public clients only, which is what this branch not accepting
 	// them means. The message used to offer "custom scheme" here, which was never true.
+	if urlmatch.OmitURIInRefusal(uri) {
+		return errs.Errorf("confidential clients must use an https %s, or http on a loopback host", field.entry)
+	}
 	return errs.Errorf("confidential clients must use an https %s, or http on a loopback host: %s", field.entry, uri)
 }
 

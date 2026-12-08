@@ -996,10 +996,11 @@ export const translations: readonly Translation[] = [
 ];
 
 // The page is in the row's language, read in the row's direction, and fits the viewport: the page
-// does not scroll sideways, and no visible button, tab, table header, page title, open dialog or
-// alert overflows, except one inside a table that scrolls sideways by design, or one wholly beyond
-// the edge a line starts from, where the console's closed drawer waits: the left edge of a page read
-// left to right, the right edge of one read right to left. No untranslated message key shows.
+// does not scroll sideways, and no visible button, tab, table header, page title, open dialog,
+// alert or option card overflows, except one inside a table that scrolls sideways by design, or
+// one wholly beyond the edge a line starts from, where the console's closed drawer waits: the left
+// edge of a page read left to right, the right edge of one read right to left. No untranslated
+// message key shows.
 export async function fitsIn(page: Page, translation: Translation) {
   await expect(page.locator("html")).toHaveAttribute("lang", translation.tag);
   await expect(page.locator("html")).toHaveAttribute("dir", translation.dir);
@@ -1011,7 +1012,7 @@ export async function fitsIn(page: Page, translation: Translation) {
     const rightToLeft = getComputedStyle(document.documentElement).direction === "rtl";
     const problems: string[] = [];
     if (document.documentElement.scrollWidth > width) problems.push("page scrolls horizontally");
-    for (const element of document.querySelectorAll<HTMLElement>("button, .tab-item, th, .page-title, dialog[open], [role=alert]")) {
+    for (const element of document.querySelectorAll<HTMLElement>("button, .tab-item, th, .page-title, dialog[open], [role=alert], .option-card")) {
       if (!element.checkVisibility() || element.closest(".table-scroll") || element.classList.contains("sr-only")) continue;
       const box = element.getBoundingClientRect();
       if ((rightToLeft ? box.left >= width : box.right <= 0) || box.width <= 1) continue;

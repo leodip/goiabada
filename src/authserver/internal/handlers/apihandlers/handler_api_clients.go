@@ -14,6 +14,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
+	"github.com/leodip/goiabada/authserver/internal/errcode"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
@@ -1511,13 +1512,29 @@ func HandleClientWebOriginsPut(
 			}
 			origin, ok := urlmatch.CanonicalOrigin(val)
 			if !ok {
-				writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientWebOriginInvalid, map[string]any{"origin": val}))
+				if urlmatch.OmitURIInRefusal(val) {
+					writeValidationError(w, r, &codedRefusal{
+						code:    i18n.ErrCodeClientWebOriginInvalid,
+						message: i18n.NewLocalizedError(errcode.ClientWebOriginInvalidNoURI, nil),
+					})
+				} else {
+					writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientWebOriginInvalid, map[string]any{"origin": val}))
+				}
 				return
 			}
 			// The column's width, record.WebOriginMaxBytes; its comment says why the bound is
-			// here rather than in CanonicalOrigin.
+			// here rather than in CanonicalOrigin. Omit the origin whenever the submitted
+			// (trimmed) text contains "@", because CanonicalOrigin has already dropped anything
+			// after the host (#1034 decision 5).
 			if len(origin) > record.WebOriginMaxBytes {
-				writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientWebOriginTooLong, map[string]any{"length": len(origin), "max": record.WebOriginMaxBytes, "origin": origin}))
+				if urlmatch.OmitURIInRefusal(val) {
+					writeValidationError(w, r, &codedRefusal{
+						code:    i18n.ErrCodeClientWebOriginTooLong,
+						message: i18n.NewLocalizedError(errcode.ClientWebOriginTooLongNoURI, map[string]any{"length": len(origin), "max": record.WebOriginMaxBytes}),
+					})
+				} else {
+					writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientWebOriginTooLong, map[string]any{"length": len(origin), "max": record.WebOriginMaxBytes, "origin": origin}))
+				}
 				return
 			}
 			if _, exists := seen[origin]; exists {
@@ -1533,9 +1550,17 @@ func HandleClientWebOriginsPut(
 		// row and is refused rather than read as an outdated list (#428).
 		expected := make([]string, 0, len(req.ExpectedWebOrigins))
 		for _, raw := range req.ExpectedWebOrigins {
-			origin, ok := urlmatch.CanonicalOrigin(strings.TrimSpace(raw))
+			val := strings.TrimSpace(raw)
+			origin, ok := urlmatch.CanonicalOrigin(val)
 			if !ok {
-				writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientWebOriginsExpectedInvalid, map[string]any{"origin": raw}))
+				if urlmatch.OmitURIInRefusal(val) {
+					writeValidationError(w, r, &codedRefusal{
+						code:    i18n.ErrCodeClientWebOriginsExpectedInvalid,
+						message: i18n.NewLocalizedError(errcode.ClientWebOriginsExpectedInvalidNoURI, nil),
+					})
+				} else {
+					writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientWebOriginsExpectedInvalid, map[string]any{"origin": raw}))
+				}
 				return
 			}
 			expected = append(expected, origin)
