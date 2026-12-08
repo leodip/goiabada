@@ -209,7 +209,9 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   `panel-footer`; `button`, with `-primary` for a form's one main action, `-danger`, `-quiet`,
   `-sm`, `-icon` and `-block`; `field`, holding `field-label`, a `control`, `field-hint` and
   `field-error`; `input-row` for a control and the button acting on it; `choice`, `switch`,
-  `option-card`, in an `option-grid` where cards reflow to their column's width, `check-list` of
+  `option-card` (whose content column is clamped to the card and whose `.choice-label` breaks
+  inside a word as a last resort when a name is wider than the card), in an `option-grid` where
+  cards reflow to their container's width at a 12rem column minimum, `check-list` of
   `check-row`; `detail-list`, a `dl` of a record's facts; `notice`
   with `-danger`, `-positive`, `-caution` or `-note`; `tag`; `table-scroll` around a `data-table`;
   `tab-bar` and `tab-item`, one underlined row while the tabs fit and rows of pills where they do
