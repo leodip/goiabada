@@ -17,9 +17,10 @@ import { assertShippedLinks } from './shipped-links.mjs';
 // No page or stylesheet may load anything from another site. privacyPage, when
 // given, is the Privacy page's path, and every page must carry the consent prompt
 // and the footer's links to it and to Cookie settings. release, when given, is
-// the parsed DOCS_VERSION / DOCS_LATER_CHANGES value, and every page must carry
-// that exact footer release line and link; when omitted or null, no page may
-// carry one. Last, every page gets its Content-Security-Policy, holding the
+// the parsed DOCS_VERSION / DOCS_LATER_CHANGES value: both llms files state it
+// in their head, and every page must carry that exact footer release line and
+// link; when omitted or null, both llms files omit the sentence and no page may
+// carry a footer release line. Last, every page gets its Content-Security-Policy, holding the
 // hashes of its inline scripts and style elements, and starts with a byte order
 // mark in place of its charset meta, which the policy would push past HTML's
 // first 1024 bytes; so no step may change a page after this one. The check then
@@ -35,8 +36,8 @@ export default function buildChecks({ srcDir, llms, apiReferences, privacyPage, 
 			'astro:build:done': ({ dir, logger }) => {
 				const distDir = fileURLToPath(dir);
 				if (!site) throw new Error("the llms files need the site's URL: set site in astro.config.mjs");
-				const pages = writeLlmsFiles({ distDir, site, title: llms.title, summary: llms.summary });
-				assertLlmsFiles({ distDir, site });
+				const pages = writeLlmsFiles({ distDir, site, title: llms.title, summary: llms.summary, release });
+				assertLlmsFiles({ distDir, site, release });
 				logger.info(`llms.txt and llms-full.txt hold all ${pages} pages`);
 
 				const links = assertShippedLinks({ distDir, srcDir });

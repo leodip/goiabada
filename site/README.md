@@ -22,10 +22,12 @@ npm run preview   # serves dist/ as built
 npm test          # the tests of the site's own checks
 ```
 
-To show a release version in the footer, set `DOCS_VERSION` (without a leading `v`, for example
-`DOCS_VERSION=1.13.0 npm run build`). Set `DOCS_LATER_CHANGES=true` as well when the build is past
-that release's commit, so the footer reads "Goiabada 1.13.0 and later changes". Leaving
-`DOCS_VERSION` unset or empty omits the footer line.
+To show a release version in the footer and in `/llms.txt` and `/llms-full.txt`, set `DOCS_VERSION`
+(without a leading `v`, for example `DOCS_VERSION=1.13.0 npm run build`). Set
+`DOCS_LATER_CHANGES=true` as well when the build is past that release's commit, so the footer reads
+"Goiabada 1.13.0 and later changes" and the llms files read "These docs describe Goiabada 1.13.0
+and later changes.". Leaving `DOCS_VERSION` unset or empty omits the footer line and the llms
+sentence.
 
 ## The API reference
 
@@ -57,13 +59,21 @@ and errors are handwritten pages beside the generated ones, in `src/content/docs
   a page the build published, and a fragment on it must name a heading on that page. When you move
   a page or reword a heading, update those links in the same change. This check is ours, in
   `checks/shipped-links.mjs`, run from `checks/build-checks.mjs` once the pages are written.
-- **The llms files disagree with the pages:** the build writes `/llms.txt`, the
-  [llmstxt.org](https://llmstxt.org) index of every page with its title, URL and description,
+- **The llms files disagree with the pages or the release version:** the build writes `/llms.txt`,
+  the [llmstxt.org](https://llmstxt.org) index of every page with its title, URL and description,
   and `/llms-full.txt`, every page's content as Markdown headed by its title and URL, from the
-  pages it has just written, the 404 page left out. It then reads them back and fails when a page
-  is missing from either file, an entry names no page, or an entry lacks text its page renders.
-  This step is ours, in `checks/llms.mjs`. The project title and summary that head `llms.txt`
-  are in `astro.config.mjs`, and its sections follow the sidebar.
+  pages it has just written, leaving out the 404 page, Starlight's footer, and the footer's
+  version/Privacy row. When `DOCS_VERSION` is set, both files state the release once ("These docs
+  describe Goiabada `<version>`." or "These docs describe Goiabada `<version>` and later
+  changes."): after the title and summary in `llms.txt`, and as the first line before the first
+  page's entry in `llms-full.txt`; both omit it when `DOCS_VERSION` is unset or empty. It then
+  reads them back and fails when either file's head disagrees with the release version (missing,
+  reworded, misplaced or duplicated in `llms.txt`, anything other than the exact sentence before
+  the first entry in `llms-full.txt`, or present—or any text before the first entry in
+  `llms-full.txt`—when no version was given), when a page is missing from either file, an entry
+  names no page, or an entry lacks text its page renders. This step is ours, in `checks/llms.mjs`.
+  The project title and summary that head `llms.txt` are in `astro.config.mjs`, and its sections
+  follow the sidebar.
 - **A page or stylesheet loads anything from another site:** a script, a stylesheet, a preload,
   modulepreload, prefetch, preconnect or dns-prefetch link, an icon or manifest, an image or
   `srcset` candidate, a frame, media or an embedded object, or a CSS `url()` or `@import` in a
