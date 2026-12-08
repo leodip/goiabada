@@ -124,16 +124,21 @@ both on SQL Server:
   attempts (190 of 200 sign-ins failed at 20 users × 10 rounds) because the sign-in inserts its new
   `user_sessions` and `user_session_clients` rows and then reads the user's sessions and any
   removed session's apps; on a small table SQL Server scanned past other users' uncommitted rows
-  and formed deadlock cycles, and a bind of a second app to an existing session met the same wait.
-  The answer is an index access path, not a lock order: on SQL Server, `GetUserSessionsByUserID`,
-  `GetUserSessionClientsByUserSessionID` and `GetCommittedUserSessionClients` carry
-  `WITH (FORCESEEK)` so they seek their indexes (`idx_user_sessions_user_id` and
+  and formed deadlock cycles, and a bind of a second app to an existing session and the batch read
+  of several sessions' apps met the same wait. The answer is an index access path, not a lock
+  order: on SQL Server, every read of a user's sessions or of sessions' apps
+  (`GetUserSessionsByUserID`, `GetUserSessionClientsByUserSessionID`,
+  `GetCommittedUserSessionClients` and `GetUserSessionClientsByUserSessionIDs`, plus
+  `GetUserSessionsClientByIDs`, which shares the `IN`-list prefix and seeks the primary key)
+  carries `WITH (FORCESEEK)` so it seeks its index (`idx_user_sessions_user_id` or
   `idx_user_session_clients_user_session_id_client_id`) instead of scanning past other users'
   uncommitted rows, while transaction isolation and the explicit row locks above still govern what
-  they see. The other three engines stay unchanged. `session_concurrent_reads_test.go`'s
+  it sees. The other three engines stay unchanged. `session_concurrent_reads_test.go`'s
   `TestSessionReads_DoNotWaitOnAnotherUsersUncommittedSignIn` holds one user's sign-in after its
   inserts on SQL Server and shows another user's same-device sign-in and a bind to another user's
-  session each finish before a short deadline in one transaction attempt.
+  session each finish before a short deadline in one transaction attempt, and
+  `GetUserSessionClientsByUserSessionIDs` returns the apps of distinct committed sessions before
+  the deadline.
 
 SQLite's pool has one connection and cannot deadlock this way.
 

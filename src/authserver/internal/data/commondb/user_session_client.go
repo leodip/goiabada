@@ -92,12 +92,16 @@ var selectCommittedClientByID = statement{
 	mssql:    "SELECT " + clientColumns.mssql + " FROM clients WHERE id = @p1",
 }
 
-// selectUserSessionClientsWhere is completed by an IN list of ids or of user session ids.
+// selectUserSessionClientsWhere is completed by an IN list of ids or of user session ids. On SQL
+// Server it forces an index seek (idx_user_session_clients_user_session_id_client_id for session
+// ids, and the primary key for association ids) so under locking READ COMMITTED reading several
+// sessions' apps does not scan past another user's uncommitted sign-in (#1071); the hint is an
+// access path only and adds no lock.
 var selectUserSessionClientsWhere = statement{
 	sqlite:   "SELECT " + userSessionClientColumns.sqlite + " FROM user_session_clients WHERE ",
 	mysql:    "SELECT " + userSessionClientColumns.mysql + " FROM user_session_clients WHERE ",
 	postgres: "SELECT " + userSessionClientColumns.postgres + " FROM user_session_clients WHERE ",
-	mssql:    "SELECT " + userSessionClientColumns.mssql + " FROM user_session_clients WHERE ",
+	mssql:    "SELECT " + userSessionClientColumns.mssql + " FROM user_session_clients WITH (FORCESEEK) WHERE ",
 }
 
 var deleteUserSessionClient = statement{

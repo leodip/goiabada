@@ -21,11 +21,13 @@ import (
 // the user's sessions and, for each still-valid removed session, that session's apps. Without an
 // index seek hint, SQL Server can scan those tables and wait on another user's uncommitted sign-in,
 // forming deadlock cycles that exhaust transaction retries (#1071). A bind of a second app to an
-// existing session hits the same wait when it reads that session's apps.
+// existing session and the batch read of several sessions' apps hit the same wait when they read
+// user_session_clients.
 //
 // Each read carries WITH (FORCESEEK) on SQL Server so it seeks its index and never waits on another
 // user's uncommitted rows. This test holds one user's sign-in open right after both inserts and
-// proves unrelated users' operations finish before a short deadline in a single transaction attempt.
+// proves unrelated users' operations and the batch read of several sessions' apps finish before a
+// short deadline.
 
 // holdAfterSignInInsertsDatabase counts a sign-in's transaction attempts and holds the transaction
 // open after its new session's app association has been inserted (so both the user_sessions row and
@@ -79,6 +81,8 @@ func (d *txAttemptCounter) RunInTransaction(ctx context.Context, fn func(tx *sql
 //     one transaction attempt and reports the earlier session removed;
 //   - a second app binding to a third user's session (which reads that session's apps) completes
 //     before a short deadline in one transaction attempt;
+//   - reading several committed sessions' apps at once (GetUserSessionClientsByUserSessionIDs, which
+//     opens no transaction of its own) returns their expected associations before a short deadline;
 //   - once released, the held sign-in commits in one transaction attempt.
 //
 // Runs on SQL Server only: PostgreSQL never waits on uncommitted rows here, MySQL's FOR SHARE read
@@ -175,6 +179,20 @@ func TestSessionReads_DoNotWaitOnAnotherUsersUncommittedSignIn(t *testing.T) {
 	require.NotNil(t, bumpedC)
 	require.Equal(t, int64(1), bindDB.attempts.Load(), "the bind must finish in one transaction attempt")
 	require.Len(t, bumpedC.Clients, 2)
+
+	// Still while user A holds its uncommitted rows, read the apps of at least two distinct
+	// committed sessions directly (GetUserSessionClientsByUserSessionIDs opens no transaction).
+	batchCtx, cancelBatch := context.WithTimeout(ctx, stepDeadline)
+	defer cancelBatch()
+	gotClients, err := other.GetUserSessionClientsByUserSessionIDs(batchCtx, nil, []int64{newB.ID, sessionC.ID})
+	require.NoError(t, err, "reading several sessions' apps must not wait on the held sign-in")
+	bySession := make(map[int64][]int64, 2)
+	for _, sc := range gotClients {
+		bySession[sc.UserSessionID] = append(bySession[sc.UserSessionID], sc.ClientID)
+	}
+	require.Len(t, bySession, 2)
+	require.ElementsMatch(t, []int64{client1.ID}, bySession[newB.ID])
+	require.ElementsMatch(t, []int64{client1.ID, client2.ID}, bySession[sessionC.ID])
 
 	// Release user A's held sign-in and verify it commits in one attempt.
 	releaseHeld()
