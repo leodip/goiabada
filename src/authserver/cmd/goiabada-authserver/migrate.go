@@ -255,10 +255,11 @@ type emailCaseReader interface {
 // and this command is the only path to a migrator that does not come through datafactory.NewDatabase,
 // where the startup half of the same check lives.
 //
-// It takes the floor as a parameter rather than reading migrator.RollbackFloor so that a test can place a
-// database above the floor and step it down. On a release where the floor is the head, which is
-// this one, no downward step is reachable through the constant at all, and the direction the
-// command exists for would go untested.
+// It takes the floor as a parameter rather than reading migrator.RollbackFloor so that tests
+// over synthetic migration sets can target versions below the real floor: the stop tests in
+// migrate_stop_test.go run made-up files numbered 1 to 3 and pass 0, because
+// migrator.RollbackFloor would refuse target 3. Production (runMigrateCommand) and the tests
+// over the real migration set pass migrator.RollbackFloor.
 func runMigrate(ctx context.Context, args []string, database emailCaseReader, m *migrator.Migrator, floor int, out io.Writer) int {
 	if len(args) == 0 {
 		outf(out, "%s\n", migrateUsage)

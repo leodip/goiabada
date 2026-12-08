@@ -844,14 +844,14 @@ func checkCoverage(files []migrationFile) []migrationFinding {
 	return out
 }
 
-// noopDownRe is the declaration a statement-free down migration carries. All twelve in the tree
-// spell it exactly, and it names its own number so the line cannot be copied unchanged from a
-// neighbour.
+// noopDownRe is the declaration a statement-free down migration carries. Every statement-free
+// down in the tree spells it this way, and it names its own number so the line cannot be copied
+// unchanged from a neighbour.
 var noopDownRe = regexp.MustCompile(`(?im)^[ \t]*--[ \t]*migration\s+(\d+)\s+down:\s*intentional no-op\.`)
 
 // checkReversibility refuses a down migration holding no statement that does not say it means
-// it. A .down.sql with nothing in it is either deliberately irreversible, as the three one-way
-// data migrations are, or a file somebody left empty, and only the author can tell you which.
+// it. A .down.sql with nothing in it is either deliberately irreversible, as one-way data
+// migrations are, or a file somebody left empty, and only the author can tell you which.
 func checkReversibility(files []migrationFile) []migrationFinding {
 	var out []migrationFinding
 	for _, f := range files {
