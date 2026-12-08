@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math/rand/v2"
 	"net"
 	"os"
 	"os/exec"
@@ -314,13 +315,58 @@ func runMainSignalledAtOnPort(t *testing.T, path, at string, httpPort int, mode 
 	}
 }
 
-// freePorts is n distinct loopback ports nothing listens on as it returns. All n are held open
-// until every one is chosen and only then released, because the kernel hands a bind to port 0 any
-// free port, the one released a moment ago included: about once in 10,000 pairs on Linux, enough
-// to fail a CI run now and then. For the same reason a listener the test keeps, such as a stub
-// server or a held port, is opened before this is called, never between it and the child's bind.
+const (
+	// Non-ephemeral loopback range for child-process ports: below Linux's default
+	// ip_local_port_range (32768-60999) and IANA/macOS/Windows ephemeral ranges (49152-65535),
+	// and clear of the repository's fixed test ports (19090, 19091, 19190). Concurrent test
+	// packages (such as httptest.NewServer) bind port 0 and receive ports only from the kernel's
+	// ephemeral range, so choosing ports outside it keeps a port closed here from being handed
+	// to another package's test server before the child binds it or while getWhenUp polls /health.
+	freePortRangeLow  = 22000
+	freePortRangeHigh = 31999
+)
+
+var (
+	freePortMu          sync.Mutex
+	freePortNext        int
+	freePortEphemeralLo int
+	freePortEphemeralHi int
+)
+
+// ephemeralPortRange returns Linux's ip_local_port_range when readable, or 32768..65535 otherwise.
+func ephemeralPortRange() (int, int) {
+	data, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range")
+	if err != nil {
+		return 32768, 65535
+	}
+	fields := strings.Fields(string(data))
+	if len(fields) != 2 {
+		return 32768, 65535
+	}
+	lo, errLo := strconv.Atoi(fields[0])
+	hi, errHi := strconv.Atoi(fields[1])
+	if errLo != nil || errHi != nil || lo <= 0 || hi < lo {
+		return 32768, 65535
+	}
+	return lo, hi
+}
+
+// freePorts is n distinct loopback ports nothing listens on as it returns, chosen outside the
+// kernel's ephemeral port range so that concurrent packages' port-0 binds (httptest.NewServer)
+// never reuse a port between its release here and the child's bind. All n are held open until
+// every one is chosen and only then released, and the in-process cursor advances monotonically so
+// no two tests in this binary reuse a port either.
 func freePorts(t *testing.T, n int) []int {
 	t.Helper()
+
+	freePortMu.Lock()
+	defer freePortMu.Unlock()
+
+	span := freePortRangeHigh - freePortRangeLow + 1
+	if freePortNext == 0 {
+		freePortNext = freePortRangeLow + rand.IntN(span)
+		freePortEphemeralLo, freePortEphemeralHi = ephemeralPortRange()
+	}
 
 	listeners := make([]net.Listener, 0, n)
 	defer func() {
@@ -329,7 +375,27 @@ func freePorts(t *testing.T, n int) []int {
 		}
 	}()
 	ports := make([]int, 0, n)
-	for range n {
+
+	for tried := 0; len(ports) < n && tried < span; tried++ {
+		port := freePortNext
+		freePortNext++
+		if freePortNext > freePortRangeHigh {
+			freePortNext = freePortRangeLow
+		}
+		if port >= freePortEphemeralLo && port <= freePortEphemeralHi {
+			continue
+		}
+		l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if err != nil {
+			continue
+		}
+		listeners = append(listeners, l)
+		ports = append(ports, port)
+	}
+
+	// Fallback if the host's ephemeral range covers the whole non-ephemeral range or every port in
+	// it is currently bound.
+	for len(ports) < n {
 		l, err := net.Listen("tcp", "127.0.0.1:0")
 		require.NoError(t, err)
 		listeners = append(listeners, l)
@@ -342,6 +408,29 @@ func freePorts(t *testing.T, n int) []int {
 func freePort(t *testing.T) int {
 	t.Helper()
 	return freePorts(t, 1)[0]
+}
+
+// TestFreePorts_AvoidsTheEphemeralRange holds freePorts outside the kernel's ephemeral port range
+// so concurrent packages' port-0 listeners cannot claim a port it just released.
+func TestFreePorts_AvoidsTheEphemeralRange(t *testing.T) {
+	ephemeralLo, ephemeralHi := ephemeralPortRange()
+	if freePortRangeLow >= ephemeralLo && freePortRangeHigh <= ephemeralHi {
+		t.Skip("host ephemeral port range covers the entire non-ephemeral test range")
+	}
+
+	first := freePorts(t, 3)
+	second := freePorts(t, 3)
+	require.Len(t, first, 3)
+	require.Len(t, second, 3)
+
+	seen := make(map[int]struct{}, 6)
+	for _, port := range append(first, second...) {
+		assert.Truef(t, port < ephemeralLo || port > ephemeralHi,
+			"port %d falls inside the kernel ephemeral range [%d, %d]", port, ephemeralLo, ephemeralHi)
+		_, dup := seen[port]
+		assert.Falsef(t, dup, "port %d was handed out twice", port)
+		seen[port] = struct{}{}
+	}
 }
 
 // schemaVersion reads the version the SQLite file at path records, and whether it is dirty.
