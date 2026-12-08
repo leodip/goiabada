@@ -2204,6 +2204,119 @@ Separates statements a tier no longer runs that another tier still holds from st
   - `6` statements (`3` blocks) in `apihandlers/handler_api_group_attributes.go` lost from all tiers (the three gaps above).
 - **Mocks and test-support packages (apart):** `unit` lost `0` and gained `+13` (`8,515 → 8,528`, `48.8% → 48.8%`); `data` lost `0` and gained `0` (`126`, `0.7%`); `integration` lost `2` (`otptest.go:85–87`, wall-clock TOTP-window timing, still covered by `unit`; `139 → 137`, `0.8% → 0.8%`); `all` lost `0` and gained `+13`.
 
+### CI time
+
+Measured from GitHub Actions job and step timestamps via `gh` (`gh run view <id> -R leodip/goiabada --json jobs` and `gh api repos/leodip/goiabada/actions/runs/<id>`), using the same rules as [CI time baseline (15 runs)](#ci-time-baseline-15-runs). No CI run was started to enlarge the sample.
+
+- **Baseline sample (15 green direct `push` runs of `.github/workflows/check.yml` on `main`, oldest first):** `47241221999`, `47243689858`, `47250470002`, `47268323721`, `47307773742`, `47325350799`, `47434605606`, `47442938691`, `47454083855`, `47459646388`, `47460798318`, `47507023171`, `47512920009`, `47514599738`, `47515109003` (26 jobs each).
+- **Post-audit sample (green direct `push` runs of `.github/workflows/check.yml` on `main` from `#1072`'s merge `7a6aba14d` on, up to 15, oldest first):** **1 run** exists at measurement time — [`47927205779`](https://github.com/leodip/goiabada/actions/runs/47927205779) (`7a6aba14dbdbb47b419da5fe92e49530dd6dc36e`, 2026-12-07, complete and green, all 26 jobs). The sample counts direct `push` runs only (any run started through `workflow_call`, such as by `release.yml`, is excluded; none occurred in this window, and since `d7ac2cb46` `release.yml` checks `main`'s green `Check` run instead of calling `check.yml`). Because fewer than five runs exist, `47927205779`'s values are reported directly rather than as a median.
+- **Ready pull request observation (outside the sample):** [`47923753649`](https://github.com/leodip/goiabada/actions/runs/47923753649) (`#1072`, `70736eb95`, 2026-12-07, `pull_request`, complete and green, 25 jobs — no `Build validation`), reported apart as the one observation of what ends a ready pull request run on the final suite.
+
+#### Overall duration (from first job start)
+
+Every elapsed measure starts at the first job's `startedAt` (`Versions`). The 21 test-suite jobs are the 26 `main` jobs minus the five check-only jobs (`Versions`, `Lint`, `Vulnerabilities`, `E2E types`, and `Build validation`).
+
+| Measure | Baseline (15 `push` runs: median, range) | Post-audit `push` (`47927205779`, 1 run) | Delta vs baseline median | `#1072` ready PR (`47923753649`, outside sample) |
+|---|---:|---:|---:|---:|
+| End of last job (all 26 on `main`; 25 on PR) | 7.8 min (6.9–12.2) / 470 s (412–731 s) | 6.5 min (387 s) | -1.4 min (-83 s, -17.7%) | 5.5 min (330 s) |
+| End of last job other than `Build validation` (25 jobs) | 7.8 min (6.8–12.2) / 470 s (407–731 s) | 6.5 min (387 s) | -1.4 min (-83 s, -17.7%) | 5.5 min (330 s) |
+| End of last of the 21 test-suite jobs | 7.8 min (6.8–12.2) / 470 s (407–731 s) | 6.5 min (387 s) | -1.4 min (-83 s, -17.7%) | 5.5 min (330 s) |
+| Sum of all jobs' time | 97.8 min (90.2–124.2) / 5,871 s (5,412–7,451 s) | 73.0 min (4,378 s) | -24.9 min (-1,493 s, -25.4%) | 71.2 min (4,269 s) |
+
+- **Where the three finish times are equal:**
+  - **Baseline (15 runs):** "other than `Build validation`" and "last of the 21 test-suite jobs" are **equal in all 15 runs** (none of the other four check-only jobs ever finished last). "Last job (all 26)" also equals both in **14 of 15 runs** (including `47514599738`, where `Build validation` tied `Integration (1/2) / mssql` at `412 s`), differing only in `47515109003`, where `Build validation` finished at `429 s` (`7.2 min`) and the last non-build / test-suite job (`Unit / race (internal)`) finished 22 s earlier at `407 s` (`6.8 min`).
+  - **Post-audit `push` (`47927205779`):** all three are **equal at `6.5 min` (`387 s`)**, because `Unit / authserver` (a test-suite job) finished last, 10 s after `Build validation` (`6.3 min` / `377 s`).
+  - **Ready PR (`47923753649`, outside sample):** all three are **equal at `5.5 min` (`330 s`)**, because a ready pull request has no `Build validation` job and `Unit / race (internal)` (a test-suite job) finished last.
+
+#### All 26 jobs: whole-job duration and test-step duration
+
+Sorted by baseline whole-job median descending (matching the baseline table). Test-step time is the job's test step (`Site check tests` + `Docs server answers` + `Docs in a browser` for `Docs`; `N/A` for the five check-only jobs). Across the eight integration jobs alone, summed job time dropped from **42.0 min** (`2,521 s`, baseline median) to **23.6 min** (`1,415 s`, `-18.4 min` / `-43.9%`) in `47927205779`.
+
+| Job | Baseline whole median (range) | `47927205779` whole | Baseline test step median (range) | `47927205779` test step | `47927205779` start lag | `47927205779` end |
+|---|---:|---:|---:|---:|---:|---:|
+| Integration (2/2) / mssql | 6.5 min (5.0–11.9) | 3.9 min (234 s) | 4.5 min (3.3–4.8) | 2.0 min (122 s) | 14 s | 4.1 min (248 s) |
+| Build validation | 6.5 min (4.8–7.0) | 5.5 min (333 s) | N/A | N/A | 44 s | 6.3 min (377 s) |
+| Unit / race (internal) | 6.5 min (4.2–6.8) | 4.0 min (242 s) | 5.6 min (3.5–6.2) | 3.1 min (186 s) | 56 s | 5.0 min (298 s) |
+| Data / mssql | 6.2 min (5.0–11.1) | 5.2 min (309 s) | 4.3 min (3.5–5.1) | 3.6 min (214 s) | 18 s | 5.5 min (327 s) |
+| Integration (1/2) / mssql | 5.9 min (5.2–6.9) | 4.0 min (237 s) | 4.0 min (3.5–5.0) | 2.2 min (132 s) | 13 s | 4.2 min (250 s) |
+| Integration (1/2) / mysql | 5.7 min (4.5–9.4) | 2.9 min (172 s) | 4.2 min (3.3–4.7) | 1.6 min (95 s) | 13 s | 3.1 min (185 s) |
+| Unit / authserver | 5.5 min (2.9–8.6) | 4.1 min (246 s) | 4.1 min (1.9–5.8) | 3.2 min (190 s) | 141 s | 6.5 min (387 s) |
+| Integration (2/2) / mysql | 5.4 min (4.6–6.3) | 2.6 min (154 s) | 3.9 min (3.3–4.7) | 1.3 min (78 s) | 13 s | 2.8 min (167 s) |
+| Integration (1/2) / postgres | 4.9 min (3.9–5.3) | 2.8 min (167 s) | 3.7 min (2.9–4.1) | 1.6 min (94 s) | 17 s | 3.1 min (184 s) |
+| Data / mysql | 4.7 min (3.7–5.5) | 4.4 min (266 s) | 3.2 min (2.5–4.2) | 2.9 min (172 s) | 30 s | 4.9 min (296 s) |
+| Integration (1/2) / sqlite | 4.7 min (3.6–5.3) | 2.5 min (149 s) | 3.8 min (2.8–4.2) | 1.6 min (95 s) | 13 s | 2.7 min (162 s) |
+| Integration (2/2) / postgres | 4.7 min (3.8–5.3) | 2.7 min (160 s) | 3.4 min (2.7–4.0) | 1.6 min (93 s) | 13 s | 2.9 min (173 s) |
+| Integration (2/2) / sqlite | 4.5 min (3.8–8.6) | 2.4 min (142 s) | 3.6 min (2.8–4.5) | 1.5 min (89 s) | 13 s | 2.6 min (155 s) |
+| Unit / core | 4.1 min (2.4–6.2) | 4.1 min (247 s) | 3.3 min (1.6–4.3) | 3.6 min (215 s) | 72 s | 5.3 min (319 s) |
+| Lint | 3.7 min (2.6–4.8) | 3.2 min (193 s) | N/A | N/A | 13 s | 3.4 min (206 s) |
+| Unit / adminconsole | 3.3 min (1.6–4.3) | 3.0 min (178 s) | 2.7 min (0.7–3.8) | 1.8 min (110 s) | 14 s | 3.2 min (192 s) |
+| Data / postgres | 3.1 min (2.3–3.6) | 2.8 min (168 s) | 2.0 min (1.4–2.5) | 1.8 min (106 s) | 13 s | 3.0 min (181 s) |
+| Unit / race (adminconsole) | 3.0 min (2.4–5.3) | 2.8 min (168 s) | 2.2 min (1.7–2.9) | 1.8 min (110 s) | 14 s | 3.0 min (182 s) |
+| Unit / race (core) | 3.0 min (2.7–3.5) | 3.0 min (179 s) | 2.4 min (1.8–2.9) | 2.1 min (129 s) | 13 s | 3.2 min (192 s) |
+| Docs | 2.4 min (2.0–2.6) | 2.6 min (158 s) | 0.8 min (0.7–0.9) | 0.7 min (43 s) | 13 s | 2.9 min (171 s) |
+| Data / sqlite | 2.2 min (1.8–3.2) | 2.1 min (125 s) | 1.2 min (0.9–1.8) | 1.1 min (63 s) | 14 s | 2.3 min (139 s) |
+| Unit / setup | 0.8 min (0.6–1.2) | 0.9 min (57 s) | 0.6 min (0.5–0.8) | 0.8 min (46 s) | 13 s | 1.2 min (70 s) |
+| Test app | 0.8 min (0.7–1.1) | 0.7 min (41 s) | 0.5 min (0.5–0.6) | 0.5 min (28 s) | 13 s | 0.9 min (54 s) |
+| Vulnerabilities | 0.6 min (0.4–4.5) | 0.5 min (29 s) | N/A | N/A | 13 s | 0.7 min (42 s) |
+| E2E types | 0.2 min (0.2–0.3) | 0.2 min (14 s) | N/A | N/A | 13 s | 0.5 min (27 s) |
+| Versions | 0.2 min (0.1–0.3) | 0.2 min (10 s) | N/A | N/A | 0 s | 0.2 min (10 s) |
+
+Per-step breakdown of `Docs` (baseline 15-run median/range → `47927205779`): `Site check tests` `27 s (24–31 s) → 24 s`, `Build the site and the docs image` `53 s (40–67 s) → 65 s`, `Docs server answers` `4 s (3–5 s) → 5 s`, `Docs in a browser` `18 s (14–19 s) → 14 s`.
+
+#### Jobs that finished last and runner start lag
+
+After `Versions` finishes (`10–13 s`), `.github/workflows/check.yml` schedules all remaining jobs at once (`25` on `main`, `24` on a ready pull request) against GitHub Free's 20-concurrent-job cap, so `5` jobs on `main` (and `4` on a ready pull request) queue until shorter jobs (`E2E types`, `Vulnerabilities`, `Test app`, `Unit / setup`, `Data / sqlite`) free runner slots.
+
+- **Baseline (15 `push` runs):** 8 distinct jobs finished last (16 credits with one tie in `47514599738`): `Data / mssql` (`3`, median dur `6.2 min`, median lag `20 s`), `Integration (2/2) / mssql` (`3`, `6.5 min`, `20 s`), `Build validation` (`2`, `6.5 min`, `16 s`), `Integration (1/2) / mssql` (`2`, `5.9 min`, `17 s`), `Integration (2/2) / mysql` (`2`, `5.4 min`, `46 s`), `Unit / race (internal)` (`2`, `6.5 min`, `16 s`), `Integration (1/2) / postgres` (`1`, `4.9 min`, `30 s`), and `Unit / authserver` (`1`, `5.5 min`, `16 s`).
+- **Post-audit `push` (`47927205779`, 26 jobs):** **`Unit / authserver`** finished last at **`6.5 min` (`387 s`)** — a `4.1 min` (`246 s`) job whose start lag was **`141 s`** behind the 20-runner cap — finishing `10 s` after `Build validation` (`6.3 min` / `377 s`, dur `5.5 min` / `333 s`, lag `44 s`). Next were `Data / mssql` (`5.5 min` / `327 s`, dur `5.2 min` / `309 s`, lag `18 s`), `Unit / core` (`5.3 min` / `319 s`, dur `4.1 min` / `247 s`, lag `72 s`), `Unit / race (internal)` (`5.0 min` / `298 s`, dur `4.0 min` / `242 s`, lag `56 s`), and `Data / mysql` (`4.9 min` / `296 s`, dur `4.4 min` / `266 s`, lag `30 s`). Those five queued jobs (`Unit / authserver` `141 s`, `Unit / core` `72 s`, `Unit / race (internal)` `56 s`, `Build validation` `44 s`, `Data / mysql` `30 s`) were the only ones delayed past the initial wave (`13–18 s`).
+- **Ready pull request (`47923753649`, `#1072`, outside sample, 25 jobs):** **`Unit / race (internal)`** finished last at **`5.5 min` (`330 s`)** (dur `5.3 min` / `316 s`, lag `14 s`), **`7 s`** after `Data / mssql` (`5.4 min` / `323 s`, dur `5.2 min` / `309 s`, lag `14 s`), followed by `Data / mysql` (`4.7 min` / `282 s`, dur `4.5 min` / `268 s`, lag `14 s`), `Unit / authserver` (`4.5 min` / `268 s`, dur `4.2 min` / `254 s`, lag `14 s`), and `Unit / race (core)` (`4.4 min` / `265 s`, dur `3.3 min` / `199 s`, lag `66 s`). The four jobs that waited for runner slots (`Integration (1/2) / sqlite` lag `70 s`, `Unit / race (core)` `66 s`, `Unit / race (adminconsole)` `43 s`, `Integration (2/2) / sqlite` `30 s`) all finished by `4.4 min` (`265 s`).
+
+#### Workflow ideas considered and not done (Decision 4)
+
+On the completed runs after the integration and e2e slices landed, three different jobs decided the end of a run: on `main` in `47927205779` (`7a6aba14d`, after `#1072`, `6.5 min` / `387 s`), `Unit / authserver` (`4.1 min` / `246 s` duration) finished last after waiting `141 s` for a runner slot, `10 s` after `Build validation` (`6.3 min` / `377 s`, `5.5 min` / `333 s` duration, `44 s` lag); on `main` in `47796027832` (`adb1e45f3`, after `#1056`, `6.9 min` / `414 s`), `Build validation` (`6.6 min` / `398 s` duration, `16 s` lag) finished last, `68 s` after the last test-suite job `Unit / adminconsole` (`5.8 min` / `346 s`, `3.2 min` / `191 s` duration, `155 s` lag); and on `#1072`'s ready pull request run `47923753649` (`70736eb95`, `5.5 min` / `330 s`, no `Build validation`), `Unit / race (internal)` (`5.3 min` / `316 s` duration, `14 s` lag) finished last, `7 s` after `Data / mssql` (`5.4 min` / `323 s`, `5.2 min` / `309 s` duration, `14 s` lag). Against those completed timings, all four CI workflow ideas left by `#1055` and `#1056` were considered and not done, with no workflow changes and no follow-up issue filed: (1) **splitting `Data / mssql`** — `Data / mssql` finished behind the last job in all three runs (`5.5 min` / `327 s` end, `5.2 min` / `309 s` dur, `3.6 min` / `214 s` test step in `47927205779`; `4.2 min` / `251 s` end, `3.9 min` / `235 s` dur, `2.3 min` / `137 s` step in `47796027832`; `5.4 min` / `323 s` end, `5.2 min` / `309 s` dur, `3.5 min` / `213 s` step in PR `47923753649`), and splitting it would add a 27th job on `main` (26th on a PR) behind the 20-runner cap where runner queuing already ended `47927205779`; (2) **a third SQL Server integration part or weighted halves** — the two halves are already close to level and finish more than a minute before the run ends (`47927205779`: `1/2` `4.0 min` / `237 s` whole, `2.2 min` / `132 s` step, ends `4.2 min` / `250 s` vs `2/2` `3.9 min` / `234 s` whole, `2.0 min` / `122 s` step, ends `4.1 min` / `248 s`; `47796027832`: `1/2` `242 s` whole / `132 s` step vs `2/2` `251 s` whole / `128 s` step; PR `47923753649`: `1/2` `233 s` whole / `127 s` step, ends `247 s` vs `2/2` `213 s` whole / `98 s` step, ends `227 s`), and a third part would add another queued runner slot without shortening any of the three runs; (3) **trimming the seconds a SQL Server integration job spends before its test command** — `101 s` (`1/2`) and `106 s` (`2/2`) from job start to the test step in `47927205779` (`105 s` / `117 s` in `47796027832`, `101 s` / `109 s` in PR `47923753649`, baseline 15-run medians `106 s` and `109 s`, range `95–116 s`, including `~29 s` container init, `18–22 s` test-container prep, `37 s` TLS restart, and `6–8 s` build; `#1056`'s `~95 s` note read baseline `47515109003` job `2/2`), which cannot move any run's end while both SQL Server integration halves already finish `83–146 s` early (`137 s` early in `47927205779`, `146 s` early in `47796027832`, `83 s` early in PR `47923753649`); and (4) **running the whole integration tier in parallel** — after `#1056`, every one of the eight integration jobs finishes in `2.4–4.0 min` (`142–237 s` whole, `78–132 s` test step) and ends by `4.2 min` (`250 s`) in `47927205779` (`4.1 min` / `247 s` in PR `47923753649`), well ahead of the run's end, while local SQLite integration already runs in `77.2 s` (down from `265 s`).
+
+### Placido's e2e gate (lane to lane)
+
+Compared lane to lane from placido's gate logs under `~/placido/runs/goiabada/*/*/last-gates/` (`events.jsonl` `gate.end` seconds for total `.placido/e2e.sh` wall time, and `last-gates/1/gates/e2e.log` for Playwright's browser suite time). All runs ran on local Docker lane 2 with `0` failures and `0` reruns.
+
+| Gate run(s) | Environment | Tests passed | Total gate time (`.placido/e2e.sh`) | Browser suite time (`e2e.log`) | Environment build + setup |
+|---|---|---:|---:|---:|---:|
+| Pre-`#1057` lane baseline (6 runs, median and range) | Local Docker lane 2 | 1,369 | **1,715 s** (1,715.4 s / **28.6 min**; range 1,706.1–1,735.2 s) | 1,627.5 s (27.1 min; range 1,616–1,654 s) | 84.2 s (range 81.2–101.7 s) |
+| `#1057` last gate (`70736eb95`, 2026-12-07) | Local Docker lane 2 | 777 | **580.3 s** (**9.7 min**) | 496 s (8.3 min; Playwright `8.2m`) | 84.3 s |
+| Delta (lane to lane, `#1057` vs pre-`#1057` median) | Local Docker lane 2 | -592 (-43.2%) | **-1,135.1 s (-66.2%)** | -1,131.5 s (-69.5%) | +0.1 s |
+| *Issue's VPS baseline (`#995`, 2026-12-03, named apart)* | *Shared VPS* | *1,369* | *N/A (no lane build)* | ***31.5 min*** *(1,890 s; 97 min worker time)* | *—* |
+
+- **Six pre-`#1057` lane runs (2026-12-05 to 2026-12-07):** `#1052` `1,728.7 s` (`1,627 s` suite), `#1061` `1,707.6 s` (`1,616 s`), `#1053` `1,719.3 s` (`1,635 s`), `#1054` `1,735.2 s` (`1,654 s`), `#1055` `1,711.5 s` (`1,628 s`), and `#1056` `1,706.1 s` (`1,622 s`).
+- **Final-suite gate runs under `~/placido/runs/goiabada/*/*/last-gates/`:** `#1057`'s last gate (`580.3 s` / `9.7 min`, `496 s` suite) is the only whole gate run of the final suite so far; no later whole gate run exists yet. (`#1057`'s earlier slice-19 standalone run recorded `567.98 s` / `9.5 min` with a `74 s` warm build and `487 s` / `8.1 min` suite; `580.3 s` is the `last-gates` log value.)
+- **VPS baseline (`31.5 min`, the issue's own number):** kept apart so VPS and local-lane runs are not mixed; `#1057`'s `9.7 min` (`580.3 s`) whole lane gate is `-21.8 min` (`-69.3%`) under the VPS's `31.5 min` (`1,890 s`).
+- **Rate-limits suite (`e2e/playwright/rate-limits/`):** stays out of every run's default gate (Decision 5); baseline runtime was `Unavailable`, measured on lane 2 in `#1057` at `2.7 min` (`165 s`) suite time (`3.5–3.6 min` with a warm build, `~4.2 min` cold; `5/5` passed).
+
+### Test counts per suite
+
+Counted on this branch (`7a6aba14d`, unchanged in test files at `9b5c73e92`) using the baseline's own counting commands ([Go AST test, file, and `!race` build-tag counts](#go-ast-test-file-and-race-build-tag-counts) inside the dev container; `playwright test --list --reporter=json` and `--config rate-limits.config.ts --list` in `e2e/playwright/`; `npm test` and `DOCS_URL=http://127.0.0.1:1 npx playwright test --list` in `site/`; `npm test` in `e2e/testapp/`). CI passed counts (`top + subtests`) compare run `47515109003` (baseline) against `47927205779` (`7a6aba14d`). Slice 4 will re-count any Go tier touched by a Decision 3 gap repair.
+
+| Suite | Test files (`all / with tests`, baseline → now) | Declared or listed tests (baseline → now) | Delta (tests) | CI passed (`top + subtests`, `47515109003` → `47927205779`) |
+|---|---:|---:|---:|---|
+| Go unit: `core` | 192 / 189 → 191 / 188 | 1,333 → 1,320 | -13 (-1.0%) | 4,525 (1,333 + 3,192) → 4,454 (1,320 + 3,134) |
+| Go unit: `authserver` | 829 / 793 → 829 / 793 | 4,888 → 4,803 | -85 (-1.7%) | 27,274 (4,887 + 22,387; 1 sk) → 27,289 (4,802 + 22,487; 1 sk) |
+| Go unit: `adminconsole` | 445 / 431 → 445 / 431 | 1,841 → 1,817 | -24 (-1.3%) | 7,645 (1,838 + 5,807; 3 sk) → 7,643 (1,814 + 5,829; 3 sk) |
+| Go unit: `setup` (`cmd/goiabada-setup`) | 39 / 38 → 39 / 38 | 278 → 277 | -1 (-0.4%) | 1,766 (278 + 1,488) → 1,769 (277 + 1,492) |
+| Go data (`src/authserver/tests/data`) | 214 / 209 → 213 / 208 | 975 → 954 | -21 (-2.2%) | `sqlite` 1,498→1,459; `mysql` 1,612→1,577; `postgres` 1,621→1,587; `mssql` 1,656→1,620 |
+| Go integration (`src/authserver/tests/integration`) | 319 / 310 → 318 / 309 | 1,985 → 1,818 | -167 (-8.4%) | 4,068 (1,985 + 2,083) → 3,812 (1,818 + 1,994; 909 + 909 per shard) |
+| **Go total (6 tiers, unique files/tests)** | **2,038 / 1,970 → 2,035 / 1,967** | **11,300 → 10,989** | **-311 (-2.8%)** | — |
+| Docs site unit (`site/`, `npm test`) | 8 / 8 → 8 / 8 | 75 → 74 | -1 (-1.3%) | 75 → 74 |
+| Docs site browser (`site/browser/site.spec.mjs`) | 1 / 1 → 1 / 1 | 12 → 12 | 0 (0.0%) | 12 → 12 |
+| Test app unit (`e2e/testapp/test`, `npm test`) | 2 / 2 → 2 / 2 | 25 → 27 | +2 (+8.0%) | 25 → 27 |
+| Browser e2e (`e2e/playwright/tests`, `--list`) | 157 → 120 unique | 1,369 → 777 | -592 (-43.2%) | N/A (not in CI) |
+| Browser rate-limits (`e2e/playwright/rate-limits`, `--list`) | 3 → 3 | 5 → 5 | 0 (0.0%) | N/A (not in CI) |
+| **All declared / listed tests** | — | **12,786 → 11,884** | **-902 (-7.1%)** | — |
+
+- **Go `-race` unit tiers (same files as plain unit tiers, skipping `//go:build !race` guards):** `!race` test counts are unchanged (`48` `core`, `264` `authserver`, `69` `adminconsole`, plus `2` in `integration`). Runnable declared counts under `-race` went `1,285 → 1,272` (`core`, CI passed `4,455 → 4,384`), `4,624 → 4,539` (`authserver`, 1 Windows-only, CI passed `26,904 → 26,919`), and `1,772 → 1,748` (`adminconsole`, 3 skipped re-exec helpers, CI passed `7,397 → 7,395`).
+- **Go integration net change (`-167`):** `#1056` reduced `1,985 → 1,796` (`-189`), and `#1057` added `+22` Go integration tests (`1,796 → 1,818`) for protocol rules moved out of browser specs.
+- **Docs site unit breakdown (`75 → 74` across 8 files):** `site/checks/api-reference-links.test.mjs` `6 → 5` (`-1`, `#1054`), `site/checks/shipped-links.test.mjs` `7 → 7`, `site/checks/api-reference.test.mjs` `8 → 8`, `site/checks/csp.test.mjs` `13 → 13`, `site/checks/llms.test.mjs` `17 → 17`, `site/checks/privacy.test.mjs` `10 → 10`, `site/plugins/table-code-words.test.mjs` `6 → 6`, `site/src/consent/config.test.mjs` `8 → 8`.
+- **Test app unit breakdown (`25 → 27` across 2 files):** `e2e/testapp/test/dpop.test.mjs` `16` and `logout-token.test.mjs` `11` (`+2` added in `#1061`).
+- **Browser e2e breakdown (`1,369 → 777` across `157 → 120` unique files):** `chromium` `1,015 → 596` (`129 → 97` files), `firefox` `107 → 52` (`6 → 7` files), `webkit` `107 → 52` (`6 → 7` files), `system` `139 → 76` (`27 → 22` files), `setup` `1 → 1` (`1 → 1` file).
+
 ## Commands to reproduce this baseline
 
 Inventory and CI timing commands ran at commit `b88190cb76d32973a04bdff4c8a2cffc1445f333` (`b88190cb7`); original nine-input coverage `covdata` runs ran at commit `9b071b781aa688d254d5ff864d2bc9a50b11db4a` (`9b071b781`), while the full coverage recipe emitting all four `untested-<tier>.coverprofile` inventories to reproduce the corrected table runs at commit `9982677d60d8a046ac610954acecfd09438b3cac` (`9982677d6`, whose non-test Go source files are identical to `b88190cb7` and `9b071b781`); `go-mutesting` commands ran at commit `258732e23fe628e20067c6f5b4f8ef3f3f08bb64` (`258732e23`); cross-tier hand-written mutation commands ran at commit `a5d0e1f460a78aa392b3872e894f4a80f975d667` (`a5d0e1f46`). Slice 7 (#1058) reruns these same commands after slices 2–6 to compare counts, timings, coverage, and mutation results.
