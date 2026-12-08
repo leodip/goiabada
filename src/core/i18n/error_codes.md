@@ -206,16 +206,24 @@ key per cause, each a whole sentence.
 | `handler.settings_keys.rotation_in_progress` | (none) | Another key rotation is in progress |
 | `handler.settings_keys.commit_outcome_unknown` | `requestId` (string) | The key rotation may or may not have happened. Check the signing keys before you rotate again. Request Id: {{.requestId}} |
 | `handler.client_redirect_uris.too_long_no_uri` | `length` (int), `max` (int) | Redirect URI is too long ({{.length}} bytes, the maximum is {{.max}}). |
+| `handler.client_redirect_uris.invalid_no_uri` | (none) | Invalid redirect URI. |
 | `handler.client_redirect_uris.not_absolute_no_uri` | (none) | Redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host). |
 | `handler.client_redirect_uris.insecure_http_no_uri` | (none) | Redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost). |
 | `handler.client_redirect_uris.invalid_syntax_no_uri` | (none) | Redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address). |
 | `handler.client_redirect_uris.reserved_query_parameter_no_uri` | `parameter` (string) | Redirect URI must not use the reserved query parameter {{.parameter}} (code, state, error, error_description and iss are reserved for authorization responses). |
 | `handler.client_post_logout_redirect_uris.too_long_no_uri` | `length` (int), `max` (int) | Sign-out redirect URI is too long ({{.length}} bytes, the maximum is {{.max}}). |
+| `handler.client_post_logout_redirect_uris.invalid_no_uri` | (none) | Invalid sign-out redirect URI. |
 | `handler.client_post_logout_redirect_uris.not_absolute_no_uri` | (none) | Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host). |
 | `handler.client_post_logout_redirect_uris.insecure_http_no_uri` | (none) | Sign-out redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost). |
 | `handler.client_post_logout_redirect_uris.invalid_syntax_no_uri` | (none) | Sign-out redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address). |
 | `handler.client_backchannel_logout.uri_too_long_no_uri` | `length` (int), `max` (int) | Back-channel logout URI is too long ({{.length}} bytes, the maximum is {{.max}}). |
 | `handler.client_backchannel_logout.uri_invalid_no_uri` | (none) | Back-channel logout URI must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no spaces or characters a URI excludes. |
+| `handler.client_backchannel_logout.uri_scheme_invalid_no_uri` | (none) | Back-channel logout URI must use https or http. |
+| `handler.client_backchannel_logout.uri_http_public_client_no_uri` | (none) | Back-channel logout URI must use https on a public client. Plain http is allowed only on a confidential client an administrator created. |
+| `handler.client_backchannel_logout.uri_http_self_registered_no_uri` | (none) | Back-channel logout URI must use https on a client that registered itself, whatever its type. Plain http is allowed only on a confidential client an administrator created. |
+| `handler.client_web_origins.invalid_no_uri` | (none) | Invalid web origin. A web origin is a scheme, a host and an optional port, with nothing after the host: for example https://www.example.com or https://myapp:8080. The scheme must be http or https; the host must be ASCII, must carry no user information, and must not be an IPv6 literal or an abbreviated IPv4 address; and a port, if present, must be plain decimal below 65536 with no leading zero. |
+| `handler.client_web_origins.too_long_no_uri` | `length` (int), `max` (int) | Web origin is too long ({{.length}} characters, the maximum is {{.max}}). |
+| `handler.client_web_origins.expected_invalid_no_uri` | (none) | Invalid web origin in expectedWebOrigins. Send the web origins exactly as you last read them. |
 
 ## Refusals the admin API answers by key
 

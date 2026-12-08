@@ -118,29 +118,53 @@ func TestHandleClientBackchannelLogoutPut_WritesUnderTheClientsRowAndAuditsAfter
 
 // Decision 6's confidential condition is decided on the row read under the lock: a client loaded
 // confidential and made public before the save took its row is refused an http URI, and nothing is
-// written or audited.
+// written or audited. When the URI contains "@", the refusal omits the URI (#1034).
 func TestHandleClientBackchannelLogoutPut_AClientMadePublicUnderTheRowIsRefusedHTTP(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	auditLogger := handlersmocks.NewAuditLogger(t)
-	var order []string
-	note := func(edge string) { order = append(order, edge) }
+	for _, tc := range []struct {
+		name      string
+		uri       string
+		wantDesc  string
+		forbidden []string
+	}{
+		{
+			name:     "without @ repeats URI",
+			uri:      "http://app.internal:3000/bcl",
+			wantDesc: "Back-channel logout URI must use https on a public client. Plain http is allowed only on a confidential client an administrator created: http://app.internal:3000/bcl",
+		},
+		{
+			name:      "with @ in query omits URI",
+			uri:       "http://app.internal:3000/bcl?email=alice@app.example.com",
+			wantDesc:  "Back-channel logout URI must use https on a public client. Plain http is allowed only on a confidential client an administrator created.",
+			forbidden: []string{"app.internal", "alice", "app.example.com", "@"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			var order []string
+			note := func(edge string) { order = append(order, edge) }
 
-	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(confidentialCodeFlowClient(""), nil).Once()
-	datamocks.ExpectRunInTransaction(database, clientUpdateTx, note)
-	madePublic := confidentialCodeFlowClient("")
-	madePublic.IsPublic = true
-	expectTheRowUnderTheLock(database, madePublic, note)
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(confidentialCodeFlowClient(""), nil).Once()
+			datamocks.ExpectRunInTransaction(database, clientUpdateTx, note)
+			madePublic := confidentialCodeFlowClient("")
+			madePublic.IsPublic = true
+			expectTheRowUnderTheLock(database, madePublic, note)
 
-	rr := serveBackchannelLogoutSave(t, database, auditLogger, manageScopeClaim,
-		backchannelLogoutBody(t, "http://app.internal:3000/bcl", false))
+			rr := serveBackchannelLogoutSave(t, database, auditLogger, manageScopeClaim,
+				backchannelLogoutBody(t, tc.uri, false))
 
-	assert.Equal(t, http.StatusBadRequest, rr.Code)
-	code, description := decodeErrorEnvelope(t, rr)
-	assert.Equal(t, "handler.client_backchannel_logout.uri_http_public_client", code)
-	assert.Equal(t, "Back-channel logout URI must use https on a public client. Plain http is allowed only on a confidential client an administrator created: http://app.internal:3000/bcl", description)
-	assert.Equal(t, []string{"begin", "acquire", "read", "rollback"}, order)
-	database.AssertNotCalled(t, "SetClientBackchannelLogout", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+			code, description := decodeErrorEnvelope(t, rr)
+			assert.Equal(t, "handler.client_backchannel_logout.uri_http_public_client", code)
+			assert.Equal(t, tc.wantDesc, description)
+			for _, f := range tc.forbidden {
+				assert.NotContains(t, description, f)
+			}
+			assert.Equal(t, []string{"begin", "acquire", "read", "rollback"}, order)
+			database.AssertNotCalled(t, "SetClientBackchannelLogout", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
 }
 
 // Decisions 6 and 7: a client that registered itself is held to https whatever its type and whoever
@@ -471,19 +495,35 @@ func TestHandleClientBackchannelLogoutPut_UserinfoRefusalDoesNotRepeatURI(t *tes
 	}
 }
 
-// Overlong and malformed back-channel logout URIs that also carry HTTP(S) credentials keep their
-// refusal order and wire codes while omitting the URI and its prefix so passwords are not echoed.
-func TestHandleClientBackchannelLogoutPut_LengthAndMalformedRefusalsOmitHTTPCredentials(t *testing.T) {
+// Refused back-channel logout URIs whose raw text contains "@" anywhere keep their refusal order
+// and wire codes while omitting the URI and its prefix so passwords are not echoed (#1034).
+func TestHandleClientBackchannelLogoutPut_RefusalsOmitURI(t *testing.T) {
 	const (
-		tooLongNoURI = "Back-channel logout URI is too long (2049 bytes, the maximum is 2048)."
-		invalidNoURI = "Back-channel logout URI must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no spaces or characters a URI excludes."
+		tooLongNoURI            = "Back-channel logout URI is too long (2049 bytes, the maximum is 2048)."
+		invalidNoURI            = "Back-channel logout URI must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no spaces or characters a URI excludes."
+		schemeInvalidNoURI      = "Back-channel logout URI must use https or http."
+		httpPublicNoURI         = "Back-channel logout URI must use https on a public client. Plain http is allowed only on a confidential client an administrator created."
+		httpSelfRegisteredNoURI = "Back-channel logout URI must use https on a client that registered itself, whatever its type. Plain http is allowed only on a confidential client an administrator created."
 	)
 	overlongWithCreds := "https://alice:s3cr3t@app.example.com/bcl/" + strings.Repeat("a", 2008)
 	require.Len(t, overlongWithCreds, 2049)
-	overlongAtPastBound := "https://alice:s3cr3t" + strings.Repeat("p", 2100) + "@app.example.com/bcl"
+	overlongAtPastLimit := "https://alice:s3cr3t" + strings.Repeat("p", 2100) + "@app.example.com/bcl"
+	overlongCustomAtPastLimit := "myapp://alice:s3cr3t" + strings.Repeat("p", 2100) + "@app.example.com/bcl"
+
+	publicClient := func() *record.Client {
+		c := confidentialCodeFlowClient("")
+		c.IsPublic = true
+		return c
+	}
+	selfRegisteredClient := func() *record.Client {
+		c := confidentialCodeFlowClient("")
+		c.CreatedViaDCR = true
+		return c
+	}
 
 	for _, tc := range []struct {
 		name      string
+		client    func() *record.Client
 		uri       string
 		wantCode  string
 		wantDesc  string
@@ -497,11 +537,18 @@ func TestHandleClientBackchannelLogoutPut_LengthAndMalformedRefusalsOmitHTTPCred
 			forbidden: []string{"alice", "s3cr3t", "app.example.com"},
 		},
 		{
-			name:      "overlong HTTPS URI with at-sign past scan bound",
-			uri:       overlongAtPastBound,
+			name:      "overlong HTTPS URI with at-sign past 2048-byte limit",
+			uri:       overlongAtPastLimit,
 			wantCode:  "handler.client_backchannel_logout.uri_too_long",
 			wantDesc:  "Back-channel logout URI is too long (2140 bytes, the maximum is 2048).",
 			forbidden: []string{"alice", "s3cr3t", "pppp", "app.example.com"},
+		},
+		{
+			name:      "overlong custom-scheme URI with at-sign past 2048-byte limit",
+			uri:       overlongCustomAtPastLimit,
+			wantCode:  "handler.client_backchannel_logout.uri_too_long",
+			wantDesc:  "Back-channel logout URI is too long (2140 bytes, the maximum is 2048).",
+			forbidden: []string{"myapp", "alice", "s3cr3t", "pppp", "app.example.com"},
 		},
 		{
 			name:      "HTTPS URI with credentials and literal space",
@@ -524,11 +571,73 @@ func TestHandleClientBackchannelLogoutPut_LengthAndMalformedRefusalsOmitHTTPCred
 			wantDesc:  invalidNoURI,
 			forbidden: []string{"alice", "s3cr3t", "app.example.com"},
 		},
+		{
+			name:      "HTTPS URI with slash in password",
+			uri:       "https://alice:pa/ss@app.example.com/bcl",
+			wantCode:  "handler.client_backchannel_logout.uri_invalid",
+			wantDesc:  invalidNoURI,
+			forbidden: []string{"alice", "pa/ss", "app.example.com"},
+		},
+		{
+			name:      "single-slash HTTPS URI with credentials",
+			uri:       "https:/alice:s3cr3t@app.example.com/bcl",
+			wantCode:  "handler.client_backchannel_logout.uri_invalid",
+			wantDesc:  invalidNoURI,
+			forbidden: []string{"alice", "s3cr3t", "app.example.com"},
+		},
+		{
+			name:      "backslash HTTPS URI with credentials",
+			uri:       `https:\\alice:s3cr3t@app.example.com/bcl`,
+			wantCode:  "handler.client_backchannel_logout.uri_invalid",
+			wantDesc:  invalidNoURI,
+			forbidden: []string{"alice", "s3cr3t", "app.example.com"},
+		},
+		{
+			name:      "malformed scheme with credentials",
+			uri:       "ht tp://alice:s3cr3t@app.example.com/bcl",
+			wantCode:  "handler.client_backchannel_logout.uri_invalid",
+			wantDesc:  invalidNoURI,
+			forbidden: []string{"alice", "s3cr3t", "app.example.com"},
+		},
+		{
+			name:      "custom scheme with space in password",
+			uri:       "myapp://alice:s3 cr3t@app.example.com/bcl",
+			wantCode:  "handler.client_backchannel_logout.uri_invalid",
+			wantDesc:  invalidNoURI,
+			forbidden: []string{"myapp", "alice", "s3 cr3t", "app.example.com"},
+		},
+		{
+			name:      "wrong scheme with credentials",
+			uri:       "ftp://alice:s3cr3t@app.example.com/bcl",
+			wantCode:  "handler.client_backchannel_logout.uri_scheme_invalid",
+			wantDesc:  schemeInvalidNoURI,
+			forbidden: []string{"ftp", "alice", "s3cr3t", "app.example.com"},
+		},
+		{
+			name:      "plain http with @ in query on public client",
+			client:    publicClient,
+			uri:       "http://app.internal:3000/bcl?email=alice@app.example.com",
+			wantCode:  "handler.client_backchannel_logout.uri_http_public_client",
+			wantDesc:  httpPublicNoURI,
+			forbidden: []string{"app.internal", "alice", "app.example.com", "@"},
+		},
+		{
+			name:      "plain http with @ in query on self-registered client",
+			client:    selfRegisteredClient,
+			uri:       "http://app.internal:3000/bcl?email=alice@app.example.com",
+			wantCode:  "handler.client_backchannel_logout.uri_http_self_registered",
+			wantDesc:  httpSelfRegisteredNoURI,
+			forbidden: []string{"app.internal", "alice", "app.example.com", "@"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
-			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(confidentialCodeFlowClient(""), nil).Once()
+			client := confidentialCodeFlowClient("")
+			if tc.client != nil {
+				client = tc.client()
+			}
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(client, nil).Once()
 
 			rr := serveBackchannelLogoutSave(t, database, auditLogger, manageScopeClaim, backchannelLogoutBody(t, tc.uri, false))
 

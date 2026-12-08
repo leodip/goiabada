@@ -926,21 +926,23 @@ func TestHandleDynamicClientRegistrationPost_ExpandedIPv6LoopbackRedirectURIIsAc
 // names on redirect_uris in decision 8's order: parse, absolute URI, userinfo, scheme denylist,
 // plain http off loopback, invalid_syntax, reserved_query_parameter, then client-type rules.
 // Every description names redirect_uri, the rule and any reserved name before the URI and goes
-// through ConformErrorDescription; a userinfo refusal repeats neither the URI nor the password
-// in the response or the Warn log (#712).
+// through ConformErrorDescription; any refusal whose URI contains "@" repeats neither the URI
+// nor credentials in the response or the Warn log (#712, #1034).
 func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAndOrder(t *testing.T) {
 	longSyntaxURI := "https://app.example.com/" + strings.Repeat("a", 1000) + "[bad]"
 	longReservedURI := "https://app.example.com/" + strings.Repeat("a", 1000) + "?error_description=1"
 
 	tests := []struct {
-		name         string
-		authMethod   string
-		uri          string
-		wantExact    string   // exact error_description when non-empty
-		wantContains []string // substrings that must appear in error_description
-		wantPrefix   string   // prefix of error_description when non-empty
-		wantTrunc    bool     // error_description must be truncated to 512 bytes ending with "..."
-		forbid       []string // substrings forbidden in both error_description and the Warn log
+		name          string
+		authMethod    string
+		uri           string
+		uris          []string // when non-empty, sent instead of []string{uri}
+		wantExact     string   // exact error_description when non-empty
+		wantLogReason string   // exact Warn log reason when non-empty
+		wantContains  []string // substrings that must appear in error_description
+		wantPrefix    string   // prefix of error_description when non-empty
+		wantTrunc     bool     // error_description must be truncated to 512 bytes ending with "..."
+		forbid        []string // substrings forbidden in both error_description and the Warn log
 	}{
 		// --- parse step still answers first (IPvFuture is valid RFC 3986 grammar)
 		{
@@ -951,10 +953,32 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAndOrder(t *testing
 		{
 			// A space in the password fails the parse; the refusal names the credentials instead of
 			// repeating them, in the answer and in the Warn log (#712 decision 19).
-			name:      "a password that fails the parse is refused without the URI",
-			uri:       "https://alice:s3 cr3t@app.example.com/cb",
-			wantExact: "an http or https redirect_uri cannot carry a user name or password",
-			forbid:    []string{"alice", "s3 cr3t", "app.example.com"},
+			name:          "a password that fails the parse is refused without the URI",
+			uri:           "https://alice:s3 cr3t@app.example.com/cb",
+			wantExact:     "an http or https redirect_uri cannot carry a user name or password",
+			wantLogReason: "an http or https redirect_uri cannot carry a user name or password",
+			forbid:        []string{"alice", "s3 cr3t", "app.example.com"},
+		},
+		{
+			name:          "leading white space with @ fails the parse without repeating the URI",
+			uri:           " https://user:secret@app.example.com/cb",
+			wantExact:     "invalid redirect_uri format",
+			wantLogReason: "invalid redirect_uri format",
+			forbid:        []string{"user", "secret", "app.example.com", "@"},
+		},
+		{
+			name:          "a password holding a slash fails the parse without repeating the URI",
+			uri:           "https://user:pa/ss@app.example.com/cb",
+			wantExact:     "invalid redirect_uri format",
+			wantLogReason: "invalid redirect_uri format",
+			forbid:        []string{"user", "pa/ss", "app.example.com", "@"},
+		},
+		{
+			name:          "a malformed scheme with @ fails the parse without repeating the URI",
+			uri:           "ht tp://user:secret@app.example.com/cb",
+			wantExact:     "invalid redirect_uri format",
+			wantLogReason: "invalid redirect_uri format",
+			forbid:        []string{"user", "secret", "app.example.com", "@"},
 		},
 
 		// --- missing host (RFC 9110 sections 4.2.1-4.2.2) answers before loopback check
@@ -998,6 +1022,13 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAndOrder(t *testing
 			wantExact:  "redirect_uri must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host",
 			forbid:     []string{"alice", "s3cr3t", ":80", "/return"},
 		},
+		{
+			name:          "single-slash https URI carrying @ omits the URI",
+			uri:           "https:/user:secret@app.example.com/cb",
+			wantExact:     "redirect_uri must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host",
+			wantLogReason: "redirect_uri must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, an[truncated, 128 of 167 bytes]",
+			forbid:        []string{"user", "secret", "app.example.com", "@"},
+		},
 
 		// --- userinfo (RFC 9110 section 4.2.4), without repeating the URI or password
 		{
@@ -1040,6 +1071,14 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAndOrder(t *testing
 			wantExact:  `redirect_uri scheme ?javascript? is not permitted: javascript:alert(1)<>`,
 		},
 		{
+			name:          "denied scheme carrying @ omits the URI",
+			authMethod:    "none",
+			uri:           "ftp://user:secret@host/cb",
+			wantExact:     `redirect_uri scheme ?ftp? is not permitted`,
+			wantLogReason: `redirect_uri scheme "ftp" is not permitted`,
+			forbid:        []string{"user", "secret", "host", "/cb", "@"},
+		},
+		{
 			name:      "plain http off loopback with excluded character answers plain-http first",
 			uri:       "http://app.example.com/cb<x>",
 			wantExact: "http redirect_uris must use the loopback hosts 127.0.0.1, [::1] or localhost: http://app.example.com/cb<x>",
@@ -1048,6 +1087,13 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAndOrder(t *testing
 			name:      "plain http off loopback with invalid syntax answers plain-http first",
 			uri:       "http://app.example.com/cb[bad]",
 			wantExact: "http redirect_uris must use the loopback hosts 127.0.0.1, [::1] or localhost: http://app.example.com/cb[bad]",
+		},
+		{
+			name:          "plain http off loopback with @ in query omits the URI",
+			uri:           "http://app.example.com/cb?x=a@b",
+			wantExact:     "http redirect_uris must use the loopback hosts 127.0.0.1, [::1] or localhost",
+			wantLogReason: "http redirect_uris must use the loopback hosts 127.0.0.1, [::1] or localhost",
+			forbid:        []string{"app.example.com", "a@b", "@"},
 		},
 
 		// --- invalid_syntax alone, and conformed through ConformErrorDescription
@@ -1093,6 +1139,13 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAndOrder(t *testing
 			uri:       "myapp://cb/path[bad]",
 			wantExact: "redirect_uri must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): myapp://cb/path[bad]",
 		},
+		{
+			name:          "syntax rule with @ in query omits the URI",
+			uri:           "https://app.example.com/cb[bad]?x=a@b",
+			wantExact:     "redirect_uri must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)",
+			wantLogReason: "redirect_uri must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)",
+			forbid:        []string{"app.example.com", "[bad]", "a@b", "@"},
+		},
 
 		// --- reserved_query_parameter
 		{
@@ -1137,6 +1190,37 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAndOrder(t *testing
 			wantPrefix: "redirect_uri cannot use reserved query parameter error_description (code, state, error, error_description and iss are reserved for authorization responses): https://app.example.com/aaa",
 			wantTrunc:  true,
 		},
+		{
+			name:          "reserved query parameter with @ in query omits the URI",
+			uri:           "https://app.example.com/cb?state=fixed&x=a@b",
+			wantExact:     "redirect_uri cannot use reserved query parameter state (code, state, error, error_description and iss are reserved for authorization responses)",
+			wantLogReason: "redirect_uri cannot use reserved query parameter state (code, state, error, error_description and iss are reserved for authoriza[truncated, 128 of 143 bytes]",
+			forbid:        []string{"app.example.com", "fixed", "a@b", "@"},
+		},
+
+		// --- client-type rules and duplicate refusal with "@"
+		{
+			name:          "public client https URI with @ in query omits the URI",
+			authMethod:    "none",
+			uri:           "https://app.example.com/cb?x=a@b",
+			wantExact:     "public clients registered via DCR cannot use https redirect_uris (security restriction)",
+			wantLogReason: "public clients registered via DCR cannot use https redirect_uris (security restriction)",
+			forbid:        []string{"app.example.com", "a@b", "@"},
+		},
+		{
+			name:          "confidential client custom scheme carrying @ omits the URI",
+			uri:           "myapp://user:secret@app.example.com/cb",
+			wantExact:     "confidential clients must use an https redirect_uri, or http on a loopback host",
+			wantLogReason: "confidential clients must use an https redirect_uri, or http on a loopback host",
+			forbid:        []string{"myapp://", "user", "secret", "app.example.com", "@"},
+		},
+		{
+			name:          "duplicate admissible URI with @ in query omits the URI",
+			uris:          []string{"https://app.example.com/cb?x=a@b", "https://app.example.com/cb?x=a@b"},
+			wantExact:     "redirect_uri is listed more than once",
+			wantLogReason: "redirect_uri is listed more than once",
+			forbid:        []string{"app.example.com", "a@b", "@"},
+		},
 	}
 
 	for _, tc := range tests {
@@ -1145,8 +1229,12 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAndOrder(t *testing
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
 
+			uris := tc.uris
+			if len(uris) == 0 {
+				uris = []string{tc.uri}
+			}
 			rr := serveDCR(t, oidc.DynamicClientRegistrationRequest{
-				RedirectURIs:            []string{tc.uri},
+				RedirectURIs:            uris,
 				TokenEndpointAuthMethod: tc.authMethod,
 			}, database, auditLogger)
 
@@ -1176,9 +1264,13 @@ func TestHandleDynamicClientRegistrationPost_RedirectURIRulesAndOrder(t *testing
 			records := logs.Records()
 			require.Len(t, records, 1)
 			reason, _ := records[0].Attrs["reason"].(string)
+			if tc.wantLogReason != "" {
+				assert.Equal(t, tc.wantLogReason, reason)
+			}
+			logText := logs.Text()
 			for _, bad := range tc.forbid {
 				assert.NotContains(t, envelope.ErrorDescription, bad, "response must not leak %q", bad)
-				assert.NotContains(t, reason, bad, "Warn log must not leak %q", bad)
+				assert.NotContains(t, logText, bad, "Warn log must not leak %q", bad)
 			}
 			database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
 		})

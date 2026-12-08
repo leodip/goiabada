@@ -86,6 +86,14 @@ func CheckRedirectURIRules(uri string, list RedirectURIList) []RedirectURIProble
 	return problems
 }
 
+// OmitURIInRefusal reports whether a refusal, warning or log message must leave raw out instead
+// of repeating it: any text containing "@" anywhere is treated as possible credentials so a
+// password is never echoed back or written to logs, whatever the scheme, its length and whether
+// it parses (RFC 3986 section 3.2.1, #738, #1034).
+func OmitURIInRefusal(raw string) bool {
+	return strings.ContainsRune(raw, '@')
+}
+
 // HasHTTPUserinfo reports whether raw is an http or https URI whose authority carries a userinfo
 // subcomponent (including an empty user name before "@"). RFC 9110 section 4.2.4 forbids
 // generating userinfo and its "@" delimiter in http and https URIs.
@@ -102,30 +110,6 @@ func HasHTTPUserinfo(raw string) bool {
 		authority = authority[:end]
 	}
 	return strings.ContainsRune(authority, '@')
-}
-
-// HasHTTPUserinfoWithin reports whether raw begins with an http or https authority that either
-// contains "@" within its first maxBytes bytes or has not closed its authority ("/", "?" or "#")
-// before that bound. It inspects at most maxBytes bytes so length-refusal paths stay bounded even
-// on very large inputs while still omitting URI previews when a long password pushes "@" past the
-// preview or scan window.
-func HasHTTPUserinfoWithin(raw string, maxBytes int) bool {
-	truncated := len(raw) > maxBytes
-	if truncated {
-		raw = raw[:maxBytes]
-	}
-	scheme, rest, hasColon := strings.Cut(raw, ":")
-	if !hasColon || !isHTTPScheme(scheme) {
-		return false
-	}
-	if !strings.HasPrefix(rest, "//") {
-		return false
-	}
-	authority := rest[2:]
-	if end := strings.IndexAny(authority, "/?#"); end >= 0 {
-		return strings.ContainsRune(authority[:end], '@')
-	}
-	return truncated || strings.ContainsRune(authority, '@')
 }
 
 func isHTTPScheme(s string) bool {

@@ -282,32 +282,115 @@ func TestHandleDynamicClientRegistrationPost_AnotherFieldOfTheWrongTypeIsStillAn
 	assert.Equal(t, "Invalid request body", envelope.ErrorDescription)
 }
 
-// A malformed backchannel_logout_uri that also carries HTTP(S) userinfo keeps its existing
+// A refused backchannel_logout_uri whose raw text contains "@" anywhere keeps its existing
 // invalid_client_metadata refusal while omitting the URI from both the HTTP description and the
-// Warn log's reason so submitted credentials are not echoed.
-func TestHandleDynamicClientRegistrationPost_MalformedBackchannelLogoutWithCredentialsOmitsURI(t *testing.T) {
-	const wantDesc = "backchannel_logout_uri must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no characters a URI excludes"
+// Warn log so submitted credentials are not echoed (#1034).
+func TestHandleDynamicClientRegistrationPost_BackchannelLogoutRefusalsOmitURI(t *testing.T) {
+	const (
+		malformedDesc   = "backchannel_logout_uri must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no characters a URI excludes"
+		malformedReason = "backchannel_logout_uri must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no character[truncated, 128 of 144 bytes]"
+		httpsOnlyDesc   = "backchannel_logout_uri must use https on a self-registered client"
+	)
 
 	for _, tc := range []struct {
-		name string
-		uri  string
+		name       string
+		uri        string
+		wantDesc   string
+		wantReason string
+		forbidden  []string
 	}{
-		{"literal space in path", "https://alice:s3cret@app.example.com/bcl with space"},
-		{"fragment", "https://alice:s3cret@app.example.com/bcl#frag"},
-		{"malformed escape", "https://alice:s3cret@app.example.com/bcl%zz"},
+		{
+			name:       "literal space in path",
+			uri:        "https://alice:s3cret@app.example.com/bcl with space",
+			wantDesc:   malformedDesc,
+			wantReason: malformedReason,
+			forbidden:  []string{"alice", "s3cret", "app.example.com"},
+		},
+		{
+			name:       "fragment",
+			uri:        "https://alice:s3cret@app.example.com/bcl#frag",
+			wantDesc:   malformedDesc,
+			wantReason: malformedReason,
+			forbidden:  []string{"alice", "s3cret", "app.example.com"},
+		},
+		{
+			name:       "malformed escape",
+			uri:        "https://alice:s3cret@app.example.com/bcl%zz",
+			wantDesc:   malformedDesc,
+			wantReason: malformedReason,
+			forbidden:  []string{"alice", "s3cret", "app.example.com"},
+		},
+		{
+			name:       "password holding slash",
+			uri:        "https://alice:pa/ss@app.example.com/bcl",
+			wantDesc:   malformedDesc,
+			wantReason: malformedReason,
+			forbidden:  []string{"alice", "pa/ss", "app.example.com"},
+		},
+		{
+			name:       "leading white space",
+			uri:        " https://alice:s3cret@app.example.com/bcl",
+			wantDesc:   malformedDesc,
+			wantReason: malformedReason,
+			forbidden:  []string{"alice", "s3cret", "app.example.com"},
+		},
+		{
+			name:       "malformed scheme",
+			uri:        "ht tp://alice:s3cret@app.example.com/bcl",
+			wantDesc:   malformedDesc,
+			wantReason: malformedReason,
+			forbidden:  []string{"alice", "s3cret", "app.example.com"},
+		},
+		{
+			name:       "single slash",
+			uri:        "https:/alice:s3cret@app.example.com/bcl",
+			wantDesc:   malformedDesc,
+			wantReason: malformedReason,
+			forbidden:  []string{"alice", "s3cret", "app.example.com"},
+		},
+		{
+			name:       "backslash",
+			uri:        `https:\\alice:s3cret@app.example.com/bcl`,
+			wantDesc:   malformedDesc,
+			wantReason: malformedReason,
+			forbidden:  []string{"alice", "s3cret", "app.example.com"},
+		},
+		{
+			name:       "custom scheme with space in password",
+			uri:        "myapp://alice:s3 cret@app.example.com/bcl",
+			wantDesc:   malformedDesc,
+			wantReason: malformedReason,
+			forbidden:  []string{"myapp", "alice", "s3 cret", "app.example.com"},
+		},
+		{
+			name:       "wrong scheme with credentials",
+			uri:        "ftp://alice:s3cret@app.example.com/bcl",
+			wantDesc:   httpsOnlyDesc,
+			wantReason: httpsOnlyDesc,
+			forbidden:  []string{"ftp", "alice", "s3cret", "app.example.com"},
+		},
+		{
+			name:       "plain http with @ in query",
+			uri:        "http://app.example.com/bcl?email=alice@app.example.com",
+			wantDesc:   httpsOnlyDesc,
+			wantReason: httpsOnlyDesc,
+			forbidden:  []string{"alice", "app.example.com", "@"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
 			logged := logtest.CaptureSlog(t)
 
-			rr := serveDCRBody(t, confidentialBody(`,"backchannel_logout_uri":"`+tc.uri+`"`), database, auditLogger)
+			uriJSON, err := json.Marshal(tc.uri)
+			require.NoError(t, err)
+			rr := serveDCRBody(t, confidentialBody(`,"backchannel_logout_uri":`+string(uriJSON)), database, auditLogger)
 
 			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 			envelope := decodeDCRError(t, rr)
 			assert.Equal(t, "invalid_client_metadata", envelope.Error)
-			assert.Equal(t, wantDesc, envelope.ErrorDescription)
-			for _, forbidden := range []string{"alice", "s3cret", "app.example.com"} {
+			assert.Equal(t, tc.wantDesc, envelope.ErrorDescription)
+			for _, forbidden := range tc.forbidden {
 				assert.NotContains(t, envelope.ErrorDescription, forbidden)
 			}
 
@@ -316,9 +399,10 @@ func TestHandleDynamicClientRegistrationPost_MalformedBackchannelLogoutWithCrede
 			assert.Equal(t, slog.LevelWarn, records[0].Level)
 			assert.Equal(t, "client registration refused", records[0].Message)
 			reason, _ := records[0].Attrs["reason"].(string)
-			assert.Equal(t, "backchannel_logout_uri must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no character[truncated, 128 of 144 bytes]", reason)
-			for _, forbidden := range []string{"alice", "s3cret", "app.example.com"} {
-				assert.NotContains(t, reason, forbidden)
+			assert.Equal(t, tc.wantReason, reason)
+			logText := logged.Text()
+			for _, forbidden := range tc.forbidden {
+				assert.NotContains(t, logText, forbidden)
 			}
 			database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
 		})

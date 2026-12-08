@@ -126,6 +126,18 @@ unescapes its tokens, and maps it to the input it draws for that member, as the 
 unaffected: reuse it for the next list of items with several fields rather than adding a code per
 item and field.
 
+A refusal, warning or log message about a submitted URI or URL leaves the address out whenever its
+raw text contains `@` anywhere, whatever the scheme, its length and whether it parses, so embedded
+credentials are not repeated in responses or logs (RFC 3986 section 3.2.1). Check submitted
+addresses with `urlmatch.OmitURIInRefusal` rather than parsing the URL or scanning only http/https
+authorities; keep the refusal's HTTP status and error code, and answer its address-free sentence
+(under an auth-server-only `*_no_uri` key in `authserver/internal/errcode` when the Admin API
+translates the refusal). When an unparsable `http` or `https` redirect or sign-out redirect URI
+carries `@` in its authority (`urlmatch.HasHTTPUserinfo`), it still omits the address and keeps the
+intake's existing error code (the Admin API list's `.invalid` code; `invalid_redirect_uri` or
+`invalid_client_metadata` in dynamic client registration), but answers the list's user-info sentence
+instead of the generic parse sentence (#738, #1034).
+
 ## Logging
 
 `core/logging` owns the one `slog` handler, installed by both servers at startup. Every message is a

@@ -40,8 +40,8 @@ func checkAdminConsoleBaseURL(baseURL string) error {
 func checkAdminConsoleURI(displayURL, uri string, list urlmatch.RedirectURIList) error {
 	// Any "@" anywhere in the raw text (of either the configured console URL or the derived
 	// address) is treated as possible credentials and suppresses repeating the URL (#738
-	// decision 14).
-	omitURL := strings.Contains(displayURL, "@") || strings.Contains(uri, "@")
+	// decision 14, #1034).
+	omitURL := urlmatch.OmitURIInRefusal(displayURL) || urlmatch.OmitURIInRefusal(uri)
 
 	refuseWithRule := func(ruleFormat string, args ...any) error {
 		if omitURL {
