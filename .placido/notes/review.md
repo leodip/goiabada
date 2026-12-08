@@ -63,16 +63,25 @@
   Measure contrast from the computed colors (`browser_evaluate`), not from the
   picture. Run `serve` again after each fix round, since it runs the code it started
   with.
-- **Browser tests:** the Playwright suite under `e2e/` runs against a whole
-  deployment on a lane of this computer, and placido runs it whole as the last gate,
-  after the review. Do not run `e2e` or the scripts under `e2e/` yourself, except
-  `e2e/screenshots.sh`, which reaches no VPS and no shared environment: when the change
-  touches what a screenshot shows (the sign-in page, the account Phone page, the users
-  list, the console's menus), run it on the host from the worktree's root and check
-  that it leaves the committed images unchanged. Do not count a
-  spec that has not run yet as missing evidence. Check that the change updates the
-  specs under `e2e/playwright/tests/` it breaks and adds the ones the agreement names,
-  that a new spec checks only what a browser or the deployment alone shows (a
-  protocol rule or a form's validation it repeats from the integration tier is a
-  finding, naming the integration test), that they follow `e2e/README.md`, and that
-  their types check on the host (`cd e2e/playwright && npm ci && npm run typecheck`).
+- **Browser tests:** the Playwright suites under `e2e/` run against a whole
+  deployment on a lane of this computer. Placido runs the whole browser suite once
+  as the last gate, after the review (no agent ever runs it), and the rate-limits
+  suite stays out of every run's gate and runs before a release. Do not run
+  `.placido/e2e.sh` or the scripts under `e2e/` yourself — the reviewer runs no
+  browser or rate-limits specs — except `e2e/screenshots.sh`, which reaches no VPS
+  and no shared environment: when the change touches what a screenshot shows (the
+  sign-in page, the account Phone page, the users list, the console's menus), run
+  it on the host from the worktree's root and check that it leaves the committed
+  images unchanged. Check that any slice (or fix for a review finding, a review
+  comment, or a follow-up) that adds or changes a spec under
+  `e2e/playwright/tests/` says in its result which spec files it ran with
+  `.placido/e2e.sh --only <spec>...`, and that any slice or fix that changes a spec
+  under `e2e/playwright/rate-limits/` or the rate limiter's behavior says it ran
+  `.placido/e2e.sh --rate-limits` (do not expect the whole browser suite to have
+  run yet, since placido runs it as the last gate after the review). Check that
+  the change updates the specs under `e2e/playwright/tests/` it breaks and adds the
+  ones the agreement names, that a new spec checks only what a browser or the
+  deployment alone shows (a protocol rule or a form's validation it repeats from
+  the integration tier is a finding, naming the integration test), that they follow
+  `e2e/README.md`, and that their types check on the host
+  (`cd e2e/playwright && npm ci && npm run typecheck`).
