@@ -221,6 +221,9 @@ key per cause, each a whole sentence.
 | `handler.client_backchannel_logout.uri_scheme_invalid_no_uri` | (none) | Back-channel logout URI must use https or http. |
 | `handler.client_backchannel_logout.uri_http_public_client_no_uri` | (none) | Back-channel logout URI must use https on a public client. Plain http is allowed only on a confidential client an administrator created. |
 | `handler.client_backchannel_logout.uri_http_self_registered_no_uri` | (none) | Back-channel logout URI must use https on a client that registered itself, whatever its type. Plain http is allowed only on a confidential client an administrator created. |
+| `handler.client_web_origins.invalid_no_uri` | (none) | Invalid web origin. A web origin is a scheme, a host and an optional port, with nothing after the host: for example https://www.example.com or https://myapp:8080. The scheme must be http or https; the host must be ASCII, must carry no user information, and must not be an IPv6 literal or an abbreviated IPv4 address; and a port, if present, must be plain decimal below 65536 with no leading zero. |
+| `handler.client_web_origins.too_long_no_uri` | `length` (int), `max` (int) | Web origin is too long ({{.length}} characters, the maximum is {{.max}}). |
+| `handler.client_web_origins.expected_invalid_no_uri` | (none) | Invalid web origin in expectedWebOrigins. Send the web origins exactly as you last read them. |
 
 ## Refusals the admin API answers by key
 

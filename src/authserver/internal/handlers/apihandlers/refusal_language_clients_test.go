@@ -658,7 +658,7 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 }
 
 // TestClientWebOriginRefusals_AreInTheRequestsLanguage covers the web origins save, whose
-// refusals name the value refused.
+// refusals name the value refused unless its submitted text contains "@".
 func TestClientWebOriginRefusals_AreInTheRequestsLanguage(t *testing.T) {
 	save := func(origins, expected []string) func(*testing.T, string) *httptest.ResponseRecorder {
 		return func(t *testing.T, acceptLanguage string) *httptest.ResponseRecorder {
@@ -682,12 +682,21 @@ func TestClientWebOriginRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			portuguese: "A origem web não pode ficar vazia",
 		},
 		{
+			name:    "a web origin that is no origin",
+			serve:   save([]string{"ftp://example.com"}, []string{}),
+			status:  http.StatusBadRequest,
+			code:    "handler.client_web_origins.invalid",
+			english: "Invalid web origin: ftp://example.com. A web origin is a scheme, a host and an optional port, with nothing after the host: for example https://www.example.com or https://myapp:8080. The scheme must be http or https; the host must be ASCII, must carry no user information, and must not be an IPv6 literal or an abbreviated IPv4 address; and a port, if present, must be plain decimal below 65536 with no leading zero.",
+			portuguese: "Origem web inválida: ftp://example.com. Uma origem web é um esquema, um host e uma porta opcional, sem nada depois do host: por exemplo https://www.example.com ou https://myapp:8080. " +
+				"O esquema precisa ser http ou https; o host precisa ser ASCII, não pode conter informações de usuário e não pode ser um literal IPv6 nem um endereço IPv4 abreviado; e a porta, se houver, precisa ser decimal simples abaixo de 65536, sem zero à esquerda.",
+		},
+		{
 			name:    "a web origin carrying user information",
 			serve:   save([]string{"https://user@example.com"}, []string{}),
 			status:  http.StatusBadRequest,
 			code:    "handler.client_web_origins.invalid",
-			english: "Invalid web origin: https://user@example.com. A web origin is a scheme, a host and an optional port, with nothing after the host: for example https://www.example.com or https://myapp:8080. The scheme must be http or https; the host must be ASCII, must carry no user information, and must not be an IPv6 literal or an abbreviated IPv4 address; and a port, if present, must be plain decimal below 65536 with no leading zero.",
-			portuguese: "Origem web inválida: https://user@example.com. Uma origem web é um esquema, um host e uma porta opcional, sem nada depois do host: por exemplo https://www.example.com ou https://myapp:8080. " +
+			english: "Invalid web origin. A web origin is a scheme, a host and an optional port, with nothing after the host: for example https://www.example.com or https://myapp:8080. The scheme must be http or https; the host must be ASCII, must carry no user information, and must not be an IPv6 literal or an abbreviated IPv4 address; and a port, if present, must be plain decimal below 65536 with no leading zero.",
+			portuguese: "Origem web inválida. Uma origem web é um esquema, um host e uma porta opcional, sem nada depois do host: por exemplo https://www.example.com ou https://myapp:8080. " +
 				"O esquema precisa ser http ou https; o host precisa ser ASCII, não pode conter informações de usuário e não pode ser um literal IPv6 nem um endereço IPv4 abreviado; e a porta, se houver, precisa ser decimal simples abaixo de 65536, sem zero à esquerda.",
 		},
 		{
@@ -697,6 +706,14 @@ func TestClientWebOriginRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			code:       "handler.client_web_origins.too_long",
 			english:    "Web origin is too long (268 characters, the maximum is 267): " + overlong,
 			portuguese: "A origem web é longa demais (268 caracteres, o máximo é 267): " + overlong,
+		},
+		{
+			name:       "a web origin past the bound carrying @ after its host",
+			serve:      save([]string{overlong + "/@s3cr3t"}, []string{}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_web_origins.too_long",
+			english:    "Web origin is too long (268 characters, the maximum is 267).",
+			portuguese: "A origem web é longa demais (268 caracteres, o máximo é 267).",
 		},
 		{
 			name:       "a web origin twice",
@@ -713,6 +730,14 @@ func TestClientWebOriginRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			code:       "handler.client_web_origins.expected_invalid",
 			english:    "Invalid web origin in expectedWebOrigins: ftp://example.com. Send the web origins exactly as you last read them.",
 			portuguese: "Origem web inválida em expectedWebOrigins: ftp://example.com. Envie as origens web exatamente como as leu pela última vez.",
+		},
+		{
+			name:       "a loaded web origin carrying user information",
+			serve:      save([]string{"https://example.com"}, []string{"https://user@example.com"}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_web_origins.expected_invalid",
+			english:    "Invalid web origin in expectedWebOrigins. Send the web origins exactly as you last read them.",
+			portuguese: "Origem web inválida em expectedWebOrigins. Envie as origens web exatamente como as leu pela última vez.",
 		},
 	})
 }

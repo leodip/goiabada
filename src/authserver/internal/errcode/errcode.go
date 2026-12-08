@@ -115,6 +115,9 @@ const (
 	ClientBackchannelLogoutURISchemeInvalidNoURI      = "handler.client_backchannel_logout.uri_scheme_invalid_no_uri"
 	ClientBackchannelLogoutURIHTTPPublicClientNoURI   = "handler.client_backchannel_logout.uri_http_public_client_no_uri"
 	ClientBackchannelLogoutURIHTTPSelfRegisteredNoURI = "handler.client_backchannel_logout.uri_http_self_registered_no_uri"
+	ClientWebOriginInvalidNoURI                       = "handler.client_web_origins.invalid_no_uri"
+	ClientWebOriginTooLongNoURI                       = "handler.client_web_origins.too_long_no_uri" // Args: {"length": int, "max": int}
+	ClientWebOriginsExpectedInvalidNoURI              = "handler.client_web_origins.expected_invalid_no_uri"
 
 	// Authorize endpoint, client and redirect_uri validation. These seven are
 	// the only authorize-endpoint errors represented here, and the reason is

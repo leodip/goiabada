@@ -1108,10 +1108,17 @@ func TestHandleClientWebOriginsPut_ALoadedListEqualAsASetProceeds(t *testing.T) 
 // case. The loaded list is required, and each of its values must canonicalize, since one that does
 // not can match no stored row (#428); the wanted list's rules are #250's.
 func TestHandleClientWebOriginsPut_ARefusedSaveNeverOpensTheTransaction(t *testing.T) {
+	// 268 bytes, one past record.WebOriginMaxBytes, already canonical.
+	overlongOrigin := "https://" + strings.Repeat("a", 63) + "." + strings.Repeat("a", 63) + "." + strings.Repeat("a", 63) + "." + strings.Repeat("b", 62) + ":65535"
+	require.Len(t, overlongOrigin, record.WebOriginMaxBytes+1)
+
 	tests := []struct {
-		name            string
-		body            string
-		wantDescription string
+		name                 string
+		body                 string
+		wantCode             string
+		wantDescription      string
+		wantExactDescription string
+		forbidInDesc         []string
 	}{
 		{
 			name:            "the loaded list is absent",
@@ -1129,6 +1136,14 @@ func TestHandleClientWebOriginsPut_ARefusedSaveNeverOpensTheTransaction(t *testi
 			wantDescription: "Invalid web origin in expectedWebOrigins: ftp://a.example.com",
 		},
 		{
+			// An expectedWebOrigins entry carrying "@" omits the value under its existing code (#1034).
+			name:                 "the loaded list carries an origin with a user name and password",
+			body:                 webOriginsBody(t, []string{"https://a.example.com"}, []string{"https://alice:s3cr3t@app.example.com"}),
+			wantCode:             "handler.client_web_origins.expected_invalid",
+			wantExactDescription: "Invalid web origin in expectedWebOrigins. Send the web origins exactly as you last read them.",
+			forbidInDesc:         []string{"alice", "s3cr3t", "app.example.com", "@"},
+		},
+		{
 			name:            "an empty origin",
 			body:            webOriginsBody(t, []string{"https://a.example.com", "  "}, []string{}),
 			wantDescription: "Web origin cannot be empty",
@@ -1137,6 +1152,23 @@ func TestHandleClientWebOriginsPut_ARefusedSaveNeverOpensTheTransaction(t *testi
 			name:            "a value that is not an origin",
 			body:            webOriginsBody(t, []string{"ftp://a.example.com"}, []string{}),
 			wantDescription: "Invalid web origin: ftp://a.example.com",
+		},
+		{
+			// An origin carrying "@" omits the value under its existing invalid code (#1034).
+			name:                 "an origin with a user name and password",
+			body:                 webOriginsBody(t, []string{"https://alice:s3cr3t@app.example.com"}, []string{}),
+			wantCode:             "handler.client_web_origins.invalid",
+			wantExactDescription: "Invalid web origin. A web origin is a scheme, a host and an optional port, with nothing after the host: for example https://www.example.com or https://myapp:8080. The scheme must be http or https; the host must be ASCII, must carry no user information, and must not be an IPv6 literal or an abbreviated IPv4 address; and a port, if present, must be plain decimal below 65536 with no leading zero.",
+			forbidInDesc:         []string{"alice", "s3cr3t", "app.example.com", "@"},
+		},
+		{
+			// CanonicalOrigin drops everything after the host, so too_long judges "@" on the
+			// submitted (trimmed) text rather than the canonical origin (#1034 decision 5).
+			name:                 "an overlong origin with @ after its host",
+			body:                 webOriginsBody(t, []string{overlongOrigin + "/cb?user=alice:s3cr3t@app.example.com"}, []string{}),
+			wantCode:             "handler.client_web_origins.too_long",
+			wantExactDescription: "Web origin is too long (268 characters, the maximum is 267).",
+			forbidInDesc:         []string{"aaaaa", "bbbbb", "65535", "alice", "s3cr3t", "app.example.com", "@"},
 		},
 		{
 			name:            "an origin repeated in another spelling",
@@ -1158,12 +1190,22 @@ func TestHandleClientWebOriginsPut_ARefusedSaveNeverOpensTheTransaction(t *testi
 			code, description := decodeErrorEnvelope(t, rr)
 			// A refusal of a value answers its catalog key; the loaded list missing is an
 			// integrator's mistake, answered in English with VALIDATION_ERROR.
-			if strings.HasPrefix(test.wantDescription, "expected") {
+			switch {
+			case test.wantCode != "":
+				assert.Equal(t, test.wantCode, code)
+			case strings.HasPrefix(test.wantDescription, "expected"):
 				assert.Equal(t, "VALIDATION_ERROR", code)
-			} else {
+			default:
 				assert.Regexp(t, `^handler\.client_web_origins\.[a-z_]+$`, code, "the refusal answers its catalog key")
 			}
-			assert.Contains(t, description, test.wantDescription)
+			if test.wantExactDescription != "" {
+				assert.Equal(t, test.wantExactDescription, description)
+			} else {
+				assert.Contains(t, description, test.wantDescription)
+			}
+			for _, forbidden := range test.forbidInDesc {
+				assert.NotContains(t, description, forbidden)
+			}
 			database.AssertExpectations(t)
 			assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction")
 		})
