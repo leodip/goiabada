@@ -449,9 +449,8 @@ var (
 
 // migrationNameExempt is the one file the naming rule excuses. SQLite's initial migration is five
 // digits where every other engine's is six; the runner parses the leading integer, as
-// golang-migrate did before it, so it has always worked, and renaming it now would change a
-// version already recorded in every deployment. Naming it here rather than relaxing the rule is
-// what stops a new five-digit file landing beside it.
+// golang-migrate did before it, so it has always worked. Exempting the shipped filename here
+// preserves it without relaxing the six-digit rule for new files.
 func migrationNameExempt(d data.Dialect, name string) bool {
 	return d == data.SQLite && name == "00001_initial_create.up.sql"
 }
@@ -725,8 +724,8 @@ var (
 	// not a comment at all.
 	parityDeclRe = regexp.MustCompile(`(?i)^[ \t]*--[ \t]*parity:[ \t]*(.*)$`)
 
-	// parityGrammarRe is `<engines> only. <prose>`, the form all fourteen declarations in the
-	// tree already spell. Prose is required: the engine list says which engines, and only the
+	// parityGrammarRe is `<engines> only. <prose>`, the form partial-migration parity
+	// declarations spell. Prose is required: the engine list says which engines, and only the
 	// prose says why.
 	parityGrammarRe = regexp.MustCompile(`(?is)^(.+?)\s+only\.\s+(\S.*)$`)
 )
@@ -881,15 +880,14 @@ func checkReversibility(files []migrationFile) []migrationFinding {
 // WHAT THE CONTENT RULES CANNOT SEE, stated the way lint/credential states its own boundary,
 // because it decides what a green run is worth. DDL inside a string literal is invisible: the
 // scanner treats a literal's interior as opaque, so a column type built up inside an EXEC('...')
-// is never read by any rule below. Measured, which is why the limit costs nothing today: all six
-// EXEC literals in the tree wrap a DROP CONSTRAINT or an UPDATE and not one carries a column
-// type. A migration that hides a column declaration in a literal defeats these rules, and the
-// answer to that is #284's golden files, which read the catalog the DDL actually produced.
+// is never read by any rule below. Dynamic SQL in migrations is used for statements like
+// DROP CONSTRAINT or UPDATE rather than column definitions; a migration that hides a column
+// declaration in a literal defeats these rules, and the answer to that is #284's golden files,
+// which read the catalog the DDL actually produced.
 //
 // They read .up.sql ONLY, and that is not an oversight. A down migration restores the shape that
-// was there before, which is by definition the shape these rules reject: mssqldb/000038's down
-// puts five VARCHAR columns back, correctly. Holding a down to the forward rules would make
-// every reversible migration unwritable.
+// was there before, which may be the exact legacy shape these forward rules reject. Holding a
+// down to the forward rules would make reversible schema cleanups unwritable.
 
 // The two collation pins. Both are decisions with reasoning attached rather than preferences:
 // the MySQL one is #283 goal item 1, and the SQL Server one is its migration 000040, which

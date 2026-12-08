@@ -19,7 +19,7 @@
 - **Before you write your result, regenerate what your change affects,** and leave
   the regenerated files in the worktree. Each one turns CI red when forgotten:
   - a migration added or changed: `schema` (the four `schema.golden` files), and the
-    step-down chain in `TestMigrateTo_StepsDownUnderALoweredFloor`
+    step-down chain in `TestMigrateTo_StepsDownToTheRollbackFloor`
     (`src/authserver/cmd/goiabada-authserver/migrate_test.go`), which lists every
     SQLite version by hand; check it with
     `.placido/stack.sh run --type internal --no-build --run 'TestMigrate'`.
