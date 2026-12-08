@@ -15,8 +15,11 @@ not the goal: a test that restates the code, repeats another tier's check or wai
 makes the suite slower and harder to change, and protects nothing more. The
 [test audit (#1051)](https://github.com/leodip/goiabada/issues/1051#issuecomment-7500799624)
 reviewed the test suites against these rules (leaving repository guards to #1049) and showed that
-most of the time saved came from making slow tests cheaper rather than removing them, without losing
-statement coverage or mutation catches.
+most of the time saved came from making slow tests cheaper rather than removing them: combined
+statement coverage held (zero product statements lost across all tiers), all 15 hand-written
+mutations kept their catching tiers, and zero caught-to-surviving transitions were observed across
+the 14 checksum-matched `go-mutesting` targets (the 4 changed-source targets have aggregate counts
+only; see **What the audit found** below).
 
 | Tier | What it sees | What it costs |
 |---|---|---|
