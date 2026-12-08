@@ -22,6 +22,11 @@ npm run preview   # serves dist/ as built
 npm test          # the tests of the site's own checks
 ```
 
+To show a release version in the footer, set `DOCS_VERSION` (without a leading `v`, for example
+`DOCS_VERSION=1.13.0 npm run build`). Set `DOCS_LATER_CHANGES=true` as well when the build is past
+that release's commit, so the footer reads "Goiabada 1.13.0 and later changes". Leaving
+`DOCS_VERSION` unset or empty omits the footer line.
+
 ## The API reference
 
 The Admin API and Account API reference under `/reference/api/admin/` and
@@ -71,6 +76,15 @@ and errors are handwritten pages beside the generated ones, in `src/content/docs
   Cookie settings button. Both come from the `Footer` override in `src/components/Footer.astro`,
   so a page that doesn't render Starlight's footer fails. So does moving the Privacy page without
   updating the link.
+- **The release version variables are malformed, or a page disagrees with them:** `DOCS_VERSION`
+  must be empty or unset, or shaped `<major>.<minor>.<patch>` with an optional `-prerelease` part
+  of letters, digits, dots and hyphens (the Release workflow's tag shape with the leading `v`
+  removed). `DOCS_LATER_CHANGES` must be `true`, `false`, empty or unset, and cannot be `true`
+  without `DOCS_VERSION`. When `DOCS_VERSION` is set, every page, the 404 page included, must carry
+  the exact footer line ("Goiabada `<version>`" linked to that release's tag on GitHub, followed by
+  " and later changes" when `DOCS_LATER_CHANGES=true`), first in the footer row beside the Privacy
+  navigation and marked `data-pagefind-ignore`. When `DOCS_VERSION` is unset or empty, no page may
+  carry a footer release line.
 - **A page's Content-Security-Policy is missing, misplaced or incomplete, or a page has an inline
   event handler:** the build's last step writes into every page a
   `<meta http-equiv="Content-Security-Policy">` as the first element of its `<head>`, with the
@@ -84,8 +98,8 @@ and errors are handwritten pages beside the generated ones, in `src/content/docs
   whose charset declaration ends later, or that declares no encoding. No step may change a page
   after this one, or its hashes go stale.
 
-These last three checks are ours, in `checks/privacy.mjs` and `checks/csp.mjs`, run from
-`checks/build-checks.mjs`.
+These last four checks are ours, in `checks/privacy.mjs`, `checks/release.mjs` and `checks/csp.mjs`,
+run from `checks/build-checks.mjs`.
 
 `npm test` runs the checks' tests on small fixtures with Node's built-in test runner.
 
