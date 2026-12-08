@@ -497,7 +497,7 @@ func TestHandleClientBackchannelLogoutPut_UserinfoRefusalDoesNotRepeatURI(t *tes
 
 // Refused back-channel logout URIs whose raw text contains "@" anywhere keep their refusal order
 // and wire codes while omitting the URI and its prefix so passwords are not echoed (#1034).
-func TestHandleClientBackchannelLogoutPut_LengthAndMalformedRefusalsOmitHTTPCredentials(t *testing.T) {
+func TestHandleClientBackchannelLogoutPut_RefusalsOmitURI(t *testing.T) {
 	const (
 		tooLongNoURI            = "Back-channel logout URI is too long (2049 bytes, the maximum is 2048)."
 		invalidNoURI            = "Back-channel logout URI must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no spaces or characters a URI excludes."
@@ -507,8 +507,8 @@ func TestHandleClientBackchannelLogoutPut_LengthAndMalformedRefusalsOmitHTTPCred
 	)
 	overlongWithCreds := "https://alice:s3cr3t@app.example.com/bcl/" + strings.Repeat("a", 2008)
 	require.Len(t, overlongWithCreds, 2049)
-	overlongAtPastBound := "https://alice:s3cr3t" + strings.Repeat("p", 2100) + "@app.example.com/bcl"
-	overlongCustomAtPastBound := "myapp://alice:s3cr3t" + strings.Repeat("p", 2100) + "@app.example.com/bcl"
+	overlongAtPastLimit := "https://alice:s3cr3t" + strings.Repeat("p", 2100) + "@app.example.com/bcl"
+	overlongCustomAtPastLimit := "myapp://alice:s3cr3t" + strings.Repeat("p", 2100) + "@app.example.com/bcl"
 
 	publicClient := func() *record.Client {
 		c := confidentialCodeFlowClient("")
@@ -537,15 +537,15 @@ func TestHandleClientBackchannelLogoutPut_LengthAndMalformedRefusalsOmitHTTPCred
 			forbidden: []string{"alice", "s3cr3t", "app.example.com"},
 		},
 		{
-			name:      "overlong HTTPS URI with at-sign past scan bound",
-			uri:       overlongAtPastBound,
+			name:      "overlong HTTPS URI with at-sign past 2048-byte limit",
+			uri:       overlongAtPastLimit,
 			wantCode:  "handler.client_backchannel_logout.uri_too_long",
 			wantDesc:  "Back-channel logout URI is too long (2140 bytes, the maximum is 2048).",
 			forbidden: []string{"alice", "s3cr3t", "pppp", "app.example.com"},
 		},
 		{
-			name:      "overlong custom-scheme URI with at-sign past 2048 bytes",
-			uri:       overlongCustomAtPastBound,
+			name:      "overlong custom-scheme URI with at-sign past 2048-byte limit",
+			uri:       overlongCustomAtPastLimit,
 			wantCode:  "handler.client_backchannel_logout.uri_too_long",
 			wantDesc:  "Back-channel logout URI is too long (2140 bytes, the maximum is 2048).",
 			forbidden: []string{"myapp", "alice", "s3cr3t", "pppp", "app.example.com"},

@@ -132,9 +132,11 @@ credentials are not repeated in responses or logs (RFC 3986 section 3.2.1). Chec
 addresses with `urlmatch.OmitURIInRefusal` rather than parsing the URL or scanning only http/https
 authorities; keep the refusal's HTTP status and error code, and answer its address-free sentence
 (under an auth-server-only `*_no_uri` key in `authserver/internal/errcode` when the Admin API
-translates the refusal). The one exception is an unparsable `http` or `https` redirect or sign-out
-redirect URI whose authority carries `@` (`urlmatch.HasHTTPUserinfo`), which answers the list's
-user-info sentence under the `invalid` code (#738, #1034).
+translates the refusal). When an unparsable `http` or `https` redirect or sign-out redirect URI
+carries `@` in its authority (`urlmatch.HasHTTPUserinfo`), it still omits the address and keeps the
+intake's existing error code (the Admin API list's `.invalid` code; `invalid_redirect_uri` or
+`invalid_client_metadata` in dynamic client registration), but answers the list's user-info sentence
+instead of the generic parse sentence (#738, #1034).
 
 ## Logging
 

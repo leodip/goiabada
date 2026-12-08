@@ -284,8 +284,8 @@ func TestHandleDynamicClientRegistrationPost_AnotherFieldOfTheWrongTypeIsStillAn
 
 // A refused backchannel_logout_uri whose raw text contains "@" anywhere keeps its existing
 // invalid_client_metadata refusal while omitting the URI from both the HTTP description and the
-// Warn log's reason so submitted credentials are not echoed (#1034).
-func TestHandleDynamicClientRegistrationPost_MalformedBackchannelLogoutWithCredentialsOmitsURI(t *testing.T) {
+// Warn log so submitted credentials are not echoed (#1034).
+func TestHandleDynamicClientRegistrationPost_BackchannelLogoutRefusalsOmitURI(t *testing.T) {
 	const (
 		malformedDesc   = "backchannel_logout_uri must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no characters a URI excludes"
 		malformedReason = "backchannel_logout_uri must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no character[truncated, 128 of 144 bytes]"
@@ -400,8 +400,9 @@ func TestHandleDynamicClientRegistrationPost_MalformedBackchannelLogoutWithCrede
 			assert.Equal(t, "client registration refused", records[0].Message)
 			reason, _ := records[0].Attrs["reason"].(string)
 			assert.Equal(t, tc.wantReason, reason)
+			logText := logged.Text()
 			for _, forbidden := range tc.forbidden {
-				assert.NotContains(t, reason, forbidden)
+				assert.NotContains(t, logText, forbidden)
 			}
 			database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
 		})

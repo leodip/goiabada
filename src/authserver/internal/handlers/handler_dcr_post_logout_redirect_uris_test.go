@@ -506,9 +506,10 @@ func TestHandleDynamicClientRegistrationPost_SignOutRedirectURINewRulesAndOrder(
 			if tc.wantLogReason != "" {
 				assert.Equal(t, tc.wantLogReason, reason)
 			}
+			logText := logs.Text()
 			for _, bad := range tc.forbid {
 				assert.NotContains(t, envelope.ErrorDescription, bad, "response must not leak %q", bad)
-				assert.NotContains(t, reason, bad, "Warn log must not leak %q", bad)
+				assert.NotContains(t, logText, bad, "Warn log must not leak %q", bad)
 			}
 			database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
 		})
