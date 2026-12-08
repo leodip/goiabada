@@ -160,13 +160,71 @@ func assertRecorded(t *testing.T, malformed malformedValues, want string) {
 	}
 }
 
+func TestGetEnvAsBoolDefault(t *testing.T) {
+	const key = "GOIABADA_TEST_RELEASE_CHECK_ENABLED"
+
+	// Every case is run against both defaults, so the default is observed rather than assumed:
+	// a case that only ever ran with defaultVal=false could not tell the fallback apart from
+	// a parsed false.
+	tests := []struct {
+		name         string
+		set          bool
+		value        string
+		wantTrueDef  bool
+		wantFalseDef bool
+		refusal      string
+	}{
+		{name: "unset returns the default", set: false, wantTrueDef: true, wantFalseDef: false},
+		{name: "empty returns the default", set: true, value: "", wantTrueDef: true, wantFalseDef: false},
+		{name: "whitespace only returns the default", set: true, value: "  ", wantTrueDef: true, wantFalseDef: false},
+		{name: `"true"`, set: true, value: "true", wantTrueDef: true, wantFalseDef: true},
+		{name: `"1"`, set: true, value: "1", wantTrueDef: true, wantFalseDef: true},
+		{name: `"T"`, set: true, value: "T", wantTrueDef: true, wantFalseDef: true},
+		{name: `"TRUE"`, set: true, value: "TRUE", wantTrueDef: true, wantFalseDef: true},
+		{name: `"false"`, set: true, value: "false", wantTrueDef: false, wantFalseDef: false},
+		{name: `"0"`, set: true, value: "0", wantTrueDef: false, wantFalseDef: false},
+		{name: `"f"`, set: true, value: "f", wantTrueDef: false, wantFalseDef: false},
+		{name: "whitespace is trimmed", set: true, value: " false ", wantTrueDef: false, wantFalseDef: false},
+		{name: `"yes" is refused`, set: true, value: "yes", wantTrueDef: true, wantFalseDef: false,
+			refusal: key + ` is "yes", not a boolean (true or false)`},
+		{name: `"no" is refused`, set: true, value: "no", wantTrueDef: true, wantFalseDef: false,
+			refusal: key + ` is "no", not a boolean (true or false)`},
+		{name: `"on" is refused`, set: true, value: "on", wantTrueDef: true, wantFalseDef: false,
+			refusal: key + ` is "on", not a boolean (true or false)`},
+		{name: `"maybe" is refused`, set: true, value: "maybe", wantTrueDef: true, wantFalseDef: false,
+			refusal: key + ` is "maybe", not a boolean (true or false)`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(key, tt.value)
+			if !tt.set {
+				if err := os.Unsetenv(key); err != nil {
+					t.Fatalf("os.Unsetenv(%s) = %v", key, err)
+				}
+			}
+
+			var malformed malformedValues
+			if got := getEnvAsBoolDefault(key, true, &malformed); got != tt.wantTrueDef {
+				t.Errorf("getEnvAsBoolDefault(%s=%q, true) = %v, want %v", key, tt.value, got, tt.wantTrueDef)
+			}
+			assertRecorded(t, malformed, tt.refusal)
+
+			malformed = nil
+			if got := getEnvAsBoolDefault(key, false, &malformed); got != tt.wantFalseDef {
+				t.Errorf("getEnvAsBoolDefault(%s=%q, false) = %v, want %v", key, tt.value, got, tt.wantFalseDef)
+			}
+			assertRecorded(t, malformed, tt.refusal)
+		})
+	}
+}
+
 func TestGetEnvAsBool(t *testing.T) {
 	const key = "GOIABADA_TEST_TRUST_PROXY_HEADERS"
 
-	// getEnvAsBool's default is false: nothing this process loads has a default of true, which
-	// is why getEnvAsBoolDefault (#293) stayed with the auth server, whose GOIABADA_DB_CREATE is
-	// the one such setting. Unset or empty is that default; anything strconv.ParseBool refuses is
-	// recorded as malformed.
+	// getEnvAsBool's default is false; settings that default to true (such as
+	// GOIABADA_ADMINCONSOLE_RELEASE_CHECK_ENABLED) call getEnvAsBoolDefault instead. Unset or
+	// empty is that default; anything strconv.ParseBool refuses is recorded as malformed.
 	//
 	// Keep the refusal rows: they reverse the earlier position, that anything unparseable is
 	// false, on purpose. yes reads as an affirmative and is not one, so an operator writing it got

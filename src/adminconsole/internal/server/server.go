@@ -25,6 +25,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/middleware"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/publicsettings"
+	"github.com/leodip/goiabada/adminconsole/internal/releasecheck"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/upstreammetrics"
 	"github.com/leodip/goiabada/adminconsole/web"
@@ -77,6 +78,10 @@ type Server struct {
 	// listener counts into the same two families rather than registering them again (#715).
 	httpMetrics func(http.Handler) http.Handler
 
+	// Background check of GitHub's latest stable release, started with the console and stopped at
+	// shutdown (#1050). nil in tests that do not run a release check.
+	releaseChecker *releasecheck.Checker
+
 	// Clock for response timestamps such as static file Expires headers; defaults to time.Now.
 	now func() time.Time
 }
@@ -91,7 +96,7 @@ func (s *Server) currentTime() time.Time {
 func NewServer(router *routing.Router, sessionStore *sessionstore.ServerSideStore, settingsCache *publicsettings.Cache,
 	trustedProxies []*net.IPNet, cfg *config.Config, authServerHTTPClient *http.Client,
 	rootCAs *x509.CertPool, tokenClient *oauthclient.TokenClient, registry *metrics.Registry,
-	upstream *upstreammetrics.Recorder) *Server {
+	upstream *upstreammetrics.Recorder, releaseChecker *releasecheck.Checker) *Server {
 
 	s := Server{
 		router:        router,
@@ -108,6 +113,8 @@ func NewServer(router *routing.Router, sessionStore *sessionstore.ServerSideStor
 
 		metrics:  registry,
 		upstream: upstream,
+
+		releaseChecker: releaseChecker,
 
 		staticFS:   web.StaticFS(),
 		templateFS: web.TemplateFS(),
@@ -182,6 +189,21 @@ func (s *Server) Start(ctx context.Context) error {
 			serve:  metricsServer.ListenAndServe,
 		})
 		slog.InfoContext(ctx, "starting the metrics listener", "host", metricsHost, "port", metricsPort)
+	}
+
+	// Start the background release check with the console and stop it on shutdown or listener
+	// failure (#1050 decision 3). Cancelling checkCtx aborts any in-flight request or wait.
+	if s.releaseChecker != nil {
+		checkCtx, stopReleaseCheck := context.WithCancel(ctx)
+		releaseDone := make(chan struct{})
+		go func() {
+			defer close(releaseDone)
+			s.releaseChecker.Run(checkCtx)
+		}()
+		defer func() {
+			stopReleaseCheck()
+			<-releaseDone
+		}()
 	}
 
 	return serveAndDrain(ctx, listeners)
@@ -411,7 +433,8 @@ func (s *Server) registerRoutes() {
 }
 
 // serveAndDrain is the auth server's, copied rather than shared because each binary owns its
-// listener, and without the afterDrain hook, since the console has no worker to stop. It serves every listener
+// listener, and without the afterDrain hook, since the console holds no database and its release
+// check stops with Start's context. It serves every listener
 // until ctx ends or one of them fails, and on both paths drains them all before it returns: a
 // listener failing is no reason to cut off the requests the other one is answering.
 //

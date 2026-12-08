@@ -38,6 +38,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/config"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/publicsettings"
+	"github.com/leodip/goiabada/adminconsole/internal/releasecheck"
 	"github.com/leodip/goiabada/adminconsole/internal/server"
 	"github.com/leodip/goiabada/adminconsole/internal/sessionbackend"
 	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
@@ -286,8 +287,10 @@ func run() int {
 	}
 	slog.Info("the auth server issued the admin console's token")
 
+	releaseChecker := releasecheck.New(buildinfo.Version, cfg.AdminConsole.ReleaseCheckEnabled)
+
 	r := routing.New()
-	s := server.NewServer(r, sessionStore, settingsCache, trustedProxies, cfg, authServerHTTPClient, internalRoots, tokenClient, registry, upstream)
+	s := server.NewServer(r, sessionStore, settingsCache, trustedProxies, cfg, authServerHTTPClient, internalRoots, tokenClient, registry, upstream, releaseChecker)
 
 	// Start logs none of its errors: this is the one record, and the one exit, for all of them.
 	if err := s.Start(ctx); err != nil {

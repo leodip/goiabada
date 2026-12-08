@@ -37,7 +37,7 @@ func TestRoutes_TheCallbackByAnyMethodButPostAnswersTheSignInErrorPage(t *testin
 		oauthclient.TokenEndpointURL(cfg.AuthServer.GetEffectiveBaseURL()),
 		builtin.AdminConsoleClientIdentifier, cfg.AdminConsole.OAuthClientSecret, http.DefaultClient, nil)
 
-	s := NewServer(routing.New(), newTestSessionStore(), nil, nil, cfg, http.DefaultClient, nil, tokenClient, metrics.NewRegistry(), nil)
+	s := NewServer(routing.New(), newTestSessionStore(), nil, nil, cfg, http.DefaultClient, nil, tokenClient, metrics.NewRegistry(), nil, nil)
 	s.initRoutes(s.router)
 
 	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPut, http.MethodDelete,

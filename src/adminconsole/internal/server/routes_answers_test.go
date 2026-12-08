@@ -63,7 +63,7 @@ func newRoutingTestServer(t *testing.T) (*Server, string) {
 	upstream := upstreammetrics.Register(registry)
 	cache := publicsettings.NewCache(publicsettings.NewClient(authServer.URL, nil, upstream), publicsettings.DefaultTTL, registry)
 
-	s := NewServer(routing.New(), newTestSessionStore(), cache, nil, cfg, nil, nil, nil, registry, upstream)
+	s := NewServer(routing.New(), newTestSessionStore(), cache, nil, cfg, nil, nil, nil, registry, upstream, nil)
 	s.registerRoutes()
 	return s, authServer.URL
 }

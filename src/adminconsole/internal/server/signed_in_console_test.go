@@ -94,7 +94,7 @@ func newSignedInConsoleServedBy(t *testing.T, scope string, adminAPI http.Handle
 	upstream := upstreammetrics.Register(registry)
 	cache := publicsettings.NewCache(publicsettings.NewClient(authServer.URL, roots, upstream), publicsettings.DefaultTTL, registry)
 	store := newTestSessionStore()
-	s := NewServer(routing.New(), store, cache, nil, cfg, oauthclient.NewAuthServerHTTPClient(roots), roots, nil, registry, upstream)
+	s := NewServer(routing.New(), store, cache, nil, cfg, oauthclient.NewAuthServerHTTPClient(roots), roots, nil, registry, upstream, nil)
 	s.registerRoutes()
 
 	claims := oauthclienttest.ValidClaims()
