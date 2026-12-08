@@ -40,9 +40,9 @@ Data and integration runs reset their dedicated test databases and free ports 19
 beside it with `--no-build`. See the contributing guide before sharing a running dev stack with
 another task.
 
-The Playwright browser suites in `e2e/` require the maintainer's VPS and SSH access, which external
-contributors do not have. E2e test contributions are welcome; validate their types locally and
-report that execution needs a maintainer. See the [e2e README](e2e/README.md) for the test conventions.
+The Playwright browser suites in `e2e/` run on the maintainer's local Docker lanes or VPS, which
+external contributors do not have. E2e test contributions are welcome; validate their types locally
+and report that execution needs a maintainer. See the [e2e README](e2e/README.md) for the test conventions.
 
 The unit tiers need Node on `PATH` for static-script guards. Go and tool versions are pinned in
 `src/authserver/versions.yaml`; the mock generator refuses incompatible versions. The dev stack's generated
