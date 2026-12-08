@@ -55,17 +55,18 @@ type e2eLibRun struct {
 	stub  string
 }
 
-// runE2ELib sources e2e/infra/lib.sh and runs script after it, with ssh and scp the stub following
-// plan, the VPS vps.example and its user root. When laneSettings is non-empty, it is written to
-// e2e/.lane beside the copied lib.sh so sourcing lib.sh loads those lane settings instead. The
-// script and every job it starts run in a process group of their own. A run that times out is
-// killed as a group, and whatever of the group outlives the script, a keeper the script never
-// stopped or the stub it started, is killed and reaped when the run ends, however it ends.
+// runE2ELib sources e2e/infra/lib.sh with no lane settings (targeting the VPS vps.example).
 func runE2ELib(t *testing.T, plan []string, script string) e2eLibRun {
 	t.Helper()
 	return runE2ELibWithLane(t, "", plan, script)
 }
 
+// runE2ELibWithLane sources e2e/infra/lib.sh and runs script after it, with ssh and scp the stub
+// following plan, the VPS vps.example and its user root. When laneSettings is non-empty, it is
+// written to e2e/.lane beside the copied lib.sh so sourcing lib.sh loads those lane settings
+// instead. The script and every job it starts run in a process group of their own. A run that times
+// out is killed as a group, and whatever of the group outlives the script, a keeper the script never
+// stopped or the stub it started, is killed and reaped when the run ends, however it ends.
 func runE2ELibWithLane(t *testing.T, laneSettings string, plan []string, script string) e2eLibRun {
 	t.Helper()
 	require.NoError(t, becomeSubreaper(), "making the test process the reaper of what the scripts leave")

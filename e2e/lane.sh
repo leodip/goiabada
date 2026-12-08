@@ -15,13 +15,14 @@
 #
 # Lane n answers on 127.0.2.n (ports 80 and 443 for HTTP/HTTPS, and 2222 for SSH), as auth, admin,
 # webtest1 and webtest2 under lane<n>.goiabada.test. Its certificate comes from a certificate authority
-# kept on this computer, which may sign names under goiabada.test and nothing else. What the lanes
-# keep lives in ~/.local/share/goiabada-e2e-lanes.
+# kept on this computer, whose name constraints permit names under goiabada.test only and no IP
+# address (for clients that enforce a trust anchor's name constraints). What the lanes keep lives in
+# ~/.local/share/goiabada-e2e-lanes.
 set -euo pipefail
 E2E_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HOME_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/goiabada-e2e-lanes"
 CA_DIR="$HOME_DIR/ca"
-IMAGE=goiabada-e2e-lane:local
+IMAGE_REPO=goiabada-e2e-lane
 DOMAIN=goiabada.test
 
 if [[ -t 1 ]]; then BOLD=$'\e[1m'; RED=$'\e[31m'; GREEN=$'\e[32m'; RESET=$'\e[0m'; else BOLD=; RED=; GREEN=; RESET=; fi
@@ -40,8 +41,9 @@ container() { echo "goiabada-lane-$1"; }
 lane_dir() { echo "$HOME_DIR/lane-$1"; }
 is_wsl() { grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null; }
 
-# The certificate authority, made once for this computer. Its name constraints let it sign names under
-# goiabada.test only, and no IP address, so trusting it trusts nothing else.
+# The certificate authority, made once for this computer. Its name constraints permit names under
+# goiabada.test only, and no IP address, which clients that enforce a trust anchor's name constraints
+# hold it to.
 ensure_ca() {
   [[ -f "$CA_DIR/ca.crt" && -f "$CA_DIR/ca.key" ]] && return
   step "Making this computer's certificate authority for the lanes"
@@ -150,19 +152,28 @@ start_lane() { # n
   local n="$1" name state
   name="$(container "$n")"
   # The image's files, hashed: a machine made from other files is made again, and one made from these
-  # keeps running, with the environment on it.
-  local made
+  # keeps running, with the environment on it. Tagging by the hash reserves the legacy :local tag for
+  # older worktrees so overlapping launches on different lanes never overwrite each other's image.
+  local made image
   made="$(cat "$E2E_DIR"/lane/* | sha256sum | cut -c1-16)"
+  image="$IMAGE_REPO:$made"
   step "Building the lane's image"
-  docker build -q --label "goiabada-lane.made=$made" -t "$IMAGE" -f "$E2E_DIR/lane/Dockerfile" "$E2E_DIR/lane" >/dev/null ||
+  docker build -q --label "goiabada-lane.made=$made" -t "$image" -f "$E2E_DIR/lane/Dockerfile" "$E2E_DIR/lane" >/dev/null ||
     die "the lane's image did not build"
-  state="$(docker inspect -f '{{.State.Running}} {{index .Config.Labels "goiabada-lane.made"}}' "$name" 2>/dev/null || true)"
-  if [[ -n "$state" && "${state#* }" != "$made" ]]; then
-    echo "the lane's image changed: starting a new machine (its Docker cache stays; e2e/reset.sh builds the environment again)"
-    docker rm -f "$name" >/dev/null
-    state=""
+  state="$(docker inspect -f '{{.State.Running}}|{{index .Config.Labels "goiabada-lane.made"}}|{{.Image}}|{{.Config.Image}}' "$name" 2>/dev/null || true)"
+  local running=""
+  if [[ -n "$state" ]]; then
+    local container_made container_image container_ref image_made
+    IFS='|' read -r running container_made container_image container_ref <<<"$state"
+    image_made="$(docker image inspect -f '{{index .Config.Labels "goiabada-lane.made"}}' "$container_image" 2>/dev/null || true)"
+    if [[ "$container_made" != "$made" || "$container_ref" != "$image" || ( -n "$image_made" && "$image_made" != "$made" ) ]]; then
+      echo "the lane's image changed: starting a new machine (its Docker cache stays; e2e/reset.sh builds the environment again)"
+      docker rm -f "$name" >/dev/null
+      state=""
+      running=""
+    fi
   fi
-  if [[ "$state" == "true "* ]]; then
+  if [[ "$running" == true ]]; then
     echo "lane $n runs"
   elif [[ -n "$state" ]]; then
     docker start "$name" >/dev/null
@@ -170,13 +181,15 @@ start_lane() { # n
   else
     local ip
     ip="$(address "$n")"
-    docker run -d --name "$name" --hostname "lane$n" --privileged --restart unless-stopped --label "goiabada-lane.made=$made" \
+    # Omit --label on docker run so the container inherits goiabada-lane.made strictly from the image
+    # it actually runs, rather than stamping the launcher's expected hash over a mismatched image.
+    docker run -d --name "$name" --hostname "lane$n" --privileged --restart unless-stopped \
       --sysctl net.ipv6.conf.all.disable_ipv6=0 \
       -e LANE_HOSTS="$(hosts "$n")" \
       -p "$ip:$SSH_PORT:$SSH_PORT" -p "$ip:80:80" -p "$ip:443:443" \
       -v "goiabada-lane-$n-docker:/var/lib/docker" \
       -v "$(lane_dir "$n"):/lane:ro" \
-      "$IMAGE" >/dev/null || die "lane $n's machine did not start"
+      "$image" >/dev/null || die "lane $n's machine did not start"
     echo "lane $n's machine started on $ip"
   fi
   local ssh_opts=(-p "$SSH_PORT" -o BatchMode=yes -o ConnectTimeout=5 -o "UserKnownHostsFile=$(lane_dir "$n")/known_hosts")
@@ -278,12 +291,14 @@ sudo tee -a /etc/hosts >/dev/null <<'HOSTS'
 ${lines%$'\n'}
 HOSTS
 
-# 2. The lanes' certificate authority, which signs names under $DOMAIN and nothing else: trusted by
+# 2. The lanes' certificate authority, whose name constraints permit names under $DOMAIN only
+#    and no IP address (for clients that enforce a trust anchor's name constraints): trusted by
 #    this computer (curl, WebKit) and by Chromium's own store.
 sudo cp $ca /usr/local/share/ca-certificates/goiabada-e2e-lanes.crt && sudo update-ca-certificates
 sudo apt-get install -y libnss3-tools
-mkdir -p ~/.pki/nssdb && { [ -f ~/.pki/nssdb/cert9.db ] || certutil -d sql:\$HOME/.pki/nssdb -N --empty-password; }
-certutil -d sql:\$HOME/.pki/nssdb -A -t C,, -n 'Goiabada e2e lanes' -i $ca
+if [ -d "\$HOME/.pki/nssdb" ]; then nssdb="\$HOME/.pki/nssdb"; else nssdb="\${XDG_DATA_HOME:-\$HOME/.local/share}/pki/nssdb"; fi
+mkdir -p "\$nssdb" && { [ -f "\$nssdb/cert9.db" ] || certutil -d "sql:\$nssdb" -N --empty-password; }
+certutil -d "sql:\$nssdb" -A -t C,, -n 'Goiabada e2e lanes' -i $ca
 TEXT
     ;;
   *) die "unknown command $cmd; see e2e/lane.sh --help" ;;

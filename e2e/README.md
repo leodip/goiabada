@@ -73,9 +73,9 @@ account.
 
   `install-deps` asks for `sudo` itself; do not put `sudo` in front, or it may not find an `npx`
   installed by nvm or fnm.
-- **Free ports:** ports 80 and 443 must be free on `127.0.2.1` (nothing bound to port 80 or 443 on
-  all addresses or on `127.0.2.1`). A lane publishes its SSH on port 2222 so a host SSH server on
-  port 22 does not block it.
+- **Free ports:** ports 80, 443 and 2222 must be free on `127.0.2.1` (nothing bound to those ports
+  on all addresses or on `127.0.2.1`). A lane publishes its SSH on port 2222 so a host SSH server
+  on port 22 can keep running.
 
 ### One-time trust setup
 
@@ -97,8 +97,9 @@ Those commands make two changes on your machine:
    computer in `~/.local/share/goiabada-e2e-lanes/ca` (or `$XDG_DATA_HOME/goiabada-e2e-lanes/ca`),
    whose private key never leaves your computer. The printed commands install its certificate into
    the system trust store (`/usr/local/share/ca-certificates/goiabada-e2e-lanes.crt`, via
-   `update-ca-certificates`, used by `curl` and WebKit) and Chromium's NSS store (`~/.pki/nssdb`,
-   via `certutil` from `libnss3-tools`). Playwright's Firefox trusts it through a policy file named
+   `update-ca-certificates`, used by `curl` and WebKit) and Chromium's NSS store (`~/.pki/nssdb` if
+   it already exists, otherwise `${XDG_DATA_HOME:-$HOME/.local/share}/pki/nssdb`, via `certutil`
+   from `libnss3-tools`). Playwright's Firefox trusts it through a policy file named
    by `PLAYWRIGHT_FIREFOX_POLICIES_JSON` in `e2e/.lane`, and Node.js requests through
    `NODE_EXTRA_CA_CERTS` in `e2e/.lane`.
 
@@ -113,25 +114,29 @@ To undo the one-time trust setup later:
 #    (and under WSL, remove generateHosts = false from /etc/wsl.conf if you want WSL to manage it again).
 # 2. Remove the CA from the system store, Chromium's NSS store, and your local lane data:
 sudo rm -f /usr/local/share/ca-certificates/goiabada-e2e-lanes.crt && sudo update-ca-certificates --fresh
-certutil -d sql:"$HOME/.pki/nssdb" -D -n 'Goiabada e2e lanes'
+if [ -d "$HOME/.pki/nssdb" ]; then nssdb="$HOME/.pki/nssdb"; else nssdb="${XDG_DATA_HOME:-$HOME/.local/share}/pki/nssdb"; fi
+certutil -d "sql:$nssdb" -D -n 'Goiabada e2e lanes'
 rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/goiabada-e2e-lanes"
 ```
 
 ### Run your specs on lane 1
 
-From the repository root:
+From the repository root (spec paths are relative to `e2e/playwright/`, for example
+`tests/testapp/web-sign-in.spec.ts`):
 
 ```bash
 e2e/lane.sh up 1                      # start lane 1 and point this checkout at it (e2e/.lane)
 e2e/reset.sh --source                 # build the auth server, admin console, setup wizard and test app from src/
 e2e/test.sh --project=setup --no-deps # sweep leftover test data and configure Mailpit
-e2e/test.sh --no-deps <spec>...       # run only the spec files you added or changed
+e2e/test.sh --no-deps <spec>...       # run only the spec files you added or changed (e.g. tests/testapp/web-sign-in.spec.ts)
 ```
 
 The first `e2e/reset.sh --source` with an empty Docker cache builds everything from scratch and
 downloads Playwright's browsers, taking about three to five minutes (measured at about three
 minutes on a fast connection); later warm rebuilds take about a minute. Re-run `e2e/reset.sh
---source` after changing `src/` or `e2e/testapp/`; for spec-only edits, re-run `e2e/test.sh`.
+--source` after changing `src/` or `e2e/testapp/`; for spec-only edits, skip `e2e/reset.sh
+--source` and re-run `e2e/test.sh --project=setup --no-deps` followed by the targeted
+`e2e/test.sh --no-deps <spec>...` command (running bare `e2e/test.sh` runs the whole suite).
 
 Always run `e2e/test.sh --project=setup --no-deps` before a targeted run on a fresh or reused lane:
 besides sweeping leftover test objects, it configures the auth server's email settings for Mailpit,
@@ -139,10 +144,19 @@ which a fresh environment lacks and mail-reading specs rely on. Passing `--no-de
 command runs only the specs you name instead of also running the serial `system` project
 (`*.system.ts`) as `setup`'s teardown.
 
-If you changed both ordinary specs (`*.spec.ts`) and system specs (`*.system.ts`), run them apart
-so the serial system tests (which modify global settings) never overlap ordinary browser tests:
+For system specs (`*.system.ts`, which modify global settings and run serially), run them under the
+`system` project after `e2e/test.sh --project=setup --no-deps`:
 
 ```bash
+e2e/test.sh --project=system --no-deps <system-spec>...
+```
+
+If you changed both ordinary specs (`*.spec.ts`) and system specs (`*.system.ts`), run the ordinary
+specs first and the system specs second so global-settings tests never overlap ordinary browser
+tests:
+
+```bash
+e2e/test.sh --project=setup --no-deps
 e2e/test.sh --no-deps <ordinary-spec>...
 e2e/test.sh --project=system --no-deps <system-spec>...
 ```
@@ -186,7 +200,7 @@ e2e/lane.sh down 1 --purge  # also remove lane 1's Docker data volume (goiabada-
 ```
 
 `--purge` frees the lane's Docker data volume, its build cache included, when that removal succeeds.
-It leaves the shared lane image (`goiabada-e2e-lane:local`), the lanes' certificate authority,
+It leaves the shared lane images (`goiabada-e2e-lane:*`), the lanes' certificate authority,
 certificates and SSH host keys, and the checkout's own e2e state (`e2e/.state`); see
 [Lanes](#lanes) for how to remove those.
 
@@ -509,8 +523,8 @@ e2e/lane.sh down 1 [--purge]    # stop lane 1; --purge also removes its Docker d
 
 Lane `n` answers on `127.0.2.n` as `auth`, `admin`, `webtest1` and `webtest2` under
 `lane<n>.goiabada.test`, through `/etc/hosts`. It publishes HTTP on port 80, HTTPS on port 443 and
-SSH on port 2222 on `127.0.2.n` (so a host SSH server on port 22 does not block it); ports 80 and
-443 must be free on `127.0.2.n`. `e2e/lane.sh trust` prints the lines for `/etc/hosts` and, under
+SSH on port 2222 on `127.0.2.n` (so a host SSH server on port 22 can keep running); ports 80, 443
+and 2222 must be free on `127.0.2.n`. `e2e/lane.sh trust` prints the lines for `/etc/hosts` and, under
 WSL, tells WSL to keep the file as it is, since WSL otherwise writes it anew each time it starts. It also trusts
 the authority on the computer and in Chromium's store, so curl, Chromium and WebKit see a valid
 certificate. Two settings `e2e/.lane` holds do the same for the rest: `NODE_EXTRA_CA_CERTS` for the
@@ -528,8 +542,9 @@ time while keeping warm builds warm.
 checkout uses lane `n`, and removes its Docker data volume (`goiabada-lane-<n>-docker`, build cache
 included) when that removal succeeds. It leaves:
 
-- the shared lane image (`goiabada-e2e-lane:local`), removed with
-  `docker image rm goiabada-e2e-lane:local` once no lane container uses it;
+- the shared lane images (`goiabada-e2e-lane:<hash>`, one per version of `e2e/lane/`), removed once
+  no lane container uses them with
+  `docker image ls --format '{{.Repository}}:{{.Tag}}' 'goiabada-e2e-lane:*' | xargs -r docker image rm`;
 - the lanes' certificate authority, certificates and SSH host keys on the computer, removed with
   `rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/goiabada-e2e-lanes"`;
 - the checkout's own e2e state (`e2e/.state`, and `e2e/.lane` if pointing to another lane), removed
