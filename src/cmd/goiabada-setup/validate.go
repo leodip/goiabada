@@ -236,6 +236,10 @@ func validatePort(port string) error {
 	return nil
 }
 
+// validateNamespace holds each of the four namespace answers (the deployment's, the Gateway's, the
+// routing proxies' and the metrics scraper's) to Kubernetes's DNS label (RFC 1123 section 2.1,
+// k8s.io/apimachinery/pkg/util/validation.IsDNS1123Label, verified against Kubernetes v1.37): 1 to
+// 63 characters of lowercase a-z, 0-9 and '-', starting and ending with a letter or digit.
 func validateNamespace(ns string) error {
 	if ns == "" {
 		return errs.Errorf("namespace cannot be empty")
@@ -247,9 +251,6 @@ func validateNamespace(ns string) error {
 		if !isASCIILowerAlphaNum(c) && c != '-' {
 			return errs.Errorf("invalid character '%c' at position %d (only lowercase a-z, 0-9, '-' allowed)", c, i)
 		}
-	}
-	if ns[0] >= '0' && ns[0] <= '9' {
-		return errs.Errorf("namespace must start with a letter")
 	}
 	if ns[0] == '-' {
 		return errs.Errorf("namespace cannot start with '-'")

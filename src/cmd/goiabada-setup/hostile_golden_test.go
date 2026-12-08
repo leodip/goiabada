@@ -216,6 +216,429 @@ func TestHostileGolden_KubernetesReadsBackEveryAnswer(t *testing.T) {
 	}
 }
 
+// yamlDocumentNodes decodes every non-empty document of a YAML stream into its yaml.Node tree,
+// preserving scalar quoting styles that map[string]any decoding drops.
+func yamlDocumentNodes(t *testing.T, content string) []*yaml.Node {
+	t.Helper()
+	var nodes []*yaml.Node
+	decoder := yaml.NewDecoder(strings.NewReader(content))
+	for {
+		var doc yaml.Node
+		err := decoder.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			return nodes
+		}
+		if err != nil {
+			t.Fatalf("yaml.v3 refuses the file: %v\n%s", err, content)
+		}
+		if doc.Kind == yaml.DocumentNode && len(doc.Content) > 0 && doc.Content[0].Kind != 0 {
+			nodes = append(nodes, &doc)
+		}
+	}
+}
+
+// yamlNodeAt walks a yaml.Node by mapping keys (string) and sequence indices (int).
+func yamlNodeAt(t *testing.T, node *yaml.Node, path ...any) *yaml.Node {
+	t.Helper()
+	cur := node
+	if cur.Kind == yaml.DocumentNode && len(cur.Content) > 0 {
+		cur = cur.Content[0]
+	}
+	for _, step := range path {
+		switch key := step.(type) {
+		case string:
+			if cur.Kind != yaml.MappingNode {
+				t.Fatalf("node at %v is kind %v, want mapping for key %q", path, cur.Kind, key)
+			}
+			var found *yaml.Node
+			for i := 0; i+1 < len(cur.Content); i += 2 {
+				if cur.Content[i].Value == key {
+					found = cur.Content[i+1]
+					break
+				}
+			}
+			if found == nil {
+				t.Fatalf("no key %q at %v", key, path)
+			}
+			cur = found
+		case int:
+			if cur.Kind != yaml.SequenceNode {
+				t.Fatalf("node at %v is kind %v, want sequence for index %d", path, cur.Kind, key)
+			}
+			if key < 0 || key >= len(cur.Content) {
+				t.Fatalf("index %d out of range (len %d) at %v", key, len(cur.Content), path)
+			}
+			cur = cur.Content[key]
+		default:
+			t.Fatalf("unsupported path step %T (%v)", step, step)
+		}
+	}
+	return cur
+}
+
+// assertQuotedYAMLString asserts that the scalar at path is written quoted and decodes as the
+// string want, so YAML 1.1 parsers (such as Kubernetes's) read yes/no and YAML 1.2 parsers read
+// 123/1e3/true/null as strings rather than booleans, numbers or null.
+func assertQuotedYAMLString(t *testing.T, node *yaml.Node, want string, path ...any) {
+	t.Helper()
+	leaf := yamlNodeAt(t, node, path...)
+	if leaf.Kind != yaml.ScalarNode {
+		t.Fatalf("node at %v is kind %v, want scalar", path, leaf.Kind)
+	}
+	if leaf.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) == 0 {
+		t.Errorf("value at %v (%q, tag %s) is written unquoted", path, leaf.Value, leaf.Tag)
+	}
+	if leaf.Tag != "!!str" || leaf.Value != want {
+		t.Errorf("scalar at %v is tag %s value %q, want !!str %q", path, leaf.Tag, leaf.Value, want)
+	}
+	var decoded any
+	if err := leaf.Decode(&decoded); err != nil {
+		t.Fatalf("decoding scalar at %v: %v", path, err)
+	}
+	if got, ok := decoded.(string); !ok || got != want {
+		t.Errorf("scalar at %v decodes as %T(%v), want string(%q)", path, decoded, decoded, want)
+	}
+}
+
+// yamlDocPair pairs one decoded document with its yaml.Node tree.
+type yamlDocPair struct {
+	doc  map[string]any
+	node *yaml.Node
+}
+
+// Names YAML would misread (numbers, scientific notation, booleans, null, and YAML 1.1's yes/no)
+// stay strings in every Kubernetes manifest field, every secrets-file object, and the answers file,
+// and round-trip through a wizard run from that answers file (#1065 decision 4).
+func TestKubernetes_NamesYAMLWouldMisreadReadBackAsStrings(t *testing.T) {
+	type checkFunc func(t *testing.T, byKind map[string]map[string]yamlDocPair)
+
+	cases := []struct {
+		name        string
+		configure   func(c *Config)
+		wantAnswers map[string]string
+		checkMode   checkFunc
+		checkRerun  func(t *testing.T, got *Config)
+	}{
+		{
+			name: "gateway with TLS secrets, pull secret, NetworkPolicies and scraper",
+			configure: func(c *Config) {
+				c.K8sNamespace = "123"
+				c.Routing, c.GatewayClass = routingGateway, "null"
+				c.TLS, c.TLSIssuer, c.TLSSecretAuth, c.TLSSecretAdmin = tlsSecrets, "", "123", "1e3"
+				c.ImagePullSecret = "true"
+				c.NetworkPolicy, c.ProxyNamespace = true, "1e3"
+				c.Metrics, c.MetricsNamespace = metricsPodMonitor, "true"
+			},
+			wantAnswers: map[string]string{
+				"namespace":         "123",
+				"gateway-class":     "null",
+				"auth-tls-secret":   "123",
+				"admin-tls-secret":  "1e3",
+				"image-pull-secret": "true",
+				"proxy-namespace":   "1e3",
+				"metrics-namespace": "true",
+			},
+			checkMode: func(t *testing.T, byKind map[string]map[string]yamlDocPair) {
+				gw, ok := byKind["Gateway"]["goiabada"]
+				if !ok {
+					t.Fatal("no Gateway named goiabada")
+				}
+				if got := at[string](t, gw.doc, "spec", "gatewayClassName"); got != "null" {
+					t.Errorf("gatewayClassName = %q, want %q", got, "null")
+				}
+				assertQuotedYAMLString(t, gw.node, "null", "spec", "gatewayClassName")
+
+				wantSecrets := map[string]string{authHTTPSListener: "123", adminHTTPSListener: "1e3"}
+				seenListeners := 0
+				for i, raw := range at[[]any](t, gw.doc, "spec", "listeners") {
+					listener := raw.(map[string]any)
+					name := at[string](t, listener, "name")
+					wantSecret, wantsTLS := wantSecrets[name]
+					if !wantsTLS {
+						continue
+					}
+					ref := only[map[string]any](t, at[[]any](t, listener, "tls", "certificateRefs"), name+"'s certificateRefs")
+					if got := at[string](t, ref, "name"); got != wantSecret {
+						t.Errorf("listener %s certificateRefs[0].name = %q, want %q", name, got, wantSecret)
+					}
+					assertQuotedYAMLString(t, gw.node, wantSecret, "spec", "listeners", i, "tls", "certificateRefs", 0, "name")
+					seenListeners++
+				}
+				if seenListeners != len(wantSecrets) {
+					t.Errorf("checked %d HTTPS listeners, want %d", seenListeners, len(wantSecrets))
+				}
+
+				for _, name := range []string{"goiabada-authserver", "goiabada-adminconsole"} {
+					np, ok := byKind["NetworkPolicy"][name]
+					if !ok {
+						t.Fatalf("no NetworkPolicy named %s", name)
+					}
+					rules := at[[]any](t, np.doc, "spec", "ingress")
+					if len(rules) != 2 {
+						t.Fatalf("NetworkPolicy %s has %d ingress rules, want 2", name, len(rules))
+					}
+					proxyFrom := at[[]any](t, rules[0], "from")[0]
+					if got := at[string](t, proxyFrom, "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name"); got != "1e3" {
+						t.Errorf("NetworkPolicy %s proxy namespaceSelector = %q, want %q", name, got, "1e3")
+					}
+					assertQuotedYAMLString(t, np.node, "1e3", "spec", "ingress", 0, "from", 0, "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name")
+
+					scraperFrom := only[map[string]any](t, at[[]any](t, rules[1], "from"), name+"'s scraper from")
+					if got := at[string](t, scraperFrom, "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name"); got != "true" {
+						t.Errorf("NetworkPolicy %s scraper namespaceSelector = %q, want %q", name, got, "true")
+					}
+					assertQuotedYAMLString(t, np.node, "true", "spec", "ingress", 1, "from", 0, "namespaceSelector", "matchLabels", "kubernetes.io/metadata.name")
+				}
+			},
+			checkRerun: func(t *testing.T, got *Config) {
+				for field, pair := range map[string][2]string{
+					"K8sNamespace":     {got.K8sNamespace, "123"},
+					"GatewayClass":     {got.GatewayClass, "null"},
+					"TLSSecretAuth":    {got.TLSSecretAuth, "123"},
+					"TLSSecretAdmin":   {got.TLSSecretAdmin, "1e3"},
+					"ImagePullSecret":  {got.ImagePullSecret, "true"},
+					"ProxyNamespace":   {got.ProxyNamespace, "1e3"},
+					"MetricsNamespace": {got.MetricsNamespace, "true"},
+				} {
+					if pair[0] != pair[1] {
+						t.Errorf("rerun %s = %q, want %q", field, pair[0], pair[1])
+					}
+				}
+			},
+		},
+		{
+			name: "existing gateway",
+			configure: func(c *Config) {
+				c.K8sNamespace = "yes"
+				c.Routing, c.GatewayName, c.GatewayNamespace, c.AuthListener, c.AdminListener = routingExistingGateway, "123", "1e3", "true", "null"
+			},
+			wantAnswers: map[string]string{
+				"namespace":         "yes",
+				"gateway-name":      "123",
+				"gateway-namespace": "1e3",
+				"auth-listener":     "true",
+				"admin-listener":    "null",
+			},
+			checkMode: func(t *testing.T, byKind map[string]map[string]yamlDocPair) {
+				for routeName, wantListener := range map[string]string{
+					"goiabada-authserver":   "true",
+					"goiabada-adminconsole": "null",
+				} {
+					route, ok := byKind["HTTPRoute"][routeName]
+					if !ok {
+						t.Fatalf("no HTTPRoute named %s", routeName)
+					}
+					parent := only[map[string]any](t, at[[]any](t, route.doc, "spec", "parentRefs"), routeName+"'s parentRefs")
+					if got := at[string](t, parent, "name"); got != "123" {
+						t.Errorf("HTTPRoute %s parentRefs[0].name = %q, want %q", routeName, got, "123")
+					}
+					assertQuotedYAMLString(t, route.node, "123", "spec", "parentRefs", 0, "name")
+
+					if got := at[string](t, parent, "namespace"); got != "1e3" {
+						t.Errorf("HTTPRoute %s parentRefs[0].namespace = %q, want %q", routeName, got, "1e3")
+					}
+					assertQuotedYAMLString(t, route.node, "1e3", "spec", "parentRefs", 0, "namespace")
+
+					if got := at[string](t, parent, "sectionName"); got != wantListener {
+						t.Errorf("HTTPRoute %s parentRefs[0].sectionName = %q, want %q", routeName, got, wantListener)
+					}
+					assertQuotedYAMLString(t, route.node, wantListener, "spec", "parentRefs", 0, "sectionName")
+				}
+			},
+			checkRerun: func(t *testing.T, got *Config) {
+				for field, pair := range map[string][2]string{
+					"K8sNamespace":     {got.K8sNamespace, "yes"},
+					"GatewayName":      {got.GatewayName, "123"},
+					"GatewayNamespace": {got.GatewayNamespace, "1e3"},
+					"AuthListener":     {got.AuthListener, "true"},
+					"AdminListener":    {got.AdminListener, "null"},
+				} {
+					if pair[0] != pair[1] {
+						t.Errorf("rerun %s = %q, want %q", field, pair[0], pair[1])
+					}
+				}
+			},
+		},
+		{
+			name: "ingresses with class and TLS secrets",
+			configure: func(c *Config) {
+				c.K8sNamespace = "no"
+				c.Routing, c.IngressClass = routingIngress, "123"
+				c.TLS, c.TLSIssuer, c.TLSSecretAuth, c.TLSSecretAdmin = tlsSecrets, "", "true", "null"
+			},
+			wantAnswers: map[string]string{
+				"namespace":        "no",
+				"ingress-class":    "123",
+				"auth-tls-secret":  "true",
+				"admin-tls-secret": "null",
+			},
+			checkMode: func(t *testing.T, byKind map[string]map[string]yamlDocPair) {
+				for ingressName, wantSecret := range map[string]string{
+					"goiabada-authserver":   "true",
+					"goiabada-adminconsole": "null",
+				} {
+					ing, ok := byKind["Ingress"][ingressName]
+					if !ok {
+						t.Fatalf("no Ingress named %s", ingressName)
+					}
+					if got := at[string](t, ing.doc, "spec", "ingressClassName"); got != "123" {
+						t.Errorf("Ingress %s ingressClassName = %q, want %q", ingressName, got, "123")
+					}
+					assertQuotedYAMLString(t, ing.node, "123", "spec", "ingressClassName")
+
+					tls := only[map[string]any](t, at[[]any](t, ing.doc, "spec", "tls"), ingressName+"'s tls")
+					if got := at[string](t, tls, "secretName"); got != wantSecret {
+						t.Errorf("Ingress %s tls[0].secretName = %q, want %q", ingressName, got, wantSecret)
+					}
+					assertQuotedYAMLString(t, ing.node, wantSecret, "spec", "tls", 0, "secretName")
+				}
+			},
+			checkRerun: func(t *testing.T, got *Config) {
+				for field, pair := range map[string][2]string{
+					"K8sNamespace":   {got.K8sNamespace, "no"},
+					"IngressClass":   {got.IngressClass, "123"},
+					"TLSSecretAuth":  {got.TLSSecretAuth, "true"},
+					"TLSSecretAdmin": {got.TLSSecretAdmin, "null"},
+				} {
+					if pair[0] != pair[1] {
+						t.Errorf("rerun %s = %q, want %q", field, pair[0], pair[1])
+					}
+				}
+			},
+		},
+		{
+			name: "ingresses with class and issuer",
+			configure: func(c *Config) {
+				c.K8sNamespace = "null"
+				c.Routing, c.IngressClass = routingIngress, "yes"
+				c.TLS, c.TLSIssuer = tlsClusterIssuer, "1e3"
+			},
+			wantAnswers: map[string]string{
+				"namespace":     "null",
+				"ingress-class": "yes",
+				"tls-issuer":    "1e3",
+			},
+			checkMode: func(t *testing.T, byKind map[string]map[string]yamlDocPair) {
+				for _, ingressName := range []string{"goiabada-authserver", "goiabada-adminconsole"} {
+					ing, ok := byKind["Ingress"][ingressName]
+					if !ok {
+						t.Fatalf("no Ingress named %s", ingressName)
+					}
+					if got := at[string](t, ing.doc, "spec", "ingressClassName"); got != "yes" {
+						t.Errorf("Ingress %s ingressClassName = %q, want %q", ingressName, got, "yes")
+					}
+					assertQuotedYAMLString(t, ing.node, "yes", "spec", "ingressClassName")
+
+					if got := at[string](t, ing.doc, "metadata", "annotations", "cert-manager.io/cluster-issuer"); got != "1e3" {
+						t.Errorf("Ingress %s issuer annotation = %q, want %q", ingressName, got, "1e3")
+					}
+					assertQuotedYAMLString(t, ing.node, "1e3", "metadata", "annotations", "cert-manager.io/cluster-issuer")
+				}
+			},
+			checkRerun: func(t *testing.T, got *Config) {
+				for field, pair := range map[string][2]string{
+					"K8sNamespace": {got.K8sNamespace, "null"},
+					"IngressClass": {got.IngressClass, "yes"},
+					"TLSIssuer":    {got.TLSIssuer, "1e3"},
+				} {
+					if pair[0] != pair[1] {
+						t.Errorf("rerun %s = %q, want %q", field, pair[0], pair[1])
+					}
+				}
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			config := goldenConfig(deploymentKubernetes, "postgres")
+			tc.configure(config)
+
+			description, secrets := generatedConfiguration(config)
+			docs := append(yamlDocuments(t, description.content), yamlDocuments(t, secrets.content)...)
+			nodes := append(yamlDocumentNodes(t, description.content), yamlDocumentNodes(t, secrets.content)...)
+			if len(docs) == 0 || len(docs) != len(nodes) {
+				t.Fatalf("decoded %d docs and %d nodes", len(docs), len(nodes))
+			}
+
+			byKind := map[string]map[string]yamlDocPair{}
+			namespaces, deploymentsSeen := 0, 0
+			for i, doc := range docs {
+				node := nodes[i]
+				kind := at[string](t, doc, "kind")
+				name := at[string](t, doc, "metadata", "name")
+				if byKind[kind] == nil {
+					byKind[kind] = map[string]yamlDocPair{}
+				}
+				byKind[kind][name] = yamlDocPair{doc: doc, node: node}
+
+				if kind == "Namespace" {
+					namespaces++
+					if name != config.K8sNamespace {
+						t.Errorf("Namespace metadata.name = %q, want %q", name, config.K8sNamespace)
+					}
+					assertQuotedYAMLString(t, node, config.K8sNamespace, "metadata", "name")
+				} else {
+					if got := at[string](t, doc, "metadata", "namespace"); got != config.K8sNamespace {
+						t.Errorf("%s/%s metadata.namespace = %q, want %q", kind, name, got, config.K8sNamespace)
+					}
+					assertQuotedYAMLString(t, node, config.K8sNamespace, "metadata", "namespace")
+				}
+
+				if got := at[string](t, doc, "metadata", "labels", "app.kubernetes.io/instance"); got != config.K8sNamespace {
+					t.Errorf("%s/%s instance label = %q, want %q", kind, name, got, config.K8sNamespace)
+				}
+				assertQuotedYAMLString(t, node, config.K8sNamespace, "metadata", "labels", "app.kubernetes.io/instance")
+
+				if kind == "Deployment" {
+					deploymentsSeen++
+					if got := at[string](t, doc, "spec", "template", "metadata", "labels", "app.kubernetes.io/instance"); got != config.K8sNamespace {
+						t.Errorf("Deployment %s pod template instance label = %q, want %q", name, got, config.K8sNamespace)
+					}
+					assertQuotedYAMLString(t, node, config.K8sNamespace, "spec", "template", "metadata", "labels", "app.kubernetes.io/instance")
+
+					if config.ImagePullSecret != "" {
+						pullSecret := only[map[string]any](t, at[[]any](t, doc, "spec", "template", "spec", "imagePullSecrets"), name+"'s imagePullSecrets")
+						if got := at[string](t, pullSecret, "name"); got != config.ImagePullSecret {
+							t.Errorf("Deployment %s imagePullSecrets[0].name = %q, want %q", name, got, config.ImagePullSecret)
+						}
+						assertQuotedYAMLString(t, node, config.ImagePullSecret, "spec", "template", "spec", "imagePullSecrets", 0, "name")
+					}
+				}
+			}
+			if namespaces != 2 {
+				t.Errorf("saw %d Namespace objects across manifest and secrets, want 2", namespaces)
+			}
+			if deploymentsSeen != 2 {
+				t.Errorf("saw %d Deployments, want 2", deploymentsSeen)
+			}
+
+			tc.checkMode(t, byKind)
+
+			dir := t.TempDir()
+			paths := writeDeployment(t, config, dir)
+			answersContent := readFile(t, paths.answers)
+			answersDocs := yamlDocuments(t, answersContent)
+			answersNodes := yamlDocumentNodes(t, answersContent)
+			if len(answersDocs) != 1 || len(answersNodes) != 1 {
+				t.Fatalf("answers file has %d docs and %d nodes, want 1", len(answersDocs), len(answersNodes))
+			}
+			for key, want := range tc.wantAnswers {
+				if got := at[string](t, answersDocs[0], key); got != want {
+					t.Errorf("answers %s = %q, want %q", key, got, want)
+				}
+				assertQuotedYAMLString(t, answersNodes[0], want, key)
+			}
+
+			w, out, err := runWithAnswers(t, "--answers", paths.answers, "--keep-secrets", "--output", dir)
+			if err != nil {
+				t.Fatalf("runWithAnswers: %v\n%s", err, out)
+			}
+			tc.checkRerun(t, w.config)
+		})
+	}
+}
+
 // hostileEnvWant is every interpolated assignment of the env file with the answer it must carry. The
 // internal URL carries the auth server's URL only without a local proxy: with one it is the loopback
 // listener, a constant, and the hostile URL is still read back through GOIABADA_AUTHSERVER_BASEURL.

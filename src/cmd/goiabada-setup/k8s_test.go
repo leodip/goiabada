@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"go.yaml.in/yaml/v3"
 	"sigs.k8s.io/kustomize/api/krusty"
 	"sigs.k8s.io/kustomize/kyaml/filesys"
 )
@@ -194,11 +195,12 @@ func TestKubernetesManifest_RedirectsPlainHTTPToHTTPS(t *testing.T) {
 	}
 }
 
-// completionYAML is the YAML the completion message asks the operator to save and apply: every
-// run of lines from a `---` to the next blank line, less the message's five-space indent.
-func completionYAML(t *testing.T, message string) []map[string]any {
+// completionYAMLBlocks is each YAML block the completion message asks the operator to save and
+// apply: every run of lines from a `---` to the next blank line, less the message's five-space
+// indent.
+func completionYAMLBlocks(t *testing.T, message string) []string {
 	t.Helper()
-	var docs []map[string]any
+	var blocks []string
 	var block []string
 	inBlock := false
 	for _, line := range strings.Split(message, "\n") {
@@ -207,7 +209,7 @@ func completionYAML(t *testing.T, message string) []map[string]any {
 			inBlock = true
 			block = append(block, "---")
 		case inBlock && strings.TrimSpace(line) == "":
-			docs = append(docs, yamlDocuments(t, strings.Join(block, "\n"))...)
+			blocks = append(blocks, strings.Join(block, "\n"))
 			block, inBlock = nil, false
 		case inBlock:
 			if !strings.HasPrefix(line, "     ") {
@@ -216,7 +218,28 @@ func completionYAML(t *testing.T, message string) []map[string]any {
 			block = append(block, strings.TrimPrefix(line, "     "))
 		}
 	}
+	return blocks
+}
+
+// completionYAML is the YAML the completion message asks the operator to save and apply, decoded
+// as maps.
+func completionYAML(t *testing.T, message string) []map[string]any {
+	t.Helper()
+	var docs []map[string]any
+	for _, block := range completionYAMLBlocks(t, message) {
+		docs = append(docs, yamlDocuments(t, block)...)
+	}
 	return docs
+}
+
+// completionYAMLNodes is the same printed YAML as yaml.Node trees, preserving scalar quoting.
+func completionYAMLNodes(t *testing.T, message string) []*yaml.Node {
+	t.Helper()
+	var nodes []*yaml.Node
+	for _, block := range completionYAMLBlocks(t, message) {
+		nodes = append(nodes, yamlDocumentNodes(t, block)...)
+	}
+	return nodes
 }
 
 // The completion message's prerequisites set up exactly what the manifest names: the GatewayClass
@@ -226,10 +249,20 @@ func completionYAML(t *testing.T, message string) []map[string]any {
 // every node as a DaemonSet, so no node the load balancer sends to drops the traffic; under Cluster
 // it stays a Deployment (#396 decision 4, checked against Envoy Gateway v1.9.1's API types).
 func TestKubernetesInstructions_SetUpWhatTheManifestNames(t *testing.T) {
-	for _, policy := range []trafficPolicy{trafficPolicyCluster, trafficPolicyLocal} {
-		t.Run(string(policy), func(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		policy    trafficPolicy
+		namespace string
+	}{
+		{string(trafficPolicyCluster), trafficPolicyCluster, "identity"},
+		{string(trafficPolicyLocal), trafficPolicyLocal, "identity"},
+		{"namespace 123", trafficPolicyCluster, "123"},
+		{"namespace yes", trafficPolicyCluster, "yes"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			config := kubernetesConfig()
-			config.GatewayTrafficPolicy = policy
+			config.GatewayTrafficPolicy = tc.policy
+			config.K8sNamespace = tc.namespace
 			gateway := kubernetesDocuments(t, config)["Gateway"]["goiabada"]
 			var buf bytes.Buffer
 			printKubernetesInstructions(&console{w: &buf}, config, deployments[deploymentKubernetes].defaultPaths())
@@ -264,8 +297,8 @@ func TestKubernetesInstructions_SetUpWhatTheManifestNames(t *testing.T) {
 				t.Errorf("the GatewayClass takes parameters from %v, which is not the EnvoyProxy %v", ref, proxy["metadata"])
 			}
 			provider := at[map[string]any](t, proxy, "spec", "provider", "kubernetes")
-			if got := at[string](t, provider, "envoyService", "externalTrafficPolicy"); got != string(policy) {
-				t.Errorf("the EnvoyProxy sets externalTrafficPolicy %q, want %s", got, policy)
+			if got := at[string](t, provider, "envoyService", "externalTrafficPolicy"); got != string(tc.policy) {
+				t.Errorf("the EnvoyProxy sets externalTrafficPolicy %q, want %s", got, tc.policy)
 			}
 			// Envoy Gateway v1.9.1 admits one of envoyDeployment and envoyDaemonSet, and an empty
 			// envoyDaemonSet is a DaemonSet with every default.
@@ -273,7 +306,7 @@ func TestKubernetesInstructions_SetUpWhatTheManifestNames(t *testing.T) {
 				t.Errorf("the EnvoyProxy sets envoyDeployment: %v", provider["envoyDeployment"])
 			}
 			daemonSet, isDaemonSet := provider["envoyDaemonSet"]
-			if want := policy == trafficPolicyLocal; isDaemonSet != want {
+			if want := tc.policy == trafficPolicyLocal; isDaemonSet != want {
 				t.Errorf("the EnvoyProxy runs Envoy as a DaemonSet: %v, want %v", isDaemonSet, want)
 			}
 			if isDaemonSet {
@@ -292,10 +325,17 @@ func TestKubernetesInstructions_SetUpWhatTheManifestNames(t *testing.T) {
 				at[string](t, parent, "namespace") != config.K8sNamespace {
 				t.Errorf("the solver attaches to %v, want the Gateway %s in %s", parent, gateway["metadata"], config.K8sNamespace)
 			}
+			// Also check that the ClusterIssuer's namespace is written quoted, so YAML 1.1 parsers
+			// such as Kubernetes's read values like yes or no as strings rather than booleans.
+			for _, node := range completionYAMLNodes(t, message) {
+				if yamlNodeAt(t, node, "kind").Value == "ClusterIssuer" {
+					assertQuotedYAMLString(t, node, config.K8sNamespace, "spec", "acme", "solvers", 0, "http01", "gatewayHTTPRoute", "parentRefs", 0, "namespace")
+				}
+			}
 
 			for _, command := range []string{
-				"kubectl get gateway goiabada -n identity -o jsonpath='{.status.addresses[0].value}'",
-				"kubectl get gateway,httproute -n identity",
+				"kubectl get gateway goiabada -n " + config.K8sNamespace + " -o jsonpath='{.status.addresses[0].value}'",
+				"kubectl get gateway,httproute -n " + config.K8sNamespace,
 			} {
 				if !strings.Contains(message, command) {
 					t.Errorf("the message has no %q", command)

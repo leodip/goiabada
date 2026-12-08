@@ -280,7 +280,7 @@ func TestValidateEmail(t *testing.T) {
 // to a manifest, Compose file or environment file.
 func TestValidateNamesAndPort(t *testing.T) {
 	t.Run("validateNamespace", func(t *testing.T) {
-		for _, ns := range []string{"goiabada", "a", "team-1", "a" + strings.Repeat("b", 62)} {
+		for _, ns := range []string{"goiabada", "a", "0", "1ns", "123", "team-1", "a" + strings.Repeat("b", 62)} {
 			if err := validateNamespace(ns); err != nil {
 				t.Errorf("validateNamespace(%q) = %v, want accepted", ns, err)
 			}
@@ -290,7 +290,8 @@ func TestValidateNamesAndPort(t *testing.T) {
 			"a" + strings.Repeat("b", 63): "namespace too long (max 63 characters)",
 			"Upper":                       "invalid character 'U'",
 			"my_ns":                       "invalid character '_'",
-			"1ns":                         "namespace must start with a letter",
+			"a.b":                         "invalid character '.'",
+			"café":                        "invalid character 'é'",
 			"-ns":                         "namespace cannot start with '-'",
 			"ns-":                         "namespace cannot end with '-'",
 		} {
