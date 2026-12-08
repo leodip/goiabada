@@ -274,8 +274,8 @@ func TestHandleDynamicClientRegistrationPost_TheTwoListsAreCountedApart(t *testi
 
 // Dynamic client registration enforces userinfo and RFC 3986 syntax on post_logout_redirect_uris
 // in decision 8's order, under invalid_client_metadata, naming post_logout_redirect_uris and the
-// rule before the URI (without the URI for userinfo), and still accepts every authorization
-// response query parameter name (#712 decisions 2, 6, 8 and 13).
+// rule before the URI (without the URI whenever its raw text contains "@"), and still accepts
+// every authorization response query parameter name (#712 decisions 2, 6, 8 and 13, #1034).
 func TestHandleDynamicClientRegistrationPost_SignOutRedirectURINewRulesAndOrder(t *testing.T) {
 	longSyntaxURI := "https://app.example.com/" + strings.Repeat("a", 1000) + "[bad]"
 
@@ -283,6 +283,7 @@ func TestHandleDynamicClientRegistrationPost_SignOutRedirectURINewRulesAndOrder(
 		name          string
 		public        bool
 		uri           string
+		uris          []string // when non-empty, sent instead of []string{uri}
 		wantExact     string
 		wantLogReason string
 		wantPrefix    string
@@ -365,6 +366,13 @@ func TestHandleDynamicClientRegistrationPost_SignOutRedirectURINewRulesAndOrder(
 			forbid:    []string{"alice", "s3cr3t", ":80", "/return"},
 		},
 		{
+			name:          "single-slash https URI carrying @ omits the URI",
+			uri:           "https:/user:secret@app.example.com/signed-out",
+			wantExact:     "post_logout_redirect_uris entry must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host",
+			wantLogReason: "post_logout_redirect_uris entry must be an absolute URI: a scheme is required, a fragment is not permitted, percent-escapes must[truncated, 128 of 186 bytes]",
+			forbid:        []string{"user", "secret", "app.example.com", "@"},
+		},
+		{
 			name:      "https URI carrying user name and password",
 			uri:       "https://alice:s3cr3t@app.example.com/signed-out",
 			wantExact: "an http or https post_logout_redirect_uris entry cannot carry a user name or password",
@@ -389,6 +397,14 @@ func TestHandleDynamicClientRegistrationPost_SignOutRedirectURINewRulesAndOrder(
 			wantExact: "post_logout_redirect_uris entry scheme ?javascript? is not permitted: javascript:alert(1)<>",
 		},
 		{
+			name:          "denied scheme carrying @ omits the URI",
+			public:        true,
+			uri:           "ftp://user:secret@host/signed-out",
+			wantExact:     `post_logout_redirect_uris entry scheme ?ftp? is not permitted`,
+			wantLogReason: `post_logout_redirect_uris entry scheme "ftp" is not permitted`,
+			forbid:        []string{"user", "secret", "host", "/signed-out", "@"},
+		},
+		{
 			name:      "plain http off loopback with excluded character answers plain-http first",
 			uri:       "http://app.example.com/signed-out<x>",
 			wantExact: "http post_logout_redirect_uris must use the loopback hosts 127.0.0.1, [::1] or localhost: http://app.example.com/signed-out<x>",
@@ -397,6 +413,13 @@ func TestHandleDynamicClientRegistrationPost_SignOutRedirectURINewRulesAndOrder(
 			name:      "plain http off loopback with invalid syntax answers plain-http first",
 			uri:       "http://app.example.com/signed-out[bad]",
 			wantExact: "http post_logout_redirect_uris must use the loopback hosts 127.0.0.1, [::1] or localhost: http://app.example.com/signed-out[bad]",
+		},
+		{
+			name:          "plain http off loopback with @ in query omits the URI",
+			uri:           "http://app.example.com/signed-out?x=a@b",
+			wantExact:     "http post_logout_redirect_uris must use the loopback hosts 127.0.0.1, [::1] or localhost",
+			wantLogReason: "http post_logout_redirect_uris must use the loopback hosts 127.0.0.1, [::1] or localhost",
+			forbid:        []string{"app.example.com", "a@b", "@"},
 		},
 		{
 			name:      "syntax rule alone: brackets in path",
@@ -420,6 +443,35 @@ func TestHandleDynamicClientRegistrationPost_SignOutRedirectURINewRulesAndOrder(
 			wantPrefix: "post_logout_redirect_uris entry must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/aaa",
 			wantTrunc:  true,
 		},
+		{
+			name:          "syntax rule with @ in query omits the URI",
+			uri:           "https://app.example.com/signed-out[bad]?x=a@b",
+			wantExact:     "post_logout_redirect_uris entry must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)",
+			wantLogReason: "post_logout_redirect_uris entry must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside [truncated, 128 of 144 bytes]",
+			forbid:        []string{"app.example.com", "[bad]", "a@b", "@"},
+		},
+		{
+			name:          "public client https URI with @ in query omits the URI",
+			public:        true,
+			uri:           "https://app.example.com/signed-out?x=a@b",
+			wantExact:     "public clients registered via DCR cannot use https post_logout_redirect_uris (security restriction)",
+			wantLogReason: "public clients registered via DCR cannot use https post_logout_redirect_uris (security restriction)",
+			forbid:        []string{"app.example.com", "a@b", "@"},
+		},
+		{
+			name:          "confidential client custom scheme carrying @ omits the URI",
+			uri:           "myapp://user:secret@app.example.com/signed-out",
+			wantExact:     "confidential clients must use an https post_logout_redirect_uris entry, or http on a loopback host",
+			wantLogReason: "confidential clients must use an https post_logout_redirect_uris entry, or http on a loopback host",
+			forbid:        []string{"myapp://", "user", "secret", "app.example.com", "@"},
+		},
+		{
+			name:          "duplicate admissible URI with @ in query omits the URI",
+			uris:          []string{"https://app.example.com/signed-out?x=a@b", "https://app.example.com/signed-out?x=a@b"},
+			wantExact:     "post_logout_redirect_uris entry is listed more than once",
+			wantLogReason: "post_logout_redirect_uris entry is listed more than once",
+			forbid:        []string{"app.example.com", "a@b", "@"},
+		},
 	}
 
 	for _, tc := range tests {
@@ -428,7 +480,11 @@ func TestHandleDynamicClientRegistrationPost_SignOutRedirectURINewRulesAndOrder(
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
 
-			rr := serveDCR(t, signOutRegistration(tc.public, tc.uri), database, auditLogger)
+			uris := tc.uris
+			if len(uris) == 0 {
+				uris = []string{tc.uri}
+			}
+			rr := serveDCR(t, signOutRegistration(tc.public, uris...), database, auditLogger)
 
 			assert.Equal(t, http.StatusBadRequest, rr.Code)
 			envelope := decodeDCRError(t, rr)

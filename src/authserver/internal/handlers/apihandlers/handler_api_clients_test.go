@@ -1541,6 +1541,15 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			forbidInDesc:    []string{"alice", "s3cr3t", "pppp", "app.example.com"},
 		},
 		{
+			// Any "@" anywhere in the raw address omits the 80-byte beginning, even in a custom
+			// scheme whose "@" sits past the 2048-byte bound (#1034).
+			name:                 "an overlong custom-scheme URI whose @ sits past byte 2048 omits the prefix",
+			body:                 redirectURIsBody(t, []string{"myapp://user:" + strings.Repeat("p", 2100) + "@host/cb"}, []string{}),
+			wantCode:             "handler.client_redirect_uris.too_long",
+			wantExactDescription: "Redirect URI is too long (2121 bytes, the maximum is 2048).",
+			forbidInDesc:         []string{"myapp://", "user", "pppp", "host", "@"},
+		},
+		{
 			// IPvFuture is valid RFC 3986 grammar, but the earlier parse step refuses it.
 			name:            "an IPvFuture literal is still refused by the parse step",
 			body:            redirectURIsBody(t, []string{"https://[v1.x]/cb"}, []string{}),
@@ -1635,6 +1644,15 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			forbidInDesc:    []string{"alice", "s3cr3t", ":443", "/return"},
 		},
 		{
+			// A single-slash https address is parsed as missing its host, outside the http/https
+			// authority scan; any "@" still leaves the URI out (#1034).
+			name:                 "a single-slash https URI carrying @ omits the URI",
+			body:                 redirectURIsBody(t, []string{"https:/user:secret@app.example.com/cb"}, []string{}),
+			wantCode:             "handler.client_redirect_uris.not_absolute",
+			wantExactDescription: "Redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host).",
+			forbidInDesc:         []string{"user", "secret", "app.example.com", "@"},
+		},
+		{
 			name:            "an https URI carrying a user name and password",
 			body:            redirectURIsBody(t, []string{"https://alice:s3cr3t@app.example.com/cb"}, []string{}),
 			wantCode:        "handler.client_redirect_uris.userinfo",
@@ -1712,6 +1730,13 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			wantDescription: "loopback interface (127.0.0.1, [::1] or localhost): HTTP://intranet.example.com/cb",
 		},
 		{
+			name:                 "a plain-http URI with @ in its query omits the URI",
+			body:                 redirectURIsBody(t, []string{"http://app.example.com/cb?x=a@b"}, []string{}),
+			wantCode:             "handler.client_redirect_uris.insecure_http",
+			wantExactDescription: "Redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost).",
+			forbidInDesc:         []string{"app.example.com", "a@b", "@"},
+		},
+		{
 			name:            "a URI with unencoded brackets in its path",
 			body:            redirectURIsBody(t, []string{"https://app.example.com/cb[bad]"}, []string{}),
 			wantCode:        "handler.client_redirect_uris.invalid_syntax",
@@ -1749,6 +1774,13 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			wantDescription: "https://app.example.com/cb[bad]?state=1",
 		},
 		{
+			name:                 "a URI breaking RFC 3986 syntax with @ in its query omits the URI",
+			body:                 redirectURIsBody(t, []string{"https://app.example.com/cb[bad]?x=a@b"}, []string{}),
+			wantCode:             "handler.client_redirect_uris.invalid_syntax",
+			wantExactDescription: "Redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address).",
+			forbidInDesc:         []string{"app.example.com", "[bad]", "a@b", "@"},
+		},
+		{
 			name:            "a URI with reserved query parameter state",
 			body:            redirectURIsBody(t, []string{"https://app.example.com/cb?state=fixed"}, []string{}),
 			wantCode:        "handler.client_redirect_uris.reserved_query_parameter",
@@ -1772,6 +1804,13 @@ func TestHandleClientRedirectURIsPut_ARefusedSaveNeverOpensTheTransaction(t *tes
 			body:            redirectURIsBody(t, []string{"https://app.example.com/cb?code=1", "https://app.example.com/cb?code=1"}, []string{}),
 			wantCode:        "handler.client_redirect_uris.reserved_query_parameter",
 			wantDescription: "reserved query parameter code",
+		},
+		{
+			name:                 "a URI with a reserved query parameter and @ in its query omits the URI",
+			body:                 redirectURIsBody(t, []string{"https://app.example.com/cb?state=fixed&x=a@b"}, []string{}),
+			wantCode:             "handler.client_redirect_uris.reserved_query_parameter",
+			wantExactDescription: "Redirect URI must not use the reserved query parameter state (code, state, error, error_description and iss are reserved for authorization responses).",
+			forbidInDesc:         []string{"app.example.com", "fixed", "a@b", "@"},
 		},
 		{
 			name:            "a repeated URI",

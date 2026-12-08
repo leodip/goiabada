@@ -20,55 +20,60 @@ import (
 
 // uriListRefusals is the catalog keys one list's save refuses with, one per rule.
 type uriListRefusals struct {
-	tooMany                string // Args: {"max": int, "count": int}
-	empty                  string
-	tooLong                string // Args: {"length": int, "max": int, "prefix": string}
-	tooLongNoURI           string // Args: {"length": int, "max": int}; omits prefix when HTTP credentials may be present
-	invalid                string // Args: {"uri": string}
-	invalidNoURI           string // Sentence without URI when raw text contains "@" (#1034)
-	notAbsolute            string // Args: {"uri": string}
-	notAbsoluteNoURI       string // Sentence without URI when http(s) userinfo is present (#712 decision 19)
-	userinfo               string
-	insecureHTTP           string // Args: {"uri": string}
-	insecureHTTPNoURI      string // Sentence without URI for carried-back userinfo rows (#712 decision 19)
-	invalidSyntax          string // Args: {"uri": string}
-	reservedQueryParameter string // Args: {"uri": string, "parameter": string}
-	duplicate              string
+	tooMany                     string // Args: {"max": int, "count": int}
+	empty                       string
+	tooLong                     string // Args: {"length": int, "max": int, "prefix": string}
+	tooLongNoURI                string // Args: {"length": int, "max": int}; omits prefix when raw text contains "@" (#1034)
+	invalid                     string // Args: {"uri": string}
+	invalidNoURI                string // Sentence without URI when raw text contains "@" (#1034)
+	notAbsolute                 string // Args: {"uri": string}
+	notAbsoluteNoURI            string // Sentence without URI when raw text contains "@" (#712 decision 19, #1034)
+	userinfo                    string
+	insecureHTTP                string // Args: {"uri": string}
+	insecureHTTPNoURI           string // Sentence without URI when raw text contains "@" (#712 decision 19, #1034)
+	invalidSyntax               string // Args: {"uri": string}
+	invalidSyntaxNoURI          string // Sentence without URI when raw text contains "@" (#1034)
+	reservedQueryParameter      string // Args: {"uri": string, "parameter": string}
+	reservedQueryParameterNoURI string // Args: {"parameter": string}; omits URI when raw text contains "@" (#1034)
+	duplicate                   string
 }
 
 // redirectURIRefusals is the redirect URI save's.
 var redirectURIRefusals = uriListRefusals{
-	tooMany:                i18n.ErrCodeClientRedirectURIsTooMany,
-	empty:                  i18n.ErrCodeClientRedirectURIEmpty,
-	tooLong:                i18n.ErrCodeClientRedirectURITooLong,
-	tooLongNoURI:           errcode.ClientRedirectURITooLongNoURI,
-	invalid:                i18n.ErrCodeClientRedirectURIInvalid,
-	invalidNoURI:           errcode.ClientRedirectURIInvalidNoURI,
-	notAbsolute:            i18n.ErrCodeClientRedirectURINotAbsolute,
-	notAbsoluteNoURI:       errcode.ClientRedirectURINotAbsoluteNoURI,
-	userinfo:               i18n.ErrCodeClientRedirectURIUserinfo,
-	insecureHTTP:           i18n.ErrCodeClientRedirectURIInsecureHTTP,
-	insecureHTTPNoURI:      errcode.ClientRedirectURIInsecureHTTPNoURI,
-	invalidSyntax:          i18n.ErrCodeClientRedirectURIInvalidSyntax,
-	reservedQueryParameter: i18n.ErrCodeClientRedirectURIReservedQueryParameter,
-	duplicate:              i18n.ErrCodeClientRedirectURIsDuplicate,
+	tooMany:                     i18n.ErrCodeClientRedirectURIsTooMany,
+	empty:                       i18n.ErrCodeClientRedirectURIEmpty,
+	tooLong:                     i18n.ErrCodeClientRedirectURITooLong,
+	tooLongNoURI:                errcode.ClientRedirectURITooLongNoURI,
+	invalid:                     i18n.ErrCodeClientRedirectURIInvalid,
+	invalidNoURI:                errcode.ClientRedirectURIInvalidNoURI,
+	notAbsolute:                 i18n.ErrCodeClientRedirectURINotAbsolute,
+	notAbsoluteNoURI:            errcode.ClientRedirectURINotAbsoluteNoURI,
+	userinfo:                    i18n.ErrCodeClientRedirectURIUserinfo,
+	insecureHTTP:                i18n.ErrCodeClientRedirectURIInsecureHTTP,
+	insecureHTTPNoURI:           errcode.ClientRedirectURIInsecureHTTPNoURI,
+	invalidSyntax:               i18n.ErrCodeClientRedirectURIInvalidSyntax,
+	invalidSyntaxNoURI:          errcode.ClientRedirectURIInvalidSyntaxNoURI,
+	reservedQueryParameter:      i18n.ErrCodeClientRedirectURIReservedQueryParameter,
+	reservedQueryParameterNoURI: errcode.ClientRedirectURIReservedQueryParameterNoURI,
+	duplicate:                   i18n.ErrCodeClientRedirectURIsDuplicate,
 }
 
 // postLogoutRedirectURIRefusals is the sign-out redirect URI save's (#147 decision 5).
 var postLogoutRedirectURIRefusals = uriListRefusals{
-	tooMany:           i18n.ErrCodeClientPostLogoutRedirectURIsTooMany,
-	empty:             i18n.ErrCodeClientPostLogoutRedirectURIEmpty,
-	tooLong:           i18n.ErrCodeClientPostLogoutRedirectURITooLong,
-	tooLongNoURI:      errcode.ClientPostLogoutRedirectURITooLongNoURI,
-	invalid:           i18n.ErrCodeClientPostLogoutRedirectURIInvalid,
-	invalidNoURI:      errcode.ClientPostLogoutRedirectURIInvalidNoURI,
-	notAbsolute:       i18n.ErrCodeClientPostLogoutRedirectURINotAbsolute,
-	notAbsoluteNoURI:  errcode.ClientPostLogoutRedirectURINotAbsoluteNoURI,
-	userinfo:          i18n.ErrCodeClientPostLogoutRedirectURIUserinfo,
-	insecureHTTP:      i18n.ErrCodeClientPostLogoutRedirectURIInsecureHTTP,
-	insecureHTTPNoURI: errcode.ClientPostLogoutRedirectURIInsecureHTTPNoURI,
-	invalidSyntax:     i18n.ErrCodeClientPostLogoutRedirectURIInvalidSyntax,
-	duplicate:         i18n.ErrCodeClientPostLogoutRedirectURIsDuplicate,
+	tooMany:            i18n.ErrCodeClientPostLogoutRedirectURIsTooMany,
+	empty:              i18n.ErrCodeClientPostLogoutRedirectURIEmpty,
+	tooLong:            i18n.ErrCodeClientPostLogoutRedirectURITooLong,
+	tooLongNoURI:       errcode.ClientPostLogoutRedirectURITooLongNoURI,
+	invalid:            i18n.ErrCodeClientPostLogoutRedirectURIInvalid,
+	invalidNoURI:       errcode.ClientPostLogoutRedirectURIInvalidNoURI,
+	notAbsolute:        i18n.ErrCodeClientPostLogoutRedirectURINotAbsolute,
+	notAbsoluteNoURI:   errcode.ClientPostLogoutRedirectURINotAbsoluteNoURI,
+	userinfo:           i18n.ErrCodeClientPostLogoutRedirectURIUserinfo,
+	insecureHTTP:       i18n.ErrCodeClientPostLogoutRedirectURIInsecureHTTP,
+	insecureHTTPNoURI:  errcode.ClientPostLogoutRedirectURIInsecureHTTPNoURI,
+	invalidSyntax:      i18n.ErrCodeClientPostLogoutRedirectURIInvalidSyntax,
+	invalidSyntaxNoURI: errcode.ClientPostLogoutRedirectURIInvalidSyntaxNoURI,
+	duplicate:          i18n.ErrCodeClientPostLogoutRedirectURIsDuplicate,
 }
 
 // expectedURIList reads a save's expected list for the transaction's conflict comparison: each
@@ -143,10 +148,9 @@ func normalizeURIList(wanted, expectedRaw []string, list urlmatch.RedirectURILis
 		}
 		// Before the parse, so an overlong value is never parsed. The message names the value by
 		// its beginning rather than echoing up to the whole body back, and omits the prefix when
-		// the bounded authority scan sees http(s) userinfo or an unclosed authority so credentials
-		// are never echoed.
+		// the raw address contains "@" anywhere so credentials are never echoed (#1034).
 		if len(uri) > record.RedirectURIMaxBytes {
-			if urlmatch.HasHTTPUserinfoWithin(uri, record.RedirectURIMaxBytes) {
+			if urlmatch.OmitURIInRefusal(uri) {
 				return nil, nil, &codedRefusal{
 					code:    refusals.tooLong,
 					message: i18n.NewLocalizedError(refusals.tooLongNoURI, map[string]any{"length": len(uri), "max": record.RedirectURIMaxBytes}),
@@ -186,10 +190,10 @@ func normalizeURIList(wanted, expectedRaw []string, list urlmatch.RedirectURILis
 		//
 		// Accepted cost: a save replaces the whole set, so a deployment still holding a legacy
 		// non-absolute row cannot save the list until the administrator removes that URI from it.
-		// The message names the offending value (omitting it when http or https userinfo is present
-		// so credentials are never echoed), and taking that remediation also deletes the row.
+		// The message names the offending value (omitting it when its text contains "@" so
+		// credentials are never echoed), and taking that remediation also deletes the row (#1034).
 		if !urlmatch.IsAbsoluteRedirectURI(uri) {
-			if urlmatch.HasHTTPUserinfo(uri) {
+			if urlmatch.OmitURIInRefusal(uri) {
 				return nil, nil, &codedRefusal{
 					code:    refusals.notAbsolute,
 					message: i18n.NewLocalizedError(refusals.notAbsoluteNoURI, nil),
@@ -214,11 +218,11 @@ func normalizeURIList(wanted, expectedRaw []string, list urlmatch.RedirectURILis
 		//
 		// Sign-in and sign-out refuse a stored one too, so such a row receives nothing (#590). A
 		// save carrying one back is therefore refused like an addition until the administrator
-		// removes it in the same save. When the carried-back row also carries userinfo, the refusal
-		// keeps its insecure_http code and leaves the URI out so the password is never repeated
-		// (#712 decision 19).
+		// removes it in the same save. When the URI contains "@" anywhere (whether carried-back
+		// userinfo or in its path or query), the refusal keeps its insecure_http code and leaves
+		// the URI out so credentials are never repeated (#712 decision 19, #1034).
 		if loopback.IsPlainHTTPOff(uri) {
-			if hasUserinfo {
+			if urlmatch.OmitURIInRefusal(uri) {
 				return nil, nil, &codedRefusal{
 					code:    refusals.insecureHTTP,
 					message: i18n.NewLocalizedError(refusals.insecureHTTPNoURI, nil),
@@ -229,13 +233,26 @@ func normalizeURIList(wanted, expectedRaw []string, list urlmatch.RedirectURILis
 
 		// RFC 3986 section 4.3 absolute-URI grammar and (for redirect URIs) reserved authorization
 		// response query parameter names: enforced on additions, skipped for stored rows carried
-		// back (#712 decisions 2, 13, 15 and 16).
+		// back (#712 decisions 2, 13, 15 and 16). Any URI containing "@" is left out under the
+		// rule's own code (#1034).
 		if !carriedBack {
 			for _, problem := range problems {
 				switch problem.Rule {
 				case urlmatch.RedirectURIRuleInvalidSyntax:
+					if urlmatch.OmitURIInRefusal(uri) {
+						return nil, nil, &codedRefusal{
+							code:    refusals.invalidSyntax,
+							message: i18n.NewLocalizedError(refusals.invalidSyntaxNoURI, nil),
+						}
+					}
 					return nil, nil, i18n.NewLocalizedError(refusals.invalidSyntax, map[string]any{"uri": uri})
 				case urlmatch.RedirectURIRuleReservedQueryParameter:
+					if urlmatch.OmitURIInRefusal(uri) {
+						return nil, nil, &codedRefusal{
+							code:    refusals.reservedQueryParameter,
+							message: i18n.NewLocalizedError(refusals.reservedQueryParameterNoURI, map[string]any{"parameter": problem.Parameter}),
+						}
+					}
 					return nil, nil, i18n.NewLocalizedError(refusals.reservedQueryParameter, map[string]any{"uri": uri, "parameter": problem.Parameter})
 				}
 			}

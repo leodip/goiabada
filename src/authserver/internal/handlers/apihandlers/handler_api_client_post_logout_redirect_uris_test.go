@@ -403,6 +403,15 @@ func TestHandleClientPostLogoutRedirectURIsPut_ARefusedSaveNeverOpensTheTransact
 			forbidInDesc:    []string{"alice", "s3cr3t", "app.example.com"},
 		},
 		{
+			// Any "@" anywhere in the raw address omits the 80-byte beginning, even in a custom
+			// scheme whose "@" sits past the 2048-byte bound (#1034).
+			name:                 "an overlong custom-scheme URI whose @ sits past byte 2048 omits the prefix",
+			body:                 postLogoutRedirectURIsBody(t, []string{"myapp://user:" + strings.Repeat("p", 2100) + "@host/bye"}, []string{}),
+			wantCode:             "handler.client_post_logout_redirect_uris.too_long",
+			wantExactDescription: "Sign-out redirect URI is too long (2122 bytes, the maximum is 2048).",
+			forbidInDesc:         []string{"myapp://", "user", "pppp", "host", "@"},
+		},
+		{
 			name:            "a value that does not parse",
 			body:            postLogoutRedirectURIsBody(t, []string{"not-a-url"}, []string{}),
 			wantCode:        "handler.client_post_logout_redirect_uris.invalid",
@@ -526,6 +535,15 @@ func TestHandleClientPostLogoutRedirectURIsPut_ARefusedSaveNeverOpensTheTransact
 			wantDescription: "an http or https URI must name a host): com.example.app:%zz",
 		},
 		{
+			// A single-slash https address is parsed as missing its host, outside the http/https
+			// authority scan; any "@" still leaves the URI out (#1034).
+			name:                 "a single-slash https URI carrying @ omits the URI",
+			body:                 postLogoutRedirectURIsBody(t, []string{"https:/user:secret@app.example.com/bye"}, []string{}),
+			wantCode:             "handler.client_post_logout_redirect_uris.not_absolute",
+			wantExactDescription: "Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host).",
+			forbidInDesc:         []string{"user", "secret", "app.example.com", "@"},
+		},
+		{
 			name:            "an https URI carrying a user name and password",
 			body:            postLogoutRedirectURIsBody(t, []string{"https://alice:s3cr3t@app.example.com/bye"}, []string{}),
 			wantCode:        "handler.client_post_logout_redirect_uris.userinfo",
@@ -586,6 +604,13 @@ func TestHandleClientPostLogoutRedirectURIsPut_ARefusedSaveNeverOpensTheTransact
 			wantDescription: "(127.0.0.1, [::1] or localhost): HTTP://intranet.example.com/bye",
 		},
 		{
+			name:                 "a plain-http URI with @ in its query omits the URI",
+			body:                 postLogoutRedirectURIsBody(t, []string{"http://app.example.com/bye?x=a@b"}, []string{}),
+			wantCode:             "handler.client_post_logout_redirect_uris.insecure_http",
+			wantExactDescription: "Sign-out redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost).",
+			forbidInDesc:         []string{"app.example.com", "a@b", "@"},
+		},
+		{
 			name:            "a URI with unencoded brackets in its path",
 			body:            postLogoutRedirectURIsBody(t, []string{"https://app.example.com/bye[bad]"}, []string{}),
 			wantCode:        "handler.client_post_logout_redirect_uris.invalid_syntax",
@@ -602,6 +627,13 @@ func TestHandleClientPostLogoutRedirectURIsPut_ARefusedSaveNeverOpensTheTransact
 			body:            postLogoutRedirectURIsBody(t, []string{uriOfBytes(t, 2048, "😀")}, []string{}),
 			wantCode:        "handler.client_post_logout_redirect_uris.invalid_syntax",
 			wantDescription: "Sign-out redirect URI must be valid RFC 3986 syntax",
+		},
+		{
+			name:                 "a URI breaking RFC 3986 syntax with @ in its query omits the URI",
+			body:                 postLogoutRedirectURIsBody(t, []string{"https://app.example.com/bye[bad]?x=a@b"}, []string{}),
+			wantCode:             "handler.client_post_logout_redirect_uris.invalid_syntax",
+			wantExactDescription: "Sign-out redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address).",
+			forbidInDesc:         []string{"app.example.com", "[bad]", "a@b", "@"},
 		},
 		{
 			name:            "a repeated URI, once with surrounding spaces",
