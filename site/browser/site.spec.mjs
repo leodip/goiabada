@@ -246,18 +246,57 @@ test('the home page footer shows the release line beside Privacy and search leav
 			expect(box.x + box.width, `${label} stays within right edge at ${width}px`).toBeLessThanOrEqual(width);
 		}
 
-		if (sideBySide) {
+		const onOneRow =
+			Math.abs(layout.release.y - layout.privacy.y) < 5 &&
+			layout.release.x + layout.release.width <= layout.privacy.x + 1;
+		const wrappedCleanly = layout.release.y + layout.release.height <= layout.privacy.y + 1;
+
+		if (sideBySide && expected.text.length <= 50) {
 			expect(Math.abs(layout.release.y - layout.privacy.y), `release line and Privacy on one row at ${width}px`).toBeLessThan(5);
 			expect(layout.release.x + layout.release.width, `release line to the left of Privacy at ${width}px`).toBeLessThanOrEqual(
 				layout.privacy.x + 1,
 			);
 		} else {
-			// At a phone width, the row stays side by side or wraps cleanly without overlap.
-			const onOneRow =
-				Math.abs(layout.release.y - layout.privacy.y) < 5 &&
-				layout.release.x + layout.release.width <= layout.privacy.x + 1;
-			const wrappedCleanly = layout.release.y + layout.release.height <= layout.privacy.y + 1;
+			// When the row wraps (on a phone or with an unusually long prerelease version), it wraps cleanly without overlap.
 			expect(onOneRow || wrappedCleanly, `release line and Privacy do not overlap at ${width}px`).toBe(true);
+		}
+
+		if (!sideBySide) {
+			// A long unbroken prerelease version token must shrink and wrap inside the phone viewport.
+			const longVersion = '1.14.0-rc.0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+			const longLayout = await page.evaluate((longText) => {
+				const rel = document.querySelector('.site-release');
+				const anchor = rel.querySelector('a');
+				const nav = document.querySelector('nav[aria-label="Privacy"]');
+				const rect = (el) => {
+					const { x, y, width, height } = el.getBoundingClientRect();
+					return { x, y, width, height };
+				};
+				const original = anchor.textContent;
+				anchor.textContent = longText;
+				const measured = {
+					release: rect(rel),
+					link: rect(anchor),
+					privacy: rect(nav),
+					scrollWidth: document.documentElement.scrollWidth,
+				};
+				anchor.textContent = original;
+				return measured;
+			}, `Goiabada ${longVersion}`);
+
+			expect(longLayout.scrollWidth, `no horizontal overflow with a long version at ${width}px`).toBeLessThanOrEqual(width);
+			for (const [label, box] of [
+				['long release line', longLayout.release],
+				['long release link', longLayout.link],
+				['Privacy navigation with long release', longLayout.privacy],
+			]) {
+				expect(box.x, `${label} stays within left edge at ${width}px`).toBeGreaterThanOrEqual(0);
+				expect(box.x + box.width, `${label} stays within right edge at ${width}px`).toBeLessThanOrEqual(width);
+			}
+			expect(
+				longLayout.release.y + longLayout.release.height,
+				`wrapped long release line sits above Privacy at ${width}px`,
+			).toBeLessThanOrEqual(longLayout.privacy.y + 1);
 		}
 	}
 

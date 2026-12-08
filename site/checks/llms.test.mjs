@@ -974,6 +974,19 @@ test('llms.txt head check fails on a missing, reworded, misplaced or duplicated 
 			index: indexWithSentence('These docs describe Goiabada 1.13.0.\n\nThese docs describe Goiabada 1.13.0.'),
 			pattern: /^llms\.txt: unexpected extra release sentence:/,
 		},
+		{
+			name: 'extra release bullet in preamble',
+			release: exact,
+			full: validExactFull,
+			index: indexWithSentence('These docs describe Goiabada 1.13.0.\n\n- These docs describe Goiabada 1.13.0.'),
+			pattern: /^llms\.txt: unexpected extra release sentence:/,
+		},
+		{
+			name: 'leading space before sentence',
+			release: exact,
+			full: validExactFull,
+			index: indexWithSentence(' These docs describe Goiabada 1.13.0.'),
+		},
 	];
 
 	for (const c of cases) {
@@ -996,6 +1009,10 @@ test('llms.txt head check fails when a release sentence is present and no versio
 				'Everything: [llms-full.txt](https://goiabada.dev/llms-full.txt)',
 				'Everything: [llms-full.txt](https://goiabada.dev/llms-full.txt)\n\nThese docs describe Goiabada 1.13.0.',
 			),
+		},
+		{
+			name: 'bullet in preamble',
+			index: goodIndex.replace('## Pages', '- These docs describe Goiabada 1.13.0.\n\n## Pages'),
 		},
 	];
 
@@ -1060,6 +1077,18 @@ test('llms-full.txt head check fails on anything other than the exact sentence w
 			index: validExactIndex,
 			full: `\nThese docs describe Goiabada 1.13.0.\n\n${goodFull}`,
 		},
+		{
+			name: 'leading space before sentence',
+			release: exact,
+			index: validExactIndex,
+			full: ` These docs describe Goiabada 1.13.0.\n\n${goodFull}`,
+		},
+		{
+			name: 'extra blank line before first entry',
+			release: exact,
+			index: validExactIndex,
+			full: `These docs describe Goiabada 1.13.0.\n\n\n${goodFull}`,
+		},
 	];
 
 	for (const c of cases) {
@@ -1076,6 +1105,8 @@ test('llms-full.txt head check fails on any text before the first entry when no 
 		{ name: 'release sentence', full: fullWithSentence('These docs describe Goiabada 1.13.0.') },
 		{ name: 'arbitrary paragraph', full: `Some preamble.\n\n${goodFull}` },
 		{ name: 'stray heading', full: `# Goiabada\n\n${goodFull}` },
+		{ name: 'leading blank line', full: `\n${goodFull}` },
+		{ name: 'leading space', full: ` ${goodFull}` },
 	];
 
 	for (const c of cases) {

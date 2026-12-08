@@ -1,9 +1,9 @@
 ---
 // Every page's footer: Starlight's own, then the release line (when the build is
-// given DOCS_VERSION, marked for search to leave out) beside the Privacy and
-// Cookie settings links, which reopen the consent choice. It also mounts the
-// consent prompt, so every page has it. src/consent/config.mjs holds the
-// prompt's rules.
+// given DOCS_VERSION, marked for search to leave out) beside the Privacy link
+// (which opens the Privacy page) and the Cookie settings button (which reopens
+// the consent choice). It also mounts the consent prompt, so every page has it.
+// src/consent/config.mjs holds the prompt's rules.
 import Default from '@astrojs/starlight/components/Footer.astro';
 import { parseDocsRelease } from '../../checks/release.mjs';
 
@@ -42,6 +42,9 @@ const release = parseDocsRelease(process.env);
 	}
 	.site-release {
 		margin: 0;
+		min-width: 0;
+		max-width: 100%;
+		overflow-wrap: anywhere;
 		text-align: center;
 	}
 	.site-links {

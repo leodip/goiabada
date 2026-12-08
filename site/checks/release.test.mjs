@@ -228,7 +228,7 @@ test('when a version is given alone, pages lacking the exact line, link, search 
 		'index.html': page(footerRow(good)),
 		// 404 rendered without the release line.
 		'404.html': page(footerRow()),
-		// Wrong version and unexpected "and later changes".
+		// Unexpected "and later changes" suffix.
 		'guides/wrong-text/index.html': page(
 			footerRow(
 				'<p class="site-release" data-pagefind-ignore><a href="https://github.com/leodip/goiabada/releases/tag/v1.13.0">Goiabada 1.13.0</a> and later changes</p>',
@@ -259,6 +259,19 @@ test('when a version is given alone, pages lacking the exact line, link, search 
 				good +
 				'</div>',
 		),
+		// Placed in the page header instead of beside the Privacy nav in the footer row.
+		'guides/in-header/index.html':
+			`<!doctype html><html><head><meta charset="utf-8"></head><body><header>${good}</header><main>` +
+			'<div class="sl-markdown-content"><h1 id="_top">A page</h1><p>Text.</p></div>' +
+			footerRow() +
+			'</main></body></html>',
+		// Wrapped in a separate parent instead of being a direct child of the footer row.
+		'guides/separate-parent/index.html': page(
+			'<footer class="sl-flex"></footer><div class="site-meta"><div>' +
+				good +
+				'</div><nav class="site-links" aria-label="Privacy">' +
+				'<a href="/about/privacy/">Privacy</a></nav></div>',
+		),
 		// Duplicate release line.
 		'guides/duplicate/index.html': page(footerRow(good + good)),
 	});
@@ -279,6 +292,8 @@ test('when a version is given alone, pages lacking the exact line, link, search 
 				'guides/indexed/index.html',
 				'guides/in-nav/index.html',
 				'guides/after-nav/index.html',
+				'guides/in-header/index.html',
+				'guides/separate-parent/index.html',
 				'guides/duplicate/index.html',
 			]) {
 				assert.ok(error.message.includes(`  ${file}:`), `expected error to name ${file}:\n${error.message}`);

@@ -61,19 +61,26 @@ export function assertReleaseOnEveryPage({ distDir, release = null }) {
 	for (const file of pages) {
 		const tree = fromHtml(readFileSync(join(distDir, file), 'utf8'));
 		const releaseElements = [];
+		const privacyNavs = [];
 		const footerReleaseLinks = [];
-		let privacyNavOrder;
 		let order = 0;
 
-		walkWithContext(tree, { inNav: false, inMarkdown: false }, (node, context) => {
+		walkWithContext(tree, { parent: null, inNav: false, inMarkdown: false, inHeader: false }, (node, context) => {
 			order++;
 			const props = node.properties ?? {};
 			const classes = props.className ?? [];
-			if (privacyNavOrder === undefined && node.tagName === 'nav' && props.ariaLabel === 'Privacy') {
-				privacyNavOrder = order;
+			if (node.tagName === 'nav' && props.ariaLabel === 'Privacy') {
+				privacyNavs.push({ node, parent: context.parent, order });
 			}
 			if (classes.includes('site-release')) {
-				releaseElements.push({ node, inNav: context.inNav, inMarkdown: context.inMarkdown, order });
+				releaseElements.push({
+					node,
+					parent: context.parent,
+					inNav: context.inNav,
+					inMarkdown: context.inMarkdown,
+					inHeader: context.inHeader,
+					order,
+				});
 			}
 			if (node.tagName === 'a' && !context.inMarkdown && String(props.href ?? '').startsWith(releaseTagBase)) {
 				footerReleaseLinks.push({ href: String(props.href) });
@@ -96,8 +103,20 @@ export function assertReleaseOnEveryPage({ distDir, release = null }) {
 			if (match.inMarkdown) {
 				findings.push(`  ${file}: release line must sit in the footer, not in page content`);
 			}
-			if (privacyNavOrder !== undefined && !match.inNav && match.order > privacyNavOrder) {
-				findings.push(`  ${file}: release line must come before the Privacy navigation`);
+			if (!match.inNav && !match.inMarkdown) {
+				const parentClasses = match.parent?.properties?.className ?? [];
+				const sameRowNav =
+					!match.inHeader && parentClasses.includes('site-meta')
+						? privacyNavs.find((nav) => nav.parent === match.parent)
+						: undefined;
+				if (!sameRowNav) {
+					findings.push(`  ${file}: release line and Privacy navigation must be direct children of the footer row`);
+				} else {
+					const rowElements = (match.parent.children ?? []).filter((child) => child.type === 'element');
+					if (rowElements[0] !== match.node || match.order > sameRowNav.order) {
+						findings.push(`  ${file}: release line must come first in the footer row, before the Privacy navigation`);
+					}
+				}
 			}
 			if (match.node.properties?.dataPagefindIgnore === undefined) {
 				findings.push(`  ${file}: release line lacks data-pagefind-ignore`);
@@ -152,8 +171,10 @@ function walkWithContext(node, context, visit) {
 		visit(node, context);
 		const classes = node.properties?.className ?? [];
 		const next = {
+			parent: node,
 			inNav: context.inNav || node.tagName === 'nav',
 			inMarkdown: context.inMarkdown || classes.includes('sl-markdown-content'),
+			inHeader: context.inHeader || node.tagName === 'header',
 		};
 		for (const child of node.children ?? []) walkWithContext(child, next, visit);
 		if (node.content) walkWithContext(node.content, next, visit);

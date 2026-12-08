@@ -572,6 +572,7 @@ function parseFull(markdown) {
 function isExactParagraph(node, markdown, expected) {
 	return (
 		node?.type === 'paragraph' &&
+		node.position?.start.column === 1 &&
 		markdown.slice(node.position.start.offset, node.position.end.offset) === expected
 	);
 }
@@ -587,22 +588,38 @@ function hasReleaseSentence(node) {
 // Checks llms.txt's head against expected (the release sentence, or null when
 // no version was given). When expected is set, the exact sentence must sit
 // right after the title and summary (and an optional Base URL line), with no
-// extra release sentence outside the page lists. When expected is null, no
-// release sentence may appear outside the page lists.
+// extra release sentence in the preamble or outside page-entry list items. When
+// expected is null, no release sentence may appear in the preamble or outside
+// page-entry list items.
 function checkIndexHead(markdown, tree, expected, findings) {
 	const nodes = tree.children;
-	if (expected === null) {
-		for (const node of nodes) {
-			if (node.type !== 'list' && hasReleaseSentence(node)) {
-				findings.push(
-					`${indexFile}: unexpected release sentence when no version was given: "${oneLine(toString(node, textOptions))}"`,
-				);
+	const firstSection = nodes.findIndex((node) => node.type === 'heading' && node.depth === 2);
+	const preambleEnd = firstSection === -1 ? nodes.length : firstSection;
+	const checkUnexpected = (skip, message) => {
+		for (let index = 0; index < nodes.length; index++) {
+			if (index === skip) continue;
+			const node = nodes[index];
+			if (index < preambleEnd || node.type !== 'list') {
+				if (hasReleaseSentence(node)) {
+					findings.push(`${indexFile}: ${message}: "${oneLine(toString(node, textOptions))}"`);
+				}
+				continue;
+			}
+			for (const item of node.children ?? []) {
+				const [first] = item.children ?? [];
+				const isPageEntry = first?.type === 'paragraph' && first.children[0]?.type === 'link';
+				if (!isPageEntry && hasReleaseSentence(item)) {
+					findings.push(`${indexFile}: ${message}: "${oneLine(toString(item, textOptions))}"`);
+				}
 			}
 		}
+	};
+
+	if (expected === null) {
+		checkUnexpected(-1, 'unexpected release sentence when no version was given');
 		return;
 	}
-	const firstSection = nodes.findIndex((node) => (node.type === 'heading' && node.depth === 2) || node.type === 'list');
-	const head = firstSection === -1 ? nodes : nodes.slice(0, firstSection);
+	const head = nodes.slice(0, preambleEnd);
 	let slot = 2;
 	if (isBaseUrl(head[slot])) slot = 3;
 	const valid =
@@ -615,20 +632,16 @@ function checkIndexHead(markdown, tree, expected, findings) {
 		findings.push(`${indexFile}: head lacks the release sentence after the title and summary: "${expected}"`);
 		return;
 	}
-	for (let index = 0; index < nodes.length; index++) {
-		if (index === slot || nodes[index].type === 'list') continue;
-		if (hasReleaseSentence(nodes[index])) {
-			findings.push(`${indexFile}: unexpected extra release sentence: "${oneLine(toString(nodes[index], textOptions))}"`);
-		}
-	}
+	checkUnexpected(slot, 'unexpected extra release sentence');
 }
 
-// Checks whatever precedes the first page's entry in llms-full.txt: when
-// expected is set, only the exact release sentence on the first line followed
+// Checks the raw prefix before the first page's entry in llms-full.txt: when
+// expected is set, only the exact release sentence starting at byte 0 followed
 // by a blank line before the first entry; when null, nothing at all.
 function checkFullHead(markdown, head, firstEntry, expected, findings) {
+	const prefix = firstEntry ? markdown.slice(0, firstEntry.position.start.offset) : markdown;
 	if (expected === null) {
-		if (head.length > 0) {
+		if (prefix !== '') {
 			const preview = oneLine(toString({ type: 'root', children: head }, textOptions));
 			findings.push(
 				preview
@@ -638,11 +651,7 @@ function checkFullHead(markdown, head, firstEntry, expected, findings) {
 		}
 		return;
 	}
-	const valid =
-		head.length === 1 &&
-		isExactParagraph(head[0], markdown, expected) &&
-		head[0].position?.start.line === 1 &&
-		(!firstEntry || firstEntry.position?.start.line > head[0].position.end.line + 1);
+	const valid = firstEntry ? prefix === `${expected}\n\n` : prefix === `${expected}\n`;
 	if (!valid) {
 		findings.push(`${fullFile}: head must be only the release sentence before the first entry: "${expected}"`);
 	}
