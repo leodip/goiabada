@@ -42,9 +42,12 @@ packages rose from 90.2% to 90.4% with zero product statements lost from all tie
 86.1%, data 18.5% to 18.5%, integration 46.3% to 46.0%, with the 134 statements no longer run by
 integration and 1 no longer run by data all still covered by unit or data after #1058 restored
 three negative-ID handler checks at the unit tier), all 15 of 15 cross-tier hand-written mutations
-kept their exact catching tiers, and across the 18 `go-mutesting` unit targets zero caught mutants
-regressed to surviving (920 to 856 surviving; 76.4% to 77.9% caught of buildable, with five
-infinite-loop mutants OOM-killed rather than surviving).
+kept their exact catching tiers, and across the 18 `go-mutesting` unit targets retained from #1053
+zero caught-to-surviving transitions were observed in the 14 checksum-matched targets (3,437
+mutants; 723 to 676 surviving, with five infinite-loop mutants OOM-killed rather than surviving)
+while the 4 counts-only targets whose sources changed for clock injection fell in aggregate from
+197 to 180 surviving (753 to 774 caught across 1,087 to 1,091 mutants; 18-target total 920 to 856
+surviving, 76.4% to 77.9% caught of buildable).
 
 **When a behavior needs a test.** Agree which public interfaces and behaviors new tests cover
 before writing them, and add tests one behavior at a time (#1051). A behavior needs a test when an
@@ -105,12 +108,17 @@ walking to head, so the test does not step down through every later migration (#
 
 **Fast by design.** Most of the time the audit saved came from making tests cheaper (pre-migrated
 snapshots, `hashTestPassword`, parallelism, scheduling slow projects first, replacing clock waits),
-not from deleting them, so when a suite is slow look at what spends time first. No sleep and no
-wait on the real clock (#1057): a test sets the time the code reads, triggers the state directly,
-or controls the deadline it tests, so it neither waits nor fails when the wall clock steps (#1053,
-#872). Where no clock can be set, compare against `before` and `after` readings with a minute's
-tolerance (`[before - 1m, after + 1m]`, #872). A test whose cases share nothing calls
-`t.Parallel()`. A test that takes a second or more says why in a comment.
+not from deleting them, so when a suite is slow look at what spends time first. Avoid gratuitous
+sleeps and real-clock waits (#1057): a test sets the time the code reads, triggers the state
+directly, or controls the deadline it tests, so it neither waits nor fails when the wall clock
+steps (#1053, #872); when an integration test must pause on the real clock to observe a real
+timer, a quiet period, or an event boundary (such as crossing a whole Unix second for `auth_time`),
+justify the pause in a comment and run it through `waitInParallel(t)` below. When checking
+approximate wall-clock freshness without an injectable clock, compare against `before` and `after`
+readings with a minute's tolerance (`[before - 1m, after + 1m]`, #872); keep tight bounds for
+assertions derived from stored timestamps or distinguishing two named events (such as password
+acceptance versus ceremony completion). A test whose cases share nothing calls `t.Parallel()`. A
+test that takes a second or more says why in a comment.
 
 **Proving a test guards.** See it fail: before the fix, for a regression test, or with the behavior
 broken once on purpose, for a new one (`placido mutate` in a run). A test that stays green against
