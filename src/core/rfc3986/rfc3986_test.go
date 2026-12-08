@@ -1,6 +1,7 @@
 package rfc3986
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -51,6 +52,8 @@ func TestIsAbsoluteURI(t *testing.T) {
 		{"path-empty", "urn:", true},
 		{"path-empty with query", "urn:?a=1", true},
 		{"pchar colon and at-sign in path", "https://app.example/a:b@c/d", true},
+		// RFC 3986 sections 3.3 and 2.2: pchar includes all eleven sub-delims.
+		{"sub-delims in path", "https://app.example/a!$&'()*+,;=b", true},
 		{"scheme with uppercase digits plus minus dot", "HTTP+S-1.0://app.example/cb", true},
 		// RFC 3986 section 3.1: scheme = ALPHA *( ALPHA / DIGIT / "+" / "-" / "." ),
 		// where ALPHA = %x41-5A / %x61-7A (A-Z / a-z).
@@ -73,9 +76,6 @@ func TestIsAbsoluteURI(t *testing.T) {
 		{"IPv6 full with embedded IPv4", "http://[0:0:0:0:0:ffff:127.0.0.1]/cb", true},
 		{"IPv6 compressed with embedded IPv4 max 7 groups", "http://[1:2:3:4:5::127.0.0.1]/cb", true},
 		{"IPv6 leading compression with embedded IPv4 max 7 groups", "http://[::1:2:3:4:5:127.0.0.1]/cb", true},
-		{"IPv6 embedded IPv4 dec-octet boundaries low", "http://[::ffff:0.9.10.99]/cb", true},
-		{"IPv6 embedded IPv4 dec-octet boundaries high", "http://[::ffff:100.199.200.249]/cb", true},
-		{"IPv6 embedded IPv4 dec-octet boundaries top", "http://[::ffff:250.255.0.1]/cb", true},
 
 		// Refused: issue and specification probes.
 		{"open bracket in path-rootless", "com.example.app:[", false},
@@ -123,8 +123,19 @@ func TestIsAbsoluteURI(t *testing.T) {
 		{"bare percent in path", "https://app.example/cb%", false},
 		{"bad pct-escape in path", "https://app.example/cb%zz", false},
 		{"truncated pct-escape in query", "https://app.example/cb?a=%2", false},
+		// RFC 3986 section 2.1: pct-encoded = "%" HEXDIG HEXDIG (both hex digits checked).
+		{"pct-escape with invalid first hex digit", "https://app.example/cb%g0", false},
+		// RFC 3986 section 3.2.1: userinfo validates the byte right after a valid pct-encoded triplet.
+		{"invalid byte after pct-escape in userinfo", "https://u%20^@app.example/cb", false},
+		// RFC 3986 section 3.2.2: reg-name validates the byte right after a valid pct-encoded triplet.
+		{"invalid byte after pct-escape in reg-name", "https://app%20^example/cb", false},
+		// RFC 3986 section 3.3: path validates the byte right after a valid pct-encoded triplet
+		// (the escape starts at byte 4 of "/cb%20^x").
+		{"invalid byte after pct-escape in path", "https://app.example/cb%20^x", false},
+		// RFC 3986 section 3.4: query validates the byte right after a valid pct-encoded triplet.
+		{"invalid byte after pct-escape in query", "https://app.example/cb?a=%20^", false},
 
-		// Refused: authority, port, and userinfo errors.
+		// Refused: authority, port, userinfo, and query errors.
 		{"double at-sign in authority", "https://a@b@app.example/cb", false},
 		{"non-digit port", "https://app.example:80a/cb", false},
 		{"double colon in reg-name authority", "https://app.example:80:90/cb", false},
@@ -133,6 +144,16 @@ func TestIsAbsoluteURI(t *testing.T) {
 		{"non-digit port after IP-literal", "https://[::1]:abc/cb", false},
 		{"double bracket IP-literal", "https://[[::1]]/cb", false},
 		{"brackets in userinfo", "https://u[1]@app.example/cb", false},
+		// RFC 3986 section 3.2.1: first byte of userinfo is validated.
+		{"invalid first userinfo byte", "https://^u@app.example/cb", false},
+		// RFC 3986 section 3.2: authority = [ userinfo "@" ] host [ ":" port ]; host starts right after "@".
+		{"invalid first host byte after userinfo", "https://u@^app.example/cb", false},
+		// RFC 3986 section 3.2.2: first byte of reg-name is validated.
+		{"invalid first reg-name byte", "https://^app.example/cb", false},
+		// RFC 3986 section 3.2.3: port = *DIGIT; first byte of port is validated.
+		{"invalid first port byte", "https://app.example:a80/cb", false},
+		// RFC 3986 section 3.4: first byte of query is validated.
+		{"invalid first query byte", "https://app.example/cb?^a=1", false},
 
 		// Refused: invalid IPv6address literals.
 		{"empty IP-literal", "https://[]/cb", false},
@@ -154,16 +175,17 @@ func TestIsAbsoluteURI(t *testing.T) {
 		{"IPv6 embedded IPv4 not at end", "http://[::127.0.0.1:1]/cb", false},
 		{"IPv6 compression with 6 groups plus IPv4", "http://[1:2:3:4:5:6::127.0.0.1]/cb", false},
 		{"IPv6 full with too few groups before IPv4", "http://[1:2:3:4:5:127.0.0.1]/cb", false},
-		{"IPv6 embedded IPv4 octet over 255", "http://[::ffff:256.0.0.1]/cb", false},
-		{"IPv6 embedded IPv4 octet 260", "http://[::ffff:260.0.0.1]/cb", false},
-		{"IPv6 embedded IPv4 leading zero", "http://[::ffff:127.000.000.001]/cb", false},
-		{"IPv6 embedded IPv4 two-digit leading zero", "http://[::ffff:01.0.0.1]/cb", false},
 		{"IPv6 embedded IPv4 only three octets", "http://[::ffff:127.0.1]/cb", false},
 
 		// Refused: invalid IPvFuture literals.
 		{"IPvFuture missing version", "https://[v.x]/cb", false},
 		{"IPvFuture missing address", "https://[v1.]/cb", false},
 		{"IPvFuture missing dot", "https://[v1]/cb", false},
+		// RFC 3986 section 3.2.2: IPvFuture = "v" 1*HEXDIG "." 1*( unreserved / sub-delims / ":" )
+		// (four or more bytes inside brackets, each missing one required piece).
+		{"IPvFuture empty version four bytes", "https://[v.xy]/cb", false},
+		{"IPvFuture empty address four bytes", "https://[v1A.]/cb", false},
+		{"IPvFuture missing dot four bytes", "https://[v1AB]/cb", false},
 		{"IPvFuture non-hex version", "https://[vG.x]/cb", false},
 		{"IPvFuture percent-encoded disallowed", "https://[v1.%20]/cb", false},
 		{"IPvFuture at-sign disallowed", "https://[v1.a@b]/cb", false},
@@ -174,5 +196,48 @@ func TestIsAbsoluteURI(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, IsAbsoluteURI(tc.uri))
 		})
+	}
+}
+
+// TestIsAbsoluteURI_EmbeddedIPv4DecOctet exhaustively checks RFC 3986 section 3.2.2's dec-octet
+// rule across all four octet positions of an IPv4 address embedded in an IPv6 literal. Every
+// 1-to-3-byte string over the ten ASCII digits plus one byte below ('-') and one above ('a')
+// (1,884 strings x 4 positions = 7,536 checks) is accepted iff it equals the decimal rendering
+// of an integer in 0..255.
+func TestIsAbsoluteURI_EmbeddedIPv4DecOctet(t *testing.T) {
+	t.Parallel()
+
+	valid := make(map[string]bool, 256)
+	for n := 0; n <= 255; n++ {
+		valid[strconv.Itoa(n)] = true
+	}
+
+	const alphabet = "-0123456789a"
+	octets := make([]string, 0, len(alphabet)+len(alphabet)*len(alphabet)+len(alphabet)*len(alphabet)*len(alphabet))
+	for i := 0; i < len(alphabet); i++ {
+		a := alphabet[i : i+1]
+		octets = append(octets, a)
+		for j := 0; j < len(alphabet); j++ {
+			ab := a + alphabet[j:j+1]
+			octets = append(octets, ab)
+			for k := 0; k < len(alphabet); k++ {
+				octets = append(octets, ab+alphabet[k:k+1])
+			}
+		}
+	}
+
+	for _, octet := range octets {
+		want := valid[octet]
+		for _, ipv4 := range [4]string{
+			octet + ".0.0.1",
+			"1." + octet + ".0.1",
+			"1.0." + octet + ".1",
+			"1.0.0." + octet,
+		} {
+			uri := "http://[::ffff:" + ipv4 + "]/cb"
+			if got := IsAbsoluteURI(uri); got != want {
+				t.Errorf("IsAbsoluteURI(%q) = %v, want %v", uri, got, want)
+			}
+		}
 	}
 }
