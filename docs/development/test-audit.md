@@ -2074,14 +2074,14 @@ Where more than one top-level test failed in a tier, the table names a catching 
 
 Note on `M14` (integration): `TestDPoP_ConcurrentRefreshesOfABoundTokenLeaveNoUnboundToken` and `TestToken_Refresh_RacingATermination_LeavesNoUsableDescendant` both caught `M14` at `7a6aba14d` (`TestToken_Refresh_ConcurrentDoubleSpend_IssuesOnlyOnce` is unchanged since the baseline and did not hit its race window on SQLite in this run).
 
-- **Changes caught by fewer tiers than at the baseline (Decision 3):** **none** (`0` of 15) — `0` fewer tiers on purpose, `0` unexplained, `0` gaps. Every change keeps the exact set of catching tiers it had at `a5d0e1f46`.
+- **Changes caught by fewer tiers than at the baseline (Decision 3):** **none** (`0` of 15) — `0` fewer tiers on purpose, `0` unexplained, `0` gaps. Every change keeps the exact set of catching tiers it had at `a5d0e1f46`. Slice 4's repair adds only `src/authserver/internal/handlers/apihandlers/handler_api_group_attributes_test.go` without removing or weakening any test and touches none of M1–M15, leaving all 15 cross-tier results unchanged.
 
 #### Unit mutation targets (`go-mutesting`, 18 targets)
 
-All 18 `go-mutesting` targets keep the result `#1053` measured at its end (merged in `3e0aae9c49ead2d468ad65f10aacd48c111ded8c`, `3e0aae9c4`) without re-running `go-mutesting`. Between `3e0aae9c4` and the commit measured here (`7a6aba14dbdbb47b419da5fe92e49530dd6dc36e`, `7a6aba14d`), zero files changed in any of the 18 targets' packages — neither product sources nor test files. The diff command below exits `0` with empty output (covering all 16 full-package targets plus `src/authserver/internal/handlers`, which holds both named-file targets):
+All 18 `go-mutesting` targets keep the result `#1053` measured at its end (merged in `3e0aae9c49ead2d468ad65f10aacd48c111ded8c`, `3e0aae9c4`) without re-running `go-mutesting`. Between `3e0aae9c4` and the repaired tree (Slice 4, adding `src/authserver/internal/handlers/apihandlers/handler_api_group_attributes_test.go`, which lives in the child Go package `authserver/internal/handlers/apihandlers`, not in `authserver/internal/handlers`), zero files changed in any of the 18 targets' packages — neither product sources nor test files. The diff command below exits `0` with empty output on the repaired tree (covering all 16 full-package targets plus `':(glob)src/authserver/internal/handlers/*.go'`, which scopes to `package handlers` holding both named-file targets without matching child packages `accounthandlers/` or `apihandlers/`):
 
 ```bash
-git diff --stat 3e0aae9c4..7a6aba14d -- \
+git diff --stat 3e0aae9c4 -- \
   src/core/rfc3986 \
   src/core/oauth \
   src/core/sessionstore \
@@ -2096,7 +2096,7 @@ git diff --stat 3e0aae9c4..7a6aba14d -- \
   src/authserver/internal/accountvalidation \
   src/authserver/internal/encryption \
   src/authserver/internal/backchannel \
-  src/authserver/internal/handlers \
+  ':(glob)src/authserver/internal/handlers/*.go' \
   src/adminconsole/internal/oauthclient \
   src/adminconsole/internal/middleware
 ```
@@ -2141,7 +2141,7 @@ Measured on both trees using the baseline's nine-input recipe ([Coverage baselin
 
 - **Commits measured:**
   - **Baseline (re-measured):** `9982677d60d8a046ac610954acecfd09438b3cac` (`9982677d6`, the commit named by the corrected baseline tables), extracted outside the worktree into an isolated copy (`/tmp/goiabada-baseline-9982677d6`) with a `.git` marker at its root to match a git working tree (without a `.git` entry at the archived copy's root, `goiabada-setup`'s `gitWorkingTree` walk leaves `messages.go:178–179` and `output.go:118–119` unhit for `3,988 / 4,153 = 96.0%`, the same `-2` offset `#1053` saw on its `/tmp` copy; with `.git` present, `goiabada-setup` reproduces `3,990 / 4,153 = 96.1%`).
-  - **Final tree:** `7a6aba14dbdbb47b419da5fe92e49530dd6dc36e` (`7a6aba14d`; branch tip `88f22ea5e` differs only in `docs/development/test-audit.md`).
+  - **Final tree (repaired in Slice 4):** initially measured across all 9 inputs at `7a6aba14dbdbb47b419da5fe92e49530dd6dc36e` (`7a6aba14d`; branch tip `88f22ea5e` differed only in `docs/development/test-audit.md`); after Slice 4 added `src/authserver/internal/handlers/apihandlers/handler_api_group_attributes_test.go`, the `unit-internal` input was re-measured on the repaired tree and re-merged with the 8 unchanged final-tree inputs (`unit-core`, `unit-adminconsole`, `unit-setup`, the four `data` engines, and `integration-sqlite`). The tables below reflect the repaired tree, noting pre-repair `7a6aba14d` figures where Slice 4 changed them.
 - **Baseline rerun compared with the published record tables (`145` packages, `45,959` statements; unit `85.7%`, data `18.5%`, integration `46.3%`, all `90.2%`):**
   - Every module-level and overall percentage in the rerun matches the published baseline table identically (`core`: `94.4%` / `18.3%` / `43.0%` / `94.4%`; `authserver`: `84.4%` / `27.5%` / `69.0%` / `91.7%`; `adminconsole`: `81.1%` / `—` / `—` / `81.1%`; `goiabada-setup`: `96.1%` / `—` / `—` / `96.1%`; **Total**: `145` packages, `45,959` statements, `85.7%` / `18.5%` / `46.3%` / `90.2%`).
   - At the per-package level, 3 of the 145 product packages and 1 of the 23 excluded support packages differed by 1–2 statements due to runtime timing or goroutine scheduling:
@@ -2150,18 +2150,18 @@ Measured on both trees using the baseline's nine-input recipe ([Coverage baselin
     - `authserver/internal/liveness` (data tier only; unit `97.9%` and all `97.9%` identical): published data `21.3%` (`61 / 286`) vs rerun data `21.0%` (`60 / 286`, `-1` statement at `liveness.go:445`, `if issuedAt != created { return issuedAt > created, nil }` in `issuedToClient`, which runs in `TestRefreshRotation_ASessionRevocationBetweenTheClaimAndTheInsertEndsTheNewAccessToken` only when a whole Unix second ticks between `CreateClient` and token issuance).
     - `authserver/internal/otp/otptest` (excluded support package): published `90.5%` (`38 / 42`, integration `78.6%`) vs rerun `95.2%` (`40 / 42`, integration `83.3%`, `+2` statements at `otptest.go:85.3,87.1`, which runs only when wall-clock time falls in the final 2 seconds of a 30-second TOTP window, as `#1053` noted).
 
-#### Totals by module and tier (`9982677d6` → `7a6aba14d`)
+#### Totals by module and tier (`9982677d6` → repaired final tree)
 
-Every cell gives covered statements and percentage of that module's executable statements (`before → after`). Generated mocks and test-support packages are excluded from the module and overall totals and reported apart in the final row, using the baseline's classification.
+Every cell gives covered statements and percentage of that module's executable statements (`before → after`, with `after` reflecting Slice 4's repaired `unit-internal` run merged with the 8 unchanged `7a6aba14d` inputs). Generated mocks and test-support packages are excluded from the module and overall totals and reported apart in the final row, using the baseline's classification.
 
 | Module | Packages | Statements (`before → after`) | Unit (`before → after`) | Data (`before → after`) | Integration (`before → after`) | All (`before → after`) |
 |---|---:|---:|---:|---:|---:|---:|
 | `core` | 46 | 4,365 → 4,365 | 4,121 (94.4%) → 4,123 (94.5%) | 798 (18.3%) → 798 (18.3%) | 1,875 (43.0%) → 1,869 (42.8%) | 4,121 (94.4%) → 4,123 (94.5%) |
-| `authserver` | 75 | 28,084 → 28,103 | 23,705 (84.4%) → 23,786 (84.6%) | 7,711 (27.5%) → 7,717 (27.5%) | 19,389 (69.0%) → 19,281 (68.6%) | 25,756 (91.7%) → 25,801 (91.8%) |
+| `authserver` | 75 | 28,084 → 28,103 | 23,705 (84.4%) → 23,797 (84.7%) | 7,711 (27.5%) → 7,717 (27.5%) | 19,389 (69.0%) → 19,281 (68.6%) | 25,756 (91.7%) → 25,807 (91.8%) |
 | `adminconsole` | 23 | 9,357 → 9,363 | 7,589 (81.1%) → 7,655 (81.8%) | — → — | — → — | 7,589 (81.1%) → 7,655 (81.8%) |
 | `goiabada-setup` | 1 | 4,153 → 4,153 | 3,990 (96.1%) → 4,007 (96.5%) | — → — | — → — | 3,990 (96.1%) → 4,007 (96.5%) |
-| **Total (excluding mocks and test-support)** | **145** | **45,959 → 45,984** | **39,405 (85.7%) → 39,571 (86.1%)** | **8,509 (18.5%) → 8,515 (18.5%)** | **21,264 (46.3%) → 21,150 (46.0%)** | **41,456 (90.2%) → 41,586 (90.4%)** |
-| *Mocks and test-support (excluded from totals)* | *23* | *17,463 → 17,463* | *8,515 (48.8%) → 8,528 (48.8%)* | *126 (0.7%) → 126 (0.7%)* | *139 (0.8%) → 137 (0.8%)* | *8,515 (48.8%) → 8,528 (48.8%)* |
+| **Total (excluding mocks and test-support)** | **145** | **45,959 → 45,984** | **39,405 (85.7%) → 39,582 (86.1%)** | **8,509 (18.5%) → 8,515 (18.5%)** | **21,264 (46.3%) → 21,150 (46.0%)** | **41,456 (90.2%) → 41,592 (90.4%)** |
+| *Mocks and test-support (excluded from totals)* | *23* | *17,463 → 17,463* | *8,515 (48.8%) → 8,526 (48.8%)* | *126 (0.7%) → 126 (0.7%)* | *139 (0.8%) → 137 (0.8%)* | *8,515 (48.8%) → 8,526 (48.8%)* |
 
 #### Block-by-block mapping across the 22 edited product files
 
@@ -2173,36 +2173,36 @@ Between `9982677d6` and `7a6aba14d`, exactly 22 non-test `.go` files changed —
 
 #### Statement blocks lost from all tiers (`baseline hit → final unhit`)
 
-Across all 145 product packages (`45,959` baseline statements) and all 23 excluded support packages (`17,463` statements), exactly **3 statement blocks (`6` statements)** in product code — and **0** in mocks and test-support packages — were executed by at least one tier at `9982677d6` and by no tier at `7a6aba14d`.
+Across all 145 product packages (`45,959` baseline statements), at `7a6aba14d` (before Slice 4) exactly **3 statement blocks (`6` statements)** in product code were executed by at least one tier at `9982677d6` and by no tier at `7a6aba14d`. Slice 4 closed all 3 at the `internal` unit tier (`TestHandleGroupAttribute_NegativeIDReturnsNotFound`), reducing product statement blocks lost from all tiers to **0 blocks (`0` statements)** on the repaired tree:
 
-| File and block (lines) | Stmts | Baseline tier(s) | What ran it at the baseline | Decision 3 classification |
+| File and block (lines) | Stmts | Baseline tier(s) | What ran it at the baseline | Decision 3 classification and resolution |
 |---|---:|---|---|---|
-| `src/authserver/internal/handlers/apihandlers/handler_api_group_attributes.go:101.4,103.1` (`HandleGroupAttributeGet`, `if id < 0`) | 2 | Integration | Removed subtest `TestAPIGroupAttributeGet_InvalidID/negative_ID` (`src/authserver/tests/integration/api_groups_attributes_test.go`, removed in `#1056`'s 15-file `InvalidID` trim). Confirmed on `9982677d6` via narrowed `--cover --run`: `^TestAPIGroupAttribute(Get\|UpdatePut\|Delete)_InvalidID/negative_ID$` hit all three blocks (`1`), while the control run `.../non-numeric_ID$` hit none (`0`). | **Gap.** On a path an HTTP request passes through (`GET /api/v1/admin/group-attributes/-1`) that short-circuits `404 NOT_FOUND` before querying `GetGroupAttributeByID`; surviving `TestAPIGroupAttributeGet_NotFound` sends positive ID `99999` (hitting the `attribute == nil` branch after the DB query) and no Go test at any tier sends a negative ID. Left to Slice 4 to close at the `internal` unit tier. |
-| `src/authserver/internal/handlers/apihandlers/handler_api_group_attributes.go:240.4,242.1` (`HandleGroupAttributeUpdatePut`, `if id < 0`) | 2 | Integration | Removed subtest `TestAPIGroupAttributeUpdatePut_InvalidID/negative_ID` (`api_groups_attributes_test.go`, removed in `#1056`; confirmed by the same narrowed-vs-control baseline run above). | **Gap.** Same short-circuit on `PUT /api/v1/admin/group-attributes/-1`; `TestAPIGroupAttributeUpdatePut_NotFound` sends positive ID `99999`, and no Go test at any tier sends a negative ID. Left to Slice 4 to close at the `internal` unit tier. |
-| `src/authserver/internal/handlers/apihandlers/handler_api_group_attributes.go:348.4,350.1` (`HandleGroupAttributeDelete`, `if id < 0`) | 2 | Integration | Removed subtest `TestAPIGroupAttributeDelete_InvalidID/negative_ID` (`api_groups_attributes_test.go`, removed in `#1056`; confirmed by the same narrowed-vs-control baseline run above). | **Gap.** Same short-circuit on `DELETE /api/v1/admin/group-attributes/-1`; `TestAPIGroupAttributeDelete_NotFound` sends positive ID `99999`, and no Go test at any tier sends a negative ID. Left to Slice 4 to close at the `internal` unit tier. |
+| `src/authserver/internal/handlers/apihandlers/handler_api_group_attributes.go:101.4,103.1` (`HandleGroupAttributeGet`, `if id < 0`) | 2 | Integration | Removed subtest `TestAPIGroupAttributeGet_InvalidID/negative_ID` (`src/authserver/tests/integration/api_groups_attributes_test.go`, removed in `#1056`'s 15-file `InvalidID` trim). Confirmed on `9982677d6` via narrowed `--cover --run`: `^TestAPIGroupAttribute(Get\|UpdatePut\|Delete)_InvalidID/negative_ID$` hit all three blocks (`1`), while the control run `.../non-numeric_ID$` hit none (`0`). | **Gap — closed in Slice 4.** On a path an HTTP request passes through (`GET /api/v1/admin/group-attributes/-1`) that short-circuits `404 NOT_FOUND` before querying `GetGroupAttributeByID`; surviving `TestAPIGroupAttributeGet_NotFound` sends positive ID `99999`. Closed at the `internal` unit tier by `TestHandleGroupAttribute_NegativeIDReturnsNotFound/GET` (`src/authserver/internal/handlers/apihandlers/handler_api_group_attributes_test.go`); now covered by `unit` and `all`. |
+| `src/authserver/internal/handlers/apihandlers/handler_api_group_attributes.go:240.4,242.1` (`HandleGroupAttributeUpdatePut`, `if id < 0`) | 2 | Integration | Removed subtest `TestAPIGroupAttributeUpdatePut_InvalidID/negative_ID` (`api_groups_attributes_test.go`, removed in `#1056`; confirmed by the same narrowed-vs-control baseline run above). | **Gap — closed in Slice 4.** Same short-circuit on `PUT /api/v1/admin/group-attributes/-1`; `TestAPIGroupAttributeUpdatePut_NotFound` sends positive ID `99999`. Closed at the `internal` unit tier by `TestHandleGroupAttribute_NegativeIDReturnsNotFound/PUT` (`handler_api_group_attributes_test.go`); now covered by `unit` and `all`. |
+| `src/authserver/internal/handlers/apihandlers/handler_api_group_attributes.go:348.4,350.1` (`HandleGroupAttributeDelete`, `if id < 0`) | 2 | Integration | Removed subtest `TestAPIGroupAttributeDelete_InvalidID/negative_ID` (`api_groups_attributes_test.go`, removed in `#1056`; confirmed by the same narrowed-vs-control baseline run above). | **Gap — closed in Slice 4.** Same short-circuit on `DELETE /api/v1/admin/group-attributes/-1`; `TestAPIGroupAttributeDelete_NotFound` sends positive ID `99999`. Closed at the `internal` unit tier by `TestHandleGroupAttribute_NegativeIDReturnsNotFound/DELETE` (`handler_api_group_attributes_test.go`); now covered by `unit` and `all`. |
 
-No statement block was lost from all tiers due to shared setup, a started program, timing, or unreachable code.
+No product statement block remains lost from all tiers on the repaired tree, and none was lost due to shared setup, a started program, timing, or unreachable code. In the 23 excluded mocks and test-support packages, `authserver/internal/otp/otptest/otptest.go:85.3,87.1` (`2` statements, which execute only when wall-clock time falls in the final 2 seconds of a 30-second TOTP step) did not execute in the refreshed `unit-internal` run (matching its `0` hit count in the published baseline table; Decision 3 accident of timing in test-support code, not a gap).
 
 #### Per-tier statements no longer run (product packages, excluding mocks and test-support)
 
-Separates statements a tier no longer runs that another tier still holds from statements nothing runs now.
+Separates statements a tier no longer runs that another tier still holds from statements nothing runs now (repaired final tree).
 
 | Tier | Baseline covered | Final covered | Statements lost by this tier | Still covered by another tier | Lost from all tiers | Statements gained (incl. new) |
 |---|---:|---:|---:|---:|---:|---:|
-| Unit (4 inputs) | 39,405 (85.7%) | 39,571 (86.1%) | 0 | 0 | 0 | +166 (`138` unchanged, `3` edited matched, `25` new) |
+| Unit (4 inputs) | 39,405 (85.7%) | 39,582 (86.1%) | 0 | 0 | 0 | +177 (`149` unchanged, `3` edited matched, `25` new) |
 | Data (4 engines) | 8,509 (18.5%) | 8,515 (18.5%) | 1 | 1 | 0 | +7 (`0` unchanged, `1` edited matched, `6` new) |
-| Integration (SQLite) | 21,264 (46.3%) | 21,150 (46.0%) | 134 | 128 | 6 | +20 (`7` unchanged, `1` edited matched, `12` new) |
-| **All tiers combined** | **41,456 (90.2%)** | **41,586 (90.4%)** | **6** | **—** | **6** | **+136** (`109` unchanged, `2` edited matched, `25` new) |
+| Integration (SQLite) | 21,264 (46.3%) | 21,150 (46.0%) | 134 | 134 | 0 | +20 (`7` unchanged, `1` edited matched, `12` new) |
+| **All tiers combined** | **41,456 (90.2%)** | **41,592 (90.4%)** | **0** | **—** | **0** | **+136** (`109` unchanged, `2` edited matched, `25` new) |
 
-- **Unit (`0` lost):** no product statement executed by the four unit tiers at `9982677d6` stopped running at `7a6aba14d` (`+166` statements gained across `#1053` and `#1057` unit additions plus the 25 clock-helper statements).
+- **Unit (`0` lost):** no product statement executed by the four unit tiers at `9982677d6` stopped running on the repaired final tree (`+177` statements gained: `+166` at `7a6aba14d` across `#1053` and `#1057` unit additions plus the 25 clock-helper statements, and `+11` from Slice 4's `TestHandleGroupAttribute_NegativeIDReturnsNotFound` — the `6` repaired `if id < 0` statements plus `5` entry statements of `HandleGroupAttributeGet` at `handler_api_group_attributes.go:88–89, 94–95, 100` newly hit at the unit tier).
 - **Data (`1` lost, `0` lost from all tiers):** `authserver/internal/data/migrator/migrator.go:419` (`break` when `prev == NilVersion`), dropped from the data tier because `#1055` changed data down-migration tests to stop at the rollback floor; still held at the unit tier by `TestMigrate_DownToTheFloorLeavesTheTableEmpty` (`src/authserver/internal/data/migrator/migrator_test.go`).
-- **Integration (`134` lost: `128` still covered by unit/data, `6` lost from all tiers):**
+- **Integration (`134` lost: all `134` still covered by unit/data, `0` lost from all tiers):**
   - `105` statements in the background cleanup sweep (`cleanup/background_worker.go` 69, `commondb/{code,pre_registration,refresh_token,refresh_token_family,user,user_session,brand_asset,revoked_access_token}.go` 30, `sqlitedb/audit_log.go` 6) did not execute during the faster final integration run because `holdOffCleanupSweep` claims `settings.last_cleanup_at` before the worker's 10–40 s startup delay elapses; all `105` remain covered by unit and/or data tests.
   - `20` statements across 9 files (`apimapping/redirect_uri_problems.go` 1, `apihandlers/handler_api_brands.go` 1, `apihandlers/handler_api_settings_general.go` 2, `handlers/handler_dynamic_client_registration.go` 4, `middleware/middleware_bearer_token.go` 4, `oidc/issuer.go` 1, `protocolvalidation/authorize_validator.go` 1, `core/emailaddress/email_address.go` 4, `core/routing/router.go` 2) from `#1056`'s deliberate removal of integration validation, bearer-body, DCR, issuer, email, and router repeats; all `20` remain covered by the unit tier (for example `TestHandleSettingsGeneralPut_TheIssuerRule`, `TestJWTAuthorizationHeaderToContext_ABodyThatDoesNotParseIsInvalidRequest`, `TestHandleDynamicClientRegistrationPost_RefusesUnsupportedAuthMethodMarkupNameAndMissingRedirectURIs`, `TestRegisterRoutes_ANonCanonicalPathIs404`).
   - `2` statements in `ratelimit/store.go:113,128` (sliding-window rollover timing during the longer baseline run); still covered by unit tests.
   - `1` statement in `passwordhash/passwordhash.go:57–58` (`cost = raceBuildHashCost` under `raceBuildTestRun()`), no longer reached from the integration test binary after `#1056` replaced fixture `passwordhash.Hash` calls with `hashTestPassword`; still covered by unit and data tests.
-  - `6` statements (`3` blocks) in `apihandlers/handler_api_group_attributes.go` lost from all tiers (the three gaps above).
-- **Mocks and test-support packages (apart):** `unit` lost `0` and gained `+13` (`8,515 → 8,528`, `48.8% → 48.8%`); `data` lost `0` and gained `0` (`126`, `0.7%`); `integration` lost `2` (`otptest.go:85–87`, wall-clock TOTP-window timing, still covered by `unit`; `139 → 137`, `0.8% → 0.8%`); `all` lost `0` and gained `+13`.
+  - `6` statements (`3` blocks) in `apihandlers/handler_api_group_attributes.go` (`if id < 0` in `HandleGroupAttribute{Get,UpdatePut,Delete}`), closed at the unit tier in Slice 4 by `TestHandleGroupAttribute_NegativeIDReturnsNotFound`.
+- **Mocks and test-support packages (apart):** `unit` lost `2` (`otptest.go:85–87`, wall-clock TOTP-window timing) and gained `+13` (`8,515 → 8,526`, `48.8% → 48.8%`; was `8,528` at `7a6aba14d` when `otptest.go:85–87` happened to tick); `data` lost `0` and gained `0` (`126`, `0.7%`); `integration` lost `2` (`otptest.go:85–87`; `139 → 137`, `0.8% → 0.8%`); `all` lost `2` (`otptest.go:85–87` timing) and gained `+13` (`8,515 → 8,526`, `48.8% → 48.8%`).
 
 ### CI time
 
@@ -2293,29 +2293,34 @@ Compared lane to lane from placido's gate logs under `~/placido/runs/goiabada/*/
 
 ### Test counts per suite
 
-Counted on this branch (`7a6aba14d`, unchanged in test files at `9b5c73e92`) using the baseline's own counting commands ([Go AST test, file, and `!race` build-tag counts](#go-ast-test-file-and-race-build-tag-counts) inside the dev container; `playwright test --list --reporter=json` and `--config rate-limits.config.ts --list` in `e2e/playwright/`; `npm test` and `DOCS_URL=http://127.0.0.1:1 npx playwright test --list` in `site/`; `npm test` in `e2e/testapp/`). CI passed counts (`top + subtests`) compare run `47515109003` (baseline) against `47927205779` (`7a6aba14d`). Slice 4 will re-count any Go tier touched by a Decision 3 gap repair.
+Counted on the repaired branch (re-taken after Slice 4 added `src/authserver/internal/handlers/apihandlers/handler_api_group_attributes_test.go`) using the baseline's own counting commands ([Go AST test, file, and `!race` build-tag counts](#go-ast-test-file-and-race-build-tag-counts) inside the dev container; `playwright test --list --reporter=json` and `--config rate-limits.config.ts --list` in `e2e/playwright/`; `npm test` and `DOCS_URL=http://127.0.0.1:1 npx playwright test --list` in `site/`; `npm test` in `e2e/testapp/`). CI passed counts (`top + subtests`) compare run `47515109003` (baseline) against `47927205779` (`7a6aba14d`, measured before Slice 4 added `1` top-level test with `3` subtests to `Go unit: authserver`).
 
 | Suite | Test files (`all / with tests`, baseline → now) | Declared or listed tests (baseline → now) | Delta (tests) | CI passed (`top + subtests`, `47515109003` → `47927205779`) |
 |---|---:|---:|---:|---|
 | Go unit: `core` | 192 / 189 → 191 / 188 | 1,333 → 1,320 | -13 (-1.0%) | 4,525 (1,333 + 3,192) → 4,454 (1,320 + 3,134) |
-| Go unit: `authserver` | 829 / 793 → 829 / 793 | 4,888 → 4,803 | -85 (-1.7%) | 27,274 (4,887 + 22,387; 1 sk) → 27,289 (4,802 + 22,487; 1 sk) |
+| Go unit: `authserver` | 829 / 793 → 830 / 794 | 4,888 → 4,804 | -84 (-1.7%) | 27,274 (4,887 + 22,387; 1 sk) → 27,289 (4,802 + 22,487; 1 sk)* |
 | Go unit: `adminconsole` | 445 / 431 → 445 / 431 | 1,841 → 1,817 | -24 (-1.3%) | 7,645 (1,838 + 5,807; 3 sk) → 7,643 (1,814 + 5,829; 3 sk) |
 | Go unit: `setup` (`cmd/goiabada-setup`) | 39 / 38 → 39 / 38 | 278 → 277 | -1 (-0.4%) | 1,766 (278 + 1,488) → 1,769 (277 + 1,492) |
 | Go data (`src/authserver/tests/data`) | 214 / 209 → 213 / 208 | 975 → 954 | -21 (-2.2%) | `sqlite` 1,498→1,459; `mysql` 1,612→1,577; `postgres` 1,621→1,587; `mssql` 1,656→1,620 |
 | Go integration (`src/authserver/tests/integration`) | 319 / 310 → 318 / 309 | 1,985 → 1,818 | -167 (-8.4%) | 4,068 (1,985 + 2,083) → 3,812 (1,818 + 1,994; 909 + 909 per shard) |
-| **Go total (6 tiers, unique files/tests)** | **2,038 / 1,970 → 2,035 / 1,967** | **11,300 → 10,989** | **-311 (-2.8%)** | — |
+| **Go total (6 tiers, unique files/tests)** | **2,038 / 1,970 → 2,036 / 1,968** | **11,300 → 10,990** | **-310 (-2.7%)** | — |
 | Docs site unit (`site/`, `npm test`) | 8 / 8 → 8 / 8 | 75 → 74 | -1 (-1.3%) | 75 → 74 |
 | Docs site browser (`site/browser/site.spec.mjs`) | 1 / 1 → 1 / 1 | 12 → 12 | 0 (0.0%) | 12 → 12 |
 | Test app unit (`e2e/testapp/test`, `npm test`) | 2 / 2 → 2 / 2 | 25 → 27 | +2 (+8.0%) | 25 → 27 |
 | Browser e2e (`e2e/playwright/tests`, `--list`) | 157 → 120 unique | 1,369 → 777 | -592 (-43.2%) | N/A (not in CI) |
 | Browser rate-limits (`e2e/playwright/rate-limits`, `--list`) | 3 → 3 | 5 → 5 | 0 (0.0%) | N/A (not in CI) |
-| **All declared / listed tests** | — | **12,786 → 11,884** | **-902 (-7.1%)** | — |
+| **All declared / listed tests** | — | **12,786 → 11,885** | **-901 (-7.0%)** | — |
 
-- **Go `-race` unit tiers (same files as plain unit tiers, skipping `//go:build !race` guards):** `!race` test counts are unchanged (`48` `core`, `264` `authserver`, `69` `adminconsole`, plus `2` in `integration`). Runnable declared counts under `-race` went `1,285 → 1,272` (`core`, CI passed `4,455 → 4,384`), `4,624 → 4,539` (`authserver`, 1 Windows-only, CI passed `26,904 → 26,919`), and `1,772 → 1,748` (`adminconsole`, 3 skipped re-exec helpers, CI passed `7,397 → 7,395`).
+- \*`CI run 47927205779` ran at `7a6aba14d` before Slice 4 added `TestHandleGroupAttribute_NegativeIDReturnsNotFound` (`+1` top-level test, `+3` subtests) to `Go unit: authserver` (plain and `-race`).
+- **Go `-race` unit tiers (same files as plain unit tiers, skipping `//go:build !race` guards):** `!race` test counts are unchanged (`48` `core`, `264` `authserver`, `69` `adminconsole`, plus `2` in `integration`). Runnable declared counts under `-race` went `1,285 → 1,272` (`core`, CI passed `4,455 → 4,384`), `4,624 → 4,540` (`authserver`, 1 Windows-only; `47927205779` at `7a6aba14d` ran `4,539` before Slice 4, CI passed `26,904 → 26,919`), and `1,772 → 1,748` (`adminconsole`, 3 skipped re-exec helpers, CI passed `7,397 → 7,395`).
 - **Go integration net change (`-167`):** `#1056` reduced `1,985 → 1,796` (`-189`), and `#1057` added `+22` Go integration tests (`1,796 → 1,818`) for protocol rules moved out of browser specs.
 - **Docs site unit breakdown (`75 → 74` across 8 files):** `site/checks/api-reference-links.test.mjs` `6 → 5` (`-1`, `#1054`), `site/checks/shipped-links.test.mjs` `7 → 7`, `site/checks/api-reference.test.mjs` `8 → 8`, `site/checks/csp.test.mjs` `13 → 13`, `site/checks/llms.test.mjs` `17 → 17`, `site/checks/privacy.test.mjs` `10 → 10`, `site/plugins/table-code-words.test.mjs` `6 → 6`, `site/src/consent/config.test.mjs` `8 → 8`.
 - **Test app unit breakdown (`25 → 27` across 2 files):** `e2e/testapp/test/dpop.test.mjs` `16` and `logout-token.test.mjs` `11` (`+2` added in `#1061`).
 - **Browser e2e breakdown (`1,369 → 777` across `157 → 120` unique files):** `chromium` `1,015 → 596` (`129 → 97` files), `firefox` `107 → 52` (`6 → 7` files), `webkit` `107 → 52` (`6 → 7` files), `system` `139 → 76` (`27 → 22` files), `setup` `1 → 1` (`1 → 1` file).
+
+### Gaps
+
+Across Slices 1 and 2, the comparison found **0** mutation gaps (all 15 hand-written cross-tier changes kept the exact catching tiers from `a5d0e1f46`) and **3** statement-coverage gaps (`6` product statements in `src/authserver/internal/handlers/apihandlers/handler_api_group_attributes.go`: the `if id < 0` short-circuits returning `404 NOT_FOUND` before `GetGroupAttributeByID` at lines `101.4,103.1` in `HandleGroupAttributeGet`, `240.4,242.1` in `HandleGroupAttributeUpdatePut`, and `348.4,350.1` in `HandleGroupAttributeDelete`, previously hit only by the three `negative_ID` integration subtests removed in `#1056`). All **3** gaps are closed in Slice 4 at the cheapest tier that sees them break (`internal` unit tier) by `TestHandleGroupAttribute_NegativeIDReturnsNotFound` (`GET`, `PUT`, and `DELETE` subtests) in `src/authserver/internal/handlers/apihandlers/handler_api_group_attributes_test.go`, asserting `404`, `application/json`, `NOT_FOUND`, `"Group attribute not found"`, and zero calls to `GetGroupAttributeByID` or `auditLogger.Log`; breaking each check once with `placido mutate` (`if id < 0` → `if id < -10`) was killed by its subtest (`GET`, `PUT`, and `DELETE` respectively) when the handler fell through to `GetGroupAttributeByID(..., -1)`. No gap needed product code, a new fixture, or more than one test, so **0** gaps are left as follow-ups. Everything the repair changed was taken again and updated in the tables above: (1) **coverage (Slice 2)** re-ran `--type internal --no-build --cover` and re-merged with the 8 unchanged `7a6aba14d` inputs, lifting `authserver` unit `23,786 (84.6%) → 23,797 (84.7%)` (`+11` statements: the `6` repaired statements plus `5` entry statements of `HandleGroupAttributeGet`), `authserver` all `25,801 → 25,807` (`91.8%`), total unit `39,571 → 39,582` (`86.1%`), and total all `41,586 → 41,592` (`90.4%`), and dropping product statements lost from all tiers `6 → 0` (all `134` integration losses now covered by unit or data); (2) **suite counts (Slice 3)** re-ran the Go AST counter, moving `Go unit: authserver` `829/793 → 830/794` files and `4,803 → 4,804` declared tests (`-race` runnable `4,539 → 4,540`), Go total `2,035/1,967 → 2,036/1,968` files and `10,989 → 10,990` tests, and all declared/listed tests `11,884 → 11,885`; (3) **mutations and `go-mutesting` target diff (Slice 1)** confirmed all 15 hand-written changes are unaffected (no test removed or weakened, none in `apihandlers`) and re-ran `git diff --stat 3e0aae9c4` over the 18 target packages (scoping `package handlers` to `':(glob)src/authserver/internal/handlers/*.go'`, distinct from child package `apihandlers`), which exited `0` with empty output so all 18 targets remain untouched since `#1053`'s merge and keep `#1053`'s result; and (4) **core symbol ownership** needed no regeneration (`inputvalidation.NewIdentifierValidator` is already `both-apps` and referenced in `apihandlers`).
 
 ## Commands to reproduce this baseline
 
