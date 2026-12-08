@@ -113,12 +113,13 @@ sleeps and real-clock waits (#1057): a test sets the time the code reads, trigge
 directly, or controls the deadline it tests, so it neither waits nor fails when the wall clock
 steps (#1053, #872); when an integration test must pause on the real clock to observe a real
 timer, a quiet period, or an event boundary (such as crossing a whole Unix second for `auth_time`),
-justify the pause in a comment and run it through `waitInParallel(t)` below. When checking
-approximate wall-clock freshness without an injectable clock, compare against `before` and `after`
-readings with a minute's tolerance (`[before - 1m, after + 1m]`, #872); keep tight bounds for
-assertions derived from stored timestamps or distinguishing two named events (such as password
-acceptance versus ceremony completion). A test whose cases share nothing calls `t.Parallel()`. A
-test that takes a second or more says why in a comment.
+justify the pause in a comment and follow **Integration tests that wait** below for the parallel
+(`waitInParallel(t)`) and serial cases. When checking approximate wall-clock freshness without an
+injectable clock, compare against `before` and `after` readings with a minute's tolerance
+(`[before - 1m, after + 1m]`, #872); keep tight bounds for assertions derived from stored
+timestamps or distinguishing two named events (such as password acceptance versus ceremony
+completion). A test whose cases share nothing calls `t.Parallel()`. A test that takes a second or
+more says why in a comment.
 
 **Proving a test guards.** See it fail: before the fix, for a regression test, or with the behavior
 broken once on purpose, for a new one (`placido mutate` in a run). A test that stays green against
