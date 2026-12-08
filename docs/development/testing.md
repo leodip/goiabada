@@ -232,8 +232,8 @@ integration test that asserts nothing arrived (such as the two-second back-chann
 period), waits out a real server timer (the ~15-second back-channel retry or 10-second listener
 header timeout), or pauses to cross a whole Unix second for `auth_time` keeps its full wait and
 runs beside the other waiting tests through `waitInParallel(t)` in
-`tests/integration/parallel_db_gate_test.go` (which calls `t.Parallel()` and coordinates the
-harness's SQLite two-process WAL gate and SQL Server non-RCSI round-trip gate). Non-waiting
+`tests/integration/parallel_db_gate_test.go` (which calls `t.Parallel()` and tracks active
+parallel waiting tests alongside the harness's SQLite two-process WAL gate). Non-waiting
 integration tests stay serial. A parallel waiting test must own its own user, client, session, and
 receiving app; make no write to the shared settings row (including through a helper — rely on the
 seeded `AuditLogsInDatabaseEnabled: true` via read-only `requireDatabaseAuditLogsEnabled(t)` after

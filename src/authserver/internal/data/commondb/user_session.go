@@ -121,11 +121,15 @@ var selectUserSessionBySessionIdentifier = statement{
 	mssql:    "SELECT " + userSessionColumns.mssql + " FROM user_sessions WHERE session_identifier = @p1",
 }
 
+// selectUserSessionsByUserID forces an index seek on SQL Server (idx_user_sessions_user_id) so
+// under locking READ COMMITTED it does not scan past other users' uncommitted sign-ins and form
+// deadlock cycles (#1071). The hint is an access path only: isolation and the explicit row locks
+// still govern what the read sees.
 var selectUserSessionsByUserID = statement{
 	sqlite:   "SELECT " + userSessionColumns.sqlite + " FROM user_sessions WHERE user_id = ?",
 	mysql:    "SELECT " + userSessionColumns.mysql + " FROM user_sessions WHERE user_id = ?",
 	postgres: "SELECT " + userSessionColumns.postgres + " FROM user_sessions WHERE user_id = $1",
-	mssql:    "SELECT " + userSessionColumns.mssql + " FROM user_sessions WHERE user_id = @p1",
+	mssql:    "SELECT " + userSessionColumns.mssql + " FROM user_sessions WITH (FORCESEEK) WHERE user_id = @p1",
 }
 
 // selectUserSessionsByClientIDPage binds the client id, the page size, then the offset; SQL Server

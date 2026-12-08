@@ -28,7 +28,7 @@ import (
 // app joined. An ordinary read after AcquireUserSessionRow answers the snapshot and misses it.
 //
 // SQLite's single connection cannot interleave the bind inside the end's transaction, so these run
-// on the three engines with row locks (the sign-in's on two of them; see its test).
+// on the three engines with row locks.
 
 // joinBeforeTheSessionLockDatabase runs join once, right after the end's first read of the user's
 // sessions and before it takes any session's row.
@@ -278,13 +278,6 @@ func TestLogoutRecipients_ADisableAndASessionBindResolveTheirPostgreSQLDeadlock(
 func TestLogoutRecipients_ASignInRemovalTellsAnAppThatJoinedBeforeTheSessionLock(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if dbType() == data.MSSQL {
-		// The sign-in has inserted its own session's app before it reads the user's sessions, and at
-		// SQL Server's locking READ COMMITTED the bind's read of the session's apps waits for that
-		// uncommitted row, so the bind cannot commit inside the sign-in here. Outside a test the two
-		// meet in a deadlock the transaction retry resolves.
-		t.Skip("SQL Server's bind waits for the sign-in's uncommitted association")
-	}
 	race := newRecipientsRace(t, ctx, false)
 	signingIn := createTestClient(t)
 

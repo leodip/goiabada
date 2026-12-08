@@ -81,6 +81,11 @@ func sessionStatements() []narrowWrite {
 				return nil, err
 			},
 			statements: []string{"SELECT <columns> FROM user_sessions WHERE user_id = 7"},
+			// SQL Server seeks idx_user_sessions_user_id instead of scanning past other users'
+			// uncommitted sign-ins under locking READ COMMITTED (#1071).
+			statementsOn: map[data.Dialect][]string{data.MSSQL: {
+				"SELECT <columns> FROM user_sessions WITH (FORCESEEK) WHERE user_id = 7",
+			}},
 		},
 		{
 			name: "DeleteUserSession",
@@ -153,6 +158,11 @@ func sessionStatements() []narrowWrite {
 				return nil, err
 			},
 			statements: []string{"SELECT <columns> FROM user_session_clients WHERE user_session_id = 9"},
+			// SQL Server seeks idx_user_session_clients_user_session_id_client_id instead of
+			// scanning past other users' uncommitted sign-ins under locking READ COMMITTED (#1071).
+			statementsOn: map[data.Dialect][]string{data.MSSQL: {
+				"SELECT <columns> FROM user_session_clients WITH (FORCESEEK) WHERE user_session_id = 9",
+			}},
 		},
 		{
 			name: "GetUserSessionClientsByUserSessionIDs",
@@ -161,6 +171,11 @@ func sessionStatements() []narrowWrite {
 				return nil, err
 			},
 			statements: []string{"SELECT <columns> FROM user_session_clients WHERE user_session_id IN (4, 5)"},
+			// SQL Server seeks idx_user_session_clients_user_session_id_client_id instead of
+			// scanning past other users' uncommitted sign-ins under locking READ COMMITTED (#1071).
+			statementsOn: map[data.Dialect][]string{data.MSSQL: {
+				"SELECT <columns> FROM user_session_clients WITH (FORCESEEK) WHERE user_session_id IN (4, 5)",
+			}},
 		},
 		{
 			name: "GetUserSessionsClientByIDs",
@@ -169,6 +184,11 @@ func sessionStatements() []narrowWrite {
 				return nil, err
 			},
 			statements: []string{"SELECT <columns> FROM user_session_clients WHERE id IN (4, 5)"},
+			// Shares selectUserSessionClientsWhere with GetUserSessionClientsByUserSessionIDs, so
+			// SQL Server carries the same hint and seeks the primary key (#1071).
+			statementsOn: map[data.Dialect][]string{data.MSSQL: {
+				"SELECT <columns> FROM user_session_clients WITH (FORCESEEK) WHERE id IN (4, 5)",
+			}},
 		},
 		{
 			name: "DeleteUserSessionClient",

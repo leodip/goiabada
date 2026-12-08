@@ -74,8 +74,6 @@ func TestMain(m *testing.M) {
 		if gateErr := enableSQLiteProcessGate(sqliteDB, appConfig.Database.DSN); gateErr != nil {
 			panic(gateErr)
 		}
-	} else if dialect == data.MSSQL {
-		enableMSSQLParallelHTTPGate()
 	}
 
 	// configure mailpit
