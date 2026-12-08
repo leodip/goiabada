@@ -302,22 +302,28 @@ func TestValidateNamesAndPort(t *testing.T) {
 
 	t.Run("validateObjectName", func(t *testing.T) {
 		name253 := strings.Repeat(strings.Repeat("a", 63)+".", 3) + strings.Repeat("b", 61)
-		for _, name := range []string{"eg", "goiabada-tls-auth", "1-issuer", "cert.example.com", name253} {
+		for _, name := range []string{
+			"a", "eg", "123", "goiabada-tls-auth", "1-issuer", "cert.example.com",
+			strings.Repeat("a", 64), strings.Repeat("a", 253), name253,
+		} {
 			if err := validateObjectName(name); err != nil {
 				t.Errorf("validateObjectName(%q) = %v, want accepted", name, err)
 			}
 		}
 		for name, want := range map[string]string{
-			"":            "the name cannot be empty",
-			name253 + "x": "is too long (max 253 characters)",
-			"a..b":        "has an empty part between dots",
-			".leading":    "has an empty part between dots",
-			"trailing.":   "has an empty part between dots",
-			"BadName":     "has 'B'",
-			"bad_name":    "has '_'",
-			"-bad":        "starting or ending with '-'",
-			"bad-":        "starting or ending with '-'",
-			"good.-bad":   "starting or ending with '-'",
+			"":                "the name cannot be empty",
+			name253 + "x":     "is too long (max 253 characters)",
+			"a..b":            "has an empty part between dots",
+			".leading":        "has an empty part between dots",
+			"trailing.":       "has an empty part between dots",
+			"BadName":         "has 'B'",
+			"bad_name":        "has '_'",
+			"café":            "has 'é'",
+			"good\n":          "has '\n'",
+			"example.com/bar": "has '/'",
+			"-bad":            "starting or ending with '-'",
+			"bad-":            "starting or ending with '-'",
+			"good.-bad":       "starting or ending with '-'",
 		} {
 			if err := validateObjectName(name); err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("validateObjectName(%q) = %v, want error containing %q", name, err, want)

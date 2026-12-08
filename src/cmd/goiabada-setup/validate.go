@@ -260,11 +260,26 @@ func validateNamespace(ns string) error {
 	return nil
 }
 
-// validateObjectName holds a name the manifest refers to another object by, a GatewayClass, Gateway,
-// listener, IngressClass, issuer or Secret, to the DNS subdomain all of these must be (RFC 1123:
-// lowercase alphanumeric labels, inner '-', joined by '.', at most 253 characters), so the API server
-// accepts the reference. Gateway API v1.6.1 holds a Gateway's name and a listener's sectionName to
-// the same pattern (apis/v1/shared_types.go, ObjectName and SectionName).
+// validateObjectName holds a name the manifest refers to another object (or Gateway listener) by
+// to Kubernetes's DNS subdomain name: 1 to 253 characters (from Kubernetes's own validation,
+// k8s.io/apimachinery/pkg/util/validation.IsDNS1123Subdomain), dot-separated parts of lowercase
+// a-z, 0-9 and '-', each starting and ending with a letter or digit, with no limit on one part's
+// length.
+//
+// Every target these nine places name must itself follow that DNS subdomain name rule: a
+// GatewayClass, a Gateway, a Gateway's two HTTPS listeners, an IngressClass, a cert-manager
+// Issuer or ClusterIssuer, two TLS Secrets and an image pull Secret. What each destination field
+// itself checks is a separate contract, verified against Kubernetes v1.37, Gateway API v1.6.1 and
+// cert-manager v1.21.2; none is stricter:
+//   - DNS subdomain name: HTTPRoute spec.parentRefs[].sectionName (two listeners) and Ingress
+//     spec.ingressClassName (IngressClass);
+//   - DNS subdomain name when not empty: Ingress spec.tls[].secretName (two TLS Secrets, never
+//     empty here);
+//   - length 1 to 253 alone (no pattern): Gateway spec.gatewayClassName (GatewayClass), HTTPRoute
+//     spec.parentRefs[].name (Gateway) and Gateway spec.listeners[].tls.certificateRefs[].name
+//     (two TLS Secrets);
+//   - nothing: the cert-manager issuer annotation (Issuer or ClusterIssuer) and Pod
+//     spec.imagePullSecrets[].name (image pull Secret).
 func validateObjectName(name string) error {
 	if name == "" {
 		return errs.Errorf("the name cannot be empty")
