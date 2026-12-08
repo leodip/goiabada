@@ -150,27 +150,24 @@ func isValidHostPort(s string) bool {
 // isValidIPLiteral matches the interior of:
 //
 //	IP-literal = "[" ( IPv6address / IPvFuture ) "]"
+//
+// ABNF string literals are case-insensitive, so IPvFuture starts with "v" or "V"
+// (RFC 3986 section 3.2.2 explicitly notes "v" is case-insensitive).
 func isValidIPLiteral(s string) bool {
 	if s == "" {
 		return false
 	}
 	if s[0] == 'v' || s[0] == 'V' {
-		return isValidIPvFuture(s)
+		return isValidIPvFuture(s[1:])
 	}
 	return isValidIPv6Address(s)
 }
 
-// isValidIPvFuture matches:
+// isValidIPvFuture matches the part of RFC 3986 section 3.2.2's IPvFuture after the leading "v":
 //
-//	IPvFuture = "v" 1*HEXDIG "." 1*( unreserved / sub-delims / ":" )
-//
-// ABNF string literals are case-insensitive (RFC 3986 section 3.2.2 explicitly notes "v" is
-// case-insensitive).
+//	1*HEXDIG "." 1*( unreserved / sub-delims / ":" )
 func isValidIPvFuture(s string) bool {
-	if len(s) < 4 || (s[0] != 'v' && s[0] != 'V') {
-		return false
-	}
-	ver, addr, hasDot := strings.Cut(s[1:], ".")
+	ver, addr, hasDot := strings.Cut(s, ".")
 	if !hasDot || ver == "" || addr == "" {
 		return false
 	}
@@ -193,16 +190,10 @@ func isValidIPvFuture(s string) bool {
 // one or more 16-bit zero groups (so the explicit groups sum to at most 7). Zone identifiers are
 // not part of RFC 3986 (RFC 9844) and are refused.
 func isValidIPv6Address(s string) bool {
-	if s == "" {
-		return false
-	}
 	left, right, hasDouble := strings.Cut(s, "::")
 	if hasDouble {
-		// At most one "::" is allowed; a third adjacent colon leaves a leading or trailing ":"
-		// on left or right, which the group counters reject as an empty h16.
-		if strings.Contains(right, "::") {
-			return false
-		}
+		// At most one "::" is allowed; a second "::" or a third adjacent colon leaves an empty
+		// segment in right, which countIPv6RightGroups rejects as an invalid h16.
 		leftGroups, ok := countIPv6LeftGroups(left)
 		if !ok {
 			return false

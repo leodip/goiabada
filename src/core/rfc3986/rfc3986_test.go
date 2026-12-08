@@ -177,15 +177,11 @@ func TestIsAbsoluteURI(t *testing.T) {
 		{"IPv6 full with too few groups before IPv4", "http://[1:2:3:4:5:127.0.0.1]/cb", false},
 		{"IPv6 embedded IPv4 only three octets", "http://[::ffff:127.0.1]/cb", false},
 
-		// Refused: invalid IPvFuture literals.
-		{"IPvFuture missing version", "https://[v.x]/cb", false},
-		{"IPvFuture missing address", "https://[v1.]/cb", false},
-		{"IPvFuture missing dot", "https://[v1]/cb", false},
-		// RFC 3986 section 3.2.2: IPvFuture = "v" 1*HEXDIG "." 1*( unreserved / sub-delims / ":" )
-		// (four or more bytes inside brackets, each missing one required piece).
-		{"IPvFuture empty version four bytes", "https://[v.xy]/cb", false},
-		{"IPvFuture empty address four bytes", "https://[v1A.]/cb", false},
-		{"IPvFuture missing dot four bytes", "https://[v1AB]/cb", false},
+		// Refused: invalid IPvFuture literals (RFC 3986 section 3.2.2:
+		// IPvFuture = "v" 1*HEXDIG "." 1*( unreserved / sub-delims / ":" )).
+		{"IPvFuture missing version", "https://[v.xy]/cb", false},
+		{"IPvFuture missing address", "https://[v1A.]/cb", false},
+		{"IPvFuture missing dot", "https://[v1AB]/cb", false},
 		{"IPvFuture non-hex version", "https://[vG.x]/cb", false},
 		{"IPvFuture percent-encoded disallowed", "https://[v1.%20]/cb", false},
 		{"IPvFuture at-sign disallowed", "https://[v1.a@b]/cb", false},
