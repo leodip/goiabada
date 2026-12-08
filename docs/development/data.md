@@ -344,11 +344,19 @@ name with `ALTER TABLE ... RENAME INDEX`, in a migration of the same number, as 
 
 The authserver internal tier runs `TestMigrationSource_TheFourCommittedDirectories` in
 `src/authserver/internal/data`, which holds the four `migrations/` directories to the rules
-decidable from the text alone: naming, pairing, one number meaning one change, the collation pins on
+decidable from the text alone: naming, pairing against `migrator.RollbackFloor` (every migration
+above the floor requires a `.down.sql`, every `.down.sql` requires its `.up.sql`, and no
+`.down.sql` is allowed at or below the floor), one number meaning one change, the collation pins on
 MySQL and SQL Server, a named `CONSTRAINT` on every added SQL Server `DEFAULT` and a spelled-out
 `NULL` or `NOT NULL` on every `ALTER COLUMN`, and each `schema.golden`'s recorded version. A
 migration landing on fewer than four engines therefore owes a `-- parity: <engines> only. <why>`
-line in every up.sql carrying it, and a `.down.sql` with no statement in it owes `-- Migration
-NNNNNN down: intentional no-op.` A migration that SQLite carries also extends the version chain
-spelled out in `TestMigrateTo_StepsDownUnderALoweredFloor`
+line in every up.sql carrying it, and a `.down.sql` above the floor with no statement in it owes
+`-- Migration NNNNNN down: intentional no-op.` A migration that SQLite carries also extends the
+version chain spelled out in `TestMigrateTo_StepsDownToTheRollbackFloor`
 (`src/authserver/cmd/goiabada-authserver/migrate_test.go`).
+
+Moving `migrator.RollbackFloor` up requires choosing a version all four engines carry, updating
+`migrator.RollbackFloor` in `src/authserver/internal/data/migrator/migrator.go`, deleting the
+`.down.sql` files that fall at or below it on all four engines, and bringing the rollback floor
+number in the upgrade guide (`site/src/content/docs/deploy/upgrade-goiabada.mdx`) and the
+spelled-out plan in `TestMigrateTo_StepsDownToTheRollbackFloor` into line.

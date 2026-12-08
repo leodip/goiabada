@@ -44,7 +44,10 @@ import (
 // it.
 //
 // It moves only when a later release introduces another one-way data change, and that release says
-// so in its notes. The runner itself is unrestricted, so the tests can step anywhere (#268).
+// so in its notes. No .down.sql file is kept at or below this version; the runner itself does not
+// read this constant, but refuses any step down whose path crosses a version with no down file,
+// while `migrate to`, the migration source rules and the data tier's chain test all read it (#268,
+// #1069).
 const RollbackFloor = 44
 
 // Migrator applies one engine's migration set to one database.
