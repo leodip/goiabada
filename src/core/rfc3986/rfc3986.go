@@ -98,20 +98,7 @@ func isValidAuthority(s string) bool {
 //
 //	userinfo = *( unreserved / pct-encoded / sub-delims / ":" )
 func isValidUserinfo(s string) bool {
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c == '%' {
-			if !isValidPctEncoded(s, i) {
-				return false
-			}
-			i += 2
-			continue
-		}
-		if !isUnreserved(c) && !isSubDelim(c) && c != ':' {
-			return false
-		}
-	}
-	return true
+	return isValidPctEncodedChars(s, ":")
 }
 
 // isValidHostPort matches:
@@ -306,44 +293,25 @@ func isValidDecOctet(s string) bool {
 //
 //	reg-name = *( unreserved / pct-encoded / sub-delims )
 func isValidRegName(s string) bool {
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c == '%' {
-			if !isValidPctEncoded(s, i) {
-				return false
-			}
-			i += 2
-			continue
-		}
-		if !isUnreserved(c) && !isSubDelim(c) {
-			return false
-		}
-	}
-	return true
+	return isValidPctEncodedChars(s, "")
 }
 
-// isValidPathChars matches *( pchar / "/" ).
+// isValidPathChars matches *( pchar / "/" ), where
+// pchar = unreserved / pct-encoded / sub-delims / ":" / "@".
 func isValidPathChars(s string) bool {
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c == '%' {
-			if !isValidPctEncoded(s, i) {
-				return false
-			}
-			i += 2
-			continue
-		}
-		if !isUnreserved(c) && !isSubDelim(c) && c != ':' && c != '@' && c != '/' {
-			return false
-		}
-	}
-	return true
+	return isValidPctEncodedChars(s, ":@/")
 }
 
 // isValidQuery matches:
 //
 //	query = *( pchar / "/" / "?" )
 func isValidQuery(s string) bool {
+	return isValidPctEncodedChars(s, ":@/?")
+}
+
+// isValidPctEncodedChars reports whether s consists solely of RFC 3986 unreserved characters,
+// sub-delimiters, valid percent-encoded triplets, and bytes in extra.
+func isValidPctEncodedChars(s, extra string) bool {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c == '%' {
@@ -353,7 +321,7 @@ func isValidQuery(s string) bool {
 			i += 2
 			continue
 		}
-		if !isUnreserved(c) && !isSubDelim(c) && c != ':' && c != '@' && c != '/' && c != '?' {
+		if !isUnreserved(c) && !isSubDelim(c) && strings.IndexByte(extra, c) < 0 {
 			return false
 		}
 	}
