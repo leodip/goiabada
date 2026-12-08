@@ -104,7 +104,8 @@ own version, and writes and reads through the data layer at head), any check of 
 (kept, dropped, or restored), and any refusal by an up or a down. Leave catalog-only roll-back and
 re-apply checks to `TestMigrationChain_EveryDownRestoresTheCatalog`, which compares the catalog
 across every down and re-apply from the rollback floor (version 44) to head on all four engines,
-write no down-migration tests below that floor (which `migrate to` refuses), and leave the final
+write no down-migration tests at or below that floor (no `.down.sql` files are kept there, and
+`migrate to` refuses targets below it), and leave the final
 schema shape to the four `schema.golden` files. When a migration's own test still rolls back for a
 row check or refusal, seed below head with SQL (`migration_seed_sql_test.go`) and roll back before
 walking to head, so the test does not step down through every later migration (#1055).

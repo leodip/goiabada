@@ -447,14 +447,12 @@ var (
 	migrationNameRe = regexp.MustCompile(`^\d{6}_[a-z0-9_]+\.(up|down)\.sql$`)
 )
 
-// migrationNameExempt is the one pair of files the naming rule excuses. SQLite's initial
-// migration is five digits where every other engine's is six; the runner parses the leading
-// integer, as golang-migrate did before it, so it has always worked, and renaming it now would
-// change a version already recorded in every deployment. Naming it here rather than relaxing the rule is what stops a new
-// five-digit file landing beside it.
+// migrationNameExempt is the one file the naming rule excuses. SQLite's initial migration is five
+// digits where every other engine's is six; the runner parses the leading integer, as
+// golang-migrate did before it, so it has always worked. Exempting the shipped filename here
+// preserves it without relaxing the six-digit rule for new files.
 func migrationNameExempt(d data.Dialect, name string) bool {
-	return d == data.SQLite &&
-		(name == "00001_initial_create.up.sql" || name == "00001_initial_create.down.sql")
+	return d == data.SQLite && name == "00001_initial_create.up.sql"
 }
 
 func parseMigrationFilename(name string) (num int, slug, half string, ok bool) {
@@ -549,22 +547,26 @@ var migrationCutoffsDefault = migrationCutoffs{
 // checkMigrationSource holds a migration tree to every rule decidable from its source text and
 // returns what it finds, in a stable order. An empty result is the whole of a pass.
 //
+// rollbackFloor is the version at or below which down migrations are forbidden and above which
+// every up owes a down: migration_source_lint_test.go passes migrator.RollbackFloor, and the
+// synthetic cases below pass a floor of their own.
+//
 // The golden-version rule is not here, because it is the one rule that reads something other
 // than the migrations: see checkGoldenVersion.
-func checkMigrationSource(tree migrationTree) []migrationFinding {
-	return checkMigrationSourceWith(tree, migrationCutoffsDefault)
+func checkMigrationSource(tree migrationTree, rollbackFloor int) []migrationFinding {
+	return checkMigrationSourceWith(tree, migrationCutoffsDefault, rollbackFloor)
 }
 
 // checkMigrationSourceWith is the same thing with the cutoffs supplied, which is what lets
 // TestMigrationCutoffs_AreTight lower one by a single number and require the migration it names
 // to break the rule.
-func checkMigrationSourceWith(tree migrationTree, cutoffs migrationCutoffs) []migrationFinding {
+func checkMigrationSourceWith(tree migrationTree, cutoffs migrationCutoffs, rollbackFloor int) []migrationFinding {
 	files := readMigrationFiles(tree)
 	var findings []migrationFinding
 
 	findings = append(findings, checkScannable(files)...)
 	findings = append(findings, checkNaming(files)...)
-	findings = append(findings, checkPairing(tree)...)
+	findings = append(findings, checkPairing(tree, rollbackFloor)...)
 	findings = append(findings, checkNumberIdentity(files)...)
 	findings = append(findings, checkCoverage(files)...)
 	findings = append(findings, checkReversibility(files)...)
@@ -598,10 +600,12 @@ func checkNaming(files []migrationFile) []migrationFinding {
 	return out
 }
 
-// checkPairing works off the filename stem rather than the parsed number and slug, so a number
-// whose up and down disagree about the slug is reported as two unpaired halves rather than
-// silently matched.
-func checkPairing(tree migrationTree) []migrationFinding {
+// checkPairing holds the boundary at rollbackFloor in both directions: every up migration above
+// rollbackFloor requires a matching .down.sql, no .down.sql is allowed at or below rollbackFloor,
+// and every .down.sql above rollbackFloor requires its matching .up.sql. It works off the filename
+// stem rather than the parsed number and slug, so a number whose up and down disagree about the
+// slug is reported as two unpaired halves rather than silently matched.
+func checkPairing(tree migrationTree, rollbackFloor int) []migrationFinding {
 	var out []migrationFinding
 	for _, d := range sortedDialects(tree) {
 		ups, downs := map[string]bool{}, map[string]bool{}
@@ -614,12 +618,22 @@ func checkPairing(tree migrationTree) []migrationFinding {
 			}
 		}
 		for _, stem := range sortedKeys(ups) {
+			num, _, _, ok := parseMigrationFilename(stem + ".up.sql")
+			if ok && num <= rollbackFloor {
+				continue
+			}
 			if !downs[stem] {
 				out = append(out, migrationFinding{"pairing", string(d) + "db/" + stem + ".up.sql",
 					"has no .down.sql"})
 			}
 		}
 		for _, stem := range sortedKeys(downs) {
+			num, _, _, ok := parseMigrationFilename(stem + ".down.sql")
+			if ok && num <= rollbackFloor {
+				out = append(out, migrationFinding{"pairing", string(d) + "db/" + stem + ".down.sql",
+					fmt.Sprintf("is at or below the rollback floor (%06d); remove it because no down migration is kept there", rollbackFloor)})
+				continue
+			}
 			if !ups[stem] {
 				out = append(out, migrationFinding{"pairing", string(d) + "db/" + stem + ".down.sql",
 					"has no .up.sql"})
@@ -710,8 +724,8 @@ var (
 	// not a comment at all.
 	parityDeclRe = regexp.MustCompile(`(?i)^[ \t]*--[ \t]*parity:[ \t]*(.*)$`)
 
-	// parityGrammarRe is `<engines> only. <prose>`, the form all fourteen declarations in the
-	// tree already spell. Prose is required: the engine list says which engines, and only the
+	// parityGrammarRe is `<engines> only. <prose>`, the form partial-migration parity
+	// declarations spell. Prose is required: the engine list says which engines, and only the
 	// prose says why.
 	parityGrammarRe = regexp.MustCompile(`(?is)^(.+?)\s+only\.\s+(\S.*)$`)
 )
@@ -829,14 +843,14 @@ func checkCoverage(files []migrationFile) []migrationFinding {
 	return out
 }
 
-// noopDownRe is the declaration a statement-free down migration carries. All twelve in the tree
-// spell it exactly, and it names its own number so the line cannot be copied unchanged from a
-// neighbour.
+// noopDownRe is the declaration a statement-free down migration carries. Every statement-free
+// down in the tree spells it this way, and it names its own number so the line cannot be copied
+// unchanged from a neighbour.
 var noopDownRe = regexp.MustCompile(`(?im)^[ \t]*--[ \t]*migration\s+(\d+)\s+down:\s*intentional no-op\.`)
 
 // checkReversibility refuses a down migration holding no statement that does not say it means
-// it. A .down.sql with nothing in it is either deliberately irreversible, as the three one-way
-// data migrations are, or a file somebody left empty, and only the author can tell you which.
+// it. A .down.sql with nothing in it is either deliberately irreversible, as one-way data
+// migrations are, or a file somebody left empty, and only the author can tell you which.
 func checkReversibility(files []migrationFile) []migrationFinding {
 	var out []migrationFinding
 	for _, f := range files {
@@ -866,15 +880,14 @@ func checkReversibility(files []migrationFile) []migrationFinding {
 // WHAT THE CONTENT RULES CANNOT SEE, stated the way lint/credential states its own boundary,
 // because it decides what a green run is worth. DDL inside a string literal is invisible: the
 // scanner treats a literal's interior as opaque, so a column type built up inside an EXEC('...')
-// is never read by any rule below. Measured, which is why the limit costs nothing today: all six
-// EXEC literals in the tree wrap a DROP CONSTRAINT or an UPDATE and not one carries a column
-// type. A migration that hides a column declaration in a literal defeats these rules, and the
-// answer to that is #284's golden files, which read the catalog the DDL actually produced.
+// is never read by any rule below. Dynamic SQL in migrations is used for statements like
+// DROP CONSTRAINT or UPDATE rather than column definitions; a migration that hides a column
+// declaration in a literal defeats these rules, and the answer to that is #284's golden files,
+// which read the catalog the DDL actually produced.
 //
 // They read .up.sql ONLY, and that is not an oversight. A down migration restores the shape that
-// was there before, which is by definition the shape these rules reject: mssqldb/000038's down
-// puts five VARCHAR columns back, correctly. Holding a down to the forward rules would make
-// every reversible migration unwritable.
+// was there before, which may be the exact legacy shape these forward rules reject. Holding a
+// down to the forward rules would make reversible schema cleanups unwritable.
 
 // The two collation pins. Both are decisions with reasoning attached rather than preferences:
 // the MySQL one is #283 goal item 1, and the SQL Server one is its migration 000040, which
@@ -1707,20 +1720,40 @@ func migrationTreeFixture() migrationTree {
 	tree := migrationTree{}
 	for _, d := range migrationDialects {
 		tree[d] = map[string]string{
-			"000001_initial_create.up.sql":   create(d),
-			"000001_initial_create.down.sql": "DROP TABLE widgets;\n",
+			"000001_initial_create.up.sql": create(d),
 		}
 	}
 	return tree
 }
 
 func TestMigrationRules_AcceptAGreenTreeAndRefuseOneBrokenThing(t *testing.T) {
+	// Made-up floor for the synthetic tree: 000001 sits below it, 000002 sits at it, and
+	// 000003 sits above it, so boundary tests cover all three positions independently of
+	// migrator.RollbackFloor.
+	const testFloor = 2
+
+	addUpOnly := func(tr migrationTree, stem, up string) {
+		for _, d := range migrationDialects {
+			tr[d][stem+".up.sql"] = up
+		}
+	}
+	addComplete := func(tr migrationTree, stem, up string) {
+		for _, d := range migrationDialects {
+			addMigration(tr, d, stem, up)
+		}
+	}
+
 	tests := []struct {
 		name string
+		// floor overrides testFloor when setFloor is true (so a case can pick 0 to test
+		// naming of a five-digit down without the pairing floor firing on the same file).
+		setFloor bool
+		floor    int
 		// break mutates the fixture in exactly one way. A nil break is the accepting twin.
-		breaks   func(migrationTree)
-		wantRule string
-		wantSay  string
+		breaks    func(migrationTree)
+		wantRule  string
+		wantWhere string
+		wantSay   string
 	}{
 		{
 			name: "the fixture itself passes every rule",
@@ -1728,32 +1761,44 @@ func TestMigrationRules_AcceptAGreenTreeAndRefuseOneBrokenThing(t *testing.T) {
 
 		// naming
 		{
-			// Both halves, so the only thing that differs from the fixture is the digit
-			// count: renaming one half alone would break pairing too and the case would pass
-			// with the naming rule deleted.
 			name: "a five-digit name is refused",
 			breaks: func(tr migrationTree) {
 				rename(tr, data.Postgres, "000001_initial_create.up.sql", "00001_initial_create.up.sql")
-				rename(tr, data.Postgres, "000001_initial_create.down.sql", "00001_initial_create.down.sql")
 			},
-			wantRule: "naming",
-			wantSay:  "six digits",
+			wantRule:  "naming",
+			wantWhere: "postgresdb/00001_initial_create.up.sql",
+			wantSay:   "six digits",
 		},
 		{
-			name: "sqlite's own five-digit pair is the one exemption",
+			name: "sqlite's own five-digit up file is the one exemption",
 			breaks: func(tr migrationTree) {
+				rename(tr, data.SQLite, "000001_initial_create.up.sql", "00001_initial_create.up.sql")
+			},
+		},
+		{
+			// Floor 0 keeps pairing quiet so only the naming rule judges the five-digit down:
+			// the exemption covers only the up file that remains in the tree.
+			name:     "sqlite's five-digit down file is no longer exempt",
+			setFloor: true,
+			floor:    0,
+			breaks: func(tr migrationTree) {
+				for _, d := range migrationDialects {
+					tr[d]["000001_initial_create.down.sql"] = "DROP TABLE widgets;\n"
+				}
 				rename(tr, data.SQLite, "000001_initial_create.up.sql", "00001_initial_create.up.sql")
 				rename(tr, data.SQLite, "000001_initial_create.down.sql", "00001_initial_create.down.sql")
 			},
+			wantRule:  "naming",
+			wantWhere: "sqlitedb/00001_initial_create.down.sql",
+			wantSay:   "six digits",
 		},
 		{
 			// On all four engines, so the slug still agrees across them: renaming one
-			// engine's pair would break number identity too.
+			// engine's file would break number identity too.
 			name: "an upper-case slug is refused",
 			breaks: func(tr migrationTree) {
 				for _, d := range migrationDialects {
 					rename(tr, d, "000001_initial_create.up.sql", "000001_Initial_Create.up.sql")
-					rename(tr, d, "000001_initial_create.down.sql", "000001_Initial_Create.down.sql")
 				}
 			},
 			wantRule: "naming",
@@ -1762,20 +1807,48 @@ func TestMigrationRules_AcceptAGreenTreeAndRefuseOneBrokenThing(t *testing.T) {
 
 		// pairing
 		{
-			name: "an up with no down is refused",
+			name: "an up at the floor with no down passes",
 			breaks: func(tr migrationTree) {
-				delete(tr[data.MySQL], "000001_initial_create.down.sql")
+				addUpOnly(tr, "000002_at_floor", "ALTER TABLE widgets ADD tag int;\n")
 			},
-			wantRule: "pairing",
-			wantSay:  "has no .down.sql",
 		},
 		{
-			name: "a down with no up is refused",
+			name: "an up above the floor with no down is refused",
 			breaks: func(tr migrationTree) {
-				tr[data.MySQL]["000002_orphan.down.sql"] = "-- Migration 000002 down: intentional no-op.\n"
+				addComplete(tr, "000003_above_floor", "ALTER TABLE widgets ADD tag int;\n")
+				delete(tr[data.MySQL], "000003_above_floor.down.sql")
 			},
-			wantRule: "pairing",
-			wantSay:  "has no .up.sql",
+			wantRule:  "pairing",
+			wantWhere: "mysqldb/000003_above_floor.up.sql",
+			wantSay:   "has no .down.sql",
+		},
+		{
+			name: "a down below the floor is refused",
+			breaks: func(tr migrationTree) {
+				tr[data.MySQL]["000001_initial_create.down.sql"] = "DROP TABLE widgets;\n"
+			},
+			wantRule:  "pairing",
+			wantWhere: "mysqldb/000001_initial_create.down.sql",
+			wantSay:   "rollback floor",
+		},
+		{
+			name: "a down at the floor is refused",
+			breaks: func(tr migrationTree) {
+				addUpOnly(tr, "000002_at_floor", "ALTER TABLE widgets ADD tag int;\n")
+				tr[data.MySQL]["000002_at_floor.down.sql"] = "ALTER TABLE widgets DROP COLUMN tag;\n"
+			},
+			wantRule:  "pairing",
+			wantWhere: "mysqldb/000002_at_floor.down.sql",
+			wantSay:   "rollback floor",
+		},
+		{
+			name: "a down above the floor with no up is refused",
+			breaks: func(tr migrationTree) {
+				tr[data.MySQL]["000003_orphan.down.sql"] = "-- Migration 000003 down: intentional no-op.\n"
+			},
+			wantRule:  "pairing",
+			wantWhere: "mysqldb/000003_orphan.down.sql",
+			wantSay:   "has no .up.sql",
 		},
 
 		// number identity
@@ -1783,7 +1856,6 @@ func TestMigrationRules_AcceptAGreenTreeAndRefuseOneBrokenThing(t *testing.T) {
 			name: "one number naming two changes is refused",
 			breaks: func(tr migrationTree) {
 				rename(tr, data.MSSQL, "000001_initial_create.up.sql", "000001_initial_setup.up.sql")
-				rename(tr, data.MSSQL, "000001_initial_create.down.sql", "000001_initial_setup.down.sql")
 			},
 			wantRule: "number identity",
 			wantSay:  "names a different change per engine",
@@ -1796,8 +1868,7 @@ func TestMigrationRules_AcceptAGreenTreeAndRefuseOneBrokenThing(t *testing.T) {
 			// refuses this tree outright, so nothing here would ever have run.
 			name: "two up migrations at one number on one engine are refused",
 			breaks: func(tr migrationTree) {
-				addMigration(tr, data.MySQL, "000001_a_second_change",
-					"ALTER TABLE widgets ADD gadgets int;\n")
+				tr[data.MySQL]["000001_a_second_change.up.sql"] = "ALTER TABLE widgets ADD gadgets int;\n"
 			},
 			wantRule: "number identity",
 			wantSay:  "is two up migrations on mysqldb",
@@ -1808,8 +1879,7 @@ func TestMigrationRules_AcceptAGreenTreeAndRefuseOneBrokenThing(t *testing.T) {
 			name: "the same duplicate on all four engines is refused too",
 			breaks: func(tr migrationTree) {
 				for _, d := range migrationDialects {
-					addMigration(tr, d, "000001_a_second_change",
-						"ALTER TABLE widgets ADD gadgets int;\n")
+					tr[d]["000001_a_second_change.up.sql"] = "ALTER TABLE widgets ADD gadgets int;\n"
 				}
 			},
 			wantRule: "number identity",
@@ -1820,7 +1890,7 @@ func TestMigrationRules_AcceptAGreenTreeAndRefuseOneBrokenThing(t *testing.T) {
 		{
 			name: "a partial migration with no declaration is refused",
 			breaks: func(tr migrationTree) {
-				addMigration(tr, data.SQLite, "000002_add_gadgets", "ALTER TABLE widgets ADD gadgets int;\n")
+				addMigration(tr, data.SQLite, "000003_add_gadgets", "ALTER TABLE widgets ADD gadgets int;\n")
 			},
 			wantRule: "coverage",
 			wantSay:  "does not say why it is partial",
@@ -1828,7 +1898,7 @@ func TestMigrationRules_AcceptAGreenTreeAndRefuseOneBrokenThing(t *testing.T) {
 		{
 			name: "a partial migration that declares itself passes",
 			breaks: func(tr migrationTree) {
-				addMigration(tr, data.SQLite, "000002_add_gadgets",
+				addMigration(tr, data.SQLite, "000003_add_gadgets",
 					"-- parity: sqlite only. The other three already carry the column.\n"+
 						"ALTER TABLE widgets ADD gadgets int;\n")
 			},
@@ -1836,26 +1906,26 @@ func TestMigrationRules_AcceptAGreenTreeAndRefuseOneBrokenThing(t *testing.T) {
 		{
 			name: "a declaration naming the wrong engine set is refused",
 			breaks: func(tr migrationTree) {
-				addMigration(tr, data.SQLite, "000002_add_gadgets",
+				addMigration(tr, data.SQLite, "000003_add_gadgets",
 					"-- parity: mysql only. The other three already carry the column.\n"+
 						"ALTER TABLE widgets ADD gadgets int;\n")
 			},
 			wantRule: "coverage",
-			wantSay:  "declares mysql, but 000002 is carried by sqlite",
+			wantSay:  "declares mysql, but 000003 is carried by sqlite",
 		},
 		{
 			name: "a two-engine declaration reads `and` as a separator",
 			breaks: func(tr migrationTree) {
 				body := "-- parity: mysql and sqlite only. Postgres and SQL Server were written later.\n" +
 					"ALTER TABLE widgets ADD gadgets int;\n"
-				addMigration(tr, data.SQLite, "000002_add_gadgets", body)
-				addMigration(tr, data.MySQL, "000002_add_gadgets", body)
+				addMigration(tr, data.SQLite, "000003_add_gadgets", body)
+				addMigration(tr, data.MySQL, "000003_add_gadgets", body)
 			},
 		},
 		{
 			name: "a declaration with no prose is refused",
 			breaks: func(tr migrationTree) {
-				addMigration(tr, data.SQLite, "000002_add_gadgets",
+				addMigration(tr, data.SQLite, "000003_add_gadgets",
 					"-- parity: sqlite only.\nALTER TABLE widgets ADD gadgets int;\n")
 			},
 			wantRule: "coverage",
@@ -1864,7 +1934,7 @@ func TestMigrationRules_AcceptAGreenTreeAndRefuseOneBrokenThing(t *testing.T) {
 		{
 			name: "a declaration naming an engine that does not exist is refused",
 			breaks: func(tr migrationTree) {
-				addMigration(tr, data.SQLite, "000002_add_gadgets",
+				addMigration(tr, data.SQLite, "000003_add_gadgets",
 					"-- parity: oracle only. Nothing else needs it.\nALTER TABLE widgets ADD gadgets int;\n")
 			},
 			wantRule: "coverage",
@@ -1885,7 +1955,7 @@ func TestMigrationRules_AcceptAGreenTreeAndRefuseOneBrokenThing(t *testing.T) {
 		{
 			name: "the same words inside a literal are not a declaration",
 			breaks: func(tr migrationTree) {
-				addMigration(tr, data.SQLite, "000002_add_gadgets",
+				addMigration(tr, data.SQLite, "000003_add_gadgets",
 					"UPDATE widgets SET note = '-- parity: sqlite only. Not a comment.';\n")
 			},
 			wantRule: "coverage",
@@ -1896,7 +1966,8 @@ func TestMigrationRules_AcceptAGreenTreeAndRefuseOneBrokenThing(t *testing.T) {
 		{
 			name: "a statement-free down with no declaration is refused",
 			breaks: func(tr migrationTree) {
-				tr[data.Postgres]["000001_initial_create.down.sql"] = "-- nothing to do here\n"
+				addComplete(tr, "000003_add_gadgets", "ALTER TABLE widgets ADD gadgets int;\n")
+				tr[data.Postgres]["000003_add_gadgets.down.sql"] = "-- nothing to do here\n"
 			},
 			wantRule: "reversibility",
 			wantSay:  "holds no statement and does not declare itself one",
@@ -1904,14 +1975,16 @@ func TestMigrationRules_AcceptAGreenTreeAndRefuseOneBrokenThing(t *testing.T) {
 		{
 			name: "a statement-free down that declares itself passes",
 			breaks: func(tr migrationTree) {
-				tr[data.Postgres]["000001_initial_create.down.sql"] =
-					"-- Migration 000001 down: intentional no-op.\n--\n-- The change is one-way.\n"
+				addComplete(tr, "000003_add_gadgets", "ALTER TABLE widgets ADD gadgets int;\n")
+				tr[data.Postgres]["000003_add_gadgets.down.sql"] =
+					"-- Migration 000003 down: intentional no-op.\n--\n-- The change is one-way.\n"
 			},
 		},
 		{
 			name: "a declaration naming another migration's number is refused",
 			breaks: func(tr migrationTree) {
-				tr[data.Postgres]["000001_initial_create.down.sql"] =
+				addComplete(tr, "000003_add_gadgets", "ALTER TABLE widgets ADD gadgets int;\n")
+				tr[data.Postgres]["000003_add_gadgets.down.sql"] =
 					"-- Migration 000033 down: intentional no-op.\n"
 			},
 			wantRule: "reversibility",
@@ -1935,7 +2008,11 @@ func TestMigrationRules_AcceptAGreenTreeAndRefuseOneBrokenThing(t *testing.T) {
 			if tt.breaks != nil {
 				tt.breaks(tree)
 			}
-			findings := checkMigrationSource(tree)
+			floor := testFloor
+			if tt.setFloor {
+				floor = tt.floor
+			}
+			findings := checkMigrationSource(tree, floor)
 
 			if tt.wantRule == "" {
 				require.Emptyf(t, findings, "this tree is meant to pass every rule:\n%s",
@@ -1946,6 +2023,10 @@ func TestMigrationRules_AcceptAGreenTreeAndRefuseOneBrokenThing(t *testing.T) {
 			for _, f := range findings {
 				require.Equalf(t, tt.wantRule, f.Rule,
 					"only %s should fire here, but:\n%s", tt.wantRule, joinMigrationFindings(findings))
+			}
+			if tt.wantWhere != "" {
+				require.Equalf(t, tt.wantWhere, findings[0].Where,
+					"reported:\n%s", joinMigrationFindings(findings))
 			}
 			require.Containsf(t, findings[0].Say, tt.wantSay,
 				"reported:\n%s", joinMigrationFindings(findings))
@@ -2520,7 +2601,7 @@ func TestMigrationContentRules_BindToOneColumnOrOneTable(t *testing.T) {
 			if tt.breaks != nil {
 				tt.breaks(tree)
 			}
-			findings := checkMigrationSource(tree)
+			findings := checkMigrationSource(tree, 1)
 
 			if tt.wantRule == "" {
 				require.Emptyf(t, findings, "this tree is meant to pass every rule:\n%s",
@@ -2590,14 +2671,14 @@ func TestMigrationContentRules_ApplyOnlyAboveTheirCutoff(t *testing.T) {
 		t.Run(tt.rule, func(t *testing.T) {
 			at := migrationContentFixture(tt.cutoff)
 			tt.breaks(at, tt.cutoff)
-			require.Emptyf(t, checkMigrationSource(at),
+			require.Emptyf(t, checkMigrationSource(at, 1),
 				"%06d is the %s cutoff, so it is grandfathered: a shipped migration's DDL cannot "+
 					"be edited, which is the whole reason the content rules are not retroactive",
 				tt.cutoff, tt.rule)
 
 			above := migrationContentFixture(tt.cutoff + 1)
 			tt.breaks(above, tt.cutoff+1)
-			findings := checkMigrationSource(above)
+			findings := checkMigrationSource(above, 1)
 			require.NotEmptyf(t, findings, "%06d is one above the %s cutoff and nothing reported it",
 				tt.cutoff+1, tt.rule)
 			require.Equal(t, tt.rule, findings[0].Rule, joinMigrationFindings(findings))
@@ -2612,7 +2693,7 @@ func TestMigrationNullabilityRule_HasNoCutoff(t *testing.T) {
 	tree := migrationContentFixture(2)
 	editUp(tree, data.MSSQL, 2, "ALTER COLUMN [id] BIGINT NOT NULL", "ALTER COLUMN [id] BIGINT")
 
-	findings := checkMigrationSource(tree)
+	findings := checkMigrationSource(tree, 1)
 	require.NotEmpty(t, findings, "000002 is below every cutoff, but nullability has none")
 	require.Equal(t, "mssql/nullability", findings[0].Rule, joinMigrationFindings(findings))
 }
@@ -2659,7 +2740,7 @@ func TestMigrationGoldenVersion_HoldsEachGoldenToItsOwnHighestNumber(t *testing.
 		tree[data.SQLite]["000051_sqlite_only.down.sql"] = "DROP INDEX idx_gadgets_id;\n"
 		moved[data.SQLite] = 51
 
-		require.Empty(t, checkMigrationSource(tree), "the added migration is green on its own")
+		require.Empty(t, checkMigrationSource(tree, 1), "the added migration is green on its own")
 		require.Empty(t, checkGoldenVersion(tree, moved))
 	})
 

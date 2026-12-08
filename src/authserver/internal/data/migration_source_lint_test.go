@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"github.com/leodip/goiabada/authserver/internal/data/schemadump"
 	"github.com/leodip/goiabada/core/sourceroot"
 	"github.com/stretchr/testify/require"
@@ -35,7 +36,7 @@ import (
 func TestMigrationSource_TheFourCommittedDirectories(t *testing.T) {
 	tree := committedMigrationTree(t)
 
-	findings := checkMigrationSource(tree)
+	findings := checkMigrationSource(tree, migrator.RollbackFloor)
 	findings = append(findings, checkGoldenVersion(tree, committedGoldenVersions(t))...)
 	if len(findings) == 0 {
 		return
@@ -85,7 +86,7 @@ func TestMigrationCutoffs_AreTight(t *testing.T) {
 			tt.lower(&cutoffs, tt.cutoff-1)
 
 			var at []migrationFinding
-			for _, f := range checkMigrationSourceWith(tree, cutoffs) {
+			for _, f := range checkMigrationSourceWith(tree, cutoffs, migrator.RollbackFloor) {
 				if f.Rule == tt.rule && strings.Contains(f.Where, fmt.Sprintf("%06d_", tt.cutoff)) {
 					at = append(at, f)
 				}

@@ -214,6 +214,22 @@ func (e UnknownVersionError) Error() string {
 	return b.String()
 }
 
+// MissingDownError says a step down crosses a migration version that carries no .down.sql file,
+// so that migration cannot be rolled back. Plan and Migrate refuse the whole step down before any
+// file runs and before schema_migrations is touched, rather than skipping the missing file and
+// recording a lower version over a schema that did not move.
+type MissingDownError struct {
+	// Version is the migration version on the rollback path that carries no down file.
+	Version int
+	// Engine names the engine whose migration set lacks the down file.
+	Engine string
+}
+
+func (e MissingDownError) Error() string {
+	return fmt.Sprintf("this binary carries no %s down migration for version %s, so it cannot be rolled back",
+		e.Engine, formatVersion(e.Version))
+}
+
 // RecordedVersion is one row of schema_migrations.
 type RecordedVersion struct {
 	Version int

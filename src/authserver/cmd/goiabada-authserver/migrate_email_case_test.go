@@ -59,7 +59,7 @@ func TestMigrateTo_RefusesAnEmailCaseCollisionAndLeavesTheSchemaAlone(t *testing
 	seedEmail(t, sqlDB, 2, "alice@example.com")
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(datafactory.LowercaseEmailsVersion)}, db, m, rollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(datafactory.LowercaseEmailsVersion)}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 1, code, "a collision must refuse: %s", out.String())
 	assert.Contains(t, out.String(), "users.id=1")
@@ -88,7 +88,7 @@ func TestMigrateTo_RefusesAnAddressSQLiteWillNotLowercase(t *testing.T) {
 	seedEmail(t, sqlDB, 1, "Ädmin@example.com")
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(datafactory.LowercaseEmailsVersion)}, db, m, rollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(datafactory.LowercaseEmailsVersion)}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 1, code, "an address this engine's LOWER() will not reduce must refuse: %s", out.String())
 	assert.Contains(t, out.String(), "users.id=1")
@@ -113,7 +113,7 @@ func TestMigrateTo_LowercasesAndDoesNotRefuseWhatItCanRepair(t *testing.T) {
 	seedEmail(t, sqlDB, 2, "already@example.com")
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(datafactory.LowercaseEmailsVersion)}, db, m, rollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(datafactory.LowercaseEmailsVersion)}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 0, code, "nothing here is a hazard: %s", out.String())
 
@@ -139,7 +139,7 @@ func TestMigrateTo_DoesNotCheckAStepThatDoesNotCross000047(t *testing.T) {
 	seedEmail(t, sqlDB, 2, "alice@example.com")
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(beforeLowercaseEmails)}, db, m, rollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(beforeLowercaseEmails)}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 0, code,
 		"this step stops below 000047, so nothing will lowercase anything and the collision is not this command's business: %s", out.String())
@@ -160,7 +160,7 @@ func TestMigrateVersion_AnswersOverACollision(t *testing.T) {
 	seedEmail(t, sqlDB, 2, "alice@example.com")
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"version"}, db, m, rollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"version"}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 0, code)
 	assert.Contains(t, out.String(), "000046")
@@ -178,7 +178,7 @@ func TestMigrateTo_SkipsANeverMigratedDatabase(t *testing.T) {
 	require.ErrorIs(t, err, migrator.ErrNilVersion, "the database must start with no recorded version")
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(head(m))}, db, m, rollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(head(m))}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 0, code,
 		"a database with no users table must migrate, or no installation could ever be created: %s", out.String())

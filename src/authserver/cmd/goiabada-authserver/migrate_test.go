@@ -60,8 +60,8 @@ func newMigratedTestMigrator(t *testing.T) (data.Database, *migrator.Migrator, *
 // head is the highest version the embedded migration set carries, and headf the way this command
 // prints it. Derived from the migrator rather than written down: every migration added to the
 // repository moves it, and #281 stage 1 found six assertions in this file spelling the old number.
-// rollbackFloor is NOT the head and is deliberately still a literal: it is the head when `migrate to`
-// was added, and it moves only when a release introduces a one-way data change (see migrate.go).
+// migrator.RollbackFloor is NOT the head and is deliberately still a literal: it is the head when `migrate to`
+// was added, and it moves only when a release introduces a one-way data change (see migrator.RollbackFloor).
 func head(m *migrator.Migrator) int {
 	return m.Head()
 }
@@ -75,7 +75,7 @@ func TestMigrateVersion_NeverMigratedDatabase(t *testing.T) {
 	db, m, _ := newTestMigrator(t)
 	var out bytes.Buffer
 
-	code := runMigrate(context.Background(), []string{"version"}, db, m, rollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"version"}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 0, code)
 	assert.Contains(t, out.String(), "engine: sqlite")
@@ -88,7 +88,7 @@ func TestMigrateVersion_ReportsWhatTheDatabaseRecords(t *testing.T) {
 	db, m, _ := newMigratedTestMigrator(t)
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"version"}, db, m, rollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"version"}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 0, code)
 	assert.Contains(t, out.String(), "the database records schema version "+headf(m))
@@ -103,7 +103,7 @@ func TestMigrateVersion_AnnouncesADirtyDatabase(t *testing.T) {
 	markDirty(t, m, sqlDB, head(m))
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"version"}, db, m, rollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"version"}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 0, code)
 	assert.Contains(t, out.String(), headf(m))
@@ -116,7 +116,7 @@ func TestMigrateTo_StepsUpToTheHeadAndPrintsThePlan(t *testing.T) {
 	db, m, _ := newTestMigrator(t)
 	var out bytes.Buffer
 
-	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(head(m))}, db, m, rollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(head(m))}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 0, code, out.String())
 	assert.Contains(t, out.String(), "current schema version: none (never migrated)")
@@ -137,38 +137,38 @@ func TestMigrateTo_AlreadyThereIsNotAFailure(t *testing.T) {
 	db, m, _ := newMigratedTestMigrator(t)
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"to", headf(m)}, db, m, rollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"to", headf(m)}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 0, code)
 	assert.Contains(t, out.String(), "already at schema version "+headf(m))
 	assert.NotContains(t, out.String(), "migrations to run")
 }
 
-// The direction the command exists for. rollbackFloor sits just below the head, so the steps down
-// production allows are few; the floor is lowered here rather than in production so that the plan
-// asserted is a long multi-step one, which is where the order and the listing matter.
-func TestMigrateTo_StepsDownUnderALoweredFloor(t *testing.T) {
+// The direction the command exists for: stepping from head down to the rollback floor under the
+// real floor, asserting the full printed plan in order.
+func TestMigrateTo_StepsDownToTheRollbackFloor(t *testing.T) {
 	t.Parallel()
 	db, m, _ := newMigratedTestMigrator(t)
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"to", "000041"}, db, m, 24, &out)
+	floorArg := fmt.Sprintf("%06d", migrator.RollbackFloor)
+	code := runMigrate(context.Background(), []string{"to", floorArg}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 0, code, out.String())
 	assert.Contains(t, out.String(), "current schema version: "+headf(m))
-	assert.Contains(t, out.String(), "target schema version: 000041")
+	assert.Contains(t, out.String(), "target schema version: 000044")
 	// Highest first, these are the .down.sql files run from the top down, and the list is the
 	// versions THIS engine carries rather than a count: 000067, 000052 and 000049 are on the other
-	// three engines and 000042 is a MySQL migration, so SQLite steps from 000100 to 000099, 000098, 000097, 000096, 000095, 000094, 000093, 000092, 000091, 000090, 000089, 000088, 000087, 000086, 000085, 000084, 000083, 000082, 000081, 000080, 000079, 000078, 000077, 000076, 000075, 000074, 000073, 000072, 000071, 000070, 000069 and 000068, straight to 000066, then to 000065, 000064, 000063, 000062, 000061, 000060, 000059,
-	// 000058, 000057, 000056, 000055, 000054, 000053 and 000051, then to 000050, straight from 000050 to 000048, and from 000043 to 000041. Spelled
-	// out rather than derived, because the CHAIN is what is under test here: a migration added on
-	// other engines alone must not appear in it.
-	assert.Contains(t, out.String(), "migrations to run, in order: 000100, 000099, 000098, 000097, 000096, 000095, 000094, 000093, 000092, 000091, 000090, 000089, 000088, 000087, 000086, 000085, 000084, 000083, 000082, 000081, 000080, 000079, 000078, 000077, 000076, 000075, 000074, 000073, 000072, 000071, 000070, 000069, 000068, 000066, 000065, 000064, 000063, 000062, 000061, 000060, 000059, 000058, 000057, 000056, 000055, 000054, 000053, 000051, 000050, 000048, 000047, 000046, 000045, 000044, 000043\n")
-	assert.Contains(t, out.String(), "now at schema version 000041")
+	// three engines, so SQLite steps from 000100 through 000068, straight to 000066, through 000053,
+	// straight to 000051, then 000050, straight to 000048, and down through 000045 to land on 000044.
+	// Spelled out rather than derived, because the CHAIN is what is under test here: a migration
+	// added on other engines alone must not appear in it.
+	assert.Contains(t, out.String(), "migrations to run, in order: 000100, 000099, 000098, 000097, 000096, 000095, 000094, 000093, 000092, 000091, 000090, 000089, 000088, 000087, 000086, 000085, 000084, 000083, 000082, 000081, 000080, 000079, 000078, 000077, 000076, 000075, 000074, 000073, 000072, 000071, 000070, 000069, 000068, 000066, 000065, 000064, 000063, 000062, 000061, 000060, 000059, 000058, 000057, 000056, 000055, 000054, 000053, 000051, 000050, 000048, 000047, 000046, 000045\n")
+	assert.Contains(t, out.String(), "now at schema version 000044")
 
 	version, dirty, err := m.Version(context.Background())
 	require.NoError(t, err)
-	assert.Equal(t, 41, version)
+	assert.Equal(t, 44, version)
 	assert.False(t, dirty)
 }
 
@@ -181,7 +181,7 @@ func TestMigrateTo_AcceptsBareAndPaddedVersions(t *testing.T) {
 			db, m, _ := newTestMigrator(t)
 			var out bytes.Buffer
 
-			code := runMigrate(context.Background(), []string{"to", arg}, db, m, rollbackFloor, &out)
+			code := runMigrate(context.Background(), []string{"to", arg}, db, m, migrator.RollbackFloor, &out)
 
 			// Below the floor, so refused, and the refusal names the number it parsed: 000041
 			// for both forms, which is what shows the padded one was not read as octal 33.
@@ -197,12 +197,12 @@ func TestMigrateTo_RefusesATargetBelowTheRollbackFloor(t *testing.T) {
 	db, m, _ := newMigratedTestMigrator(t)
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"to", "30"}, db, m, rollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"to", "30"}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 1, code)
 	assert.Contains(t, out.String(), "000030")
 	assert.Contains(t, out.String(), "rollback is supported down to schema version")
-	assert.Contains(t, out.String(), fmt.Sprintf("%06d", rollbackFloor),
+	assert.Contains(t, out.String(), fmt.Sprintf("%06d", migrator.RollbackFloor),
 		"the refusal names the FLOOR it enforces, which is not the head and does not move with it")
 	assert.NotContains(t, out.String(), buildinfo.Version,
 		"the running build is not the release that set the floor, so the refusal names no release")
@@ -219,7 +219,7 @@ func TestMigrateTo_RefusesATargetAboveTheHead(t *testing.T) {
 
 	var out bytes.Buffer
 	aboveHead := head(m) + 1
-	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(aboveHead)}, db, m, rollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(aboveHead)}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 1, code)
 	assert.Contains(t, out.String(), fmt.Sprintf("%06d", aboveHead))
@@ -235,7 +235,7 @@ func TestMigrateTo_RefusesADirtyDatabase(t *testing.T) {
 	markDirty(t, m, sqlDB, head(m))
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(head(m))}, db, m, rollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(head(m))}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 1, code)
 	assert.Contains(t, out.String(), "dirty")
@@ -265,7 +265,7 @@ func TestRunMigrate_UsageRefusals(t *testing.T) {
 			db, m, _ := newTestMigrator(t)
 			var out bytes.Buffer
 
-			code := runMigrate(context.Background(), c.args, db, m, rollbackFloor, &out)
+			code := runMigrate(context.Background(), c.args, db, m, migrator.RollbackFloor, &out)
 
 			// 2, not 1: a mistyped command and a database that refused need different
 			// responses, and the number is what a deployment script branches on. Asserted as

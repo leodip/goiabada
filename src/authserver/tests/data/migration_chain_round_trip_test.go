@@ -5,21 +5,17 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"github.com/leodip/goiabada/authserver/internal/data/schemadump"
 	"github.com/stretchr/testify/require"
 )
-
-// chainRollbackFloor mirrors rollbackFloor in src/authserver/cmd/goiabada-authserver/migrate.go
-// (data tests cannot import package main). `goiabada-authserver migrate to <version>` refuses
-// any target below this version, so no operator can run a down migration below it.
-const chainRollbackFloor = 44
 
 // TestMigrationChain_EveryDownRestoresTheCatalog walks one engine's whole migration chain up to
 // head, back down to the rollback floor (version 44), and up again, holding the catalog at every
 // version from the floor up to what it was the first time that version was reached.
 //
 // Every up migration stays walked on every engine, from the first migration to head. Down
-// migrations stop at chainRollbackFloor because `goiabada-authserver migrate to <version>`
+// migrations stop at migrator.RollbackFloor because `goiabada-authserver migrate to <version>`
 // refuses any target below it (#268, #1055).
 //
 // What it asserts, and what it deliberately does not. Catalog equality: columns with their types,
@@ -53,20 +49,20 @@ func TestMigrationChain_EveryDownRestoresTheCatalog(t *testing.T) {
 
 	floorIdx := -1
 	for i, v := range versions {
-		if v == chainRollbackFloor {
+		if v == migrator.RollbackFloor {
 			floorIdx = i
 			break
 		}
 	}
 	require.GreaterOrEqualf(t, floorIdx, 0,
-		"%s migration plan must carry the rollback floor %06d", dbType(), chainRollbackFloor)
+		"%s migration plan must carry the rollback floor %06d", dbType(), migrator.RollbackFloor)
 
 	// Up through every migration below the rollback floor, then step one version at a time to
 	// head while recording the catalog from the rollback floor up.
-	require.NoErrorf(t, h.Migrator.Migrate(context.Background(), chainRollbackFloor),
-		"apply the chain up to the rollback floor %06d on %s", chainRollbackFloor, dbType())
+	require.NoErrorf(t, h.Migrator.Migrate(context.Background(), migrator.RollbackFloor),
+		"apply the chain up to the rollback floor %06d on %s", migrator.RollbackFloor, dbType())
 	recorded := make(map[int]string, len(versions)-floorIdx)
-	recorded[chainRollbackFloor] = encodeCatalogAt(t, h, chainRollbackFloor, "on the way up")
+	recorded[migrator.RollbackFloor] = encodeCatalogAt(t, h, migrator.RollbackFloor, "on the way up")
 	for _, v := range versions[floorIdx+1:] {
 		require.NoErrorf(t, h.Migrator.Migrate(context.Background(), v), "apply %06d on %s", v, dbType())
 		recorded[v] = encodeCatalogAt(t, h, v, "on the way up")
@@ -94,10 +90,10 @@ func TestMigrationChain_EveryDownRestoresTheCatalog(t *testing.T) {
 	// migration re-inserts, or a column an ALTER refuses to add twice.
 	for _, v := range versions[floorIdx+1:] {
 		require.NoErrorf(t, h.Migrator.Migrate(context.Background(), v),
-			"re-apply %06d on %s after rolling back to %06d", v, dbType(), chainRollbackFloor)
+			"re-apply %06d on %s after rolling back to %06d", v, dbType(), migrator.RollbackFloor)
 		mismatches.compare(t, recorded[v], encodeCatalogAt(t, h, v, "on the second way up"),
 			v, fmt.Sprintf("re-applying %06d after rolling back to %06d built a different catalog from the first time",
-				v, chainRollbackFloor))
+				v, migrator.RollbackFloor))
 	}
 
 	mismatches.report(t)
