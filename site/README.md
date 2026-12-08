@@ -180,5 +180,11 @@ CI's Check workflow runs the checks' tests, builds the docs image with sample ve
 (`docsVersion=0.0.0-check` and `docsLaterChanges=true`), checks the image's answers, runs the
 browser tests with the same `DOCS_VERSION` and `DOCS_LATER_CHANGES` values to verify the release
 line end to end, and uploads the browser tests' report when they fail. The Docs workflow builds
-and pushes the image when `site/` or `src/authserver/web/openapi.yaml` changes on `main`, and on
-every release.
+and pushes `docs-<version>` on every published release (prereleases included, passing that tag's
+version with `docsLaterChanges=false`) and refreshes `docs-latest` from `main`'s current head on
+every published release, manual dispatch, or docs change on `main` (`site/` or
+`src/authserver/web/openapi.yaml`). For `docs-latest`, it asks GitHub's API for the latest
+published release with the job's read-only token, resolves that release's tag on `origin` to its
+commit, passes that version with `docsLaterChanges=false` when `main`'s head is that commit or
+`docsLaterChanges=true` otherwise, and fails before building or pushing if the release or its tag
+is malformed or cannot be read.

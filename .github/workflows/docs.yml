@@ -11,8 +11,9 @@
 # head without taking any value from the release. `latest` also runs on docs
 # pushes to main and manual dispatches, one at a time in a shared concurrency
 # group where up to 100 pending refreshes wait and a new arrival does not
-# replace an existing waiter. The build, tag check, OCI revision label, push,
-# and step summary live in .github/docs/docs.sh.
+# replace an existing waiter. The build, tag check, latest release lookup,
+# version build arguments, OCI revision label, push, and step summary live in
+# .github/docs/docs.sh.
 
 name: Docs
 
@@ -72,4 +73,6 @@ jobs:
           password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Build and push latest docs
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: .github/docs/docs.sh latest
