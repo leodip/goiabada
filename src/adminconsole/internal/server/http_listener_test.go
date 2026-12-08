@@ -83,7 +83,7 @@ func newStartableTestServer(t *testing.T, configure func(*config.AdminConsoleCon
 	upstream := upstreammetrics.Register(registry)
 	cache := publicsettings.NewCache(publicsettings.NewClient(authServer.URL, nil, upstream), publicsettings.DefaultTTL, registry)
 
-	return NewServer(routing.New(), newTestSessionStore(), cache, nil, cfg, nil, nil, nil, registry, upstream)
+	return NewServer(routing.New(), newTestSessionStore(), cache, nil, cfg, nil, nil, nil, registry, upstream, nil)
 }
 
 // redirectingServer is an https deployment reached directly: its HTTP listener only redirects.

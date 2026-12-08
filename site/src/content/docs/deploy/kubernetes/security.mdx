@@ -102,7 +102,7 @@ The policies state no egress rules, so they restrict nothing the servers connect
 - each client's back-channel logout URI, where the auth server sends [logout tokens](/reference/endpoints/back-channel-logout/);
 - the database host, often a DNS name, which a NetworkPolicy can't select: it selects only pods, namespaces and IP blocks.
 
- A rule written for today's addresses would cut email, the logout tokens or the database when one moved.
+A rule written for today's addresses would cut email, the logout tokens or the database when one moved. If you add an egress rule of your own, admit the admin console's HTTPS request to `api.github.com` on port 443 for its release check — or, where it reaches the internet through the proxy `HTTPS_PROXY` names, to that proxy — unless you turn the check off with [`GOIABADA_ADMINCONSOLE_RELEASE_CHECK_ENABLED=false`](/reference/environment-variables/#release-check).
 
 To see what the policies admit:
 

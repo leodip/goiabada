@@ -58,6 +58,9 @@ type AdminConsoleConfig struct {
 	// server's certificate against. nil while InternalCAFile is unset, which is the system roots
 	// alone (#525).
 	InternalRoots *x509.CertPool
+	// ReleaseCheckEnabled controls whether the console checks GitHub in the background for a newer
+	// stable Goiabada release (#1050).
+	ReleaseCheckEnabled bool
 }
 
 // IsCookieSecure reports whether cookies should carry the Secure flag. It is
@@ -199,6 +202,7 @@ func Load(fs *flag.FlagSet, args []string) (*Config, error) {
 			ListenHostMetrics:                getEnv("GOIABADA_ADMINCONSOLE_LISTEN_HOST_METRICS", "0.0.0.0"),
 			ListenPortMetrics:                getEnvAsInt("GOIABADA_ADMINCONSOLE_LISTEN_PORT_METRICS", 9191, &malformed),
 			InternalCAFile:                   getEnv("GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE", ""),
+			ReleaseCheckEnabled:              getEnvAsBoolDefault("GOIABADA_ADMINCONSOLE_RELEASE_CHECK_ENABLED", true, &malformed),
 		},
 		AuthServer: authServerFromEnv(),
 	}
@@ -279,6 +283,7 @@ func registerFlags(fs *flag.FlagSet, c *Config, trustedProxies *string, baseURLs
 	fs.BoolVar(&c.AdminConsole.MetricsEnabled, "adminconsole-metrics-enabled", c.AdminConsole.MetricsEnabled, "Serve Prometheus metrics on the admin console's metrics listener")
 	fs.StringVar(&c.AdminConsole.ListenHostMetrics, "adminconsole-listen-host-metrics", c.AdminConsole.ListenHostMetrics, "Admin console metrics host")
 	fs.IntVar(&c.AdminConsole.ListenPortMetrics, "adminconsole-listen-port-metrics", c.AdminConsole.ListenPortMetrics, "Admin console metrics port")
+	fs.BoolVar(&c.AdminConsole.ReleaseCheckEnabled, "adminconsole-release-check-enabled", c.AdminConsole.ReleaseCheckEnabled, "Check GitHub in the background for a newer Goiabada release")
 
 	// Auth server: the two endpoints this process talks to, and nothing else. A flag the binary
 	// cannot act on is a trap rather than a courtesy, because it reads as having configured
@@ -449,17 +454,24 @@ func getEnvAsInt(key string, defaultVal int, malformed *malformedValues) int {
 	return value
 }
 
-// getEnvAsBool is getEnvAsInt's rule for a setting whose default is false: an operator writing
-// yes used to get the setting off, silently (#434).
+// getEnvAsBool is getEnvAsBoolDefault for a setting whose default is false.
 func getEnvAsBool(key string, malformed *malformedValues) bool {
+	return getEnvAsBoolDefault(key, false, malformed)
+}
+
+// getEnvAsBoolDefault is getEnvAsInt's rule for a boolean with a caller-supplied default, for a
+// setting whose default is true (such as GOIABADA_ADMINCONSOLE_RELEASE_CHECK_ENABLED): unset or
+// empty after trimming returns defaultVal, and anything strconv.ParseBool refuses is recorded as
+// malformed (#434, #1050).
+func getEnvAsBoolDefault(key string, defaultVal bool, malformed *malformedValues) bool {
 	valueStr := getEnv(key, "")
 	if valueStr == "" {
-		return false
+		return defaultVal
 	}
 	value, err := strconv.ParseBool(valueStr)
 	if err != nil {
 		malformed.add(key, valueStr, "a boolean (true or false)")
-		return false
+		return defaultVal
 	}
 	return value
 }
