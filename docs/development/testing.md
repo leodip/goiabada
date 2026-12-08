@@ -13,29 +13,59 @@ guide](../../site/src/content/docs/about/contributing.mdx).
 Guard each behavior a caller relies on once, at the cheapest tier that can see it break. Coverage is
 not the goal: a test that restates the code, repeats another tier's check or waits on the clock
 makes the suite slower and harder to change, and protects nothing more. The test audit (#1051)
-measured what the suite's tests cost and catch against these rules.
+reviewed the test suites against these rules (leaving repository guards to #1049) and showed that
+most of the time saved came from making slow tests cheaper rather than removing them, without losing
+statement coverage or mutation catches.
 
 | Tier | What it sees | What it costs |
 |---|---|---|
-| Unit | A decision, a branch, a refusal and its message, a validator, a configuration parse, a handler's status and answer with its services doubled | Milliseconds a test; every pull request, and again under the race detector |
-| Data | What the SQL decides: a `Database` method, a migration, a query that differs between engines, a lock, a transaction, a unique key | A fraction of a second a test, on each of the four engines CI runs |
-| Integration | What only the wired server shows: the routes and the order of their middleware, the status, error code and headers on the wire, a whole OAuth 2.0 or OpenID Connect flow across requests, the admin and account APIs, a setting's effect, concurrency across requests | About 0.04 seconds a test on SQLite and 0.15 seconds on SQL Server, across the four engines CI runs |
+| Unit | A decision, a branch, a refusal and its message, a validator, a configuration parse, a handler's status and answer with its services doubled | Milliseconds a test (about 1 to 4 minutes a job on `main` in CI); every pull request, and again under the race detector |
+| Data | What the SQL decides: a `Database` method, a migration, a query that differs between engines, a lock, a transaction, a unique key | About 0.02 seconds a test on SQLite and 0.15 seconds on SQL Server locally (2 to 5 minutes a job across the four engines CI runs) |
+| Integration | What only the wired server shows: the routes and the order of their middleware, the status, error code and headers on the wire, a whole OAuth 2.0 or OpenID Connect flow across requests, the admin and account APIs, a setting's effect, concurrency across requests | About 0.04 seconds a test on SQLite and 0.15 seconds on SQL Server locally (2.4 to 4.0 minutes a half across the four engines CI runs) |
 | E2e | What only a browser or the real deployment shows (below) | About 3 seconds of worker time a test, and about 8 minutes for the suite (about 10 minutes with the environment build), in placido's last gate and before a release |
 
-**When a behavior needs a test.** When an honest mistake could plausibly break it: a condition
-inverted in a refactor, a check dropped when its code moved, a default changed, a migration written
-for three engines of four. Input from outside (requests, tokens, forms, redirect URIs) always needs
-one on its refusal path, since hostile input is the normal case for an auth server. Leave out what a
-test already guards, the wording of a log line, generated code and branches no input reaches. Before
-writing a test, look for the one that already covers the area, at every tier: one more table row or
-assertion there beats a new test.
+**What the audit found.** Across all suites, declared and listed tests dropped from 12,786 to
+11,885: the four Go unit tiers went from 8,340 to 8,218 tests (auth server start-up race run
+151.9 s to 59.1 s; the 14 packages made cheaper under `-race` 236.1 s to 132.3 s; docs site unit
+75 to 74, test app unit 25 to 27), data from 975 to 954 (4-CPU SQL Server run 234.3 s to 159.2 s),
+integration from 1,985 to 1,818 (SQLite 265 s to 77.2 s in #1056, before #1057 moved 22 protocol
+tests in), and browser e2e from 1,369 to 777 (placido's gate 28.6 min to 9.7 min lane to lane,
+suite 27.1 min to 8.3 min against the 6-run lane median; the VPS baseline was 31.5 min; 5
+rate-limits tests unchanged). In CI (`check.yml` on `main`), the whole run and the last of the 21
+test-suite jobs both dropped from a 7.8 min median across 15 baseline `push` runs to 6.5 min in the
+1 post-audit `push` run (5.5 min on #1072's ready pull request), while summed time across all 26
+jobs dropped from 97.8 min to 73.0 min — led by the eight integration jobs combined (42.0 min to
+23.6 min), `Unit / race (internal)` (6.5 min to 4.0 min), `Unit / authserver` (5.5 min to 4.1 min),
+and `Data / mssql` (6.2 min to 5.2 min). Combined statement coverage across the 145 product
+packages rose from 90.2% to 90.4% with zero product statements lost from all tiers (unit 85.7% to
+86.1%, data 18.5% to 18.5%, integration 46.3% to 46.0%, with the 134 statements no longer run by
+integration and 1 no longer run by data all still covered by unit or data after #1058 restored
+three negative-ID handler checks at the unit tier), all 15 of 15 cross-tier hand-written mutations
+kept their exact catching tiers, and across the 18 `go-mutesting` unit targets zero caught mutants
+regressed to surviving (920 to 856 surviving; 76.4% to 77.9% caught of buildable, with five
+infinite-loop mutants OOM-killed rather than surviving).
+
+**When a behavior needs a test.** Agree which public interfaces and behaviors new tests cover
+before writing them, and add tests one behavior at a time (#1051). A behavior needs a test when an
+honest mistake could plausibly break it: a condition inverted in a refactor, a check dropped when
+its code moved, a default changed, a migration written for three engines of four. Input from
+outside (requests, tokens, forms, redirect URIs) always needs one on its refusal path, since
+hostile input is the normal case for an auth server. Leave out what a test already guards —
+including unit tests or table rows that walk the same path as another (#1053) and rows for inputs
+the server now refuses before they arrive, such as start-up-rejected base URLs (#1054) — as well as
+the wording of a log line, generated code and branches no input reaches. Before writing a test,
+look for the one that already covers the area, at every tier: one more table row or assertion
+there beats a new test.
 
 **A higher tier only for what the lower one cannot see:** an integration test for what a unit test
-doubles away (the wiring, the middleware), a data test for what the SQL decides, an e2e test for the
-browser and the deployment. A protocol rule checked over HTTP belongs in the integration tier, not in
-a Playwright spec that opens a browser only to create a client and sign in: #1057 moved the
-protocol rules into the Go integration and unit tiers and kept only deployment (`tests/deployment/`)
-and browser-page (`tests/auth-pages/`) checks in Playwright.
+doubles away (the wiring, the middleware), a data test for what the SQL decides, an e2e test for
+the browser and the deployment. Do not repeat syntax, flag, display or validation-matrix cases in
+the integration tier once a named unit test fails on them, and hash integration fixture users with
+`hashTestPassword` below rather than at full bcrypt cost (#1056). A protocol rule checked over
+HTTP belongs in the integration tier, not in a Playwright spec that opens a browser only to create
+a client and sign in: #1057 moved the protocol rules into the Go integration and unit tiers and
+kept only deployment (`tests/deployment/`) and browser-page (`tests/auth-pages/`) checks in
+Playwright.
 
 **What only e2e can show:**
 
@@ -50,13 +80,16 @@ and browser-page (`tests/auth-pages/`) checks in Playwright.
   internal one, since CI runs the integration tier with the two equal.
 
 Write one spec per journey, never one per branch. A spec runs in Firefox and WebKit too only for
-behavior their engines decide, as the [e2e README](../../e2e/README.md#browser-tests) lists.
+behavior their engines decide, as the [e2e README](../../e2e/README.md#browser-tests) lists; do
+not multiply the same layout fit across every language times every engine, and do not add a second
+pass (such as dark mode on layout-only checks) when the second pass differs only in colors (#1057).
 
 **What a test asserts.** The outcome a caller sees: the status, the error code, the row, the claim,
 the page. Exact text only where the text is the contract, such as an OAuth error code or a message
-an operator acts on, and never styling. Expected values come from the specification, a worked example
-or a literal, never from the code under test. Doubles stand in for boundaries Goiabada does not own,
-or for services a unit test leaves out on purpose, never to mirror the code under test.
+an operator acts on, and never styling. Expected values come from the specification, a worked
+example or a literal, never from the code under test (#1053), and never by copying a constant from
+the code to compare it against itself (#1054). Doubles stand in for boundaries Goiabada does not
+own, or for services a unit test leaves out on purpose, never to mirror the code under test.
 
 **Migration tests.** A migration's own test in `src/authserver/tests/data/` holds what only it can
 see: the way up (rows seeded before the migration and what becomes of them, the shape it adds at its
@@ -64,19 +97,24 @@ own version, and writes and reads through the data layer at head), any check of 
 (kept, dropped, or restored), and any refusal by an up or a down. Leave catalog-only roll-back and
 re-apply checks to `TestMigrationChain_EveryDownRestoresTheCatalog`, which compares the catalog
 across every down and re-apply from the rollback floor (version 44) to head on all four engines,
-and leave the final schema shape to the four `schema.golden` files. When a migration's own test
-still rolls back for a row check or refusal, seed below head with SQL (`migration_seed_sql_test.go`)
-and roll back before walking to head, so the test does not step down through every later migration
-(#1055).
+write no down-migration tests below that floor (which `migrate to` refuses), and leave the final
+schema shape to the four `schema.golden` files. When a migration's own test still rolls back for a
+row check or refusal, seed below head with SQL (`migration_seed_sql_test.go`) and roll back before
+walking to head, so the test does not step down through every later migration (#1055).
 
-**Fast by design.** No sleep and no wait on the real clock: a test sets the time the code reads, or
-controls the deadline it tests, so it neither waits nor fails when the wall clock steps (#872). A
-test whose cases share nothing calls `t.Parallel()`. A test that takes a second or more says why in a
-comment.
+**Fast by design.** Most of the time the audit saved came from making tests cheaper (pre-migrated
+snapshots, `hashTestPassword`, parallelism, scheduling slow projects first, replacing clock waits),
+not from deleting them, so when a suite is slow look at what spends time first. No sleep and no
+wait on the real clock (#1057): a test sets the time the code reads, triggers the state directly,
+or controls the deadline it tests, so it neither waits nor fails when the wall clock steps (#1053,
+#872). Where no clock can be set, compare against `before` and `after` readings with a minute's
+tolerance (`[before - 1m, after + 1m]`, #872). A test whose cases share nothing calls
+`t.Parallel()`. A test that takes a second or more says why in a comment.
 
 **Proving a test guards.** See it fail: before the fix, for a regression test, or with the behavior
 broken once on purpose, for a new one (`placido mutate` in a run). A test that stays green against
-broken code guards nothing.
+broken code guards nothing. Before removing a test because another covers it, read the test's
+issue and history first, then break the behavior once and see the surviving test fail.
 
 ## Test locations
 
