@@ -117,7 +117,7 @@ func TestIsAbsoluteURI(t *testing.T) {
 		{"control character LF", "https://app.example/cb\n", false},
 		{"control character DEL", "https://app.example/cb\x7f", false},
 
-		// Refused: malformed percent-escapes in each component.
+		// Refused: malformed percent-escapes and invalid bytes after valid escapes.
 		{"bad pct-escape in userinfo", "https://u%2g@app.example/cb", false},
 		{"truncated pct-escape in reg-name", "https://app%2.example/cb", false},
 		{"bare percent in path", "https://app.example/cb%", false},
