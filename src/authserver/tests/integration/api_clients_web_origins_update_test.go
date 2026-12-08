@@ -261,11 +261,11 @@ func TestAPIClientWebOriginsPut_ValidationErrors(t *testing.T) {
 		assert.Equal(t, "Web origin cannot be empty", errResp.ErrorDescription)
 	})
 
-	// Everything that is not a canonical origin is refused with one message that names the value
-	// and says what an origin looks like, rather than the three the old validator had. The
-	// scheme case is no longer separate: urlmatch.CanonicalOrigin refuses "ftp://example.com" for
-	// the same reason it refuses "not-a-url", and an administrator needs the same sentence for
-	// both (#250).
+	// Non-canonical origins like these (without "@") are refused with one message that names the
+	// value and says what an origin looks like, rather than the three the old validator had;
+	// inputs containing "@" omit the value and are covered by the handler tests. The scheme case
+	// is no longer separate: urlmatch.CanonicalOrigin refuses "ftp://example.com" for the same
+	// reason it refuses "not-a-url", and an administrator needs the same sentence for both (#250).
 	for _, sent := range []string{"not-a-url", "ftp://example.com", "https://[2001:db8::1]"} {
 		t.Run("Refused_"+sent, func(t *testing.T) {
 			reqBody := api.UpdateClientWebOriginsRequest{WebOrigins: []string{sent}, ExpectedWebOrigins: loaded}
