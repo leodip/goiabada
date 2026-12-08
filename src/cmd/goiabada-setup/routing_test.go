@@ -221,25 +221,49 @@ func TestWizard_AsksAgainForURLsOnTwoHTTPSPorts(t *testing.T) {
 	}
 }
 
-// A mode's flags the mode needs, left out, are refused naming the flag, as are two listeners on one
-// port, before anything is written.
+// A mode's flags the mode needs, left out, and invalid name, namespace or port values are refused
+// naming the flag, before anything is written.
 func TestWizard_RoutingFlagsAModeNeedsAreRequired(t *testing.T) {
 	cases := map[string]struct {
 		change func(f *CLIFlags)
 		want   string
 	}{
 		"gateway, no class": {func(f *CLIFlags) { f.Routing = routingGateway }, "--gateway-class is required with --routing=gateway"},
+		"gateway, an invalid class": {func(f *CLIFlags) {
+			f.Routing, f.GatewayClass, f.TLSIssuer = routingGateway, "Traefik", "corp-ca"
+		}, "invalid --gateway-class"},
 		"gateway, no issuer": {func(f *CLIFlags) { f.Routing, f.GatewayClass = routingGateway, "eg" },
 			"--tls-issuer is required with --tls=cluster-issuer"},
+		"gateway, an invalid issuer": {func(f *CLIFlags) {
+			f.Routing, f.GatewayClass, f.TLSIssuer = routingGateway, "eg", "Corp_CA"
+		}, "invalid --tls-issuer"},
+		"gateway, an invalid auth TLS secret": {func(f *CLIFlags) {
+			f.Routing, f.GatewayClass, f.TLS, f.TLSSecretAuth = routingGateway, "eg", tlsSecrets, "Auth_TLS"
+		}, "invalid --auth-tls-secret"},
+		"gateway, an invalid admin TLS secret": {func(f *CLIFlags) {
+			f.Routing, f.GatewayClass, f.TLS, f.TLSSecretAdmin = routingGateway, "eg", tlsSecrets, "Admin_TLS"
+		}, "invalid --admin-tls-secret"},
 		"gateway, one port for both listeners": {func(f *CLIFlags) {
 			f.Routing, f.GatewayClass, f.TLS, f.GatewayHTTPPort, f.GatewayHTTPSPort = routingGateway, "eg", tlsSecrets, 8000, 8000
 		}, "--gateway-http-port and --gateway-https-port are both 8000"},
+		"existing gateway, an invalid name": {func(f *CLIFlags) {
+			f.Routing, f.GatewayName, f.GatewayNamespace, f.AuthListener = routingExistingGateway, "Shared_GW", "infra", "https"
+		}, "invalid --gateway-name"},
 		"existing gateway, no listener": {func(f *CLIFlags) {
 			f.Routing, f.GatewayName, f.GatewayNamespace = routingExistingGateway, "shared", "infra"
 		}, "--auth-listener is required with --routing=existing-gateway"},
+		"existing gateway, an invalid auth listener": {func(f *CLIFlags) {
+			f.Routing, f.GatewayName, f.GatewayNamespace, f.AuthListener = routingExistingGateway, "shared", "infra", "https/1"
+		}, "invalid --auth-listener"},
+		"existing gateway, an invalid admin listener": {func(f *CLIFlags) {
+			f.Routing, f.GatewayName, f.GatewayNamespace, f.AuthListener, f.AdminListener = routingExistingGateway, "shared", "infra", "https", "Admin"
+		}, "invalid --admin-listener"},
 		"existing gateway, no namespace": {func(f *CLIFlags) {
 			f.Routing, f.GatewayName, f.AuthListener = routingExistingGateway, "shared", "https"
 		}, "--gateway-namespace is required with --routing=existing-gateway"},
+		"existing gateway, a dotted namespace": {func(f *CLIFlags) {
+			f.Routing, f.GatewayName, f.GatewayNamespace, f.AuthListener = routingExistingGateway, "shared", "infra.shared", "https"
+		}, "invalid --gateway-namespace"},
 		"ingress, an invalid class": {func(f *CLIFlags) { f.Routing, f.IngressClass = routingIngress, "Traefik" }, "invalid --ingress-class"},
 		"the recipe, URLs on two HTTPS ports": {func(f *CLIFlags) {
 			f.AuthServerURL, f.AdminConsoleURL = "https://auth.example.org:8444", "https://admin.example.org"
@@ -251,6 +275,9 @@ func TestWizard_RoutingFlagsAModeNeedsAreRequired(t *testing.T) {
 		"ingress, NetworkPolicies with no namespace": {func(f *CLIFlags) {
 			f.Routing, f.TLS, f.NetworkPolicy = routingIngress, tlsExternal, true
 		}, "--proxy-namespace is required with --network-policy and --routing=ingress"},
+		"ingress, NetworkPolicies with a dotted namespace": {func(f *CLIFlags) {
+			f.Routing, f.TLS, f.NetworkPolicy, f.ProxyNamespace = routingIngress, tlsExternal, true, "envoy.system"
+		}, "invalid --proxy-namespace"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

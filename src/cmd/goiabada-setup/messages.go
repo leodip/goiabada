@@ -316,7 +316,7 @@ func printEnvoyGatewayInstructions(out *console, config *Config, paths outputPat
 	out.println("             gatewayHTTPRoute:")
 	out.println("               parentRefs:")
 	out.println("               - name: goiabada")
-	out.printf("                 namespace: %s\n", config.K8sNamespace)
+	out.printf("                 namespace: %s\n", yamlQuote(config.K8sNamespace))
 	out.println("                 kind: Gateway")
 	out.println()
 	out.printf("     %skubectl apply -f letsencrypt-issuer.yaml%s\n", out.cyan, out.reset)
