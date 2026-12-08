@@ -126,14 +126,16 @@ both on SQL Server:
   removed session's apps; on a small table SQL Server scanned past other users' uncommitted rows
   and formed deadlock cycles, and a bind of a second app to an existing session and the batch read
   of several sessions' apps met the same wait. The answer is an index access path, not a lock
-  order: on SQL Server, every read of a user's sessions or of sessions' apps
-  (`GetUserSessionsByUserID`, `GetUserSessionClientsByUserSessionID`,
-  `GetCommittedUserSessionClients` and `GetUserSessionClientsByUserSessionIDs`, plus
-  `GetUserSessionsClientByIDs`, which shares the `IN`-list prefix and seeks the primary key)
-  carries `WITH (FORCESEEK)` so it seeks its index (`idx_user_sessions_user_id` or
-  `idx_user_session_clients_user_session_id_client_id`) instead of scanning past other users'
-  uncommitted rows, while transaction isolation and the explicit row locks above still govern what
-  it sees. The other three engines stay unchanged. `session_concurrent_reads_test.go`'s
+  order: on SQL Server, the user-ID session read (`GetUserSessionsByUserID`), the session-ID app
+  reads (`GetUserSessionClientsByUserSessionID`, `GetCommittedUserSessionClients` and
+  `GetUserSessionClientsByUserSessionIDs`), and the association-ID batch read
+  (`GetUserSessionsClientByIDs`, which shares the `IN`-list prefix) carry `WITH (FORCESEEK)` so
+  each seeks its index (`idx_user_sessions_user_id` on `user_id`,
+  `idx_user_session_clients_user_session_id_client_id` on `(user_session_id, client_id)`, or the
+  `user_session_clients` primary key on `id`) instead of scanning past other users' uncommitted
+  rows, while transaction isolation and the explicit row locks above still govern what it sees.
+  Other reads of these tables, such as `GetUserSessionClientByID` and the per-app session list,
+  remain unhinted, and the other three engines stay unchanged. `session_concurrent_reads_test.go`'s
   `TestSessionReads_DoNotWaitOnAnotherUsersUncommittedSignIn` holds one user's sign-in after its
   inserts on SQL Server and shows another user's same-device sign-in and a bind to another user's
   session each finish before a short deadline in one transaction attempt, and

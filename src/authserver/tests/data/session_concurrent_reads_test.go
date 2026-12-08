@@ -24,10 +24,10 @@ import (
 // existing session and the batch read of several sessions' apps hit the same wait when they read
 // user_session_clients.
 //
-// Each read carries WITH (FORCESEEK) on SQL Server so it seeks its index and never waits on another
-// user's uncommitted rows. This test holds one user's sign-in open right after both inserts and
-// proves unrelated users' operations and the batch read of several sessions' apps finish before a
-// short deadline.
+// Each read carries WITH (FORCESEEK) on SQL Server so it seeks its index instead of scanning past
+// unrelated users' uncommitted rows. This test holds one user's sign-in open right after both
+// inserts and proves unrelated users' operations and the batch read of several sessions' apps
+// finish before a short deadline.
 
 // holdAfterSignInInsertsDatabase counts a sign-in's transaction attempts and holds the transaction
 // open after its new session's app association has been inserted (so both the user_sessions row and

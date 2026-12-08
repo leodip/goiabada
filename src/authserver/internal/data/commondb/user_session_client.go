@@ -71,13 +71,14 @@ var selectUserSessionClientsByUserSessionID = statement{
 }
 
 // selectCommittedUserSessionClientsByUserSessionID and selectCommittedClientByID are the reads
-// GetCommittedUserSessionClients runs: the same rows as selectUserSessionClientsByUserSessionID and
-// selectClientByID, read as last committed. On MySQL that takes a locking read, FOR SHARE; the
-// other three already read what was committed when each statement started (see
-// GetCommittedUserSessionClients). On SQL Server the session-clients read also forces an index
-// seek (idx_user_session_clients_user_session_id_client_id) so a sign-in removing an earlier
-// session does not scan past other users' uncommitted sign-ins (#1071); the hint is an access
-// path only and adds no lock.
+// GetCommittedUserSessionClients runs under the session's row lock: the same rows as
+// selectUserSessionClientsByUserSessionID and selectClientByID, read as currently committed. On
+// MySQL that takes a locking read, FOR SHARE; PostgreSQL, SQL Server and SQLite already see
+// committed rows without an explicit locking clause (see GetCommittedUserSessionClients). On SQL
+// Server the session-clients read carries WITH (FORCESEEK) to select an index seek
+// (idx_user_session_clients_user_session_id_client_id) so a sign-in removing an earlier session
+// does not scan past other users' uncommitted sign-ins (#1071); FORCESEEK selects the access path
+// only.
 var selectCommittedUserSessionClientsByUserSessionID = statement{
 	sqlite:   "SELECT " + userSessionClientColumns.sqlite + " FROM user_session_clients WHERE user_session_id = ?",
 	mysql:    "SELECT " + userSessionClientColumns.mysql + " FROM user_session_clients WHERE user_session_id = ? FOR SHARE",
@@ -95,8 +96,8 @@ var selectCommittedClientByID = statement{
 // selectUserSessionClientsWhere is completed by an IN list of ids or of user session ids. On SQL
 // Server it forces an index seek (idx_user_session_clients_user_session_id_client_id for session
 // ids, and the primary key for association ids) so under locking READ COMMITTED reading several
-// sessions' apps does not scan past another user's uncommitted sign-in (#1071); the hint is an
-// access path only and adds no lock.
+// sessions' apps does not scan past another user's uncommitted sign-in (#1071); the hint selects
+// the access path only.
 var selectUserSessionClientsWhere = statement{
 	sqlite:   "SELECT " + userSessionClientColumns.sqlite + " FROM user_session_clients WHERE ",
 	mysql:    "SELECT " + userSessionClientColumns.mysql + " FROM user_session_clients WHERE ",
@@ -211,19 +212,23 @@ func (d *Database) GetUserSessionClientsByUserSessionID(ctx context.Context, tx 
 		scanUserSessionClient, "userSessionClient")
 }
 
-// GetCommittedUserSessionClients answers the apps a session served, each with its client, as last
-// committed: what an end of the session tells, read under the session's row (#784).
+// GetCommittedUserSessionClients answers the apps a session served, each with its client, as
+// currently committed under the session's row lock: what an end of the session tells (#784).
 //
 // The difference from GetUserSessionClientsByUserSessionID and UserSessionClientsLoadClients is
 // MySQL's. Under InnoDB's default REPEATABLE READ every consistent read in a transaction reads the
 // snapshot its first read established, and an end reads the user's sessions before it takes a
 // session's row. A sign-in that adds an app to the session and commits in between is waited for by
 // AcquireUserSessionRow, and a consistent read after it still answers the session without that
-// app, which the end then deletes untold. A locking read answers the latest committed rows. The
-// clients are read the same way, since the app may have been registered, or its back-channel
-// logout URI set, after the snapshot. On PostgreSQL and SQL Server at READ COMMITTED each
-// statement reads what was committed when it started, and SQLite has one writer at a time, so
-// their statements take no lock.
+// app, which the end then deletes untold. A locking read (FOR SHARE) answers the latest committed
+// rows. The clients are read the same way, since the app may have been registered, or its
+// back-channel logout URI set, after the snapshot. Under the existing session-row lock, the other
+// three engines need no explicit locking clause: PostgreSQL at READ COMMITTED reads a
+// statement-start snapshot; SQL Server at READ COMMITTED uses shared locks with
+// READ_COMMITTED_SNAPSHOT off (and can see matching rows committed before or during the statement)
+// and statement-start snapshots with READ_COMMITTED_SNAPSHOT on; and SQLite has one writer at a
+// time. On SQL Server the session-clients query also carries WITH (FORCESEEK), which selects the
+// index-seek access path only (#1071).
 //
 // tx is required: the read is only current under the session's row, which a transaction holds.
 func (d *Database) GetCommittedUserSessionClients(ctx context.Context, tx *sql.Tx, userSessionID int64) ([]record.UserSessionClient, error) {
