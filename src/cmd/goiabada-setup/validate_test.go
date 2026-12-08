@@ -350,11 +350,18 @@ func TestValidateNamesAndPort(t *testing.T) {
 			}
 		}
 		for port, want := range map[string]string{
-			"":      "port cannot be empty",
-			"http":  "port must be a number",
-			"-1":    "port must be a number",
-			"0":     "port must be between 1 and 65535",
-			"65536": "port must be between 1 and 65535",
+			"":         "port cannot be empty",
+			"http":     "port must be a number",
+			"-1":       "port must be a number",
+			"65536abc": "port must be a number",
+			"0":        "port must be between 1 and 65535",
+			"65536":    "port must be between 1 and 65535",
+			"655350":   "port must be between 1 and 65535",
+			// Values above 65535 must be refused even when they overflow int:
+			// 2^64+80 wraps to 80 on 64-bit, and 2^32+80 wraps to 80 on 32-bit.
+			"18446744073709551696": "port must be between 1 and 65535",
+			"4294967376":           "port must be between 1 and 65535",
+			"99999999999999999999": "port must be between 1 and 65535",
 		} {
 			if err := validatePort(port); err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("validatePort(%q) = %v, want error containing %q", port, err, want)
