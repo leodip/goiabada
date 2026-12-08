@@ -410,20 +410,68 @@ func freePort(t *testing.T) int {
 	return freePorts(t, 1)[0]
 }
 
+// countBindableNonEphemeralPorts probes [freePortRangeLow, freePortRangeHigh] outside
+// [ephemeralLo, ephemeralHi] directly with net.Listen, holding up to limit distinct loopback
+// ports open simultaneously and releasing them before returning.
+func countBindableNonEphemeralPorts(ephemeralLo, ephemeralHi, limit int) int {
+	listeners := make([]net.Listener, 0, limit)
+	defer func() {
+		for _, l := range listeners {
+			_ = l.Close()
+		}
+	}()
+
+	for port := freePortRangeLow; port <= freePortRangeHigh && len(listeners) < limit; port++ {
+		if port >= ephemeralLo && port <= ephemeralHi {
+			continue
+		}
+		l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if err != nil {
+			continue
+		}
+		listeners = append(listeners, l)
+	}
+	return len(listeners)
+}
+
+// TestCountBindableNonEphemeralPorts verifies the prerequisite probe used by
+// TestFreePorts_AvoidsTheEphemeralRange: it excludes ports inside the ephemeral range, stops at
+// limit, and ignores ports that are already bound.
+func TestCountBindableNonEphemeralPorts(t *testing.T) {
+	assert.Equal(t, 0, countBindableNonEphemeralPorts(freePortRangeLow, freePortRangeHigh, 6))
+	assert.LessOrEqual(t, countBindableNonEphemeralPorts(freePortRangeLow+1, 65535, 6), 1)
+	assert.LessOrEqual(t, countBindableNonEphemeralPorts(freePortRangeLow+5, 65535, 6), 5)
+
+	if countBindableNonEphemeralPorts(freePortRangeLow+6, 65535, 6) == 6 {
+		assert.Equal(t, 2, countBindableNonEphemeralPorts(freePortRangeLow+6, 65535, 2))
+
+		l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(freePortRangeLow)))
+		require.NoError(t, err)
+		defer func() { _ = l.Close() }()
+
+		assert.Equal(t, 5, countBindableNonEphemeralPorts(freePortRangeLow+6, 65535, 6))
+	}
+}
+
 // TestFreePorts_AvoidsTheEphemeralRange holds freePorts outside the kernel's ephemeral port range
 // so concurrent packages' port-0 listeners cannot claim a port it just released.
 func TestFreePorts_AvoidsTheEphemeralRange(t *testing.T) {
+	const perCall = 3
+	const need = perCall * 2
+
 	ephemeralLo, ephemeralHi := ephemeralPortRange()
-	if freePortRangeLow >= ephemeralLo && freePortRangeHigh <= ephemeralHi {
-		t.Skip("host ephemeral port range covers the entire non-ephemeral test range")
+	available := countBindableNonEphemeralPorts(ephemeralLo, ephemeralHi, need)
+	if available < need {
+		t.Skipf("host has only %d of %d bindable non-ephemeral test ports in [%d, %d] outside [%d, %d]",
+			available, need, freePortRangeLow, freePortRangeHigh, ephemeralLo, ephemeralHi)
 	}
 
-	first := freePorts(t, 3)
-	second := freePorts(t, 3)
-	require.Len(t, first, 3)
-	require.Len(t, second, 3)
+	first := freePorts(t, perCall)
+	second := freePorts(t, perCall)
+	require.Len(t, first, perCall)
+	require.Len(t, second, perCall)
 
-	seen := make(map[int]struct{}, 6)
+	seen := make(map[int]struct{}, need)
 	for _, port := range append(first, second...) {
 		assert.Truef(t, port < ephemeralLo || port > ephemeralHi,
 			"port %d falls inside the kernel ephemeral range [%d, %d]", port, ephemeralLo, ephemeralHi)
