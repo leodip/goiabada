@@ -1170,10 +1170,10 @@ type Database interface {
 // sentinel on the way out of the data layer, so every caller above it asks errors.Is and nothing
 // else (#279).
 //
-// It is a plain stdlib errors.New, and it is the one shape guard.AssertNoLegacyErrors exempts: a
-// package-level sentinel must carry no stack, because a stack captured at init records the
-// program's startup rather than the failure, and would then masquerade as the origin of every error
-// wrapping it.
+// It is a plain stdlib errors.New written directly in its var, which .golangci.yml's err113 rule
+// allows for package-level sentinels: a sentinel must carry no stack, because a stack captured at
+// init records the program's startup rather than the failure, and would then masquerade as the
+// origin of every error wrapping it.
 //
 // It says nothing about WHICH key was violated. A caller that needs to distinguish two unique keys
 // on one table has to look at the driver error itself, which is still reachable through errors.As
@@ -1196,10 +1196,10 @@ var ErrUniqueViolation = errors.New("unique constraint violation")
 // the data layer and a caller above asks errors.Is and nothing else. The commit's own error stays
 // in the tree and is still reachable through errors.As below this.
 //
-// Like ErrUniqueViolation it is a plain stdlib errors.New, the one shape guard.AssertNoLegacyErrors
-// exempts: a package-level sentinel must carry no stack, because a stack captured at init records
-// the program's startup rather than the failure, and would then masquerade as the origin of every
-// error wrapping it.
+// Like ErrUniqueViolation it is a plain stdlib errors.New written directly in its var, which
+// .golangci.yml's err113 rule allows for package-level sentinels: a sentinel must carry no stack,
+// because a stack captured at init records the program's startup rather than the failure, and would
+// then masquerade as the origin of every error wrapping it.
 var ErrCommitOutcomeUnknown = errors.New("the transaction commit's outcome is unknown")
 
 // ErrRateLimitWindowMoved is ReserveRateLimitHit finding a row for a window later than the one it

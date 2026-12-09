@@ -1742,9 +1742,9 @@ func LogRevokedPasswordGrants(ctx context.Context, auditLogger AuditLogger, user
 // than importing a handler package to borrow the declaration: the context is first because every
 // audit event raised while serving a request is correlated to that request, so the console record
 // joins the request's own log line and the persisted row carries the same id, which is why
-// guard.AssertAuditLogContext refuses a context.Background() here (#328). The shape is kept
-// identical to handlers.AuditLogger, which the same concrete *audit.Logger satisfies, exactly
-// as middleware's own copy already does (#387).
+// .golangci.yml's request-path context forbidigo rule refuses context.Background() here (#328). The
+// shape is kept identical to handlers.AuditLogger, which the same concrete *audit.Logger satisfies,
+// exactly as middleware's own copy already does (#387).
 type AuditLogger interface {
 	Log(ctx context.Context, auditEvent string, details map[string]interface{})
 }

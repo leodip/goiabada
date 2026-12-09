@@ -3,9 +3,10 @@
 // Three rules, and they are what every other package here can rely on:
 //
 //  1. Construct through this package. New, Errorf, Wrap, Wrapf, WithStack and Join are the whole
-//     surface; stdlib errors.New and fmt.Errorf are refused in production code by
-//     guard.AssertNoLegacyErrors, except for a package-level sentinel, which must stay plain
-//     because a stack captured at init would masquerade as the origin of every error wrapping it.
+//     surface; stdlib errors.New, errors.Join and fmt.Errorf are refused in production code by
+//     .golangci.yml (forbidigo and err113), except for a package-level sentinel written directly
+//     as errors.New in its var, which must stay plain because a stack captured at init would
+//     masquerade as the origin of every error wrapping it.
 //  2. Match with errors.Is and errors.As. Every value built here unwraps, so a sentinel and a
 //     typed error stay reachable however many layers wrapped them. A bare type assertion does not
 //     see through a wrapper and is a bug waiting for the first caller who wraps.

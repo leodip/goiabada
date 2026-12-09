@@ -380,7 +380,6 @@ command itself and fails on a tree it changed.
 | `core/gender` | `Other` | own-package | — |
 | `core/guard` | `AssertAgentDocs` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertArchitecture` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
-| `core/guard` | `AssertAuditLogContext` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertClassesAreDrawn` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertContextValuesThroughAccessors` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertErrorCodeDoc` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
@@ -394,16 +393,13 @@ command itself and fails on a tree it changed.
 | `core/guard` | `AssertNoDeadInterfaces` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertNoGuardInTestsReachedFrom` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertNoHTMLSinks` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
-| `core/guard` | `AssertNoLegacyErrors` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertNoLiteralStackSecrets` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertNoParentImport` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertNoPhysicalSides` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertNoStaleDeferredBodyCloses` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertNotCalledArity` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
-| `core/guard` | `AssertRequestPathContext` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertScriptSyntax` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertSectionSays` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
-| `core/guard` | `AssertSlogConvention` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertStylingContract` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertSymbolOwnership` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
 | `core/guard` | `AssertTemplatesNewTabLinksSaySo` | test-support | Test support: compiled into no binary, and nothing outside `core/guard` names it in production. |
@@ -794,14 +790,14 @@ command itself and fails on a tree it changed.
 | `core/internal/refgraph` | `BuildImportGraph` | kernel | — |
 | `core/internal/refgraph` | `CheckOwnership` | kernel | — |
 | `core/internal/refgraph` | `DocRow` | own-package | — |
-| `core/internal/refgraph` | `ExemptByBuildConstraint` | kernel | — |
+| `core/internal/refgraph` | `ExemptByBuildConstraint` | own-package | — |
 | `core/internal/refgraph` | `Flatten` | kernel | — |
 | `core/internal/refgraph` | `ImportGraph` | kernel | — |
 | `core/internal/refgraph` | `ModulePath` | kernel | — |
 | `core/internal/refgraph` | `OwnershipCheck` | own-package | — |
 | `core/internal/refgraph` | `RenderSymbolOwnership` | kernel | — |
 | `core/internal/refgraph` | `TableUnder` | kernel | — |
-| `core/internal/refgraph` | `Unparen` | kernel | — |
+| `core/internal/refgraph` | `Unparen` | own-package | — |
 | `core/issuerlength` | `Check` | contract | The one bound on an issuer's length. The setup wizard, which is not one of the two applications, writes the auth server URL the first start seeds as the issuer, and the auth server refuses to start on one longer than the general settings save would keep, so the bound is defined once here for the start, the save and the wizard rather than copied into each (#615). |
 | `core/issuerlength` | `Max` | contract | The bound `Check` holds an issuer to, which the start's refusal and the general settings save's message name to the operator, so each says the number the bound holds rather than a copy of it (#615). |
 | `core/locales` | `All` | contract | The list half of the locale table whose lookup the auth server validates against. Moving it would put one locale list in two places. |

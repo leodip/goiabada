@@ -78,8 +78,8 @@ import (
 // console nothing does, because that module has no handler harness to write one in, which is the
 // same gap #155 left behind and csrf_lint_test.go was written to cover.
 //
-// Scope and shape follow AssertNoLegacyErrors and AssertGofmted, which carry the reasoning for
-// walking the source root rather than the calling module.
+// Scope and shape follow AssertGofmted, which carries the reasoning for walking the source root
+// rather than the calling module.
 func AssertNoCredentialQueryFallback(t *testing.T, names []string, dirs ...string) {
 	t.Helper()
 

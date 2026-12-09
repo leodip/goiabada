@@ -530,8 +530,8 @@ it imports.
 ## The guard
 
 `AssertArchitecture` lives in `src/core/guard/architecture.go` and is called from all three
-module unit tiers, so it fires whichever tier runs — the same arrangement as the gofmt, error,
-slog and agent-document guards.
+module unit tiers, so it fires whichever tier runs — the same arrangement as the gofmt and
+agent-document guards.
 
 It reads imports from the AST rather than matching text, so an import inside a comment or a string
 is not a finding and a renamed import alias still is one. Rule 8 is the one rule that also asks the
@@ -557,5 +557,5 @@ leniency, and then take the real tables apart one row at a time — dropping eac
 flipping each declared reachability, and adding a refused-package row for a package every shipped
 binary links — because the tree satisfies this document by construction, so
 passing proves nothing on its own. A guard that has quietly stopped matching anything passes a clean
-tree exactly the way it passes a correct one; `errors_lint_test.go` sets out the same reasoning for
-the same problem (#279).
+tree exactly the way it passes a correct one; `docs/development/guards.md` sets out the same
+reasoning for every tree-wide guard.

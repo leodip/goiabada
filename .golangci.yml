@@ -41,9 +41,20 @@
 # Left out as noise at their defaults: revive, goconst, modernize, intrange,
 # contextcheck, exhaustive, perfsprint, prealloc, forcetypeassert and dupword.
 #
-# forbidigo was added on its own, under its settings below: database/sql's
-# Begin and BeginTx outside the transaction runner and the migrator, and
-# passwordhash.Hash inside the integration test package.
+# forbidigo holds call-site bans, under its settings below: database/sql's
+# Begin and BeginTx outside the transaction runner and the migrator,
+# passwordhash.Hash inside the integration test package, fmt.Errorf and
+# errors.Join outside core/errs, slog.SetDefault/New/Default/With outside
+# the handler owners, and context.Background/TODO in request-path packages.
+#
+# depguard holds import boundaries, under its settings below: refusing
+# github.com/pkg/errors in every hand-written file.
+#
+# err113 is enabled for its dynamic-errors check in production code outside
+# core/errs, refusing direct stdlib errors.New calls inside functions while
+# allowing package-level sentinels written directly in a var. Its error
+# comparison check is excluded below because errorlint already holds error
+# comparisons.
 #
 # The binary itself is pinned in src/authserver/versions.yaml
 # (tools.golangci-lint).
@@ -87,6 +98,8 @@ linters:
     - gocritic
     - testifylint
     - forbidigo
+    - depguard
+    - err113
   settings:
     forbidigo:
       # Every transaction opens through RunInTransaction, whose deadlock retry
@@ -106,6 +119,21 @@ linters:
       # hashTestPassword (docs/development/testing.md), rather than calling the
       # server's full-cost passwordhash.Hash; exclusions below scope that rule
       # to authserver/tests/integration/ alone.
+      #
+      # Production code constructs errors through core/errs so each error tree
+      # captures one origin stack (docs/development/conventions.md); fmt.Errorf
+      # and errors.Join are refused outside core/errs, tests, and mocks.
+      #
+      # core/logging owns the process's slog handler (including logtest below
+      # it), both server mains install it at startup, and schemadump is the one
+      # tool that configures its own; every other production site logs through
+      # the package-level slog functions (docs/development/conventions.md).
+      #
+      # Work started while serving a request runs under that request's context
+      # so cancellation stops it and logs carry request_id; context.Background
+      # and context.TODO are refused in production code outside the 33
+      # no-request directories listed under exclusions below
+      # (docs/development/conventions.md).
       analyze-types: true
       forbid:
         - pattern: '\.(Begin|BeginTx)$'
@@ -114,6 +142,27 @@ linters:
         - pattern: '^passwordhash\.Hash$'
           pkg: '^github\.com/leodip/goiabada/authserver/internal/passwordhash$'
           msg: "hash integration test user passwords with hashTestPassword (docs/development/testing.md)"
+        - pattern: '^fmt\.Errorf$'
+          pkg: '^fmt$'
+          msg: "construct errors with core/errs (errs.Errorf or errs.Wrapf; docs/development/conventions.md)"
+        - pattern: '^errors\.Join$'
+          pkg: '^errors$'
+          msg: "construct errors with core/errs (errs.Join; docs/development/conventions.md)"
+        - pattern: '^slog\.(SetDefault|New|Default|With)$'
+          pkg: '^log/slog$'
+          msg: "log through the package-level slog functions; core/logging owns the handler (docs/development/conventions.md)"
+        - pattern: '^context\.(Background|TODO)$'
+          pkg: '^context$'
+          msg: "pass the request context instead of a root context (docs/development/conventions.md)"
+    depguard:
+      rules:
+        # github.com/pkg/errors captured a fresh stack at every call,
+        # multiplying stacks across layers (#279). Every hand-written file
+        # constructs errors through core/errs instead.
+        no-pkg-errors:
+          deny:
+            - pkg: github.com/pkg/errors$
+              desc: "construct errors with core/errs instead of github.com/pkg/errors (docs/development/conventions.md)"
     testifylint:
       # encoded-compare turns assert.Equal into JSONEq wherever a name says
       # JSON. Every comparison it found compares exact bytes on purpose: that
@@ -196,14 +245,11 @@ linters:
       # FuncLit parameters and matches both types by their checked type.
       context: scope
       # The message is a string literal or a constant, so a record is greppable
-      # by its message and its values ride as attributes (#320 decision 4). A
-      # constant is admitted here and msg-style below reads literals only, so
-      # guard.AssertSlogConvention refuses any message that is not a literal
-      # at the call: otherwise a constant is how an opener gets past every guard.
+      # by its message and its values ride as attributes (#320 decision 4).
       static-msg: true
-      # First rune lowercase (#320 decision 4). The component prefix and the
-      # "failed to" / "error " openers the same decision refuses are text
-      # sloglint has no option for, so guard.AssertSlogConvention holds them.
+      # First rune lowercase (#320 decision 4). The rest of the message wording
+      # convention (no component prefix, no "failed to" / "error " opener) lives
+      # in docs/development/conventions.md.
       msg-style: lowercased
       # snake_case keys, one spelling per concept (#320 decision 3).
       key-naming-case: snake
@@ -228,9 +274,7 @@ linters:
       # record. Registering them is what makes sloglint read the keys at their
       # call sites, which is where 328 API 500s and 20 id_token_hint refusals
       # write theirs. msg-pos is -1 because none of them takes a message; the
-      # run begins at args-pos. guard.AssertSlogConvention checks this list
-      # against slogSpreadSites, so a forwarder cannot be registered on one
-      # side only.
+      # run begins at args-pos.
       custom-funcs:
         - name: github.com/leodip/goiabada/authserver/internal/apiresponse.WriteInternalServerError
           msg-pos: -1
@@ -251,8 +295,7 @@ linters:
     rules:
       # Test files read records through logtest.CaptureSlog rather than
       # writing them, and the integration harnesses log however they like.
-      # Mocks are generated scaffolding. Both match AssertNoLegacyErrors'
-      # notion of production code, so one answer holds for every guard.
+      # Mocks are generated scaffolding.
       - path: _test\.go
         linters: [sloglint]
       - path: /mocks/
@@ -293,9 +336,67 @@ linters:
       # settings above). A test opens one as it needs.
       - path: (authserver/internal/data/commondb/db\.go|authserver/internal/data/migrator/migrator\.go|_test\.go)$
         linters: [forbidigo]
-        text: RunInTransaction
+        text: 'because "open a transaction through RunInTransaction'
       # Integration tests hash fixture users through hashTestPassword; every
       # other package keeps passwordhash.Hash.
       - path-except: authserver/tests/integration/
         linters: [forbidigo]
-        text: hashTestPassword
+        text: 'because "hash integration test user passwords with hashTestPassword'
+      # Error construction in production code goes through core/errs. Tests,
+      # mocks, and core/errs itself are exempt.
+      - path: (_test\.go$|/mocks/|^src/core/errs/)
+        linters: [forbidigo]
+        text: 'because "construct errors with core/errs'
+      - path: (_test\.go$|/mocks/|^src/core/errs/)
+        linters: [err113]
+      # err113 is enabled only for its dynamic-errors check. errorlint already
+      # holds error comparisons, and the few deliberate identity comparisons
+      # carry //nolint:errorlint with their reason. Anchored at the start of
+      # err113's diagnostic so errors.New("do not compare errors directly") is
+      # still reported.
+      - linters: [err113]
+        text: '^do not compare errors directly'
+      # core/logging owns the slog handler (including logtest.CaptureSlog below
+      # it), both server mains install it at startup, and schemadump is a
+      # standalone tool with the only other SetDefault. Tests and mocks are
+      # exempt.
+      - path: (_test\.go$|/mocks/|^src/core/logging/|^src/authserver/cmd/schemadump/|^src/authserver/cmd/goiabada-authserver/|^src/adminconsole/cmd/goiabada-adminconsole/)
+        linters: [forbidigo]
+        text: 'because "log through the package-level slog functions'
+      # Request-path context rule: production packages a request runs through
+      # pass the request's context instead of context.Background/TODO. Tests,
+      # mocks, and the 33 directories below (each matched as one directory, not
+      # its subdirectories) have no request above them. Two functions in
+      # request-path packages carry //nolint:forbidigo on their fallback line:
+      # core/sessionstore's requestContext and core/i18n's WithLocale.
+      - path: (_test\.go$|/mocks/)
+        linters: [forbidigo]
+        text: 'because "pass the request context instead of a root context'
+      # Startup and composition: both server mains, both config and server
+      # packages (loading config and building routes before the first request),
+      # datafactory, migrator, the four engine adapters (connection contexts),
+      # and bootstrap (first-run seed).
+      - path: ^src/(adminconsole/cmd/goiabada-adminconsole|authserver/cmd/goiabada-authserver|adminconsole/internal/config|authserver/internal/config|adminconsole/internal/server|authserver/internal/server|authserver/internal/data/datafactory|authserver/internal/data/migrator|authserver/internal/data/mssqldb|authserver/internal/data/mysqldb|authserver/internal/data/postgresdb|authserver/internal/data/sqlitedb|authserver/internal/bootstrap)/[^/]+\.go$
+        linters: [forbidigo]
+        text: 'because "pass the request context instead of a root context'
+      # Background work: cleanup passes run on a timer with no request above them.
+      - path: ^src/authserver/internal/cleanup/[^/]+\.go$
+        linters: [forbidigo]
+        text: 'because "pass the request context instead of a root context'
+      # Developer tools and generators: droptestdb, both schemadumps,
+      # ownershipdump, the countries and timezones generators, and pinnedfetch.
+      - path: ^src/(authserver/cmd/droptestdb|authserver/cmd/schemadump|authserver/internal/data/schemadump|core/cmd/ownershipdump|core/countries/generate|core/timezones/generate|core/internal/pinnedfetch)/[^/]+\.go$
+        linters: [forbidigo]
+        text: 'because "pass the request context instead of a root context'
+      # Test support packages (compiled into no server binary): refgraph,
+      # guard, logtest, hostporttest, sessiontest, handlertest,
+      # oauthclienttest, renderintegration, fake, and mailpit.
+      - path: ^src/(core/internal/refgraph|core/guard|core/logging/logtest|core/hostport/hostporttest|core/sessionstore/sessiontest|adminconsole/internal/handlertest|adminconsole/internal/oauthclient/oauthclienttest|adminconsole/internal/renderintegration|authserver/internal/fake|authserver/internal/testutil/mailpit)/[^/]+\.go$
+        linters: [forbidigo]
+        text: 'because "pass the request context instead of a root context'
+      # Standalone commands run as processes of their own: the setup wizard
+      # (run once before either server exists) and healthcheck (makes its own
+      # probe request rather than serving one).
+      - path: ^src/(cmd/goiabada-setup|core/healthcheck)/[^/]+\.go$
+        linters: [forbidigo]
+        text: 'because "pass the request context instead of a root context'

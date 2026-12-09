@@ -105,9 +105,9 @@ type handlerCall struct {
 // and a collector correlating on request_id would stop finding it. So the
 // wrapper keeps the base handler and the ordered calls made on it, and once a
 // group is open it applies the id to the base first and replays the calls on
-// the result. Production opens no groups (the slog lint refuses slog.With and
-// slog.Default outside this package), so the replay path is the contract kept
-// honest rather than a per-record cost (#320).
+// the result. Production opens no groups (forbidigo in .golangci.yml refuses slog.With and
+// slog.Default outside core/logging, both server mains and schemadump), so the replay path is the
+// contract kept honest rather than a per-record cost (#320).
 type requestIDHandler struct {
 	base     slog.Handler
 	delegate slog.Handler // base with calls already replayed, for the common path

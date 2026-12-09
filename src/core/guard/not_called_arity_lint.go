@@ -73,7 +73,7 @@ const notCalledSelector = "AssertNotCalled"
 // it, because the assertions in it would go unread.
 //
 // Passing dirs restricts the walk to those subdirectories of the source root, forward slashes and
-// relative to it, exactly as AssertSlogConvention's and AssertNoDeadInterfaces' parameter does.
+// relative to it, exactly as AssertNoDeadInterfaces' parameter does.
 func AssertNotCalledArity(t *testing.T, dirs ...string) {
 	t.Helper()
 
