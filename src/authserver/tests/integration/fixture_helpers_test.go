@@ -810,8 +810,9 @@ func deleteTestUsers(t *testing.T, users []*record.User) {
 	}
 }
 
-// uniqueEmail inserts a random run into addr's local part, so a fixture address
-// stays readable in a leftover row while no two calls of it can collide.
+// uniqueEmail inserts a random run into addr's local part, making collisions
+// unlikely within a run while keeping the fixture label readable in a leftover
+// row.
 //
 // It exists because users.email is UNIQUE and this tier's fixtures spell their
 // addresses as descriptive literals, which are only safe while every row carrying
