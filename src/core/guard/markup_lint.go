@@ -100,19 +100,33 @@ func (c *markupChecker) report(format string, args ...any) {
 	c.found = append(c.found, templateFinding{path: c.path, detail: fmt.Sprintf(format, args...)})
 }
 
+type markupBranch struct {
+	arms    []*parse.ListNode
+	isRange bool
+}
+
 // flattenMarkupBranch renders list's direct nodes into HTML text with value actions, template calls
 // and nested branches replaced by distinct placeholders, returning the text and each nested
-// branch's non-nil arms indexed by its placeholder number.
-func flattenMarkupBranch(list *parse.ListNode) (string, [][]*parse.ListNode) {
+// branch's non-nil arms indexed by its placeholder number. Padding around a branch marker mirrors
+// whether every non-empty arm of that branch begins or ends with HTML whitespace, so complete
+// optional attributes separate from a preceding tag name or boolean attribute while a branch that
+// splits an attribute name remains glued to its prefix or suffix.
+func flattenMarkupBranch(list *parse.ListNode) (string, []markupBranch) {
 	var b strings.Builder
-	var branches [][]*parse.ListNode
-	addBranch := func(listArm, elseArm *parse.ListNode) {
+	var branches []markupBranch
+	addBranch := func(listArm, elseArm *parse.ListNode, isRange bool) {
 		arms := []*parse.ListNode{listArm}
 		if elseArm != nil {
 			arms = append(arms, elseArm)
 		}
-		fmt.Fprintf(&b, " \x1f%d\x1f ", len(branches))
-		branches = append(branches, arms)
+		if _, ne, sp := branchNodeBoundarySpace(listArm, elseArm, true); ne && sp {
+			b.WriteByte(' ')
+		}
+		fmt.Fprintf(&b, "\x1f%d\x1f", len(branches))
+		if _, ne, sp := branchNodeBoundarySpace(listArm, elseArm, false); ne && sp {
+			b.WriteByte(' ')
+		}
+		branches = append(branches, markupBranch{arms: arms, isRange: isRange})
 	}
 	for _, n := range list.Nodes {
 		switch n := n.(type) {
@@ -125,20 +139,87 @@ func flattenMarkupBranch(list *parse.ListNode) (string, [][]*parse.ListNode) {
 		case *parse.TemplateNode:
 			b.WriteString(markupTemplatePlaceholder)
 		case *parse.IfNode:
-			addBranch(n.List, n.ElseList)
+			addBranch(n.List, n.ElseList, false)
 		case *parse.WithNode:
-			addBranch(n.List, n.ElseList)
+			addBranch(n.List, n.ElseList, false)
 		case *parse.RangeNode:
-			addBranch(n.List, n.ElseList)
+			addBranch(n.List, n.ElseList, true)
 		}
 	}
 	return b.String(), branches
+}
+
+func branchNodeBoundarySpace(listArm, elseArm *parse.ListNode, atStart bool) (canBeEmpty, canBeNonEmpty, allSpace bool) {
+	e1, ne1, sp1 := listBoundarySpace(listArm, atStart)
+	e2, ne2, sp2 := listBoundarySpace(elseArm, atStart)
+	return e1 || e2, ne1 || ne2, sp1 && sp2
+}
+
+func listBoundarySpace(list *parse.ListNode, atStart bool) (canBeEmpty, canBeNonEmpty, allSpace bool) {
+	if list == nil {
+		return true, false, true
+	}
+	canBeEmpty = true
+	allSpace = true
+	start, step, end := 0, 1, len(list.Nodes)
+	if !atStart {
+		start, step, end = len(list.Nodes)-1, -1, -1
+	}
+	for i := start; i != end && canBeEmpty; i += step {
+		switch n := list.Nodes[i].(type) {
+		case *parse.TextNode:
+			if len(n.Text) == 0 {
+				continue
+			}
+			c := n.Text[0]
+			if !atStart {
+				c = n.Text[len(n.Text)-1]
+			}
+			return false, true, allSpace && isHTMLSpace(c)
+		case *parse.ActionNode:
+			if n.Pipe != nil && len(n.Pipe.Decl) > 0 {
+				continue
+			}
+			return false, true, false
+		case *parse.TemplateNode:
+			return false, true, false
+		case *parse.IfNode:
+			e, ne, sp := branchNodeBoundarySpace(n.List, n.ElseList, atStart)
+			canBeNonEmpty = canBeNonEmpty || ne
+			allSpace = allSpace && sp
+			canBeEmpty = e
+		case *parse.WithNode:
+			e, ne, sp := branchNodeBoundarySpace(n.List, n.ElseList, atStart)
+			canBeNonEmpty = canBeNonEmpty || ne
+			allSpace = allSpace && sp
+			canBeEmpty = e
+		case *parse.RangeNode:
+			e, ne, sp := branchNodeBoundarySpace(n.List, n.ElseList, atStart)
+			canBeNonEmpty = canBeNonEmpty || ne
+			allSpace = allSpace && sp
+			canBeEmpty = e
+		}
+	}
+	return canBeEmpty, canBeNonEmpty, allSpace
+}
+
+func isSVGContext(inSVG bool, stack []string) bool {
+	for i := len(stack) - 1; i >= 0; i-- {
+		switch stack[i] {
+		case "foreignobject":
+			return false
+		case "svg":
+			return true
+		}
+	}
+	return inSVG
 }
 
 func (c *markupChecker) checkBranch(list *parse.ListNode, inSVG bool) {
 	src, branches := flattenMarkupBranch(list)
 	z := html.NewTokenizer(strings.NewReader(src))
 	var stack []string
+	pendingRawText := ""
 
 	for {
 		tt := z.Next()
@@ -148,21 +229,38 @@ func (c *markupChecker) checkBranch(list *parse.ListNode, inSVG bool) {
 			}
 			break
 		}
-		curSVG := inSVG || slices.Contains(stack, "svg")
+		curSVG := isSVGContext(inSVG, stack)
 		switch tt {
 		case html.TextToken:
+			rawText := pendingRawText
+			pendingRawText = ""
 			for _, idx := range branchMarkersIn(string(z.Raw()), len(branches)) {
-				for _, arm := range branches[idx] {
-					c.checkBranch(arm, curSVG)
+				for _, arm := range branches[idx].arms {
+					if rawText != "" {
+						c.checkRawTextBranch(arm, rawText)
+					} else {
+						c.checkBranch(arm, curSVG)
+					}
 				}
 			}
 		case html.StartTagToken, html.SelfClosingTagToken:
+			pendingRawText = ""
 			raw := string(z.Raw())
 			nameBytes, _ := z.TagName()
 			name := string(nameBytes)
+			if strings.ContainsRune(name, '\x1f') {
+				c.report("<%s>: unsupported branch in tag name; write complete elements in if/else arms instead", name)
+				continue
+			}
 			c.checkTagAttrs(name, attrSlice(raw, name, tt == html.SelfClosingTagToken), nil, branches, true)
 
+			if name == "foreignobject" {
+				c.report("<foreignObject>: unsupported SVG foreignObject element")
+			}
 			if tt == html.SelfClosingTagToken {
+				if isHTMLRawTextTag(name) {
+					z.NextIsNotRawText()
+				}
 				if !curSVG && name != "svg" && !htmlVoidElements[name] {
 					c.report("<%s/>: trailing /> closes an element only inside SVG", name)
 				}
@@ -171,8 +269,14 @@ func (c *markupChecker) checkBranch(list *parse.ListNode, inSVG bool) {
 			if !curSVG && htmlVoidElements[name] {
 				continue
 			}
+			if name == "noscript" && !slices.Contains(stack, "head") {
+				z.NextIsNotRawText()
+			} else if isHTMLRawTextTag(name) {
+				pendingRawText = name
+			}
 			stack = append(stack, name)
 		case html.EndTagToken:
+			pendingRawText = ""
 			nameBytes, _ := z.TagName()
 			name := string(nameBytes)
 			if !curSVG && htmlVoidElements[name] {
@@ -201,7 +305,35 @@ func (c *markupChecker) checkBranch(list *parse.ListNode, inSVG bool) {
 	}
 }
 
-type rawAttr struct{ key, val string }
+// checkRawTextBranch checks a template branch standing inside a raw-text or RCDATA element (such as
+// <textarea> or <script>): content confined to that text context is ignored as text, while a branch
+// that can close the element and leave its text context is reported as unsupported.
+func (c *markupChecker) checkRawTextBranch(list *parse.ListNode, rawTextTag string) {
+	src, branches := flattenMarkupBranch(list)
+	z := html.NewTokenizer(strings.NewReader("<" + rawTextTag + ">" + src + ">"))
+	z.Next() // consume synthetic opening tag to put the tokenizer into raw/RCDATA mode
+	for {
+		tt := z.Next()
+		if tt == html.ErrorToken {
+			return
+		}
+		if tt != html.TextToken {
+			c.report("<%s>: unsupported branch that changes <%s> text context", rawTextTag, rawTextTag)
+			return
+		}
+		for _, idx := range branchMarkersIn(string(z.Raw()), len(branches)) {
+			for _, arm := range branches[idx].arms {
+				c.checkRawTextBranch(arm, rawTextTag)
+			}
+		}
+	}
+}
+
+type rawAttr struct {
+	key    string
+	val    string
+	hasVal bool
+}
 
 // attrSlice returns the attribute portion of a raw start or self-closing tag token.
 // x/net/html's Tokenizer.TagAttr deduplicates attribute names during readTag, so duplicate-attribute
@@ -215,6 +347,28 @@ func attrSlice(raw, tagName string, selfClosing bool) string {
 		return ""
 	}
 	return s[1+len(tagName):]
+}
+
+// asciiLower folds only ASCII A-Z letters, matching HTML attribute-name case folding so distinct
+// non-ASCII attribute names (such as data-Ü and data-ü) are not merged.
+func asciiLower(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			if b.Len() == 0 {
+				b.Grow(len(s))
+				b.WriteString(s[:i])
+			}
+			b.WriteByte(c + ('a' - 'A'))
+		} else if b.Len() > 0 {
+			b.WriteByte(c)
+		}
+	}
+	if b.Len() == 0 {
+		return s
+	}
+	return b.String()
 }
 
 // scanTagAttrs parses the attributes in a tag's attribute list without dropping duplicates.
@@ -231,12 +385,14 @@ func scanTagAttrs(s string) []rawAttr {
 		if i == start {
 			break
 		}
-		key := strings.ToLower(s[start:i])
+		key := asciiLower(s[start:i])
 		for i < len(s) && isHTMLSpace(s[i]) {
 			i++
 		}
 		val := ""
+		hasVal := false
 		if i < len(s) && s[i] == '=' {
+			hasVal = true
 			for i++; i < len(s) && isHTMLSpace(s[i]); i++ {
 			}
 			if i < len(s) && (s[i] == '"' || s[i] == '\'') {
@@ -256,7 +412,7 @@ func scanTagAttrs(s string) []rawAttr {
 				val = s[vStart:i]
 			}
 		}
-		attrs = append(attrs, rawAttr{key: key, val: val})
+		attrs = append(attrs, rawAttr{key: key, val: val, hasVal: hasVal})
 	}
 	return attrs
 }
@@ -265,12 +421,24 @@ func isHTMLSpace(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'
 }
 
+// singleBranchMarker reports whether s is a single branch marker "\x1f<idx>\x1f" with 0 <= idx < limit.
+func singleBranchMarker(s string, limit int) (int, bool) {
+	if len(s) < 3 || s[0] != '\x1f' || s[len(s)-1] != '\x1f' {
+		return 0, false
+	}
+	idx, err := strconv.Atoi(s[1 : len(s)-1])
+	if err != nil || idx < 0 || idx >= limit {
+		return 0, false
+	}
+	return idx, true
+}
+
 // checkTagAttrs checks the attributes of a start tag or of one branch arm standing inside it and
 // returns the attribute names it or its nested branches can write. Each arm of a branch starts
 // from the same seen set (so mutually exclusive arms stay separate), and the union of what a
 // branch's arms can write joins seen before the next independent branch is checked. On the root
 // <html> tag itself lang and dir must each be a single value action.
-func (c *markupChecker) checkTagAttrs(tagName, attrText string, baseAttrs map[string]bool, branches [][]*parse.ListNode, isRoot bool) map[string]bool {
+func (c *markupChecker) checkTagAttrs(tagName, attrText string, baseAttrs map[string]bool, branches []markupBranch, isRoot bool) map[string]bool {
 	seen := maps.Clone(baseAttrs)
 	if seen == nil {
 		seen = map[string]bool{}
@@ -280,8 +448,18 @@ func (c *markupChecker) checkTagAttrs(tagName, attrText string, baseAttrs map[st
 	var hasLang, langOK, hasDir, dirOK bool
 
 	for _, attr := range scanTagAttrs(attrText) {
-		if ids := branchMarkersIn(attr.key, len(branches)); len(ids) > 0 {
-			tagBranches = append(tagBranches, ids...)
+		if strings.ContainsRune(attr.key, '\x1f') {
+			if !attr.hasVal {
+				if idx, ok := singleBranchMarker(attr.key, len(branches)); ok {
+					if branches[idx].isRange {
+						c.report("<%s>: unsupported range branch in start-tag attribute list; write complete attributes in if/else arms instead", tagName)
+					} else {
+						tagBranches = append(tagBranches, idx)
+					}
+					continue
+				}
+			}
+			c.report("<%s>: unsupported branch splitting an attribute name; write complete attributes in if/else arms instead", tagName)
 			continue
 		}
 		if attr.key == markupValPlaceholder || attr.key == markupTemplatePlaceholder {
@@ -316,7 +494,7 @@ func (c *markupChecker) checkTagAttrs(tagName, attrText string, baseAttrs map[st
 	}
 	for _, idx := range tagBranches {
 		branchWritten := map[string]bool{}
-		for _, arm := range branches[idx] {
+		for _, arm := range branches[idx].arms {
 			armSrc, nested := flattenMarkupBranch(arm)
 			maps.Copy(branchWritten, c.checkTagAttrs(tagName, armSrc, seen, nested, false))
 		}
@@ -327,20 +505,5 @@ func (c *markupChecker) checkTagAttrs(tagName, attrText string, baseAttrs map[st
 }
 
 func branchMarkersIn(s string, limit int) []int {
-	var ids []int
-	for {
-		i := strings.IndexByte(s, '\x1f')
-		if i < 0 {
-			return ids
-		}
-		s = s[i+1:]
-		j := strings.IndexByte(s, '\x1f')
-		if j < 0 {
-			return ids
-		}
-		if idx, err := strconv.Atoi(s[:j]); err == nil && idx >= 0 && idx < limit {
-			ids = append(ids, idx)
-		}
-		s = s[j+1:]
-	}
+	return delimitedMarkersIn(s, '\x1f', limit)
 }

@@ -5,11 +5,13 @@ package guard
 // all, an outside entry naming nothing, and the walks that reach nothing.
 
 import (
+	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/net/html"
 )
 
 const (
@@ -28,22 +30,28 @@ func contractOf(pages []string, classes []string, variables []string, outside []
 
 // auth-lead is drawn by no page in the contract: only by a partial no contract page or layout
 // reaches, and by a class an action completes, auth-lead{{ .suffix }}, which draws some other
-// class. textarea-example-hook appears only inside a conditional within a <textarea>, which renders
-// literal text rather than an element. page-title is drawn only by an admin page, outside the
-// contract, and email-hook only by an email layout outside the contract.
+// class. textarea-example-hook and textarea-partial-hook appear only inside a conditional within a
+// <textarea>, which renders literal text rather than elements. unused-def-hook and
+// unused-local-hook live only behind an uncalled page-local definition. split_entity.html splits an
+// HTML character reference across a branch, and many_branches.html exceeds the bounded class-prefix
+// cap. page-title is drawn only by an admin page, outside the contract, and email-hook only by an
+// email layout outside the contract.
 func TestStylingContract_TheGuardReportsEveryBrokenPromise(t *testing.T) {
 	fsys := fstest.MapFS{
 		"template/layouts/card.html":  {Data: []byte(contractCard)},
 		"template/layouts/plain.html": {Data: []byte(`<!DOCTYPE html><html lang="en"><head><title>{{template "title" .}}</title></head><body>{{template "body" .}}</body></html>`)},
 		"template/layouts/email_layout.html": {Data: []byte(`<!DOCTYPE html><html lang="en"><head><title>Email</title></head>` +
 			`<body class="email-hook">{{template "body" .}}</body></html>`)},
-		"template/partials/notice.html":     {Data: []byte(contractNotice)},
-		"template/partials/admin_only.html": {Data: []byte(`{{define "admin_only"}}<span class="admin-partial-hook">Admin</span>{{end}}`)},
+		"template/partials/notice.html":           {Data: []byte(contractNotice)},
+		"template/partials/admin_only.html":       {Data: []byte(`{{define "admin_only"}}<span class="admin-partial-hook">Admin</span>{{end}}`)},
+		"template/partials/unused_chain.html":     {Data: []byte(`{{define "unused_outer"}}{{template "unused_inner" .}}{{end}}{{define "unused_inner"}}<span class="unused-def-hook">Unused</span>{{end}}`)},
+		"template/partials/textarea_partial.html": {Data: []byte(`{{define "textarea_partial"}}<b class="textarea-partial-hook">Text</b>{{end}}`)},
 		"template/sign_in.html": {Data: []byte(`{{define "title"}}Sign in{{end}}` + "\n" +
-			`{{define "data-page"}}sgin-in{{end}}{{define "body"}}<h1 class="auth-title">Sign in</h1>{{end}}`)},
+			`{{define "data-page"}}sgin-in{{end}}{{define "body"}}<h1 class="auth-title">Sign in</h1>{{end}}` +
+			`{{define "unused_page_def"}}{{template "unused_outer" .}}<div class="unused-local-hook"></div>{{end}}`)},
 		"template/consent.html": {Data: []byte(`{{define "title"}}Consent{{end}}` +
 			`{{define "body"}}<h1 class="auth-lead{{ .suffix }}">Consent</h1>` +
-			`<textarea>{{ if .Example }}<i class="textarea-example-hook">example</i>{{ end }}</textarea>{{end}}`)},
+			`<textarea>{{ if .Example }}<i class="textarea-example-hook">example</i>{{ template "textarea_partial" . }}{{ end }}</textarea>{{end}}`)},
 		"template/error.html": {Data: []byte(`{{define "title"}}Error{{end}}` +
 			`{{define "data-page"}}error-{{ .code }}{{end}}{{define "body"}}<h1>Error</h1>{{end}}`)},
 		"template/admin_clients.html": {Data: []byte(`{{define "title"}}Clients{{end}}` +
@@ -55,10 +63,14 @@ func TestStylingContract_TheGuardReportsEveryBrokenPromise(t *testing.T) {
 		"template/standalone.html": {Data: []byte(`{{define "data-page"}}standalone{{end}}<!DOCTYPE html><html lang="en">` +
 			`<head><title>Standalone</title></head><body><h1>Standalone</h1></body></html>`)},
 		"template/broken.html": {Data: []byte(`{{define "data-page"}}broken{{end}}{{if .x}}<h1>Unclosed</h1>`)},
+		"template/split_entity.html": {Data: []byte(`{{define "title"}}Split{{end}}{{define "data-page"}}split-entity{{end}}` +
+			`{{define "body"}}<div class="entity&#{{ if .Panel }}45{{ else }}95{{ end }};hook"></div>{{end}}`)},
+		"template/many_branches.html": {Data: []byte(`{{define "title"}}Many{{end}}{{define "data-page"}}many-branches{{end}}` +
+			`{{define "body"}}<div class="` + strings.Repeat(`{{ if .X }}a{{ else }}b{{ end }}`, 24) + `"></div>{{end}}`)},
 	}
 	contract := contractOf(
-		[]string{"sign-in", "consent", "error", "legal-document", "standalone", "forgot-password"},
-		[]string{"auth-page", "auth-title", "brand-footer-panel", "notice", "auth-lead", "textarea-example-hook", "page-title", "admin-partial-hook", "email-hook"},
+		[]string{"sign-in", "consent", "error", "legal-document", "standalone", "forgot-password", "split-entity", "many-branches"},
+		[]string{"auth-page", "auth-title", "brand-footer-panel", "notice", "auth-lead", "textarea-example-hook", "textarea-partial-hook", "unused-def-hook", "unused-local-hook", "page-title", "admin-partial-hook", "email-hook"},
 		[]string{"--color-canvas", "--radius-control", "--color-ink", "--font-sans"},
 		[]string{"admin_*.html", "layouts/email_layout.html", "settings_unavailable.html"},
 	)
@@ -83,7 +95,12 @@ func TestStylingContract_TheGuardReportsEveryBrokenPromise(t *testing.T) {
 		`data-page "error": listed, and no page names it`,
 		`hook class "auth-lead": promised, and no page in the contract draws it`,
 		`hook class "textarea-example-hook": promised, and no page in the contract draws it`,
+		`hook class "textarea-partial-hook": promised, and no page in the contract draws it`,
+		`hook class "unused-def-hook": promised, and no page in the contract draws it`,
+		`hook class "unused-local-hook": promised, and no page in the contract draws it`,
 		`hook class "page-title": promised, and no page in the contract draws it`,
+		`template/split_entity.html: unsupported`,
+		`template/many_branches.html: unsupported`,
 		`hook class "admin-partial-hook": promised, and no page in the contract draws it`,
 		`hook class "email-hook": promised, and no page in the contract draws it`,
 		`--color-ink: promised, and main.css declares no such variable`,
@@ -113,7 +130,10 @@ func TestStylingContract_TheGuardPassesATreeKeepingEveryPromise(t *testing.T) {
 			`{{define "body"}}{{ range .items }}<p class="range-hook">{{ . }}</p>{{ else }}<p class="range-else-hook">None</p>{{ end }}` +
 			`<div{{ if .Panel }} class="alt-class-panel"{{ else }} class="alt-class-base"{{ end }}></div>` +
 			`<div class="suffix-base{{ if .Panel }}-panel{{ end }}"></div>` +
-			`<div class="entity&#45;hook"></div><h1>Consent</h1>{{end}}`)},
+			`<div class="entity&#45;hook"></div>` +
+			`<div class="arm-entity{{ if .Panel }}&#45;{{ else }}&#95;{{ end }}hook"></div>` +
+			`{{ template "local_helper" . }}<h1>Consent</h1>{{end}}` +
+			`{{define "local_helper"}}<span class="local-helper-hook">Helper</span>{{end}}`)},
 		"template/admin_clients.html": {Data: []byte(`{{define "title"}}Clients{{end}}` +
 			`{{define "body"}}<h1 class="page-title">Clients</h1>{{end}}`)},
 		"template/settings_unavailable.html": {Data: []byte(`<!DOCTYPE html><html lang="en"><head><title>Unavailable</title></head>` +
@@ -124,7 +144,7 @@ func TestStylingContract_TheGuardPassesATreeKeepingEveryPromise(t *testing.T) {
 	}
 	contract := contractOf(
 		[]string{"sign-in", "consent", "form-post"},
-		[]string{"auth-page", "auth-title", "alt-branch", "range-hook", "range-else-hook", "alt-class-panel", "alt-class-base", "suffix-base", "suffix-base-panel", "entity-hook", "brand-footer-panel", "notice", "deep-hook", "auth-lead"},
+		[]string{"auth-page", "auth-title", "alt-branch", "range-hook", "range-else-hook", "alt-class-panel", "alt-class-base", "suffix-base", "suffix-base-panel", "entity-hook", "arm-entity-hook", "arm-entity_hook", "local-helper-hook", "brand-footer-panel", "notice", "deep-hook", "auth-lead"},
 		[]string{"--color-canvas", "--radius-control"},
 		[]string{"admin_*.html", "settings_unavailable.html", "layouts/email_layout.html", "emails/"},
 	)
@@ -184,4 +204,21 @@ func TestStylingContract_AVariableIsDeclaredWhereAStylesheetSetsIt(t *testing.T)
 		`.x{color:var(--read);content:"--in-string: 4"} @media (min-width:1px){:root{--c:5}}`)
 
 	assert.Equal(t, map[string]bool{"--a": true, "--b": true, "--a-longer": true, "--c": true}, declared)
+}
+
+// AssertStylingContract relies on x/net/html tokenizing tag-like text inside <textarea> as a
+// TextToken rather than a StartTagToken, so markup examples in a textarea do not credit hook
+// classes. This pins that dependency behavior directly.
+func TestStylingContract_TokenizerTreatsTextareaContentAsText(t *testing.T) {
+	t.Parallel()
+
+	zIn := html.NewTokenizer(strings.NewReader(`<textarea><i class="notice">x</i></textarea>`))
+	require.Equal(t, html.StartTagToken, zIn.Next())
+	require.Equal(t, html.TextToken, zIn.Next())
+	assert.Equal(t, `<i class="notice">x</i>`, string(zIn.Raw()))
+
+	zOut := html.NewTokenizer(strings.NewReader(`<i class="notice">x</i>`))
+	require.Equal(t, html.StartTagToken, zOut.Next())
+	name, _ := zOut.TagName()
+	assert.Equal(t, "i", string(name))
 }

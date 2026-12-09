@@ -6,11 +6,13 @@ package guard
 // empty-walk and missing-root cases.
 
 import (
+	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/net/html"
 )
 
 func TestWellFormedTemplates_TheGuardReportsEveryBrokenRule(t *testing.T) {
@@ -55,6 +57,46 @@ func TestWellFormedTemplates_TheGuardReportsEveryBrokenRule(t *testing.T) {
 			name:     "attribute written twice",
 			template: `<input name="a" name="b">`,
 			want:     `name`,
+		},
+		{
+			name:     "attribute written twice differing only in ASCII case",
+			template: `<input DATA-ID="a" data-id="b">`,
+			want:     `data-id`,
+		},
+		{
+			name:     "branch splitting an attribute name",
+			template: `<input data-{{ if .On }}foo{{ else }}bar{{ end }}="a" data-foo="b">`,
+			want:     `unsupported`,
+		},
+		{
+			name:     "branch supplying an attribute name before equals",
+			template: `<input {{ if .On }}foo{{ else }}bar{{ end }}="a">`,
+			want:     `unsupported`,
+		},
+		{
+			name:     "range branch in start-tag attribute list",
+			template: `<input {{ range .Rows }} disabled {{ end }}>`,
+			want:     `unsupported`,
+		},
+		{
+			name:     "svg foreignObject element is unsupported",
+			template: `<svg><foreignObject>{{ if .On }}<br>{{ end }}</foreignObject></svg>`,
+			want:     `unsupported`,
+		},
+		{
+			name:     "branch closing textarea text context is unsupported",
+			template: `<textarea>{{ if .On }}</textarea><div>{{ end }}</textarea>`,
+			want:     `unsupported`,
+		},
+		{
+			name:     "unclosed element inside body-level noscript fallback",
+			template: `<!DOCTYPE html><html lang="{{ .Lang }}" dir="{{ .Dir }}"><body><main><noscript><div><p>Enable JavaScript</p></noscript></main></body></html>`,
+			want:     `<div>`,
+		},
+		{
+			name:     "unclosed element in ordinary html branch",
+			template: `<div>{{ if .On }}<b>{{ end }}</div>`,
+			want:     `<b>`,
 		},
 		{
 			name:     "attribute written by tag and again by branch inside it",
@@ -145,6 +187,12 @@ func TestWellFormedTemplates_TheGuardPassesACleanTree(t *testing.T) {
 			`<input type="text" value="{{ .val }}"{{ if .x }} name="a"{{ else }} name="b"{{ end }}>` +
 			`<input type="checkbox"{{ if .checked }} checked{{ end }}{{ if .disabled }} disabled{{ end }}>` +
 			`<input type="checkbox" {{ .extraAttr }} {{ .moreAttr }}>` +
+			`<input autofocus{{ if .error }} aria-invalid="true"{{ end }}>` +
+			`<input data-Ü="a" data-ü="b">` +
+			`<input{{ if .On }} data-foo="a"{{ else }} data-bar="a"{{ end }}>` +
+			`<textarea>{{ if .On }}<b>{{ end }}</textarea>` +
+			`<script type="application/json">{{ if .On }}"<div>"{{ end }}</script>` +
+			`<noscript><p class="notice notice-caution">Enable JavaScript</p></noscript>` +
 			`<br><hr><img src="/logo.png" alt="">` +
 			`</fieldset>` +
 			`<svg viewBox="0 0 20 20"><path d="M0 0"/>{{ if .x }}<path d="M1 1"/>{{ end }}</svg>` +
@@ -193,4 +241,49 @@ func TestWellFormedTemplates_AWalkThatReachesNothingOrMissesItsRootIsFatal(t *te
 			assert.Contains(t, report.Fatal, tc.want)
 		})
 	}
+}
+
+// AssertWellFormedTemplates reads Tokenizer.Raw for duplicate attributes because x/net/html's
+// TagAttr deduplicates case-equivalent names, and calls NextIsNotRawText for body-level noscript.
+// This pins both tokenizer behaviors against the pinned dependency itself.
+func TestWellFormedTemplates_TokenizerContract(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Raw retains duplicate attributes while TagAttr deduplicates", func(t *testing.T) {
+		t.Parallel()
+
+		z := html.NewTokenizer(strings.NewReader(`<input DATA-ID="a" data-id="b">`))
+		require.Equal(t, html.StartTagToken, z.Next())
+
+		raw := string(z.Raw())
+		assert.Contains(t, raw, `DATA-ID="a"`)
+		assert.Contains(t, raw, `data-id="b"`)
+
+		var keys []string
+		for {
+			k, _, more := z.TagAttr()
+			if len(k) > 0 {
+				keys = append(keys, string(k))
+			}
+			if !more {
+				break
+			}
+		}
+		assert.Equal(t, []string{"data-id"}, keys)
+	})
+
+	t.Run("NextIsNotRawText switches noscript content from text to HTML", func(t *testing.T) {
+		t.Parallel()
+
+		zRaw := html.NewTokenizer(strings.NewReader(`<noscript><p>fallback</p></noscript>`))
+		require.Equal(t, html.StartTagToken, zRaw.Next())
+		assert.Equal(t, html.TextToken, zRaw.Next())
+
+		zHTML := html.NewTokenizer(strings.NewReader(`<noscript><p>fallback</p></noscript>`))
+		require.Equal(t, html.StartTagToken, zHTML.Next())
+		zHTML.NextIsNotRawText()
+		require.Equal(t, html.StartTagToken, zHTML.Next())
+		name, _ := zHTML.TagName()
+		assert.Equal(t, "p", string(name))
+	})
 }

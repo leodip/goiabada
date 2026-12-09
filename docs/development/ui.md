@@ -9,8 +9,10 @@ Both servers draw their pages with `ui.css`, Goiabada's design tokens and compon
 utilities for layout (#617). The file is one copy in each application's `web/tailwindcss/`, which
 `TestUICSS_IsTheAuthServersCopy` holds byte-identical; edit one, copy it over the other, and
 regenerate both `main.css`. Every class a page names should have a rule in the served `main.css`:
-the lint tier's Tailwind regeneration check does not catch a misspelt or leftover class (which
-regenerates cleanly and draws nothing), so only review or a browser test catches one.
+the lint tier's Tailwind regeneration check alone does not verify class names (a misspelt or
+leftover class regenerates cleanly and draws nothing), so outside the styling contract—where
+`AssertStylingContract` separately checks that a qualifying template still draws each promised
+hook—only review or a browser test catches one.
 
 A change to the sign-in page, the account Phone page, the users list or the console's menus retakes
 the docs home page's and README's screenshots in the same change: run `e2e/screenshots.sh` from the
