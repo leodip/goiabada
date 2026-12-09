@@ -314,9 +314,9 @@ import "errors"
 func toolsOnly() error { return errors.New("x") }
 `)
 
-	// benign_sentinel_lint_test.go's shape: a test file whose raw string spells the import path.
-	// Parsing is what tells a literal from a live import; a text search reports this one.
-	write("core/passed/benign_sentinel_lint_test.go", "package passed\n\nconst fixture = `import \"github.com/pkg/errors\"`\n\nfunc spellsIt() string { return fixture }\n")
+	// A test file whose raw string spells the import path. Parsing is what tells a literal from a
+	// live import; a text search reports this one.
+	write("core/passed/raw_string_lint_test.go", "package passed\n\nconst fixture = `import \"github.com/pkg/errors\"`\n\nfunc spellsIt() string { return fixture }\n")
 
 	// The dot-import rule names three packages rather than the form: a dot import of anything
 	// else hides no constructor this file refuses, and refusing it would be a style rule wearing
@@ -410,8 +410,6 @@ func broken( {
 //
 // core/guard is a live instance of the row the parser exists for: errors_lint.go names the
 // pkg/errors import path in a comment and in a string literal, and neither is an import.
-// authserver/internal/data/benign_sentinel_lint_test.go spells it inside a raw string, and
-// being a test file it is out of scope twice over.
 func TestNoLegacyErrors_TheTreeItself(t *testing.T) {
 	AssertNoLegacyErrors(t)
 }

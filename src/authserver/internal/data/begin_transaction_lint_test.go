@@ -298,3 +298,13 @@ func TestNoBareBeginTransaction_TheGuardIsFatalOnAnEmptyWalk(t *testing.T) {
 	require.True(t, report.Stopped, "an empty walk must be fatal rather than a pass")
 	assert.Contains(t, report.Fatal, "walked no Go files under")
 }
+
+// writeLintFixture writes one file into a fixture tree, creating its directories. The three lint
+// guards in this package share it, and each of their reporting halves is driven through
+// guard.Run against trees it builds.
+func writeLintFixture(t *testing.T, root, rel, src string) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(rel))
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
+}
