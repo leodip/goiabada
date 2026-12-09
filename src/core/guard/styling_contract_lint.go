@@ -322,13 +322,24 @@ func flattenStylingBranch(list *parse.ListNode, calls *[]string) (string, [][]*p
 	return b.String(), branches
 }
 
+// isHTMLRawTextTag reports whether golang.org/x/net/html's tokenizer reads the element's content as
+// raw text, RCDATA or plaintext, where tag-like text inside it is literal text rather than elements.
+func isHTMLRawTextTag(name string) bool {
+	switch name {
+	case "iframe", "noembed", "noframes", "noscript", "plaintext", "script", "style", "textarea", "title", "xmp":
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *templateScan) scanBranch(list *parse.ListNode) {
 	if list == nil {
 		return
 	}
 	src, branches := flattenStylingBranch(list, &s.calls)
 	z := html.NewTokenizer(strings.NewReader(src))
-	inRawText := false
+	rawTextTag := ""
 	for {
 		tt := z.Next()
 		if tt == html.ErrorToken {
@@ -338,7 +349,7 @@ func (s *templateScan) scanBranch(list *parse.ListNode) {
 		case html.TextToken:
 			for _, idx := range branchMarkersIn(string(z.Raw()), len(branches)) {
 				for _, arm := range branches[idx] {
-					if inRawText {
+					if rawTextTag != "" {
 						s.collectBranchCalls(arm)
 					} else {
 						s.scanBranch(arm)
@@ -347,19 +358,29 @@ func (s *templateScan) scanBranch(list *parse.ListNode) {
 			}
 		case html.StartTagToken, html.SelfClosingTagToken:
 			raw := string(z.Raw())
+			if rawTextTag != "" {
+				for _, idx := range branchMarkersIn(raw, len(branches)) {
+					for _, arm := range branches[idx] {
+						s.collectBranchCalls(arm)
+					}
+				}
+				continue
+			}
 			name := rawTagName(raw)
 			isBody := name == "body"
 			if isBody {
 				s.hasBody = true
 			}
 			s.scanTagAttrs(attrSlice(raw, name, tt == html.SelfClosingTagToken), branches, isBody)
-			if tt == html.StartTagToken && (name == "script" || name == "style") {
-				inRawText = true
+			if isHTMLRawTextTag(name) {
+				rawTextTag = name
 			}
 		case html.EndTagToken:
-			nameBytes, _ := z.TagName()
-			if name := string(nameBytes); name == "script" || name == "style" {
-				inRawText = false
+			if rawTextTag != "" && rawTextTag != "plaintext" {
+				nameBytes, _ := z.TagName()
+				if string(nameBytes) == rawTextTag {
+					rawTextTag = ""
+				}
 			}
 		}
 	}
@@ -441,6 +462,7 @@ func (s *templateScan) expandClassValue(val string, branches [][]*parse.ListNode
 }
 
 func (s *templateScan) feedClassText(chunk string, pending map[string]bool) map[string]bool {
+	chunk = html.UnescapeString(chunk)
 	for i := 0; i < len(chunk); {
 		if isHTMLSpace(chunk[i]) {
 			for p := range pending {

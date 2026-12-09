@@ -28,8 +28,9 @@ func contractOf(pages []string, classes []string, variables []string, outside []
 
 // auth-lead is drawn by no page in the contract: only by a partial no contract page or layout
 // reaches, and by a class an action completes, auth-lead{{ .suffix }}, which draws some other
-// class. page-title is drawn only by an admin page, outside the contract, and email-hook only by an
-// email layout outside the contract.
+// class. textarea-example-hook appears only inside a conditional within a <textarea>, which renders
+// literal text rather than an element. page-title is drawn only by an admin page, outside the
+// contract, and email-hook only by an email layout outside the contract.
 func TestStylingContract_TheGuardReportsEveryBrokenPromise(t *testing.T) {
 	fsys := fstest.MapFS{
 		"template/layouts/card.html":  {Data: []byte(contractCard)},
@@ -41,7 +42,8 @@ func TestStylingContract_TheGuardReportsEveryBrokenPromise(t *testing.T) {
 		"template/sign_in.html": {Data: []byte(`{{define "title"}}Sign in{{end}}` + "\n" +
 			`{{define "data-page"}}sgin-in{{end}}{{define "body"}}<h1 class="auth-title">Sign in</h1>{{end}}`)},
 		"template/consent.html": {Data: []byte(`{{define "title"}}Consent{{end}}` +
-			`{{define "body"}}<h1 class="auth-lead{{ .suffix }}">Consent</h1>{{end}}`)},
+			`{{define "body"}}<h1 class="auth-lead{{ .suffix }}">Consent</h1>` +
+			`<textarea>{{ if .Example }}<i class="textarea-example-hook">example</i>{{ end }}</textarea>{{end}}`)},
 		"template/error.html": {Data: []byte(`{{define "title"}}Error{{end}}` +
 			`{{define "data-page"}}error-{{ .code }}{{end}}{{define "body"}}<h1>Error</h1>{{end}}`)},
 		"template/admin_clients.html": {Data: []byte(`{{define "title"}}Clients{{end}}` +
@@ -56,7 +58,7 @@ func TestStylingContract_TheGuardReportsEveryBrokenPromise(t *testing.T) {
 	}
 	contract := contractOf(
 		[]string{"sign-in", "consent", "error", "legal-document", "standalone", "forgot-password"},
-		[]string{"auth-page", "auth-title", "brand-footer-panel", "notice", "auth-lead", "page-title", "admin-partial-hook", "email-hook"},
+		[]string{"auth-page", "auth-title", "brand-footer-panel", "notice", "auth-lead", "textarea-example-hook", "page-title", "admin-partial-hook", "email-hook"},
 		[]string{"--color-canvas", "--radius-control", "--color-ink", "--font-sans"},
 		[]string{"admin_*.html", "layouts/email_layout.html", "settings_unavailable.html"},
 	)
@@ -80,6 +82,7 @@ func TestStylingContract_TheGuardReportsEveryBrokenPromise(t *testing.T) {
 		`data-page "forgot-password": listed, and no page names it`,
 		`data-page "error": listed, and no page names it`,
 		`hook class "auth-lead": promised, and no page in the contract draws it`,
+		`hook class "textarea-example-hook": promised, and no page in the contract draws it`,
 		`hook class "page-title": promised, and no page in the contract draws it`,
 		`hook class "admin-partial-hook": promised, and no page in the contract draws it`,
 		`hook class "email-hook": promised, and no page in the contract draws it`,
@@ -109,7 +112,8 @@ func TestStylingContract_TheGuardPassesATreeKeepingEveryPromise(t *testing.T) {
 		"template/consent.html": {Data: []byte(`{{define "title"}}Consent{{end}}{{define "data-page"}}consent{{end}}` +
 			`{{define "body"}}{{ range .items }}<p class="range-hook">{{ . }}</p>{{ else }}<p class="range-else-hook">None</p>{{ end }}` +
 			`<div{{ if .Panel }} class="alt-class-panel"{{ else }} class="alt-class-base"{{ end }}></div>` +
-			`<div class="suffix-base{{ if .Panel }}-panel{{ end }}"></div><h1>Consent</h1>{{end}}`)},
+			`<div class="suffix-base{{ if .Panel }}-panel{{ end }}"></div>` +
+			`<div class="entity&#45;hook"></div><h1>Consent</h1>{{end}}`)},
 		"template/admin_clients.html": {Data: []byte(`{{define "title"}}Clients{{end}}` +
 			`{{define "body"}}<h1 class="page-title">Clients</h1>{{end}}`)},
 		"template/settings_unavailable.html": {Data: []byte(`<!DOCTYPE html><html lang="en"><head><title>Unavailable</title></head>` +
@@ -120,7 +124,7 @@ func TestStylingContract_TheGuardPassesATreeKeepingEveryPromise(t *testing.T) {
 	}
 	contract := contractOf(
 		[]string{"sign-in", "consent", "form-post"},
-		[]string{"auth-page", "auth-title", "alt-branch", "range-hook", "range-else-hook", "alt-class-panel", "alt-class-base", "suffix-base", "suffix-base-panel", "brand-footer-panel", "notice", "deep-hook", "auth-lead"},
+		[]string{"auth-page", "auth-title", "alt-branch", "range-hook", "range-else-hook", "alt-class-panel", "alt-class-base", "suffix-base", "suffix-base-panel", "entity-hook", "brand-footer-panel", "notice", "deep-hook", "auth-lead"},
 		[]string{"--color-canvas", "--radius-control"},
 		[]string{"admin_*.html", "settings_unavailable.html", "layouts/email_layout.html", "emails/"},
 	)
