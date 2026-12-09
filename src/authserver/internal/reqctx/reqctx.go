@@ -5,9 +5,10 @@
 // was presented with (#42), the client a page is drawn for (#812), and the operator's brand
 // safe-mode switch (#816). Each is written by middleware and read back through a typed accessor,
 // over an unexported key, so nothing outside this package can write one or read it under the
-// wrong type (#433); forbidigo in .golangci.yml refuses raw context.WithValue and
-// context.Context.Value calls everywhere else in the module's production code (including
-// subdirectories of this package).
+// wrong type (#433); forbidigo in .golangci.yml refuses raw context.WithValue calls and Value
+// calls on direct context.Context receivers (and type aliases) everywhere else in the module's
+// production code (including subdirectories of this package), though it does not see Value
+// promoted through a struct or named interface embedding context.Context.
 package reqctx
 
 import (

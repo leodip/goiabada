@@ -8,11 +8,12 @@
 // internal/reqctx (#433).
 //
 // The keys are unexported, so nothing outside this package can write any of the three values or
-// read one under the wrong type, and forbidigo in .golangci.yml refuses raw context.WithValue and
-// context.Context.Value calls everywhere else in the module's production code (including
-// subdirectories of this package). The settings key once shared its
-// spelling with the auth server's, which was never one key: a context key does not leave the process
-// that set it, and the two processes store different types under theirs (#351).
+// read one under the wrong type, and forbidigo in .golangci.yml refuses raw context.WithValue
+// calls and Value calls on direct context.Context receivers (and type aliases) everywhere else in
+// the module's production code (including subdirectories of this package), though it does not see
+// Value promoted through a struct or named interface embedding context.Context. The settings key
+// once shared its spelling with the auth server's, which was never one key: a context key does not
+// leave the process that set it, and the two processes store different types under theirs (#351).
 package reqctx
 
 import (
