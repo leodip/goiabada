@@ -434,13 +434,15 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `RunInTransaction` reruns the one the engine rolls back (#301), and the audit events after the
   commit naming the command under `command`. The command in `cmd/goiabada-authserver` parses,
   refuses a schema other than its head, and prints; the data tier runs `Run` on every engine (#498)
-- `internal/reqctx/` - The nine request-scoped values (settings, session identifier and that
+- `internal/reqctx/` - The ten request-scoped values (settings, session identifier and that
   session's user, bearer token, validated token, the credential reservation a failures-only rate-limit tier holds, the
   acting user the session guard found live, which the audit logger records, the DPoP proof
-  the bearer guard accepted beside a token sent with the DPoP scheme, and the client a page is
-  drawn for, which the code that learns it names), each
-  written by one middleware and read through a typed accessor; services take theirs as parameters,
-  and the context-value guard holds every module file to them with no exemption (#433, #439)
+  the bearer guard accepted beside a token sent with the DPoP scheme, the client a page is
+  drawn for, which the code that learns it names, and the operator's brand safe-mode switch),
+  each written by middleware and read through a typed accessor; services take theirs as
+  parameters, and `forbidigo` in `.golangci.yml` refuses raw `context.WithValue` and
+  `context.Context.Value` calls everywhere else in the module's production code (including
+  subdirectories of `internal/reqctx`) (#433, #439)
 - `internal/otpcredential/` - The stored TOTP credential: establish, remove, verify a stored or a
   supplied code, and the seed's encryption at rest. An establish also permanently revokes the user's
   live password-grant grants across every client in the same transaction via
@@ -589,11 +591,13 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   GitHub's `tag_name` under strict Semantic Versioning 2.0.0 rules, checks at start, every 24 hours
   after a success and every hour after a failure, keeps the last good answer in memory, and logs
   one Warn per run of failures then Debug (#1050)
-- `internal/reqctx/` - The two request-scoped values, the signed-in administrator's token set and
-  the auth server's public settings, each written by one middleware and read through a typed
-  accessor over an unexported key; an absent value is `ErrNoJWTInfo` or `ErrNoSettings` rather than
-  a panic. The twin of the auth server's, and the context-value guard holds the module to it with no
-  exemption (#440, #462)
+- `internal/reqctx/` - The three request-scoped values, the signed-in administrator's token set,
+  the auth server's public settings, and whether the request is in safe mode, each written by
+  one middleware and read through a typed accessor over an unexported key; an absent token set
+  or settings is `ErrNoJWTInfo` or `ErrNoSettings` rather than a panic. The twin of the auth
+  server's, and `forbidigo` in `.golangci.yml` refuses raw `context.WithValue` and
+  `context.Context.Value` calls everywhere else in the module's production code (including
+  subdirectories of `internal/reqctx`) (#440, #462)
 - `internal/sessionbackend/` - The HTTP backend of `core/sessionstore` over the auth server's
   browser-session endpoint, the twin of the auth server's package of the same name, and its
   `TokenSource` port, which `oauthclient.SessionTokenSource` implements as a cache over the token

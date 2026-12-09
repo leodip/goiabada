@@ -1,13 +1,13 @@
 // Package reqctx holds the admin console's three request-scoped values: the signed-in
 // administrator's token set, the auth server's public settings, and whether the request is in safe
-// mode. Each is written by one
-// middleware and read back through a typed accessor, so a reader that finds a value absent
-// answers with one sentinel error rather than a type assertion of its own (#440). It is the twin
-// of the auth server's internal/reqctx (#433).
+// mode. Each is written by one middleware and read back through a typed accessor, so a reader that
+// finds a value absent answers with one sentinel error rather than a type assertion of its own
+// (#440). It is the twin of the auth server's internal/reqctx (#433).
 //
-// The keys are unexported, so nothing outside this package can write either value or read it under
-// the wrong type, and core/guard.AssertContextValuesThroughAccessors, called from the unit tier,
-// refuses a raw context read or write anywhere else in the module. The settings key once shared its
+// The keys are unexported, so nothing outside this package can write any of the three values or
+// read one under the wrong type, and forbidigo in .golangci.yml refuses raw context.WithValue and
+// context.Context.Value calls everywhere else in the module's production code (including
+// subdirectories of this package). The settings key once shared its
 // spelling with the auth server's, which was never one key: a context key does not leave the process
 // that set it, and the two processes store different types under theirs (#351).
 package reqctx

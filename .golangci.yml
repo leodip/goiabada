@@ -45,7 +45,9 @@
 # Begin and BeginTx outside the transaction runner and the migrator,
 # passwordhash.Hash inside the integration test package, fmt.Errorf and
 # errors.Join outside core/errs, slog.SetDefault/New/Default/With outside
-# the handler owners, and context.Background/TODO in request-path packages.
+# the handler owners, context.Background/TODO in request-path packages, and
+# context.WithValue and context.Context.Value in the auth server and admin
+# console outside each application's internal/reqctx directory.
 #
 # depguard holds import boundaries, under its settings below: refusing
 # github.com/pkg/errors in every hand-written file.
@@ -134,6 +136,14 @@ linters:
       # and context.TODO are refused in production code outside the 33
       # no-request directories listed under exclusions below
       # (docs/development/conventions.md).
+      #
+      # Request-scoped values in the auth server and admin console go through
+      # each application's internal/reqctx typed accessors over unexported keys
+      # (docs/development/packages.md); context.WithValue and
+      # context.Context.Value are refused in production code outside each
+      # internal/reqctx directory itself (not its subdirectories). As with
+      # BeginTx above, forbidigo does not see Value promoted through a struct
+      # that embeds context.Context.
       analyze-types: true
       forbid:
         - pattern: '\.(Begin|BeginTx)$'
@@ -154,6 +164,9 @@ linters:
         - pattern: '^context\.(Background|TODO)$'
           pkg: '^context$'
           msg: "pass the request context instead of a root context (docs/development/conventions.md)"
+        - pattern: '^context\.(WithValue|Context\.Value)$'
+          pkg: '^context$'
+          msg: "read and write request-scoped values through internal/reqctx's typed accessors (docs/development/packages.md)"
     depguard:
       rules:
         # github.com/pkg/errors captured a fresh stack at every call,
@@ -400,3 +413,14 @@ linters:
       - path: ^src/(cmd/goiabada-setup|core/healthcheck)/[^/]+\.go$
         linters: [forbidigo]
         text: 'because "pass the request context instead of a root context'
+      # Request-scoped values rule: only authserver and adminconsole production
+      # code is held to internal/reqctx (core packages such as requestid,
+      # routing, httpmw, i18n, metrics and sessionstore carry their own private
+      # context keys). Only each internal/reqctx directory itself is exempt,
+      # not subdirectories beneath it; tests are exempt.
+      - path-except: ^src/(authserver|adminconsole)/
+        linters: [forbidigo]
+        text: 'because "read and write request-scoped values through internal/reqctx'
+      - path: (_test\.go$|^src/(authserver|adminconsole)/internal/reqctx/[^/]+\.go$)
+        linters: [forbidigo]
+        text: 'because "read and write request-scoped values through internal/reqctx'

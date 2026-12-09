@@ -1,10 +1,13 @@
-// Package reqctx holds the auth server's nine request-scoped values: the settings, the browser's
+// Package reqctx holds the auth server's ten request-scoped values: the settings, the browser's
 // session identifier and that session's user, the bearer token read off the request, the token a
 // scope guard validated, the credential reservation a failures-only rate-limit tier holds
 // (#439), the user whose token the session guard found live (#780), the DPoP proof the token
-// was presented with (#42), and the client a page is drawn for (#812). Each is written by
-// one middleware and read back through a typed accessor, over an unexported key, so nothing
-// outside this package can write one or read it under the wrong type (#433).
+// was presented with (#42), the client a page is drawn for (#812), and the operator's brand
+// safe-mode switch (#816). Each is written by middleware and read back through a typed accessor,
+// over an unexported key, so nothing outside this package can write one or read it under the
+// wrong type (#433); forbidigo in .golangci.yml refuses raw context.WithValue and
+// context.Context.Value calls everywhere else in the module's production code (including
+// subdirectories of this package).
 package reqctx
 
 import (
