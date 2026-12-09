@@ -132,13 +132,12 @@ Some committed files are written by a tool. When your change touches what one is
 | When you change | Run | From |
 |---|---|---|
 | A database migration | `go run ./cmd/schemadump` | `src/authserver` |
-| An exported symbol in a core package | `go run ./cmd/ownershipdump` | `src/core` |
 | An interface a mock is generated for | `./generate-mocks.sh` | `src/authserver` |
 | A template's CSS classes | `./build.sh` | `src/authserver` or `src/adminconsole`, whichever owns the template |
 | A tool version in `versions.yaml` | `./version-manager.sh update` | `src/authserver` |
 | The sign-in page, the account's Phone page, the users list or the admin console's menus | `e2e/screenshots.sh` | The repository root, on your own machine, with Docker |
 
-`schemadump` regenerates the `schema.golden` file of all four databases, which the data tier compares against a freshly migrated database. The `lint` tier reruns the mocks, the ownership table and the CSS, and fails when any of them differs from what's committed.
+`schemadump` regenerates the `schema.golden` file of all four databases, which the data tier compares against a freshly migrated database. The `lint` tier reruns the mocks and the CSS, and fails when either differs from what's committed.
 
 `e2e/screenshots.sh` builds both servers from your checkout, captures the screenshots the docs home page and the README show, writes them over `site/src/assets`, and removes the containers it started. It leaves the images it built in Docker, and the [e2e README](https://github.com/leodip/goiabada/blob/main/e2e/README.md#screenshots) says how to remove them. It needs no dev container, Node.js or VPS.
 

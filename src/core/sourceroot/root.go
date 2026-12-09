@@ -1,7 +1,7 @@
 // Package sourceroot holds the one declaration of the four module directories that identify the
 // repository's source root, and the ascent that finds that directory. Every tree-wide guard
-// roots its walk here, through guard.SourceRoot, cmd/ownershipdump roots its own here, and the
-// auth server's schemadump finds the root its golden files live under here. The declaration
+// roots its walk here, through guard.SourceRoot, and the auth server's schemadump finds the root
+// its golden files live under here. The declaration
 // lived in core/internal/refgraph until #480: Go's internal rule kept the auth server from
 // reading it there, which is how the same four directories came to be declared twice.
 package sourceroot
@@ -35,9 +35,8 @@ func ModuleDirs() []string {
 
 // FindSourceRoot returns the directory holding the four go.mod files, ascending
 // from dir. It is where every tree-wide guard roots its walk, through
-// guard.SourceRoot, and where cmd/ownershipdump and the auth server's schemadump
-// root their own, which are commands rather than tests and still have to start
-// in the same place.
+// guard.SourceRoot, and where the auth server's schemadump roots its own, a
+// command rather than a test that still has to start in the same place.
 //
 // A wrong root is not a loud failure: it walks a directory that exists and holds
 // nothing, and the guard passes. That is why its failure is an error rather than

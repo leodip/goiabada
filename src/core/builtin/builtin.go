@@ -2,10 +2,7 @@
 // the seven permissions on it that runtime scope checks name and that cannot be renamed or deleted,
 // and the admin console's client and session name. Each is stored data or wire format, a row the
 // seeder writes, a scope a token carries or a session name both processes read, so its spelling is
-// a contract between the two binaries rather than a choice either makes alone.
-//
-// src/core/OWNERSHIP.md gives every exported symbol here a row saying why core declares it, so
-// an identifier only one process names does not settle here by default (#351, #442).
+// a contract between the two binaries rather than a choice either makes alone (#351, #442).
 package builtin
 
 const (

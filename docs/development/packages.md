@@ -51,13 +51,9 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   every call, the admin console's client identifier, and its session name in `session_name.go`. No
   context key and no other session key: each process declares its own, the auth server and the admin
   console alike their context keys in `internal/reqctx` and their session keys in
-  `internal/sessionkeys`, and none of its rows in `src/core/OWNERSHIP.md` reads `kernel`. It
-  was `core/constants` until #442 moved the build stamp to `buildinfo/` (#351, #385, #433, #440,
-  #442)
-- `cmd/` - `ownershipdump`, which regenerates `OWNERSHIP.md`'s table from the reference graph. It
-  reads nothing but the source tree, so unlike `schemadump` it needs no container, and it refuses to
-  invent a justification rather than fill the one cell a human owes (#385). Beside it,
-  `imagescanreport`, which the weekly Image scan workflow runs over Trivy's, Grype's and
+  `internal/sessionkeys`. It was `core/constants` until #442 moved the build stamp to `buildinfo/`
+  (#351, #385, #433, #440, #442)
+- `cmd/` - `imagescanreport`, which the weekly Image scan workflow runs over Trivy's, Grype's and
   govulncheck's JSON for each published image to write the one `security` issue: a finding with a
   fixed version, or a Go finding whose vulnerable symbol govulncheck detects in the binary, which
   does not prove the code reaches it, merged across scanners and identifiers into one entry per
@@ -146,11 +142,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `authserver/internal/accountvalidation` beside the other account validators — email, password,
   profile, address, phone — and the authorize and token validators are in
   `authserver/internal/protocolvalidation` (#344, #385, #442)
-- `internal/refgraph/` - The reference-graph reader the tree-wide guards in `guard/` and
-  `ownershipdump` in `cmd/` share: the import graph, which resolves against the module directories
-  `sourceroot/` declares, build constraints, the tables `ARCHITECTURE.md` and `OWNERSHIP.md` hold as
-  data, and the symbol census. It left `core/testutil`, now `guard/`, so that `ownershipdump` links
-  neither `testing` nor testify (#431, #442)
+- `internal/refgraph/` - The reference-graph reader the tree-wide guards in `guard/` share: the
+  import graph, which resolves against the module directories `sourceroot/` declares, build
+  constraints, and the tables `ARCHITECTURE.md` holds as data. It left `core/testutil`, now
+  `guard/`, under `core/internal` (#431, #442)
 - `internal/pinnedfetch/` - The download the reference-data generators share: a GET through an
   injectable doer, read through `boundedread`, and the SHA-256 check against the digest each
   generator pins in its source, whose refusal prints the digest received so updating a pin is edit,
@@ -252,7 +247,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   walk; `Position` is where a loaded position is in the file a developer edits, its physical
   position or, in a file cgo generated, the original's. It holds the one declaration of the release
   platforms, `ReleasePlatforms`, and their release builds, `ReleaseBuilds` (the `production` tag and
-  `ReleaseEnv`: cgo off, the default `GOAMD64` and `GOARM64`), which rule 8 and the release-build
+  `ReleaseEnv`: cgo off, the default `GOAMD64` and `GOARM64`), which rule 7 and the release-build
   test read too, and `MakeLoadable`, which gives a fixture tree's go.mod files a go line and each
   other module by its directory. It imports neither `testing` nor testify, and the refused-packages
   table keeps `golang.org/x/tools` out of every shipped binary (#420)
@@ -300,7 +295,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   through under its per-session lock (#621)
 - `sourceroot/` - The one declaration of the four module directories, `ModuleDirs`, and the ascent
   that finds the source root from them, `FindSourceRoot`, which the tree-wide guards (through
-  `guard.SourceRoot`), `ownershipdump` and the auth server's `schemadump` root their walks with. It
+  `guard.SourceRoot`) and the auth server's `schemadump` root their walks with. It
   left `core/internal/refgraph` because Go's internal rule kept `schemadump` from reading it there,
   which is how the same four directories came to be declared twice (#480)
 - `timezones/` - The IANA zone table a user's zone is picked from, one row per country and zone,

@@ -59,7 +59,6 @@ needed to locate an owner; a full repository briefing is unnecessary for a small
 | When changing | Reference |
 |---|---|
 | Module boundaries, package placement, shared contracts | [Architecture](ARCHITECTURE.md) |
-| A core package's exported symbols | [Symbol ownership](src/core/OWNERSHIP.md) |
 | Authorization, tokens, sessions, OTP, consent or rate limiting | [Authentication](docs/development/authentication.md) |
 | SQL, transactions, locking, list saves or migrations | [Data](docs/development/data.md) |
 | Handlers, credentials, errors, logging or metrics | [Application conventions](docs/development/conventions.md) |
@@ -123,7 +122,6 @@ machine with Docker and reaches no VPS, and include its output in the change.
 | When you change | Command | Working directory |
 |---|---|---|
 | A database migration | `go run ./cmd/schemadump` (all four goldens) | `src/authserver` |
-| A core exported symbol | `go run ./cmd/ownershipdump` | `src/core` |
 | A mocked interface or its generator config | `./generate-mocks.sh` | `src/authserver` |
 | Template CSS classes or UI CSS | `./build.sh` | The affected server module |
 | A version pin | `./version-manager.sh update` | `src/authserver` |

@@ -239,9 +239,9 @@ var slogSpreadSites = []slogSpreadSite{
 //     migrator, the four engine adapters, whose connection records and contexts are the
 //     connection's and not a request's, and bootstrap, the first-run seed.
 //   - Background work: cleanup, whose passes run on a timer with no request above them.
-//   - Developer tools and generators: droptestdb, both schemadumps, ownershipdump, the two
+//   - Developer tools and generators: droptestdb, both schemadumps, the two
 //     reference-data generators and pinnedfetch, the download they share.
-//   - Test support: the guards themselves and the refgraph reader they share with ownershipdump,
+//   - Test support: the guards themselves and the refgraph reader behind them,
 //     logtest, hostporttest, sessiontest, handlertest, oauthclienttest, renderintegration, fake and
 //     mailpit. None is compiled into a server.
 //   - Commands run as processes of their own: the setup wizard, run once before either server
@@ -275,7 +275,6 @@ var slogNoRequestDirs = []string{
 	"authserver/cmd/droptestdb",
 	"authserver/cmd/schemadump",
 	"authserver/internal/data/schemadump",
-	"core/cmd/ownershipdump",
 	"core/countries/generate",
 	"core/timezones/generate",
 	"core/internal/pinnedfetch",

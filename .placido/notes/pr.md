@@ -18,15 +18,14 @@
   when the contributor chose between the issue's options, say which and whether the
   choice holds, as a decision for the owner when it is a judgment call.
 - **The gates placido ran** cover vet, the unit tiers, lint (golangci-lint, unparam,
-  and the committed Tailwind CSS, mocks, and core ownership table), the setup wizard,
+  and the committed Tailwind CSS and mocks), the setup wizard,
   and the data and integration tiers on SQLite. A change to SQL that differs between
   engines needs the data tier on MySQL, PostgreSQL, and SQL Server too (`data mysql`,
   and so on): run it. CI runs every engine, but GitHub holds a first-time
   contributor's CI until the owner approves it, so CI may not have run at all.
 - **Generated files must be current:** the four `schema.golden` files after a
-  migration, `src/core/OWNERSHIP.md` after a core symbol moves, the mocks after an
-  interface changes, the CSS after a template class changes. A stale one turns CI red:
-  blocking.
+  migration, the mocks after an interface changes, the CSS after a template class
+  changes. A stale one turns CI red: blocking.
 - **Weakened guards are findings:** the repository holds itself to many tests that walk
   the tree (CLAUDE.md, "Testing"). A new exemption, allowlist entry, row in
   `ARCHITECTURE.md`'s exception tables, `//nolint`, or a loosened assertion needs a

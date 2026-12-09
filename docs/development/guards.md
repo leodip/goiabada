@@ -34,9 +34,8 @@ A guard that must know which object a name refers to reads the tree through `cor
 returns a module's type-checked packages, and does not load types its own way. Where a file it
 missed would pass silently, it reads production code as every one of `pkgload.ReleaseBuilds`
 selects it. The context-value, discarded-error and request-field guards also read the test
-machine's default build and merge what they find; the ownership census reads its test references
-from the test machine's test build. Any other guard on the loader reads only the test machine's
-test build. A package that does not load or type-check stops it with one message naming the
+machine's default build and merge what they find. Any other guard on the loader reads only the test
+machine's test build. A package that does not load or type-check stops it with one message naming the
 package, so every fixture tree compiles, made loadable with `pkgload.MakeLoadable`. So does a
 package that imports one of its own module's packages that `./...` skips, in a directory whose name
 begins with `_` or `.` or is `testdata`, which the build compiles and no guard would read; the
@@ -171,11 +170,8 @@ against the real import graph; core's unit tier calls it. The check runs in both
 directions, which is what makes the document a burn-down list rather than a wish — an edge the
 tables do not allow is a failure, and so is an exception left standing for an edge that no longer
 exists, so the issue that removes an edge has to remove its row with it (#332). A new top-level
-`core` package fails the tier until the table says where it belongs. A fifth table lives in
-`src/core/OWNERSHIP.md`, one row per exported symbol any `core` package declares, `core/builtin`'s
-among them: `core/guard.AssertSymbolOwnership` reads it from core's unit tier, four
-justifications are computed from the reference graph and three are asserted with a note the guard
-requires (#385). Rule 8 walks the production closure of the three shipped mains, the auth server,
+`core` package fails the tier until the table says where it belongs. Rule 7 walks the production
+closure of the three shipped mains, the auth server,
 the admin console and the setup wizard, and refuses `testing` and everything under it,
 `net/http/httptest` and every testify package, so a production import of a test helper or mock fails the unit tier rather than
 reaching a release, `net/http/pprof` and `expvar`, which register the process's profiles and
@@ -231,23 +227,6 @@ a `Mock` field, `d.Mock.AssertNotCalled`, rather than on the double. It does not
 `AssertCalled`, whose arity mismatch fails loudly, or to `.On(...)`, where a stub matching nothing
 panics (#421).
 
-## Core symbol ownership table
-
-`src/core/OWNERSHIP.md` has one row per exported symbol every `core` package declares, so adding or
-moving one has one more step: `cd src/core && go run ./cmd/ownershipdump`, and commit it. It refuses
-to invent a justification, so the answer is to move the symbol or to write `test-support`,
-`contract` or `moving` with the reason. The lint tier runs it and fails on a tree it changed.
-
-The census reads the tree through `core/pkgload`, type-checked, and a reference is the object an
-identifier resolves to, whatever the file spells: a dot import counts, and a local spelled like a
-symbol does not. Production references, and the packages a binary links from every production
-`main`, are read as each release build selects them, so a file only one platform compiles still
-counts. A production reference contradicts a `test-support` row only where a binary of the same
-build links its package. Test references come from the test machine's test build. A package that
-does not type-check stops the guard and `ownershipdump` with one message naming it. Every fixture
-tree of the census therefore compiles, and its helper makes the tree loadable with
-`pkgload.MakeLoadable`.
-
 ## Generated mocks
 
 The `*_mock.go` files are written by mockery, at the version `versions.yaml` pins as
@@ -268,8 +247,8 @@ timezones tables, which have generators of their own, out of it (#338).
 ## Lint tier
 
 `./run-tests.sh --type lint` runs golangci-lint and `unparam -exported` over the four modules with
-the commands CI's Lint job uses, then regenerates the Tailwind CSS, the mocks and the core ownership
-table and fails if any differs from what is committed, and runs `check-openapi-client.sh`, which
+the commands CI's Lint job uses, then regenerates the Tailwind CSS and the mocks and fails if either
+differs from what is committed, and runs `check-openapi-client.sh`, which
 generates a Go client from `web/openapi.yaml` with oapi-codegen at its `versions.yaml` pin, with
 `response-type-suffix: Result`, and fails unless it builds and vets; `all` includes it. It fails rather than skips
 when a binary is missing, and refuses `--race`. It is where `sloglint` holds most of the logging

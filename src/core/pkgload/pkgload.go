@@ -1,15 +1,15 @@
 // Package pkgload loads a module's packages type-checked, through golang.org/x/tools/go/packages,
 // for one build: the machine's own, or one of the release builds a release ships. It is the one
 // loader the guards that need types read the tree through, in place of a hand-written importer
-// each (#420), and it holds the one declaration of the release platforms, which rule 8 of
+// each (#420), and it holds the one declaration of the release platforms, which rule 7 of
 // ARCHITECTURE.md and the release-build test read too.
 //
 // It is an exported leaf rather than part of core/internal/refgraph because the auth server's
 // tests load through it, and Go's internal rule keeps them out of core/internal, as it did for
 // core/sourceroot (#480). It imports the standard library, core/errs, golang.org/x/tools and
 // golang.org/x/mod, whose go.mod parser reads a fixture's go.mod files, and neither testing nor
-// testify, so ownershipdump can load through it and still link no test framework.
-// ARCHITECTURE.md's refused-packages table keeps golang.org/x/tools out of every shipped binary.
+// testify. ARCHITECTURE.md's refused-packages table keeps golang.org/x/tools out of every shipped
+// binary.
 package pkgload
 
 import (
@@ -73,7 +73,7 @@ type Build struct {
 // its GOOS and GOARCH: cgo off, and GOAMD64 and GOARM64 at the go command's defaults, v1 and v8.0,
 // which a release compiles at because nothing that builds one sets them. The levels are explicit
 // rather than cleared, since an empty variable falls through to a level go env -w wrote. A release
-// build's load and rule 8's go list both run with it, so every guard reads a release's files alike.
+// build's load and rule 7's go list both run with it, so every guard reads a release's files alike.
 func ReleaseEnv() []string {
 	return []string{"CGO_ENABLED=0", "GOAMD64=v1", "GOARM64=v8.0"}
 }

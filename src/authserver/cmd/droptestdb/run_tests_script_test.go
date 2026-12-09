@@ -2610,7 +2610,7 @@ func TestRunTests_CoverIncludesZeroHitUntestedPackagesInDenominator(t *testing.T
 
 	goStub := "#!/bin/sh\n" +
 		"if [ \"$1\" = \"list\" ]; then\n" +
-		"  printf '%s\\n' github.com/leodip/goiabada/core/cmd/ownershipdump github.com/leodip/goiabada/core/healthcheck\n" +
+		"  printf '%s\\n' github.com/leodip/goiabada/core/cmd/imagescanreport github.com/leodip/goiabada/core/healthcheck\n" +
 		"  exit 0\n" +
 		"fi\n" +
 		"if [ \"$1\" = \"test\" ]; then\n" +
@@ -2619,7 +2619,7 @@ func TestRunTests_CoverIncludesZeroHitUntestedPackagesInDenominator(t *testing.T
 		"      -coverprofile=*)\n" +
 		"        cat > \"${arg#-coverprofile=}\" <<'EOF'\n" +
 		"mode: set\n" +
-		"github.com/leodip/goiabada/core/cmd/ownershipdump/main.go:10.1,30.1 21 0\n" +
+		"github.com/leodip/goiabada/core/cmd/imagescanreport/main.go:10.1,30.1 21 0\n" +
 		"github.com/leodip/goiabada/core/healthcheck/hc.go:1.1,3.1 3 0\n" +
 		"github.com/leodip/goiabada/core/healthcheck/hc.go:4.1,5.1 1 0\n" +
 		"EOF\n" +
@@ -2666,7 +2666,7 @@ func TestRunTests_CoverIncludesZeroHitUntestedPackagesInDenominator(t *testing.T
 	table := string(tableBytes)
 
 	// Zero-hit package appears with its full 21 statements at 0.0%.
-	assert.Regexp(t, `github\.com/leodip/goiabada/core/cmd/ownershipdump\s+21\s+0\.0%\s+0\.0%`, table)
+	assert.Regexp(t, `github\.com/leodip/goiabada/core/cmd/imagescanreport\s+21\s+0\.0%\s+0\.0%`, table)
 	// Package in both covdata and untested inventory is not double-counted (4 stmts, 75.0%).
 	assert.Regexp(t, `github\.com/leodip/goiabada/core/healthcheck\s+4\s+75\.0%\s+75\.0%`, table)
 	// Total denominator includes all 21 + 4 + 2 = 27 statements, with 4 covered (14.8%).

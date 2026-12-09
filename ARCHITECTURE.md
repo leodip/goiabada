@@ -6,10 +6,7 @@ This file records which module owns what, and it is executable. The four tables 
 [refused packages](#packages-no-shipped-binary-may-link) — are parsed by
 `AssertArchitecture` in `src/core/guard/architecture.go`, which core's unit tier calls.
 A row that stops describing the tree fails the tier, in both directions: an edge the tables do not
-allow is a finding, and so is an exception listed for an edge that no longer exists. A fifth table,
-one row per exported symbol every `core` package declares, is data in the same sense and lives in
-[`src/core/OWNERSHIP.md`](src/core/OWNERSHIP.md); rule 7 below is its rule, and
-`AssertSymbolOwnership` reads it from core's unit tier.
+allow is a finding, and so is an exception listed for an edge that no longer exists.
 
 That is the whole point of writing it down here rather than in prose. The dependency direction
 between these three modules is not visible at a call site and is not a compile error until the day
@@ -69,11 +66,6 @@ that applies them.
 The test that decides `core` membership is not "is it reusable" but "do both processes consume it,
 or is it an intentionally stable cross-process contract". Reusability is a property of almost any
 well-written package and is the reason `core` grew into a second application.
-
-The same question asked one grain finer — why does `core` declare *this symbol* — has a row per
-exported symbol in [`src/core/OWNERSHIP.md`](src/core/OWNERSHIP.md), which is rule 7 below. It lives
-there rather than here because it is some four hundred rows of data, and this document's value is
-the prose they would bury (#385).
 
 ## Package ownership
 
@@ -143,33 +135,30 @@ Notes on rows that are not self-evident:
   deletion; #328 deleted the last file git tracked under it, a generated mock, and the mock
   generator no longer writes there. A row for it fails the completeness rule, which is how this was
   found.
-- `core/cmd` is kernel because it holds three developer tools: `ownershipdump`, which writes the
-  per-symbol table described below, `imagescanreport`, which turns the weekly scan of the
-  published images into the issue listing what someone can act on (#520), and `screenshotcheck`,
-  which decodes the images `e2e/screenshots.sh` captured before it writes them (#534). The row exists because the
-  guard reads any directory under `core` holding a production Go file, and rule 6 fails without it
-  (#385).
+- `core/cmd` is kernel because it holds two developer tools: `imagescanreport`, which turns the
+  weekly scan of the published images into the issue listing what someone can act on (#520), and
+  `screenshotcheck`, which decodes the images `e2e/screenshots.sh` captured before it writes them
+  (#534). The row exists because the guard reads any directory under `core` holding a production Go
+  file, and rule 6 fails without it (#385).
 - `core/internal` is kernel because it holds `refgraph`, the reference-graph reader behind the
-  tree-wide guards and `ownershipdump`: the census left `core/testutil`, now `core/guard`, so that
-  the tool stops linking `testing` and testify, and Go's internal rule keeps it from anything
-  outside core (#431). The four module directories the graph resolves against are declared once
-  (#442), in `core/sourceroot` since #480: Go's internal rule kept them, while they lived here,
+  tree-wide guards: it left `core/testutil`, now `core/guard`, and Go's internal rule keeps it from
+  anything outside core (#431). The four module directories the graph resolves against are declared
+  once (#442), in `core/sourceroot` since #480: Go's internal rule kept them, while they lived here,
   from the one consumer outside core.
   It also holds `pinnedfetch`, the pinned download the reference-data generators share (#432).
 - `core/sourceroot` is kernel because it is the one declaration of the four module directories and
   of the ascent that finds the root from them. The tree-wide guards read it through
-  `guard.SourceRoot`, `ownershipdump` and the auth server's `schemadump` root their walks with it,
+  `guard.SourceRoot` and the auth server's `schemadump` roots its walk with it,
   and it is an exported leaf rather than part of `refgraph` because Go's internal rule kept the
   auth server from reading it there (#480). Like `core/cmd` and `core/guard`, it is developer
   tooling compiled into no shipped binary.
 - `core/pkgload` is kernel because it is the one loader the guards that need types read the tree
   through, a module's packages type-checked for one build through `golang.org/x/tools/go/packages`,
-  and the one declaration of the release platforms, which rule 8 reads too. It is an exported leaf
+  and the one declaration of the release platforms, which rule 7 reads too. It is an exported leaf
   rather than part of `refgraph` because the auth server's tests load through it and Go's internal
   rule keeps them out of `core/internal`, as `core/sourceroot` set the precedent for; it imports
-  neither `testing` nor testify, so `ownershipdump` can load through it. Like `core/guard`, it is
-  developer tooling compiled into no shipped binary, and the refused-packages table holds its
-  dependency to that (#420).
+  neither `testing` nor testify. Like `core/guard`, it is developer tooling compiled into no shipped
+  binary, and the refused-packages table holds its dependency to that (#420).
 - `core/guard` is kernel because it is test support compiled into no binary, and it holds the
   tree-wide guards and nothing else: it was `core/testutil` until #442, when its one helper that was
   no guard, `SkipWithoutIPv6Loopback`, left for `core/hostport/hostporttest`. It is still held to
@@ -306,8 +295,7 @@ Notes on rows that are not self-evident:
   the two were one issue.
 - `core/builtin` is `kernel`, and package granularity cannot hold it: a constant is a string, so
   an auth-server-only name declared there costs nothing at compile time and breaks none of the
-  rules below. Its symbols are held where every core package's are, one row each in
-  `src/core/OWNERSHIP.md`, which rule 7 checks (#351, #420). It and `core/buildinfo` are what
+  rules below (#351, #420). It and `core/buildinfo` are what
   `core/constants` split into: the identifiers both processes agree on here, and the build stamp
   the release builds set with `-ldflags -X` there, values the linker writes rather than names two
   processes share (#442).
@@ -332,15 +320,7 @@ The guard reports findings by these names.
 6. **table hygiene** — every top-level `core` package has exactly one ownership row; every non-kernel
    row names an issue and every kernel row names none; every exception corresponds to a violation
    that exists right now; every violation has an exception.
-7. **core symbols** — every exported symbol any `core` package declares has exactly one row in
-   [`src/core/OWNERSHIP.md`](src/core/OWNERSHIP.md), stating the strongest of seven justifications
-   the reference graph backs. Four are computed — `kernel`, `both-apps`, `own-package`, `reachable`
-   — and three are asserted with a note the guard requires to be non-empty: `test-support`,
-   `contract` and `moving`. A symbol with no row fails, a row for a symbol that is gone fails, and
-   a row claiming less than the tree supports fails, because `core/constants` reached 139 symbols,
-   108 named by a single process, with every rule above green throughout. That file's own header
-   carries the definitions and the ceilings (#385).
-8. **refused package** — no shipped binary links a package the
+7. **refused package** — no shipped binary links a package the
    [Refused packages](#packages-no-shipped-binary-may-link) table refuses, or any package under one:
    the test frameworks, the two packages that publish a process's internals on Go's default mux, and
    the package loading the guards read the source tree through.
@@ -350,12 +330,9 @@ The guard reports findings by these names.
 
 Rules 2 and 3 read production files only. A test may import a mock, a fixture or a helper from
 anywhere; that is what test code is for, and holding it to the production graph would make
-`core/guard` unusable from the tiers that call it. Rules 5 and 8 read production files too, because
+`core/guard` unusable from the tiers that call it. Rules 5 and 7 read production files too, because
 they are about what lands in a shipped binary. Rules 1 and 4 read test files as well, for the reasons
-given in their entries. Rule 7 reads both: its four computed justifications come from production
-references, and so does what contradicts a `test-support` row, since that is about what a binary
-links; what supports one is a reference from a test anywhere, or from the declaring package's own
-production code.
+given in their entries.
 
 ## Temporary exceptions
 
@@ -467,7 +444,7 @@ through chi's middleware package, which no file needed for them. The rule holds 
 walk as the test frameworks, through a dependency as through first-party code.
 
 The third kind is `golang.org/x/tools`, Go's package loader and the analysis tooling around it, which
-`core/pkgload` loads the source tree through for the guards and `ownershipdump`. It imports no test
+`core/pkgload` loads the source tree through for the guards. It imports no test
 framework, so the first kind's row would not catch it, and a production import of the loader would
 link it into a binary with nothing going red. Its row is what holds the loader to being developer
 tooling (#420).
@@ -493,7 +470,7 @@ The walk starts from each shipped `main` package rather than from every producti
 module, which is where it differs from rule 5: the graph counts `core/guard`'s untagged files as
 production, so a module-wide walk would find `testing` in `core` itself. The three mains are listed
 in the guard, as `shippedMains`, rather than found by looking for `package main`, because
-`schemadump`, `droptestdb`, `ownershipdump`, `imagescanreport`, `screenshotcheck` and the two
+`schemadump`, `droptestdb`, `imagescanreport`, `screenshotcheck` and the two
 reference-data generators are main packages too and ship in no release. A file belongs to a binary the way the rest of this
 document decides it: the `production` tag set and every other tag free, so a file in any of the five
 release platforms counts. That is exact because every release build of all three sets `production`:
@@ -525,7 +502,7 @@ it imports.
 | `github.com/stretchr/testify` | the assertions, `require`, `mock` and `suite` the tests and the generated mocks are written with |
 | `net/http/pprof` | the profiler, which registers live heap, goroutine, CPU and trace profiles under `/debug/pprof/` on the default mux |
 | `expvar` | the process's variables, its command line and memory statistics among them, which it registers under `/debug/vars` on the default mux |
-| `golang.org/x/tools` | Go's package loader and analysis tooling, which `core/pkgload` loads the source tree through for the guards and `ownershipdump` |
+| `golang.org/x/tools` | Go's package loader and analysis tooling, which `core/pkgload` loads the source tree through for the guards |
 
 ## The guard
 
@@ -533,26 +510,15 @@ it imports.
 tier — the same arrangement as the gofmt, error, slog and agent-document guards.
 
 It reads imports from the AST rather than matching text, so an import inside a comment or a string
-is not a finding and a renamed import alias still is one. Rule 8 is the one rule that also asks the
+is not a finding and a renamed import alias still is one. Rule 7 is the one rule that also asks the
 go command, for what the packages outside the four modules import, since no source of theirs is
 under the source root. It parses production and test files
 separately because the rules above treat them differently.
 
-Rule 7 lives beside them rather than in this file. `AssertSymbolOwnership` in
-`src/core/guard/symbol_ownership.go` is called from core's unit tier and checks
-`src/core/OWNERSHIP.md`; `src/core/cmd/ownershipdump` writes the computed rows from the same census,
-`core/internal/refgraph`, so the tool and the guard cannot read the tree differently, and
-`./run-tests.sh --type lint` runs the tool and fails on a tree it changed. The census loads the four
-modules type-checked through `core/pkgload`, production code as every release build selects it, and
-reads a reference as the object an identifier resolves to, so a local or a struct field spelled like
-a symbol never justifies its namesake.
-
-`src/core/guard/architecture_lint_test.go` is its caller;
-`src/core/guard/architecture_rules_test.go`,
-`src/core/guard/symbol_ownership_rules_test.go` and
-`src/core/internal/refgraph/symbol_ownership_test.go` hold the guard's own tests. They run the rule table
+`src/core/guard/architecture_lint_test.go` is its caller, and
+`src/core/guard/architecture_rules_test.go` holds the guard's own tests. It runs the rule table
 against fixture trees written into a temp directory, one fixture per rule and per deliberate
-leniency, and then take the real tables apart one row at a time — dropping each exception and
+leniency, and then takes the real tables apart one row at a time — dropping each exception and
 flipping each declared reachability, and adding a refused-package row for a package every shipped
 binary links — because the tree satisfies this document by construction, so
 passing proves nothing on its own. A guard that has quietly stopped matching anything passes a clean

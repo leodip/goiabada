@@ -39,7 +39,7 @@ about = "Builds the server and runs the end-to-end tier on one engine: append my
 
 [commands.lint]
 run   = "$PLACIDO_REPO/.placido/stack.sh run --type lint --no-build"
-about = "golangci-lint and unparam on every module, as CI's Lint job runs them, and checks that the Tailwind CSS, the mocks, and the core ownership table are committed up to date."
+about = "golangci-lint and unparam on every module, as CI's Lint job runs them, and checks that the Tailwind CSS and the mocks are committed up to date."
 
 [commands.exec]
 run   = "$PLACIDO_REPO/.placido/stack.sh exec"
@@ -52,10 +52,6 @@ about = "Regenerate the mocks with the pinned mockery, after changing an interfa
 [commands.schema]
 run   = "$PLACIDO_REPO/.placido/stack.sh exec 'go run ./cmd/schemadump'"
 about = "Regenerate the four schema.golden files, after adding or changing a migration; commit them."
-
-[commands.ownership]
-run   = "$PLACIDO_REPO/.placido/stack.sh exec 'cd ../core && go run ./cmd/ownershipdump'"
-about = "Regenerate the core symbol ownership table, after adding or moving a core symbol; commit it."
 
 [commands.e2e]
 run   = "$PLACIDO_REPO/.placido/e2e.sh"
