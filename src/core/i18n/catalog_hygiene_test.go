@@ -1797,11 +1797,7 @@ func missingTier1Terms(key, english, translated string) []string {
 	return missing
 }
 
-// tier1NotYetHeld lists translations not yet converted to the #1106 Tier 1 policy. Each language's
-// slice removes its catalog here, and the final slice removes this list.
-var tier1NotYetHeld = map[string]bool{}
-
-// TestCatalog_Tier1TermsPreserved holds every converted translation to the Tier 1 OAuth2/OIDC
+// TestCatalog_Tier1TermsPreserved holds every built-in catalog to the Tier 1 OAuth2/OIDC
 // protocol phrases and exact protocol literals present in English (docs/development/i18n.md).
 func TestCatalog_Tier1TermsPreserved(t *testing.T) {
 	en := loadCatalogFlat(t, "active.en.toml")
@@ -1822,9 +1818,6 @@ func TestCatalog_Tier1TermsPreserved(t *testing.T) {
 	require.NotZero(t, enTerms, "active.en.toml holds no Tier 1 term, so this check held nothing")
 
 	for _, name := range catalogNames(t) {
-		if tier1NotYetHeld[name] {
-			continue
-		}
 		t.Run(name, func(t *testing.T) {
 			for key, val := range loadCatalogFlat(t, name) {
 				enVal := englishFor(en, key)
@@ -1968,16 +1961,11 @@ var rejectedWordRules = map[string]rejectedWordRule{
 	}, hint: "Simplified Chinese uses 已停用"},
 }
 
-// rejectedWordsCatalogRules lists languages currently held by TestCatalog_RejectedWords. Each
-// language's slice appends its language tag here once its catalog is updated.
-var rejectedWordsCatalogRules = []string{"de", "es", "fr", "it", "pt-BR", "ru", "ja", "zh-Hans"}
-
-// TestCatalog_RejectedWords holds each listed language's catalog free of its rejected words
+// TestCatalog_RejectedWords holds every language in rejectedWordRules free of its rejected words
 // (#1106 decision 2).
 func TestCatalog_RejectedWords(t *testing.T) {
-	for _, lang := range rejectedWordsCatalogRules {
-		rule, ok := rejectedWordRules[lang]
-		require.Truef(t, ok, "rejectedWordRules lacks %s", lang)
+	for _, lang := range slices.Sorted(maps.Keys(rejectedWordRules)) {
+		rule := rejectedWordRules[lang]
 		name := "active." + lang + ".toml"
 		t.Run(name, func(t *testing.T) {
 			for key, val := range loadCatalogFlat(t, name) {
@@ -2036,7 +2024,9 @@ func TestRejectedWords(t *testing.T) {
 		},
 	}
 
+	seen := make([]string, 0, len(cases))
 	for _, tc := range cases {
+		seen = append(seen, tc.lang)
 		t.Run(tc.lang, func(t *testing.T) {
 			rule, ok := rejectedWordRules[tc.lang]
 			require.Truef(t, ok, "rejectedWordRules lacks %s", tc.lang)
@@ -2048,6 +2038,7 @@ func TestRejectedWords(t *testing.T) {
 			}
 		})
 	}
+	assert.ElementsMatch(t, slices.Collect(maps.Keys(rejectedWordRules)), seen, "every language in rejectedWordRules has a self-test row")
 }
 
 var (
@@ -2133,16 +2124,15 @@ type typographyRule struct {
 	check func(string) string
 }
 
-// typographyCatalogRules lists languages currently held by TestCatalog_Typography. Slices 5, 6 and
-// 11 add French, Italian and Japanese rows here.
+// typographyCatalogRules pairs each language that has a catalog typography rule with its checker.
 var typographyCatalogRules = []typographyRule{
 	{lang: "fr", check: frenchTypographyError},
 	{lang: "it", check: italianTypographyError},
 	{lang: "ja", check: japaneseHalfWidthColon},
 }
 
-// TestCatalog_Typography holds French, Italian and Japanese catalogs to their typography rules
-// once their rows are enabled (#1106 decision 2).
+// TestCatalog_Typography holds the French, Italian and Japanese catalogs to their typography rules
+// (#1106 decision 2).
 func TestCatalog_Typography(t *testing.T) {
 	for _, rule := range typographyCatalogRules {
 		name := "active." + rule.lang + ".toml"
@@ -2250,10 +2240,6 @@ var tier2Policy = map[string]tier2Rule{
 	"zh-Hans": {refuseClient: true, refuseToken: false},
 }
 
-// tier2NotYetHeld lists languages not yet converted to the #1106 Tier 2 policy. Each language's
-// slice removes its language here, and the final slice removes this list.
-var tier2NotYetHeld = map[string]bool{}
-
 var (
 	tier2CodeLiterals = regexp.MustCompile(`\b(?:client_secret_basic|client_secret_post|client_id|id_token token|id_token|clientIdentifier|dpopBoundAccessTokens|includeOpenIDConnectClaimsInAccessToken|includeOpenIDConnectClaimsInIdToken)\b`)
 	tier2Tier1Phrases = regexp.MustCompile(`(?i)\b(?:client[ -]+credentials(?:[ -]+flow)?|client[ -]+secret|access[ -]+token|id[ -]+token|refresh[ -]+token|logout[ -]+token)(?:['’-]?\p{Latin}+)?`)
@@ -2290,13 +2276,10 @@ func tier2LatinError(lang, key, value string) string {
 	return ""
 }
 
-// TestCatalog_Tier2UsesLanguagesOwnWord holds every converted Tier 2 catalog free of Latin client
+// TestCatalog_Tier2UsesLanguagesOwnWord holds every catalog in tier2Policy free of Latin client
 // (and, in Russian, Japanese, Korean and Hindi, standalone Latin token) forms (#1106 decision 2).
 func TestCatalog_Tier2UsesLanguagesOwnWord(t *testing.T) {
 	for _, lang := range slices.Sorted(maps.Keys(tier2Policy)) {
-		if tier2NotYetHeld[lang] {
-			continue
-		}
 		name := "active." + lang + ".toml"
 		t.Run(name, func(t *testing.T) {
 			for key, val := range loadCatalogFlat(t, name) {

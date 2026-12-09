@@ -467,14 +467,14 @@ type typographyEmailRule struct {
 	check func(string) string
 }
 
-// typographyEmailRules lists languages currently held by TestBuiltIns_Typography. Slices 5 and 6
-// add French and Italian rows here.
+// typographyEmailRules pairs each language that has a built-in email typography rule with its
+// checker.
 var typographyEmailRules = []typographyEmailRule{
 	{lang: "fr", check: frenchTypographyError},
 	{lang: "it", check: italianTypographyError},
 }
 
-// TestBuiltIns_Typography holds built-in emails in listed languages to their typography rules
+// TestBuiltIns_Typography holds the French and Italian built-in emails to their typography rules
 // (#1106 decision 2).
 func TestBuiltIns_Typography(t *testing.T) {
 	for _, rule := range typographyEmailRules {
