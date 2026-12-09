@@ -64,7 +64,7 @@ func TestPolish_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.OTPDisabledByAdministrator, "Administrator wyłączył Twoje uwierzytelnianie dwuskładnikowe", "Nową aplikację uwierzytelniającą możesz skonfigurować w ustawieniach konta."},
 		{emailtemplate.RecoveryCodeUsed, "Do logowania użyto kodu odzyskiwania", "Pozostałe nieużyte kody odzyskiwania: 3."},
 		{emailtemplate.RecoveryCodesReplaced, "Zastąpiono Twoje kody odzyskiwania", "Poprzednie kody odzyskiwania już nie działają"},
-		{emailtemplate.OTPLockout, "Zablokowano Twoją aplikację uwierzytelniającą po zbyt wielu błędnych kodach", "Zaloguj się jednym z kodów odzyskiwania"},
+		{emailtemplate.OTPLockout, "Wyłączono Twoją aplikację uwierzytelniającą po zbyt wielu błędnych kodach", "Zaloguj się jednym z kodów odzyskiwania"},
 		{emailtemplate.AccountDeleted, "Usunięto Twoje konto", "Jeśli nie, ktoś inny znał Twoje hasło."},
 		{emailtemplate.AccountDeletedByAdministrator, "Administrator usunął Twoje konto", "Administrator usunął Twoje konto w Acme Portal."},
 		{emailtemplate.PasswordResetLink, "Resetowanie hasła", "Aby zresetować hasło, kliknij poniższy link:"},

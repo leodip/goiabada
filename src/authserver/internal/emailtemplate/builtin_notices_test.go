@@ -257,7 +257,7 @@ var noticeTexts = []struct {
 			"Kode tersebut hanya dapat dimasukkan setelah kata sandi Anda, jadi orang lain mungkin mengetahuinya."},
 		"it": {"La tua app di autenticazione è stata bloccata dopo troppi codici errati", "Ciao Ana,",
 			"Quei codici si potevano inserire solo dopo la password, quindi qualcun altro potrebbe conoscerla."},
-		"pl": {"Zablokowano Twoją aplikację uwierzytelniającą po zbyt wielu błędnych kodach", "Dzień dobry Ana,",
+		"pl": {"Wyłączono Twoją aplikację uwierzytelniającą po zbyt wielu błędnych kodach", "Dzień dobry Ana,",
 			"Te kody można było wpisać dopiero po haśle, więc ktoś inny może znać Twoje hasło."},
 		"pt-BR": {"Seu aplicativo autenticador foi bloqueado após muitos códigos errados", "Olá Ana,",
 			"Esses códigos só podiam ser digitados depois da sua senha, então outra pessoa pode saber a sua senha."},

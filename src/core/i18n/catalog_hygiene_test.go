@@ -1789,7 +1789,6 @@ var tier1NotYetHeld = map[string]bool{
 	"active.hi.toml":      true,
 	"active.ja.toml":      true,
 	"active.ko.toml":      true,
-	"active.pl.toml":      true,
 	"active.ru.toml":      true,
 	"active.zh-Hans.toml": true,
 }
@@ -2249,7 +2248,6 @@ var tier2NotYetHeld = map[string]bool{
 	"hi":      true,
 	"ja":      true,
 	"ko":      true,
-	"pl":      true,
 	"ru":      true,
 	"zh-Hans": true,
 }
