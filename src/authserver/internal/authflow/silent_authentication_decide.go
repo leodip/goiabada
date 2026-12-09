@@ -98,8 +98,8 @@ type silentAuthenticationAnswer struct {
 //     scope, and otherwise it covers authserver:manage-account when the scope holds it and the
 //     client is not the admin console's (userconsent.AlwaysOwed, #509 decision 3).
 //
-// The refusals, their order and their descriptions are the silent checks table on the docs' prompt
-// page, which this package's concept_docs_test.go holds to this function.
+// The refusals, their order and their descriptions are documented in the silent checks table on
+// the docs' prompt page.
 func decideSilentAuthentication(f silentAuthenticationFacts) (silentAuthenticationAnswer, silentFact) {
 	refuse := func(code, description string) (silentAuthenticationAnswer, silentFact) {
 		return silentAuthenticationAnswer{ErrorCode: code, ErrorDescription: description}, silentFactNone

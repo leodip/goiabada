@@ -316,8 +316,8 @@ type afterBindingFacts struct {
 //     the request comes from the app the user approved (#711 decision 2);
 //   - otherwise the ceremony goes on to issuance.
 //
-// The consent table on the Clients concept page is held to this, with the consent step's own rule,
-// by this package's consent_docs_test.go.
+// The consent table on the Clients concept page describes this together with the consent step's
+// own rule.
 func decideAfterBinding(f afterBindingFacts) (afterBindingAnswer, afterBindingFact) {
 	if f.EffectiveScope == nil {
 		return afterBindingUndecided, afterBindingFactEffectiveScope

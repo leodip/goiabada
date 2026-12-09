@@ -89,6 +89,9 @@ var apiErrorCodes = map[string]string{
 	"TOO_MANY_REQUESTS":     "429 from the auth server's rate limiter: the caller waits and retries.",
 }
 
+// apiErrorsPage is the API errors docs page, relative to the repository root.
+const apiErrorsPage = "site/src/content/docs/reference/api/errors.mdx"
+
 // errorCodesSection is the section of the errors page that holds the catalog.
 var errorCodesSection = docSection{apiErrorsPage, "## Error codes"}
 

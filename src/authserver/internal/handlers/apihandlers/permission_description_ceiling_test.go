@@ -8,6 +8,7 @@ import (
 
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
+	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
@@ -23,6 +24,18 @@ import (
 // before the transaction opens, with one administrator_change_refused record naming the resource
 // and the permissions; every other description, and every other resource, saves as before (#402
 // decisions 1 and 3).
+
+// administrativeIdentifiers is the built-in authserver permissions the administrative set names,
+// by permission identifier, as the policy reads it.
+func administrativeIdentifiers() map[string]bool {
+	administrative := make(map[string]bool)
+	for _, identifier := range builtin.AuthServerPermissionIdentifiers() {
+		if permissions.IsAdministrativeScope(builtin.AuthServerResourceIdentifier + ":" + identifier) {
+			administrative[identifier] = true
+		}
+	}
+	return administrative
+}
 
 // descriptionCeilingStored is the authserver resource's seven built-in permissions, each described
 // by its identifier, and one custom permission beside them.
