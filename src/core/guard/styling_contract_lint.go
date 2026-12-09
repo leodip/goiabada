@@ -3,19 +3,26 @@ package guard
 import (
 	"fmt"
 	"io/fs"
-	"os"
 	"path"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"text/template/parse"
+	"unicode/utf8"
+
+	"golang.org/x/net/html"
 )
 
 // pageNameTemplate is the template a page in the styling contract defines to name itself, as
 // core/stylingcontract.PageTemplate names it. The guard reads it by its spelling rather than
 // importing the contract, which the callers hand it.
 const pageNameTemplate = "data-page"
+
+// actionMarker replaces a printing template action in flattened markup so a class an action
+// completes (such as auth-lead{{ .suffix }}) is not read as a literal hook class.
+const actionMarker = "\x1f"
 
 // StylingContract is what one server's pages promise a brand's custom CSS (#816), as
 // core/stylingcontract lists it for that server.
@@ -26,8 +33,8 @@ type StylingContract struct {
 	Classes []string
 	// Variables are the CSS variables promised, which the server's main.css declares.
 	Variables []string
-	// Outside names the page templates outside the contract, as paths under the root: a path, a
-	// pattern path.Match reads, such as admin_*.html, or a directory ending in "/".
+	// Outside names the templates outside the contract, as paths under the root: a path, a pattern
+	// path.Match reads, such as admin_*.html or layouts/email_layout.html, or a directory ending in "/".
 	Outside []string
 }
 
@@ -35,36 +42,32 @@ type StylingContract struct {
 // so a page, a hook class or a variable an administrator's custom CSS relies on cannot leave a
 // release unnoticed.
 //
-// Every page template under root that Outside does not name is in the contract. Each one defines a
-// "data-page" template holding its value and nothing else, a value contract.Pages lists and no
-// other page names; read as served, in each layout a handler under handlers renders it in with the
-// partials, or alone when it is a whole document, its <body> writes a data-page attribute. Every
-// listed value has a page. Every hook class in contract.Classes is drawn by some page in the
-// contract as served, in any branch: a class only a page outside the contract draws, or only a
-// partial no page calls, is drawn by none. Every variable in contract.Variables is declared in css,
-// the server's main.css. Pages are read through the parse trees AssertWellFormedTemplates reads.
+// It reads templates alone through Go's parse trees, with both sides of every branch inlined and
+// tokenized with golang.org/x/net/html:
+//   - Every page template under root that Outside does not name defines a "data-page" template
+//     holding one listed value as text alone, that no other page names.
+//   - Every listed value in contract.Pages has a page.
+//   - Every hook class in contract.Classes is drawn, in any branch, by a page in the contract, by
+//     a partial such a page or a layout reaches through template calls, or by a layout. A class
+//     drawn only by a template outside the contract or an unreached partial is drawn by none.
+//   - Every template that draws a <body> writes a data-page attribute on it in some branch, unless
+//     Outside names it.
+//   - Every variable in contract.Variables is declared in css, the server's main.css.
 //
-// An Outside entry naming no page is reported, so the list holds only what it exempts. No page
-// under root, every page outside the contract, handlers rendering no page and a stylesheet
+// An Outside entry naming no template is reported, so the list holds only what it exempts. No
+// .html file under root, no page template, every page outside the contract, and a stylesheet
 // declaring no variable are fatal, because nothing would be checked.
-func AssertStylingContract(t *testing.T, fsys fs.FS, root, handlers string, css []byte, contract StylingContract) {
+func AssertStylingContract(t *testing.T, fsys fs.FS, root string, css []byte, contract StylingContract) {
 	t.Helper()
 
-	assertStylingContract(t, fsys, root, os.DirFS(handlers), css, contract)
+	assertStylingContract(t, fsys, root, css, contract)
 }
 
 // assertStylingContract is the reporting half, failing through a Reporter so a rule test can drive
 // it against fixture trees. See Reporter in guard.go.
-func assertStylingContract(r Reporter, fsys fs.FS, root string, handlers fs.FS, css []byte, contract StylingContract) {
+func assertStylingContract(r Reporter, fsys fs.FS, root string, css []byte, contract StylingContract) {
 	r.Helper()
 
-	bindings, _, err := findRenderBindings(handlers)
-	if err != nil {
-		r.Fatalf("reading the handlers for the pages they render: %v", err)
-	}
-	if len(bindings) == 0 {
-		r.Fatalf("found no RenderTemplate call naming a layout and a page; this guard is checking nothing")
-	}
 	files := map[string]string{}
 	n, err := walkHTMLTemplates(fsys, root, func(path, content string) {
 		files[path] = content
@@ -80,7 +83,10 @@ func assertStylingContract(r Reporter, fsys fs.FS, root string, handlers fs.FS, 
 		r.Fatalf("the stylesheet declares no variable; this guard is checking nothing")
 	}
 
-	found, checked := findStylingContractProblems(newTemplateSet(root, files, bindings), contract)
+	found, pages, checked := findStylingContractProblems(root, files, contract)
+	if pages == 0 {
+		r.Fatalf("walked no page templates under %s; this guard is checking nothing", root)
+	}
 	if checked == 0 {
 		r.Fatalf("every page under %s is outside the contract; this guard is checking nothing", root)
 	}
@@ -94,33 +100,95 @@ func assertStylingContract(r Reporter, fsys fs.FS, root string, handlers fs.FS, 
 	}
 }
 
-// findStylingContractProblems is the finder: one finding per broken promise of the pages in set,
-// and how many pages in the contract it read.
-func findStylingContractProblems(set *templateSet, contract StylingContract) ([]string, int) {
+// findStylingContractProblems is the finder: one finding per broken promise of the templates in
+// files, how many page templates were walked, and how many of them are in the contract.
+func findStylingContractProblems(root string, files map[string]string, contract StylingContract) ([]string, int, int) {
+	order := make([]string, 0, len(files))
+	for p := range files {
+		order = append(order, p)
+	}
+	sort.Strings(order)
+
 	var found []string
 	reached := map[string]bool{}
 	namedBy := map[string]string{}
 	drawn := map[string]bool{}
-	checked := 0
-	for _, p := range set.order {
-		f := set.files[p]
-		if f.kind != pageTemplate {
-			continue
+	partialScans := map[string][]templateScan{}
+	var queue []string
+	pages, checked := 0, 0
+
+	for _, p := range order {
+		rel := contractRelPath(root, p)
+		isLayout := strings.HasPrefix(rel, "layouts/")
+		isPartial := strings.HasPrefix(rel, "partials/")
+		isPage := !isLayout && !isPartial
+		if isPage {
+			pages++
 		}
-		if entry, ok := outsideContract(set.rel(p), contract.Outside); ok {
+		if entry, ok := outsideContract(rel, contract.Outside); ok {
 			reached[entry] = true
 			continue
 		}
-		checked++
-		if f.err != nil {
-			found = append(found, fmt.Sprintf("%s: does not parse: %v", p, f.err))
+		if isPage {
+			checked++
+		}
+		content := files[p]
+		trees := map[string]*parse.Tree{}
+		rootTree := parse.New(p)
+		rootTree.Mode = parse.SkipFuncCheck
+		if _, err := rootTree.Parse(content, "", "", trees); err != nil {
+			found = append(found, fmt.Sprintf("%s: does not parse: %v", p, err))
 			continue
 		}
-		if problem := pageNameProblem(f, contract.Pages, namedBy); problem != "" {
-			found = append(found, problem)
+		if isPage {
+			if problem := pageNameProblem(p, content, trees[pageNameTemplate], contract.Pages, namedBy); problem != "" {
+				found = append(found, problem)
+			}
 		}
-		found = append(found, servedPageProblems(set, f, drawn)...)
+
+		names := make([]string, 0, len(trees))
+		for name := range trees {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+
+		hasBody, namedBody := false, false
+		for _, name := range names {
+			scan := scanTemplateTree(trees[name])
+			hasBody = hasBody || scan.hasBody
+			namedBody = namedBody || scan.namedBody
+			if isPartial {
+				if name != p {
+					partialScans[name] = append(partialScans[name], scan)
+				}
+				continue
+			}
+			for c := range scan.classes {
+				drawn[c] = true
+			}
+			queue = append(queue, scan.calls...)
+		}
+		if hasBody && !namedBody {
+			found = append(found, fmt.Sprintf("%s: <body> carries no data-page; write data-page=\"{{ . }}\" from .dataPage", p))
+		}
 	}
+
+	visited := map[string]bool{}
+	for len(queue) > 0 {
+		name := queue[0]
+		queue = queue[1:]
+		if visited[name] {
+			continue
+		}
+		visited[name] = true
+		for _, scan := range partialScans[name] {
+			for c := range scan.classes {
+				drawn[c] = true
+			}
+			queue = append(queue, scan.calls...)
+		}
+	}
+
 	for _, page := range contract.Pages {
 		if _, ok := namedBy[page]; !ok {
 			found = append(found, fmt.Sprintf("data-page %q: listed, and no page names it; name a page with it, or take it out of the contract in the release notes", page))
@@ -133,13 +201,20 @@ func findStylingContractProblems(set *templateSet, contract StylingContract) ([]
 	}
 	for _, entry := range contract.Outside {
 		if !reached[entry] {
-			found = append(found, fmt.Sprintf("%s: listed as outside the contract, and no page there was reached; remove it from the list", entry))
+			found = append(found, fmt.Sprintf("%s: listed as outside the contract, and no template there was reached; remove it from the list", entry))
 		}
 	}
-	return found, checked
+	return found, pages, checked
 }
 
-// outsideContract answers the Outside entry naming rel, a page's path under the root, if one does.
+func contractRelPath(root, p string) string {
+	if root == "" || root == "." {
+		return p
+	}
+	return strings.TrimPrefix(p, root+"/")
+}
+
+// outsideContract answers the Outside entry naming rel, a template's path under the root, if one does.
 func outsideContract(rel string, outside []string) (string, bool) {
 	for _, entry := range outside {
 		if strings.HasSuffix(entry, "/") {
@@ -155,93 +230,132 @@ func outsideContract(rel string, outside []string) (string, bool) {
 	return "", false
 }
 
-// pageNameProblem reads the value page names in its data-page template, recording it in namedBy,
+// pageNameProblem reads the value a page names in its data-page template, recording it in namedBy,
 // and answers what is wrong with it, or "".
-func pageNameProblem(page *templateFile, listed []string, namedBy map[string]string) string {
-	tree := page.trees[pageNameTemplate]
+func pageNameProblem(filePath, content string, tree *parse.Tree, listed []string, namedBy map[string]string) string {
 	if tree == nil || tree.Root == nil || parse.IsEmptyTree(tree.Root) {
-		return fmt.Sprintf("%s: defines no %q template; give it the page's data-page value", page.path, pageNameTemplate)
+		return fmt.Sprintf("%s: defines no %q template; give it the page's data-page value", filePath, pageNameTemplate)
 	}
-	line := sort.SearchInts(page.lines, int(tree.Root.Pos)) + 1
+	pos := min(max(int(tree.Root.Pos), 0), len(content))
+	line := strings.Count(content[:pos], "\n") + 1
 	var name strings.Builder
 	for _, node := range tree.Root.Nodes {
 		text, ok := node.(*parse.TextNode)
 		if !ok {
-			return fmt.Sprintf("%s: line %d: its %q template writes more than the page's name; write the value alone", page.path, line, pageNameTemplate)
+			return fmt.Sprintf("%s: line %d: its %q template writes more than the page's name; write the value alone", filePath, line, pageNameTemplate)
 		}
 		name.Write(text.Text)
 	}
 	value := strings.TrimSpace(name.String())
 	if !slices.Contains(listed, value) {
-		return fmt.Sprintf("%s: line %d: names data-page %q, which the contract does not list for this server", page.path, line, value)
+		return fmt.Sprintf("%s: line %d: names data-page %q, which the contract does not list for this server", filePath, line, value)
 	}
 	if other, ok := namedBy[value]; ok {
-		return fmt.Sprintf("%s: line %d: names data-page %q, which %s names too; give each page a value of its own", page.path, line, value, other)
+		return fmt.Sprintf("%s: line %d: names data-page %q, which %s names too; give each page a value of its own", filePath, line, value, other)
 	}
-	namedBy[value] = page.path
+	namedBy[value] = filePath
 	return ""
 }
 
-// servedPageProblems reads page as served, recording in drawn every class it draws, and reports
-// each reading whose <body> writes no data-page. A page no handler renders that is no whole
-// document of its own is not read: AssertWellFormedTemplates reports it.
-func servedPageProblems(set *templateSet, page *templateFile, drawn map[string]bool) []string {
-	type reading struct {
-		layout string
-		trees  map[string]*parse.Tree
-		root   *parse.Tree
+// templateScan is what one parsed template tree contributes to the styling contract.
+type templateScan struct {
+	classes   map[string]bool
+	calls     []string
+	hasBody   bool
+	namedBody bool
+}
+
+// scanTemplateTree inlines both sides of every branch in tree and tokenizes the resulting markup
+// with golang.org/x/net/html to collect drawn classes, called templates and <body> attributes.
+func scanTemplateTree(tree *parse.Tree) templateScan {
+	var scan templateScan
+	if tree == nil || tree.Root == nil {
+		return scan
 	}
-	var readings []reading
-	if layouts := set.bindings[set.rel(page.path)]; len(layouts) > 0 {
-		for _, name := range layouts {
-			p := name
-			if set.root != "" {
-				p = set.root + "/" + name
-			}
-			if layout := set.files[p]; layout != nil && layout.err == nil {
-				readings = append(readings, reading{layout.path, set.composed(layout, page), layout.trees[layout.path]})
-			}
+	src, calls := flattenTemplateTree(tree.Root)
+	scan.calls = calls
+	z := html.NewTokenizer(strings.NewReader(src))
+	for {
+		tt := z.Next()
+		if tt == html.ErrorToken {
+			return scan
 		}
-	} else if top := page.trees[page.path]; top != nil && !parse.IsEmptyTree(top.Root) {
-		readings = append(readings, reading{"", set.composed(nil, page), top})
-	}
-	var found []string
-	for _, rd := range readings {
-		body, named := false, false
-		w := newMarkupWalk(set, rd.trees, pageReading)
-		w.pageFile = page.path
-		w.onElement = func(t *markupTag) {
-			if t.name == "body" {
-				body = true
-				named = named || t.written("data-page")
-			}
-			for _, a := range t.attrs {
-				if a.name != "class" {
-					continue
+		if tt != html.StartTagToken && tt != html.SelfClosingTagToken {
+			continue
+		}
+		name, hasAttr := z.TagName()
+		isBody := string(name) == "body"
+		if isBody {
+			scan.hasBody = true
+		}
+		for hasAttr {
+			var key, val []byte
+			key, val, hasAttr = z.TagAttr()
+			switch string(key) {
+			case "data-page":
+				if isBody {
+					scan.namedBody = true
 				}
-				for _, v := range a.alts {
-					for _, c := range classesIn(v.text) {
-						if !c.prefix {
-							drawn[c.name] = true
+			case "class":
+				for _, cls := range strings.Fields(string(val)) {
+					if !strings.Contains(cls, actionMarker) {
+						if scan.classes == nil {
+							scan.classes = map[string]bool{}
 						}
+						scan.classes[cls] = true
 					}
 				}
 			}
 		}
-		w.walkTree(rd.root)
-		if !named {
-			where := ""
-			if rd.layout != "" {
-				where = " as served in " + rd.layout + ","
+	}
+}
+
+// flattenTemplateTree renders a parse tree into flat HTML with both sides of every branch inlined,
+// returning the markup and every template name invoked by a {{template}} or {{block}} node.
+func flattenTemplateTree(root *parse.ListNode) (string, []string) {
+	var b strings.Builder
+	var calls []string
+	var walk func(n parse.Node)
+	walk = func(n parse.Node) {
+		if n == nil {
+			return
+		}
+		switch n := n.(type) {
+		case *parse.ListNode:
+			for _, child := range n.Nodes {
+				walk(child)
 			}
-			if body {
-				found = append(found, fmt.Sprintf("%s:%s <body> carries no data-page; write data-page=\"{{ . }}\" from .dataPage", page.path, where))
-			} else {
-				found = append(found, fmt.Sprintf("%s:%s draws no <body> to carry its data-page", page.path, where))
+		case *parse.TextNode:
+			b.Write(n.Text)
+		case *parse.ActionNode:
+			if n.Pipe != nil && len(n.Pipe.Decl) == 0 {
+				b.WriteString(actionMarker)
 			}
+		case *parse.IfNode:
+			walk(n.List)
+			if n.ElseList != nil {
+				b.WriteByte(' ')
+				walk(n.ElseList)
+			}
+		case *parse.WithNode:
+			walk(n.List)
+			if n.ElseList != nil {
+				b.WriteByte(' ')
+				walk(n.ElseList)
+			}
+		case *parse.RangeNode:
+			walk(n.List)
+			if n.ElseList != nil {
+				b.WriteByte(' ')
+				walk(n.ElseList)
+			}
+		case *parse.TemplateNode:
+			calls = append(calls, n.Name)
+			b.WriteString(actionMarker)
 		}
 	}
-	return found
+	walk(root)
+	return b.String(), calls
 }
 
 // declaredVariables reads the custom properties a stylesheet declares: a name beginning "--"
@@ -284,4 +398,42 @@ func declaredVariables(css string) map[string]bool {
 		}
 	}
 	return declared
+}
+
+// cssIdent reads the identifier at s[i:], decoding escapes (a backslash and up to six hex digits,
+// then one optional space, or a backslash and any other character), and returns it and where it ends.
+func cssIdent(s string, i int) (string, int) {
+	var b strings.Builder
+	for i < len(s) {
+		c := s[i]
+		switch {
+		case c == '\\' && i+1 < len(s):
+			j := i + 1
+			for j < len(s) && j < i+7 && isHexDigit(s[j]) {
+				j++
+			}
+			if j > i+1 {
+				code, _ := strconv.ParseUint(s[i+1:j], 16, 32)
+				b.WriteRune(rune(code))
+				if j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n') {
+					j++
+				}
+				i = j
+				continue
+			}
+			_, size := utf8.DecodeRuneInString(s[i+1:])
+			b.WriteString(s[i+1 : i+1+size])
+			i += 1 + size
+		case c == '-' || c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80:
+			b.WriteByte(c)
+			i++
+		default:
+			return b.String(), i
+		}
+	}
+	return b.String(), i
+}
+
+func isHexDigit(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
 }

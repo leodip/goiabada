@@ -83,17 +83,19 @@ var emailTemplates = []string{"template/layouts/email_layout.html"}
 
 // TestTemplates_KeepTheStylingContract holds this server's pages to the styling contract,
 // core/stylingcontract's lists for the auth server, through core/guard.AssertStylingContract: every
-// page names its data-page value and carries it on <body>, every listed value has a page, every
-// hook class promised here is drawn by some page, and main.css declares every variable (#816
-// decision 7). Every page is in the contract.
+// page names its data-page value, every listed value has a page, every hook class promised here is
+// drawn by a contract page, a partial reached from one or a layout, every non-outside template that
+// draws a <body> writes data-page on it, and main.css declares every variable (#816 decision 7).
+// Every page is in the contract; only the email layout is outside it.
 func TestTemplates_KeepTheStylingContract(t *testing.T) {
 	css, err := staticFS.ReadFile("static/main.css")
 	if err != nil {
 		t.Fatal(err)
 	}
-	guard.AssertStylingContract(t, templateFS, "template", "../internal", css, guard.StylingContract{
+	guard.AssertStylingContract(t, templateFS, "template", css, guard.StylingContract{
 		Pages:     stylingcontract.PagesOn(stylingcontract.AuthServer),
 		Classes:   stylingcontract.ClassesOn(stylingcontract.AuthServer),
 		Variables: stylingcontract.Variables(),
+		Outside:   []string{"layouts/email_layout.html"},
 	})
 }

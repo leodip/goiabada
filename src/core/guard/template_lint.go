@@ -11,15 +11,6 @@ import (
 // titleDefineRe matches a {{define "title"}} ... {{end}} block (across lines).
 var titleDefineRe = regexp.MustCompile(`(?s)\{\{\s*define\s+"title"\s*\}\}(.*?)\{\{\s*end\s*\}\}`)
 
-// templateFinding is one offending template, located.
-type templateFinding struct {
-	// path is the file as the walked fs.FS spells it, so "template/layouts/auth_layout.html".
-	path string
-	// detail is the offending text where the rule has one to quote, and empty where the finding is
-	// that a spelling is present at all.
-	detail string
-}
-
 // walkOrFail calls fn for every .html file under root in fsys, with the file's path as fsys spells
 // it and its whole contents as a string. The three rules below are the ones both servers run, and
 // this walk is what they share.
@@ -46,30 +37,6 @@ func walkOrFail(r Reporter, fsys fs.FS, root string, fn func(path, content strin
 	if n == 0 {
 		r.Fatalf("walked no .html files under %s; this guard is checking nothing", root)
 	}
-}
-
-// walkHTMLTemplates is the walk itself, returning how many .html files it reached so its caller can
-// refuse to pass over an empty set. It is the pure half: the rule tests reach every rule through it
-// rather than through a *testing.T, so a rule that has stopped matching is a failing assertion
-// rather than a quiet green.
-func walkHTMLTemplates(fsys fs.FS, root string, fn func(path, content string)) (int, error) {
-	n := 0
-	err := fs.WalkDir(fsys, root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() || !strings.HasSuffix(p, ".html") {
-			return nil
-		}
-		b, rErr := fs.ReadFile(fsys, p)
-		if rErr != nil {
-			return rErr
-		}
-		n++
-		fn(p, string(b))
-		return nil
-	})
-	return n, err
 }
 
 // AssertTemplatesNoHTMLInTitle guards the admin_users_* bug: the {{define "title"}} block feeds the

@@ -4,10 +4,8 @@ import (
 	"io/fs"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/leodip/goiabada/core/errs"
 )
@@ -236,42 +234,4 @@ func selectorClasses(selector string) []string {
 		i = next - 1
 	}
 	return names
-}
-
-// cssIdent reads the identifier at s[i:], decoding escapes (a backslash and up to six hex digits,
-// then one optional space, or a backslash and any other character), and returns it and where it ends.
-func cssIdent(s string, i int) (string, int) {
-	var b strings.Builder
-	for i < len(s) {
-		c := s[i]
-		switch {
-		case c == '\\' && i+1 < len(s):
-			j := i + 1
-			for j < len(s) && j < i+7 && isHexDigit(s[j]) {
-				j++
-			}
-			if j > i+1 {
-				code, _ := strconv.ParseUint(s[i+1:j], 16, 32)
-				b.WriteRune(rune(code))
-				if j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n') {
-					j++
-				}
-				i = j
-				continue
-			}
-			_, size := utf8.DecodeRuneInString(s[i+1:])
-			b.WriteString(s[i+1 : i+1+size])
-			i += 1 + size
-		case c == '-' || c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80:
-			b.WriteByte(c)
-			i++
-		default:
-			return b.String(), i
-		}
-	}
-	return b.String(), i
-}
-
-func isHexDigit(c byte) bool {
-	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
 }

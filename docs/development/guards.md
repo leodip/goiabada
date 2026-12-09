@@ -141,15 +141,18 @@ the list, and a stylesheet it cannot read or that declares nothing.
 
 The auth server and admin console unit tiers each run `TestTemplates_KeepTheStylingContract`,
 holding their templates to `core/stylingcontract`'s lists for that server through
-`core/guard.AssertStylingContract` (#816). Every page template the caller does not name as outside
-the contract (the console's `admin_*.html` and `settings_unavailable.html`) defines a
-`data-page` template holding one listed value, which no other page names, and its `<body>`, read as
-served in each layout a handler renders it in, writes `data-page`. Every listed value has a page,
-every hook class promised on the server is drawn by some page in the contract as served, in any
-branch, a class only an admin page or an uncalled partial draws counting for nothing, and the
-served `main.css` declares every listed variable. Pages are composed and walked as
-`AssertWellFormedTemplates` composes them. Its rule tests cover a tree breaking each rule, one
-keeping them all, and the walks that reach nothing.
+`core/guard.AssertStylingContract` (#816). It reads templates alone — no handler source and no
+composition — through Go's parse trees, with both sides of every branch inlined and tokenized with
+`golang.org/x/net/html`. Every page template the caller does not name as outside the contract
+defines a `data-page` template holding one listed value as text alone, which no other page names;
+every listed value has a page; every hook class promised on the server is drawn, in any branch, by
+a page in the contract, a partial such a page or a layout reaches through calls, or a layout (a
+class drawn only by a template outside the contract or an unreached partial counts for nothing);
+every template that draws a `<body>` writes `data-page` on it in some branch unless named outside
+the contract (the auth server's `layouts/email_layout.html`, and the console's `admin_*.html` and
+`settings_unavailable.html`); and the served `main.css` declares every listed variable. An outside
+entry naming no template is reported. Its rule tests cover a tree breaking each rule, one keeping
+them all, an outside entry naming nothing, and the walks that reach nothing.
 
 ## Architecture guard
 
