@@ -416,7 +416,7 @@ var (
 	emailPlaceholderPattern     = regexp.MustCompile(`\{\{\s*\.?[A-Za-z_][A-Za-z0-9_]*\s*\}\}`)
 	emailFrenchURLPattern       = regexp.MustCompile(`https?://(?:[^\s\p{Z}<>«»"'()\[\]]*[^\s\p{Z}<>«»"'()\[\].,;:?!])?`)
 	emailFrenchHostPortPattern  = regexp.MustCompile(`\b(?:localhost|myapp|app|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+):\d{1,5}\b`)
-	emailFrenchSchemePattern    = regexp.MustCompile(`\b(?:https?|data|mailto|tel):`)
+	emailFrenchSchemePattern    = regexp.MustCompile(`\b(?:https?|data):`)
 	emailFrenchIPv6Pattern      = regexp.MustCompile(`\[[0-9A-Fa-f:]+\]`)
 	emailFrenchScopePattern     = regexp.MustCompile(`\b(?:authserver:[A-Za-z][A-Za-z0-9_-]*|resource:permission)\b`)
 	emailFrenchTimeRatioPattern = regexp.MustCompile(`\b\d+(?:[.,]\d+)?:\d+(?::\d+)?\b`)
@@ -509,6 +509,7 @@ func TestFrenchTypography(t *testing.T) {
 		"Voir https://myapp:8080 ?",
 		"Voir https://myapp:8080\u202f?",
 		"Temps restant:30 secondes.",
+		"Le r\u00e9sultat reste tel: inchang\u00e9.",
 	} {
 		assert.NotEmptyf(t, frenchTypographyError(v), "%q breaks French typography", v)
 	}
