@@ -3,10 +3,10 @@ package apihandlers
 // The audit log page's event catalog, held to the audit package's (#519 decision 6).
 //
 // The audit log page is where an operator reading an entry learns what its event means, and where
-// an alert rule is written from. audit.EventTypes is every event the auth server writes, the list
-// the viewer's filter is filled from, held in its own package to every declaration. This holds the
-// page's tables to that list in both directions: an event the auth server gains without its row
-// fails, and so does a row naming an event it no longer writes.
+// an alert rule is written from. audit.EventTypes is the catalog of events the auth server writes,
+// the list the viewer's filter is filled from, kept by hand beside the declarations in events.go.
+// This holds the page's tables to that list in both directions: an event added to audit.EventTypes
+// without its row fails, and so does a row naming an event not in audit.EventTypes.
 //
 // It reads files and nothing else.
 
