@@ -58,9 +58,9 @@ const pageOffsetOwner = "authserver/internal/data/commondb/pagination.go"
 // which is every place in the tree an offset becomes SQL. It was two while the
 // data layer sat in two modules, and a second root has to be added back the day
 // a third such place appears: a root covering one of two would drop the other
-// out of the rule's reach without failing anything, which is the shape blinding
-// AssertNoDeadInterfaces demonstrated on 8883642d -- the guard stays green and
-// stops guarding.
+// out of the rule's reach without failing anything, which is the silent-pass
+// failure mode demonstrated on 8883642d -- the guard stays green and stops
+// guarding.
 var pageOffsetRoots = []string{"authserver/internal/data"}
 
 // handRolledOffset is one "(x - 1) * y" expression in a file that is not

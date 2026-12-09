@@ -28,8 +28,8 @@
   what a fixture in the tree already holds, such as the physical position a guard reads
   past a `//line` directive, or `core/pkgload` setting `GOPACKAGESDRIVER=off`. Say in a
   minor one whether the guard reads the real tree any differently.
-- **Generated files must be current:** the schema goldens, the core ownership table,
-  the mocks, and the CSS. A stale one is a blocking finding, since it turns CI red.
+- **Generated files must be current:** the schema goldens, the mocks, and the CSS. A
+  stale one is a blocking finding, since it turns CI red.
 - **Documentation:** check that reader-facing changes have matching updates under
   `site/src/content/docs/`, and that Admin or Account API operation facts agree
   with `src/authserver/web/openapi.yaml`. Review changed docs against

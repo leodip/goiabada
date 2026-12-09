@@ -68,8 +68,8 @@ import (
 // ceiling: being lexical, the walk also cannot follow the merged map through a name. A handler that
 // wrote form := r.Form and then read form.Get("password") reads the query and matches nothing here,
 // because the receiver is no longer spelled Form. No site in the tree binds r.Form or r.PostForm to
-// a local today, and resolving one would mean type-checking every package under dirs, which is the
-// cost AssertNoDeadInterfaces pays and this guard does not. Revisit when a handler binds either map
+// a local today, and resolving one would mean type-checking every package under dirs, which is a
+// cost this guard does not pay. Revisit when a handler binds either map
 // to a variable, or when a finding shows a read reaching the query through one (#333).
 //
 // It asserts a spelling is absent, not that the replacement is right. In the auth server four
@@ -78,8 +78,8 @@ import (
 // console nothing does, because that module has no handler harness to write one in, which is the
 // same gap #155 left behind and csrf_lint_test.go was written to cover.
 //
-// Scope and shape follow AssertGofmted, which carries the reasoning for walking the source root
-// rather than the calling module.
+// Scope is the whole source root (or the directories dirs names relative to it) rather than a
+// single module so every module in the tree is held in one run.
 func AssertNoCredentialQueryFallback(t *testing.T, names []string, dirs ...string) {
 	t.Helper()
 

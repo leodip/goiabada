@@ -25,8 +25,7 @@ import (
 // and nothing taken from a request reaches a label unmapped (#400 decision 4). core/metrics
 // enforces the closed set; this puts each set in front of a reader, so a label whose set was built
 // from something it should not have been is a change to the docs a reviewer sees, and a new family
-// fails its server's tier until the docs describe it. AssertErrorCodeDoc is the same arrangement
-// for the error-code document.
+// fails its server's tier until the docs describe it.
 //
 // The table is the one whose header row reads `| metric | type | labels | server | meaning |`.
 // A row's labels cell is `none`, or `name`: set for each label, joined by "; ". A set the code
@@ -316,4 +315,16 @@ func parseCatalogRow(path string, lineNo int, cells []string) (catalogRow, error
 		row.labels = append(row.labels, label)
 	}
 	return row, nil
+}
+
+// backtickedCode returns the token inside a cell that is exactly one backticked value.
+func backtickedCode(cell string) (string, bool) {
+	if len(cell) < 3 || !strings.HasPrefix(cell, "`") || !strings.HasSuffix(cell, "`") {
+		return "", false
+	}
+	inner := cell[1 : len(cell)-1]
+	if inner == "" || strings.Contains(inner, "`") {
+		return "", false
+	}
+	return inner, true
 }

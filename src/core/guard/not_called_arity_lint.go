@@ -5,6 +5,8 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -12,6 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/internal/refgraph"
 	"github.com/leodip/goiabada/core/pkgload"
 	"golang.org/x/tools/go/packages"
 )
@@ -73,7 +77,7 @@ const notCalledSelector = "AssertNotCalled"
 // it, because the assertions in it would go unread.
 //
 // Passing dirs restricts the walk to those subdirectories of the source root, forward slashes and
-// relative to it, exactly as AssertNoDeadInterfaces' parameter does.
+// relative to it, exactly as AssertNoCredentialQueryFallback's parameter does.
 func AssertNotCalledArity(t *testing.T, dirs ...string) {
 	t.Helper()
 
@@ -354,4 +358,140 @@ func typeName(typ types.Type, pkg *types.Package) string {
 		return p.Name()
 	}
 	return types.TypeString(typ, qualifier)
+}
+
+// declaringDirs expands dirs into every directory beneath them that holds at least one Go file.
+// No dirs means the whole source root, which is what lets a caller hold a module rather than a
+// package if it ever needs to. A directory holding Go files that ./... skips -- one whose name or a
+// parent's below the root of the module that owns it begins with _ or ., or a requested directory
+// below testdata -- is an error naming it: the guards load ./... from that root, so they would walk
+// it and read none of it.
+func declaringDirs(root string, dirs []string) ([]string, error) {
+	starts := []string{root}
+	if len(dirs) > 0 {
+		starts = starts[:0]
+		for _, dir := range dirs {
+			starts = append(starts, filepath.Join(root, filepath.FromSlash(dir)))
+		}
+	}
+
+	seen := map[string]bool{}
+	var found []string
+	for _, start := range starts {
+		err := filepath.WalkDir(start, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if skippedDir(d.Name()) {
+					return fs.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(path, ".go") {
+				return nil
+			}
+			dir := filepath.Dir(path)
+			if !seen[dir] {
+				// ./... runs from the module's root, so only the names below it count.
+				modRoot, mErr := moduleFor(root, dir)
+				if mErr != nil {
+					modRoot = root
+				}
+				if elem := wildcardSkipped(modRoot, dir); elem != "" {
+					return errs.Errorf("%s holds Go files, but ./... skips a directory named %s, as it skips any whose "+
+						"name begins with _ or . or is testdata, so this guard would read none of them; move them to a "+
+						"directory it reads",
+						relativeTo(root, dir), elem)
+				}
+				seen[dir] = true
+				found = append(found, dir)
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, errs.Wrapf(err, "walking %s", start)
+		}
+	}
+	sort.Strings(found)
+	return found, nil
+}
+
+// dirsByModule groups directories by the module that owns each, so a module is loaded once however
+// many of its directories a guard walks. It returns the module roots in order and each one's
+// directories.
+func dirsByModule(root string, dirs []string) ([]string, map[string]map[string]bool, error) {
+	byModule := map[string]map[string]bool{}
+	var order []string
+	for _, dir := range dirs {
+		modRoot, err := moduleFor(root, dir)
+		if err != nil {
+			return nil, nil, err
+		}
+		if byModule[modRoot] == nil {
+			byModule[modRoot] = map[string]bool{}
+			order = append(order, modRoot)
+		}
+		byModule[modRoot][dir] = true
+	}
+	sort.Strings(order)
+	return order, byModule, nil
+}
+
+// wildcardSkipped returns the first name in dir's path below modRoot that ./... run there
+// skips, or "" when there is none: one that begins with _ or ., or one named testdata.
+func wildcardSkipped(modRoot, dir string) string {
+	rel, err := filepath.Rel(modRoot, dir)
+	if err != nil {
+		return ""
+	}
+	for _, elem := range strings.Split(filepath.ToSlash(rel), "/") {
+		if elem == "." || elem == ".." {
+			continue
+		}
+		if strings.HasPrefix(elem, "_") || strings.HasPrefix(elem, ".") || elem == "testdata" {
+			return elem
+		}
+	}
+	return ""
+}
+
+// skippedDir names the directories no Go package this repository builds can live under.
+func skippedDir(name string) bool {
+	return name == "vendor" || name == "node_modules" || name == ".git" || name == "testdata"
+}
+
+// moduleFor finds the module that owns dir: the nearest ancestor holding a go.mod, at or below
+// root.
+func moduleFor(root, dir string) (modRoot string, err error) {
+	for d := dir; ; {
+		goMod := filepath.Join(d, "go.mod")
+		if _, sErr := os.Stat(goMod); sErr == nil {
+			// The module line is read as AssertArchitecture's graph reads it, so a go.mod that
+			// declares no module stops both guards alike.
+			if _, pErr := refgraph.ModulePath(goMod); pErr != nil {
+				return "", pErr
+			}
+			return d, nil
+		}
+		if d == root {
+			break
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			break
+		}
+		d = parent
+	}
+	return "", errs.Errorf("no go.mod above %s (searched up to %s)", dir, root)
+}
+
+// relativeTo renders path relative to root with forward slashes, falling back to the path itself
+// when the two share no prefix.
+func relativeTo(root, path string) string {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return filepath.ToSlash(path)
+	}
+	return filepath.ToSlash(rel)
 }

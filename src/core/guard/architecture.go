@@ -42,7 +42,7 @@ import (
 //
 // Scope is the source root for the graph and its parent for the document, because SourceRoot
 // returns the directory holding the four go.mod files and ARCHITECTURE.md sits one level above it.
-// Each module's unit tier calls this, so the guard fires whichever tier is run.
+// Core's unit tier calls this.
 func AssertArchitecture(t *testing.T) {
 	t.Helper()
 
@@ -71,7 +71,7 @@ func assertArchitecture(r Reporter, root string) {
 		r.Fatalf("found no production Go packages under %s", root)
 	}
 
-	// Rule 8's walk that reached nothing. A tree in which no shipped main is found links no test
+	// Rule 7's walk that reached nothing. A tree in which no shipped main is found links no test
 	// framework into any of them, so a source root resolved somewhere else, or all three mains
 	// renamed, would read as a clean tree. One missing of three is a finding instead: the other two
 	// are still walked, and the reader is owed what they say too.
@@ -86,7 +86,7 @@ func assertArchitecture(r Reporter, root string) {
 	}
 	for _, dir := range missing {
 		findings = append(findings, fmt.Sprintf(
-			"refused package: the shipped main %s holds no production Go file, so rule 8 walks nothing for it; if it moved, shippedMains in core/guard/architecture.go moves with it",
+			"refused package: the shipped main %s holds no production Go file, so rule 7 walks nothing for it; if it moved, shippedMains in core/guard/architecture.go moves with it",
 			dir))
 	}
 
@@ -118,12 +118,13 @@ const (
 
 // shippedMains are the binaries a release ships, as directories relative to the source root: the
 // auth server, the admin console and the setup wizard, the three release.yml builds and nothing
-// else. Rule 8 walks the production closure of each. They are listed here rather than found by
-// looking for package main, because schemadump, droptestdb, ownershipdump and the two generators
-// are main packages too, ship in no release, and may link what they like. Every release build of
-// all three sets the production tag, which is what lets rule 8 read each with production set;
-// TestReleaseBuilds_TheRealReleaseBuildsSetProduction holds the release scripts and Dockerfiles to
-// that, and fails while a main listed here has no release build listed there (#463).
+// else. Rule 7 walks the production closure of each. They are listed here rather than found by
+// looking for package main, because schemadump, droptestdb, imagescanreport, screenshotcheck and
+// the reference-data generators are main packages too, ship in no release, and may link what they
+// like. Every release build of all three sets the production tag, which is what lets rule 7 read
+// each with production set; TestReleaseBuilds_TheRealReleaseBuildsSetProduction holds the release
+// scripts and Dockerfiles to that, and fails while a main listed here has no release build listed
+// there (#463).
 var shippedMains = []string{
 	"authserver/cmd/goiabada-authserver",
 	"adminconsole/cmd/goiabada-adminconsole",
@@ -162,7 +163,7 @@ type foreignRow struct {
 	line      int
 }
 
-// refusedPackageRow names a package rule 8 refuses in a shipped binary, together with every package
+// refusedPackageRow names a package rule 7 refuses in a shipped binary, together with every package
 // under it.
 type refusedPackageRow struct {
 	pkg  string
@@ -231,9 +232,9 @@ func parseArchitectureDoc(doc string) (architectureTables, []string) {
 		findings = append(findings, fmt.Sprintf("%s has no %q table", architectureDoc, refusedPackageHeading))
 	}
 	// The exception table may be empty, since an empty burn-down list is where it is meant to end.
-	// This one empty is rule 8 refusing nothing, which passes every tree.
+	// This one empty is rule 7 refusing nothing, which passes every tree.
 	if ok && len(refused) == 0 {
-		findings = append(findings, fmt.Sprintf("%s has an empty %q table, so rule 8 refuses nothing", architectureDoc, refusedPackageHeading))
+		findings = append(findings, fmt.Sprintf("%s has an empty %q table, so rule 7 refuses nothing", architectureDoc, refusedPackageHeading))
 	}
 	for _, row := range refused {
 		if len(row.Cells) != 2 {
@@ -278,9 +279,9 @@ type edge struct {
 	to   string
 }
 
-// checkArchitecture runs rules 1 to 6 and 8 over the graph and returns their findings. external holds the imports of the packages outside the four modules that the shipped
-// mains reach, as compiledClosure reads them; rule 8 walks through them, and nil stops its walk at
-// the edge of the four modules.
+// checkArchitecture runs rules 1 to 7 over the graph and returns their findings. external holds the
+// imports of the packages outside the four modules that the shipped mains reach, as compiledClosure
+// reads them; rule 7 walks through them, and nil stops its walk at the edge of the four modules.
 func checkArchitecture(tables architectureTables, graph *refgraph.ImportGraph, external map[string][]string) []string {
 	findings := checkTableHygiene(tables, graph)
 
@@ -510,7 +511,7 @@ func isStdlib(importPath string) bool {
 	return !strings.Contains(first, ".")
 }
 
-// checkRefusedPackages is rule 8: no shipped main links a package the refused-package table refuses:
+// checkRefusedPackages is rule 7: no shipped main links a package the refused-package table refuses:
 // the test frameworks, net/http/pprof and expvar, which publish the process's internals on Go's
 // default mux (#462), and golang.org/x/tools, which core/pkgload reads the tree through (#420).
 // Test code is defined by the frameworks rather than by where a helper lives or what it is called,
@@ -604,7 +605,7 @@ func refusedPackagesReached(graph *refgraph.ImportGraph, external map[string][]s
 // are left to the graph, which reads them with every tag but production free rather than one
 // platform at a time.
 //
-// A package the go command cannot load is a finding rather than a skipped package, since rule 8
+// A package the go command cannot load is a finding rather than a skipped package, since rule 7
 // cannot see what it imports; on this tree that is a dependency missing from the module cache or a
 // build broken for one target, either of which the release would meet too. A main missing from
 // the graph is skipped here, because the reporting half already accounts for it.
@@ -628,7 +629,7 @@ func compiledClosure(root string, graph *refgraph.ImportGraph) (map[string][]str
 					if !reported[key] {
 						reported[key] = true
 						findings = append(findings, fmt.Sprintf(
-							"refused package: the go command cannot load %s for %s on %s, so rule 8 cannot see what it imports: %s",
+							"refused package: the go command cannot load %s for %s on %s, so rule 7 cannot see what it imports: %s",
 							p.ImportPath, dir, target, strings.TrimSpace(p.Error.Err)))
 					}
 					continue

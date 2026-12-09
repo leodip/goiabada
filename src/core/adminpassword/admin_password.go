@@ -4,9 +4,8 @@
 // itself, because the wizard links whatever its home imports: in core/inputvalidation, beside the identifier validator's localized refusal, it
 // brought core/i18n, core/oauth, a TOML parser and a JWT library into a binary that uses none of
 // them. depguard in .golangci.yml (list adminpassword) holds it to that. Because go mod tidy reads
-// the tests of every package the wizard imports, a test here importing core/guard would still put
-// that package's own dependencies in the wizard's go.sum, which
-// guard.AssertNoGuardInTestsReachedFrom refuses.
+// the tests of every package the wizard imports, a test here importing core/guard would put that
+// package's own dependencies in the wizard's go.sum.
 package adminpassword
 
 import (

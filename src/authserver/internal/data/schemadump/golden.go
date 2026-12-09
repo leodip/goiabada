@@ -498,9 +498,8 @@ func firstError(errs ...error) error {
 // generator runs from src/authserver and the per-engine assertion from
 // src/authserver/tests/data. A wrong root is not a loud failure, it names a file that is
 // simply absent, so the ascent identifies the root by requiring every module to be under it.
-// The ascent is sourceroot.FindSourceRoot, the one declaration the tree-wide guards and
-// cmd/ownershipdump root their walks with: this package reads it rather than declaring the
-// four module directories again (#480).
+// The ascent is sourceroot.FindSourceRoot, the one declaration the tree-wide guards root their
+// walks with: this package reads it rather than declaring the four module directories again (#480).
 func GoldenPath(d data.Dialect) (string, error) {
 	if !valid(d) {
 		return "", errs.Errorf("schemadump: unrecognised database dialect %q", d)

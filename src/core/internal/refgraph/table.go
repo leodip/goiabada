@@ -8,10 +8,6 @@ import (
 type DocRow struct {
 	Cells []string
 	Line  int
-	// Raw is the row exactly as the document writes it. splitRow strips backticks, which is right
-	// for the identifier cells every table here carries and wrong for the note column
-	// OWNERSHIP.md adds, where the cell is prose that cites them.
-	Raw string
 }
 
 // TableUnder returns the body rows of the first markdown table following the heading, with the
@@ -47,7 +43,7 @@ func TableUnder(lines []string, heading string) ([]DocRow, bool) {
 		if seen <= 2 {
 			continue
 		}
-		rows = append(rows, DocRow{Cells: splitRow(trimmed), Line: i + 1, Raw: trimmed})
+		rows = append(rows, DocRow{Cells: splitRow(trimmed), Line: i + 1})
 	}
 	return rows, true
 }

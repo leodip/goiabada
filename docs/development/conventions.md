@@ -164,7 +164,7 @@ keys are read at its call sites.
 `forbidigo` refuses `slog.SetDefault`, `slog.New`, `slog.Default` and `slog.With` in production
 code outside `core/logging` (including `logtest`), both server mains and `schemadump` (tests and
 mocks exempt). `forbidigo` also holds request-path contexts: it refuses `context.Background` and
-`context.TODO` in production code outside the 33 no-request directories listed in `.golangci.yml`
+`context.TODO` in production code outside the 32 no-request directories listed in `.golangci.yml`
 — startup and composition (both server mains, both `config` and `server` packages, `datafactory`,
 `migrator`, the four engine adapters, `bootstrap`), `cleanup`, developer tools and generators, test
 support, and standalone commands (`cmd/goiabada-setup`, `core/healthcheck`). Each entry is one

@@ -160,7 +160,6 @@ Each generator is idempotent, so one whose inputs did not change leaves no diff.
 $X src/authserver   ./build.sh                       # auth server CSS (and binary)
 $X src/adminconsole ./build.sh                       # admin console CSS (and binary)
 $X src/authserver   ./generate-mocks.sh              # mocks, header from mockery-header.txt
-$X src/core         go run ./cmd/ownershipdump       # src/core/OWNERSHIP.md
 $X src/authserver   go run ./cmd/schemadump          # the four schema goldens
 $X src/authserver   ./version-manager.sh generate    # timezones, countries, passwordblocklist
 ```
@@ -171,7 +170,7 @@ Then check `git status --porcelain` against what the update explains: CSS after 
 
 Run the quick checks, each a few minutes at most. Give each call a 10-minute timeout. `run-tests.sh` stops at the first failing tier, and it prints its log directory and a failure summary.
 
-1. `$X src/authserver ./run-tests.sh --type lint` runs `build.sh`, golangci-lint and unparam over the four modules, checks that the CSS, the mocks and `OWNERSHIP.md` are what their generators produce, and generates a Go client from the OpenAPI document with the pinned oapi-codegen, which must build and vet.
+1. `$X src/authserver ./run-tests.sh --type lint` runs `src/authserver/build.sh`, runs `gofmt`, `unparam`, and `golangci-lint` over the four modules, checks that the CSS and the mocks are what their generators produce, and generates a Go client from the OpenAPI document with the pinned oapi-codegen, which must build and vet.
 2. `$X src/authserver ./run-tests.sh --type modules --no-build`, then `--type setup --no-build`.
 3. `$X src sh -c 'for m in core authserver adminconsole cmd/goiabada-setup; do echo "== $m"; (cd $m && govulncheck ./...) || exit 1; done'`.
 4. Each e2e project whose `package.json` or lock file changed, on the host, because the dev container installs Node's binary alone, without npm. `npm ci` first in each, so the check runs on exactly what the committed lock file installs: `cd "$ROOT/e2e/playwright" && npm ci && npm run typecheck`, and `cd "$ROOT/e2e/testapp" && npm ci && npm test && npm run build`. Never run either e2e suite: `e2e/run.sh --source` rebuilds the environment the checkout points at (a local Docker lane or the maintainer's VPS) and runs the e2e suite (about ten minutes on a lane), and the rate-limits suite (`e2e/test-rate-limits.sh`) runs on that prepared deployment, switching its rate limiter on for the run and restarting its auth server before each test (about three minutes on a lane), so each needs the target environment to itself.
@@ -217,7 +216,7 @@ Report in this order:
 - **Go modules**: the upgrades per module, the notable direct ones by name and a count of the rest, and anything held back.
 - **npm**: per project, the direct upgrades by name and a count of the transitive ones. For the site, mark the majors and 0.x minors, the changes they needed, and each package held back with its reason.
 - **Data sources**: the moved pins, what changed in each table, and the password list review.
-- **Regenerated**: CSS, mocks, `OWNERSHIP.md`, schema goldens and data tables, whichever changed.
+- **Regenerated**: CSS, mocks, schema goldens and data tables, whichever changed.
 - **Verification**: each local check and its result, including govulncheck's and the npm checks'. Name what was left to CI. Also hand the maintainer the commands for both browser suites, to run from a clean checkout of `main` once the update is there: first choose the target environment, wait until that e2e deployment is free, and keep it reserved for exclusive use through both suites (`e2e/run.sh --source` resets the target before taking the checkout-local suite lock) — either local Docker lane 1 (shared with interactive QA; run `e2e/lane.sh up 1`; lanes 2 to 4 are placido's gate's, which takes them under a lock a hand run does not hold; see `e2e/README.md`, "Lanes", for a lane's one-time setup) or the maintainer's VPS (`e2e/lane.sh off` to clear any lane the checkout still points at, then the VPS in `e2e/.env`, reached over SSH) — then run `e2e/run.sh --source` for the e2e suite and `e2e/test-rate-limits.sh` for the rate-limits suite against the same environment.
 - **Dev container**: if a pin it installs moved (go, tailwind, node, golangci-lint, mockery, staticcheck, unparam, govulncheck), the human dev container needs a rebuild before the next local work there.
 

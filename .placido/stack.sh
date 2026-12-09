@@ -9,7 +9,7 @@
 #   stack.sh up          build what changed, start the stack, and wait for every database (placido's setup)
 #   stack.sh down        remove its containers, volumes, network and image (teardown)
 #   stack.sh run ARGS    src/authserver/run-tests.sh ARGS, in the devcontainer
-#   stack.sh vet         go vet in every module, in the devcontainer
+#   stack.sh vet         go vet and gofmt in every module, in the devcontainer
 #   stack.sh exec CMD    any shell command, from src/authserver, in the devcontainer
 #   stack.sh serve       start the auth server and admin console from this worktree, for a browser
 #   stack.sh serve stop  stop them
@@ -219,8 +219,22 @@ case "${1:-}" in
         in_container "$REPO_IN_CONTAINER/src/authserver" ./run-tests.sh "$@"
         ;;
     vet)
-        in_container "$REPO_IN_CONTAINER/src" bash -lc \
-            'for m in core authserver adminconsole cmd/goiabada-setup; do (cd "$m" && echo "go vet $m" && go vet ./...) || exit 1; done; echo "gofmt (TestGoSourcesAreGofmted)"; cd core && go test -count=1 -run "^TestGoSourcesAreGofmted$" ./guard/'
+        in_container "$REPO_IN_CONTAINER/src" bash -lc '
+            for m in core authserver adminconsole cmd/goiabada-setup; do
+                (cd "$m" && echo "go vet $m" && go vet ./...) || exit 1
+            done
+            rc=0
+            for m in core authserver adminconsole cmd/goiabada-setup; do
+                echo "gofmt $m"
+                unformatted=$(cd "$m" && gofmt -l .) || exit 1
+                if [ -n "$unformatted" ]; then
+                    echo "src/$m has unformatted Go files (fix with gofmt -w):"
+                    echo "$unformatted"
+                    rc=1
+                fi
+            done
+            exit "$rc"
+        '
         ;;
     exec)
         shift

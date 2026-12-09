@@ -690,7 +690,7 @@ to `Client.DefaultACRLevel`, which is a floor `acr_values` never lowers (#240); 
 The values below are the string constants declared in
 `src/authserver/internal/ceremony/auth_context.go`, and `AssertAgentDocs` in
 `core/guard/agentdocs.go` holds this section's roster to them: a state declared there with no row
-here, or a row here naming no constant, fails the core and both server unit tiers. There is no single order: a
+here, or a row here naming no constant, fails core's unit tier. There is no single order: a
 ceremony's path depends on the target ACR, the session, and `prompt`.
 
 | State | Assigned by | When |

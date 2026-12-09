@@ -156,7 +156,7 @@ linters:
       #
       # Work started while serving a request runs under that request's context
       # so cancellation stops it and logs carry request_id; context.Background
-      # and context.TODO are refused in production code outside the 33
+      # and context.TODO are refused in production code outside the 32
       # no-request directories listed under exclusions below
       # (docs/development/conventions.md).
       #
@@ -465,10 +465,7 @@ linters:
       # exported-is-used is deliberately NOT set here. Measured on a tree that
       # still contained all nine dead interfaces #333 deleted, it reported zero
       # findings in all three modules, so it is inert in this build and the line
-      # would be one nobody could attribute a behaviour to. The dead-interface
-      # half of #333 is held by a guard in core/guard instead, which resolves
-      # references by package rather than by name and so cannot be fooled the
-      # way a bare-name census was.
+      # would be one nobody could attribute a behaviour to.
     sloglint:
       # A slog call inside any function, at any enclosing depth, that has a
       # context.Context or an *http.Request parameter is a *Context variant, so
@@ -555,7 +552,7 @@ linters:
       # mail server; no binary imports them.
       - path: core/guard/
         linters: [gosec]
-      # The reference-graph reader those guards and ownershipdump share,
+      # The reference-graph reader those guards share,
       # which left core/testutil, now core/guard, with the same reads by path (#431).
       - path: core/internal/refgraph/
         linters: [gosec]
@@ -611,7 +608,7 @@ linters:
         text: 'because "log through the package-level slog functions'
       # Request-path context rule: production packages a request runs through
       # pass the request's context instead of context.Background/TODO. Tests,
-      # mocks, and the 33 directories below (each matched as one directory, not
+      # mocks, and the 32 directories below (each matched as one directory, not
       # its subdirectories) have no request above them. Two functions in
       # request-path packages carry //nolint:forbidigo on their fallback line:
       # core/sessionstore's requestContext and core/i18n's WithLocale.
@@ -630,8 +627,8 @@ linters:
         linters: [forbidigo]
         text: 'because "pass the request context instead of a root context'
       # Developer tools and generators: droptestdb, both schemadumps,
-      # ownershipdump, the countries and timezones generators, and pinnedfetch.
-      - path: ^src/(authserver/cmd/droptestdb|authserver/cmd/schemadump|authserver/internal/data/schemadump|core/cmd/ownershipdump|core/countries/generate|core/timezones/generate|core/internal/pinnedfetch)/[^/]+\.go$
+      # the countries and timezones generators, and pinnedfetch.
+      - path: ^src/(authserver/cmd/droptestdb|authserver/cmd/schemadump|authserver/internal/data/schemadump|core/countries/generate|core/timezones/generate|core/internal/pinnedfetch)/[^/]+\.go$
         linters: [forbidigo]
         text: 'because "pass the request context instead of a root context'
       # Test support packages (compiled into no server binary): refgraph,

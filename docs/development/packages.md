@@ -14,8 +14,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   leaf of its own, importing only `core/errs` and `core/passwordblocklist`, a standard-library leaf,
   because in `inputvalidation` it linked `core/i18n`, `core/oauth`, TOML and JWT into the wizard.
   `depguard` in `.golangci.yml` (list `adminpassword`) holds it there. Because `go mod tidy` reads
-  the tests of every package the wizard imports, no test in a core package the wizard imports may
-  import `core/guard`, which `AssertNoGuardInTestsReachedFrom` holds (#500)
+  the tests of every package the wizard imports, no test in a core package the wizard imports should
+  import `core/guard`, which would put `core/guard`'s dependencies in the wizard's `go.sum` (#500)
 - `api/` - The admin API wire contract: request and response DTOs, declarations only, importing no
   persistence model. The model-to-DTO mapping belongs to the auth server, in `internal/apimapping`
   (#350). One file per resource, each holding its requests beside its responses (#441)
@@ -50,13 +50,9 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   every call, the admin console's client identifier, and its session name in `session_name.go`. No
   context key and no other session key: each process declares its own, the auth server and the admin
   console alike their context keys in `internal/reqctx` and their session keys in
-  `internal/sessionkeys`, and none of its rows in `src/core/OWNERSHIP.md` reads `kernel`. It
-  was `core/constants` until #442 moved the build stamp to `buildinfo/` (#351, #385, #433, #440,
-  #442)
-- `cmd/` - `ownershipdump`, which regenerates `OWNERSHIP.md`'s table from the reference graph. It
-  reads nothing but the source tree, so unlike `schemadump` it needs no container, and it refuses to
-  invent a justification rather than fill the one cell a human owes (#385). Beside it,
-  `imagescanreport`, which the weekly Image scan workflow runs over Trivy's, Grype's and
+  `internal/sessionkeys`. It was `core/constants` until #442 moved the build stamp to `buildinfo/`
+  (#351, #385, #433, #440, #442)
+- `cmd/` - `imagescanreport`, which the weekly Image scan workflow runs over Trivy's, Grype's and
   govulncheck's JSON for each published image to write the one `security` issue: a finding with a
   fixed version, or a Go finding whose vulnerable symbol govulncheck detects in the binary, which
   does not prove the code reaches it, merged across scanners and identifiers into one entry per
@@ -100,7 +96,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   says which integers name one. A fourth shared reference vocabulary beside `countries/`, `locales/`
   and `timezones/`: the auth server validates and stores a gender, the admin console renders and
   re-renders one, and both name the same three strings (#385)
-- `guard/` - The tree-wide guards the core and both server unit tiers run, and the `Reporter` /
+- `guard/` - The shared guards core's unit tier runs across the tree, the per-module guards each
+  server's unit tier calls for its own code, templates and styles, and the `Reporter` /
   `Run` pair they are written against. See [Guard shape](guards.md#guard-shape) for what that shape
   is and what each guard owes. Test support compiled into no binary, holding guards and nothing
   else: it was `core/testutil` until #442, when `SkipWithoutIPv6Loopback`, the one helper in it that
@@ -133,7 +130,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   whose Automatic gives the request's language back; `WithRecipientLanguage` for an email to a
   user), the built-in catalogs a page language and a brand's footer link label can name
   (`CatalogTags`, `IsCatalogTag`), and the
-  error-code vocabulary in `error_codes.md`. The six template helpers only the
+  shared error-code constants in `error_codes.go`. The six template helpers only the
   admin console renders with, the locale picker's label, the country, phone-country and timezone
   labels and the two date formatters, are that console's, unexported in its `internal/render`: they
   read nothing here but `T` and `CatalogTag`, and here they put CLDR's display tables into the auth
@@ -149,11 +146,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `authserver/internal/accountvalidation` beside the other account validators — email, password,
   profile, address, phone — and the authorize and token validators are in
   `authserver/internal/protocolvalidation` (#344, #385, #442)
-- `internal/refgraph/` - The reference-graph reader the tree-wide guards in `guard/` and
-  `ownershipdump` in `cmd/` share: the import graph, which resolves against the module directories
-  `sourceroot/` declares, build constraints, the tables `ARCHITECTURE.md` and `OWNERSHIP.md` hold as
-  data, and the symbol census. It left `core/testutil`, now `guard/`, so that `ownershipdump` links
-  neither `testing` nor testify (#431, #442)
+- `internal/refgraph/` - The reference-graph reader the tree-wide guards in `guard/` share: the
+  import graph, which resolves against the module directories `sourceroot/` declares, build
+  constraints, and the tables `ARCHITECTURE.md` holds as data. It left `core/testutil`, now
+  `guard/`, under `core/internal` (#431, #442)
 - `internal/pinnedfetch/` - The download the reference-data generators share: a GET through an
   injectable doer, read through `boundedread`, and the SHA-256 check against the digest each
   generator pins in its source, whose refusal prints the digest received so updating a pin is edit,
@@ -255,7 +251,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   walk; `Position` is where a loaded position is in the file a developer edits, its physical
   position or, in a file cgo generated, the original's. It holds the one declaration of the release
   platforms, `ReleasePlatforms`, and their release builds, `ReleaseBuilds` (the `production` tag and
-  `ReleaseEnv`: cgo off, the default `GOAMD64` and `GOARM64`), which rule 8 and the release-build
+  `ReleaseEnv`: cgo off, the default `GOAMD64` and `GOARM64`), which rule 7 and the release-build
   test read too, and `MakeLoadable`, which gives a fixture tree's go.mod files a go line and each
   other module by its directory. It imports neither `testing` nor testify, and the refused-packages
   table keeps `golang.org/x/tools` out of every shipped binary (#420)
@@ -303,7 +299,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   through under its per-session lock (#621)
 - `sourceroot/` - The one declaration of the four module directories, `ModuleDirs`, and the ascent
   that finds the source root from them, `FindSourceRoot`, which the tree-wide guards (through
-  `guard.SourceRoot`), `ownershipdump` and the auth server's `schemadump` root their walks with. It
+  `guard.SourceRoot`) and the auth server's `schemadump` root their walks with. It
   left `core/internal/refgraph` because Go's internal rule kept `schemadump` from reading it there,
   which is how the same four directories came to be declared twice (#480)
 - `timezones/` - The IANA zone table a user's zone is picked from, one row per country and zone,
@@ -537,7 +533,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   the conflicts and uploads the admin API answers under a code of their own, the SMTP test send's,
   the OTP and Turnstile refusals on the sign-in pages, and the `/auth/authorize` refusal pages. The
   keys both applications name, or that a refusal answers as its `error_code`, stay in
-  `core/i18n`'s `error_codes.go`; `core/i18n/error_codes.md` lists them all (#819)
+  `core/i18n`'s `error_codes.go`, and `core/i18n/catalogs/active.en.toml` holds every key's English sentence (#819)
 - `internal/{encryption,passwordhash,oidc,rsakey,urlmatch,uuid}/` - The authserver-only utilities
   #360 moved out of `core`: AES and bcrypt, discovery metadata, RSA key generation, redirect-URI and
   origin predicates, UUIDs (#360); `urlmatch` also holds the back-channel logout URI rule every intake

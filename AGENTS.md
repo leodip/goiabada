@@ -32,6 +32,8 @@ tier](docs/development/testing.md#choosing-a-tier). Not every line needs a test,
 what only a browser or the deployment shows.
 
 Start with the affected tests; run the affected module tier and applicable lint before finishing.
+Run `--type core` too after changing imports, `AGENTS.md` or the auth states, because only core's
+tier runs `core/guard`'s shared guards.
 For SQL or migration changes, run the data tier across all four engines. For protocol or API
 behavior, run the relevant integration tests. Use the race detector for concurrent Go code.
 The integration tier builds and starts its server; do not use `--no-build` without a prior build.
@@ -57,7 +59,6 @@ needed to locate an owner; a full repository briefing is unnecessary for a small
 | When changing | Reference |
 |---|---|
 | Module boundaries, package placement, shared contracts | [Architecture](ARCHITECTURE.md) |
-| A core package's exported symbols | [Symbol ownership](src/core/OWNERSHIP.md) |
 | Authorization, tokens, sessions, OTP, consent or rate limiting | [Authentication](docs/development/authentication.md) |
 | SQL, transactions, locking, list saves or migrations | [Data](docs/development/data.md) |
 | Handlers, credentials, errors, logging or metrics | [Application conventions](docs/development/conventions.md) |
@@ -121,7 +122,6 @@ machine with Docker and reaches no VPS, and include its output in the change.
 | When you change | Command | Working directory |
 |---|---|---|
 | A database migration | `go run ./cmd/schemadump` (all four goldens) | `src/authserver` |
-| A core exported symbol | `go run ./cmd/ownershipdump` | `src/core` |
 | A mocked interface or its generator config | `./generate-mocks.sh` | `src/authserver` |
 | Template CSS classes or UI CSS | `./build.sh` | The affected server module |
 | A version pin | `./version-manager.sh update` | `src/authserver` |
@@ -137,7 +137,7 @@ Keep root guidance under 10 KiB and 200 lines. Edit `AGENTS.md`, then run
 or recurring project-specific mistakes; put detailed rationale and issue references in the relevant
 development guide. Update existing guidance instead of appending another version of the rule.
 `AssertAgentDocs` enforces the root budget, identical Claude copy, reference files and authentication-state
-roster. Run its tests when changing the instruction layout or state table.
+roster. Run the core tier when changing the instruction layout or state table.
 
 The checked copy loads from module directories without an external-import approval and works on
 Windows without symlink setup. Keep the detailed guides as ordinary links so they load by task.
