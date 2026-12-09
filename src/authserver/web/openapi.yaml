@@ -3258,7 +3258,16 @@ paths:
               schema:
                 $ref: '#/components/schemas/UpdateClientResponse'
         '400':
-          $ref: '#/components/responses/BadRequest'
+          description: |
+            error_code is VALIDATION_ERROR for a malformed client ID, INVALID_REQUEST_BODY for a
+            body that will not parse, or a catalog key for a rejected field or protected setting.
+            Disabling the admin console's own client (`enabled: false`) is refused with
+            `handler.client.admin_console_disable_not_allowed`, and renaming it with
+            `handler.client.system_level_identifier_fixed`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -3375,7 +3384,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/UpdateClientResponse'
         '400':
-          $ref: '#/components/responses/BadRequest'
+          description: |
+            error_code is VALIDATION_ERROR for a malformed client ID, INVALID_REQUEST_BODY for a
+            body that will not parse, `handler.client_authentication.admin_console_public_not_allowed`
+            when making the admin console's own client public (`isPublic: true`),
+            `handler.client_authentication.admin_console_secret_rotation_required` when replacing
+            the admin console's own client secret directly (`isPublic: false`), or
+            `handler.client.secret_invalid` for a confidential client secret outside the length or
+            character rules.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -3407,7 +3427,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/UpdateClientResponse'
         '400':
-          $ref: '#/components/responses/BadRequest'
+          description: |
+            error_code is VALIDATION_ERROR for a malformed client ID, INVALID_REQUEST_BODY for a
+            body that will not parse,
+            `handler.client_oauth2_flows.admin_console_authorization_code_required` when turning off
+            the authorization code flow on the admin console's own client, or
+            `handler.client_oauth2_flows.admin_console_client_credentials_required` when turning off
+            its client credentials flow.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -3711,7 +3741,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/SuccessResponse'
         '400':
-          $ref: '#/components/responses/BadRequest'
+          description: |
+            error_code is VALIDATION_ERROR for a malformed client ID or a missing
+            `expectedPermissionIds`, INVALID_REQUEST_BODY for a body that will not parse,
+            `handler.client_permissions.client_credentials_disabled` when the client credentials
+            flow is off, or `handler.client_permissions.admin_console_browser_sessions_required`
+            when the permission set leaves the admin console's own client without
+            `authserver:browser-sessions`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -9080,6 +9120,11 @@ components:
           description: Null when this collection was not loaded or the client has no web origins.
           items:
             $ref: '#/components/schemas/WebOrigin'
+        secretRotation:
+          $ref: '#/components/schemas/ClientSecretRotationStatusResponse'
+          description: >-
+            Read-only status of a pending staged secret rotation on admin-console-client. Omitted
+            for every other client and when no rotation is pending.
       required:
         - id
         - createdAt
@@ -9121,6 +9166,45 @@ components:
         - redirectURIs
         - postLogoutRedirectURIs
         - webOrigins
+
+    ClientSecretRotationStatusResponse:
+      type: object
+      description: >-
+        Read-only status of a pending staged secret rotation for admin-console-client. Never
+        contains secret values or secret-derived digests.
+      properties:
+        pending:
+          type: boolean
+        startedAt:
+          type: string
+          format: date-time
+        stagedLastUsedAt:
+          type: string
+          format: date-time
+        stagedSignInVerifiedAt:
+          type: string
+          format: date-time
+        currentLastUsedAt:
+          type: string
+          format: date-time
+        currentSignInVerifiedAt:
+          type: string
+          format: date-time
+        currentUsedSinceStagedSignIn:
+          type: boolean
+        stagedUsedSinceCurrentSignIn:
+          type: boolean
+        readyToComplete:
+          type: boolean
+        safeToCancel:
+          type: boolean
+      required:
+        - pending
+        - startedAt
+        - currentUsedSinceStagedSignIn
+        - stagedUsedSinceCurrentSignIn
+        - readyToComplete
+        - safeToCancel
 
     GetClientsResponse:
       type: object

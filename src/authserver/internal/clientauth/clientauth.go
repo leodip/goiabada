@@ -13,13 +13,18 @@
 package clientauth
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"database/sql"
+	"errors"
+	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/oauth"
 )
 
@@ -41,12 +46,13 @@ const BasicChallenge = `Basic realm="` + ChallengeRealm + `"`
 const clientSecretRequiredErrorMsg = "This client is configured as confidential (not public), which means a client_secret is required for authentication. Please provide a valid client_secret to proceed."
 
 // One message for a superfluous secret, so the grants that refuse one cannot drift into several
-// spellings of one fact (#245).
-const clientSecretNotRequiredErrorMsg = "This client is configured as public, which means a client_secret is not required. To proceed, please remove the client_secret from your request."
+// spellings of one fact (#245). Shared with the admin console's start check in core/oauth (#1033).
+const clientSecretNotRequiredErrorMsg = oauth.PublicClientSecretNotRequiredDescription
 
 // The one answer a wrong secret gets, whichever grant carried it. Client credentials and password
 // answered a shorter text until #437, so the same failure read two ways depending on the grant.
-const wrongClientSecretErrorMsg = "Client authentication failed. Please review your client_secret."
+// Shared with the admin console's start check in core/oauth (#1033).
+const wrongClientSecretErrorMsg = oauth.WrongClientSecretDescription
 
 // AuthenticateConfidential's refusal of a public client.
 const publicClientCannotIntrospectErrorMsg = "This client is configured as public, and a public client cannot introspect tokens. Introspect as a confidential client."
@@ -64,11 +70,12 @@ var registeredMethodErrorMsgs = map[string]string{
 	string(ClientSecretPost):  "Client authentication failed: this client is registered for client_secret_post. Send the client_secret in the request body.",
 }
 
-// FindClient's refusals.
+// FindClient's refusals. ClientDoesNotExistDescription and ClientDisabledDescription are shared
+// with the admin console's start check in core/oauth (#1033).
 const (
 	clientIDMissingErrorMsg    = "Missing required client_id parameter."
-	clientDoesNotExistErrorMsg = "Client does not exist."
-	clientDisabledErrorMsg     = "Client is disabled."
+	clientDoesNotExistErrorMsg = oauth.ClientDoesNotExistDescription
+	clientDisabledErrorMsg     = oauth.ClientDisabledDescription
 )
 
 // Method is how a request presented its client secret, named as discovery's
@@ -84,9 +91,33 @@ const (
 	MethodNone Method = "none"
 )
 
-// Database is what client authentication reads: the client the request names.
+// SecretSlot identifies which secret slot authenticated admin-console-client during a pending
+// staged secret rotation (#1033). Empty outside a pending rotation.
+type SecretSlot string
+
+const (
+	SecretSlotNone    SecretSlot = ""
+	SecretSlotCurrent SecretSlot = "current"
+	SecretSlotStaged  SecretSlot = "staged"
+)
+
+// AuthResult is the outcome of AuthenticateWithResult / AuthenticateConfidentialWithResult.
+// RotationPending is true only for admin-console-client while a staged secret rotation is active;
+// Slot then names whether the request authenticated with the current or the staged secret, and
+// RotationID binds follow-up sign-in verification writes to that exact rotation row.
+type AuthResult struct {
+	Client          *record.Client
+	Slot            SecretSlot
+	RotationID      int64
+	RotationPending bool
+}
+
+// Database is what client authentication reads and records: the client the request names, and, for
+// admin-console-client only, any pending staged secret rotation and its usage timestamps.
 type Database interface {
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
+	GetAdminConsoleSecretRotationByClientID(ctx context.Context, tx *sql.Tx, clientID int64) (*record.AdminConsoleSecretRotation, error)
+	RecordAdminConsoleSecretRotationUsage(ctx context.Context, tx *sql.Tx, rotationID int64, usedStaged bool, verifiedFreshAdminSignIn bool, at time.Time) (bool, error)
 }
 
 // Authenticator authenticates clients against the stored clients, opening their secrets with the
@@ -105,14 +136,22 @@ func NewAuthenticator(database Database, dataCipher *encryption.DataCipher) *Aut
 // identifier alone. A refusal is an *oauth.ErrorDetail; any other error is a fault, the database's
 // or the cipher's, and says nothing about the client.
 func (a *Authenticator) Authenticate(ctx context.Context, clientIdentifier, presentedSecret string, method Method) (*record.Client, error) {
-	client, err := a.FindClient(ctx, clientIdentifier)
+	result, err := a.AuthenticateWithResult(ctx, clientIdentifier, presentedSecret, method)
 	if err != nil {
 		return nil, err
 	}
-	if err := a.VerifySecret(client, presentedSecret, method); err != nil {
-		return nil, err
+	return result.Client, nil
+}
+
+// AuthenticateWithResult is Authenticate plus the staged secret rotation state for
+// admin-console-client (#1033). For every other client, RotationPending is always false and no
+// rotation row is read.
+func (a *Authenticator) AuthenticateWithResult(ctx context.Context, clientIdentifier, presentedSecret string, method Method) (AuthResult, error) {
+	client, err := a.FindClient(ctx, clientIdentifier)
+	if err != nil {
+		return AuthResult{}, err
 	}
-	return client, nil
+	return a.verifyAndRecord(ctx, client, presentedSecret, method)
 }
 
 // AuthenticateConfidential is Authenticate for an endpoint whose callers MUST authenticate, the
@@ -120,17 +159,132 @@ func (a *Authenticator) Authenticate(ctx context.Context, clientIdentifier, pres
 // authenticate with, so it is refused as a client that failed to authenticate, invalid_client, before
 // its secret is looked at: whether it sent one or not, it gets the one answer.
 func (a *Authenticator) AuthenticateConfidential(ctx context.Context, clientIdentifier, presentedSecret string, method Method) (*record.Client, error) {
-	client, err := a.FindClient(ctx, clientIdentifier)
+	result, err := a.AuthenticateConfidentialWithResult(ctx, clientIdentifier, presentedSecret, method)
 	if err != nil {
 		return nil, err
 	}
+	return result.Client, nil
+}
+
+// AuthenticateConfidentialWithResult is AuthenticateConfidential plus the staged secret rotation
+// state for admin-console-client (#1033).
+func (a *Authenticator) AuthenticateConfidentialWithResult(ctx context.Context, clientIdentifier, presentedSecret string, method Method) (AuthResult, error) {
+	client, err := a.FindClient(ctx, clientIdentifier)
+	if err != nil {
+		return AuthResult{}, err
+	}
 	if client.IsPublic {
-		return nil, invalidClientError(publicClientCannotIntrospectErrorMsg)
+		return AuthResult{}, invalidClientError(publicClientCannotIntrospectErrorMsg)
 	}
-	if err := a.VerifySecret(client, presentedSecret, method); err != nil {
-		return nil, err
+	return a.verifyAndRecord(ctx, client, presentedSecret, method)
+}
+
+func (a *Authenticator) verifyAndRecord(ctx context.Context, client *record.Client, presentedSecret string, method Method) (AuthResult, error) {
+	if !client.IsSystemLevelClient() || client.IsPublic {
+		if err := a.VerifySecret(client, presentedSecret, method); err != nil {
+			return AuthResult{}, err
+		}
+		return AuthResult{Client: client}, nil
 	}
-	return client, nil
+
+	rotation, err := a.database.GetAdminConsoleSecretRotationByClientID(ctx, nil, client.ID)
+	if err != nil {
+		return AuthResult{}, err
+	}
+	if rotation == nil {
+		verifyErr := a.VerifySecret(client, presentedSecret, method)
+		if verifyErr == nil {
+			return AuthResult{Client: client}, nil
+		}
+		// If Complete promoted a staged secret between FindClient and reading the rotation row,
+		// re-read the client once so a request using the newly promoted secret does not fail with
+		// a spurious invalid_client during the transition.
+		var oauthErr *oauth.ErrorDetail
+		if errors.As(verifyErr, &oauthErr) && oauthErr.Code() == "invalid_client" && len(presentedSecret) > 0 {
+			freshClient, refreshErr := a.database.GetClientByClientIdentifier(ctx, nil, client.ClientIdentifier)
+			if refreshErr == nil && freshClient != nil && freshClient.Enabled && !freshClient.IsPublic &&
+				!bytes.Equal(freshClient.ClientSecretEncrypted, client.ClientSecretEncrypted) {
+				if retryErr := a.VerifySecret(freshClient, presentedSecret, method); retryErr == nil {
+					return AuthResult{Client: freshClient}, nil
+				}
+			}
+		}
+		return AuthResult{}, verifyErr
+	}
+
+	slot, err := a.verifySecretWithStaged(client, rotation.StagedSecretEncrypted, presentedSecret, method)
+	if err != nil {
+		return AuthResult{}, err
+	}
+
+	// Fail closed if usage recording fails so neither Complete nor Cancel can miss an active secret
+	// use. Binding the update to rotation.ID also detects a concurrent Complete or Cancel.
+	recorded, recErr := a.database.RecordAdminConsoleSecretRotationUsage(ctx, nil, rotation.ID, slot == SecretSlotStaged, false, time.Now().UTC())
+	if recErr != nil {
+		slog.ErrorContext(ctx, "unable to record admin console client secret rotation usage", "error", recErr)
+		return AuthResult{}, errs.Wrap(recErr, "unable to record admin console client secret rotation usage")
+	}
+	if !recorded {
+		// The rotation row ended concurrently (Complete or Cancel). Re-verify against the committed
+		// client secret so a cancelled staged secret or a retired old secret is never accepted.
+		freshClient, refreshErr := a.database.GetClientByClientIdentifier(ctx, nil, client.ClientIdentifier)
+		if refreshErr != nil {
+			return AuthResult{}, refreshErr
+		}
+		if freshClient == nil {
+			return AuthResult{}, invalidClientError(clientDoesNotExistErrorMsg)
+		}
+		if !freshClient.Enabled {
+			return AuthResult{}, invalidClientError(clientDisabledErrorMsg)
+		}
+		if freshClient.IsPublic {
+			return AuthResult{}, invalidClientError(wrongClientSecretErrorMsg)
+		}
+		if verifyErr := a.VerifySecret(freshClient, presentedSecret, method); verifyErr != nil {
+			return AuthResult{}, verifyErr
+		}
+		return AuthResult{Client: freshClient}, nil
+	}
+
+	slog.InfoContext(ctx, "admin console client authenticated during secret rotation",
+		"secret_slot", string(slot))
+	return AuthResult{
+		Client:          client,
+		Slot:            slot,
+		RotationID:      rotation.ID,
+		RotationPending: true,
+	}, nil
+}
+
+func (a *Authenticator) verifySecretWithStaged(client *record.Client, stagedSecretEncrypted []byte, presentedSecret string, method Method) (SecretSlot, error) {
+	if description, held := registeredMethodErrorMsgs[client.TokenEndpointAuthMethod]; held &&
+		method != MethodNone && string(method) != client.TokenEndpointAuthMethod {
+		return SecretSlotNone, invalidClientError(description)
+	}
+	if len(presentedSecret) == 0 {
+		return SecretSlotNone, invalidClientError(clientSecretRequiredErrorMsg)
+	}
+
+	// Decrypt each slot independently so an unreadable staged ciphertext does not block a valid
+	// current secret (and vice versa). If neither readable slot matches and another slot failed to
+	// decrypt, preserve the decryption fault rather than reporting a wrong secret.
+	currentSecret, currentErr := a.dataCipher.Decrypt(client.ClientSecretEncrypted)
+	stagedSecret, stagedErr := a.dataCipher.Decrypt(stagedSecretEncrypted)
+
+	matchesCurrent := currentErr == nil && subtle.ConstantTimeCompare([]byte(currentSecret), []byte(presentedSecret)) == 1
+	matchesStaged := stagedErr == nil && subtle.ConstantTimeCompare([]byte(stagedSecret), []byte(presentedSecret)) == 1
+	switch {
+	case matchesCurrent:
+		return SecretSlotCurrent, nil
+	case matchesStaged:
+		return SecretSlotStaged, nil
+	case currentErr != nil:
+		return SecretSlotNone, currentErr
+	case stagedErr != nil:
+		return SecretSlotNone, stagedErr
+	default:
+		return SecretSlotNone, invalidClientError(wrongClientSecretErrorMsg)
+	}
 }
 
 // FindClient returns the enabled client clientIdentifier names. A missing identifier is

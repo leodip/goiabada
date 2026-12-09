@@ -32,6 +32,7 @@ func TestMain_AClientSecretTheAuthServerRefusesStopsTheStart(t *testing.T) {
 
 	require.Equal(t, 1, code, "stderr: %s", stderr)
 	assert.Contains(t, stderr, "the auth server does not accept the admin console's client secret, so the admin console cannot start")
+	assert.Contains(t, stderr, "goiabada-authserver rotate-admin-console-secret status")
 	assert.Contains(t, stderr, "set GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET to the secret admin-console-client has")
 	assert.Contains(t, stderr, "invalid_client: Client authentication failed", "the auth server's own reason rides in the error")
 	assert.NotContains(t, stderr, "starting the http listener", "it stops before it listens")

@@ -65,6 +65,9 @@ func newCodeGrantRedemption(t *testing.T, grant codeGrant, registered bool) (*To
 	}
 
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, grant.clientIdentifier).Return(client, nil).Once()
+	if client.IsSystemLevelClient() {
+		mockDB.On("GetAdminConsoleSecretRotationByClientID", mock.Anything, (*sql.Tx)(nil), client.ID).Return(nil, nil).Once()
+	}
 	// A request with a wrong secret is refused before the code is read (#905), so only one that
 	// authenticates arms the code's reads, and the strict mock fails any other.
 	if grant.clientSecret == "" || grant.clientSecret == "client_secret" {

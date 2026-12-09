@@ -50,6 +50,22 @@ type WebOriginResponse struct {
 	ClientID  int64      `json:"clientId"`
 }
 
+// ClientSecretRotationStatusResponse reports whether a staged secret rotation is pending for
+// admin-console-client (#1033). It carries timestamps and readiness flags only, never any secret
+// value or secret-derived digest.
+type ClientSecretRotationStatusResponse struct {
+	Pending                      bool       `json:"pending"`
+	StartedAt                    time.Time  `json:"startedAt"`
+	StagedLastUsedAt             *time.Time `json:"stagedLastUsedAt,omitempty"`
+	StagedSignInVerifiedAt       *time.Time `json:"stagedSignInVerifiedAt,omitempty"`
+	CurrentLastUsedAt            *time.Time `json:"currentLastUsedAt,omitempty"`
+	CurrentSignInVerifiedAt      *time.Time `json:"currentSignInVerifiedAt,omitempty"`
+	CurrentUsedSinceStagedSignIn bool       `json:"currentUsedSinceStagedSignIn"`
+	StagedUsedSinceCurrentSignIn bool       `json:"stagedUsedSinceCurrentSignIn"`
+	ReadyToComplete              bool       `json:"readyToComplete"`
+	SafeToCancel                 bool       `json:"safeToCancel"`
+}
+
 type ClientResponse struct {
 	ID               int64      `json:"id"`
 	CreatedAt        *time.Time `json:"createdAt"`
@@ -131,6 +147,9 @@ type ClientResponse struct {
 	// and [] when it is empty, as RedirectURIs is (#147).
 	PostLogoutRedirectURIs []PostLogoutRedirectURIResponse `json:"postLogoutRedirectURIs"`
 	WebOrigins             []WebOriginResponse             `json:"webOrigins"`
+	// SecretRotation is read-only and populated only for admin-console-client when a staged secret
+	// rotation is pending (#1033); omitted for every other client and when no rotation is pending.
+	SecretRotation *ClientSecretRotationStatusResponse `json:"secretRotation,omitempty"`
 }
 
 type GetClientsResponse struct {

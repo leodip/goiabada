@@ -1691,6 +1691,9 @@ func newStoredGrantRefresh(t *testing.T, g storedGrant, requestedScope string, r
 	}
 
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, clientIdentifier).Return(client, nil).Once()
+	if client.IsSystemLevelClient() && !client.IsPublic {
+		mockDB.On("GetAdminConsoleSecretRotationByClientID", mock.Anything, (*sql.Tx)(nil), client.ID).Return(nil, nil).Once()
+	}
 	mockTokenParser.On("DecodeAndValidateTokenString", mock.Anything, "stored_grant_refresh_token", true).
 		Return(refreshTokenJWT, nil).Once()
 	mockDB.On("GetRefreshTokenByJTI", mock.Anything, mock.Anything, "stored_grant_jti").Return(refreshToken, nil).Once()

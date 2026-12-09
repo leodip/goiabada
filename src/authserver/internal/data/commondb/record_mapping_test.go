@@ -179,6 +179,32 @@ func clientMapping() mappingCase {
 	}
 }
 
+// adminConsoleSecretRotationMapping has no whole-row update: a rotation row is created, updated
+// atomically via RecordAdminConsoleSecretRotationUsage, and deleted when completed or cancelled.
+func adminConsoleSecretRotationMapping() mappingCase {
+	return mappingCase{
+		name:   "admin console secret rotation",
+		table:  "admin_console_secret_rotations",
+		record: reflect.TypeOf(record.AdminConsoleSecretRotation{}),
+		reads: map[string]func(ctx context.Context, d *Database) (any, error){
+			"GetAdminConsoleSecretRotationByClientID": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetAdminConsoleSecretRotationByClientID(ctx, nil, 1)
+			},
+			"GetAdminConsoleSecretRotationByClientIDForUpdate": func(ctx context.Context, d *Database) (any, error) {
+				tx, err := d.BeginTransaction(ctx)
+				if err != nil {
+					return nil, err
+				}
+				defer func() { _ = d.RollbackTransaction(ctx, tx) }()
+				return d.GetAdminConsoleSecretRotationByClientIDForUpdate(ctx, tx, 1)
+			},
+		},
+		insert: func(ctx context.Context, d *Database, rec any) error {
+			return d.CreateAdminConsoleSecretRotation(ctx, nil, rec.(*record.AdminConsoleSecretRotation))
+		},
+	}
+}
+
 func clientLogoMapping() mappingCase {
 	return mappingCase{
 		name:   "client logo",
@@ -1093,7 +1119,7 @@ func TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine(t *testing.T) {
 		legalDocumentAcceptanceMapping(),
 		groupMapping(), groupAttributeMapping(), groupPermissionMapping(), userGroupMapping(),
 		userMapping(), userAttributeMapping(), userPermissionMapping(), userProfilePictureMapping(),
-		codeMapping(), refreshTokenMapping(), parkedRequestMapping(),
+		codeMapping(), refreshTokenMapping(), parkedRequestMapping(), adminConsoleSecretRotationMapping(),
 		userSessionMapping(), userSessionClientMapping(), browserSessionMapping(), userConsentMapping(),
 		settingsMapping(), keyPairMapping(), auditLogMapping(), preRegistrationMapping(),
 		brandMapping(), brandAssetMapping(), emailTemplateMapping(),

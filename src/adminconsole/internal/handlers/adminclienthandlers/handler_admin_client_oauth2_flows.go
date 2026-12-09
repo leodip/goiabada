@@ -21,6 +21,39 @@ type clientOAuth2FlowsAPI interface {
 	UpdateClientOAuth2Flows(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientOAuth2FlowsRequest) (*api.ClientResponse, error)
 }
 
+// ClientOAuth2Flows is what the OAuth2 flows tab is drawn from.
+type ClientOAuth2Flows struct {
+	ClientID                                      int64
+	ClientIdentifier                              string
+	IsPublic                                      bool
+	AuthorizationCodeEnabled                      bool
+	ClientCredentialsEnabled                      bool
+	IsSystemLevelClient                           bool
+	PKCERequired                                  *bool
+	GlobalPKCERequired                            bool
+	ImplicitGrantEnabled                          *bool
+	GlobalImplicitFlowEnabled                     bool
+	ResourceOwnerPasswordCredentialsEnabled       *bool
+	GlobalResourceOwnerPasswordCredentialsEnabled bool
+}
+
+func clientOAuth2FlowsFrom(client *api.ClientResponse, settingsResp *api.SettingsGeneralResponse) ClientOAuth2Flows {
+	return ClientOAuth2Flows{
+		ClientID:                                client.ID,
+		ClientIdentifier:                        client.ClientIdentifier,
+		IsPublic:                                client.IsPublic,
+		AuthorizationCodeEnabled:                client.AuthorizationCodeEnabled,
+		ClientCredentialsEnabled:                client.ClientCredentialsEnabled,
+		IsSystemLevelClient:                     client.IsSystemLevelClient,
+		PKCERequired:                            client.PKCERequired,
+		GlobalPKCERequired:                      settingsResp.PKCERequired,
+		ImplicitGrantEnabled:                    client.ImplicitGrantEnabled,
+		GlobalImplicitFlowEnabled:               settingsResp.ImplicitFlowEnabled,
+		ResourceOwnerPasswordCredentialsEnabled: client.ResourceOwnerPasswordCredentialsEnabled,
+		GlobalResourceOwnerPasswordCredentialsEnabled: settingsResp.ResourceOwnerPasswordCredentialsEnabled,
+	}
+}
+
 func HandleOAuth2FlowsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
@@ -63,33 +96,7 @@ func HandleOAuth2FlowsGet(
 			return
 		}
 
-		adminClientOAuth2Flows := struct {
-			ClientID                                      int64
-			ClientIdentifier                              string
-			IsPublic                                      bool
-			AuthorizationCodeEnabled                      bool
-			ClientCredentialsEnabled                      bool
-			IsSystemLevelClient                           bool
-			PKCERequired                                  *bool
-			GlobalPKCERequired                            bool
-			ImplicitGrantEnabled                          *bool
-			GlobalImplicitFlowEnabled                     bool
-			ResourceOwnerPasswordCredentialsEnabled       *bool
-			GlobalResourceOwnerPasswordCredentialsEnabled bool
-		}{
-			ClientID:                                client.ID,
-			ClientIdentifier:                        client.ClientIdentifier,
-			IsPublic:                                client.IsPublic,
-			AuthorizationCodeEnabled:                client.AuthorizationCodeEnabled,
-			ClientCredentialsEnabled:                client.ClientCredentialsEnabled,
-			IsSystemLevelClient:                     client.IsSystemLevelClient,
-			PKCERequired:                            client.PKCERequired,
-			GlobalPKCERequired:                      settingsResp.PKCERequired,
-			ImplicitGrantEnabled:                    client.ImplicitGrantEnabled,
-			GlobalImplicitFlowEnabled:               settingsResp.ImplicitFlowEnabled,
-			ResourceOwnerPasswordCredentialsEnabled: client.ResourceOwnerPasswordCredentialsEnabled,
-			GlobalResourceOwnerPasswordCredentialsEnabled: settingsResp.ResourceOwnerPasswordCredentialsEnabled,
-		}
+		adminClientOAuth2Flows := clientOAuth2FlowsFrom(client, settingsResp)
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -206,23 +213,47 @@ func HandleOAuth2FlowsPost(
 			ropcEnabled = nil
 		}
 
-		client.AuthorizationCodeEnabled = authCodeEnabled
-		client.ClientCredentialsEnabled = clientCredentialsEnabled
+		// On the admin console's own client, both recommended flows are drawn disabled and never
+		// submitted by a browser, so their stored values stand whatever the form posted (#1033
+		// decisions 5 and 11).
+		if client.IsSystemLevelClient {
+			authCodeEnabled = client.AuthorizationCodeEnabled
+			clientCredentialsEnabled = client.ClientCredentialsEnabled
+		}
 		if client.IsPublic {
-			client.ClientCredentialsEnabled = false
+			clientCredentialsEnabled = false
 		}
 
 		// Build API request and update via auth server
 		req := &api.UpdateClientOAuth2FlowsRequest{
-			AuthorizationCodeEnabled:                client.AuthorizationCodeEnabled,
-			ClientCredentialsEnabled:                client.ClientCredentialsEnabled,
+			AuthorizationCodeEnabled:                authCodeEnabled,
+			ClientCredentialsEnabled:                clientCredentialsEnabled,
 			PKCERequired:                            pkceRequired,
 			ImplicitGrantEnabled:                    implicitGrantEnabled,
 			ResourceOwnerPasswordCredentialsEnabled: ropcEnabled,
 		}
 		_, err = apiClient.UpdateClientOAuth2Flows(r.Context(), jwtInfo.TokenResponse.AccessToken, client.ID, req)
 		if err != nil {
-			render.HandleAPIError(httpHelper, w, r, err)
+			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
+				settingsResp, settingsErr := apiClient.GetSettingsGeneral(r.Context(), jwtInfo.TokenResponse.AccessToken)
+				if settingsErr != nil {
+					render.HandleAPIError(httpHelper, w, r, settingsErr)
+					return
+				}
+				shown := clientOAuth2FlowsFrom(client, settingsResp)
+				shown.AuthorizationCodeEnabled = authCodeEnabled
+				shown.ClientCredentialsEnabled = clientCredentialsEnabled
+				shown.PKCERequired = pkceRequired
+				shown.ImplicitGrantEnabled = implicitGrantEnabled
+				shown.ResourceOwnerPasswordCredentialsEnabled = ropcEnabled
+				bind := map[string]interface{}{
+					"client": shown,
+					"error":  message,
+				}
+				if renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_clients_oauth2_flows.html", bind); renderErr != nil {
+					httpHelper.InternalServerError(w, r, renderErr)
+				}
+			})
 			return
 		}
 

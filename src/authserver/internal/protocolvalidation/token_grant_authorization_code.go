@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/clientauth"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/urlmatch"
@@ -16,6 +17,11 @@ import (
 // not yet claimed. The claim is the issuer's, and it is what makes the redemption single-use (#77).
 type AuthorizationCodeGrant struct {
 	Code *record.Code
+	// AdminConsoleSecretSlot and AdminConsoleSecretRotationID are set only when
+	// admin-console-client redeemed this code while a staged secret rotation was pending, naming
+	// which secret slot and rotation row authenticated the request (#1033).
+	AdminConsoleSecretSlot       clientauth.SecretSlot
+	AdminConsoleSecretRotationID int64
 }
 
 func (*AuthorizationCodeGrant) GrantType() oidc.GrantType { return oidc.GrantTypeAuthorizationCode }

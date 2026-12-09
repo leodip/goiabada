@@ -28,6 +28,7 @@ import (
 // owner, the state the two liveness checks read, the grant it revokes, and the jti of an access
 // token without a grant it stores.
 type revokeDatabase interface {
+	clientauth.Database
 	revocation.Database
 	revocation.AccessTokenDatabase
 	liveness.Database

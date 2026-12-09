@@ -255,7 +255,8 @@ func TestMain_RefusesAStrayArgumentBeforeOpeningAnything(t *testing.T) {
 		`goiabada-authserver [flags] migrate to <version>, to manage the schema, `+
 		`goiabada-authserver [flags] recover --email <address> [flags], to restore sign-in for `+
 		`one user, goiabada-authserver [flags] reencrypt, to move every stored secret to the `+
-		`current data key, or goiabada-authserver healthcheck, alone, to check the running `+
+		`current data key, goiabada-authserver [flags] rotate-admin-console-secret <prepare|status|complete|cancel>, `+
+		`to rotate the admin console client secret, or goiabada-authserver healthcheck, alone, to check the running `+
 		`server's health; the server's flags go before the command`+"\n", stderr)
 	assert.NoFileExists(t, flagged)
 	assert.NoFileExists(t, decoy)

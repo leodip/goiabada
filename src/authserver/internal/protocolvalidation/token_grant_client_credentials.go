@@ -162,7 +162,7 @@ func (val *TokenValidator) validateClientCredentialsScopes(ctx context.Context, 
 
 		if !clientHasPermission {
 			return oauth.NewErrorDetailWithHTTPStatus("invalid_scope",
-				fmt.Sprintf("Permission to access scope '%v' is not granted to the client.", scopeStr),
+				oauth.ScopeNotGrantedDescription(scopeStr),
 				http.StatusBadRequest)
 		}
 	}

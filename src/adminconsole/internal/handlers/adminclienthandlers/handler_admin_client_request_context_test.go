@@ -65,6 +65,10 @@ func (s *ctxRecordingAPIClient) GetClientPermissions(ctx context.Context, _ stri
 	return &api.ClientResponse{ID: clientID, ClientIdentifier: "a-client"}, nil, nil
 }
 
+func (s *ctxRecordingAPIClient) GetPermissionsByResource(ctx context.Context, _ string, _ int64) ([]api.PermissionResponse, error) {
+	return nil, s.record(ctx)
+}
+
 // GetClientIntrospectionResources records and succeeds for the same reason: the Introspection tab
 // reads it first, and the resources to choose from below it.
 func (s *ctxRecordingAPIClient) GetClientIntrospectionResources(ctx context.Context, _ string, clientID int64) (*api.ClientResponse, []api.ResourceResponse, error) {

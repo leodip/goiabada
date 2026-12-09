@@ -192,24 +192,14 @@ func TestRender_AdminClientWebOrigins_SendsTheLoadedList(t *testing.T) {
 // The client permissions page does the same, through its own script (#428).
 func TestRender_AdminClientsPermissions_SendsTheLoadedList(t *testing.T) {
 	out := renderMenuPage(t, "/admin_clients_permissions.html", map[string]interface{}{
-		"client": struct {
-			ClientID                 int64
-			ClientIdentifier         string
-			ClientCredentialsEnabled bool
-			Permissions              []struct {
-				ID    int64
-				Scope string
-			}
-			IsSystemLevelClient bool
-			IsPublic            bool
-		}{
+		"client": adminclienthandlers.ClientPermissions{
 			ClientID:                 7,
 			ClientIdentifier:         "a-service",
 			ClientCredentialsEnabled: true,
-			Permissions: []struct {
-				ID    int64
-				Scope string
-			}{{ID: 3, Scope: "some-resource:read"}, {ID: 4, Scope: "some-resource:write"}},
+			Permissions: []adminclienthandlers.GrantedPermission{
+				{ID: 3, Scope: "some-resource:read"},
+				{ID: 4, Scope: "some-resource:write"},
+			},
 		},
 		"resources":         []api.ResourceResponse{},
 		"savedSuccessfully": false,
@@ -227,17 +217,7 @@ func TestRender_AdminClientsPermissions_SendsTheLoadedList(t *testing.T) {
 // and keeps focusing Resource while Permission is disabled (#845 decision 4).
 func TestRender_AdminClientsPermissions_ErrorDirectlyUnderControlBeforeHint(t *testing.T) {
 	out := renderMenuPage(t, "/admin_clients_permissions.html", map[string]interface{}{
-		"client": struct {
-			ClientID                 int64
-			ClientIdentifier         string
-			ClientCredentialsEnabled bool
-			Permissions              []struct {
-				ID    int64
-				Scope string
-			}
-			IsSystemLevelClient bool
-			IsPublic            bool
-		}{
+		"client": adminclienthandlers.ClientPermissions{
 			ClientID:                 7,
 			ClientIdentifier:         "a-service",
 			ClientCredentialsEnabled: true,
@@ -290,14 +270,12 @@ func TestRender_ListRemoveButtonsAreNamedForTheirRow(t *testing.T) {
 			IsPublic            bool
 		}{ClientID: 7, ClientIdentifier: "a-javascript-app", WebOrigins: []string{"https://a.example.com"}}},
 			"https://a.example.com", "pages/client-uri-list.js"},
-		{"/admin_clients_permissions.html", map[string]interface{}{"client": struct {
-			ClientID                 int64
-			ClientIdentifier         string
-			ClientCredentialsEnabled bool
-			Permissions              []permission
-			IsSystemLevelClient      bool
-			IsPublic                 bool
-		}{ClientID: 7, ClientIdentifier: "a-service", ClientCredentialsEnabled: true, Permissions: []permission{{3, "some-resource:read"}}},
+		{"/admin_clients_permissions.html", map[string]interface{}{"client": adminclienthandlers.ClientPermissions{
+			ClientID:                 7,
+			ClientIdentifier:         "a-service",
+			ClientCredentialsEnabled: true,
+			Permissions:              []adminclienthandlers.GrantedPermission{{ID: 3, Scope: "some-resource:read"}},
+		},
 			"resources": []api.ResourceResponse{}},
 			"some-resource:read", "pages/permission-list.js"},
 		{"/admin_clients_introspection.html", map[string]interface{}{"client": struct {

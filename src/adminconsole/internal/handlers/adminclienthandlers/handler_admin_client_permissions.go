@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -15,18 +16,55 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// clientPermissionsAPI is what the client permissions page needs: the resources to choose from,
-// and the client's own set.
-type clientPermissionsAPI interface {
+// clientPermissionsGetAPI is what the client permissions page needs on GET: the resources to
+// choose from, and the client's own set.
+type clientPermissionsGetAPI interface {
 	GetAllResources(ctx context.Context, accessToken string) ([]api.ResourceResponse, error)
 	GetClientPermissions(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, []api.PermissionResponse, error)
+}
+
+// clientPermissionsPostAPI is what the client permissions save needs: the client's stored set,
+// updating it, and resolving authserver:browser-sessions when it is absent from a broken console
+// client row (#1033 decisions 5 and 11).
+type clientPermissionsPostAPI interface {
+	GetAllResources(ctx context.Context, accessToken string) ([]api.ResourceResponse, error)
+	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.PermissionResponse, error)
+	GetClientPermissions(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, []api.PermissionResponse, error)
 	UpdateClientPermissions(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientPermissionsRequest) error
+}
+
+func isAdminConsoleBrowserSessions(p api.PermissionResponse) bool {
+	return p.Resource.ResourceIdentifier == builtin.AuthServerResourceIdentifier &&
+		p.PermissionIdentifier == builtin.BrowserSessionsPermissionIdentifier
+}
+
+func lookupBrowserSessionsPermissionID(ctx context.Context, apiClient clientPermissionsPostAPI, accessToken string) (int64, error) {
+	resources, err := apiClient.GetAllResources(ctx, accessToken)
+	if err != nil {
+		return 0, err
+	}
+	for _, res := range resources {
+		if res.ResourceIdentifier != builtin.AuthServerResourceIdentifier {
+			continue
+		}
+		perms, err := apiClient.GetPermissionsByResource(ctx, accessToken, res.ID)
+		if err != nil {
+			return 0, err
+		}
+		for _, perm := range perms {
+			if perm.PermissionIdentifier == builtin.BrowserSessionsPermissionIdentifier {
+				return perm.ID, nil
+			}
+		}
+		return 0, nil
+	}
+	return 0, nil
 }
 
 func HandlePermissionsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientPermissionsAPI,
+	apiClient clientPermissionsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -59,27 +97,27 @@ func HandlePermissionsGet(
 			return
 		}
 
-		adminClientPermissions := struct {
-			ClientID                 int64
-			ClientIdentifier         string
-			ClientCredentialsEnabled bool
-			Permissions              []grantedPermission
-			IsSystemLevelClient      bool
-			IsPublic                 bool
-		}{
+		adminClientPermissions := ClientPermissions{
 			ClientID:                 clientResp.ID,
 			ClientIdentifier:         clientResp.ClientIdentifier,
 			ClientCredentialsEnabled: clientResp.ClientCredentialsEnabled,
-			Permissions:              make([]grantedPermission, 0, len(perms)),
+			Permissions:              make([]GrantedPermission, 0, len(perms)),
 			IsSystemLevelClient:      clientResp.IsSystemLevelClient,
 			IsPublic:                 clientResp.IsPublic,
 		}
+		hasBrowserSessions := false
 		for _, permission := range perms {
-			adminClientPermissions.Permissions = append(adminClientPermissions.Permissions, grantedPermission{
-				ID:    permission.ID,
-				Scope: permission.Resource.ResourceIdentifier + ":" + permission.PermissionIdentifier,
+			browserSessions := isAdminConsoleBrowserSessions(permission)
+			if browserSessions {
+				hasBrowserSessions = true
+			}
+			adminClientPermissions.Permissions = append(adminClientPermissions.Permissions, GrantedPermission{
+				ID:       permission.ID,
+				Scope:    permission.Resource.ResourceIdentifier + ":" + permission.PermissionIdentifier,
+				Required: clientResp.IsSystemLevelClient && browserSessions,
 			})
 		}
+		adminClientPermissions.MissingBrowserSessions = clientResp.IsSystemLevelClient && !hasBrowserSessions
 		sort.Slice(adminClientPermissions.Permissions, func(i, j int) bool {
 			return adminClientPermissions.Permissions[i].Scope < adminClientPermissions.Permissions[j].Scope
 		})
@@ -126,7 +164,7 @@ func HandlePermissionsGet(
 func HandlePermissionsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientPermissionsAPI,
+	apiClient clientPermissionsPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -151,9 +189,50 @@ func HandlePermissionsPost(
 			return
 		}
 
+		// On the admin console's own client, authserver:browser-sessions's stored membership is
+		// preserved in both directions (#1033 decisions 5 and 11): a healthy row keeps the grant
+		// even if a crafted request omits it, and a broken row missing the grant does not add it
+		// even if submitted, so the API continues to refuse the save.
+		clientResp, storedPerms, err := apiClient.GetClientPermissions(r.Context(), jwtInfo.TokenResponse.AccessToken, data.ClientID)
+		if err != nil {
+			render.HandleAPIErrorJSON(httpHelper, w, r, err)
+			return
+		}
+		if clientResp == nil {
+			render.JSONNotFound(httpHelper, w, r)
+			return
+		}
+
+		permissionIDs := data.AssignedPermissionsIDs
+		if clientResp.IsSystemLevelClient {
+			var storedBrowserSessionsID int64
+			for _, perm := range storedPerms {
+				if isAdminConsoleBrowserSessions(perm) {
+					storedBrowserSessionsID = perm.ID
+					break
+				}
+			}
+			if storedBrowserSessionsID != 0 {
+				if !slices.Contains(permissionIDs, storedBrowserSessionsID) {
+					permissionIDs = append(permissionIDs, storedBrowserSessionsID)
+				}
+			} else if len(permissionIDs) > 0 {
+				browserSessionsID, lookupErr := lookupBrowserSessionsPermissionID(r.Context(), apiClient, jwtInfo.TokenResponse.AccessToken)
+				if lookupErr != nil {
+					render.HandleAPIErrorJSON(httpHelper, w, r, lookupErr)
+					return
+				}
+				if browserSessionsID != 0 {
+					permissionIDs = slices.DeleteFunc(slices.Clone(permissionIDs), func(id int64) bool {
+						return id == browserSessionsID
+					})
+				}
+			}
+		}
+
 		// Call Auth Server API to update client permissions
 		req := &api.UpdateClientPermissionsRequest{
-			PermissionIDs:         data.AssignedPermissionsIDs,
+			PermissionIDs:         permissionIDs,
 			ExpectedPermissionIDs: data.ExpectedPermissionIDs,
 		}
 		if updateClientPermissionsErr := apiClient.UpdateClientPermissions(r.Context(), jwtInfo.TokenResponse.AccessToken, data.ClientID, req); updateClientPermissionsErr != nil {

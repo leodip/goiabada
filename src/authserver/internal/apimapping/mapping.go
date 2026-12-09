@@ -601,6 +601,39 @@ func ToClientResponse(ctx context.Context, client *record.Client) *api.ClientRes
 	return resp
 }
 
+// ToClientSecretRotationStatusResponse maps a pending admin-console-client secret rotation to its
+// read-only API status payload, or nil when no rotation is pending (#1033).
+func ToClientSecretRotationStatusResponse(r *record.AdminConsoleSecretRotation) *api.ClientSecretRotationStatusResponse {
+	if r == nil {
+		return nil
+	}
+	resp := &api.ClientSecretRotationStatusResponse{
+		Pending:                      true,
+		StartedAt:                    r.StartedAt.UTC(),
+		CurrentUsedSinceStagedSignIn: r.CurrentUsedSinceStagedSignIn,
+		StagedUsedSinceCurrentSignIn: r.StagedUsedSinceCurrentSignIn,
+		ReadyToComplete:              r.CanComplete(),
+		SafeToCancel:                 r.CanCancel(),
+	}
+	if r.StagedLastUsedAt.Valid {
+		t := r.StagedLastUsedAt.Time.UTC()
+		resp.StagedLastUsedAt = &t
+	}
+	if r.StagedSignInVerifiedAt.Valid {
+		t := r.StagedSignInVerifiedAt.Time.UTC()
+		resp.StagedSignInVerifiedAt = &t
+	}
+	if r.CurrentLastUsedAt.Valid {
+		t := r.CurrentLastUsedAt.Time.UTC()
+		resp.CurrentLastUsedAt = &t
+	}
+	if r.CurrentSignInVerifiedAt.Valid {
+		t := r.CurrentSignInVerifiedAt.Time.UTC()
+		resp.CurrentSignInVerifiedAt = &t
+	}
+	return resp
+}
+
 func ToClientResponses(ctx context.Context, clients []record.Client) []api.ClientResponse {
 	if clients == nil {
 		return []api.ClientResponse{}

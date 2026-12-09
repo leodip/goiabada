@@ -29,86 +29,13 @@ The admin console's log has the cause: `the auth server's token endpoint answere
 
 The auth server and every other client keep working.
 
-That happens when someone generated a new secret on the client's **Authentication** tab and saved it without giving the admin console the same one, or when the admin console's configuration lost its value. The auth server reads `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` only on its first start, so changing the variable later never changes the database.
+That happens when the admin console's configuration (`GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET`) lost or changed its value relative to the database, or when a staged secret rotation was left partway through. Direct replacement of `admin-console-client`'s secret in the admin console and Admin API is blocked, and the auth server reads `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` only on its first start (or when you pass `--from-config` to `rotate-admin-console-secret prepare`).
 
 ### Fix it
 
-If you know the secret the database holds, put it back in the admin console's configuration and restart the admin console. Otherwise, set a secret you know through the [Admin API](/reference/api/authentication/), with a client of your own allowed `authserver:manage`.
-
-It has to be `manage`. The admin console's client is an [administrator](/reference/api/administrators/), and only a token with `authserver:manage` writes to one, so a `manage-clients` token is refused `403 MANAGE_SCOPE_REQUIRED`. Holding `manage` makes your client an administrator too, so keep its secret with the care you give the admin console's own.
-
-<Aside type="caution">
-Create that client **before** you need it: a client with **Client credentials** on, and the `authserver` resource's `manage` permission granted on its **Permissions** tab. Once the admin console is locked out, it's the only way back in.
-</Aside>
-
-<Steps>
-
-1. Get a token for your client, and find the admin console client's id:
-
-   ```bash
-   read -rsp 'API client secret: ' API_CLIENT_SECRET; echo
-   TOKEN=$(printf %s "$API_CLIENT_SECRET" | curl -s https://auth.example.com/auth/token \
-     -d grant_type=client_credentials -d client_id=<your API client> \
-     --data-urlencode client_secret@- -d scope=authserver:manage | jq -r .access_token)
-   unset API_CLIENT_SECRET
-   CLIENT_ID=$(curl -s https://auth.example.com/api/v1/admin/clients -H "Authorization: Bearer $TOKEN" \
-     | jq '.clients[] | select(.clientIdentifier == "admin-console-client") | .id')
-   CLIENT_SECRET=$(openssl rand -hex 32)
-   ```
-
-2. Store the new secret where the admin console reads it, before the auth server holds it:
-
-   <Tabs>
-     <TabItem label="Docker Compose">
-       Set `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` to `$CLIENT_SECRET` under both services in `docker-compose.override.yml`.
-     </TabItem>
-     <TabItem label="Native binaries">
-       Set `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` to `$CLIENT_SECRET` in `/etc/goiabada/goiabada.env`, the env file both servers read.
-     </TabItem>
-     <TabItem label="Kubernetes">
-       ```bash
-       kubectl patch secret goiabada-secrets -n goiabada --type=merge --patch-file=/dev/stdin <<EOF
-       {"stringData": {"oauth-client-secret": "$CLIENT_SECRET"}}
-       EOF
-       ```
-     </TabItem>
-   </Tabs>
-
-3. Set the same secret on the client:
-
-   ```bash
-   curl -s -X PUT "https://auth.example.com/api/v1/admin/clients/$CLIENT_ID/authentication" \
-     -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data-binary @- <<EOF
-   {"isPublic": false, "clientSecret": "$CLIENT_SECRET"}
-   EOF
-   unset CLIENT_SECRET TOKEN
-   ```
-
-4. Restart the admin console:
-
-   <Tabs>
-     <TabItem label="Docker Compose">
-       ```bash
-       docker compose up -d --no-deps goiabada-adminconsole
-       ```
-     </TabItem>
-     <TabItem label="Native binaries">
-       ```bash
-       sudo systemctl restart goiabada-adminconsole
-       ```
-     </TabItem>
-     <TabItem label="Kubernetes">
-       ```bash
-       kubectl rollout restart deployment/goiabada-adminconsole -n goiabada
-       ```
-     </TabItem>
-   </Tabs>
-
-5. Sign in from a private window to check.
-
-</Steps>
-
-Neither secret reaches the process list. The Admin API accepts a client secret of 60 to 255 letters, digits, `-`, `_` and `.`, which `openssl rand -hex 32`, 64 hex characters, is.
+1. **Check whether a secret rotation is pending** by running `goiabada-authserver rotate-admin-console-secret status` where the auth server runs. If a rotation is pending, finish or cancel it using [The admin console's client secret](/deploy/rotate-secrets/#the-admin-consoles-client-secret).
+2. **If you still have the secret stored in the database** (for example, in a backup of your secrets file or secret manager), restore that value in `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` on every admin console instance and restart the admin console.
+3. **If you want to move to a new secret** (or no longer have the old value in the console's configuration), run the staged rotation procedure in [The admin console's client secret](/deploy/rotate-secrets/#the-admin-consoles-client-secret): stage the new secret with `goiabada-authserver rotate-admin-console-secret prepare`, update `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` and restart every admin console instance, verify a fresh administrator sign-in in a private window, and finish with `goiabada-authserver rotate-admin-console-secret complete`.
 
 ## You changed GOIABADA_ADMIN_PASSWORD
 

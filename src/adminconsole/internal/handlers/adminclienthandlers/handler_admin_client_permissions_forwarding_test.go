@@ -41,8 +41,12 @@ func (*permissionsAPIClient) GetAllResources(context.Context, string) ([]api.Res
 	panic("unexpected call to GetAllResources")
 }
 
+func (*permissionsAPIClient) GetPermissionsByResource(context.Context, string, int64) ([]api.PermissionResponse, error) {
+	panic("unexpected call to GetPermissionsByResource")
+}
+
 func (*permissionsAPIClient) GetClientPermissions(context.Context, string, int64) (*api.ClientResponse, []api.PermissionResponse, error) {
-	panic("unexpected call to GetClientPermissions")
+	return &api.ClientResponse{ID: 1, ClientIdentifier: "portal"}, nil, nil
 }
 
 func TestClientPermissionsPost_ForwardsTheAPIsAnswer(t *testing.T) {

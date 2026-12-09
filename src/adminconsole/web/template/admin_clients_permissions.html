@@ -10,10 +10,17 @@
 {{ if not .client.ClientCredentialsEnabled }}
 <div class="panel">
   <div class="panel-body">
+    {{ if .client.IsSystemLevelClient }}
+    <div class="notice notice-caution" id="clientCredentialsRecoverNotice">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_clients.permissions.client_creds_recover" }}</p>
+    </div>
+    {{ else }}
     <div class="notice notice-note">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
       <p>{{ T $.ctx "adminconsole.admin_clients.permissions.requires_client_creds" }}</p>
     </div>
+    {{ end }}
   </div>
 </div>
 {{ else }}
@@ -22,7 +29,7 @@
 <form class="panel" id="permissionListForm" novalidate data-script-submit data-save-url="/admin/clients/{{ .client.ClientID }}/permissions" data-owner-key="clientId" data-owner-id="{{ .client.ClientID }}" data-list-key="assignedPermissionsIds" data-expected-key="expectedPermissionIds"
   data-choose-permission="{{ T $.ctx "adminconsole.admin_clients.permissions.select_permission" }}" data-unchosen="{{ T $.ctx "adminconsole.admin_clients.permissions.error_select_permission" }}" data-duplicate="{{ T $.ctx "adminconsole.admin_clients.permissions.error_already_in_list" }}"
   data-added="{{ T $.ctx "adminconsole.admin_clients.permissions.added" }}" data-removed="{{ T $.ctx "adminconsole.admin_clients.permissions.removed" }}" data-remove-label="{{ T $.ctx "adminconsole.admin_clients.permissions.remove_label" }}"
-  data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_clients.modal.save_title" }}"{{ if .client.IsSystemLevelClient }} data-confirm-always="{{ T $.ctx "adminconsole.admin_clients.modal.system_save_warning" }}"{{ end }}>
+  data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_clients.modal.save_title" }}"{{ if .client.IsSystemLevelClient }} data-confirm-always="{{ T $.ctx "adminconsole.admin_clients.modal.system_save_warning" }}" data-locked-scope="authserver:browser-sessions"{{ end }}>
   <div class="panel-body stacked">
     {{ if .savedSuccessfully }}
     <div class="notice notice-positive" role="status">
@@ -31,6 +38,12 @@
     </div>
     {{ end }}
     <div class="not-empty:block hidden" id="permissionListStatus" role="status"></div>
+    {{ if .client.MissingBrowserSessions }}
+    <div class="notice notice-caution" id="browserSessionsRecoverNotice">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_clients.permissions.browser_sessions_recover" }}</p>
+    </div>
+    {{ end }}
     <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_clients.permissions.lead" }}</p>
 
     <div class="form-grid">
@@ -69,8 +82,16 @@
           <tbody data-list-rows>
             {{ range .client.Permissions }}
             <tr data-id="{{ .ID }}">
+              {{- if .Required }}
+              <td class="cell-wrap">
+                <div class="cell-mono cell-wrap"><bdi dir="ltr">{{ .Scope }}</bdi></div>
+                <p class="field-hint font-semibold mt-1" id="permissionRequiredNote-{{ .ID }}">{{ T $.ctx "adminconsole.admin_clients.permissions.browser_sessions_required" }}</p>
+              </td>
+              <td class="cell-actions"><button class="button button-sm" type="button" disabled aria-describedby="permissionRequiredNote-{{ .ID }}">{{ T $.ctx "adminconsole.admin_clients.permissions.remove_label" }}<span class="sr-only"> {{ .Scope }}</span></button></td>
+              {{- else }}
               <td class="cell-mono cell-wrap"><bdi dir="ltr">{{ .Scope }}</bdi></td>
               <td class="cell-actions"><button class="button button-sm" type="button" data-list-remove>{{ T $.ctx "adminconsole.admin_clients.permissions.remove_label" }}<span class="sr-only"> {{ .Scope }}</span></button></td>
+              {{- end }}
             </tr>
             {{ end }}
           </tbody>

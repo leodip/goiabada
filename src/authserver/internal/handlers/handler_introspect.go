@@ -24,6 +24,7 @@ import (
 // introspectDatabase is what the introspection endpoint reads: the calling client, the state the two
 // liveness checks read, and the caller's introspection resources.
 type introspectDatabase interface {
+	clientauth.Database
 	liveness.Database
 	liveness.RefreshDatabase
 	GetClientIntrospectionResourcesByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientIntrospectionResource, error)

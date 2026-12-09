@@ -157,6 +157,15 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			portuguese: "O identificador de um cliente em nível de sistema não pode ser alterado.",
 		},
 		{
+			name: "disabling the admin console's client",
+			serve: update(&record.Client{ID: 7, ClientIdentifier: builtin.AdminConsoleClientIdentifier, Enabled: true},
+				`{"clientIdentifier":"admin-console-client","enabled":false}`, nil),
+			status:     http.StatusBadRequest,
+			code:       "handler.client.admin_console_disable_not_allowed",
+			english:    "The admin console's client can't be disabled.",
+			portuguese: "O cliente do console de administração não pode ser desabilitado.",
+		},
+		{
 			name: "renaming a self-registered client",
 			serve: update(&record.Client{ID: 7, ClientIdentifier: "dcr_a", CreatedViaDCR: true},
 				`{"clientIdentifier":"renamed"}`, nil),
@@ -309,6 +318,54 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			portuguese: "Segredo do cliente inválido. Gere um novo.",
 		},
 		{
+			name: "making the admin console's client public",
+			serve: serveClient(http.MethodPut, "/api/v1/admin/clients/7/authentication", `{"isPublic":true}`,
+				&record.Client{ID: 7, ClientIdentifier: builtin.AdminConsoleClientIdentifier}, nil,
+				func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) http.Handler {
+					return HandleClientAuthenticationPut(database, auditLogger, nil)
+				}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_authentication.admin_console_public_not_allowed",
+			english:    "The admin console's client can't be a public client.",
+			portuguese: "O cliente do console de administração não pode ser um cliente público.",
+		},
+		{
+			name: "replacing the admin console's client secret directly",
+			serve: serveClient(http.MethodPut, "/api/v1/admin/clients/7/authentication", `{"isPublic":false,"clientSecret":"`+strings.Repeat("Ab3", 20)+`"}`,
+				&record.Client{ID: 7, ClientIdentifier: builtin.AdminConsoleClientIdentifier}, nil,
+				func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) http.Handler {
+					return HandleClientAuthenticationPut(database, auditLogger, nil)
+				}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_authentication.admin_console_secret_rotation_required",
+			english:    "The admin console's client secret can't be replaced directly. Use the staged rotation procedure in the Rotate secrets guide.",
+			portuguese: "O segredo do cliente do console de administração não pode ser substituído diretamente. Siga o procedimento de rotação em etapas no guia de rotação de segredos.",
+		},
+		{
+			name: "turning off the admin console's authorization code flow",
+			serve: serveClient(http.MethodPut, "/api/v1/admin/clients/7/oauth2-flows", `{"authorizationCodeEnabled":false,"clientCredentialsEnabled":true}`,
+				&record.Client{ID: 7, ClientIdentifier: builtin.AdminConsoleClientIdentifier}, nil,
+				func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) http.Handler {
+					return HandleClientOAuth2FlowsPut(database, auditLogger)
+				}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_oauth2_flows.admin_console_authorization_code_required",
+			english:    "The admin console's client requires the authorization code flow.",
+			portuguese: "O cliente do console de administração exige o fluxo authorization code.",
+		},
+		{
+			name: "turning off the admin console's client credentials flow",
+			serve: serveClient(http.MethodPut, "/api/v1/admin/clients/7/oauth2-flows", `{"authorizationCodeEnabled":true,"clientCredentialsEnabled":false}`,
+				&record.Client{ID: 7, ClientIdentifier: builtin.AdminConsoleClientIdentifier}, nil,
+				func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) http.Handler {
+					return HandleClientOAuth2FlowsPut(database, auditLogger)
+				}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_oauth2_flows.admin_console_client_credentials_required",
+			english:    "The admin console's client requires the client credentials flow.",
+			portuguese: "O cliente do console de administração exige o fluxo client credentials.",
+		},
+		{
 			name: "the administrative scopes with no allowed",
 			serve: serveClient(http.MethodPut, "/api/v1/admin/clients/7/administrative-scopes", `{}`, stored(), nil,
 				func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) http.Handler {
@@ -377,6 +434,18 @@ func TestClientPermissionRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			code:       "handler.client_permissions.client_credentials_disabled",
 			english:    "Client permissions can only be configured when client credentials flow is enabled",
 			portuguese: "As permissões do cliente só podem ser configuradas quando o fluxo client credentials está habilitado",
+		},
+		{
+			name: "admin console client without browser-sessions",
+			serve: serveClient(http.MethodPut, "/api/v1/admin/clients/7/permissions", `{"permissionIds":[],"expectedPermissionIds":[]}`,
+				&record.Client{ID: 7, ClientIdentifier: builtin.AdminConsoleClientIdentifier, ClientCredentialsEnabled: true}, nil,
+				func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) http.Handler {
+					return HandleClientPermissionsPut(database, auditLogger)
+				}),
+			status:     http.StatusBadRequest,
+			code:       "handler.client_permissions.admin_console_browser_sessions_required",
+			english:    "The admin console's client requires the authserver:browser-sessions permission.",
+			portuguese: "O cliente do console de administração exige a permissão authserver:browser-sessions.",
 		},
 	})
 }

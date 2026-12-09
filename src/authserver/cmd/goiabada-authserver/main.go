@@ -7,6 +7,9 @@
 //	                                                       restore sign-in for one user (#498)
 //	goiabada-authserver [flags] reencrypt [--db-* flags]   move every stored secret to the current
 //	                                                       data key (#492)
+//	goiabada-authserver [flags] rotate-admin-console-secret <prepare|status|complete|cancel> [flags]
+//	                                                       stage, check, finish or cancel an admin
+//	                                                       console client secret rotation (#1033)
 //	goiabada-authserver healthcheck                        check the running server's /health (#808)
 //
 // Flags before `migrate` are the server's, and only the --db-* ones among them reach `migrate`;
@@ -138,6 +141,13 @@ func run() int {
 			return migrateExitUsage
 		}
 	}
+	var secretRotation rotateAdminConsoleSecretInvocation
+	if command == "rotate-admin-console-secret" {
+		var ok bool
+		if secretRotation, ok = readRotateAdminConsoleSecretCommand(commandArgs, cfg.Database, cfg.AdminConsole.OAuthClientSecret, os.Stdin, os.Stderr); !ok {
+			return migrateExitUsage
+		}
+	}
 
 	slog.Info("auth server started")
 	slog.Info("build information",
@@ -169,6 +179,9 @@ func run() int {
 	// (#492 decision 3).
 	if command == "reencrypt" {
 		return runReencryptCommand(reencryption, datafactory.OpenDatabase, readReencryptDataKeys(cfg), os.Stdout, os.Stderr)
+	}
+	if command == "rotate-admin-console-secret" {
+		return runRotateAdminConsoleSecretCommand(secretRotation, datafactory.OpenDatabase, readRecoverDataKey(cfg), os.Stdout, os.Stderr)
 	}
 
 	// The process owns the signals, from here to its exit, so a stop arriving while the server is
@@ -547,6 +560,8 @@ func dispatch(args []string) (rest []string, command string, err error) {
 		return args[1:], "recover", nil
 	case "reencrypt":
 		return args[1:], "reencrypt", nil
+	case "rotate-admin-console-secret":
+		return args[1:], "rotate-admin-console-secret", nil
 	case "healthcheck":
 		return nil, "", healthcheck.ArgumentsRefused("goiabada-authserver")
 	}
@@ -555,7 +570,8 @@ func dispatch(args []string) (rest []string, command string, err error) {
 		"goiabada-authserver [flags] migrate to <version>, to manage the schema, "+
 		"goiabada-authserver [flags] recover --email <address> [flags], to restore sign-in for "+
 		"one user, goiabada-authserver [flags] reencrypt, to move every stored secret to the "+
-		"current data key, or goiabada-authserver healthcheck, alone, to check the running server's "+
+		"current data key, goiabada-authserver [flags] rotate-admin-console-secret <prepare|status|complete|cancel>, "+
+		"to rotate the admin console client secret, or goiabada-authserver healthcheck, alone, to check the running server's "+
 		"health; the server's flags go before the command", args[0])
 }
 

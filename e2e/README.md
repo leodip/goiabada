@@ -238,7 +238,7 @@ front would not find an `npx` installed by nvm. Without them the browsers fail t
 
 They wrap the scripts in `infra/`, which can also be run on their own: `prepare.sh <tag | --source>`,
 `verify.sh [tag]` (check the environment again at any time), `rate-limiter.sh on | off | reset`,
-`safe-mode.sh on | off`, `register-admin-console-uris.sh` and `teardown.sh [--all]`.
+`safe-mode.sh on | off`, `register-admin-console-uris.sh`, `rotate-admin-console-secret.sh` and `teardown.sh [--all]`.
 
 `prepare.sh`:
 

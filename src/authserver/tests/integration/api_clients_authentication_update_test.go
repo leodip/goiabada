@@ -154,37 +154,29 @@ func TestAPIClientAuthenticationPut_NotFoundAndInvalidID(t *testing.T) {
 	}
 }
 
-func TestAPIClientAuthenticationPut_SystemLevelClientAllowed(t *testing.T) {
+func TestAPIClientAuthenticationPut_SystemLevelClientBlocked(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 
-	// Get system-level client from DB so we can save/restore state
 	sysClient, err := database.GetClientByClientIdentifier(context.Background(), nil, builtin.AdminConsoleClientIdentifier)
 	require.NoError(t, err)
 	if sysClient == nil {
 		t.Skip("system-level client not found")
 	}
+	origSecretEncrypted := append([]byte(nil), sysClient.ClientSecretEncrypted...)
 
-	// Save original state for restore
-	origIsPublic := sysClient.IsPublic
-	origSecretEncrypted := sysClient.ClientSecretEncrypted
-	origCCEnabled := sysClient.ClientCredentialsEnabled
-	defer func() {
-		// Re-fetch to get current DB state, then restore original fields
-		c, _ := database.GetClientByClientIdentifier(context.Background(), nil, builtin.AdminConsoleClientIdentifier)
-		if c != nil {
-			c.IsPublic = origIsPublic
-			c.ClientSecretEncrypted = origSecretEncrypted
-			c.ClientCredentialsEnabled = origCCEnabled
-			_ = database.UpdateClient(context.Background(), nil, c)
-		}
-	}()
-
-	// Update authentication settings (should succeed for system-level client)
+	// Direct secret replacement through the ordinary client authentication endpoint is blocked (#1033).
 	apiURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(sysClient.ID, 10) + "/authentication"
 	reqBody := api.UpdateClientAuthenticationRequest{IsPublic: false, ClientSecret: securerandom.String(60)}
 	resp := makeAPIRequest(t, "PUT", apiURL, accessToken, reqBody)
 	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	var errResp api.ErrorResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
+	assert.Equal(t, "handler.client_authentication.admin_console_secret_rotation_required", errResp.ErrorCode)
+
+	reloaded, err := database.GetClientByClientIdentifier(context.Background(), nil, builtin.AdminConsoleClientIdentifier)
+	require.NoError(t, err)
+	assert.Equal(t, origSecretEncrypted, reloaded.ClientSecretEncrypted)
 }
 
 func TestAPIClientAuthenticationPut_InsufficientScope(t *testing.T) {

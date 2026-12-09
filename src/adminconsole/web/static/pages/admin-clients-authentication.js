@@ -22,12 +22,14 @@ const secretToggle = passwordToggle(showButton);
 let generating = false;
 
 function generateSecret() {
-  if (generating) {
+  if (generating || !generateButton) {
     return;
   }
   generating = true;
   generateButton.disabled = true;
-  saveButton.disabled = true;
+  if (saveButton) {
+    saveButton.disabled = true;
+  }
   sendAjaxRequest({
     url: "/admin/clients/generate-new-secret",
     method: "GET",
@@ -36,7 +38,9 @@ function generateSecret() {
     finished: function () {
       generating = false;
       generateButton.disabled = false;
-      saveButton.disabled = false;
+      if (saveButton) {
+        saveButton.disabled = false;
+      }
     },
     callback: function (result) {
       const hadSecret = secretField.value !== "";
@@ -61,4 +65,6 @@ document.querySelectorAll("input[name=publicConfidential]").forEach(function (ra
 });
 // pageshow comes after the browser restores the form, as on Back, which fires no change.
 window.addEventListener("pageshow", showType);
-generateButton.addEventListener("click", generateSecret);
+if (generateButton) {
+  generateButton.addEventListener("click", generateSecret);
+}

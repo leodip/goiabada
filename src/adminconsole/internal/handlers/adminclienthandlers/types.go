@@ -50,11 +50,24 @@ var clientAuthenticationErrorFields = map[string]string{
 	i18n.ErrCodeClientSecretInvalid: "clientSecret",
 }
 
-// grantedPermission is a permission a client holds, as its permissions tab lists it: the
-// permission's id, which the save sends, and its scope, resource:permission, which the row shows.
-type grantedPermission struct {
-	ID    int64
-	Scope string
+// GrantedPermission is a permission a client holds, as its permissions tab lists it: the
+// permission's id, which the save sends, its scope, resource:permission, which the row shows, and
+// whether it is required on the admin console's own client (so Remove is disabled).
+type GrantedPermission struct {
+	ID       int64
+	Scope    string
+	Required bool
+}
+
+// ClientPermissions is what the Permissions tab is drawn from.
+type ClientPermissions struct {
+	ClientID                 int64
+	ClientIdentifier         string
+	ClientCredentialsEnabled bool
+	Permissions              []GrantedPermission
+	IsSystemLevelClient      bool
+	IsPublic                 bool
+	MissingBrowserSessions   bool
 }
 
 type PermissionsPostInput struct {

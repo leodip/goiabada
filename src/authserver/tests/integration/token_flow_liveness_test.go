@@ -302,19 +302,16 @@ func TestFlowLiveness_AdminConsoleClientHasNoExemption(t *testing.T) {
 	assertSessionsAdmitToken(t, consoleToken)
 	assertActive(t, introspector.introspect(t, consoleToken))
 
-	// Turn off client credentials on the admin console's own client via the Admin API.
-	saveClientOAuth2Flows(t, adminToken, consoleClient.ID, api.UpdateClientOAuth2FlowsRequest{
-		AuthorizationCodeEnabled:                origAuthCode,
-		ClientCredentialsEnabled:                false,
-		PKCERequired:                            origPKCE,
-		ImplicitGrantEnabled:                    origImplicit,
-		ResourceOwnerPasswordCredentialsEnabled: origROPC,
-	})
+	// The Admin API refuses turning off client credentials on the admin console's own client
+	// (#1033 decision 1), so put the row directly into that stored state (as an older database or
+	// SQL edit can leave it) to verify flow liveness has no exemption for it.
+	consoleClient.ClientCredentialsEnabled = false
+	require.NoError(t, database.UpdateClient(context.Background(), nil, consoleClient))
 
 	assertSessionsRefuseToken(t, consoleToken)
 	assertInactive(t, introspector.introspect(t, consoleToken))
 
-	// Turn it back on: token works again.
+	// Turn it back on via the Admin API (repairs stay accepted): token works again.
 	saveClientOAuth2Flows(t, adminToken, consoleClient.ID, api.UpdateClientOAuth2FlowsRequest{
 		AuthorizationCodeEnabled:                origAuthCode,
 		ClientCredentialsEnabled:                true,

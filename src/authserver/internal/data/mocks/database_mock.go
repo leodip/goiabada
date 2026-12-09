@@ -1602,6 +1602,69 @@ func (_c *Database_CountUnusedUserRecoveryCodes_Call) RunAndReturn(run func(ctx 
 	return _c
 }
 
+// CreateAdminConsoleSecretRotation provides a mock function for the type Database
+func (_mock *Database) CreateAdminConsoleSecretRotation(ctx context.Context, tx *sql.Tx, rotation *record.AdminConsoleSecretRotation) error {
+	ret := _mock.Called(ctx, tx, rotation)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateAdminConsoleSecretRotation")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *record.AdminConsoleSecretRotation) error); ok {
+		r0 = returnFunc(ctx, tx, rotation)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_CreateAdminConsoleSecretRotation_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateAdminConsoleSecretRotation'
+type Database_CreateAdminConsoleSecretRotation_Call struct {
+	*mock.Call
+}
+
+// CreateAdminConsoleSecretRotation is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - rotation *record.AdminConsoleSecretRotation
+func (_e *Database_Expecter) CreateAdminConsoleSecretRotation(ctx any, tx any, rotation any) *Database_CreateAdminConsoleSecretRotation_Call {
+	return &Database_CreateAdminConsoleSecretRotation_Call{Call: _e.mock.On("CreateAdminConsoleSecretRotation", ctx, tx, rotation)}
+}
+
+func (_c *Database_CreateAdminConsoleSecretRotation_Call) Run(run func(ctx context.Context, tx *sql.Tx, rotation *record.AdminConsoleSecretRotation)) *Database_CreateAdminConsoleSecretRotation_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 *record.AdminConsoleSecretRotation
+		if args[2] != nil {
+			arg2 = args[2].(*record.AdminConsoleSecretRotation)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_CreateAdminConsoleSecretRotation_Call) Return(err error) *Database_CreateAdminConsoleSecretRotation_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_CreateAdminConsoleSecretRotation_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, rotation *record.AdminConsoleSecretRotation) error) *Database_CreateAdminConsoleSecretRotation_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // CreateAuditLog provides a mock function for the type Database
 func (_mock *Database) CreateAuditLog(ctx context.Context, tx *sql.Tx, auditLog *record.AuditLog) error {
 	ret := _mock.Called(ctx, tx, auditLog)
@@ -3803,6 +3866,69 @@ func (_c *Database_CreateWebOrigin_Call) Return(err error) *Database_CreateWebOr
 }
 
 func (_c *Database_CreateWebOrigin_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, webOrigin *record.WebOrigin) error) *Database_CreateWebOrigin_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DeleteAdminConsoleSecretRotationByClientID provides a mock function for the type Database
+func (_mock *Database) DeleteAdminConsoleSecretRotationByClientID(ctx context.Context, tx *sql.Tx, clientID int64) error {
+	ret := _mock.Called(ctx, tx, clientID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteAdminConsoleSecretRotationByClientID")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) error); ok {
+		r0 = returnFunc(ctx, tx, clientID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_DeleteAdminConsoleSecretRotationByClientID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteAdminConsoleSecretRotationByClientID'
+type Database_DeleteAdminConsoleSecretRotationByClientID_Call struct {
+	*mock.Call
+}
+
+// DeleteAdminConsoleSecretRotationByClientID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientID int64
+func (_e *Database_Expecter) DeleteAdminConsoleSecretRotationByClientID(ctx any, tx any, clientID any) *Database_DeleteAdminConsoleSecretRotationByClientID_Call {
+	return &Database_DeleteAdminConsoleSecretRotationByClientID_Call{Call: _e.mock.On("DeleteAdminConsoleSecretRotationByClientID", ctx, tx, clientID)}
+}
+
+func (_c *Database_DeleteAdminConsoleSecretRotationByClientID_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientID int64)) *Database_DeleteAdminConsoleSecretRotationByClientID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_DeleteAdminConsoleSecretRotationByClientID_Call) Return(err error) *Database_DeleteAdminConsoleSecretRotationByClientID_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_DeleteAdminConsoleSecretRotationByClientID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientID int64) error) *Database_DeleteAdminConsoleSecretRotationByClientID_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -6851,6 +6977,154 @@ func (_c *Database_DeleteWebOrigin_Call) Return(err error) *Database_DeleteWebOr
 }
 
 func (_c *Database_DeleteWebOrigin_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, webOriginID int64) error) *Database_DeleteWebOrigin_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetAdminConsoleSecretRotationByClientID provides a mock function for the type Database
+func (_mock *Database) GetAdminConsoleSecretRotationByClientID(ctx context.Context, tx *sql.Tx, clientID int64) (*record.AdminConsoleSecretRotation, error) {
+	ret := _mock.Called(ctx, tx, clientID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetAdminConsoleSecretRotationByClientID")
+	}
+
+	var r0 *record.AdminConsoleSecretRotation
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (*record.AdminConsoleSecretRotation, error)); ok {
+		return returnFunc(ctx, tx, clientID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) *record.AdminConsoleSecretRotation); ok {
+		r0 = returnFunc(ctx, tx, clientID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.AdminConsoleSecretRotation)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, clientID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetAdminConsoleSecretRotationByClientID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetAdminConsoleSecretRotationByClientID'
+type Database_GetAdminConsoleSecretRotationByClientID_Call struct {
+	*mock.Call
+}
+
+// GetAdminConsoleSecretRotationByClientID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientID int64
+func (_e *Database_Expecter) GetAdminConsoleSecretRotationByClientID(ctx any, tx any, clientID any) *Database_GetAdminConsoleSecretRotationByClientID_Call {
+	return &Database_GetAdminConsoleSecretRotationByClientID_Call{Call: _e.mock.On("GetAdminConsoleSecretRotationByClientID", ctx, tx, clientID)}
+}
+
+func (_c *Database_GetAdminConsoleSecretRotationByClientID_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientID int64)) *Database_GetAdminConsoleSecretRotationByClientID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetAdminConsoleSecretRotationByClientID_Call) Return(adminConsoleSecretRotation *record.AdminConsoleSecretRotation, err error) *Database_GetAdminConsoleSecretRotationByClientID_Call {
+	_c.Call.Return(adminConsoleSecretRotation, err)
+	return _c
+}
+
+func (_c *Database_GetAdminConsoleSecretRotationByClientID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientID int64) (*record.AdminConsoleSecretRotation, error)) *Database_GetAdminConsoleSecretRotationByClientID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetAdminConsoleSecretRotationByClientIDForUpdate provides a mock function for the type Database
+func (_mock *Database) GetAdminConsoleSecretRotationByClientIDForUpdate(ctx context.Context, tx *sql.Tx, clientID int64) (*record.AdminConsoleSecretRotation, error) {
+	ret := _mock.Called(ctx, tx, clientID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetAdminConsoleSecretRotationByClientIDForUpdate")
+	}
+
+	var r0 *record.AdminConsoleSecretRotation
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (*record.AdminConsoleSecretRotation, error)); ok {
+		return returnFunc(ctx, tx, clientID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) *record.AdminConsoleSecretRotation); ok {
+		r0 = returnFunc(ctx, tx, clientID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.AdminConsoleSecretRotation)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, clientID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetAdminConsoleSecretRotationByClientIDForUpdate_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetAdminConsoleSecretRotationByClientIDForUpdate'
+type Database_GetAdminConsoleSecretRotationByClientIDForUpdate_Call struct {
+	*mock.Call
+}
+
+// GetAdminConsoleSecretRotationByClientIDForUpdate is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientID int64
+func (_e *Database_Expecter) GetAdminConsoleSecretRotationByClientIDForUpdate(ctx any, tx any, clientID any) *Database_GetAdminConsoleSecretRotationByClientIDForUpdate_Call {
+	return &Database_GetAdminConsoleSecretRotationByClientIDForUpdate_Call{Call: _e.mock.On("GetAdminConsoleSecretRotationByClientIDForUpdate", ctx, tx, clientID)}
+}
+
+func (_c *Database_GetAdminConsoleSecretRotationByClientIDForUpdate_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientID int64)) *Database_GetAdminConsoleSecretRotationByClientIDForUpdate_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetAdminConsoleSecretRotationByClientIDForUpdate_Call) Return(adminConsoleSecretRotation *record.AdminConsoleSecretRotation, err error) *Database_GetAdminConsoleSecretRotationByClientIDForUpdate_Call {
+	_c.Call.Return(adminConsoleSecretRotation, err)
+	return _c
+}
+
+func (_c *Database_GetAdminConsoleSecretRotationByClientIDForUpdate_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientID int64) (*record.AdminConsoleSecretRotation, error)) *Database_GetAdminConsoleSecretRotationByClientIDForUpdate_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -17309,6 +17583,96 @@ func (_c *Database_RecordAccessTokenRevoked_Call) Return(b bool, err error) *Dat
 }
 
 func (_c *Database_RecordAccessTokenRevoked_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, jti string, expiresAt time.Time) (bool, error)) *Database_RecordAccessTokenRevoked_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// RecordAdminConsoleSecretRotationUsage provides a mock function for the type Database
+func (_mock *Database) RecordAdminConsoleSecretRotationUsage(ctx context.Context, tx *sql.Tx, rotationID int64, usedStaged bool, verifiedFreshAdminSignIn bool, at time.Time) (bool, error) {
+	ret := _mock.Called(ctx, tx, rotationID, usedStaged, verifiedFreshAdminSignIn, at)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RecordAdminConsoleSecretRotationUsage")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, bool, bool, time.Time) (bool, error)); ok {
+		return returnFunc(ctx, tx, rotationID, usedStaged, verifiedFreshAdminSignIn, at)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, bool, bool, time.Time) bool); ok {
+		r0 = returnFunc(ctx, tx, rotationID, usedStaged, verifiedFreshAdminSignIn, at)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, bool, bool, time.Time) error); ok {
+		r1 = returnFunc(ctx, tx, rotationID, usedStaged, verifiedFreshAdminSignIn, at)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_RecordAdminConsoleSecretRotationUsage_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RecordAdminConsoleSecretRotationUsage'
+type Database_RecordAdminConsoleSecretRotationUsage_Call struct {
+	*mock.Call
+}
+
+// RecordAdminConsoleSecretRotationUsage is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - rotationID int64
+//   - usedStaged bool
+//   - verifiedFreshAdminSignIn bool
+//   - at time.Time
+func (_e *Database_Expecter) RecordAdminConsoleSecretRotationUsage(ctx any, tx any, rotationID any, usedStaged any, verifiedFreshAdminSignIn any, at any) *Database_RecordAdminConsoleSecretRotationUsage_Call {
+	return &Database_RecordAdminConsoleSecretRotationUsage_Call{Call: _e.mock.On("RecordAdminConsoleSecretRotationUsage", ctx, tx, rotationID, usedStaged, verifiedFreshAdminSignIn, at)}
+}
+
+func (_c *Database_RecordAdminConsoleSecretRotationUsage_Call) Run(run func(ctx context.Context, tx *sql.Tx, rotationID int64, usedStaged bool, verifiedFreshAdminSignIn bool, at time.Time)) *Database_RecordAdminConsoleSecretRotationUsage_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 bool
+		if args[3] != nil {
+			arg3 = args[3].(bool)
+		}
+		var arg4 bool
+		if args[4] != nil {
+			arg4 = args[4].(bool)
+		}
+		var arg5 time.Time
+		if args[5] != nil {
+			arg5 = args[5].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+			arg5,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_RecordAdminConsoleSecretRotationUsage_Call) Return(b bool, err error) *Database_RecordAdminConsoleSecretRotationUsage_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *Database_RecordAdminConsoleSecretRotationUsage_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, rotationID int64, usedStaged bool, verifiedFreshAdminSignIn bool, at time.Time) (bool, error)) *Database_RecordAdminConsoleSecretRotationUsage_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -190,6 +190,18 @@ const (
 	// re-encrypted; unreadable, how many neither data key opened. Never a key, a fingerprint or a
 	// value.
 	EventReencryptedStoredSecrets = "reencrypted_stored_secrets"
+	// EventPreparedAdminConsoleClientSecretRotation records that `goiabada-authserver
+	// rotate-admin-console-secret prepare` staged a replacement secret for admin-console-client
+	// (#1033). Payload: command and client_id; never a secret, fingerprint or value.
+	EventPreparedAdminConsoleClientSecretRotation = "prepared_admin_console_client_secret_rotation"
+	// EventCompletedAdminConsoleClientSecretRotation records that `goiabada-authserver
+	// rotate-admin-console-secret complete` promoted the staged secret to active and retired the
+	// previous secret (#1033). Payload: command and client_id; never a secret, fingerprint or value.
+	EventCompletedAdminConsoleClientSecretRotation = "completed_admin_console_client_secret_rotation"
+	// EventCancelledAdminConsoleClientSecretRotation records that `goiabada-authserver
+	// rotate-admin-console-secret cancel` discarded the pending staged secret (#1033).
+	// Payload: command and client_id; never a secret, fingerprint or value.
+	EventCancelledAdminConsoleClientSecretRotation = "cancelled_admin_console_client_secret_rotation"
 	// EventDeletedUserSession records that a session row is gone: replaced or swept by a sign-in,
 	// ended by a handover to another user, by signing out, or by its user or an administrator.
 	//
@@ -828,8 +840,10 @@ var auditEventTypes = []string{
 	EventAuthSuccessPwd,
 	EventAuthSuccessRecoveryCode,
 	EventBumpedUserSession,
+	EventCancelledAdminConsoleClientSecretRotation,
 	EventCancelledOwnEmailChange,
 	EventChangedPassword,
+	EventCompletedAdminConsoleClientSecretRotation,
 	EventCreatedAuthCode,
 	EventCreatedBrand,
 	EventCreatedClient,
@@ -873,6 +887,7 @@ var auditEventTypes = []string{
 	EventLogout,
 	EventOTPAuthenticatorDisabled,
 	EventOTPCodeReplayDetected,
+	EventPreparedAdminConsoleClientSecretRotation,
 	EventPublishedLegalDocument,
 	EventRateLimitExceeded,
 	EventRecoveryCodeReplayDetected,

@@ -125,7 +125,7 @@ type clientTargetWrite struct {
 	serve func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string, client *record.Client) *httptest.ResponseRecorder
 	// expectReads registers the reads the route makes before the target ceiling judges it,
 	// including what the grant ceiling reads ahead of it.
-	expectReads func(database *datamocks.Database)
+	expectReads func(database *datamocks.Database, client *record.Client)
 	// writes is every write the route makes, none of which a refusal may reach.
 	writes []string
 	// expectFirstWrite registers the route's first write past the ceiling, failing, so a route the
@@ -171,8 +171,9 @@ var clientTargetWrites = []clientTargetWrite{
 			HandleClientAuthenticationPut(database, auditLogger, testDataCipher).ServeHTTP(rr, r)
 			return rr
 		},
-		writes:           []string{"RunInTransaction", "SetClientPublic", "DeleteClientIntrospectionResourcesByClientID", "UpdateClient"},
-		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
+		writes:                            []string{"RunInTransaction", "SetClientPublic", "DeleteClientIntrospectionResourcesByClientID", "UpdateClient"},
+		expectFirstWrite:                  failingWrite("RunInTransaction", mock.Anything, mock.Anything),
+		refusedEarlierForTheConsoleClient: true,
 	},
 	{
 		name: "PUT /clients/{id}/authentication rotating the secret",
@@ -183,9 +184,10 @@ var clientTargetWrites = []clientTargetWrite{
 			HandleClientAuthenticationPut(database, auditLogger, testDataCipher).ServeHTTP(rr, r)
 			return rr
 		},
-		writes:           []string{"RunInTransaction", "SetClientPublic", "DeleteClientIntrospectionResourcesByClientID", "UpdateClient", "SetClientRememberConsent"},
-		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
-		credentials:      true,
+		writes:                            []string{"RunInTransaction", "SetClientPublic", "DeleteClientIntrospectionResourcesByClientID", "UpdateClient", "SetClientRememberConsent"},
+		expectFirstWrite:                  failingWrite("RunInTransaction", mock.Anything, mock.Anything),
+		refusedEarlierForTheConsoleClient: true,
+		credentials:                       true,
 	},
 	{
 		name: "PUT /clients/{id}/oauth2-flows",
@@ -281,8 +283,9 @@ var clientTargetWrites = []clientTargetWrite{
 			HandleClientPermissionsPut(database, auditLogger).ServeHTTP(rr, r)
 			return rr
 		},
-		writes:           []string{"RunInTransaction", "CreateClientPermission", "DeleteClientPermission"},
-		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
+		writes:                            []string{"RunInTransaction", "CreateClientPermission", "DeleteClientPermission"},
+		expectFirstWrite:                  failingWrite("RunInTransaction", mock.Anything, mock.Anything),
+		refusedEarlierForTheConsoleClient: true,
 	},
 	{
 		// The grant ceiling lets an ordinary permission through; the target ceiling judges whom it
@@ -294,8 +297,33 @@ var clientTargetWrites = []clientTargetWrite{
 			HandleClientPermissionsPut(database, auditLogger).ServeHTTP(rr, r)
 			return rr
 		},
-		expectReads: func(database *datamocks.Database) {
+		expectReads: func(database *datamocks.Database, _ *record.Client) {
 			expectPermissionsExist(database, 5)
+			expectAuthServerPermissions(database)
+		},
+		writes:                            []string{"RunInTransaction", "CreateClientPermission", "DeleteClientPermission"},
+		expectFirstWrite:                  failingWrite("RunInTransaction", mock.Anything, mock.Anything),
+		refusedEarlierForTheConsoleClient: true,
+	},
+	{
+		// Keeping authserver:browser-sessions passes the console client's lockout guard; adding an
+		// ordinary permission passes the grant ceiling; the target ceiling still reserves the write
+		// to authserver:manage.
+		name: "PUT /clients/{id}/permissions granting an ordinary permission while keeping browser-sessions",
+		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string, client *record.Client) *httptest.ResponseRecorder {
+			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/permissions", `{"permissionIds":[16,5],"expectedPermissionIds":[16]}`, scope)
+			rr := httptest.NewRecorder()
+			HandleClientPermissionsPut(database, auditLogger).ServeHTTP(rr, r)
+			return rr
+		},
+		expectReads: func(database *datamocks.Database, client *record.Client) {
+			database.On("GetPermissionByID", mock.Anything, (*sql.Tx)(nil), permBrowserSessions).
+				Return(&record.Permission{ID: permBrowserSessions, PermissionIdentifier: "browser-sessions", ResourceID: ceilingResourceID}, nil).Once()
+			expectPermissionsExist(database, 5)
+			if client.IsSystemLevelClient() {
+				database.On("GetResourceByResourceIdentifier", mock.Anything, (*sql.Tx)(nil), "authserver").
+					Return(&record.Resource{ID: ceilingResourceID, ResourceIdentifier: "authserver"}, nil).Once()
+			}
 			expectAuthServerPermissions(database)
 		},
 		writes:           []string{"RunInTransaction", "CreateClientPermission", "DeleteClientPermission"},
@@ -390,7 +418,7 @@ func serveClientCase(t *testing.T, c clientTargetCase, scope string, database *d
 	client := targetClient(t, c.holding)
 	expectTheTargetClient(client)(database)
 	if c.write.expectReads != nil {
-		c.write.expectReads(database)
+		c.write.expectReads(database, client)
 	}
 	expectClientHolding(database, c.holding)
 	records := &[]loggedEvent{}
@@ -547,7 +575,7 @@ func TestClientTargetCeiling_AFailedPolicyReadIsOneFiveHundred(t *testing.T) {
 			client := targetClient(t, ordinaryClient)
 			expectTheTargetClient(client)(database)
 			if write.expectReads != nil {
-				write.expectReads(database)
+				write.expectReads(database, client)
 			}
 			database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).
 				Return(nil, errors.New("the read failed")).Once()

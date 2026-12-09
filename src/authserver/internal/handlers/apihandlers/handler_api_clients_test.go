@@ -86,7 +86,7 @@ func TestUpdateClientNotOwningAuthenticationMode_TakesTheModeFromTheRowNotTheCal
 		Run(func(args mock.Arguments) { written = args.Get(2).(*record.Client) }).Return(nil).Once()
 
 	stale := &record.Client{ID: 7, IsPublic: true, ClientSecretEncrypted: nil, Description: "edited"}
-	require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, stale, nil))
+	require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, stale, nil, consoleClientOwnedSwitches{}))
 
 	require.NotNil(t, written)
 	assert.False(t, written.IsPublic, "the write must carry the row's authentication mode")
@@ -139,7 +139,7 @@ func TestUpdateClientNotOwningAuthenticationMode_ReappliesThePublicInvariantsAga
 		PKCERequired:             &pkceOff,
 		ClientCredentialsEnabled: true,
 	}
-	require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, stale, nil))
+	require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, stale, nil, consoleClientOwnedSwitches{}))
 
 	require.NotNil(t, written)
 	assert.True(t, written.IsPublic, "the write must carry the row's authentication mode")
@@ -174,7 +174,7 @@ func TestUpdateClientNotOwningAuthenticationMode_LeavesAConfidentialClientsFlows
 		PKCERequired:             &pkceOff,
 		ClientCredentialsEnabled: true,
 	}
-	require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, client, nil))
+	require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, client, nil, consoleClientOwnedSwitches{}))
 
 	require.NotNil(t, written)
 	assert.True(t, written.ClientCredentialsEnabled,
@@ -193,7 +193,7 @@ func TestUpdateClientNotOwningAuthenticationMode_ADisappearedClientIsAnErrorNotA
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).Return(nil, nil).Once()
 
-	err := updateClientNotOwningAuthenticationMode(context.Background(), database, &record.Client{ID: 7}, nil)
+	err := updateClientNotOwningAuthenticationMode(context.Background(), database, &record.Client{ID: 7}, nil, consoleClientOwnedSwitches{})
 	require.Error(t, err)
 	assert.Equal(t, err, stub.BodyErr, "the body hands its error to the helper, which rolls back")
 	assertNotAttemptedOnClientDatabase(t, database, "UpdateClient")
@@ -211,7 +211,7 @@ func TestUpdateClientNotOwningAuthenticationMode_AFailedAcquisitionDoesNotWrite(
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).
 		Return(errors.New("deadlock found when trying to get lock")).Once()
 
-	err := updateClientNotOwningAuthenticationMode(context.Background(), database, &record.Client{ID: 7, IsPublic: true}, nil)
+	err := updateClientNotOwningAuthenticationMode(context.Background(), database, &record.Client{ID: 7, IsPublic: true}, nil, consoleClientOwnedSwitches{})
 	require.Error(t, err)
 	assert.Equal(t, err, stub.BodyErr, "the body hands its error to the helper unchanged, which is what lets a real deadlock be rerun")
 	assertNotAttemptedOnClientDatabase(t, database, "GetClientByID", "UpdateClient")
@@ -273,7 +273,7 @@ func TestUpdateClientNotOwningAuthenticationMode_RememberConsent(t *testing.T) {
 			// answer taken from the stale copy shows.
 			client := &record.Client{ID: 7, ClientIdentifier: "a-client", IsPublic: tc.loadedPublic, RememberConsent: !tc.rowRemember}
 			settings := &clientSettingsSave{identifier: "a-client", rememberConsent: tc.sent}
-			require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, client, settings))
+			require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, client, settings, consoleClientOwnedSwitches{enabled: true}))
 
 			assert.Equal(t, tc.wantAnswer, client.RememberConsent, "the value the save answers with")
 			if tc.wantWrite == nil {
@@ -477,7 +477,7 @@ func TestUpdateClientNotOwningAuthenticationMode_AnswersRememberConsentFromTheRo
 	database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Once()
 
 	stale := &record.Client{ID: 7, IsPublic: false, RememberConsent: true}
-	require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, stale, nil))
+	require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, stale, nil, consoleClientOwnedSwitches{}))
 
 	assert.False(t, stale.RememberConsent,
 		"a save loaded while the client was confidential must not answer Remember consent on for a public client")
@@ -494,10 +494,11 @@ func TestHandleClientAuthenticationPut_SwitchToConfidentialTurnsRememberConsentO
 	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).
 		Return(&record.Client{ID: 7, IsPublic: true, RememberConsent: false}, nil).Once()
 	datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
+	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
+		Return(&record.Client{ID: 7, IsPublic: true, RememberConsent: false}, nil).Once()
 	database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Once()
 	database.On("SetClientRememberConsent", mock.Anything, clientUpdateTx, int64(7), true).Return(nil).Once()
-	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
-		Return(&record.Client{ID: 7, IsPublic: false, RememberConsent: true}, nil).Once()
 	stubClientResponseLoads(database)
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientAuthentication, mock.Anything).Return().Once()
 
@@ -580,8 +581,8 @@ func TestHandleClientAuthenticationPut_SwitchToPublicAnswersTheMethodTheWriteLef
 // TestHandleClientAuthenticationPut_ConfidentialSaveAnswersTheMethodTheRowHolds: a secret save
 // that loaded a self-registered confidential client before another request made it public writes
 // the client confidential again, and UpdateClient leaves the method the switch cleared alone. The
-// answer carries the row's empty method, read under the save's own transaction after its writes,
-// never the method of the copy loaded at the top of the request (#708 decision 5).
+// answer carries the row's empty method, read under the row's lock inside the save's transaction,
+// never the method of the copy loaded at the top of the request (#708 decision 5, #1033 decision 1).
 func TestHandleClientAuthenticationPut_ConfidentialSaveAnswersTheMethodTheRowHolds(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
@@ -590,11 +591,12 @@ func TestHandleClientAuthenticationPut_ConfidentialSaveAnswersTheMethodTheRowHol
 		Return(&record.Client{ID: 7, IsPublic: false, ClientSecretEncrypted: []byte("secret"), RememberConsent: true,
 			CreatedViaDCR: true, TokenEndpointAuthMethod: "client_secret_post"}, nil).Once()
 	datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
+	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
+		Return(&record.Client{ID: 7, IsPublic: true, RememberConsent: false, CreatedViaDCR: true,
+			TokenEndpointAuthMethod: ""}, nil).Once()
 	database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Once()
 	database.On("SetClientRememberConsent", mock.Anything, clientUpdateTx, int64(7), true).Return(nil).Once()
-	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
-		Return(&record.Client{ID: 7, IsPublic: false, RememberConsent: true, CreatedViaDCR: true,
-			TokenEndpointAuthMethod: ""}, nil).Once()
 	stubClientResponseLoads(database)
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientAuthentication, mock.Anything).Return().Once()
 
@@ -608,9 +610,10 @@ func TestHandleClientAuthenticationPut_ConfidentialSaveAnswersTheMethodTheRowHol
 	var response api.UpdateClientResponse
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &response))
 	assert.Empty(t, response.Client.TokenEndpointAuthMethod)
-	// Read after the writes, under the row they hold, so no switch can commit between the read
-	// and the answer's write.
-	assert.Less(t, callIndex(t, database, "SetClientRememberConsent"), lastCallIndex(t, database, "GetClientByID"))
+	// Read under the row lock taken before the writes, so no switch can commit between the read
+	// and the writes.
+	assert.Less(t, callIndex(t, database, "AcquireClientRow"), lastCallIndex(t, database, "GetClientByID"))
+	assert.Less(t, lastCallIndex(t, database, "GetClientByID"), callIndex(t, database, "UpdateClient"))
 }
 
 // TestHandleClientUpdatePut_AnswersTheMethodTheLockedRowHolds: a settings save that loaded a

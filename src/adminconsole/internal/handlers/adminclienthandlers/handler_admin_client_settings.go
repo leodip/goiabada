@@ -301,6 +301,12 @@ func HandleSettingsPost(
 
 		isSystemLevelClient := clientResp.IsSystemLevelClient
 
+		// On the admin console's own client, Enabled is drawn disabled and never submitted by a
+		// browser, so the stored value stands whatever the form posted (#1033 decisions 5 and 11).
+		if isSystemLevelClient {
+			enabled = clientResp.Enabled
+		}
+
 		// The switch as submitted, kept for a refusal to draw again as typed. Only authserver:manage
 		// switches the allowance (#499 decision 4), so for anyone else it is drawn disabled, as it is
 		// for a system-level client, and a disabled switch is never submitted: its absence there is

@@ -44,6 +44,14 @@ func refusal(status int, code string) error {
 	return errs.WithStack(&oauthclient.TokenEndpointError{StatusCode: status, ErrorCode: code})
 }
 
+func refusalWithDescription(status int, code, description string) error {
+	return errs.WithStack(&oauthclient.TokenEndpointError{
+		StatusCode:       status,
+		ErrorCode:        code,
+		ErrorDescription: description,
+	})
+}
+
 // recordDelays is a retryDelay that waits nothing and keeps the attempts it was asked about.
 func recordDelays(attempts *[]int) func(int) time.Duration {
 	return func(attempt int) time.Duration {
@@ -254,12 +262,14 @@ func TestAuthServerRetryDelay_DoublesFromOneSecondToTen(t *testing.T) {
 	assert.Equal(t, 10*time.Second, authServerRetryDelay(1000), "no shift overflows into a short or negative wait")
 }
 
-// The refusal a deployment's own secrets cause has a record of its own naming the variable to fix
-// and where its value comes from; the others carry the error, which names what is wrong.
-func TestLogClientRefused_NamesTheSecretWhenTheAuthServerRefusesIt(t *testing.T) {
-	t.Run("invalid_client", func(t *testing.T) {
+// Each refusal of the admin console's own client gets the record and remedy for the cause the
+// token endpoint reported (#1033 decision 6); any other refusal keeps the generic record with no
+// remedy.
+func TestLogClientRefused_NamesTheCauseAndRemedyForEachRefusal(t *testing.T) {
+	t.Run("wrong secret", func(t *testing.T) {
 		logs := logtest.CaptureSlog(t)
-		refused := refusal(http.StatusUnauthorized, "invalid_client")
+		refused := refusalWithDescription(http.StatusUnauthorized, "invalid_client",
+			"Client authentication failed. Please review your client_secret.")
 
 		logClientRefused(refused)
 
@@ -268,28 +278,94 @@ func TestLogClientRefused_NamesTheSecretWhenTheAuthServerRefusesIt(t *testing.T)
 		assert.Equal(t, slog.LevelError, records[0].Level, "the console does not start, and somebody has to act")
 		assert.Equal(t, "the auth server does not accept the admin console's client secret, so the admin console cannot start", records[0].Message)
 		assert.Equal(t, refused, records[0].Attrs["error"])
-		assert.Contains(t, records[0].Attrs["remedy"], "GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET")
-		assert.Contains(t, records[0].Attrs["remedy"], "backup")
+		remedy, ok := records[0].Attrs["remedy"].(string)
+		require.True(t, ok, "a wrong secret carries a remedy")
+		assert.Contains(t, remedy, "goiabada-authserver rotate-admin-console-secret status")
+		assert.Contains(t, remedy, "GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET")
 	})
 
-	t.Run("another refusal", func(t *testing.T) {
+	for name, refused := range map[string]error{
+		"disabled client": refusalWithDescription(http.StatusUnauthorized, "invalid_client",
+			"Client is disabled."),
+		"client credentials flow off": refusalWithDescription(http.StatusBadRequest, "unauthorized_client",
+			"The client associated with the provided client_id does not support client credentials flow."),
+		"browser-sessions not granted": refusalWithDescription(http.StatusBadRequest, "invalid_scope",
+			"Permission to access scope 'authserver:browser-sessions' is not granted to the client."),
+		"public client": refusalWithDescription(http.StatusBadRequest, "invalid_request",
+			"This client is configured as public, which means a client_secret is not required. To proceed, please remove the client_secret from your request."),
+	} {
+		t.Run(name, func(t *testing.T) {
+			logs := logtest.CaptureSlog(t)
+
+			logClientRefused(refused)
+
+			records := logs.Records()
+			require.Len(t, records, 1)
+			assert.Equal(t, slog.LevelError, records[0].Level)
+			assert.NotEqual(t, "the auth server does not accept the admin console's client secret, so the admin console cannot start", records[0].Message)
+			assert.NotEqual(t, "the auth server refused the admin console's token request, so the admin console cannot start", records[0].Message)
+			assert.Contains(t, records[0].Message, "settings")
+			assert.Equal(t, refused, records[0].Attrs["error"])
+			remedy, ok := records[0].Attrs["remedy"].(string)
+			require.True(t, ok, "a client settings refusal carries a remedy")
+			assert.Contains(t, remedy, "admin-console-client")
+			assert.NotContains(t, remedy, "--enable-admin-console-client")
+			assert.NotContains(t, remedy, "--use-configured-admin-console-secret")
+		})
+	}
+
+	t.Run("missing client", func(t *testing.T) {
 		logs := logtest.CaptureSlog(t)
-		refused := refusal(http.StatusBadRequest, "invalid_scope")
+		refused := refusalWithDescription(http.StatusUnauthorized, "invalid_client",
+			"Client does not exist.")
 
 		logClientRefused(refused)
 
 		records := logs.Records()
 		require.Len(t, records, 1)
 		assert.Equal(t, slog.LevelError, records[0].Level)
-		assert.Equal(t, "the auth server refused the admin console's token request, so the admin console cannot start", records[0].Message)
+		assert.Contains(t, records[0].Message, "admin-console-client")
+		assert.NotContains(t, records[0].Message, "client secret")
 		assert.Equal(t, refused, records[0].Attrs["error"])
-		assert.NotContains(t, records[0].Attrs, "remedy", "the secret is not what this refusal is about")
+		remedy, ok := records[0].Attrs["remedy"].(string)
+		require.True(t, ok, "a missing client names what to check")
+		assert.Contains(t, remedy, "database")
+		assert.NotContains(t, remedy, "recover", "no recover action creates admin-console-client")
 	})
+
+	for name, refused := range map[string]error{
+		"invalid_client with another description": refusalWithDescription(http.StatusUnauthorized, "invalid_client",
+			"Client authentication failed: this client is registered for client_secret_post. Send the client_secret in the request body."),
+		"invalid_client with no description": refusal(http.StatusUnauthorized, "invalid_client"),
+		"invalid_scope for another reason": refusalWithDescription(http.StatusBadRequest, "invalid_scope",
+			"Invalid scope: 'authserver:browser-sessions'. Could not find a resource with identifier 'authserver'."),
+		"invalid_scope with no description": refusal(http.StatusBadRequest, "invalid_scope"),
+		"invalid_request for another reason": refusalWithDescription(http.StatusBadRequest, "invalid_request",
+			"Missing required grant_type parameter."),
+		"invalid_dpop_proof": refusalWithDescription(http.StatusBadRequest, "invalid_dpop_proof",
+			"This client requires a DPoP proof with every token request."),
+		"404 with no error code": refusal(http.StatusNotFound, ""),
+	} {
+		t.Run("other refusal: "+name, func(t *testing.T) {
+			logs := logtest.CaptureSlog(t)
+
+			logClientRefused(refused)
+
+			records := logs.Records()
+			require.Len(t, records, 1)
+			assert.Equal(t, slog.LevelError, records[0].Level)
+			assert.Equal(t, "the auth server refused the admin console's token request, so the admin console cannot start", records[0].Message)
+			assert.Equal(t, refused, records[0].Attrs["error"])
+			assert.NotContains(t, records[0].Attrs, "remedy", "unrecognised refusals carry no remedy")
+		})
+	}
 
 	t.Run("a refusal wrapped on its way up", func(t *testing.T) {
 		logs := logtest.CaptureSlog(t)
+		refused := refusalWithDescription(http.StatusUnauthorized, "invalid_client",
+			"Client authentication failed. Please review your client_secret.")
 
-		logClientRefused(errs.Wrap(refusal(http.StatusUnauthorized, "invalid_client"), "the token request"))
+		logClientRefused(errs.Wrap(refused, "the token request"))
 
 		require.Len(t, logs.Records(), 1)
 		assert.Contains(t, logs.Records()[0].Message, "client secret", "matched with errors.As, not by type assertion")
