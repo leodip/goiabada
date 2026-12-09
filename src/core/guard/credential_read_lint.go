@@ -59,11 +59,10 @@ import (
 //
 // Two boundaries, both chosen rather than overlooked.
 //
-// The scan is lexical, exactly as csrf_lint_test.go in the admin console states for itself. A key
-// assembled from a constant expression, "pass" + "word", is not seen, and one built at run time
-// never could be. That is the right trade because the way this regression actually happens is
-// copy-paste, a revert, or a new handler written from an old one, and every one of those carries the
-// spelling.
+// The scan is lexical. A key assembled from a constant expression, "pass" + "word", is not seen,
+// and one built at run time never could be. That is the right trade because the way this regression
+// actually happens is copy-paste, a revert, or a new handler written from an old one, and every one
+// of those carries the spelling.
 //
 // ceiling: being lexical, the walk also cannot follow the merged map through a name. A handler that
 // wrote form := r.Form and then read form.Get("password") reads the query and matches nothing here,
@@ -75,8 +74,7 @@ import (
 // It asserts a spelling is absent, not that the replacement is right. In the auth server four
 // behavioural cases cover the replacement, in handler_auth_pwd_test.go, handler_auth_otp_test.go,
 // handler_reset_password_test.go and accounthandlers/handler_account_register_test.go. In the admin
-// console nothing does, because that module has no handler harness to write one in, which is the
-// same gap #155 left behind and csrf_lint_test.go was written to cover.
+// console this guard is the floor covering its credential reads across every handler and middleware.
 //
 // Scope and shape follow AssertNoLegacyErrors, which carries the reasoning for
 // walking the source root rather than the calling module.

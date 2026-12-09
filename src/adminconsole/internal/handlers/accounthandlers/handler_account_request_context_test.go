@@ -412,9 +412,8 @@ func TestAccountHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContext(
 	for _, tc := range accountHandlerCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			httpHelper := handlersmocks.NewHTTPHelper(t)
-			// Every writer is admitted: which one a handler picks is pattern 7's decision and is
-			// held by TestHandlers_AjaxHandlersDoNotUsePageWriters and the classifier guard, not
-			// here. What this case needs is only that the handler answered rather than carrying on.
+			// Every writer is admitted: which one a handler picks is not what this test checks.
+			// What this case needs is only that the handler answered rather than carrying on.
 			httpHelper.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).Maybe()
 			httpHelper.On("JSONError", mock.Anything, mock.Anything, mock.Anything).Maybe()
 			httpHelper.On("EncodeJSON", mock.Anything, mock.Anything, mock.Anything).Maybe()

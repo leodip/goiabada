@@ -25,8 +25,7 @@ import (
 // Why a source lint as well as a test that drives the handler. The missing call was
 // invisible to every other instrument: nothing failed, nothing was red, and the module's
 // sign-in worked perfectly, because a rotation that never happens is inert rather than
-// broken. That is the same reason csrf_lint_test.go in this package exists. The sign-in's
-// rotation is now observed as behaviour too, by
+// broken. The sign-in's rotation is now observed as behaviour too, by
 // TestHandleAuthCallbackPost_SignsInAndRotatesTheIdentifier over a real store (#427); this
 // lint stays as the floor for every writer, including any a later change adds.
 //
