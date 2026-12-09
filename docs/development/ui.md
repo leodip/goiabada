@@ -272,9 +272,9 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   of a page, so a theme card shows the page as its reader sees it. An icon that depicts a thing
   carries none: a check mark, a warning, the down chevron, the spinner, the Rotate keys arrows,
   which show a turn. The class goes on each icon, not on a place, so a check mark later put in a
-  back link is not flipped. `TestTemplates_IconsThatPointFlipInRightToLeft` holds every back or
-  next chevron and sign-out arrow a template draws to the class, and every other icon but the
-  picture to its absence. A picture keeps its own left and right: the crop dialog's `crop-area`
+  back link is not flipped. Keep `flip-in-rtl` on every back or next chevron, sign-out arrow and
+  the theme picture as a convention, and omit it from every other icon. A picture keeps its own left
+  and right: the crop dialog's `crop-area`
   and its left-right slider are `dir="ltr"`, so the cropper draws its frame on the picture and the
   thumb moved left moves the crop left; its zoom, up-down, width and height sliders, its labels and
   its buttons follow the page.
@@ -309,8 +309,8 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   edge the start it aligns to, so `auth-address`, `secret-key` and `code-hint` are aligned by a
   rule for each direction (#667): right on a right-to-left page, where the lines around them
   start, so a scope's identifier stays under its description, and left otherwise; an address
-  centered under its lead stays centered. `TestUICSS_LeftToRightBlocksLineUpWithTheirPage` holds
-  the pair. The rows a page script adds (the redirect URIs,
+  centered under its lead stays centered. Keep that pair of rules when adding or changing
+  left-to-right blocks. The rows a page script adds (the redirect URIs,
   web origins, permissions, groups, introspection resources and user search results) are built
   the same way, through `utils.js`'s `isolatedText(value, dir)`, and the brand sample's footer
   labels in a `<bdi>`; `TestPageScripts_TheRowsTheyAddMarkTheirValuesByDirection` holds them.
@@ -326,8 +326,8 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   the console's, and each footer link label of a language in the brand editor. The editor's body
   and plain-text preview, `template-text`, draw in the monospace font, which sets placeholders and
   markup apart, and in the sans font when their language is read right to left, since a monospace
-  font gives each joined letter of Arabic a cell of its own (#667);
-  `TestUICSS_RightToLeftTemplateTextIsNotMonospace` holds it. In a `<title>`, an attribute or an
+  font gives each joined letter of Arabic a cell of its own (#667); keep that right-to-left sans
+  override when changing `template-text`'s font. In a `<title>`, an attribute or an
   `<option>`, which hold no markup, a value is written `{{ Isolate $.ctx .value }}`; the console's phone-country and
   timezone labels isolate their calling code, zone id and zone comments the same way, and a
   searchable select matches its options with those isolate characters left out. `form_post.html`, which
@@ -363,8 +363,8 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   text is letter-spaced (#667 decision 12): the three rules that space their letters,
   `.page-title`, `.auth-title` and `.nav-section`, are set back to `letter-spacing: normal` on text
   whose own language is Arabic by one `:where(…):lang(ar)` rule after them, beside the rules for
-  Japanese, Chinese and Korean. `TestUICSS_ArabicLettersAreNotSpaced` holds every letter-spaced
-  rule to that reset. A box that hides what overflows it, such as the user menu's name, keeps a
+  Japanese, Chinese and Korean; add any new letter-spaced rule to that reset as a convention. A box
+  that hides what overflows it, such as the user menu's name, keeps a
   line height that holds the marks a name written with its vowels stacks above and below the
   line; the menu's name draws مُحَمَّد whole.
 - **Markup**: `core/guard.AssertWellFormedTemplates` holds every page to well-formed HTML and to the
