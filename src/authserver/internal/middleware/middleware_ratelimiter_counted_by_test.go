@@ -14,9 +14,8 @@ import (
 // constructor builds to the kind #522 decision 11 gives it: eleven by IP address, three by the account
 // a form names, one by IP address and account, one by the signing-in user and six by the access
 // token's user, account_export among them (#782 decision 5) and logout among the IP tiers (#948
-// decision 5). The kinds are written here rather than read from the constructor, because the rate-limit
-// table's Counted by column is held to the declaration, and a declaration changed by mistake would
-// carry the table with it through a regenerated reading.
+// decision 5). The kinds are written here rather than read from the constructor so a declaration
+// changed by mistake fails this test directly.
 //
 // Found by walking the struct, as the conventional-key test beside it finds them, so a twenty-third
 // tier fails the count rather than going unchecked.
