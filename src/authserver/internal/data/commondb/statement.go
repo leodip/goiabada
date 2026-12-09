@@ -13,8 +13,8 @@ import (
 // the text the engine receives: nothing rewrites it between here and the driver (#644).
 //
 // The four versions sit side by side so that a difference between engines is read in one place,
-// and the Go around them is written once. TestStatements_EveryEngineHasItsVersion refuses a
-// literal missing any of the four, or one left empty.
+// and the Go around them is written once. Every statement and columnList literal keys all four
+// engines by name with non-empty text.
 type statement struct {
 	sqlite   string
 	mysql    string
@@ -64,8 +64,8 @@ type rowScanner interface {
 // inList writes the predicate `column IN (…)` with n placeholders in the dialect's style, the
 // first of them numbered first on the two engines that number theirs, so the IN list can follow
 // other arguments in the same statement. It is how every statement in this package spells an IN
-// list, and the id-list lint holds each function calling it to forEachIDBatch, so no list grows
-// past the parameters one statement may carry (#373).
+// list; callers issue it inside forEachIDBatch so no list grows past the parameters one statement
+// may carry (#373).
 //
 // An empty list is `0 = 1`, which matches nothing on every engine, where `IN ()` is a syntax
 // error on all four. forEachIDBatch never hands over an empty batch; this is what such a list

@@ -3,7 +3,6 @@ package datatests
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -128,7 +127,7 @@ func TestMigration000091_BrandKit(t *testing.T) {
 	assert.Equalf(t, len(predating), count000062(t, h, "brands"), "6. the down keeps every brand on %s", dbType())
 
 	// Walk to head once: re-applies 000091 and lets the ORM read every brand's defaults.
-	if upErr := h.Migrator.Up(ctx); upErr != nil && !errors.Is(upErr, migrator.ErrNoChange) {
+	if upErr := h.Migrator.Up(ctx); upErr != nil && !migrator.IsNoChange(upErr) {
 		require.NoErrorf(t, upErr, "migrate to head on %s", dbType())
 	}
 	for _, p := range predating {

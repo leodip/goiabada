@@ -576,7 +576,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   lacks fails to compile rather than panicking at test time.
   `TestAuthServerClient_TheCharacterizationCoversEveryMethod` holds every exported method to a wire
   characterization row. One file per resource the methods call, with no `_client.go` suffix, and a
-  test beside the file of the method it tests; `layout_test.go` holds both (#386, #441)
+  test beside the file of the method it tests (#386, #441)
 - `internal/noredirect/` - The redirect refusal every one of the console's five clients of the
   auth server sends through, outside its `upstreammetrics` recording: a redirect net/http would
   follow fails as `noredirect.Error`, naming the target's origin alone and

@@ -134,8 +134,7 @@ func findHTMLInTitle(path, content string) []templateFinding {
 // theoretical: {{ index . "\x63srfField" }} reads the same runtime key and this test does not see
 // it. Catching that would mean parsing each file with text/template/parse and walking the tree,
 // which needs the calling module's whole func map to parse at all, and a key computed at run time
-// would still be out of reach. The boundary is drawn here on purpose. See the matching note in
-// adminconsole/internal/handlers/csrf_lint_test.go, which draws the same one on the bind side.
+// would still be out of reach. The boundary is drawn here on purpose.
 func AssertTemplatesNoCSRFField(t *testing.T, fsys fs.FS, root string) {
 	t.Helper()
 

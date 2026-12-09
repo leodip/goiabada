@@ -2,7 +2,6 @@ package datatests
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"testing"
 
@@ -104,7 +103,7 @@ func TestMigration000065_UIThemeLightOrDark(t *testing.T) {
 
 func migrateToHead000065(t *testing.T, h *isolatedDB) {
 	t.Helper()
-	if err := h.Migrator.Up(context.Background()); err != nil && !errors.Is(err, migrator.ErrNoChange) {
+	if err := h.Migrator.Up(context.Background()); err != nil && !migrator.IsNoChange(err) {
 		require.NoErrorf(t, err, "migrate to head on %s", dbType())
 	}
 }

@@ -28,8 +28,8 @@ type completionFacts struct {
 
 // completionPlan is decideCompletion's answer, one of three modes: reuseSessionPlan,
 // createSessionPlan or restartPlan. Each carries only what its own arm does beyond its core write, and
-// each is built by its constructor alone (reuseSession, createSession, restartAtLevel1), which
-// completion_plan_lint_test.go holds, so every attribute Completion acts on is one a decision chose.
+// each is built through its constructor (reuseSession, createSession, restartAtLevel1) so every
+// attribute Completion acts on is one a decision chose.
 type completionPlan interface {
 	// completionPlan seals the set to the three modes.
 	completionPlan()

@@ -33,7 +33,7 @@ func seedConfig(adminEmail string) bootstrap.Config {
 func migratedIsolatedDB(t *testing.T) *isolatedDB {
 	t.Helper()
 	h := newIsolatedDB(t)
-	if err := h.Migrator.Up(context.Background()); err != nil && !errors.Is(err, migrator.ErrNoChange) {
+	if err := h.Migrator.Up(context.Background()); err != nil && !migrator.IsNoChange(err) {
 		require.NoError(t, err, "migrate to head before seeding")
 	}
 	return h

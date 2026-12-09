@@ -7178,8 +7178,7 @@ func TestOpenAPI_APIFiveHundredsAreTheJSONEnvelope(t *testing.T) {
 				continue
 			}
 			t.Errorf("%s %s '500' (%s) is not $ref: '%s'. Every 500 on the API surface is "+
-				"writeInternalServerError's JSON envelope since #279 decision 7, and "+
-				"TestAPIHandlers_DoNotRenderPages in apihandlers keeps the handlers to it; the "+
+				"writeInternalServerError's JSON envelope since #279 decision 7; the "+
 				"document has to say the same", strings.ToUpper(verb), path, op.OperationID, shared)
 		}
 	}

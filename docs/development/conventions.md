@@ -92,9 +92,8 @@ a sentinel built through a same-file helper instead of a direct `errors.New` in 
 admin console a handler answers either a page or JSON, never both:
 `NotFound`/`InternalServerError`/`HandleAPIError` render HTML, and
 `JSONNotFound`/`JSONBadRequestBody`/`JSONError`/`HandleAPIErrorJSON` answer the same statuses as
-JSON. Mixing them makes the browser's `response.json()` throw on that branch alone;
-`TestHandlers_AjaxHandlersDoNotUsePageWriters` in
-`adminconsole/internal/handlers/ajax_writer_lint_test.go` refuses it. A console script sends every
+JSON. Mixing them makes the browser's `response.json()` throw on that branch alone, so every branch
+of an AJAX handler answers with JSON. A console script sends every
 request with `utils.js`'s `scriptRequestHeaders`, whose `X-Requested-With` lets `RequiresScope`
 answer a request whose session has no tokens with `render.SessionEndedError` instead of a sign-in
 redirect `fetch` cannot follow, and follows that `session_ended` code with `goToSessionEnded`.
@@ -106,8 +105,8 @@ holds every fetch site to the headers and the `isSessionEnded` test, every one b
 `goToSessionEnded`, and the live check to never calling it. Which of the two kinds of writer a
 handler picks is the only decision it makes about an `apiClient` failure: `HandleAPIError`,
 `HandleAPIErrorWithCallback` and `HandleAPIErrorJSON` turn the auth server's status into the
-console's, and `TestHandlers_APIClientErrorsReachTheClassifier` refuses a guard that answers one
-itself or catches every status as a rejected value (#279). In the auth server the type makes the
+console's, so a guard forwards the error to a classifier rather than answering one itself or catching
+every status as a rejected value (#279). In the auth server the type makes the
 choice: `internal/handlers` declares the page and JSON writers as two ports, `PageRenderer` and
 `JSONWriter`, and hands the token, userinfo, JWKS and discovery endpoints only the second, so a page
 writer there does not compile; `routes.go` registers them, registration and the APIs on the branches

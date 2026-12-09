@@ -237,11 +237,11 @@ func TestMigrate_NoChangeWhenAlreadyThere(t *testing.T) {
 	m := newTestMigrator(t, db, threeVersions())
 	require.NoError(t, m.Up(context.Background()))
 
-	require.ErrorIs(t, m.Migrate(context.Background(), 5), ErrNoChange)
-	require.ErrorIs(t, m.Up(context.Background()), ErrNoChange)
+	require.ErrorIs(t, m.Migrate(context.Background(), 5), errNoChange)
+	require.ErrorIs(t, m.Up(context.Background()), errNoChange)
 	// And on a database nothing has touched, where current and target are both the nil version.
 	fresh := openTestDB(t)
-	require.ErrorIs(t, newTestMigrator(t, fresh, threeVersions()).Migrate(context.Background(), NilVersion), ErrNoChange)
+	require.ErrorIs(t, newTestMigrator(t, fresh, threeVersions()).Migrate(context.Background(), NilVersion), errNoChange)
 	assertPoolReturned(t, db)
 }
 
@@ -323,7 +323,7 @@ func TestPlan_ListsTheMigrationsThatWouldRunInBothDirections(t *testing.T) {
 	assert.Equal(t, []int{5, 2, 1}, toFloor)
 
 	_, err = m.Plan(context.Background(), 5)
-	require.ErrorIs(t, err, ErrNoChange)
+	require.ErrorIs(t, err, errNoChange)
 	assertPoolReturned(t, db)
 }
 
@@ -347,7 +347,7 @@ func TestVersion_EmptyTableIsNeverMigrated(t *testing.T) {
 	m := newTestMigrator(t, db, threeVersions())
 
 	_, _, err := m.Version(context.Background())
-	require.ErrorIs(t, err, ErrNilVersion)
+	require.ErrorIs(t, err, errNilVersion)
 
 	require.NoError(t, m.Migrate(context.Background(), 2))
 	v, dirty, err := m.Version(context.Background())
@@ -392,7 +392,7 @@ func TestVersionRead_FailsClosedRatherThanRerunningTheChain(t *testing.T) {
 
 		_, _, err = m.Version(context.Background())
 		require.Error(t, err)
-		require.NotErrorIs(t, err, ErrNilVersion)
+		require.NotErrorIs(t, err, errNilVersion)
 		require.Error(t, m.Up(context.Background()))
 		_, planErr := m.Plan(context.Background(), 5)
 		require.Error(t, planErr)
@@ -413,7 +413,7 @@ func TestVersionRead_FailsClosedRatherThanRerunningTheChain(t *testing.T) {
 
 		_, _, err = m.Version(context.Background())
 		require.Error(t, err)
-		require.NotErrorIs(t, err, ErrNilVersion)
+		require.NotErrorIs(t, err, errNilVersion)
 		require.Error(t, m.Up(context.Background()))
 
 		assert.False(t, tableExists(t, db, "t1"), "no migration file ran")
@@ -742,7 +742,7 @@ func TestErrDirty_NamesTheRecoveryVersionsForTheDirectionThatFailed(t *testing.T
 // run joins a failed unlock onto whatever the operation returned rather than replacing it, which
 // is deliberate: a lock that did not come back blocks every other migrator on the database. At
 // head the operation returns the benign sentinel, so the joined error carries BOTH, and errors.Is
-// reports it as ErrNoChange. A caller reading it that way starts the server, logs "no need to
+// reports it as errNoChange. A caller reading it that way starts the server, logs "no need to
 // migrate the database", and leaves the lock held for the life of the process.
 func TestIsNoChange_RejectsTheSentinelJoinedWithAnOperationalFailure(t *testing.T) {
 	unlockErr := errors.New("the lock did not come back")
@@ -757,13 +757,13 @@ func TestIsNoChange_RejectsTheSentinelJoinedWithAnOperationalFailure(t *testing.
 
 	// Now at head, so the operation itself has nothing to do.
 	err = m.Up(context.Background())
-	require.ErrorIs(t, err, ErrNoChange, "errors.Is finds the sentinel inside the join")
+	require.ErrorIs(t, err, errNoChange, "errors.Is finds the sentinel inside the join")
 	require.ErrorIs(t, err, unlockErr, "and the failure it is joined with is in there too")
 	assert.False(t, IsNoChange(err), "which is what a caller must not read as success")
 
-	assert.True(t, IsNoChange(ErrNoChange), "the bare sentinel is what the runner returns when it means it")
+	assert.True(t, IsNoChange(errNoChange), "the bare sentinel is what the runner returns when it means it")
 	assert.False(t, IsNoChange(nil))
-	assert.False(t, IsNoChange(fmt.Errorf("migrating: %w", ErrNoChange)))
+	assert.False(t, IsNoChange(fmt.Errorf("migrating: %w", errNoChange)))
 	assertPoolReturned(t, db)
 }
 
@@ -772,10 +772,10 @@ func TestIsNoChange_RejectsTheSentinelJoinedWithAnOperationalFailure(t *testing.
 // onto the result, so "the database has never been migrated" and "the read did not finish
 // cleanly" arrive in one error and only identity tells them apart.
 func TestIsNilVersion_RejectsTheSentinelJoinedWithAnOperationalFailure(t *testing.T) {
-	assert.True(t, IsNilVersion(ErrNilVersion))
+	assert.True(t, IsNilVersion(errNilVersion))
 	assert.False(t, IsNilVersion(nil))
-	assert.False(t, IsNilVersion(errors.Join(ErrNilVersion, errors.New("the connection did not close"))))
-	assert.False(t, IsNilVersion(fmt.Errorf("reading the version: %w", ErrNilVersion)))
+	assert.False(t, IsNilVersion(errors.Join(errNilVersion, errors.New("the connection did not close"))))
+	assert.False(t, IsNilVersion(fmt.Errorf("reading the version: %w", errNilVersion)))
 }
 
 // ---------------------------------------------------------------------------
@@ -879,7 +879,7 @@ func TestRun_AFailedUnlockIsReportedAndTheSessionIsDiscarded(t *testing.T) {
 
 	// And the operation's own error is joined rather than replaced when there is one.
 	err = m.Migrate(context.Background(), 2)
-	require.ErrorIs(t, err, ErrNoChange)
+	require.ErrorIs(t, err, errNoChange)
 	require.ErrorIs(t, err, unlockErr)
 
 	assertPoolReturned(t, db)

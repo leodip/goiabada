@@ -3,10 +3,10 @@ package apihandlers
 // The audit log page's event catalog, held to the audit package's (#519 decision 6).
 //
 // The audit log page is where an operator reading an entry learns what its event means, and where
-// an alert rule is written from. audit.EventTypes is every event the auth server writes, the list
-// the viewer's filter is filled from, held in its own package to every declaration. This holds the
-// page's tables to that list in both directions: an event the auth server gains without its row
-// fails, and so does a row naming an event it no longer writes.
+// an alert rule is written from. audit.EventTypes is the catalog of events the auth server writes,
+// the list the viewer's filter is filled from, kept by hand beside the declarations in events.go.
+// This holds the page's tables to that list in both directions: an event added to audit.EventTypes
+// without its row fails, and so does a row naming an event not in audit.EventTypes.
 //
 // It reads files and nothing else.
 
@@ -85,7 +85,7 @@ func TestAuditLogDocs_ACatalogDisagreeingWithTheCodeFails(t *testing.T) {
 		t.Fatalf("the check stopped rather than reporting: %s", report.Fatal)
 	}
 	want := []string{
-		"site/audit.mdx: ## Every event lists retired_event, which the auth server does not write",
+		"site/audit.mdx: ## Every event lists retired_event, which is not in audit.EventTypes",
 		"site/audit.mdx: ## Every event lists auth_failed_pwd twice",
 		"site/audit.mdx: ## Every event gives created_client no meaning",
 		`site/audit.mdx: ## Every event has a row whose event is not one backticked snake_case event: "deleted_client"`,
@@ -166,9 +166,9 @@ func assertAuditEventCatalog(r guard.Reporter, root string, section docSection, 
 }
 
 // auditEventCatalogFindings reads every table in section, one row per event with its meaning, and
-// returns one finding per row that is not an event the auth server writes, lists an event a second
-// time, or gives it no meaning, and then one per event in events with no row. It returns an error,
-// and no findings, for a section not found or holding no table.
+// returns one finding per row whose event is not in audit.EventTypes, lists an event a second time,
+// or gives it no meaning, and then one per event in events with no row. It returns an error, and
+// no findings, for a section not found or holding no table.
 func auditEventCatalogFindings(root string, section docSection, events []string) ([]string, error) {
 	text, err := docsreader.Section(root, section.page, section.heading)
 	if err != nil {
@@ -197,7 +197,7 @@ func auditEventCatalogFindings(root string, section docSection, events []string)
 		event := match[1]
 		switch {
 		case !slices.Contains(events, event):
-			findings = append(findings, where+" lists "+event+", which the auth server does not write")
+			findings = append(findings, where+" lists "+event+", which is not in audit.EventTypes")
 		case listed[event]:
 			findings = append(findings, where+" lists "+event+" twice")
 		case cells[1] == "":

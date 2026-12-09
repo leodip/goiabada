@@ -175,7 +175,7 @@ func TestMigrateTo_SkipsANeverMigratedDatabase(t *testing.T) {
 	db, m, _ := newTestMigrator(t)
 
 	_, _, err := m.Version(context.Background())
-	require.ErrorIs(t, err, migrator.ErrNilVersion, "the database must start with no recorded version")
+	require.Truef(t, migrator.IsNilVersion(err), "the database must start with no recorded version: %v", err)
 
 	var out bytes.Buffer
 	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(head(m))}, db, m, migrator.RollbackFloor, &out)

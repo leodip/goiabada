@@ -62,9 +62,9 @@ type BeforeMigrating func(ctx context.Context, conn *sql.Conn, recorded, target 
 // stops the chain between two files, answered as StoppedError and not wrapped as a refusal, since
 // the start was asked to stop and did (#390 decision 9).
 //
-// Nothing to do is the bare ErrNoChange and nothing else, tested by identity. run joins a failed
+// Nothing to do is the bare errNoChange and nothing else, tested by identity. run joins a failed
 // unlock onto what the operation returned, so at head with a lock that did not come back Up
-// answers errors.Join(ErrNoChange, unlockErr); errors.Is would read that as a clean start and
+// answers errors.Join(errNoChange, unlockErr); errors.Is would read that as a clean start and
 // leave the lock held against every other migrator on the database, on PostgreSQL and SQL Server
 // for as long as the process lives (#268). It is an error here instead.
 //
@@ -105,7 +105,7 @@ func (m *Migrator) UpToHead(ctx context.Context, goiabadaVersion string, progres
 // it in.
 //
 // DirtyError already carries its own message, composed where the direction is known (see errors.go),
-// and is returned untouched. So is ErrNoChange, which is not a failure at all, and so is every
+// and is returned untouched. So is errNoChange, which is not a failure at all, and so is every
 // driver error, which says what it says.
 func StartupRefusal(err error, goiabadaVersion string) error {
 	var unknown UnknownVersionError

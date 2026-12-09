@@ -74,7 +74,7 @@ func TestCutBody_TheAccountPhonePut(t *testing.T) {
 
 // The four permission PUTs answered VALIDATION_ERROR to a body that would not decode, where every
 // other decoder on this surface answers INVALID_REQUEST_BODY, the code the errors page gives a
-// malformed body and the one api_error_code_lint_test.go reserves for it (#426).
+// malformed body (#426).
 func TestCutBody_ThePermissionPutsAnswerInvalidRequestBody(t *testing.T) {
 	const body = `{"permissionIds":[1,2,3]}`
 

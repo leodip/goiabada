@@ -276,7 +276,7 @@ func TestRunMigrate_UsageRefusals(t *testing.T) {
 
 			// Nothing was run.
 			_, _, err := m.Version(context.Background())
-			assert.ErrorIs(t, err, migrator.ErrNilVersion)
+			assert.Truef(t, migrator.IsNilVersion(err), "expected nil version, got: %v", err)
 		})
 	}
 }

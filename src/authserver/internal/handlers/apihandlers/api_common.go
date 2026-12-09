@@ -39,8 +39,8 @@ func writeJSONError(w http.ResponseWriter, message, code string, statusCode int)
 //
 // It is writeValidationError's sibling for a refusal whose code is not its catalog key: the
 // VALIDATION_ERROR sentences and the 409s keep the code a caller may route on and translate only
-// the sentence a person reads (#559 decision 2). The code is written as a literal at each call
-// site, which is what holds it to the survivor table in api_error_code_lint_test.go.
+// the sentence a person reads (#559 decision 2). Call sites write the code as a literal from
+// apiErrorCodes in error_codes_docs_test.go.
 //
 // i18n surface: C — admin/account API.
 func writeLocalizedError(w http.ResponseWriter, r *http.Request, message *i18n.LocalizedError, code string, statusCode int) {
