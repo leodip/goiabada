@@ -72,6 +72,16 @@ func TestWellFormedTemplates_TheGuardReportsEveryBrokenRule(t *testing.T) {
 			want:     `name`,
 		},
 		{
+			name:     "attribute written by two independent branches inside a tag",
+			template: `<input type="radio"{{ if .Selected }} aria-describedby="hint"{{ end }}{{ if .Invalid }} aria-describedby="error"{{ end }}>`,
+			want:     `aria-describedby`,
+		},
+		{
+			name:     "unfinished start tag at end of definition",
+			template: `{{ define "btn" }}<button type="button"{{ end }}`,
+			want:     `unfinished tag`,
+		},
+		{
 			name:     "literal lang on html",
 			template: `<!DOCTYPE html><html lang="en" dir="{{ .Dir }}"><body></body></html>`,
 			want:     `lang`,
@@ -133,6 +143,7 @@ func TestWellFormedTemplates_TheGuardPassesACleanTree(t *testing.T) {
 			`<form method="post">` +
 			`<fieldset id="appsSection"{{ if .doc.Retired }} disabled{{ end }}>` +
 			`<input type="text" value="{{ .val }}"{{ if .x }} name="a"{{ else }} name="b"{{ end }}>` +
+			`<input type="checkbox"{{ if .checked }} checked{{ end }}{{ if .disabled }} disabled{{ end }}>` +
 			`<input type="checkbox" {{ .extraAttr }} {{ .moreAttr }}>` +
 			`<br><hr><img src="/logo.png" alt="">` +
 			`</fieldset>` +

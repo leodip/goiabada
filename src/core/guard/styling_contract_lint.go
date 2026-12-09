@@ -3,6 +3,7 @@ package guard
 import (
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"sort"
@@ -20,9 +21,10 @@ import (
 // importing the contract, which the callers hand it.
 const pageNameTemplate = "data-page"
 
-// actionMarker replaces a printing template action in flattened markup so a class an action
-// completes (such as auth-lead{{ .suffix }}) is not read as a literal hook class.
-const actionMarker = "\x1f"
+// stylingValPlaceholder replaces a printing template action or template call in flattened markup so
+// a class an action completes (such as auth-lead{{ .suffix }}) is not read as a literal hook class.
+// Distinct from \x1f, which marks nested template branches.
+const stylingValPlaceholder = "\x1e"
 
 // StylingContract is what one server's pages promise a brand's custom CSS (#816), as
 // core/stylingcontract lists it for that server.
@@ -42,8 +44,8 @@ type StylingContract struct {
 // so a page, a hook class or a variable an administrator's custom CSS relies on cannot leave a
 // release unnoticed.
 //
-// It reads templates alone through Go's parse trees, with both sides of every branch inlined and
-// tokenized with golang.org/x/net/html:
+// It reads templates alone through Go's parse trees and golang.org/x/net/html, evaluating each
+// branch arm and attribute alternative (including the empty arm of an optional branch):
 //   - Every page template under root that Outside does not name defines a "data-page" template
 //     holding one listed value as text alone, that no other page names.
 //   - Every listed value in contract.Pages has a page.
@@ -265,97 +267,224 @@ type templateScan struct {
 	namedBody bool
 }
 
-// scanTemplateTree inlines both sides of every branch in tree and tokenizes the resulting markup
-// with golang.org/x/net/html to collect drawn classes, called templates and <body> attributes.
+// scanTemplateTree reads tree's markup with golang.org/x/net/html across every branch arm and
+// attribute alternative to collect drawn classes, called templates and <body> attributes.
 func scanTemplateTree(tree *parse.Tree) templateScan {
 	var scan templateScan
 	if tree == nil || tree.Root == nil {
 		return scan
 	}
-	src, calls := flattenTemplateTree(tree.Root)
-	scan.calls = calls
+	scan.scanBranch(tree.Root)
+	return scan
+}
+
+func (s *templateScan) addClass(cls string) {
+	if cls == "" || strings.Contains(cls, stylingValPlaceholder) {
+		return
+	}
+	if s.classes == nil {
+		s.classes = map[string]bool{}
+	}
+	s.classes[cls] = true
+}
+
+// flattenStylingBranch flattens list's direct nodes into HTML text, recording template calls and
+// replacing printing actions with stylingValPlaceholder and nested branches with \x1f<idx>\x1f
+// markers (with no added spaces, so a conditional suffix inside a class value stays attached to
+// its prefix). Each branch records every arm that can render, including a nil arm when there is no
+// else clause.
+func flattenStylingBranch(list *parse.ListNode, calls *[]string) (string, [][]*parse.ListNode) {
+	var b strings.Builder
+	var branches [][]*parse.ListNode
+	addBranch := func(listArm, elseArm *parse.ListNode) {
+		fmt.Fprintf(&b, "\x1f%d\x1f", len(branches))
+		branches = append(branches, []*parse.ListNode{listArm, elseArm})
+	}
+	for _, n := range list.Nodes {
+		switch n := n.(type) {
+		case *parse.TextNode:
+			b.Write(n.Text)
+		case *parse.ActionNode:
+			if n.Pipe != nil && len(n.Pipe.Decl) == 0 {
+				b.WriteString(stylingValPlaceholder)
+			}
+		case *parse.TemplateNode:
+			*calls = append(*calls, n.Name)
+			b.WriteString(stylingValPlaceholder)
+		case *parse.IfNode:
+			addBranch(n.List, n.ElseList)
+		case *parse.WithNode:
+			addBranch(n.List, n.ElseList)
+		case *parse.RangeNode:
+			addBranch(n.List, n.ElseList)
+		}
+	}
+	return b.String(), branches
+}
+
+func (s *templateScan) scanBranch(list *parse.ListNode) {
+	if list == nil {
+		return
+	}
+	src, branches := flattenStylingBranch(list, &s.calls)
 	z := html.NewTokenizer(strings.NewReader(src))
+	inRawText := false
 	for {
 		tt := z.Next()
 		if tt == html.ErrorToken {
-			return scan
+			return
 		}
-		if tt != html.StartTagToken && tt != html.SelfClosingTagToken {
-			continue
-		}
-		name, hasAttr := z.TagName()
-		isBody := string(name) == "body"
-		if isBody {
-			scan.hasBody = true
-		}
-		for hasAttr {
-			var key, val []byte
-			key, val, hasAttr = z.TagAttr()
-			switch string(key) {
-			case "data-page":
-				if isBody {
-					scan.namedBody = true
-				}
-			case "class":
-				for _, cls := range strings.Fields(string(val)) {
-					if !strings.Contains(cls, actionMarker) {
-						if scan.classes == nil {
-							scan.classes = map[string]bool{}
-						}
-						scan.classes[cls] = true
+		switch tt {
+		case html.TextToken:
+			for _, idx := range branchMarkersIn(string(z.Raw()), len(branches)) {
+				for _, arm := range branches[idx] {
+					if inRawText {
+						s.collectBranchCalls(arm)
+					} else {
+						s.scanBranch(arm)
 					}
 				}
+			}
+		case html.StartTagToken, html.SelfClosingTagToken:
+			raw := string(z.Raw())
+			name := rawTagName(raw)
+			isBody := name == "body"
+			if isBody {
+				s.hasBody = true
+			}
+			s.scanTagAttrs(attrSlice(raw, name, tt == html.SelfClosingTagToken), branches, isBody)
+			if tt == html.StartTagToken && (name == "script" || name == "style") {
+				inRawText = true
+			}
+		case html.EndTagToken:
+			nameBytes, _ := z.TagName()
+			if name := string(nameBytes); name == "script" || name == "style" {
+				inRawText = false
 			}
 		}
 	}
 }
 
-// flattenTemplateTree renders a parse tree into flat HTML with both sides of every branch inlined,
-// returning the markup and every template name invoked by a {{template}} or {{block}} node.
-func flattenTemplateTree(root *parse.ListNode) (string, []string) {
-	var b strings.Builder
-	var calls []string
-	var walk func(n parse.Node)
-	walk = func(n parse.Node) {
-		if n == nil {
-			return
+func rawTagName(raw string) string {
+	end := 1
+	for end < len(raw) {
+		c := raw[end]
+		if isHTMLSpace(c) || c == '/' || c == '>' || c == '\x1f' || c == '\x1e' {
+			break
 		}
-		switch n := n.(type) {
-		case *parse.ListNode:
-			for _, child := range n.Nodes {
-				walk(child)
+		end++
+	}
+	return strings.ToLower(raw[1:end])
+}
+
+func (s *templateScan) scanTagAttrs(attrText string, branches [][]*parse.ListNode, isBody bool) {
+	for _, attr := range scanTagAttrs(attrText) {
+		if ids := branchMarkersIn(attr.key, len(branches)); len(ids) > 0 {
+			for _, idx := range ids {
+				for _, arm := range branches[idx] {
+					if arm == nil {
+						continue
+					}
+					armSrc, nested := flattenStylingBranch(arm, &s.calls)
+					s.scanTagAttrs(armSrc, nested, isBody)
+				}
 			}
-		case *parse.TextNode:
-			b.Write(n.Text)
-		case *parse.ActionNode:
-			if n.Pipe != nil && len(n.Pipe.Decl) == 0 {
-				b.WriteString(actionMarker)
+			continue
+		}
+		if attr.key == "class" {
+			for cls := range s.expandClassValue(attr.val, branches, map[string]bool{"": true}) {
+				s.addClass(cls)
 			}
-		case *parse.IfNode:
-			walk(n.List)
-			if n.ElseList != nil {
-				b.WriteByte(' ')
-				walk(n.ElseList)
+			continue
+		}
+		if attr.key == "data-page" && isBody {
+			s.namedBody = true
+		}
+		for _, idx := range branchMarkersIn(attr.val, len(branches)) {
+			for _, arm := range branches[idx] {
+				s.collectBranchCalls(arm)
 			}
-		case *parse.WithNode:
-			walk(n.List)
-			if n.ElseList != nil {
-				b.WriteByte(' ')
-				walk(n.ElseList)
-			}
-		case *parse.RangeNode:
-			walk(n.List)
-			if n.ElseList != nil {
-				b.WriteByte(' ')
-				walk(n.ElseList)
-			}
-		case *parse.TemplateNode:
-			calls = append(calls, n.Name)
-			b.WriteString(actionMarker)
 		}
 	}
-	walk(root)
-	return b.String(), calls
+}
+
+func (s *templateScan) expandClassValue(val string, branches [][]*parse.ListNode, pending map[string]bool) map[string]bool {
+	for len(val) > 0 {
+		i := strings.IndexByte(val, '\x1f')
+		if i < 0 {
+			return s.feedClassText(val, pending)
+		}
+		j := strings.IndexByte(val[i+1:], '\x1f')
+		if j < 0 {
+			return s.feedClassText(val, pending)
+		}
+		idx, err := strconv.Atoi(val[i+1 : i+1+j])
+		if err != nil || idx < 0 || idx >= len(branches) {
+			pending = s.feedClassText(val[:i+1], pending)
+			val = val[i+1:]
+			continue
+		}
+		pending = s.feedClassText(val[:i], pending)
+		nextPending := map[string]bool{}
+		for _, arm := range branches[idx] {
+			if arm == nil {
+				maps.Copy(nextPending, pending)
+				continue
+			}
+			armSrc, nested := flattenStylingBranch(arm, &s.calls)
+			maps.Copy(nextPending, s.expandClassValue(armSrc, nested, maps.Clone(pending)))
+		}
+		pending = nextPending
+		val = val[i+1+j+1:]
+	}
+	return pending
+}
+
+func (s *templateScan) feedClassText(chunk string, pending map[string]bool) map[string]bool {
+	for i := 0; i < len(chunk); {
+		if isHTMLSpace(chunk[i]) {
+			for p := range pending {
+				s.addClass(p)
+			}
+			pending = map[string]bool{"": true}
+			for i < len(chunk) && isHTMLSpace(chunk[i]) {
+				i++
+			}
+			continue
+		}
+		start := i
+		for i < len(chunk) && !isHTMLSpace(chunk[i]) {
+			i++
+		}
+		word := chunk[start:i]
+		next := make(map[string]bool, len(pending))
+		for p := range pending {
+			next[p+word] = true
+		}
+		pending = next
+	}
+	return pending
+}
+
+func (s *templateScan) collectBranchCalls(list *parse.ListNode) {
+	if list == nil {
+		return
+	}
+	for _, n := range list.Nodes {
+		switch n := n.(type) {
+		case *parse.TemplateNode:
+			s.calls = append(s.calls, n.Name)
+		case *parse.IfNode:
+			s.collectBranchCalls(n.List)
+			s.collectBranchCalls(n.ElseList)
+		case *parse.WithNode:
+			s.collectBranchCalls(n.List)
+			s.collectBranchCalls(n.ElseList)
+		case *parse.RangeNode:
+			s.collectBranchCalls(n.List)
+			s.collectBranchCalls(n.ElseList)
+		}
+	}
 }
 
 // declaredVariables reads the custom properties a stylesheet declares: a name beginning "--"

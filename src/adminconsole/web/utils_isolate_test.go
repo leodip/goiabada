@@ -282,36 +282,6 @@ func TestUtilsJS_DialogEscapesValuesAndGuardsItsHTMLSink(t *testing.T) {
 		wantValue string
 	}{
 		{
-			name:      "escapes ampersand",
-			script:    `showModalDialog("confirm", "Title", dialogMarkupFormat("js.sent_markup", { email: "a&b" }));`,
-			wantSink:  "innerHTML",
-			wantValue: "Sent to <b>a&amp;b</b>.",
-		},
-		{
-			name:      "escapes less-than",
-			script:    `showModalDialog("confirm", "Title", dialogMarkupFormat("js.sent_markup", { email: "a<b" }));`,
-			wantSink:  "innerHTML",
-			wantValue: "Sent to <b>a&lt;b</b>.",
-		},
-		{
-			name:      "escapes greater-than",
-			script:    `showModalDialog("confirm", "Title", dialogMarkupFormat("js.sent_markup", { email: "a>b" }));`,
-			wantSink:  "innerHTML",
-			wantValue: "Sent to <b>a&gt;b</b>.",
-		},
-		{
-			name:      "escapes double quote",
-			script:    `showModalDialog("confirm", "Title", dialogMarkupFormat("js.sent_markup", { email: 'a"b' }));`,
-			wantSink:  "innerHTML",
-			wantValue: "Sent to <b>a&quot;b</b>.",
-		},
-		{
-			name:      "escapes single quote",
-			script:    `showModalDialog("confirm", "Title", dialogMarkupFormat("js.sent_markup", { email: "a'b" }));`,
-			wantSink:  "innerHTML",
-			wantValue: "Sent to <b>a&#39;b</b>.",
-		},
-		{
 			name:      "escapes all five characters and entity-shaped input without double-escaping",
 			script:    `showModalDialog("confirm", "Title", dialogMarkupFormat("js.sent_markup", { email: "a&<>\"'&lt;z" }));`,
 			wantSink:  "innerHTML",

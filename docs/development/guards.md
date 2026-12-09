@@ -116,8 +116,9 @@ the list, and a stylesheet it cannot read or that declares nothing.
 The auth server and admin console unit tiers each run `TestTemplates_KeepTheStylingContract`,
 holding their templates to `core/stylingcontract`'s lists for that server through
 `core/guard.AssertStylingContract` (#816). It reads templates alone — no handler source and no
-composition — through Go's parse trees, with both sides of every branch inlined and tokenized with
-`golang.org/x/net/html`. Every page template the caller does not name as outside the contract
+composition — through Go's parse trees and `golang.org/x/net/html`, evaluating every branch arm
+and attribute alternative (including the empty arm of an optional branch). Every page template the
+caller does not name as outside the contract
 defines a `data-page` template holding one listed value as text alone, which no other page names;
 every listed value has a page; every hook class promised on the server is drawn, in any branch, by
 a page in the contract, a partial such a page or a layout reaches through calls, or a layout (a

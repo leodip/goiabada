@@ -107,7 +107,9 @@ func TestStylingContract_TheGuardPassesATreeKeepingEveryPromise(t *testing.T) {
 			"{{define \"data-page\"}}\n  sign-in\n{{end}}" +
 			`{{define "body"}}{{ if .x }}<h1 class="auth-title">Sign in</h1>{{ else }}<h1 class="alt-branch">Again</h1>{{ end }}{{template "outer_partial" .}}{{end}}`)},
 		"template/consent.html": {Data: []byte(`{{define "title"}}Consent{{end}}{{define "data-page"}}consent{{end}}` +
-			`{{define "body"}}{{ range .items }}<p class="range-hook">{{ . }}</p>{{ else }}<p class="range-else-hook">None</p>{{ end }}<h1>Consent</h1>{{end}}`)},
+			`{{define "body"}}{{ range .items }}<p class="range-hook">{{ . }}</p>{{ else }}<p class="range-else-hook">None</p>{{ end }}` +
+			`<div{{ if .Panel }} class="alt-class-panel"{{ else }} class="alt-class-base"{{ end }}></div>` +
+			`<div class="suffix-base{{ if .Panel }}-panel{{ end }}"></div><h1>Consent</h1>{{end}}`)},
 		"template/admin_clients.html": {Data: []byte(`{{define "title"}}Clients{{end}}` +
 			`{{define "body"}}<h1 class="page-title">Clients</h1>{{end}}`)},
 		"template/settings_unavailable.html": {Data: []byte(`<!DOCTYPE html><html lang="en"><head><title>Unavailable</title></head>` +
@@ -118,7 +120,7 @@ func TestStylingContract_TheGuardPassesATreeKeepingEveryPromise(t *testing.T) {
 	}
 	contract := contractOf(
 		[]string{"sign-in", "consent", "form-post"},
-		[]string{"auth-page", "auth-title", "alt-branch", "range-hook", "range-else-hook", "brand-footer-panel", "notice", "deep-hook", "auth-lead"},
+		[]string{"auth-page", "auth-title", "alt-branch", "range-hook", "range-else-hook", "alt-class-panel", "alt-class-base", "suffix-base", "suffix-base-panel", "brand-footer-panel", "notice", "deep-hook", "auth-lead"},
 		[]string{"--color-canvas", "--radius-control"},
 		[]string{"admin_*.html", "settings_unavailable.html", "layouts/email_layout.html", "emails/"},
 	)

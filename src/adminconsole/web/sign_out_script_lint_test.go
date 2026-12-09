@@ -16,14 +16,14 @@ import (
 //
 // GET /auth/logout only renders the confirmation since #411, so a script that navigates there
 // after its own modal confirmed ending the current session asks the administrator a second time,
-// against the modal's "immediate sign-out". The three pages that can end the current session post
-// the sign-out instead, through utils.js's submitSignOut, which builds the same form the
-// confirmation page's button submits: the account's and a client's sessions through
-// pages/user-sessions.js, a user's through its template's script.
+// against the modal's "immediate sign-out". All three pages that can end the current session (the
+// account's, a client's, and a user's sessions) load the shared pages/user-sessions.js script,
+// which posts the sign-out instead through utils.js's submitSignOut — building the same form the
+// confirmation page's button submits.
 //
 // Lexical over the embedded templates and scripts: it holds utils.js to building a POST to
-// /auth/logout, pages/user-sessions.js to calling it for the current session, and every template
-// and script to navigating to /auth/logout nowhere.
+// /auth/logout, pages/user-sessions.js to calling submitSignOut() when result.IsCurrentSession is
+// true, and every template and script to navigating to /auth/logout nowhere.
 
 // signOutNavigation is a script navigating to the console's sign-out route, by assignment or by
 // assign or replace, in either quote style.

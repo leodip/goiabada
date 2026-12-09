@@ -378,8 +378,8 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
     a `<form>` inside a `<form>`, or a link or button inside another); no guard checks these.
   - Write no inline executable `<script>`, `on…` attribute or `javascript:` URL (the
     Content-Security-Policy refuses them in the browser), and write valid JSON in every branch of
-    an inline data script (the console's script-JSON render test checks the two places a page
-    writes server data into a script; `AssertScriptSyntax` reads only static `.js` files).
+    an inline data script (console render tests check data scripts such as the signing keys and
+    catalog bootstrap; `AssertScriptSyntax` reads only static `.js` files).
   - Call only templates that the page, its layout or a partial defines (`html/template` fails the
     render of a page that calls an undefined one, so render tests see it on the pages they render).
   - Keep every control labeled, every image with `alt`, every link and button named, every id

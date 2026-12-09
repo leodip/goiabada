@@ -143,6 +143,9 @@ func (c *markupChecker) checkBranch(list *parse.ListNode, inSVG bool) {
 	for {
 		tt := z.Next()
 		if tt == html.ErrorToken {
+			if raw := strings.TrimSpace(string(z.Raw())); raw != "" {
+				c.report("unfinished tag: %s", raw)
+			}
 			break
 		}
 		curSVG := inSVG || slices.Contains(stack, "svg")
@@ -262,14 +265,17 @@ func isHTMLSpace(c byte) bool {
 	return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'
 }
 
-// checkTagAttrs checks the attributes of a start tag or of one branch arm standing inside it:
-// duplicates join baseAttrs (each arm of an if/else starts from its own clone of baseAttrs), and
-// on the root <html> tag itself lang and dir must each be a single value action.
-func (c *markupChecker) checkTagAttrs(tagName, attrText string, baseAttrs map[string]bool, branches [][]*parse.ListNode, isRoot bool) {
+// checkTagAttrs checks the attributes of a start tag or of one branch arm standing inside it and
+// returns the attribute names it or its nested branches can write. Each arm of a branch starts
+// from the same seen set (so mutually exclusive arms stay separate), and the union of what a
+// branch's arms can write joins seen before the next independent branch is checked. On the root
+// <html> tag itself lang and dir must each be a single value action.
+func (c *markupChecker) checkTagAttrs(tagName, attrText string, baseAttrs map[string]bool, branches [][]*parse.ListNode, isRoot bool) map[string]bool {
 	seen := maps.Clone(baseAttrs)
 	if seen == nil {
 		seen = map[string]bool{}
 	}
+	written := map[string]bool{}
 	var tagBranches []int
 	var hasLang, langOK, hasDir, dirOK bool
 
@@ -286,6 +292,7 @@ func (c *markupChecker) checkTagAttrs(tagName, attrText string, baseAttrs map[st
 		} else {
 			seen[attr.key] = true
 		}
+		written[attr.key] = true
 		if isRoot && tagName == "html" {
 			switch attr.key {
 			case "lang":
@@ -308,11 +315,15 @@ func (c *markupChecker) checkTagAttrs(tagName, attrText string, baseAttrs map[st
 		}
 	}
 	for _, idx := range tagBranches {
+		branchWritten := map[string]bool{}
 		for _, arm := range branches[idx] {
 			armSrc, nested := flattenMarkupBranch(arm)
-			c.checkTagAttrs(tagName, armSrc, seen, nested, false)
+			maps.Copy(branchWritten, c.checkTagAttrs(tagName, armSrc, seen, nested, false))
 		}
+		maps.Copy(seen, branchWritten)
+		maps.Copy(written, branchWritten)
 	}
+	return written
 }
 
 func branchMarkersIn(s string, limit int) []int {
