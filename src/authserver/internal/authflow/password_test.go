@@ -155,11 +155,11 @@ func TestPasswordSubmission_Refusals(t *testing.T) {
 			operation := NewPasswordSubmission(database, auditLogger)
 			operation.verifyPassword = recorder.verify
 
-			authContext := &ceremony.AuthContext{
-				AuthState:  ceremony.AuthStateLevel1Password,
+			authContext := ceremony.NewAuthContext(ceremony.Request{
 				CeremonyID: "ceremony-id",
 				ClientID:   "test-client",
-			}
+			})
+			authContext.AuthState = ceremony.AuthStateLevel1Password
 
 			result, err := operation.Run(context.Background(), browser, authContext, tt.email, tt.password, nil)
 
@@ -192,11 +192,11 @@ func TestPasswordSubmission_AcceptedWithTheConstructorsVerifier(t *testing.T) {
 	}
 	auditLogger := &fakeAuditLogger{}
 	browser := &fakePasswordSubmissionBrowser{}
-	authContext := &ceremony.AuthContext{
-		AuthState:  ceremony.AuthStateLevel1Password,
+	authContext := ceremony.NewAuthContext(ceremony.Request{
 		CeremonyID: "ceremony-id",
 		ClientID:   "test-client",
-	}
+	})
+	authContext.AuthState = ceremony.AuthStateLevel1Password
 
 	result, err := NewPasswordSubmission(database, auditLogger).
 		Run(context.Background(), browser, authContext, "alice@example.com", "the-right-password", nil)
@@ -228,7 +228,8 @@ func TestPasswordSubmission_SavesTheKeepMeSignedInAnswerWithThePassword(t *testi
 				user: &record.User{ID: 31, Email: "alice@example.com", PasswordHash: passwordHash, Enabled: true},
 			}
 			browser := &fakePasswordSubmissionBrowser{}
-			authContext := &ceremony.AuthContext{AuthState: ceremony.AuthStateLevel1Password, CeremonyID: "ceremony-id"}
+			authContext := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "ceremony-id"})
+			authContext.AuthState = ceremony.AuthStateLevel1Password
 
 			result, err := NewPasswordSubmission(database, &fakeAuditLogger{}).
 				Run(context.Background(), browser, authContext, "alice@example.com", "the-right-password", answer)

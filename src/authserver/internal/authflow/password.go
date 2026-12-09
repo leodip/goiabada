@@ -236,7 +236,7 @@ func (o *PasswordProof) Record(ctx context.Context, browser passwordProofBrowser
 	authContext.RecordPasswordVerified(user, nowUTC(o.now), keepSignedIn)
 
 	result := PasswordProofResult{NextStep: "/auth/level1completed"}
-	if result.SaveErr = browser.RegenerateSession(authContext.CeremonyID, authContext.UserID); result.SaveErr != nil {
+	if result.SaveErr = browser.RegenerateSession(authContext.Request().CeremonyID, authContext.UserID); result.SaveErr != nil {
 		return result
 	}
 	result.SaveErr = browser.SaveAuthContext(authContext)

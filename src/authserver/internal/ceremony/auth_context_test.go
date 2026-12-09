@@ -14,7 +14,7 @@ import (
 )
 
 func TestHasPromptValue_EmptyPrompt(t *testing.T) {
-	ac := &AuthContext{Prompt: ""}
+	ac := NewAuthContext(Request{Prompt: ""})
 
 	assert.False(t, ac.HasPromptValue("login"))
 	assert.False(t, ac.HasPromptValue("none"))
@@ -22,7 +22,7 @@ func TestHasPromptValue_EmptyPrompt(t *testing.T) {
 }
 
 func TestHasPromptValue_SingleValue_Match(t *testing.T) {
-	ac := &AuthContext{Prompt: "login"}
+	ac := NewAuthContext(Request{Prompt: "login"})
 
 	assert.True(t, ac.HasPromptValue("login"))
 	assert.False(t, ac.HasPromptValue("none"))
@@ -30,7 +30,7 @@ func TestHasPromptValue_SingleValue_Match(t *testing.T) {
 }
 
 func TestHasPromptValue_PartialMatch_ShouldNotMatch(t *testing.T) {
-	ac := &AuthContext{Prompt: "login"}
+	ac := NewAuthContext(Request{Prompt: "login"})
 
 	// "log" is a substring of "login" but shouldn't match
 	assert.False(t, ac.HasPromptValue("log"))
@@ -38,7 +38,7 @@ func TestHasPromptValue_PartialMatch_ShouldNotMatch(t *testing.T) {
 }
 
 func TestHasPromptValue_CaseSensitive(t *testing.T) {
-	ac := &AuthContext{Prompt: "login"}
+	ac := NewAuthContext(Request{Prompt: "login"})
 
 	assert.True(t, ac.HasPromptValue("login"))
 	assert.False(t, ac.HasPromptValue("LOGIN"))
@@ -47,7 +47,7 @@ func TestHasPromptValue_CaseSensitive(t *testing.T) {
 
 func TestHasPromptValue_WhitespaceHandling(t *testing.T) {
 	// The shared splitter handles multiple spaces correctly
-	ac := &AuthContext{Prompt: "login  consent"}
+	ac := NewAuthContext(Request{Prompt: "login  consent"})
 
 	assert.True(t, ac.HasPromptValue("login"))
 	assert.True(t, ac.HasPromptValue("consent"))
@@ -78,7 +78,7 @@ func TestHasPromptValue_SharedSeparators(t *testing.T) {
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ac := &AuthContext{Prompt: tc.prompt}
+			ac := NewAuthContext(Request{Prompt: tc.prompt})
 
 			assert.Equal(t, tc.want, ac.HasPromptValue(tc.value))
 		})
@@ -184,7 +184,7 @@ func TestGetTargetACRLevel_SingleValue(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ac := &AuthContext{ACRValuesFromAuthorizeRequest: tc.acrValues}
+			ac := NewAuthContext(Request{ACRValuesFromAuthorizeRequest: tc.acrValues})
 
 			assert.Equal(t, tc.want, ac.GetTargetACRLevel(tc.clientDefault), tc.note)
 		})
@@ -253,7 +253,7 @@ func TestGetTargetACRLevel_FirstRecognizedValueWins(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ac := &AuthContext{ACRValuesFromAuthorizeRequest: tc.acrValues}
+			ac := NewAuthContext(Request{ACRValuesFromAuthorizeRequest: tc.acrValues})
 
 			assert.Equal(t, tc.want, ac.GetTargetACRLevel(tc.clientDefault),
 				"the first recognized acr_values entry wins, raised to the client's configured level")
@@ -283,7 +283,7 @@ func TestGetTargetACRLevel_FallsBackToClientDefault(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ac := &AuthContext{ACRValuesFromAuthorizeRequest: tc.acrValues}
+			ac := NewAuthContext(Request{ACRValuesFromAuthorizeRequest: tc.acrValues})
 
 			assert.Equal(t, record.ACRLevel2Mandatory, ac.GetTargetACRLevel(record.ACRLevel2Mandatory))
 			assert.Equal(t, record.ACRLevel1, ac.GetTargetACRLevel(record.ACRLevel1))
@@ -339,10 +339,10 @@ func TestGetTargetACRLevel_UnusableSnapshotFallsBackToTheClientDefault(t *testin
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ac := &AuthContext{
+			ac := NewAuthContext(Request{
 				ACRValuesFromAuthorizeRequest: "urn:goiabada:level1",
 				TargetACRLevel:                tc.snapshot,
-			}
+			})
 
 			// The floor still applies on the fallback arm, so the answer is the client's level
 			// and not the level1 the request asked for.
@@ -694,19 +694,19 @@ func TestRequestedMaxAge(t *testing.T) {
 	}
 	for _, tc := range accepted {
 		t.Run(tc.name, func(t *testing.T) {
-			got := (&AuthContext{MaxAge: tc.maxAge}).RequestedMaxAge()
+			got := NewAuthContext(Request{MaxAge: tc.maxAge}).RequestedMaxAge()
 			require.NotNil(t, got)
 			assert.Equal(t, tc.want, *got)
 		})
 	}
 
 	t.Run("absent is nil", func(t *testing.T) {
-		assert.Nil(t, (&AuthContext{MaxAge: ""}).RequestedMaxAge())
+		assert.Nil(t, NewAuthContext(Request{MaxAge: ""}).RequestedMaxAge())
 	})
 
 	for _, unparseable := range []string{"abc", "10s", "3600.5", " 3600 ", "-1", "+5"} {
 		t.Run("unparseable "+unparseable+" is read as 0", func(t *testing.T) {
-			got := (&AuthContext{MaxAge: unparseable}).RequestedMaxAge()
+			got := NewAuthContext(Request{MaxAge: unparseable}).RequestedMaxAge()
 			require.NotNil(t, got, "an unparseable value must not read as absent, which would ignore it")
 			assert.Equal(t, int64(0), *got)
 		})

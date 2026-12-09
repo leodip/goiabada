@@ -442,8 +442,9 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 
 	result := OTPSubmissionResult{EnrolmentSecret: secret}
 
+	ceremonyID := authContext.Request().CeremonyID
 	if keyURL != "" && user.OTPEnabled {
-		return o.endLostEnrolment(ctx, browser, result, user.ID, authContext.CeremonyID), nil
+		return o.endLostEnrolment(ctx, browser, result, user.ID, ceremonyID), nil
 	}
 
 	if len(code) == 0 {
@@ -515,7 +516,7 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 			return OTPSubmissionResult{}, establishErr
 		}
 		if !established.Established {
-			return o.endLostEnrolment(ctx, browser, result, user.ID, authContext.CeremonyID), nil
+			return o.endLostEnrolment(ctx, browser, result, user.ID, ceremonyID), nil
 		}
 		verifiedGeneration = established.Generation
 		enrolled = true
@@ -555,7 +556,7 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 		holdRecoveryCodes(authContext, recoveryCodes)
 		result.NextStep = recoveryCodesStep
 	}
-	if result.SaveErr = browser.RegenerateSession(authContext.CeremonyID, authContext.UserID); result.SaveErr != nil {
+	if result.SaveErr = browser.RegenerateSession(ceremonyID, authContext.UserID); result.SaveErr != nil {
 		return result, nil
 	}
 	result.SaveErr = browser.SaveAuthContext(authContext)
@@ -590,8 +591,9 @@ func (o *OTPSubmission) runRecoveryCode(ctx context.Context, browser otpSubmissi
 
 	result := OTPSubmissionResult{}
 
+	ceremonyID := authContext.Request().CeremonyID
 	if authContext.OTPKeyURL != "" && user.OTPEnabled {
-		return o.endLostEnrolment(ctx, browser, result, user.ID, authContext.CeremonyID), nil
+		return o.endLostEnrolment(ctx, browser, result, user.ID, ceremonyID), nil
 	}
 
 	if otpcredential.IsBlankRecoveryCode(code) {
@@ -628,7 +630,7 @@ func (o *OTPSubmission) runRecoveryCode(ctx context.Context, browser otpSubmissi
 
 	result.Answer = OTPAccepted
 	result.NextStep = "/auth/completed"
-	if result.SaveErr = browser.RegenerateSession(authContext.CeremonyID, authContext.UserID); result.SaveErr != nil {
+	if result.SaveErr = browser.RegenerateSession(ceremonyID, authContext.UserID); result.SaveErr != nil {
 		return result, nil
 	}
 	result.SaveErr = browser.SaveAuthContext(authContext)

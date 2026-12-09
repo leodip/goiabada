@@ -135,10 +135,11 @@ type IssuanceResult struct {
 func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *record.Settings,
 	authContext *ceremony.AuthContext, sessionIdentifier string) (IssuanceResult, error) {
 
+	req := authContext.Request()
 	facts := issuanceFacts{
-		redirectURI:              authContext.RedirectURI,
-		responseType:             authContext.ResponseType,
-		hintSubject:              authContext.IDTokenHintSub,
+		redirectURI:              req.RedirectURI,
+		responseType:             req.ResponseType,
+		hintSubject:              req.IDTokenHintSub,
 		authStateGeneration:      authContext.AuthStateGeneration,
 		otpClaim:                 otpClaimOf(authContext),
 		sessionIdentifierPresent: sessionIdentifier != "",
@@ -159,7 +160,7 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 	for need != issuanceFactNone {
 		switch need {
 		case issuanceFactRegistration:
-			loaded, err := o.database.GetClientByClientIdentifier(ctx, nil, authContext.ClientID)
+			loaded, err := o.database.GetClientByClientIdentifier(ctx, nil, req.ClientID)
 			if err != nil {
 				return IssuanceResult{}, err
 			}
@@ -240,19 +241,19 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 		// is what tells the operator which client to move to https (#590 decision 7). The URI is not
 		// logged, as at the authorization endpoint (#159).
 		slog.WarnContext(ctx, "the redirect URI this ceremony would be answered at uses plain http off the loopback interface, so nothing is issued and nothing is emitted",
-			"client_identifier", authContext.ClientID)
+			"client_identifier", req.ClientID)
 		return IssuanceResult{
 			InsecureRedirect: true,
 			Client:           client,
-			ClearErr:         browser.ClearAuthContext(authContext.CeremonyID),
+			ClearErr:         browser.ClearAuthContext(req.CeremonyID),
 		}, nil
 
 	case issuanceRefuseClientDisabled:
 		slog.WarnContext(ctx, "the client this ceremony is issuing for has been disabled, so nothing is issued and nothing is emitted",
-			"client_identifier", authContext.ClientID)
+			"client_identifier", req.ClientID)
 		return IssuanceResult{
 			ClientDisabled: true,
-			ClearErr:       browser.ClearAuthContext(authContext.CeremonyID),
+			ClearErr:       browser.ClearAuthContext(req.CeremonyID),
 		}, nil
 
 	case issuanceRefuseImplicitDisabled:
@@ -293,11 +294,11 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 	case issuanceRefuseScopeDenied:
 		slog.WarnContext(ctx, "the user holds none of the permissions behind the scopes this ceremony would grant, so nothing is issued",
 			"user_id", authContext.UserID,
-			"client_identifier", authContext.ClientID)
+			"client_identifier", req.ClientID)
 		o.auditLogger.Log(ctx, audit.EventIssuanceRefusedScopeDenied, map[string]interface{}{
 			"user_id":           authContext.UserID,
 			"client_id":         client.ID,
-			"client_identifier": authContext.ClientID,
+			"client_identifier": req.ClientID,
 		})
 		// Completion's wording and code for the same condition.
 		return answerClient(browser, authContext, client, "access_denied",
@@ -306,8 +307,8 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 	case issuanceRefuseImplicitOpenIDNotConsented:
 		slog.WarnContext(ctx, "the implicit ceremony asks for an id token without openid in the scope to issue, so nothing is issued",
 			"user_id", authContext.UserID,
-			"client_identifier", authContext.ClientID,
-			"response_type", authContext.ResponseType)
+			"client_identifier", req.ClientID,
+			"response_type", req.ResponseType)
 		// ConsentSubmission's wording and code for the same refusal (#907, #903 decision 9).
 		return answerClient(browser, authContext, client, "access_denied",
 			"The user did not provide consent"), nil
@@ -342,7 +343,7 @@ func answerClient(browser ceremonyClearer, authContext *ceremony.AuthContext, cl
 
 	return IssuanceResult{
 		ClientError: &ClientError{Client: client, Code: code, Description: description},
-		ClearErr:    browser.ClearAuthContext(authContext.CeremonyID),
+		ClearErr:    browser.ClearAuthContext(authContext.Request().CeremonyID),
 	}
 }
 
@@ -353,12 +354,13 @@ func answerClient(browser ceremonyClearer, authContext *ceremony.AuthContext, cl
 func (o *Issuance) refuseUnregisteredRedirect(ctx context.Context, browser ceremonyClearer,
 	authContext *ceremony.AuthContext, client *record.Client) IssuanceResult {
 
+	req := authContext.Request()
 	slog.WarnContext(ctx, "the redirect URI this ceremony would be answered at is no longer registered on the client, so nothing is issued and nothing is emitted",
-		"client_identifier", authContext.ClientID)
+		"client_identifier", req.ClientID)
 
 	details := map[string]interface{}{
 		"user_id":           authContext.UserID,
-		"client_identifier": authContext.ClientID,
+		"client_identifier": req.ClientID,
 	}
 	// Absent rather than zero for a client that no longer exists: client 0 names no row.
 	if client != nil {
@@ -369,7 +371,7 @@ func (o *Issuance) refuseUnregisteredRedirect(ctx context.Context, browser cerem
 	return IssuanceResult{
 		UnregisteredRedirect: true,
 		Client:               client,
-		ClearErr:             browser.ClearAuthContext(authContext.CeremonyID),
+		ClearErr:             browser.ClearAuthContext(req.CeremonyID),
 	}
 }
 
@@ -379,9 +381,10 @@ func (o *Issuance) refuseUnregisteredRedirect(ctx context.Context, browser cerem
 func refuseFlowDisabled(ctx context.Context, browser ceremonyClearer, authContext *ceremony.AuthContext,
 	client *record.Client, description string) IssuanceResult {
 
+	req := authContext.Request()
 	slog.WarnContext(ctx, "the client is no longer allowed the flow this ceremony is for, so nothing is issued",
-		"client_identifier", authContext.ClientID,
-		"response_type", authContext.ResponseType)
+		"client_identifier", req.ClientID,
+		"response_type", req.ResponseType)
 	return answerClient(browser, authContext, client, "unauthorized_client", description)
 }
 
@@ -407,7 +410,7 @@ func (o *Issuance) refuseUnusableSession(ctx context.Context, browser issuanceBr
 		o.auditLogger.Log(ctx, audit.EventIssuanceRefusedSessionInvalid, map[string]interface{}{
 			"user_id":            authContext.UserID,
 			"client_id":          client.ID,
-			"client_identifier":  authContext.ClientID,
+			"client_identifier":  authContext.Request().ClientID,
 			"session_identifier": sessionIdentifier,
 		})
 	}
@@ -490,9 +493,10 @@ func (o *Issuance) issueCode(ctx context.Context, browser issuanceBrowser, authC
 		return o.refuseUnusableSession(ctx, browser, sessionAuthenticatorRemoved, authContext, client, ambientSession,
 			sessionIdentifier), nil
 	}
+	req := authContext.Request()
 	if errors.Is(err, issuance.ErrIssuingClientGone) {
 		slog.WarnContext(ctx, "the client this ceremony is issuing for no longer exists under the identifier it named, refusing to issue a code",
-			"client_identifier", authContext.ClientID,
+			"client_identifier", req.ClientID,
 			"session_identifier", sessionIdentifier)
 	}
 	if errors.Is(err, issuance.ErrIssuingSessionGone) || errors.Is(err, issuance.ErrIssuingClientGone) {
@@ -509,25 +513,26 @@ func (o *Issuance) issueCode(ctx context.Context, browser issuanceBrowser, authC
 		"code_id":   code.ID,
 	})
 
-	return IssuanceResult{Code: code, ClearErr: browser.ClearAuthContext(authContext.CeremonyID)}, nil
+	return IssuanceResult{Code: code, ClearErr: browser.ClearAuthContext(req.CeremonyID)}, nil
 }
 
 // newCreateCodeInput copies the fields an authorization code is written from off the ceremony, with
 // the session the code binds to. Issuance names only these, so it depends on no ceremony state it
 // does not read (#437).
 func newCreateCodeInput(authContext *ceremony.AuthContext, sessionIdentifier string) *issuance.CreateCodeInput {
+	req := authContext.Request()
 	return &issuance.CreateCodeInput{
-		ClientID:            authContext.ClientID,
-		RedirectURI:         authContext.RedirectURI,
-		ResponseMode:        authContext.ResponseMode,
+		ClientID:            req.ClientID,
+		RedirectURI:         req.RedirectURI,
+		ResponseMode:        req.ResponseMode,
 		Scope:               authContext.Scope,
 		ConsentedScope:      authContext.ConsentedScope,
-		CodeChallenge:       authContext.CodeChallenge,
-		CodeChallengeMethod: authContext.CodeChallengeMethod,
-		State:               authContext.State,
-		Nonce:               authContext.Nonce,
-		UserAgent:           authContext.UserAgent,
-		IPAddress:           authContext.IPAddress,
+		CodeChallenge:       req.CodeChallenge,
+		CodeChallengeMethod: req.CodeChallengeMethod,
+		State:               req.State,
+		Nonce:               req.Nonce,
+		UserAgent:           req.UserAgent,
+		IPAddress:           req.IPAddress,
 		UserID:              authContext.UserID,
 		ACRLevel:            authContext.ACRLevel,
 		AuthMethods:         authContext.AuthMethods,
@@ -535,7 +540,7 @@ func newCreateCodeInput(authContext *ceremony.AuthContext, sessionIdentifier str
 		AuthStateGeneration: authContext.AuthStateGeneration,
 		SessionIdentifier:   sessionIdentifier,
 		OTPClaim:            otpClaimOf(authContext),
-		DPoPJkt:             authContext.DPoPJkt,
+		DPoPJkt:             req.DPoPJkt,
 	}
 }
 
@@ -561,7 +566,8 @@ func (o *Issuance) issueImplicit(ctx context.Context, browser issuanceBrowser, s
 			authContext.UserID)
 	}
 
-	rtInfo := protocolvalidation.ParseResponseType(authContext.ResponseType)
+	req := authContext.Request()
+	rtInfo := protocolvalidation.ParseResponseType(req.ResponseType)
 	issueAccessToken := rtInfo.HasToken
 	issueIDToken := rtInfo.HasIDToken
 	scope := issuerScope(authContext)
@@ -573,7 +579,7 @@ func (o *Issuance) issueImplicit(ctx context.Context, browser issuanceBrowser, s
 		ACRLevel:            authContext.ACRLevel,
 		AuthMethods:         authContext.AuthMethods,
 		SessionIdentifier:   sessionIdentifier,
-		Nonce:               authContext.Nonce,
+		Nonce:               req.Nonce,
 		AuthenticatedAt:     *authContext.AuthenticatedAt,
 		AuthStateGeneration: authContext.AuthStateGeneration,
 		OTPClaim:            otpClaimOf(authContext),
@@ -594,11 +600,11 @@ func (o *Issuance) issueImplicit(ctx context.Context, browser issuanceBrowser, s
 		"user_id":            user.ID,
 		"client_id":          client.ID,
 		"scope":              scope,
-		"response_type":      authContext.ResponseType,
+		"response_type":      req.ResponseType,
 		"issue_access_token": issueAccessToken,
 		"issue_id_token":     issueIDToken,
 	})
 	o.issuedTokens.Issued(oidc.GrantTypeImplicit)
 
-	return IssuanceResult{Tokens: tokens, ClearErr: browser.ClearAuthContext(authContext.CeremonyID)}, nil
+	return IssuanceResult{Tokens: tokens, ClearErr: browser.ClearAuthContext(req.CeremonyID)}, nil
 }

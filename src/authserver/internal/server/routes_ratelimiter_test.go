@@ -351,16 +351,16 @@ func otpCeremonyCookie(t *testing.T, s *Server) *http.Cookie {
 	r := httptest.NewRequest(http.MethodGet, "/auth/otp", nil)
 	recorder := httptest.NewRecorder()
 	passwordAt := time.Now().UTC()
-	require.NoError(t, ceremony.NewStore(s.sessionStore, sessionkeys.AuthServerSessionName).AddAuthContext(recorder, r,
-		&ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			CeremonyID:          routesTestCeremonyID,
-			UserID:              1,
-			ClientID:            routesTestClientID,
-			OTPKeyURL:           routesTestOTPKeyURL,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  &passwordAt,
-		}))
+	ac := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: routesTestCeremonyID,
+		ClientID:   routesTestClientID,
+	})
+	ac.AuthState = ceremony.AuthStateLevel2OTP
+	ac.UserID = 1
+	ac.OTPKeyURL = routesTestOTPKeyURL
+	ac.Level1AuthCompleted = true
+	ac.PasswordVerifiedAt = &passwordAt
+	require.NoError(t, ceremony.NewStore(s.sessionStore, sessionkeys.AuthServerSessionName).AddAuthContext(recorder, r, ac))
 
 	cookies := recorder.Result().Cookies()
 	assert.Len(t, cookies, 1)
@@ -1201,12 +1201,12 @@ func pwdCeremonyCookie(t *testing.T, s *Server) *http.Cookie {
 
 	r := httptest.NewRequest(http.MethodGet, "/auth/pwd", nil)
 	recorder := httptest.NewRecorder()
-	require.NoError(t, ceremony.NewStore(s.sessionStore, sessionkeys.AuthServerSessionName).AddAuthContext(recorder, r,
-		&ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
-			CeremonyID: routesTestCeremonyID,
-			ClientID:   routesTestClientID,
-		}))
+	ac := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: routesTestCeremonyID,
+		ClientID:   routesTestClientID,
+	})
+	ac.AuthState = ceremony.AuthStateLevel1Password
+	require.NoError(t, ceremony.NewStore(s.sessionStore, sessionkeys.AuthServerSessionName).AddAuthContext(recorder, r, ac))
 	cookies := recorder.Result().Cookies()
 	require.Len(t, cookies, 1)
 	return cookies[0]

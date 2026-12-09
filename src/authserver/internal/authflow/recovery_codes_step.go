@@ -146,7 +146,7 @@ func (p *RecoveryCodesPrompt) Run(ctx context.Context, browser recoveryCodesProm
 		return RecoveryCodesPromptResult{Display: display}, nil
 	}
 
-	codes, takeErr := browser.TakeRecoveryCodes(authContext.CeremonyID)
+	codes, takeErr := browser.TakeRecoveryCodes(authContext.Request().CeremonyID)
 	authContext.RecoveryCodes = nil
 	if takeErr != nil {
 		return RecoveryCodesPromptResult{Display: display, SaveErr: takeErr}, nil

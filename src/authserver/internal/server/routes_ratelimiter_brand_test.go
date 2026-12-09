@@ -124,12 +124,12 @@ func linkedSignInCookie(t *testing.T, s *Server) (string, *http.Cookie) {
 	ceremonyID := ceremony.NewID()
 	r := httptest.NewRequest(http.MethodGet, "/auth/pwd", nil)
 	recorder := httptest.NewRecorder()
-	require.NoError(t, ceremony.NewStore(s.sessionStore, sessionkeys.AuthServerSessionName).AddAuthContext(recorder, r,
-		&ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
-			CeremonyID: ceremonyID,
-			ClientID:   routesTestClientID,
-		}))
+	ac := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: ceremonyID,
+		ClientID:   routesTestClientID,
+	})
+	ac.AuthState = ceremony.AuthStateLevel1Password
+	require.NoError(t, ceremony.NewStore(s.sessionStore, sessionkeys.AuthServerSessionName).AddAuthContext(recorder, r, ac))
 	cookies := recorder.Result().Cookies()
 	require.Len(t, cookies, 1)
 	return ceremonyID, cookies[0]

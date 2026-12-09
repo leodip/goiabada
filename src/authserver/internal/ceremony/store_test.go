@@ -65,15 +65,15 @@ func TestGetAuthContext(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ceremonyStore, store, _ := newRealStore(t)
 			cookies := seedBrowserSession(t, store, map[string]any{
-				sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: tc.stored, ClientID: "test-client"}),
+				sessionkeys.AuthContexts: heldJSON(t, NewAuthContext(Request{CeremonyID: tc.stored, ClientID: "test-client"})),
 			})
 
 			result, err := ceremonyStore.GetAuthContext(namingRequest(tc.method, cookies, tc.inQuery, tc.inForm))
 
 			if tc.accept {
 				require.NoError(t, err)
-				assert.Equal(t, tc.stored, result.CeremonyID)
-				assert.Equal(t, "test-client", result.ClientID)
+				assert.Equal(t, tc.stored, result.Request().CeremonyID)
+				assert.Equal(t, "test-client", result.Request().ClientID)
 				return
 			}
 			require.ErrorIs(t, err, ErrCeremonyNotHeld)
@@ -109,7 +109,7 @@ func TestGetAuthContext(t *testing.T) {
 	t.Run("SessionError", func(t *testing.T) {
 		ceremonyStore, store, backend := newRealStore(t)
 		cookies := seedBrowserSession(t, store, map[string]any{
-			sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: ceremonyA}),
+			sessionkeys.AuthContexts: heldJSON(t, NewAuthContext(Request{CeremonyID: ceremonyA})),
 		})
 		backend.failLoad = true
 
@@ -146,14 +146,14 @@ func TestLatestAuthContext(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				ceremonyStore, store, _ := newRealStore(t)
 				cookies := seedBrowserSession(t, store, map[string]any{
-					sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: ceremonyA, ClientID: "client-a"}),
+					sessionkeys.AuthContexts: heldJSON(t, NewAuthContext(Request{CeremonyID: ceremonyA, ClientID: "client-a"})),
 				})
 
 				result, err := ceremonyStore.LatestAuthContext(req(cookies))
 
 				require.NoError(t, err)
-				assert.Equal(t, ceremonyA, result.CeremonyID)
-				assert.Equal(t, "client-a", result.ClientID)
+				assert.Equal(t, ceremonyA, result.Request().CeremonyID)
+				assert.Equal(t, "client-a", result.Request().ClientID)
 			})
 		}
 	})
@@ -172,7 +172,7 @@ func TestLatestAuthContext(t *testing.T) {
 	t.Run("SessionError", func(t *testing.T) {
 		ceremonyStore, store, backend := newRealStore(t)
 		cookies := seedBrowserSession(t, store, map[string]any{
-			sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: ceremonyA}),
+			sessionkeys.AuthContexts: heldJSON(t, NewAuthContext(Request{CeremonyID: ceremonyA})),
 		})
 		backend.failLoad = true
 
@@ -231,8 +231,9 @@ const userA int64 = 1
 // ceremonyId beside the ones the browser holds.
 func addCeremony(t *testing.T, ceremonyStore *Store, cookies []*http.Cookie, ceremonyID string) {
 	t.Helper()
-	require.NoError(t, ceremonyStore.AddAuthContext(httptest.NewRecorder(), browserRequest(cookies),
-		&AuthContext{CeremonyID: ceremonyID, ClientID: "client-" + ceremonyID, AuthState: AuthStateRequiresLevel1}))
+	ac := NewAuthContext(Request{CeremonyID: ceremonyID, ClientID: "client-" + ceremonyID})
+	ac.AuthState = AuthStateRequiresLevel1
+	require.NoError(t, ceremonyStore.AddAuthContext(httptest.NewRecorder(), browserRequest(cookies), ac))
 }
 
 // pushOut has five other tabs of the browser start a sign-in each, which is what pushes out one the
@@ -268,15 +269,16 @@ func loadedStep(t *testing.T, ceremonyStore *Store) ([]*http.Cookie, *http.Reque
 	t.Helper()
 	seedReq := browserRequest(nil)
 	seedRR := httptest.NewRecorder()
-	require.NoError(t, ceremonyStore.AddAuthContext(seedRR, seedReq,
-		&AuthContext{CeremonyID: ceremonyA, ClientID: "client-a", AuthState: AuthStateRequiresLevel1}))
+	ac := NewAuthContext(Request{CeremonyID: ceremonyA, ClientID: "client-a"})
+	ac.AuthState = AuthStateRequiresLevel1
+	require.NoError(t, ceremonyStore.AddAuthContext(seedRR, seedReq, ac))
 	cookies := seedRR.Result().Cookies()
 	require.Len(t, cookies, 1)
 
 	stepReq := namingRequest(http.MethodGet, cookies, ceremonyA, "")
 	loaded, err := ceremonyStore.GetAuthContext(stepReq)
 	require.NoError(t, err)
-	require.Equal(t, ceremonyA, loaded.CeremonyID)
+	require.Equal(t, ceremonyA, loaded.Request().CeremonyID)
 	return cookies, stepReq, loaded
 }
 
@@ -295,7 +297,7 @@ func TestSaveAuthContext(t *testing.T) {
 
 		stored, err := ceremonyStore.LatestAuthContext(browserRequest(cookies))
 		require.NoError(t, err)
-		assert.Equal(t, ceremonyA, stored.CeremonyID)
+		assert.Equal(t, ceremonyA, stored.Request().CeremonyID)
 		assert.Equal(t, AuthStateLevel1Password, stored.AuthState)
 	})
 
@@ -315,7 +317,7 @@ func TestSaveAuthContext(t *testing.T) {
 		assert.Equal(t, AuthStateLevel1Password, savedA.AuthState, "tab A's save landed")
 		storedB, err := ceremonyStore.GetAuthContext(namingRequest(http.MethodGet, cookies, ceremonyB, ""))
 		require.NoError(t, err, "the ceremony added meanwhile is kept")
-		assert.Equal(t, "client-ceremony-b", storedB.ClientID)
+		assert.Equal(t, "client-ceremony-b", storedB.Request().ClientID)
 		assert.Equal(t, AuthStateRequiresLevel1, storedB.AuthState, "and tab A's state did not land on it")
 	})
 
@@ -423,7 +425,7 @@ func TestSaveAuthContext(t *testing.T) {
 		ceremonyStore, _, _ := newRealStore(t)
 		rr := httptest.NewRecorder()
 
-		err := ceremonyStore.SaveAuthContext(rr, browserRequest(nil), &AuthContext{CeremonyID: ceremonyA})
+		err := ceremonyStore.SaveAuthContext(rr, browserRequest(nil), NewAuthContext(Request{CeremonyID: ceremonyA}))
 
 		require.ErrorIs(t, err, ErrCeremonyReplaced, "only /auth/authorize starts a ceremony")
 		assert.Empty(t, rr.Result().Cookies(), "no row is created for it, and no cookie names one")
@@ -434,7 +436,7 @@ func TestSaveAuthContext(t *testing.T) {
 		// as idMatches refuses it for the same reason.
 		ceremonyStore, store, _ := newRealStore(t)
 		cookies := seedBrowserSession(t, store, map[string]any{
-			sessionkeys.AuthContexts: heldJSON(t, &AuthContext{ClientID: "test-client"}),
+			sessionkeys.AuthContexts: heldJSON(t, NewAuthContext(Request{ClientID: "test-client"})),
 		})
 		stepReq := browserRequest(cookies)
 		loaded, err := ceremonyStore.LatestAuthContext(stepReq)
@@ -452,7 +454,7 @@ func TestSaveAuthContext(t *testing.T) {
 		backend.failLoad = true
 		rr := httptest.NewRecorder()
 
-		err := ceremonyStore.SaveAuthContext(rr, browserRequest(cookies), &AuthContext{CeremonyID: ceremonyA})
+		err := ceremonyStore.SaveAuthContext(rr, browserRequest(cookies), NewAuthContext(Request{CeremonyID: ceremonyA}))
 
 		require.ErrorIs(t, err, errLoadRefused)
 		assert.Empty(t, rr.Result().Cookies(), "a session that could not be read is not written")
@@ -503,32 +505,32 @@ func TestAddAuthContext(t *testing.T) {
 		ceremonyStore, _, _ := newRealStore(t)
 		rr := httptest.NewRecorder()
 
-		err := ceremonyStore.AddAuthContext(rr, browserRequest(nil), &AuthContext{CeremonyID: "c", ClientID: "test-client"})
+		err := ceremonyStore.AddAuthContext(rr, browserRequest(nil), NewAuthContext(Request{CeremonyID: "c", ClientID: "test-client"}))
 		require.NoError(t, err)
 
 		result, err := ceremonyStore.LatestAuthContext(replayThroughJar(t, rr.Result(), nil))
 		require.NoError(t, err)
-		assert.Equal(t, "test-client", result.ClientID)
+		assert.Equal(t, "test-client", result.Request().ClientID)
 	})
 
 	t.Run("KeepsTheCeremoniesTheSessionHolds", func(t *testing.T) {
 		ceremonyStore, store, _ := newRealStore(t)
 		cookies := seedBrowserSession(t, store, map[string]any{
-			sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: "older", ClientID: "client-a"}),
+			sessionkeys.AuthContexts: heldJSON(t, NewAuthContext(Request{CeremonyID: "older", ClientID: "client-a"})),
 			"unrelated":              "value",
 		})
 
 		err := ceremonyStore.AddAuthContext(httptest.NewRecorder(), browserRequest(cookies),
-			&AuthContext{CeremonyID: "newer", ClientID: "client-b"})
+			NewAuthContext(Request{CeremonyID: "newer", ClientID: "client-b"}))
 		require.NoError(t, err)
 
 		result, err := ceremonyStore.LatestAuthContext(browserRequest(cookies))
 		require.NoError(t, err)
-		assert.Equal(t, "newer", result.CeremonyID)
-		assert.Equal(t, "client-b", result.ClientID)
+		assert.Equal(t, "newer", result.Request().CeremonyID)
+		assert.Equal(t, "client-b", result.Request().ClientID)
 		older, err := ceremonyStore.GetAuthContext(namingRequest(http.MethodGet, cookies, "older", ""))
 		require.NoError(t, err, "the ceremony the session held is still held")
-		assert.Equal(t, "client-a", older.ClientID)
+		assert.Equal(t, "client-a", older.Request().ClientID)
 		sess, err := store.Get(browserRequest(cookies), realStoreSessionName)
 		require.NoError(t, err)
 		assert.Equal(t, "value", sess.Values["unrelated"], "the session's other values are kept")
@@ -564,14 +566,14 @@ func TestAddAuthContext(t *testing.T) {
 		require.NoError(t, ceremonyStore.SaveAuthContext(httptest.NewRecorder(), stepReq, loaded))
 		latest, err := ceremonyStore.LatestAuthContext(browserRequest(cookies))
 		require.NoError(t, err)
-		assert.Equal(t, ceremonyA, latest.CeremonyID, "the save made ceremony A the most recently written")
+		assert.Equal(t, ceremonyA, latest.Request().CeremonyID, "the save made ceremony A the most recently written")
 
 		addCeremony(t, ceremonyStore, cookies, "c6")
 
 		assert.Equal(t, []string{ceremonyA, "c3", "c4", "c5", "c6"}, heldIDs(t, ceremonyStore, cookies, all...))
 		latest, err = ceremonyStore.LatestAuthContext(browserRequest(cookies))
 		require.NoError(t, err)
-		assert.Equal(t, "c6", latest.CeremonyID)
+		assert.Equal(t, "c6", latest.Request().CeremonyID)
 	})
 
 	t.Run("ASessionGoneInBetweenStartsAFreshOne", func(t *testing.T) {
@@ -579,7 +581,7 @@ func TestAddAuthContext(t *testing.T) {
 		// ceremony is stored as in a browser holding none, and nothing of the gone session is put back.
 		ceremonyStore, store, backend := newRealStore(t)
 		cookies := seedBrowserSession(t, store, map[string]any{
-			sessionkeys.AuthContexts:      heldJSON(t, &AuthContext{CeremonyID: "older"}),
+			sessionkeys.AuthContexts:      heldJSON(t, NewAuthContext(Request{CeremonyID: "older"})),
 			sessionkeys.SessionIdentifier: "signed-out-user-session",
 		})
 		req := browserRequest(cookies)
@@ -589,7 +591,7 @@ func TestAddAuthContext(t *testing.T) {
 		require.NoError(t, backend.Delete(context.Background(), oldID))
 
 		rr := httptest.NewRecorder()
-		require.NoError(t, ceremonyStore.AddAuthContext(rr, req, &AuthContext{CeremonyID: "newer", ClientID: "client-b"}))
+		require.NoError(t, ceremonyStore.AddAuthContext(rr, req, NewAuthContext(Request{CeremonyID: "newer", ClientID: "client-b"})))
 
 		fresh := rr.Result().Cookies()
 		require.Len(t, fresh, 1)
@@ -617,15 +619,16 @@ func TestAddAuthContext(t *testing.T) {
 			loaded.AuthState = AuthStateLevel1Password
 			require.NoError(t, ceremonyStore.SaveAuthContext(httptest.NewRecorder(), stepReq, loaded))
 		}
-		require.NoError(t, ceremonyStore.AddAuthContext(httptest.NewRecorder(), addReq,
-			&AuthContext{CeremonyID: ceremonyB, AuthState: AuthStateRequiresLevel1}))
+		added := NewAuthContext(Request{CeremonyID: ceremonyB})
+		added.AuthState = AuthStateRequiresLevel1
+		require.NoError(t, ceremonyStore.AddAuthContext(httptest.NewRecorder(), addReq, added))
 
 		savedA, err := ceremonyStore.GetAuthContext(namingRequest(http.MethodGet, cookies, ceremonyA, ""))
 		require.NoError(t, err)
 		assert.Equal(t, AuthStateLevel1Password, savedA.AuthState, "the step's save is not written over")
 		latest, err := ceremonyStore.LatestAuthContext(browserRequest(cookies))
 		require.NoError(t, err)
-		assert.Equal(t, ceremonyB, latest.CeremonyID, "and the add landed after it")
+		assert.Equal(t, ceremonyB, latest.Request().CeremonyID, "and the add landed after it")
 	})
 
 	t.Run("SaveError", func(t *testing.T) {
@@ -633,7 +636,7 @@ func TestAddAuthContext(t *testing.T) {
 		backend.failCreate = true
 		rr := httptest.NewRecorder()
 
-		err := ceremonyStore.AddAuthContext(rr, browserRequest(nil), &AuthContext{ClientID: "test-client"})
+		err := ceremonyStore.AddAuthContext(rr, browserRequest(nil), NewAuthContext(Request{ClientID: "test-client"}))
 
 		require.ErrorIs(t, err, errCreateRefused)
 		assert.Empty(t, rr.Result().Cookies(), "no cookie names a row that was never written")
@@ -644,7 +647,7 @@ func TestAddAuthContext(t *testing.T) {
 		cookies := seedBrowserSession(t, store, map[string]any{sessionkeys.AuthContexts: "invalid json"})
 		rr := httptest.NewRecorder()
 
-		err := ceremonyStore.AddAuthContext(rr, browserRequest(cookies), &AuthContext{CeremonyID: "newer"})
+		err := ceremonyStore.AddAuthContext(rr, browserRequest(cookies), NewAuthContext(Request{CeremonyID: "newer"}))
 
 		require.Error(t, err)
 		assert.Empty(t, rr.Result().Cookies())
@@ -653,13 +656,13 @@ func TestAddAuthContext(t *testing.T) {
 	t.Run("SessionError", func(t *testing.T) {
 		ceremonyStore, store, backend := newRealStore(t)
 		cookies := seedBrowserSession(t, store, map[string]any{
-			sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: "older"}),
+			sessionkeys.AuthContexts: heldJSON(t, NewAuthContext(Request{CeremonyID: "older"})),
 		})
 		backend.failLoad = true
 		created := backend.created
 		rr := httptest.NewRecorder()
 
-		err := ceremonyStore.AddAuthContext(rr, browserRequest(cookies), &AuthContext{CeremonyID: "newer"})
+		err := ceremonyStore.AddAuthContext(rr, browserRequest(cookies), NewAuthContext(Request{CeremonyID: "newer"}))
 
 		require.ErrorIs(t, err, errLoadRefused)
 		assert.Empty(t, rr.Result().Cookies())
@@ -670,8 +673,9 @@ func TestAddAuthContext(t *testing.T) {
 		ceremonyStore, _, backend := newRealStore(t)
 		rr := httptest.NewRecorder()
 
-		err := ceremonyStore.AddAuthContext(rr, browserRequest(nil),
-			&AuthContext{CeremonyID: "c", AuthenticatedAt: unencodableInstant()})
+		unencodable := NewAuthContext(Request{CeremonyID: "c"})
+		unencodable.AuthenticatedAt = unencodableInstant()
+		err := ceremonyStore.AddAuthContext(rr, browserRequest(nil), unencodable)
 
 		require.Error(t, err)
 		assert.Empty(t, rr.Result().Cookies())
@@ -876,15 +880,16 @@ func largeAuthContext() *AuthContext {
 	for i := 0; i < 400; i++ {
 		long += "scope" + string(rune('a'+i%26)) + ":permission "
 	}
-	return &AuthContext{
+	ac := NewAuthContext(Request{
 		CeremonyID:  "large-ceremony",
-		AuthState:   AuthStateReadyToIssueCode,
 		ClientID:    "test-client",
-		UserID:      123,
 		RedirectURI: "https://example.com/callback",
 		State:       "test-state",
-		Scope:       long,
-	}
+	})
+	ac.AuthState = AuthStateReadyToIssueCode
+	ac.UserID = 123
+	ac.Scope = long
+	return ac
 }
 
 // ClearAuthContext is a step's clear, which ends the ceremony only while the browser session still
@@ -916,7 +921,7 @@ func TestClearAuthContext(t *testing.T) {
 		assert.Equal(t, []string{ceremonyB}, heldIDs(t, ceremonyStore, cookies, ceremonyA, ceremonyB))
 		stored, err := ceremonyStore.LatestAuthContext(browserRequest(cookies))
 		require.NoError(t, err)
-		assert.Equal(t, "client-ceremony-b", stored.ClientID)
+		assert.Equal(t, "client-ceremony-b", stored.Request().ClientID)
 	})
 
 	t.Run("ACeremonyPushedOutInBetweenWritesNothing", func(t *testing.T) {
@@ -1005,7 +1010,7 @@ func TestClearAuthContext(t *testing.T) {
 	t.Run("SessionError", func(t *testing.T) {
 		ceremonyStore, store, backend := newRealStore(t)
 		cookies := seedBrowserSession(t, store, map[string]any{
-			sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: ceremonyA, ClientID: "test-client"}),
+			sessionkeys.AuthContexts: heldJSON(t, NewAuthContext(Request{CeremonyID: ceremonyA, ClientID: "test-client"})),
 		})
 		backend.failLoad = true
 		rr := httptest.NewRecorder()
@@ -1049,7 +1054,7 @@ func TestClearAuthContext(t *testing.T) {
 		browserReq := replayThroughJar(t, seedRes, nil)
 
 		rr := httptest.NewRecorder()
-		err = ceremonyStore.ClearAuthContext(rr, browserReq, largeAuthContext().CeremonyID)
+		err = ceremonyStore.ClearAuthContext(rr, browserReq, largeAuthContext().Request().CeremonyID)
 		require.NoError(t, err)
 		http.Redirect(rr, browserReq, clientRefusalURL, http.StatusFound)
 
@@ -1089,7 +1094,7 @@ func TestClearAuthContext(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 		http.Redirect(rr, browserReq, clientRefusalURL, http.StatusFound)
-		err = ceremonyStore.ClearAuthContext(rr, browserReq, largeAuthContext().CeremonyID)
+		err = ceremonyStore.ClearAuthContext(rr, browserReq, largeAuthContext().Request().CeremonyID)
 		require.NoError(t, err)
 
 		res := rr.Result()
@@ -1129,8 +1134,8 @@ func TestRegenerateSession(t *testing.T) {
 
 		authContext, err := ceremonyStore.LatestAuthContext(browserRequest(rotated))
 		require.NoError(t, err, "the session's contents survive the rotation")
-		assert.Equal(t, ceremonyA, authContext.CeremonyID)
-		assert.Equal(t, "client-a", authContext.ClientID)
+		assert.Equal(t, ceremonyA, authContext.Request().CeremonyID)
+		assert.Equal(t, "client-a", authContext.Request().ClientID)
 
 		old, err := store.Get(browserRequest(cookies), realStoreSessionName)
 		require.NoError(t, err)
@@ -1164,7 +1169,7 @@ func TestRegenerateSession(t *testing.T) {
 		backend.failCreate = false
 		authContext, err := ceremonyStore.LatestAuthContext(browserRequest(cookies))
 		require.NoError(t, err, "the old session is intact: nothing was deleted before the new row existed")
-		assert.Equal(t, ceremonyA, authContext.CeremonyID)
+		assert.Equal(t, ceremonyA, authContext.Request().CeremonyID)
 	})
 
 	t.Run("AnotherCeremonyAddedInBetweenGoesWithIt", func(t *testing.T) {
@@ -1183,7 +1188,7 @@ func TestRegenerateSession(t *testing.T) {
 		assert.Equal(t, []string{ceremonyA, ceremonyB}, heldIDs(t, ceremonyStore, rotated, ceremonyA, ceremonyB))
 		latest, err := ceremonyStore.LatestAuthContext(browserRequest(rotated))
 		require.NoError(t, err)
-		assert.Equal(t, ceremonyB, latest.CeremonyID, "a rotation writes no ceremony, so it moves none")
+		assert.Equal(t, ceremonyB, latest.Request().CeremonyID, "a rotation writes no ceremony, so it moves none")
 	})
 
 	t.Run("ACeremonyPushedOutInBetweenIsNotPutBack", func(t *testing.T) {
@@ -1287,7 +1292,7 @@ func TestRegenerateSession(t *testing.T) {
 	t.Run("SessionError", func(t *testing.T) {
 		ceremonyStore, store, backend := newRealStore(t)
 		cookies := seedBrowserSession(t, store, map[string]any{
-			sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: ceremonyA}),
+			sessionkeys.AuthContexts: heldJSON(t, NewAuthContext(Request{CeremonyID: ceremonyA})),
 		})
 		backend.failLoad = true
 		created := backend.created
@@ -1385,7 +1390,7 @@ func TestConfirmCeremony(t *testing.T) {
 	t.Run("SessionError", func(t *testing.T) {
 		ceremonyStore, store, backend := newRealStore(t)
 		cookies := seedBrowserSession(t, store, map[string]any{
-			sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: ceremonyA}),
+			sessionkeys.AuthContexts: heldJSON(t, NewAuthContext(Request{CeremonyID: ceremonyA})),
 		})
 		backend.failLoad = true
 		rr := httptest.NewRecorder()
@@ -1467,8 +1472,9 @@ func TestStepWrites_ReplacedAtTheLastAttemptAnswerReplaced(t *testing.T) {
 					case backend.comparisons < lastAttempt:
 						sess.Values["unrelated"] = backend.comparisons
 					case replacement == "another ceremony":
-						sess.Values[sessionkeys.AuthContexts] = heldJSON(t,
-							&AuthContext{CeremonyID: ceremonyB, AuthState: AuthStateRequiresLevel1})
+						otherCeremony := NewAuthContext(Request{CeremonyID: ceremonyB})
+						otherCeremony.AuthState = AuthStateRequiresLevel1
+						sess.Values[sessionkeys.AuthContexts] = heldJSON(t, otherCeremony)
 					default:
 						delete(sess.Values, sessionkeys.AuthContexts)
 					}
@@ -1501,7 +1507,7 @@ func TestStepWrites_ReplacedAtTheLastAttemptAnswerReplaced(t *testing.T) {
 				case "another ceremony":
 					stored, loadErr := ceremonyStore.LatestAuthContext(browserRequest(cookies))
 					require.NoError(t, loadErr)
-					assert.Equal(t, ceremonyB, stored.CeremonyID, "the newer ceremony is what the browser session keeps")
+					assert.Equal(t, ceremonyB, stored.Request().CeremonyID, "the newer ceremony is what the browser session keeps")
 				default:
 					_, loadErr := ceremonyStore.LatestAuthContext(browserRequest(cookies))
 					require.ErrorIs(t, loadErr, ErrNoAuthContext)
@@ -1524,9 +1530,12 @@ func TestTakeRecoveryCodes(t *testing.T) {
 	holdingSet := func(t *testing.T, ceremonyStore *Store) ([]*http.Cookie, *http.Request) {
 		t.Helper()
 		seedRR := httptest.NewRecorder()
-		require.NoError(t, ceremonyStore.AddAuthContext(seedRR, browserRequest(nil),
-			&AuthContext{CeremonyID: ceremonyA, ClientID: "client-a", UserID: userA,
-				AuthState: AuthStateLevel2RecoveryCodes, AuthMethods: "pwd otp", RecoveryCodes: set}))
+		ac := NewAuthContext(Request{CeremonyID: ceremonyA, ClientID: "client-a"})
+		ac.UserID = userA
+		ac.AuthState = AuthStateLevel2RecoveryCodes
+		ac.AuthMethods = "pwd otp"
+		ac.RecoveryCodes = set
+		require.NoError(t, ceremonyStore.AddAuthContext(seedRR, browserRequest(nil), ac))
 		cookies := seedRR.Result().Cookies()
 		require.Len(t, cookies, 1)
 		addCeremony(t, ceremonyStore, cookies, ceremonyB)
@@ -1550,14 +1559,14 @@ func TestTakeRecoveryCodes(t *testing.T) {
 		assert.NotEmpty(t, rr.Result().Cookies(), "the write names the session, as a step's save does")
 		stored, err := ceremonyStore.LatestAuthContext(browserRequest(cookies))
 		require.NoError(t, err)
-		assert.Equal(t, ceremonyA, stored.CeremonyID, "the ceremony becomes the most recently written")
+		assert.Equal(t, ceremonyA, stored.Request().CeremonyID, "the ceremony becomes the most recently written")
 		assert.Empty(t, stored.RecoveryCodes)
 		assert.Equal(t, AuthStateLevel2RecoveryCodes, stored.AuthState)
 		assert.Equal(t, "pwd otp", stored.AuthMethods)
 		assert.Equal(t, userA, stored.UserID)
 		storedB, err := ceremonyStore.GetAuthContext(namingRequest(http.MethodGet, cookies, ceremonyB, ""))
 		require.NoError(t, err, "the other ceremony is kept")
-		assert.Equal(t, "client-ceremony-b", storedB.ClientID)
+		assert.Equal(t, "client-ceremony-b", storedB.Request().ClientID)
 	})
 
 	t.Run("ASecondRequestThatLoadedTheSetTakesNone", func(t *testing.T) {
@@ -1638,7 +1647,7 @@ func TestRegenerateSessionAndBind(t *testing.T) {
 		assert.Equal(t, userSessionIdentifier, sess.Values[sessionkeys.SessionIdentifier])
 		authContext, err := ceremonyStore.LatestAuthContext(browserRequest(rotated))
 		require.NoError(t, err, "the rotation keeps what the session held")
-		assert.Equal(t, ceremonyA, authContext.CeremonyID)
+		assert.Equal(t, ceremonyA, authContext.Request().CeremonyID)
 
 		old, err := store.Get(browserRequest(cookies), realStoreSessionName)
 		require.NoError(t, err)
@@ -1688,7 +1697,7 @@ func TestRegenerateSessionAndBind(t *testing.T) {
 		backend.failCreate = false
 		authContext, err := ceremonyStore.LatestAuthContext(browserRequest(cookies))
 		require.NoError(t, err, "the old session is intact: nothing was deleted before the new row existed")
-		assert.Equal(t, ceremonyA, authContext.CeremonyID)
+		assert.Equal(t, ceremonyA, authContext.Request().CeremonyID)
 	})
 
 	t.Run("AnotherCeremonyAddedInBetweenGoesWithIt", func(t *testing.T) {
@@ -1746,7 +1755,7 @@ func TestRegenerateSessionAndBind(t *testing.T) {
 		// #579 removes, one caller passing no ceremony away.
 		ceremonyStore, store, backend := newRealStore(t)
 		cookies := seedBrowserSession(t, store, map[string]any{
-			sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: ""}),
+			sessionkeys.AuthContexts: heldJSON(t, NewAuthContext(Request{CeremonyID: ""})),
 		})
 		created := backend.created
 
@@ -1766,12 +1775,21 @@ func TestRegenerateSessionAndBind(t *testing.T) {
 // enrol a key they had scanned and be signed in as the other user (#246). The rest stays as it was
 // written.
 func TestRotations_KeepNoOtherUsersCeremony(t *testing.T) {
-	abandoned := &AuthContext{CeremonyID: "abandoned", ClientID: "client-x", UserID: 2, Level1AuthCompleted: true,
-		AuthState: AuthStateLevel2OTP, OTPKeyURL: "otpauth://totp/Goiabada:other@example.com?secret=JBSWY3DPEHPK3PXP"}
-	anonymous := &AuthContext{CeremonyID: "anonymous", ClientID: "client-y", AuthState: AuthStateLevel1Password}
-	ownOtherTab := &AuthContext{CeremonyID: "own-other-tab", ClientID: "client-z", UserID: userA,
-		AuthState: AuthStateRequiresConsent}
-	rotating := &AuthContext{CeremonyID: ceremonyA, ClientID: "client-a", AuthState: AuthStateLevel1Password}
+	abandoned := NewAuthContext(Request{CeremonyID: "abandoned", ClientID: "client-x"})
+	abandoned.UserID = 2
+	abandoned.Level1AuthCompleted = true
+	abandoned.AuthState = AuthStateLevel2OTP
+	abandoned.OTPKeyURL = "otpauth://totp/Goiabada:other@example.com?secret=JBSWY3DPEHPK3PXP"
+
+	anonymous := NewAuthContext(Request{CeremonyID: "anonymous", ClientID: "client-y"})
+	anonymous.AuthState = AuthStateLevel1Password
+
+	ownOtherTab := NewAuthContext(Request{CeremonyID: "own-other-tab", ClientID: "client-z"})
+	ownOtherTab.UserID = userA
+	ownOtherTab.AuthState = AuthStateRequiresConsent
+
+	rotating := NewAuthContext(Request{CeremonyID: ceremonyA, ClientID: "client-a"})
+	rotating.AuthState = AuthStateLevel1Password
 
 	rotations := map[string]func(*Store, http.ResponseWriter, *http.Request) error{
 		"RegenerateSession": func(s *Store, w http.ResponseWriter, r *http.Request) error {
@@ -1793,7 +1811,7 @@ func TestRotations_KeepNoOtherUsersCeremony(t *testing.T) {
 
 			rotated := rr.Result().Cookies()
 			require.Len(t, rotated, 1)
-			_, err := ceremonyStore.GetAuthContext(namingRequest(http.MethodGet, rotated, abandoned.CeremonyID, ""))
+			_, err := ceremonyStore.GetAuthContext(namingRequest(http.MethodGet, rotated, abandoned.Request().CeremonyID, ""))
 			require.ErrorIs(t, err, ErrCeremonyNotHeld, "the other user's sign-in is no longer active")
 			sess, err := store.Get(browserRequest(rotated), realStoreSessionName)
 			require.NoError(t, err)
@@ -1808,13 +1826,14 @@ func TestRotations_KeepNoOtherUsersCeremony(t *testing.T) {
 // holds is the condition every write of this ceremony to the browser session is made on (#579).
 func TestHolds(t *testing.T) {
 	stored := func(t *testing.T, ceremonyID string) map[string]any {
-		return map[string]any{sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: ceremonyID})}
+		return map[string]any{sessionkeys.AuthContexts: heldJSON(t, NewAuthContext(Request{CeremonyID: ceremonyID}))}
 	}
 
 	require.NoError(t, holds(ceremonyA)(stored(t, ceremonyA)))
 	require.ErrorIs(t, holds(ceremonyA)(stored(t, ceremonyB)), ErrCeremonyReplaced)
 	require.NoError(t, holds(ceremonyA)(map[string]any{sessionkeys.AuthContexts: heldJSON(t,
-		&AuthContext{CeremonyID: ceremonyB}, &AuthContext{CeremonyID: ceremonyA}, &AuthContext{CeremonyID: "c"})}),
+		NewAuthContext(Request{CeremonyID: ceremonyB}), NewAuthContext(Request{CeremonyID: ceremonyA}),
+		NewAuthContext(Request{CeremonyID: "c"}))}),
 		"held among others")
 	require.ErrorIs(t, holds(ceremonyA)(map[string]any{"unrelated": "value"}), ErrCeremonyReplaced)
 	require.ErrorIs(t, holds(ceremonyA)(map[string]any{}), ErrCeremonyReplaced)
@@ -1830,6 +1849,12 @@ func TestHolds(t *testing.T) {
 // one the rotation is for (#246).
 func TestHeldRotation(t *testing.T) {
 	const anotherUser int64 = 2
+	ceremonyFor := func(id string, userID int64, level1Completed bool) *AuthContext {
+		ac := NewAuthContext(Request{CeremonyID: id})
+		ac.UserID = userID
+		ac.Level1AuthCompleted = level1Completed
+		return ac
+	}
 	rotated := func(t *testing.T, held ...*AuthContext) ([]string, error) {
 		t.Helper()
 		values := map[string]any{sessionkeys.AuthContexts: heldJSON(t, held...)}
@@ -1840,7 +1865,7 @@ func TestHeldRotation(t *testing.T) {
 		require.NoError(t, err)
 		ids := []string{}
 		for _, c := range ceremonies {
-			ids = append(ids, c.CeremonyID)
+			ids = append(ids, c.Request().CeremonyID)
 		}
 		return ids, nil
 	}
@@ -1852,29 +1877,31 @@ func TestHeldRotation(t *testing.T) {
 	}{
 		{
 			name: "another user's ceremony is removed",
-			held: []*AuthContext{{CeremonyID: "other", UserID: anotherUser, Level1AuthCompleted: true},
-				{CeremonyID: ceremonyA}},
+			held: []*AuthContext{ceremonyFor("other", anotherUser, true),
+				NewAuthContext(Request{CeremonyID: ceremonyA})},
 			want: []string{ceremonyA},
 		},
 		{
 			name: "a ceremony naming no user is kept",
-			held: []*AuthContext{{CeremonyID: "anonymous"}, {CeremonyID: ceremonyA}},
+			held: []*AuthContext{NewAuthContext(Request{CeremonyID: "anonymous"}),
+				NewAuthContext(Request{CeremonyID: ceremonyA})},
 			want: []string{"anonymous", ceremonyA},
 		},
 		{
 			name: "the user's own are kept",
-			held: []*AuthContext{{CeremonyID: ceremonyA}, {CeremonyID: "own", UserID: userA}},
+			held: []*AuthContext{NewAuthContext(Request{CeremonyID: ceremonyA}),
+				ceremonyFor("own", userA, false)},
 			want: []string{ceremonyA, "own"},
 		},
 		{
 			name: "the ceremony rotating is kept whoever it names",
-			held: []*AuthContext{{CeremonyID: ceremonyA, UserID: anotherUser}},
+			held: []*AuthContext{ceremonyFor(ceremonyA, anotherUser, false)},
 			want: []string{ceremonyA},
 		},
 		{
 			name: "what is kept keeps the order it was written in",
-			held: []*AuthContext{{CeremonyID: "own", UserID: userA}, {CeremonyID: "other", UserID: anotherUser},
-				{CeremonyID: ceremonyA}, {CeremonyID: "anonymous"}},
+			held: []*AuthContext{ceremonyFor("own", userA, false), ceremonyFor("other", anotherUser, false),
+				NewAuthContext(Request{CeremonyID: ceremonyA}), NewAuthContext(Request{CeremonyID: "anonymous"})},
 			want: []string{"own", ceremonyA, "anonymous"},
 		},
 	}
@@ -1887,7 +1914,7 @@ func TestHeldRotation(t *testing.T) {
 	}
 
 	t.Run("a ceremony not held removes nothing", func(t *testing.T) {
-		values := map[string]any{sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: "other", UserID: anotherUser})}
+		values := map[string]any{sessionkeys.AuthContexts: heldJSON(t, ceremonyFor("other", anotherUser, false))}
 		before := values[sessionkeys.AuthContexts]
 
 		require.ErrorIs(t, heldRotation(ceremonyA, userA)(values), ErrCeremonyReplaced)
@@ -1896,7 +1923,7 @@ func TestHeldRotation(t *testing.T) {
 
 	t.Run("the retired key is removed", func(t *testing.T) {
 		values := map[string]any{
-			sessionkeys.AuthContexts:       heldJSON(t, &AuthContext{CeremonyID: ceremonyA}),
+			sessionkeys.AuthContexts:       heldJSON(t, NewAuthContext(Request{CeremonyID: ceremonyA})),
 			sessionkeys.RetiredAuthContext: "a sign-in as the binary before #246 stored it",
 		}
 
@@ -1919,7 +1946,7 @@ func TestUILocales(t *testing.T) {
 	}{
 		{
 			name:        "StoredTags",
-			authContext: &AuthContext{UILocales: []string{"pt-BR", "es"}},
+			authContext: NewAuthContext(Request{UILocales: []string{"pt-BR", "es"}}),
 			want:        []string{"pt-BR", "es"},
 		},
 		{
@@ -1927,7 +1954,7 @@ func TestUILocales(t *testing.T) {
 		},
 		{
 			name:        "EmptyTags",
-			authContext: &AuthContext{UILocales: []string{}},
+			authContext: NewAuthContext(Request{UILocales: []string{}}),
 		},
 	}
 
@@ -1949,7 +1976,7 @@ func TestUILocales(t *testing.T) {
 			t.Run(method, func(t *testing.T) {
 				ceremonyStore, store, _ := newRealStore(t)
 				cookies := seedBrowserSession(t, store, map[string]any{
-					sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: ceremonyA, UILocales: []string{"pt-BR"}}),
+					sessionkeys.AuthContexts: heldJSON(t, NewAuthContext(Request{CeremonyID: ceremonyA, UILocales: []string{"pt-BR"}})),
 				})
 				// A step's form posts to the URL its page was loaded with, and its body is the step's
 				// own: the locale middleware runs ahead of the handler and never reads it.
@@ -1967,12 +1994,17 @@ func TestUILocales(t *testing.T) {
 // back to the latest ceremony when the URL names none it holds, leaving any POST body unread, and
 // answering 0 when the ceremony has no user yet, no ceremony is held, or the session cannot be read.
 func TestSignInUserID(t *testing.T) {
+	ceremonyWithUser := func(id string, userID int64) *AuthContext {
+		ac := NewAuthContext(Request{CeremonyID: id})
+		ac.UserID = userID
+		return ac
+	}
 	t.Run("named ceremony, fallback to latest, and zero when unidentified or absent", func(t *testing.T) {
 		ceremonyStore, store, _ := newRealStore(t)
 		cookies := seedBrowserSession(t, store, map[string]any{
 			sessionkeys.AuthContexts: heldJSON(t,
-				&AuthContext{CeremonyID: ceremonyA, UserID: 42},
-				&AuthContext{CeremonyID: ceremonyB, UserID: 99},
+				ceremonyWithUser(ceremonyA, 42),
+				ceremonyWithUser(ceremonyB, 99),
 			),
 		})
 
@@ -1991,7 +2023,7 @@ func TestSignInUserID(t *testing.T) {
 	t.Run("zero before a user is identified", func(t *testing.T) {
 		ceremonyStore, store, _ := newRealStore(t)
 		cookies := seedBrowserSession(t, store, map[string]any{
-			sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: ceremonyA, UserID: 0}),
+			sessionkeys.AuthContexts: heldJSON(t, ceremonyWithUser(ceremonyA, 0)),
 		})
 
 		assert.Zero(t, ceremonyStore.SignInUserID(namingRequest(http.MethodGet, cookies, ceremonyA, "")))
@@ -2004,7 +2036,7 @@ func TestSignInUserID(t *testing.T) {
 		assert.Zero(t, ceremonyStore.SignInUserID(browserRequest(cookies)))
 
 		withUser := seedBrowserSession(t, store, map[string]any{
-			sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: ceremonyA, UserID: 42}),
+			sessionkeys.AuthContexts: heldJSON(t, ceremonyWithUser(ceremonyA, 42)),
 		})
 		backend.failLoad = true
 		assert.Zero(t, ceremonyStore.SignInUserID(namingRequest(http.MethodGet, withUser, ceremonyA, "")))
@@ -2021,11 +2053,11 @@ func TestSeveralCeremoniesHeld(t *testing.T) {
 		ceremonyStore, _, _ := newRealStore(t)
 		rr := httptest.NewRecorder()
 		require.NoError(t, ceremonyStore.AddAuthContext(rr, browserRequest(nil),
-			&AuthContext{CeremonyID: ceremonyA, ClientID: "client-a", UILocales: []string{"pt-BR"}}))
+			NewAuthContext(Request{CeremonyID: ceremonyA, ClientID: "client-a", UILocales: []string{"pt-BR"}})))
 		cookies := rr.Result().Cookies()
 		require.Len(t, cookies, 1)
 		require.NoError(t, ceremonyStore.AddAuthContext(httptest.NewRecorder(), browserRequest(cookies),
-			&AuthContext{CeremonyID: ceremonyB, ClientID: "client-b", UILocales: []string{"en"}}))
+			NewAuthContext(Request{CeremonyID: ceremonyB, ClientID: "client-b", UILocales: []string{"en"}})))
 		return ceremonyStore, cookies
 	}
 
@@ -2039,7 +2071,7 @@ func TestSeveralCeremoniesHeld(t *testing.T) {
 				}
 				result, err := ceremonyStore.GetAuthContext(req)
 				require.NoError(t, err)
-				assert.Equal(t, client, result.ClientID, "%s naming %s", method, id)
+				assert.Equal(t, client, result.Request().ClientID, "%s naming %s", method, id)
 			}
 		}
 
@@ -2051,7 +2083,7 @@ func TestSeveralCeremoniesHeld(t *testing.T) {
 		ceremonyStore, cookies := twoHeld(t)
 		latest, err := ceremonyStore.LatestAuthContext(browserRequest(cookies))
 		require.NoError(t, err)
-		assert.Equal(t, ceremonyB, latest.CeremonyID, "the later add")
+		assert.Equal(t, ceremonyB, latest.Request().CeremonyID, "the later add")
 
 		stepReq := namingRequest(http.MethodGet, cookies, ceremonyA, "")
 		loaded, err := ceremonyStore.GetAuthContext(stepReq)
@@ -2060,7 +2092,7 @@ func TestSeveralCeremoniesHeld(t *testing.T) {
 
 		latest, err = ceremonyStore.LatestAuthContext(browserRequest(cookies))
 		require.NoError(t, err)
-		assert.Equal(t, ceremonyA, latest.CeremonyID, "a save moves its ceremony to the most recent")
+		assert.Equal(t, ceremonyA, latest.Request().CeremonyID, "a save moves its ceremony to the most recent")
 	})
 
 	t.Run("the language is the named ceremony's, else the latest's", func(t *testing.T) {
@@ -2078,7 +2110,7 @@ func TestSeveralCeremoniesHeld(t *testing.T) {
 // the store makes to a session removes it (#246 decision 3).
 func TestTheRetiredKey(t *testing.T) {
 	retired := func(t *testing.T) *AuthContext {
-		return &AuthContext{CeremonyID: ceremonyA, ClientID: "client-a", UILocales: []string{"pt-BR"}}
+		return NewAuthContext(Request{CeremonyID: ceremonyA, ClientID: "client-a", UILocales: []string{"pt-BR"}})
 	}
 	// retiredJSON is a sign-in as the binary before #246 stored it: one context, not a list.
 	retiredJSON := func(t *testing.T) string {
@@ -2132,7 +2164,7 @@ func TestTheRetiredKey(t *testing.T) {
 			ceremonyStore, store, _ := newRealStore(t)
 			cookies := seedBrowserSession(t, store, map[string]any{
 				sessionkeys.RetiredAuthContext: retiredJSON(t),
-				sessionkeys.AuthContexts:       heldJSON(t, &AuthContext{CeremonyID: ceremonyB}),
+				sessionkeys.AuthContexts:       heldJSON(t, NewAuthContext(Request{CeremonyID: ceremonyB})),
 				"unrelated":                    "value",
 			})
 

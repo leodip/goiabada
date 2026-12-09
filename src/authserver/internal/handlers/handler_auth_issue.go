@@ -57,7 +57,7 @@ func HandleIssueGet(
 			// that no longer exists, and the URI.
 			err = responder.renderRedirectBlocked(w, r, redirectErrorInput{
 				client:      result.Client,
-				redirectURI: authContext.RedirectURI,
+				redirectURI: authContext.Request().RedirectURI,
 			})
 			if err != nil {
 				pageRenderer.InternalServerError(w, r, err)
@@ -87,7 +87,7 @@ func HandleIssueGet(
 				return
 			}
 			// A failure here leaves the code unredeemed rather than delivered; it expires in 60 seconds.
-			err = issueAuthCode(w, r, responder.formPost, result.Code, authContext.ResponseMode)
+			err = issueAuthCode(w, r, responder.formPost, result.Code, authContext.Request().ResponseMode)
 			if err != nil {
 				pageRenderer.InternalServerError(w, r, err)
 			}
@@ -97,8 +97,9 @@ func HandleIssueGet(
 				boundary.answerStepSaveFailure(w, r, result.ClearErr)
 				return
 			}
-			err = issueImplicitTokens(w, r, responder.formPost, authContext.ResponseMode, authContext.RedirectURI,
-				authContext.State, result.Tokens)
+			req := authContext.Request()
+			err = issueImplicitTokens(w, r, responder.formPost, req.ResponseMode, req.RedirectURI,
+				req.State, result.Tokens)
 			if err != nil {
 				pageRenderer.InternalServerError(w, r, err)
 			}

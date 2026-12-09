@@ -66,7 +66,7 @@ var attemptFields = []string{
 func restartedTo(filled *AuthContext) map[string]any {
 	return map[string]any{
 		"AuthState": AuthStateRequiresLevel1,
-		"Scope":     filled.RequestedScope,
+		"Scope":     filled.Request().RequestedScope,
 	}
 }
 
@@ -130,7 +130,7 @@ func TestRestart_KeepsTheRequestAndDiscardsTheAttempt(t *testing.T) {
 	var restarted, filled AuthContext
 	fillEveryField(t, &restarted)
 	fillEveryField(t, &filled)
-	require.NotEqual(t, filled.Scope, filled.RequestedScope,
+	require.NotEqual(t, filled.Scope, filled.Request().RequestedScope,
 		"the working scope must differ from the requested one, or restoring it proves nothing")
 
 	restarted.Restart()
@@ -162,11 +162,11 @@ func TestRestart_ALegacyContextRestartsWithAnEmptyScope(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(populatedAuthContextJSON), &ac))
 	require.Equal(t, "openid profile", ac.Scope)
 	require.Equal(t, "openid", ac.ConsentedScope)
-	require.Empty(t, ac.RequestedScope)
+	require.Empty(t, ac.Request().RequestedScope)
 
 	ac.Restart()
 
-	assert.Equal(t, AuthContext{
+	want := NewAuthContext(Request{
 		ClientID:                      "client-one",
 		RedirectURI:                   "https://rp.example/cb",
 		ResponseType:                  "code",
@@ -179,7 +179,6 @@ func TestRestart_ALegacyContextRestartsWithAnEmptyScope(t *testing.T) {
 		Nonce:                         "nonce-value",
 		UserAgent:                     "probe/1.0",
 		IPAddress:                     "203.0.113.7",
-		AuthState:                     AuthStateRequiresLevel1,
 		Prompt:                        "consent",
 		IDTokenHintSub:                "sub-value",
 		CeremonyID:                    "ceremony-1",
@@ -187,5 +186,7 @@ func TestRestart_ALegacyContextRestartsWithAnEmptyScope(t *testing.T) {
 		DeferredErrorCode:             "invalid_scope",
 		DeferredErrorDescription:      "bad scope",
 		TargetACRLevel:                "urn:goiabada:level2_mandatory",
-	}, ac)
+	})
+	want.AuthState = AuthStateRequiresLevel1
+	assert.Equal(t, *want, ac)
 }

@@ -43,42 +43,48 @@ const zeroAuthContextJSONReencoded = `{"ClientId":"","RedirectURI":"","ResponseT
 // minted after #436 carries.
 const requestedScopeAuthContextJSON = `{"ClientId":"client-one","RedirectURI":"https://rp.example/cb","ResponseType":"code","CodeChallengeMethod":"S256","CodeChallenge":"challenge","ResponseMode":"query","Scope":"openid profile","ConsentedScope":"openid","MaxAge":"300","AcrValuesFromAuthorizeRequest":"urn:goiabada:level2_optional","State":"state-value","Nonce":"nonce-value","UserAgent":"probe/1.0","IpAddress":"203.0.113.7","AcrLevel":"urn:goiabada:level1","AuthMethods":"pwd otp","UserId":42,"AuthState":"ready_to_issue_code","Prompt":"consent","AuthenticatedAt":"2026-09-15T12:34:56Z","IdTokenHintSub":"sub-value","Level1AuthCompleted":true,"AuthStateGeneration":3,"OtpConfigGeneration":7,"OTPKeyURL":"otpauth://totp/x","CeremonyId":"ceremony-1","UILocales":["pt-BR","en"],"DeferredErrorCode":"invalid_scope","DeferredErrorDescription":"bad scope","TargetAcrLevel":"urn:goiabada:level2_mandatory","RequestedScope":"openid profile email","PasswordVerifiedAt":null,"OtpClaimGeneration":null,"AdoptedSessionAuthTime":null,"RecoveryCodes":null,"KeepSignedIn":null,"DPoPJkt":"","SafeMode":false}`
 
-// populatedAuthContext is the value populatedAuthContextJSON decodes to.
-func populatedAuthContext() AuthContext {
+// populatedAuthContext is the value populatedAuthContextJSON decodes to, optionally with request
+// fields adjusted by adjust before the context is constructed.
+func populatedAuthContext(adjust ...func(*Request)) AuthContext {
 	authenticatedAt := time.Date(2026, 9, 15, 12, 34, 56, 0, time.UTC)
 	otpConfigGeneration := int64(7)
-	return AuthContext{
+	req := Request{
 		ClientID:                      "client-one",
 		RedirectURI:                   "https://rp.example/cb",
 		ResponseType:                  "code",
 		CodeChallengeMethod:           "S256",
 		CodeChallenge:                 "challenge",
 		ResponseMode:                  "query",
-		Scope:                         "openid profile",
-		ConsentedScope:                "openid",
 		MaxAge:                        "300",
 		ACRValuesFromAuthorizeRequest: "urn:goiabada:level2_optional",
 		State:                         "state-value",
 		Nonce:                         "nonce-value",
 		UserAgent:                     "probe/1.0",
 		IPAddress:                     "203.0.113.7",
-		ACRLevel:                      "urn:goiabada:level1",
-		AuthMethods:                   "pwd otp",
-		UserID:                        42,
-		AuthState:                     AuthStateReadyToIssueCode,
 		Prompt:                        "consent",
-		AuthenticatedAt:               &authenticatedAt,
 		IDTokenHintSub:                "sub-value",
-		Level1AuthCompleted:           true,
-		AuthStateGeneration:           3,
-		OTPConfigGeneration:           &otpConfigGeneration,
-		OTPKeyURL:                     "otpauth://totp/x",
 		CeremonyID:                    "ceremony-1",
 		UILocales:                     []string{"pt-BR", "en"},
 		DeferredErrorCode:             "invalid_scope",
 		DeferredErrorDescription:      "bad scope",
 		TargetACRLevel:                "urn:goiabada:level2_mandatory",
 	}
+	for _, fn := range adjust {
+		fn(&req)
+	}
+	ac := NewAuthContext(req)
+	ac.Scope = "openid profile"
+	ac.ConsentedScope = "openid"
+	ac.ACRLevel = "urn:goiabada:level1"
+	ac.AuthMethods = "pwd otp"
+	ac.UserID = 42
+	ac.AuthState = AuthStateReadyToIssueCode
+	ac.AuthenticatedAt = &authenticatedAt
+	ac.Level1AuthCompleted = true
+	ac.AuthStateGeneration = 3
+	ac.OTPConfigGeneration = &otpConfigGeneration
+	ac.OTPKeyURL = "otpauth://totp/x"
+	return *ac
 }
 
 // TestAuthContextWire_PopulatedRoundTrip decodes a pre-move ceremony and re-encodes it, and both
@@ -111,9 +117,10 @@ func TestAuthContextWire_ZeroRoundTrip(t *testing.T) {
 // the Reencoded literals above pin that.
 func TestAuthContextWire_DPoPJktRoundTrip(t *testing.T) {
 	const thumbprint = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
-	want := populatedAuthContext()
-	want.RequestedScope = "openid profile email"
-	want.DPoPJkt = thumbprint
+	want := populatedAuthContext(func(r *Request) {
+		r.RequestedScope = "openid profile email"
+		r.DPoPJkt = thumbprint
+	})
 	wire := strings.Replace(requestedScopeAuthContextJSON, `"DPoPJkt":""`, `"DPoPJkt":"`+thumbprint+`"`, 1)
 	require.NotEqual(t, requestedScopeAuthContextJSON, wire)
 
@@ -130,9 +137,10 @@ func TestAuthContextWire_DPoPJktRoundTrip(t *testing.T) {
 // into SafeMode and nothing else, and encodes back byte for byte (#816). A ceremony written before it
 // existed decodes it as false, a sign-in drawn as usual, which the Reencoded literals above pin.
 func TestAuthContextWire_SafeModeRoundTrip(t *testing.T) {
-	want := populatedAuthContext()
-	want.RequestedScope = "openid profile email"
-	want.SafeMode = true
+	want := populatedAuthContext(func(r *Request) {
+		r.RequestedScope = "openid profile email"
+		r.SafeMode = true
+	})
 	wire := strings.Replace(requestedScopeAuthContextJSON, `"SafeMode":false`, `"SafeMode":true`, 1)
 	require.NotEqual(t, requestedScopeAuthContextJSON, wire)
 
@@ -148,8 +156,9 @@ func TestAuthContextWire_SafeModeRoundTrip(t *testing.T) {
 // TestAuthContextWire_RequestedScopeRoundTrip is the new format in both directions: the key
 // decodes into RequestedScope and nothing else, and the value encodes back byte for byte.
 func TestAuthContextWire_RequestedScopeRoundTrip(t *testing.T) {
-	want := populatedAuthContext()
-	want.RequestedScope = "openid profile email"
+	want := populatedAuthContext(func(r *Request) {
+		r.RequestedScope = "openid profile email"
+	})
 
 	var got AuthContext
 	require.NoError(t, json.Unmarshal([]byte(requestedScopeAuthContextJSON), &got))

@@ -24,9 +24,11 @@ func signedInStep(t *testing.T, ceremonyStore *Store, store *sessionstore.Server
 	earlier *bool) ([]*http.Cookie, *http.Request) {
 
 	t.Helper()
+	ac := NewAuthContext(Request{CeremonyID: ceremonyA, ClientID: "client-a"})
+	ac.UserID = userA
+	ac.AuthState = AuthStateAuthenticationCompleted
 	values := map[string]any{
-		sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: ceremonyA, ClientID: "client-a",
-			UserID: userA, AuthState: AuthStateAuthenticationCompleted}),
+		sessionkeys.AuthContexts:      heldJSON(t, ac),
 		sessionkeys.SessionIdentifier: "the-earlier-user-session",
 	}
 	if earlier != nil {
@@ -37,7 +39,7 @@ func signedInStep(t *testing.T, ceremonyStore *Store, store *sessionstore.Server
 	stepReq := namingRequest(http.MethodGet, cookies, ceremonyA, "")
 	loaded, err := ceremonyStore.GetAuthContext(stepReq)
 	require.NoError(t, err)
-	require.Equal(t, ceremonyA, loaded.CeremonyID)
+	require.Equal(t, ceremonyA, loaded.Request().CeremonyID)
 	return cookies, stepReq
 }
 
@@ -184,9 +186,12 @@ func stampedStep(t *testing.T, ceremonyStore *Store, store *sessionstore.ServerS
 	passwordAt *time.Time, earlier *bool, earlierAt string) ([]*http.Cookie, *http.Request) {
 
 	t.Helper()
+	ac := NewAuthContext(Request{CeremonyID: ceremonyA, ClientID: "client-a"})
+	ac.UserID = userA
+	ac.AuthState = AuthStateAuthenticationCompleted
+	ac.PasswordVerifiedAt = passwordAt
 	values := map[string]any{
-		sessionkeys.AuthContexts: heldJSON(t, &AuthContext{CeremonyID: ceremonyA, ClientID: "client-a",
-			UserID: userA, AuthState: AuthStateAuthenticationCompleted, PasswordVerifiedAt: passwordAt}),
+		sessionkeys.AuthContexts:      heldJSON(t, ac),
 		sessionkeys.SessionIdentifier: "the-earlier-user-session",
 	}
 	if earlier != nil {

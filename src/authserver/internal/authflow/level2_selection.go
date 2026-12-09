@@ -97,12 +97,13 @@ func (o *Level2Selection) Run(ctx context.Context, browser stepProofBrowser, set
 		}, nil
 	}
 
-	client, err := o.database.GetClientByClientIdentifier(ctx, nil, authContext.ClientID)
+	clientID := authContext.Request().ClientID
+	client, err := o.database.GetClientByClientIdentifier(ctx, nil, clientID)
 	if err != nil {
 		return Level2SelectionResult{}, err
 	}
 	if client == nil {
-		return Level2SelectionResult{}, errs.Errorf("client %v not found", authContext.ClientID)
+		return Level2SelectionResult{}, errs.Errorf("client %v not found", clientID)
 	}
 
 	user := proof.User

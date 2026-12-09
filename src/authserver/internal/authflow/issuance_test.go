@@ -20,29 +20,29 @@ import (
 func TestNewCreateCodeInput_CopiesEveryFieldTheCodeIsWrittenFrom(t *testing.T) {
 	authenticatedAt := time.Date(2026, 9, 29, 12, 0, 0, 0, time.UTC)
 	otpClaimGeneration := int64(5)
-	authContext := &ceremony.AuthContext{
+	authContext := ceremony.NewAuthContext(ceremony.Request{
 		ClientID:            "client-identifier",
 		RedirectURI:         "https://app.example/callback",
 		ResponseMode:        "form_post",
-		Scope:               "openid profile email",
-		ConsentedScope:      "openid profile",
 		CodeChallenge:       "challenge-value",
 		CodeChallengeMethod: "S256",
 		State:               "state-value",
 		Nonce:               "nonce-value",
 		UserAgent:           "user-agent-value",
 		IPAddress:           "203.0.113.7",
-		UserID:              42,
-		ACRLevel:            record.ACRLevel2Optional,
-		AuthMethods:         "pwd otp",
-		AuthenticatedAt:     &authenticatedAt,
-		AuthStateGeneration: 9,
-		OTPClaimGeneration:  &otpClaimGeneration,
 		DPoPJkt:             "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs",
 		// Ceremony state issuance does not read, set so that copying it anywhere would show.
 		CeremonyID: "ceremony-id",
-		AuthState:  ceremony.AuthStateReadyToIssueCode,
-	}
+	})
+	authContext.Scope = "openid profile email"
+	authContext.ConsentedScope = "openid profile"
+	authContext.UserID = 42
+	authContext.ACRLevel = record.ACRLevel2Optional
+	authContext.AuthMethods = "pwd otp"
+	authContext.AuthenticatedAt = &authenticatedAt
+	authContext.AuthStateGeneration = 9
+	authContext.OTPClaimGeneration = &otpClaimGeneration
+	authContext.AuthState = ceremony.AuthStateReadyToIssueCode
 
 	got := newCreateCodeInput(authContext, "session-identifier")
 

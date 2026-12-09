@@ -81,9 +81,9 @@ func stepRequest(cookies []*http.Cookie, ceremonyID string) *http.Request {
 func startCeremony(t *testing.T, ceremonyStore *ceremony.Store, ceremonyID string) []*http.Cookie {
 	t.Helper()
 	rr := httptest.NewRecorder()
-	require.NoError(t, ceremonyStore.AddAuthContext(rr, ceremonyRequest(nil), &ceremony.AuthContext{
-		CeremonyID: ceremonyID, ClientID: "client-" + ceremonyID, AuthState: ceremony.AuthStateRequiresLevel1,
-	}))
+	ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: ceremonyID, ClientID: "client-" + ceremonyID})
+	ac.AuthState = ceremony.AuthStateRequiresLevel1
+	require.NoError(t, ceremonyStore.AddAuthContext(rr, ceremonyRequest(nil), ac))
 	cookies := rr.Result().Cookies()
 	require.Len(t, cookies, 1)
 	return cookies
@@ -97,11 +97,12 @@ func TestCeremonyStore_AStepThatResumesAfterANewerAuthorizeLeavesBothCeremoniesS
 	tabA := stepRequest(cookies, "ceremony-a")
 	loaded, err := ceremonyStore.GetAuthContext(tabA)
 	require.NoError(t, err)
-	require.Equal(t, "ceremony-a", loaded.CeremonyID)
+	require.Equal(t, "ceremony-a", loaded.Request().CeremonyID)
 
 	// Tab B's /auth/authorize, carrying the same cookie, adds ceremony B.
-	require.NoError(t, ceremonyStore.AddAuthContext(httptest.NewRecorder(), ceremonyRequest(cookies),
-		&ceremony.AuthContext{CeremonyID: "ceremony-b", ClientID: "client-b", AuthState: ceremony.AuthStateRequiresLevel1}))
+	acB := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "ceremony-b", ClientID: "client-b"})
+	acB.AuthState = ceremony.AuthStateRequiresLevel1
+	require.NoError(t, ceremonyStore.AddAuthContext(httptest.NewRecorder(), ceremonyRequest(cookies), acB))
 
 	// Tab A's step resumes and saves the ceremony it loaded.
 	loaded.AuthState = ceremony.AuthStateLevel1Password
@@ -155,8 +156,9 @@ func TestCeremonyStore_WritesOfTwoCeremoniesLandingInsideEachOtherAreBothKept(t 
 			ceremonyStore, _, _ := ceremonyStoreOver(t, backend)
 			cookies := startCeremony(t, ceremonyStore, "ceremony-a")
 			if tc.inside == "save of b" {
-				require.NoError(t, ceremonyStore.AddAuthContext(httptest.NewRecorder(), ceremonyRequest(cookies),
-					&ceremony.AuthContext{CeremonyID: "ceremony-b", AuthState: ceremony.AuthStateRequiresLevel1}))
+				acB := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "ceremony-b"})
+				acB.AuthState = ceremony.AuthStateRequiresLevel1
+				require.NoError(t, ceremonyStore.AddAuthContext(httptest.NewRecorder(), ceremonyRequest(cookies), acB))
 			}
 
 			want := map[string]ceremony.AuthState{
@@ -166,8 +168,9 @@ func TestCeremonyStore_WritesOfTwoCeremoniesLandingInsideEachOtherAreBothKept(t 
 			write := func(which string) {
 				switch which {
 				case "add":
-					require.NoError(t, ceremonyStore.AddAuthContext(httptest.NewRecorder(), ceremonyRequest(cookies),
-						&ceremony.AuthContext{CeremonyID: "ceremony-b", AuthState: ceremony.AuthStateRequiresLevel1}))
+					acB := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "ceremony-b"})
+					acB.AuthState = ceremony.AuthStateRequiresLevel1
+					require.NoError(t, ceremonyStore.AddAuthContext(httptest.NewRecorder(), ceremonyRequest(cookies), acB))
 				case "save", "save of b":
 					id, state := "ceremony-a", ceremony.AuthStateLevel1Password
 					if which == "save of b" {
@@ -206,7 +209,7 @@ func TestCeremonyStore_AStepThatStillHoldsItsCeremonySaves(t *testing.T) {
 
 	stored, err := ceremonyStore.LatestAuthContext(ceremonyRequest(cookies))
 	require.NoError(t, err)
-	assert.Equal(t, "ceremony-a", stored.CeremonyID)
+	assert.Equal(t, "ceremony-a", stored.Request().CeremonyID)
 	assert.Equal(t, ceremony.AuthStateLevel1Password, stored.AuthState)
 }
 
@@ -243,13 +246,14 @@ func TestCeremonyStore_ARotationThatResumesAfterANewerAuthorizeCarriesBothCeremo
 	tabA := stepRequest(cookies, "ceremony-a")
 	loaded, err := ceremonyStore.GetAuthContext(tabA)
 	require.NoError(t, err)
-	require.Equal(t, "ceremony-a", loaded.CeremonyID)
+	require.Equal(t, "ceremony-a", loaded.Request().CeremonyID)
 
-	require.NoError(t, ceremonyStore.AddAuthContext(httptest.NewRecorder(), ceremonyRequest(cookies),
-		&ceremony.AuthContext{CeremonyID: "ceremony-b", ClientID: "client-b", AuthState: ceremony.AuthStateRequiresLevel1}))
+	acB := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "ceremony-b", ClientID: "client-b"})
+	acB.AuthState = ceremony.AuthStateRequiresLevel1
+	require.NoError(t, ceremonyStore.AddAuthContext(httptest.NewRecorder(), ceremonyRequest(cookies), acB))
 
 	rr := httptest.NewRecorder()
-	require.NoError(t, ceremonyStore.RegenerateSession(rr, tabA, loaded.CeremonyID, rotatingUserID))
+	require.NoError(t, ceremonyStore.RegenerateSession(rr, tabA, loaded.Request().CeremonyID, rotatingUserID))
 
 	rotated := rr.Result().Cookies()
 	require.Len(t, rotated, 1)
@@ -269,12 +273,13 @@ func TestCeremonyStore_ARotationOfAPushedOutCeremonyLeavesTheNewerOnesStored(t *
 
 	newer := []string{"newer-1", "newer-2", "newer-3", "newer-4", "newer-5"}
 	for _, id := range newer {
-		require.NoError(t, ceremonyStore.AddAuthContext(httptest.NewRecorder(), ceremonyRequest(cookies),
-			&ceremony.AuthContext{CeremonyID: id, AuthState: ceremony.AuthStateRequiresLevel1}))
+		ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: id})
+		ac.AuthState = ceremony.AuthStateRequiresLevel1
+		require.NoError(t, ceremonyStore.AddAuthContext(httptest.NewRecorder(), ceremonyRequest(cookies), ac))
 	}
 
 	rr := httptest.NewRecorder()
-	err = ceremonyStore.RegenerateSession(rr, tabA, loaded.CeremonyID, rotatingUserID)
+	err = ceremonyStore.RegenerateSession(rr, tabA, loaded.Request().CeremonyID, rotatingUserID)
 
 	require.ErrorIs(t, err, ceremony.ErrCeremonyReplaced)
 	assert.Empty(t, rr.Result().Cookies(), "tab A rotated nothing, so it tells the browser nothing")
@@ -307,7 +312,7 @@ func TestCeremonyStore_ARotationThatStillHoldsItsCeremonyRotates(t *testing.T) {
 	assert.NotEqual(t, oldID, newID)
 	stored, err := ceremonyStore.LatestAuthContext(ceremonyRequest(rotated))
 	require.NoError(t, err)
-	assert.Equal(t, "ceremony-a", stored.CeremonyID)
+	assert.Equal(t, "ceremony-a", stored.Request().CeremonyID)
 	_, err = backend.Load(context.Background(), oldID)
 	require.ErrorIs(t, err, sessionstore.ErrNotFound, "the identifier the browser arrived with names nothing any more")
 }

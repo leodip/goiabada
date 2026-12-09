@@ -401,7 +401,7 @@ func (ac *AuthContext) AdoptSession(userSession *record.UserSession) {
 // placed in one (#436).
 func (ac *AuthContext) Restart() {
 	ac.AuthState = AuthStateRequiresLevel1
-	ac.Scope = ac.RequestedScope
+	ac.Scope = ac.Request().RequestedScope
 	ac.ConsentedScope = ""
 	ac.UserID = 0
 	ac.ACRLevel = ""
@@ -491,7 +491,7 @@ func LevelClaimsUnnamedFactor(acrLevel record.ACRLevel, authMethods string) bool
 // forces re-authentication: the fail-closed direction, where ignoring it would let a value nobody
 // validated relax a constraint the client asked for (#243).
 func (ac *AuthContext) RequestedMaxAge() *int64 {
-	requestedMaxAge, err := oidc.ParseMaxAge(ac.MaxAge)
+	requestedMaxAge, err := oidc.ParseMaxAge(ac.Request().MaxAge)
 	if err != nil {
 		forceReauthentication := int64(0)
 		return &forceReauthentication
@@ -540,13 +540,13 @@ func (ac *AuthContext) OwnsSession(userSession *record.UserSession) bool {
 // compute one another way and be missed. See TargetACRLevel for why the fallback is the safe
 // direction.
 func (ac *AuthContext) GetTargetACRLevel(defaultACRLevelFromClient record.ACRLevel) record.ACRLevel {
-	if ac.TargetACRLevel != "" {
-		acr, err := record.ACRLevelFromString(ac.TargetACRLevel)
+	req := ac.Request()
+	if req.TargetACRLevel != "" {
+		acr, err := record.ACRLevelFromString(req.TargetACRLevel)
 		if err == nil {
 			return acr
 		}
 	}
-	req := Request{ACRValuesFromAuthorizeRequest: ac.ACRValuesFromAuthorizeRequest}
 	return req.computeTargetACRLevel(defaultACRLevelFromClient)
 }
 
@@ -582,6 +582,6 @@ func (ac *AuthContext) PasswordProofExpired(now time.Time) bool {
 // HasPromptValue checks if a specific prompt value was requested.
 // The Prompt field contains normalized, space-delimited prompt values.
 func (ac *AuthContext) HasPromptValue(value string) bool {
-	req := Request{Prompt: ac.Prompt}
+	req := ac.Request()
 	return req.HasPromptValue(value)
 }

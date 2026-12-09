@@ -60,8 +60,8 @@ func renderedRegisterBind(t *testing.T, pageRenderer *handlersmocks.PageRenderer
 }
 
 func TestHandleRegisterGet_LinksTheAllAppsDocumentsAndTheSignInsApps(t *testing.T) {
-	held := heldCeremonies{aCeremonyID: {CeremonyID: aCeremonyID, ClientID: "shop"}}
-	otherHeld := heldCeremonies{"zBcDeFgHiJkLmNoPqRsTuVwXyZ012345": {ClientID: "blog"}}
+	held := heldCeremonies{aCeremonyID: ceremony.NewAuthContext(ceremony.Request{CeremonyID: aCeremonyID, ClientID: "shop"})}
+	otherHeld := heldCeremonies{"zBcDeFgHiJkLmNoPqRsTuVwXyZ012345": ceremony.NewAuthContext(ceremony.Request{ClientID: "blog"})}
 	allApps := []legalDocumentLink{{Title: "Privacy notice", ShortName: "privacy"}}
 	withShop := append(append([]legalDocumentLink{}, allApps...), legalDocumentLink{Title: "Shop terms", ShortName: "shop-terms"})
 
@@ -93,7 +93,7 @@ func TestHandleRegisterGet_LinksTheAllAppsDocumentsAndTheSignInsApps(t *testing.
 // A refused submission draws the form again with the same documents.
 func TestHandleRegisterPost_TheRedrawnFormLinksTheSameDocuments(t *testing.T) {
 	var asked []string
-	held := heldCeremonies{aCeremonyID: {CeremonyID: aCeremonyID, ClientID: "shop"}}
+	held := heldCeremonies{aCeremonyID: ceremony.NewAuthContext(ceremony.Request{CeremonyID: aCeremonyID, ClientID: "shop"})}
 	pageRenderer := handlersmocks.NewPageRenderer(t)
 	handler := HandleRegisterPost(pageRenderer, held, shopDocuments(&asked), datamocks.NewDatabase(t),
 		accounthandlersmocks.NewUserCreator(t), accounthandlersmocks.NewEmailValidator(t),
@@ -112,7 +112,7 @@ func TestHandleRegisterPost_TheRedrawnFormLinksTheSameDocuments(t *testing.T) {
 // the handler's own refusals do (#642).
 func TestRequireRegistrationChallenge_TheRedrawnFormLinksTheSameDocuments(t *testing.T) {
 	var asked []string
-	held := heldCeremonies{aCeremonyID: {CeremonyID: aCeremonyID, ClientID: "shop"}}
+	held := heldCeremonies{aCeremonyID: ceremony.NewAuthContext(ceremony.Request{CeremonyID: aCeremonyID, ClientID: "shop"})}
 	pageRenderer := handlersmocks.NewPageRenderer(t)
 	unreached := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("a refused submission reached the handler")

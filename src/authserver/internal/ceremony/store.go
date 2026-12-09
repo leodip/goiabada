@@ -153,7 +153,7 @@ func putHeld(values map[string]any, held []AuthContext) error {
 // An empty id is never held, as idMatches refuses it.
 func indexOf(held []AuthContext, ceremonyID string) int {
 	for i := range held {
-		if idMatches(held[i].CeremonyID, ceremonyID) {
+		if idMatches(held[i].Request().CeremonyID, ceremonyID) {
 			return i
 		}
 	}
@@ -179,7 +179,7 @@ func without(held []AuthContext, i int) []AuthContext {
 // last-writer-wins between themselves, as a double-submitted consent form needs. An empty id is
 // never held, as idMatches refuses it.
 func (s *Store) SaveAuthContext(w http.ResponseWriter, r *http.Request, authContext *AuthContext) error {
-	return s.changeOwnCeremony(w, r, authContext.CeremonyID, func(held []AuthContext, i int) []AuthContext {
+	return s.changeOwnCeremony(w, r, authContext.Request().CeremonyID, func(held []AuthContext, i int) []AuthContext {
 		return append(without(held, i), *authContext)
 	})
 }
@@ -344,7 +344,7 @@ func (s *Store) AddAuthContext(w http.ResponseWriter, r *http.Request, authConte
 		if readErr != nil {
 			return readErr
 		}
-		if i := indexOf(ceremonies, authContext.CeremonyID); i >= 0 {
+		if i := indexOf(ceremonies, authContext.Request().CeremonyID); i >= 0 {
 			ceremonies = without(ceremonies, i)
 		}
 		ceremonies = append(ceremonies, *authContext)
@@ -574,10 +574,14 @@ func (s *Store) ConfirmCeremony(w http.ResponseWriter, r *http.Request, ceremony
 // middleware renders every page in.
 func (s *Store) UILocales(r *http.Request) []string {
 	authContext := s.pageAuthContext(r)
-	if authContext == nil || len(authContext.UILocales) == 0 {
+	if authContext == nil {
 		return nil
 	}
-	return authContext.UILocales
+	uiLocales := authContext.Request().UILocales
+	if len(uiLocales) == 0 {
+		return nil
+	}
+	return uiLocales
 }
 
 // SignInUserID is the user of the sign-in the page belongs to (pageAuthContext) once it knows one:

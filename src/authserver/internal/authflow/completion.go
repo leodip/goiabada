@@ -215,12 +215,13 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		return CompletionResult{}, err
 	}
 
-	client, err := o.database.GetClientByClientIdentifier(ctx, nil, authContext.ClientID)
+	req := authContext.Request()
+	client, err := o.database.GetClientByClientIdentifier(ctx, nil, req.ClientID)
 	if err != nil {
 		return CompletionResult{}, err
 	}
 	if client == nil {
-		return CompletionResult{}, errs.Errorf("client %v not found", authContext.ClientID)
+		return CompletionResult{}, errs.Errorf("client %v not found", req.ClientID)
 	}
 
 	targetACRLevel := authContext.GetTargetACRLevel(client.DefaultACRLevel)
@@ -246,7 +247,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		}
 
 		switch decideBeforeBinding(user, authContext.AuthStateGeneration, otpClaimOf(authContext),
-			authContext.IDTokenHintSub, authContext.PasswordProofExpired(nowUTC(o.now))) {
+			req.IDTokenHintSub, authContext.PasswordProofExpired(nowUTC(o.now))) {
 		case beforeBindingUserMissing:
 			return CompletionResult{}, errs.New("user not found")
 		case beforeBindingHintMismatch:
@@ -254,7 +255,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 			// arrived with, when it is another user's, is ended as the create arm would end it,
 			// and no session is started for this user (#133, #535).
 			if create, creates := plan.(createSessionPlan); creates && create.terminatesForeignSession() {
-				err = browser.ConfirmCeremony(authContext.CeremonyID)
+				err = browser.ConfirmCeremony(req.CeremonyID)
 				if err == nil {
 					err = o.terminateForeignSession(ctx, settings, authContext, client, userSession)
 				}
@@ -268,7 +269,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 			return CompletionResult{
 				ClientError: &ClientError{Client: client, Code: oidc.ErrorLoginRequired,
 					Description: hintMismatchDescription},
-				ClearErr: browser.ClearAuthContext(authContext.CeremonyID),
+				ClearErr: browser.ClearAuthContext(req.CeremonyID),
 			}, nil
 		case beforeBindingUserDisabled:
 			o.auditLogger.Log(ctx, audit.EventUserDisabled, map[string]interface{}{
@@ -276,7 +277,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 			})
 			return CompletionResult{
 				ClientError: &ClientError{Client: client, Code: "access_denied", Description: userDisabledDescription},
-				ClearErr:    browser.ClearAuthContext(authContext.CeremonyID),
+				ClearErr:    browser.ClearAuthContext(req.CeremonyID),
 			}, nil
 		case beforeBindingGenerationMoved:
 			slog.WarnContext(ctx, "the user's authentication generation has moved on since this ceremony authenticated, restarting level 1 instead of binding a session",
@@ -421,7 +422,7 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 		if stale {
 			return nil, errs.WithStack(usersession.ErrStaleAuthentication)
 		}
-		if err = browser.RegenerateSession(authContext.CeremonyID, authContext.UserID); err != nil {
+		if err = browser.RegenerateSession(authContext.Request().CeremonyID, authContext.UserID); err != nil {
 			return nil, err
 		}
 	}
@@ -449,7 +450,7 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 	})
 
 	if plan.replaceAuthentication {
-		if err = browser.RecordKeepSignedIn(authContext.CeremonyID, authContext.KeepSignedIn); err != nil {
+		if err = browser.RecordKeepSignedIn(authContext.Request().CeremonyID, authContext.KeepSignedIn); err != nil {
 			return nil, err
 		}
 	}
@@ -489,7 +490,8 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 	authContext *ceremony.AuthContext, client *record.Client, userSession *record.UserSession,
 	targetACRLevel record.ACRLevel, ipAddress string, settings *record.Settings) (*record.UserSession, error) {
 
-	if err := browser.ConfirmCeremony(authContext.CeremonyID); err != nil {
+	ceremonyID := authContext.Request().CeremonyID
+	if err := browser.ConfirmCeremony(ceremonyID); err != nil {
 		return nil, err
 	}
 
@@ -531,7 +533,7 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 		OTPClaim:         otpClaimOf(authContext),
 	}, authContext.AuthStateGeneration, authContext.OTPConfigGeneration, device, ipAddress, replacing, limits)
 	if err == nil {
-		if rotateErr := browser.RegenerateSessionAndBind(authContext.CeremonyID, authContext.UserID,
+		if rotateErr := browser.RegenerateSessionAndBind(ceremonyID, authContext.UserID,
 			newSession.SessionIdentifier, authContext.KeepSignedIn); rotateErr != nil {
 			err = o.sessions.AbandonUserSession(ctx, newSession,
 				errs.Wrap(rotateErr, "unable to rotate the browser session identifier"))
