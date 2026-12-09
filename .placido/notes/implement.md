@@ -26,7 +26,6 @@
     Number a new migration one past the highest on `main`. Another run may take the
     same number at the same time: that is found when the pull request takes `main`
     in before its merge, and the one that merges second takes the next number then;
-  - a core symbol added or moved: `ownership`;
   - an interface changed: `mocks` (never mockery by hand);
   - Tailwind classes added: the CSS, which `lint` checks.
 - **Mutations:** give `placido mutate` the narrowest test command that covers the

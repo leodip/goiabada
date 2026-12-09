@@ -223,13 +223,12 @@ var slogSpreadSites = []slogSpreadSite{
 	{scope: "core/httpmw", name: "RequestLogger"},
 }
 
-// slogNoRequestDirs is the scope of rule 5, and of AssertRequestPathContext and
-// AssertAuditLogContext beside it, stated as what it leaves out: the directories, relative to the
-// source root, that no request runs through. Every other production package is a request path,
-// so a record written there is one an operator will filter by request_id after a user reports a
-// refusal, a context constructed there is one a request's should have been, and a package created
-// anywhere else is held to all three rules from its first commit, with nobody having to remember
-// to list it (#442).
+// slogNoRequestDirs is the scope of rule 5, and of AssertRequestPathContext beside it, stated as
+// what it leaves out: the directories, relative to the source root, that no request runs through.
+// Every other production package is a request path, so a record written there is one an operator
+// will filter by request_id after a user reports a refusal, a context constructed there is one a
+// request's should have been, and a package created anywhere else is held to both rules from its
+// first commit, with nobody having to remember to list it (#442).
 //
 // Each entry is one directory and not its subtree: a package created beneath a listed directory
 // is checked until it is listed itself, with its own reason. The entries fall into five groups.
@@ -239,9 +238,9 @@ var slogSpreadSites = []slogSpreadSite{
 //     migrator, the four engine adapters, whose connection records and contexts are the
 //     connection's and not a request's, and bootstrap, the first-run seed.
 //   - Background work: cleanup, whose passes run on a timer with no request above them.
-//   - Developer tools and generators: droptestdb, both schemadumps, ownershipdump, the two
+//   - Developer tools and generators: droptestdb, both schemadumps, the two
 //     reference-data generators and pinnedfetch, the download they share.
-//   - Test support: the guards themselves and the refgraph reader they share with ownershipdump,
+//   - Test support: the guards themselves and the refgraph reader behind them,
 //     logtest, hostporttest, sessiontest, handlertest, oauthclienttest, renderintegration, fake and
 //     mailpit. None is compiled into a server.
 //   - Commands run as processes of their own: the setup wizard, run once before either server
@@ -275,7 +274,6 @@ var slogNoRequestDirs = []string{
 	"authserver/cmd/droptestdb",
 	"authserver/cmd/schemadump",
 	"authserver/internal/data/schemadump",
-	"core/cmd/ownershipdump",
 	"core/countries/generate",
 	"core/timezones/generate",
 	"core/internal/pinnedfetch",

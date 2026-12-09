@@ -1,7 +1,7 @@
 package guard
 
 // Seam: bindImports, the resolver the call-site guards share -- AssertNoLegacyErrors,
-// AssertSlogConvention, AssertAuditLogContext and AssertRequestPathContext, each over a call. Each
+// AssertSlogConvention and AssertRequestPathContext, each over a call. Each
 // of them asks one question of a selector, "is its left side the package at this path", and each answer is only as good as the
 // name the import is read as binding.
 //
@@ -163,7 +163,7 @@ func watchedTables() map[string]watchedImports {
 // This is the half a fixture cannot cover. A fixture proves the resolver binds what the table
 // says; only the tree says whether the table is still true. Rename core/errs to package errors and
 // every errs constructor in a package-level var stops being reported, with nothing else going red
-// -- which is the failure AssertNoDeadInterfaces demonstrated on 8883642d, and the reason this is
+// -- which is the silent-pass failure demonstrated on 8883642d, and the reason this is
 // a test rather than a comment asserting the names are obviously right.
 func TestImportBinding_EveryWatchedPackageIsNamedAsTheTableSays(t *testing.T) {
 	root := SourceRoot(t)

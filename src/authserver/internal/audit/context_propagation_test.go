@@ -13,7 +13,7 @@ import (
 // Seam 4 of #386 for the audit logger, and thin for the reason section 5 gives: what the insert
 // does with a context belongs to the data tier.
 //
-// AssertAuditLogContext already holds every call site to passing the request's context INTO Log.
+// AssertRequestPathContext already holds every request-path call site against constructing a Background or TODO context for Log.
 // What this file adds is the other half, which no guard can see: that Log passes the context it
 // was given on to the switches read and the insert, rather than opening one of its own. Since
 // #433 the switches are read through a port, so what the fake recorded is asserted directly.

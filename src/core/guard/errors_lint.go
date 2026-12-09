@@ -65,8 +65,8 @@ import (
 // relative to it ("core", "authserver"). That is what lets the sweep land one module at a time:
 // each stage widens the call until the last one drops the arguments and the whole tree is held.
 //
-// Scope and shape follow AssertGofmted, which carries the reasoning for walking the source root
-// rather than the calling module (#279).
+// Scope is the whole source root rather than a single module so cmd/goiabada-setup and any
+// module added later are held in one run (#279).
 func AssertNoLegacyErrors(t *testing.T, dirs ...string) {
 	t.Helper()
 

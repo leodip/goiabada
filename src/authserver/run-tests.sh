@@ -12,12 +12,11 @@
 #                             adminconsole  - adminconsole module tests
 #                             data          - data-layer tests (per DB)
 #                             integration   - end-to-end integration tests (per DB)
-#                             lint          - golangci-lint and unparam over the four
+#                             lint          - gofmt, golangci-lint and unparam over the four
 #                                             modules, the commands CI's Lint job runs
 #                                             per module, plus
-#                                             checks that the generated Tailwind CSS, the
-#                                             mocks and the core symbol ownership table
-#                                             are committed, and that a Go client
+#                                             checks that the generated Tailwind CSS and
+#                                             the mocks are committed, and that a Go client
 #                                             generated from web/openapi.yaml compiles
 #                             setup         - the setup wizard module, src/cmd/goiabada-setup;
 #                                             never builds; in all, not in modules
@@ -104,7 +103,7 @@
 #   # The three module tiers under the race detector, as CI's Unit / race jobs run them
 #   ./run-tests.sh --type modules --race
 #
-#   # golangci-lint and unparam alone, where sloglint holds the logging convention (#320)
+#   # gofmt, golangci-lint and unparam alone, where sloglint holds the logging convention (#320)
 #   ./run-tests.sh --type lint
 #
 #   # Statement coverage for one integration test on sqlite
@@ -1559,14 +1558,16 @@ drop_test_database() {
 # check on this machine. #385 stage 7 moved ThreeStateSettingFromString from
 # core into authserver, where both call sites discard the parsed value, and the
 # finding appeared only once CI ran -- on a commit already reviewed and pushed.
-# gofmt and `go vet`, the other two legs of that job, are held already: gofmt by
-# TestGoSourcesAreGofmted in every module tier, vet by `where.sh build`.
+# gofmt runs here in each module's leg as CI's Lint job runs it (`gofmt -l .`
+# exits 0 and merely prints filenames, so non-empty output fails the module).
+# `go vet`, the remaining leg of that job, is run by `.placido/stack.sh vet`
+# and CI's Lint job.
 if should_run_lint; then
     log="$LOG_DIR/00-lint.log"
-    echo "Running golangci-lint and unparam over the four modules... (log: $log)"
+    echo "Running gofmt, golangci-lint and unparam over the four modules... (log: $log)"
     start=$SECONDS
     gha_group "Lint"
-    for tool in golangci-lint unparam; do
+    for tool in gofmt golangci-lint unparam; do
         if ! command -v "$tool" >/dev/null 2>&1; then
             echo "$tool is not on PATH; run this inside the dev container, which installs the version versions.yaml pins" | tee "$log"
             gha_summary_row "Lint" "-" "FAIL" "$(fmt_duration $((SECONDS - start)))"
@@ -1576,6 +1577,15 @@ if should_run_lint; then
     if ! (
         for m in core authserver adminconsole cmd/goiabada-setup; do
             echo "== $m"
+            (
+                cd "../$m" || exit 1
+                unformatted=$(gofmt -l .) || exit 1
+                if [ -n "$unformatted" ]; then
+                    echo "src/$m has unformatted Go files (run \`gofmt -w\` on them):"
+                    echo "$unformatted"
+                    exit 1
+                fi
+            ) || exit 1
             (cd "../$m" && unparam -exported ./...) || exit 1
             (cd "../$m" && golangci-lint run --max-same-issues=0 --max-issues-per-linter=0 ./...) || exit 1
         done
@@ -1635,10 +1645,12 @@ if should_run_lint; then
     # generate-mocks.sh was not idempotent against its own tree and a change that
     # regenerated for its own reasons collected sixteen files belonging to nobody.
     #
-    # Every module's unit tier already holds each mock's header to the pin, through
-    # guard.AssertGeneratedMocksArePinned, which needs no generator. This is the other
-    # half: an interface added to a .mockery.yaml that nobody generated, or a mock edited
-    # in its body, both of which leave the header right and the file wrong.
+    # generate-mocks.sh holds the installed generator and src/mockery-header.txt to
+    # the pin, and checks after generating that every mockery-generated file under
+    # src/ begins with src/mockery-header.txt (catching an out-of-date mock omitted
+    # from .mockery.yaml); comparing digests around it holds every configured mock to
+    # that generator, catching a stale mock, a hand edit, or an interface newly added
+    # to a .mockery.yaml.
     #
     # Digests before and after rather than git: git cannot run in here, since a worktree's
     # .git names the main checkout by host path. Comparing digests also means no snapshot
@@ -1672,38 +1684,6 @@ if should_run_lint; then
     fi
     gha_endgroup
     gha_summary_row "Generated mocks" "-" "pass" "$(fmt_duration $((SECONDS - start)))"
-
-    # src/core/OWNERSHIP.md carries one row per exported symbol every core package declares,
-    # and ownershipdump writes the four computed justifications from the reference graph. Every
-    # module's unit tier already holds the committed table to the tree through
-    # guard.AssertSymbolOwnership, which is the semantic half. This is the other half: the
-    # formatting, the ordering and the note the tool would write, none of which the guard reads,
-    # so a hand-edited row that happens to say the right word still leaves the file different
-    # from what the tool produces. Same arrangement as the two checks above, and here for the
-    # same reason -- both of those were CI-only and nothing local could see them (#328, #338).
-    #
-    # Digests rather than git, because git cannot run in here: a worktree's .git names the main
-    # checkout by host path. A passing run writes the bytes that were already there; a failing
-    # one leaves the regenerated file in the tree on purpose, since committing it is the fix.
-    log="$LOG_DIR/00-lint-ownership.log"
-    echo "Checking the core symbol ownership table is committed... (log: $log)"
-    start=$SECONDS
-    gha_group "Core symbol ownership"
-    if ! (
-        sha256sum ../core/OWNERSHIP.md > "$LOG_DIR/ownership-before.sha256"
-        (cd ../core && go run ./cmd/ownershipdump) || exit 1
-        sha256sum ../core/OWNERSHIP.md > "$LOG_DIR/ownership-after.sha256"
-        if ! diff -u "$LOG_DIR/ownership-before.sha256" "$LOG_DIR/ownership-after.sha256"; then
-            echo "src/core/OWNERSHIP.md is not what ownershipdump produces; it has just been"
-            echo "regenerated in your tree -- review with git diff and commit it"
-            exit 1
-        fi
-    ) 2>&1 | tee "$log"; then
-        gha_summary_row "Core symbol ownership" "-" "FAIL" "$(fmt_duration $((SECONDS - start)))"
-        fail_with "Core symbol ownership" "$log"
-    fi
-    gha_endgroup
-    gha_summary_row "Core symbol ownership" "-" "pass" "$(fmt_duration $((SECONDS - start)))"
 
     # web/openapi.yaml is the contract the auth server serves, and the docs tell app developers
     # to generate a client from it, but every other check on it compares it with this

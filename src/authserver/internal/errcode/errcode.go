@@ -3,7 +3,7 @@
 // renders in the request's language. None of them reaches the wire as an error_code: an API refusal
 // answers with the call site's code, and a refusal page shows only the sentence. The keys that both
 // applications name, or that an API refusal answers as its error_code, stay in core/i18n's
-// error_codes.go, and core/i18n/error_codes.md lists every key's English sentence (#819).
+// error_codes.go, and core/i18n/catalogs/active.en.toml holds every key's English sentence (#819).
 package errcode
 
 const (
@@ -94,7 +94,7 @@ const (
 	SettingsEmailMessageRefused           = "handler.settings_email.message_refused"
 
 	SettingsKeysRotationInProgress   = "handler.settings_keys.rotation_in_progress"
-	SettingsKeysCommitOutcomeUnknown = "handler.settings_keys.commit_outcome_unknown"
+	SettingsKeysCommitOutcomeUnknown = "handler.settings_keys.commit_outcome_unknown" // Args: {"requestId": string}
 
 	// Refusal and marker sentences that leave the URI out when its raw text contains "@"
 	// (possible credentials, RFC 3986 section 3.2.1): the refusal keeps its existing wire

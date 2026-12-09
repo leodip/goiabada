@@ -47,12 +47,11 @@ type regenerator struct {
 }
 
 // regenerators are the commands AGENTS.md says a change owes before it is committed: the schema
-// goldens after a migration, the core ownership table after a core symbol moves, the mocks after an
-// interface changes, the Tailwind CSS after a template's classes change, in both applications, and
-// the files versions.yaml pins after a pin changes.
+// goldens after a migration, the mocks after an interface changes, the Tailwind CSS after a
+// template's classes change, in both applications, and the files versions.yaml pins after a pin
+// changes.
 var regenerators = []regenerator{
 	{command: "go run ./cmd/schemadump", dir: "authserver", needs: "cmd/schemadump"},
-	{command: "go run ./cmd/ownershipdump", dir: "core", needs: "cmd/ownershipdump"},
 	{command: "./generate-mocks.sh", dir: "authserver", needs: "generate-mocks.sh"},
 	{command: "./build.sh", dir: "authserver", needs: "build.sh"},
 	{command: "./build.sh", dir: "adminconsole", needs: "build.sh"},
@@ -77,8 +76,8 @@ func TestContributingPage_TheTierTableIsEveryTypeRunTestsAccepts(t *testing.T) {
 }
 
 // Contributing's section on generated files names each regenerator with the module directory it
-// runs from, on one row of its table, every one of them is a file that exists, and the three the lint tier reruns are the
-// ones run-tests.sh's lint tier names.
+// runs from, on one row of its table, every one of them is a file that exists, and the two the
+// lint tier reruns are the ones run-tests.sh's lint tier names.
 func TestContributingPage_NamesEveryRegenerator(t *testing.T) {
 	root := SourceRoot(t)
 	section, found := docsreader.SectionText(readFile(t, filepath.Join(root, contributingPage)), generatedHeading)
@@ -94,7 +93,7 @@ func TestContributingPage_NamesEveryRegenerator(t *testing.T) {
 	}
 
 	lint := readFile(t, filepath.Join(root, runTestsScript))
-	for _, rerun := range []string{"./generate-mocks.sh", "go run ./cmd/ownershipdump", "run ./build.sh in src/"} {
+	for _, rerun := range []string{"./generate-mocks.sh", "run ./build.sh in src/"} {
 		assert.Contains(t, lint, rerun, "%s's lint tier no longer reruns %q, which %s says it does", runTestsScript, rerun, contributingPage)
 	}
 }

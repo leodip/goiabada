@@ -406,9 +406,7 @@ func broken( {
 // measures goal 1 of #279, and it is stronger than any grep because it resolves the name written
 // at each call site through the file's own imports.
 //
-// Every module's tier holds the same scope rather than only its own subtree, for the reason
-// AssertGofmted's three callers do: the guard is about the source root, and a stale construction
-// is worth catching in whichever tier runs first.
+// Core's unit tier runs this over the whole source root, covering all four modules in one run.
 //
 // core/guard is a live instance of the row the parser exists for: errors_lint.go names the
 // pkg/errors import path in a comment and in a string literal, and neither is an import.
@@ -433,7 +431,7 @@ func describe(uses []legacyErrorUse) []string {
 
 // Seam 2: the reporting half. Everything above asserts on what findLegacyErrorUses returned, and
 // TestNoLegacyErrors_TheTreeItself walks a tree that has been clean since #279, so the lines that
-// turn a use into a failure were reached by three module tiers and observed failing by none.
+// turn a use into a failure would otherwise never be observed failing.
 
 // TestNoLegacyErrors_TheGuardFailsOnALegacyConstruction drives the reporting half and holds the
 // message to naming the site and the replacement, including the sentinel carve-out, since a reader

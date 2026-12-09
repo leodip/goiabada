@@ -13,7 +13,7 @@ import (
 
 // Every key here names a sentence of the English catalog, so a refusal never shows its key: a key
 // missing from the catalog renders as itself. core/i18n's catalog tests hold every other built-in
-// catalog to the English one's keys, and its error_codes.md to its sentences.
+// catalog to the English one's keys.
 func TestKeys_EachNamesASentenceOfTheEnglishCatalog(t *testing.T) {
 	file, err := parser.ParseFile(token.NewFileSet(), "errcode.go", nil, 0)
 	if err != nil {

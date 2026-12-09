@@ -75,7 +75,7 @@ That's every tier below, the data and integration tiers on all four databases, s
 | `modules` | `internal`, `core` and `adminconsole` together |
 | `data` | The data layer against a real database |
 | `integration` | End-to-end tests against a running auth server, which the script builds, starts and stops |
-| `lint` | The linters, the checks that generated files are committed, and a check that a Go client generated from the OpenAPI document compiles |
+| `lint` | `gofmt`, the linters, the checks that generated files are committed, and a check that a Go client generated from the OpenAPI document compiles |
 | `all` | Everything. The default |
 
 For example, the three unit tiers:
@@ -132,13 +132,12 @@ Some committed files are written by a tool. When your change touches what one is
 | When you change | Run | From |
 |---|---|---|
 | A database migration | `go run ./cmd/schemadump` | `src/authserver` |
-| An exported symbol in a core package | `go run ./cmd/ownershipdump` | `src/core` |
 | An interface a mock is generated for | `./generate-mocks.sh` | `src/authserver` |
 | A template's CSS classes | `./build.sh` | `src/authserver` or `src/adminconsole`, whichever owns the template |
 | A tool version in `versions.yaml` | `./version-manager.sh update` | `src/authserver` |
 | The sign-in page, the account's Phone page, the users list or the admin console's menus | `e2e/screenshots.sh` | The repository root, on your own machine, with Docker |
 
-`schemadump` regenerates the `schema.golden` file of all four databases, which the data tier compares against a freshly migrated database. The `lint` tier reruns the mocks, the ownership table and the CSS, and fails when any of them differs from what's committed.
+`schemadump` regenerates the `schema.golden` file of all four databases, which the data tier compares against a freshly migrated database. The `lint` tier reruns the mocks and the CSS, and fails when either differs from what's committed.
 
 `e2e/screenshots.sh` builds both servers from your checkout, captures the screenshots the docs home page and the README show, writes them over `site/src/assets`, and removes the containers it started. It leaves the images it built in Docker, and the [e2e README](https://github.com/leodip/goiabada/blob/main/e2e/README.md#screenshots) says how to remove them. It needs no dev container, Node.js or VPS.
 
@@ -185,7 +184,7 @@ the guide for the part you're changing.
 
 ## Many checks are tests
 
-Much of what a reviewer would otherwise check is a test that fails: the architecture rules, the logging convention, gofmt, the API error codes and audit events listed in the docs, and the docs pages that state a fact the code decides, this one included. When you change one of those facts, change the page in the same pull request.
+Much of what a reviewer would otherwise check is a test that fails: the architecture rules, the logging convention, the API error codes and audit events listed in the docs, and the docs pages that state a fact the code decides, this one included. When you change one of those facts, change the page in the same pull request.
 
 ## The databases and mail
 

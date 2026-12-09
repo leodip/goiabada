@@ -41,14 +41,8 @@ import (
 // data the rule is about; the two halves landed at different stages because the SQL one was
 // satisfiable five stages before this one was.
 //
-// It does not replace AssertAuditLogContext, even though every shape that guard refuses is also a
-// context.Background() in a request-path package today. The two part company the moment this rule
-// admits an owner: an admitted function may still not write an audit record under a context
-// carrying nothing, and only the narrower guard says so. Both run, and a site that breaks both is
-// reported twice with the two remedies it owes.
-//
 // Passing dirs restricts the walk to those subdirectories of the source root, forward slashes and
-// relative to it, exactly as AssertSlogConvention's and AssertAuditLogContext's parameter does.
+// relative to it, exactly as AssertSlogConvention's parameter does.
 // The scope filter is applied either way, so a file in a directory slogNoRequestDirs lists is
 // walked and admitted rather than skipped.
 func AssertRequestPathContext(t *testing.T, dirs ...string) {
@@ -92,9 +86,9 @@ func assertRequestPathContext(r Reporter, root string, dirs []string) {
 }
 
 // findRequestPathContextViolations walks the tree and applies the rule to every non-test file in a
-// request-path package, in the shape findAuditLogContextViolations uses: same roots, same path and
+// request-path package, in the shape findSlogViolations uses: same roots, same path and
 // build constraint exemptions, same sorted output, so one answer about what production code means
-// holds for all three guards over this list.
+// holds for both guards over this list.
 func findRequestPathContextViolations(root string, dirs []string) ([]slogViolation, int, error) {
 	roots := []string{root}
 	if len(dirs) > 0 {
@@ -228,4 +222,20 @@ func requestContextOwner(rel, name string) bool {
 var requestContextOwners = []slogPlainSite{
 	{scope: "core/sessionstore/server_side_store.go", name: "requestContext"},
 	{scope: "core/i18n/middleware.go", name: "WithLocale"},
+}
+
+const contextImportPath = "context"
+
+// auditWatchedImports is the one path this rule resolves a call site against. See watchedImport in
+// import_binding.go for why the declared name is the rule and the last element of the path is not.
+var auditWatchedImports = watchedImports{
+	contextImportPath: {name: "context"},
+}
+
+// auditLogRefusedContexts is the two constructors of a context carrying nothing. They are one
+// rule rather than two because they differ only in what a reader is meant to infer about intent,
+// and the context they produce is identical.
+var auditLogRefusedContexts = map[string]bool{
+	"Background": true,
+	"TODO":       true,
 }

@@ -1,9 +1,10 @@
-// Package guard holds the tree-wide guards every module's unit tier runs: each Assert* walks the
-// source root, or the slice of it a caller names, and fails the test on a rule the compiler cannot
-// see, such as an import edge ARCHITECTURE.md refuses, a log record with no request_id or a mock
-// stale against its pin. Beside them is the harness they are written against, Reporter and Run,
-// which lets a rule test drive a guard's reporting half against a fixture tree and read what it
-// said, and SourceRoot, where every walk starts.
+// Package guard holds the shared guards core's unit tier runs across the tree and the per-module
+// guards each server's unit tier calls for its own code, templates and styles: each Assert* walks
+// the source root, or the slice of it a caller names, and fails the test on a rule the compiler
+// cannot see, such as an import edge ARCHITECTURE.md refuses, a log record with no request_id or a
+// credential read from a query string. Beside them is the harness they are written against, Reporter and
+// Run, which lets a rule test drive a guard's reporting half against a fixture tree and read what
+// it said, and SourceRoot, where every walk starts.
 //
 // It is test support, compiled into no binary: its files carry no _test.go suffix only so that
 // other modules' tests can import it.
@@ -11,9 +12,13 @@ package guard
 
 import (
 	"fmt"
+	"os"
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"testing"
+
+	"github.com/leodip/goiabada/core/sourceroot"
 )
 
 // Every tree-wide guard in this repository splits in two. A finder walks the tree and returns what
@@ -25,10 +30,11 @@ import (
 // So nothing anywhere observed a guard failing. A defect in the handful of lines that report -- or
 // a future edit to them -- disabled the guard across every module with nothing going red.
 // Demonstrated on 8883642d: replacing `if len(dead) == 0 { return }` with `if true { return }` in
-// dead_interface_lint.go, so the guard can never report a dead interface, left the entire core
-// module tier green. The equivalent blinding of credential_read_lint.go survived its own rule test
-// likewise, and that guard is the sole enforcement of the credential form-field rule in docs/development/conventions.md, which exists to stop a
-// bearer token or a password reaching a proxy log.
+// the then-existing dead-interface guard, so it could never report a dead interface, left the
+// entire core module tier green. The equivalent blinding of credential_read_lint.go survived its
+// own rule test likewise, and that guard is the sole enforcement of the credential form-field rule
+// in docs/development/conventions.md, which exists to stop a bearer token or a password reaching a
+// proxy log.
 //
 // Reporter and Run close that. Each guard's reporting half takes a Reporter rather than a
 // *testing.T, the exported Assert wrapper passes the real one, and a rule test passes a recorder
@@ -90,7 +96,7 @@ func (g Report) Text() string {
 // reported. The guard is handed the recorder, so a rule test writes:
 //
 //	report := guard.Run(func(r guard.Reporter) {
-//	        assertNoDeadInterfaces(r, root, "mod/handlers")
+//	        assertNotCalledArity(r, root, []string{"mod/handlers"})
 //	})
 //	assert.True(t, report.Failed())
 //
@@ -152,4 +158,28 @@ func (g *guardRecorder) Errorf(format string, args ...any) {
 func (g *guardRecorder) Fatalf(format string, args ...any) {
 	g.fatal = fmt.Sprintf(format, args...)
 	runtime.Goexit()
+}
+
+// SourceRoot returns the directory holding every module in the repository, found
+// by ascending from the test's working directory. It is what every tree-wide
+// guard walks from: the shared guards here, and the bare-BeginTransaction lint in
+// authserver/internal/data (#301, moved there by #354 and #359).
+//
+// Ascending rather than accepting a relative path keeps each caller from having
+// to encode how deep its own package sits. That matters because a wrong root is
+// not a loud failure: it walks a directory that exists and holds nothing, and
+// the guard passes. The ascent itself is sourceroot.FindSourceRoot, which the
+// auth server's schemadump roots its walk with too.
+func SourceRoot(t *testing.T) string {
+	t.Helper()
+
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getting the working directory: %v", err)
+	}
+	root, err := sourceroot.FindSourceRoot(dir)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	return root
 }

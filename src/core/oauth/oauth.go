@@ -10,9 +10,7 @@
 // that process, even where staying would save an import edge: the client side of the
 // protocol, the JWKS token parser, the code-for-token exchanger and the authorize redirect,
 // is adminconsole/internal/oauthclient's, and response_type parsing is in
-// authserver/internal/protocolvalidation, where its only callers are. src/core/OWNERSHIP.md
-// holds the rule per symbol, one row each, and the tier refuses a new symbol here that
-// neither application names.
+// authserver/internal/protocolvalidation, where its only callers are.
 //
 // IsWellFormedSpaceDelimited and SplitSpaceDelimited are the grammar and the splitter of the five
 // space-delimited request parameters. They are here because core/i18n reads ui_locales through

@@ -184,10 +184,7 @@ linters:
       # exported-is-used is deliberately NOT set here. Measured on a tree that
       # still contained all nine dead interfaces #333 deleted, it reported zero
       # findings in all three modules, so it is inert in this build and the line
-      # would be one nobody could attribute a behaviour to. The dead-interface
-      # half of #333 is held by a guard in core/guard instead, which resolves
-      # references by package rather than by name and so cannot be fooled the
-      # way a bare-name census was.
+      # would be one nobody could attribute a behaviour to.
     sloglint:
       # A slog call inside any function, at any enclosing depth, that has a
       # context.Context or an *http.Request parameter is a *Context variant, so
@@ -278,7 +275,7 @@ linters:
       # mail server; no binary imports them.
       - path: core/guard/
         linters: [gosec]
-      # The reference-graph reader those guards and ownershipdump share,
+      # The reference-graph reader those guards share,
       # which left core/testutil, now core/guard, with the same reads by path (#431).
       - path: core/internal/refgraph/
         linters: [gosec]

@@ -449,7 +449,7 @@ func TestArchitecture_ForeignClosure(t *testing.T) {
 	})
 }
 
-// ---- rule 8: refused packages --------------------------------------------------------------
+// ---- rule 7: refused packages --------------------------------------------------------------
 
 func TestArchitecture_TestCode(t *testing.T) {
 	tables := architectureTables{
@@ -457,7 +457,7 @@ func TestArchitecture_TestCode(t *testing.T) {
 		refused: refusedPackageRows("testing", "net/http/httptest", "github.com/stretchr/testify"),
 	}
 
-	// The defect rule 8 exists for (#331): a production import of a test helper links the helper,
+	// The defect rule 7 exists for (#331): a production import of a test helper links the helper,
 	// and the framework behind it, into a binary nobody tests.
 	t.Run("a shipped main reaching the frameworks through first-party packages is reported with the path", func(t *testing.T) {
 		findings := check(t, map[string]string{
@@ -919,11 +919,11 @@ func TestArchitecture_DocParsingRejects(t *testing.T) {
 		assert.Contains(t, findings, "ARCHITECTURE.md:5: a refused-package row needs 2 cells, found 3")
 	})
 
-	// An empty table refuses nothing, so rule 8 would pass every tree. The exception table may be
+	// An empty table refuses nothing, so rule 7 would pass every tree. The exception table may be
 	// empty because an empty burn-down list is the goal; this one being empty is the guard gone.
 	t.Run("a refused-package table with no rows", func(t *testing.T) {
 		_, findings := parseArchitectureDoc("### Refused packages\n\n| a | b |\n|---|---|\n")
-		assert.Contains(t, findings, `ARCHITECTURE.md has an empty "### Refused packages" table, so rule 8 refuses nothing`)
+		assert.Contains(t, findings, `ARCHITECTURE.md has an empty "### Refused packages" table, so rule 7 refuses nothing`)
 	})
 
 	t.Run("a row with the wrong number of cells", func(t *testing.T) {
@@ -1033,7 +1033,7 @@ func TestArchitecture_TheRealTreeReachesEveryForeignModuleItDeclares(t *testing.
 	}
 }
 
-// TestArchitecture_TheRealShippedMainsAreWalked connects rule 8 to this repository. The real tree
+// TestArchitecture_TheRealShippedMainsAreWalked connects rule 7 to this repository. The real tree
 // passes it, and would pass it just as well if the walk reached nothing, so the probe adds a row
 // for a package every shipped binary certainly links and expects one finding per binary: fmt, which
 // first-party code imports, and internal/abi, which no first-party code can import, so it is
@@ -1051,7 +1051,7 @@ func TestArchitecture_TheRealShippedMainsAreWalked(t *testing.T) {
 		pkgs = append(pkgs, row.pkg)
 	}
 	assert.Equal(t, []string{"testing", "net/http/httptest", "github.com/stretchr/testify", "net/http/pprof", "expvar", "golang.org/x/tools"}, pkgs,
-		"rule 8 refuses testing, net/http/httptest and testify (#331), net/http/pprof and expvar (#462), and golang.org/x/tools (#420), and nothing else")
+		"rule 7 refuses testing, net/http/httptest and testify (#331), net/http/pprof and expvar (#462), and golang.org/x/tools (#420), and nothing else")
 
 	graph, err := refgraph.BuildImportGraph(root)
 	require.NoError(t, err)
@@ -1191,8 +1191,8 @@ func TestArchitecture_TheGuardFailsOnAStaleExceptionRow(t *testing.T) {
 	assert.Contains(t, report.Text(), "core/models")
 }
 
-// TestArchitecture_TheGuardFailsOnTestCodeInAShippedBinary is rule 8 through the path the three
-// module tiers take: a shipped main reaching testify through a first-party helper.
+// TestArchitecture_TheGuardFailsOnTestCodeInAShippedBinary is rule 7 through core's unit tier:
+// a shipped main reaching testify through a first-party helper.
 func TestArchitecture_TheGuardFailsOnTestCodeInAShippedBinary(t *testing.T) {
 	root := architectureFixture(t, architectureDocWith("| `core/api` | kernel | — |", "| `core/guard` | kernel | — |"), withShippedMains(map[string]string{
 		"core/api/api.go":             pkg("api"),
@@ -1207,7 +1207,7 @@ func TestArchitecture_TheGuardFailsOnTestCodeInAShippedBinary(t *testing.T) {
 	assert.Contains(t, report.Text(), "adminconsole/cmd/goiabada-adminconsole -> core/guard -> github.com/stretchr/testify/mock")
 }
 
-// TestArchitecture_TheGuardFailsOnTestCodeBehindAThirdPartyModule is rule 8 through the reporting
+// TestArchitecture_TheGuardFailsOnTestCodeBehindAThirdPartyModule is rule 7 through the reporting
 // half with the go command in the loop: the shipped auth server imports a third-party module, here
 // a local directory the auth server's go.mod replaces it with, whose own production code imports
 // testing. The source graph never reads that module, so only the go command's listing can show the
@@ -1233,7 +1233,7 @@ func TestArchitecture_TheGuardFailsOnTestCodeBehindAThirdPartyModule(t *testing.
 	assert.Contains(t, report.Errors[0], " refuses in a shipped binary: authserver/cmd/goiabada-authserver -> example.net/helper -> example.net/helper/inner -> testing")
 }
 
-// Rule 8's listing reads a dependency as a release compiles it, at the default architecture levels,
+// Rule 7's listing reads a dependency as a release compiles it, at the default architecture levels,
 // whatever level the environment the tests run in sets: a file only GOAMD64=v3 selects, importing
 // testing, is no finding, since no release compiles it.
 func TestArchitecture_TheGuardReadsADependencyAtTheReleaseArchitectureLevels(t *testing.T) {
@@ -1267,10 +1267,10 @@ func TestArchitecture_TheGuardReportsAPackageTheGoCommandCannotLoad(t *testing.T
 
 	require.True(t, report.Failed(), "a dependency the go command cannot load passed the guard")
 	assert.False(t, report.Stopped, "a finding is an Errorf, not a Fatalf")
-	assert.Contains(t, report.Text(), "refused package: the go command cannot load example.net/missing for authserver/cmd/goiabada-authserver on linux/amd64, so rule 8 cannot see what it imports")
+	assert.Contains(t, report.Text(), "refused package: the go command cannot load example.net/missing for authserver/cmd/goiabada-authserver on linux/amd64, so rule 7 cannot see what it imports")
 }
 
-// TestArchitecture_TheGuardIsFatalWithNoShippedMain is rule 8's walk that reached nothing. Every
+// TestArchitecture_TheGuardIsFatalWithNoShippedMain is rule 7's walk that reached nothing. Every
 // tree satisfies "no shipped main links a test framework" when no shipped main is found, so a
 // rename of all three, or a source root resolved somewhere else, would otherwise read as a clean
 // tree.
@@ -1287,7 +1287,7 @@ func TestArchitecture_TheGuardIsFatalWithNoShippedMain(t *testing.T) {
 }
 
 // TestArchitecture_TheGuardFailsWithOneShippedMainMissing is the same failure one binary at a time:
-// a renamed main would leave rule 8 walking two binaries of three with nothing going red.
+// a renamed main would leave rule 7 walking two binaries of three with nothing going red.
 func TestArchitecture_TheGuardFailsWithOneShippedMainMissing(t *testing.T) {
 	files := withShippedMains(map[string]string{
 		"core/api/api.go": pkg("api"),
@@ -1299,7 +1299,7 @@ func TestArchitecture_TheGuardFailsWithOneShippedMainMissing(t *testing.T) {
 
 	require.True(t, report.Failed(), "a missing shipped main passed the guard")
 	assert.False(t, report.Stopped, "two mains are still walked, so this is a finding, not a stop")
-	assert.Contains(t, report.Text(), "refused package: the shipped main cmd/goiabada-setup holds no production Go file, so rule 8 walks nothing for it")
+	assert.Contains(t, report.Text(), "refused package: the shipped main cmd/goiabada-setup holds no production Go file, so rule 7 walks nothing for it")
 	assert.NotContains(t, report.Text(), "authserver/cmd/goiabada-authserver holds")
 }
 
