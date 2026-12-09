@@ -29,6 +29,17 @@ import (
 
 const environmentVariablesPage = "site/src/content/docs/reference/environment-variables.mdx"
 
+// docSection is one section of a page: the lines after its heading up to the next heading of the
+// same or a higher level. A section with no heading is the whole page.
+type docSection struct{ page, heading string }
+
+func (s docSection) String() string {
+	if s.heading == "" {
+		return s.page
+	}
+	return s.page + ": " + s.heading
+}
+
 // environmentVariablesSection is the page's section holding every variable's row, in as many
 // tables as it has topics.
 var environmentVariablesSection = docSection{environmentVariablesPage, "## Every variable"}

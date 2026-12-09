@@ -28,6 +28,15 @@ import (
 
 const environmentVariablesPage = "site/src/content/docs/reference/environment-variables.mdx"
 
+type docSection struct{ page, heading string }
+
+func (s docSection) String() string {
+	if s.heading == "" {
+		return s.page
+	}
+	return s.page + ": " + s.heading
+}
+
 // environmentVariablesSection is the page's section holding every variable's row, in as many
 // tables as it has topics.
 var environmentVariablesSection = docSection{environmentVariablesPage, "## Every variable"}

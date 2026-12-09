@@ -4,6 +4,8 @@ import (
 	"os"
 	"testing"
 	"time"
+	// The zone the test names loads on a host with no zone database, as it does in either server.
+	_ "time/tzdata"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -49,4 +51,13 @@ func TestInstall_AnUnsetTZKeepsTheHostZone(t *testing.T) {
 	require.NoError(t, Install())
 
 	assert.Same(t, hostZone, time.Local, "an unset TZ leaves the zone the runtime read from the host")
+}
+
+func TestInstall_ANamedTZInstallsThatZone(t *testing.T) {
+	withLocal(t, hostZone)
+	t.Setenv("TZ", "Europe/Lisbon")
+
+	require.NoError(t, Install())
+
+	assert.Equal(t, "Europe/Lisbon", time.Local.String(), "Install must install the named zone from TZ")
 }

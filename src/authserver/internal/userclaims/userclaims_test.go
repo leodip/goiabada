@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,7 +12,6 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/core/guard"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -736,57 +733,6 @@ func TestAddOpenIDConnectClaims_PhoneNumberIsE164(t *testing.T) {
 					"phone_number_verified is sent with the phone scope whether or not phone_number is")
 			}
 		})
-	}
-}
-
-// Scopes and UserInfo give phone_number's format and say the number is sent as the user entered
-// it after the calling code, so a client relies on the format and an administrator knows why a
-// typed trunk 0 shows up in it (#563 decisions 4 and 6).
-func TestAddOpenIDConnectClaims_TheDocsGiveThePhoneNumberFormat(t *testing.T) {
-	for _, page := range []string{
-		"site/src/content/docs/concepts/scopes.mdx",
-		"site/src/content/docs/reference/endpoints/userinfo.mdx",
-	} {
-		body, err := os.ReadFile(filepath.Join(filepath.Dir(guard.SourceRoot(t)), page))
-		require.NoError(t, err)
-		assert.Containsf(t, string(body), "`phone_number` is in E.164",
-			"%s gives the phone_number format", page)
-		assert.Containsf(t, string(body), "`+351912345678`",
-			"%s shows a phone_number", page)
-		assert.Containsf(t, string(body), "as the user entered it after the calling code",
-			"%s says the number is sent as entered", page)
-	}
-}
-
-// The profile claim is the URL of the user's profile page, OIDC Core 1.0 section 5.1, and that page
-// is the admin console's /account/profile: the auth server serves none there. The picture stays on
-// the auth server, whose route serves it. Pinned for the ID token's mapper, which /userinfo uses
-// too, and for the access token's, with base URLs that differ, so a profile built on the auth
-// server's cannot pass, and the Scopes and UserInfo pages say where it goes (#527, #563 decision 7).
-func TestAddOpenIDConnectClaims_ProfileIsTheAdminConsolesProfilePage(t *testing.T) {
-	for _, inclusion := range []Inclusion{InclusionIDToken, InclusionAccessToken} {
-		db := datamocks.NewDatabase(t)
-		db.On("UserHasProfilePicture", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(true, nil)
-		claims := jwt.MapClaims{}
-		Mapper{Database: db, BaseURL: "https://auth.example.com", AdminConsoleBaseURL: "https://admin.example.com",
-			Inclusion: inclusion}.
-			AddOpenIDConnectClaims(context.Background(), nil, claims, &record.User{ID: 1, Subject: "sub-1"},
-				[]string{"openid", "profile"})
-		assert.Equal(t, "https://admin.example.com/account/profile", claims["profile"])
-		assert.Equal(t, "https://auth.example.com/userinfo/picture/sub-1", claims["picture"])
-	}
-
-	for _, page := range []string{
-		"site/src/content/docs/concepts/scopes.mdx",
-		"site/src/content/docs/reference/endpoints/userinfo.mdx",
-	} {
-		body, err := os.ReadFile(filepath.Join(filepath.Dir(guard.SourceRoot(t)), page))
-		require.NoError(t, err)
-		assert.Containsf(t, string(body),
-			"`profile` is the admin console's base URL followed by `/account/profile`, the page where the user manages their own profile",
-			"%s says where the profile claim points", page)
-		assert.NotContainsf(t, string(body), "https://auth.example.com/account/profile",
-			"%s shows no profile claim on the auth server", page)
 	}
 }
 

@@ -12,6 +12,7 @@ package apihandlers
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -23,24 +24,49 @@ import (
 	"github.com/leodip/goiabada/core/guard"
 )
 
+// auditLogPage is the audit log docs page, relative to the repository root.
+const auditLogPage = "site/src/content/docs/concepts/audit-log.mdx"
+
+// docSection is one section of a page: from its heading line to the next heading of the same level
+// or above, headings inside a code fence not counting.
+type docSection struct{ page, heading string }
+
 // The sections of the audit log page the checks read.
 var (
 	auditEventsSection = docSection{auditLogPage, "## Every event"}
 	auditAlertSection  = docSection{auditLogPage, "## Events to alert on"}
 )
 
+// docAuditEvent matches backticked underscore-separated snake_case names in the alert section;
+// single-word events such as logout are matched only by docAuditEventCell in the catalog table.
+var docAuditEvent = regexp.MustCompile("`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)`")
+
 // docAuditEventCell is a table cell holding one backticked snake_case event and nothing else. An
 // event may be one word, as logout is.
 var docAuditEventCell = regexp.MustCompile("^`([a-z][a-z0-9]*(?:_[a-z0-9]+)*)`$")
+
+// docNames is one check of a section's names: every name pattern captures in it is in live, and
+// every name in want appears.
+type docNames struct {
+	section docSection
+	pattern *regexp.Regexp
+	// kind names what pattern reads, in a failure.
+	kind string
+	live map[string]bool
+	want []string
+	// skipColumn is the header of a table column whose data cells pattern does not read. The alert
+	// section's Details column names payload keys, which are spelled in snake_case as the events
+	// are, so read with the events' pattern they would be taken for events.
+	skipColumn string
+}
 
 func TestAuditLogDocs_TheCatalogIsTheAuditPackages(t *testing.T) {
 	assertAuditEventCatalog(t, filepath.Dir(guard.SourceRoot(t)), auditEventsSection, audit.EventTypes())
 }
 
-// The events that signal an attack on a credential or a grant are the ones besides the
-// administrative model's an operator alerts on: each attests a replay or a guessing run the server
-// refused. The administrative events in the same section are held by administrative_docs_test.go
-// and administrative_scopes_docs_test.go.
+// Every event named in the alert section is in audit.EventTypes, and the five events that signal
+// an attack on a credential or a grant — each attesting a replay or a guessing run the server
+// refused — are named there.
 func TestAuditLogDocs_TheAlertSectionNamesTheAttackSignals(t *testing.T) {
 	events := make(map[string]bool)
 	for _, event := range audit.EventTypes() {
@@ -150,6 +176,119 @@ func TestAuditLogDocs_ASectionWithNoTableStops(t *testing.T) {
 	}
 }
 
+func TestAuditLogDocs_ASectionNamingTheWrongNamesFails(t *testing.T) {
+	root := t.TempDir()
+	writeDocFixture(t, root, "site/audit.mdx", "## Events to alert on\n\n"+
+		"| `administrator_change_refused` | refused |\n"+
+		"| `administrator_changed` | misspelt |\n\n"+
+		"```text\n# not a heading\n`still_inside`\n```\n\n"+
+		"### A subsection is still the section\n\n`nested_event`\n\n"+
+		"## Next\n\n`viewed_client_secret`\n")
+
+	report := guard.Run(func(r guard.Reporter) {
+		assertDocNames(r, root, []docNames{{
+			section: docSection{"site/audit.mdx", "## Events to alert on"},
+			pattern: docAuditEvent, kind: "audit event",
+			live: map[string]bool{"administrator_change_refused": true, "still_inside": true, "viewed_client_secret": true},
+			want: []string{"administrator_change_refused", "viewed_client_secret"},
+		}})
+	})
+
+	if report.Stopped {
+		t.Fatalf("the check stopped rather than reporting: %s", report.Fatal)
+	}
+	want := []string{
+		"site/audit.mdx: ## Events to alert on names the audit event administrator_changed, which the code does not hold",
+		"site/audit.mdx: ## Events to alert on names the audit event nested_event, which the code does not hold",
+		"site/audit.mdx: ## Events to alert on does not name the audit event viewed_client_secret",
+	}
+	if !slices.Equal(report.Errors, want) {
+		t.Errorf("failures\n%q\nwant\n%q", report.Errors, want)
+	}
+}
+
+// The Details column of an alert table names payload keys, spelled in snake_case as the events
+// are, so the events' check leaves that column out and reads every other cell and every line
+// outside a table; a table with no Details column is read whole.
+func TestAuditLogDocs_TheDetailsColumnIsNotReadForEvents(t *testing.T) {
+	t.Run("unknown names outside Details fail", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeDocFixture(t, root, "site/audit.mdx", "## Events to alert on\n\n"+
+			"| Event | Written when | Details |\n"+
+			"|---|---|---|\n"+
+			"| `viewed_client_secret` | beside `administrator_changed` | `client_id` and `logged_in_user` |\n\n"+
+			"Prose names `granted_ids`.\n\n"+
+			"| Event | Why it matters |\n"+
+			"|---|---|\n"+
+			"| `rate_limit_exceeded` | keyed by `user_id` |\n")
+
+		report := guard.Run(func(r guard.Reporter) {
+			assertDocNames(r, root, []docNames{{
+				section: docSection{"site/audit.mdx", "## Events to alert on"},
+				pattern: docAuditEvent, kind: "audit event",
+				live: map[string]bool{"viewed_client_secret": true, "rate_limit_exceeded": true},
+				want: []string{"viewed_client_secret", "rate_limit_exceeded"}, skipColumn: "Details",
+			}})
+		})
+
+		if report.Stopped {
+			t.Fatalf("the check stopped rather than reporting: %s", report.Fatal)
+		}
+		want := []string{
+			"site/audit.mdx: ## Events to alert on names the audit event administrator_changed, which the code does not hold",
+			"site/audit.mdx: ## Events to alert on names the audit event granted_ids, which the code does not hold",
+			"site/audit.mdx: ## Events to alert on names the audit event user_id, which the code does not hold",
+		}
+		if !slices.Equal(report.Errors, want) {
+			t.Errorf("failures\n%q\nwant\n%q", report.Errors, want)
+		}
+	})
+
+	t.Run("live events outside Details and payload keys only in Details pass", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		writeDocFixture(t, root, "site/audit.mdx", "## Events to alert on\n\n"+
+			"| Event | Written when | Details |\n"+
+			"|---|---|---|\n"+
+			"| `viewed_client_secret` | beside `rate_limit_exceeded` | `client_id` and `logged_in_user` |\n\n"+
+			"Prose names `viewed_client_secret`.\n\n"+
+			"| Event | Why it matters |\n"+
+			"|---|---|\n"+
+			"| `rate_limit_exceeded` | follows `viewed_client_secret` |\n")
+
+		report := guard.Run(func(r guard.Reporter) {
+			assertDocNames(r, root, []docNames{{
+				section: docSection{"site/audit.mdx", "## Events to alert on"},
+				pattern: docAuditEvent, kind: "audit event",
+				live: map[string]bool{"viewed_client_secret": true, "rate_limit_exceeded": true},
+				want: []string{"viewed_client_secret", "rate_limit_exceeded"}, skipColumn: "Details",
+			}})
+		})
+
+		if report.Stopped || len(report.Errors) > 0 {
+			t.Errorf("a clean alert section with payload keys only in Details failed: %+v", report)
+		}
+	})
+}
+
+func TestAuditLogDocs_AMissingNamesSectionStops(t *testing.T) {
+	root := t.TempDir()
+	writeDocFixture(t, root, "site/audit.mdx", "## Events worth alerting on\n\n`viewed_client_secret`\n")
+
+	report := guard.Run(func(r guard.Reporter) {
+		assertDocNames(r, root, []docNames{{
+			section: docSection{"site/audit.mdx", "## Events to alert on"},
+			pattern: docAuditEvent, kind: "audit event",
+			live: map[string]bool{"viewed_client_secret": true}, want: []string{"viewed_client_secret"},
+		}})
+	})
+
+	if !report.Stopped || !strings.Contains(report.Fatal, "## Events to alert on") {
+		t.Errorf("a page without the section did not stop the check naming it: %+v", report)
+	}
+}
+
 // assertAuditEventCatalog is the reporting half of the catalog's check: one failure per finding of
 // auditEventCatalogFindings; a stop for a section not found or holding no table, since a check that
 // read no row proves nothing.
@@ -211,4 +350,58 @@ func auditEventCatalogFindings(root string, section docSection, events []string)
 		}
 	}
 	return findings, nil
+}
+
+// assertDocNames is the reporting half of the name checks: one failure per name a section uses that
+// the code does not hold, and per name the model rests on that it leaves out; a stop for a section
+// not found.
+func assertDocNames(r guard.Reporter, root string, checks []docNames) {
+	r.Helper()
+	for _, check := range checks {
+		text, err := docsreader.Section(root, check.section.page, check.section.heading)
+		if err != nil {
+			r.Fatalf("%v", err)
+			return
+		}
+		assertNamesIn(r, text, check)
+	}
+}
+
+// assertNamesIn runs one docNames check against the Markdown section text read by assertDocNames,
+// blanking skipColumn first when set, then reporting any captured name absent from live and any
+// required name in want that never appears.
+func assertNamesIn(r guard.Reporter, text string, check docNames) {
+	r.Helper()
+	if check.skipColumn != "" {
+		text = docsreader.BlankColumn(text, check.skipColumn)
+	}
+	named := make(map[string]bool)
+	for _, match := range check.pattern.FindAllStringSubmatch(text, -1) {
+		name := match[1]
+		if named[name] {
+			continue
+		}
+		named[name] = true
+		if !check.live[name] {
+			r.Errorf("%s: %s names the %s %s, which the code does not hold",
+				check.section.page, check.section.heading, check.kind, name)
+		}
+	}
+	for _, name := range check.want {
+		if !named[name] {
+			r.Errorf("%s: %s does not name the %s %s", check.section.page, check.section.heading, check.kind, name)
+		}
+	}
+}
+
+// writeDocFixture writes content to root/name, creating its directory.
+func writeDocFixture(t *testing.T, root, name, content string) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("creating %s: %v", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatalf("writing %s: %v", path, err)
+	}
 }

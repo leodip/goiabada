@@ -14,10 +14,6 @@
 // and resources; settings (the audit log viewer, signing keys); and the layout, the menu label and
 // the index, 404 and sign-in error pages.
 //
-// It also checks the docs against what the console draws: every user's tab and Account page a
-// docs page sends the reader to must be one the rendered tab bar and Account menu carry, under the
-// same label (console_directions_docs_test.go).
-//
 // It exports nothing and nothing imports it; the name says it is a suite rather than a helper,
 // which is what a -test suffix, as in handlertest, marks. The integration tier drives the auth
 // server alone, so this is the only place the console's pages are rendered end to end (#431).

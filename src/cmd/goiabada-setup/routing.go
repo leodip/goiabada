@@ -20,7 +20,7 @@ const (
 // message has the operator create for Envoy Gateway (#430).
 //
 // The Gateway modes keep the routes' names and their one rule, which the Internal TLS guide's
-// kustomization patches by name and position (#687), and which a test builds against every golden.
+// kustomization patches by name and position (#687).
 func writeRouting(sb *strings.Builder, config *Config) {
 	if config.Routing == routingNone {
 		sb.WriteString("# No route: the Services goiabada-authserver, port 9090, and goiabada-adminconsole, port\n")

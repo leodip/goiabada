@@ -107,6 +107,15 @@ func assertSeeded(t *testing.T, db *seedDB, cfg Config) string {
 	require.NotNil(t, settings, "the settings row is at id 1, the id every reader asks for")
 	assert.Equal(t, cfg.AppName, settings.AppName)
 	assert.Equal(t, cfg.AuthServerBaseURL, settings.Issuer)
+	assert.Equal(t, 300, settings.TokenExpirationInSeconds)
+	assert.Equal(t, 2592000, settings.RefreshTokenOfflineIdleTimeoutInSeconds)
+	assert.Equal(t, 31536000, settings.RefreshTokenOfflineMaxLifetimeInSeconds)
+	assert.Equal(t, 7200, settings.UserSessionIdleTimeoutInSeconds)
+	assert.Equal(t, 86400, settings.UserSessionMaxLifetimeInSeconds)
+	assert.False(t, settings.SelfRegistrationEnabled)
+	assert.True(t, settings.SelfRegistrationRequiresEmailVerification)
+	assert.True(t, settings.IncludeOpenIDConnectClaimsInIDToken)
+	assert.False(t, settings.IncludeOpenIDConnectClaimsInAccessToken)
 	assert.Equal(t, 20, settings.MaxUserSessionsPerUser,
 		"a new installation caps a user at 20 sessions, as migration 000063 gives an existing one (#564)")
 	assert.Equal(t, record.KeepSignedIn("ask"), settings.KeepSignedIn,

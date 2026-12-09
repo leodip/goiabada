@@ -3,7 +3,6 @@ package data_test
 import (
 	"crypto/tls"
 	"crypto/x509"
-	"errors"
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
@@ -13,28 +12,36 @@ import (
 )
 
 // TestVerifyChainOnly_ChecksTheChainAndNotTheHost holds verify-ca's check, for the drivers that
-// have none of their own, to #502 decision 2: the server's certificate chain must lead to the roots,
-// and the host name is not checked. Each case is a real handshake against a chain made in the test,
-// with the driver's own verification off, as the check is installed.
+// have none of their own, to #502 decision 2: the server's certificate chain must lead to the roots
+// and be valid now, and the host name is not checked. Each case is a real handshake against a chain
+// made in the test, with the driver's own verification off, as the check is installed.
 func TestVerifyChainOnly_ChecksTheChainAndNotTheHost(t *testing.T) {
 	const host = "db.example.com"
 	ours := tlstest.NewAuthority(t, "ours")
 	theirs := tlstest.NewAuthority(t, "theirs")
 	oursIntermediate := ours.Intermediate(t, "ours, intermediate")
 
+	const (
+		accept = iota
+		refuseUnknownAuthority
+		refuseInvalidCert
+		refuseExpiredCert
+	)
 	tests := []struct {
 		name   string
 		roots  *x509.CertPool
 		server tls.Certificate
-		accept bool
+		want   int
 	}{
-		{"our authority's certificate for the host dialled", ours.Pool(), ours.Issue(t, host), true},
-		{"our authority's certificate for another host", ours.Pool(), ours.Issue(t, "other.example.com"), true},
-		{"our authority's certificate for an IP address", ours.Pool(), ours.Issue(t, "192.0.2.10"), true},
-		{"our intermediate's certificate, the intermediate presented", ours.Pool(), oursIntermediate.Issue(t, host), true},
-		{"another authority's certificate for the host dialled", ours.Pool(), theirs.Issue(t, host), false},
-		{"our authority's client certificate", ours.Pool(), ours.IssueClient(t, host), false},
-		{"our authority's certificate, with the system's roots", nil, ours.Issue(t, host), false},
+		{"our authority's certificate for the host dialled", ours.Pool(), ours.Issue(t, host), accept},
+		{"our authority's certificate for another host", ours.Pool(), ours.Issue(t, "other.example.com"), accept},
+		{"our authority's certificate for an IP address", ours.Pool(), ours.Issue(t, "192.0.2.10"), accept},
+		{"our intermediate's certificate, the intermediate presented", ours.Pool(), oursIntermediate.Issue(t, host), accept},
+		{"another authority's certificate for the host dialled", ours.Pool(), theirs.Issue(t, host), refuseUnknownAuthority},
+		{"our authority's client certificate", ours.Pool(), ours.IssueClient(t, host), refuseInvalidCert},
+		{"our authority's certificate, with the system's roots", nil, ours.Issue(t, host), refuseUnknownAuthority},
+		{"our authority's expired certificate for the host dialled", ours.Pool(), ours.IssueExpired(t, host), refuseExpiredCert},
+		{"our authority's not-yet-valid certificate for the host dialled", ours.Pool(), ours.IssueNotYetValid(t, host), refuseExpiredCert},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -48,15 +55,23 @@ func TestVerifyChainOnly_ChecksTheChainAndNotTheHost(t *testing.T) {
 
 			err := tlstest.Handshake(t, client, tt.server)
 
-			if tt.accept {
+			switch tt.want {
+			case accept:
 				require.NoError(t, err)
-				return
+			case refuseUnknownAuthority:
+				var unknown x509.UnknownAuthorityError
+				require.ErrorAs(t, err, &unknown,
+					"the refusal is the certificate's own, not some other failure: %v", err)
+			case refuseInvalidCert:
+				var invalid x509.CertificateInvalidError
+				require.ErrorAs(t, err, &invalid,
+					"the refusal is the certificate's own, not some other failure: %v", err)
+			case refuseExpiredCert:
+				var invalid x509.CertificateInvalidError
+				require.ErrorAs(t, err, &invalid,
+					"the refusal is the certificate's own invalid-certificate error, not some other failure: %v", err)
+				assert.Equal(t, x509.Expired, invalid.Reason)
 			}
-			require.Error(t, err)
-			var unknown x509.UnknownAuthorityError
-			var invalid x509.CertificateInvalidError
-			assert.True(t, errors.As(err, &unknown) || errors.As(err, &invalid),
-				"the refusal is the certificate's own, not some other failure: %v", err)
 		})
 	}
 }

@@ -114,8 +114,7 @@ type tier struct {
 // countedBy is what a tier counts by: the one thing its bucket key is derived from, declared where
 // the tier is built (#522 decision 11). Every Limit method obtains its keys through
 // RateLimiter.bucket, which reads nothing but this, so a tier cannot be declared as one kind and
-// counted as another; and the rate-limit table's Counted by column is held to the declaration, which
-// the server package's docs test reads out of NewRateLimiter.
+// counted as another.
 //
 // The zero value is no kind: a tier built without one has no bucket, and the first request through
 // it says so.

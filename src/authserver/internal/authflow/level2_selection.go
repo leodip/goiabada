@@ -132,8 +132,7 @@ func (o *Level2Selection) Run(ctx context.Context, browser stepProofBrowser, set
 //   - Any other target never reaches this step, since /auth/level1completed sends only a target
 //     above level 1 here, and is answered with an error.
 //
-// The sign-in table on the docs' acr-and-amr page is held to this function by this package's
-// concept_docs_test.go.
+// The sign-in table on the docs' acr-and-amr page documents this function's arms.
 func decideLevel2Arm(target record.ACRLevel, userHasOTP bool) (ceremony.AuthState, string, error) {
 	switch target {
 	case record.ACRLevel2Optional:

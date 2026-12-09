@@ -57,6 +57,20 @@ func only[T any](t *testing.T, list []any, what string) T {
 	return value
 }
 
+// atPath walks a decoded document by keys, nil where one is missing.
+func atPath(node any, keys ...string) any {
+	for _, key := range keys {
+		m, _ := node.(map[string]any)
+		node = m[key]
+	}
+	return node
+}
+
+func listAt(node any, keys ...string) []any {
+	list, _ := atPath(node, keys...).([]any)
+	return list
+}
+
 // The manifest routes through one Gateway and no Ingress: an HTTPS listener per host, each with the
 // certificate cert-manager issues for it, and an HTTPRoute per host attached to that host's
 // listener and sending it to the Service of the same name on its port (#430).
