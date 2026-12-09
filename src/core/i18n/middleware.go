@@ -223,7 +223,7 @@ func resolveLocale(ctx context.Context, r *http.Request, uiLocalesReader UILocal
 // Dropping the return value silently leaves the localizer unchanged.
 func WithLocale(ctx context.Context, explicit bool, tags ...string) context.Context {
 	if ctx == nil {
-		ctx = context.Background()
+		ctx = context.Background() //nolint:forbidigo // fallback when called with a nil context to attach a locale to
 	}
 	if hasPageLanguage(ctx) {
 		// The request's own language, beneath the page language, moves as it would on its own.

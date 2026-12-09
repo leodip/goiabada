@@ -5,8 +5,7 @@
 // own, importing nothing beyond the standard library and core/errs, for core/adminpassword's
 // reason: the wizard links whatever its home imports, and core/inputvalidation, where TextLength
 // counts the same unit, brings core/i18n, core/oauth, a TOML parser and a JWT library with it.
-// core/guard's imports_only_lint_test.go holds it to that, from there and not from a test here,
-// for the reason core/adminpassword's doc gives (#500).
+// depguard in .golangci.yml (list issuerlength) holds it to that (#500).
 package issuerlength
 
 import (

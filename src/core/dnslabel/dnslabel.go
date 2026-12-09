@@ -5,8 +5,7 @@
 //
 // It is a package of its own, importing nothing beyond core/errs and the standard library, for
 // core/adminpassword's reason: the setup wizard calls it and links whatever this package imports.
-// core/guard's imports_only_lint_test.go holds it to that, from there and not from a test here,
-// for the reason core/adminpassword's doc gives (#500).
+// depguard in .golangci.yml (list dnslabel) holds it to that (#500).
 package dnslabel
 
 import "github.com/leodip/goiabada/core/errs"

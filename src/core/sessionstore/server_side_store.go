@@ -865,7 +865,7 @@ func (s *ServerSideStore) valuesAreAuthenticated(values map[string]any) bool {
 // what a backend may use to save itself work.
 func requestContext(r *http.Request) context.Context {
 	if r == nil {
-		return context.Background()
+		return context.Background() //nolint:forbidigo // session store maintenance paths have no HTTP request above them
 	}
 	return r.Context()
 }

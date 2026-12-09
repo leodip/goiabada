@@ -13,10 +13,9 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   start and the setup wizard both apply it, so the two cannot disagree on which passwords seed. A
   leaf of its own, importing only `core/errs` and `core/passwordblocklist`, a standard-library leaf,
   because in `inputvalidation` it linked `core/i18n`, `core/oauth`, TOML and JWT into the wizard.
-  `core/guard`'s `imports_only_lint_test.go` holds it there through `AssertImportsOnly`, from that
-  package because `go mod tidy` reads the tests of every package the wizard imports, so a test in a
-  core package the wizard imports would put `core/guard`'s dependencies in the wizard's `go.sum`
-  (#500)
+  `depguard` in `.golangci.yml` (list `adminpassword`) holds it there. Because `go mod tidy` reads
+  the tests of every package the wizard imports, no test in a core package the wizard imports should
+  import `core/guard`, which would put `core/guard`'s dependencies in the wizard's `go.sum` (#500)
 - `api/` - The admin API wire contract: request and response DTOs, declarations only, importing no
   persistence model. The model-to-DTO mapping belongs to the auth server, in `internal/apimapping`
   (#350). One file per resource, each holding its requests beside its responses (#441)
@@ -27,8 +26,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   out the trailing-slash refusal, and `SafeToPrint` withholds any value that carries user info, a
   query or a fragment or cannot be parsed safely (#713). Shared by both servers' configuration
   loads, the issuer rule and the setup wizard. A leaf importing only `core/errs`, `core/rfc3986`
-  and the standard library, for `adminpassword/`'s reason, held there by `AssertImportsOnly` from
-  `core/guard`'s `imports_only_lint_test.go`
+  and the standard library, for `adminpassword/`'s reason, held there by `depguard` in
+  `.golangci.yml` (list `baseurl`)
 - `boundedread/` - The one rule for a capped response body: read one byte past the cap and refuse
   the overrun rather than decode a prefix. Used by the console's API executor, public-settings
   client, session backend, token client and JWKS parser; by `internal/pinnedfetch`, which the
@@ -68,8 +67,13 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   digits and hyphens, starting and ending with a letter or digit (#713 decision 7). Shared by the
   auth server's `GOIABADA_AUTHSERVER_SMTP_EHLO_NAME` check, the setup wizard's host-name checks
   (URL hosts and the database host) and `core/emailaddress`. A leaf importing only `core/errs`
-  and the standard library, for `adminpassword/`'s reason, held there by `AssertImportsOnly` from
-  `core/guard`'s `imports_only_lint_test.go`
+  and the standard library, for `adminpassword/`'s reason, held there by `depguard` in
+  `.golangci.yml` (list `dnslabel`)
+- `docsreader/` - The shared Markdown section and table reader every module's docs tests read the
+  docs site through (#536). A leaf of its own rather than a file in `core/guard` because the setup
+  wizard's docs tests read through it too, and `go mod tidy` reads test dependencies into the
+  wizard's `go.sum`: held to `core/errs` and the standard library by `depguard` in `.golangci.yml`
+  (list `docsreader`) (#500)
 - `emailaddress/` - The one email address format rule (`CheckFormat`: 1 to 64 ASCII local-part
   characters from `[a-zA-Z0-9._%+-]` with no leading/trailing `.` or `..`, a domain of RFC 1123
   labels through `core/dnslabel`, and a final label of two or more ASCII letters) and beside it the
@@ -77,8 +81,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   so callers distinguish overlong from badly formed addresses (#713 decisions 5, 6 and 11). Shared
   by the auth server's `accountvalidation.EmailValidator`, its first-start `GOIABADA_ADMIN_EMAIL`
   check and the setup wizard. A leaf importing only `core/errs`, `core/dnslabel` and the standard
-  library, for `adminpassword/`'s reason, held there by `AssertImportsOnly` from `core/guard`'s
-  `imports_only_lint_test.go`
+  library, for `adminpassword/`'s reason, held there by `depguard` in `.golangci.yml` (list
+  `emailaddress`)
 - There is no `enums/` here: the six auth-server-only enumerations it held went to the domains that
   own them — `ACRLevel`, `PasswordPolicy`, `ThreeStateSetting` and `KeyState` to
   `authserver/internal/record`, forced there because `internal/data` names them and imports nothing
@@ -154,8 +158,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   issuer column's 64. The auth server's start holds the base URL to it, since the first start seeds
   the base URL as the issuer, the general settings save every issuer, and the setup wizard the auth
   server URL it writes, so the three cannot disagree on which base URLs start and save. A leaf
-  importing only `core/errs`, for `adminpassword/`'s reason, held there by `AssertImportsOnly` from
-  `core/guard`'s `imports_only_lint_test.go` (#615)
+  importing only `core/errs` and the standard library, for `adminpassword/`'s reason, held there
+  by `depguard` in `.golangci.yml` (list `issuerlength`) (#615)
 - `locales/` - The locale identifiers and display names a user picks from. A shared reference
   vocabulary beside `countries/`, `timezones/` and `gender/`
 - `localzone/` - The process's local time zone, resolved from `TZ` by `Install`, which both servers
@@ -177,8 +181,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   section 2.6's rule on it: an `http` URI on any other host. The auth server's redirect-URI
   matching grants loopback port flexibility by `IsHost`, and its redirect-URI intakes and start
   check of the admin console URL refuse by `IsPlainHTTPOff`. A standard-library leaf, for
-  `adminpassword/`'s reason, held there by `AssertImportsOnly` from `core/guard`'s
-  `imports_only_lint_test.go` (#590, #712)
+  `adminpassword/`'s reason, held there by `depguard` in `.golangci.yml` (list `loopback`) (#590,
+  #712)
 - `metrics/` - The Prometheus metrics both servers expose, written here with no third-party
   dependency: counters, gauges and fixed-bucket histograms in a `Registry`, the text exposition
   format 0.0.4 its `Handler` writes under `Content-Type: text/plain; version=0.0.4; charset=utf-8`,
@@ -222,8 +226,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   lines read as the passwords they encode, lowercased and de-duplicated, written by `generate/` from
   the three lists at a pinned SecLists commit, each checked against the SHA-256 it pins, its header
   naming each source and licence. A leaf importing the standard library alone, for
-  `adminpassword/`'s reason, held there by `AssertImportsOnly` from `core/guard`'s
-  `imports_only_lint_test.go` (#550)
+  `adminpassword/`'s reason, held there by `depguard` in `.golangci.yml` (list `passwordblocklist`)
+  (#550)
 - `passwordrules/` - The one wording of the stored password policy's rules, `Describe`: the sentence
   a page that sets a password shows under the field, built from `api.PasswordRulesResponse`, the
   rules as data the anonymous public settings carry, the length, the kinds of character required and
@@ -262,7 +266,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   component's production. Moved from `authserver/internal/urlmatch` so redirect-URI and
   back-channel logout checks share one grammar with the base-URL and issuer rules across the
   servers and the setup wizard (#712, #713). A standard-library leaf, for `adminpassword/`'s
-  reason, held there by `AssertImportsOnly` from `core/guard`'s `imports_only_lint_test.go`
+  reason, held there by `depguard` in `.golangci.yml` (list `rfc3986`)
 - `routing/` - The router both servers register their routes on, built on `net/http.ServeMux`:
   `Use`, `With`, `Route`, the method verbs, `NotFound` and `Walk`, as chi's route tables used them.
   It decides once what every route follows: a group's middleware meets an unmatched path under it
@@ -318,7 +322,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   ceremony context
 - `internal/authflow/` - The ceremony steps' operations, one per step: its loads, the decision it
   applies, its database and browser-session writes, and a typed result its handler answers from. It
-  cannot reach HTTP (`import_lint_test.go` refuses `net/http`, `core/routing`, `core/httpmw`,
+  cannot reach HTTP (`depguard` in `.golangci.yml`, list `authflow`, refuses `net/http`,
+  `core/routing`, `core/httpmw`,
   `core/requestid`, `internal/handlers`, `internal/middleware` and `internal/reqctx`): what the
   request carries arrives as plain values, every browser-session write goes through a port the
   handler satisfies with a per-request adapter (`handlers.browserSession`), and the handler writes
@@ -430,13 +435,15 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `RunInTransaction` reruns the one the engine rolls back (#301), and the audit events after the
   commit naming the command under `command`. The command in `cmd/goiabada-authserver` parses,
   refuses a schema other than its head, and prints; the data tier runs `Run` on every engine (#498)
-- `internal/reqctx/` - The nine request-scoped values (settings, session identifier and that
+- `internal/reqctx/` - The ten request-scoped values (settings, session identifier and that
   session's user, bearer token, validated token, the credential reservation a failures-only rate-limit tier holds, the
   acting user the session guard found live, which the audit logger records, the DPoP proof
-  the bearer guard accepted beside a token sent with the DPoP scheme, and the client a page is
-  drawn for, which the code that learns it names), each
-  written by one middleware and read through a typed accessor; services take theirs as parameters,
-  and the context-value guard holds every module file to them with no exemption (#433, #439)
+  the bearer guard accepted beside a token sent with the DPoP scheme, the client a page is
+  drawn for, which the code that learns it names, and the operator's brand safe-mode switch),
+  each written by middleware and read through a typed accessor; services take theirs as
+  parameters, and `forbidigo` in `.golangci.yml` refuses raw `context.WithValue` calls and `Value`
+  calls on direct `context.Context` receivers (and type aliases) everywhere else in the module's
+  production code (including subdirectories of `internal/reqctx`) (#433, #439)
 - `internal/otpcredential/` - The stored TOTP credential: establish, remove, verify a stored or a
   supplied code, and the seed's encryption at rest. An establish also permanently revokes the user's
   live password-grant grants across every client in the same transaction via
@@ -537,8 +544,9 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   secret and sharing nothing with the data cipher, left `encryption` for `internal/idtokenhint`
   (#434)
 - `internal/record/` - The persistence records (Client, User, Permission, Group, etc.), one struct
-  per table: no cryptography, no claim construction, and nothing imported but the standard library,
-  `core/builtin` and `core/errs` (#359, #387, #442)
+  per table: no cryptography, no claim construction, and nothing imported in production files but
+  the standard library, `core/builtin` and `core/errs`, held there by `depguard` in `.golangci.yml`
+  (list `record`) (#359, #387, #442)
 - `internal/data/` - The composition-only `Database` interface, `commondb/`, the four engine
   adapters, and the generated `Database` mock that every narrow port is tested through (#354, #359,
   #386). `sqlitedb/sqlitedbtest` gives unit tests SQLite databases already at the migration head,
@@ -585,11 +593,15 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   GitHub's `tag_name` under strict Semantic Versioning 2.0.0 rules, checks at start, every 24 hours
   after a success and every hour after a failure, keeps the last good answer in memory, and logs
   one Warn per run of failures then Debug (#1050)
-- `internal/reqctx/` - The two request-scoped values, the signed-in administrator's token set and
-  the auth server's public settings, each written by one middleware and read through a typed
-  accessor over an unexported key; an absent value is `ErrNoJWTInfo` or `ErrNoSettings` rather than
-  a panic. The twin of the auth server's, and the context-value guard holds the module to it with no
-  exemption (#440, #462)
+- `internal/reqctx/` - The three request-scoped values: the signed-in administrator's token set,
+  the auth server's public settings, and whether the request is in safe mode, each read through a
+  typed accessor over an unexported key. The token set and public settings are each written by one
+  middleware, and callers that require them treat an absence as `ErrNoJWTInfo` or `ErrNoSettings`
+  rather than a panic; safe mode is a boolean defaulting to `false` when unset, written by
+  `middleware.SafeMode` and the sign-in callback. The twin of the auth server's, and `forbidigo`
+  in `.golangci.yml` refuses raw `context.WithValue` calls and `Value` calls on direct
+  `context.Context` receivers (and type aliases) everywhere else in the module's production code
+  (including subdirectories of `internal/reqctx`) (#440, #462)
 - `internal/sessionbackend/` - The HTTP backend of `core/sessionstore` over the auth server's
   browser-session endpoint, the twin of the auth server's package of the same name, and its
   `TokenSource` port, which `oauthclient.SessionTokenSource` implements as a cache over the token
@@ -612,7 +624,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   safe mode (`reqctx.SafeModeFrom`, which `middleware.SafeMode` writes from the console session or
   a `goiabada_safe_mode=true` URL) links the safe twin of that stylesheet, or none when the auth
   server publishes no safe links, and an admin page then draws a notice, which the auth server's
-  switch (`safeMode` on the published brand) draws too (#816)
+  switch (`safeMode` on the published brand) draws too (#816). Production files here may name
+  `apiclient.APIError` and `apiclient.UserExport`, while `forbidigo` in `.golangci.yml` refuses
+  `apiclient.NewAuthServerClient`, `apiclient.AuthServerClient` and method calls on a client value
+  (#440, #782, #803)
 - `web/template/` - Admin UI templates
 
 ## Configuration

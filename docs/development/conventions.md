@@ -75,16 +75,20 @@ admin console keeps its own copy of the public settings. Every page answer is no
 
 Every error this tree constructs goes through `core/errs` (`New`, `Errorf`, `Wrap`, `Wrapf`,
 `WithStack`, `Join`), which captures one stack per error tree, the origin's, and prints it under
-`%+v`; a package-level sentinel is the one exception and stays on stdlib `errors.New`, because a
-stack captured at init would masquerade as the origin of everything wrapping it. Match with
-`errors.Is` / `errors.As`, never a bare type assertion and never the error's text. `errorlint` in
-`.golangci.yml` holds the first half; the few places that mean the error value itself carry a
-`//nolint:errorlint` saying why: `core/errs`'s own tree walk, the migrator's `IsNoChange` and
-`IsNilVersion`, whose identity is the whole test (#268), and the migrate command's `reportStop`.
-`AssertNoLegacyErrors` in `core/guard/errors_lint.go`, called from core's unit tier and walking
-the whole of `src/`, refuses `github.com/pkg/errors`, stdlib `errors.New`/`errors.Join`/`fmt.Errorf`
-in production code, and `errs.WithStack(errs.New(...))` and any `errs` constructor in a
-package-level var, which is the sentinel rule enforced rather than merely stated (#279). In the
+`%+v`; a package-level sentinel is the one exception and stays on stdlib `errors.New`, written
+directly in its `var` (e.g. `var ErrX = errors.New("...")`), because a stack captured at init would
+masquerade as the origin of everything wrapping it. Match with `errors.Is` / `errors.As`, never a
+bare type assertion and never the error's text. `errorlint` in `.golangci.yml` holds the first
+half; the few places that mean the error value itself carry a `//nolint:errorlint` saying why:
+`core/errs`'s own tree walk, the migrator's `IsNoChange` and `IsNilVersion`, whose identity is the
+whole test (#268), and the migrate command's `reportStop`. `.golangci.yml` holds error construction
+across all four modules: `forbidigo` refuses `fmt.Errorf` and `errors.Join` in production code
+(`core/errs`, tests and mocks exempt); `depguard` refuses importing `github.com/pkg/errors` in
+every hand-written file; and `err113` refuses calling stdlib `errors.New` (and `fmt.Errorf` without
+`%w`) directly inside a function in production code (`core/errs`, tests and mocks exempt), including
+a sentinel built through a same-file helper instead of a direct `errors.New` in its `var`. An
+`err113` finding ("use wrapped static errors instead") asks here to construct the error with
+`core/errs`, or to declare a package-level sentinel directly with `errors.New` (#279). In the
 admin console a handler answers either a page or JSON, never both:
 `NotFound`/`InternalServerError`/`HandleAPIError` render HTML, and
 `JSONNotFound`/`JSONBadRequestBody`/`JSONError`/`HandleAPIErrorJSON` answer the same statuses as
@@ -150,34 +154,33 @@ for an error, `client_identifier` for the wire string against `client_id` for th
 (#779), and never carries what a person typed into a search, which is a name or an address as
 often as not: a record says at most whether a search text was sent, as `query_present` (#913).
 Error means someone must act,
-Warn a refused or handled request, Info lifecycle and configuration, Debug per-request tracing. Two
-guards hold it. `sloglint`, enabled in `.golangci.yml` and run by `./run-tests.sh --type lint` and
-CI's Lint job over type-checked code, holds the lowercase message, the snake_case keys, the refused
-`err`, `request_id`, `email` and `query`, and the `*Context` rule; a function that hands its caller's key/value run to
-a record is registered there under `custom-funcs` so the keys are read at its call sites.
-`AssertSlogConvention` in `core/guard/slog_lint.go`, called from core's unit tier, holds what
-sloglint cannot express: that the message is a literal at the call rather than a constant, the
-refused message openers, `slog.SetDefault`/`New`/`Default`/`With` outside the handler's own files, a
-`...` spread into a record or a forwarder outside the functions `slogSpreadSites` lists, that list
-against `custom-funcs`, and a plain `slog.Debug`/`Info`/`Warn`/`Error` in any production package
-outside the directories `slogNoRequestDirs` lists, the ones with no request above them: the mains
-and composition (both `config` and `server` packages, `datafactory`, `migrator`, the four engine
-adapters, `bootstrap`), `cleanup`, the developer tools and generators, test support, and the setup
-wizard. Each entry is one directory and not its subtree, so a package created anywhere else, beneath
-a listed one included, is checked from its first commit (#442). The plain-record rule admits the
-functions `slogPlainSites` names, each with the reason no context reaches it: the admin console's
-template function `addURLParam` and the `convertToString` it calls, `core/i18n`'s record in
-`orEmpty`, written once when its built-in catalogs are first built, and `StaticFS` and `TemplateFS`
-in each application's `web` package. That rule is what refuses a new helper written without a
-context after sloglint has admitted it. `AssertRequestPathContext` shares the same scope, and
-`requestContextOwners` admits `core/i18n`'s `WithLocale`, whose background context is the fallback
-for a nil one. A package holding both startup and request work, like `core/i18n` with its locale
-middleware, stays in scope with its startup functions admitted by name. A request-path helper
-therefore takes a `context.Context`; a helper with neither a context nor a request is a startup or
-template site. No request-path writer is left carrying no `request_id`: the audit path was the last
-but one until #328 gave `AuditLogger.Log` a context, and `commondb`'s transaction and statement
-records were the last until #386 gave every `Database` method one. Level is not decidable and is
-pinned per site through `logtest.CaptureSlog(t)`, the one way a test reads records (#320)
+Warn a refused or handled request, Info lifecycle and configuration, Debug per-request tracing.
+`.golangci.yml`, run by `./run-tests.sh --type lint` and CI's Lint job over type-checked code,
+holds the mechanical rules. `sloglint` holds the static lowercase message, the snake_case keys, the
+refused `err`, `request_id`, `email` and `query` keys, and the `*Context` variant inside any
+function (at any enclosing depth) with a `context.Context` or `*http.Request` parameter; a function
+that hands its caller's key/value run to a record is registered there under `custom-funcs` so the
+keys are read at its call sites.
+`forbidigo` refuses `slog.SetDefault`, `slog.New`, `slog.Default` and `slog.With` in production
+code outside `core/logging` (including `logtest`), both server mains and `schemadump` (tests and
+mocks exempt). `forbidigo` also holds request-path contexts: it refuses `context.Background` and
+`context.TODO` in production code outside the 32 no-request directories listed in `.golangci.yml`
+— startup and composition (both server mains, both `config` and `server` packages, `datafactory`,
+`migrator`, the four engine adapters, `bootstrap`), `cleanup`, developer tools and generators, test
+support, and standalone commands (`cmd/goiabada-setup`, `core/healthcheck`). Each entry is one
+directory and not its subtree, so a package created anywhere else, beneath a listed one included,
+is checked from its first commit (#442). A package holding both startup and request work, like
+`core/i18n` with its locale middleware, stays in scope; `core/sessionstore`'s `requestContext` and
+`core/i18n`'s `WithLocale` each carry a `//nolint:forbidigo` with the reason no request or no
+context is handed to them. A request-path helper therefore takes a `context.Context`; a helper with
+neither a context nor a request is a startup or template site (such as the admin console's template
+function `addURLParam` and the `convertToString` it calls, `core/i18n`'s `orEmpty`, and `StaticFS`
+and `TemplateFS` in each application's `web` package). No request-path writer is left carrying no
+`request_id`: the audit path was the last but one until #328 gave `AuditLogger.Log` a context, and
+`commondb`'s transaction and statement records were the last until #386 gave every `Database`
+method one. Message wording (literal over constant, no component prefix, no `failed to` or `error `
+opener) is kept by convention, and level is pinned per site through `logtest.CaptureSlog(t)`, the
+one way a test reads records (#320)
 
 ## Metric labels
 

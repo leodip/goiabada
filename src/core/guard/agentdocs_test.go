@@ -3,10 +3,9 @@ package guard
 // Seam 1: the rule table checkAgentDocs enforces, over fixture agent files and a fixture
 // auth_context.go written into a temp tree and read through the same function the real caller uses.
 //
-// The synthetic half exists for the reason errors_lint_test.go's does: the real half cannot fail
-// informatively. Once the tree is correct by construction, a guard that had quietly stopped
-// matching anything would pass exactly as a working one does, and nothing would be holding the rule
-// (#252).
+// The synthetic half exists because the real half cannot fail informatively. Once the tree is
+// correct by construction, a guard that had quietly stopped matching anything would pass exactly as
+// a working one does, and nothing would be holding the rule (#252).
 
 import (
 	"os"

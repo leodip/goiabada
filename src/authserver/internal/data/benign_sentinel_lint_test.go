@@ -69,9 +69,9 @@ type errorsIsOnBenignSentinel struct {
 // asking exactly the question errors.Is answers, and migrator's own package tests do that on
 // purpose to show what the identity check is protecting against.
 //
-// Parsing rather than grepping, for the same reason the BeginTransaction lint parses: the
-// identifiers appear in comments and in doc strings all over this package, and a text search
-// would report the sentences explaining the rule as violations of it.
+// Parsing rather than grepping: the identifiers appear in comments and in doc strings all over
+// this package, and a text search would report the sentences explaining the rule as violations
+// of it.
 func findErrorsIsOnBenignSentinels(root string) ([]errorsIsOnBenignSentinel, int, error) {
 	var found []errorsIsOnBenignSentinel
 	files := 0

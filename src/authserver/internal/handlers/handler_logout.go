@@ -450,8 +450,8 @@ type hintClassification struct {
 //
 // A package function rather than a closure in the classifier, which it was until the review
 // of #320: sloglint reads the attribute keys at a call site only for a function it can name, and a
-// closure has no name to give it. It is registered under custom-funcs in .golangci.yml and in
-// slogSpreadSites in core/guard, which together are what let it spread attrs below.
+// closure has no name to give it. It is registered under custom-funcs in .golangci.yml so sloglint
+// checks the attribute keys at its call sites.
 func rejectIDTokenHint(ctx context.Context, gate string, args ...any) (hintClassification, error) {
 	attrs := make([]any, 0, len(args)+2)
 	attrs = append(attrs, "gate", gate)

@@ -37,10 +37,10 @@ refuses such calls.
 
 ## Transactions
 
-Open every transaction through `RunInTransaction`; the data package's
-`begin_transaction_lint_test.go` refuses a bare `BeginTransaction` in production code, and
-golangci-lint's forbidigo refuses `database/sql`'s own `Begin` and `BeginTx` outside
-`commondb/db.go` and the migrator. The common implementation in
+Open every transaction through `RunInTransaction`; golangci-lint's `forbidigo` refuses both
+`BeginTransaction` in production code outside `commondb/db.go` and `database/sql`'s own `Begin`
+and `BeginTx` outside `commondb/db.go` and the migrator (non-context `database/sql` calls are
+refused in all production code by `noctx`). The common implementation in
 `src/authserver/internal/data/commondb/db.go` makes at most three attempts when the engine aborts a
 transaction as a deadlock victim, including a deadlock reported at commit. Keep attempt-local state
 inside the callback, return failures, and write the response and external effects after it succeeds.

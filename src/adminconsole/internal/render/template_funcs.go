@@ -59,13 +59,11 @@ var jsBootstrapCountedKeys = []string{
 
 // addURLParam is the template function that appends one query parameter to a URL. It is one of two
 // closures of templateFuncMap lifted to a name, because html/template calls a function with no
-// context and its record therefore carries no request_id: core/guard's slogPlainSites lists it by
-// this name as the reason a plain slog call stands in a request-path package (#320).
+// context and its record therefore carries no request_id (#320).
 //
 // convertToString below is the other, and it is why the pair is here rather than in core. It was
-// core/stringutil.ConvertToString, exported for this one caller and writing its plain record
-// lawfully only because core/stringutil sat outside the request-path scope of the day. Moving it
-// in with its caller cost it a slogPlainSites row and retired that exemption by directory (#385).
+// core/stringutil.ConvertToString, exported for this one caller, before #385 moved it in with its
+// caller.
 func addURLParam(u string, k string, v interface{}) string {
 	parsedURL, err := url.Parse(u)
 	if err != nil {
