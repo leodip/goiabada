@@ -15,9 +15,11 @@ import (
 // the reasoning for each; what stays here is this module's policy, which is the half that must
 // differ between the two (#333).
 //
-// This guard covers every credential read across this module's handlers and middleware, so a
-// regression to FormValue or r.Form fails before it can accept a credential from a URL query
-// string.
+// This guard runs a source-text scan across this module's internal/ tree for the listed field
+// spellings in direct merged-form accessors (.FormValue, .Form.Get, .Form.Has and .Form[...]),
+// catching those direct regressions before they accept a credential from a URL query string.
+// Because it matches exact argument text, it cannot resolve unlisted constant identifiers, computed
+// keys, or reads through an alias of the form map.
 //
 // The list below is this module's, not a shared one, and it is the longer of the two. It carries
 // "code", "state", "error" and "error_description" on top of the eleven credential names because this
