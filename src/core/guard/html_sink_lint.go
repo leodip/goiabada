@@ -40,11 +40,11 @@ type HTMLSinkAllowance struct {
 // binary serves, so a file that stopped being embedded fails here rather than passing. A tree that
 // reaches no .html or .js file is fatal, because every rule passes vacuously over nothing.
 //
-// The code is read through ReadScripts, the reader the admin console's dialog rule shares: every
-// .js file, and every <script> element, on... attribute and javascript: URL of every .html file,
-// with template literals' interpolations read as code and a member named by a fixed string,
-// el["innerHTML"], read as el.innerHTML. A sink named in a comment or a message string is not one.
-// Its boundary is the reader's: a name assembled at run time is beyond a lexical reading.
+// The code is read through readScripts: every .js file, and every <script> element, on... attribute
+// and javascript: URL of every .html file, with template literals' interpolations read as code and
+// a member named by a fixed string, el["innerHTML"], read as el.innerHTML. A sink named in a comment
+// or a message string is not one. Its boundary is the reader's: a name assembled at run time is
+// beyond a lexical reading.
 func AssertNoHTMLSinks(t *testing.T, allow []HTMLSinkAllowance, trees ...fs.FS) {
 	t.Helper()
 
@@ -106,7 +106,7 @@ var catalogLookupRe = regexp.MustCompile(`^\{\{-?\s*T\s+\$?\.ctx\s+"[^"\\]*"\s*-
 // findHTMLSinks walks fsys and returns every sink in its pages and scripts, with how many files it
 // read, so the reporting half can tell "nothing to report" from "nothing was read".
 func findHTMLSinks(fsys fs.FS) ([]htmlSink, int, error) {
-	scripts, n, err := ReadScripts(fsys)
+	scripts, n, err := readScripts(fsys)
 	var found []htmlSink
 	for _, s := range scripts {
 		found = append(found, sinksIn(s)...)
@@ -115,39 +115,39 @@ func findHTMLSinks(fsys fs.FS) ([]htmlSink, int, error) {
 }
 
 // sinksIn applies the rules to one script's tokens.
-func sinksIn(s Script) []htmlSink {
-	toks := s.Tokens
+func sinksIn(s parsedScript) []htmlSink {
+	toks := s.tokens
 	var found []htmlSink
-	report := func(t ScriptToken, why string) {
-		found = append(found, htmlSink{path: s.Path, line: t.Line, text: s.LineText(t.Line), why: why})
+	report := func(t scriptToken, why string) {
+		found = append(found, htmlSink{path: s.path, line: t.line, text: s.lineText(t.line), why: why})
 	}
-	tok := func(i int) ScriptToken {
+	tok := func(i int) scriptToken {
 		if i >= 0 && i < len(toks) {
 			return toks[i]
 		}
-		return ScriptToken{}
+		return scriptToken{}
 	}
 
 	for i, t := range toks {
-		if t.Kind != ScriptIdent {
+		if t.kind != scriptIdent {
 			continue
 		}
 		switch {
-		case t.Text == "innerHTML" && tok(i+1).Is(ScriptPunct, "="):
+		case t.text == "innerHTML" && tok(i+1).is(scriptPunct, "="):
 			if !catalogLiteral(tok(i+2)) || !endsStatement(tok(i+3)) {
 				report(t, "innerHTML is written from something other than one catalog literal")
 			}
-		case t.Text == "innerHTML":
+		case t.text == "innerHTML":
 			report(t, "innerHTML is read, or written by an operator that reads it")
-		case t.Text == "outerHTML" || t.Text == "insertAdjacentHTML":
-			report(t, t.Text+" parses markup")
-		case (t.Text == "write" || t.Text == "writeln") && tok(i-1).Is(ScriptPunct, ".") && tok(i-2).Is(ScriptIdent, "document"):
-			report(t, "document."+t.Text+" parses markup")
-		case t.Text == "setAttribute" && tok(i+1).Is(ScriptPunct, "("):
+		case t.text == "outerHTML" || t.text == "insertAdjacentHTML":
+			report(t, t.text+" parses markup")
+		case (t.text == "write" || t.text == "writeln") && tok(i-1).is(scriptPunct, ".") && tok(i-2).is(scriptIdent, "document"):
+			report(t, "document."+t.text+" parses markup")
+		case t.text == "setAttribute" && tok(i+1).is(scriptPunct, "("):
 			name := tok(i + 2)
-			if name.Kind != ScriptString {
+			if name.kind != scriptString {
 				report(t, "setAttribute names its attribute through something other than a literal, which may be an on... handler")
-			} else if strings.HasPrefix(strings.ToLower(name.Text), "on") {
+			} else if strings.HasPrefix(strings.ToLower(name.text), "on") {
 				report(t, "setAttribute sets an on... attribute, which the browser compiles as code")
 			}
 		}
@@ -157,11 +157,11 @@ func sinksIn(s Script) []htmlSink {
 
 // catalogLiteral reports whether t is a quoted string (not a template literal) whose template
 // actions are all catalog lookups. A literal with no action at all is static text and passes.
-func catalogLiteral(t ScriptToken) bool {
-	if t.Kind != ScriptString {
+func catalogLiteral(t scriptToken) bool {
+	if t.kind != scriptString {
 		return false
 	}
-	for _, a := range t.Actions {
+	for _, a := range t.actions {
 		if !catalogLookupRe.MatchString(a) {
 			return false
 		}
@@ -171,6 +171,6 @@ func catalogLiteral(t ScriptToken) bool {
 
 // endsStatement reports whether t cannot continue the expression before it: a ";", a "}", the end
 // of the code, or an identifier on a new line, where a semicolon is inserted.
-func endsStatement(t ScriptToken) bool {
-	return t.Kind == ScriptEnd || t.Is(ScriptPunct, ";") || t.Is(ScriptPunct, "}") || (t.Kind == ScriptIdent && t.Newline)
+func endsStatement(t scriptToken) bool {
+	return t.kind == scriptEnd || t.is(scriptPunct, ";") || t.is(scriptPunct, "}") || (t.kind == scriptIdent && t.newline)
 }

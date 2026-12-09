@@ -320,7 +320,7 @@ func (p *parsedFormPost) template() (*template.Template, error) {
 //
 // Footer is the brand's footer, drawn under the card as the layouts draw it, nil for a brand with no
 // links and no contact; NeedHelp, SupportPage and NewTabNotice are its built-in text, which the
-// layouts translate themselves (#814). The template guard reads NewTabNotice as the new-tab text.
+// layouts translate themselves (#814).
 //
 // IsolatedAppName is AppName as the <title> and the logo's alt write it, where a <bdi> cannot go:
 // isolated by i18n.Isolate in a right-to-left page, and as it is in a left-to-right one (#936).

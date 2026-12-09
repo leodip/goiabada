@@ -1,8 +1,9 @@
 // Every password field in the console has a Show button beside it (#722). Pressing it shows the
 // text, the button then reads Hide, and a status region says "Shown" or "Hidden", which every
 // screen reader speaks. Each button names the field it shows. The field goes back to dots when its
-// form is sent and when the browser brings the page back. Template coverage across every password
-// field in the console is guarded by src/adminconsole/web/password_toggle_test.go.
+// form is sent and when the browser brings the page back. Every password field template follows
+// this convention (see docs/development/ui.md); the toggle script behavior is also covered by
+// src/adminconsole/web/utils_password_toggle_test.go.
 import type { Locator, Page } from "@playwright/test";
 import { signInToConsole } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";

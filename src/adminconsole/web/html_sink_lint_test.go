@@ -17,8 +17,8 @@ import (
 // origin cells held, both the write and the read side, on every page rather than two.
 //
 // htmlSinkAllowances names the two sites that still do it, by file and text so they do not drift:
-// the dialog's markup branch, which renders what dialogMarkup or dialogMarkupFormat built, whose
-// markup is the catalog's and whose values are escaped; and a legal document's preview, which
+// the dialog's markup branch, which renders what dialogMarkupFormat built, whose markup is the
+// catalog's and whose values are escaped; and a legal document's preview, which
 // shows the HTML the auth server's legal document renderer answered (#622 decision 4). That
 // renderer is the guarded sink: it leaves raw HTML out, drops script and file addresses, and draws
 // images as links, so the markup it answers is its own, never raw HTML an administrator wrote.

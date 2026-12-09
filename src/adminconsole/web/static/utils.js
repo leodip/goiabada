@@ -106,11 +106,10 @@ function pluralCategory(count) {
   return new Intl.PluralRules(language).select(count);
 }
 
-// escapeHtml renders a string as text in a place that expects markup. dialogMarkup and
-// dialogMarkupFormat call it on every value they are given, because theirs is the one result
-// showModalDialog parses as HTML; a plain message is shown as text and is never escaped first,
-// or its entities would show as typed. Nothing else should need it: put data into the page as
-// text instead (#120).
+// escapeHtml renders a string as text in a place that expects markup. dialogMarkupFormat calls it
+// on every value it is given, because its is the one result showModalDialog parses as HTML; a
+// plain message is shown as text and is never escaped first, or its entities would show as typed.
+// Nothing else should need it: put data into the page as text instead (#120).
 //
 // The ampersand has to be replaced first, or the entities produced by the later
 // replacements get their own ampersands escaped.
@@ -125,10 +124,9 @@ function escapeHtml(str) {
 
 // The error code the console answers a script's request with once its sign-in has ended, the admin
 // API having refused its access token or the session holding none any more, and the route that then
-// signs the administrator out and says why on the home page. The code is render's sessionEndedCode
-// and the path its sessionEndedPath; a drift test in internal/render holds them to each other. Every
-// fetch site keys on the code rather than on the 403 it arrives with, so no other 403 signs anybody
-// out (#427).
+// signs the administrator out and says why on the home page. Keep these equal to render's
+// sessionEndedCode and sessionEndedPath. Every fetch site keys on the code rather than on the 403
+// it arrives with, so no other 403 signs anybody out (#427).
 const SESSION_ENDED_CODE = "session_ended";
 const SESSION_ENDED_PATH = "/auth/session-ended";
 
@@ -170,8 +168,8 @@ function submitSignOut() {
 // language afresh, and ui_locales is the explicit intent the browser's Accept-Language does not
 // override, so a refusal shown in this page's dialog, the API's or the console's own, is in the
 // page's language (#559 decisions 3 and 7). A user's page language, which drew the page, wins over
-// it on the console's side (#631). Every fetch site here and in
-// image-upload.js sends its URL through it, and a drift test in internal/render holds them to it.
+// it on the console's side (#631). Every fetch site here and in image-upload.js sends its URL
+// through it.
 function withPageLanguage(url) {
   const lang = document.documentElement.dataset.catalogLang;
   if (!lang) {
@@ -185,13 +183,12 @@ function withPageLanguage(url) {
   return target.pathname + target.search + target.hash;
 }
 
-// The dialog's markup boundary. showModalDialog parses a message as HTML only when dialogMarkup or
+// The dialog's markup boundary. showModalDialog parses a message as HTML only when
 // dialogMarkupFormat built it, and shows any other message as text, so a value reaching it by any
 // route is never parsed (#120). What marks a message as built, the registry and the function that
-// adds to it, is private to this closure: a page reaches the HTML branch through the two builders,
-// which escape every value, and through nothing else. TestUtilsJS_DialogMarkupBrandIsPrivate holds
-// the closure to exporting these three and nothing more.
-const { dialogMarkup, dialogMarkupFormat, showModalDialog } = (function () {
+// adds to it, is private to this closure: a page reaches the HTML branch through that builder,
+// which escapes every value, and through nothing else.
+const { dialogMarkupFormat, showModalDialog } = (function () {
   const built = new WeakSet();
 
   function seal(html) {
@@ -200,23 +197,8 @@ const { dialogMarkup, dialogMarkupFormat, showModalDialog } = (function () {
     return markup;
   }
 
-  // dialogMarkup builds a dialog message that keeps its markup, an accent span or a line break,
-  // from the catalog: parts are catalog literals and values go between them, each escaped, so a
-  // value is always shown as text. A part is never data; TestDialogMessages_MarkupOnlyThroughTheBuilder
-  // holds every call's parts to an array of catalog literals (#120).
-  function dialogMarkup(parts, ...values) {
-    if (!Array.isArray(parts) || parts.length !== values.length + 1) {
-      throw new Error("dialogMarkup takes one more part than it takes arguments to escape");
-    }
-    let html = parts[0];
-    for (let i = 0; i < values.length; i++) {
-      html += escapeHtml(values[i]) + parts[i + 1];
-    }
-    return seal(html);
-  }
-
-  // dialogMarkupFormat is dialogMarkup for a client-side catalog sentence: it substitutes the
-  // {{name}} placeholders of key's catalog value with params, each escaped, and keeps the
+  // dialogMarkupFormat builds a dialog message from a client-side catalog sentence: it substitutes
+  // the {{name}} placeholders of key's catalog value with params, each escaped, and keeps the
   // sentence's own markup (#120). In a right-to-left page each string value is isolated after it
   // is escaped, as tFormat isolates it, and a number is substituted as it is (#936 decision 2).
   function dialogMarkupFormat(key, params) {
@@ -284,7 +266,7 @@ const { dialogMarkup, dialogMarkupFormat, showModalDialog } = (function () {
     dialog.showModal();
   }
 
-  return { dialogMarkup, dialogMarkupFormat, showModalDialog };
+  return { dialogMarkupFormat, showModalDialog };
 })();
 
 // The icon each tone of notice shows, as ui.css's notice draws it in the templates.

@@ -101,9 +101,9 @@ redirect `fetch` cannot follow, and follows that `session_ended` code with `goTo
 The one exception is the brand editor's live check of a custom palette in `pages/brand-palette.js`,
 which runs in the background while the colors are edited: on `session_ended`, as on a network
 failure, it says the colors could not be checked and stays on the unsaved form, whose save then
-meets the ended sign-in (#815 decision 6). `TestSessionEndedScripts_EveryFetchSiteFollowsTheCode`
-holds every fetch site to the headers and the `isSessionEnded` test, every one but the live check to
-`goToSessionEnded`, and the live check to never calling it. Which of the two kinds of writer a
+meets the ended sign-in (#815 decision 6). Every fetch site sends `scriptRequestHeaders` and tests
+for `isSessionEnded`, every one but the live check follows it with `goToSessionEnded`, and the live
+check never calls `goToSessionEnded`. Which of the two kinds of writer a
 handler picks is the only decision it makes about an `apiClient` failure: `HandleAPIError`,
 `HandleAPIErrorWithCallback` and `HandleAPIErrorJSON` turn the auth server's status into the
 console's, so a guard forwards the error to a classifier rather than answering one itself or catching

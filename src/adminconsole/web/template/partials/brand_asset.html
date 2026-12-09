@@ -1,7 +1,7 @@
 {{define "brand_asset"}}
 {{- /* (args ctx slot asset uploads kind invalid thumb): the upload of one of a brand's six slots in the
      brand form (#813 decision 1), inside the slot's fieldset, whose legend's id the page writes as
-     {{ $slot }}Label, as this writes the slot's ids, so the markup guard reads them as one. Picking a
+     {{ $slot }}Label, matching the aria-labelledby references this partial writes. Picking a
      file with Upload sends it at once to the console's route of its kind (brand-assets.js), which
      stores it as a brand asset and answers its id and URL: the two hidden fields take them, the
      preview draws the file from the URL, and Save names the id in the slot. Remove empties both.

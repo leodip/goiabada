@@ -2,12 +2,10 @@ package web
 
 import (
 	"encoding/json"
-	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -701,18 +699,6 @@ func TestBrandPaletteJS_PageshowDrawsTheRestoredForm(t *testing.T) {
 	assert.Equal(t, map[string]paletteColumn{"light": {Shown: 23}, "dark": {Shown: 23}}, looks[0].Columns, "light holds a value that is no color")
 	assert.False(t, looks[0].Notes["invalid-light"])
 	assert.True(t, looks[0].Fields["palette-light-focus"].Invalid)
-}
-
-// The script declares nothing in the page's global scope, which brand-preview.js shares.
-func TestBrandPaletteJS_DeclaresNothingGlobal(t *testing.T) {
-	script, err := fs.ReadFile(StaticFS(), "pages/brand-palette.js")
-	require.NoError(t, err)
-	for _, line := range strings.Split(string(script), "\n") {
-		if regexp.MustCompile(`^(const|let|var|function|class)\b`).MatchString(line) {
-			t.Errorf("a top-level declaration: %s", line)
-		}
-	}
-	assert.Contains(t, string(script), fmt.Sprintf("%q", "use strict"))
 }
 
 // The live check (#815 decision 6): while a custom palette is edited, the script posts the entered

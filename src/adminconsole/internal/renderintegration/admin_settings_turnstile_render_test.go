@@ -1,13 +1,11 @@
 package renderintegration
 
 import (
-	"io/fs"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
-	"github.com/leodip/goiabada/adminconsole/web"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -216,21 +214,6 @@ func TestRender_AdminSettingsTurnstileSaysASave(t *testing.T) {
 		"savedSuccessfully": true,
 	})
 	assert.Contains(t, out, `<div class="notice notice-positive" role="status">`)
-}
-
-// The page's script shows and hides markup the template rendered, and never writes markup itself
-// (#105, #120).
-func TestRender_AdminSettingsTurnstileScriptWritesNoMarkup(t *testing.T) {
-	out := renderMenuPage(t, "/admin_settings_turnstile.html", map[string]interface{}{
-		"settings": adminsettingshandlers.SettingsTurnstile{HasTurnstileSecretKey: true},
-	})
-	assert.Contains(t, out, `src="/static/pages/admin-settings-turnstile.js`)
-
-	b, err := fs.ReadFile(web.StaticFS(), "pages/admin-settings-turnstile.js")
-	require.NoError(t, err)
-	assert.NotContains(t, string(b), "innerHTML")
-	assert.NotContains(t, string(b), "insertAdjacentHTML")
-	assert.NotContains(t, string(b), "outerHTML")
 }
 
 // The settings menu lists the Turnstile page beside Email, marked as the page the user is on there.

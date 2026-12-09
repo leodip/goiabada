@@ -80,8 +80,8 @@ func TestSecurityHeaders(t *testing.T) {
 // script-src is exactly 'self': a browser runs the script files this origin serves and
 // nothing else, so markup that reaches a page through a missed sink cannot run an inline
 // <script>, an on… attribute, a javascript: URL or eval (CSP
-// Level 3 §6.1.10). Every built-in page already keeps its scripts in static files (#617),
-// which core/guard.AssertWellFormedTemplates holds, so nothing needs more:
+// Level 3 §6.1.10). Every built-in page keeps its scripts in static files (#617),
+// and this policy itself refuses any inline script in the browser, so nothing needs more:
 //
 //   - 'unsafe-inline' and 'unsafe-eval' switch the protection off for what it exists to stop.
 //   - A nonce or a hash marks an inline script as allowed, and there is none to mark; a

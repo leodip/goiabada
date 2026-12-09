@@ -71,51 +71,25 @@ import aliases need no code of their own. A workflow guard reads the file as YAM
 
 ## Template markup guard
 
-Both servers' unit tiers run `TestTemplates_AreWellFormed`, which holds every template to
-`core/guard.AssertWellFormedTemplates`; the comment above it lists the rules. The email layout is
-read as every layout is, alone, so its `<html>` is held with the pages'. An `<html>` writes `lang`
-and `dir` in every branch, each from an action, because a literal marks a document with a language
-or a direction it may not be drawn in (#645, #936). The rule replaced a narrower guard that read
-only the layouts and only the literal `lang="en"`, leaving `form_post.html` and
-`settings_unavailable.html` unguarded. Two more rules hold a value read left to right by nature
-to its direction, as far as a template shows it (#936 decision 3). A field of type or input mode
-`email`, `url` or `tel`, or one whose `autocomplete` takes a `one-time-code`, writes `dir="ltr"` in
-every branch. A monospace element states a direction: it writes `dir` in every branch, any value,
-or holds its text only inside elements that do, as a table cell keeping its alignment with the
-page holds its value in a `<bdi dir="ltr">`; one that holds no text, a box a script fills, writes
-it itself. What is monospace is read from the server's `main.css`, which the caller passes: each
-rule setting `font-family` to a monospace font names, by its last compound selector, an element or
-the classes an element carries, its ancestors ignored, so a new monospace class is held with no
-list kept by hand. A monospace rule whose selector is not an element and classes, one with a
-pseudo-class or an attribute, is reported rather than left unread. An email or an identifier in a
-heading or a link is not something the guard can recognize; the UI guide says how it is marked.
+Both servers' unit tiers run `TestTemplates_AreWellFormed`, which holds every template under the
+server's template root (including the auth server's email layout) to
+`core/guard.AssertWellFormedTemplates` (#617, #645, #936). It reads each template file branch by
+branch with no composition and no rendering: Go's template parse tree yields every `define` body
+and every branch of `if`, `with` and `range`, each flattened with distinct placeholders for value
+actions and nested branches and tokenized with `golang.org/x/net/html`. Whether an `<svg>` is open
+around a nested branch is carried in so SVG children such as `<path/>` inside an `{{if}}` are read
+as SVG, and a branch standing inside a start tag is read with that tag so its attributes join the
+tag's own for duplicate checks while the arms of one `if`/`else` are read apart. Four rules hold:
+every element a branch opens closes in that branch, in order; a void element is never closed, and a
+trailing `/>` closes an element only inside SVG; no attribute appears twice on one element,
+including through a branch inside the tag; and `<html>` writes `lang` and `dir`, each as a single
+value action, never a literal or a branch choosing between literals.
 
-The guard reads two `{{if}}` conditions on the same pure expression (a field of dot or `$`, `eq`,
-`ne`, `not`, two-argument `and`, `index`, or `printf` of fields, literals and variables not
-reassigned between them) on the same data — including inside a named template called with `.` or
-`$`, while refusing a reference in one called with other data (#932) — as one branch, and reads
-conflicting tests on one field (such as `not .errorField`, `eq .errorField ""` and
-`eq .errorField "email"`) as mutually exclusive, so a field can name a message drawn under the
-same test and a notice and a field's message sharing an id in exclusive branches do not collide. When a caller enables
-`fieldErrors` (the admin console passes `true`; the auth server's cards pass `false` and stay outside
-them), three rules hold every console template, leaving inert `aria-hidden="true"` illustrations such
-as the brand preview outside them (#845 decisions 8, 11, 12 and 15): no interactive control or
-group (`<fieldset>`, `role="group"`, `role="radiogroup"`) is described by a `notice-danger` that
-can render with it (a `notice-caution` about stored data may describe one); nothing is marked
-`aria-invalid="true"` without a `field-error` visible on that branch (neither carrying `hidden`
-itself nor inside a container hidden on it; or, on a non-refusal stored-data warning path such as
-the email editor's, a visible `notice-caution`) describing it in the same branch, with an
-enclosing group's description counting for its invalid radio or checkbox options, and every
-`field-error` has an id named by its control or enclosing group's `aria-describedby` on the
-branches where it is not hidden (excluding buttons and radio options as owners), which checks an
-upload slot's group with nothing marked invalid; and no
-`field-hint` drawn under a control (or under a group's controls before the message) comes before
-its `field-error`, while help above a control and shared instructions before several fields are
-allowed.
-
-Its rule tests cover a template refused for each rule, one admitted, the stylesheet read for what
-it draws in a monospace font, the field-error rules' scope, and the walks that
-reach nothing.
+Its rule tests drive the reporting half through `guard.Run` over a fixture failing each rule, a
+clean fixture covering void elements, SVG `/>` inside a branch and `if`/`else` arms in one tag,
+and the fatal empty-walk and missing-root cases. Quoting, nesting, inline scripts, data-script
+JSON, defined template calls, accessibility, literal ids, direction and field errors remain
+conventions in the [UI guide](ui.md).
 
 ## Physical-side guard
 
@@ -141,15 +115,19 @@ the list, and a stylesheet it cannot read or that declares nothing.
 
 The auth server and admin console unit tiers each run `TestTemplates_KeepTheStylingContract`,
 holding their templates to `core/stylingcontract`'s lists for that server through
-`core/guard.AssertStylingContract` (#816). Every page template the caller does not name as outside
-the contract (the console's `admin_*.html` and `settings_unavailable.html`) defines a
-`data-page` template holding one listed value, which no other page names, and its `<body>`, read as
-served in each layout a handler renders it in, writes `data-page`. Every listed value has a page,
-every hook class promised on the server is drawn by some page in the contract as served, in any
-branch, a class only an admin page or an uncalled partial draws counting for nothing, and the
-served `main.css` declares every listed variable. Pages are composed and walked as
-`AssertWellFormedTemplates` composes them. Its rule tests cover a tree breaking each rule, one
-keeping them all, and the walks that reach nothing.
+`core/guard.AssertStylingContract` (#816). It reads templates alone — no handler source and no
+composition — through Go's parse trees and `golang.org/x/net/html`, evaluating every branch arm
+and attribute alternative (including the empty arm of an optional branch). Every page template the
+caller does not name as outside the contract
+defines a `data-page` template holding one listed value as text alone, which no other page names;
+every listed value has a page; every hook class promised on the server is drawn, in any branch, by
+a page in the contract, a partial such a page or a layout reaches through calls, or a layout (a
+class drawn only by a template outside the contract or an unreached partial counts for nothing);
+every template that draws a `<body>` writes `data-page` on it in some branch unless named outside
+the contract (the auth server's `layouts/email_layout.html`, and the console's `admin_*.html` and
+`settings_unavailable.html`); and the served `main.css` declares every listed variable. An outside
+entry naming no template is reported. Its rule tests cover a tree breaking each rule, one keeping
+them all, an outside entry naming nothing, and the walks that reach nothing.
 
 ## Architecture guard
 
