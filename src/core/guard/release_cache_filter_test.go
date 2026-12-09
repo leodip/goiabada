@@ -71,11 +71,9 @@ func yamlLineScalar(value string) string {
 	return value
 }
 
-// workflowRun is one run: key of a workflow: the line it is on, counted from 0, the column its name
-// begins at, and its script.
+// workflowRun is one run: key of a workflow and its script.
 type workflowRun struct {
-	line, column int
-	script       shellSource
+	script shellSource
 }
 
 // workflowRuns returns every run: key of a GitHub workflow and its script, each a block scalar
@@ -95,7 +93,7 @@ func workflowRuns(lines []string) []workflowRun {
 		}
 		value = strings.TrimSpace(value)
 		if value != "" && !strings.HasPrefix(value, "|") && !strings.HasPrefix(value, ">") {
-			out = append(out, workflowRun{line: i, column: key, script: shellSource{offset: i, text: yamlLineScalar(value)}})
+			out = append(out, workflowRun{script: shellSource{offset: i, text: yamlLineScalar(value)}})
 			continue
 		}
 		var block []string
@@ -116,7 +114,7 @@ func workflowRuns(lines []string) []workflowRun {
 				block = append(block, "")
 			}
 		}
-		out = append(out, workflowRun{line: i, column: key, script: shellSource{offset: i + 1, text: strings.Join(block, "\n")}})
+		out = append(out, workflowRun{script: shellSource{offset: i + 1, text: strings.Join(block, "\n")}})
 		i = j - 1
 	}
 	return out
