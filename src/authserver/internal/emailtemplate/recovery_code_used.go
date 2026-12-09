@@ -106,7 +106,7 @@ Salam,
 
 Uno dei tuoi codici di recupero è stato usato per accedere al tuo account {{app_name}}, al posto di un codice dell'app di autenticazione. Ogni codice di recupero funziona una sola volta, quindi quello non funziona più. Codici di recupero inutilizzati rimasti: {{codes_left}}.
 
-Se l'hai usato tu e non hai più l'app di autenticazione, disattiva l'autenticazione a due fattori dalle impostazioni del tuo account e configura una nuova app di autenticazione, che include un nuovo set di codici di recupero. Se hai ancora l'app, ottieni lì un nuovo set di codici di recupero, per poter accedere se la perdi.
+Se l'hai usato tu e non hai più l'app di autenticazione, disattiva l'autenticazione a due fattori dalle impostazioni del tuo account e configura una nuova app di autenticazione, che include un nuovo set di codici di recupero. Se hai ancora l'app, ottieni un nuovo set di codici di recupero dalle impostazioni del tuo account, per poter accedere se la perdi.
 
 **Altrimenti, qualcun altro potrebbe conoscere la tua password e avere i tuoi codici di recupero.** Scegli una nuova password con «Hai dimenticato la password?» nella pagina di accesso, poi accedi, disattiva l'autenticazione a due fattori e configura una nuova app di autenticazione, oppure contatta il tuo amministratore.
 

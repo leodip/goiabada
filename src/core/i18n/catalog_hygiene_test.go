@@ -1788,7 +1788,6 @@ var tier1NotYetHeld = map[string]bool{
 	"active.ar.toml":      true,
 	"active.hi.toml":      true,
 	"active.id.toml":      true,
-	"active.it.toml":      true,
 	"active.ja.toml":      true,
 	"active.ko.toml":      true,
 	"active.pl.toml":      true,
@@ -1966,7 +1965,7 @@ var rejectedWordRules = map[string]rejectedWordRule{
 
 // rejectedWordsCatalogRules lists languages currently held by TestCatalog_RejectedWords. Each
 // language's slice appends its language tag here once its catalog is updated.
-var rejectedWordsCatalogRules = []string{"de", "es", "fr"}
+var rejectedWordsCatalogRules = []string{"de", "es", "fr", "it"}
 
 // TestCatalog_RejectedWords holds each listed language's catalog free of its rejected words
 // (#1106 decision 2).
@@ -2133,6 +2132,7 @@ type typographyRule struct {
 // 11 add French, Italian and Japanese rows here.
 var typographyCatalogRules = []typographyRule{
 	{lang: "fr", check: frenchTypographyError},
+	{lang: "it", check: italianTypographyError},
 }
 
 // TestCatalog_Typography holds French, Italian and Japanese catalogs to their typography rules

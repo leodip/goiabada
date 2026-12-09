@@ -436,7 +436,7 @@ func TestRecoveryCodeUsed_OneWordingForEveryCount(t *testing.T) {
 		{"id", "Sisa kode pemulihan yang belum digunakan: %s.",
 			"Jika Anda masih memiliki aplikasi tersebut, buat satu set kode pemulihan baru di sana, agar Anda tetap dapat masuk jika aplikasi itu hilang."},
 		{"it", "Codici di recupero inutilizzati rimasti: %s.",
-			"Se hai ancora l'app, ottieni lì un nuovo set di codici di recupero, per poter accedere se la perdi."},
+			"Se hai ancora l'app, ottieni un nuovo set di codici di recupero dalle impostazioni del tuo account, per poter accedere se la perdi."},
 		{"ja", "未使用のリカバリーコードは残り %s 個です。",
 			"認証アプリがまだ手元にある場合は、紛失してもログインできるよう、アカウント設定で新しいリカバリーコードを取得してください。"},
 		{"pl", "Pozostałe nieużyte kody odzyskiwania: %s.",

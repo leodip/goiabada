@@ -51,9 +51,9 @@ Email ini dikirim dari pengaturan email untuk memeriksa bahwa email dapat dikiri
 		},
 		"it": {
 			Subject: "{{app_name}} - email di prova",
-			Body: `Questa è un’email di prova inviata da {{app_name}}.
+			Body: `Questa è un'email di prova inviata da {{app_name}}.
 
-È stata inviata dalle impostazioni email per verificare che l’invio delle email funzioni. Se riesci a leggerla, non devi fare altro.`,
+È stata inviata dalle impostazioni email per verificare che l'invio delle email funzioni. Se riesci a leggerla, non devi fare altro.`,
 		},
 		"ja": {
 			Subject: "【{{app_name}}】テストメール",

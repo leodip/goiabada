@@ -45,10 +45,10 @@ func TestItalian_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 	assertDefinedEmailsFollowTheRecipient(t, []string{"it", "it-IT", "it-CH", "it-SM", "it-VA"}, "it", []definedEmail{
 		{emailtemplate.ActivationLink, "Attiva il tuo account", "Il link scade tra 5 minuti."},
 		{emailtemplate.RegistrationExistingAccount, "Hai già un account", "non ne è stato creato uno nuovo."},
-		{emailtemplate.Welcome, "Benvenuto!", "Il tuo account è stato creato."},
+		{emailtemplate.Welcome, "Ti diamo il benvenuto!", "Il tuo account è stato creato."},
 		{emailtemplate.VerificationCode, "Verifica email - codice 482915", "Il codice scade tra 5 minuti."},
 		{emailtemplate.NewUserSetup, "Acme Portal - crea una password per il tuo nuovo account", "Per creare la tua password, apri questo link:"},
-		{emailtemplate.TestEmail, "Acme Portal - email di prova", "Questa è un’email di prova inviata da Acme Portal."},
+		{emailtemplate.TestEmail, "Acme Portal - email di prova", "Questa è un'email di prova inviata da Acme Portal."},
 		{emailtemplate.EmailAddressChanged, "Il tuo indirizzo email è stato cambiato", "qualcun altro potrebbe conoscere la tua password."},
 		{emailtemplate.PasswordChanged, "La tua password è stata cambiata", "Altrimenti, qualcun altro potrebbe usare il tuo account."},
 		{emailtemplate.PasswordChangedByAdministrator, "Un amministratore ha cambiato la tua password", "Se non te lo aspettavi, contatta il tuo amministratore."},

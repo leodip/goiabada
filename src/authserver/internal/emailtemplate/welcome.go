@@ -116,7 +116,7 @@ Salam,
 {{app_name}}`,
 		},
 		"it": {
-			Subject:     "Benvenuto!",
+			Subject:     "Ti diamo il benvenuto!",
 			ButtonLabel: "Accedi",
 			Body: `Il tuo account è stato creato.
 
