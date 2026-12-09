@@ -2201,7 +2201,7 @@ func TestRejectedWords(t *testing.T) {
 var (
 	htmlTagPattern         = regexp.MustCompile(`</?[A-Za-z][A-Za-z0-9-]*(?:\s+[^>]*)?>`)
 	frenchURLPattern       = regexp.MustCompile(`https?://(?:[^\s\p{Z}<>«»"'()\[\]]*[^\s\p{Z}<>«»"'()\[\].,;:?!])?`)
-	frenchHostPortPattern  = regexp.MustCompile(`\b(?:[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|[a-z][a-z0-9-]*):\d{1,5}\b`)
+	frenchHostPortPattern  = regexp.MustCompile(`\b(?:localhost|myapp|app|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+):\d{1,5}\b`)
 	frenchSchemePattern    = regexp.MustCompile(`\b(?:https?|data|mailto|tel):`)
 	frenchIPv6Pattern      = regexp.MustCompile(`\[[0-9A-Fa-f:]+\]`)
 	frenchScopePattern     = regexp.MustCompile(`\b(?:authserver:[A-Za-z][A-Za-z0-9_-]*|resource:permission)\b`)
@@ -2326,6 +2326,7 @@ func TestFrenchTypography(t *testing.T) {
 		"«\u00a0 texte\u00a0»",
 		"Voir https://myapp:8080 ?",
 		"Voir https://myapp:8080\u202f?",
+		"Temps restant:30 secondes.",
 	} {
 		assert.NotEmptyf(t, frenchTypographyError(v), "%q breaks French typography", v)
 	}
@@ -2340,6 +2341,8 @@ func TestFrenchTypography(t *testing.T) {
 		"Origine invalide\u00a0: par exemple https://myapp:8080 ici\u00a0: fin", //nolint:misspell // "exemple" is French, not a misspelling of "example"
 		"Voir https://myapp:8080\u00a0?",
 		"Essayez myapp:8080.",
+		"Essayez app:3000 ou localhost:8080.",
+		"Temps restant\u00a0: 30 secondes.",
 		"comme http://app:3000/backchannel sur un réseau privé.",
 		"une image data:.",
 		"une adresse https:, liée sous le nom «\u00a0Page d’assistance\u00a0».",
