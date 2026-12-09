@@ -329,7 +329,7 @@ jobs:
       # own tree: a change that regenerated mocks for its own reasons collected
       # sixteen files of churn belonging to nobody, and the staleness was found
       # by whoever happened to regenerate rather than by anything that checks.
-      # Every module's unit tier now holds each mock's header to the pin, which
+      # Core's unit tier now holds each mock's header to the pin, which
       # needs no generator; this is the half that needs one, and it catches an
       # interface added to a .mockery.yaml that nobody generated.
       #
@@ -513,7 +513,8 @@ jobs:
   # generators emit the compose file, env file and manifests an operator
   # deploys from, so a line reintroduced there ships without anything in the
   # repository reading it (#285). The tier calls none of the tree-wide guards;
-  # the other three module tiers do, over the whole source root (#430).
+  # core's unit tier runs the shared guards over the whole source root, and the
+  # auth server's unit tier runs its own whole-tree data guards (#430).
   #
   # Go alone, not setup-test-runner: this module has four external dependencies
   # plus core, which is a local replace and fetches nothing, and no templates and

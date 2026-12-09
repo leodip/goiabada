@@ -10,10 +10,9 @@ import (
 // every exported symbol a core package declares has exactly one row, every row names a symbol that
 // still exists, and every row states the strongest justification the reference graph backs.
 //
-// All three module unit tiers call it, so it fires whichever tier runs, exactly as
-// AssertArchitecture does. The census and the rules are refgraph's, and src/core/cmd/ownershipdump
-// writes the computed rows from that same census, so the tool and the guard can never read the tree
-// differently (#385, #431).
+// Core's unit tier calls it, as it does AssertArchitecture. The census and the rules are refgraph's,
+// and src/core/cmd/ownershipdump writes the computed rows from that same census, so the tool and
+// the guard can never read the tree differently (#385, #431).
 func AssertSymbolOwnership(t *testing.T) {
 	t.Helper()
 

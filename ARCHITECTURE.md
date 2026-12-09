@@ -4,12 +4,12 @@ This file records which module owns what, and it is executable. The four tables 
 [package ownership](#package-ownership), [temporary exceptions](#temporary-exceptions),
 [foreign modules](#foreign-modules-the-admin-console-must-not-compile) and
 [refused packages](#packages-no-shipped-binary-may-link) — are parsed by
-`AssertArchitecture` in `src/core/guard/architecture.go`, which every module's unit tier calls.
+`AssertArchitecture` in `src/core/guard/architecture.go`, which core's unit tier calls.
 A row that stops describing the tree fails the tier, in both directions: an edge the tables do not
 allow is a finding, and so is an exception listed for an edge that no longer exists. A fifth table,
 one row per exported symbol every `core` package declares, is data in the same sense and lives in
 [`src/core/OWNERSHIP.md`](src/core/OWNERSHIP.md); rule 7 below is its rule, and
-`AssertSymbolOwnership` reads it from the same three tiers.
+`AssertSymbolOwnership` reads it from core's unit tier.
 
 That is the whole point of writing it down here rather than in prose. The dependency direction
 between these three modules is not visible at a call site and is not a compile error until the day
@@ -529,9 +529,8 @@ it imports.
 
 ## The guard
 
-`AssertArchitecture` lives in `src/core/guard/architecture.go` and is called from all three
-module unit tiers, so it fires whichever tier runs — the same arrangement as the gofmt, error,
-slog and agent-document guards.
+`AssertArchitecture` lives in `src/core/guard/architecture.go` and is called from core's unit
+tier — the same arrangement as the gofmt, error, slog and agent-document guards.
 
 It reads imports from the AST rather than matching text, so an import inside a comment or a string
 is not a finding and a renamed import alias still is one. Rule 8 is the one rule that also asks the
@@ -540,7 +539,7 @@ under the source root. It parses production and test files
 separately because the rules above treat them differently.
 
 Rule 7 lives beside them rather than in this file. `AssertSymbolOwnership` in
-`src/core/guard/symbol_ownership.go` is called from the same three tiers and checks
+`src/core/guard/symbol_ownership.go` is called from core's unit tier and checks
 `src/core/OWNERSHIP.md`; `src/core/cmd/ownershipdump` writes the computed rows from the same census,
 `core/internal/refgraph`, so the tool and the guard cannot read the tree differently, and
 `./run-tests.sh --type lint` runs the tool and fails on a tree it changed. The census loads the four
@@ -548,7 +547,7 @@ modules type-checked through `core/pkgload`, production code as every release bu
 reads a reference as the object an identifier resolves to, so a local or a struct field spelled like
 a symbol never justifies its namesake.
 
-`src/core/guard/architecture_lint_test.go` is the core tier's caller;
+`src/core/guard/architecture_lint_test.go` is its caller;
 `src/core/guard/architecture_rules_test.go`,
 `src/core/guard/symbol_ownership_rules_test.go` and
 `src/core/internal/refgraph/symbol_ownership_test.go` hold the guard's own tests. They run the rule table

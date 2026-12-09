@@ -5,7 +5,7 @@
 //
 // It needs nothing running and reads nothing but the source tree, so unlike schemadump it is not
 // tied to the dev container. Run it whenever a core package gains, loses or moves an exported
-// symbol: all three module unit tiers compare the committed table against the tree, and the lint
+// symbol: core's unit tier compares the committed table against the tree, and the lint
 // tier runs this command and fails on a tree it changed.
 //
 // It loads the four modules type-checked through core/pkgload, so a package that does not compile

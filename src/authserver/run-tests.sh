@@ -1560,7 +1560,7 @@ drop_test_database() {
 # core into authserver, where both call sites discard the parsed value, and the
 # finding appeared only once CI ran -- on a commit already reviewed and pushed.
 # gofmt and `go vet`, the other two legs of that job, are held already: gofmt by
-# TestGoSourcesAreGofmted in every module tier, vet by `where.sh build`.
+# TestGoSourcesAreGofmted in core's unit tier, vet by `where.sh build`.
 if should_run_lint; then
     log="$LOG_DIR/00-lint.log"
     echo "Running golangci-lint and unparam over the four modules... (log: $log)"
@@ -1635,7 +1635,7 @@ if should_run_lint; then
     # generate-mocks.sh was not idempotent against its own tree and a change that
     # regenerated for its own reasons collected sixteen files belonging to nobody.
     #
-    # Every module's unit tier already holds each mock's header to the pin, through
+    # Core's unit tier already holds each mock's header to the pin, through
     # guard.AssertGeneratedMocksArePinned, which needs no generator. This is the other
     # half: an interface added to a .mockery.yaml that nobody generated, or a mock edited
     # in its body, both of which leave the header right and the file wrong.
@@ -1674,8 +1674,8 @@ if should_run_lint; then
     gha_summary_row "Generated mocks" "-" "pass" "$(fmt_duration $((SECONDS - start)))"
 
     # src/core/OWNERSHIP.md carries one row per exported symbol every core package declares,
-    # and ownershipdump writes the four computed justifications from the reference graph. Every
-    # module's unit tier already holds the committed table to the tree through
+    # and ownershipdump writes the four computed justifications from the reference graph. Core's
+    # unit tier already holds the committed table to the tree through
     # guard.AssertSymbolOwnership, which is the semantic half. This is the other half: the
     # formatting, the ordering and the note the tool would write, none of which the guard reads,
     # so a hand-edited row that happens to say the right word still leaves the file different

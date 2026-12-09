@@ -99,7 +99,7 @@ cd src/core && go run ./cmd/ownershipdump
 It rewrites the table below and nothing else: the prose above it is the document's own. It writes the
 computed rows, preserves the asserted ones and every note, and refuses — naming each offender — to
 invent a justification for a symbol that has none. `guard.AssertSymbolOwnership` compares the
-result against the tree from all three module unit tiers, and `./run-tests.sh --type lint` runs the
+result against the tree from core's unit tier, and `./run-tests.sh --type lint` runs the
 command itself and fails on a tree it changed.
 
 ### Core symbol ownership

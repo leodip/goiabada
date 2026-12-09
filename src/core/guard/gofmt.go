@@ -31,8 +31,7 @@ import (
 // reads files instead of loading packages, so module boundaries cost it nothing,
 // and cmd/goiabada-setup's own tier calls none of the tree-wide guards: a
 // module-scoped guard would leave that module the one place still relying on CI
-// to notice. Each of the other three module tiers calls this, so the guard fires
-// whichever of them is run.
+// to notice. Core's unit tier calls this over the whole tree.
 func AssertGofmted(t *testing.T) {
 	t.Helper()
 

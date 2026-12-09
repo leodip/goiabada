@@ -9,7 +9,7 @@ import "testing"
 // exception listed for an edge that no longer exists, a core package with no ownership row, or a
 // third-party module reaching the admin console when the document says it does not.
 // AssertArchitecture carries the reasoning, including why the rules live in the document rather
-// than here. The auth server and the admin console call it from their own tiers.
+// than here.
 func TestArchitectureBoundaryHolds(t *testing.T) {
 	AssertArchitecture(t)
 }

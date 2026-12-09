@@ -1222,7 +1222,7 @@ cmd_update() {
     # somebody remembered to change. It does not carry itself into the mocks:
     # regenerating does that, which is why this is the one target of `update`
     # whose application needs a second command. Both halves are checked --
-    # every module's unit tier holds the mocks to this file and this file to
+    # core's unit tier holds the mocks to this file and this file to
     # versions.yaml, and generate-mocks.sh refuses a mockery that is not the
     # pin, so the stamped version is the generator that ran (#338).
     echo -e "\n${BOLD}Generated Mocks${NC}"

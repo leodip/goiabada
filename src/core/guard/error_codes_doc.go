@@ -39,7 +39,7 @@ import (
 // The args column is prose for a reader and is not checked: it describes a shape
 // the call sites choose, not a value the catalog holds.
 //
-// Every module's unit tier calls this, so the guard fires whichever tier is run.
+// Core's unit tier calls this.
 func AssertErrorCodeDoc(t *testing.T) {
 	t.Helper()
 

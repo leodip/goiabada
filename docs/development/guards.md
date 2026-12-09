@@ -154,9 +154,10 @@ keeping them all, and the walks that reach nothing.
 
 ## gofmt guard
 
-Every module's unit tier runs `TestGoSourcesAreGofmted`, which holds every Go file under `src/` to
-gofmt's formatting through `core/guard.AssertGofmted`. The walk is repository-wide from each tier
-because `cmd/goiabada-setup`'s own tier calls none of the tree-wide guards. CI's Lint job checks the
+Core's unit tier runs `TestGoSourcesAreGofmted`, which holds every Go file under `src/` to
+gofmt's formatting through `core/guard.AssertGofmted`. The walk is repository-wide so every
+module is checked in one run, including `cmd/goiabada-setup`, whose own tier calls none of the
+tree-wide guards. CI's Lint job checks the
 same thing per module, where an unformatted file also costs that module its vet, unparam and
 golangci-lint run.
 
@@ -166,13 +167,13 @@ golangci-lint run.
 of every top-level `core` package, the temporary exceptions to those rules, the third-party modules
 the admin console must not compile, and the packages no shipped binary may link. Its four tables are
 data, not prose: `AssertArchitecture` in `core/guard/architecture.go` parses them and checks them
-against the real import graph; all three module unit tiers call it. The check runs in both
+against the real import graph; core's unit tier calls it. The check runs in both
 directions, which is what makes the document a burn-down list rather than a wish — an edge the
 tables do not allow is a failure, and so is an exception left standing for an edge that no longer
 exists, so the issue that removes an edge has to remove its row with it (#332). A new top-level
 `core` package fails the tier until the table says where it belongs. A fifth table lives in
 `src/core/OWNERSHIP.md`, one row per exported symbol any `core` package declares, `core/builtin`'s
-among them: `core/guard.AssertSymbolOwnership` reads it from the same three tiers, four
+among them: `core/guard.AssertSymbolOwnership` reads it from core's unit tier, four
 justifications are computed from the reference graph and three are asserted with a note the guard
 requires (#385). Rule 8 walks the production closure of the three shipped mains, the auth server,
 the admin console and the setup wizard, and refuses `testing` and everything under it,
@@ -213,7 +214,7 @@ silent pass, and a package that does not type-check stops the guard (#420).
 
 ## Vacuous-assertion guard
 
-All three module unit tiers run `TestNotCalledArity` over the whole source root, holding every
+Core's unit tier runs `TestNotCalledArity` over the whole source root, holding every
 testify `AssertNotCalled` to carrying one matcher per parameter of the method it names, through
 `core/guard.AssertNotCalledArity`. testify matches a recorded call on the method name *and* the
 whole argument list, so `AssertNotCalled(t, "Log")` against a three-parameter `Log` compares lists
@@ -256,7 +257,7 @@ output. Each generated file opens with `src/mockery-header.txt`, inlined by
 `template-data.boilerplate-file` in the three `.mockery.yaml` files (core, authserver and
 adminconsole) and written from the pin by `./version-manager.sh update`, so a clone reads which
 generator wrote the tree instead of having to install one to find out. That is checked in both
-halves, because they catch different things: every module's unit tier runs
+halves, because they catch different things: core's unit tier runs
 `TestGeneratedMocksArePinned`, which holds the pin, the header and every generated file to each
 other through `core/guard.AssertGeneratedMocksArePinned` and needs no generator; the lint tier and
 CI's Lint job run the generator itself and fail on a tree it changed, which is the only thing that

@@ -32,6 +32,8 @@ tier](docs/development/testing.md#choosing-a-tier). Not every line needs a test,
 what only a browser or the deployment shows.
 
 Start with the affected tests; run the affected module tier and applicable lint before finishing.
+Run `--type core` too after changing imports, `AGENTS.md` or the auth states, because only core's
+tier runs `core/guard`'s shared guards.
 For SQL or migration changes, run the data tier across all four engines. For protocol or API
 behavior, run the relevant integration tests. Use the race detector for concurrent Go code.
 The integration tier builds and starts its server; do not use `--no-build` without a prior build.
@@ -137,7 +139,7 @@ Keep root guidance under 10 KiB and 200 lines. Edit `AGENTS.md`, then run
 or recurring project-specific mistakes; put detailed rationale and issue references in the relevant
 development guide. Update existing guidance instead of appending another version of the rule.
 `AssertAgentDocs` enforces the root budget, identical Claude copy, reference files and authentication-state
-roster. Run its tests when changing the instruction layout or state table.
+roster. Run the core tier when changing the instruction layout or state table.
 
 The checked copy loads from module directories without an external-import approval and works on
 Windows without symlink setup. Keep the detailed guides as ordinary links so they load by task.

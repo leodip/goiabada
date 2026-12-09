@@ -29,7 +29,7 @@ import (
 // Why this is worth a test when the Lint job in .github/workflows/check.yml already runs
 // the generator and fails on a dirty tree: that step is the complete check and this one is
 // not, but this one needs neither mockery nor git. It is three file reads and a walk, so
-// every module's unit tier can run it, and the failure it catches -- the pin moved and the
+// core's unit tier can run it, and the failure it catches -- the pin moved and the
 // mocks did not follow -- is the one that actually happened. The alternative is the shape
 // AssertGofmted's comment describes: a whole tier green, the work pushed, and CI the first
 // thing to notice.
@@ -41,8 +41,7 @@ import (
 // from generators of their own and have nothing to do with this pin. Naming mockery inside
 // the marker is what separates them.
 //
-// Scope is the whole source root, as with every guard here, so the tier that runs first
-// reports it. Each module's unit tier calls this.
+// Scope is the whole source root, as with every guard here. Core's unit tier calls this.
 func AssertGeneratedMocksArePinned(t *testing.T) {
 	t.Helper()
 

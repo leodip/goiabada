@@ -42,7 +42,7 @@ import (
 //
 // Scope is the source root for the graph and its parent for the document, because SourceRoot
 // returns the directory holding the four go.mod files and ARCHITECTURE.md sits one level above it.
-// Each module's unit tier calls this, so the guard fires whichever tier is run.
+// Core's unit tier calls this.
 func AssertArchitecture(t *testing.T) {
 	t.Helper()
 

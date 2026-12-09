@@ -30,7 +30,7 @@ import (
 // A copy loads when Claude starts in a module without external-import approval; a symlink would
 // require extra Git setup on Windows. Authors edit AGENTS.md and copy it, not two separate guides.
 //
-// Scope is the source root's parent. The core and both server unit tiers call this guard.
+// Scope is the source root's parent. Core's unit tier calls this guard.
 func AssertAgentDocs(t *testing.T) {
 	t.Helper()
 

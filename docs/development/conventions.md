@@ -81,7 +81,7 @@ stack captured at init would masquerade as the origin of everything wrapping it.
 `.golangci.yml` holds the first half; the few places that mean the error value itself carry a
 `//nolint:errorlint` saying why: `core/errs`'s own tree walk, the migrator's `IsNoChange` and
 `IsNilVersion`, whose identity is the whole test (#268), and the migrate command's `reportStop`.
-`TestNoLegacyErrors` in `core/guard/errors_lint.go`, called from all three module tiers and walking
+`AssertNoLegacyErrors` in `core/guard/errors_lint.go`, called from core's unit tier and walking
 the whole of `src/`, refuses `github.com/pkg/errors`, stdlib `errors.New`/`errors.Join`/`fmt.Errorf`
 in production code, and `errs.WithStack(errs.New(...))` and any `errs` constructor in a
 package-level var, which is the sentinel rule enforced rather than merely stated (#279). In the
@@ -155,7 +155,7 @@ guards hold it. `sloglint`, enabled in `.golangci.yml` and run by `./run-tests.s
 CI's Lint job over type-checked code, holds the lowercase message, the snake_case keys, the refused
 `err`, `request_id`, `email` and `query`, and the `*Context` rule; a function that hands its caller's key/value run to
 a record is registered there under `custom-funcs` so the keys are read at its call sites.
-`TestSlogConvention` in `core/guard/slog_lint.go`, called from all three module tiers, holds what
+`AssertSlogConvention` in `core/guard/slog_lint.go`, called from core's unit tier, holds what
 sloglint cannot express: that the message is a literal at the call rather than a constant, the
 refused message openers, `slog.SetDefault`/`New`/`Default`/`With` outside the handler's own files, a
 `...` spread into a record or a forwarder outside the functions `slogSpreadSites` lists, that list

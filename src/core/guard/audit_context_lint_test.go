@@ -234,16 +234,14 @@ func inMock(auditLogger logger) {
 	assert.Equal(t, want, got)
 }
 
-// TestAuditLogContext_TheTreeItself is the guard over the real tree, and it is what the three
-// server-side callers run. Here as well as there so a change to this package is caught by its own
-// tier rather than only by the two servers'.
+// TestAuditLogContext_TheTreeItself is the guard over the real tree, run from core's unit tier.
 func TestAuditLogContext_TheTreeItself(t *testing.T) {
 	AssertAuditLogContext(t)
 }
 
 // Seam 2: the reporting half. Both cases above assert on what findAuditLogContextViolations
-// returned, and the real callers walk a tree that has been clean since #328, so the lines that turn
-// a violation into a failure were reached by three tiers and observed failing by none.
+// returned, and the real caller walks a tree that has been clean since #328, so the lines that turn
+// a violation into a failure would otherwise never be observed failing.
 
 // TestAuditLogContext_TheGuardFailsOnABackgroundContext drives the reporting half. The message is
 // the whole remedy: what is wrong with a Background context here is not visible at the call site --

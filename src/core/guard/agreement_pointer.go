@@ -21,8 +21,8 @@ import (
 //
 // Decidable from the text, which is why it is a guard: the comment is read through go/parser, so a
 // string literal holding the same words is not a finding, and the phrases are whole, so a word that
-// merely contains the noun, or RFC 7516's "Key Agreement", passes. Each module's unit tier calls
-// this, and the walk is the whole source tree for the reason AssertGofmted gives (#428).
+// merely contains the noun, or RFC 7516's "Key Agreement", passes. Core's unit tier calls this,
+// and the walk is the whole source tree for the reason AssertGofmted gives (#428).
 func AssertNoAgreementPointers(t *testing.T) {
 	t.Helper()
 

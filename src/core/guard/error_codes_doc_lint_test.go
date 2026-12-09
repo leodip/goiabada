@@ -9,8 +9,7 @@ import "testing"
 // no row, a row for a code the catalog does not declare, a duplicate row, or a
 // documented sentence the server does not render. AssertErrorCodeDoc carries the
 // reasoning, including why a second uncontrolled copy of every user-visible
-// error message is worth a guard. The auth server and the admin console call it
-// from their own tiers.
+// error message is worth a guard.
 func TestErrorCodeDocMatchesTheCatalog(t *testing.T) {
 	AssertErrorCodeDoc(t)
 }

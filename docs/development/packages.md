@@ -96,7 +96,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   says which integers name one. A fourth shared reference vocabulary beside `countries/`, `locales/`
   and `timezones/`: the auth server validates and stores a gender, the admin console renders and
   re-renders one, and both name the same three strings (#385)
-- `guard/` - The tree-wide guards the core and both server unit tiers run, and the `Reporter` /
+- `guard/` - The shared guards core's unit tier runs across the tree, the per-module guards each
+  server's unit tier calls for its own code, templates and styles, and the `Reporter` /
   `Run` pair they are written against. See [Guard shape](guards.md#guard-shape) for what that shape
   is and what each guard owes. Test support compiled into no binary, holding guards and nothing
   else: it was `core/testutil` until #442, when `SkipWithoutIPv6Loopback`, the one helper in it that

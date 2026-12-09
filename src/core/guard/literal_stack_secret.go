@@ -54,8 +54,8 @@ import (
 //
 // Out of its scope are unit-test fixtures that configure no running stack: the config tests' data
 // keys, the process tests' generated ones, and the setup wizard's testdata goldens, which record
-// what the wizard writes for the values a test hands it. Each module's unit tier calls this, and
-// the walk is the whole repository, from the parent of the source root.
+// what the wizard writes for the values a test hands it. Core's unit tier calls this, and the
+// walk is the whole repository, from the parent of the source root.
 func AssertNoLiteralStackSecrets(t *testing.T) {
 	t.Helper()
 

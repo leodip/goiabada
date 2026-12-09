@@ -657,8 +657,8 @@ func clean(ctx context.Context) { slog.InfoContext(ctx, "nothing to report") }
 	})
 }
 
-// TestSlogConvention_TheTreeItself is the real half: the whole source root, through the same
-// entry point the authserver and adminconsole tiers call.
+// TestSlogConvention_TheTreeItself is the real half: the whole source root, run from core's unit
+// tier.
 func TestSlogConvention_TheTreeItself(t *testing.T) {
 	AssertSlogConvention(t)
 }
@@ -724,7 +724,7 @@ func assertDeclaredOnce(t *testing.T, root, scope, name string) {
 
 // Seam 2: the reporting half. Everything above asserts on what findSlogViolations returned, and
 // TestSlogConvention_TheTreeItself walks a tree that has been clean since #320, so the lines that
-// turn a violation into a failure were reached by three module tiers and observed failing by none.
+// turn a violation into a failure would otherwise never be observed failing.
 
 // TestSlogConvention_TheGuardFailsOnARefusedMessage drives the reporting half and holds the message
 // to carrying the convention itself. This one is long on purpose: the rules it names are the ones
