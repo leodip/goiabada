@@ -61,9 +61,9 @@ nor made to work in a build environment or with a fixture input the repository d
 as `GOPACKAGESDRIVER`, a Windows test host, or a `go.mod` shape no fixture writes. A
 guard that learns one more form of Go or of the Actions syntax with each review never finishes,
 while one that refuses what it cannot read cannot pass what it misread. #261's OpenAPI status lint
-grew by about 2,450 lines over four passes of review comments, each on a form `routes.go` never
-writes, and none of them changed what it said about the real route table; #867's workflow guards
-went the same way. A Go guard that follows names (variables, receivers, fields, calls) type-checks
+(since removed in #1089) grew by about 2,450 lines over four passes of review comments, each on a
+form `routes.go` never writes, and none of them changed what it said about the real route table;
+#867's workflow guards went the same way. A Go guard that follows names (variables, receivers, fields, calls) type-checks
 the package and reads `types.Info.Uses` and `Defs`, as the auth server's discarded-error lint in
 `internal/server` does, and never matches a name by its spelling, so shadowing, block scope and
 import aliases need no code of their own. A workflow guard reads the file as YAML through
