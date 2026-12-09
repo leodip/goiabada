@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
+	"slices"
 	"testing"
 	"time"
 
@@ -184,6 +186,7 @@ func TestScopedUserLoads_EmailOnlySkipsGroupAndAttributeReads(t *testing.T) {
 		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
 		user := scopedLoadUser(11, "alice@example.com")
 		code := scopedLoadCode(now, "openid email", user)
+		code.Nonce = "n-0S6_WzA2Mj"
 
 		mockDB.On("MarkCodeAsUsed", mock.Anything, (*sql.Tx)(nil), code.ID).Return(true, nil).Once()
 		mockDB.On("CodeLoadClient", mock.Anything, (*sql.Tx)(nil), code).Return(nil).Once()
@@ -198,6 +201,11 @@ func TestScopedUserLoads_EmailOnlySkipsGroupAndAttributeReads(t *testing.T) {
 		require.NoError(t, err)
 		assertEmailOnlyTokenClaims(t, resp.AccessToken, publicKey, "alice@example.com")
 		assertEmailOnlyTokenClaims(t, resp.IDToken, publicKey, "alice@example.com")
+		idClaims := verifyAndDecodeToken(t, resp.IDToken, publicKey)
+		assert.ElementsMatch(t, []string{
+			"iss", "sub", "aud", "iat", "nbf", "exp", "jti",
+			"auth_time", "acr", "amr", "sid", "nonce", "email", "email_verified",
+		}, slices.Collect(maps.Keys(idClaims)), "a code-flow ID token carries exactly these claims")
 		mockDB.AssertExpectations(t)
 	})
 

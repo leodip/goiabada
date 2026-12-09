@@ -84,6 +84,7 @@ func TestHandleSettingsGeneralPut_TheIssuerRule(t *testing.T) {
 		{"the base URL in http", issuerRuleBaseURL, "http://localhost:9090", "http://localhost:9090"},
 		{"the base URL in http with bracketed IPv6 loopback", "http://[::1]:9090", "http://[::1]:9090", "http://[::1]:9090"},
 		{"an https URL with surrounding spaces, trimmed", issuerRuleBaseURL, "  https://auth.example.com  ", "https://auth.example.com"},
+		{"an https URL padded with spaces past the 60-character limit, trimmed", issuerRuleBaseURL, strings.Repeat(" ", 40) + "https://auth.example.com" + strings.Repeat(" ", 40), "https://auth.example.com"},
 	}
 	for _, c := range accepted {
 		t.Run("accepts "+c.name, func(t *testing.T) {
