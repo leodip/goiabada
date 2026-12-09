@@ -813,11 +813,12 @@ func deleteTestUsers(t *testing.T, users []*record.User) {
 // uniqueEmail inserts a random run into addr's local part, so a fixture address
 // stays readable in a leftover row while no two calls of it can collide.
 //
-// It exists because this tier's fixtures spell their addresses as descriptive
-// literals, and a literal is only safe while every row carrying it is deleted
-// again. run-tests.sh drops the sqlite file on exit, but goiabada_integration on
-// mysql, postgres and mssql is never dropped, so one leaked row there fails the
-// same test on every run after it, with a UNIQUE violation raised from a fixture
+// It exists because users.email is UNIQUE and this tier's fixtures spell their
+// addresses as descriptive literals, which are only safe while every row carrying
+// one is deleted again. Since #433 run-tests.sh drops goiabada_integration before
+// each run (and removes the sqlite file), so a leaked row no longer outlives its
+// run, but within a run two fixtures sharing a literal still collide if cleanup
+// is missed, failing the later test with a UNIQUE violation raised from a fixture
 // rather than from the behaviour under test.
 func uniqueEmail(addr string) string {
 	local, domain, found := strings.Cut(addr, "@")
@@ -829,6 +830,43 @@ func uniqueEmail(addr string) string {
 	// run added here is short and the longest address in the tier stays well inside
 	// both limits.
 	return local + "-" + strings.ToLower(fake.LetterN(8)) + "@" + domain
+}
+
+// TestIntegration_UniqueEmailDrawsADistinctAddress pins uniqueEmail itself.
+//
+// Fixtures exercise uniqueEmail only indirectly, so a helper that returned its
+// argument unchanged would leave tests passing as long as no two fixtures shared
+// a literal. This test fails if two calls collide, if the label is lost, or if
+// the added run pushes the address out of bounds.
+func TestIntegration_UniqueEmailDrawsADistinctAddress(t *testing.T) {
+	const addr = "testuser@attr-update-validation.test"
+
+	first, second := uniqueEmail(addr), uniqueEmail(addr)
+	if first == second {
+		t.Fatalf("two calls returned the same address %q, so fixtures still collide", first)
+	}
+	if first == addr {
+		t.Fatalf("the address came back unchanged as %q", first)
+	}
+
+	for _, got := range []string{first, second} {
+		// The literal survives in the result, which is the whole reason a fixture
+		// keeps spelling a descriptive address: a row left behind still names the
+		// test that wrote it.
+		if !strings.HasPrefix(got, "testuser-") || !strings.HasSuffix(got, "@attr-update-validation.test") {
+			t.Errorf("%q does not carry its label: the local part and the domain must both survive", got)
+		}
+		if strings.Count(got, "@") != 1 {
+			t.Errorf("%q is not a single address", got)
+		}
+		// accountvalidation.EmailValidator refuses a local part over 64 characters
+		// and an address over 254, and fixtures reach endpoints that run it. Keep
+		// the added run short so even a long descriptive label stays well inside
+		// both limits.
+		if len(got) > 60 {
+			t.Errorf("%q is %d bytes, too long for a short fixture suffix", got, len(got))
+		}
+	}
 }
 
 // uniqueAddressOfLength is a well-formed address of exactly n characters, n at
