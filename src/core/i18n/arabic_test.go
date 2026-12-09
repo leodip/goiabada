@@ -117,45 +117,48 @@ func TestArabic_TheRecipientReadsArabic(t *testing.T) {
 	}
 }
 
-// The user details page, a client's deletion and the clients list keep client and token in Latin
-// script and uninflected, the article reaching client through a tatweel and a space ("الـ client"),
-// and several said with أي, which takes a singular (#667 decisions 1 and 5).
-func TestArabic_KeptEnglishTermsTakeTheArticleThroughATatweel(t *testing.T) {
+// The user details page, a client's deletion and the clients list write client in Arabic (العميل,
+// عميل) and keep token and Tier 1 terms in Latin script, the article reaching them through a
+// tatweel and a space ("الـ token", "الـ scope") (#667 decision 5, #1106).
+func TestArabic_ClientsUseArabicWordsAndKeptTermsTakeTatweel(t *testing.T) {
 	ctx := WithLocale(context.Background(), true, "ar-EG", "en")
-	assert.Equal(t, "لا يمكن للمستخدم المعطل تسجيل الدخول، ولا يمكن لأي client تجديد أي token خاص به.", T(ctx, "adminconsole.admin_users.details.field.enabled_hint"))
-	assert.Equal(t, "سيؤدي حذف هذا الـ client أيضًا إلى حذف كل ما يرتبط به، بما في ذلك الموافقات التي منحها له المستخدمون والأذونات الممنوحة له. سيتوقف عن العمل كل ما يسجل الدخول به.", T(ctx, "adminconsole.admin_clients.delete.lead"))
-	assert.Equal(t, "لا يوجد أي client بعد.", T(ctx, "adminconsole.admin_clients.list.empty"))
-	assert.Equal(t, "client جديد", T(ctx, "adminconsole.admin_clients.list.create_button"))
+	assert.Equal(t, "لا يمكن للمستخدم المعطل تسجيل الدخول، ولا يمكن لأي عميل تجديد أي token خاص به.", T(ctx, "adminconsole.admin_users.details.field.enabled_hint"))
+	assert.Equal(t, "سيؤدي حذف هذا العميل أيضًا إلى حذف كل ما يرتبط به، بما في ذلك الموافقات التي منحها له المستخدمون والأذونات الممنوحة له. سيتوقف عن العمل كل ما يسجل الدخول به.", T(ctx, "adminconsole.admin_clients.delete.lead"))
+	assert.Equal(t, "لا يوجد أي عميل بعد.", T(ctx, "adminconsole.admin_clients.list.empty"))
+	assert.Equal(t, "عميل جديد", T(ctx, "adminconsole.admin_clients.list.create_button"))
+	assert.Contains(t, T(ctx, "adminconsole.admin_clients.tokens.field.idle_timeout_tooltip"), "الـ scope offline_access")
+	assert.Contains(t, T(ctx, "adminconsole.admin_clients.tokens.field.idle_timeout_tooltip"), "الـ refresh token")
 }
 
 // An Arabic counted phrase has six forms: 0 reads zero, 1 one, 2 two, 3 to 10 few, 11 to 99 many and
 // 100 to 102 other, and 103 few again. one and two say their count in words with no digit ("قبل
-// دقيقة واحدة", "زوجان"), and every other form writes its digit. A brand's clients, worded around
-// the kept English term as a label and a value, read the same in all six (#667 decisions 5 and 7).
+// دقيقة واحدة", "زوجان", "عميل واحد", "عميلان"), and every other form writes its digit (#667
+// decision 7, #1106).
 func TestArabic_CountedPhrasesSayOneAndTwoInWords(t *testing.T) {
 	ctx := WithLocale(context.Background(), true, "ar-EG", "en")
 	for _, tc := range []struct {
-		count                     int
-		category, since, warnings string
+		count                              int
+		category, since, warnings, clients string
 	}{
-		{0, "zero", "قبل 0 دقيقة", "0 زوج دون الحد الأدنى للتباين"},
-		{1, "one", "قبل دقيقة واحدة", "زوج واحد دون الحد الأدنى للتباين"},
-		{2, "two", "قبل دقيقتين", "زوجان دون الحد الأدنى للتباين"},
-		{3, "few", "قبل 3 دقائق", "3 أزواج دون الحد الأدنى للتباين"},
-		{11, "many", "قبل 11 دقيقة", "11 زوجًا دون الحد الأدنى للتباين"},
-		{100, "other", "قبل 100 دقيقة", "100 زوج دون الحد الأدنى للتباين"},
-		{101, "other", "قبل 101 دقيقة", "101 زوج دون الحد الأدنى للتباين"},
-		{102, "other", "قبل 102 دقيقة", "102 زوج دون الحد الأدنى للتباين"},
-		{103, "few", "قبل 103 دقائق", "103 أزواج دون الحد الأدنى للتباين"},
+		{0, "zero", "قبل 0 دقيقة", "0 زوج دون الحد الأدنى للتباين", "يستخدم 0 عميل هذه العلامة التجارية."},
+		{1, "one", "قبل دقيقة واحدة", "زوج واحد دون الحد الأدنى للتباين", "يستخدم عميل واحد هذه العلامة التجارية."},
+		{2, "two", "قبل دقيقتين", "زوجان دون الحد الأدنى للتباين", "يستخدم عميلان هذه العلامة التجارية."},
+		{3, "few", "قبل 3 دقائق", "3 أزواج دون الحد الأدنى للتباين", "يستخدم 3 عملاء هذه العلامة التجارية."},
+		{11, "many", "قبل 11 دقيقة", "11 زوجًا دون الحد الأدنى للتباين", "يستخدم 11 عميلًا هذه العلامة التجارية."},
+		{100, "other", "قبل 100 دقيقة", "100 زوج دون الحد الأدنى للتباين", "يستخدم 100 عميل هذه العلامة التجارية."},
+		{101, "other", "قبل 101 دقيقة", "101 زوج دون الحد الأدنى للتباين", "يستخدم 101 عميل هذه العلامة التجارية."},
+		{102, "other", "قبل 102 دقيقة", "102 زوج دون الحد الأدنى للتباين", "يستخدم 102 عميل هذه العلامة التجارية."},
+		{103, "few", "قبل 103 دقائق", "103 أزواج دون الحد الأدنى للتباين", "يستخدم 103 عملاء هذه العلامة التجارية."},
 	} {
 		t.Run(strconv.Itoa(tc.count)+"/"+tc.category, func(t *testing.T) {
 			since := TCount(ctx, "common.since.minute", tc.count)
+			clients := TCount(ctx, "adminconsole.admin_branding.brand.clients", tc.count)
 			assert.Equal(t, arabicNoBreak(tc.since), since)
 			assert.Equal(t, tc.warnings, TCount(ctx, "adminconsole.admin_branding.list.warnings", tc.count))
-			assert.Equal(t, "عدد الـ client التي تستخدم هذه العلامة التجارية: "+strconv.Itoa(tc.count)+".",
-				TCount(ctx, "adminconsole.admin_branding.brand.clients", tc.count))
+			assert.Equal(t, tc.clients, clients)
 			if tc.count == 1 || tc.count == 2 {
 				assert.NotContains(t, since, strconv.Itoa(tc.count), "one and two say their count in words")
+				assert.NotContains(t, clients, strconv.Itoa(tc.count), "one and two say their count in words")
 			}
 		})
 	}

@@ -965,21 +965,21 @@ func TestAapStandsAlone(t *testing.T) {
 	}
 }
 
-// TestCatalog_ArabicWritingRules holds the Arabic catalog to the writing rules of #667, one checker
-// per rule: no imperative begins a sentence and no word takes the reader's gender (decision 3);
-// one word per concept, never the names decision 4 rejected; no Arabic letter touches a Latin one,
-// and a tatweel only ends a particle before a kept English term (decision 5); Western digits
-// (decision 6); Arabic's comma, question mark and semicolon, the hamza written, the final yeh and
-// the alef maqsura kept apart, NFC, Arabic's own letters, no direction-control character and no
-// mark but the tanween before an alef (decision 10). The email package holds the Arabic emails to
-// the same rules.
+// TestCatalog_ArabicWritingRules holds the Arabic catalog to the writing rules of #667 and #1106,
+// one checker per rule: no imperative begins a sentence and no word takes the reader's gender
+// (decision 3); one word per concept, never the names decision 4 rejected; no Arabic letter touches
+// a Latin one, and a tatweel only ends a particle before a kept English term (decision 5); Western
+// digits (decision 6); Arabic's comma, question mark and semicolon, the hamza written, the final
+// yeh and the alef maqsura kept apart, NFC, Arabic's own letters, no direction-control character
+// and no mark but the tanween fathatan before an alef and the final kasratan of جارٍ and ثوانٍ
+// (#667 decision 10, #1106 decision 7). The email package holds the Arabic emails to the same rules.
 func TestCatalog_ArabicWritingRules(t *testing.T) {
 	for k, v := range loadCatalogFlat(t, "active.ar.toml") {
 		assert.Emptyf(t, arabicImperativeBeginsASentence(v), "active.ar.toml: key %q says %q; an instruction is يرجى with a verbal noun, never an imperative", k, v)
 		assert.Emptyf(t, arabicGenderedWord(v), "active.ar.toml: key %q says %q; no text takes the reader's gender: never أنت, تريد, ترغب or متأكد", k, v)
 		assert.Emptyf(t, arabicOtherNames.FindString(v), "active.ar.toml: key %q says %q; the catalog says كلمة المرور, البريد الإلكتروني, رمز, مسؤول, تسجيل الدخول and المصادقة الثنائية", k, v)
-		assert.Emptyf(t, arabicTouchesLatin(v), "active.ar.toml: key %q says %q; a kept English term stands apart (الـ client, never الclient)", k, v)
-		assert.Emptyf(t, strayTatweel(v), "active.ar.toml: key %q says %q; a tatweel only ends the article or a particle before a kept English term (الـ client)", k, v)
+		assert.Emptyf(t, arabicTouchesLatin(v), "active.ar.toml: key %q says %q; a kept English term stands apart (الـ token, never الtoken)", k, v)
+		assert.Emptyf(t, strayTatweel(v), "active.ar.toml: key %q says %q; a tatweel only ends the article or a particle before a kept English term (الـ token)", k, v)
 		assert.Falsef(t, writesEasternDigit(v), "active.ar.toml: key %q says %q; digits are Western (0 to 9)", k, v)
 		assert.Emptyf(t, latinPunctuationAfterArabic(v), "active.ar.toml: key %q says %q; Arabic writes ، ؟ and ؛", k, v)
 		assert.Emptyf(t, hamzalessSpelling(v), "active.ar.toml: key %q says %q; write the hamza (إلغاء, إعدادات, الإلكتروني, إلى, أو)", k, v)
@@ -988,7 +988,7 @@ func TestCatalog_ArabicWritingRules(t *testing.T) {
 		assert.Falsef(t, writesPresentationForm(v), "active.ar.toml: key %q says %q; write the letters, never their presentation forms", k, v)
 		assert.Falsef(t, writesLookAlike(v), "active.ar.toml: key %q says %q; write Arabic's ي, ك and ه, never the Persian or Urdu letters", k, v)
 		assert.Falsef(t, writesDirectionControl(v), "active.ar.toml: key %q says %q; direction comes from the markup and T's isolation, never a typed control", k, v)
-		assert.Emptyf(t, strayVowelMark(v), "active.ar.toml: key %q says %q; no vowel mark is written but the tanween before an alef (مرحبًا)", k, v)
+		assert.Emptyf(t, strayVowelMark(v), "active.ar.toml: key %q says %q; no vowel mark is written but the tanween fathatan before an alef (مرحبًا) and the final kasratan of جارٍ and ثوانٍ", k, v)
 	}
 }
 
@@ -1123,7 +1123,7 @@ func TestArabicOtherNames_MatchesOnlyTheOtherNames(t *testing.T) {
 
 // arabicTouchesLatin answers the first Arabic letter and Latin letter written together in s, in
 // either order, or "": a kept English term stands apart, the article reaching it through a tatweel
-// and a space (الـ client, never الclient) (#667 decision 5).
+// and a space (الـ token, never الtoken) (#667 decision 5).
 func arabicTouchesLatin(s string) string {
 	latin := func(r rune) bool { return r < utf8.RuneSelf && unicode.IsLetter(r) }
 	var previous rune
@@ -1137,11 +1137,11 @@ func arabicTouchesLatin(s string) string {
 }
 
 func TestArabicTouchesLatin(t *testing.T) {
-	for _, v := range []string{"الclient", "بscope", "حذف هذا الclient؟", "clientجديد"} {
+	for _, v := range []string{"الtoken", "بscope", "حذف هذا الtoken؟", "tokenجديد"} {
 		assert.NotEmptyf(t, arabicTouchesLatin(v), "%q breaks the rule", v)
 	}
-	for _, v := range []string{"الـ client", "للـ client", "بالـ scope", "لـ client", "client جديد", "تدفق authorization code",
-		"Clients", "الرمز: {{.code}}", "Sign in"} {
+	for _, v := range []string{"الـ token", "للـ token", "بالـ scope", "لـ token", "token جديد", "الـ authorization code flow",
+		"Scopes", "الرمز: {{.code}}", "Sign in"} {
 		assert.Emptyf(t, arabicTouchesLatin(v), "%q keeps the rule", v)
 	}
 }
@@ -1150,7 +1150,7 @@ func TestArabicTouchesLatin(t *testing.T) {
 var tatweelParticles = []string{"ال", "لل", "بال", "وال", "فال", "كال", "ولل", "ل", "ب", "ك", "و", "ف", "وب", "ول"}
 
 // strayTatweel answers the first tatweel in s, with what stands around it, that does not end one of
-// tatweelParticles written as a word of its own and stand before a space, as in الـ client: a
+// tatweelParticles written as a word of its own and stand before a space, as in الـ token: a
 // tatweel is never written to stretch a word (#667 decision 5).
 func strayTatweel(s string) string {
 	for i, r := range s {
@@ -1177,10 +1177,10 @@ func strayTatweel(s string) string {
 }
 
 func TestStrayTatweel(t *testing.T) {
-	for _, v := range []string{"مرحـبا", "الـclient", "الـــ client", "حـذف", "ـ client", "عن الـ", "مسؤولـ client"} {
+	for _, v := range []string{"مرحـبا", "الـtoken", "الـــ token", "حـذف", "ـ token", "عن الـ", "مسؤولـ token"} {
 		assert.NotEmptyf(t, strayTatweel(v), "%q breaks the rule", v)
 	}
-	for _, v := range []string{"الـ client", "للـ client", "بالـ scope", "لـ client", "والـ scope", "حذف هذا الـ client؟", "مرحبًا"} {
+	for _, v := range []string{"الـ token", "للـ token", "بالـ scope", "لـ token", "والـ scope", "حذف هذا الـ token؟", "مرحبًا"} {
 		assert.Emptyf(t, strayTatweel(v), "%q keeps the rule", v)
 	}
 }
@@ -1337,11 +1337,17 @@ func isArabicMark(r rune) bool {
 	return r >= 0x0610 && r <= 0x061A || r >= 0x064B && r <= 0x065F || r == 0x0670 || r >= 0x06D6 && r <= 0x06ED || r >= 0x08D3 && r <= 0x08FF
 }
 
+// allowedKasratanWords are the exact Arabic defective nouns whose final kasratan (U+064D) is
+// allowed by the Arabic mark rule (#1106 decision 7).
+var allowedKasratanWords = []string{"جارٍ", "ثوانٍ"}
+
 // strayVowelMark answers the first mark on an Arabic letter in s, with what stands around it, that
-// is not the tanween fathatan (U+064B) on the letter before its alef (مرحبًا, never مرحباً): no
-// other mark is written (#667 decision 10).
+// is not the tanween fathatan (U+064B) on the letter before its alef (مرحبًا, never مرحباً) or the
+// final kasratan (U+064D) of the exact words جارٍ and ثوانٍ: no other mark is written (#667
+// decision 10, #1106 decision 7).
 func strayVowelMark(s string) string {
 	runes := []rune(s)
+	isWordPart := func(r rune) bool { return isArabicLetter(r) || isArabicMark(r) || r == 'ـ' }
 	for i, r := range runes {
 		if !isArabicMark(r) {
 			continue
@@ -1349,16 +1355,25 @@ func strayVowelMark(s string) string {
 		if r == 0x064B && i > 0 && isArabicLetter(runes[i-1]) && runes[i-1] != 'ا' && i+1 < len(runes) && runes[i+1] == 'ا' {
 			continue
 		}
+		if r == 0x064D && (i+1 == len(runes) || !isWordPart(runes[i+1])) {
+			start := i
+			for start > 0 && isWordPart(runes[start-1]) {
+				start--
+			}
+			if slices.Contains(allowedKasratanWords, string(runes[start:i+1])) {
+				continue
+			}
+		}
 		return string(runes[max(0, i-3):min(len(runes), i+2)])
 	}
 	return ""
 }
 
 func TestStrayVowelMark(t *testing.T) {
-	for _, v := range []string{"مرحباً", "مُرحبا", "معطّل", "مكوَّن", "إلْغاء", "شكرًً", "ًا"} {
+	for _, v := range []string{"مرحباً", "مُرحبا", "معطّل", "مكوَّن", "إلْغاء", "شكرًً", "ًا", "كتابٍ", "ثانٍ", "ماضٍ", "الجارٍ", "ثوانٍا", "جارٍٍ", "جَارٍ", "ٍ"} {
 		assert.NotEmptyf(t, strayVowelMark(v), "%q breaks the rule", v)
 	}
-	for _, v := range []string{"مرحبًا", "حرفًا", "تلقائيًا", "معطل", "مكون", "Sign in", "11 يومًا"} {
+	for _, v := range []string{"مرحبًا", "حرفًا", "تلقائيًا", "مفعلًا", "سريًا", "معطل", "مكون", "Sign in", "11 يومًا", "جارٍ", "جارٍ الرفع…", "قبل\u00a03\u00a0ثوانٍ"} {
 		assert.Emptyf(t, strayVowelMark(v), "%q keeps the rule", v)
 	}
 }
@@ -1784,9 +1799,7 @@ func missingTier1Terms(key, english, translated string) []string {
 
 // tier1NotYetHeld lists translations not yet converted to the #1106 Tier 1 policy. Each language's
 // slice removes its catalog here, and the final slice removes this list.
-var tier1NotYetHeld = map[string]bool{
-	"active.ar.toml": true,
-}
+var tier1NotYetHeld = map[string]bool{}
 
 // TestCatalog_Tier1TermsPreserved holds every converted translation to the Tier 1 OAuth2/OIDC
 // protocol phrases and exact protocol literals present in English (docs/development/i18n.md).
@@ -2239,9 +2252,7 @@ var tier2Policy = map[string]tier2Rule{
 
 // tier2NotYetHeld lists languages not yet converted to the #1106 Tier 2 policy. Each language's
 // slice removes its language here, and the final slice removes this list.
-var tier2NotYetHeld = map[string]bool{
-	"ar": true,
-}
+var tier2NotYetHeld = map[string]bool{}
 
 var (
 	tier2CodeLiterals = regexp.MustCompile(`\b(?:client_secret_basic|client_secret_post|client_id|id_token token|id_token|clientIdentifier|dpopBoundAccessTokens|includeOpenIDConnectClaimsInAccessToken|includeOpenIDConnectClaimsInIdToken)\b`)

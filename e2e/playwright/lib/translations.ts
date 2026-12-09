@@ -955,7 +955,7 @@ export const translations: readonly Translation[] = [
       consentTitle: "السماح بالوصول",
       allow: "السماح",
       notRedirected: "لم تتم إعادة توجيهك إلى أي مكان",
-      backToApplication: "جار إعادتك إلى التطبيق",
+      backToApplication: "جارٍ إعادتك إلى التطبيق",
       twoFactor: "المصادقة الثنائية",
       useRecoveryCodeLink: "استخدام رمز استرداد بدلًا من ذلك",
       useRecoveryCodeTitle: "استخدام رمز استرداد",
@@ -973,7 +973,7 @@ export const translations: readonly Translation[] = [
     },
     passwordReset: {
       sendLink: "إرسال رابط إعادة التعيين",
-      checkEmail: "مراجعة بريدك الإلكتروني",
+      checkEmail: "التحقق من بريدك الإلكتروني",
       subject: "إعادة تعيين كلمة المرور",
       sentence: "يمكنك إعادة تعيين كلمة المرور",
       setPassword: "تعيين كلمة المرور",
@@ -985,7 +985,7 @@ export const translations: readonly Translation[] = [
     registration: {
       title: "إنشاء حساب",
       register: "إنشاء الحساب",
-      checkEmail: "مراجعة بريدك الإلكتروني",
+      checkEmail: "التحقق من بريدك الإلكتروني",
       activationSubject: "تفعيل حسابك",
       choosePassword: "اختيار كلمة المرور",
       activate: "إنشاء الحساب",

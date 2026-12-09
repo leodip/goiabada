@@ -31,7 +31,7 @@ func TestArabic_DatesAndRelativeTimes(t *testing.T) {
 		{time.Second / 2, "الآن"},
 		{time.Second, "قبل ثانية واحدة"},
 		{2 * time.Second, "قبل ثانيتين"},
-		{3 * time.Second, "قبل 3 ثوان"},
+		{3 * time.Second, "قبل 3 ثوانٍ"},
 		{11 * time.Second, "قبل 11 ثانية"},
 		{time.Minute, "قبل دقيقة واحدة"},
 		{2 * time.Minute, "قبل دقيقتين"},

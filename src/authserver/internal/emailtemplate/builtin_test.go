@@ -819,15 +819,16 @@ func TestAapStandsAlone(t *testing.T) {
 	}
 }
 
-// Every email's built-in Arabic text keeps the writing rules of #667 in its subject, its body and its
-// button's label, as the Arabic catalog does, one checker per rule: no imperative begins a sentence
-// and no word takes the reader's gender (decision 3); one word per concept, never the names decision
-// 4 rejected; no Arabic letter touches a Latin one, and a tatweel only ends a particle before a kept
-// English term (decision 5); Western digits (decision 6); Arabic's comma, question mark and
-// semicolon, the hamza written, the final yeh and the alef maqsura kept apart, NFC, Arabic's own
-// letters, no direction-control character and no mark but the tanween before an alef; and each
-// subject begins with an Arabic letter, so a mail client that guesses its direction from its first
-// letter reads it right to left (decision 10).
+// Every email's built-in Arabic text keeps the writing rules of #667 and #1106 in its subject, its
+// body and its button's label, as the Arabic catalog does, one checker per rule: no imperative
+// begins a sentence and no word takes the reader's gender (decision 3); one word per concept, never
+// the names decision 4 rejected; no Arabic letter touches a Latin one, and a tatweel only ends a
+// particle before a kept English term (decision 5); Western digits (decision 6); Arabic's comma,
+// question mark and semicolon, the hamza written, the final yeh and the alef maqsura kept apart,
+// NFC, Arabic's own letters, no direction-control character and no mark but the tanween fathatan
+// before an alef and the final kasratan of جارٍ and ثوانٍ (#667 decision 10, #1106 decision 7); and
+// each subject begins with an Arabic letter, so a mail client that guesses its direction from its
+// first letter reads it right to left (decision 10).
 func TestBuiltIns_ArabicWritingRules(t *testing.T) {
 	for _, email := range BuiltIns() {
 		text, ok := email.BuiltIn["ar"]
@@ -849,7 +850,7 @@ func TestBuiltIns_ArabicWritingRules(t *testing.T) {
 			assert.Falsef(t, writesPresentationForm(value), "%s: the Arabic %s says %q; write the letters, never their presentation forms", email.ID, part, value)
 			assert.Falsef(t, writesLookAlike(value), "%s: the Arabic %s says %q; write Arabic's ي, ك and ه, never the Persian or Urdu letters", email.ID, part, value)
 			assert.Falsef(t, writesDirectionControl(value), "%s: the Arabic %s says %q; direction comes from the markup, never a typed control", email.ID, part, value)
-			assert.Emptyf(t, strayVowelMark(value), "%s: the Arabic %s says %q; no vowel mark is written but the tanween before an alef (مرحبًا)", email.ID, part, value)
+			assert.Emptyf(t, strayVowelMark(value), "%s: the Arabic %s says %q; no vowel mark is written but the tanween fathatan before an alef (مرحبًا) and the final kasratan of جارٍ and ثوانٍ", email.ID, part, value)
 		}
 	}
 }
@@ -1219,11 +1220,17 @@ func isArabicMark(r rune) bool {
 	return r >= 0x0610 && r <= 0x061A || r >= 0x064B && r <= 0x065F || r == 0x0670 || r >= 0x06D6 && r <= 0x06ED || r >= 0x08D3 && r <= 0x08FF
 }
 
+// allowedKasratanWords are the exact Arabic defective nouns whose final kasratan (U+064D) is
+// allowed by the Arabic mark rule (#1106 decision 7).
+var allowedKasratanWords = []string{"جارٍ", "ثوانٍ"}
+
 // strayVowelMark answers the first mark on an Arabic letter in s, with what stands around it, that
-// is not the tanween fathatan (U+064B) on the letter before its alef (مرحبًا, never مرحباً): no
-// other mark is written (#667 decision 10).
+// is not the tanween fathatan (U+064B) on the letter before its alef (مرحبًا, never مرحباً) or the
+// final kasratan (U+064D) of the exact words جارٍ and ثوانٍ: no other mark is written (#667
+// decision 10, #1106 decision 7).
 func strayVowelMark(s string) string {
 	runes := []rune(s)
+	isWordPart := func(r rune) bool { return isArabicLetter(r) || isArabicMark(r) || r == 'ـ' }
 	for i, r := range runes {
 		if !isArabicMark(r) {
 			continue
@@ -1231,16 +1238,25 @@ func strayVowelMark(s string) string {
 		if r == 0x064B && i > 0 && isArabicLetter(runes[i-1]) && runes[i-1] != 'ا' && i+1 < len(runes) && runes[i+1] == 'ا' {
 			continue
 		}
+		if r == 0x064D && (i+1 == len(runes) || !isWordPart(runes[i+1])) {
+			start := i
+			for start > 0 && isWordPart(runes[start-1]) {
+				start--
+			}
+			if slices.Contains(allowedKasratanWords, string(runes[start:i+1])) {
+				continue
+			}
+		}
 		return string(runes[max(0, i-3):min(len(runes), i+2)])
 	}
 	return ""
 }
 
 func TestStrayVowelMark(t *testing.T) {
-	for _, v := range []string{"مرحباً", "مُرحبا", "معطّل", "مكوَّن", "إلْغاء", "شكرًً", "ًا"} {
+	for _, v := range []string{"مرحباً", "مُرحبا", "معطّل", "مكوَّن", "إلْغاء", "شكرًً", "ًا", "كتابٍ", "ثانٍ", "ماضٍ", "الجارٍ", "ثوانٍا", "جارٍٍ", "جَارٍ", "ٍ"} {
 		assert.NotEmptyf(t, strayVowelMark(v), "%q breaks the rule", v)
 	}
-	for _, v := range []string{"مرحبًا", "حرفًا", "تلقائيًا", "معطل", "مكون", "Sign in", "11 يومًا"} {
+	for _, v := range []string{"مرحبًا", "حرفًا", "تلقائيًا", "مفعلًا", "سريًا", "معطل", "مكون", "Sign in", "11 يومًا", "جارٍ", "جارٍ الرفع…", "قبل\u00a03\u00a0ثوانٍ"} {
 		assert.Emptyf(t, strayVowelMark(v), "%q keeps the rule", v)
 	}
 }
