@@ -21,8 +21,9 @@ plurals, test function names, receivers or interface method names, so those foll
 `IDs`, never `Ids`, and `TestGetClientByID` like the method it tests.
 
 A name that is stored or sent is declared by a tag or a stored shape, never left to a Go field's
-name, so a respelling cannot change it. JSON fields carry `json` tags (`AuthContext`'s keep the keys
-of sign-ins in flight), and the admin console's session stores `sessionkeys.StoredTokenResponse`,
+name, so a respelling cannot change it. JSON fields carry `json` tags (`ceremony.Request`'s and
+`AuthContext`'s keep the keys of sign-ins in flight), and the admin console's session stores
+`sessionkeys.StoredTokenResponse`,
 whose field names gob writes into the session; its `IdToken` is the one suppression of ST1003. JSON
 keys, columns, routes, form fields and a template's lower-case data-map keys keep the spelling the
 wire has (#482)

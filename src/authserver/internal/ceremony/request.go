@@ -9,89 +9,125 @@ import (
 
 // Request holds the 22 fields that describe the authorization request /auth/authorize accepted:
 // set once when NewAuthContext creates the sign-in and kept unchanged across restarts.
-// Every field declares its stored JSON key, matching AuthContext's wire format.
+// Every field declares its stored JSON key, matching Store's flat wire format.
 type Request struct {
-	CeremonyID                    string   `json:"CeremonyId"`
-	ClientID                      string   `json:"ClientId"`
-	RedirectURI                   string   `json:"RedirectURI"`
-	ResponseType                  string   `json:"ResponseType"`
-	CodeChallengeMethod           string   `json:"CodeChallengeMethod"`
-	CodeChallenge                 string   `json:"CodeChallenge"`
-	ResponseMode                  string   `json:"ResponseMode"`
-	MaxAge                        string   `json:"MaxAge"`
-	ACRValuesFromAuthorizeRequest string   `json:"AcrValuesFromAuthorizeRequest"`
-	State                         string   `json:"State"`
-	Nonce                         string   `json:"Nonce"`
-	UserAgent                     string   `json:"UserAgent"`
-	IPAddress                     string   `json:"IpAddress"`
-	UILocales                     []string `json:"UILocales"`
-	Prompt                        string   `json:"Prompt"`
-	IDTokenHintSub                string   `json:"IdTokenHintSub"`
-	TargetACRLevel                string   `json:"TargetAcrLevel"`
-	DeferredErrorCode             string   `json:"DeferredErrorCode"`
-	DeferredErrorDescription      string   `json:"DeferredErrorDescription"`
-	RequestedScope                string   `json:"RequestedScope"`
-	DPoPJkt                       string   `json:"DPoPJkt"`
-	SafeMode                      bool     `json:"SafeMode"`
+	// CeremonyID names this authorization ceremony, so a form this ceremony rendered, or a step
+	// it redirected to, can say which ceremony it belongs to, and is read as that ceremony and no
+	// other of the ones the browser holds.
+	//
+	// A browser holds several auth contexts side by side (Store, MaxHeldCeremonies), while every
+	// form on screen posts to the same URL. No rule about WRITING the context can bind a page
+	// that is already rendered, which is why the page has to carry the id and the POST has to
+	// look it up: without that, a consent screen naming client A resolves its checkbox indices
+	// against client B's scope list, and a password submitted at A's screen finishes B's
+	// authorization outright (#79, the shape #112 records for emailed links). A page load is
+	// bound the same way: every redirect between steps carries the id in the URL
+	// (QueryParameter) and loadAuthContext reads that ceremony before anything else, so each
+	// sign-in's tab moves its own sign-in, and one the browser no longer holds, finished or
+	// pushed out, gets the "no longer active" page instead of acting on another (#246, #437).
+	//
+	// Generated only in authflow.Authorization.Run, through NewID, the sole creation site, so no other
+	// path can mint one. Absent from a context written by an older binary it unmarshals as "", which
+	// idMatches refuses rather than matching against an empty submission: a user mid-flow
+	// across a deploy is refused once and restarts the authorization, bounded by the session
+	// cookie's life. That is the fail-closed direction.
+	CeremonyID                    string `json:"CeremonyId"`
+	ClientID                      string `json:"ClientId"`
+	RedirectURI                   string `json:"RedirectURI"`
+	ResponseType                  string `json:"ResponseType"`
+	CodeChallengeMethod           string `json:"CodeChallengeMethod"`
+	CodeChallenge                 string `json:"CodeChallenge"`
+	ResponseMode                  string `json:"ResponseMode"`
+	MaxAge                        string `json:"MaxAge"`
+	ACRValuesFromAuthorizeRequest string `json:"AcrValuesFromAuthorizeRequest"`
+	State                         string `json:"State"`
+	Nonce                         string `json:"Nonce"`
+	UserAgent                     string `json:"UserAgent"`
+	IPAddress                     string `json:"IpAddress"`
+	// UILocales carries the OIDC ui_locales hint as captured on /auth/authorize,
+	// preserving the RP's stated preference across the multi-step auth flow.
+	// Sanitized before storage (BCP 47 syntax filter, capped at 10 tags / 256 bytes).
+	UILocales      []string `json:"UILocales"`
+	Prompt         string   `json:"Prompt"`         // Normalized prompt values (space-delimited, deduplicated)
+	IDTokenHintSub string   `json:"IdTokenHintSub"` // sub claim from id_token_hint (empty if no hint provided)
+	// TargetACRLevel is the authentication level this ceremony must reach, snapshotted at
+	// /auth/authorize when the request was accepted and never recomputed afterwards.
+	//
+	// Without it the target is a live read of the client's default_acr_level at three later
+	// handlers, so an administrator changing that row mid-ceremony retroactively redefines what
+	// the ceremony was required to do. A raise landing after /auth/level1completed has already
+	// decided no step-up is needed makes /auth/completed stamp acr: urn:goiabada:level2_mandatory
+	// on a ceremony that only ever saw a password, and OIDC Core section 2 defines acr as the
+	// class "the authentication performed satisfied", so the claim is false in the direction a
+	// relying party trusts. A lowering landing before /auth/level2 takes its target outside that
+	// handler's switch and answers 500 instead.
+	//
+	// Absent from a context written by an older binary it unmarshals as "", and an unparsable
+	// value could only mean a later release dropped an ACR level. Both fall back to computing the
+	// target from the client's current row, which is what every handler did before this field
+	// existed and is never below what the request asked for, so a ceremony in flight across a
+	// deploy finishes at that answer rather than at a 500 and the window closes as the session
+	// cookies age out (#240).
+	TargetACRLevel string `json:"TargetAcrLevel"`
+	// DeferredErrorCode and DeferredErrorDescription park an authorization error that the
+	// server refused to deliver until somebody had authenticated. RFC 9700 4.11.2 requires
+	// that the user be authenticated before the server redirects them, so a validation
+	// failure reaching a logged-out browser is carried across the login ceremony and
+	// delivered to the client afterwards, instead of redirecting an anonymous visitor to a
+	// host the client chose (#213).
+	//
+	// DeferredErrorCode != "" is the sentinel, and it is sound rather than merely convenient:
+	// the five deferrable validations have 23 error returns between them and not one carries
+	// an empty code, while the empty-code constructor oauth.NewErrorDetail("", ...) is
+	// used only by ValidateClientAndRedirectURI, which answers a rendered page and never a
+	// redirect. An edit that introduces an empty-coded error on a deferrable path silently
+	// turns a parked error into no error at all, so it must mint a code instead.
+	//
+	// Absent from a context written by an older binary they unmarshal as "", which reads as
+	// "no parked error" and is the safe direction, exactly as Level1AuthCompleted and
+	// CeremonyID document for their own fields.
+	DeferredErrorCode        string `json:"DeferredErrorCode"`
+	DeferredErrorDescription string `json:"DeferredErrorDescription"`
+	// RequestedScope is the scope as SetScope normalized it when /auth/authorize accepted the
+	// request, and it is never narrowed. Scope is the working copy: /auth/completed and /auth/issue
+	// narrow it in place to what the authenticated user holds, so after a restart it describes the
+	// abandoned attempt's user rather than the request. Restart puts Scope back from this field, so
+	// whoever completes the second pass is filtered against what the client asked for (#436).
+	//
+	// Absent from a context written by an older binary it unmarshals as "", and a restart of such a
+	// context ends with an empty scope, which /auth/completed answers access_denied. There is no
+	// fallback to the narrowed Scope: keeping it is the defect this field exists to remove, and the
+	// window is one ceremony per browser across the deploy.
+	RequestedScope string `json:"RequestedScope"`
+	// DPoPJkt is the authorization request's dpop_jkt: the RFC 7638 thumbprint of the DPoP key the
+	// code this ceremony issues is bound to, empty for none (RFC 9449 section 10, #42 decision 14).
+	// A request field, written at /auth/authorize and kept by Restart, so it reaches the code
+	// whatever steps the sign-in takes. Absent from a context written by an older binary it
+	// unmarshals as "", a code bound to no key, which is what that ceremony asked for.
+	DPoPJkt string `json:"DPoPJkt"`
+	// SafeMode is whether the authorization request asked for safe mode, goiabada_safe_mode=true
+	// (#816 decision 3): every page of this sign-in is then drawn without what an administrator
+	// authors freely. A request field, written at /auth/authorize and kept by Restart.
+	//
+	// Absent from a context written by an older binary it unmarshals as false, a sign-in drawn as
+	// usual.
+	SafeMode bool `json:"SafeMode"`
 }
 
 // NewAuthContext creates a sign-in from the authorization request /auth/authorize collected. It
 // copies UILocales (keeping nil as nil and empty as empty), so a later edit to the caller's slice
 // cannot change the stored request.
 func NewAuthContext(request Request) *AuthContext {
-	return &AuthContext{
-		CeremonyID:                    request.CeremonyID,
-		ClientID:                      request.ClientID,
-		RedirectURI:                   request.RedirectURI,
-		ResponseType:                  request.ResponseType,
-		CodeChallengeMethod:           request.CodeChallengeMethod,
-		CodeChallenge:                 request.CodeChallenge,
-		ResponseMode:                  request.ResponseMode,
-		MaxAge:                        request.MaxAge,
-		ACRValuesFromAuthorizeRequest: request.ACRValuesFromAuthorizeRequest,
-		State:                         request.State,
-		Nonce:                         request.Nonce,
-		UserAgent:                     request.UserAgent,
-		IPAddress:                     request.IPAddress,
-		UILocales:                     slices.Clone(request.UILocales),
-		Prompt:                        request.Prompt,
-		IDTokenHintSub:                request.IDTokenHintSub,
-		TargetACRLevel:                request.TargetACRLevel,
-		DeferredErrorCode:             request.DeferredErrorCode,
-		DeferredErrorDescription:      request.DeferredErrorDescription,
-		RequestedScope:                request.RequestedScope,
-		DPoPJkt:                       request.DPoPJkt,
-		SafeMode:                      request.SafeMode,
-	}
+	request.UILocales = slices.Clone(request.UILocales)
+	return &AuthContext{request: request}
 }
 
 // Request returns a copy of the authorization request this sign-in carries. UILocales is copied
 // (keeping nil as nil and empty as empty), so editing the returned value changes nothing stored.
 func (ac *AuthContext) Request() Request {
-	return Request{
-		CeremonyID:                    ac.CeremonyID,
-		ClientID:                      ac.ClientID,
-		RedirectURI:                   ac.RedirectURI,
-		ResponseType:                  ac.ResponseType,
-		CodeChallengeMethod:           ac.CodeChallengeMethod,
-		CodeChallenge:                 ac.CodeChallenge,
-		ResponseMode:                  ac.ResponseMode,
-		MaxAge:                        ac.MaxAge,
-		ACRValuesFromAuthorizeRequest: ac.ACRValuesFromAuthorizeRequest,
-		State:                         ac.State,
-		Nonce:                         ac.Nonce,
-		UserAgent:                     ac.UserAgent,
-		IPAddress:                     ac.IPAddress,
-		UILocales:                     slices.Clone(ac.UILocales),
-		Prompt:                        ac.Prompt,
-		IDTokenHintSub:                ac.IDTokenHintSub,
-		TargetACRLevel:                ac.TargetACRLevel,
-		DeferredErrorCode:             ac.DeferredErrorCode,
-		DeferredErrorDescription:      ac.DeferredErrorDescription,
-		RequestedScope:                ac.RequestedScope,
-		DPoPJkt:                       ac.DPoPJkt,
-		SafeMode:                      ac.SafeMode,
-	}
+	req := ac.request
+	req.UILocales = slices.Clone(req.UILocales)
+	return req
 }
 
 // ParkDeferredError records an authorization error to be carried across the login ceremony instead

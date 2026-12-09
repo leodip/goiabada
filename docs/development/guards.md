@@ -33,8 +33,8 @@ on `8883642d` (#333).
 A guard that must know which object a name refers to reads the tree through `core/pkgload`, which
 returns a module's type-checked packages, and does not load types its own way. Where a file it
 missed would pass silently, it reads production code as every one of `pkgload.ReleaseBuilds`
-selects it. The discarded-error and request-field guards also read the test
-machine's default build and merge what they find. Any other guard on the loader reads only the test
+selects it. The discarded-error guard also reads the test machine's default
+build and merges what it finds. Any other guard on the loader reads only the test
 machine's test build. A package that does not load or type-check stops it with one message naming the
 package, so every fixture tree compiles, made loadable with `pkgload.MakeLoadable`. So does a
 package that imports one of its own module's packages that `./...` skips, in a directory whose name

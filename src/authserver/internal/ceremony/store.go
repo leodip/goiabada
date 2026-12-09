@@ -118,16 +118,46 @@ func (s *Store) heldNow(r *http.Request) ([]AuthContext, error) {
 	return heldIn(sess.Values)
 }
 
+// storedAuthContext is the flat JSON shape Store writes to and reads from the browser session,
+// built from Request's and AuthContext's own field declarations so no field list is kept by hand.
+// AuthContext itself exposes no JSON methods, so code outside ceremony cannot decode into an
+// existing sign-in to rewrite its request (#1089 decision 6).
+type storedAuthContext struct {
+	Request
+	AuthContext
+}
+
+func toStoredAuthContext(ac AuthContext) storedAuthContext {
+	return storedAuthContext{
+		Request:     ac.request,
+		AuthContext: ac,
+	}
+}
+
+func (s storedAuthContext) toAuthContext() AuthContext {
+	ac := s.AuthContext
+	ac.request = s.Request
+	return ac
+}
+
 // heldIn decodes the ceremonies values hold, least recently written first, and none when they hold
-// none. A list that is there but does not decode is a fault and is returned as one.
+// none. Every entry is decoded into a fresh AuthContext. A list that is there but does not decode
+// is a fault and is returned as one.
 func heldIn(values map[string]any) ([]AuthContext, error) {
 	jsonData, ok := values[sessionkeys.AuthContexts].(string)
 	if !ok {
 		return nil, nil
 	}
-	var held []AuthContext
-	if err := json.Unmarshal([]byte(jsonData), &held); err != nil {
+	var stored []storedAuthContext
+	if err := json.Unmarshal([]byte(jsonData), &stored); err != nil {
 		return nil, errs.Wrap(err, "unable to read the sign-ins the browser session holds")
+	}
+	if stored == nil {
+		return nil, nil
+	}
+	held := make([]AuthContext, len(stored))
+	for i := range stored {
+		held[i] = stored[i].toAuthContext()
 	}
 	return held, nil
 }
@@ -141,7 +171,11 @@ func putHeld(values map[string]any, held []AuthContext) error {
 		delete(values, sessionkeys.AuthContexts)
 		return nil
 	}
-	jsonData, err := json.Marshal(held)
+	stored := make([]storedAuthContext, len(held))
+	for i := range held {
+		stored[i] = toStoredAuthContext(held[i])
+	}
+	jsonData, err := json.Marshal(stored)
 	if err != nil {
 		return err
 	}

@@ -2,7 +2,6 @@ package ceremony
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/cookiejar"
@@ -811,9 +810,16 @@ func browserRequest(cookies []*http.Cookie) *http.Request {
 // first.
 func heldJSON(t *testing.T, authContexts ...*AuthContext) string {
 	t.Helper()
-	jsonData, err := json.Marshal(authContexts)
-	require.NoError(t, err)
-	return string(jsonData)
+	if len(authContexts) == 0 {
+		return "[]"
+	}
+	held := make([]AuthContext, len(authContexts))
+	for i, ac := range authContexts {
+		held[i] = *ac
+	}
+	values := map[string]any{}
+	require.NoError(t, putHeld(values, held))
+	return values[sessionkeys.AuthContexts].(string)
 }
 
 // sessionIdentifier is the identifier a cookie names, which the store alone can read: comparing
@@ -2114,9 +2120,7 @@ func TestTheRetiredKey(t *testing.T) {
 	}
 	// retiredJSON is a sign-in as the binary before #246 stored it: one context, not a list.
 	retiredJSON := func(t *testing.T) string {
-		jsonData, err := json.Marshal(retired(t))
-		require.NoError(t, err)
-		return string(jsonData)
+		return encodeWireAuthContext(t, *retired(t))
 	}
 
 	t.Run("is not read", func(t *testing.T) {

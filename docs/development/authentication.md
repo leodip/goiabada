@@ -180,8 +180,9 @@ Every access token, from every grant, is an RFC 9068 JWT access token.
 - An authorization request's `dpop_jkt` binds its code to a key (section 10, #42 decision 14).
   `ValidateRequest` refuses it `invalid_request` beside a response type that returns no code, or
   when it fails `isBase64URLSHA256`, the S256 challenge's validator; an empty value is absent, and a
-  repeat is refused with the other repeated parameters. `AuthContext.DPoPJkt` is a request field,
-  kept by `Restart`, so every step, the parked POST included, carries it to `codes.dpop_jkt`
+  repeat is refused with the other repeated parameters. `ceremony.Request.DPoPJkt` is a request
+  field (read through `AuthContext.Request()`), kept by `Restart`, so every step, the parked POST
+  included, carries it to `codes.dpop_jkt`
   (000088), NULL for none and tagged `dont-update`. The code arm refuses a bound code whose request
   has no proof by its key `invalid_grant` (`BoundCodeMessage`), with the Warn record `authorization
   code refused for its dpop binding`, beside PKCE: below client authentication, above the reuse
@@ -772,12 +773,18 @@ state it finds through `requireAuthState`, which answers 400 when it is not one 
 | `/auth/issue` | `handler_auth_issue.go`, `authflow/issuance.go` | Final re-checks (redirect URI, client, flow, hint, session, user, level, live scope through `oidc.ScopeGrantsNothing`, and `oidc.HasOpenIDScope` for an implicit ID token, #903, #907), then issues the authorization code or the implicit tokens, redirects to client |
 
 ### AuthContext field rule
-Every field on `AuthContext` is either request or attempt. The request is what `/auth/authorize`
-accepted, including `RequestedScope`, the scope as asked for before any hop narrows `Scope` to what
-a user holds; the attempt is everything an authentication writes. A restart keeps the request and
-discards the attempt: `AuthContext.Restart()` zeroes every attempt field, puts `Scope` back from
-`RequestedScope` and sets `requires_level_1`, so the second pass earns its own `amr`, scope and
-consent (#140, #436). Three restart routes call it: `authflow/step_proof.go` (`checkStepProof` on
+A sign-in splits into two types: `ceremony.Request` holds what `/auth/authorize` accepted,
+including `RequestedScope` (the scope as asked for before any hop narrows `Scope` to what a user
+holds), and `AuthContext`'s exported fields hold the attempt — everything an authentication writes.
+`AuthContext` keeps the `Request` in an unexported field set only by `ceremony.NewAuthContext`, and
+hands out a copy through `AuthContext.Request()` (cloning `UILocales` in both directions);
+`AuthContext` exposes no JSON methods, and `ceremony.Store` encodes and decodes the flat JSON
+through a private form built from both structs' declarations, always into fresh sign-ins (#1089).
+Code outside `ceremony` therefore cannot rewrite the request of an existing sign-in. A restart
+keeps the request and discards the attempt: `AuthContext.Restart()` zeroes every attempt field,
+puts `Scope` back from `Request().RequestedScope` and sets `requires_level_1`, so the second pass
+earns its own `amr`, scope and consent (#140, #436). Three restart routes call it:
+`authflow/step_proof.go` (`checkStepProof` on
 `/auth/level1completed`, `/auth/level2`, `/auth/otp` GET and POST, and `/auth/recovery-codes` GET
 and POST, where a session-backed ceremony's session is checked with `max_age` and a password-backed
 ceremony is capped at 30 minutes from `PasswordVerifiedAt`, `ceremony.PasswordProofExpired`; and
@@ -791,12 +798,11 @@ ceremony has passed the 30-minute cap (#945), decided before it binds a
 session (#522); and `authflow.Issuance` at `/auth/issue` when the bound session is gone, expired or
 foreign, or the user's generation has moved on, or the ceremony names `otp` from an authenticator
 the user no longer has, or its level claims a second factor its methods do not name (#199), and the
-request is not `prompt=none`. The split is held by
-`TestAuthContextFields_EveryFieldIsClassifiedOnce` in `ceremony`, which fails on a field in neither
-list. Request fields are written only in `authflow.Authorization.Run`, which
-`TestRequestFields_WrittenOnlyAtAuthorize` in `ceremony` holds by `go/types` object identity, reading
-the auth server's production files type-checked through `core/pkgload` as every release build and
-the default build select them; a package that does not compile stops it. A bind that finds a
+request is not `prompt=none`. The two types hold the split by construction:
+`TestRestart_KeepsTheRequestAndDiscardsTheAttempt` in `ceremony` fills every field of `Request` and
+`AuthContext` and checks that `Restart()` keeps the request and clears every attempt field, while
+the compiler refuses a direct write to an existing sign-in's request outside `ceremony` (#1089). A
+bind that finds a
 newer authentication already on the session is not a restart: it writes nothing
 (`ErrStaleAuthentication`, #538) and `/auth/completed` answers it with the "no longer active" page,
 saving no auth context: a newer sign-in's authentication has reached the session since this ceremony
@@ -833,8 +839,9 @@ failed request, per RFC 9700 4.11.2. A validation failure is answered at once wh
 silent (`prompt=none`, read from the raw parameter), when the browser holds a valid session and did
 not ask for `prompt=login`, or when no redirect would be emitted anyway (the responder's
 `RedirectWillBeEmitted` false). `authflow.Authorization` decides which (`decideAuthorizeRoute`).
-Otherwise the error code and description are parked on `AuthContext.DeferredErrorCode` /
-`DeferredErrorDescription`, the visitor goes to `/auth/level1`, and the redirect is emitted from
+Otherwise the error code and description are parked on `ceremony.Request.DeferredErrorCode` /
+`DeferredErrorDescription` (read through `AuthContext.Request()`), the visitor goes to
+`/auth/level1`, and the redirect is emitted from
 `/auth/level1completed` once the password is verified and the sign-in's level 1 proof still stands
 (`checkStepProof`, #945). That ceremony ends there and creates no session.
 
