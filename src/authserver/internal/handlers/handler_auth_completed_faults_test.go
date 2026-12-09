@@ -404,7 +404,7 @@ func TestHandleAuthCompletedGet_ABoundSessionWithNoAuthTimeIsRefused(t *testing.
 		var minted string
 		f.userSessionManager.On("StartNewUserSession", theContextOf(f.req), int64(1),
 			signedInAs(int64(1), "pwd", record.ACRLevel1, &passwordAt), int64(0), (*int64)(nil), aNewDeviceOf(f.req, &minted), "",
-			(*record.UserSession)(nil), testSessionLimits).Return(started, nil, nil).Once()
+			(*record.UserSession)(nil), testSessionSettings).Return(started, nil, nil).Once()
 		expectNewSessionBound(f.ceremonyStore, f.rr, f.req, 1, "new-session-of-user-1")
 		f.auditLogger.On("Log", mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Return().Once()
 		f.expect500(mock.MatchedBy(hasNoAuthTime))

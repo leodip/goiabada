@@ -581,7 +581,7 @@ func HandleResetPasswordPost(
 		var wasVerified bool
 		var replaced *record.User
 		notice := revocation.LogoutNotice{Subject: user.Subject, UserWide: true,
-			Live: revocation.LiveUnder(settings.UserSessionIdleTimeoutInSeconds, settings.UserSessionMaxLifetimeInSeconds)}
+			Live: revocation.LiveUnder(settings)}
 		result, err := revocation.RevokeUserAuthStateTx(r.Context(), database, user.ID, "", notice, func(tx *sql.Tx) error {
 			// The claim below also marks the address verified, and whether that verified it, the
 			// verified_email entry, is read here, under the user's row: taken first, as a

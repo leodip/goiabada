@@ -203,7 +203,7 @@ func TestHandleAuthCompletedGet_TheCreateArmRecordsTheAnswerAsItBinds(t *testing
 			newSession := &record.UserSession{ID: 2, SessionIdentifier: "new-session-of-user-1", UserID: 1,
 				ACRLevel: record.ACRLevel1, AuthTime: pwdAuthTime}
 			userSessionManager.On("StartNewUserSession", mock.Anything, int64(1), mock.Anything, mock.Anything,
-				mock.Anything, mock.Anything, "", (*record.UserSession)(nil), testSessionLimits).Return(newSession, nil, nil)
+				mock.Anything, mock.Anything, "", (*record.UserSession)(nil), testSessionSettings).Return(newSession, nil, nil)
 			expectCeremonyConfirmed(ceremonyStore, rr, req)
 			ceremonyStore.On("RegenerateSessionAndBind", rr, req, testCeremonyID, int64(1), "new-session-of-user-1",
 				answer).Return(nil).Once()

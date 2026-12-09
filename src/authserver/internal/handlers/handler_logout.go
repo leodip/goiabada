@@ -828,7 +828,7 @@ func sessionLive(settings *record.Settings, userSession *record.UserSession) boo
 	if userSession == nil {
 		return false
 	}
-	return revocation.LiveUnder(settings.UserSessionIdleTimeoutInSeconds, settings.UserSessionMaxLifetimeInSeconds)(userSession)
+	return revocation.LiveUnder(settings)(userSession)
 }
 
 // HandleLogoutPost serves POST /auth/logout.

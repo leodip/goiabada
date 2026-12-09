@@ -149,3 +149,16 @@ type Settings struct {
 func (s *Settings) IsSelfRegistrationAvailable() bool {
 	return s.SelfRegistrationEnabled && (!s.SelfRegistrationRequiresEmailVerification || s.SMTPEnabled)
 }
+
+// UserSessionLifetimes returns the idle timeout and maximum lifetime, in seconds, that apply to a
+// user session under s. Every place that judges a session or derives a token's lifetime from one
+// asks this rule so they cannot disagree.
+//
+// Today every session receives the regular pair regardless of s.KeepSignedIn; a nil session
+// receives the regular pair as well, and nil settings return (0, 0).
+func (s *Settings) UserSessionLifetimes(_ *UserSession) (idleTimeoutInSeconds, maxLifetimeInSeconds int) {
+	if s == nil {
+		return 0, 0
+	}
+	return s.UserSessionIdleTimeoutInSeconds, s.UserSessionMaxLifetimeInSeconds
+}

@@ -216,7 +216,7 @@ func TestStartNewUserSession_RecordsThePasswordInstant(t *testing.T) {
 
 	result, _, err := m.manager.StartNewUserSession(context.Background(), 7,
 		Authentication{UserID: 123, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory, AuthTime: &codeAt, PasswordAuthTime: &passwordAt},
-		0, nil, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
+		0, nil, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
 	require.NoError(t, err)
 	assert.Same(t, *captured, result)
@@ -242,7 +242,7 @@ func TestStartNewUserSession_RefusesAMissingPasswordInstant(t *testing.T) {
 
 			_, _, err := m.manager.StartNewUserSession(context.Background(), 7,
 				Authentication{UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1, AuthTime: &at, PasswordAuthTime: tc.passwordAuthTime},
-				0, nil, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
+				0, nil, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
 			require.ErrorContains(t, err, "no password instant captured")
 			m.db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
@@ -266,7 +266,7 @@ func TestStartNewUserSession_AClaimThatNoLongerStandsCreatesNothing(t *testing.T
 			UserID: 123, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory, AuthTime: &at, PasswordAuthTime: &at,
 			OTPClaim: otpcredential.OTPClaim{Claimed: true, Generation: &generation},
 		},
-		0, &generation, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
+		0, &generation, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
 	require.ErrorIs(t, err, otpcredential.ErrAuthenticatorRemoved)
 	require.ErrorIs(t, stub.BodyErr, otpcredential.ErrAuthenticatorRemoved)

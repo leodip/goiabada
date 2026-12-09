@@ -213,8 +213,8 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 			// No max age: max_age bounds the authentication, which /auth/completed checked. Applied here
 			// it would be a deadline for reading the consent screen, and max_age=0 would restart every
 			// ceremony forever (#241).
-			valid := o.sessions.HasValidUserSession(ambientSession,
-				settings.UserSessionIdleTimeoutInSeconds, settings.UserSessionMaxLifetimeInSeconds, nil)
+			idleTimeout, maxLifetime := settings.UserSessionLifetimes(ambientSession)
+			valid := o.sessions.HasValidUserSession(ambientSession, idleTimeout, maxLifetime, nil)
 			facts.sessionValid = &valid
 
 		case issuanceFactEffectiveScope:

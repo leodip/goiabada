@@ -411,8 +411,8 @@ func (o *Authorization) Run(ctx context.Context, browser authorizeBrowser, setti
 			if err != nil {
 				return known, err
 			}
-			valid := o.sessions.HasValidUserSession(userSession,
-				settings.UserSessionIdleTimeoutInSeconds, settings.UserSessionMaxLifetimeInSeconds, requestedMaxAge)
+			idleTimeout, maxLifetime := settings.UserSessionLifetimes(userSession)
+			valid := o.sessions.HasValidUserSession(userSession, idleTimeout, maxLifetime, requestedMaxAge)
 			facts.sessionValid = &valid
 
 		case authorizeFactValidation:
@@ -506,8 +506,8 @@ func (o *Authorization) Run(ctx context.Context, browser authorizeBrowser, setti
 				if err != nil {
 					return known, err
 				}
-				valid := o.sessions.HasValidUserSession(userSession,
-					settings.UserSessionIdleTimeoutInSeconds, settings.UserSessionMaxLifetimeInSeconds, requestedMaxAge)
+				idleTimeout, maxLifetime := settings.UserSessionLifetimes(userSession)
+				valid := o.sessions.HasValidUserSession(userSession, idleTimeout, maxLifetime, requestedMaxAge)
 				facts.sessionValid = &valid
 			}
 			if *facts.sessionValid {

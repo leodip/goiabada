@@ -71,7 +71,8 @@ func buildSessionDetails(
 // DELETEs, whether or not the background worker has swept its row yet (#373 decision 2, #651
 // decisions 4 and 5).
 func sessionIsLive(session *record.UserSession, settings *record.Settings) bool {
-	return session.IsValid(time.Now().UTC(), settings.UserSessionIdleTimeoutInSeconds, settings.UserSessionMaxLifetimeInSeconds, nil)
+	idleTimeout, maxLifetime := settings.UserSessionLifetimes(session)
+	return session.IsValid(time.Now().UTC(), idleTimeout, maxLifetime, nil)
 }
 
 // loadSessionClients fills in the Client on every UserSessionClient of every session given, in

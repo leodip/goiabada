@@ -119,15 +119,6 @@ type Authentication struct {
 // /auth/completed answers it with the "no longer active" page.
 var ErrStaleAuthentication = errors.New("a newer authentication has already reached this session")
 
-// SessionLimits is what the settings bound a user's sessions to when a sign-in starts a new one. The
-// two lifetimes say which of the user's other sessions have expired, and MaxSessionsPerUser is how
-// many sessions the user may hold once the new one is created, 0 for no limit (#564 decision 5).
-type SessionLimits struct {
-	IdleTimeoutInSeconds int
-	MaxLifetimeInSeconds int
-	MaxSessionsPerUser   int
-}
-
 // Removal is a session StartNewUserSession deleted, and why. Reason is the reason the caller's
 // deleted_user_session event carries for it, one of audit's DeletedUserSessionReason values.
 type Removal struct {
@@ -199,19 +190,19 @@ type Device struct {
 //     with revocation first and passes nil. A re-login replaces a session and revokes nothing: the
 //     replaced session's bound refresh tokens stop, its offline grants survive (#133, #243).
 //   - the user's other sessions recorded with the same device identifier.
-//   - when the user would hold more than limits.MaxSessionsPerUser sessions with the new one, as
+//   - when the user would hold more than settings.MaxUserSessionsPerUser sessions with the new one, as
 //     many of their other sessions as it takes (sessionsOverCap), reported as session_cap (#564
 //     decision 5).
 //
 // Every row removed comes back with its reason, so the caller can audit each, and only when the
-// transaction committed: every failure rolled them back. A removed session still within limits' idle
-// timeout and maximum lifetime, whatever its reason, comes back with the logout tokens for the apps it
+// transaction committed: every failure rolled them back. A removed session still within its idle
+// timeout and maximum lifetime under settings, whatever its reason, comes back with the logout tokens for the apps it
 // served, read under its row before its deletion; an expired one tells nobody (#784 decision 1). The
 // user's subject, which the tokens name, is read before the transaction, so the transaction reads no
 // users row while it holds a session's.
 func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authentication Authentication,
 	authStateGeneration int64, otpConfigGeneration *int64, device Device, ipAddress string,
-	replacing *record.UserSession, limits SessionLimits) (*record.UserSession, []Removal, error) {
+	replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []Removal, error) {
 
 	userID := authentication.UserID
 	if authentication.AuthTime == nil || authentication.AuthTime.IsZero() {
@@ -285,7 +276,8 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 		// an app a ceremony adds to it at the same moment is either read or finds the session gone.
 		remove := func(us record.UserSession, reason string) error {
 			removal := Removal{Session: us, Reason: reason}
-			if subject != "" && us.IsValid(utcNow, limits.IdleTimeoutInSeconds, limits.MaxLifetimeInSeconds, nil) {
+			idleTimeout, maxLifetime := settings.UserSessionLifetimes(&us)
+			if subject != "" && us.IsValid(utcNow, idleTimeout, maxLifetime, nil) {
 				held, acquireErr := u.database.AcquireUserSessionRow(ctx, tx, us.SessionIdentifier)
 				if acquireErr != nil {
 					return acquireErr
@@ -354,7 +346,7 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 
 		// The cap counts what the two rules above left, and the new session, which is not among kept
 		// and so is never chosen (#564 decision 5).
-		for _, us := range sessionsOverCap(kept, utcNow, limits) {
+		for _, us := range sessionsOverCap(kept, utcNow, settings) {
 			if removeErr := remove(us, audit.DeletedUserSessionSessionCap); removeErr != nil {
 				return removeErr
 			}
@@ -375,8 +367,8 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 }
 
 // sessionsOverCap is which of others, the user's sessions besides the one a sign-in just created,
-// go so that the user holds no more than limits.MaxSessionsPerUser sessions with the new one
-// counted, and none when the cap is 0, no limit (#564 decision 5). Every stored session counts,
+// go so that the user holds no more than settings.MaxUserSessionsPerUser sessions with the new one
+// counted, and none when settings is nil or the cap is 0, no limit (#564 decision 5). Every stored session counts,
 // expired ones the background job has not removed yet included.
 //
 // Expired sessions go first, those whose idle timeout or max lifetime has passed at now, and then
@@ -388,17 +380,18 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 // session as not yet there, and leave the user one over the cap until their next sign-in. The cap
 // is a housekeeping bound, and taking the user's row on every sign-in to make it exact buys nothing
 // a user would notice.
-func sessionsOverCap(others []record.UserSession, now time.Time, limits SessionLimits) []record.UserSession {
-	if limits.MaxSessionsPerUser <= 0 {
+func sessionsOverCap(others []record.UserSession, now time.Time, settings *record.Settings) []record.UserSession {
+	if settings == nil || settings.MaxUserSessionsPerUser <= 0 {
 		return nil
 	}
-	excess := len(others) + 1 - limits.MaxSessionsPerUser
+	excess := len(others) + 1 - settings.MaxUserSessionsPerUser
 	if excess <= 0 {
 		return nil
 	}
 
 	expired := func(us *record.UserSession) bool {
-		return !us.IsValid(now, limits.IdleTimeoutInSeconds, limits.MaxLifetimeInSeconds, nil)
+		idleTimeout, maxLifetime := settings.UserSessionLifetimes(us)
+		return !us.IsValid(now, idleTimeout, maxLifetime, nil)
 	}
 	candidates := slices.Clone(others)
 	slices.SortStableFunc(candidates, func(a, b record.UserSession) int {

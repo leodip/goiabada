@@ -27,8 +27,12 @@ import (
 
 // capLimits is a cap of maxSessions under the lifetimes every case below judges expiry by: an
 // hour idle, a day in all.
-func capLimits(maxSessions int) SessionLimits {
-	return SessionLimits{IdleTimeoutInSeconds: 3600, MaxLifetimeInSeconds: 86400, MaxSessionsPerUser: maxSessions}
+func capLimits(maxSessions int) *record.Settings {
+	return &record.Settings{
+		UserSessionIdleTimeoutInSeconds: 3600,
+		UserSessionMaxLifetimeInSeconds: 86400,
+		MaxUserSessionsPerUser:          maxSessions,
+	}
 }
 
 // otherBrowser is a session of the user from another device, started startedAgo and last used
@@ -45,9 +49,9 @@ func otherBrowser(id int64, startedAgo, usedAgo time.Duration) record.UserSessio
 	}
 }
 
-// startCapped signs user 123 in with existing as the user's other sessions and limits as the
-// settings, expecting a delete of each id in deleted, and returns what it reported removed.
-func startCapped(t *testing.T, existing []record.UserSession, limits SessionLimits, deleted ...int64) []Removal {
+// startCapped signs user 123 in with existing as the user's other sessions and settings,
+// expecting a delete of each id in deleted, and returns what it reported removed.
+func startCapped(t *testing.T, existing []record.UserSession, settings *record.Settings, deleted ...int64) []Removal {
 	t.Helper()
 	m := newStartSessionMocks(t)
 	m.expectPersistThroughCommit(123, existing)
@@ -56,7 +60,7 @@ func startCapped(t *testing.T, existing []record.UserSession, limits SessionLimi
 	}
 
 	_, removed, err := m.manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", nil, limits)
+		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", nil, settings)
 
 	require.NoError(t, err)
 	return removed

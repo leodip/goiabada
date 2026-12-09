@@ -310,7 +310,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		}
 		var minted string
 		userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1),
-			signedInAs(int64(2), "pwd", record.ACRLevel1, &pwdAuthTime), int64(3), (*int64)(nil), aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionLimits).
+			signedInAs(int64(2), "pwd", record.ACRLevel1, &pwdAuthTime), int64(3), (*int64)(nil), aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionSettings).
 			Run(func(mock.Arguments) { sequence = append(sequence, "session-created") }).
 			Return(newSession, nil, nil)
 		expectNewSessionBound(ceremonyStore, rr, req, 2, "new-session-of-user-2")
@@ -487,7 +487,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		}
 		var minted string
 		userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1),
-			signedInAs(int64(2), "pwd", record.ACRLevel1, &pwdAuthTime), int64(3), (*int64)(nil), aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionLimits).Return(newSession, nil, nil)
+			signedInAs(int64(2), "pwd", record.ACRLevel1, &pwdAuthTime), int64(3), (*int64)(nil), aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionSettings).Return(newSession, nil, nil)
 		expectNewSessionBound(ceremonyStore, rr, req, 2, "new-session-of-user-2")
 
 		user := &record.User{ID: 2, Enabled: true, AuthStateGeneration: 3}
@@ -616,7 +616,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		}
 		var minted string
 		userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1),
-			signedInAs(int64(1), "pwd", record.ACRLevel1, &pwdAuthTime), int64(3), (*int64)(nil), aNewDeviceOf(req, &minted), "203.0.113.7", ownSession, testSessionLimits).
+			signedInAs(int64(1), "pwd", record.ACRLevel1, &pwdAuthTime), int64(3), (*int64)(nil), aNewDeviceOf(req, &minted), "203.0.113.7", ownSession, testSessionSettings).
 			Return(newSession, []usersession.Removal{{Session: *ownSession, Reason: "replaced_by_sign_in"}}, nil)
 		expectNewSessionBound(ceremonyStore, rr, req, 1, "new-session-of-user-1")
 
@@ -749,7 +749,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 			started := &record.UserSession{ID: 10, SessionIdentifier: "new-session-of-user-1", UserID: 1}
 			var minted string
 			userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1),
-				signedInAs(int64(1), "pwd", record.ACRLevel1, &pwdAuthTime), int64(3), (*int64)(nil), aNewDeviceOf(req, &minted), "203.0.113.7", ownSession, testSessionLimits).
+				signedInAs(int64(1), "pwd", record.ACRLevel1, &pwdAuthTime), int64(3), (*int64)(nil), aNewDeviceOf(req, &minted), "203.0.113.7", ownSession, testSessionSettings).
 				Return(started, tc.removed, nil)
 			rotateError := errors.New("the backend refused the write")
 			ceremonyStore.On("RegenerateSessionAndBind", rr, req, testCeremonyID, int64(1), "new-session-of-user-1", (*bool)(nil)).
@@ -1006,7 +1006,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		startError := errors.New("the replacement session could not be created")
 		var minted string
 		userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1),
-			signedInAs(int64(2), "pwd", record.ACRLevel1, &pwdAuthTime), int64(3), (*int64)(nil), aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionLimits).Return(nil, nil, startError)
+			signedInAs(int64(2), "pwd", record.ACRLevel1, &pwdAuthTime), int64(3), (*int64)(nil), aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionSettings).Return(nil, nil, startError)
 
 		pageRenderer.On("InternalServerError", rr, req, mock.MatchedBy(func(err error) bool {
 			return err.Error() == startError.Error()
@@ -1444,7 +1444,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 			AuthTime:          sessionAuthTime,
 		}
 		var minted string
-		userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1), signedInAs(int64(1), "pwd", record.ACRLevel1, &pwdAuthTime), int64(7), (*int64)(nil), aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionLimits).Return(newUserSession, nil, nil)
+		userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1), signedInAs(int64(1), "pwd", record.ACRLevel1, &pwdAuthTime), int64(7), (*int64)(nil), aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionSettings).Return(newUserSession, nil, nil)
 		expectNewSessionBound(ceremonyStore, rr, req, 1, "new-session-of-user-1")
 
 		auditLogger.On("Log", mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Return()
@@ -1890,7 +1890,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 				UserID: 1, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Optional,
 				AuthTime: &pwdAuthTime, PasswordAuthTime: &pwdAuthTime,
 				OTPClaim: otpcredential.OTPClaim{Claimed: true, Generation: &captured},
-			}), int64(7), &captured, aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionLimits).Return(newUserSession, nil, nil)
+			}), int64(7), &captured, aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionSettings).Return(newUserSession, nil, nil)
 		expectNewSessionBound(ceremonyStore, rr, req, 1, "new-session-of-user-1")
 
 		auditLogger.On("Log", mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Return()
@@ -2903,7 +2903,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 			AuthTime:          sessionAuthTime,
 		}
 		var minted string
-		userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1), signedInAs(int64(1), "pwd", record.ACRLevel1, &pwdAuthTime), int64(7), (*int64)(nil), aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionLimits).Return(newUserSession, nil, nil)
+		userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1), signedInAs(int64(1), "pwd", record.ACRLevel1, &pwdAuthTime), int64(7), (*int64)(nil), aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionSettings).Return(newUserSession, nil, nil)
 		expectNewSessionBound(ceremonyStore, rr, req, 1, "new-session-of-user-1")
 
 		auditLogger.On("Log", mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Return()
@@ -3011,7 +3011,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 			AuthTime:          sessionAuthTime,
 		}
 		var minted string
-		userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1), signedInAs(int64(1), "pwd", record.ACRLevel1, &pwdAuthTime), int64(7), (*int64)(nil), aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionLimits).Return(newUserSession, nil, nil)
+		userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1), signedInAs(int64(1), "pwd", record.ACRLevel1, &pwdAuthTime), int64(7), (*int64)(nil), aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionSettings).Return(newUserSession, nil, nil)
 		expectNewSessionBound(ceremonyStore, rr, req, 1, "new-session-of-user-1")
 
 		auditLogger.On("Log", mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Return()
@@ -3815,7 +3815,7 @@ func TestHandleAuthCompletedGet_AnAuthenticatorRemovedAtTheWriteRestarts(t *test
 				expectCeremonyConfirmed(ceremonyStore, rr, req)
 				var minted string
 				userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1), claimed, int64(0), &generation, aNewDeviceOf(req, &minted), "",
-					(*record.UserSession)(nil), testSessionLimits).Return(nil, nil, removed).Once()
+					(*record.UserSession)(nil), testSessionSettings).Return(nil, nil, removed).Once()
 			} else {
 				userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1), claimed, false, "").
 					Return(nil, removed).Once()
@@ -4110,7 +4110,7 @@ func TestHandleAuthCompletedGet_ASaveFindingItsCeremonyReplacedAnswersNoLongerAc
 			}, nil)
 			userSessionManager.On("HasValidUserSession", (*record.UserSession)(nil), testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(false)
 			var minted string
-			userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1), mock.Anything, int64(7), (*int64)(nil), aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionLimits).
+			userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1), mock.Anything, int64(7), (*int64)(nil), aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionSettings).
 				Return(&record.UserSession{ID: 1, SessionIdentifier: "new-session-of-user-1", UserID: 1, ACRLevel: record.ACRLevel1, AuthTime: time.Now().UTC()}, nil, nil)
 			expectNewSessionBound(ceremonyStore, rr, req, 1, "new-session-of-user-1")
 			auditLogger.On("Log", mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Return().Once()

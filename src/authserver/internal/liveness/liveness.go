@@ -694,7 +694,8 @@ func userAccessToken(ctx context.Context, database Database, token oauth.JWTToke
 		return Verdict{Refusal: SessionOfAnotherUser, User: user, SessionIdentifier: sid, Session: session}, nil
 	}
 
-	if !session.IsValid(now, settings.UserSessionIdleTimeoutInSeconds, settings.UserSessionMaxLifetimeInSeconds, nil) {
+	idleTimeout, maxLifetime := settings.UserSessionLifetimes(session)
+	if !session.IsValid(now, idleTimeout, maxLifetime, nil) {
 		return Verdict{Refusal: SessionExpired, User: user, SessionIdentifier: sid, Session: session}, nil
 	}
 

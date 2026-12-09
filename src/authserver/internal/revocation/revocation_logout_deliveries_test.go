@@ -315,10 +315,13 @@ func TestUserWideDeliveries_ReadsTheUsersSessionsAndGrants(t *testing.T) {
 
 func TestLiveUnder(t *testing.T) {
 	now := time.Now().UTC()
-	live := LiveUnder(600, 3600)
+	live := LiveUnder(&record.Settings{
+		UserSessionIdleTimeoutInSeconds: 600,
+		UserSessionMaxLifetimeInSeconds: 3600,
+	})
 
 	active := &record.UserSession{
-		Started:      now.Add(-5 * time.Minute),
+		Started:      now.Add(-30 * time.Minute),
 		LastAccessed: now.Add(-1 * time.Minute),
 	}
 	idleExpired := &record.UserSession{
@@ -333,4 +336,6 @@ func TestLiveUnder(t *testing.T) {
 	assert.True(t, live(active))
 	assert.False(t, live(idleExpired))
 	assert.False(t, live(maxExpired))
+	assert.False(t, live(nil))
+	assert.False(t, LiveUnder(nil)(active))
 }

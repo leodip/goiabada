@@ -292,7 +292,7 @@ func TestHandleAuthCompletedGet_ACreateArmRotationFindingItsCeremonyReplacedAnsw
 			var minted string
 			userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1),
 				signedInAs(int64(1), "pwd", record.ACRLevel1, pwdAuthTime), int64(7), (*int64)(nil), aNewDeviceOf(req, &minted), "",
-				(*record.UserSession)(nil), testSessionLimits).Return(started, removed, nil).Once()
+				(*record.UserSession)(nil), testSessionSettings).Return(started, removed, nil).Once()
 			ceremonyStore.On("RegenerateSessionAndBind", rr, req, testCeremonyID, int64(1), "the-new-user-session", (*bool)(nil)).
 				Return(failure.err).Once()
 			userSessionManager.On("AbandonUserSession", theContextOf(req), started, mock.MatchedBy(func(cause error) bool {

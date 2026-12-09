@@ -356,6 +356,7 @@ func TestGetRefreshTokenExpiration(t *testing.T) {
 	tests := []struct {
 		name               string
 		refreshTokenType   TokenType
+		userSession        *record.UserSession
 		expectedExpiration int64
 		expectedError      bool
 	}{
@@ -374,6 +375,7 @@ func TestGetRefreshTokenExpiration(t *testing.T) {
 		{
 			name:               "Refresh token",
 			refreshTokenType:   TokenTypeRefresh,
+			userSession:        &record.UserSession{Started: now},
 			expectedExpiration: now.Add(1800 * time.Second).Unix(),
 			expectedError:      false,
 		},
@@ -391,7 +393,7 @@ func TestGetRefreshTokenExpiration(t *testing.T) {
 				client.RefreshTokenOfflineIdleTimeoutInSeconds = 0
 			}
 
-			exp, err := tokenIssuer.getRefreshTokenExpiration(tt.refreshTokenType, now, settings, client)
+			exp, err := tokenIssuer.getRefreshTokenExpiration(tt.refreshTokenType, now, settings, client, tt.userSession)
 
 			if tt.expectedError {
 				assert.Error(t, err)
@@ -415,14 +417,13 @@ func TestGetRefreshTokenMaxLifetime(t *testing.T) {
 	client := &record.Client{
 		RefreshTokenOfflineMaxLifetimeInSeconds: 172800,
 	}
-	sessionIdentifier := "test-session-123"
 
 	tests := []struct {
 		name             string
 		refreshTokenType TokenType
+		userSession      *record.UserSession
 		expectedLifetime int64
 		expectedError    bool
-		mockUserSession  *record.UserSession
 	}{
 		{
 			name:             "Offline token with client override",
@@ -441,9 +442,15 @@ func TestGetRefreshTokenMaxLifetime(t *testing.T) {
 			refreshTokenType: TokenTypeRefresh,
 			expectedLifetime: now.Add(43200 * time.Second).Unix(),
 			expectedError:    false,
-			mockUserSession: &record.UserSession{
+			userSession: &record.UserSession{
 				Started: now,
 			},
+		},
+		{
+			name:             "Refresh token without session",
+			refreshTokenType: TokenTypeRefresh,
+			expectedLifetime: 0,
+			expectedError:    true,
 		},
 		{
 			name:             "A type that is not a refresh token",
@@ -459,11 +466,7 @@ func TestGetRefreshTokenMaxLifetime(t *testing.T) {
 				client.RefreshTokenOfflineMaxLifetimeInSeconds = 0
 			}
 
-			if tt.mockUserSession != nil {
-				mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(tt.mockUserSession, nil)
-			}
-
-			maxLifetime, err := tokenIssuer.getRefreshTokenMaxLifetime(context.Background(), nil, tt.refreshTokenType, now, settings, client, sessionIdentifier)
+			maxLifetime, err := tokenIssuer.getRefreshTokenMaxLifetime(tt.refreshTokenType, now, settings, client, tt.userSession)
 
 			if tt.expectedError {
 				require.Error(t, err)
@@ -471,28 +474,25 @@ func TestGetRefreshTokenMaxLifetime(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, tt.expectedLifetime, maxLifetime)
 			}
-
-			mockDB.AssertExpectations(t)
 		})
 	}
 }
 
-// TestGetRefreshTokenMaxLifetime_SessionRowGone holds the gone row's error to what a 500 on the
+// TestGetRefreshTokenUserSession_SessionRowGone holds the gone row's error to what a 500 on the
 // rotation path needs to be traced: the named condition the code exchange refuses on, the
 // session identifier, and the origin's stack under %+v (#530).
-func TestGetRefreshTokenMaxLifetime_SessionRowGone(t *testing.T) {
+func TestGetRefreshTokenUserSession_SessionRowGone(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
 
 	sessionIdentifier := "swept-session-123"
 	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(nil, nil)
 
-	_, err := tokenIssuer.getRefreshTokenMaxLifetime(context.Background(), nil, TokenTypeRefresh, time.Now().UTC(),
-		&record.Settings{UserSessionMaxLifetimeInSeconds: 43200}, &record.Client{}, sessionIdentifier)
+	_, err := tokenIssuer.getRefreshTokenUserSession(context.Background(), nil, sessionIdentifier)
 
 	require.ErrorIs(t, err, errSessionRowGone)
 	assert.Contains(t, err.Error(), sessionIdentifier)
-	assert.Contains(t, fmt.Sprintf("%+v", err), "getRefreshTokenMaxLifetime", "the error should carry its origin's stack")
+	assert.Contains(t, fmt.Sprintf("%+v", err), "getRefreshTokenUserSession", "the error should carry its origin's stack")
 
 	mockDB.AssertExpectations(t)
 }

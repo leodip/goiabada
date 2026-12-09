@@ -59,7 +59,7 @@ type completionSessions interface {
 		authentication usersession.Authentication, replace bool, ipAddress string) (*record.UserSession, error)
 	StartNewUserSession(ctx context.Context, clientID int64, authentication usersession.Authentication,
 		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
-		replacing *record.UserSession, limits usersession.SessionLimits) (*record.UserSession, []usersession.Removal, error)
+		replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []usersession.Removal, error)
 	AbandonUserSession(ctx context.Context, userSession *record.UserSession, cause error) error
 }
 
@@ -225,10 +225,11 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 	}
 
 	targetACRLevel := authContext.GetTargetACRLevel(client.DefaultACRLevel)
+	idleTimeout, maxLifetime := settings.UserSessionLifetimes(userSession)
 	plan := decideCompletion(completionFacts{
 		sessionPresent: userSession != nil,
-		sessionValid: o.sessions.HasValidUserSession(userSession, settings.UserSessionIdleTimeoutInSeconds,
-			settings.UserSessionMaxLifetimeInSeconds, authContext.RequestedMaxAge()),
+		sessionValid: o.sessions.HasValidUserSession(userSession, idleTimeout, maxLifetime,
+			authContext.RequestedMaxAge()),
 		sessionOwned:    authContext.OwnsSession(userSession),
 		level1Completed: authContext.Level1AuthCompleted,
 		// AuthenticatedAt is set by the password and the OTP steps when a credential is entered, and is
@@ -495,12 +496,6 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 		return nil, err
 	}
 
-	limits := usersession.SessionLimits{
-		IdleTimeoutInSeconds: settings.UserSessionIdleTimeoutInSeconds,
-		MaxLifetimeInSeconds: settings.UserSessionMaxLifetimeInSeconds,
-		MaxSessionsPerUser:   settings.MaxUserSessionsPerUser,
-	}
-
 	// The browser changed hands, so the session it carried is ended rather than left orphaned with
 	// its refresh tokens working. StartNewUserSession sweeps only the new user's sessions, so it would
 	// never reach this one. Both sweeps key on the session identifier, so the previous user's other
@@ -531,14 +526,14 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 		AuthTime:         authContext.AuthenticatedAt,
 		PasswordAuthTime: authContext.PasswordVerifiedAt,
 		OTPClaim:         otpClaimOf(authContext),
-	}, authContext.AuthStateGeneration, authContext.OTPConfigGeneration, device, ipAddress, replacing, limits)
+	}, authContext.AuthStateGeneration, authContext.OTPConfigGeneration, device, ipAddress, replacing, settings)
 	if err == nil {
 		if rotateErr := browser.RegenerateSessionAndBind(ceremonyID, authContext.UserID,
 			newSession.SessionIdentifier, authContext.KeepSignedIn); rotateErr != nil {
 			err = o.sessions.AbandonUserSession(ctx, newSession,
 				errs.Wrap(rotateErr, "unable to rotate the browser session identifier"))
 		} else {
-			browser.WriteDeviceCookie(device.Identifier, limits.MaxLifetimeInSeconds)
+			browser.WriteDeviceCookie(device.Identifier, settings.UserSessionMaxLifetimeInSeconds)
 		}
 	}
 
@@ -577,8 +572,8 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 func (o *Completion) terminateForeignSession(ctx context.Context, settings *record.Settings,
 	authContext *ceremony.AuthContext, client *record.Client, userSession *record.UserSession) error {
 
-	live := o.sessions.HasValidUserSession(userSession, settings.UserSessionIdleTimeoutInSeconds,
-		settings.UserSessionMaxLifetimeInSeconds, nil)
+	idleTimeout, maxLifetime := settings.UserSessionLifetimes(userSession)
+	live := o.sessions.HasValidUserSession(userSession, idleTimeout, maxLifetime, nil)
 	terminationResult, err := revocation.TerminateUserSessionTx(ctx, o.database, userSession, live)
 	if err != nil {
 		return err

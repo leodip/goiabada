@@ -53,7 +53,7 @@ func (t *TokenIssuer) generateRefreshToken(ctx context.Context, tx *sql.Tx, sett
 		// offline refresh token (not related to user session)
 		claims["typ"] = TokenTypeOffline.String()
 
-		exp, err := t.getRefreshTokenExpiration(TokenTypeOffline, now, settings, &code.Client)
+		exp, err := t.getRefreshTokenExpiration(TokenTypeOffline, now, settings, &code.Client, nil)
 		if err != nil {
 			return "", 0, err
 		}
@@ -63,8 +63,7 @@ func (t *TokenIssuer) generateRefreshToken(ctx context.Context, tx *sql.Tx, sett
 			// if we are refreshing a refresh token, we need to use the max lifetime of the original refresh token
 			maxLifetime = refreshToken.MaxLifetime.Time.Unix()
 		} else {
-			maxLifetime, err = t.getRefreshTokenMaxLifetime(ctx, tx, TokenTypeOffline, now, settings,
-				&code.Client, code.SessionIdentifier)
+			maxLifetime, err = t.getRefreshTokenMaxLifetime(TokenTypeOffline, now, settings, &code.Client, nil)
 			if err != nil {
 				return "", 0, err
 			}
@@ -82,12 +81,17 @@ func (t *TokenIssuer) generateRefreshToken(ctx context.Context, tx *sql.Tx, sett
 		claims["typ"] = TokenTypeRefresh.String()
 		claims["sid"] = code.SessionIdentifier
 
-		exp, err := t.getRefreshTokenExpiration(TokenTypeRefresh, now, settings, &code.Client)
+		userSession, err := t.getRefreshTokenUserSession(ctx, tx, code.SessionIdentifier)
 		if err != nil {
 			return "", 0, err
 		}
 
-		maxLifetime, err := t.getRefreshTokenMaxLifetime(ctx, tx, TokenTypeRefresh, now, settings, &code.Client, code.SessionIdentifier)
+		exp, err := t.getRefreshTokenExpiration(TokenTypeRefresh, now, settings, &code.Client, userSession)
+		if err != nil {
+			return "", 0, err
+		}
+
+		maxLifetime, err := t.getRefreshTokenMaxLifetime(TokenTypeRefresh, now, settings, &code.Client, userSession)
 		if err != nil {
 			return "", 0, err
 		}
@@ -167,53 +171,61 @@ func refreshTokenBinding(parent *record.RefreshToken, client *record.Client, dpo
 	return sql.NullString{}
 }
 
+// getRefreshTokenUserSession loads the user session backing a session-bound refresh token, on tx
+// when the caller holds one: sqlitedb has one connection, so a read on nil waits on the connection
+// the caller's transaction holds until the context expires (#139, #437).
+func (t *TokenIssuer) getRefreshTokenUserSession(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (*record.UserSession, error) {
+	userSession, err := t.database.GetUserSessionBySessionIdentifier(ctx, tx, sessionIdentifier)
+	if err != nil {
+		return nil, err
+	}
+	if userSession == nil {
+		// The session backing this Refresh token no longer exists: swept once it idled
+		// out or reached its maximum lifetime, or torn down by a sign-out or a newer
+		// sign-in from the same device. Named for the caller to answer: the initial
+		// code exchange refuses the code (#530).
+		return nil, errs.Wrapf(errSessionRowGone, "user session %q", sessionIdentifier)
+	}
+	return userSession, nil
+}
+
 func (t *TokenIssuer) getRefreshTokenExpiration(refreshTokenType TokenType, now time.Time, settings *record.Settings,
-	client *record.Client) (int64, error) {
+	client *record.Client, userSession *record.UserSession) (int64, error) {
 	switch refreshTokenType {
 	case TokenTypeOffline:
 		refreshTokenExpirationInSeconds := client.OfflineIdleTimeoutInSeconds(settings.RefreshTokenOfflineIdleTimeoutInSeconds)
 		exp := now.Add(time.Second * time.Duration(refreshTokenExpirationInSeconds)).Unix()
 		return exp, nil
 	case TokenTypeRefresh:
-		refreshTokenExpirationInSeconds := settings.UserSessionIdleTimeoutInSeconds
-		exp := now.Add(time.Second * time.Duration(refreshTokenExpirationInSeconds)).Unix()
+		idleTimeoutInSeconds, _ := settings.UserSessionLifetimes(userSession)
+		exp := now.Add(time.Second * time.Duration(idleTimeoutInSeconds)).Unix()
 		return exp, nil
 	}
 	return 0, errs.Errorf("invalid refresh token type: %v", refreshTokenType)
 }
 
 // errSessionRowGone names the ended-session condition behind a session-bound refresh token:
-// the row its max lifetime is computed from is gone, swept once the session idled out or
+// the row its lifetimes are computed from is gone, swept once the session idled out or
 // reached its maximum lifetime, or deleted by a sign-out or a newer sign-in from the same
 // device. It is named rather than failed over inline, because the initial code exchange
 // refuses it with invalid_grant, as a revoked code is refused (#530).
 var errSessionRowGone = errors.New("the user session backing a session-bound refresh token is gone")
 
-// getRefreshTokenMaxLifetime is the instant a grant's refresh tokens stop being redeemable. A
-// session-bound token reads the session it is bound to, on tx when the caller holds one: sqlitedb
-// has one connection, so a read on nil waits on the connection the caller's transaction holds
-// until the context expires (#139, #437).
-func (t *TokenIssuer) getRefreshTokenMaxLifetime(ctx context.Context, tx *sql.Tx, refreshTokenType TokenType, now time.Time, settings *record.Settings,
-	client *record.Client, sessionIdentifier string) (int64, error) {
+// getRefreshTokenMaxLifetime is the instant a grant's refresh tokens stop being redeemable.
+func (t *TokenIssuer) getRefreshTokenMaxLifetime(refreshTokenType TokenType, now time.Time, settings *record.Settings,
+	client *record.Client, userSession *record.UserSession) (int64, error) {
 	switch refreshTokenType {
 	case TokenTypeOffline:
 		maxLifetimeInSeconds := client.OfflineMaxLifetimeInSeconds(settings.RefreshTokenOfflineMaxLifetimeInSeconds)
 		maxLifetime := now.Add(time.Second * time.Duration(maxLifetimeInSeconds)).Unix()
 		return maxLifetime, nil
 	case TokenTypeRefresh:
-		userSession, err := t.database.GetUserSessionBySessionIdentifier(ctx, tx, sessionIdentifier)
-		if err != nil {
-			return 0, err
-		}
 		if userSession == nil {
-			// The session backing this Refresh token no longer exists: swept once it idled
-			// out or reached its maximum lifetime, or torn down by a sign-out or a newer
-			// sign-in from the same device. Named for the caller to answer: the initial
-			// code exchange refuses the code (#530).
-			return 0, errs.Wrapf(errSessionRowGone, "user session %q", sessionIdentifier)
+			return 0, errs.WithStack(errSessionRowGone)
 		}
+		_, maxLifetimeInSeconds := settings.UserSessionLifetimes(userSession)
 		maxLifetime := userSession.Started.Add(
-			time.Second * time.Duration(settings.UserSessionMaxLifetimeInSeconds)).Unix()
+			time.Second * time.Duration(maxLifetimeInSeconds)).Unix()
 		return maxLifetime, nil
 	}
 	return 0, errs.Errorf("invalid refresh token type: %v", refreshTokenType)
@@ -239,7 +251,7 @@ func (t *TokenIssuer) generateRefreshTokenForROPC(ctx context.Context, tx *sql.T
 	// (The user authenticates directly with username/password via API)
 	claims["typ"] = TokenTypeOffline.String()
 
-	exp, err := t.getRefreshTokenExpiration(TokenTypeOffline, now, settings, input.Client)
+	exp, err := t.getRefreshTokenExpiration(TokenTypeOffline, now, settings, input.Client, nil)
 	if err != nil {
 		return "", 0, err
 	}

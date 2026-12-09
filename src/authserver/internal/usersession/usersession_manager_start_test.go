@@ -124,7 +124,7 @@ func TestStartNewUserSession_PopulatesSessionFields(t *testing.T) {
 	wantNow := fixedNow.UTC()
 	m.manager.now = func() time.Time { return fixedNow }
 
-	result, _, err := m.manager.StartNewUserSession(context.Background(), 7, authenticationOf(123, "pwd otp", record.ACRLevel2Mandatory, credentialAcceptedAt), 0, nil, device, "192.168.1.50", nil, SessionLimits{})
+	result, _, err := m.manager.StartNewUserSession(context.Background(), 7, authenticationOf(123, "pwd otp", record.ACRLevel2Mandatory, credentialAcceptedAt), 0, nil, device, "192.168.1.50", nil, &record.Settings{})
 
 	require.NoError(t, err)
 	assert.NotNil(t, result)
@@ -189,7 +189,7 @@ func TestStartNewUserSession_BoundsTheUserAgentToTheColumnWidth(t *testing.T) {
 	captured := m.expectPersistThroughCommit(123, nil)
 
 	result, _, err := m.manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, device, "192.168.1.50", nil, SessionLimits{})
+		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, device, "192.168.1.50", nil, &record.Settings{})
 
 	require.NoError(t, err)
 	assert.Same(t, *captured, result)
@@ -210,7 +210,7 @@ func TestStartNewUserSession_RecordsTheClient(t *testing.T) {
 	}).Return(nil).Once()
 	m.db.On("GetUserSessionsByUserID", mock.Anything, txSentinel, int64(123)).Return(nil, nil).Once()
 
-	result, _, err := m.manager.StartNewUserSession(context.Background(), 7, authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
+	result, _, err := m.manager.StartNewUserSession(context.Background(), 7, authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
 	require.NoError(t, err)
 	assert.Len(t, result.Clients, 1)
@@ -252,7 +252,7 @@ func TestStartNewUserSession_DeletesTheSessionsOfTheSameDevice(t *testing.T) {
 	m.db.On("DeleteUserSession", mock.Anything, txSentinel, int64(42)).Return(nil).Once()
 
 	_, removed, err := m.manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, device, "192.168.1.50", nil, SessionLimits{})
+		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, device, "192.168.1.50", nil, &record.Settings{})
 
 	require.NoError(t, err)
 	assert.Equal(t, []int64{42}, removedIDs(removed), "the swept row is reported so the caller can audit it")
@@ -334,7 +334,7 @@ func TestStartNewUserSession_KeepsTheSessionsOfOtherDevices(t *testing.T) {
 			m.expectPersistThroughCommit(123, []record.UserSession{tc.session})
 
 			_, removed, err := m.manager.StartNewUserSession(context.Background(), 7,
-				authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
+				authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
 			require.NoError(t, err)
 			assert.Empty(t, removed)
@@ -356,7 +356,7 @@ func TestStartNewUserSession_ABrowserWithNoDeviceCookieSweepsNothing(t *testing.
 	})
 
 	_, removed, err := m.manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, device, "192.168.1.50", nil, SessionLimits{})
+		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, device, "192.168.1.50", nil, &record.Settings{})
 
 	require.NoError(t, err)
 	assert.Empty(t, removed)
@@ -392,7 +392,7 @@ func TestStartNewUserSession_DoesNotDeleteTheSessionItJustCreated(t *testing.T) 
 		}).Once()
 
 	_, _, err := m.manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, device, "192.168.1.50", nil, SessionLimits{})
+		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, device, "192.168.1.50", nil, &record.Settings{})
 
 	assert.NoError(t, err)
 }
@@ -423,7 +423,7 @@ func TestStartNewUserSession_DeletesTheSessionItReplacesWhereverItWasSeen(t *tes
 	m.db.On("DeleteUserSession", mock.Anything, txSentinel, int64(42)).Return(nil).Once()
 
 	_, removed, err := m.manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", &replaced, SessionLimits{})
+		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", &replaced, &record.Settings{})
 
 	require.NoError(t, err)
 	assert.Equal(t, []int64{42}, removedIDs(removed))
@@ -445,7 +445,7 @@ func TestStartNewUserSession_AReplacedSessionThatAlsoMatchesTheSweepIsRemovedOnc
 	m.db.On("DeleteUserSession", mock.Anything, txSentinel, int64(42)).Return(nil).Once()
 
 	_, removed, err := m.manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", &replaced, SessionLimits{})
+		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", &replaced, &record.Settings{})
 
 	require.NoError(t, err)
 	assert.Equal(t, []int64{42}, removedIDs(removed))
@@ -470,7 +470,7 @@ func TestStartNewUserSession_EachRemovalIsReportedWithItsOwnReason(t *testing.T)
 	m.db.On("DeleteUserSession", mock.Anything, txSentinel, int64(43)).Return(nil).Once()
 
 	_, removed, err := m.manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", &replaced, SessionLimits{})
+		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", &replaced, &record.Settings{})
 
 	require.NoError(t, err)
 	assert.Equal(t, []int64{42, 43}, removedIDs(removed))
@@ -486,7 +486,7 @@ func TestStartNewUserSession_AReplacedSessionAlreadyGoneIsNotReported(t *testing
 	m.expectPersistThroughCommit(123, nil)
 
 	_, removed, err := m.manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", &replaced, SessionLimits{})
+		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", &replaced, &record.Settings{})
 
 	require.NoError(t, err)
 	assert.Empty(t, removed)
@@ -500,7 +500,7 @@ func TestStartNewUserSession_RefusesToReplaceAnotherUsersSession(t *testing.T) {
 	foreign := record.UserSession{ID: 42, SessionIdentifier: "someone-else", UserID: 999}
 
 	result, removed, err := m.manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", &foreign, SessionLimits{})
+		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", &foreign, &record.Settings{})
 
 	require.ErrorContains(t, err, "belongs to user 999")
 	assert.Nil(t, result)
@@ -520,7 +520,7 @@ func TestStartNewUserSession_RefusesAMissingDeviceIdentifier(t *testing.T) {
 			m := newStartSessionMocks(t)
 
 			result, removed, err := m.manager.StartNewUserSession(context.Background(), 7,
-				authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, device, "192.168.1.50", nil, SessionLimits{})
+				authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, device, "192.168.1.50", nil, &record.Settings{})
 
 			require.ErrorContains(t, err, "no device identifier given")
 			assert.Nil(t, result)
@@ -554,7 +554,7 @@ func TestStartNewUserSession_ARerunReportsTheCommittedAttemptsRemovalsOnce(t *te
 	m.db.On("DeleteUserSession", mock.Anything, txSentinel, int64(42)).Return(nil).Twice()
 
 	_, removed, err := m.manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
+		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
 	require.NoError(t, err)
 	assert.Equal(t, []int64{42}, removedIDs(removed))
@@ -580,7 +580,7 @@ func TestStartNewUserSession_AnUncommittedTransactionReportsNoRemovals(t *testin
 		m.db.On("DeleteUserSession", mock.Anything, txSentinel, int64(42)).Return(dbErr).Once()
 
 		result, removed, err := m.manager.StartNewUserSession(context.Background(), 7,
-			authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
+			authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
 		require.ErrorIs(t, err, dbErr)
 		require.ErrorIs(t, stub.BodyErr, dbErr, "the body rolled back")
@@ -598,7 +598,7 @@ func TestStartNewUserSession_AnUncommittedTransactionReportsNoRemovals(t *testin
 		m.db.On("DeleteUserSession", mock.Anything, txSentinel, int64(42)).Return(nil).Once()
 
 		result, removed, err := m.manager.StartNewUserSession(context.Background(), 7,
-			authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
+			authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
 		require.ErrorIs(t, err, dbErr)
 		assert.Nil(t, result)
@@ -705,7 +705,7 @@ func TestStartNewUserSession_ErrorsPropagate(t *testing.T) {
 			alsoAssert := tc.setup(m)
 
 			result, removed, err := m.manager.StartNewUserSession(context.Background(), 7,
-				authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
+				authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
 			require.Error(t, err)
 			assert.Nil(t, result, "no session may be returned alongside an error")
@@ -831,7 +831,7 @@ func TestStartNewUserSession_StampsAuthStateGeneration(t *testing.T) {
 	captured := m.expectPersistThroughCommit(123, nil)
 
 	_, _, err := m.manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 7, nil, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
+		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 7, nil, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
 	require.NoError(t, err)
 	if assert.NotNil(t, *captured, "CreateUserSession was never called") {
@@ -853,7 +853,7 @@ func TestStartNewUserSession_StampsOTPConfigGeneration(t *testing.T) {
 
 	observed := int64(9)
 	_, _, err := m.manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 7, &observed, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
+		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 7, &observed, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
 	require.NoError(t, err)
 	if assert.NotNil(t, *captured, "CreateUserSession was never called") {
@@ -874,7 +874,7 @@ func TestStartNewUserSession_NilOTPConfigGenerationLandsAtZero(t *testing.T) {
 	captured := m.expectPersistThroughCommit(123, nil)
 
 	_, _, err := m.manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 7, nil, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
+		authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 7, nil, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
 	require.NoError(t, err)
 	if assert.NotNil(t, *captured, "CreateUserSession was never called") {
@@ -905,7 +905,7 @@ func TestStartNewUserSession_AuthTimeIsTheCapturedCredentialInstant(t *testing.T
 	credentialAcceptedAt := fixedNow.Add(-90 * time.Minute)
 
 	result, _, err := m.manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, &credentialAcceptedAt), 7, nil, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
+		authenticationOf(123, "pwd", record.ACRLevel1, &credentialAcceptedAt), 7, nil, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
 	require.NoError(t, err)
 	if assert.NotNil(t, *captured, "CreateUserSession was never called") {
@@ -935,7 +935,7 @@ func TestStartNewUserSession_AuthTimeIsNormalisedToUTC(t *testing.T) {
 	credentialAcceptedAt := time.Now().In(zone).Add(-30 * time.Minute)
 
 	_, _, err := m.manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, &credentialAcceptedAt), 7, nil, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
+		authenticationOf(123, "pwd", record.ACRLevel1, &credentialAcceptedAt), 7, nil, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
 	require.NoError(t, err)
 	if assert.NotNil(t, *captured, "CreateUserSession was never called") {
@@ -964,7 +964,7 @@ func TestStartNewUserSession_RefusesAMissingCredentialInstant(t *testing.T) {
 			m := newStartSessionMocks(t)
 
 			result, _, err := m.manager.StartNewUserSession(context.Background(), 7,
-				authenticationOf(123, "pwd", record.ACRLevel1, capture), 7, nil, thisBrowser(), "192.168.1.50", nil, SessionLimits{})
+				authenticationOf(123, "pwd", record.ACRLevel1, capture), 7, nil, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
 
 			require.ErrorContains(t, err, "no credential instant captured")
 			assert.Nil(t, result, "a refused call must hand back no session")
