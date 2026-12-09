@@ -347,14 +347,14 @@ func TestHandleAuthOTPPost_RecoveryCodesSpendTheOTPBudgetOnFailuresOnly(t *testi
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.UserID = 1
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 		ceremonyStore.On("RegenerateSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()

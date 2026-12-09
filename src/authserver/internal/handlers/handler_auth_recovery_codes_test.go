@@ -78,15 +78,15 @@ func (m recoveryCodesStepMocks) post() http.HandlerFunc {
 // armRecoveryCodesCeremony stores a password-backed ceremony in level2_recovery_codes for user 1
 // at "test-client", which set up an authenticator and verified its code, holding codes (nil for none).
 func (m recoveryCodesStepMocks) armRecoveryCodesCeremony(codes []string) *ceremony.AuthContext {
-	authContext := &ceremony.AuthContext{
-		AuthState:           ceremony.AuthStateLevel2RecoveryCodes,
-		CeremonyID:          testCeremonyID,
-		UserID:              1,
-		ClientID:            "test-client",
-		AuthMethods:         "pwd otp",
-		Level1AuthCompleted: true,
-		PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-	}
+	authContext := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: testCeremonyID,
+		ClientID:   "test-client",
+	})
+	authContext.AuthState = ceremony.AuthStateLevel2RecoveryCodes
+	authContext.UserID = 1
+	authContext.AuthMethods = "pwd otp"
+	authContext.Level1AuthCompleted = true
+	authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
 	if codes != nil {
 		authContext.RecoveryCodes = append([]string(nil), codes...)
 	}
@@ -335,10 +335,18 @@ func TestHandleAuthRecoveryCodes_OnlyLevel2RecoveryCodesIsAccepted(t *testing.T)
 func TestHandleAuthRecoveryCodesGet_OverlappingLoadsShowTheSetOnce(t *testing.T) {
 	ceremonyStore, _ := newRealCeremonyStore(t)
 	seed := httptest.NewRecorder()
+	authContext := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: testCeremonyID,
+		ClientID:   "test-client",
+	})
+	authContext.UserID = 1
+	authContext.AuthState = ceremony.AuthStateLevel2RecoveryCodes
+	authContext.AuthMethods = "pwd otp"
+	authContext.Level1AuthCompleted = true
+	authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+	authContext.RecoveryCodes = setupRecoveryCodes
 	require.NoError(t, ceremonyStore.AddAuthContext(seed, httptest.NewRequest(http.MethodGet, "/auth/authorize", nil),
-		&ceremony.AuthContext{CeremonyID: testCeremonyID, ClientID: "test-client", UserID: 1,
-			AuthState: ceremony.AuthStateLevel2RecoveryCodes, AuthMethods: "pwd otp",
-			Level1AuthCompleted: true, PasswordVerifiedAt: recentPasswordVerifiedAt(), RecoveryCodes: setupRecoveryCodes}))
+		authContext))
 	cookies := seed.Result().Cookies()
 	require.NotEmpty(t, cookies)
 

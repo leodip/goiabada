@@ -64,15 +64,15 @@ func (m otpStepMocks) post() http.HandlerFunc {
 // armOTPCeremony stores a ceremony in level2_otp for user 1 at the client "test-client", carrying
 // keyURL as its enrolment key ("" for none).
 func (m otpStepMocks) armOTPCeremony(keyURL string) *ceremony.AuthContext {
-	authContext := &ceremony.AuthContext{
-		AuthState:           ceremony.AuthStateLevel2OTP,
-		CeremonyID:          testCeremonyID,
-		UserID:              1,
-		ClientID:            "test-client",
-		OTPKeyURL:           keyURL,
-		Level1AuthCompleted: true,
-		PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-	}
+	authContext := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: testCeremonyID,
+		ClientID:   "test-client",
+	})
+	authContext.AuthState = ceremony.AuthStateLevel2OTP
+	authContext.UserID = 1
+	authContext.OTPKeyURL = keyURL
+	authContext.Level1AuthCompleted = true
+	authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
 	m.ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	return authContext
 }

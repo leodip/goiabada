@@ -82,13 +82,14 @@ func TestHandleLegalAcceptance_AFailureAnswers500AndMovesNothingOn(t *testing.T)
 			req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "legal-session"))
 			rr := httptest.NewRecorder()
 
-			ceremonyStore.On("GetAuthContext", req).Return(&ceremony.AuthContext{
+			authContext := ceremony.NewAuthContext(ceremony.Request{
 				CeremonyID: testCeremonyID,
-				AuthState:  ceremony.AuthStateRequiresLegalAcceptance,
 				ClientID:   "test-client",
-				UserID:     1,
-				Scope:      "openid",
-			}, nil).Once()
+			})
+			authContext.AuthState = ceremony.AuthStateRequiresLegalAcceptance
+			authContext.UserID = 1
+			authContext.Scope = "openid"
+			ceremonyStore.On("GetAuthContext", req).Return(authContext, nil).Once()
 			sess := &record.UserSession{ID: 1, SessionIdentifier: "legal-session", UserID: 1}
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "legal-session").
 				Return(sess, nil).Once()

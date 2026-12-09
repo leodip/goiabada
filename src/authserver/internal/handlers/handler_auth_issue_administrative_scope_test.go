@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/issuance"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
@@ -26,9 +27,11 @@ func TestHandleIssueGet_AnAdministrativeScopeTheClientMayNotRequestIsAnsweredInv
 		{responseType: "token", inFragment: true},
 	} {
 		t.Run(tc.responseType, func(t *testing.T) {
-			f := newRecheckFixture(t, tc.responseType, "")
-			f.authContext.Scope = "openid authserver:admin-read authserver:manage"
-			f.authContext.RequestedScope = f.authContext.Scope
+			const requestedScope = "openid authserver:admin-read authserver:manage"
+			f := newRecheckFixture(t, tc.responseType, "", func(r *ceremony.Request) {
+				r.RequestedScope = requestedScope
+			})
+			f.authContext.Scope = requestedScope
 
 			var order []string
 			f.auditLogger.On("Log", mock.Anything, audit.EventAdministrativeScopeRefused, map[string]interface{}{

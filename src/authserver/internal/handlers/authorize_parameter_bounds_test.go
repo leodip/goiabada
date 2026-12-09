@@ -145,7 +145,7 @@ func TestHandleAuthorizeGet_AnOverlongValueIsRefusedThroughTheDeferralPath(t *te
 			e := newBoundedAuthorizeEndpoint(t)
 			e.stubLoggedOutBrowser()
 			e.ceremonyStore.On("AddAuthContext", mock.Anything, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
-				return ac.DeferredErrorCode == tc.wantCode && ac.DeferredErrorDescription == tc.wantDescription
+				return ac.Request().DeferredErrorCode == tc.wantCode && ac.Request().DeferredErrorDescription == tc.wantDescription
 			})).Return(nil).Once()
 
 			rr := e.get(t, boundedQuery(tc.overrides))
@@ -173,8 +173,8 @@ func TestHandleAuthorizeGet_AValueAtTheBoundProceeds(t *testing.T) {
 			name:      "state and nonce filling their bounds",
 			overrides: map[string]string{"state": state, "nonce": nonce},
 			check: func(t *testing.T, ac *ceremony.AuthContext) {
-				assert.Equal(t, state, ac.State)
-				assert.Equal(t, nonce, ac.Nonce)
+				assert.Equal(t, state, ac.Request().State)
+				assert.Equal(t, nonce, ac.Request().Nonce)
 			},
 		},
 		{
@@ -191,7 +191,7 @@ func TestHandleAuthorizeGet_AValueAtTheBoundProceeds(t *testing.T) {
 			e := newBoundedAuthorizeEndpoint(t)
 			e.stubLoggedOutBrowser()
 			e.ceremonyStore.On("AddAuthContext", mock.Anything, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
-				if ac.DeferredErrorCode != "" || ac.AuthState != ceremony.AuthStateRequiresLevel1 {
+				if ac.Request().DeferredErrorCode != "" || ac.AuthState != ceremony.AuthStateRequiresLevel1 {
 					return false
 				}
 				tc.check(t, ac)

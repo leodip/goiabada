@@ -72,14 +72,15 @@ func TestHandleAuthOTPPost_ARotationFindingItsCeremonyReplacedAnswersNoLongerAct
 	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 	rr := httptest.NewRecorder()
 
-	ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-		AuthState:           ceremony.AuthStateLevel2OTP,
-		CeremonyID:          testCeremonyID,
-		UserID:              1,
-		ClientID:            "test-client",
-		Level1AuthCompleted: true,
-		PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-	}, nil)
+	authContext := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: testCeremonyID,
+		ClientID:   "test-client",
+	})
+	authContext.AuthState = ceremony.AuthStateLevel2OTP
+	authContext.UserID = 1
+	authContext.Level1AuthCompleted = true
+	authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
 		ID: 1, Enabled: true, OTPEnabled: true, OTPSecretEncrypted: encryptOTPForTest(t, otpSecret), OTPConfigGeneration: 3,
 	}, nil)
@@ -125,17 +126,18 @@ func TestHandleAuthCompletedGet_AReuseArmRotationFindingItsCeremonyReplacedAnswe
 
 	captured := int64(4)
 	authenticatedAt := time.Now().UTC().Add(-time.Minute)
-	ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-		CeremonyID:          testCeremonyID,
-		AuthState:           ceremony.AuthStateAuthenticationCompleted,
-		ClientID:            "test-client",
-		UserID:              1,
-		Scope:               "openid",
-		AuthMethods:         "pwd otp",
-		AuthenticatedAt:     &authenticatedAt,
-		OTPConfigGeneration: &captured,
-		OTPClaimGeneration:  &captured,
-	}, nil)
+	authContext := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: testCeremonyID,
+		ClientID:   "test-client",
+	})
+	authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+	authContext.UserID = 1
+	authContext.Scope = "openid"
+	authContext.AuthMethods = "pwd otp"
+	authContext.AuthenticatedAt = &authenticatedAt
+	authContext.OTPConfigGeneration = &captured
+	authContext.OTPClaimGeneration = &captured
+	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	userSession := &record.UserSession{ID: 9, UserID: 1, ACRLevel: record.ACRLevel1, AuthMethods: "pwd"}
 	database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
 	database.On("UserSessionLoadUser", mock.Anything, mock.Anything, userSession).Return(nil)
@@ -185,18 +187,19 @@ func armCreateArm(t *testing.T, tc createArmCase, ceremonyStore *handlersmocks.C
 	req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "the-browser-session"))
 
 	pwdAuthTime := time.Now().UTC().Add(-time.Minute)
-	ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-		CeremonyID:          testCeremonyID,
-		AuthState:           ceremony.AuthStateAuthenticationCompleted,
-		ClientID:            "test-client",
-		UserID:              1,
-		Scope:               "openid",
-		AuthMethods:         "pwd",
-		AuthStateGeneration: 7,
-		AuthenticatedAt:     &pwdAuthTime,
-		PasswordVerifiedAt:  &pwdAuthTime,
-		Level1AuthCompleted: true,
-	}, nil)
+	authContext := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: testCeremonyID,
+		ClientID:   "test-client",
+	})
+	authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+	authContext.UserID = 1
+	authContext.Scope = "openid"
+	authContext.AuthMethods = "pwd"
+	authContext.AuthStateGeneration = 7
+	authContext.AuthenticatedAt = &pwdAuthTime
+	authContext.PasswordVerifiedAt = &pwdAuthTime
+	authContext.Level1AuthCompleted = true
+	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "the-browser-session").Return(tc.session, nil)
 	database.On("UserSessionLoadUser", mock.Anything, mock.Anything, tc.session).Return(nil)
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
@@ -333,12 +336,13 @@ func TestHandleAuthPwdPost_ARotationResumingAfterANewerAuthorize(t *testing.T) {
 			ceremonyStore, _ := newRealCeremonyStore(t)
 
 			seed := httptest.NewRecorder()
+			authContext := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID: testCeremonyID,
+				ClientID:   "test-client",
+			})
+			authContext.AuthState = ceremony.AuthStateLevel1Password
 			require.NoError(t, ceremonyStore.AddAuthContext(seed, httptest.NewRequest(http.MethodGet, "/auth/authorize", nil),
-				&ceremony.AuthContext{
-					CeremonyID: testCeremonyID,
-					AuthState:  ceremony.AuthStateLevel1Password,
-					ClientID:   "test-client",
-				}))
+				authContext))
 			cookies := seed.Result().Cookies()
 			require.Len(t, cookies, 1)
 

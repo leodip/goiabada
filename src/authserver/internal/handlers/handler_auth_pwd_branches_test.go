@@ -57,11 +57,12 @@ func (m pwdStepMocks) post() http.HandlerFunc {
 
 // armPasswordCeremony stores a ceremony in level1_password for the client "test-client".
 func (m pwdStepMocks) armPasswordCeremony() {
-	m.ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-		AuthState:  ceremony.AuthStateLevel1Password,
+	authContext := ceremony.NewAuthContext(ceremony.Request{
 		CeremonyID: testCeremonyID,
 		ClientID:   "test-client",
-	}, nil)
+	})
+	authContext.AuthState = ceremony.AuthStateLevel1Password
+	m.ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 }
 
 func (m pwdStepMocks) armClient() {

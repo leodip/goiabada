@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/issuance"
@@ -105,12 +106,13 @@ func TestHandleIssueGet_AnImplicitCeremonyWithNoAuthTimeIsRefused(t *testing.T) 
 // nobody.
 func TestHandleIssueGet_AnAnswerThatCannotBeWrittenIs500(t *testing.T) {
 	t.Run("a code", func(t *testing.T) {
-		f := newRecheckFixture(t, "code", "")
-		f.authContext.ResponseMode = "form_post"
+		f := newRecheckFixture(t, "code", "", func(r *ceremony.Request) {
+			r.ResponseMode = "form_post"
+		})
 
 		var order []string
 		f.codeIssuer.On("IssueAuthCodeTx", mock.Anything, mock.Anything).
-			Return(&record.Code{ID: 1, Code: "the-code", ClientID: 1, RedirectURI: f.authContext.RedirectURI}, nil).Once()
+			Return(&record.Code{ID: 1, Code: "the-code", ClientID: 1, RedirectURI: f.authContext.Request().RedirectURI}, nil).Once()
 		f.auditLogger.On("Log", mock.Anything, audit.EventCreatedAuthCode, mock.Anything).Return().Once()
 		f.ceremonyStore.On("ClearAuthContext", f.rr, f.req, testCeremonyID).
 			Run(func(mock.Arguments) { order = append(order, "clear") }).Return(nil).Once()
@@ -124,8 +126,9 @@ func TestHandleIssueGet_AnAnswerThatCannotBeWrittenIs500(t *testing.T) {
 	})
 
 	t.Run("implicit tokens", func(t *testing.T) {
-		f := newRecheckFixture(t, "id_token token", "")
-		f.authContext.ResponseMode = "form_post"
+		f := newRecheckFixture(t, "id_token token", "", func(r *ceremony.Request) {
+			r.ResponseMode = "form_post"
+		})
 		authenticatedAt := time.Date(2026, 10, 14, 9, 30, 0, 0, time.UTC)
 		f.authContext.AuthenticatedAt = &authenticatedAt
 

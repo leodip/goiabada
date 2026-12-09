@@ -78,10 +78,10 @@ func TestHandleAuthPwdGet(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateReadyToIssueCode,
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		expectAuthStateMismatch(t, pageRenderer, rr, req)
@@ -114,11 +114,11 @@ func TestHandleAuthPwdGet(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
 			ClientID:   "my-app",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateLevel1Password
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		sessionIdentifier := "test-session"
@@ -178,11 +178,11 @@ func TestHandleAuthPwdGet(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateLevel1Password,
 			ClientID:   "another-app",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateLevel1Password
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		client := &record.Client{
@@ -239,11 +239,11 @@ func TestHandleAuthPwdGet(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
 			ClientID:   "my-app",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateLevel1Password
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "my-app").
@@ -291,11 +291,12 @@ func TestHandleAuthPwd_OffersRegisterOnlyWhileRegistrationIsAvailable(t *testing
 			SelfRegistrationRequiresEmailVerification: true, SMTPEnabled: true}, true},
 	} {
 		authContext := func() *ceremony.AuthContext {
-			return &ceremony.AuthContext{
-				AuthState:  ceremony.AuthStateLevel1Password,
+			ac := ceremony.NewAuthContext(ceremony.Request{
 				CeremonyID: testCeremonyID,
 				ClientID:   "my-app",
-			}
+			})
+			ac.AuthState = ceremony.AuthStateLevel1Password
+			return ac
 		}
 		settings := tc.settings
 
@@ -426,10 +427,10 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateReadyToIssueCode,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		expectAuthStateMismatch(t, pageRenderer, rr, req)
@@ -529,11 +530,11 @@ func TestHandleAuthPwdPost(t *testing.T) {
 				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 				rr := httptest.NewRecorder()
 
-				authContext := &ceremony.AuthContext{
-					AuthState:  tc.authState,
+				authContext := ceremony.NewAuthContext(ceremony.Request{
 					CeremonyID: tc.stored,
 					ClientID:   "test-client",
-				}
+				})
+				authContext.AuthState = tc.authState
 				ceremonyStore, cookies := holdingCeremony(t, authContext)
 				req = withCookies(req, cookies)
 				expectCeremonyMismatchOf(t, pageRenderer, auditLogger, rr, req, authContext)
@@ -572,11 +573,11 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
 			ClientID:   "my-app",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateLevel1Password
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		client := &record.Client{
@@ -627,11 +628,11 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
 			ClientID:   "test-client",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateLevel1Password
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		client := &record.Client{
@@ -684,11 +685,11 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
 			ClientID:   "test-client",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateLevel1Password
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		client := &record.Client{
@@ -756,11 +757,11 @@ func TestHandleAuthPwdPost(t *testing.T) {
 				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true}))
 				rr := httptest.NewRecorder()
 
-				authContext := &ceremony.AuthContext{
-					AuthState:  ceremony.AuthStateLevel1Password,
+				authContext := ceremony.NewAuthContext(ceremony.Request{
 					CeremonyID: testCeremonyID,
 					ClientID:   "test-client",
-				}
+				})
+				authContext.AuthState = ceremony.AuthStateLevel1Password
 				ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 				user := &record.User{
@@ -836,11 +837,11 @@ func TestHandleAuthPwdPost(t *testing.T) {
 				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true}))
 				rr := httptest.NewRecorder()
 
-				authContext := &ceremony.AuthContext{
-					AuthState:  ceremony.AuthStateLevel1Password,
+				authContext := ceremony.NewAuthContext(ceremony.Request{
 					CeremonyID: testCeremonyID,
 					ClientID:   "test-client",
-				}
+				})
+				authContext.AuthState = ceremony.AuthStateLevel1Password
 				ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 					Return(&record.Client{ClientIdentifier: "test-client"}, nil).Once()
@@ -906,11 +907,11 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
 			ClientID:   "test-client",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateLevel1Password
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		client := &record.Client{
@@ -958,11 +959,11 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
 			ClientID:   "test-client",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateLevel1Password
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		client := &record.Client{
@@ -1033,11 +1034,11 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
 			ClientID:   "test-client",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateLevel1Password
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 			Return(&record.Client{ClientIdentifier: "test-client"}, nil)
@@ -1103,11 +1104,11 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
 			ClientID:   "test-client",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateLevel1Password
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		client := &record.Client{
@@ -1163,11 +1164,11 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
 			ClientID:   "test-client",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateLevel1Password
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		client := &record.Client{
@@ -1214,11 +1215,11 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
 			ClientID:   "test-client",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateLevel1Password
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		settings := &record.Settings{
@@ -1322,11 +1323,12 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
-		ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
 			ClientID:   "test-client",
-		}, nil)
+		})
+		authContext.AuthState = ceremony.AuthStateLevel1Password
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true}))
 
 		database.On("GetUserByEmail", mock.Anything, mock.Anything, "test@example.com").Return(&record.User{
@@ -1382,11 +1384,11 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
 			ClientID:   "test-client",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateLevel1Password
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		client := &record.Client{
@@ -1463,11 +1465,11 @@ func TestHandleAuthPwdPost_SpendsTheLimiterBudgetOnFailuresOnly(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
 			ClientID:   "test-client",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateLevel1Password
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 		// Only the accepted-password case reaches it, and this table covers both outcomes.

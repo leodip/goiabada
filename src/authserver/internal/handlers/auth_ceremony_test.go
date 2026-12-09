@@ -95,7 +95,7 @@ func expectCeremonyMismatchOf(t *testing.T, pageRenderer *handlersmocks.PageRend
 	auditLogger.On("Log", mock.Anything, audit.EventAuthCeremonyMismatch,
 		mock.MatchedBy(func(details map[string]interface{}) bool {
 			userID, named := details["user_id"]
-			return details["client_identifier"] == latest.ClientID &&
+			return details["client_identifier"] == latest.Request().ClientID &&
 				details["auth_state"] == string(latest.AuthState) &&
 				named == (latest.UserID != 0) && (!named || userID == latest.UserID)
 		})).Return().Once()
@@ -349,9 +349,11 @@ func TestLoadAuthContext(t *testing.T) {
 		rr := httptest.NewRecorder()
 		req := renderableRequest("/auth/level1?ceremony=" + testCeremonyID)
 
-		stored := &ceremony.AuthContext{
-			CeremonyID: testCeremonyID, ClientID: "test-client", AuthState: ceremony.AuthStateRequiresLevel1,
-		}
+		stored := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		stored.AuthState = ceremony.AuthStateRequiresLevel1
 		ceremonyStore.On("GetAuthContext", req).Return(stored, nil).Once()
 
 		authContext, ok := testCeremonyBoundary(pageRenderer, ceremonyStore, auditLogger).loadAuthContext(rr, req)
@@ -375,9 +377,12 @@ func TestLoadAuthContext_ACeremonyNotNamed(t *testing.T) {
 		rr := httptest.NewRecorder()
 		req := renderableRequest("/auth/level2?ceremony=" + testCeremonyID)
 
-		latest := &ceremony.AuthContext{
-			CeremonyID: "another-ceremony", ClientID: "latest-client", AuthState: ceremony.AuthStateRequiresConsent, UserID: 7,
-		}
+		latest := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: "another-ceremony",
+			ClientID:   "latest-client",
+		})
+		latest.AuthState = ceremony.AuthStateRequiresConsent
+		latest.UserID = 7
 		ceremonyStore.On("GetAuthContext", req).Return(nil, errs.WithStack(ceremony.ErrCeremonyNotHeld)).Once()
 		ceremonyStore.On("LatestAuthContext", req).Return(latest, nil).Once()
 		expectCeremonyMismatchOf(t, pageRenderer, auditLogger, rr, req, latest)
@@ -482,9 +487,11 @@ func TestLoadAuthContext_CeremonyID(t *testing.T) {
 			auditLogger := handlersmocks.NewAuditLogger(t)
 			rr := httptest.NewRecorder()
 
-			stored := &ceremony.AuthContext{
-				CeremonyID: tc.stored, ClientID: "test-client", AuthState: ceremony.AuthStateLevel1Password,
-			}
+			stored := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID: tc.stored,
+				ClientID:   "test-client",
+			})
+			stored.AuthState = ceremony.AuthStateLevel1Password
 			ceremonyStore, cookies := holdingCeremony(t, stored)
 			req := withCookies(stepRequestFor(tc.method, "/auth/pwd", tc.inQuery, tc.inForm), cookies)
 			if !tc.accept {
@@ -535,13 +542,13 @@ func TestLoadAuthContext_CeremonyID(t *testing.T) {
 // handler cases assert that each of their redirects names the ceremony they came from (#437 seam 4).
 func TestCeremonyStepURL(t *testing.T) {
 	t.Run("the route under the base URL naming the ceremony", func(t *testing.T) {
-		got := ceremonyStepURL(testBaseURL, "/auth/pwd", &ceremony.AuthContext{CeremonyID: testCeremonyID})
+		got := ceremonyStepURL(testBaseURL, "/auth/pwd", ceremony.NewAuthContext(ceremony.Request{CeremonyID: testCeremonyID}))
 
 		assert.Equal(t, testBaseURL+"/auth/pwd?ceremony="+testCeremonyID, got)
 	})
 
 	t.Run("the id is encoded and not trusted to need no escaping", func(t *testing.T) {
-		got := ceremonyStepURL(testBaseURL, "/auth/issue", &ceremony.AuthContext{CeremonyID: "a b&c=d"})
+		got := ceremonyStepURL(testBaseURL, "/auth/issue", ceremony.NewAuthContext(ceremony.Request{CeremonyID: "a b&c=d"}))
 
 		parsed, err := url.Parse(got)
 		require.NoError(t, err)
@@ -590,10 +597,11 @@ func TestRejectCeremonyMismatch_AuditsUnderTheRequestsContext(t *testing.T) {
 	pageRenderer.On("RenderTemplate", rr, req, "/layouts/no_menu_layout.html", "/auth_error.html",
 		mock.Anything).Return(nil).Once()
 
-	testCeremonyBoundary(pageRenderer, nil, auditLogger).rejectCeremonyMismatch(rr, req, &ceremony.AuthContext{
-		ClientID:  "test-client",
-		AuthState: ceremony.AuthStateLevel1Password,
+	authContext := ceremony.NewAuthContext(ceremony.Request{
+		ClientID: "test-client",
 	})
+	authContext.AuthState = ceremony.AuthStateLevel1Password
+	testCeremonyBoundary(pageRenderer, nil, auditLogger).rejectCeremonyMismatch(rr, req, authContext)
 
 	auditLogger.AssertExpectations(t)
 	pageRenderer.AssertExpectations(t)

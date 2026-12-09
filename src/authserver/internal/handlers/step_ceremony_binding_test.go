@@ -230,7 +230,8 @@ func TestEveryGatedStep_IsJudgedByTheCeremonyItNames(t *testing.T) {
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				rr := httptest.NewRecorder()
 
-				stored := &ceremony.AuthContext{CeremonyID: testCeremonyID, ClientID: "test-client", AuthState: step.accepted}
+				stored := ceremony.NewAuthContext(ceremony.Request{CeremonyID: testCeremonyID, ClientID: "test-client"})
+				stored.AuthState = step.accepted
 				ceremonyStore, cookies := holdingCeremony(t, stored)
 				req = withCookies(req, cookies)
 				expectCeremonyMismatchOf(t, pageRenderer, auditLogger, rr, req, stored)
@@ -251,8 +252,11 @@ func TestEveryGatedStep_IsJudgedByTheCeremonyItNames(t *testing.T) {
 
 			// A state no route accepts: what refuses the request is the state gate, past the
 			// comparison, and the audit event of a ceremony mismatch is never written.
-			stored := &ceremony.AuthContext{CeremonyID: testCeremonyID, ClientID: "test-client",
-				AuthState: ceremony.AuthState("not_a_state")}
+			stored := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID: testCeremonyID,
+				ClientID:   "test-client",
+			})
+			stored.AuthState = ceremony.AuthState("not_a_state")
 			ceremonyStore.On("GetAuthContext", req).Return(stored, nil).Once()
 			expectAuthStateMismatch(t, pageRenderer, rr, req)
 

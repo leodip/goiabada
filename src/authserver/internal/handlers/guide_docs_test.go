@@ -157,10 +157,15 @@ func TestGuideDocs_PromptLoginAsksForTheCodeAgain(t *testing.T) {
 	req = withSessionSettings(req)
 	req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "s"))
 	rr := httptest.NewRecorder()
-	ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-		CeremonyID: testCeremonyID, AuthState: ceremony.AuthStateLevel1PasswordCompleted,
-		Level1AuthCompleted: true, PasswordVerifiedAt: recentPasswordVerifiedAt(), ClientID: "app", UserID: 1,
-	}, nil)
+	authContext := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: testCeremonyID,
+		ClientID:   "app",
+	})
+	authContext.AuthState = ceremony.AuthStateLevel1PasswordCompleted
+	authContext.Level1AuthCompleted = true
+	authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+	authContext.UserID = 1
+	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
 		Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 2}, nil)
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app").

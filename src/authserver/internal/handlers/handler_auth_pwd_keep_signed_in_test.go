@@ -31,8 +31,12 @@ const (
 )
 
 func passwordPageCeremony() *ceremony.AuthContext {
-	return &ceremony.AuthContext{AuthState: ceremony.AuthStateLevel1Password, CeremonyID: testCeremonyID,
-		ClientID: "my-app"}
+	ac := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: testCeremonyID,
+		ClientID:   "my-app",
+	})
+	ac.AuthState = ceremony.AuthStateLevel1Password
+	return ac
 }
 
 // The form shows the box under Let each user choose alone, and unticked.
