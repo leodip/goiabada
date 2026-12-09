@@ -169,7 +169,7 @@ functions `slogPlainSites` names, each with the reason no context reaches it: th
 template function `addURLParam` and the `convertToString` it calls, `core/i18n`'s record in
 `orEmpty`, written once when its built-in catalogs are first built, and `StaticFS` and `TemplateFS`
 in each application's `web` package. That rule is what refuses a new helper written without a
-context after sloglint has admitted it. `AssertRequestPathContext` and `AssertAuditLogContext` share the same scope, and
+context after sloglint has admitted it. `AssertRequestPathContext` shares the same scope, and
 `requestContextOwners` admits `core/i18n`'s `WithLocale`, whose background context is the fallback
 for a nil one. A package holding both startup and request work, like `core/i18n` with its locale
 middleware, stays in scope with its startup functions admitted by name. A request-path helper

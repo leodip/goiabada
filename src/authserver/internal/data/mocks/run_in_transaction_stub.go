@@ -8,9 +8,8 @@
 // The stub hands the body the transaction the test names and refuses a nil one, so a write moved
 // outside the transaction fails the test that expected it inside.
 //
-// Only the generated file carries mockery's "Code generated ... DO NOT EDIT" marker, so the
-// mockery pin guard, which keys on that marker rather than on a filename, leaves the stub alone
-// (#338). Every file here carries the generated mock's build tag, for its reason: production builds
+// This file is hand-written rather than named *_mock.go, so mock regeneration leaves it alone.
+// Every file here carries the generated mock's build tag, for its reason: production builds
 // set the production tag, testify is not in them, and a file naming *Database has to be excluded
 // exactly where *Database is.
 package datamocks

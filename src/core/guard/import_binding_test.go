@@ -1,7 +1,7 @@
 package guard
 
 // Seam: bindImports, the resolver the call-site guards share -- AssertNoLegacyErrors,
-// AssertSlogConvention, AssertAuditLogContext and AssertRequestPathContext, each over a call. Each
+// AssertSlogConvention and AssertRequestPathContext, each over a call. Each
 // of them asks one question of a selector, "is its left side the package at this path", and each answer is only as good as the
 // name the import is read as binding.
 //

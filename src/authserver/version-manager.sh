@@ -1221,10 +1221,9 @@ cmd_update() {
     # Writing it here is what keeps that line the pin instead of a literal
     # somebody remembered to change. It does not carry itself into the mocks:
     # regenerating does that, which is why this is the one target of `update`
-    # whose application needs a second command. Both halves are checked --
-    # core's unit tier holds the mocks to this file and this file to
-    # versions.yaml, and generate-mocks.sh refuses a mockery that is not the
-    # pin, so the stamped version is the generator that ran (#338).
+    # whose application needs a second command. generate-mocks.sh holds both
+    # the installed mockery and this file to versions.yaml, and the lint tier
+    # and CI's Lint job run it and fail when the committed mocks differ (#338).
     echo -e "\n${BOLD}Generated Mocks${NC}"
 
     if [ -f "$BASE_DIR/src/mockery-header.txt" ]; then

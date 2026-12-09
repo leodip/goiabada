@@ -223,13 +223,12 @@ var slogSpreadSites = []slogSpreadSite{
 	{scope: "core/httpmw", name: "RequestLogger"},
 }
 
-// slogNoRequestDirs is the scope of rule 5, and of AssertRequestPathContext and
-// AssertAuditLogContext beside it, stated as what it leaves out: the directories, relative to the
-// source root, that no request runs through. Every other production package is a request path,
-// so a record written there is one an operator will filter by request_id after a user reports a
-// refusal, a context constructed there is one a request's should have been, and a package created
-// anywhere else is held to all three rules from its first commit, with nobody having to remember
-// to list it (#442).
+// slogNoRequestDirs is the scope of rule 5, and of AssertRequestPathContext beside it, stated as
+// what it leaves out: the directories, relative to the source root, that no request runs through.
+// Every other production package is a request path, so a record written there is one an operator
+// will filter by request_id after a user reports a refusal, a context constructed there is one a
+// request's should have been, and a package created anywhere else is held to both rules from its
+// first commit, with nobody having to remember to list it (#442).
 //
 // Each entry is one directory and not its subtree: a package created beneath a listed directory
 // is checked until it is listed itself, with its own reason. The entries fall into five groups.

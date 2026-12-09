@@ -126,7 +126,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   whose Automatic gives the request's language back; `WithRecipientLanguage` for an email to a
   user), the built-in catalogs a page language and a brand's footer link label can name
   (`CatalogTags`, `IsCatalogTag`), and the
-  error-code vocabulary in `error_codes.md`. The six template helpers only the
+  shared error-code constants in `error_codes.go`. The six template helpers only the
   admin console renders with, the locale picker's label, the country, phone-country and timezone
   labels and the two date formatters, are that console's, unexported in its `internal/render`: they
   read nothing here but `T` and `CatalogTag`, and here they put CLDR's display tables into the auth
@@ -526,7 +526,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   the conflicts and uploads the admin API answers under a code of their own, the SMTP test send's,
   the OTP and Turnstile refusals on the sign-in pages, and the `/auth/authorize` refusal pages. The
   keys both applications name, or that a refusal answers as its `error_code`, stay in
-  `core/i18n`'s `error_codes.go`; `core/i18n/error_codes.md` lists them all (#819)
+  `core/i18n`'s `error_codes.go`, and `core/i18n/catalogs/active.en.toml` holds every key's English sentence (#819)
 - `internal/{encryption,passwordhash,oidc,rsakey,urlmatch,uuid}/` - The authserver-only utilities
   #360 moved out of `core`: AES and bcrypt, discovery metadata, RSA key generation, redirect-URI and
   origin predicates, UUIDs (#360); `urlmatch` also holds the back-channel logout URI rule every intake

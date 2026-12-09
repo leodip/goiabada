@@ -2,7 +2,7 @@
 // guards each server's unit tier calls for its own code, templates and styles: each Assert* walks
 // the source root, or the slice of it a caller names, and fails the test on a rule the compiler
 // cannot see, such as an import edge ARCHITECTURE.md refuses, a log record with no request_id or a
-// mock stale against its pin. Beside them is the harness they are written against, Reporter and
+// credential read from a query string. Beside them is the harness they are written against, Reporter and
 // Run, which lets a rule test drive a guard's reporting half against a fixture tree and read what
 // it said, and SourceRoot, where every walk starts.
 //

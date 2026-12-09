@@ -34,10 +34,9 @@ SRC_DIR="$( cd "$SCRIPT_DIR/.." && pwd )"
 # versions.yaml pins, so this script was not idempotent against its own tree: any
 # change that regenerated mocks for its own reasons collected sixteen files of
 # unrelated churn, and the drift was discovered by whoever happened to regenerate
-# rather than by anything that checks. It is now checked in three places -- here,
-# core's unit tier through guard.AssertGeneratedMocksArePinned, and the
-# Lint job in .github/workflows/check.yml, which runs this script and fails on a
-# dirty tree.
+# rather than by anything that checks. This script holds both the installed
+# generator and src/mockery-header.txt to the versions.yaml pin, and the lint
+# tier and CI's Lint job run this script and fail when the committed mocks differ.
 echo ""
 echo "Checking the generator is the pinned version..."
 echo "------------------------------------"
@@ -65,6 +64,14 @@ if [ "$INSTALLED_MOCKERY" != "$PINNED_MOCKERY" ]; then
     exit 1
 fi
 echo "  ✓ mockery $INSTALLED_MOCKERY matches the versions.yaml pin"
+HEADER_FILE="$SRC_DIR/mockery-header.txt"
+if [ ! -f "$HEADER_FILE" ] || ! grep -Fq "mockery v${PINNED_MOCKERY}" "$HEADER_FILE"; then
+    echo "  ✗ Error: src/mockery-header.txt does not contain 'mockery v${PINNED_MOCKERY}'."
+    echo "    Run ./version-manager.sh update in src/authserver so the header matches"
+    echo "    versions.yaml, then run this again."
+    exit 1
+fi
+echo "  ✓ src/mockery-header.txt names mockery v${PINNED_MOCKERY}"
 
 # Generate mocks for authserver
 echo ""

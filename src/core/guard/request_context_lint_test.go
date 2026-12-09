@@ -11,8 +11,8 @@ import (
 )
 
 // TestRequestPathContext_TheRule plants every shape the rule decides on in one fixture tree and
-// pins the whole answer, refusals and admissions together, the way TestAuditLogContext_TheRule
-// does. Each refusal is asserted by file, line and finding rather than by the count, so a case
+// pins the whole answer, refusals and admissions together. Each refusal is asserted by file,
+// line and finding rather than by the count, so a case
 // that started failing for another reason — a fixture that stopped parsing, a walk that stopped
 // reaching it — shows up as the wrong line rather than as a green test (testing.md section 6).
 func TestRequestPathContext_TheRule(t *testing.T) {
@@ -21,7 +21,7 @@ func TestRequestPathContext_TheRule(t *testing.T) {
 	// ---- refused: a context carrying nothing, constructed in a request-path package -------------
 
 	// Wherever it is constructed, and whatever it is handed to: the rule reads the construction
-	// rather than an argument position, which is what separates it from AssertAuditLogContext.
+	// itself, regardless of which call or argument receives it.
 	// The package-level var is the case slogPlainAdmitted answers the same way: a call outside
 	// any function declaration has no name for the owners table to admit.
 	tree.write("authserver/internal/data/commondb/caught.go", `package commondb
@@ -343,9 +343,9 @@ func handle(apiClient api, r *http.Request) {
 	assert.False(t, report.Failed(), "a request context failed the guard: %s", report.Text())
 }
 
-// TestRequestPathContext_TheGuardIsFatalOnAnEmptyWalk pins the seam. This guard's scope makes it
-// as likely as AssertAuditLogContext's to trip: the walk counts only files in a request-path
-// package, so a tree holding nothing but the directories slogNoRequestDirs names walks nothing.
+// TestRequestPathContext_TheGuardIsFatalOnAnEmptyWalk pins the seam: the walk counts only files
+// in a request-path package, so a tree holding nothing but the directories slogNoRequestDirs
+// names walks nothing.
 func TestRequestPathContext_TheGuardIsFatalOnAnEmptyWalk(t *testing.T) {
 	tree := newFixtureTree(t)
 	tree.write("authserver/internal/cleanup/ok.go", "package cleanup\n")

@@ -1645,10 +1645,10 @@ if should_run_lint; then
     # generate-mocks.sh was not idempotent against its own tree and a change that
     # regenerated for its own reasons collected sixteen files belonging to nobody.
     #
-    # Core's unit tier already holds each mock's header to the pin, through
-    # guard.AssertGeneratedMocksArePinned, which needs no generator. This is the other
-    # half: an interface added to a .mockery.yaml that nobody generated, or a mock edited
-    # in its body, both of which leave the header right and the file wrong.
+    # generate-mocks.sh holds the installed generator and src/mockery-header.txt to
+    # the pin; comparing digests around it holds every committed mock to that
+    # generator, catching a stale mock, a hand edit, or an interface newly added to a
+    # .mockery.yaml.
     #
     # Digests before and after rather than git: git cannot run in here, since a worktree's
     # .git names the main checkout by host path. Comparing digests also means no snapshot
