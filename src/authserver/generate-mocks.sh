@@ -138,6 +138,19 @@ echo ""
 echo "4. Verifying every mockery-generated file carries src/mockery-header.txt..."
 echo "------------------------------------"
 cd "$SRC_DIR"
+if ! GO_FILES_LIST="$(mktemp "${TMPDIR:-/tmp}/generate-mocks.XXXXXX")"; then
+    echo "  ✗ Error: failed to create temporary file for scanning Go files under src/" >&2
+    exit 1
+fi
+trap 'rm -f "$GO_FILES_LIST"' EXIT
+if ! find . -name '*.go' -type f > "$GO_FILES_LIST"; then
+    echo "  ✗ Error: failed to scan Go files under src/" >&2
+    exit 1
+fi
+if ! LC_ALL=C sort -o "$GO_FILES_LIST" "$GO_FILES_LIST"; then
+    echo "  ✗ Error: failed to sort Go files under src/" >&2
+    exit 1
+fi
 HEADER_FILE="$HEADER_FILE" awk '
 BEGIN {
     header_file = ENVIRON["HEADER_FILE"]
@@ -219,7 +232,7 @@ END {
     }
     printf "  ✓ All %d mockery-generated files begin with src/mockery-header.txt\n", generated
 }
-' < <(find . -name '*.go' -type f | LC_ALL=C sort)
+' < "$GO_FILES_LIST"
 
 echo ""
 echo "========================================"
