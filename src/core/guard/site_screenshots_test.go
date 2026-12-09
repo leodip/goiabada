@@ -355,3 +355,10 @@ func unshownScreenshots(shown []shownScreenshot, written []string) []string {
 func isScreenshot(name string) bool {
 	return strings.HasPrefix(name, "screenshot")
 }
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	require.NoError(t, err, "unable to read %s", path)
+	return string(b)
+}
