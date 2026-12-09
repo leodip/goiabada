@@ -106,11 +106,10 @@ function pluralCategory(count) {
   return new Intl.PluralRules(language).select(count);
 }
 
-// escapeHtml renders a string as text in a place that expects markup. dialogMarkup and
-// dialogMarkupFormat call it on every value they are given, because theirs is the one result
-// showModalDialog parses as HTML; a plain message is shown as text and is never escaped first,
-// or its entities would show as typed. Nothing else should need it: put data into the page as
-// text instead (#120).
+// escapeHtml renders a string as text in a place that expects markup. dialogMarkupFormat calls it
+// on every value it is given, because its is the one result showModalDialog parses as HTML; a
+// plain message is shown as text and is never escaped first, or its entities would show as typed.
+// Nothing else should need it: put data into the page as text instead (#120).
 //
 // The ampersand has to be replaced first, or the entities produced by the later
 // replacements get their own ampersands escaped.
@@ -184,12 +183,12 @@ function withPageLanguage(url) {
   return target.pathname + target.search + target.hash;
 }
 
-// The dialog's markup boundary. showModalDialog parses a message as HTML only when dialogMarkup or
+// The dialog's markup boundary. showModalDialog parses a message as HTML only when
 // dialogMarkupFormat built it, and shows any other message as text, so a value reaching it by any
 // route is never parsed (#120). What marks a message as built, the registry and the function that
-// adds to it, is private to this closure: a page reaches the HTML branch through the two builders,
-// which escape every value, and through nothing else.
-const { dialogMarkup, dialogMarkupFormat, showModalDialog } = (function () {
+// adds to it, is private to this closure: a page reaches the HTML branch through that builder,
+// which escapes every value, and through nothing else.
+const { dialogMarkupFormat, showModalDialog } = (function () {
   const built = new WeakSet();
 
   function seal(html) {
@@ -198,22 +197,8 @@ const { dialogMarkup, dialogMarkupFormat, showModalDialog } = (function () {
     return markup;
   }
 
-  // dialogMarkup builds a dialog message that keeps its markup, an accent span or a line break,
-  // from the catalog: parts are catalog literals and values go between them, each escaped, so a
-  // value is always shown as text. A part is never data (#120).
-  function dialogMarkup(parts, ...values) {
-    if (!Array.isArray(parts) || parts.length !== values.length + 1) {
-      throw new Error("dialogMarkup takes one more part than it takes arguments to escape");
-    }
-    let html = parts[0];
-    for (let i = 0; i < values.length; i++) {
-      html += escapeHtml(values[i]) + parts[i + 1];
-    }
-    return seal(html);
-  }
-
-  // dialogMarkupFormat is dialogMarkup for a client-side catalog sentence: it substitutes the
-  // {{name}} placeholders of key's catalog value with params, each escaped, and keeps the
+  // dialogMarkupFormat builds a dialog message from a client-side catalog sentence: it substitutes
+  // the {{name}} placeholders of key's catalog value with params, each escaped, and keeps the
   // sentence's own markup (#120). In a right-to-left page each string value is isolated after it
   // is escaped, as tFormat isolates it, and a number is substituted as it is (#936 decision 2).
   function dialogMarkupFormat(key, params) {
@@ -281,7 +266,7 @@ const { dialogMarkup, dialogMarkupFormat, showModalDialog } = (function () {
     dialog.showModal();
   }
 
-  return { dialogMarkup, dialogMarkupFormat, showModalDialog };
+  return { dialogMarkupFormat, showModalDialog };
 })();
 
 // The icon each tone of notice shows, as ui.css's notice draws it in the templates.
