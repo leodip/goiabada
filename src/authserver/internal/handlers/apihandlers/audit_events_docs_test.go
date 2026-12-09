@@ -37,7 +37,8 @@ var (
 	auditAlertSection  = docSection{auditLogPage, "## Events to alert on"}
 )
 
-// docAuditEvent is a backticked snake_case identifier, the spelling of every audit event.
+// docAuditEvent matches backticked underscore-separated snake_case names in the alert section;
+// single-word events such as logout are matched only by docAuditEventCell in the catalog table.
 var docAuditEvent = regexp.MustCompile("`([a-z][a-z0-9]*(?:_[a-z0-9]+)+)`")
 
 // docAuditEventCell is a table cell holding one backticked snake_case event and nothing else. An
@@ -366,9 +367,9 @@ func assertDocNames(r guard.Reporter, root string, checks []docNames) {
 	}
 }
 
-// assertNamesIn is one of assertDocNames' checks over text, read from check's section by its
-// caller: a text that is no Markdown section, such as an openapi.yaml description, is checked the
-// same way.
+// assertNamesIn runs one docNames check against the Markdown section text read by assertDocNames,
+// blanking skipColumn first when set, then reporting any captured name absent from live and any
+// required name in want that never appears.
 func assertNamesIn(r guard.Reporter, text string, check docNames) {
 	r.Helper()
 	if check.skipColumn != "" {

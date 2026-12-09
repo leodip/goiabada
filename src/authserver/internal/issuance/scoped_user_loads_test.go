@@ -200,8 +200,9 @@ func TestScopedUserLoads_EmailOnlySkipsGroupAndAttributeReads(t *testing.T) {
 		resp, err := issuer.IssueAuthorizationCodeGrant(context.Background(), scopedLoadSettings(true, true), code, "")
 		require.NoError(t, err)
 		assertEmailOnlyTokenClaims(t, resp.AccessToken, publicKey, "alice@example.com")
-		assertEmailOnlyTokenClaims(t, resp.IDToken, publicKey, "alice@example.com")
 		idClaims := verifyAndDecodeToken(t, resp.IDToken, publicKey)
+		assert.Equal(t, "alice@example.com", idClaims["email"])
+		assert.Equal(t, true, idClaims["email_verified"])
 		assert.ElementsMatch(t, []string{
 			"iss", "sub", "aud", "iat", "nbf", "exp", "jti",
 			"auth_time", "acr", "amr", "sid", "nonce", "email", "email_verified",

@@ -206,13 +206,14 @@ package. A reading the reader lacks is added to the reader with a rule test besi
 written beside the check: each hand-rolled section finder or row splitter decided for itself what a
 row, a header or a cell was, and disagreed with the reader (#536).
 
-A docs test holds names and values the code owns to that code: a reference table a reader relies on
-to be complete (such as environment variables, flags, metrics, audit events, error codes or styling
+Keep new docs tests to names and values the code owns: a reference table a reader relies on to be
+complete (such as environment variables, flags, metrics, audit events, error codes or styling
 hooks), held in both directions, and the uses of that table's names in the same page's examples
 (such as a metric query's labels and values, an error example's code and catalog description, or the
-events an alert section names). A page's narrative — its guides and steps, quoted log lines,
-troubleshooting text, and examples of anything else — is not held by a test; review keeps it true
-(#1091).
+events an alert section names). Leave a page's narrative — its guides and steps, quoted log lines,
+troubleshooting text, and examples of anything else — to review rather than a test (#1091); the
+retained setup wizard check (`src/cmd/goiabada-setup/docs_test.go`) still asserts URL and email
+wording in the wizard's reference tables as an exception.
 
 **Settings row in the integration tier**: every integration test runs against one server and one
 settings row, which the server reads on every request, so a value a test leaves there is what every
