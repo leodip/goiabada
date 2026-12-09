@@ -274,7 +274,9 @@ generates a Go client from `web/openapi.yaml` with oapi-codegen at its `versions
 when a binary is missing, and refuses `--race`. It is where `sloglint` holds the logging
 convention in [Logging](conventions.md#logging), which is why it is a tier of the script and not
 CI-only (#320), where `forbidigo`, `depguard` and `err113` hold error construction, slog handler
-ownership, request-path contexts and request-scoped values (and `forbidigo` also holds direct
+ownership, request-path contexts, request-scoped values, import boundaries (handler child packages,
+`authserver/internal/record`, the nine setup-wizard `core` leaves and `authserver/internal/authflow`)
+and admin console renderers not reaching the API client (and `forbidigo` also holds direct
 `database/sql` transactions and integration-test password hashing), where `gosec` holds shipping code to every rule, each false positive suppressed
 inline with its reason, which `nolintlint` requires (#426), and where the rest of `.golangci.yml`'s
 set holds the tree, each measured before it was enabled and listed with why in that file: among them

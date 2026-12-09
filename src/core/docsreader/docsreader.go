@@ -5,8 +5,9 @@
 //
 // It is a leaf of its own rather than a file in core/guard because the setup wizard's docs tests
 // read through it too, and a test the wizard reaches may not import core/guard, whose dependencies
-// would land in the wizard's go.sum (#500). It imports nothing but `core/errs` and the standard
-// library, and its own tests do the same, so the wizard's go.sum stays as it is.
+// would land in the wizard's go.sum (#500). depguard in .golangci.yml (list docsreader) holds its
+// production files to core/errs and the standard library, and its own tests do the same, so the
+// wizard's go.sum stays as it is.
 package docsreader
 
 import (

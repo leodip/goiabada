@@ -5,8 +5,7 @@
 //
 // It is a package of its own, importing nothing beyond core/errs, core/dnslabel and the standard
 // library, for core/adminpassword's reason: the setup wizard calls it and links whatever this
-// package imports. core/guard's imports_only_lint_test.go holds it to that, from there and not
-// from a test here, for the reason core/adminpassword's doc gives (#500).
+// package imports. depguard in .golangci.yml (list emailaddress) holds it to that (#500).
 package emailaddress
 
 import (

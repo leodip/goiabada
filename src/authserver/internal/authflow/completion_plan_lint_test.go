@@ -22,6 +22,9 @@ import (
 	"github.com/leodip/goiabada/core/guard"
 )
 
+// authflowDir is this package, relative to the source root, forward slashes.
+const authflowDir = "authserver/internal/authflow"
+
 // completionPlanConstructors names each mode's type and the one function that may write it as a
 // literal.
 var completionPlanConstructors = map[string]string{
@@ -131,6 +134,13 @@ func assertModesBuiltByConstructors(r guard.Reporter, root, dir string) {
 		"Build each mode through its constructor, so every attribute Completion acts on is one a "+
 		"decision chose (#580).",
 		len(found), dir, strings.Join(lines, "\n\t"))
+}
+
+func writeImportFixture(t *testing.T, root, rel, src string) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(rel))
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
 }
 
 // A fixture holding a literal of each mode in its constructor, and one in each place it may not sit.

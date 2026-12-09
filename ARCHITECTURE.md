@@ -182,8 +182,9 @@ Notes on rows that are not self-evident:
   fence or an escaped pipe in a cell is read is made once, where a dozen per-package copies each
   had to be fixed before (#536). It is a leaf of its own rather than a file in `core/guard` because
   the setup wizard's docs tests read through it too, and a test the wizard reaches may not import
-  `core/guard`, whose dependencies would land in the wizard's go.sum: it imports nothing but
-  `core/errs` and the standard library, and its own tests do the same (#500).
+  `core/guard`, whose dependencies would land in the wizard's go.sum: `depguard` in `.golangci.yml`
+  (list `docsreader`) holds its production files to `core/errs` and the standard library, and its
+  own tests do the same (#500).
 - `core/metrics` is kernel because both servers expose their metrics through it: the registry whose
   labels take only declared values, the Prometheus text exposition and the request middleware. It is
   written here rather than taken from `prometheus/client_golang`, which would add eight modules and
@@ -214,54 +215,56 @@ Notes on rows that are not self-evident:
   its one rule, and it is a package of its own rather than a file in `core/inputvalidation` because
   the wizard links whatever its home imports: there, the identifier validator's `core/i18n` import
   brought the message catalogs, `core/oauth`, a TOML parser and a JWT library into a binary that
-  uses none of them. `core/guard`'s `imports_only_lint_test.go` holds it to `core/errs`,
+  uses none of them. `depguard` in `.golangci.yml` (list `adminpassword`) holds it to `core/errs`,
   `core/passwordblocklist`, itself a standard-library leaf whose list and context-word check the
-  rule applies (#550), and the standard library through `AssertImportsOnly`, the rule
-  `authserver/internal/record` is held by too. The call is made from there rather than beside the package because `go mod tidy` reads the
-  tests of every package the wizard imports, and a test in `core/adminpassword` importing
-  `core/guard` put chi and TOML in the wizard's `go.sum`. `AssertNoGuardInTestsReachedFrom` refuses
-  any test the wizard reaches that does so (#500).
+  rule applies (#550), and the standard library, the same mechanism holding
+  `authserver/internal/record` and the other setup-wizard leaves. `AssertNoGuardInTestsReachedFrom`
+  still refuses any test the wizard reaches that imports `core/guard`, because `go mod tidy` reads
+  the tests of every package the wizard imports and a test in `core/adminpassword` importing
+  `core/guard` would put `core/guard`'s own dependencies in the wizard's `go.sum` (#500).
 - `core/issuerlength` is kernel for `core/adminpassword`'s reason: the auth server's start holds the
   base URL to the issuer's length, since the first start seeds it as the issuer, the general settings
   save holds every issuer to it, and the setup wizard holds the auth server URL it writes to it, so a
   URL the wizard writes is one the start accepts and the save keeps. `inputvalidation.TextLength`
   counts the same unit, but the wizard cannot link that package, so the leaf counts it itself, and
-  `core/guard`'s `imports_only_lint_test.go` holds it to `core/errs` and the standard library (#615).
+  `depguard` in `.golangci.yml` (list `issuerlength`) holds it to `core/errs` and the standard
+  library (#615).
 - `core/loopback` is kernel for `core/adminpassword`'s reason: it answers which hosts are the
   loopback interface — `127.0.0.1`, any zone-free spelling of `::1` by parsed address, and
   `localhost` exact after case folding — and whether a URL is plain `http` off it, once for the
   auth server's redirect-URI matching, intakes and admin-console URL start check and for the setup
-  wizard's URL checks, so they cannot disagree on which URLs are loopback. `core/guard`'s
-  `imports_only_lint_test.go` holds it to the standard library (#590, #712).
+  wizard's URL checks, so they cannot disagree on which URLs are loopback. `depguard` in
+  `.golangci.yml` (list `loopback`) holds it to the standard library (#590, #712).
 - `core/rfc3986` is kernel for `core/adminpassword`'s reason: it holds the strict, position-aware
   RFC 3986 section 4.3 `absolute-URI` grammar check (`IsAbsoluteURI`), once for the auth server's
   redirect-URI and back-channel logout checks and for the shared base-URL and issuer rules the two
-  servers and the setup wizard apply, so they cannot disagree on URI syntax (#713). `core/guard`'s
-  `imports_only_lint_test.go` holds it to the standard library.
+  servers and the setup wizard apply, so they cannot disagree on URI syntax (#713). `depguard` in
+  `.golangci.yml` (list `rfc3986`) holds it to the standard library.
 - `core/baseurl` is kernel for `core/adminpassword`'s reason: it holds the shared base-URL rule
   (`Check`, `ErrTrailingSlash`) and secret-safe quoting predicate (`SafeToPrint`), built on
   `core/rfc3986` and Go's URL parser, once for both servers' configuration loads, the auth server's
   issuer rule and the setup wizard's URL checks, so they cannot disagree on which base URLs are
-  accepted or when a refused value may be printed (#713). `core/guard`'s
-  `imports_only_lint_test.go` holds it to `core/errs`, `core/rfc3986` and the standard library.
+  accepted or when a refused value may be printed (#713). `depguard` in `.golangci.yml` (list
+  `baseurl`) holds it to `core/errs`, `core/rfc3986` and the standard library.
 - `core/dnslabel` is kernel for `core/adminpassword`'s reason: it holds the RFC 1123 section 2.1
   host name label rule (`Check`), once for the auth server's `GOIABADA_AUTHSERVER_SMTP_EHLO_NAME`
   check, the setup wizard's host-name checks (URL hosts and the database host) and the shared email
-  rule, so they cannot disagree on what a valid label is (#713 decision 7). `core/guard`'s
-  `imports_only_lint_test.go` holds it to `core/errs` and the standard library.
+  rule, so they cannot disagree on what a valid label is (#713 decision 7). `depguard` in
+  `.golangci.yml` (list `dnslabel`) holds it to `core/errs` and the standard library.
 - `core/emailaddress` is kernel for `core/adminpassword`'s reason: it holds the shared email address
   format rule (`CheckFormat`), built on `core/dnslabel` with the application's local-part checks and
   a final label of two or more ASCII letters, and beside it the 254-character bound (`MaxLength`,
   `CheckLength`) as an outcome of its own, once for the auth server's account email validator, its
   first-start check of `GOIABADA_ADMIN_EMAIL` and the setup wizard, so they cannot disagree on which
-  addresses are valid (#713 decisions 5, 6 and 11). `core/guard`'s `imports_only_lint_test.go` holds
-  it to `core/errs`, `core/dnslabel` and the standard library.
+  addresses are valid (#713 decisions 5, 6 and 11). `depguard` in `.golangci.yml` (list
+  `emailaddress`) holds it to `core/errs`, `core/dnslabel` and the standard library.
 - `core/passwordblocklist` is kernel because it is written for the two places the `nist` password
   policy is applied, which must agree: the auth server's account validator, on every path that sets
   a password, and `core/adminpassword`, the first administrator's rule the setup wizard shares. It
   holds the generated list of commonly used passwords and the check against the account's own
   words, and imports the standard library alone, for `core/adminpassword`'s reason: the wizard links
-  whatever it imports, and `core/guard`'s `imports_only_lint_test.go` holds it there (#550).
+  whatever it imports, and `depguard` in `.golangci.yml` (list `passwordblocklist`) holds it there
+  (#550).
 - `core/passwordrules` is kernel because both applications show the stored password policy's
   rules under a new password's field, the auth server on its registration, activation and reset
   forms and the admin console on its change-password, new user and Authentication tab pages, and

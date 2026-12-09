@@ -45,12 +45,18 @@
 # Begin and BeginTx outside the transaction runner and the migrator,
 # passwordhash.Hash inside the integration test package, fmt.Errorf and
 # errors.Join outside core/errs, slog.SetDefault/New/Default/With outside
-# the handler owners, context.Background/TODO in request-path packages, and
+# the handler owners, context.Background/TODO in request-path packages,
 # context.WithValue and context.Context.Value in the auth server and admin
-# console outside each application's internal/reqctx directory.
+# console outside each application's internal/reqctx directory, and
+# apiclient.AuthServerClient and apiclient.NewAuthServerClient in the admin
+# console's internal/render production files.
 #
 # depguard holds import boundaries, under its settings below: refusing
-# github.com/pkg/errors in every hand-written file.
+# github.com/pkg/errors in every hand-written file, stopping child handler
+# packages in both applications from importing their parent internal/handlers
+# package, holding authserver/internal/record and the nine setup-wizard core
+# leaf packages to their strict allowlists, and keeping
+# authserver/internal/authflow off HTTP packages.
 #
 # err113 is enabled for its dynamic-errors check in production code outside
 # core/errs, refusing direct stdlib errors.New calls inside functions while
@@ -144,6 +150,15 @@ linters:
       # internal/reqctx directory itself (not its subdirectories). As with
       # BeginTx above, forbidigo does not see Value promoted through a struct
       # that embeds context.Context.
+      #
+      # Admin console renderers import internal/apiclient for APIError and
+      # UserExport, never to construct or call the admin API client
+      # (docs/development/packages.md): apiclient.NewAuthServerClient,
+      # apiclient.AuthServerClient, and any method called on a value of that
+      # type are refused in internal/render's own production files (not its
+      # subdirectories or tests). As with BeginTx above, forbidigo does not see
+      # a client method promoted through a struct from another package that
+      # embeds the client, nor a blank import of apiclient.
       analyze-types: true
       forbid:
         - pattern: '\.(Begin|BeginTx)$'
@@ -167,6 +182,9 @@ linters:
         - pattern: '^context\.(WithValue|Context\.Value)$'
           pkg: '^context$'
           msg: "read and write request-scoped values through internal/reqctx's typed accessors (docs/development/packages.md)"
+        - pattern: '^apiclient\.(AuthServerClient|NewAuthServerClient)\b'
+          pkg: '^github\.com/leodip/goiabada/adminconsole/internal/apiclient$'
+          msg: "renderers do not construct or call the admin API client; pass data from the handler (docs/development/packages.md)"
     depguard:
       rules:
         # github.com/pkg/errors captured a fresh stack at every call,
@@ -176,6 +194,180 @@ linters:
           deny:
             - pkg: github.com/pkg/errors$
               desc: "construct errors with core/errs instead of github.com/pkg/errors (docs/development/conventions.md)"
+        # Child handler packages in the auth server declare the narrow ports
+        # they call in their own interfaces.go rather than importing their
+        # parent internal/handlers package (#387). Exact match so tests may
+        # still import handlers/mocks.
+        authserver-handler-children:
+          files:
+            - "**/src/authserver/internal/handlers/apihandlers/*.go"
+            - "**/src/authserver/internal/handlers/accounthandlers/*.go"
+          deny:
+            - pkg: github.com/leodip/goiabada/authserver/internal/handlers$
+              desc: "declare a narrow port in this package's interfaces.go instead of importing the parent handlers package (docs/development/packages.md)"
+        # Child handler packages in the admin console declare the narrow ports
+        # they call in their own interfaces.go rather than importing their
+        # parent internal/handlers package (#440). Exact match so tests may
+        # still import handlers/mocks.
+        adminconsole-handler-children:
+          files:
+            - "**/src/adminconsole/internal/handlers/accounthandlers/*.go"
+            - "**/src/adminconsole/internal/handlers/admin*handlers/*.go"
+          deny:
+            - pkg: github.com/leodip/goiabada/adminconsole/internal/handlers$
+              desc: "declare a narrow port in this package's interfaces.go instead of importing the parent handlers package (docs/development/packages.md)"
+        # authserver/internal/record holds persistence records and stored-value
+        # enumerations that every layer above data names (#387). Capabilities
+        # (ciphers, parsers, claims, services) belong in the package that owns
+        # them, so record's production files import only the standard library,
+        # core/builtin and core/errs.
+        record:
+          list-mode: strict
+          files:
+            - "**/src/authserver/internal/record/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/leodip/goiabada/core/builtin$
+            - github.com/leodip/goiabada/core/errs$
+        # core/adminpassword is linked by the setup wizard, which pulls in
+        # whatever this package imports (#500, #550). Refusal rendering or any
+        # other dependency belongs with the caller, not the shared rule.
+        adminpassword:
+          list-mode: strict
+          files:
+            - "**/src/core/adminpassword/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/leodip/goiabada/core/errs$
+            - github.com/leodip/goiabada/core/passwordblocklist$
+        # core/baseurl is linked by the setup wizard, which pulls in whatever
+        # this package imports (#713). Localized refusal messages or other
+        # dependencies belong with the caller.
+        baseurl:
+          list-mode: strict
+          files:
+            - "**/src/core/baseurl/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/leodip/goiabada/core/errs$
+            - github.com/leodip/goiabada/core/rfc3986$
+        # core/dnslabel is linked by the setup wizard, which pulls in whatever
+        # this package imports (#713). The RFC 1123 label rule needs only
+        # core/errs and the standard library.
+        dnslabel:
+          list-mode: strict
+          files:
+            - "**/src/core/dnslabel/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/leodip/goiabada/core/errs$
+        # core/docsreader is imported by the setup wizard's docs tests, and
+        # go mod tidy reads test dependencies into the wizard's go.sum (#500,
+        # #536). Keep it a leaf of core/errs and the standard library.
+        docsreader:
+          list-mode: strict
+          files:
+            - "**/src/core/docsreader/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/leodip/goiabada/core/errs$
+        # core/emailaddress is linked by the setup wizard, which pulls in
+        # whatever this package imports (#713). The shared email rule needs only
+        # core/errs, core/dnslabel and the standard library.
+        emailaddress:
+          list-mode: strict
+          files:
+            - "**/src/core/emailaddress/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/leodip/goiabada/core/errs$
+            - github.com/leodip/goiabada/core/dnslabel$
+        # core/issuerlength is linked by the setup wizard, which pulls in
+        # whatever this package imports (#615). The issuer length bound needs
+        # only core/errs and the standard library.
+        issuerlength:
+          list-mode: strict
+          files:
+            - "**/src/core/issuerlength/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/leodip/goiabada/core/errs$
+        # core/loopback is linked by the setup wizard, which pulls in whatever
+        # this package imports (#590, #712). The loopback check needs only the
+        # standard library.
+        loopback:
+          list-mode: strict
+          files:
+            - "**/src/core/loopback/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+        # core/passwordblocklist is linked by the setup wizard through
+        # core/adminpassword (#550). Its whole-password checks need only the
+        # standard library.
+        passwordblocklist:
+          list-mode: strict
+          files:
+            - "**/src/core/passwordblocklist/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+        # core/rfc3986 is linked by the setup wizard through core/baseurl
+        # (#713). Its RFC 3986 absolute-URI grammar scan needs only the standard
+        # library.
+        rfc3986:
+          list-mode: strict
+          files:
+            - "**/src/core/rfc3986/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+        # authserver/internal/authflow operations decide a ceremony step and
+        # make its writes; the handler writes the HTTP response after the
+        # operation returns (#580). Each refused path is written as both an
+        # exact entry (path$) and a subtree entry (path/) because depguard
+        # matches a bare entry as a prefix, which would otherwise refuse a
+        # sibling sharing the prefix (such as internal/handlersx).
+        authflow:
+          files:
+            - "**/src/authserver/internal/authflow/*.go"
+            - "!$test"
+          deny:
+            - pkg: net/http$
+              desc: "authflow operations cannot reach HTTP; pass plain values and browser-session ports from the handler (docs/development/packages.md)"
+            - pkg: net/http/
+              desc: "authflow operations cannot reach HTTP; pass plain values and browser-session ports from the handler (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/routing$
+              desc: "authflow operations cannot reach HTTP routing; keep routing in internal/handlers (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/routing/
+              desc: "authflow operations cannot reach HTTP routing; keep routing in internal/handlers (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/httpmw$
+              desc: "authflow operations cannot reach HTTP middleware; keep middleware in internal/handlers (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/httpmw/
+              desc: "authflow operations cannot reach HTTP middleware; keep middleware in internal/handlers (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/requestid$
+              desc: "authflow operations cannot reach core/requestid; pass the request id from the handler as a plain value (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/requestid/
+              desc: "authflow operations cannot reach core/requestid; pass the request id from the handler as a plain value (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/handlers$
+              desc: "authflow operations cannot import internal/handlers; return a typed result for the handler to answer (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/handlers/
+              desc: "authflow operations cannot import internal/handlers; return a typed result for the handler to answer (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/middleware$
+              desc: "authflow operations cannot import internal/middleware; keep request middleware out of authflow (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/middleware/
+              desc: "authflow operations cannot import internal/middleware; keep request middleware out of authflow (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/reqctx$
+              desc: "authflow operations cannot import internal/reqctx; read request-scoped values in the handler and pass them as plain values (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/reqctx/
+              desc: "authflow operations cannot import internal/reqctx; read request-scoped values in the handler and pass them as plain values (docs/development/packages.md)"
     testifylint:
       # encoded-compare turns assert.Equal into JSONEq wherever a name says
       # JSON. Every comparison it found compares exact bytes on purpose: that
@@ -424,3 +616,13 @@ linters:
       - path: (_test\.go$|^src/(authserver|adminconsole)/internal/reqctx/[^/]+\.go$)
         linters: [forbidigo]
         text: 'because "read and write request-scoped values through internal/reqctx'
+      # Admin console renderers name apiclient.APIError and apiclient.UserExport
+      # on purpose, but never construct or call AuthServerClient; only
+      # internal/render's own production files (not its subdirectories or tests)
+      # are held to this rule.
+      - path-except: ^src/adminconsole/internal/render/[^/]+\.go$
+        linters: [forbidigo]
+        text: 'because "renderers do not construct or call the admin API client'
+      - path: _test\.go$
+        linters: [forbidigo]
+        text: 'because "renderers do not construct or call the admin API client'
