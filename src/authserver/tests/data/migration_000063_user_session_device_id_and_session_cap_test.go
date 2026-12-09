@@ -2,7 +2,6 @@ package datatests
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -121,7 +120,7 @@ func TestMigration000063_UserSessionDeviceIDAndSessionCap(t *testing.T) {
 
 func migrateToHead000063(t *testing.T, h *isolatedDB) {
 	t.Helper()
-	if err := h.Migrator.Up(context.Background()); err != nil && !errors.Is(err, migrator.ErrNoChange) {
+	if err := h.Migrator.Up(context.Background()); err != nil && !migrator.IsNoChange(err) {
 		require.NoErrorf(t, err, "migrate to head on %s", dbType())
 	}
 }

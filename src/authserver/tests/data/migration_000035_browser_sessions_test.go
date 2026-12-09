@@ -30,9 +30,9 @@ import (
 // The idempotence arm is a SECOND isolated database whose 000034 fixture already carries
 // the permission and the grant, as an installation seeded by a newer binary does, with
 // 000035 applied once over it. Neither way of running the up twice would prove anything:
-// Migrator.Migrate(35) a second time is ErrNoChange and executes no statement, and
-// replaying the up file by hand dies at CREATE TABLE browser_sessions before it ever
-// reaches the guard.
+// Migrator.Migrate(35) a second time reports no change (migrator.IsNoChange) and executes no
+// statement, and replaying the up file by hand dies at CREATE TABLE browser_sessions before it
+// ever reaches the guard.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //

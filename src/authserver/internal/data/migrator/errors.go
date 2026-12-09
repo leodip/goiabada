@@ -7,35 +7,36 @@ import (
 	"strings"
 )
 
-// ErrNoChange is answered when the database is already at the requested version. It keeps the
-// name and the role golang-migrate's sentinel had, because callers all over the data tier test
-// for it around an Up() that legitimately has nothing to do (#268).
-var ErrNoChange = errors.New("no change")
+// errNoChange is answered when the database is already at the requested version. It is unexported
+// so callers outside this package cannot match it with errors.Is and must classify it through
+// IsNoChange (#268).
+var errNoChange = errors.New("no change")
 
-// IsNoChange reports whether err is the ErrNoChange sentinel and nothing else, and it is the test
+// IsNoChange reports whether err is the errNoChange sentinel and nothing else, and it is the test
 // every caller that treats "nothing to do" as success owes.
 //
 // errors.Is is the wrong one here, and the difference is not academic. run joins a failed unlock
 // onto whatever the operation returned, so an Up() with nothing to do on a database whose
-// migration lock did not come back answers errors.Join(ErrNoChange, unlockErr). errors.Is finds
+// migration lock did not come back answers errors.Join(errNoChange, unlockErr). errors.Is finds
 // the sentinel inside that and reports the start as successful, discarding the one error saying
 // every other migrator on this database is now blocked, on PostgreSQL and SQL Server for as long
 // as the process lives. The runner returns the sentinel bare when it means it, so identity is the
 // whole test (#268).
 func IsNoChange(err error) bool {
-	return err == ErrNoChange //nolint:errorlint // identity is the test, as above (#268)
+	return err == errNoChange //nolint:errorlint // identity is the test, as above (#268)
 }
 
-// ErrNilVersion is answered by Version() when schema_migrations holds no row, which is what a
-// database that has never been migrated looks like.
-var ErrNilVersion = errors.New("no migration has been applied to this database")
+// errNilVersion is answered by Version() when schema_migrations holds no row, which is what a
+// database that has never been migrated looks like. It is unexported so callers outside this
+// package cannot match it with errors.Is and must classify it through IsNilVersion (#268).
+var errNilVersion = errors.New("no migration has been applied to this database")
 
-// IsNilVersion reports whether err is the ErrNilVersion sentinel and nothing else. Identity for
+// IsNilVersion reports whether err is the errNilVersion sentinel and nothing else. Identity for
 // the same reason IsNoChange uses it: withConn joins a failed connection close onto whatever the
 // read returned, and errors.Is would report an unmigrated database while dropping the failure
 // that says the read could not be completed cleanly (#268).
 func IsNilVersion(err error) bool {
-	return err == ErrNilVersion //nolint:errorlint // identity is the test, as above (#268)
+	return err == errNilVersion //nolint:errorlint // identity is the test, as above (#268)
 }
 
 // NilVersion is the version of a database with no row in schema_migrations. It is -1 rather than

@@ -38,7 +38,7 @@ func TestUpToHead(t *testing.T) {
 
 		migrated, err := m.UpToHead(context.Background(), release, nil, nil)
 
-		require.NoError(t, err, "ErrNoChange is the ordinary restart, and must never stop one")
+		require.NoError(t, err, "errNoChange is the ordinary restart, and must never stop one")
 		assert.False(t, migrated, "nothing ran, which is what the caller's startup record reports")
 		assertPoolReturned(t, db)
 	})
@@ -81,7 +81,7 @@ func TestUpToHead(t *testing.T) {
 	})
 
 	// The identity guard. At head the operation answers the bare sentinel, and a failed unlock is
-	// joined onto it, so errors.Is would find ErrNoChange and report a clean start while the lock
+	// joined onto it, so errors.Is would find errNoChange and report a clean start while the lock
 	// stays held. Replacing IsNoChange with errors.Is must fail this row.
 	t.Run("at head with a failed unlock is an error, never a clean start", func(t *testing.T) {
 		unlockErr := errors.New("the lock did not come back")
@@ -265,8 +265,8 @@ func TestStartupRefusal_LeavesEverythingElseExactlyAsItWas(t *testing.T) {
 	assert.Equal(t, error(dirty), StartupRefusal(dirty, "v1.6.0"),
 		"DirtyError already carries decision 7's dirty message, composed where the direction is known")
 
-	assert.Equal(t, ErrNoChange, StartupRefusal(ErrNoChange, "v1.6.0"),
-		"ErrNoChange is not a failure at all and must stay testable with errors.Is")
+	assert.Equal(t, errNoChange, StartupRefusal(errNoChange, "v1.6.0"),
+		"errNoChange is not a failure at all and must stay testable with IsNoChange")
 
 	other := errors.New("dial tcp 127.0.0.1:5432: connection refused")
 	assert.Equal(t, other, StartupRefusal(other, "v1.6.0"),

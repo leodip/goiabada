@@ -481,7 +481,7 @@ func TestMigrateTo_AStopBeforeAnyFileRunsLeavesTheDatabaseUnchanged(t *testing.T
 	assert.NotContains(t, out.String(), "done:")
 
 	_, _, err := m.Version(context.Background())
-	assert.ErrorIs(t, err, migrator.ErrNilVersion, "nothing was applied")
+	assert.Truef(t, migrator.IsNilVersion(err), "nothing was applied: %v", err)
 }
 
 // TestMain_MigrateStopsCleanlyOnSIGINT is decision 10 at the process: the real main, `migrate to`

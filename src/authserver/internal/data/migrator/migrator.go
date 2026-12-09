@@ -78,8 +78,8 @@ func (m *Migrator) Head() int { return m.src.head() }
 func (m *Migrator) Engine() string { return m.eng.name }
 
 // Version answers the version recorded in schema_migrations and whether it is dirty. A database
-// with no row answers ErrNilVersion, which is what a caller distinguishing "never migrated" from
-// "at version 0" tests for.
+// with no row answers errNilVersion (tested by callers with IsNilVersion), which is what a caller
+// distinguishing "never migrated" from "at version 0" tests for.
 func (m *Migrator) Version(ctx context.Context) (version int, dirty bool, err error) {
 	err = m.withConn(ctx, func(ctx context.Context, conn *sql.Conn) error {
 		v, d, readVersionErr := m.readVersion(ctx, conn)
@@ -87,7 +87,7 @@ func (m *Migrator) Version(ctx context.Context) (version int, dirty bool, err er
 			return readVersionErr
 		}
 		if v == NilVersion && !d {
-			return ErrNilVersion
+			return errNilVersion
 		}
 		version, dirty = v, d
 		return nil
@@ -98,8 +98,9 @@ func (m *Migrator) Version(ctx context.Context) (version int, dirty bool, err er
 	return version, dirty, nil
 }
 
-// Up migrates to the highest version this binary carries. It answers ErrNoChange when there is
-// nothing to do, and StoppedError when ctx ends between two files.
+// Up migrates to the highest version this binary carries. It answers errNoChange (tested by
+// callers with IsNoChange) when there is nothing to do, and StoppedError when ctx ends between
+// two files.
 //
 // It checks the version the database records against the migration set and refuses one it does
 // not carry. That is what stops an older binary migrating a database a newer release already
@@ -111,7 +112,7 @@ func (m *Migrator) Up(ctx context.Context) error {
 
 // up is Up, telling progress what it does: the wait for the lock, if there is one, and the
 // migration around its files, if there are any. Nothing is reported for a database at head,
-// which the caller learns from ErrNoChange, or after a file fails, since the schema did not reach
+// which the caller learns from IsNoChange, or after a file fails, since the schema did not reach
 // head. beforeMigrating, when there is one, runs once there is something to migrate, under the
 // lock and before the first file; its refusal is up's answer, with nothing written.
 func (m *Migrator) up(ctx context.Context, progress Progress, beforeMigrating BeforeMigrating) error {
@@ -144,8 +145,8 @@ func (m *Migrator) up(ctx context.Context, progress Progress, beforeMigrating Be
 // Pass NilVersion to step all the way down to an unmigrated database when every migration on the
 // path carries a down file. A step down whose path crosses a version with no down file is refused
 // whole with MissingDownError before any file runs and before schema_migrations is touched. It
-// answers ErrNoChange when the database is already there, and StoppedError when ctx ends between
-// two files.
+// answers errNoChange (tested by callers with IsNoChange) when the database is already there, and
+// StoppedError when ctx ends between two files.
 func (m *Migrator) Migrate(ctx context.Context, target int) error {
 	return m.run(ctx, noProgress{}, func(ctx context.Context, conn *sql.Conn) error {
 		current, err := m.currentVersion(ctx, conn)
@@ -405,7 +406,7 @@ type step struct {
 	marker int
 }
 
-// stepsFrom builds the ordered steps between two versions, or ErrNoChange when there are none. It
+// stepsFrom builds the ordered steps between two versions, or errNoChange when there are none. It
 // walks the versions this engine actually carries rather than counting, because the four sets
 // have different gaps: PostgreSQL has no 000002, three engines have no 000015, and 000036 to
 // 000043 are each on one or two engines.
@@ -415,7 +416,7 @@ type step struct {
 // whole step down before any file runs.
 func (m *Migrator) stepsFrom(current, target int) ([]step, error) {
 	if current == target {
-		return nil, ErrNoChange
+		return nil, errNoChange
 	}
 
 	var steps []step

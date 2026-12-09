@@ -3,7 +3,6 @@ package datatests
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -225,7 +224,7 @@ func migrateRCSIDatabase(db *mssqldb.Database) error {
 	}
 
 	upErr := m.Up(context.Background())
-	if upErr != nil && !errors.Is(upErr, migrator.ErrNoChange) {
+	if upErr != nil && !migrator.IsNoChange(upErr) {
 		_ = db.DB.Close()
 		return fmt.Errorf("migrating the RCSI fixture: %w", upErr)
 	}

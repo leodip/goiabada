@@ -2,7 +2,6 @@ package datatests
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"github.com/leodip/goiabada/authserver/internal/data/migrator"
 	"strings"
@@ -67,7 +66,7 @@ func TestMigration000046_UserSessionsUserAgent(t *testing.T) {
 	// The round trips write through the ORM, which writes every column the record carries, so they
 	// run at head: at 000046 a column a later migration adds is not there yet, 000062's
 	// password_auth_time among them. user_agent is as 000046 left it.
-	if err := h.Migrator.Up(context.Background()); err != nil && !errors.Is(err, migrator.ErrNoChange) {
+	if err := h.Migrator.Up(context.Background()); err != nil && !migrator.IsNoChange(err) {
 		require.NoError(t, err, "migrate to head for the round trips")
 	}
 	assertUserAgentRoundTrip000046(t, h, userID, "512 ASCII bytes", strings.Repeat("a", 512))

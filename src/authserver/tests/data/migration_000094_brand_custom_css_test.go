@@ -2,7 +2,6 @@ package datatests
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -83,7 +82,7 @@ func TestMigration000094_BrandCustomCSS(t *testing.T) {
 	assert.Equalf(t, len(predating), count000062(t, h, "brands"), "4. the down keeps every brand on %s", dbType())
 
 	// Walk to head once: re-applies 000094 and lets the ORM read every brand back.
-	if upErr := h.Migrator.Up(ctx); upErr != nil && !errors.Is(upErr, migrator.ErrNoChange) {
+	if upErr := h.Migrator.Up(ctx); upErr != nil && !migrator.IsNoChange(upErr) {
 		require.NoErrorf(t, upErr, "migrate to head on %s", dbType())
 	}
 	assertNoCSSSQL000094("after down/up to head")
