@@ -125,6 +125,7 @@ A row whose owner is not `kernel` names the issue that moves it. A `kernel` row 
 | `core/routing` | kernel | — |
 | `core/securerandom` | kernel | — |
 | `core/sessionstore` | kernel | — |
+| `core/shutdownbudget` | kernel | — |
 | `core/sourceroot` | kernel | — |
 | `core/stylingcontract` | kernel | — |
 | `core/timezones` | kernel | — |
@@ -217,6 +218,11 @@ Notes on rows that are not self-evident:
   counts the same unit, but the wizard cannot link that package, so the leaf counts it itself, and
   `depguard` in `.golangci.yml` (list `issuerlength`) holds it to `core/errs` and the standard
   library (#615).
+- `core/shutdownbudget` is kernel for `core/adminpassword`'s reason: the auth server, the admin
+  console and the setup wizard read the two servers' stop bounds, the headroom and the shared grace
+  period from it, so the wizard's generated Compose and Kubernetes grace periods cannot fall short of
+  either server's shutdown budget. `depguard` in `.golangci.yml` (list `shutdownbudget`) holds it to
+  the standard library (#1092).
 - `core/loopback` is kernel for `core/adminpassword`'s reason: it answers which hosts are the
   loopback interface — `127.0.0.1`, any zone-free spelling of `::1` by parsed address, and
   `localhost` exact after case folding — and whether a URL is plain `http` off it, once for the

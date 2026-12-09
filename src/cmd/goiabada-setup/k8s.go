@@ -8,24 +8,19 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/leodip/goiabada/core/shutdownbudget"
 )
 
-// The grace periods restate each server's shutdown budget, which this module cannot read: the wizard
-// imports only core, and the budgets are the servers' own unexported constants. A test in each
-// server's unit tier holds the goldens, the generator's output, to that server's budget, so raising
-// a constant fails there until these follow (#390 decision 3).
-const (
-	// preStopPauseSeconds holds each container for this long before it is signalled, while the
-	// gateway learns the pod is going; both servers close their listener on the signal (#390
-	// decision 2).
-	preStopPauseSeconds = 5
+// preStopPauseSeconds holds each container for this long before it is signalled, while the gateway
+// learns the pod is going; both servers close their listener on the signal (#390 decision 2).
+const preStopPauseSeconds = 5
 
-	// terminationGracePeriodSeconds is the pause, plus the auth server's longest clean stop (15s to
-	// drain its listeners, 15s for the work handed off after responses, 20s for the cleanup worker),
-	// plus 10s of headroom. One value for both Deployments, since it is a ceiling and the admin
-	// console exits once its 15s drain is done (#390 decision 4).
-	terminationGracePeriodSeconds = preStopPauseSeconds + 60
-)
+// terminationGracePeriodSeconds is the preStop pause plus the shared grace period from
+// core/shutdownbudget (the longer server stop budget plus headroom). One value for both
+// Deployments, since it is a ceiling and the shorter-stopping server exits once its own drain is
+// done (#390 decisions 3 and 4).
+var terminationGracePeriodSeconds = preStopPauseSeconds + wholeSeconds(shutdownbudget.GracePeriod())
 
 // The startup probe's budget, five minutes, is its period times the failures it allows; Compose's
 // start_period for the auth server is the same five minutes (#390 decision 5).
@@ -226,8 +221,11 @@ func generateKubernetesManifests(config *Config, paths outputPaths) string {
 	// Admin Console Deployment
 	writeDeploymentHead(&sb, config, "goiabada-adminconsole", configChecksum(adminConsoleConfig), config.annotatedMetricsPort(adminConsoleMetricsPort),
 		"This server opens no database connections, so its surge pod costs the database nothing.")
+	// Takes the shared grace period from core/shutdownbudget (plus the preStop pause); at today's
+	// values that is the auth server's budget plus headroom.
 	writeTerminationGracePeriod(&sb,
-		"The auth server's value: this server stops within its 15s drain, and a grace period",
+		fmt.Sprintf("The auth server's value: this server stops within its %ds drain, and a grace period",
+			wholeSeconds(shutdownbudget.AdminConsoleListenerDrain)),
 		"is a ceiling, not a wait.")
 	writeTopologySpread(&sb, "goiabada-adminconsole")
 	writeImagePullSecrets(&sb, config)
@@ -717,9 +715,11 @@ func writeDisruptionBudget(sb *strings.Builder, config *Config, name string) {
 // changes one of its terms recomputes it from, and then the lines saying what it means for this pod.
 func writeTerminationGracePeriod(sb *strings.Builder, consequence ...string) {
 	sb.WriteString("      # The most Kubernetes waits after deleting the pod before it kills the container: the\n")
-	fmt.Fprintf(sb, "      # %ds preStop pause, plus up to 50s for the auth server to stop cleanly (15s to drain\n", preStopPauseSeconds)
-	sb.WriteString("      # requests, 15s for work handed off after responses, 20s for the cleanup worker),\n")
-	sb.WriteString("      # plus 10s of headroom.\n")
+	fmt.Fprintf(sb, "      # %ds preStop pause, plus up to %ds for the auth server to stop cleanly (%ds to drain\n",
+		preStopPauseSeconds, wholeSeconds(shutdownbudget.AuthServerBudget), wholeSeconds(shutdownbudget.AuthServerListenerDrain))
+	fmt.Fprintf(sb, "      # requests, %ds for work handed off after responses, %ds for the cleanup worker),\n",
+		wholeSeconds(shutdownbudget.AuthServerHandedOffWork), wholeSeconds(shutdownbudget.AuthServerCleanupWorker))
+	fmt.Fprintf(sb, "      # plus %ds of headroom.\n", wholeSeconds(shutdownbudget.Headroom))
 	for _, line := range consequence {
 		fmt.Fprintf(sb, "      # %s\n", line)
 	}

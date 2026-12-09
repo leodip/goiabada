@@ -5,14 +5,22 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/leodip/goiabada/core/shutdownbudget"
 )
 
-// composeStopGracePeriod is the auth server's longest clean stop (15s to drain its listeners, 15s
-// for the work handed off after responses, 20s for the cleanup worker) plus 10s of headroom, given
-// to both services, since it is a ceiling and the admin console exits once its 15s drain is done.
-// Compose's default is 10s. It restates the auth server's budget, which a test in that server's
-// unit tier holds the goldens to (#390 decisions 3 and 4).
-const composeStopGracePeriod = "60s"
+// wholeSeconds rounds d up to whole seconds for generated Compose durations and Kubernetes
+// integer-second fields.
+func wholeSeconds(d time.Duration) int {
+	return int((d + time.Second - 1) / time.Second)
+}
+
+// composeStopGracePeriod is the shared grace period from core/shutdownbudget (the longer server
+// stop budget plus headroom), given to both services, since it is a ceiling and the
+// shorter-stopping server exits once its own drain is done. Compose's default is 10s (#390
+// decisions 3 and 4).
+var composeStopGracePeriod = fmt.Sprintf("%ds", wholeSeconds(shutdownbudget.GracePeriod()))
 
 // composeAuthServerStartPeriod is how long the auth server's healthcheck failures do not count while
 // it opens, migrates and seeds the database, the same five minutes as the Kubernetes startup probe.
@@ -103,8 +111,13 @@ func generateAuthServerService(config *Config) string {
 	writeComposeImage(&sb, config, authServerImage)
 	sb.WriteString("    restart: unless-stopped\n")
 	writeStopGracePeriod(&sb,
-		"Up to 50s to stop cleanly (15s to drain requests, 15s for work handed off after",
-		"responses, 20s for the cleanup worker) plus 10s of headroom; Compose's default is 10s.")
+		fmt.Sprintf("Up to %ds to stop cleanly (%ds to drain requests, %ds for work handed off after",
+			wholeSeconds(shutdownbudget.AuthServerBudget),
+			wholeSeconds(shutdownbudget.AuthServerListenerDrain),
+			wholeSeconds(shutdownbudget.AuthServerHandedOffWork)),
+		fmt.Sprintf("responses, %ds for the cleanup worker) plus %ds of headroom; Compose's default is 10s.",
+			wholeSeconds(shutdownbudget.AuthServerCleanupWorker),
+			wholeSeconds(shutdownbudget.Headroom)))
 	writeHardening(&sb,
 		"/tmp is a tmpfs, where SQLite writes the temporary files of large sorts and VACUUM, and",
 		"where Go spills an upload larger than it keeps in memory.")
@@ -200,8 +213,11 @@ func generateAdminConsoleService(config *Config) string {
 	sb.WriteString("  goiabada-adminconsole:\n")
 	writeComposeImage(&sb, config, adminConsoleImage)
 	sb.WriteString("    restart: unless-stopped\n")
+	// Takes the shared grace period from core/shutdownbudget (the longer server stop budget plus
+	// headroom); at today's values that is the auth server's budget plus headroom.
 	writeStopGracePeriod(&sb,
-		"The auth server's value: this service stops within its 15s drain, and a grace",
+		fmt.Sprintf("The auth server's value: this service stops within its %ds drain, and a grace",
+			wholeSeconds(shutdownbudget.AdminConsoleListenerDrain)),
 		"period is a ceiling, not a wait. Compose's default is 10s.")
 	writeHardening(&sb, "/tmp is a tmpfs, where Go spills an upload larger than it keeps in memory.")
 	sb.WriteString("    depends_on:\n")

@@ -42,6 +42,7 @@ import (
 	"github.com/leodip/goiabada/core/metrics"
 	"github.com/leodip/goiabada/core/requestid"
 	"github.com/leodip/goiabada/core/routing"
+	"github.com/leodip/goiabada/core/shutdownbudget"
 )
 
 type Server struct {
@@ -236,7 +237,7 @@ func (s *Server) Start(ctx context.Context) (drained bool, err error) {
 
 	s.worker.Start()
 
-	return serveAndDrain(ctx, listeners, httpShutdownTimeout, s.stopBackgroundWork)
+	return serveAndDrain(ctx, listeners, shutdownbudget.AuthServerListenerDrain, s.stopBackgroundWork)
 }
 
 // logListenerConfiguration writes the start's records about the HTTPS and HTTP listeners, and
@@ -444,17 +445,17 @@ func (s *Server) registerRoutes() {
 //
 // The jobs come first because nothing can start another once the listeners are down, and each one
 // is a request's unfinished business, a forgot-password request's code, record and mail, which a
-// graceful stop should not lose. They are given the shutdown timeout the requests themselves were
-// given, and one still running after it is left to the process's exit (#404 decision 8).
+// graceful stop should not lose. They are given shutdownbudget.AuthServerHandedOffWork, and one
+// still running after it is left to the process's exit (#404 decision 8).
 //
 // It reports whether both finished: false means a job or a sweep may still be using the database.
 func (s *Server) stopBackgroundWork() bool {
-	jobsDone := s.jobs.Wait(httpShutdownTimeout)
+	jobsDone := s.jobs.Wait(shutdownbudget.AuthServerHandedOffWork)
 	if !jobsDone {
 		slog.Warn("the work handed off after responses did not finish within the timeout, continuing shutdown",
-			"timeout", httpShutdownTimeout)
+			"timeout", shutdownbudget.AuthServerHandedOffWork)
 	}
-	workerDone := s.worker.Stop(workerStopTimeout)
+	workerDone := s.worker.Stop(shutdownbudget.AuthServerCleanupWorker)
 	return jobsDone && workerDone
 }
 
@@ -582,18 +583,6 @@ const (
 	// cookies, and this server's own session cookie is an identifier (#266). net/http adds 4096
 	// bytes of slack and answers 431 itself above that, before any handler runs.
 	maxHeaderBytes = 64 << 10
-)
-
-const (
-	// httpShutdownTimeout bounds how long in-flight requests get to finish, and then, separately,
-	// how long the work they handed off to run after their responses gets.
-	httpShutdownTimeout = 15 * time.Second
-
-	// workerStopTimeout bounds the wait for the background worker. Cancelling now reaches
-	// the statement, since every data.Database call takes the worker's context (#386), so
-	// this is no longer the only thing bounding a cleanup delete -- it is the ceiling for
-	// the case where the driver does something else with the cancellation than stop.
-	workerStopTimeout = 20 * time.Second
 )
 
 // initMiddleware mounts the chain and returns the branches the application's own routes

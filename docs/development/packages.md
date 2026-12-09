@@ -297,6 +297,13 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   console's browser session stays last-writer-wins (#579). `GetFresh` loads the session as stored
   now, past the request's memo and writing nothing, which the admin console's refresh re-reads
   through under its per-session lock (#621)
+- `shutdownbudget/` - Both servers' shutdown bounds (`AuthServerListenerDrain`,
+  `AuthServerHandedOffWork`, `AuthServerCleanupWorker`, `AuthServerBudget`,
+  `AdminConsoleListenerDrain`), the deployment `Headroom`, and the shared `GracePeriod` (the longer
+  stop budget plus headroom). Both servers stop by these values and the setup wizard derives its
+  Compose and Kubernetes grace periods and comment numbers from them, so neither deployment can fall
+  short of either server's stop budget. A standard-library leaf, for `adminpassword/`'s reason, held
+  there by `depguard` in `.golangci.yml` (list `shutdownbudget`) (#1092)
 - `sourceroot/` - The one declaration of the four module directories, `ModuleDirs`, and the ascent
   that finds the source root from them, `FindSourceRoot`, which the tree-wide guards (through
   `guard.SourceRoot`) and the auth server's `schemadump` root their walks with. It
