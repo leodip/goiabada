@@ -1,20 +1,24 @@
 package guard
 
 import (
+	"fmt"
 	"io/fs"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
+	"text/template/parse"
 
 	"github.com/leodip/goiabada/core/errs"
+	"golang.org/x/net/html"
 )
 
 // AssertClassesAreDrawn holds every class a page names to a rule in css, the application's
 // generated main.css (#617). A class with no rule is a misspelling or a leftover of a stylesheet
 // that is gone, and the element is drawn as though it were not there, which nothing else notices.
 //
-// Pages are read as AssertWellFormedTemplates reads them, through each template's parse tree: a
+// Pages are read through each template's parse tree: a
 // class attribute's value once per combination of the branches inside it, comments left out, so
 // class="button{{if .Danger}}-danger{{end}}" names button and button-danger. A class an action
 // completes, theme-swatch-{{ . }}, is a prefix, held to some class beginning with it; one an action
@@ -116,45 +120,236 @@ func findNamedClasses(fsys fs.FS, outOfScope []string, listed map[string]bool) (
 	return named, n, err
 }
 
-// pageClasses reads the classes of every class attribute in a page, each tree of the file walked as
-// the markup guard walks it, a class read once wherever two trees reach the same attribute.
+// pageClasses reads the classes of every class attribute in a page through Go's parse tree and
+// golang.org/x/net/html, expanding branches inside class values and start tags.
 func pageClasses(path, src string) ([]namedClass, error) {
-	set := newTemplateSet("", map[string]string{path: src}, nil)
-	f := set.files[path]
-	if f.err != nil {
-		return nil, errs.Wrapf(f.err, "%s does not parse", path)
+	trees := map[string]*parse.Tree{}
+	rootTree := parse.New(path)
+	rootTree.Mode = parse.SkipFuncCheck
+	if _, err := rootTree.Parse(src, "", "", trees); err != nil {
+		return nil, errs.Wrapf(err, "%s does not parse", path)
 	}
-	names := make([]string, 0, len(f.trees))
-	for name := range f.trees {
+	names := make([]string, 0, len(trees))
+	for name := range trees {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	seen := map[namedClass]bool{}
 	var named []namedClass
-	for _, name := range names {
-		if f.trees[name].Root == nil {
-			continue
+	add := func(line int, alts []string) {
+		for _, text := range alts {
+			for _, c := range classesIn(text) {
+				c.path, c.line = path, line
+				if !seen[c] {
+					seen[c] = true
+					named = append(named, c)
+				}
+			}
 		}
-		w := newMarkupWalk(set, f.trees, fileReading)
-		w.onElement = func(t *markupTag) {
-			for _, a := range t.attrs {
-				if a.name != "class" {
+	}
+	lineAt := func(pos int) int {
+		pos = min(max(pos, 0), len(src))
+		return strings.Count(src[:pos], "\n") + 1
+	}
+	var walkList func(list *parse.ListNode, attrLine int)
+	walkList = func(list *parse.ListNode, attrLine int) {
+		if list == nil {
+			return
+		}
+		var b strings.Builder
+		type span struct{ off, pos int }
+		var spans []span
+		var branches [][]*parse.ListNode
+		addBranch := func(pos parse.Pos, listArm, elseArm *parse.ListNode) {
+			idx := len(branches)
+			branches = append(branches, []*parse.ListNode{listArm, elseArm})
+			spans = append(spans, span{b.Len(), int(pos)})
+			fmt.Fprintf(&b, "\x1f%d\x1f", idx)
+		}
+		for _, n := range list.Nodes {
+			switch n := n.(type) {
+			case *parse.TextNode:
+				spans = append(spans, span{b.Len(), int(n.Pos)})
+				b.Write(n.Text)
+			case *parse.ActionNode:
+				if n.Pipe != nil && len(n.Pipe.Decl) == 0 {
+					spans = append(spans, span{b.Len(), int(n.Pos)})
+					b.WriteString("{{.}}")
+				}
+			case *parse.TemplateNode:
+				spans = append(spans, span{b.Len(), int(n.Pos)})
+				b.WriteString("{{.}}")
+			case *parse.IfNode:
+				addBranch(n.Pos, n.List, n.ElseList)
+			case *parse.WithNode:
+				addBranch(n.Pos, n.List, n.ElseList)
+			case *parse.RangeNode:
+				addBranch(n.Pos, n.List, n.ElseList)
+			}
+		}
+		flat := b.String()
+		posFor := func(off int) int {
+			p := 0
+			for _, s := range spans {
+				if s.off > off {
+					break
+				}
+				p = s.pos + (off - s.off)
+			}
+			return p
+		}
+		var expandVal func(val string) []string
+		expandVal = func(val string) []string {
+			i := strings.IndexByte(val, '\x1f')
+			if i < 0 {
+				return []string{val}
+			}
+			j := strings.IndexByte(val[i+1:], '\x1f')
+			if j < 0 {
+				return []string{val}
+			}
+			idx, err := strconv.Atoi(val[i+1 : i+1+j])
+			if err != nil || idx < 0 || idx >= len(branches) {
+				return []string{val}
+			}
+			prefix, suffix := val[:i], val[i+1+j+1:]
+			var out []string
+			for _, arm := range branches[idx] {
+				var armTexts []string
+				if arm == nil {
+					armTexts = []string{""}
+				} else {
+					armTexts = flattenClassAlts(arm)
+				}
+				for _, t := range armTexts {
+					for _, rest := range expandVal(suffix) {
+						out = append(out, prefix+t+rest)
+					}
+				}
+			}
+			return out
+		}
+		parseInput := flat
+		if attrLine > 0 {
+			parseInput = "<x " + flat + ">"
+		}
+		z := html.NewTokenizer(strings.NewReader(parseInput))
+		off := 0
+		for {
+			tt := z.Next()
+			raw := z.Raw()
+			tokOff := off
+			off += len(raw)
+			if tt == html.ErrorToken {
+				break
+			}
+			switch tt {
+			case html.StartTagToken, html.SelfClosingTagToken:
+				line := attrLine
+				if line == 0 {
+					line = lineAt(posFor(tokOff))
+				}
+				name, hasAttr := z.TagName()
+				for _, idx := range extractBranchIDs(string(name), len(branches)) {
+					for _, arm := range branches[idx] {
+						walkList(arm, line)
+					}
+				}
+				for hasAttr {
+					var key, val []byte
+					key, val, hasAttr = z.TagAttr()
+					k := string(key)
+					if ids := extractBranchIDs(k, len(branches)); len(ids) > 0 {
+						for _, idx := range ids {
+							for _, arm := range branches[idx] {
+								walkList(arm, line)
+							}
+						}
+						continue
+					}
+					if k == "class" {
+						add(line, expandVal(string(val)))
+					}
+				}
+			case html.TextToken:
+				if attrLine > 0 {
 					continue
 				}
-				for _, v := range a.alts {
-					for _, c := range classesIn(v.text) {
-						c.path, c.line = path, t.where.line
-						if !seen[c] {
-							seen[c] = true
-							named = append(named, c)
-						}
+				for _, idx := range extractBranchIDs(string(raw), len(branches)) {
+					for _, arm := range branches[idx] {
+						walkList(arm, 0)
 					}
 				}
 			}
 		}
-		w.walkTree(f.trees[name])
+	}
+	for _, name := range names {
+		walkList(trees[name].Root, 0)
 	}
 	return named, nil
+}
+
+func extractBranchIDs(s string, limit int) []int {
+	var ids []int
+	for {
+		i := strings.IndexByte(s, '\x1f')
+		if i < 0 {
+			return ids
+		}
+		s = s[i+1:]
+		j := strings.IndexByte(s, '\x1f')
+		if j < 0 {
+			return ids
+		}
+		if idx, err := strconv.Atoi(s[:j]); err == nil && idx >= 0 && idx < limit {
+			ids = append(ids, idx)
+		}
+		s = s[j+1:]
+	}
+}
+
+func flattenClassAlts(list *parse.ListNode) []string {
+	alts := []string{""}
+	appendAll := func(parts []string) {
+		next := make([]string, 0, len(alts)*len(parts))
+		for _, a := range alts {
+			for _, p := range parts {
+				if len(next) < 32 {
+					next = append(next, a+p)
+				}
+			}
+		}
+		alts = next
+	}
+	for _, n := range list.Nodes {
+		switch n := n.(type) {
+		case *parse.TextNode:
+			appendAll([]string{string(n.Text)})
+		case *parse.ActionNode:
+			if n.Pipe != nil && len(n.Pipe.Decl) == 0 {
+				appendAll([]string{"{{.}}"})
+			}
+		case *parse.TemplateNode:
+			appendAll([]string{"{{.}}"})
+		case *parse.IfNode:
+			appendAll(branchClassAlts(n.List, n.ElseList))
+		case *parse.WithNode:
+			appendAll(branchClassAlts(n.List, n.ElseList))
+		case *parse.RangeNode:
+			appendAll(branchClassAlts(n.List, n.ElseList))
+		}
+	}
+	return alts
+}
+
+func branchClassAlts(list, elseList *parse.ListNode) []string {
+	out := flattenClassAlts(list)
+	if elseList != nil {
+		out = append(out, flattenClassAlts(elseList)...)
+	} else {
+		out = append(out, "")
+	}
+	return out
 }
 
 // printedAction is an action left in an attribute's text, which prints a value.

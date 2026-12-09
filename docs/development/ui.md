@@ -367,22 +367,40 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   that hides what overflows it, such as the user menu's name, keeps a
   line height that holds the marks a name written with its vowels stacks above and below the
   line; the menu's name draws مُحَمَّد whole.
-- **Markup**: `core/guard.AssertWellFormedTemplates` holds every page to well-formed HTML and to the
-  accessibility rules readable from a template: every element closed explicitly and in order, what a
-  branch opens closed in it, quoted attributes, no nesting a browser repairs, a label for every
-  control, alt on every image, a name on every link and button, one `<h1>`, no skipped heading
-  level, and an `<html>` writing `lang` and `dir` from the document's language, never as a
-  literal, the email layout's included. It also holds the marking a machine can recognize: a field
-  of type or input mode `email`, `url` or `tel`, or whose `autocomplete` takes a `one-time-code`,
-  carries `dir="ltr"`, and an element `main.css` draws in a monospace font (`code`, `pre`, `kbd`,
-  `samp`, `font-mono`, `cell-mono`, `control-mono` and the other monospace classes) states a
-  direction, on itself or on the elements holding its text. An email or an identifier in a
-  heading, a link or a line is not recognizable, so it is marked by hand. A link that opens a new tab says so to assistive technology (WCAG technique G201, #814
-  decision 13): `target="_blank"` with `rel="noopener noreferrer"`, and
-  `<span class="sr-only"> {{ T $.ctx "common.link.opens_in_new_tab" }}</span>` after its text,
-  inside the link, so it is part of the link's name and nothing visible moves;
-  `core/guard.AssertTemplatesNewTabLinksSaySo` refuses a template whose `target="_blank"` link
-  lacks it. `form_post.html` carries the text in its data, as `$.page.NewTabNotice`.
+- **Markup**: `core/guard.AssertWellFormedTemplates` holds every template (including the email
+  layout) branch by branch to element balance (every element a branch opens closes in that branch,
+  in order; void elements are never closed and `/>` closes only inside SVG), no duplicate
+  attributes on an element (including through a branch inside its start tag), and an `<html>`
+  writing `lang` and `dir` each as a single value action, never a literal or a branch choosing
+  between literals (#617, #645, #936). The remaining markup rules stay as conventions:
+  - Quote every attribute value, and avoid nesting a browser repairs (such as a block inside `<p>`,
+    a `<form>` inside a `<form>`, or a link or button inside another); no guard checks these.
+  - Write no inline executable `<script>`, `on…` attribute or `javascript:` URL (the
+    Content-Security-Policy refuses them in the browser), and write valid JSON in every branch of
+    an inline data script (the console's script-JSON render test checks the two places a page
+    writes server data into a script; `AssertScriptSyntax` reads only static `.js` files).
+  - Call only templates that the page, its layout or a partial defines (`html/template` fails the
+    render of a page that calls an undefined one, so render tests see it on the pages they render).
+  - Keep every control labeled, every image with `alt`, every link and button named, every id
+    reference valid, one `<h1>`, no skipped heading levels, no positive `tabindex`, and literal
+    ids never repeated inside a `{{range}}` or declared twice where both can render. The e2e axe
+    suite runs axe's WCAG 2.2 A/AA rules in light mode (and its two color rules in dark) over the
+    pages and states its accessibility specs walk, leaving out the console's settings-unavailable
+    page; one `<h1>`, heading order and positive `tabindex` are axe best-practice rules outside
+    that set.
+  - Mark left-to-right inputs and monospace text by direction: a field of type or input mode
+    `email`, `url` or `tel`, or whose `autocomplete` takes a `one-time-code`, carries `dir="ltr"`,
+    and an element `main.css` draws in a monospace font (`code`, `pre`, `kbd`, `samp`, `font-mono`,
+    `cell-mono`, `control-mono` and the other monospace classes) states a direction, on itself or
+    on the elements holding its text (an email or an identifier in a heading, a link or a line is
+    likewise marked by hand). The auth server's and console's values-direction render tests sample
+    these on real email fields and monospace values.
+  - A link that opens a new tab says so to assistive technology (WCAG technique G201, #814
+    decision 13): `target="_blank"` with `rel="noopener noreferrer"`, and
+    `<span class="sr-only"> {{ T $.ctx "common.link.opens_in_new_tab" }}</span>` after its text,
+    inside the link, so it is part of the link's name and nothing visible moves;
+    `core/guard.AssertTemplatesNewTabLinksSaySo` refuses a template whose `target="_blank"` link
+    lacks it. `form_post.html` carries the text in its data, as `$.page.NewTabNotice`.
 - **Scripts and styles**: no executable script in a template, no `on…` attribute, no
   `javascript:` URL, no `<style>` element and no `style` attribute. The browser enforces it: the
   auth server sends `Content-Security-Policy: script-src 'self'; style-src 'self'; img-src 'self'
@@ -654,20 +672,22 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   refusal about one member of a list item carries the admin API's `error_field` (see the
   conventions guide), which `render.ErrorPointer` reads into reference tokens and the handler maps
   to the input's id, such as `footerLinks-1-url`.
-  `core/guard.AssertWellFormedTemplates` holds every console template (with `fieldErrors` enabled, leaving
-  the auth server's cards and inert `aria-hidden="true"` illustrations such as the brand preview
-  outside them; see the [guards guide](guards.md#template-markup-guard)) to three rules (#845
-  decision 8): no interactive control or group is described by a `notice-danger` that can render
-  with it (a stored-data `notice-caution` may describe one); nothing is marked `aria-invalid="true"`
-  without a `field-error` visible on that branch (neither carrying `hidden` itself nor inside a
-  container hidden on it; or, on a non-refusal stored-data warning path, a visible `notice-caution`)
-  describing it in the same branch (an enclosing group's description counting for its invalid radio
-  or checkbox options), and every `field-error` is named by its control or enclosing group's
-  `aria-describedby` on the branches where it is not hidden (excluding buttons and radio options as
-  owners, which checks upload slots with nothing marked invalid); and no `field-hint`
-  drawn under a control or under a group's controls comes before its `field-error`, while help
-  above a control and shared instructions before several fields are allowed. No template rebinds
-  `$`, which the guard refuses, since it reads `$` as the data the template was called with.
+  By convention, every console template (leaving the auth server's cards and inert
+  `aria-hidden="true"` illustrations such as the brand preview outside them) follows three
+  field-error rules (#845 decision 8): no interactive control or group is described by a
+  `notice-danger` that can render with it (a stored-data `notice-caution` may describe one);
+  nothing is marked `aria-invalid="true"` without a `field-error` visible on that branch (neither
+  carrying `hidden` itself nor inside a container hidden on it; or, on a non-refusal stored-data
+  warning path, a visible `notice-caution`) describing it in the same branch (an enclosing group's
+  description counting for its invalid radio or checkbox options), and every `field-error` is named
+  by its control or enclosing group's `aria-describedby` on the branches where it is not hidden
+  (excluding buttons and radio options as owners, which covers upload slots with nothing marked
+  invalid); and no `field-hint` drawn under a control or under a group's controls comes before its
+  `field-error`, while help above a control and shared instructions before several fields are
+  allowed. Render tests sample these rules (such as the user-form refusal test checking a refused
+  password field's visible error, its reference and its order before the hint), and axe checks
+  WCAG 2.2 A/AA accessibility over the pages and states its specs walk; no template guard enforces
+  them across every branch.
 - **Page patterns**: every page is one of a few shapes, built the same way each time, and the first
   page of each shape is its reference. A list (`admin_users.html`): the page header with the main
   action, a GET search form if the list searches, a `data-table-stack` table whose first cell links

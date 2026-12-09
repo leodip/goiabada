@@ -60,9 +60,9 @@ func SetContentSecurityPolicy(h http.Header, assetOrigins []string, scriptOrigin
 //     attribute, javascript: URL and eval, so markup that reaches a page through
 //     a missed sink cannot run code. Every built-in
 //     page keeps its scripts in static files and hands them data in JSON data
-//     blocks, which a browser never runs (core/guard.AssertWellFormedTemplates
-//     holds the templates to that), so the policy needs no nonce or hash and
-//     stays one constant. A page that loads a script from elsewhere admits
+//     blocks, which a browser never runs (and this policy itself refuses any
+//     inline script), so the policy needs no nonce or hash and stays one
+//     constant. A page that loads a script from elsewhere admits
 //     that origin on its own responses (SetContentSecurityPolicy).
 //
 //     style-src, img-src and font-src load stylesheets, images and fonts only

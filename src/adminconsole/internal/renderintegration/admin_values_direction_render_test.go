@@ -23,8 +23,9 @@ import (
 // <bdi dir="ltr">, so its cell or line stays aligned with the page; a name, a description or a
 // title is isolated in a <bdi> of its own; a value in a <title>, a tooltip or an option goes
 // through Isolate; and text in a named language other than the page's, the email template editor's
-// and each footer link label's, carries that language's lang and dir. The fields and the monospace
-// elements are held by the markup guard (TestTemplates_AreWellFormed).
+// and each footer link label's, carries that language's lang and dir. Email, URL, telephone and
+// one-time-code fields carry dir="ltr" and monospace elements state a direction by convention,
+// sampled by the values-direction render tests (see docs/development/ui.md).
 
 // Each admin page's values as it shows them, in every built-in language and right to left.
 func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
