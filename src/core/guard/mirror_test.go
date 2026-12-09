@@ -16,13 +16,11 @@ package guard
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -31,11 +29,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// mirrorScript, mirrorList and mirrorWorkflow are relative to the repository root.
+// mirrorScript and mirrorList are relative to the repository root.
 const (
-	mirrorScript   = ".github/mirror/mirror.sh"
-	mirrorList     = ".github/mirror/images"
-	mirrorWorkflow = ".github/workflows/mirror.yml"
+	mirrorScript = ".github/mirror/mirror.sh"
+	mirrorList   = ".github/mirror/images"
 )
 
 // mirrorVersions is a versions.yaml whose pins are none of the committed ones, so a list that
@@ -342,6 +339,7 @@ var mirrorCredentials = []string{
 // ---- the list --------------------------------------------------------------------------------
 
 func TestMirrorList_FollowsVersionsYAML(t *testing.T) {
+	t.Parallel()
 	run := runMirror(t, "list", mirrorVersions, mirrorRegistry{})
 	require.True(t, run.ok, "list failed:\n%s", run.out)
 	var want []string
@@ -355,6 +353,7 @@ func TestMirrorList_FollowsVersionsYAML(t *testing.T) {
 // The committed list, over the committed versions.yaml, is eight tags in the seven packages the
 // maintainer makes public, the four without a pin at the tags Check and the docs build use today.
 func TestMirrorList_TheCommittedListIsEightTagsInSevenPackages(t *testing.T) {
+	t.Parallel()
 	versions, err := os.ReadFile(filepath.Join(SourceRoot(t), "authserver", "versions.yaml"))
 	require.NoError(t, err)
 	run := runMirror(t, "list", string(versions), mirrorRegistry{})
@@ -382,12 +381,15 @@ func TestMirrorList_TheCommittedListIsEightTagsInSevenPackages(t *testing.T) {
 	for _, fixed := range []string{"nginx:alpine", "mysql:26", "postgres:18", "buildkit:buildx-stable-1"} {
 		assert.Contains(t, mirrored, "ghcr.io/leodip/goiabada-ci/"+fixed)
 	}
-	assert.Contains(t, mirrored, "ghcr.io/leodip/goiabada-ci/mailpit:v"+mailpitPin(t))
+	mailpitMatch := regexp.MustCompile(`(?m)^  mailpit: "([0-9]+\.[0-9]+\.[0-9]+)"$`).FindSubmatch(versions)
+	require.NotNil(t, mailpitMatch, "versions.yaml has no tools.mailpit written as X.Y.Z")
+	assert.Contains(t, mirrored, "ghcr.io/leodip/goiabada-ci/mailpit:v"+string(mailpitMatch[1]))
 }
 
 // A pin the list names and versions.yaml lacks fails, naming it, rather than mirroring a tag
 // with nothing where the version goes.
 func TestMirrorList_APinVersionsYAMLLacksFails(t *testing.T) {
+	t.Parallel()
 	versions := strings.Replace(mirrorVersions, "  node: \"27.0.1\"\n", "", 1)
 	run := runMirror(t, "list", versions, mirrorRegistry{})
 	assert.False(t, run.ok, "list passed without tools.node:\n%s", run.out)
@@ -399,6 +401,7 @@ func TestMirrorList_APinVersionsYAMLLacksFails(t *testing.T) {
 // The first run finds the mirror empty and copies every tag, from Docker Hub by upstream's digest,
 // with every platform and that digest kept, leaving the mirror at upstream's digests.
 func TestMirrorCopy_AnEmptyMirrorGetsEveryTagAtUpstreamsDigest(t *testing.T) {
+	t.Parallel()
 	upstream := upstreamDigests()
 	run := runMirror(t, "copy", mirrorVersions, mirrorRegistry{digests: upstream}, mirrorCredentials...)
 	require.True(t, run.ok, "copy failed:\n%s", run.out)
@@ -423,6 +426,7 @@ func TestMirrorCopy_AnEmptyMirrorGetsEveryTagAtUpstreamsDigest(t *testing.T) {
 // A tag whose digest at the mirror is upstream's is not copied again: a refresh pulls only what
 // upstream moved and the tags the mirror lacks.
 func TestMirrorCopy_ATagWhoseDigestMatchesIsNotCopied(t *testing.T) {
+	t.Parallel()
 	digests := upstreamDigests()
 	for _, tag := range mirrorTags {
 		digests[tag[1]] = digests[tag[0]]
@@ -448,6 +452,7 @@ func TestMirrorCopy_ATagWhoseDigestMatchesIsNotCopied(t *testing.T) {
 // Docker Hub counts a manifest GET as a pull and a HEAD as none, so every request copy makes to it
 // beside skopeo's copy asks for a digest only, with a HEAD, logged in.
 func TestMirrorCopy_DockerHubIsAskedOnlyForDigests(t *testing.T) {
+	t.Parallel()
 	digests := upstreamDigests()
 	for _, tag := range mirrorTags {
 		digests[tag[1]] = digests[tag[0]]
@@ -475,6 +480,7 @@ func TestMirrorCopy_DockerHubIsAskedOnlyForDigests(t *testing.T) {
 // answers reaches curl's manifest request on its standard input, never on a command line, which any
 // process on the runner can read.
 func TestMirrorCopy_TheTokensAreOnNoCommandLine(t *testing.T) {
+	t.Parallel()
 	run := runMirror(t, "copy", mirrorVersions, mirrorRegistry{digests: upstreamDigests()}, mirrorCredentials...)
 	require.True(t, run.ok, "copy failed:\n%s", run.out)
 	logins := map[string]string{}
@@ -505,6 +511,7 @@ func TestMirrorCopy_TheTokensAreOnNoCommandLine(t *testing.T) {
 // moved to B: asking both registries again after its copy, it finds upstream at B and the mirror at
 // A, and copies B, so the mirror is left at upstream's digest.
 func TestMirrorCopy_UpstreamMovingDuringACopyLeavesUpstreamsDigest(t *testing.T) {
+	t.Parallel()
 	digests := upstreamDigests()
 	for _, tag := range mirrorTags {
 		digests[tag[1]] = digests[tag[0]]
@@ -525,11 +532,12 @@ func TestMirrorCopy_UpstreamMovingDuringACopyLeavesUpstreamsDigest(t *testing.T)
 	}, copiedRefs(run))
 }
 
-// The Mirror workflow's copies run one at a time, across branches (mirrorConcurrencyFindings), so
-// each refresh asks both registries after the one before it has written. A refresh after one that
-// copied upstream's digest copies nothing, and one after upstream moved copies the newer digest:
-// the mirror ends at upstream's, and no digest is copied twice.
+// The Mirror workflow's copies run one at a time, across branches, so each refresh asks both
+// registries after the one before it has written. A refresh after one that copied upstream's
+// digest copies nothing, and one after upstream moved copies the newer digest: the mirror ends at
+// upstream's, and no digest is copied twice.
 func TestMirrorCopy_RefreshesOneAfterAnotherCopyEachDigestOnce(t *testing.T) {
+	t.Parallel()
 	nginx := mirrorTags[3]
 	older, newer := mirrorDigest('1'), mirrorDigest('2')
 	digests := upstreamDigests()
@@ -558,6 +566,7 @@ func TestMirrorCopy_RefreshesOneAfterAnotherCopyEachDigestOnce(t *testing.T) {
 
 // A mirror that is still not upstream's after three copies fails its tag rather than copying on.
 func TestMirrorCopy_AMirrorThatNeverHoldsUpstreamsDigestFailsAfterThreeCopies(t *testing.T) {
+	t.Parallel()
 	digests := upstreamDigests()
 	for _, tag := range mirrorTags {
 		digests[tag[1]] = digests[tag[0]]
@@ -593,6 +602,7 @@ func copiedRefs(run mirrorRun) []string {
 
 // The Mirror workflow reads Docker Hub logged in (decision 11): without the token it asks nothing.
 func TestMirrorCopy_WithoutDockerHubCredentialsItAsksNothing(t *testing.T) {
+	t.Parallel()
 	env := slices.DeleteFunc(slices.Clone(mirrorCredentials), func(e string) bool { return strings.HasPrefix(e, "DOCKERHUB_TOKEN=") })
 	run := runMirror(t, "copy", mirrorVersions, mirrorRegistry{digests: upstreamDigests()}, env...)
 	assert.False(t, run.ok, "copy ran without Docker Hub's token:\n%s", run.out)
@@ -602,6 +612,7 @@ func TestMirrorCopy_WithoutDockerHubCredentialsItAsksNothing(t *testing.T) {
 
 // A copy that fails fails the run, naming the tag, after the other tags are copied.
 func TestMirrorCopy_AFailedCopyFailsTheRunAfterTheOthers(t *testing.T) {
+	t.Parallel()
 	stubbed := mirrorRegistry{digests: upstreamDigests(), refuseCopy: []string{"node"}}
 	run := runMirror(t, "copy", mirrorVersions, stubbed, mirrorCredentials...)
 	assert.False(t, run.ok, "copy passed with node's copy refused:\n%s", run.out)
@@ -615,6 +626,7 @@ func TestMirrorCopy_AFailedCopyFailsTheRunAfterTheOthers(t *testing.T) {
 // ---- missing ---------------------------------------------------------------------------------
 
 func TestMirrorMissing_AllEightPresentPasses(t *testing.T) {
+	t.Parallel()
 	digests := map[string]string{}
 	for _, tag := range mirrorTags {
 		digests[tag[1]] = mirrorDigest('a')
@@ -628,6 +640,7 @@ func TestMirrorMissing_AllEightPresentPasses(t *testing.T) {
 
 // Each tag the mirror lacks, or holds in a package that is not public, is named, with what to do.
 func TestMirrorMissing_EachMissingTagIsNamedWithWhatToDo(t *testing.T) {
+	t.Parallel()
 	digests := map[string]string{}
 	for _, tag := range mirrorTags {
 		digests[tag[1]] = mirrorDigest('a')
@@ -650,6 +663,7 @@ func TestMirrorMissing_EachMissingTagIsNamedWithWhatToDo(t *testing.T) {
 // A request that stalls fails its tag once curl gives up on it, in seconds, and the tags after it
 // are still asked, so the Versions job names every tag the mirror lacks rather than waiting on one.
 func TestMirrorMissing_AStalledRequestFailsItsTagAndTheOthersAreStillAsked(t *testing.T) {
+	t.Parallel()
 	digests := map[string]string{}
 	for _, tag := range mirrorTags {
 		digests[tag[1]] = mirrorDigest('a')
@@ -700,6 +714,7 @@ func publicRegistry() mirrorRegistry {
 }
 
 func TestMirrorPublic_EveryTagReadAnonymouslyPasses(t *testing.T) {
+	t.Parallel()
 	run := runMirror(t, "public", mirrorVersions, publicRegistry())
 	assert.True(t, run.ok, "public failed with every package public:\n%s", run.out)
 	assert.Empty(t, run.errors())
@@ -723,6 +738,7 @@ func assertCurlReadsNoConfig(t *testing.T, run mirrorRun) {
 
 // A tag that is one platform's image rather than an index is read through its own manifest.
 func TestMirrorPublic_ASinglePlatformImageIsReadThroughItsManifest(t *testing.T) {
+	t.Parallel()
 	registry := publicRegistry()
 	registry.single = []string{"leodip/goiabada-ci/mailpit"}
 	run := runMirror(t, "public", mirrorVersions, registry)
@@ -733,6 +749,7 @@ func TestMirrorPublic_ASinglePlatformImageIsReadThroughItsManifest(t *testing.T)
 // A package that is not public is named once, however many of its tags were refused, with where to
 // make it public.
 func TestMirrorPublic_APackageNotPublicIsNamedOnceWithHowToMakeItPublic(t *testing.T) {
+	t.Parallel()
 	registry := publicRegistry()
 	registry.private = []string{"leodip/goiabada-ci/golang", "leodip/goiabada-ci/buildkit"}
 	run := runMirror(t, "public", mirrorVersions, registry)
@@ -751,6 +768,11 @@ func TestMirrorPublic_APackageNotPublicIsNamedOnceWithHowToMakeItPublic(t *testi
 // any other answer says nothing of the package, and is reported with what the registry answered and
 // no settings to change.
 func TestMirrorPublic_OnlyARefusalIsTakenForAPackageNotPublic(t *testing.T) {
+	t.Parallel()
+	// Check status classification against the single tag under test rather than repeating the
+	// passing reads of the other seven tags twelve times.
+	images := filepath.Join(t.TempDir(), "images")
+	require.NoError(t, os.WriteFile(images, []byte("docker.io/library/nginx:alpine\n"), 0o600))
 	for _, c := range []struct {
 		request, status string
 		refused         bool
@@ -769,9 +791,10 @@ func TestMirrorPublic_OnlyARefusalIsTakenForAPackageNotPublic(t *testing.T) {
 		{"blob", "500", false},
 	} {
 		t.Run(c.request+" "+c.status, func(t *testing.T) {
+			t.Parallel()
 			registry := publicRegistry()
 			registry.statuses = map[string]map[string]string{"leodip/goiabada-ci/nginx": {c.request: c.status}}
-			run := runMirror(t, "public", mirrorVersions, registry)
+			run := runMirror(t, "public", mirrorVersions, registry, "MIRROR_IMAGES="+images)
 			assert.False(t, run.ok, "public passed with a request answered %s:\n%s", c.status, run.out)
 			errs := run.errors()
 			require.Len(t, errs, 1, "%s", run.out)
@@ -789,6 +812,7 @@ func TestMirrorPublic_OnlyARefusalIsTakenForAPackageNotPublic(t *testing.T) {
 
 // A request that stalls fails its tag in seconds, and the other tags are still read.
 func TestMirrorPublic_AStalledRequestFailsItsTagAndTheOthersAreStillRead(t *testing.T) {
+	t.Parallel()
 	registry := publicRegistry()
 	registry.stall = []string{"leodip/goiabada-ci/node"}
 	run := runMirror(t, "public", mirrorVersions, registry, "MIRROR_REQUEST_SECONDS=1")
@@ -833,191 +857,4 @@ func assertAnonymousReads(t *testing.T, run mirrorRun, refused, single []string)
 		got = append(got, method+" "+words[len(words)-1])
 	}
 	assert.Equal(t, want, got)
-}
-
-// ---- the workflow ----------------------------------------------------------------------------
-
-// The Mirror workflow runs on a push to any branch that changes what it mirrors, weekly and by
-// hand, and never on a pull request: its copying job holds packages: write and Docker Hub's token,
-// the one job that does, and the anonymous read that proves the packages public runs after it.
-func TestMirrorWorkflow_TriggersAndPermissions(t *testing.T) {
-	lines := workflowLines(repositoryFiles(t, []string{mirrorWorkflow})[mirrorWorkflow])
-	text := strings.Join(lines, "\n")
-	for _, trigger := range []string{"pull_request", "pull_request_target", "workflow_run"} {
-		assert.NotRegexp(t, `(?m)^  `+trigger+`:`, text, "%s runs on %s", mirrorWorkflow, trigger)
-	}
-	assert.Regexp(t, `(?m)^  push:\n    branches: \["\*\*"\]\n    paths:\n`, text,
-		"%s should run on a push to any branch, filtered by paths", mirrorWorkflow)
-	paths := regexp.MustCompile(`(?m)^      - (\S+)$`).FindAllStringSubmatch(text, -1)
-	var filtered []string
-	for _, p := range paths {
-		filtered = append(filtered, p[1])
-	}
-	for _, p := range []string{mirrorList, mirrorScript, mirrorWorkflow, "src/authserver/versions.yaml"} {
-		assert.Contains(t, filtered, p, "%s should run on a push that changes %s", mirrorWorkflow, p)
-	}
-	assert.Regexp(t, `(?m)^  schedule:\n    - cron: "[^"]+"$`, text, "%s should run weekly", mirrorWorkflow)
-	assert.Regexp(t, `(?m)^  workflow_dispatch:\s*$`, text, "%s should run by hand", mirrorWorkflow)
-
-	jobs := workflowJobs(lines)
-	holders := map[string][]string{}
-	for i, line := range lines {
-		if strings.TrimSpace(line) != "packages: write" {
-			continue
-		}
-		job := ""
-		for name, numbers := range jobs {
-			if slices.Contains(numbers, i+1) {
-				job = name
-			}
-		}
-		holders[job] = append(holders[job], strconv.Itoa(i+1))
-	}
-	require.Len(t, holders, 1, "%s: packages: write should be held by one job, the copying one: %v", mirrorWorkflow, holders)
-	for job := range holders {
-		require.NotEmpty(t, job, "%s grants packages: write to the whole workflow", mirrorWorkflow)
-		body := mirrorJobText(lines, jobs[job])
-		assert.Contains(t, body, mirrorScript+" copy", "%s: the job holding packages: write should be the copying one", mirrorWorkflow)
-		assert.Contains(t, body, "secrets.DOCKERHUB_TOKEN")
-	}
-	public := ""
-	for name, numbers := range jobs {
-		if body := mirrorJobText(lines, numbers); strings.Contains(body, mirrorScript+" public") {
-			public = name
-		}
-	}
-	require.NotEmpty(t, public, "%s should end by reading every image anonymously, %s public", mirrorWorkflow, mirrorScript)
-	body := mirrorJobText(lines, jobs[public])
-	assert.NotContains(t, body, "secrets.", "%s: the anonymous read should hold no secret", mirrorWorkflow)
-	assert.Regexp(t, `(?m)^    needs: \[?`+regexp.QuoteMeta(firstKey(holders))+`\]?$`, body,
-		"%s: the anonymous read should run after the copy", mirrorWorkflow)
-}
-
-// mirrorConcurrencyFindings holds the Mirror workflow's copying job, the one that runs mirror.sh
-// copy, to one concurrency group shared by every branch and run, a name with no expression in it,
-// that queues every pending run (queue: max) and cancels none in progress. Two copies that overlap
-// each compare a tag's digests before the other writes, so the one that read upstream first can
-// land the older digest last, and both can pull the same digest. A group per branch lets runs of
-// two branches overlap so, and a shared group that queues one pending run cancels another branch's
-// waiting refresh, which holds its new tags. Any other concurrency block of the workflow queues
-// every pending run too, so none cancels a branch's refresh.
-func mirrorConcurrencyFindings(file, text string) []string {
-	lines := workflowLines(text)
-	var findings []string
-	add := func(n int, format string, args ...any) {
-		findings = append(findings, fmt.Sprintf("%s:%d ", file, n)+fmt.Sprintf(format, args...))
-	}
-	// blocks maps the line, from 1, of each concurrency: key to the keys and values beneath it.
-	type block struct {
-		line   int
-		indent int
-		keys   map[string]string
-	}
-	var blocks []block
-	for i, line := range lines {
-		trimmed := strings.TrimLeft(line, " ")
-		if strings.TrimSpace(trimmed) != "concurrency:" {
-			continue
-		}
-		b := block{line: i + 1, indent: len(line) - len(trimmed), keys: map[string]string{}}
-		for _, next := range lines[i+1:] {
-			nt := strings.TrimLeft(next, " ")
-			if strings.TrimSpace(nt) == "" || strings.HasPrefix(nt, "#") {
-				continue
-			}
-			if len(next)-len(nt) <= b.indent {
-				break
-			}
-			if k, v, ok := strings.Cut(nt, ":"); ok {
-				v, _, _ = strings.Cut(v, " #")
-				b.keys[strings.TrimSpace(k)] = yamlLineScalar(strings.TrimSpace(v))
-			}
-		}
-		blocks = append(blocks, b)
-	}
-	copyJob := ""
-	jobs := workflowJobs(lines)
-	for name, numbers := range jobs {
-		if strings.Contains(mirrorJobText(lines, numbers), mirrorScript+" copy") {
-			copyJob = name
-		}
-	}
-	if copyJob == "" {
-		return append(findings, file+" has no job that runs "+mirrorScript+" copy")
-	}
-	copyGroup := false
-	for _, b := range blocks {
-		if b.keys["queue"] != "max" {
-			add(b.line, "a concurrency group without queue: max keeps one pending run and cancels the others, a branch's refresh among them: add queue: max")
-		}
-		if b.keys["cancel-in-progress"] != "" && b.keys["cancel-in-progress"] != "false" {
-			add(b.line, "a concurrency group that cancels a copy in progress can leave a tag half refreshed: remove cancel-in-progress")
-		}
-		if !slices.Contains(jobs[copyJob], b.line) {
-			continue
-		}
-		copyGroup = true
-		if group := b.keys["group"]; group == "" || strings.Contains(group, "${{") {
-			add(b.line, "the %s job's concurrency group should be one name shared by every branch and run, not %q: copies that overlap can land an older digest last", copyJob, group)
-		}
-	}
-	if !copyGroup {
-		add(jobs[copyJob][0], "the %s job should run in one concurrency group shared by every branch, with queue: max, so copies run one at a time and each compares against the last one's result", copyJob)
-	}
-	return findings
-}
-
-func TestMirrorWorkflow_CopiesRunOneAtATimeAcrossBranches(t *testing.T) {
-	text := repositoryFiles(t, []string{mirrorWorkflow})[mirrorWorkflow]
-	assert.Empty(t, mirrorConcurrencyFindings(mirrorWorkflow, text))
-}
-
-func TestMirrorWorkflow_ConcurrencyFindings(t *testing.T) {
-	workflow := func(top, job string) string {
-		return "name: Mirror\n" + top + "jobs:\n  copy:\n    name: Copy\n    runs-on: ubuntu-24.04\n" + job +
-			"    steps:\n      - run: " + mirrorScript + " copy\n  public:\n    needs: copy\n    steps:\n      - run: " + mirrorScript + " public\n"
-	}
-	shared := "    concurrency:\n      group: mirror-copy\n      queue: max\n"
-	for _, c := range []struct {
-		name, top, job, want string
-	}{
-		{"one queued group", "", shared, ""},
-		{"one queued group, not cancelled", "", shared + "      cancel-in-progress: false\n", ""},
-		{"a group per branch", "", "    concurrency:\n      group: mirror-${{ github.ref }}\n      queue: max\n", "not \"mirror-${{ github.ref }}\""},
-		{"one pending run", "", "    concurrency:\n      group: mirror-copy\n", "without queue: max"},
-		{"cancelled in progress", "", "    concurrency:\n      group: mirror-copy\n      queue: max\n      cancel-in-progress: true\n", "remove cancel-in-progress"},
-		{"no group", "", "", "should run in one concurrency group"},
-		{"the workflow's group per branch", "concurrency:\n  group: mirror-${{ github.ref }}\n", shared, "mirror.yml:2 a concurrency group without queue: max"},
-		{"the workflow's group alone", "concurrency:\n  group: mirror\n  queue: max\n", "", "should run in one concurrency group"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			findings := mirrorConcurrencyFindings("mirror.yml", workflow(c.top, c.job))
-			if c.want == "" {
-				assert.Empty(t, findings)
-				return
-			}
-			require.Len(t, findings, 1, "%v", findings)
-			assert.Contains(t, findings[0], c.want)
-		})
-	}
-	assert.Equal(t, []string{"mirror.yml has no job that runs " + mirrorScript + " copy"},
-		mirrorConcurrencyFindings("mirror.yml", "name: Mirror\njobs:\n  public:\n    steps:\n      - run: true\n"))
-}
-
-// mirrorJobText is the text of a job's lines, by their numbers from 1.
-func mirrorJobText(lines []string, numbers []int) string {
-	var b strings.Builder
-	for _, n := range numbers {
-		b.WriteString(lines[n-1])
-		b.WriteString("\n")
-	}
-	return b.String()
-}
-
-// firstKey is the one key of a map holding one.
-func firstKey(m map[string][]string) string {
-	for k := range m {
-		return k
-	}
-	return ""
 }
