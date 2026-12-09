@@ -507,7 +507,7 @@ it imports.
 ## The guard
 
 `AssertArchitecture` lives in `src/core/guard/architecture.go` and is called from core's unit
-tier — the same arrangement as the gofmt, error, slog and agent-document guards.
+tier — the same arrangement as the error, slog and agent-document guards.
 
 It reads imports from the AST rather than matching text, so an import inside a comment or a string
 is not a finding and a renamed import alias still is one. Rule 7 is the one rule that also asks the

@@ -151,15 +151,6 @@ served `main.css` declares every listed variable. Pages are composed and walked 
 `AssertWellFormedTemplates` composes them. Its rule tests cover a tree breaking each rule, one
 keeping them all, and the walks that reach nothing.
 
-## gofmt guard
-
-Core's unit tier runs `TestGoSourcesAreGofmted`, which holds every Go file under `src/` to
-gofmt's formatting through `core/guard.AssertGofmted`. The walk is repository-wide so every
-module is checked in one run, including `cmd/goiabada-setup`, whose own tier calls none of the
-tree-wide guards. CI's Lint job checks the
-same thing per module, where an unformatted file also costs that module its vet, unparam and
-golangci-lint run.
-
 ## Architecture guard
 
 `ARCHITECTURE.md` at the repository root records the allowed module edges, the intended final owner
@@ -246,7 +237,7 @@ timezones tables, which have generators of their own, out of it (#338).
 
 ## Lint tier
 
-`./run-tests.sh --type lint` runs golangci-lint and `unparam -exported` over the four modules with
+`./run-tests.sh --type lint` runs `gofmt -l .`, golangci-lint and `unparam -exported` over the four modules with
 the commands CI's Lint job uses, then regenerates the Tailwind CSS and the mocks and fails if either
 differs from what is committed, and runs `check-openapi-client.sh`, which
 generates a Go client from `web/openapi.yaml` with oapi-codegen at its `versions.yaml` pin, with

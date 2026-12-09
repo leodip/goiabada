@@ -17,7 +17,7 @@
   with a "Done when" or a list of options; check the change against it literally, and
   when the contributor chose between the issue's options, say which and whether the
   choice holds, as a decision for the owner when it is a judgment call.
-- **The gates placido ran** cover vet, the unit tiers, lint (golangci-lint, unparam,
+- **The gates placido ran** cover vet, the unit tiers, lint (gofmt, golangci-lint, unparam,
   and the committed Tailwind CSS and mocks), the setup wizard,
   and the data and integration tiers on SQLite. A change to SQL that differs between
   engines needs the data tier on MySQL, PostgreSQL, and SQL Server too (`data mysql`,

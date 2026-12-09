@@ -69,7 +69,7 @@ import (
 // package -- and widening the search to every module would cost the fourth-module scan on every
 // run. Revisit when a caller names a directory outside internal/ (#333).
 //
-// Scope and shape follow AssertNoLegacyErrors and AssertGofmted, which carry the reasoning for
+// Scope and shape follow AssertNoLegacyErrors, which carries the reasoning for
 // walking the source root rather than the calling module.
 func AssertNoDeadInterfaces(t *testing.T, dirs ...string) {
 	t.Helper()

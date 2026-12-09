@@ -11,11 +11,11 @@ teardown = "$PLACIDO_REPO/.placido/stack.sh down"   # `placido close`: removes i
 
 [commands.vet]
 run   = "$PLACIDO_REPO/.placido/stack.sh vet"
-about = "go vet in all four modules (core, authserver, adminconsole, setup), then the repository's gofmt check (fix with gofmt -w); under a minute."
+about = "go vet in all four modules (core, authserver, adminconsole, setup), then gofmt -l . in each (fix with gofmt -w); under a minute."
 
 [commands.unit]
 run   = "$PLACIDO_REPO/.placido/stack.sh run --type modules --no-build"
-about = "Unit tests of authserver (internal and web), core, and adminconsole; also checks gofmt, about a minute. Narrow with --type internal|core|adminconsole and --run '<regex>'; a pattern that matches no test fails the run. Add --race to run them under the race detector, as CI does (about 5 minutes); it turns cgo on for its own run."
+about = "Unit tests of authserver (internal and web), core, and adminconsole, about a minute. Narrow with --type internal|core|adminconsole and --run '<regex>'; a pattern that matches no test fails the run. Add --race to run them under the race detector, as CI does (about 5 minutes); it turns cgo on for its own run."
 
 [commands.setup-wizard]
 run   = "$PLACIDO_REPO/.placido/stack.sh run --type setup"
@@ -39,7 +39,7 @@ about = "Builds the server and runs the end-to-end tier on one engine: append my
 
 [commands.lint]
 run   = "$PLACIDO_REPO/.placido/stack.sh run --type lint --no-build"
-about = "golangci-lint and unparam on every module, as CI's Lint job runs them, and checks that the Tailwind CSS and the mocks are committed up to date."
+about = "gofmt, golangci-lint and unparam on every module, as CI's Lint job runs them, and checks that the Tailwind CSS and the mocks are committed up to date."
 
 [commands.exec]
 run   = "$PLACIDO_REPO/.placido/stack.sh exec"

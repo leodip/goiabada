@@ -12,7 +12,7 @@
 #                             adminconsole  - adminconsole module tests
 #                             data          - data-layer tests (per DB)
 #                             integration   - end-to-end integration tests (per DB)
-#                             lint          - golangci-lint and unparam over the four
+#                             lint          - gofmt, golangci-lint and unparam over the four
 #                                             modules, the commands CI's Lint job runs
 #                                             per module, plus
 #                                             checks that the generated Tailwind CSS and
@@ -103,7 +103,7 @@
 #   # The three module tiers under the race detector, as CI's Unit / race jobs run them
 #   ./run-tests.sh --type modules --race
 #
-#   # golangci-lint and unparam alone, where sloglint holds the logging convention (#320)
+#   # gofmt, golangci-lint and unparam alone, where sloglint holds the logging convention (#320)
 #   ./run-tests.sh --type lint
 #
 #   # Statement coverage for one integration test on sqlite
@@ -1558,14 +1558,16 @@ drop_test_database() {
 # check on this machine. #385 stage 7 moved ThreeStateSettingFromString from
 # core into authserver, where both call sites discard the parsed value, and the
 # finding appeared only once CI ran -- on a commit already reviewed and pushed.
-# gofmt and `go vet`, the other two legs of that job, are held already: gofmt by
-# TestGoSourcesAreGofmted in core's unit tier, vet by `where.sh build`.
+# gofmt runs here in each module's leg as CI's Lint job runs it (`gofmt -l .`
+# exits 0 and merely prints filenames, so non-empty output fails the module).
+# `go vet`, the remaining leg of that job, is run by `.placido/stack.sh vet`
+# and CI's Lint job.
 if should_run_lint; then
     log="$LOG_DIR/00-lint.log"
-    echo "Running golangci-lint and unparam over the four modules... (log: $log)"
+    echo "Running gofmt, golangci-lint and unparam over the four modules... (log: $log)"
     start=$SECONDS
     gha_group "Lint"
-    for tool in golangci-lint unparam; do
+    for tool in gofmt golangci-lint unparam; do
         if ! command -v "$tool" >/dev/null 2>&1; then
             echo "$tool is not on PATH; run this inside the dev container, which installs the version versions.yaml pins" | tee "$log"
             gha_summary_row "Lint" "-" "FAIL" "$(fmt_duration $((SECONDS - start)))"
@@ -1575,6 +1577,15 @@ if should_run_lint; then
     if ! (
         for m in core authserver adminconsole cmd/goiabada-setup; do
             echo "== $m"
+            (
+                cd "../$m" || exit 1
+                unformatted=$(gofmt -l .) || exit 1
+                if [ -n "$unformatted" ]; then
+                    echo "src/$m has unformatted Go files (run \`gofmt -w\` on them):"
+                    echo "$unformatted"
+                    exit 1
+                fi
+            ) || exit 1
             (cd "../$m" && unparam -exported ./...) || exit 1
             (cd "../$m" && golangci-lint run --max-same-issues=0 --max-issues-per-linter=0 ./...) || exit 1
         done

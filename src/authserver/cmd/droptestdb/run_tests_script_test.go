@@ -29,7 +29,7 @@ import (
 // stackVariables are the four values run-tests.sh takes from the stack's generated .env.
 var stackVariables = []string{"GOIABADA_AES_ENCRYPTION_KEY", "MYSQL_ROOT_PASSWORD", "POSTGRES_PASSWORD", "MSSQL_SA_PASSWORD"}
 
-// stubBin writes a directory of stubs: go, curl, unparam, golangci-lint and tailwindcss, which
+// stubBin writes a directory of stubs: go, gofmt, curl, unparam, golangci-lint and tailwindcss, which
 // every tier's work goes through, each leaving a marker in markers named after itself when it runs
 // and failing; the housekeeping the script does on its way in and on exit, netstat for the
 // listeners it kills and rm for the SQLite files, which does nothing but add a line to markers'
@@ -158,7 +158,7 @@ func requestReleaseStub(requested, released, then string) string {
 }
 
 // tierTools are the commands a tier's work goes through, stubbed to leave a marker and fail.
-var tierTools = []string{"go", "curl", "unparam", "golangci-lint", "tailwindcss"}
+var tierTools = []string{"go", "gofmt", "curl", "unparam", "golangci-lint", "tailwindcss"}
 
 // toolsRun lists the tier tools that left a marker.
 func toolsRun(t *testing.T, markers string) []string {
@@ -509,7 +509,7 @@ func TestRunTests_TheOtherTiersNeitherLockNorCleanUp(t *testing.T) {
 		"adminconsole": "go",
 		"modules":      "go",
 		"setup":        "go",
-		"lint":         "unparam",
+		"lint":         "gofmt",
 	} {
 		t.Run(tier, func(t *testing.T) {
 			markers := t.TempDir()

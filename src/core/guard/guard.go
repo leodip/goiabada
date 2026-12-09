@@ -12,9 +12,13 @@ package guard
 
 import (
 	"fmt"
+	"os"
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"testing"
+
+	"github.com/leodip/goiabada/core/sourceroot"
 )
 
 // Every tree-wide guard in this repository splits in two. A finder walks the tree and returns what
@@ -153,4 +157,28 @@ func (g *guardRecorder) Errorf(format string, args ...any) {
 func (g *guardRecorder) Fatalf(format string, args ...any) {
 	g.fatal = fmt.Sprintf(format, args...)
 	runtime.Goexit()
+}
+
+// SourceRoot returns the directory holding every module in the repository, found
+// by ascending from the test's working directory. It is what every tree-wide
+// guard walks from: the shared guards here, and the bare-BeginTransaction lint in
+// authserver/internal/data (#301, moved there by #354 and #359).
+//
+// Ascending rather than accepting a relative path keeps each caller from having
+// to encode how deep its own package sits. That matters because a wrong root is
+// not a loud failure: it walks a directory that exists and holds nothing, and
+// the guard passes. The ascent itself is sourceroot.FindSourceRoot, which the
+// auth server's schemadump roots its walk with too.
+func SourceRoot(t *testing.T) string {
+	t.Helper()
+
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getting the working directory: %v", err)
+	}
+	root, err := sourceroot.FindSourceRoot(dir)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	return root
 }

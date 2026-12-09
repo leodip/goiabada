@@ -75,7 +75,7 @@ That's every tier below, the data and integration tiers on all four databases, s
 | `modules` | `internal`, `core` and `adminconsole` together |
 | `data` | The data layer against a real database |
 | `integration` | End-to-end tests against a running auth server, which the script builds, starts and stops |
-| `lint` | The linters, the checks that generated files are committed, and a check that a Go client generated from the OpenAPI document compiles |
+| `lint` | `gofmt`, the linters, the checks that generated files are committed, and a check that a Go client generated from the OpenAPI document compiles |
 | `all` | Everything. The default |
 
 For example, the three unit tiers:
@@ -184,7 +184,7 @@ the guide for the part you're changing.
 
 ## Many checks are tests
 
-Much of what a reviewer would otherwise check is a test that fails: the architecture rules, the logging convention, gofmt, the API error codes and audit events listed in the docs, and the docs pages that state a fact the code decides, this one included. When you change one of those facts, change the page in the same pull request.
+Much of what a reviewer would otherwise check is a test that fails: the architecture rules, the logging convention, the API error codes and audit events listed in the docs, and the docs pages that state a fact the code decides, this one included. When you change one of those facts, change the page in the same pull request.
 
 ## The databases and mail
 

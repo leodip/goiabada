@@ -20,6 +20,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const unparseableSource = "package p\n\nfunc broken( {\n"
+
 // staleChainSource is the shape #591 measured: two closures registered before the reassignments
 // that stale them, and one after the last, which is clean. The defer on line 10 is staled by the
 // assignment on line 11, the defer on line 12 by the assignment on line 13, and the defer on line

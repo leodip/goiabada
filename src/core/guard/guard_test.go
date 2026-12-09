@@ -1,11 +1,21 @@
 package guard
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// writeGoFile writes one file under root, creating the directories above it.
+func writeGoFile(t *testing.T, root, rel, src string) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(rel))
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte(src), 0o600))
+}
 
 // The real Reporter is *testing.T, and the whole harness rests on that staying true. A method
 // added to Reporter that *testing.T does not carry would be caught here at compile time rather

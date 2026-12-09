@@ -406,7 +406,7 @@ func broken( {
 // measures goal 1 of #279, and it is stronger than any grep because it resolves the name written
 // at each call site through the file's own imports.
 //
-// Core's unit tier runs this over the whole source root, for the reason AssertGofmted gives.
+// Core's unit tier runs this over the whole source root, covering all four modules in one run.
 //
 // core/guard is a live instance of the row the parser exists for: errors_lint.go names the
 // pkg/errors import path in a comment and in a string literal, and neither is an import.
