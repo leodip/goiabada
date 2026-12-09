@@ -91,14 +91,17 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 	t.Run("pre-completion steps through checkStepProof", func(t *testing.T) {
 		for _, step := range preCompletionSteps() {
 			t.Run(step.name, func(t *testing.T) {
-				f := newPreCompletionProofFixture(t, step.passwordState, true)
+				var adjust []func(*ceremony.Request)
+				if step.passwordState == ceremony.AuthStateLevel1PasswordCompleted {
+					adjust = append(adjust, func(r *ceremony.Request) {
+						r.DeferredErrorCode = "invalid_scope"
+						r.DeferredErrorDescription = "bad scope"
+					})
+				}
+				f := newPreCompletionProofFixture(t, step.passwordState, true, adjust...)
 				f.now = fixedClock
 				f.authContext.PasswordVerifiedAt = &expiredAt
 				f.authContext.AuthenticatedAt = &expiredAt
-				if step.passwordState == ceremony.AuthStateLevel1PasswordCompleted {
-					f.authContext.DeferredErrorCode = "invalid_scope"
-					f.authContext.DeferredErrorDescription = "bad scope"
-				}
 				f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(enabledUser(), nil).Once()
 
 				expectSaveRestartedAuthContext(t, f.ceremonyStore)
@@ -180,22 +183,22 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 	})
 
 	t.Run("GET /auth/completed create arm with no session", func(t *testing.T) {
-		ac := &ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateAuthenticationCompleted,
-			ClientID:            "test-client",
-			RedirectURI:         otpProofRedirect,
-			ResponseType:        "code",
-			ResponseMode:        "query",
-			RequestedScope:      "openid profile",
-			Scope:               "openid",
-			UserID:              1,
-			AuthMethods:         "pwd",
-			AuthStateGeneration: preCompletionGeneration,
-			Level1AuthCompleted: true,
-			AuthenticatedAt:     &expiredAt,
-			PasswordVerifiedAt:  &expiredAt,
-		}
+		ac := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:     testCeremonyID,
+			ClientID:       "test-client",
+			RedirectURI:    otpProofRedirect,
+			ResponseType:   "code",
+			ResponseMode:   "query",
+			RequestedScope: "openid profile",
+		})
+		ac.AuthState = ceremony.AuthStateAuthenticationCompleted
+		ac.Scope = "openid"
+		ac.UserID = 1
+		ac.AuthMethods = "pwd"
+		ac.AuthStateGeneration = preCompletionGeneration
+		ac.Level1AuthCompleted = true
+		ac.AuthenticatedAt = &expiredAt
+		ac.PasswordVerifiedAt = &expiredAt
 		f := newCompletedCapFixture(t, ac)
 		f.now = fixedClock
 		f.database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "").Return(nil, nil).Once()
@@ -227,23 +230,23 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 	})
 
 	t.Run("GET /auth/completed reuse arm for prompt=login over own valid session", func(t *testing.T) {
-		ac := &ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateAuthenticationCompleted,
-			ClientID:            "test-client",
-			RedirectURI:         otpProofRedirect,
-			ResponseType:        "code",
-			ResponseMode:        "query",
-			Prompt:              "login",
-			RequestedScope:      "openid profile",
-			Scope:               "openid",
-			UserID:              1,
-			AuthMethods:         "pwd",
-			AuthStateGeneration: preCompletionGeneration,
-			Level1AuthCompleted: true,
-			AuthenticatedAt:     &expiredAt,
-			PasswordVerifiedAt:  &expiredAt,
-		}
+		ac := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:     testCeremonyID,
+			ClientID:       "test-client",
+			RedirectURI:    otpProofRedirect,
+			ResponseType:   "code",
+			ResponseMode:   "query",
+			Prompt:         "login",
+			RequestedScope: "openid profile",
+		})
+		ac.AuthState = ceremony.AuthStateAuthenticationCompleted
+		ac.Scope = "openid"
+		ac.UserID = 1
+		ac.AuthMethods = "pwd"
+		ac.AuthStateGeneration = preCompletionGeneration
+		ac.Level1AuthCompleted = true
+		ac.AuthenticatedAt = &expiredAt
+		ac.PasswordVerifiedAt = &expiredAt
 		f := newCompletedCapFixture(t, ac)
 		f.now = fixedClock
 		ownSession := &record.UserSession{
@@ -320,22 +323,22 @@ func TestPasswordCap_MissingOrZeroPasswordTimeRestarts(t *testing.T) {
 
 		t.Run(tc.name+" at GET /auth/completed", func(t *testing.T) {
 			recent := time.Now().UTC().Add(-time.Minute)
-			ac := &ceremony.AuthContext{
-				CeremonyID:          testCeremonyID,
-				AuthState:           ceremony.AuthStateAuthenticationCompleted,
-				ClientID:            "test-client",
-				RedirectURI:         otpProofRedirect,
-				ResponseType:        "code",
-				ResponseMode:        "query",
-				RequestedScope:      "openid profile",
-				Scope:               "openid",
-				UserID:              1,
-				AuthMethods:         "pwd",
-				AuthStateGeneration: otpProofGeneration,
-				Level1AuthCompleted: true,
-				AuthenticatedAt:     &recent,
-				PasswordVerifiedAt:  tc.passwordVerifiedAt,
-			}
+			ac := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID:     testCeremonyID,
+				ClientID:       "test-client",
+				RedirectURI:    otpProofRedirect,
+				ResponseType:   "code",
+				ResponseMode:   "query",
+				RequestedScope: "openid profile",
+			})
+			ac.AuthState = ceremony.AuthStateAuthenticationCompleted
+			ac.Scope = "openid"
+			ac.UserID = 1
+			ac.AuthMethods = "pwd"
+			ac.AuthStateGeneration = otpProofGeneration
+			ac.Level1AuthCompleted = true
+			ac.AuthenticatedAt = &recent
+			ac.PasswordVerifiedAt = tc.passwordVerifiedAt
 			f := newCompletedCapFixture(t, ac)
 			f.database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "").Return(nil, nil).Once()
 			f.database.On("UserSessionLoadUser", mock.Anything, mock.Anything, (*record.UserSession)(nil)).Return(nil).Once()
@@ -444,22 +447,22 @@ func TestPasswordCap_ExactBoundary(t *testing.T) {
 	})
 
 	t.Run("GET /auth/completed at exactly 30 minutes stands", func(t *testing.T) {
-		ac := &ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateAuthenticationCompleted,
-			ClientID:            "test-client",
-			RedirectURI:         otpProofRedirect,
-			ResponseType:        "code",
-			ResponseMode:        "query",
-			RequestedScope:      "openid",
-			Scope:               "openid",
-			UserID:              1,
-			AuthMethods:         "pwd",
-			AuthStateGeneration: otpProofGeneration,
-			Level1AuthCompleted: true,
-			AuthenticatedAt:     &passwordAt,
-			PasswordVerifiedAt:  &passwordAt,
-		}
+		ac := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:     testCeremonyID,
+			ClientID:       "test-client",
+			RedirectURI:    otpProofRedirect,
+			ResponseType:   "code",
+			ResponseMode:   "query",
+			RequestedScope: "openid",
+		})
+		ac.AuthState = ceremony.AuthStateAuthenticationCompleted
+		ac.Scope = "openid"
+		ac.UserID = 1
+		ac.AuthMethods = "pwd"
+		ac.AuthStateGeneration = otpProofGeneration
+		ac.Level1AuthCompleted = true
+		ac.AuthenticatedAt = &passwordAt
+		ac.PasswordVerifiedAt = &passwordAt
 		f := newCompletedCapFixture(t, ac)
 		f.now = func() time.Time { return exactThirty }
 		f.database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "").Return(nil, nil).Once()
@@ -503,22 +506,22 @@ func TestPasswordCap_ExactBoundary(t *testing.T) {
 	})
 
 	t.Run("GET /auth/completed a moment past 30 minutes starts over", func(t *testing.T) {
-		ac := &ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateAuthenticationCompleted,
-			ClientID:            "test-client",
-			RedirectURI:         otpProofRedirect,
-			ResponseType:        "code",
-			ResponseMode:        "query",
-			RequestedScope:      "openid profile",
-			Scope:               "openid",
-			UserID:              1,
-			AuthMethods:         "pwd",
-			AuthStateGeneration: otpProofGeneration,
-			Level1AuthCompleted: true,
-			AuthenticatedAt:     &passwordAt,
-			PasswordVerifiedAt:  &passwordAt,
-		}
+		ac := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:     testCeremonyID,
+			ClientID:       "test-client",
+			RedirectURI:    otpProofRedirect,
+			ResponseType:   "code",
+			ResponseMode:   "query",
+			RequestedScope: "openid profile",
+		})
+		ac.AuthState = ceremony.AuthStateAuthenticationCompleted
+		ac.Scope = "openid"
+		ac.UserID = 1
+		ac.AuthMethods = "pwd"
+		ac.AuthStateGeneration = otpProofGeneration
+		ac.Level1AuthCompleted = true
+		ac.AuthenticatedAt = &passwordAt
+		ac.PasswordVerifiedAt = &passwordAt
 		f := newCompletedCapFixture(t, ac)
 		f.now = func() time.Time { return justPastThirty }
 		f.database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "").Return(nil, nil).Once()
@@ -716,22 +719,22 @@ func TestPasswordCap_SessionBackedSignInIsNotCapped(t *testing.T) {
 	})
 
 	t.Run("GET /auth/completed with valid owned session stands", func(t *testing.T) {
-		ac := &ceremony.AuthContext{
-			CeremonyID:             testCeremonyID,
-			AuthState:              ceremony.AuthStateAuthenticationCompleted,
-			ClientID:               "test-client",
-			RedirectURI:            otpProofRedirect,
-			ResponseType:           "code",
-			ResponseMode:           "query",
-			RequestedScope:         "openid",
-			Scope:                  "openid",
-			UserID:                 1,
-			AuthMethods:            "pwd",
-			AuthStateGeneration:    otpProofGeneration,
-			Level1AuthCompleted:    false,
-			PasswordVerifiedAt:     nil,
-			AdoptedSessionAuthTime: &oldAdopted,
-		}
+		ac := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:     testCeremonyID,
+			ClientID:       "test-client",
+			RedirectURI:    otpProofRedirect,
+			ResponseType:   "code",
+			ResponseMode:   "query",
+			RequestedScope: "openid",
+		})
+		ac.AuthState = ceremony.AuthStateAuthenticationCompleted
+		ac.Scope = "openid"
+		ac.UserID = 1
+		ac.AuthMethods = "pwd"
+		ac.AuthStateGeneration = otpProofGeneration
+		ac.Level1AuthCompleted = false
+		ac.PasswordVerifiedAt = nil
+		ac.AdoptedSessionAuthTime = &oldAdopted
 		f := newCompletedCapFixture(t, ac)
 		sess := &record.UserSession{
 			ID:                42,
@@ -779,21 +782,21 @@ func TestPasswordCap_RecordedInSessionIsNotCapped(t *testing.T) {
 
 	newBoundFixture := func(t *testing.T, state ceremony.AuthState, passwordAt *time.Time) *postCompletionProofFixture {
 		t.Helper()
-		ac := &ceremony.AuthContext{
-			AuthState:           state,
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-			RedirectURI:         otpProofRedirect,
-			ResponseType:        "code",
-			ResponseMode:        "query",
-			State:               otpProofState,
-			RequestedScope:      "openid profile",
-			Scope:               "openid profile",
-			Level1AuthCompleted: true,
-			AuthStateGeneration: postCompletionGeneration,
-			PasswordVerifiedAt:  passwordAt,
-		}
+		ac := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:     testCeremonyID,
+			ClientID:       "test-client",
+			RedirectURI:    otpProofRedirect,
+			ResponseType:   "code",
+			ResponseMode:   "query",
+			State:          otpProofState,
+			RequestedScope: "openid profile",
+		})
+		ac.AuthState = state
+		ac.UserID = 1
+		ac.Scope = "openid profile"
+		ac.Level1AuthCompleted = true
+		ac.AuthStateGeneration = postCompletionGeneration
+		ac.PasswordVerifiedAt = passwordAt
 		store := handlersmocks.NewCeremonyStore(t)
 		store.On("GetAuthContext", mock.Anything).Return(ac, nil)
 		return &postCompletionProofFixture{

@@ -121,16 +121,16 @@ func TestHandleIssueGet_IssuesUnderTheRequestsContext(t *testing.T) {
 	req := issueRequestCarryingID(t, liveSessionIdentifier)
 	rr := httptest.NewRecorder()
 
-	authContext := &ceremony.AuthContext{
+	authContext := ceremony.NewAuthContext(ceremony.Request{
 		CeremonyID:   testCeremonyID,
-		AuthState:    ceremony.AuthStateReadyToIssueCode,
-		Scope:        "openid profile",
 		ClientID:     "test-client",
-		UserID:       123,
 		ResponseMode: "query",
 		ResponseType: "code",
 		RedirectURI:  "https://example.com/callback",
-	}
+	})
+	authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+	authContext.Scope = "openid profile"
+	authContext.UserID = 123
 	ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 	// The session read and the issuer, each matched on THIS request's context.
@@ -141,7 +141,7 @@ func TestHandleIssueGet_IssuesUnderTheRequestsContext(t *testing.T) {
 
 	auditLogger.On("Log", mock.Anything, audit.EventCreatedAuthCode, mock.Anything).Return()
 	ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
-	armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+	armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 	buildIssueGet(issueGetDeps{
 		pageRenderer:        pageRenderer,
@@ -177,23 +177,23 @@ func TestHandleIssueGet_UnusableSessionReachesNoIssuer(t *testing.T) {
 	req := issueRequestCarryingID(t, liveSessionIdentifier)
 	rr := httptest.NewRecorder()
 
-	authContext := &ceremony.AuthContext{
+	authContext := ceremony.NewAuthContext(ceremony.Request{
 		CeremonyID:   testCeremonyID,
-		AuthState:    ceremony.AuthStateReadyToIssueCode,
-		Scope:        "openid profile",
 		ClientID:     "test-client",
-		UserID:       123,
 		ResponseMode: "query",
 		ResponseType: "code",
 		RedirectURI:  "https://example.com/callback",
-	}
+	})
+	authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+	authContext.Scope = "openid profile"
+	authContext.UserID = 123
 	ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 	// The row is gone, which is the shape authflow.Issuance answers as unusable.
 	database.On("GetUserSessionBySessionIdentifier", theRequestsContext(), (*sql.Tx)(nil), liveSessionIdentifier).
 		Return(nil, nil)
 	ceremonyStore.On("SaveAuthContext", rr, req, mock.Anything).Return(nil)
-	armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+	armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 	buildIssueGet(issueGetDeps{
 		pageRenderer:        pageRenderer,

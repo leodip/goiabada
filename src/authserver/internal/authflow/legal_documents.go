@@ -70,7 +70,7 @@ func moveBoundCeremonyOn(answer afterBindingAnswer, browser legalAcceptanceBrows
 	case afterBindingNoScope:
 		return "", &ClientError{Client: client, Code: "access_denied",
 				Description: "The user is not authorized to access any of the requested scopes"},
-			browser.ClearAuthContext(authContext.CeremonyID)
+			browser.ClearAuthContext(authContext.Request().CeremonyID)
 	case afterBindingConsent:
 		authContext.AuthState = ceremony.AuthStateRequiresConsent
 		return "/auth/consent", nil, browser.SaveAuthContext(authContext)

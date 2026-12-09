@@ -1,9 +1,7 @@
 package ceremony
 
 import (
-	"encoding/json"
 	"reflect"
-	"slices"
 	"testing"
 	"time"
 
@@ -11,96 +9,33 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// requestFields are the AuthContext fields that describe the authorization request: written at
-// /auth/authorize, when the request is accepted, and kept by Restart. attemptFields are everything
-// an authentication writes, and Restart discards them. Every field is in exactly one list, which
-// TestAuthContextFields_EveryFieldIsClassifiedOnce holds against the struct, so a field added to
-// AuthContext fails the unit tier until somebody decides which of the two it is (#436).
-var requestFields = []string{
-	"CeremonyID",
-	"ClientID",
-	"RedirectURI",
-	"ResponseType",
-	"CodeChallengeMethod",
-	"CodeChallenge",
-	"ResponseMode",
-	"MaxAge",
-	"ACRValuesFromAuthorizeRequest",
-	"State",
-	"Nonce",
-	"UserAgent",
-	"IPAddress",
-	"UILocales",
-	"Prompt",
-	"IDTokenHintSub",
-	"TargetACRLevel",
-	"DeferredErrorCode",
-	"DeferredErrorDescription",
-	"RequestedScope",
-	"DPoPJkt",
-	"SafeMode",
-}
-
-var attemptFields = []string{
-	"AuthState",
-	"Scope",
-	"ConsentedScope",
-	"UserID",
-	"ACRLevel",
-	"AuthMethods",
-	"AuthenticatedAt",
-	"Level1AuthCompleted",
-	"AuthStateGeneration",
-	"OTPConfigGeneration",
-	"OTPKeyURL",
-	"PasswordVerifiedAt",
-	"OTPClaimGeneration",
-	"AdoptedSessionAuthTime",
-	"RecoveryCodes",
-	"KeepSignedIn",
-}
-
 // restartedTo names the two attempt fields a restart does not leave at their zero value: the
 // state it restarts into, and the working scope it puts back from the request. Every other attempt
 // field is zero after Restart.
 func restartedTo(filled *AuthContext) map[string]any {
 	return map[string]any{
 		"AuthState": AuthStateRequiresLevel1,
-		"Scope":     filled.RequestedScope,
+		"Scope":     filled.Request().RequestedScope,
 	}
 }
 
-func TestAuthContextFields_EveryFieldIsClassifiedOnce(t *testing.T) {
-	contextType := reflect.TypeOf(AuthContext{})
-	declared := make([]string, 0, contextType.NumField())
-	for i := range contextType.NumField() {
-		declared = append(declared, contextType.Field(i).Name)
-	}
-
-	for _, name := range declared {
-		inRequest := slices.Contains(requestFields, name)
-		inAttempt := slices.Contains(attemptFields, name)
-		assert.NotEqualf(t, inRequest, inAttempt,
-			"AuthContext.%s must be in exactly one of requestFields and attemptFields (request: %v, attempt: %v)",
-			name, inRequest, inAttempt)
-	}
-	for _, name := range slices.Concat(requestFields, attemptFields) {
-		assert.Containsf(t, declared, name, "%s is classified but AuthContext declares no such field", name)
-	}
-	assert.Len(t, slices.Concat(requestFields, attemptFields), len(declared),
-		"a field listed twice in one list is still one field")
-}
-
-// fillEveryField gives every field of the context a non-zero value derived from its name and
-// position, the same on every call, so two calls produce equal contexts sharing no memory. A kind
-// it does not know fails the test rather than being skipped, so a new field of a new kind is filled
-// before it can be classified.
-func fillEveryField(t *testing.T, ac *AuthContext) {
+// fillStructFields gives every exported field of the struct pointed to by ptr (other than
+// skipField) a non-zero value derived from its name and position, the same on every call, so two
+// calls produce equal values sharing no memory. A kind it does not know fails the test rather than
+// being skipped, so a new field of a new kind is filled before it can slip past a Restart or wire
+// round-trip test.
+func fillStructFields(t *testing.T, ptr any, skipField string) {
 	t.Helper()
-	value := reflect.ValueOf(ac).Elem()
+	value := reflect.ValueOf(ptr).Elem()
+	typ := value.Type()
 	for i := range value.NumField() {
+		structField := typ.Field(i)
+		if skipField != "" && structField.Name == skipField {
+			continue
+		}
+		require.Truef(t, structField.IsExported(), "%s.%s is unexported; cannot fill", typ.Name(), structField.Name)
 		field := value.Field(i)
-		name := value.Type().Field(i).Name
+		name := structField.Name
 		switch {
 		case field.Kind() == reflect.String:
 			field.SetString(name + "-value")
@@ -120,35 +55,52 @@ func fillEveryField(t *testing.T, ac *AuthContext) {
 		case field.Type() == reflect.TypeOf([]string{}):
 			field.Set(reflect.ValueOf([]string{name + "-a", name + "-b"}))
 		default:
-			t.Fatalf("fillEveryField does not know how to fill AuthContext.%s of type %s", name, field.Type())
+			t.Fatalf("fillStructFields does not know how to fill %s.%s of type %s", typ.Name(), name, field.Type())
 		}
-		require.Falsef(t, field.IsZero(), "AuthContext.%s was left at its zero value", name)
+		require.Falsef(t, field.IsZero(), "%s.%s was left at its zero value", typ.Name(), name)
 	}
 }
 
+// fillEveryField builds an AuthContext with every field of Request and every attempt field of
+// AuthContext set to a deterministic non-zero value. Two calls produce equal contexts sharing no
+// memory.
+func fillEveryField(t *testing.T) *AuthContext {
+	t.Helper()
+	var req Request
+	fillStructFields(t, &req, "")
+	ac := NewAuthContext(req)
+	fillStructFields(t, ac, "request")
+	return ac
+}
+
+// TestRestart_KeepsTheRequestAndDiscardsTheAttempt holds Restart to the split the two types define:
+// Request lives in AuthContext's unexported request field and survives a restart unchanged, while
+// every exported field on AuthContext is an attempt field and is zeroed (except AuthState and
+// Scope, which restartedTo names) (#436, #1089).
 func TestRestart_KeepsTheRequestAndDiscardsTheAttempt(t *testing.T) {
-	var restarted, filled AuthContext
-	fillEveryField(t, &restarted)
-	fillEveryField(t, &filled)
-	require.NotEqual(t, filled.Scope, filled.RequestedScope,
+	restarted := fillEveryField(t)
+	filled := fillEveryField(t)
+	require.NotEqual(t, filled.Scope, filled.Request().RequestedScope,
 		"the working scope must differ from the requested one, or restoring it proves nothing")
 
 	restarted.Restart()
 
-	after := reflect.ValueOf(restarted)
-	before := reflect.ValueOf(filled)
-	for _, name := range requestFields {
-		assert.Equalf(t, before.FieldByName(name).Interface(), after.FieldByName(name).Interface(),
-			"request field %s must survive a restart", name)
-	}
-	nonZero := restartedTo(&filled)
-	for _, name := range attemptFields {
-		if want, ok := nonZero[name]; ok {
-			assert.Equalf(t, want, after.FieldByName(name).Interface(), "attempt field %s after a restart", name)
+	assert.Equal(t, filled.Request(), restarted.Request(), "every request field must survive a restart")
+
+	nonZero := restartedTo(filled)
+	after := reflect.ValueOf(restarted).Elem()
+	afterType := after.Type()
+	for i := range after.NumField() {
+		field := afterType.Field(i)
+		if field.Name == "request" {
 			continue
 		}
-		assert.Truef(t, after.FieldByName(name).IsZero(),
-			"attempt field %s must be discarded by a restart, got %v", name, after.FieldByName(name).Interface())
+		if want, ok := nonZero[field.Name]; ok {
+			assert.Equalf(t, want, after.Field(i).Interface(), "attempt field %s after a restart", field.Name)
+			continue
+		}
+		assert.Truef(t, after.Field(i).IsZero(),
+			"attempt field %s must be discarded by a restart, got %v", field.Name, after.Field(i).Interface())
 	}
 }
 
@@ -158,15 +110,14 @@ func TestRestart_KeepsTheRequestAndDiscardsTheAttempt(t *testing.T) {
 // hand the first user's narrowing to whoever completes the second pass, which is what RequestedScope
 // was added to stop, so the empty scope is the intended outcome and not an accident (#436).
 func TestRestart_ALegacyContextRestartsWithAnEmptyScope(t *testing.T) {
-	var ac AuthContext
-	require.NoError(t, json.Unmarshal([]byte(populatedAuthContextJSON), &ac))
+	ac := decodeWireAuthContext(t, populatedAuthContextJSON)
 	require.Equal(t, "openid profile", ac.Scope)
 	require.Equal(t, "openid", ac.ConsentedScope)
-	require.Empty(t, ac.RequestedScope)
+	require.Empty(t, ac.Request().RequestedScope)
 
 	ac.Restart()
 
-	assert.Equal(t, AuthContext{
+	want := NewAuthContext(Request{
 		ClientID:                      "client-one",
 		RedirectURI:                   "https://rp.example/cb",
 		ResponseType:                  "code",
@@ -179,7 +130,6 @@ func TestRestart_ALegacyContextRestartsWithAnEmptyScope(t *testing.T) {
 		Nonce:                         "nonce-value",
 		UserAgent:                     "probe/1.0",
 		IPAddress:                     "203.0.113.7",
-		AuthState:                     AuthStateRequiresLevel1,
 		Prompt:                        "consent",
 		IDTokenHintSub:                "sub-value",
 		CeremonyID:                    "ceremony-1",
@@ -187,5 +137,7 @@ func TestRestart_ALegacyContextRestartsWithAnEmptyScope(t *testing.T) {
 		DeferredErrorCode:             "invalid_scope",
 		DeferredErrorDescription:      "bad scope",
 		TargetACRLevel:                "urn:goiabada:level2_mandatory",
-	}, ac)
+	})
+	want.AuthState = AuthStateRequiresLevel1
+	assert.Equal(t, *want, ac)
 }

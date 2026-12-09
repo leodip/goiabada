@@ -40,21 +40,21 @@ type postCompletionProofFixture struct {
 func newPostCompletionProofFixture(t *testing.T, state ceremony.AuthState, level1AuthCompleted bool) *postCompletionProofFixture {
 	t.Helper()
 
-	ac := &ceremony.AuthContext{
-		AuthState:           state,
-		CeremonyID:          testCeremonyID,
-		UserID:              1,
-		ClientID:            "test-client",
-		RedirectURI:         otpProofRedirect,
-		ResponseType:        "code",
-		ResponseMode:        "query",
-		State:               otpProofState,
-		RequestedScope:      "openid profile",
-		Scope:               "openid profile",
-		MaxAge:              "60",
-		Level1AuthCompleted: level1AuthCompleted,
-		AuthStateGeneration: postCompletionGeneration,
-	}
+	ac := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID:     testCeremonyID,
+		ClientID:       "test-client",
+		RedirectURI:    otpProofRedirect,
+		ResponseType:   "code",
+		ResponseMode:   "query",
+		State:          otpProofState,
+		RequestedScope: "openid profile",
+		MaxAge:         "60",
+	})
+	ac.AuthState = state
+	ac.UserID = 1
+	ac.Scope = "openid profile"
+	ac.Level1AuthCompleted = level1AuthCompleted
+	ac.AuthStateGeneration = postCompletionGeneration
 
 	store := handlersmocks.NewCeremonyStore(t)
 	store.On("GetAuthContext", mock.Anything).Return(ac, nil)

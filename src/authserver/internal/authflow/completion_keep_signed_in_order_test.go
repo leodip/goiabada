@@ -93,9 +93,15 @@ func TestBindReusedSession_AnOlderCompletionLeavesTheNewerPasswordEntrysAnswer(t
 			olderAt := time.Now().UTC().Add(-2 * time.Minute).Truncate(time.Second)
 			newerAt := olderAt.Add(time.Minute)
 			completed := func(id string, at time.Time, answer *bool) *ceremony.AuthContext {
-				return &ceremony.AuthContext{CeremonyID: id, ClientID: "the-client", UserID: 1,
-					AuthState: ceremony.AuthStateAuthenticationCompleted, AuthMethods: "pwd",
-					Level1AuthCompleted: true, AuthenticatedAt: &at, PasswordVerifiedAt: &at, KeepSignedIn: answer}
+				ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: id, ClientID: "the-client"})
+				ac.UserID = 1
+				ac.AuthState = ceremony.AuthStateAuthenticationCompleted
+				ac.AuthMethods = "pwd"
+				ac.Level1AuthCompleted = true
+				ac.AuthenticatedAt = &at
+				ac.PasswordVerifiedAt = &at
+				ac.KeepSignedIn = answer
+				return ac
 			}
 			older := completed("ceremony-older", olderAt, tc.older)
 			newer := completed("ceremony-newer", newerAt, tc.newer)

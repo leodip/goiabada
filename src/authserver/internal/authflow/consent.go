@@ -116,7 +116,7 @@ func (o *ConsentPrompt) Run(ctx context.Context, browser stepProofBrowser, setti
 	}
 	user := proof.User
 
-	client, err := o.database.GetClientByClientIdentifier(ctx, nil, authContext.ClientID)
+	client, err := o.database.GetClientByClientIdentifier(ctx, nil, authContext.Request().ClientID)
 	if err != nil {
 		return ConsentPromptResult{}, err
 	}
@@ -255,9 +255,10 @@ func (o *ConsentSubmission) Run(ctx context.Context, browser consentSubmissionBr
 	}
 	user := proof.User
 
+	req := authContext.Request()
 	facts := consentSubmissionFacts{
 		approved:     consentApproved(body),
-		responseType: authContext.ResponseType,
+		responseType: req.ResponseType,
 	}
 	if facts.approved {
 		facts.ticked = tickedScopes(body, buildScopeInfoArray(ctx, authContext.Scope, nil))
@@ -268,7 +269,7 @@ func (o *ConsentSubmission) Run(ctx context.Context, browser consentSubmissionBr
 	answer, need := decideConsentSubmission(facts)
 	for need != consentSubmissionFactNone {
 		if need == consentSubmissionFactHeldScope {
-			client, err = o.database.GetClientByClientIdentifier(ctx, nil, authContext.ClientID)
+			client, err = o.database.GetClientByClientIdentifier(ctx, nil, req.ClientID)
 			if err != nil {
 				return ConsentSubmissionResult{}, err
 			}
@@ -288,16 +289,16 @@ func (o *ConsentSubmission) Run(ctx context.Context, browser consentSubmissionBr
 	switch answer {
 	case consentSubmissionDeclined, consentSubmissionNothingTicked, consentSubmissionMissingOpenID:
 		// No request reaches both this read and the load above (#108).
-		refusedClient := clientProvenance(ctx, o.database, authContext.ClientID)
+		refusedClient := clientProvenance(ctx, o.database, req.ClientID)
 		return ConsentSubmissionResult{
 			ClientError: &ClientError{Client: refusedClient, Code: "access_denied",
 				Description: "The user did not provide consent"},
-			ClearErr: browser.ClearAuthContext(authContext.CeremonyID),
+			ClearErr: browser.ClearAuthContext(req.CeremonyID),
 		}, nil
 	case consentSubmissionNothingHeld:
 		slog.WarnContext(ctx, "the consented selection holds no permission the user still has, so no consent is recorded",
 			"user_id", user.ID,
-			"client_identifier", authContext.ClientID)
+			"client_identifier", req.ClientID)
 
 		// Worded apart from the refusal above, which answers the user's own choice: an administrator
 		// reduced this selection to nothing, or offline_access alone. The wording and the error
@@ -306,7 +307,7 @@ func (o *ConsentSubmission) Run(ctx context.Context, browser consentSubmissionBr
 		return ConsentSubmissionResult{
 			ClientError: &ClientError{Client: client, Code: "access_denied",
 				Description: "The user is not authorized to access any of the requested scopes"},
-			ClearErr: browser.ClearAuthContext(authContext.CeremonyID),
+			ClearErr: browser.ClearAuthContext(req.CeremonyID),
 		}, nil
 	}
 

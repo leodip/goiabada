@@ -141,15 +141,15 @@ func TestHandleAuthOTPPost_TellsTheUserTwoFactorWasSetUpDuringTheSignIn(t *testi
 			req := signInNoticeRequest(t, signInNoticeSettings(), otptest.Code(t, secret, time.Now()))
 			rr := httptest.NewRecorder()
 
-			authContext := &ceremony.AuthContext{
-				AuthState:           ceremony.AuthStateLevel2OTP,
-				CeremonyID:          testCeremonyID,
-				UserID:              1,
-				ClientID:            "test-client",
-				OTPKeyURL:           otpTestKeyURL(secret),
-				Level1AuthCompleted: true,
-				PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			}
+			authContext := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID: testCeremonyID,
+				ClientID:   "test-client",
+			})
+			authContext.AuthState = ceremony.AuthStateLevel2OTP
+			authContext.UserID = 1
+			authContext.OTPKeyURL = otpTestKeyURL(secret)
+			authContext.Level1AuthCompleted = true
+			authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 			user := signInNoticeUser()
 			stubSignInEnrolment(database, auditLogger, user)
@@ -271,14 +271,14 @@ func TestHandleAuthOTPPost_SendsNoSetUpNoticeWhereNoneMayGo(t *testing.T) {
 				notifier:      accountnotice.New(pageRenderer, accounthandlersmocks.NewEmailSender(t), jobs),
 			})
 
-			authContext := &ceremony.AuthContext{
-				AuthState:           ceremony.AuthStateLevel2OTP,
-				CeremonyID:          testCeremonyID,
-				UserID:              1,
-				ClientID:            "test-client",
-				Level1AuthCompleted: true,
-				PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			}
+			authContext := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID: testCeremonyID,
+				ClientID:   "test-client",
+			})
+			authContext.AuthState = ceremony.AuthStateLevel2OTP
+			authContext.UserID = 1
+			authContext.Level1AuthCompleted = true
+			authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 			secret := otpTestMintedSecret(t)
@@ -312,15 +312,15 @@ func TestHandleAuthOTPPost_SendsNoSetUpNoticeToAnUnverifiedAddress(t *testing.T)
 	secret := otpTestMintedSecret(t)
 	req := signInNoticeRequest(t, signInNoticeSettings(), otptest.Code(t, secret, time.Now()))
 	rr := httptest.NewRecorder()
-	authContext := &ceremony.AuthContext{
-		AuthState:           ceremony.AuthStateLevel2OTP,
-		CeremonyID:          testCeremonyID,
-		UserID:              1,
-		ClientID:            "test-client",
-		OTPKeyURL:           otpTestKeyURL(secret),
-		Level1AuthCompleted: true,
-		PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-	}
+	authContext := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: testCeremonyID,
+		ClientID:   "test-client",
+	})
+	authContext.AuthState = ceremony.AuthStateLevel2OTP
+	authContext.UserID = 1
+	authContext.OTPKeyURL = otpTestKeyURL(secret)
+	authContext.Level1AuthCompleted = true
+	authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	user := signInNoticeUser()
 	user.EmailVerified = false

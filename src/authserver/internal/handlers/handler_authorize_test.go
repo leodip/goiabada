@@ -472,12 +472,12 @@ func TestHandleAuthorizeGet(t *testing.T) {
 			assertStepLocation(t, rr.Header().Get("Location"), "/auth/level1")
 
 			if assert.NotNil(t, saved) {
-				assert.Len(t, saved.CeremonyID, ceremony.IDLength,
+				assert.Len(t, saved.Request().CeremonyID, ceremony.IDLength,
 					"the ceremony id must be generated at the full length, not left empty")
 				// A ceremony id shared between two authorization requests would bind neither:
 				// the second request's form would satisfy the first's check.
-				assert.False(t, seen[saved.CeremonyID], "each authorization request gets its own ceremony id")
-				seen[saved.CeremonyID] = true
+				assert.False(t, seen[saved.Request().CeremonyID], "each authorization request gets its own ceremony id")
+				seen[saved.Request().CeremonyID] = true
 			}
 		}
 
@@ -869,9 +869,9 @@ func TestHandleAuthorizeGet(t *testing.T) {
 		ceremonyStore.On("AddAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 			return ac.AuthState == ceremony.AuthStateLevel1ExistingSession &&
 				ac.UserID == 123 &&
-				ac.ClientID == "test-client" &&
-				ac.RedirectURI == "https://example.com" &&
-				ac.ResponseType == "code" &&
+				ac.Request().ClientID == "test-client" &&
+				ac.Request().RedirectURI == "https://example.com" &&
+				ac.Request().ResponseType == "code" &&
 				ac.Scope == "openid"
 		})).Return(nil)
 
@@ -1069,7 +1069,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		hasUILocales := func(ac *ceremony.AuthContext) bool {
-			return len(ac.UILocales) == 2 && ac.UILocales[0] == "pt-BR" && ac.UILocales[1] == "es"
+			return len(ac.Request().UILocales) == 2 && ac.Request().UILocales[0] == "pt-BR" && ac.Request().UILocales[1] == "es"
 		}
 
 		authorizeValidator.On("ValidateClientAndRedirectURI", mock.Anything, mock.Anything).Return(nil)
@@ -1148,7 +1148,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		hasUILocales := func(ac *ceremony.AuthContext) bool {
-			return len(ac.UILocales) == 2 && ac.UILocales[0] == "pt-BR" && ac.UILocales[1] == "es"
+			return len(ac.Request().UILocales) == 2 && ac.Request().UILocales[0] == "pt-BR" && ac.Request().UILocales[1] == "es"
 		}
 
 		authorizeValidator.On("ValidateClientAndRedirectURI", mock.Anything, mock.Anything).Return(nil)
@@ -1237,12 +1237,12 @@ func testRedirectError(code string, description string, responseMode string, red
 // function that quietly dropped it would pass every other test in this package. It is pure, so a
 // table here is the cheapest place to say it must not (#108).
 func TestRedirectErrorFromAuthContext(t *testing.T) {
-	authContext := &ceremony.AuthContext{
+	authContext := ceremony.NewAuthContext(ceremony.Request{
 		ResponseMode: "form_post",
 		RedirectURI:  "https://example.com/callback",
 		State:        "test-state",
 		ResponseType: "id_token token",
-	}
+	})
 
 	t.Run("carries the client it was handed", func(t *testing.T) {
 		client := &record.Client{ID: 7, ClientIdentifier: "test-client"}
@@ -2920,7 +2920,7 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		userSessionManager.On("HasValidUserSession", userSession, mock.AnythingOfType("int"), mock.AnythingOfType("int"), mock.AnythingOfType("*int64")).Return(true)
 
 		ceremonyStore.On("AddAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
-			return ac.AuthState == ceremony.AuthStateLevel1ExistingSession && ac.UserID == 123 && ac.IDTokenHintSub == userSubject
+			return ac.AuthState == ceremony.AuthStateLevel1ExistingSession && ac.UserID == 123 && ac.Request().IDTokenHintSub == userSubject
 		})).Return(nil)
 
 		handler.ServeHTTP(rr, req)
@@ -3016,7 +3016,7 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		userSessionManager.On("HasValidUserSession", userSession, mock.AnythingOfType("int"), mock.AnythingOfType("int"), mock.AnythingOfType("*int64")).Return(true)
 
 		ceremonyStore.On("AddAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
-			return ac.AuthState == ceremony.AuthStateRequiresLevel1 && ac.IDTokenHintSub == hintSubject
+			return ac.AuthState == ceremony.AuthStateRequiresLevel1 && ac.Request().IDTokenHintSub == hintSubject
 		})).Return(nil)
 
 		handler.ServeHTTP(rr, req)
@@ -3134,10 +3134,10 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		var savedCeremonyID string
 		ceremonyStore.On("AddAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 			return ac.AuthState == ceremony.AuthStateReadyToIssueCode &&
-				ac.IDTokenHintSub == userSubject && ac.Prompt == "none" &&
+				ac.Request().IDTokenHintSub == userSubject && ac.Request().Prompt == "none" &&
 				ac.UserID == 789 && ac.AuthStateGeneration == 7
 		})).Run(func(args mock.Arguments) {
-			savedCeremonyID = args.Get(2).(*ceremony.AuthContext).CeremonyID
+			savedCeremonyID = args.Get(2).(*ceremony.AuthContext).Request().CeremonyID
 		}).Return(nil).Once()
 
 		handler.ServeHTTP(rr, req)
@@ -3258,9 +3258,9 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		var savedCeremonyID string
 		ceremonyStore.On("AddAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 			return ac.AuthState == ceremony.AuthStateReadyToIssueCode && ac.Scope == requestedScope &&
-				ac.IDTokenHintSub == userSubject && ac.Prompt == "none"
+				ac.Request().IDTokenHintSub == userSubject && ac.Request().Prompt == "none"
 		})).Run(func(args mock.Arguments) {
-			savedCeremonyID = args.Get(2).(*ceremony.AuthContext).CeremonyID
+			savedCeremonyID = args.Get(2).(*ceremony.AuthContext).Request().CeremonyID
 		}).Return(nil).Once()
 
 		handler.ServeHTTP(rr, req)
@@ -3845,7 +3845,7 @@ func TestHandleAuthorizeGet_AuthenticateBeforeRedirect_RoutingTable(t *testing.T
 
 			if tc.want == deferToLogin {
 				ceremonyStore.On("AddAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
-					return ac.AuthState == ceremony.AuthStateRequiresLevel1 && ac.DeferredErrorCode == "invalid_scope"
+					return ac.AuthState == ceremony.AuthStateRequiresLevel1 && ac.Request().DeferredErrorCode == "invalid_scope"
 				})).Return(nil).Once()
 			}
 			if tc.want == blockedPage {
@@ -4034,9 +4034,9 @@ func TestHandleAuthorizeGet_ParkedDescriptionIsConformed(t *testing.T) {
 	// The one save is the deferral.
 	var parked string
 	ceremonyStore.On("AddAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
-		return ac.DeferredErrorCode == "invalid_scope"
+		return ac.Request().DeferredErrorCode == "invalid_scope"
 	})).Run(func(args mock.Arguments) {
-		parked = args.Get(2).(*ceremony.AuthContext).DeferredErrorDescription
+		parked = args.Get(2).(*ceremony.AuthContext).Request().DeferredErrorDescription
 	}).Return(nil).Once()
 
 	authorizeValidator.On("ValidateClientAndRedirectURI", mock.Anything,

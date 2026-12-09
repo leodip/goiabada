@@ -35,23 +35,27 @@ type preCompletionProofFixture struct {
 	now                func() time.Time
 }
 
-func newPreCompletionProofFixture(t *testing.T, state ceremony.AuthState, level1AuthCompleted bool) *preCompletionProofFixture {
+func newPreCompletionProofFixture(t *testing.T, state ceremony.AuthState, level1AuthCompleted bool, adjust ...func(*ceremony.Request)) *preCompletionProofFixture {
 	t.Helper()
 
-	ac := &ceremony.AuthContext{
-		AuthState:           state,
-		CeremonyID:          testCeremonyID,
-		UserID:              1,
-		ClientID:            "test-client",
-		RedirectURI:         otpProofRedirect,
-		ResponseType:        "code",
-		ResponseMode:        "query",
-		State:               otpProofState,
-		RequestedScope:      "openid profile",
-		Scope:               "openid",
-		Level1AuthCompleted: level1AuthCompleted,
-		AuthStateGeneration: preCompletionGeneration,
+	req := ceremony.Request{
+		CeremonyID:     testCeremonyID,
+		ClientID:       "test-client",
+		RedirectURI:    otpProofRedirect,
+		ResponseType:   "code",
+		ResponseMode:   "query",
+		State:          otpProofState,
+		RequestedScope: "openid profile",
 	}
+	for _, fn := range adjust {
+		fn(&req)
+	}
+	ac := ceremony.NewAuthContext(req)
+	ac.AuthState = state
+	ac.UserID = 1
+	ac.Scope = "openid"
+	ac.Level1AuthCompleted = level1AuthCompleted
+	ac.AuthStateGeneration = preCompletionGeneration
 	if level1AuthCompleted {
 		ac.PasswordVerifiedAt = recentPasswordVerifiedAt()
 	}
@@ -297,8 +301,9 @@ func TestPreCompletionSteps_SessionBackedProofFailureRestartsFromPassword(t *tes
 		for _, tc := range sessionCases {
 			t.Run(step.name+"/"+tc.name, func(t *testing.T) {
 				logs := logtest.CaptureSlog(t)
-				f := newPreCompletionProofFixture(t, step.sessionState, false)
-				f.authContext.MaxAge = tc.maxAge
+				f := newPreCompletionProofFixture(t, step.sessionState, false, func(r *ceremony.Request) {
+					r.MaxAge = tc.maxAge
+				})
 				tc.setup(f)
 
 				expectSaveRestartedAuthContext(t, f.ceremonyStore, func(t *testing.T, ac *ceremony.AuthContext) {
@@ -497,15 +502,14 @@ func TestPreCompletionSteps_UserMissingOrReadErrorAnswers500(t *testing.T) {
 // delivering the parked error, and a disabled account answers access_denied instead of the parked
 // error.
 func TestHandleAuthLevel1CompletedGet_ChecksProofBeforeParkedError(t *testing.T) {
-	armParked := func(f *preCompletionProofFixture) {
-		f.authContext.DeferredErrorCode = "invalid_scope"
-		f.authContext.DeferredErrorDescription = "Invalid scope format: 'bogus'."
+	withParked := func(r *ceremony.Request) {
+		r.DeferredErrorCode = "invalid_scope"
+		r.DeferredErrorDescription = "Invalid scope format: 'bogus'."
 	}
 
 	t.Run("password-backed parked error with moved generation restarts instead of delivering", func(t *testing.T) {
 		logs := logtest.CaptureSlog(t)
-		f := newPreCompletionProofFixture(t, ceremony.AuthStateLevel1PasswordCompleted, true)
-		armParked(f)
+		f := newPreCompletionProofFixture(t, ceremony.AuthStateLevel1PasswordCompleted, true, withParked)
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
 			ID:                  1,
 			Enabled:             true,
@@ -513,7 +517,7 @@ func TestHandleAuthLevel1CompletedGet_ChecksProofBeforeParkedError(t *testing.T)
 		}, nil).Once()
 
 		expectSaveRestartedAuthContext(t, f.ceremonyStore, func(t *testing.T, ac *ceremony.AuthContext) {
-			assert.Equal(t, "invalid_scope", ac.DeferredErrorCode, "parked error is a request field and stays parked")
+			assert.Equal(t, "invalid_scope", ac.Request().DeferredErrorCode, "parked error is a request field and stays parked")
 		})
 
 		req := f.getRequest("/auth/level1completed", "")
@@ -528,8 +532,7 @@ func TestHandleAuthLevel1CompletedGet_ChecksProofBeforeParkedError(t *testing.T)
 	})
 
 	t.Run("password-backed parked error with disabled account answers access_denied instead of parked error", func(t *testing.T) {
-		f := newPreCompletionProofFixture(t, ceremony.AuthStateLevel1PasswordCompleted, true)
-		armParked(f)
+		f := newPreCompletionProofFixture(t, ceremony.AuthStateLevel1PasswordCompleted, true, withParked)
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
 			ID:                  1,
 			Enabled:             false,
@@ -552,8 +555,7 @@ func TestHandleAuthLevel1CompletedGet_ChecksProofBeforeParkedError(t *testing.T)
 
 	t.Run("session-backed parked error with gone session restarts instead of delivering", func(t *testing.T) {
 		logs := logtest.CaptureSlog(t)
-		f := newPreCompletionProofFixture(t, ceremony.AuthStateLevel1ExistingSession, false)
-		armParked(f)
+		f := newPreCompletionProofFixture(t, ceremony.AuthStateLevel1ExistingSession, false, withParked)
 
 		expectSaveRestartedAuthContext(t, f.ceremonyStore)
 

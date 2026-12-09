@@ -7,7 +7,6 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/core/oauth"
 )
 
 // AuthState is one state of the authorization ceremony's machine: the value AuthContext.AuthState
@@ -31,32 +30,23 @@ const (
 	AuthStateReadyToIssueCode        AuthState = "ready_to_issue_code"
 )
 
-// AuthContext is a sign-in in progress, stored in the browser session as JSON by Store. Every field
-// declares its key with a json tag, and the keys are the stored format: a ceremony in flight across
-// a deploy is decoded under them, so a field is respelled without touching its tag, and a field
-// added takes a key of its own (#482 decision 5).
+// AuthContext is a sign-in in progress, stored in the browser session as JSON by Store. The
+// authorization request /auth/authorize accepted lives in the unexported request field — set once
+// by NewAuthContext and read as a copy through Request() — while the exported fields hold the
+// authentication attempt. Every stored field on Request and AuthContext declares its key with a
+// json tag, and Store encodes and decodes them flat through storedAuthContext, always into fresh
+// sign-ins; AuthContext itself exposes no JSON methods. A ceremony in flight across a deploy is
+// decoded under those tags, so a field is respelled without touching its tag, and a field added
+// takes a key of its own (#482 decision 5, #1089 decisions 1 and 6).
 type AuthContext struct {
-	ClientID                      string          `json:"ClientId"`
-	RedirectURI                   string          `json:"RedirectURI"`
-	ResponseType                  string          `json:"ResponseType"`
-	CodeChallengeMethod           string          `json:"CodeChallengeMethod"`
-	CodeChallenge                 string          `json:"CodeChallenge"`
-	ResponseMode                  string          `json:"ResponseMode"`
-	Scope                         string          `json:"Scope"`
-	ConsentedScope                string          `json:"ConsentedScope"`
-	MaxAge                        string          `json:"MaxAge"`
-	ACRValuesFromAuthorizeRequest string          `json:"AcrValuesFromAuthorizeRequest"`
-	State                         string          `json:"State"`
-	Nonce                         string          `json:"Nonce"`
-	UserAgent                     string          `json:"UserAgent"`
-	IPAddress                     string          `json:"IpAddress"`
-	ACRLevel                      record.ACRLevel `json:"AcrLevel"`
-	AuthMethods                   string          `json:"AuthMethods"`
-	UserID                        int64           `json:"UserId"`
-	AuthState                     AuthState       `json:"AuthState"`
-	Prompt                        string          `json:"Prompt"`          // Normalized prompt values (space-delimited, deduplicated)
-	AuthenticatedAt               *time.Time      `json:"AuthenticatedAt"` // auth_time of what is issued: set by /auth/completed or prompt=none; issuance refuses nil
-	IDTokenHintSub                string          `json:"IdTokenHintSub"`  // sub claim from id_token_hint (empty if no hint provided)
+	request         Request
+	Scope           string          `json:"Scope"`
+	ConsentedScope  string          `json:"ConsentedScope"`
+	ACRLevel        record.ACRLevel `json:"AcrLevel"`
+	AuthMethods     string          `json:"AuthMethods"`
+	UserID          int64           `json:"UserId"`
+	AuthState       AuthState       `json:"AuthState"`
+	AuthenticatedAt *time.Time      `json:"AuthenticatedAt"` // auth_time of what is issued: set by /auth/completed or prompt=none; issuance refuses nil
 	// Level1AuthCompleted records that level 1 authentication happened in THIS ceremony,
 	// as opposed to being inherited from a session the ceremony reused. It is written only
 	// where level 1 is performed, today only authflow.PasswordSubmission, and read by
@@ -94,7 +84,7 @@ type AuthContext struct {
 	// A pointer, so a context written by an older binary unmarshals as nil, which reads as
 	// "this ceremony observed nothing, promote nothing" and leaves the session owing its
 	// re-prompt. That is the fail-closed direction, exactly as Level1AuthCompleted,
-	// CeremonyID and DeferredErrorCode each document for their own fields.
+	// Request.CeremonyID and Request.DeferredErrorCode each document for their own fields.
 	OTPConfigGeneration *int64 `json:"OtpConfigGeneration"`
 	// OTPKeyURL holds the otpauth:// URL of the TOTP key this ceremony's user is enrolling:
 	// written by authflow.OTPPrompt when it generates it, read by authflow.OTPSubmission to
@@ -131,80 +121,6 @@ type AuthContext struct {
 	// shown a new QR code and scans it again, which is the safe direction: no code from the
 	// seed they can no longer prove they were shown is accepted.
 	OTPKeyURL string `json:"OTPKeyURL"`
-	// CeremonyID names this authorization ceremony, so a form this ceremony rendered, or a step
-	// it redirected to, can say which ceremony it belongs to, and is read as that ceremony and no
-	// other of the ones the browser holds.
-	//
-	// A browser holds several auth contexts side by side (Store, MaxHeldCeremonies), while every
-	// form on screen posts to the same URL. No rule about WRITING the context can bind a page
-	// that is already rendered, which is why the page has to carry the id and the POST has to
-	// look it up: without that, a consent screen naming client A resolves its checkbox indices
-	// against client B's scope list, and a password submitted at A's screen finishes B's
-	// authorization outright (#79, the shape #112 records for emailed links). A page load is
-	// bound the same way: every redirect between steps carries the id in the URL
-	// (QueryParameter) and loadAuthContext reads that ceremony before anything else, so each
-	// sign-in's tab moves its own sign-in, and one the browser no longer holds, finished or
-	// pushed out, gets the "no longer active" page instead of acting on another (#246, #437).
-	//
-	// Generated only in authflow.Authorization.Run, through NewID, the sole creation site, so no other
-	// path can mint one. Absent from a context written by an older binary it unmarshals as "", which
-	// idMatches refuses rather than matching against an empty submission: a user mid-flow
-	// across a deploy is refused once and restarts the authorization, bounded by the session
-	// cookie's life. That is the fail-closed direction.
-	CeremonyID string `json:"CeremonyId"`
-	// UILocales carries the OIDC ui_locales hint as captured on /auth/authorize,
-	// preserving the RP's stated preference across the multi-step auth flow.
-	// Sanitized before storage (BCP 47 syntax filter, capped at 10 tags / 256 bytes).
-	UILocales []string `json:"UILocales"`
-	// DeferredErrorCode and DeferredErrorDescription park an authorization error that the
-	// server refused to deliver until somebody had authenticated. RFC 9700 4.11.2 requires
-	// that the user be authenticated before the server redirects them, so a validation
-	// failure reaching a logged-out browser is carried across the login ceremony and
-	// delivered to the client afterwards, instead of redirecting an anonymous visitor to a
-	// host the client chose (#213).
-	//
-	// DeferredErrorCode != "" is the sentinel, and it is sound rather than merely convenient:
-	// the five deferrable validations have 23 error returns between them and not one carries
-	// an empty code, while the empty-code constructor oauth.NewErrorDetail("", ...) is
-	// used only by ValidateClientAndRedirectURI, which answers a rendered page and never a
-	// redirect. An edit that introduces an empty-coded error on a deferrable path silently
-	// turns a parked error into no error at all, so it must mint a code instead.
-	//
-	// Absent from a context written by an older binary they unmarshal as "", which reads as
-	// "no parked error" and is the safe direction, exactly as Level1AuthCompleted and
-	// CeremonyID document for their own fields.
-	DeferredErrorCode        string `json:"DeferredErrorCode"`
-	DeferredErrorDescription string `json:"DeferredErrorDescription"`
-	// TargetACRLevel is the authentication level this ceremony must reach, snapshotted at
-	// /auth/authorize when the request was accepted and never recomputed afterwards.
-	//
-	// Without it the target is a live read of the client's default_acr_level at three later
-	// handlers, so an administrator changing that row mid-ceremony retroactively redefines what
-	// the ceremony was required to do. A raise landing after /auth/level1completed has already
-	// decided no step-up is needed makes /auth/completed stamp acr: urn:goiabada:level2_mandatory
-	// on a ceremony that only ever saw a password, and OIDC Core section 2 defines acr as the
-	// class "the authentication performed satisfied", so the claim is false in the direction a
-	// relying party trusts. A lowering landing before /auth/level2 takes its target outside that
-	// handler's switch and answers 500 instead.
-	//
-	// Absent from a context written by an older binary it unmarshals as "", and an unparsable
-	// value could only mean a later release dropped an ACR level. Both fall back to computing the
-	// target from the client's current row, which is what every handler did before this field
-	// existed and is never below what the request asked for, so a ceremony in flight across a
-	// deploy finishes at that answer rather than at a 500 and the window closes as the session
-	// cookies age out (#240).
-	TargetACRLevel string `json:"TargetAcrLevel"`
-	// RequestedScope is the scope as SetScope normalized it when /auth/authorize accepted the
-	// request, and it is never narrowed. Scope is the working copy: /auth/completed and /auth/issue
-	// narrow it in place to what the authenticated user holds, so after a restart it describes the
-	// abandoned attempt's user rather than the request. Restart puts Scope back from this field, so
-	// whoever completes the second pass is filtered against what the client asked for (#436).
-	//
-	// Absent from a context written by an older binary it unmarshals as "", and a restart of such a
-	// context ends with an empty scope, which /auth/completed answers access_denied. There is no
-	// fallback to the narrowed Scope: keeping it is the defect this field exists to remove, and the
-	// window is one ceremony per browser across the deploy.
-	RequestedScope string `json:"RequestedScope"`
 	// PasswordVerifiedAt is when this ceremony verified the password, written only by
 	// RecordPasswordVerified. AuthenticatedAt cannot carry it: a code entered after the password
 	// moves that to the code's instant, which is the session's auth_time. /auth/completed writes it
@@ -262,42 +178,10 @@ type AuthContext struct {
 	// Absent from a context written by an older binary it unmarshals as nil: no answer, the
 	// unticked direction.
 	KeepSignedIn *bool `json:"KeepSignedIn"`
-	// DPoPJkt is the authorization request's dpop_jkt: the RFC 7638 thumbprint of the DPoP key the
-	// code this ceremony issues is bound to, empty for none (RFC 9449 section 10, #42 decision 14).
-	// A request field, written at /auth/authorize and kept by Restart, so it reaches the code
-	// whatever steps the sign-in takes. Absent from a context written by an older binary it
-	// unmarshals as "", a code bound to no key, which is what that ceremony asked for.
-	DPoPJkt string `json:"DPoPJkt"`
-	// SafeMode is whether the authorization request asked for safe mode, goiabada_safe_mode=true
-	// (#816 decision 3): every page of this sign-in is then drawn without what an administrator
-	// authors freely. A request field, written at /auth/authorize and kept by Restart.
-	//
-	// Absent from a context written by an older binary it unmarshals as false, a sign-in drawn as
-	// usual.
-	SafeMode bool `json:"SafeMode"`
 }
 
 func (ac *AuthContext) SetScope(scope string) {
 	ac.Scope = oidc.NormalizeScope(scope)
-}
-
-// ParkDeferredError carries an authorization error across the login ceremony instead of
-// redirecting an anonymous visitor to a host the client chose, and sends the ceremony to
-// requires_level_1; /auth/level1completed delivers it once level 1 credentials are verified (RFC
-// 9700 4.11.2, #213).
-//
-// The description is conformed HERE and not only at the emitter. RFC 6749 Appendix A.8's character
-// set is enforced when the redirect is written as well, and that filter is idempotent so the two
-// paths stay byte-identical, but a bound applied at emission does nothing for a string already
-// parked in the session: descriptions interpolate request text, so an unbounded one would be carried
-// by every request of the ceremony that parked it (#213 decision 10, #266).
-//
-// Both fields are request fields, so this is a setter the request-field guard holds to
-// authflow.Authorization.Run like a direct write (#437).
-func (ac *AuthContext) ParkDeferredError(code, description string) {
-	ac.DeferredErrorCode = code
-	ac.DeferredErrorDescription = oauth.ConformErrorDescription(description)
-	ac.AuthState = AuthStateRequiresLevel1
 }
 
 // RecordPasswordVerified records that this ceremony verified user's password at now, which is
@@ -416,12 +300,13 @@ func (ac *AuthContext) AdoptSession(userSession *record.UserSession) {
 // auth_time, describe the authentication that was performed (#140). Scope and ConsentedScope carried
 // the first user's narrowing and consent to whoever signed in next.
 //
-// Which fields are request and which attempt is held by the classification test beside this file,
-// which fails on a field in neither list, so a new field cannot pass the unit tier until it is
-// placed in one (#436).
+// The two types hold the split: request fields live on Request (inside the unexported request
+// field, untouched by Restart) and attempt fields live on AuthContext.
+// TestRestart_KeepsTheRequestAndDiscardsTheAttempt fills every field of both and fails if a new
+// attempt field is left non-zero after Restart (#436, #1089).
 func (ac *AuthContext) Restart() {
 	ac.AuthState = AuthStateRequiresLevel1
-	ac.Scope = ac.RequestedScope
+	ac.Scope = ac.Request().RequestedScope
 	ac.ConsentedScope = ""
 	ac.UserID = 0
 	ac.ACRLevel = ""
@@ -504,14 +389,14 @@ func LevelClaimsUnnamedFactor(acrLevel record.ACRLevel, authMethods string) bool
 // RequestedMaxAge is the client's max_age as every hop after /auth/authorize reads it: nil when
 // the request carried none, otherwise the value oidc.ParseMaxAge reads from the raw parameter.
 //
-// MaxAge stays the raw string on the context, so the wire shape every ceremony in flight at a
+// Request.MaxAge stays the raw string on Request, so the wire shape every ceremony in flight at a
 // deploy carries does not change. /auth/authorize refuses a malformed value before any session
 // check, so the only context carrying one is a refusal #213 parked for /auth/level1completed,
 // which answers it before asking about a session. Anything else reading one is read as 0, which
 // forces re-authentication: the fail-closed direction, where ignoring it would let a value nobody
 // validated relax a constraint the client asked for (#243).
 func (ac *AuthContext) RequestedMaxAge() *int64 {
-	requestedMaxAge, err := oidc.ParseMaxAge(ac.MaxAge)
+	requestedMaxAge, err := oidc.ParseMaxAge(ac.Request().MaxAge)
 	if err != nil {
 		forceReauthentication := int64(0)
 		return &forceReauthentication
@@ -554,71 +439,20 @@ func (ac *AuthContext) OwnsSession(userSession *record.UserSession) bool {
 	return userSession != nil && ac.UserID != 0 && userSession.UserID == ac.UserID
 }
 
-// parseACRValuesFromAuthorizeRequest reads acr_values, which OIDC Core 1.0 section 3.1.2.1 defines
-// as a space-separated string, through oauth.SplitSpaceDelimited, the one splitter for the
-// space-delimited parameters, keeping each recognised level once in request order.
-//
-// A value that is not well formed (oauth.IsWellFormedSpaceDelimited: one space between each two
-// levels, none at either end) is read as no acr_values at all, and is not refused: OIDC Core makes
-// acr_values a request the server may decline to honour (sections 3.1.2.1 and 5.5.1.1), and declining
-// can only leave the target at the client's default, the floor computeTargetACRLevel sets. A level
-// padded with a tab or a no-break space is not recognised either, where a trim used to admit it
-// (#244, #436).
-func (ac *AuthContext) parseACRValuesFromAuthorizeRequest() []record.ACRLevel {
-	arr := []record.ACRLevel{}
-	if !oauth.IsWellFormedSpaceDelimited(ac.ACRValuesFromAuthorizeRequest) {
-		return arr
-	}
-	for _, v := range oauth.SplitSpaceDelimited(ac.ACRValuesFromAuthorizeRequest) {
-		acr, err := record.ACRLevelFromString(v)
-		if err == nil && !slices.Contains(arr, acr) {
-			arr = append(arr, acr)
-		}
-	}
-	return arr
-}
-
-// SetTargetACRLevel snapshots the level this ceremony must reach. Called once, at the point the
-// authorization request is accepted, because a target recomputed later is a target an
-// administrator can move underneath a ceremony that is already in progress. See TargetACRLevel
-// for what that costs (#240).
-func (ac *AuthContext) SetTargetACRLevel(defaultACRLevelFromClient record.ACRLevel) {
-	ac.TargetACRLevel = ac.computeTargetACRLevel(defaultACRLevelFromClient).String()
-}
-
 // GetTargetACRLevel returns the authentication level this ceremony must reach: the snapshot taken
 // when the request was accepted, or, when there is none to read, the level computed from the
 // client's current default. It stays the only way a caller obtains a target, so no handler can
-// compute one another way and be missed. See TargetACRLevel for why the fallback is the safe
-// direction.
+// compute one another way and be missed. See Request.TargetACRLevel for why the fallback is the
+// safe direction.
 func (ac *AuthContext) GetTargetACRLevel(defaultACRLevelFromClient record.ACRLevel) record.ACRLevel {
-	if ac.TargetACRLevel != "" {
-		acr, err := record.ACRLevelFromString(ac.TargetACRLevel)
+	req := ac.Request()
+	if req.TargetACRLevel != "" {
+		acr, err := record.ACRLevelFromString(req.TargetACRLevel)
 		if err == nil {
 			return acr
 		}
 	}
-	return ac.computeTargetACRLevel(defaultACRLevelFromClient)
-}
-
-// computeTargetACRLevel raises the level the request asked for to the client's configured level
-// and never lowers it, so the client's configuration is a floor.
-//
-// acr_values arrives on the front channel with no client authentication, so undo this and whoever
-// composes the URL chooses the authentication policy: appending &acr_values=urn:goiabada:level1
-// then turns off the second factor of a client configured to demand one, for anybody who can get
-// the end user to follow a link. A request asking for MORE than the client's level still gets it,
-// which is what makes this a floor rather than the client default always winning, and dropping
-// that half would leave step-up broken while every clamp case still passed.
-//
-// record.ACRMax is the codebase's existing comparison, already used by SetACRLevel one layer up for
-// the same never-downgrade rule against a session's ACR (#240).
-func (ac *AuthContext) computeTargetACRLevel(defaultACRLevelFromClient record.ACRLevel) record.ACRLevel {
-	acrValuesFromAuthorizeRequest := ac.parseACRValuesFromAuthorizeRequest()
-	if len(acrValuesFromAuthorizeRequest) > 0 {
-		return record.ACRMax(acrValuesFromAuthorizeRequest[0], defaultACRLevelFromClient)
-	}
-	return defaultACRLevelFromClient
+	return req.computeTargetACRLevel(defaultACRLevelFromClient)
 }
 
 // InState reports whether the ceremony is on one of the accepted states, the question every gated
@@ -651,7 +485,8 @@ func (ac *AuthContext) PasswordProofExpired(now time.Time) bool {
 }
 
 // HasPromptValue checks if a specific prompt value was requested.
-// The Prompt field contains normalized, space-delimited prompt values.
+// Request.Prompt contains normalized, space-delimited prompt values.
 func (ac *AuthContext) HasPromptValue(value string) bool {
-	return slices.Contains(oauth.SplitSpaceDelimited(ac.Prompt), value)
+	req := ac.Request()
+	return req.HasPromptValue(value)
 }

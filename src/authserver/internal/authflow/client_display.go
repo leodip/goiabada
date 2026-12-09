@@ -42,7 +42,7 @@ type ceremonyClientDisplayDatabase interface {
 func loadClientDisplay(ctx context.Context, database ceremonyClientDisplayDatabase,
 	authContext *ceremony.AuthContext) (*ClientDisplayInfo, error) {
 
-	client, err := database.GetClientByClientIdentifier(ctx, nil, authContext.ClientID)
+	client, err := database.GetClientByClientIdentifier(ctx, nil, authContext.Request().ClientID)
 	if err != nil {
 		return nil, err
 	}

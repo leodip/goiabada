@@ -65,17 +65,39 @@ type recheckFixture struct {
 // Every read is Maybe(), because a case refused early reaches none of the later ones; a case that
 // must not reach one says so with AssertNotCalled. A case edits f.client, f.user, f.settings or
 // f.templateFS before f.serve(): the mocks hand out those pointers, and the handler is built there.
-func newRecheckFixture(t *testing.T, responseType string, prompt string) *recheckFixture {
+func newRecheckFixture(t *testing.T, responseType string, prompt string, adjust ...func(*ceremony.Request)) *recheckFixture {
 	t.Helper()
-	return newRecheckFixtureFor(t, responseType, prompt, liveSessionIdentifier)
+	return newRecheckFixtureFor(t, responseType, prompt, liveSessionIdentifier, adjust...)
 }
 
 // newRecheckFixtureFor is newRecheckFixture for a request that resolved the given session identifier,
 // none when it is empty.
-func newRecheckFixtureFor(t *testing.T, responseType string, prompt string, sessionIdentifier string) *recheckFixture {
+func newRecheckFixtureFor(t *testing.T, responseType string, prompt string, sessionIdentifier string, adjust ...func(*ceremony.Request)) *recheckFixture {
 	t.Helper()
 
 	const callback = "https://example.com/callback"
+
+	ceremonyReq := ceremony.Request{
+		CeremonyID:     testCeremonyID,
+		ClientID:       "test-client",
+		ResponseType:   responseType,
+		RedirectURI:    callback,
+		RequestedScope: "openid",
+		State:          "test-state",
+		Nonce:          "test-nonce",
+		Prompt:         prompt,
+	}
+	for _, fn := range adjust {
+		fn(&ceremonyReq)
+	}
+	authContext := ceremony.NewAuthContext(ceremonyReq)
+	authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+	authContext.UserID = 123
+	authContext.Scope = "openid"
+	authContext.ACRLevel = record.ACRLevel1
+	authContext.AuthMethods = "pwd"
+	authContext.AuthStateGeneration = recheckGeneration
+	authContext.AuthenticatedAt = &testIssueAuthTime
 
 	f := &recheckFixture{
 		pageRenderer:   handlersmocks.NewPageRenderer(t),
@@ -92,24 +114,8 @@ func newRecheckFixtureFor(t *testing.T, responseType string, prompt string, sess
 			AuthorizationCodeEnabled: true, ImplicitGrantEnabled: &implicitAllowed},
 		user: &record.User{ID: 123, Subject: "11111111-1111-1111-1111-111111111111", Enabled: true,
 			AuthStateGeneration: recheckGeneration},
-		authContext: &ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateReadyToIssueCode,
-			ClientID:            "test-client",
-			UserID:              123,
-			ResponseType:        responseType,
-			RedirectURI:         callback,
-			Scope:               "openid",
-			RequestedScope:      "openid",
-			State:               "test-state",
-			Nonce:               "test-nonce",
-			ACRLevel:            record.ACRLevel1,
-			AuthMethods:         "pwd",
-			Prompt:              prompt,
-			AuthStateGeneration: recheckGeneration,
-			AuthenticatedAt:     &testIssueAuthTime,
-		},
-		rr: httptest.NewRecorder(),
+		authContext: authContext,
+		rr:          httptest.NewRecorder(),
 	}
 
 	req, err := http.NewRequest("GET", "/auth/issue?ceremony="+testCeremonyID, nil)
@@ -660,10 +666,11 @@ func TestHandleIssueGet_AnUnearnedLevelRestartsTheCeremony(t *testing.T) {
 	// The response mode the request asked for carries the answer: form_post renders the page that
 	// posts it, and the client reads login_required from its fields.
 	t.Run("code, silent, form_post, is answered login_required in the posted form", func(t *testing.T) {
-		f := newRecheckFixture(t, "code", "none")
+		f := newRecheckFixture(t, "code", "none", func(r *ceremony.Request) {
+			r.ResponseMode = "form_post"
+		})
 		f.authContext.ACRLevel = record.ACRLevel2Mandatory
 		f.authContext.AuthMethods = ""
-		f.authContext.ResponseMode = "form_post"
 		f.templateFS = web.TemplateFS()
 
 		f.ceremonyStore.On("ClearAuthContext", f.rr, f.req, testCeremonyID).Return(nil).Once()
@@ -870,8 +877,9 @@ func TestHandleIssueGet_AnImplicitCeremonyWithNoSessionIdentifierIsNotIssued(t *
 // clear and the answer follow the issuer's return in that order: they attest to tokens that were
 // signed and committed (decision 16).
 func TestHandleIssueGet_TheImplicitIssuerIsHandedTheSessionAndAnswersAfterItsCommit(t *testing.T) {
-	f := newRecheckFixture(t, "id_token token", "")
-	f.authContext.ResponseMode = "fragment"
+	f := newRecheckFixture(t, "id_token token", "", func(r *ceremony.Request) {
+		r.ResponseMode = "fragment"
+	})
 
 	var order []string
 	var handed *issuance.ImplicitGrantInput
@@ -947,10 +955,11 @@ func TestHandleIssueGet_AnImplicitIDTokenWithoutOpenIDIsRefusedAsDeclinedConsent
 	}
 
 	t.Run("id_token token without openid with form_post is refused in the posted form", func(t *testing.T) {
-		f := newRecheckFixture(t, "id_token token", "")
+		f := newRecheckFixture(t, "id_token token", "", func(r *ceremony.Request) {
+			r.ResponseMode = "form_post"
+		})
 		f.authContext.Scope = "openid profile"
 		f.authContext.ConsentedScope = "profile"
-		f.authContext.ResponseMode = "form_post"
 		f.templateFS = web.TemplateFS()
 
 		f.ceremonyStore.On("ClearAuthContext", f.rr, f.req, testCeremonyID).Return(nil).Once()

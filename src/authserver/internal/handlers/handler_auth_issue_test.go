@@ -142,15 +142,15 @@ func TestHandleIssueGet(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateRequiresConsent, // Unexpected state
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateRequiresConsent // Unexpected state
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		expectAuthStateMismatch(t, pageRenderer, rr, req)
 
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -190,16 +190,16 @@ func TestHandleIssueGet(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		// Mock auth context - note: ResponseType "code" means authorization code flow, not implicit
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateReadyToIssueCode,
-			Scope:        "openid profile",
 			ClientID:     "test-client",
-			UserID:       123,
 			ResponseMode: "query",
 			ResponseType: "code",
 			RedirectURI:  "https://example.com/callback",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 123
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		stubLiveSession(database, 123)
@@ -225,7 +225,7 @@ func TestHandleIssueGet(t *testing.T) {
 		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
 
 		// Execute the handler
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -288,16 +288,16 @@ func TestHandleIssueGet(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateReadyToIssueCode,
-			Scope:        "openid profile",
 			ClientID:     "test-client",
-			UserID:       123,
 			ResponseMode: "query",
 			ResponseType: "code",
 			RedirectURI:  "https://example.com/callback",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 123
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		var savedAuthContext *ceremony.AuthContext
@@ -306,7 +306,7 @@ func TestHandleIssueGet(t *testing.T) {
 			return ac.AuthState == ceremony.AuthStateRequiresLevel1
 		})).Return(nil)
 
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -352,18 +352,18 @@ func TestHandleIssueGet(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateReadyToIssueCode,
-			Scope:        "openid profile",
 			ClientID:     "test-client",
-			UserID:       123,
 			ResponseMode: "query",
 			ResponseType: "code",
 			RedirectURI:  "https://example.com/callback",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 123
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 		expectStepSaveReplaced(t, ceremonyStore, pageRenderer, rr, req)
 
 		handler.ServeHTTP(rr, req)
@@ -404,16 +404,16 @@ func TestHandleIssueGet(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateReadyToIssueCode,
-			Scope:        "openid profile",
 			ClientID:     "test-client",
-			UserID:       123,
 			ResponseMode: "query",
 			ResponseType: "code",
 			RedirectURI:  "https://example.com/callback",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 123
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), liveSessionIdentifier).Return(nil, nil)
@@ -422,7 +422,7 @@ func TestHandleIssueGet(t *testing.T) {
 			return ac.AuthState == ceremony.AuthStateRequiresLevel1
 		})).Return(nil)
 
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -470,18 +470,18 @@ func TestHandleIssueGet(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateReadyToIssueCode,
-			Scope:        "openid profile",
 			ClientID:     "test-client",
-			UserID:       123,
 			ResponseMode: "query",
 			ResponseType: "code",
 			RedirectURI:  "https://example.com/callback",
 			State:        "test-state",
 			Prompt:       "none",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 123
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 		stubClientProvenanceLookup(database)
 
@@ -495,7 +495,7 @@ func TestHandleIssueGet(t *testing.T) {
 			args.Get(0).(http.ResponseWriter).Header().Set("Set-Cookie", clearedContextCookie)
 		}).Return(nil)
 
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -553,18 +553,18 @@ func TestHandleIssueGet(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateReadyToIssueCode,
-			Scope:        "openid profile",
 			ClientID:     "test-client",
-			UserID:       123,
 			ResponseMode: "query",
 			ResponseType: "code",
 			RedirectURI:  "https://example.com/callback",
 			State:        "test-state",
 			Prompt:       "none",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 123
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 		stubClientProvenanceLookup(database)
 
@@ -574,7 +574,7 @@ func TestHandleIssueGet(t *testing.T) {
 		// (#141 decision 7). It used to get nothing at all.
 		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(errs.New("the session store is unreachable"))
 
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -631,18 +631,18 @@ func TestHandleIssueGet(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateReadyToIssueCode,
-			Scope:        "openid profile",
 			ClientID:     "test-client",
-			UserID:       123,
 			ResponseMode: "form_post",
 			ResponseType: "code",
 			RedirectURI:  "https://example.com/callback",
 			State:        "test-state",
 			Prompt:       "none",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 123
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 		stubClientProvenanceLookup(database)
 
@@ -654,7 +654,7 @@ func TestHandleIssueGet(t *testing.T) {
 			return strings.Contains(err.Error(), "unable to parse template")
 		})).Once()
 
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -699,18 +699,18 @@ func TestHandleIssueGet(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateReadyToIssueCode,
-			Scope:        "openid profile",
 			ClientID:     "test-client",
-			UserID:       123,
 			ResponseMode: "form_post",
 			ResponseType: "code",
 			RedirectURI:  "https://example.com/callback",
 			State:        "test-state",
 			Prompt:       "none",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 123
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 		stubClientProvenanceLookup(database)
 
@@ -723,7 +723,7 @@ func TestHandleIssueGet(t *testing.T) {
 			return strings.Contains(err.Error(), "unable to parse template")
 		})).Once()
 
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -761,16 +761,16 @@ func TestHandleIssueGet(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateReadyToIssueCode,
-			Scope:        "openid profile",
 			ClientID:     "test-client",
-			UserID:       123,
 			ResponseMode: "query",
 			ResponseType: "code",
 			RedirectURI:  "https://example.com/callback",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 123
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		// A database fault must not read as a terminated session, and must not read as a
@@ -782,7 +782,7 @@ func TestHandleIssueGet(t *testing.T) {
 			return errors.Is(err, dbError)
 		})).Return()
 
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -819,16 +819,16 @@ func TestHandleIssueGet(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateReadyToIssueCode,
-			Scope:        "openid profile",
 			ClientID:     "test-client",
-			UserID:       123,
 			ResponseMode: "query",
 			ResponseType: "code",
 			RedirectURI:  "https://example.com/callback",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 123
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		stubLiveSession(database, 123)
@@ -845,7 +845,7 @@ func TestHandleIssueGet(t *testing.T) {
 			return errors.Is(err, commitError)
 		})).Return()
 
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -875,18 +875,19 @@ func TestHandleIssueGet_AnswersEachIssuanceOutcome(t *testing.T) {
 	// The ceremony every case here runs: a live, owned, valid session, so the liveness read
 	// above the dispatch passes and the issuer is the only thing left that can refuse.
 	issuanceAuthContext := func(prompt string) *ceremony.AuthContext {
-		return &ceremony.AuthContext{
+		ac := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateReadyToIssueCode,
-			Scope:        "openid profile",
 			ClientID:     "test-client",
-			UserID:       123,
 			ResponseMode: "query",
 			ResponseType: "code",
 			RedirectURI:  "https://example.com/callback",
 			State:        "test-state",
 			Prompt:       prompt,
-		}
+		})
+		ac.AuthState = ceremony.AuthStateReadyToIssueCode
+		ac.Scope = "openid profile"
+		ac.UserID = 123
+		return ac
 	}
 
 	type fixture struct {
@@ -914,7 +915,7 @@ func TestHandleIssueGet_AnswersEachIssuanceOutcome(t *testing.T) {
 		userSessionManager := handlersmocks.NewUserSessionManager(t)
 		permissionChecker := handlersmocks.NewPermissionChecker(t)
 		if prompt == "none" {
-			stubRegisteredRedirectURI(f.database, f.authContext.RedirectURI)
+			stubRegisteredRedirectURI(f.database, f.authContext.Request().RedirectURI)
 			stubClientProvenanceLookup(f.database)
 		}
 		handler := buildIssueGet(issueGetDeps{
@@ -930,7 +931,7 @@ func TestHandleIssueGet_AnswersEachIssuanceOutcome(t *testing.T) {
 		})
 		f.ceremonyStore.On("GetAuthContext", f.req).Return(f.authContext, nil)
 		stubLiveSession(f.database, 123)
-		armIssueGate(f.database, userSessionManager, permissionChecker, f.authContext.RedirectURI)
+		armIssueGate(f.database, userSessionManager, permissionChecker, f.authContext.Request().RedirectURI)
 		f.serve = func() { handler.ServeHTTP(f.rr, f.req) }
 		return f
 	}
@@ -1186,17 +1187,17 @@ func TestHandleIssueGet_ForeignAmbientSession(t *testing.T) {
 			req := requestWithSessionIdentifier(t, liveSessionIdentifier)
 			rr := httptest.NewRecorder()
 
-			authContext := &ceremony.AuthContext{
+			authContext := ceremony.NewAuthContext(ceremony.Request{
 				CeremonyID:   testCeremonyID,
-				AuthState:    ceremony.AuthStateReadyToIssueCode,
-				Scope:        "openid profile",
 				ClientID:     "test-client",
-				UserID:       123,
 				ResponseMode: family.responseMode,
 				ResponseType: family.responseType,
 				RedirectURI:  "https://example.com/callback",
 				State:        "test-state",
-			}
+			})
+			authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+			authContext.Scope = "openid profile"
+			authContext.UserID = 123
 			ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 			// The row resolves, so this is not the liveness case #129 closed. It simply
@@ -1209,7 +1210,7 @@ func TestHandleIssueGet_ForeignAmbientSession(t *testing.T) {
 				return ac.AuthState == ceremony.AuthStateRequiresLevel1
 			})).Return(nil)
 
-			armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+			armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 			handler.ServeHTTP(rr, req)
 
@@ -1289,25 +1290,25 @@ func TestHandleIssueGet_ForeignAmbientSession(t *testing.T) {
 			req := requestWithSessionIdentifier(t, liveSessionIdentifier)
 			rr := httptest.NewRecorder()
 
-			authContext := &ceremony.AuthContext{
+			authContext := ceremony.NewAuthContext(ceremony.Request{
 				CeremonyID:   testCeremonyID,
-				AuthState:    ceremony.AuthStateReadyToIssueCode,
-				Scope:        "openid profile",
 				ClientID:     "test-client",
-				UserID:       123,
 				ResponseMode: family.responseMode,
 				ResponseType: family.responseType,
 				RedirectURI:  "https://example.com/callback",
 				State:        "test-state",
 				Prompt:       "none",
-			}
+			})
+			authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+			authContext.Scope = "openid profile"
+			authContext.UserID = 123
 			ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 			stubLiveSession(database, foreignSessionUserID)
 			stubClientProvenanceLookup(database)
 			ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
 
-			armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+			armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 			handler.ServeHTTP(rr, req)
 
@@ -1367,19 +1368,19 @@ func TestHandleIssueGet_ForeignAmbientSession(t *testing.T) {
 		req := requestWithSessionIdentifier(t, liveSessionIdentifier)
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			CeremonyID:      testCeremonyID,
-			AuthState:       ceremony.AuthStateReadyToIssueCode,
-			ClientID:        "test-client",
-			UserID:          123,
-			ResponseMode:    "fragment",
-			ResponseType:    "token",
-			AuthenticatedAt: &testIssueAuthTime,
-			RedirectURI:     "https://example.com/callback",
-			Scope:           "openid",
-			State:           "test-state",
-			AuthMethods:     "pwd",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:   testCeremonyID,
+			ClientID:     "test-client",
+			ResponseMode: "fragment",
+			ResponseType: "token",
+			RedirectURI:  "https://example.com/callback",
+			State:        "test-state",
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.UserID = 123
+		authContext.AuthenticatedAt = &testIssueAuthTime
+		authContext.Scope = "openid"
+		authContext.AuthMethods = "pwd"
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		stubLiveSession(database, 123)
@@ -1401,7 +1402,7 @@ func TestHandleIssueGet_ForeignAmbientSession(t *testing.T) {
 		auditLogger.On("Log", mock.Anything, audit.EventTokenIssuedImplicitResponse, mock.Anything).Return()
 		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
 
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -1462,17 +1463,17 @@ func TestHandleIssueGet_ImplicitAmbientSessionVanished(t *testing.T) {
 		req := requestWithSessionIdentifier(t, liveSessionIdentifier)
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			CeremonyID:      testCeremonyID,
-			AuthState:       ceremony.AuthStateReadyToIssueCode,
-			Scope:           "openid profile",
-			ClientID:        "test-client",
-			UserID:          123,
-			ResponseType:    "token",
-			AuthenticatedAt: &testIssueAuthTime,
-			RedirectURI:     "https://example.com/callback",
-			State:           "test-state",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:   testCeremonyID,
+			ClientID:     "test-client",
+			ResponseType: "token",
+			RedirectURI:  "https://example.com/callback",
+			State:        "test-state",
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 123
+		authContext.AuthenticatedAt = &testIssueAuthTime
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		// Non-empty identifier, no row. The carve-out asks about the identifier, so it does
@@ -1485,7 +1486,7 @@ func TestHandleIssueGet_ImplicitAmbientSessionVanished(t *testing.T) {
 			return ac.AuthState == ceremony.AuthStateRequiresLevel1
 		})).Return(nil)
 
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -1536,25 +1537,25 @@ func TestHandleIssueGet_ImplicitAmbientSessionVanished(t *testing.T) {
 		req := requestWithSessionIdentifier(t, liveSessionIdentifier)
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			CeremonyID:      testCeremonyID,
-			AuthState:       ceremony.AuthStateReadyToIssueCode,
-			Scope:           "openid profile",
-			ClientID:        "test-client",
-			UserID:          123,
-			ResponseType:    "id_token token",
-			AuthenticatedAt: &testIssueAuthTime,
-			RedirectURI:     "https://example.com/callback",
-			State:           "test-state",
-			Prompt:          "none",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:   testCeremonyID,
+			ClientID:     "test-client",
+			ResponseType: "id_token token",
+			RedirectURI:  "https://example.com/callback",
+			State:        "test-state",
+			Prompt:       "none",
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 123
+		authContext.AuthenticatedAt = &testIssueAuthTime
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 		stubClientProvenanceLookup(database)
 
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), liveSessionIdentifier).Return(nil, nil)
 		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
 
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -1604,17 +1605,17 @@ var testIssueAuthTime = time.Date(2026, 10, 14, 8, 0, 0, 0, time.UTC)
 // here rather than taken from authflow, so the expectation does not come from the code under test.
 func newCreateCodeInput(authContext *ceremony.AuthContext, sessionIdentifier string) *issuance.CreateCodeInput {
 	return &issuance.CreateCodeInput{
-		ClientID:            authContext.ClientID,
-		RedirectURI:         authContext.RedirectURI,
-		ResponseMode:        authContext.ResponseMode,
+		ClientID:            authContext.Request().ClientID,
+		RedirectURI:         authContext.Request().RedirectURI,
+		ResponseMode:        authContext.Request().ResponseMode,
 		Scope:               authContext.Scope,
 		ConsentedScope:      authContext.ConsentedScope,
-		CodeChallenge:       authContext.CodeChallenge,
-		CodeChallengeMethod: authContext.CodeChallengeMethod,
-		State:               authContext.State,
-		Nonce:               authContext.Nonce,
-		UserAgent:           authContext.UserAgent,
-		IPAddress:           authContext.IPAddress,
+		CodeChallenge:       authContext.Request().CodeChallenge,
+		CodeChallengeMethod: authContext.Request().CodeChallengeMethod,
+		State:               authContext.Request().State,
+		Nonce:               authContext.Request().Nonce,
+		UserAgent:           authContext.Request().UserAgent,
+		IPAddress:           authContext.Request().IPAddress,
 		UserID:              authContext.UserID,
 		ACRLevel:            authContext.ACRLevel,
 		AuthMethods:         authContext.AuthMethods,
@@ -1739,25 +1740,25 @@ func TestHandleIssueGet_ImplicitFlow(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			CeremonyID:      testCeremonyID,
-			AuthState:       ceremony.AuthStateReadyToIssueCode,
-			ClientID:        "test-client",
-			UserID:          123,
-			ResponseMode:    "fragment",
-			ResponseType:    "token",
-			AuthenticatedAt: &testIssueAuthTime,
-			RedirectURI:     "https://example.com/callback",
-			Scope:           "openid",
-			State:           "test-state",
-			Nonce:           "test-nonce",
-			ACRLevel:        "urn:goiabada:pwd",
-			// Nonzero so the matcher below pins that the handler carries this into
-			// ImplicitGrantInput rather than leaving it at the zero value (#106
-			// decision 13: implicit's only possible source is the AuthContext).
-			AuthStateGeneration: 7,
-			AuthMethods:         "pwd",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:   testCeremonyID,
+			ClientID:     "test-client",
+			ResponseMode: "fragment",
+			ResponseType: "token",
+			RedirectURI:  "https://example.com/callback",
+			State:        "test-state",
+			Nonce:        "test-nonce",
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.UserID = 123
+		authContext.AuthenticatedAt = &testIssueAuthTime
+		authContext.Scope = "openid"
+		authContext.ACRLevel = "urn:goiabada:pwd"
+		// Nonzero so the matcher below pins that the handler carries this into
+		// ImplicitGrantInput rather than leaving it at the zero value (#106
+		// decision 13: implicit's only possible source is the AuthContext).
+		authContext.AuthStateGeneration = 7
+		authContext.AuthMethods = "pwd"
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		// Mock client lookup
@@ -1801,7 +1802,7 @@ func TestHandleIssueGet_ImplicitFlow(t *testing.T) {
 		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
 
 		stubLiveSession(database, 123)
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -1850,25 +1851,25 @@ func TestHandleIssueGet_ImplicitFlow(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			CeremonyID:      testCeremonyID,
-			AuthState:       ceremony.AuthStateReadyToIssueCode,
-			ClientID:        "test-client",
-			UserID:          123,
-			ResponseMode:    "fragment",
-			ResponseType:    "id_token",
-			AuthenticatedAt: &testIssueAuthTime,
-			RedirectURI:     "https://example.com/callback",
-			Scope:           "openid",
-			State:           "test-state",
-			Nonce:           "test-nonce",
-			ACRLevel:        "urn:goiabada:pwd",
-			// Nonzero so the matcher below pins that the handler carries this into
-			// ImplicitGrantInput rather than leaving it at the zero value (#106
-			// decision 13: implicit's only possible source is the AuthContext).
-			AuthStateGeneration: 7,
-			AuthMethods:         "pwd",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:   testCeremonyID,
+			ClientID:     "test-client",
+			ResponseMode: "fragment",
+			ResponseType: "id_token",
+			RedirectURI:  "https://example.com/callback",
+			State:        "test-state",
+			Nonce:        "test-nonce",
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.UserID = 123
+		authContext.AuthenticatedAt = &testIssueAuthTime
+		authContext.Scope = "openid"
+		authContext.ACRLevel = "urn:goiabada:pwd"
+		// Nonzero so the matcher below pins that the handler carries this into
+		// ImplicitGrantInput rather than leaving it at the zero value (#106
+		// decision 13: implicit's only possible source is the AuthContext).
+		authContext.AuthStateGeneration = 7
+		authContext.AuthMethods = "pwd"
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		mockClient := &record.Client{
@@ -1904,7 +1905,7 @@ func TestHandleIssueGet_ImplicitFlow(t *testing.T) {
 		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
 
 		stubLiveSession(database, 123)
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -1952,25 +1953,25 @@ func TestHandleIssueGet_ImplicitFlow(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			CeremonyID:      testCeremonyID,
-			AuthState:       ceremony.AuthStateReadyToIssueCode,
-			ClientID:        "test-client",
-			UserID:          123,
-			ResponseMode:    "fragment",
-			ResponseType:    "id_token token",
-			AuthenticatedAt: &testIssueAuthTime,
-			RedirectURI:     "https://example.com/callback",
-			Scope:           "openid",
-			State:           "test-state",
-			Nonce:           "test-nonce",
-			ACRLevel:        "urn:goiabada:pwd",
-			// Nonzero so the matcher below pins that the handler carries this into
-			// ImplicitGrantInput rather than leaving it at the zero value (#106
-			// decision 13: implicit's only possible source is the AuthContext).
-			AuthStateGeneration: 7,
-			AuthMethods:         "pwd",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:   testCeremonyID,
+			ClientID:     "test-client",
+			ResponseMode: "fragment",
+			ResponseType: "id_token token",
+			RedirectURI:  "https://example.com/callback",
+			State:        "test-state",
+			Nonce:        "test-nonce",
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.UserID = 123
+		authContext.AuthenticatedAt = &testIssueAuthTime
+		authContext.Scope = "openid"
+		authContext.ACRLevel = "urn:goiabada:pwd"
+		// Nonzero so the matcher below pins that the handler carries this into
+		// ImplicitGrantInput rather than leaving it at the zero value (#106
+		// decision 13: implicit's only possible source is the AuthContext).
+		authContext.AuthStateGeneration = 7
+		authContext.AuthMethods = "pwd"
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		mockClient := &record.Client{
@@ -2009,7 +2010,7 @@ func TestHandleIssueGet_ImplicitFlow(t *testing.T) {
 		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
 
 		stubLiveSession(database, 123)
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -2059,18 +2060,18 @@ func TestHandleIssueGet_ImplicitFlow(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			CeremonyID:      testCeremonyID,
-			AuthState:       ceremony.AuthStateReadyToIssueCode,
-			ClientID:        "test-client",
-			UserID:          123,
-			ResponseType:    "token",
-			AuthenticatedAt: &testIssueAuthTime,
-			RedirectURI:     "https://example.com/callback",
-			Scope:           "openid profile email",
-			ConsentedScope:  "openid profile", // User consented to less
-			State:           "test-state",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:   testCeremonyID,
+			ClientID:     "test-client",
+			ResponseType: "token",
+			RedirectURI:  "https://example.com/callback",
+			State:        "test-state",
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.UserID = 123
+		authContext.AuthenticatedAt = &testIssueAuthTime
+		authContext.Scope = "openid profile email"
+		authContext.ConsentedScope = "openid profile" // User consented to less
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		mockClient := &record.Client{ID: 1, ClientIdentifier: "test-client", Enabled: true, AuthorizationCodeEnabled: true, ImplicitGrantEnabled: &implicitAllowed}
@@ -2093,7 +2094,7 @@ func TestHandleIssueGet_ImplicitFlow(t *testing.T) {
 		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
 
 		stubLiveSession(database, 123)
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -2139,16 +2140,16 @@ func TestHandleIssueGet_ImplicitFlow(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			CeremonyID:      testCeremonyID,
-			AuthState:       ceremony.AuthStateReadyToIssueCode,
-			Scope:           "openid profile",
-			ClientID:        "unknown-client",
-			UserID:          123,
-			ResponseType:    "token",
-			AuthenticatedAt: &testIssueAuthTime,
-			RedirectURI:     "https://example.com/callback",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:   testCeremonyID,
+			ClientID:     "unknown-client",
+			ResponseType: "token",
+			RedirectURI:  "https://example.com/callback",
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 123
+		authContext.AuthenticatedAt = &testIssueAuthTime
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "unknown-client").Return(nil, nil)
@@ -2212,16 +2213,16 @@ func TestHandleIssueGet_ImplicitFlow(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			CeremonyID:      testCeremonyID,
-			AuthState:       ceremony.AuthStateReadyToIssueCode,
-			Scope:           "openid profile",
-			ClientID:        "test-client",
-			UserID:          999,
-			ResponseType:    "token",
-			AuthenticatedAt: &testIssueAuthTime,
-			RedirectURI:     "https://example.com/callback",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:   testCeremonyID,
+			ClientID:     "test-client",
+			ResponseType: "token",
+			RedirectURI:  "https://example.com/callback",
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 999
+		authContext.AuthenticatedAt = &testIssueAuthTime
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		mockClient := &record.Client{ID: 1, ClientIdentifier: "test-client", Enabled: true, AuthorizationCodeEnabled: true, ImplicitGrantEnabled: &implicitAllowed}
@@ -2234,7 +2235,7 @@ func TestHandleIssueGet_ImplicitFlow(t *testing.T) {
 		})).Return()
 
 		stubLiveSession(database, 999)
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -2272,16 +2273,16 @@ func TestHandleIssueGet_ImplicitFlow(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			CeremonyID:      testCeremonyID,
-			AuthState:       ceremony.AuthStateReadyToIssueCode,
-			ClientID:        "test-client",
-			UserID:          123,
-			ResponseType:    "token",
-			AuthenticatedAt: &testIssueAuthTime,
-			RedirectURI:     "https://example.com/callback",
-			Scope:           "openid",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:   testCeremonyID,
+			ClientID:     "test-client",
+			ResponseType: "token",
+			RedirectURI:  "https://example.com/callback",
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.UserID = 123
+		authContext.AuthenticatedAt = &testIssueAuthTime
+		authContext.Scope = "openid"
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		mockClient := &record.Client{ID: 1, ClientIdentifier: "test-client", Enabled: true, AuthorizationCodeEnabled: true, ImplicitGrantEnabled: &implicitAllowed}
@@ -2298,7 +2299,7 @@ func TestHandleIssueGet_ImplicitFlow(t *testing.T) {
 		})).Return()
 
 		stubLiveSession(database, 123)
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -2590,16 +2591,16 @@ func TestHandleIssueGet_ImplicitFlow_DatabaseErrors(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			CeremonyID:      testCeremonyID,
-			AuthState:       ceremony.AuthStateReadyToIssueCode,
-			Scope:           "openid profile",
-			ClientID:        "test-client",
-			UserID:          123,
-			ResponseType:    "token",
-			AuthenticatedAt: &testIssueAuthTime,
-			RedirectURI:     "https://example.com/callback",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:   testCeremonyID,
+			ClientID:     "test-client",
+			ResponseType: "token",
+			RedirectURI:  "https://example.com/callback",
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 123
+		authContext.AuthenticatedAt = &testIssueAuthTime
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		dbError := errs.New("database connection failed")
@@ -2609,7 +2610,7 @@ func TestHandleIssueGet_ImplicitFlow_DatabaseErrors(t *testing.T) {
 			return errors.Is(err, dbError)
 		})).Return()
 
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -2648,16 +2649,16 @@ func TestHandleIssueGet_ImplicitFlow_DatabaseErrors(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			CeremonyID:      testCeremonyID,
-			AuthState:       ceremony.AuthStateReadyToIssueCode,
-			Scope:           "openid profile",
-			ClientID:        "test-client",
-			UserID:          123,
-			ResponseType:    "token",
-			AuthenticatedAt: &testIssueAuthTime,
-			RedirectURI:     "https://example.com/callback",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:   testCeremonyID,
+			ClientID:     "test-client",
+			ResponseType: "token",
+			RedirectURI:  "https://example.com/callback",
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 123
+		authContext.AuthenticatedAt = &testIssueAuthTime
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		mockClient := &record.Client{ID: 1, ClientIdentifier: "test-client", Enabled: true, AuthorizationCodeEnabled: true, ImplicitGrantEnabled: &implicitAllowed}
@@ -2671,7 +2672,7 @@ func TestHandleIssueGet_ImplicitFlow_DatabaseErrors(t *testing.T) {
 		})).Return()
 
 		stubLiveSession(database, 123)
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -2709,16 +2710,16 @@ func TestHandleIssueGet_ImplicitFlow_DatabaseErrors(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			CeremonyID:      testCeremonyID,
-			AuthState:       ceremony.AuthStateReadyToIssueCode,
-			ClientID:        "test-client",
-			UserID:          123,
-			ResponseType:    "token",
-			AuthenticatedAt: &testIssueAuthTime,
-			RedirectURI:     "https://example.com/callback",
-			Scope:           "openid",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:   testCeremonyID,
+			ClientID:     "test-client",
+			ResponseType: "token",
+			RedirectURI:  "https://example.com/callback",
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.UserID = 123
+		authContext.AuthenticatedAt = &testIssueAuthTime
+		authContext.Scope = "openid"
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		mockClient := &record.Client{ID: 1, ClientIdentifier: "test-client", Enabled: true, AuthorizationCodeEnabled: true, ImplicitGrantEnabled: &implicitAllowed}
@@ -2744,7 +2745,7 @@ func TestHandleIssueGet_ImplicitFlow_DatabaseErrors(t *testing.T) {
 		})).Return()
 
 		stubLiveSession(database, 123)
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -3483,18 +3484,18 @@ func TestHandleIssueGet_IDTokenHintSubMatching(t *testing.T) {
 
 		// Create authContext with IDTokenHintSub matching the user's subject
 		userSubject := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:     testCeremonyID,
-			AuthState:      ceremony.AuthStateReadyToIssueCode,
-			Scope:          "openid profile",
 			ClientID:       "test-client",
-			UserID:         1,
 			ResponseMode:   "query",
 			ResponseType:   "code",
 			RedirectURI:    "https://example.com/callback",
 			State:          "test-state",
 			IDTokenHintSub: userSubject,
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		// Mock user lookup - subject matches IDTokenHintSub
@@ -3529,7 +3530,7 @@ func TestHandleIssueGet_IDTokenHintSubMatching(t *testing.T) {
 		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
 
 		// Execute the handler
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -3579,18 +3580,18 @@ func TestHandleIssueGet_IDTokenHintSubMatching(t *testing.T) {
 		// Create authContext with IDTokenHintSub for user A
 		userASubject := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 		userBSubject := "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:     testCeremonyID,
-			AuthState:      ceremony.AuthStateReadyToIssueCode,
-			Scope:          "openid profile",
 			ClientID:       "test-client",
-			UserID:         1,
 			ResponseMode:   "query",
 			ResponseType:   "code",
 			RedirectURI:    "https://example.com/callback",
 			State:          "test-state",
 			IDTokenHintSub: userASubject, // Hint says user A
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 		stubClientProvenanceLookup(database)
 
@@ -3615,7 +3616,7 @@ func TestHandleIssueGet_IDTokenHintSubMatching(t *testing.T) {
 		}).Return(nil)
 
 		// Execute the handler
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -3673,18 +3674,18 @@ func TestHandleIssueGet_IDTokenHintSubMatching(t *testing.T) {
 
 		userASubject := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 		userBSubject := "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:     testCeremonyID,
-			AuthState:      ceremony.AuthStateReadyToIssueCode,
-			Scope:          "openid profile",
 			ClientID:       "test-client",
-			UserID:         1,
 			ResponseMode:   "query",
 			ResponseType:   "code",
 			RedirectURI:    "https://example.com/callback",
 			State:          "test-state",
 			IDTokenHintSub: userASubject,
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 		stubClientProvenanceLookup(database)
 
@@ -3700,7 +3701,7 @@ func TestHandleIssueGet_IDTokenHintSubMatching(t *testing.T) {
 		// the code RFC 6749 4.1.2.1 mints for a fault that cannot travel as a 500.
 		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(errs.New("the session store is unreachable"))
 
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -3761,18 +3762,18 @@ func TestHandleIssueGet_IDTokenHintSubMatching(t *testing.T) {
 
 		userASubject := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 		userBSubject := "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:     testCeremonyID,
-			AuthState:      ceremony.AuthStateReadyToIssueCode,
-			Scope:          "openid profile",
 			ClientID:       "test-client",
-			UserID:         1,
 			ResponseMode:   "form_post",
 			ResponseType:   "code",
 			RedirectURI:    "https://example.com/callback",
 			State:          "test-state",
 			IDTokenHintSub: userASubject,
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 		stubClientProvenanceLookup(database)
 
@@ -3792,7 +3793,7 @@ func TestHandleIssueGet_IDTokenHintSubMatching(t *testing.T) {
 			return strings.Contains(err.Error(), "unable to parse template")
 		})).Once()
 
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -3841,18 +3842,18 @@ func TestHandleIssueGet_IDTokenHintSubMatching(t *testing.T) {
 
 		userASubject := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 		userBSubject := "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:     testCeremonyID,
-			AuthState:      ceremony.AuthStateReadyToIssueCode,
-			Scope:          "openid profile",
 			ClientID:       "test-client",
-			UserID:         1,
 			ResponseMode:   "form_post",
 			ResponseType:   "code",
 			RedirectURI:    "https://example.com/callback",
 			State:          "test-state",
 			IDTokenHintSub: userASubject,
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 		stubClientProvenanceLookup(database)
 
@@ -3873,7 +3874,7 @@ func TestHandleIssueGet_IDTokenHintSubMatching(t *testing.T) {
 			return strings.Contains(err.Error(), "unable to parse template")
 		})).Once()
 
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -3913,18 +3914,18 @@ func TestHandleIssueGet_IDTokenHintSubMatching(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		// Create authContext with empty IDTokenHintSub (no hint provided)
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:     testCeremonyID,
-			AuthState:      ceremony.AuthStateReadyToIssueCode,
-			Scope:          "openid profile",
 			ClientID:       "test-client",
-			UserID:         1,
 			ResponseMode:   "query",
 			ResponseType:   "code",
 			RedirectURI:    "https://example.com/callback",
 			State:          "test-state",
 			IDTokenHintSub: "", // Empty - no hint
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		// GetUserByID IS reached with no hint: armIssueGate stubs it because #241's live
@@ -3954,7 +3955,7 @@ func TestHandleIssueGet_IDTokenHintSubMatching(t *testing.T) {
 		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
 
 		// Execute the handler
-		armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+		armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 		handler.ServeHTTP(rr, req)
 
@@ -4007,19 +4008,19 @@ func TestHandleIssueGet_IDTokenHintSubMatching(t *testing.T) {
 
 		ceremonyStore.On("GetAuthContext", req).Run(func(args mock.Arguments) {
 			stubClientProvenanceLookup(database)
-			savedAuthContext = &ceremony.AuthContext{
+			savedAuthContext = ceremony.NewAuthContext(ceremony.Request{
 				CeremonyID:     testCeremonyID,
-				AuthState:      ceremony.AuthStateReadyToIssueCode,
-				Scope:          "openid profile",
 				ClientID:       "test-client",
-				UserID:         99,
 				ResponseMode:   "query",
 				ResponseType:   "code",
 				RedirectURI:    "https://example.com/callback",
 				State:          "test-state",
 				IDTokenHintSub: userASubject,
 				Prompt:         "login",
-			}
+			})
+			savedAuthContext.AuthState = ceremony.AuthStateReadyToIssueCode
+			savedAuthContext.Scope = "openid profile"
+			savedAuthContext.UserID = 99
 		}).Return(func(r *http.Request) *ceremony.AuthContext {
 			return savedAuthContext
 		}, nil)
@@ -4055,7 +4056,7 @@ func TestHandleIssueGet_IDTokenHintSubMatching(t *testing.T) {
 		assert.Contains(t, location, "state=test-state")
 
 		assert.NotNil(t, savedAuthContext, "AuthContext should have been created")
-		assert.Equal(t, userASubject, savedAuthContext.IDTokenHintSub, "IDTokenHintSub should persist from authorize request")
+		assert.Equal(t, userASubject, savedAuthContext.Request().IDTokenHintSub, "IDTokenHintSub should persist from authorize request")
 		assert.Equal(t, int64(99), savedAuthContext.UserID, "UserID should be set to authenticated user (user B)")
 
 		codeIssuer.AssertNotCalled(t, "IssueAuthCodeTx", mock.Anything, mock.Anything)
@@ -4157,17 +4158,17 @@ func TestHandleIssueGet_RedirectURIRecheck(t *testing.T) {
 			req := requestWithSessionIdentifier(t, liveSessionIdentifier)
 			rr := httptest.NewRecorder()
 
-			authContext := &ceremony.AuthContext{
+			authContext := ceremony.NewAuthContext(ceremony.Request{
 				CeremonyID:   testCeremonyID,
-				AuthState:    ceremony.AuthStateReadyToIssueCode,
-				Scope:        "openid profile",
 				ClientID:     "test-client",
-				UserID:       123,
 				ResponseMode: "query",
 				ResponseType: tc.responseType,
 				RedirectURI:  tc.requested,
 				State:        "test-state",
-			}
+			})
+			authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+			authContext.Scope = "openid profile"
+			authContext.UserID = 123
 			ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 			issuingClient := &record.Client{ID: 1, ClientIdentifier: "test-client", DisplayName: "Test Client", Enabled: true, AuthorizationCodeEnabled: true, ImplicitGrantEnabled: &implicitAllowed}
@@ -4271,18 +4272,18 @@ func TestHandleIssueGet_RedirectURIRecheckOutranksTheIDTokenHintRefusal(t *testi
 
 	// The hint names user A; the ceremony authenticated user B. On its own that is answered with
 	// login_required AT THE CLIENT'S REDIRECT URI.
-	authContext := &ceremony.AuthContext{
+	authContext := ceremony.NewAuthContext(ceremony.Request{
 		CeremonyID:     testCeremonyID,
-		AuthState:      ceremony.AuthStateReadyToIssueCode,
-		Scope:          "openid profile",
 		ClientID:       "test-client",
-		UserID:         99,
 		ResponseMode:   "query",
 		ResponseType:   "code",
 		RedirectURI:    "https://example.com/callback",
 		State:          "test-state",
 		IDTokenHintSub: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-	}
+	})
+	authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+	authContext.Scope = "openid profile"
+	authContext.UserID = 99
 	ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 	issuingClient := &record.Client{ID: 1, ClientIdentifier: "test-client", Enabled: true, AuthorizationCodeEnabled: true, ImplicitGrantEnabled: &implicitAllowed}
@@ -4360,18 +4361,18 @@ func TestHandleIssueGet_ExpiredAmbientSession(t *testing.T) {
 			req := requestWithSessionIdentifier(t, liveSessionIdentifier)
 			rr := httptest.NewRecorder()
 
-			authContext := &ceremony.AuthContext{
+			authContext := ceremony.NewAuthContext(ceremony.Request{
 				CeremonyID:   testCeremonyID,
-				AuthState:    ceremony.AuthStateReadyToIssueCode,
-				Scope:        "openid profile",
 				ClientID:     "test-client",
-				UserID:       123,
 				ResponseMode: "query",
 				ResponseType: "code",
 				RedirectURI:  "https://example.com/callback",
 				State:        "test-state",
 				Prompt:       tc.prompt,
-			}
+			})
+			authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+			authContext.Scope = "openid profile"
+			authContext.UserID = 123
 			ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 			issuingClient := &record.Client{ID: 1, ClientIdentifier: "test-client", Enabled: true, AuthorizationCodeEnabled: true, ImplicitGrantEnabled: &implicitAllowed}
@@ -4522,18 +4523,18 @@ func TestHandleIssueGet_ScopeRefilter(t *testing.T) {
 			req := requestWithSessionIdentifier(t, liveSessionIdentifier)
 			rr := httptest.NewRecorder()
 
-			authContext := &ceremony.AuthContext{
-				CeremonyID:     testCeremonyID,
-				AuthState:      ceremony.AuthStateReadyToIssueCode,
-				Scope:          tc.scope,
-				ConsentedScope: tc.consentedScope,
-				ClientID:       "test-client",
-				UserID:         123,
-				ResponseMode:   "query",
-				ResponseType:   "code",
-				RedirectURI:    "https://example.com/callback",
-				State:          "test-state",
-			}
+			authContext := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID:   testCeremonyID,
+				ClientID:     "test-client",
+				ResponseMode: "query",
+				ResponseType: "code",
+				RedirectURI:  "https://example.com/callback",
+				State:        "test-state",
+			})
+			authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+			authContext.Scope = tc.scope
+			authContext.ConsentedScope = tc.consentedScope
+			authContext.UserID = 123
 			ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 			issuingClient := &record.Client{ID: 1, ClientIdentifier: "test-client", Enabled: true, AuthorizationCodeEnabled: true, ImplicitGrantEnabled: &implicitAllowed}
@@ -4684,17 +4685,17 @@ func TestHandleIssueGet_TheLiveChecksFailClosedOnAStorageError(t *testing.T) {
 			req := requestWithSessionIdentifier(t, liveSessionIdentifier)
 			rr := httptest.NewRecorder()
 
-			authContext := &ceremony.AuthContext{
+			authContext := ceremony.NewAuthContext(ceremony.Request{
 				CeremonyID:   testCeremonyID,
-				AuthState:    ceremony.AuthStateReadyToIssueCode,
-				Scope:        "openid profile",
 				ClientID:     "test-client",
-				UserID:       123,
 				ResponseMode: "query",
 				ResponseType: "code",
 				RedirectURI:  "https://example.com/callback",
 				State:        "test-state",
-			}
+			})
+			authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+			authContext.Scope = "openid profile"
+			authContext.UserID = 123
 			ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 			issuingClient := &record.Client{ID: 1, ClientIdentifier: "test-client", DisplayName: "Test Client", Enabled: true, AuthorizationCodeEnabled: true, ImplicitGrantEnabled: &implicitAllowed}
@@ -4769,17 +4770,17 @@ func TestHandleIssueGet_RedirectURIRefusalSurvivesItsOwnFailures(t *testing.T) {
 		req := requestWithSessionIdentifier(t, liveSessionIdentifier)
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateReadyToIssueCode,
-			Scope:        "openid profile",
 			ClientID:     "test-client",
-			UserID:       123,
 			ResponseMode: "query",
 			ResponseType: "code",
 			RedirectURI:  "https://example.com/callback",
 			State:        "test-state",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 123
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		issuingClient := &record.Client{ID: 1, ClientIdentifier: "test-client", DisplayName: "Test Client", Enabled: true, AuthorizationCodeEnabled: true, ImplicitGrantEnabled: &implicitAllowed}
@@ -4849,17 +4850,17 @@ func TestHandleIssueGet_RedirectURIRefusalSurvivesItsOwnFailures(t *testing.T) {
 		req := requestWithSessionIdentifier(t, liveSessionIdentifier)
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateReadyToIssueCode,
-			Scope:        "openid profile",
 			ClientID:     "test-client",
-			UserID:       123,
 			ResponseMode: "query",
 			ResponseType: "code",
 			RedirectURI:  "https://example.com/callback",
 			State:        "test-state",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "openid profile"
+		authContext.UserID = 123
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		issuingClient := &record.Client{ID: 1, ClientIdentifier: "test-client", DisplayName: "Test Client", Enabled: true, AuthorizationCodeEnabled: true, ImplicitGrantEnabled: &implicitAllowed}
@@ -4915,18 +4916,18 @@ func TestHandleIssueGet_ScopeRefusalSurvivesItsOwnFailures(t *testing.T) {
 
 		t.Helper()
 
-		authContext := &ceremony.AuthContext{
-			CeremonyID:     testCeremonyID,
-			AuthState:      ceremony.AuthStateReadyToIssueCode,
-			Scope:          "backend:read backend:write",
-			ConsentedScope: "backend:read",
-			ClientID:       "test-client",
-			UserID:         123,
-			ResponseMode:   responseMode,
-			ResponseType:   "code",
-			RedirectURI:    "https://example.com/callback",
-			State:          "test-state",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:   testCeremonyID,
+			ClientID:     "test-client",
+			ResponseMode: responseMode,
+			ResponseType: "code",
+			RedirectURI:  "https://example.com/callback",
+			State:        "test-state",
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		authContext.Scope = "backend:read backend:write"
+		authContext.ConsentedScope = "backend:read"
+		authContext.UserID = 123
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 		// The gate's own registration read, and separately the emitter's: the refusal below is an
@@ -5137,16 +5138,16 @@ func TestHandleIssueGet_ACodeInFormPostRendersFromTheRespondersTemplates(t *test
 	req := requestWithSessionIdentifier(t, liveSessionIdentifier)
 	rr := httptest.NewRecorder()
 
-	authContext := &ceremony.AuthContext{
+	authContext := ceremony.NewAuthContext(ceremony.Request{
 		CeremonyID:   testCeremonyID,
-		AuthState:    ceremony.AuthStateReadyToIssueCode,
-		Scope:        "openid profile",
 		ClientID:     "test-client",
-		UserID:       123,
 		ResponseMode: "form_post",
 		ResponseType: "code",
 		RedirectURI:  "https://example.com/callback",
-	}
+	})
+	authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+	authContext.Scope = "openid profile"
+	authContext.UserID = 123
 	ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 	stubLiveSession(database, 123)
 	codeIssuer.On("IssueAuthCodeTx", mock.Anything, mock.Anything).Return(&record.Code{
@@ -5154,7 +5155,7 @@ func TestHandleIssueGet_ACodeInFormPostRendersFromTheRespondersTemplates(t *test
 	}, nil).Once()
 	auditLogger.On("Log", mock.Anything, audit.EventCreatedAuthCode, mock.Anything).Return().Once()
 	ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil).Once()
-	armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+	armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 	handler.ServeHTTP(rr, req)
 
@@ -5214,18 +5215,18 @@ func TestHandleIssueGet_RefusesAStoredPlainHTTPRedirectURIBeforeMinting(t *testi
 		})
 		f.req = requestWithSessionIdentifier(t, liveSessionIdentifier)
 		f.rr = httptest.NewRecorder()
-		f.authContext = &ceremony.AuthContext{
+		f.authContext = ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateReadyToIssueCode,
 			ClientID:     "test-client",
-			UserID:       123,
 			ResponseMode: responseMode,
 			ResponseType: responseType,
 			RedirectURI:  redirectURI,
-			Scope:        "openid",
 			State:        "test-state",
 			Nonce:        "test-nonce",
-		}
+		})
+		f.authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+		f.authContext.UserID = 123
+		f.authContext.Scope = "openid"
 		if responseType != "code" {
 			f.authContext.AuthenticatedAt = &testIssueAuthTime
 			f.authContext.AuthMethods = "pwd"

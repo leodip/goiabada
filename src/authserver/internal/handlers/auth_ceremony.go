@@ -108,7 +108,7 @@ func (b *CeremonyBoundary) rejectCeremonyMismatch(w http.ResponseWriter, r *http
 	}
 
 	details := map[string]interface{}{
-		"client_identifier": authContext.ClientID,
+		"client_identifier": authContext.Request().ClientID,
 		"auth_state":        string(authContext.AuthState),
 		"ip":                clientIP,
 	}
@@ -213,7 +213,7 @@ func (b *CeremonyBoundary) loadAuthContext(w http.ResponseWriter, r *http.Reques
 // url.Values, so the parameter is written once and the id is encoded rather than trusted to need no
 // escaping.
 func ceremonyStepURL(baseURL string, path string, authContext *ceremony.AuthContext) string {
-	return baseURL + path + "?" + url.Values{ceremony.QueryParameter: {authContext.CeremonyID}}.Encode()
+	return baseURL + path + "?" + url.Values{ceremony.QueryParameter: {authContext.Request().CeremonyID}}.Encode()
 }
 
 // stepRedirect redirects to the ceremony's next step, at path under the auth server's base URL and

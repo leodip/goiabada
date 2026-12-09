@@ -101,7 +101,7 @@ func TestHandleAuthorizeGet_KeepsSafeModeOnTheSignInForTrueAlone(t *testing.T) {
 			assert.Equal(t, http.StatusFound, rr.Code, "the sign-in goes on whatever the value")
 			assertStepLocation(t, rr.Header().Get("Location"), "/auth/level1")
 			require.NotNil(t, saved)
-			assert.Equal(t, tc.want, saved.SafeMode)
+			assert.Equal(t, tc.want, saved.Request().SafeMode)
 		})
 	}
 }

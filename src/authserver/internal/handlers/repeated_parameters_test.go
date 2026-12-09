@@ -277,9 +277,9 @@ func TestHandleAuthorizeGet_ARepeatedRequestParameterIsInvalidRequest(t *testing
 		e.database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
 		e.userSessionManager.On("HasValidUserSession", mock.Anything, mock.AnythingOfType("int"), mock.AnythingOfType("int"), mock.Anything).Return(false)
 		e.ceremonyStore.On("AddAuthContext", mock.Anything, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
-			return ac.DeferredErrorCode == "invalid_request" &&
-				strings.Contains(ac.DeferredErrorDescription, "'state'") &&
-				ac.State == ""
+			return ac.Request().DeferredErrorCode == "invalid_request" &&
+				strings.Contains(ac.Request().DeferredErrorDescription, "'state'") &&
+				ac.Request().State == ""
 		})).Return(nil).Once()
 
 		rr := e.get(t, validAuthorizeQuery+"&state=s1&state=s2")

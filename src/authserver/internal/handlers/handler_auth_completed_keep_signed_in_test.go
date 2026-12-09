@@ -60,15 +60,15 @@ func reuseArmCompletion(t *testing.T, passwordEntered bool, answer *bool) (http.
 	rr := httptest.NewRecorder()
 
 	sessionAuthTime := time.Now().UTC().Add(-time.Hour)
-	authContext := &ceremony.AuthContext{
-		CeremonyID:   testCeremonyID,
-		AuthState:    ceremony.AuthStateAuthenticationCompleted,
-		ClientID:     "test-client",
-		UserID:       1,
-		Scope:        "openid",
-		AuthMethods:  "pwd",
-		KeepSignedIn: answer,
-	}
+	authContext := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: testCeremonyID,
+		ClientID:   "test-client",
+	})
+	authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+	authContext.UserID = 1
+	authContext.Scope = "openid"
+	authContext.AuthMethods = "pwd"
+	authContext.KeepSignedIn = answer
 	if passwordEntered {
 		pwdAuthTime := time.Now().UTC().Add(-time.Minute)
 		authContext.AuthenticatedAt = &pwdAuthTime
@@ -180,18 +180,18 @@ func TestHandleAuthCompletedGet_TheCreateArmRecordsTheAnswerAsItBinds(t *testing
 			rr := httptest.NewRecorder()
 
 			pwdAuthTime := time.Now().UTC().Add(-time.Minute)
-			authContext := &ceremony.AuthContext{
-				CeremonyID:          testCeremonyID,
-				AuthState:           ceremony.AuthStateAuthenticationCompleted,
-				ClientID:            "test-client",
-				UserID:              1,
-				Scope:               "openid",
-				AuthMethods:         "pwd",
-				AuthenticatedAt:     &pwdAuthTime,
-				PasswordVerifiedAt:  &pwdAuthTime,
-				Level1AuthCompleted: true,
-				KeepSignedIn:        answer,
-			}
+			authContext := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID: testCeremonyID,
+				ClientID:   "test-client",
+			})
+			authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+			authContext.UserID = 1
+			authContext.Scope = "openid"
+			authContext.AuthMethods = "pwd"
+			authContext.AuthenticatedAt = &pwdAuthTime
+			authContext.PasswordVerifiedAt = &pwdAuthTime
+			authContext.Level1AuthCompleted = true
+			authContext.KeepSignedIn = answer
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(nil, nil)
 			database.On("UserSessionLoadUser", mock.Anything, mock.Anything, (*record.UserSession)(nil)).Return(nil)

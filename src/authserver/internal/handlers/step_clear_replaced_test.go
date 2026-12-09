@@ -96,19 +96,20 @@ func TestHandleAuthLevel1CompletedGet_AParkedErrorOfAReplacedCeremonyAnswersNoLo
 
 	req := withSessionSettings(httptest.NewRequest(http.MethodGet, "/auth/level1completed?ceremony="+testCeremonyID, nil))
 	rr := httptest.NewRecorder()
-	ceremonyStore.On("GetAuthContext", req).Return(&ceremony.AuthContext{
+	authContext := ceremony.NewAuthContext(ceremony.Request{
 		CeremonyID:               testCeremonyID,
-		AuthState:                ceremony.AuthStateLevel1PasswordCompleted,
-		Level1AuthCompleted:      true,
-		PasswordVerifiedAt:       recentPasswordVerifiedAt(),
-		UserID:                   1,
 		ClientID:                 "test-client",
 		RedirectURI:              "https://legit.example/cb",
 		ResponseType:             "code",
 		State:                    "abc123",
 		DeferredErrorCode:        "invalid_scope",
 		DeferredErrorDescription: "Invalid scope format: 'bogus'.",
-	}, nil)
+	})
+	authContext.AuthState = ceremony.AuthStateLevel1PasswordCompleted
+	authContext.Level1AuthCompleted = true
+	authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+	authContext.UserID = 1
+	ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(
 		&record.User{ID: 1, Enabled: true}, nil).Once()
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
@@ -157,8 +158,10 @@ func TestAnswerClientAfterStepClear_ACeremonyReplacedAtTheLastAttemptAnswersNoLo
 	ceremonyStore := ceremony.NewStore(conditional, stepSaveSessionName)
 
 	seed := httptest.NewRecorder()
+	authContext := ceremony.NewAuthContext(ceremony.Request{CeremonyID: testCeremonyID})
+	authContext.AuthState = ceremony.AuthStateRequiresConsent
 	require.NoError(t, ceremonyStore.AddAuthContext(seed, httptest.NewRequest(http.MethodGet, "/auth/authorize", nil),
-		&ceremony.AuthContext{CeremonyID: testCeremonyID, AuthState: ceremony.AuthStateRequiresConsent}))
+		authContext))
 	cookies := seed.Result().Cookies()
 	req := withCookies(httptest.NewRequest(http.MethodGet, "/auth/consent?ceremony="+testCeremonyID, nil), cookies)
 	_, err = ceremonyStore.GetAuthContext(req)
@@ -177,8 +180,10 @@ func TestAnswerClientAfterStepClear_ACeremonyReplacedAtTheLastAttemptAnswersNoLo
 		if comparisons == 3 {
 			pushing = true
 			for _, id := range newer {
+				authContext := ceremony.NewAuthContext(ceremony.Request{CeremonyID: id})
+				authContext.AuthState = ceremony.AuthStateRequiresLevel1
 				require.NoError(t, ceremonyStore.AddAuthContext(httptest.NewRecorder(), other,
-					&ceremony.AuthContext{CeremonyID: id, AuthState: ceremony.AuthStateRequiresLevel1}))
+					authContext))
 			}
 			pushing = false
 			return
@@ -245,8 +250,9 @@ func TestHandleIssueGet_AReplacedCeremonyIsNotRefusedOnItsOwnPage(t *testing.T) 
 	})
 
 	t.Run("a redirect URI no longer registered", func(t *testing.T) {
-		f := newRecheckFixture(t, "code", "")
-		f.authContext.RedirectURI = "https://example.com/deregistered"
+		f := newRecheckFixture(t, "code", "", func(r *ceremony.Request) {
+			r.RedirectURI = "https://example.com/deregistered"
+		})
 		f.auditLogger.On("Log", mock.Anything, audit.EventIssuanceRefusedRedirectURI, mock.Anything).Return().Once()
 		expectStepClearReplaced(t, f.ceremonyStore, f.pageRenderer, f.rr, f.req)
 		logged := logtest.CaptureSlog(t)
@@ -327,15 +333,16 @@ func TestHandleAuthOTPPost_AnEnrolmentEndingForAReplacedCeremonyAnswersNoLongerA
 	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 	rr := httptest.NewRecorder()
 
-	ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-		AuthState:           ceremony.AuthStateLevel2OTP,
-		CeremonyID:          testCeremonyID,
-		UserID:              1,
-		ClientID:            "test-client",
-		OTPKeyURL:           otpTestKeyURL(otpSecret),
-		Level1AuthCompleted: true,
-		PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-	}, nil)
+	authContext := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: testCeremonyID,
+		ClientID:   "test-client",
+	})
+	authContext.AuthState = ceremony.AuthStateLevel2OTP
+	authContext.UserID = 1
+	authContext.OTPKeyURL = otpTestKeyURL(otpSecret)
+	authContext.Level1AuthCompleted = true
+	authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	// The account has an authenticator now, set up after this ceremony rendered its enrolment.
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
 		Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 4}, nil)

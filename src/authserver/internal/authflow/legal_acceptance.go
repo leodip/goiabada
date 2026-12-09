@@ -170,7 +170,8 @@ func (o *LegalAcceptance) Submit(ctx context.Context, browser legalAcceptanceBro
 	user := proof.User
 
 	if !legalAcceptanceAccepted(body) {
-		client := clientProvenance(ctx, o.database, authContext.ClientID)
+		req := authContext.Request()
+		client := clientProvenance(ctx, o.database, req.ClientID)
 		details := map[string]interface{}{"user_id": authContext.UserID}
 		if client != nil {
 			details["client_id"] = client.ID
@@ -179,7 +180,7 @@ func (o *LegalAcceptance) Submit(ctx context.Context, browser legalAcceptanceBro
 		return LegalAcceptanceResult{
 			ClientError: &ClientError{Client: client, Code: "access_denied",
 				Description: legalAcceptanceDeclinedDescription},
-			ClearErr: browser.ClearAuthContext(authContext.CeremonyID),
+			ClearErr: browser.ClearAuthContext(req.CeremonyID),
 		}, nil
 	}
 
@@ -233,7 +234,7 @@ func (o *LegalAcceptance) Submit(ctx context.Context, browser legalAcceptanceBro
 func (o *LegalAcceptance) loadClient(ctx context.Context,
 	authContext *ceremony.AuthContext) (*record.Client, error) {
 
-	client, err := o.database.GetClientByClientIdentifier(ctx, nil, authContext.ClientID)
+	client, err := o.database.GetClientByClientIdentifier(ctx, nil, authContext.Request().ClientID)
 	if err != nil {
 		return nil, err
 	}

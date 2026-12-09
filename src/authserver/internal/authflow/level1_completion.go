@@ -129,24 +129,25 @@ func (o *Level1Completion) Run(ctx context.Context, browser level1CompletionBrow
 		}, nil
 	}
 
-	if authContext.DeferredErrorCode != "" {
-		client := clientProvenance(ctx, o.database, authContext.ClientID)
+	req := authContext.Request()
+	if req.DeferredErrorCode != "" {
+		client := clientProvenance(ctx, o.database, req.ClientID)
 		return Level1CompletionResult{
 			ClientError: &ClientError{
 				Client:      client,
-				Code:        authContext.DeferredErrorCode,
-				Description: authContext.DeferredErrorDescription,
+				Code:        req.DeferredErrorCode,
+				Description: req.DeferredErrorDescription,
 			},
-			ClearErr: browser.ClearAuthContext(authContext.CeremonyID),
+			ClearErr: browser.ClearAuthContext(req.CeremonyID),
 		}, nil
 	}
 
-	client, err := o.database.GetClientByClientIdentifier(ctx, nil, authContext.ClientID)
+	client, err := o.database.GetClientByClientIdentifier(ctx, nil, req.ClientID)
 	if err != nil {
 		return Level1CompletionResult{}, err
 	}
 	if client == nil {
-		return Level1CompletionResult{}, errs.Errorf("client %v not found", authContext.ClientID)
+		return Level1CompletionResult{}, errs.Errorf("client %v not found", req.ClientID)
 	}
 	targetACRLevel := authContext.GetTargetACRLevel(client.DefaultACRLevel)
 

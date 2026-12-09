@@ -72,9 +72,10 @@ func TestLimitOTP_SpendsTheBudgetOfTheCeremonyTheFormNames(t *testing.T) {
 	}
 
 	t.Run("a form naming a ceremony the browser does not hold spends no one's budget", func(t *testing.T) {
-		ceremonyStore, cookies := otpCeremonyBrowser(t, &ceremony.AuthContext{
-			CeremonyID: heldID, UserID: 7, AuthState: ceremony.AuthStateLevel2OTP,
-		})
+		ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: heldID})
+		ac.UserID = 7
+		ac.AuthState = ceremony.AuthStateLevel2OTP
+		ceremonyStore, cookies := otpCeremonyBrowser(t, ac)
 		m := newTestMiddleware(ceremonyStore, true)
 
 		// Well past the budget. The step answers each of these with the "no longer active" page
@@ -100,9 +101,10 @@ func TestLimitOTP_SpendsTheBudgetOfTheCeremonyTheFormNames(t *testing.T) {
 	})
 
 	t.Run("a form naming the held ceremony spends its user's budget", func(t *testing.T) {
-		ceremonyStore, cookies := otpCeremonyBrowser(t, &ceremony.AuthContext{
-			CeremonyID: heldID, UserID: 7, AuthState: ceremony.AuthStateLevel2OTP,
-		})
+		ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: heldID})
+		ac.UserID = 7
+		ac.AuthState = ceremony.AuthStateLevel2OTP
+		ceremonyStore, cookies := otpCeremonyBrowser(t, ac)
 		m, auditLog := newAuditedTestMiddleware(ceremonyStore, true)
 
 		for i := 0; i < budget; i++ {

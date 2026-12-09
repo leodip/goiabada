@@ -43,24 +43,28 @@ type otpProofFixture struct {
 	now                func() time.Time
 }
 
-func newOTPProofFixture(t *testing.T, level1AuthCompleted bool, keyURL string) *otpProofFixture {
+func newOTPProofFixture(t *testing.T, level1AuthCompleted bool, keyURL string, adjust ...func(*ceremony.Request)) *otpProofFixture {
 	t.Helper()
 
-	ac := &ceremony.AuthContext{
-		AuthState:           ceremony.AuthStateLevel2OTP,
-		CeremonyID:          testCeremonyID,
-		UserID:              1,
-		ClientID:            "test-client",
-		RedirectURI:         otpProofRedirect,
-		ResponseType:        "code",
-		ResponseMode:        "query",
-		State:               otpProofState,
-		RequestedScope:      "openid profile",
-		Scope:               "openid",
-		Level1AuthCompleted: level1AuthCompleted,
-		AuthStateGeneration: otpProofGeneration,
-		OTPKeyURL:           keyURL,
+	req := ceremony.Request{
+		CeremonyID:     testCeremonyID,
+		ClientID:       "test-client",
+		RedirectURI:    otpProofRedirect,
+		ResponseType:   "code",
+		ResponseMode:   "query",
+		State:          otpProofState,
+		RequestedScope: "openid profile",
 	}
+	for _, fn := range adjust {
+		fn(&req)
+	}
+	ac := ceremony.NewAuthContext(req)
+	ac.AuthState = ceremony.AuthStateLevel2OTP
+	ac.UserID = 1
+	ac.Scope = "openid"
+	ac.Level1AuthCompleted = level1AuthCompleted
+	ac.AuthStateGeneration = otpProofGeneration
+	ac.OTPKeyURL = keyURL
 	if level1AuthCompleted {
 		ac.PasswordVerifiedAt = recentPasswordVerifiedAt()
 	}
@@ -194,9 +198,9 @@ func assertRestartedAuthContext(t *testing.T, ac *ceremony.AuthContext) {
 	assert.Equal(t, int64(0), ac.AuthStateGeneration)
 	assert.Empty(t, ac.OTPKeyURL)
 	assert.Nil(t, ac.PasswordVerifiedAt)
-	assert.Equal(t, "openid profile", ac.RequestedScope, "RequestedScope stays intact")
+	assert.Equal(t, "openid profile", ac.Request().RequestedScope, "RequestedScope stays intact")
 	assert.Equal(t, "openid profile", ac.Scope, "Scope is restored from RequestedScope")
-	assert.Equal(t, "test-client", ac.ClientID, "request fields stay intact")
+	assert.Equal(t, "test-client", ac.Request().ClientID, "request fields stay intact")
 }
 
 // expectSaveRestartedAuthContext expects SaveAuthContext once and asserts the restarted fields at
@@ -295,8 +299,9 @@ func TestHandleAuthOTPGet_SessionBackedProofFailureRestartsFromPassword(t *testi
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			logs := logtest.CaptureSlog(t)
-			f := newOTPProofFixture(t, false, "")
-			f.authContext.MaxAge = tc.maxAge
+			f := newOTPProofFixture(t, false, "", func(r *ceremony.Request) {
+				r.MaxAge = tc.maxAge
+			})
 			tc.setup(f)
 
 			expectSaveRestartedAuthContext(t, f.ceremonyStore)

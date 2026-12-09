@@ -99,11 +99,12 @@ func TestCutBody_ThePasswordForm(t *testing.T) {
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
 		// The real store, whose read of the ceremony the body names is what the cut decides.
-		ceremonyStore, cookies := holdingCeremony(t, &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
 			ClientID:   "test-client",
 		})
+		authContext.AuthState = ceremony.AuthStateLevel1Password
+		ceremonyStore, cookies := holdingCeremony(t, authContext)
 
 		rr := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodPost, "/auth/pwd", nil)

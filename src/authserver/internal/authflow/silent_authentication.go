@@ -92,7 +92,7 @@ func (o *SilentAuthentication) Run(ctx context.Context, browser authorizeBrowser
 	requestedMaxAge := authContext.RequestedMaxAge()
 	facts := silentAuthenticationFacts{
 		MaxAgeRequested:  requestedMaxAge != nil,
-		HintSubject:      authContext.IDTokenHintSub,
+		HintSubject:      authContext.Request().IDTokenHintSub,
 		Target:           authContext.GetTargetACRLevel(client.DefaultACRLevel),
 		ConsentRequired:  client.ConsentRequired,
 		ClientIdentifier: client.ClientIdentifier,

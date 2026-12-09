@@ -146,9 +146,9 @@ func TestHandleAuthorizeGet_MaxAge(t *testing.T) {
 		assertStepLocation(t, f.rr.Header().Get("Location"), "/auth/level1")
 		require.NotNil(t, f.saved)
 		assert.Equal(t, ceremony.AuthStateRequiresLevel1, f.saved.AuthState)
-		assert.Equal(t, "invalid_request", f.saved.DeferredErrorCode)
-		assert.Equal(t, maxAgeRefusal.Description(), f.saved.DeferredErrorDescription)
-		assert.Equal(t, "abc", f.saved.MaxAge, "the raw value stays on the context, as its wire shape requires")
+		assert.Equal(t, "invalid_request", f.saved.Request().DeferredErrorCode)
+		assert.Equal(t, maxAgeRefusal.Description(), f.saved.Request().DeferredErrorDescription)
+		assert.Equal(t, "abc", f.saved.Request().MaxAge, "the raw value stays on the context, as its wire shape requires")
 	})
 
 	t.Run("prompt=none judges the session with max_age, then without it to name the cause", func(t *testing.T) {

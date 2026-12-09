@@ -78,13 +78,14 @@ func newCompletedFixtureWith(t *testing.T, authContext *ceremony.AuthContext, le
 // ssoCeremony is a ceremony that adopted the browser's session at /auth/authorize: it entered no
 // credential, and its user is user 1.
 func ssoCeremony(scope string) *ceremony.AuthContext {
-	return &ceremony.AuthContext{
+	ac := ceremony.NewAuthContext(ceremony.Request{
 		CeremonyID: testCeremonyID,
-		AuthState:  ceremony.AuthStateAuthenticationCompleted,
 		ClientID:   "test-client",
-		UserID:     1,
-		Scope:      scope,
-	}
+	})
+	ac.AuthState = ceremony.AuthStateAuthenticationCompleted
+	ac.UserID = 1
+	ac.Scope = scope
+	return ac
 }
 
 // expectReusableSession arms the reads of an SSO pass up to the decision: user 1's level 1 session,
@@ -378,17 +379,17 @@ func TestHandleAuthCompletedGet_ABoundSessionWithNoAuthTimeIsRefused(t *testing.
 
 	t.Run("create arm", func(t *testing.T) {
 		passwordAt := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
-		authContext := &ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateAuthenticationCompleted,
-			ClientID:            "test-client",
-			UserID:              1,
-			Scope:               "openid",
-			AuthMethods:         "pwd",
-			AuthenticatedAt:     &passwordAt,
-			PasswordVerifiedAt:  &passwordAt,
-			Level1AuthCompleted: true,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid"
+		authContext.AuthMethods = "pwd"
+		authContext.AuthenticatedAt = &passwordAt
+		authContext.PasswordVerifiedAt = &passwordAt
+		authContext.Level1AuthCompleted = true
 		f := newCompletedFixture(t, authContext)
 		f.database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, completedSessionIdentifier).
 			Return(nil, nil).Once()

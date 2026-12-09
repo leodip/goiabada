@@ -192,8 +192,7 @@ type requestTier struct {
 
 // capKeys returns a copy of t bounded to at most maxKeys distinct keys per window in its
 // in-process store, with both audit gates anchored to the capped limiter's phase (#950
-// decisions 3 to 5). Returning a composite literal rather than mutating and returning t
-// lets the OpenAPI status contract lint read the struct it constructs.
+// decisions 3 to 5).
 func capKeys(t *requestTier, maxKeys int) *requestTier {
 	limiter := ratelimit.NewCapped(t.limit, t.window, maxKeys)
 	return &requestTier{

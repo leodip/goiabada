@@ -49,7 +49,8 @@ func TestBrowserSession_SaveAuthContextCarriesTheHandlersWriterAndRequest(t *tes
 	ceremonyStore := handlersmocks.NewCeremonyStore(t)
 	rr := httptest.NewRecorder()
 	req := adapterRequest()
-	authContext := &ceremony.AuthContext{CeremonyID: testCeremonyID, AuthState: ceremony.AuthStateLevel2OTP}
+	authContext := ceremony.NewAuthContext(ceremony.Request{CeremonyID: testCeremonyID})
+	authContext.AuthState = ceremony.AuthStateLevel2OTP
 
 	ceremonyStore.On("SaveAuthContext", theWriter(rr), theRequest(req), authContext).
 		Run(func(args mock.Arguments) {
@@ -66,7 +67,7 @@ func TestBrowserSession_SaveAuthContextReturnsTheStoresRefusal(t *testing.T) {
 	ceremonyStore := handlersmocks.NewCeremonyStore(t)
 	rr := httptest.NewRecorder()
 	req := adapterRequest()
-	authContext := &ceremony.AuthContext{CeremonyID: testCeremonyID}
+	authContext := ceremony.NewAuthContext(ceremony.Request{CeremonyID: testCeremonyID})
 
 	ceremonyStore.On("SaveAuthContext", theWriter(rr), theRequest(req), authContext).
 		Return(ceremony.ErrCeremonyReplaced).Once()
@@ -109,7 +110,8 @@ func TestBrowserSession_AddAuthContextCarriesTheHandlersWriterAndRequest(t *test
 	ceremonyStore := handlersmocks.NewCeremonyStore(t)
 	rr := httptest.NewRecorder()
 	req := adapterRequest()
-	authContext := &ceremony.AuthContext{CeremonyID: testCeremonyID, AuthState: ceremony.AuthStateReadyToIssueCode}
+	authContext := ceremony.NewAuthContext(ceremony.Request{CeremonyID: testCeremonyID})
+	authContext.AuthState = ceremony.AuthStateReadyToIssueCode
 
 	ceremonyStore.On("AddAuthContext", theWriter(rr), theRequest(req), authContext).
 		Run(func(args mock.Arguments) {
@@ -126,7 +128,7 @@ func TestBrowserSession_AddAuthContextReturnsTheStoresFailure(t *testing.T) {
 	ceremonyStore := handlersmocks.NewCeremonyStore(t)
 	rr := httptest.NewRecorder()
 	req := adapterRequest()
-	authContext := &ceremony.AuthContext{CeremonyID: testCeremonyID}
+	authContext := ceremony.NewAuthContext(ceremony.Request{CeremonyID: testCeremonyID})
 
 	ceremonyStore.On("AddAuthContext", theWriter(rr), theRequest(req), authContext).
 		Return(assert.AnError).Once()
@@ -142,8 +144,8 @@ func TestBrowserSession_TwoRequestsKeepTheirOwnWritersAndRequests(t *testing.T) 
 	ceremonyStore := handlersmocks.NewCeremonyStore(t)
 	rrA, reqA := httptest.NewRecorder(), adapterRequest()
 	rrB, reqB := httptest.NewRecorder(), adapterRequest()
-	contextA := &ceremony.AuthContext{CeremonyID: "A"}
-	contextB := &ceremony.AuthContext{CeremonyID: "B"}
+	contextA := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "A"})
+	contextB := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "B"})
 
 	ceremonyStore.On("SaveAuthContext", theWriter(rrA), theRequest(reqA), contextA).Return(nil).Once()
 	ceremonyStore.On("SaveAuthContext", theWriter(rrB), theRequest(reqB), contextB).Return(nil).Once()

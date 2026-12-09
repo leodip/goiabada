@@ -137,9 +137,9 @@ func TestHandleAuthorizeGet_OfflineAccessIsHonouredOnlyWithACode(t *testing.T) {
 
 			saved := parkedBy(t, e, syntaxQuery(map[string]string{"response_type": tc.responseType, "scope": tc.scope}))
 
-			assert.Empty(t, saved.DeferredErrorCode, "the request was refused")
+			assert.Empty(t, saved.Request().DeferredErrorCode, "the request was refused")
 			assert.Equal(t, tc.want, saved.Scope)
-			assert.Equal(t, tc.want, saved.RequestedScope, "a restart restores the honoured scope, not the asked one")
+			assert.Equal(t, tc.want, saved.Request().RequestedScope, "a restart restores the honoured scope, not the asked one")
 		})
 	}
 }
@@ -156,8 +156,8 @@ func TestHandleAuthorizeGet_OfflineAccessAloneIsRefusedOnEveryResponseType(t *te
 
 			saved := parkedBy(t, e, syntaxQuery(map[string]string{"response_type": responseType, "scope": "offline_access"}))
 
-			assert.Equal(t, "invalid_scope", saved.DeferredErrorCode)
-			assert.Equal(t, description, saved.DeferredErrorDescription)
+			assert.Equal(t, "invalid_scope", saved.Request().DeferredErrorCode)
+			assert.Equal(t, description, saved.Request().DeferredErrorDescription)
 		})
 	}
 
@@ -169,8 +169,8 @@ func TestHandleAuthorizeGet_OfflineAccessAloneIsRefusedOnEveryResponseType(t *te
 
 			saved := parkedBy(t, e, syntaxQuery(map[string]string{"response_type": responseType, "scope": "offline_access"}))
 
-			assert.Equal(t, "invalid_request", saved.DeferredErrorCode)
-			assert.Equal(t, "The 'openid' scope is required when requesting an id_token.", saved.DeferredErrorDescription)
+			assert.Equal(t, "invalid_request", saved.Request().DeferredErrorCode)
+			assert.Equal(t, "The 'openid' scope is required when requesting an id_token.", saved.Request().DeferredErrorDescription)
 		})
 	}
 
@@ -207,8 +207,8 @@ func TestHandleAuthorizeGet_ResponseTypeSpellingsAreRefusedThroughDeferral(t *te
 
 			saved := parkedBy(t, e, syntaxQuery(map[string]string{"response_type": responseType}))
 
-			assert.Equal(t, "unsupported_response_type", saved.DeferredErrorCode)
-			assert.Equal(t, description, saved.DeferredErrorDescription)
+			assert.Equal(t, "unsupported_response_type", saved.Request().DeferredErrorCode)
+			assert.Equal(t, description, saved.Request().DeferredErrorDescription)
 		})
 
 		t.Run(responseType+", answered at once", func(t *testing.T) {
@@ -228,7 +228,7 @@ func TestHandleAuthorizeGet_ResponseTypeSpellingsAreRefusedThroughDeferral(t *te
 
 		saved := parkedBy(t, e, syntaxQuery(nil))
 
-		assert.Empty(t, saved.DeferredErrorCode)
+		assert.Empty(t, saved.Request().DeferredErrorCode)
 		assert.Equal(t, ceremony.AuthStateRequiresLevel1, saved.AuthState)
 	})
 }
@@ -244,8 +244,8 @@ func TestHandleAuthorizeGet_SelectAccountIsAnsweredAsUnsupported(t *testing.T) {
 
 		saved := parkedBy(t, e, syntaxQuery(map[string]string{"prompt": "select_account"}))
 
-		assert.Equal(t, "account_selection_required", saved.DeferredErrorCode)
-		assert.Equal(t, description, saved.DeferredErrorDescription)
+		assert.Equal(t, "account_selection_required", saved.Request().DeferredErrorCode)
+		assert.Equal(t, description, saved.Request().DeferredErrorDescription)
 	})
 
 	t.Run("answered at once to a session holder", func(t *testing.T) {
@@ -270,7 +270,7 @@ func TestHandleAuthorizeGet_SelectAccountIsAnsweredAsUnsupported(t *testing.T) {
 
 		assertStepLocation(t, rr.Header().Get("Location"), "/auth/level1")
 		require.NotNil(t, saved)
-		assert.Equal(t, "account_selection_required", saved.DeferredErrorCode)
+		assert.Equal(t, "account_selection_required", saved.Request().DeferredErrorCode)
 	})
 }
 
@@ -318,8 +318,8 @@ func TestHandleAuthorizeGet_SilenceIsReadThroughTheSharedSplitter(t *testing.T) 
 
 		saved := parkedBy(t, e, syntaxQuery(map[string]string{"prompt": "none\tlogin"}))
 
-		assert.Equal(t, "invalid_request", saved.DeferredErrorCode)
-		assert.Contains(t, saved.DeferredErrorDescription, "Invalid prompt value:")
+		assert.Equal(t, "invalid_request", saved.Request().DeferredErrorCode)
+		assert.Contains(t, saved.Request().DeferredErrorDescription, "Invalid prompt value:")
 	})
 
 	t.Run("none and login joined by a no-break space is one unknown value and is not silent", func(t *testing.T) {
@@ -327,7 +327,7 @@ func TestHandleAuthorizeGet_SilenceIsReadThroughTheSharedSplitter(t *testing.T) 
 
 		saved := parkedBy(t, e, syntaxQuery(map[string]string{"prompt": "none login"}))
 
-		assert.Equal(t, "invalid_request", saved.DeferredErrorCode)
-		assert.Contains(t, saved.DeferredErrorDescription, "Invalid prompt value:")
+		assert.Equal(t, "invalid_request", saved.Request().DeferredErrorCode)
+		assert.Contains(t, saved.Request().DeferredErrorDescription, "Invalid prompt value:")
 	})
 }

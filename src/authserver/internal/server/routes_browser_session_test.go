@@ -423,14 +423,14 @@ func TestRegisterRoutes_AnErrorPageOutsideThePageBranchIsInTheLanguageTheRequest
 	s, _ := newBrowserSessionTestServer(t, database)
 
 	signIn := httptest.NewRecorder()
+	ac := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: ceremony.NewID(),
+		ClientID:   routesTestClientID,
+		UILocales:  []string{"fr"},
+	})
+	ac.AuthState = ceremony.AuthStateLevel1Password
 	require.NoError(t, ceremony.NewStore(s.sessionStore, sessionkeys.AuthServerSessionName).AddAuthContext(signIn,
-		httptest.NewRequest(http.MethodGet, "/auth/authorize", nil),
-		&ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel1Password,
-			CeremonyID: ceremony.NewID(),
-			ClientID:   routesTestClientID,
-			UILocales:  []string{"fr"},
-		}))
+		httptest.NewRequest(http.MethodGet, "/auth/authorize", nil), ac))
 	cookies := signIn.Result().Cookies()
 	require.Len(t, cookies, 1)
 
