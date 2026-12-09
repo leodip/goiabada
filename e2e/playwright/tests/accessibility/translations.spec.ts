@@ -90,12 +90,12 @@ test("Chinese choice labels a phone once split inside a word fit it or break bet
   }
   await page.goto(`${env.adminUrl}/admin/clients/new?ui_locales=zh-Hans`);
   const flow = page.locator('label[for="authorizationCodeEnabled"] .choice-label');
-  await expect(flow).toHaveText("Authorization code（含 PKCE）");
-  // Broken between words, never between two Chinese characters or two Latin letters: at the space
-  // before PKCE, or before the parenthesis where a classic scrollbar narrows the page.
+  const flowText = "Authorization code with PKCE";
+  await expect(flow).toHaveText(flowText);
+  // Broken only at spaces (or fitting on one line), never inside a word: joining the drawn lines
+  // with a space gives the label back.
   const lines = await drawnLines(flow);
-  const insideWords = lines.slice(1).filter((line, i) => (/\p{Script=Han}$/u.test(lines[i]) && /^\p{Script=Han}/u.test(line)) || (/[A-Za-z]$/.test(lines[i]) && /^[A-Za-z]/.test(line)));
-  expect(insideWords, lines.join(" / ")).toEqual([]);
+  expect(lines.join(" "), lines.join(" / ")).toBe(flowText);
 });
 
 // Korean is spaced into words, but a browser may break a Korean line between any two syllables, so

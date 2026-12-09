@@ -10,7 +10,7 @@
 # Tier 2 terms: 클라이언트 (never Latin client / clients), 토큰 (standalone token; never Latin
 # token / tokens), 인트로스펙션, 웹 오리진.
 # Tier 1 terms stay in English in Latin script (never localized or mixed-script flow hybrids):
-# authorization code flow, Authorization code(PKCE 사용), client credentials flow, implicit flow,
+# authorization code flow, Authorization code with PKCE, client credentials flow, implicit flow,
 # Resource Owner Password Credentials(ROPC), access token, ID token, refresh token, logout token,
 # scope, claim, issuer, subject, redirect URI, back-channel logout, client secret, endpoint,
 # loopback, ACR, OpenID Connect Discovery, and protocol/standards literals (OAuth2, OAuth 2.1,
@@ -946,7 +946,7 @@
 "adminconsole.admin_clients.new.field.display_name" = "표시 이름"
 "adminconsole.admin_clients.new.field.display_name_tooltip" = "클라이언트의 설정에서 표시하도록 한 경우 사용자가 로그인 페이지와 동의 페이지에서 보는 이름입니다."
 "adminconsole.admin_clients.new.flows_legend" = "클라이언트가 수행하는 작업"
-"adminconsole.admin_clients.new.toggle.auth_code" = "PKCE를 사용하는 authorization code"
+"adminconsole.admin_clients.new.toggle.auth_code" = "Authorization code with PKCE"
 "adminconsole.admin_clients.new.toggle.auth_code_hint" = "웹 애플리케이션, 단일 페이지 애플리케이션 또는 모바일 애플리케이션에서 사용자를 로그인시킵니다."
 "adminconsole.admin_clients.new.toggle.client_creds" = "Client credentials"
 "adminconsole.admin_clients.new.toggle.client_creds_hint" = "백엔드 서비스가 로그인한 사용자 없이 자기 자신으로 API를 호출하는 경우처럼 머신 간 호출에 사용합니다."
@@ -981,8 +981,8 @@
 "adminconsole.admin_clients.delete.public" = "공개"
 "adminconsole.admin_clients.delete.confidential" = "기밀"
 "adminconsole.admin_clients.delete.col_oauth_flows" = "OAuth2 플로"
-"adminconsole.admin_clients.delete.flows_both" = "PKCE를 사용하는 authorization code, client credentials"
-"adminconsole.admin_clients.delete.flows_authcode" = "PKCE를 사용하는 authorization code"
+"adminconsole.admin_clients.delete.flows_both" = "Authorization code with PKCE, client credentials"
+"adminconsole.admin_clients.delete.flows_authcode" = "Authorization code with PKCE"
 "adminconsole.admin_clients.delete.flows_clientcreds" = "Client credentials"
 "adminconsole.admin_clients.delete.flows_none" = "없음"
 "adminconsole.admin_clients.delete.col_assigned_permissions" = "권한"
@@ -1230,7 +1230,7 @@
 "adminconsole.admin_clients.oauth2_flows.legacy_legend" = "레거시 플로(OAuth 2.1에서 사용 중단됨)"
 "adminconsole.admin_clients.oauth2_flows.legacy_hint" = "authorization code flow를 사용할 수 없는 소프트웨어에서만 켜세요."
 "adminconsole.admin_clients.oauth2_flows.global_link" = "전역 설정"
-"adminconsole.admin_clients.oauth2_flows.auth_code_label" = "PKCE를 사용하는 authorization code"
+"adminconsole.admin_clients.oauth2_flows.auth_code_label" = "Authorization code with PKCE"
 "adminconsole.admin_clients.oauth2_flows.auth_code_tooltip" = "웹 애플리케이션, 단일 페이지 애플리케이션 또는 모바일 애플리케이션에서 사용자를 로그인시킵니다."
 "adminconsole.admin_clients.oauth2_flows.auth_code_required" = "관리 콘솔의 클라이언트에는 authorization code flow가 필요합니다."
 "adminconsole.admin_clients.oauth2_flows.auth_code_recover" = "관리자 로그인에 필요한 authorization code flow가 관리 콘솔 클라이언트에서 꺼져 있습니다."
@@ -2444,7 +2444,7 @@
 "handler.client_introspection_resources.public_client" = "공개 클라이언트는 토큰을 인트로스펙션할 수 없으므로 인트로스펙션 리소스를 지정할 수 없습니다."
 "handler.client_permissions.client_credentials_disabled" = "클라이언트 권한은 client credentials flow를 사용할 때만 구성할 수 있습니다."
 "handler.client_permissions.admin_console_browser_sessions_required" = "관리 콘솔의 클라이언트에는 authserver:browser-sessions 권한이 필요합니다."
-"handler.client_redirect_uris.no_redirect_flow" = "Redirect URI는 PKCE를 사용하는 authorization code flow와 implicit flow에서 사용하는데, 이 클라이언트에서는 둘 다 사용하지 않습니다."
+"handler.client_redirect_uris.no_redirect_flow" = "Redirect URI는 authorization code with PKCE flow와 implicit flow에서 사용하는데, 이 클라이언트에서는 둘 다 사용하지 않습니다."
 "handler.client_redirect_uris.too_many" = "클라이언트에는 redirect URI를 최대 {{.max}}개까지 둘 수 있는데, 이 목록에는 {{.count}}개가 있습니다."
 "handler.client_redirect_uris.empty" = "redirect URI는 비워 둘 수 없습니다."
 "handler.client_redirect_uris.too_long" = "redirect URI가 너무 깁니다({{.length}}바이트, 최대 {{.max}}바이트): {{.prefix}}..."
@@ -2461,7 +2461,7 @@
 "handler.client_redirect_uris.reserved_query_parameter" = "redirect URI는 예약된 {{.parameter}} 쿼리 매개변수 이름을 사용할 수 없습니다(code, state, error, error_description 및 iss는 인가 응답용으로 예약되어 있습니다): {{.uri}}"
 "handler.client_redirect_uris.reserved_query_parameter_no_uri" = "redirect URI는 예약된 {{.parameter}} 쿼리 매개변수 이름을 사용할 수 없습니다(code, state, error, error_description 및 iss는 인가 응답용으로 예약되어 있습니다)."
 "handler.client_redirect_uris.duplicate" = "중복된 redirect URI는 사용할 수 없습니다."
-"handler.client_post_logout_redirect_uris.no_redirect_flow" = "로그아웃 redirect URI는 PKCE를 사용하는 authorization code flow 또는 implicit flow로 사용자를 로그인시키는 클라이언트에서 사용하는데, 이 클라이언트에서는 둘 다 사용하지 않습니다."
+"handler.client_post_logout_redirect_uris.no_redirect_flow" = "로그아웃 redirect URI는 authorization code with PKCE flow 또는 implicit flow로 사용자를 로그인시키는 클라이언트에서 사용하는데, 이 클라이언트에서는 둘 다 사용하지 않습니다."
 "handler.client_post_logout_redirect_uris.too_many" = "클라이언트에는 로그아웃 redirect URI를 최대 {{.max}}개까지 둘 수 있는데, 이 목록에는 {{.count}}개가 있습니다."
 "handler.client_post_logout_redirect_uris.empty" = "로그아웃 redirect URI는 비워 둘 수 없습니다."
 "handler.client_post_logout_redirect_uris.too_long" = "로그아웃 redirect URI가 너무 깁니다({{.length}}바이트, 최대 {{.max}}바이트): {{.prefix}}..."
@@ -2478,7 +2478,7 @@
 "handler.client_post_logout_redirect_uris.duplicate" = "중복된 로그아웃 redirect URI는 사용할 수 없습니다."
 "handler.client_backchannel_logout.uri_required" = "backchannelLogoutUri를 지정해야 합니다. back-channel logout URI를 보내거나, 없으면 빈 문자열을 보내세요."
 "handler.client_backchannel_logout.session_required_required" = "backchannelLogoutSessionRequired를 지정해야 합니다. true 또는 false를 보내세요."
-"handler.client_backchannel_logout.no_sign_in_flow" = "back-channel logout URI는 PKCE를 사용하는 authorization code flow 또는 implicit flow로 사용자를 로그인시키는 클라이언트에서 사용하는데, 이 클라이언트에서는 둘 다 사용하지 않습니다."
+"handler.client_backchannel_logout.no_sign_in_flow" = "back-channel logout URI는 authorization code with PKCE flow 또는 implicit flow로 사용자를 로그인시키는 클라이언트에서 사용하는데, 이 클라이언트에서는 둘 다 사용하지 않습니다."
 "handler.client_backchannel_logout.uri_too_long" = "back-channel logout URI가 너무 깁니다({{.length}}바이트, 최대 {{.max}}바이트): {{.prefix}}..."
 "handler.client_backchannel_logout.uri_too_long_no_uri" = "back-channel logout URI가 너무 깁니다({{.length}}바이트, 최대 {{.max}}바이트)."
 "handler.client_backchannel_logout.uri_invalid" = "back-channel logout URI는 호스트를 지정하는 절대 URI여야 하며, 프래그먼트가 없고, 퍼센트 이스케이프가 올바른 형식이어야 하고, 공백이나 URI에 쓸 수 없는 문자가 없어야 합니다: {{.uri}}"

@@ -476,7 +476,7 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_redirect_uris.no_redirect_flow",
 			english:    "Redirect URIs are used by the authorization code with PKCE flow and by the implicit flow, and neither is enabled for this client.",
-			portuguese: "Redirect URIs são usadas pelo authorization code flow com PKCE e pelo implicit flow, e nenhum deles está habilitado para este cliente.",
+			portuguese: "Redirect URIs são usadas pelo authorization code with PKCE flow e pelo implicit flow, e nenhum deles está habilitado para este cliente.",
 		},
 		{
 			name:       "more redirect URIs than a client holds",
@@ -618,7 +618,7 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			status:     http.StatusBadRequest,
 			code:       "handler.client_post_logout_redirect_uris.no_redirect_flow",
 			english:    "Sign-out redirect URIs are used by clients that sign users in through the authorization code with PKCE flow or the implicit flow, and neither is enabled for this client.",
-			portuguese: "Redirect URIs de saída servem a clientes que fazem usuários entrarem pelo authorization code flow com PKCE ou pelo implicit flow, e nenhum deles está habilitado para este cliente.", //nolint:misspell // the pt-BR catalog's text: "clientes" is Portuguese, not a misspelling of "clients"
+			portuguese: "Redirect URIs de saída servem a clientes que fazem usuários entrarem pelo authorization code with PKCE flow ou pelo implicit flow, e nenhum deles está habilitado para este cliente.", //nolint:misspell // the pt-BR catalog's text: "clientes" is Portuguese, not a misspelling of "clients"
 		},
 		{
 			name:       "more sign-out redirect URIs than a client holds",
@@ -938,7 +938,7 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			status:     http.StatusBadRequest,
 			code:       "handler.client_backchannel_logout.no_sign_in_flow",
 			english:    "A back-channel logout URI is used by clients that sign users in through the authorization code with PKCE flow or the implicit flow, and neither is enabled for this client.",
-			portuguese: "Uma back-channel logout URI serve a clientes que fazem usuários entrarem pelo authorization code flow com PKCE ou pelo implicit flow, e nenhum deles está habilitado para este cliente.", //nolint:misspell // the pt-BR catalog's text: "clientes" is Portuguese, not a misspelling of "clients"
+			portuguese: "Uma back-channel logout URI serve a clientes que fazem usuários entrarem pelo authorization code with PKCE flow ou pelo implicit flow, e nenhum deles está habilitado para este cliente.", //nolint:misspell // the pt-BR catalog's text: "clientes" is Portuguese, not a misspelling of "clients"
 		},
 		{
 			name:       "a URI past the bound",

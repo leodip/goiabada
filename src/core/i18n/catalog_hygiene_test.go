@@ -1693,11 +1693,13 @@ func compileTier1Phrases(phrases []string) []tier1PhraseMatcher {
 // translations (#1106 decision 2).
 var tier1Phrases = compileTier1Phrases([]string{
 	"authorization code flow",
+	"authorization code with PKCE",
 	"client credentials",
 	"implicit flow",
 	"access token",
 	"ID token",
 	"refresh token",
+	"logout token",
 	"scope",
 	"claim",
 	"issuer",
@@ -1745,10 +1747,12 @@ func compileTier1Literals(literals []string) []tier1LiteralMatcher {
 	return out
 }
 
-// tier1Literals holds protocol identifiers that cannot be read as ordinary English words and must
-// stay verbatim in every translation. One-word literals that are also ordinary words (query,
-// fragment, code, token, state, error, picture) are intentionally not held in prose; authserver:*
-// scopes are held separately by TestCatalog_TranslationsNameTheAuthServerScopesEnglishNames.
+// tier1Literals holds protocol identifiers, standards references and technical literals that
+// cannot be read as ordinary English words and must stay verbatim in every translation. One-word
+// literals that are also ordinary words (query, fragment, code, token, state, error, picture) are
+// not held in prose, only in protocol parameter assignments and enumerated protocol value lists;
+// authserver:* scopes are held separately by
+// TestCatalog_TranslationsNameTheAuthServerScopesEnglishNames.
 var tier1Literals = compileTier1Literals([]string{
 	"client_id",
 	"redirect_uri",
@@ -1771,27 +1775,142 @@ var tier1Literals = compileTier1Literals([]string{
 	"/userinfo",
 	"/connect/register",
 	"/legal/",
+	"RFC 6749",
+	"RFC 7591",
+	"RFC 3986",
+	"NIST SP 800-63B",
+	"WCAG 2.2",
+	"PEM",
+	"ASN.1 DER",
+	"JWK",
+	"WOFF2",
+	"SMTP",
+	"STARTTLS",
+	"SSL/TLS",
+	"CORS",
+	"OpenAPI",
+	"JSON",
+	"Markdown",
+	"HTML",
+	"CSS",
+	"stderr",
+	"base64",
+	"Turnstile",
+	"Cloudflare",
+	"MCP",
+	"OAuth 2.1",
+	"OAuth2",
+	"OpenID Connect",
+	"DPoP",
+	"PKCE",
+	"ACR",
+	"ROPC",
+	"Resource Owner Password Credentials",
+	"PLAIN",
+	"LOGIN",
+	"CRAM-MD5",
+	"audit_logs",
+	"GOIABADA_AUTHSERVER_BRAND_SAFE_MODE",
+	"goiabada-authserver recover --disable-turnstile",
+	"GET /api/v1/account/otp/enrollment",
 })
 
-// missingTier1Terms returns the Tier 1 phrases and protocol literals present in english that are
-// missing from translated for key.
+type tier1ContextualRule struct {
+	en              *regexp.Regexp
+	require         []tier1LiteralMatcher
+	stripBeforeWord *regexp.Regexp
+}
+
+var (
+	tier1ParamAssignment = regexp.MustCompile(`\b[a-z][a-z0-9_]*=[A-Za-z0-9_.-]+\b`)
+	tier1CamelCaseIdent  = regexp.MustCompile(`\b[a-z]+[A-Z][A-Za-z0-9]*\b`)
+	tier1URLStrip        = regexp.MustCompile(`https?://[^\s\p{Z}<>«»"'()\[\]]+`)
+
+	// tier1ContextualRules holds one-word literals (query, fragment, code, state, error, token,
+	// now, email) verbatim when English enumerates them as protocol or API values rather than
+	// ordinary prose.
+	tier1ContextualRules = []tier1ContextualRule{
+		{
+			en:      regexp.MustCompile(`\bquery,\s*fragment,\s*form_post\b`),
+			require: compileTier1Literals([]string{"query", "fragment", "form_post"}),
+		},
+		{
+			en:      regexp.MustCompile(`\bcode,\s*state,\s*error,\s*error_description\s+and\s+iss\b`),
+			require: compileTier1Literals([]string{"code", "state", "error", "error_description", "iss"}),
+		},
+		{
+			en:              regexp.MustCompile(`\btoken\s+and\s+id_token token\b`),
+			require:         compileTier1Literals([]string{"token"}),
+			stripBeforeWord: regexp.MustCompile(`(?i)\b(?:id_token\s+token|access[ -]+tokens?)\b`),
+		},
+		{
+			en:      regexp.MustCompile(`must be "now" or "email"`),
+			require: compileTier1Literals([]string{"now", "email"}),
+		},
+	}
+)
+
+func matchExactProtocolToken(text, tok string, forbidTrailingHyphen bool) bool {
+	end := `(?:$|[^A-Za-z0-9_])`
+	if forbidTrailingHyphen {
+		end = `(?:$|[^A-Za-z0-9_-])`
+	}
+	re := regexp.MustCompile(`(?:^|[^A-Za-z0-9_])` + regexp.QuoteMeta(tok) + end)
+	return re.MatchString(text)
+}
+
+// missingTier1Terms returns the Tier 1 phrases, protocol literals, parameter assignments, JSON
+// field names and contextual enumerated values present in english that are missing from translated
+// for key.
 func missingTier1Terms(key, english, translated string) []string {
 	cleanEn := catalogPlaceholder.ReplaceAllString(english, " ")
 	cleanTr := catalogPlaceholder.ReplaceAllString(translated, " ")
 	exempt := tier1PhraseExemptions[key]
 
 	var missing []string
+	addMissing := func(term string) {
+		if !slices.Contains(missing, term) {
+			missing = append(missing, term)
+		}
+	}
+
 	for _, p := range tier1Phrases {
 		if slices.Contains(exempt, p.name) {
 			continue
 		}
 		if p.en.MatchString(cleanEn) && !p.tr.MatchString(cleanTr) {
-			missing = append(missing, p.name)
+			addMissing(p.name)
 		}
 	}
 	for _, l := range tier1Literals {
 		if l.re.MatchString(cleanEn) && !l.re.MatchString(cleanTr) {
-			missing = append(missing, l.literal)
+			addMissing(l.literal)
+		}
+	}
+	noURLEn := tier1URLStrip.ReplaceAllString(cleanEn, " ")
+	noURLTr := tier1URLStrip.ReplaceAllString(cleanTr, " ")
+	for _, param := range tier1ParamAssignment.FindAllString(noURLEn, -1) {
+		if !matchExactProtocolToken(noURLTr, param, true) {
+			addMissing(param)
+		}
+	}
+	for _, field := range tier1CamelCaseIdent.FindAllString(noURLEn, -1) {
+		if !matchExactProtocolToken(noURLTr, field, false) {
+			addMissing(field)
+		}
+	}
+	for _, rule := range tier1ContextualRules {
+		if !rule.en.MatchString(cleanEn) {
+			continue
+		}
+		target := cleanTr
+		if rule.stripBeforeWord != nil {
+			target = rule.stripBeforeWord.ReplaceAllString(target, " ")
+		}
+		for _, l := range rule.require {
+			if !l.re.MatchString(target) {
+				addMissing(l.literal)
+			}
 		}
 	}
 	return missing
@@ -1838,6 +1957,9 @@ func TestMissingTier1Terms(t *testing.T) {
 		}{
 			{"German hyphenated plural", "k", "Offline refresh tokens are revoked.", "Offline-Refresh-Tokens werden widerrufen."},
 			{"German hyphenated flow", "k", "Enable the authorization code flow.", "Aktivieren Sie den Authorization-Code-Flow."},
+			{"German Title Case flow with PKCE", "adminconsole.admin_clients.oauth2_flows.auth_code_label", "Authorization code with PKCE", "Authorization Code with PKCE"},
+			{"German hyphenated logout tokens", "adminconsole.admin_clients.backchannel_logout.clear_only_notice", "Can send back-channel logout tokens.", "Kann Back-Channel-Logout-Tokens senden."},
+			{"Polish plural logout tokens", "adminconsole.admin_clients.backchannel_logout.clear_only_notice", "Can send back-channel logout tokens.", "Może wysyłać back-channel logout tokeny."},
 			{"Polish apostrophe plural", "k", "Requested scopes are shown.", "Żądane scope'y są widoczne."},
 			{"Polish curly apostrophe plural", "k", "Requested scopes are shown.", "Żądane scope’y są widoczne."},
 			{"Polish genitive plural with diacritic", "k", "Requested scopes are shown.", "Lista scope'ów."},
@@ -1847,14 +1969,20 @@ func TestMissingTier1Terms(t *testing.T) {
 			{"Indonesian suffix", "k", "Its refresh token expires.", "Refresh token-nya kedaluwarsa."},
 			{"Hindi issuer_tooltip with localized fragment", "adminconsole.admin_settings.general.issuer_tooltip",
 				"The iss claim of every token and the issuer in the discovery document: an https URL with no query, fragment or user info, or the auth server's base URL.",
-				"प्रत्येक टोकन का iss claim और डिस्कवरी दस्तावेज़ में issuer: बिना query, फ़्रैगमेंट या यूज़र जानकारी वाला https URL, या ऑथ सर्वर का बेस URL।"},
+				"प्रत्येक टोकन का iss claim और डिस्कवरी दस्तावेज़ में issuer: बिना क्वेरी, फ़्रैगमेंट या यूज़र जानकारी वाला https URL, या ऑथ सर्वर का बेस URL।"},
 			{"Surface A one-time code not held in prose", "auth.otp.title", "Enter the code", "أدخل الرمز"},
 			{"Email subject key exempts subject", "adminconsole.email_templates.editor.field_subject", "Subject", "Betreff"},
 			{"Handler email subject key exempts subject", "handler.email_template.subject_required", "Subject is required.", "L’objet est requis."},
 			{"Placeholder does not trigger phrase", "adminconsole.admin_clients.web_origins.lead", "Calls {{.token_endpoint}}.", "Appelle {{.token_endpoint}}."},
-			{"Response mode list with exact form_post", "auth_error.unsupported_response_mode.message",
+			{"Response mode list with verbatim values", "auth_error.unsupported_response_mode.message",
 				"Invalid response_mode parameter. Supported values are: query, fragment, form_post.",
-				"अमान्य response_mode पैरामीटर। समर्थित मान हैं: क्वेरी, फ़्रैगमेंट, form_post।"},
+				"अमान्य response_mode पैरामीटर। समर्थित मान हैं: query, fragment, form_post।"},
+			{"Response mode assignments preserved verbatim", "auth_error.form_post_unreachable.code.message",
+				"response_mode=form_post posts the response to the redirect URI as a form. Use response_mode=query or response_mode=fragment instead.",
+				"response_mode=form_post envoie la réponse à la redirect URI. Utilisez response_mode=query ou response_mode=fragment."},
+			{"Standards and JSON field names preserved verbatim", "k",
+				"Must be valid RFC 3986 syntax; ASN.1 DER format, base64 encoded; supply clientIdentifier from postLogoutRedirectUri.",
+				"Muss der Syntax nach RFC 3986 entsprechen; im Format ASN.1 DER, base64-codiert; clientIdentifier aus postLogoutRedirectUri angeben."},
 			{"All protocol literals preserved verbatim", "k",
 				"Uses client_id, redirect_uri, offline_access, prompt=consent, sid, email_verified, phone_number_verified, zoneinfo, locale, client_secret_basic, client_secret_post, id_token token, id_token, error_description, /userinfo, /connect/register and /legal/.",
 				"Nutzt client_id, redirect_uri, offline_access, prompt=consent, sid, email_verified, phone_number_verified, zoneinfo, locale, client_secret_basic, client_secret_post, id_token token, id_token, error_description, /userinfo, /connect/register und /legal/."},
@@ -1869,6 +1997,11 @@ func TestMissingTier1Terms(t *testing.T) {
 		for _, tc := range []struct {
 			name, key, en, tr, wantMissing string
 		}{
+			{"French localized preposition in flow label", "adminconsole.admin_clients.oauth2_flows.auth_code_label", "Authorization code with PKCE", "Authorization code avec PKCE", "authorization code with PKCE"},
+			{"Korean reordered flow label", "adminconsole.admin_clients.oauth2_flows.auth_code_label", "Authorization code with PKCE", "PKCE를 사용하는 authorization code", "authorization code with PKCE"},
+			{"Arabic localized preposition in flow label", "adminconsole.admin_clients.oauth2_flows.auth_code_label", "Authorization code with PKCE", "Authorization code مع PKCE", "authorization code with PKCE"},
+			{"Indonesian split logout token", "adminconsole.admin_clients.backchannel_logout.clear_confirm_body", "No back-channel logout token will be sent.", "Tidak ada token back-channel logout yang akan dikirim.", "logout token"},
+			{"Polish split logout token", "adminconsole.admin_clients.backchannel_logout.clear_only_notice", "Can still send back-channel logout tokens.", "Nadal może wysyłać tokeny back-channel logout.", "logout token"},
 			{"French jeton instead of access token", "k", "Revokes access tokens.", "Révoque les jetons d’accès.", "access token"},
 			{"Spanish alcances instead of scopes", "k", "Requested scopes.", "Alcances solicitados.", "scope"},
 			{"French point de terminaison instead of endpoint", "k", "This endpoint requires JSON.", "Ce point de terminaison exige JSON.", "endpoint"}, //nolint:misspell // "terminaison" is French, not a misspelling of "termination"
@@ -1881,6 +2014,30 @@ func TestMissingTier1Terms(t *testing.T) {
 			{"Form_Post wrong case instead of form_post", "auth_error.unsupported_response_mode.message",
 				"Invalid response_mode parameter. Supported values are: query, fragment, form_post.",
 				"Invalid response_mode parameter. Supported values are: query, fragment, Form_Post.", "form_post"},
+			{"Translated query in response_mode list", "auth_error.unsupported_response_mode.message",
+				"Invalid response_mode parameter. Supported values are: query, fragment, form_post.",
+				"अमान्य response_mode पैरामीटर। समर्थित मान हैं: क्वेरी, फ़्रैगमेंट, form_post।", "query"},
+			{"Translated response_mode=query assignment", "auth_error.form_post_unreachable.code.message",
+				"Use response_mode=query or response_mode=fragment instead.",
+				"Utilisez response_mode=requete ou response_mode=fragment.", "response_mode=query"},
+			{"Respelled camelCase JSON field name", "handler.account_logout.client_unresolved",
+				"Unable to resolve client from postLogoutRedirectUri; supply clientIdentifier.",
+				"Impossible de résoudre le client depuis postLogoutRedirectUri ; fournissez client_identifier.", "clientIdentifier"},
+			{"Hyphenated RFC-3986 instead of RFC 3986", "handler.client_redirect_uris.invalid_syntax_no_uri",
+				"Redirect URI must be valid RFC 3986 syntax.",
+				"Die Redirect-URI muss der RFC-3986-Syntax entsprechen.", "RFC 3986"},
+			{"Hyphenated ASN.1-DER instead of ASN.1 DER", "adminconsole.admin_settings.keys.dialog_asn1der_title",
+				"Public key in ASN.1 DER format, base64 encoded",
+				"Öffentlicher Schlüssel im ASN.1-DER-Format, base64-codiert", "ASN.1 DER"},
+			{"Capitalized Base64 instead of base64", "adminconsole.admin_settings.keys.dialog_asn1der_title",
+				"Public key in ASN.1 DER format, base64 encoded",
+				"Öffentlicher Schlüssel im Format ASN.1 DER, Base64-codiert", "base64"},
+			{"Translated reserved query parameter list", "handler.client_redirect_uris.reserved_query_parameter_no_uri",
+				"Redirect URI must not use the reserved query parameter {{.parameter}} (code, state, error, error_description and iss are reserved for authorization responses).",
+				"Redirect URI must not use {{.parameter}} (kode, state, error, error_description and iss).", "code"},
+			{"Missing standalone token response type", "adminconsole.admin_clients.tokens.dpop_required_implicit",
+				"The client can't get access tokens: the token and id_token token response types are refused.",
+				"Le client ne peut pas obtenir d’access tokens : les types de réponse jeton et id_token token sont refusés.", "token"},
 			{"Missing /userinfo literal", "k", "Reads claims from /userinfo.", "Lit les claims depuis le profil.", "/userinfo"},
 			{"Respelled client_id literal", "k", "The client_id parameter is missing.", "Der Parameter client-id fehlt.", "client_id"},
 			{"Missing prompt=consent literal", "k", "When a client sends prompt=consent.", "Wenn ein Client prompt=login sendet.", "prompt=consent"},
@@ -2043,8 +2200,8 @@ func TestRejectedWords(t *testing.T) {
 
 var (
 	htmlTagPattern         = regexp.MustCompile(`</?[A-Za-z][A-Za-z0-9-]*(?:\s+[^>]*)?>`)
-	frenchURLPattern       = regexp.MustCompile(`https?://(?:[^\s<>«»"'()\[\]]*[^\s<>«»"'()\[\].,;:?!])?`)
-	frenchHostPortPattern  = regexp.MustCompile(`\b(?:localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+):\d{1,5}\b`)
+	frenchURLPattern       = regexp.MustCompile(`https?://(?:[^\s\p{Z}<>«»"'()\[\]]*[^\s\p{Z}<>«»"'()\[\].,;:?!])?`)
+	frenchHostPortPattern  = regexp.MustCompile(`\b(?:[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|[a-z][a-z0-9-]*):\d{1,5}\b`)
 	frenchSchemePattern    = regexp.MustCompile(`\b(?:https?|data|mailto|tel):`)
 	frenchIPv6Pattern      = regexp.MustCompile(`\[[0-9A-Fa-f:]+\]`)
 	frenchScopePattern     = regexp.MustCompile(`\b(?:authserver:[A-Za-z][A-Za-z0-9_-]*|resource:permission)\b`)
@@ -2078,12 +2235,12 @@ func frenchTypographyError(s string) string {
 	for i, r := range runes {
 		switch r {
 		case ':', '?', '!', ';', '»':
-			if i == 0 || runes[i-1] != '\u00a0' {
-				return "missing U+00A0 before " + string(r) + " in " + string(runes[max(0, i-8):min(len(runes), i+3)])
+			if i == 0 || runes[i-1] != '\u00a0' || (i >= 2 && unicode.IsSpace(runes[i-2])) {
+				return "expected a single U+00A0 before " + string(r) + " in " + string(runes[max(0, i-8):min(len(runes), i+3)])
 			}
 		case '«':
-			if i+1 >= len(runes) || runes[i+1] != '\u00a0' {
-				return "missing U+00A0 after « in " + string(runes[i:min(len(runes), i+10)])
+			if i+1 >= len(runes) || runes[i+1] != '\u00a0' || (i+2 < len(runes) && unicode.IsSpace(runes[i+2])) {
+				return "expected a single U+00A0 after « in " + string(runes[i:min(len(runes), i+10)])
 			}
 		}
 	}
@@ -2164,6 +2321,11 @@ func TestFrenchTypography(t *testing.T) {
 		"La console d'administration",
 		"Origine invalide\u00a0: https://myapp:8080 ici : fin",
 		"Origine invalide : https://myapp:8080",
+		"Ici \u00a0:",
+		"Ici\u00a0\u00a0:",
+		"«\u00a0 texte\u00a0»",
+		"Voir https://myapp:8080 ?",
+		"Voir https://myapp:8080\u202f?",
 	} {
 		assert.NotEmptyf(t, frenchTypographyError(v), "%q breaks French typography", v)
 	}
@@ -2176,6 +2338,8 @@ func TestFrenchTypography(t *testing.T) {
 		"l’utilisateur",
 		"Une erreur inattendue est survenue\u00a0: <span class='text-error'>{{detail}}</span>.",
 		"Origine invalide\u00a0: par exemple https://myapp:8080 ici\u00a0: fin", //nolint:misspell // "exemple" is French, not a misspelling of "example"
+		"Voir https://myapp:8080\u00a0?",
+		"Essayez myapp:8080.",
 		"comme http://app:3000/backchannel sur un réseau privé.",
 		"une image data:.",
 		"une adresse https:, liée sous le nom «\u00a0Page d’assistance\u00a0».",

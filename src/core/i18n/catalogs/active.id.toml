@@ -3,7 +3,7 @@
 # Register: Anda, capitalized, throughout pages, refusals and emails. Sentence case;
 # imperative buttons (Masuk, Keluar, Simpan, Batal, Lanjutkan). Standard Indonesian.
 # Tier 2 terms: Client (never klien), Token, Introspeksi, Web origin.
-# Tier 1 terms stay in English (authorization code flow, Authorization code dengan PKCE,
+# Tier 1 terms stay in English (authorization code flow, Authorization code with PKCE,
 # client credentials flow, implicit flow, Resource Owner Password Credentials (ROPC),
 # access token, ID token, refresh token, logout token, scope (never cakupan), claim, issuer,
 # subject, redirect URI, back-channel logout, client secret (never rahasia klien), endpoint,
@@ -913,7 +913,7 @@
 "adminconsole.admin_clients.new.field.display_name" = "Nama tampilan"
 "adminconsole.admin_clients.new.field.display_name_tooltip" = "Nama yang dilihat pengguna di halaman masuk dan halaman persetujuan, jika pengaturan client menampilkannya."
 "adminconsole.admin_clients.new.flows_legend" = "Fungsi client"
-"adminconsole.admin_clients.new.toggle.auth_code" = "Authorization code dengan PKCE"
+"adminconsole.admin_clients.new.toggle.auth_code" = "Authorization code with PKCE"
 "adminconsole.admin_clients.new.toggle.auth_code_hint" = "Memproses masuk pengguna, dari aplikasi web, aplikasi satu halaman, atau aplikasi seluler."
 "adminconsole.admin_clients.new.toggle.client_creds" = "Client credentials"
 "adminconsole.admin_clients.new.toggle.client_creds_hint" = "Untuk panggilan antarmesin, seperti layanan backend yang memanggil API atas namanya sendiri tanpa pengguna yang masuk."
@@ -948,8 +948,8 @@
 "adminconsole.admin_clients.delete.public" = "Publik"
 "adminconsole.admin_clients.delete.confidential" = "Rahasia"
 "adminconsole.admin_clients.delete.col_oauth_flows" = "Alur OAuth2"
-"adminconsole.admin_clients.delete.flows_both" = "Authorization code dengan PKCE, client credentials"
-"adminconsole.admin_clients.delete.flows_authcode" = "Authorization code dengan PKCE"
+"adminconsole.admin_clients.delete.flows_both" = "Authorization code with PKCE, client credentials"
+"adminconsole.admin_clients.delete.flows_authcode" = "Authorization code with PKCE"
 "adminconsole.admin_clients.delete.flows_clientcreds" = "Client credentials"
 "adminconsole.admin_clients.delete.flows_none" = "Tidak ada"
 "adminconsole.admin_clients.delete.col_assigned_permissions" = "Izin"
@@ -1129,10 +1129,10 @@
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Pengaturan back-channel logout disimpan."
 "adminconsole.admin_clients.backchannel_logout.manage_required" = "Hanya administrator yang memiliki authserver:manage yang dapat mengatur atau mengubah URI back-channel logout. Anda tetap dapat mengosongkannya, atau mengubah apakah pengenal sesi wajib."
 "adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "Ini adalah client administrator. Hanya administrator yang memiliki authserver:manage yang dapat mengubahnya."
-"adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "URI back-channel logout digunakan untuk authorization code flow dan implicit flow, dan client ini tidak memiliki keduanya. Client ini masih memiliki URI di bawah, dan server autentikasi masih dapat mengirim token back-channel logout ke sana saat sesi yang digunakan client ini berakhir. Kosongkan URI dan tidak ada token back-channel logout yang dikirim untuk sesi yang berakhir setelah itu. Untuk mengubahnya, aktifkan salah satu alur di tab Alur OAuth2."
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "URI back-channel logout digunakan untuk authorization code flow dan implicit flow, dan client ini tidak memiliki keduanya. Client ini masih memiliki URI di bawah, dan server autentikasi masih dapat mengirim back-channel logout token ke sana saat sesi yang digunakan client ini berakhir. Kosongkan URI dan tidak ada back-channel logout token yang dikirim untuk sesi yang berakhir setelah itu. Untuk mengubahnya, aktifkan salah satu alur di tab Alur OAuth2."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "Kosongkan URI"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Kosongkan URI back-channel logout?"
-"adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "URI akan dihapus, dan tidak ada token back-channel logout yang akan dikirim ke client ini untuk sesi yang berakhir setelah itu. Untuk mengatur URI lagi, client memerlukan authorization code flow atau implicit flow."
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "URI akan dihapus, dan tidak ada back-channel logout token yang akan dikirim ke client ini untuk sesi yang berakhir setelah itu. Untuk mengatur URI lagi, client memerlukan authorization code flow atau implicit flow."
 "adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "URI back-channel logout dikosongkan."
 
 # --- Client web origins ----------------------------------------------------
@@ -1197,7 +1197,7 @@
 "adminconsole.admin_clients.oauth2_flows.legacy_legend" = "Alur lama (usang di OAuth 2.1)"
 "adminconsole.admin_clients.oauth2_flows.legacy_hint" = "Aktifkan ini hanya untuk perangkat lunak yang tidak dapat menggunakan authorization code flow."
 "adminconsole.admin_clients.oauth2_flows.global_link" = "Pengaturan global"
-"adminconsole.admin_clients.oauth2_flows.auth_code_label" = "Authorization code dengan PKCE"
+"adminconsole.admin_clients.oauth2_flows.auth_code_label" = "Authorization code with PKCE"
 "adminconsole.admin_clients.oauth2_flows.auth_code_tooltip" = "Memproses masuk pengguna dari aplikasi web, aplikasi satu halaman, atau aplikasi seluler."
 "adminconsole.admin_clients.oauth2_flows.auth_code_required" = "Client milik konsol admin memerlukan authorization code flow."
 "adminconsole.admin_clients.oauth2_flows.auth_code_recover" = "Authorization code flow nonaktif pada client milik konsol admin, padahal diperlukan agar administrator dapat masuk."
@@ -2411,7 +2411,7 @@
 "handler.client_introspection_resources.public_client" = "Client publik tidak dapat melakukan introspeksi token, sehingga tidak dapat mencantumkan sumber daya introspeksi."
 "handler.client_permissions.client_credentials_disabled" = "Izin client hanya dapat dikonfigurasi saat client credentials flow aktif"
 "handler.client_permissions.admin_console_browser_sessions_required" = "Client konsol admin memerlukan izin authserver:browser-sessions."
-"handler.client_redirect_uris.no_redirect_flow" = "Redirect URI digunakan oleh authorization code flow dengan PKCE dan oleh implicit flow, dan keduanya tidak aktif untuk client ini."
+"handler.client_redirect_uris.no_redirect_flow" = "Redirect URI digunakan oleh authorization code with PKCE flow dan oleh implicit flow, dan keduanya tidak aktif untuk client ini."
 "handler.client_redirect_uris.too_many" = "Sebuah client dapat memiliki paling banyak {{.max}} redirect URI, dan daftar ini memiliki {{.count}}."
 "handler.client_redirect_uris.empty" = "Redirect URI tidak boleh kosong"
 "handler.client_redirect_uris.too_long" = "Redirect URI terlalu panjang ({{.length}} byte, maksimum {{.max}}): {{.prefix}}..."
@@ -2428,7 +2428,7 @@
 "handler.client_redirect_uris.reserved_query_parameter" = "Redirect URI tidak boleh menggunakan parameter kueri yang dicadangkan {{.parameter}} (code, state, error, error_description, dan iss dicadangkan untuk respons otorisasi): {{.uri}}"
 "handler.client_redirect_uris.reserved_query_parameter_no_uri" = "Redirect URI tidak boleh menggunakan parameter kueri yang dicadangkan {{.parameter}} (code, state, error, error_description, dan iss dicadangkan untuk respons otorisasi)."
 "handler.client_redirect_uris.duplicate" = "Redirect URI ganda tidak diperbolehkan"
-"handler.client_post_logout_redirect_uris.no_redirect_flow" = "Redirect URI keluar digunakan oleh client yang memproses masuk pengguna melalui authorization code flow dengan PKCE atau implicit flow, dan keduanya tidak aktif untuk client ini."
+"handler.client_post_logout_redirect_uris.no_redirect_flow" = "Redirect URI keluar digunakan oleh client yang memproses masuk pengguna melalui authorization code with PKCE flow atau implicit flow, dan keduanya tidak aktif untuk client ini."
 "handler.client_post_logout_redirect_uris.too_many" = "Sebuah client dapat memiliki paling banyak {{.max}} redirect URI keluar, dan daftar ini memiliki {{.count}}."
 "handler.client_post_logout_redirect_uris.empty" = "Redirect URI keluar tidak boleh kosong"
 "handler.client_post_logout_redirect_uris.too_long" = "Redirect URI keluar terlalu panjang ({{.length}} byte, maksimum {{.max}}): {{.prefix}}..."
@@ -2445,7 +2445,7 @@
 "handler.client_post_logout_redirect_uris.duplicate" = "Redirect URI keluar ganda tidak diperbolehkan"
 "handler.client_backchannel_logout.uri_required" = "backchannelLogoutUri wajib diisi: kirim URI back-channel logout, atau string kosong jika tidak ada."
 "handler.client_backchannel_logout.session_required_required" = "backchannelLogoutSessionRequired wajib diisi: kirim true atau false."
-"handler.client_backchannel_logout.no_sign_in_flow" = "URI back-channel logout digunakan oleh client yang memproses masuk pengguna melalui authorization code flow dengan PKCE atau implicit flow, dan keduanya tidak aktif untuk client ini."
+"handler.client_backchannel_logout.no_sign_in_flow" = "URI back-channel logout digunakan oleh client yang memproses masuk pengguna melalui authorization code with PKCE flow atau implicit flow, dan keduanya tidak aktif untuk client ini."
 "handler.client_backchannel_logout.uri_too_long" = "URI back-channel logout terlalu panjang ({{.length}} byte, maksimum {{.max}}): {{.prefix}}..."
 "handler.client_backchannel_logout.uri_too_long_no_uri" = "URI back-channel logout terlalu panjang ({{.length}} byte, maksimum {{.max}})."
 "handler.client_backchannel_logout.uri_invalid" = "URI back-channel logout harus berupa URI absolut yang menyebutkan host, tanpa fragmen, dengan percent-escape yang ditulis dengan benar dan tanpa spasi atau karakter yang tidak diizinkan dalam URI: {{.uri}}"

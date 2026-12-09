@@ -2,7 +2,7 @@
 # See docs/development/i18n.md for the Surface A / Surface B policy and the four terminology tiers.
 # Address readers as você everywhere; straight ' (never curly ’); feminine a URI; hyphenated e-mail.
 # Tier 2 terms: Cliente / Clientes, Token / Tokens, Introspecção, Origem web / Origens web.
-# Tier 1 terms stay in English (authorization code flow, Authorization code com PKCE,
+# Tier 1 terms stay in English (authorization code flow, Authorization code with PKCE,
 # client credentials flow, implicit flow, Resource Owner Password Credentials (ROPC),
 # access token, ID token, refresh token, logout token, scope, claim, issuer, subject,
 # redirect URI, back-channel logout, client secret, endpoint, loopback, OpenID Connect Discovery).
@@ -882,7 +882,7 @@
 "adminconsole.admin_clients.new.field.display_name" = "Nome de exibição"
 "adminconsole.admin_clients.new.field.display_name_tooltip" = "O nome que os usuários veem nas páginas de entrada e de consentimento, quando as configurações do cliente o mostram."
 "adminconsole.admin_clients.new.flows_legend" = "O que o cliente faz"
-"adminconsole.admin_clients.new.toggle.auth_code" = "Authorization code com PKCE"
+"adminconsole.admin_clients.new.toggle.auth_code" = "Authorization code with PKCE"
 "adminconsole.admin_clients.new.toggle.auth_code_hint" = "Faz os usuários entrarem, a partir de um app web, de página única ou móvel."
 "adminconsole.admin_clients.new.toggle.client_creds" = "Client credentials"
 "adminconsole.admin_clients.new.toggle.client_creds_hint" = "Para chamadas máquina a máquina, como um serviço de backend que chama uma API como ele mesmo sem usuário conectado."
@@ -913,8 +913,8 @@
 "adminconsole.admin_clients.delete.public" = "Público"
 "adminconsole.admin_clients.delete.confidential" = "Confidencial"
 "adminconsole.admin_clients.delete.col_oauth_flows" = "Fluxos OAuth2"
-"adminconsole.admin_clients.delete.flows_both" = "Authorization code com PKCE, client credentials"
-"adminconsole.admin_clients.delete.flows_authcode" = "Authorization code com PKCE"
+"adminconsole.admin_clients.delete.flows_both" = "Authorization code with PKCE, client credentials"
+"adminconsole.admin_clients.delete.flows_authcode" = "Authorization code with PKCE"
 "adminconsole.admin_clients.delete.flows_clientcreds" = "Client credentials"
 "adminconsole.admin_clients.delete.flows_none" = "Nenhum"
 "adminconsole.admin_clients.delete.col_assigned_permissions" = "Permissões"
@@ -1144,7 +1144,7 @@
 "adminconsole.admin_clients.oauth2_flows.legacy_legend" = "Fluxos legados (depreciados no OAuth 2.1)"
 "adminconsole.admin_clients.oauth2_flows.legacy_hint" = "Ative estes apenas para software que não consegue usar o authorization code flow."
 "adminconsole.admin_clients.oauth2_flows.global_link" = "Configurações globais"
-"adminconsole.admin_clients.oauth2_flows.auth_code_label" = "Authorization code com PKCE"
+"adminconsole.admin_clients.oauth2_flows.auth_code_label" = "Authorization code with PKCE"
 "adminconsole.admin_clients.oauth2_flows.auth_code_tooltip" = "Faz os usuários entrarem, a partir de um app web, de página única ou móvel."
 "adminconsole.admin_clients.oauth2_flows.auth_code_required" = "O cliente do console de administração precisa do authorization code flow."
 "adminconsole.admin_clients.oauth2_flows.auth_code_recover" = "O authorization code flow está desativado no cliente do console de administração, que precisa dele para que administradores entrem."
@@ -2327,7 +2327,7 @@
 "handler.client_introspection_resources.public_client" = "Um cliente público não pode fazer a introspecção de tokens, então não pode ter recursos de introspecção."
 "handler.client_permissions.client_credentials_disabled" = "As permissões do cliente só podem ser configuradas quando o client credentials flow está habilitado"
 "handler.client_permissions.admin_console_browser_sessions_required" = "O cliente do console de administração exige a permissão authserver:browser-sessions."
-"handler.client_redirect_uris.no_redirect_flow" = "Redirect URIs são usadas pelo authorization code flow com PKCE e pelo implicit flow, e nenhum deles está habilitado para este cliente."
+"handler.client_redirect_uris.no_redirect_flow" = "Redirect URIs são usadas pelo authorization code with PKCE flow e pelo implicit flow, e nenhum deles está habilitado para este cliente."
 "handler.client_redirect_uris.too_many" = "Um cliente pode ter no máximo {{.max}} redirect URIs, e esta lista tem {{.count}}."
 "handler.client_redirect_uris.empty" = "A redirect URI não pode ficar vazia"
 "handler.client_redirect_uris.too_long" = "A redirect URI é longa demais ({{.length}} bytes, o máximo é {{.max}}): {{.prefix}}..."
@@ -2344,7 +2344,7 @@
 "handler.client_redirect_uris.reserved_query_parameter" = "A redirect URI não pode usar o parâmetro de consulta reservado {{.parameter}} (code, state, error, error_description e iss são reservados para respostas de autorização): {{.uri}}"
 "handler.client_redirect_uris.reserved_query_parameter_no_uri" = "A redirect URI não pode usar o parâmetro de consulta reservado {{.parameter}} (code, state, error, error_description e iss são reservados para respostas de autorização)."
 "handler.client_redirect_uris.duplicate" = "Redirect URIs duplicadas não são permitidas"
-"handler.client_post_logout_redirect_uris.no_redirect_flow" = "Redirect URIs de saída servem a clientes que fazem usuários entrarem pelo authorization code flow com PKCE ou pelo implicit flow, e nenhum deles está habilitado para este cliente."
+"handler.client_post_logout_redirect_uris.no_redirect_flow" = "Redirect URIs de saída servem a clientes que fazem usuários entrarem pelo authorization code with PKCE flow ou pelo implicit flow, e nenhum deles está habilitado para este cliente."
 "handler.client_post_logout_redirect_uris.too_many" = "Um cliente pode ter no máximo {{.max}} redirect URIs de saída, e esta lista tem {{.count}}."
 "handler.client_post_logout_redirect_uris.empty" = "A redirect URI de saída não pode ficar vazia"
 "handler.client_post_logout_redirect_uris.too_long" = "A redirect URI de saída é longa demais ({{.length}} bytes, o máximo é {{.max}}): {{.prefix}}..."
@@ -2361,7 +2361,7 @@
 "handler.client_post_logout_redirect_uris.duplicate" = "Redirect URIs de saída duplicadas não são permitidas"
 "handler.client_backchannel_logout.uri_required" = "backchannelLogoutUri é obrigatório: envie a back-channel logout URI, ou uma string vazia para nenhuma."
 "handler.client_backchannel_logout.session_required_required" = "backchannelLogoutSessionRequired é obrigatório: envie true ou false."
-"handler.client_backchannel_logout.no_sign_in_flow" = "Uma back-channel logout URI serve a clientes que fazem usuários entrarem pelo authorization code flow com PKCE ou pelo implicit flow, e nenhum deles está habilitado para este cliente."
+"handler.client_backchannel_logout.no_sign_in_flow" = "Uma back-channel logout URI serve a clientes que fazem usuários entrarem pelo authorization code with PKCE flow ou pelo implicit flow, e nenhum deles está habilitado para este cliente."
 "handler.client_backchannel_logout.uri_too_long" = "A back-channel logout URI é longa demais ({{.length}} bytes, o máximo é {{.max}}): {{.prefix}}..."
 "handler.client_backchannel_logout.uri_too_long_no_uri" = "A back-channel logout URI é longa demais ({{.length}} bytes, o máximo é {{.max}})."
 "handler.client_backchannel_logout.uri_invalid" = "A back-channel logout URI precisa ser uma URI absoluta que nomeie um host, sem fragmento, com escapes por porcentagem bem formados e sem espaços ou caracteres que uma URI exclui: {{.uri}}"

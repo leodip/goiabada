@@ -8,7 +8,7 @@
 # lowercase token in prose, keeping protocol literals token and id_token token as written), 内省,
 # Web 源.
 # Tier 1 terms stay in English in Latin script (never localized or mixed-script flow hybrids):
-# authorization code flow, Authorization code（含 PKCE）, client credentials flow, implicit flow,
+# authorization code flow, Authorization code with PKCE, client credentials flow, implicit flow,
 # Resource Owner Password Credentials (ROPC), access token, ID token, refresh token, logout token,
 # scope, claim, issuer, subject, redirect URI, back-channel logout, client secret, endpoint,
 # loopback, ACR, OpenID Connect Discovery, and protocol/standards literals (OAuth2, OAuth 2.1,
@@ -932,7 +932,7 @@
 "adminconsole.admin_clients.new.field.display_name" = "显示名称"
 "adminconsole.admin_clients.new.field.display_name_tooltip" = "当客户端的设置显示它时，用户在登录页面和同意页面上看到的名称。"
 "adminconsole.admin_clients.new.flows_legend" = "客户端的用途"
-"adminconsole.admin_clients.new.toggle.auth_code" = "Authorization code（含 PKCE）"
+"adminconsole.admin_clients.new.toggle.auth_code" = "Authorization code with PKCE"
 "adminconsole.admin_clients.new.toggle.auth_code_hint" = "从 Web 应用、单页应用或移动应用让用户登录。"
 "adminconsole.admin_clients.new.toggle.client_creds" = "Client credentials"
 "adminconsole.admin_clients.new.toggle.client_creds_hint" = "用于机器对机器的调用，例如后端服务在没有用户登录的情况下以自身身份调用 API。"
@@ -967,8 +967,8 @@
 "adminconsole.admin_clients.delete.public" = "公共"
 "adminconsole.admin_clients.delete.confidential" = "机密"
 "adminconsole.admin_clients.delete.col_oauth_flows" = "OAuth2 流程"
-"adminconsole.admin_clients.delete.flows_both" = "Authorization code（含 PKCE）、client credentials"
-"adminconsole.admin_clients.delete.flows_authcode" = "Authorization code（含 PKCE）"
+"adminconsole.admin_clients.delete.flows_both" = "Authorization code with PKCE、client credentials"
+"adminconsole.admin_clients.delete.flows_authcode" = "Authorization code with PKCE"
 "adminconsole.admin_clients.delete.flows_clientcreds" = "Client credentials"
 "adminconsole.admin_clients.delete.flows_none" = "无"
 "adminconsole.admin_clients.delete.col_assigned_permissions" = "权限"
@@ -1216,7 +1216,7 @@
 "adminconsole.admin_clients.oauth2_flows.legacy_legend" = "旧版流程（在 OAuth 2.1 中已弃用）"
 "adminconsole.admin_clients.oauth2_flows.legacy_hint" = "仅为无法使用 authorization code flow 的软件开启这些流程。"
 "adminconsole.admin_clients.oauth2_flows.global_link" = "全局设置"
-"adminconsole.admin_clients.oauth2_flows.auth_code_label" = "Authorization code 与 PKCE"
+"adminconsole.admin_clients.oauth2_flows.auth_code_label" = "Authorization code with PKCE"
 "adminconsole.admin_clients.oauth2_flows.auth_code_tooltip" = "从 Web 应用、单页应用或移动应用让用户登录。"
 "adminconsole.admin_clients.oauth2_flows.auth_code_required" = "管理控制台的客户端需要启用 authorization code flow。"
 "adminconsole.admin_clients.oauth2_flows.auth_code_recover" = "管理控制台的客户端已关闭 authorization code flow，而管理员登录需要该流程。"
@@ -2430,7 +2430,7 @@
 "handler.client_introspection_resources.public_client" = "公共客户端无法内省 Token，因此无法列出内省资源。"
 "handler.client_permissions.client_credentials_disabled" = "只有启用 client credentials flow 时才能配置客户端权限"
 "handler.client_permissions.admin_console_browser_sessions_required" = "管理控制台的客户端需要 authserver:browser-sessions 权限。"
-"handler.client_redirect_uris.no_redirect_flow" = "Redirect URI 由使用 PKCE 的 authorization code flow 和 implicit flow 使用，而此客户端两者均未启用。"
+"handler.client_redirect_uris.no_redirect_flow" = "Redirect URI 由 authorization code with PKCE flow 和 implicit flow 使用，而此客户端两者均未启用。"
 "handler.client_redirect_uris.too_many" = "一个客户端最多可以有{{.max}}个 redirect URI，而此列表有{{.count}}个。"
 "handler.client_redirect_uris.empty" = "Redirect URI 不能为空"
 "handler.client_redirect_uris.too_long" = "Redirect URI 过长（{{.length}}字节，最多{{.max}}字节）：{{.prefix}}..."
@@ -2447,7 +2447,7 @@
 "handler.client_redirect_uris.reserved_query_parameter" = "Redirect URI 不得使用保留查询参数 {{.parameter}}（code、state、error、error_description 和 iss 保留用于授权响应）：{{.uri}}"
 "handler.client_redirect_uris.reserved_query_parameter_no_uri" = "Redirect URI 不得使用保留查询参数 {{.parameter}}（code、state、error、error_description 和 iss 保留用于授权响应）。"
 "handler.client_redirect_uris.duplicate" = "不允许有重复的 redirect URI"
-"handler.client_post_logout_redirect_uris.no_redirect_flow" = "退出登录 redirect URI 由通过使用 PKCE 的 authorization code flow 或 implicit flow 让用户登录的客户端使用，而此客户端两者均未启用。"
+"handler.client_post_logout_redirect_uris.no_redirect_flow" = "退出登录 redirect URI 由通过 authorization code with PKCE flow 或 implicit flow 让用户登录的客户端使用，而此客户端两者均未启用。"
 "handler.client_post_logout_redirect_uris.too_many" = "一个客户端最多可以有{{.max}}个退出登录 redirect URI，而此列表有{{.count}}个。"
 "handler.client_post_logout_redirect_uris.empty" = "退出登录 redirect URI 不能为空"
 "handler.client_post_logout_redirect_uris.too_long" = "退出登录 redirect URI 过长（{{.length}}字节，最多{{.max}}字节）：{{.prefix}}..."
@@ -2464,7 +2464,7 @@
 "handler.client_post_logout_redirect_uris.duplicate" = "不允许有重复的退出登录 redirect URI"
 "handler.client_backchannel_logout.uri_required" = "backchannelLogoutUri 为必填项：请发送 back-channel logout URI，或发送空字符串表示无。"
 "handler.client_backchannel_logout.session_required_required" = "backchannelLogoutSessionRequired 为必填项：请发送 true 或 false。"
-"handler.client_backchannel_logout.no_sign_in_flow" = "Back-channel logout URI 由通过使用 PKCE 的 authorization code flow 或 implicit flow 让用户登录的客户端使用，而此客户端两者均未启用。"
+"handler.client_backchannel_logout.no_sign_in_flow" = "Back-channel logout URI 由通过 authorization code with PKCE flow 或 implicit flow 让用户登录的客户端使用，而此客户端两者均未启用。"
 "handler.client_backchannel_logout.uri_too_long" = "Back-channel logout URI 过长（{{.length}}字节，最多{{.max}}字节）：{{.prefix}}..."
 "handler.client_backchannel_logout.uri_too_long_no_uri" = "Back-channel logout URI 过长（{{.length}}字节，最多{{.max}}字节）。"
 "handler.client_backchannel_logout.uri_invalid" = "Back-channel logout URI 必须是指明主机的绝对 URI，不能有片段，百分号转义必须格式正确，且不能包含空格或 URI 不允许的字符：{{.uri}}"

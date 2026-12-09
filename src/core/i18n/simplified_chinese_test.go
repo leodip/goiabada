@@ -139,16 +139,16 @@ func TestSimplifiedChinese_SubjectAndEndpointPaths(t *testing.T) {
 // one character too long for a 320 px phone split a word or left a character alone on its last
 // line (#663 decision 7): "将审计事件存储在数据 / 库中", "Authorization code（使 / 用 PKCE）" and
 // "恢复代码不正确，或已被使 / 用。". The audit logging choices drop the subject their page's title
-// already names, the flow's PKCE note is one character shorter, so it breaks at the space before
-// PKCE, and the refusal fits one line.
+// already names, the flow label keeps the full English Tier 1 phrase so it breaks between words,
+// and the refusal fits one line.
 func TestSimplifiedChinese_LabelsAndRefusalsWordedForAPhone(t *testing.T) {
 	ctx := WithLocale(context.Background(), true, "zh-Hans", "en")
 	for key, want := range map[string]string{
 		"adminconsole.admin_settings.audit_logs.field.console_enabled":  "写入服务器的输出",
 		"adminconsole.admin_settings.audit_logs.field.database_enabled": "存储在数据库中",
-		"adminconsole.admin_clients.new.toggle.auth_code":               "Authorization code（含 PKCE）",
-		"adminconsole.admin_clients.delete.flows_authcode":              "Authorization code（含 PKCE）",
-		"adminconsole.admin_clients.delete.flows_both":                  "Authorization code（含 PKCE）、client credentials",
+		"adminconsole.admin_clients.new.toggle.auth_code":               "Authorization code with PKCE",
+		"adminconsole.admin_clients.delete.flows_authcode":              "Authorization code with PKCE",
+		"adminconsole.admin_clients.delete.flows_both":                  "Authorization code with PKCE、client credentials",
 		"handler.otp.incorrect_recovery_code":                           "恢复代码无效或已使用。",
 	} {
 		assert.Equal(t, want, T(ctx, key), key)

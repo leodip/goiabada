@@ -414,8 +414,8 @@ func TestSaysLogInOrOut(t *testing.T) {
 var (
 	emailHTMLTagPattern         = regexp.MustCompile(`</?[A-Za-z][A-Za-z0-9-]*(?:\s+[^>]*)?>`)
 	emailPlaceholderPattern     = regexp.MustCompile(`\{\{\s*\.?[A-Za-z_][A-Za-z0-9_]*\s*\}\}`)
-	emailFrenchURLPattern       = regexp.MustCompile(`https?://(?:[^\s<>«»"'()\[\]]*[^\s<>«»"'()\[\].,;:?!])?`)
-	emailFrenchHostPortPattern  = regexp.MustCompile(`\b(?:localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+):\d{1,5}\b`)
+	emailFrenchURLPattern       = regexp.MustCompile(`https?://(?:[^\s\p{Z}<>«»"'()\[\]]*[^\s\p{Z}<>«»"'()\[\].,;:?!])?`)
+	emailFrenchHostPortPattern  = regexp.MustCompile(`\b(?:[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|[a-z][a-z0-9-]*):\d{1,5}\b`)
 	emailFrenchSchemePattern    = regexp.MustCompile(`\b(?:https?|data|mailto|tel):`)
 	emailFrenchIPv6Pattern      = regexp.MustCompile(`\[[0-9A-Fa-f:]+\]`)
 	emailFrenchScopePattern     = regexp.MustCompile(`\b(?:authserver:[A-Za-z][A-Za-z0-9_-]*|resource:permission)\b`)
@@ -443,12 +443,12 @@ func frenchTypographyError(s string) string {
 	for i, r := range runes {
 		switch r {
 		case ':', '?', '!', ';', '»':
-			if i == 0 || runes[i-1] != '\u00a0' {
-				return "missing U+00A0 before " + string(r) + " in " + string(runes[max(0, i-8):min(len(runes), i+3)])
+			if i == 0 || runes[i-1] != '\u00a0' || (i >= 2 && unicode.IsSpace(runes[i-2])) {
+				return "expected a single U+00A0 before " + string(r) + " in " + string(runes[max(0, i-8):min(len(runes), i+3)])
 			}
 		case '«':
-			if i+1 >= len(runes) || runes[i+1] != '\u00a0' {
-				return "missing U+00A0 after « in " + string(runes[i:min(len(runes), i+10)])
+			if i+1 >= len(runes) || runes[i+1] != '\u00a0' || (i+2 < len(runes) && unicode.IsSpace(runes[i+2])) {
+				return "expected a single U+00A0 after « in " + string(runes[i:min(len(runes), i+10)])
 			}
 		}
 	}
@@ -503,6 +503,11 @@ func TestFrenchTypography(t *testing.T) {
 		"Bienvenue !",
 		"l'authentification",
 		"Voir https://myapp:8080 ici : fin",
+		"Ici \u00a0:",
+		"Ici\u00a0\u00a0:",
+		"«\u00a0 texte\u00a0»",
+		"Voir https://myapp:8080 ?",
+		"Voir https://myapp:8080\u202f?",
 	} {
 		assert.NotEmptyf(t, frenchTypographyError(v), "%q breaks French typography", v)
 	}
@@ -513,6 +518,8 @@ func TestFrenchTypography(t *testing.T) {
 		"Bienvenue\u00a0!",
 		"l’authentification",
 		"Voir https://myapp:8080 ici\u00a0: fin",
+		"Voir https://myapp:8080\u00a0?",
+		"Essayez myapp:8080.",
 		"Une erreur\u00a0: <span class='text-error'>{{name}}</span>.",
 		"authserver:manage et prompt=consent à 15:04",
 	} {

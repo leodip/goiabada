@@ -19,7 +19,7 @@
 # kept in Latin script; Introspection; أصول الويب (web origins). The person signing in reads
 # التطبيق, never عميل or client.
 # Tier 1 terms stay in English in Latin script (never localized or mixed with تدفق before a named
-# flow): authorization code flow, Authorization code مع PKCE, client credentials flow, Client
+# flow): authorization code flow, Authorization code with PKCE, client credentials flow, Client
 # credentials, implicit flow, Resource Owner Password Credentials (ROPC), access token, ID token,
 # refresh token, logout token, scope, claim, issuer, subject, redirect URI, back-channel logout,
 # client secret, endpoint, loopback, ACR, OpenID Connect Discovery, and protocol/standards literals
@@ -994,7 +994,7 @@
 "adminconsole.admin_clients.new.field.display_name" = "الاسم المعروض"
 "adminconsole.admin_clients.new.field.display_name_tooltip" = "الاسم الذي يراه المستخدمون في صفحات تسجيل الدخول والموافقة، عندما تظهره إعدادات العميل."
 "adminconsole.admin_clients.new.flows_legend" = "ما يقوم به العميل"
-"adminconsole.admin_clients.new.toggle.auth_code" = "Authorization code مع PKCE"
+"adminconsole.admin_clients.new.toggle.auth_code" = "Authorization code with PKCE"
 "adminconsole.admin_clients.new.toggle.auth_code_hint" = "لتسجيل دخول المستخدمين من تطبيق ويب أو تطبيق صفحة واحدة أو تطبيق جوال."
 "adminconsole.admin_clients.new.toggle.client_creds" = "Client credentials"
 "adminconsole.admin_clients.new.toggle.client_creds_hint" = "للاتصالات بين الأجهزة، مثل خدمة خلفية تستدعي API باسمها دون تسجيل دخول أي مستخدم."
@@ -1029,8 +1029,8 @@
 "adminconsole.admin_clients.delete.public" = "عام"
 "adminconsole.admin_clients.delete.confidential" = "سري"
 "adminconsole.admin_clients.delete.col_oauth_flows" = "تدفقات OAuth2"
-"adminconsole.admin_clients.delete.flows_both" = "Authorization code مع PKCE، client credentials"
-"adminconsole.admin_clients.delete.flows_authcode" = "Authorization code مع PKCE"
+"adminconsole.admin_clients.delete.flows_both" = "Authorization code with PKCE، client credentials"
+"adminconsole.admin_clients.delete.flows_authcode" = "Authorization code with PKCE"
 "adminconsole.admin_clients.delete.flows_clientcreds" = "Client credentials"
 "adminconsole.admin_clients.delete.flows_none" = "لا شيء"
 "adminconsole.admin_clients.delete.col_assigned_permissions" = "الأذونات"
@@ -1278,7 +1278,7 @@
 "adminconsole.admin_clients.oauth2_flows.legacy_legend" = "التدفقات القديمة (مهملة في OAuth 2.1)"
 "adminconsole.admin_clients.oauth2_flows.legacy_hint" = "يرجى عدم تفعيلها إلا للبرامج التي لا يمكنها استخدام الـ authorization code flow."
 "adminconsole.admin_clients.oauth2_flows.global_link" = "الإعدادات العامة"
-"adminconsole.admin_clients.oauth2_flows.auth_code_label" = "Authorization code مع PKCE"
+"adminconsole.admin_clients.oauth2_flows.auth_code_label" = "Authorization code with PKCE"
 "adminconsole.admin_clients.oauth2_flows.auth_code_tooltip" = "لتسجيل دخول المستخدمين من تطبيق ويب أو تطبيق صفحة واحدة أو تطبيق جوال."
 "adminconsole.admin_clients.oauth2_flows.auth_code_required" = "يحتاج العميل الخاص بلوحة الإدارة إلى الـ authorization code flow."
 "adminconsole.admin_clients.oauth2_flows.auth_code_recover" = "الـ authorization code flow معطل لدى عميل لوحة الإدارة، وهو مطلوب لتسجيل دخول المسؤولين."
@@ -2517,7 +2517,7 @@
 "handler.client_introspection_resources.public_client" = "لا يمكن للعميل العام إجراء introspection لأي token، لذا لا يمكنه سرد موارد الـ introspection."
 "handler.client_permissions.client_credentials_disabled" = "لا يمكن تكوين أذونات العميل إلا عند تفعيل الـ client credentials flow"
 "handler.client_permissions.admin_console_browser_sessions_required" = "يتطلب العميل الخاص بلوحة الإدارة الإذن authserver:browser-sessions."
-"handler.client_redirect_uris.no_redirect_flow" = "يستخدم الـ redirect URI في الـ authorization code flow مع PKCE وفي الـ implicit flow، وكلاهما غير مفعل لهذا العميل."
+"handler.client_redirect_uris.no_redirect_flow" = "يستخدم الـ redirect URI في الـ authorization code with PKCE flow وفي الـ implicit flow، وكلاهما غير مفعل لهذا العميل."
 "handler.client_redirect_uris.too_many" = "الحد الأقصى لعدد الـ redirect URI للعميل هو {{.max}}، وتحتوي هذه القائمة على {{.count}}."
 "handler.client_redirect_uris.empty" = "لا يمكن أن يكون الـ redirect URI فارغًا"
 "handler.client_redirect_uris.too_long" = "الـ redirect URI طويل جدًا ({{.length}} بايت، والحد الأقصى {{.max}}): {{.prefix}}…"
@@ -2534,7 +2534,7 @@
 "handler.client_redirect_uris.reserved_query_parameter" = "يجب ألا يستخدم الـ redirect URI معامل الاستعلام المحجوز {{.parameter}} (المعاملات code, state, error, error_description و iss محجوزة لاستجابات التفويض): {{.uri}}"
 "handler.client_redirect_uris.reserved_query_parameter_no_uri" = "يجب ألا يستخدم الـ redirect URI معامل الاستعلام المحجوز {{.parameter}} (المعاملات code, state, error, error_description و iss محجوزة لاستجابات التفويض)."
 "handler.client_redirect_uris.duplicate" = "لا يسمح بتكرار أي redirect URI"
-"handler.client_post_logout_redirect_uris.no_redirect_flow" = "لا يستخدم الـ redirect URI لتسجيل الخروج إلا عميل يسجل دخول المستخدمين عبر الـ authorization code flow مع PKCE أو عبر الـ implicit flow، وكلاهما غير مفعل لهذا العميل."
+"handler.client_post_logout_redirect_uris.no_redirect_flow" = "لا يستخدم الـ redirect URI لتسجيل الخروج إلا عميل يسجل دخول المستخدمين عبر الـ authorization code with PKCE flow أو عبر الـ implicit flow، وكلاهما غير مفعل لهذا العميل."
 "handler.client_post_logout_redirect_uris.too_many" = "الحد الأقصى لعدد الـ redirect URI لتسجيل الخروج للعميل هو {{.max}}، وتحتوي هذه القائمة على {{.count}}."
 "handler.client_post_logout_redirect_uris.empty" = "لا يمكن أن يكون الـ redirect URI لتسجيل الخروج فارغًا"
 "handler.client_post_logout_redirect_uris.too_long" = "الـ redirect URI لتسجيل الخروج طويل جدًا ({{.length}} بايت، والحد الأقصى {{.max}}): {{.prefix}}…"
@@ -2551,7 +2551,7 @@
 "handler.client_post_logout_redirect_uris.duplicate" = "لا يسمح بتكرار أي redirect URI لتسجيل الخروج"
 "handler.client_backchannel_logout.uri_required" = "الحقل backchannelLogoutUri مطلوب: يرجى إرسال الـ back-channel logout URI، أو سلسلة فارغة لعدم تعيينه."
 "handler.client_backchannel_logout.session_required_required" = "الحقل backchannelLogoutSessionRequired مطلوب: يرجى إرسال true أو false."
-"handler.client_backchannel_logout.no_sign_in_flow" = "لا يستخدم الـ back-channel logout URI إلا عميل يسجل دخول المستخدمين عبر الـ authorization code flow مع PKCE أو عبر الـ implicit flow، وكلاهما غير مفعل لهذا العميل."
+"handler.client_backchannel_logout.no_sign_in_flow" = "لا يستخدم الـ back-channel logout URI إلا عميل يسجل دخول المستخدمين عبر الـ authorization code with PKCE flow أو عبر الـ implicit flow، وكلاهما غير مفعل لهذا العميل."
 "handler.client_backchannel_logout.uri_too_long" = "الـ back-channel logout URI طويل جدًا ({{.length}} بايت، والحد الأقصى {{.max}}): {{.prefix}}…"
 "handler.client_backchannel_logout.uri_too_long_no_uri" = "الـ back-channel logout URI طويل جدًا ({{.length}} بايت، والحد الأقصى {{.max}})."
 "handler.client_backchannel_logout.uri_invalid" = "يجب أن يكون الـ back-channel logout URI عنوان URI مطلقًا يتضمن اسم مضيف، دون fragment، وبترميزات نسبة مئوية سليمة، ودون مسافات أو أحرف لا يسمح بها الـ URI: {{.uri}}"

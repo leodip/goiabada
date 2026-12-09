@@ -8,7 +8,7 @@
 # Tier 2 terms: クライアント (never Latin client / clients), トークン (standalone token; never Latin
 # token / tokens), イントロスペクション, Web オリジン.
 # Tier 1 terms stay in English in Latin script (never katakana or mixed-script flow hybrids):
-# authorization code flow, Authorization code（PKCE 付き）, client credentials flow, implicit flow,
+# authorization code flow, Authorization code with PKCE, client credentials flow, implicit flow,
 # Resource Owner Password Credentials (ROPC), access token, ID token, refresh token, logout token,
 # scope, claim, issuer, subject, redirect URI, back-channel logout, client secret, endpoint,
 # loopback, ACR, OpenID Connect Discovery, and protocol/standards literals (OAuth2, OAuth 2.1,
@@ -927,7 +927,7 @@
 "adminconsole.admin_clients.new.field.display_name" = "表示名"
 "adminconsole.admin_clients.new.field.display_name_tooltip" = "クライアントの設定で表示が有効になっている場合に、ログインページと同意ページでユーザーに表示される名前です。"
 "adminconsole.admin_clients.new.flows_legend" = "クライアントの用途"
-"adminconsole.admin_clients.new.toggle.auth_code" = "Authorization code（PKCE 付き）"
+"adminconsole.admin_clients.new.toggle.auth_code" = "Authorization code with PKCE"
 "adminconsole.admin_clients.new.toggle.auth_code_hint" = "Web アプリケーション、シングルページアプリケーション、モバイルアプリケーションからユーザーをログインさせます。"
 "adminconsole.admin_clients.new.toggle.client_creds" = "Client credentials"
 "adminconsole.admin_clients.new.toggle.client_creds_hint" = "マシン間の呼び出し向けです。たとえば、ユーザーがログインしていない状態で、バックエンドサービスが自身として API を呼び出す場合などです。"
@@ -962,8 +962,8 @@
 "adminconsole.admin_clients.delete.public" = "パブリック"
 "adminconsole.admin_clients.delete.confidential" = "コンフィデンシャル"
 "adminconsole.admin_clients.delete.col_oauth_flows" = "OAuth2 フロー"
-"adminconsole.admin_clients.delete.flows_both" = "Authorization code（PKCE 付き）、client credentials"
-"adminconsole.admin_clients.delete.flows_authcode" = "Authorization code（PKCE 付き）"
+"adminconsole.admin_clients.delete.flows_both" = "Authorization code with PKCE、client credentials"
+"adminconsole.admin_clients.delete.flows_authcode" = "Authorization code with PKCE"
 "adminconsole.admin_clients.delete.flows_clientcreds" = "Client credentials"
 "adminconsole.admin_clients.delete.flows_none" = "なし"
 "adminconsole.admin_clients.delete.col_assigned_permissions" = "権限"
@@ -1211,7 +1211,7 @@
 "adminconsole.admin_clients.oauth2_flows.legacy_legend" = "レガシーフロー（OAuth 2.1 で非推奨）"
 "adminconsole.admin_clients.oauth2_flows.legacy_hint" = "authorization code flow を使用できないソフトウェアの場合にのみオンにしてください。"
 "adminconsole.admin_clients.oauth2_flows.global_link" = "グローバル設定"
-"adminconsole.admin_clients.oauth2_flows.auth_code_label" = "Authorization code（PKCE 付き）"
+"adminconsole.admin_clients.oauth2_flows.auth_code_label" = "Authorization code with PKCE"
 "adminconsole.admin_clients.oauth2_flows.auth_code_tooltip" = "Web アプリケーション、シングルページアプリケーション、モバイルアプリケーションからユーザーをログインさせます。"
 "adminconsole.admin_clients.oauth2_flows.auth_code_required" = "管理コンソールのクライアントには authorization code flow が必要です。"
 "adminconsole.admin_clients.oauth2_flows.auth_code_recover" = "管理コンソールのクライアントで authorization code flow が無効になっています。管理者のログインにはこのフローが必要です。"
@@ -2421,7 +2421,7 @@
 "handler.client_introspection_resources.public_client" = "パブリッククライアントはトークンのイントロスペクションができないため、イントロスペクション対象のリソースを指定できません。"
 "handler.client_permissions.client_credentials_disabled" = "クライアントの権限は、client credentials flow が有効な場合にのみ設定できます。"
 "handler.client_permissions.admin_console_browser_sessions_required" = "管理コンソールのクライアントには authserver:browser-sessions 権限が必要です。"
-"handler.client_redirect_uris.no_redirect_flow" = "redirect URI は PKCE 付き authorization code flow と implicit flow で使用されますが、このクライアントではどちらも有効になっていません。"
+"handler.client_redirect_uris.no_redirect_flow" = "redirect URI は authorization code with PKCE flow と implicit flow で使用されますが、このクライアントではどちらも有効になっていません。"
 "handler.client_redirect_uris.too_many" = "クライアントに設定できる redirect URI は最大 {{.max}} 個ですが、このリストには {{.count}} 個あります。"
 "handler.client_redirect_uris.empty" = "redirect URI は空にできません。"
 "handler.client_redirect_uris.too_long" = "redirect URI が長すぎます（{{.length}} バイト、最大 {{.max}} バイト）：{{.prefix}}..."
@@ -2438,7 +2438,7 @@
 "handler.client_redirect_uris.reserved_query_parameter" = "redirect URI で予約済みクエリパラメーター {{.parameter}} を使用することはできません（code、state、error、error_description、iss は認可レスポンス用に予約されています）：{{.uri}}"
 "handler.client_redirect_uris.reserved_query_parameter_no_uri" = "redirect URI で予約済みクエリパラメーター {{.parameter}} を使用することはできません（code、state、error、error_description、iss は認可レスポンス用に予約されています）。"
 "handler.client_redirect_uris.duplicate" = "redirect URI を重複させることはできません。"
-"handler.client_post_logout_redirect_uris.no_redirect_flow" = "ログアウト後の redirect URI は、PKCE 付き authorization code flow または implicit flow でユーザーをログインさせるクライアントで使用されますが、このクライアントではどちらも有効になっていません。"
+"handler.client_post_logout_redirect_uris.no_redirect_flow" = "ログアウト後の redirect URI は、authorization code with PKCE flow または implicit flow でユーザーをログインさせるクライアントで使用されますが、このクライアントではどちらも有効になっていません。"
 "handler.client_post_logout_redirect_uris.too_many" = "クライアントに設定できるログアウト後の redirect URI は最大 {{.max}} 個ですが、このリストには {{.count}} 個あります。"
 "handler.client_post_logout_redirect_uris.empty" = "ログアウト後の redirect URI は空にできません。"
 "handler.client_post_logout_redirect_uris.too_long" = "ログアウト後の redirect URI が長すぎます（{{.length}} バイト、最大 {{.max}} バイト）：{{.prefix}}..."
@@ -2455,7 +2455,7 @@
 "handler.client_post_logout_redirect_uris.duplicate" = "ログアウト後の redirect URI を重複させることはできません。"
 "handler.client_backchannel_logout.uri_required" = "backchannelLogoutUri は必須です。back-channel logout URI を送信するか、設定しない場合は空文字列を送信してください。"
 "handler.client_backchannel_logout.session_required_required" = "backchannelLogoutSessionRequired は必須です。true または false を送信してください。"
-"handler.client_backchannel_logout.no_sign_in_flow" = "back-channel logout URI は、PKCE 付き authorization code flow または implicit flow でユーザーをログインさせるクライアントで使用されますが、このクライアントではどちらも有効になっていません。"
+"handler.client_backchannel_logout.no_sign_in_flow" = "back-channel logout URI は、authorization code with PKCE flow または implicit flow でユーザーをログインさせるクライアントで使用されますが、このクライアントではどちらも有効になっていません。"
 "handler.client_backchannel_logout.uri_too_long" = "back-channel logout URI が長すぎます（{{.length}} バイト、最大 {{.max}} バイト）：{{.prefix}}..."
 "handler.client_backchannel_logout.uri_too_long_no_uri" = "back-channel logout URI が長すぎます（{{.length}} バイト、最大 {{.max}} バイト）。"
 "handler.client_backchannel_logout.uri_invalid" = "back-channel logout URI は、ホストを指定した絶対 URI にしてください。フラグメントを含めず、パーセントエスケープを正しい形式で記述し、スペースや URI で使用できない文字を含めないでください：{{.uri}}"

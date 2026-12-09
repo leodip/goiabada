@@ -18,7 +18,7 @@
 # {{.count}} क्लाइंट इस ब्रांड का उपयोग करते हैं।) and keep their postpositions as separate words
 # (क्लाइंट को, टोकन का).
 # Tier 1 terms stay in English in Latin script (never localized or mixed-script flow hybrids):
-# authorization code flow, PKCE के साथ authorization code, client credentials flow, implicit flow,
+# authorization code flow, Authorization code with PKCE, client credentials flow, implicit flow,
 # Resource Owner Password Credentials (ROPC), access token, ID token, refresh token, logout token,
 # scope, claim, issuer, subject, redirect URI, back-channel logout, client secret, endpoint,
 # loopback, ACR, OpenID Connect Discovery, and protocol/standards literals (OAuth2, OAuth 2.1,
@@ -960,7 +960,7 @@
 "adminconsole.admin_clients.new.field.display_name" = "दिखने वाला नाम"
 "adminconsole.admin_clients.new.field.display_name_tooltip" = "वह नाम जो उपयोगकर्ता लॉग इन और सहमति पेजों पर देखते हैं, जब क्लाइंट की सेटिंग इसे दिखाती है।"
 "adminconsole.admin_clients.new.flows_legend" = "क्लाइंट क्या करता है"
-"adminconsole.admin_clients.new.toggle.auth_code" = "PKCE के साथ authorization code"
+"adminconsole.admin_clients.new.toggle.auth_code" = "Authorization code with PKCE"
 "adminconsole.admin_clients.new.toggle.auth_code_hint" = "वेब, सिंगल-पेज या मोबाइल ऐप्लिकेशन से उपयोगकर्ताओं को लॉग इन कराता है।"
 "adminconsole.admin_clients.new.toggle.client_creds" = "Client credentials"
 "adminconsole.admin_clients.new.toggle.client_creds_hint" = "मशीन-से-मशीन कॉल के लिए, जैसे कोई बैकएंड सेवा जो किसी उपयोगकर्ता के लॉग इन हुए बिना, खुद के रूप में किसी API को कॉल करती है।"
@@ -995,8 +995,8 @@
 "adminconsole.admin_clients.delete.public" = "सार्वजनिक"
 "adminconsole.admin_clients.delete.confidential" = "गोपनीय"
 "adminconsole.admin_clients.delete.col_oauth_flows" = "OAuth2 फ़्लो"
-"adminconsole.admin_clients.delete.flows_both" = "PKCE के साथ authorization code, client credentials"
-"adminconsole.admin_clients.delete.flows_authcode" = "PKCE के साथ authorization code"
+"adminconsole.admin_clients.delete.flows_both" = "Authorization code with PKCE, client credentials"
+"adminconsole.admin_clients.delete.flows_authcode" = "Authorization code with PKCE"
 "adminconsole.admin_clients.delete.flows_clientcreds" = "Client credentials"
 "adminconsole.admin_clients.delete.flows_none" = "कोई नहीं"
 "adminconsole.admin_clients.delete.col_assigned_permissions" = "अनुमतियां"
@@ -1244,7 +1244,7 @@
 "adminconsole.admin_clients.oauth2_flows.legacy_legend" = "पुराने फ़्लो (OAuth 2.1 में अप्रचलित)"
 "adminconsole.admin_clients.oauth2_flows.legacy_hint" = "इन्हें केवल उस सॉफ़्टवेयर के लिए चालू करें, जो authorization code flow का उपयोग नहीं कर सकता।"
 "adminconsole.admin_clients.oauth2_flows.global_link" = "ग्लोबल सेटिंग"
-"adminconsole.admin_clients.oauth2_flows.auth_code_label" = "PKCE के साथ authorization code"
+"adminconsole.admin_clients.oauth2_flows.auth_code_label" = "Authorization code with PKCE"
 "adminconsole.admin_clients.oauth2_flows.auth_code_tooltip" = "वेब, सिंगल-पेज या मोबाइल ऐप्लिकेशन से उपयोगकर्ताओं को लॉग इन कराता है।"
 "adminconsole.admin_clients.oauth2_flows.auth_code_required" = "एडमिन कंसोल के क्लाइंट को authorization code flow चाहिए।"
 "adminconsole.admin_clients.oauth2_flows.auth_code_recover" = "एडमिन कंसोल के क्लाइंट पर authorization code flow बंद है, जो एडमिन के लॉग इन के लिए ज़रूरी है।"
@@ -2463,7 +2463,7 @@
 "handler.client_introspection_resources.public_client" = "सार्वजनिक क्लाइंट टोकन का इंट्रोस्पेक्शन नहीं कर सकता, इसलिए वह इंट्रोस्पेक्शन संसाधन सूचीबद्ध नहीं कर सकता।"
 "handler.client_permissions.client_credentials_disabled" = "क्लाइंट की अनुमतियां केवल client credentials flow चालू होने पर सेट की जा सकती हैं।"
 "handler.client_permissions.admin_console_browser_sessions_required" = "एडमिन कंसोल के क्लाइंट के लिए authserver:browser-sessions अनुमति ज़रूरी है।"
-"handler.client_redirect_uris.no_redirect_flow" = "Redirect URI का उपयोग PKCE वाला authorization code flow और implicit flow करते हैं, और इस क्लाइंट के लिए दोनों में से कोई चालू नहीं है।"
+"handler.client_redirect_uris.no_redirect_flow" = "Redirect URI का उपयोग authorization code with PKCE flow और implicit flow करते हैं, और इस क्लाइंट के लिए दोनों में से कोई चालू नहीं है।"
 "handler.client_redirect_uris.too_many" = "एक क्लाइंट में अधिकतम {{.max}} redirect URI हो सकते हैं, और इस सूची में {{.count}} हैं।"
 "handler.client_redirect_uris.empty" = "Redirect URI खाली नहीं हो सकता।"
 "handler.client_redirect_uris.too_long" = "Redirect URI बहुत लंबा है ({{.length}} बाइट, अधिकतम {{.max}}): {{.prefix}}…"
@@ -2480,7 +2480,7 @@
 "handler.client_redirect_uris.reserved_query_parameter" = "Redirect URI में आरक्षित क्वेरी पैरामीटर {{.parameter}} का उपयोग नहीं किया जा सकता (code, state, error, error_description और iss ऑथराइज़ेशन प्रतिक्रियाओं के लिए आरक्षित हैं): {{.uri}}"
 "handler.client_redirect_uris.reserved_query_parameter_no_uri" = "Redirect URI में आरक्षित क्वेरी पैरामीटर {{.parameter}} का उपयोग नहीं किया जा सकता (code, state, error, error_description और iss ऑथराइज़ेशन प्रतिक्रियाओं के लिए आरक्षित हैं)।"
 "handler.client_redirect_uris.duplicate" = "एक ही redirect URI दो बार नहीं हो सकता।"
-"handler.client_post_logout_redirect_uris.no_redirect_flow" = "लॉग आउट redirect URI का उपयोग वे क्लाइंट करते हैं जो PKCE वाले authorization code flow या implicit flow से उपयोगकर्ताओं को लॉग इन कराते हैं, और इस क्लाइंट के लिए दोनों में से कोई चालू नहीं है।"
+"handler.client_post_logout_redirect_uris.no_redirect_flow" = "लॉग आउट redirect URI का उपयोग वे क्लाइंट करते हैं जो authorization code with PKCE flow या implicit flow से उपयोगकर्ताओं को लॉग इन कराते हैं, और इस क्लाइंट के लिए दोनों में से कोई चालू नहीं है।"
 "handler.client_post_logout_redirect_uris.too_many" = "एक क्लाइंट में अधिकतम {{.max}} लॉग आउट redirect URI हो सकते हैं, और इस सूची में {{.count}} हैं।"
 "handler.client_post_logout_redirect_uris.empty" = "लॉग आउट redirect URI खाली नहीं हो सकता।"
 "handler.client_post_logout_redirect_uris.too_long" = "लॉग आउट redirect URI बहुत लंबा है ({{.length}} बाइट, अधिकतम {{.max}}): {{.prefix}}…"
@@ -2497,7 +2497,7 @@
 "handler.client_post_logout_redirect_uris.duplicate" = "एक ही लॉग आउट redirect URI दो बार नहीं हो सकता।"
 "handler.client_backchannel_logout.uri_required" = "backchannelLogoutUri ज़रूरी है: back-channel logout URI भेजें, या कोई URI न हो तो खाली स्ट्रिंग भेजें।"
 "handler.client_backchannel_logout.session_required_required" = "backchannelLogoutSessionRequired ज़रूरी है: true या false भेजें।"
-"handler.client_backchannel_logout.no_sign_in_flow" = "back-channel logout URI का उपयोग वे क्लाइंट करते हैं जो PKCE वाले authorization code flow या implicit flow से उपयोगकर्ताओं को लॉग इन कराते हैं, और इस क्लाइंट के लिए दोनों में से कोई चालू नहीं है।"
+"handler.client_backchannel_logout.no_sign_in_flow" = "back-channel logout URI का उपयोग वे क्लाइंट करते हैं जो authorization code with PKCE flow या implicit flow से उपयोगकर्ताओं को लॉग इन कराते हैं, और इस क्लाइंट के लिए दोनों में से कोई चालू नहीं है।"
 "handler.client_backchannel_logout.uri_too_long" = "Back-channel logout URI बहुत लंबा है ({{.length}} बाइट, अधिकतम {{.max}}): {{.prefix}}…"
 "handler.client_backchannel_logout.uri_too_long_no_uri" = "Back-channel logout URI बहुत लंबा है ({{.length}} बाइट, अधिकतम {{.max}})।"
 "handler.client_backchannel_logout.uri_invalid" = "Back-channel logout URI ऐसा पूर्ण (absolute) URI होना चाहिए जिसमें होस्ट का नाम हो, कोई फ़्रैगमेंट न हो, percent-escape सही लिखे हों, और कोई स्पेस या ऐसा वर्ण न हो जिसकी URI में अनुमति नहीं है: {{.uri}}"
