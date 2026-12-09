@@ -249,10 +249,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   several modules for several builds, one slice per build, where a module a build selects no package
   of adds nothing, and returns the first other error in build order, so it never reports an empty
   walk; `Position` is where a loaded position is in the file a developer edits, its physical
-  position or, in a file cgo generated, the original's. It holds the one declaration of the release
-  platforms, `ReleasePlatforms`, and their release builds, `ReleaseBuilds` (the `production` tag and
-  `ReleaseEnv`: cgo off, the default `GOAMD64` and `GOARM64`), which rule 7 and the release-build
-  test read too, and `MakeLoadable`, which gives a fixture tree's go.mod files a go line and each
+  position or, in a file cgo generated, the original's. It declares the five release platforms,
+  `ReleasePlatforms`, and their release builds, `ReleaseBuilds` (the `production` tag and
+  `ReleaseEnv`: cgo off, the default `GOAMD64` and `GOARM64`), which rule 7 and the guards that load
+  release builds read, and `MakeLoadable`, which gives a fixture tree's go.mod files a go line and each
   other module by its directory. It imports neither `testing` nor testify, and the refused-packages
   table keeps `golang.org/x/tools` out of every shipped binary (#420)
 - `requestid/` - The request id both servers carry: `Middleware` adopts an incoming `X-Request-Id`

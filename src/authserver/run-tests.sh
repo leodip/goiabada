@@ -98,7 +98,7 @@
 #   ./run-tests.sh --type internal
 #
 #   # One core test (the fast loop for a unit test)
-#   ./run-tests.sh --type core --no-build --run TestReleaseBuilds
+#   ./run-tests.sh --type core --no-build --run TestReleaseProductionTag
 #
 #   # The three module tiers under the race detector, as CI's Unit / race jobs run them
 #   ./run-tests.sh --type modules --race

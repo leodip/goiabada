@@ -1,8 +1,8 @@
 // Package pkgload loads a module's packages type-checked, through golang.org/x/tools/go/packages,
 // for one build: the machine's own, or one of the release builds a release ships. It is the one
 // loader the guards that need types read the tree through, in place of a hand-written importer
-// each (#420), and it holds the one declaration of the release platforms, which rule 7 of
-// ARCHITECTURE.md and the release-build test read too.
+// each (#420), and it declares the release platforms that rule 7 of ARCHITECTURE.md and the guards
+// that load release builds read.
 //
 // It is an exported leaf rather than part of core/internal/refgraph because the auth server's
 // tests load through it, and Go's internal rule keeps them out of core/internal, as it did for
@@ -34,11 +34,10 @@ type Platform struct {
 // String is the pair as the go command writes it, linux/amd64.
 func (p Platform) String() string { return p.GOOS + "/" + p.GOARCH }
 
-// releasePlatforms are the platforms a release ships every shipped main for: the five
-// build_platform calls of src/build/build-binaries.sh and of the setup wizard's build-binaries.sh,
-// the Docker images being the first two. This is their one declaration.
-// TestReleaseBuilds_TheRealReleaseBuildsSetProduction in core/guard fails when either script's
-// calls differ from it as a set (#463).
+// releasePlatforms are the five platforms a release ships every shipped main for, matching the
+// build_platform calls of src/build/build-binaries.sh and of the setup wizard's build-binaries.sh
+// (the Docker images being the first two). Update this list when the release platforms change;
+// no guard checks the scripts' build_platform calls against it (#1092).
 var releasePlatforms = []Platform{
 	{GOOS: "linux", GOARCH: "amd64"},
 	{GOOS: "linux", GOARCH: "arm64"},

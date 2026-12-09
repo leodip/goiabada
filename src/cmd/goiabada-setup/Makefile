@@ -2,8 +2,8 @@
 # build is a local dev build for this machine. build-all cross-compiles every
 # release platform by running build-binaries.sh, the release build itself, so
 # it produces what a release ships: the production tag, -w and the version
-# stamp. TestReleaseBuilds_TheRealWizardMakefileDelegates, in core's unit
-# tier, fails when this file cross-compiles with a go build of its own (#463).
+# stamp (#463). Keep cross-compiling in build-binaries.sh rather than adding
+# a separate go build here.
 
 # The product version comes from the git tag at release time, not from this
 # file. A local `make` build is honestly marked "dev".

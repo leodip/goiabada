@@ -20,9 +20,6 @@ import (
 // this test holds the release Dockerfiles to the form that gives those contents, and the smoke test
 // CI runs on the built images to the same list of them, which it compares with each image's own.
 
-// releaseDockerfiles are the release images' Dockerfiles, relative to the source root.
-var releaseDockerfiles = []string{"build/Dockerfile-authserver", "build/Dockerfile-adminconsole"}
-
 // imageSmokeTest is the script CI runs on the images it builds, relative to the source root. It
 // declares each image's contents in an array of its own, which it compares with what the image holds.
 const imageSmokeTest = "build/smoke-test-images.sh"

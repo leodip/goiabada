@@ -484,12 +484,15 @@ document decides it: the `production` tag set and every other tag free, so a fil
 release platforms counts. That is exact because every release build of all three sets `production`:
 the servers' cross-compile script, the two server Dockerfiles and the setup wizard's cross-compile
 script, so a `//go:build !production` helper anywhere in the wizard's closure stays out of the
-wizard as the generated mocks stay out of the servers. A rule test in core's unit tier,
-`TestReleaseBuilds_TheRealReleaseBuildsSetProduction`, reads those four files and fails when a
-`go build` in them does not set the tag, when one of them is missing or holds no `go build`, when the
-mains they build stop being exactly `shippedMains`, or when either script's `build_platform` calls
-differ as a set from `pkgload.ReleasePlatforms`, the one declaration of the release platforms, which
-the loader's release builds read too (#463, #420).
+wizard as the generated mocks stay out of the servers. On every pull request,
+`TestReleaseProductionTag_TheRealReleaseBuildsSetProduction` in core's unit tier reads those four
+files and fails when a `go build` in them does not set `production`, or when one of them cannot be
+read or holds no `go build` (#463, #1092). After merge, CI's Build validation job checks the built
+artifacts directly: `scan-image-binaries.sh` and `check-native-builds.sh` verify `production` and
+`CGO_ENABLED=0` on every release image and native binary, while `smoke-test-images.sh` and
+`check-native-builds.sh` verify the build stamps on the `linux/amd64` images, native archive and
+setup wizard (and a release requires that commit's Check run to have passed). `pkgload.ReleasePlatforms`
+declares the five release platforms that rule 7 and `pkgload.ReleaseBuilds` read (#420).
 
 The refusal does not stop at the edge of the four modules. Past it, the walk follows the imports
 the go command reports: `go list -deps` under the `production` tag, run over each shipped main for
