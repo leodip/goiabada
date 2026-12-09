@@ -34,25 +34,178 @@ and the README on your own machine, with Docker alone (see [Screenshots](#screen
 
 ## Contribute tests
 
-Placido's last gate runs the browser suite on a local Docker [lane](#lanes) on the maintainer's
-machine (`.placido/e2e.sh`), and the maintainer also runs both suites against the VPS (which
-requires SSH access). External contributors do not have access to those environments, so you cannot
-run these suites against the project's environment. The public test URLs alone are insufficient: the
-runner also controls the rate limiter and opens an SSH tunnel to Mailpit.
+You can run the Playwright browser suites on a local Docker [lane](#lanes) of your own before
+opening a pull request. A lane builds the auth server, admin console, setup wizard and test app
+from your checkout inside a container on your machine and needs no VPS, secret or maintainer
+account.
 
-New and improved e2e tests are welcome. Follow the [browser test conventions](#browser-tests) below,
-and check the TypeScript locally first, from `e2e/playwright/`:
+**Platforms:**
 
-```sh
-npm ci
-npm run typecheck
+- **Debian or Ubuntu under WSL 2:** supported and tried (Docker Desktop's WSL integration, default
+  NAT networking).
+- **Native Debian or Ubuntu:** expected to work with the same steps, but untried on a native Linux
+  kernel.
+- **macOS:** not supported yet.
+
+### Prerequisites
+
+- **Machine:** an `x86_64` or `arm64` host running a Debian or Ubuntu release that Playwright
+  supports.
+- **Docker:** runnable by your user without `sudo` (Docker Desktop with WSL integration under WSL 2,
+  or Docker Engine with your user in the `docker` group).
+- **Node.js and `npm`:** at the version pinned in `src/authserver/versions.yaml` (`tools.node`,
+  which CI's e2e type check uses). The suite needs at least Node.js 22.12; Ubuntu 24.04's `nodejs`
+  package (18) is too old, so install Node.js from the [official binaries](https://nodejs.org/) or a
+  version manager such as nvm or fnm (on minimal Debian or Ubuntu installs, the official binaries
+  also need `libatomic1`).
+- **CLI tools:** `git`, `openssh-client` (`ssh`, `scp`, `ssh-keygen`), `curl`, `openssl`, `python3`,
+  `tar` and `ca-certificates` (`update-ca-certificates`), plus `getent` (`libc-bin`) and `flock`
+  (`util-linux`), which Debian and Ubuntu ship by default.
+- **SSH key:** a public key matching `~/.ssh/id_*.pub` whose private key works without a passphrase
+  prompt (unencrypted or loaded in `ssh-agent`). `e2e/lane.sh` authorizes `~/.ssh/id_*.pub` on the
+  lane, and the scripts connect in batch mode.
+- **Playwright's system libraries** for Chromium, Firefox and WebKit, installed once from
+  `e2e/playwright/`:
+
+  ```bash
+  (cd e2e/playwright && npm ci && npx playwright install-deps chromium firefox webkit)
+  ```
+
+  `install-deps` asks for `sudo` itself; do not put `sudo` in front, or it may not find an `npx`
+  installed by nvm or fnm.
+- **Free ports:** ports 80, 443 and 2222 must be free on `127.0.2.1` (nothing bound to those ports
+  on all addresses or on `127.0.2.1`). A lane publishes its SSH on port 2222 so a host SSH server
+  on port 22 can keep running.
+
+### One-time trust setup
+
+From the repository root, print the one-time setup commands for lane 1 and run them yourself (they
+need `sudo`, so if you use an AI coding agent, run this step yourself rather than letting the agent
+run `sudo`):
+
+```bash
+e2e/lane.sh trust 1
 ```
 
-CI checks the suites' types on pull requests targeting `main`, pushes to `main` and release checks. In your pull
-request, say that the browser suites were not run because they require the maintainer's local Docker
-lane or VPS; a maintainer can run them. The Go unit, data and integration tiers described in the
+Those commands make two changes on your machine:
+
+1. **Lane hostnames:** appends `127.0.2.1 auth.lane1.goiabada.test admin.lane1.goiabada.test
+   webtest1.lane1.goiabada.test webtest2.lane1.goiabada.test` to `/etc/hosts` (and under WSL, adds
+   `[network]` / `generateHosts = false` to `/etc/wsl.conf` so WSL stops overwriting `/etc/hosts` on
+   restart).
+2. **Local certificate authority:** `e2e/lane.sh trust 1` creates a certificate authority on your
+   computer in `~/.local/share/goiabada-e2e-lanes/ca` (or `$XDG_DATA_HOME/goiabada-e2e-lanes/ca`),
+   whose private key never leaves your computer. The printed commands install its certificate into
+   the system trust store (`/usr/local/share/ca-certificates/goiabada-e2e-lanes.crt`, via
+   `update-ca-certificates`, used by `curl` and WebKit) and Chromium's NSS store (`~/.pki/nssdb` if
+   it already exists, otherwise `${XDG_DATA_HOME:-$HOME/.local/share}/pki/nssdb`, via `certutil`
+   from `libnss3-tools`). Playwright's Firefox trusts it through a policy file named
+   by `PLAYWRIGHT_FIREFOX_POLICIES_JSON` in `e2e/.lane`, and Node.js requests through
+   `NODE_EXTRA_CA_CERTS` in `e2e/.lane`.
+
+The authority's certificate carries critical X.509 name constraints permitting DNS names under
+`goiabada.test` only and excluding all IPv4 and IPv6 addresses, which clients that enforce a trust
+anchor's name constraints hold it to.
+
+To undo the one-time trust setup later:
+
+```bash
+# 1. Remove the 127.0.2.1 lane1.goiabada.test line from /etc/hosts
+#    (and under WSL, remove generateHosts = false from /etc/wsl.conf if you want WSL to manage it again).
+# 2. Remove the CA from the system store, Chromium's NSS store, and your local lane data:
+sudo rm -f /usr/local/share/ca-certificates/goiabada-e2e-lanes.crt && sudo update-ca-certificates --fresh
+for nssdb in "$HOME/.pki/nssdb" "${XDG_DATA_HOME:-$HOME/.local/share}/pki/nssdb"; do
+  if [ -f "$nssdb/cert9.db" ] && certutil -d "sql:$nssdb" -L -n 'Goiabada e2e lanes' >/dev/null 2>&1; then
+    certutil -d "sql:$nssdb" -D -n 'Goiabada e2e lanes'
+  fi
+done
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/goiabada-e2e-lanes"
+```
+
+### Run your specs on lane 1
+
+From the repository root (spec paths are relative to `e2e/playwright/`, for example
+`tests/testapp/web-sign-in.spec.ts`):
+
+```bash
+e2e/lane.sh up 1                      # start lane 1 and point this checkout at it (e2e/.lane)
+e2e/reset.sh --source                 # build the auth server, admin console, setup wizard and test app from src/
+e2e/test.sh --project=setup --no-deps # sweep leftover test data and configure Mailpit
+e2e/test.sh --no-deps <spec>...       # run only the spec files you added or changed (e.g. tests/testapp/web-sign-in.spec.ts)
+```
+
+The first `e2e/reset.sh --source` with an empty Docker cache builds everything from scratch and
+downloads Playwright's browsers, taking about three to five minutes (measured at about three
+minutes on a fast connection); later warm rebuilds take about a minute. Re-run `e2e/reset.sh
+--source` after changing `src/` or `e2e/testapp/`; for spec-only edits, skip `e2e/reset.sh
+--source` and re-run `e2e/test.sh --project=setup --no-deps` followed by the targeted
+`e2e/test.sh --no-deps <spec>...` command (running bare `e2e/test.sh` runs the whole suite).
+
+Always run `e2e/test.sh --project=setup --no-deps` before a targeted run on a fresh or reused lane:
+besides sweeping leftover test objects, it configures the auth server's email settings for Mailpit,
+which a fresh environment lacks and mail-reading specs rely on. Passing `--no-deps` on the second
+command runs only the specs you name instead of also running the serial `system` project
+(`*.system.ts`) as `setup`'s teardown.
+
+For system specs (`*.system.ts`, which modify global settings and run serially), run them under the
+`system` project after `e2e/test.sh --project=setup --no-deps`:
+
+```bash
+e2e/test.sh --project=system --no-deps <system-spec>...
+```
+
+If you changed both ordinary specs (`*.spec.ts`) and system specs (`*.system.ts`), run the ordinary
+specs first and the system specs second so global-settings tests never overlap ordinary browser
+tests:
+
+```bash
+e2e/test.sh --project=setup --no-deps
+e2e/test.sh --no-deps <ordinary-spec>...
+e2e/test.sh --project=system --no-deps <system-spec>...
+```
+
+If you changed specs under `e2e/playwright/rate-limits/` or the rate limiter's behavior, run the
+rate-limits suite against the same prepared lane:
+
+```bash
+e2e/test-rate-limits.sh
+```
+
+### Before opening a pull request
+
+New and improved e2e tests are welcome. Follow the [browser test conventions](#browser-tests) below:
+
+- **If you can run a lane:** run the spec files you added or changed on lane 1 (and
+  `e2e/test-rate-limits.sh` if your change touches rate-limit specs or the rate limiter), and state
+  in your pull request which spec files you ran. Running the whole suite (`e2e/test.sh`) is welcome
+  but not asked; a maintainer runs the whole suite before merging.
+- **If you cannot run a lane** (for example on macOS, or without Docker): check the TypeScript
+  locally from `e2e/playwright/`:
+
+  ```sh
+  npm ci
+  npm run typecheck
+  ```
+
+  and say in your pull request that the specs were type-checked only and need a maintainer to run
+  them.
+
+CI checks the suites' types on pull requests targeting `main`, pushes to `main` and release checks.
+The Go unit, data and integration tiers described in the
 [contributing guide](../site/src/content/docs/about/contributing.mdx#run-the-tests) run in the
-dev container and do not require either environment.
+dev container and need no lane or VPS.
+
+### Stop the lane and free disk
+
+```bash
+e2e/lane.sh down 1          # stop and remove lane 1's container, keeping its Docker build cache
+e2e/lane.sh down 1 --purge  # also remove lane 1's Docker data volume (goiabada-lane-1-docker)
+```
+
+`--purge` frees the lane's Docker data volume, its build cache included, when that removal succeeds.
+It leaves the shared lane images (`goiabada-e2e-lane:*`), the lanes' certificate authority,
+certificates and SSH host keys, and the checkout's own e2e state (`e2e/.state`); see
+[Lanes](#lanes) for how to remove those.
 
 ## Run it
 
@@ -78,10 +231,10 @@ and Chromium, Firefox and WebKit when missing, check their types (`npm run typec
 arguments to Playwright: `--headed`, `--ui`, or a folder such as `tests/admin-console`. The two never
 run at once: each holds `e2e/.state/suite.lock` for its run. Each script answers `--help`.
 
-WebKit needs system libraries that a desktop Linux often lacks (libsoup-3.0, libmanette, libenchant-2
-and others). Install them once, before the first run, from `e2e/playwright/`:
-`npx playwright install-deps webkit`, which asks for sudo itself; a `sudo` in front would not find an
-`npx` installed by nvm. Without them the WebKit project's tests fail to launch.
+Chromium, Firefox and WebKit need system libraries that a fresh Debian or Ubuntu install often
+lacks. Install them once, before the first run, from `e2e/playwright/` (after `npm ci`):
+`npx playwright install-deps chromium firefox webkit`, which asks for `sudo` itself; a `sudo` in
+front would not find an `npx` installed by nvm. Without them the browsers fail to launch.
 
 They wrap the scripts in `infra/`, which can also be run on their own: `prepare.sh <tag | --source>`,
 `verify.sh [tag]` (check the environment again at any time), `rate-limiter.sh on | off | reset`,
@@ -350,12 +503,15 @@ It is shared with other services, so the scripts touch only what is theirs: the 
 
 A lane is the same environment on your own computer: a container that stands in for the VPS
 (`lane/Dockerfile`), with a Docker engine, nginx and an SSH server of its own, which the scripts above
-reach over SSH as they reach the VPS. Placido's last gate (`.placido/e2e.sh`) takes a free lane among
-lanes 2 to 4 (holding a lock until the gate ends), builds from the worktree's `src/`, and runs the
-browser suite there in about ten minutes; lane 1 is reserved for interactive QA, and the VPS is the
-maintainer's own environment. Its names end in `.goiabada.test`, which no public DNS holds,
-and its certificate comes from a certificate authority made on your computer that may sign names under
-`goiabada.test` and nothing else. Every container the lane runs, and every port they publish, stays
+reach over SSH as they reach the VPS. `e2e/lane.sh` accepts lanes 1 to 9 on any supported machine
+(contributors typically use lane 1; see [Contribute tests](#contribute-tests)). On the maintainer's
+machine, placido's last gate (`.placido/e2e.sh`) takes a free lane among lanes 2 to 4 (holding a
+lock until the gate ends), builds from the worktree's `src/`, and runs the browser suite there in
+about ten minutes; lane 1 is reserved for interactive QA, and the VPS is the maintainer's own
+environment. A lane's names end in `.goiabada.test`, which no public DNS holds, and its certificate
+comes from a certificate authority made on your computer whose certificate carries name constraints
+permitting names under `goiabada.test` only and no IP address (for clients that enforce a trust
+anchor's name constraints). Every container the lane runs, and every port they publish, stays
 inside it, so lanes never meet each other, the VPS, or a placido run's stack.
 
 ```bash
@@ -365,19 +521,37 @@ e2e/reset.sh --source           # then as above: build this checkout's src/ on t
 e2e/test.sh
 e2e/lane.sh status              # the lanes, and which one this checkout uses
 e2e/lane.sh off                 # point this checkout back at the VPS (e2e/.env)
-e2e/lane.sh down 1 [--purge]    # stop lane 1; --purge also drops its Docker cache
+e2e/lane.sh down 1 [--purge]    # stop lane 1; --purge also removes its Docker data volume
 ```
 
 Lane `n` answers on `127.0.2.n` as `auth`, `admin`, `webtest1` and `webtest2` under
-`lane<n>.goiabada.test`, through `/etc/hosts`. `e2e/lane.sh trust` prints the lines for it, and tells
-WSL to keep the file as it is, since WSL otherwise writes it anew each time it starts. It also trusts
+`lane<n>.goiabada.test`, through `/etc/hosts`. It publishes HTTP on port 80, HTTPS on port 443 and
+SSH on port 2222 on `127.0.2.n` (so a host SSH server on port 22 can keep running); ports 80, 443
+and 2222 must be free on `127.0.2.n`. `e2e/lane.sh trust` prints the lines for `/etc/hosts` and, under
+WSL, tells WSL to keep the file as it is, since WSL otherwise writes it anew each time it starts. It also trusts
 the authority on the computer and in Chromium's store, so curl, Chromium and WebKit see a valid
 certificate. Two settings `e2e/.lane` holds do the same for the rest: `NODE_EXTRA_CA_CERTS` for the
 suite's own requests, and `PLAYWRIGHT_FIREFOX_POLICIES_JSON` for Playwright's Firefox, which keeps a
 store of its own and reads that policy file as it starts.
-What the lanes keep lives in `~/.local/share/goiabada-e2e-lanes`: the authority, and each lane's
-certificate and SSH host key. A lane's Docker cache is a volume of its own, so building it again is
-quick.
+What the lanes keep lives in `~/.local/share/goiabada-e2e-lanes` (or
+`$XDG_DATA_HOME/goiabada-e2e-lanes` when `XDG_DATA_HOME` is set): the authority, and each lane's
+certificate and SSH host key. Each lane keeps its Docker data in its own volume
+(`goiabada-lane-<n>-docker`), so building it again is quick. Its Docker engine (`lane/daemon.json`)
+collects the build cache periodically down to a 10 GiB target, least recently used first, in place
+of Docker's default policy; a build may exceed the target while it runs, so it bounds the cache over
+time while keeping warm builds warm.
+
+`e2e/lane.sh down <n> --purge` stops and removes lane `n`'s container, removes `e2e/.lane` when this
+checkout uses lane `n`, and removes its Docker data volume (`goiabada-lane-<n>-docker`, build cache
+included) when that removal succeeds. It leaves:
+
+- the shared lane images (`goiabada-e2e-lane:<hash>`, one per version of `e2e/lane/`), removed once
+  no lane container uses them with
+  `docker image ls --format '{{.Repository}}:{{.Tag}}' 'goiabada-e2e-lane:*' | xargs -r docker image rm`;
+- the lanes' certificate authority, certificates and SSH host keys on the computer, removed with
+  `rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/goiabada-e2e-lanes"`;
+- the checkout's own e2e state (`e2e/.state`, and `e2e/.lane` if pointing to another lane), removed
+  with `rm -rf e2e/.state` and `e2e/lane.sh off`.
 
 On the lane, `remote-prepare.sh` and `remote-testapp.sh` add the lane's `servers.yml` and
 `testapp.yml` to the Compose project: they have the servers and the test app trust the authority. The
@@ -395,9 +569,10 @@ Wait for mail with `waitForMail` or `waitForSubject` there rather than polling `
 read again when Mailpit does not answer, and say so when the wait ends on such a read.
 `tests/mailpit.spec.ts` checks them against a Mailpit of its own and needs no environment:
 `npx playwright test tests/mailpit.spec.ts --project chromium --no-deps`. To look at the mail
-yourself: `ssh -o ServerAliveInterval=15 -L 8025:127.0.0.1:18025 root@<vps>` and open
-http://localhost:8025. The keepalive stops a network that drops idle connections from cutting the
-tunnel off while you read.
+yourself: `ssh -o ServerAliveInterval=15 -L 8025:127.0.0.1:18025 root@<vps>` on the VPS, or run
+`e2e/deploy.sh --show` for the command with a lane's port (`-p 2222`) and `known_hosts` file, then
+open http://localhost:8025. The keepalive stops a network that drops idle connections from cutting
+the tunnel off while you read.
 
 ## Test app
 

@@ -40,6 +40,16 @@ state="$STATE_DIR/environment.env"
   die "no environment built from this machine: run e2e/deploy.sh first"
 setting() { sed -n "s/^$1=//p" "$state"; }
 
+known_hosts_opt=""
+if [[ -n "${E2E_SSH_KNOWN_HOSTS:-}" ]]; then
+  # Escape for OpenSSH's double-quoted UserKnownHostsFile option (\\, \", %%), then single-quote for the shell.
+  ssh_kh="${E2E_SSH_KNOWN_HOSTS//\\/\\\\}"
+  ssh_kh="${ssh_kh//\"/\\\"}"
+  ssh_kh="${ssh_kh//%/%%}"
+  opt="UserKnownHostsFile=\"$ssh_kh\""
+  known_hosts_opt=" -o '${opt//\'/\'\\\'\'}'"
+fi
+
 step "The environment runs $(setting E2E_TAG), built $(setting E2E_PREPARED_AT)"
 cat <<EOF
 
@@ -51,7 +61,7 @@ cat <<EOF
   Administrator   $(setting E2E_ADMIN_EMAIL)
   Password        $(cat "$STATE_DIR/admin-password")
 
-  Mail            ssh -o ServerAliveInterval=15${E2E_SSH_KNOWN_HOSTS:+ -o UserKnownHostsFile=$E2E_SSH_KNOWN_HOSTS} -N -L 8025:127.0.0.1:$E2E_MAILPIT_PORT $E2E_VPS_USER@${E2E_VPS_HOST:-<the VPS>}
+  Mail            ssh -o ServerAliveInterval=15${E2E_SSH_PORT:+ -p $E2E_SSH_PORT}$known_hosts_opt -N -L 8025:127.0.0.1:$E2E_MAILPIT_PORT $E2E_VPS_USER@${E2E_VPS_HOST:-<the VPS>}
                   then open http://localhost:8025: Mailpit holds every email the auth server sends.
 
   The environment rests with the rate limiter and the Turnstile challenge off. To call the test app's

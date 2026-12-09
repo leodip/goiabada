@@ -1,4 +1,7 @@
 # A lane's SSH server (e2e/lane/Dockerfile): root signs in with a key, as on the VPS, and nothing else.
+# Port 2222 stays clear of a host SSH server on port 22; e2e/lane.sh reads this port, publishes and
+# connects on it, and hashes this file into goiabada-lane.made so a port change recreates the lane.
+Port 2222
 HostKey /etc/ssh/ssh_host_ed25519_key
 PermitRootLogin prohibit-password
 PasswordAuthentication no

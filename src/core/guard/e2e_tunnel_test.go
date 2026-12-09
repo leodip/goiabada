@@ -55,12 +55,19 @@ type e2eLibRun struct {
 	stub  string
 }
 
-// runE2ELib sources e2e/infra/lib.sh and runs script after it, with ssh and scp the stub following
-// plan, the VPS vps.example and its user root. The script and every job it starts run in a process
-// group of their own. A run that times out is killed as a group, and whatever of the group outlives
-// the script, a keeper the script never stopped or the stub it started, is killed and reaped when the
-// run ends, however it ends.
+// runE2ELib sources e2e/infra/lib.sh with no lane settings (targeting the VPS vps.example).
 func runE2ELib(t *testing.T, plan []string, script string) e2eLibRun {
+	t.Helper()
+	return runE2ELibWithLane(t, "", plan, script)
+}
+
+// runE2ELibWithLane sources e2e/infra/lib.sh and runs script after it, with ssh and scp the stub
+// following plan, the VPS vps.example and its user root. When laneSettings is non-empty, it is
+// written to e2e/.lane beside the copied lib.sh so sourcing lib.sh loads those lane settings
+// instead. The script and every job it starts run in a process group of their own. A run that times
+// out is killed as a group, and whatever of the group outlives the script, a keeper the script never
+// stopped or the stub it started, is killed and reaped when the run ends, however it ends.
+func runE2ELibWithLane(t *testing.T, laneSettings string, plan []string, script string) e2eLibRun {
 	t.Helper()
 	require.NoError(t, becomeSubreaper(), "making the test process the reaper of what the scripts leave")
 	stub := t.TempDir()
@@ -72,8 +79,8 @@ func runE2ELib(t *testing.T, plan []string, script string) e2eLibRun {
 	require.NoError(t, os.WriteFile(filepath.Join(stub, "plan"), []byte(strings.Join(plan, "\n")+"\n"), 0o600))
 
 	// Copy lib.sh into the temp directory so sourcing it does not read this checkout's gitignored
-	// e2e/.lane or e2e/.env (e2e/.lane overrides E2E_VPS_HOST, E2E_LANE, and E2E_SSH_KNOWN_HOSTS
-	// whenever e2e/lane.sh has pointed the checkout at a local lane).
+	// e2e/.lane or e2e/.env (e2e/.lane overrides E2E_VPS_HOST, E2E_LANE, E2E_SSH_PORT, and
+	// E2E_SSH_KNOWN_HOSTS whenever e2e/lane.sh has pointed the checkout at a local lane).
 	libSrc := filepath.Join(filepath.Dir(SourceRoot(t)), "e2e", "infra", "lib.sh")
 	libBody, err := os.ReadFile(libSrc)
 	require.NoError(t, err)
@@ -81,6 +88,9 @@ func runE2ELib(t *testing.T, plan []string, script string) e2eLibRun {
 	require.NoError(t, os.MkdirAll(libDir, 0o755))
 	lib := filepath.Join(libDir, "lib.sh")
 	require.NoError(t, os.WriteFile(lib, libBody, 0o600))
+	if laneSettings != "" {
+		require.NoError(t, os.WriteFile(filepath.Join(stub, "e2e", ".lane"), []byte(laneSettings), 0o600))
+	}
 
 	// A run whose tunnel is never stopped ends here rather than at the test binary's timeout.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -149,6 +159,42 @@ scp_vps local.txt root@vps.example:/tmp/`)
 		"ssh " + keepaliveOptions + " root@vps.example true",
 		"scp -q " + keepaliveOptions + " local.txt root@vps.example:/tmp/",
 	}, run.calls)
+}
+
+func TestE2ELib_EveryConnectionCarriesLanePort(t *testing.T) {
+	const script = `ssh_vps true
+scp_vps local.txt "$E2E_VPS_USER@$E2E_VPS_HOST:/tmp/"
+keep_tunnel 4567 18025 2>/dev/null &
+keeper=$!
+` + `for _ in $(seq 1 100); do [[ -s "$STUB/staying" ]] && break; sleep 0.1; done
+[[ -s "$STUB/staying" ]] || { echo "tunnel stub never started"; exit 1; }
+kill "$keeper"
+wait "$keeper"
+`
+
+	t.Run("with lane port", func(t *testing.T) {
+		t.Parallel()
+		const lane = "E2E_LANE=1\nE2E_VPS_HOST=127.0.2.1\nE2E_VPS_USER=root\nE2E_SSH_PORT=2222\nE2E_SSH_KNOWN_HOSTS=/tmp/lane-1/known_hosts\n"
+		run := runE2ELibWithLane(t, lane, []string{"exit 0", "exit 0", "stay"}, script)
+
+		opts := keepaliveOptions + " -o Port=2222 -o UserKnownHostsFile=/tmp/lane-1/known_hosts"
+		assert.Equal(t, []string{
+			"ssh " + opts + " root@127.0.2.1 true",
+			"scp -q " + opts + " local.txt root@127.0.2.1:/tmp/",
+			"ssh " + opts + " -o ExitOnForwardFailure=yes -N -L 127.0.0.1:4567:127.0.0.1:18025 root@127.0.2.1",
+		}, run.calls)
+	})
+
+	t.Run("without lane port", func(t *testing.T) {
+		t.Parallel()
+		run := runE2ELibWithLane(t, "", []string{"exit 0", "exit 0", "stay"}, script)
+
+		assert.Equal(t, []string{
+			"ssh " + keepaliveOptions + " root@vps.example true",
+			"scp -q " + keepaliveOptions + " local.txt root@vps.example:/tmp/",
+			"ssh " + keepaliveOptions + " -o ExitOnForwardFailure=yes -N -L 127.0.0.1:4567:127.0.0.1:18025 root@vps.example",
+		}, run.calls)
+	})
 }
 
 // The tunnel's ssh exits twice at once, as when it cannot connect, and the third stays up. Each
