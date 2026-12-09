@@ -1,8 +1,6 @@
 # The bases' registry: Docker Hub's library by default, so a release build, or anyone's own docker
 # build, builds on the images it always has. Check's build validation passes CI's mirror of them,
 # --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci, so it pulls nothing from Docker Hub (#867).
-# TestBaseRegistry_TheDockerfilesDefaultToDockerHubAndOnlyChecksBuildsPassTheMirror, in
-# src/core/guard/base_registry_test.go, holds every FROM to it and the builds to their registry.
 ARG baseRegistry=docker.io/library
 
 # The build stage runs on the builder's platform and cross-compiles for the image's, which
@@ -77,8 +75,6 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -buildvcs=false -ta
 # Docker's layer cache, so every release build, build-docker-images.sh and CI's build validation,
 # passes --no-cache-filter certs and --no-cache-filter final: excluding this stage alone reruns it,
 # but the final stage's COPY of its file is cached and ships an earlier build's bundle.
-# TestReleaseBuilds_TheRealImageBuildsRerunTheRefresh, in
-# src/core/guard/release_cache_filter_test.go, holds those builds to both.
 FROM --platform=$BUILDPLATFORM ${baseRegistry}/golang:1.27.4-alpine AS certs
 RUN apk upgrade --no-cache ca-certificates-bundle
 

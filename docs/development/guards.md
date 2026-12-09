@@ -66,8 +66,19 @@ form `routes.go` never writes, and none of them changed what it said about the r
 #867's workflow guards went the same way. A Go guard that follows names (variables, receivers, fields, calls) type-checks
 the package and reads `types.Info.Uses` and `Defs`, as the auth server's discarded-error lint in
 `internal/server` does, and never matches a name by its spelling, so shadowing, block scope and
-import aliases need no code of their own. A workflow guard reads the file as YAML through
-`readWorkflowJobs` in `core/guard`, never by matching lines.
+import aliases need no code of their own. No guard re-reads a workflow, Dockerfile, Compose file
+or CI script to mirror how CI is wired — the jobs, steps, triggers, registries, pins or cache
+flags it writes — because CI runs those files for real; checks of what a release builds belong on
+the built artifacts in the job that builds them, as the image smoke test, the binary scan and the
+native-build check do, which Build validation runs after each push to `main` on its own builds of
+that commit, while a release does not start publishing until that commit's Check run has passed
+(#1092). A guard may still read these files to hold a property of what ships that nothing can
+check on an artifact before merge: the stack-secret guard holds every runnable file (workflows and
+Compose files included) to carrying no literal data key, database password or previously published
+value (#501); the scratch-image guard holds the release images' `FROM scratch` final stage, its
+exact contents and runtime configuration (copied files, user, health check and entrypoint), and
+the certificate and directory layout it copies from; and the `production` tag check holds every
+release `go build` to setting the `production` tag.
 
 ## Template markup guard
 

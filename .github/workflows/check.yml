@@ -61,8 +61,7 @@ permissions:
 # src/authserver/versions.yaml, and the Versions job fails the run at once, naming each tag the
 # mirror lacks and what to do. SQL Server's image comes from Microsoft's registry, which needs no
 # login either. So this workflow logs in to no registry and takes no secret: a fork's run,
-# Dependabot's and the maintainer's pull the same way. src/core/guard/check_mirror_test.go holds
-# every image here to the mirror's list.
+# Dependabot's and the maintainer's pull the same way.
 
 # Test-only values.
 # These are fixed test credentials, not secrets: keeping them literal is what
@@ -838,8 +837,8 @@ jobs:
       # SQL Server log never fsync to the runner's virtual disk. The data tier
       # drops and rebuilds the schema per migration test, and on a slow Azure
       # host those fsyncs took the mysql tier from under 2 minutes to 8.
-      # The image the generated deployments run, which the setup wizard's
-      # TestDevelopmentStacks_RunTheGeneratedDatabaseImages holds this to.
+      # The image the generated deployments run: keep this major in step with
+      # them and the dev container.
       mysql-server:
         image: ghcr.io/leodip/goiabada-ci/mysql:26
         env:
@@ -1056,12 +1055,11 @@ jobs:
       # Each image for both platforms a release pushes, linux/amd64 and linux/arm64, so the scan
       # below reads every binary a release ships; the Dockerfiles cross-compile, so the arm64
       # builds take no emulation. With the build arguments a release passes, so the smoke run
-      # below reads back a version this job chose rather than the "development" default, and
-      # with the cache filter a release passes, which reruns the Dockerfiles' certificate refresh
-      # and ships the CA bundle it fetched; src/core/guard/release_cache_filter_test.go holds
-      # every build to it, and src/core/guard/release_binary_scan_test.go holds the job to
-      # building and scanning each image on both platforms. Their bases come from CI's mirror,
-      # baseRegistry, as no build a release ships does: see the note on the docs job.
+      # below reads back the version, build date and commit this job chose rather than the
+      # "development" defaults, and with the cache filter a release passes, which reruns the
+      # Dockerfiles' certificate refresh and ships the CA bundle it fetched. Their bases come
+      # from CI's mirror, baseRegistry, as no build a release ships does: see the note on the
+      # docs job.
       - name: Build both images, for both platforms
         working-directory: src/build
         run: |
