@@ -86,7 +86,7 @@ test("the default brand is marked, and is not deletable", async ({ page }) => {
 
   // Its delete page says why and offers nothing to delete it with.
   await page.goto(brandUrl(defaults[0].id, "delete"));
-  await expect(page.locator(".notice-caution")).toContainText("The default brand cannot be deleted. Make another brand the default first.");
+  await expect(page.locator(".panel .notice-caution")).toContainText("The default brand cannot be deleted. Make another brand the default first.");
   await expect(page.locator("#btnDelete")).toHaveCount(0);
   await expect(page.locator("#name")).toHaveCount(0);
 });

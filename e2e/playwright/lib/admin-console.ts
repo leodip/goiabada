@@ -231,8 +231,10 @@ export const safeModeSessionNotice =
 export const safeModeSwitchNotice =
   "Safe mode is on for every page, by GOIABADA_AUTHSERVER_BRAND_SAFE_MODE: pages leave out every brand's custom CSS, custom palette and uploaded font, which stay saved as they are. Unset it and restart the auth server to leave safe mode.";
 
+// Scoped by the safe-mode text so another page-wide caution notice in the same slot (such as the
+// newer-release notice, #1050 decision 7) never collides with it.
 export function safeModeNotice(page: Page) {
-  return page.locator('.app-main > .notice-caution[role="status"]');
+  return page.locator('.app-main > .notice-caution[role="status"]').filter({ hasText: "Safe mode is on" });
 }
 
 // Signs the administrator in to the admin console in safe mode, in a browser of its own with no

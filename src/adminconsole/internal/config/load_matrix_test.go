@@ -99,7 +99,7 @@ func csvVar(name, flagName, fromEnv string, wantEnv []string, fromFlag string, w
 }
 
 // configVariables is every live GOIABADA_* variable this process loads: the admin console's own
-// 21 and the 2 auth server endpoints it talks to, of which 19 have a flag. The names Load
+// 22 and the 2 auth server endpoints it talks to, of which 20 have a flag. The names Load
 // mentions that are not live configuration are in nonLiveEnvVars.
 var configVariables = []configVar{
 	// Admin console
@@ -167,6 +167,10 @@ var configVariables = []configVar{
 	strVar("GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE", "adminconsole-internal-ca-file", "",
 		"testdata/internal-ca-env.pem", "testdata/internal-ca-flag.pem",
 		func(c *Config) any { return c.AdminConsole.InternalCAFile }),
+	// Background release check, on unless turned off (#1050 decision 2).
+	boolVar("GOIABADA_ADMINCONSOLE_RELEASE_CHECK_ENABLED", "adminconsole-release-check-enabled", true,
+		false, true,
+		func(c *Config) any { return c.AdminConsole.ReleaseCheckEnabled }),
 
 	// Auth server: the two endpoints this process talks to. The other 22 GOIABADA_AUTHSERVER_*
 	// variables are the peer's own and are not loaded here, so they have no row -- and the drift
@@ -236,7 +240,7 @@ func loadMatrixRefusing(t *testing.T, env map[string]string, args []string) (*fl
 	return fs, c, err
 }
 
-// TestLoad_RefusesAMalformedVariable is decision 7 of #434 over the six numeric and boolean
+// TestLoad_RefusesAMalformedVariable is decision 7 of #434 over the seven numeric and boolean
 // variables this binary loads, each through Load rather than the helper alone, so a row
 // fails if Load reads the variable any other way. Each case also gives a valid flag for the
 // same setting, which must not rescue the variable: the value the operator wrote is wrong
@@ -257,6 +261,8 @@ func TestLoad_RefusesAMalformedVariable(t *testing.T) {
 			`GOIABADA_ADMINCONSOLE_METRICS_ENABLED is "1x", not a boolean (true or false)`},
 		{"GOIABADA_ADMINCONSOLE_LISTEN_PORT_METRICS", "9191/tcp", "-adminconsole-listen-port-metrics=9191",
 			`GOIABADA_ADMINCONSOLE_LISTEN_PORT_METRICS is "9191/tcp", not an integer`},
+		{"GOIABADA_ADMINCONSOLE_RELEASE_CHECK_ENABLED", "no", "-adminconsole-release-check-enabled=true",
+			`GOIABADA_ADMINCONSOLE_RELEASE_CHECK_ENABLED is "no", not a boolean (true or false)`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.env, func(t *testing.T) {
@@ -324,6 +330,12 @@ func TestLoad_Defaults(t *testing.T) {
 			}
 		})
 	}
+	t.Run("GOIABADA_ADMINCONSOLE_RELEASE_CHECK_ENABLED blank takes default", func(t *testing.T) {
+		_, c := loadMatrix(t, map[string]string{"GOIABADA_ADMINCONSOLE_RELEASE_CHECK_ENABLED": "   "}, nil)
+		if !c.AdminConsole.ReleaseCheckEnabled {
+			t.Errorf("GOIABADA_ADMINCONSOLE_RELEASE_CHECK_ENABLED=\"   \": got false, want true")
+		}
+	})
 }
 
 func TestLoad_FromTheEnvironment(t *testing.T) {
@@ -361,10 +373,10 @@ func TestLoad_FlagBeatsTheEnvironment(t *testing.T) {
 // Seam 2: the registered flag set of this binary
 // -----------------------------------------------------------------------------
 
-// adminConsoleFlags is the 19 flags the admin console registers: its own 17, and the two auth
+// adminConsoleFlags is the 20 flags the admin console registers: its own 18, and the two auth
 // server endpoints it talks to. 17 were what the split left (#351); the three metrics listener
-// flags came after it (#400), and the internal CA file's after #525. The template and static
-// directory flags went with the directories (#819).
+// flags came after it (#400), the internal CA file's after #525, and the release check switch's
+// after #1050. The template and static directory flags went with the directories (#819).
 //
 // It is written out rather than derived from configVariables, and that is the whole point. A
 // derived expectation cannot fail when a flag is dropped from the table and from config.go
@@ -387,6 +399,7 @@ var adminConsoleFlags = []string{
 	"adminconsole-log-level",
 	"adminconsole-metrics-enabled",
 	"adminconsole-oauth-client-secret",
+	"adminconsole-release-check-enabled",
 	"adminconsole-trust-proxy-headers",
 	"adminconsole-trusted-proxies",
 	"authserver-baseurl",
@@ -400,6 +413,7 @@ var flagsAddedAfterTheSplit = []string{
 	"adminconsole-listen-port-metrics",
 	"adminconsole-metrics-enabled",
 	"adminconsole-internal-ca-file",
+	"adminconsole-release-check-enabled",
 }
 
 // flagsDroppedByBoth counts the flags both binaries registered before #351 and neither registers

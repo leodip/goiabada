@@ -163,10 +163,9 @@ func assertRecorded(t *testing.T, malformed malformedValues, want string) {
 func TestGetEnvAsBool(t *testing.T) {
 	const key = "GOIABADA_TEST_TRUST_PROXY_HEADERS"
 
-	// getEnvAsBool's default is false: nothing this process loads has a default of true, which
-	// is why getEnvAsBoolDefault (#293) stayed with the auth server, whose GOIABADA_DB_CREATE is
-	// the one such setting. Unset or empty is that default; anything strconv.ParseBool refuses is
-	// recorded as malformed.
+	// getEnvAsBool's default is false; settings that default to true (such as
+	// GOIABADA_ADMINCONSOLE_RELEASE_CHECK_ENABLED) call getEnvAsBoolDefault instead. Unset or
+	// empty is that default; anything strconv.ParseBool refuses is recorded as malformed.
 	//
 	// Keep the refusal rows: they reverse the earlier position, that anything unparseable is
 	// false, on purpose. yes reads as an affirmative and is not one, so an operator writing it got

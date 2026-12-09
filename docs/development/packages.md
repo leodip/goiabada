@@ -583,6 +583,12 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   TTL, every request arriving during a fetch sharing that one fetch with no lock held across it, and
   an `Invalidate` never undone by a fetch that started before it. It was `internal/cache`, and the
   client `apiclient.SettingsClient`, until #441
+- `internal/releasecheck/` - The background check of GitHub's latest stable Goiabada release
+  (`GET https://api.github.com/repos/leodip/goiabada/releases/latest` over HTTPS to that host only,
+  bounded to 1 MiB and 10 seconds, sending no installation data): validates the running version and
+  GitHub's `tag_name` under strict Semantic Versioning 2.0.0 rules, checks at start, every 24 hours
+  after a success and every hour after a failure, keeps the last good answer in memory, and logs
+  one Warn per run of failures then Debug (#1050)
 - `internal/reqctx/` - The two request-scoped values, the signed-in administrator's token set and
   the auth server's public settings, each written by one middleware and read through a typed
   accessor over an unexported key; an absent value is `ErrNoJWTInfo` or `ErrNoSettings` rather than

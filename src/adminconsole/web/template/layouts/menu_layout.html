@@ -86,6 +86,20 @@
           <p>{{ T $.ctx . }}</p>
         </div>
         {{- end }}
+        {{- /* An admin page alerts administrators when a newer stable Goiabada release is available,
+             under the safe-mode notice when both show (#1050 decision 4). */}}
+        {{- with .releaseNotice }}
+        <div class="notice notice-caution mb-6" role="status">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+          <div>
+            <p>{{ T $.ctx "adminconsole.layout.release_available" "latest" .Latest "current" .Current }}</p>
+            <p class="mt-1 flex flex-wrap gap-x-6 gap-y-1">
+              <a class="text-link" href="{{ .ReleaseNotesURL }}">{{ T $.ctx "adminconsole.layout.release_notes_link" }}</a>
+              <a class="text-link" href="{{ .UpgradeGuideURL }}">{{ T $.ctx "adminconsole.layout.upgrade_guide_link" }}</a>
+            </p>
+          </div>
+        </div>
+        {{- end }}
         {{ template "page" . }}
       </main>
       {{- /* An Account page draws the brand's footer at the foot of its content, its own footer
