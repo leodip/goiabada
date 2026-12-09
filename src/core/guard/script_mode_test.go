@@ -39,7 +39,9 @@ func gitModes(ctx context.Context, root string) (map[string]string, error) {
 
 func scriptModeFindings(root string, modes map[string]string) (findings, scripts []string) {
 	fsys := os.DirFS(root)
+	fixCmd := "git update-index --chmod=+x"
 	if modes == nil {
+		fixCmd = "chmod +x"
 		modes = map[string]string{}
 		if err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 			if err == nil && d.IsDir() && skippedDirs[d.Name()] {
@@ -69,7 +71,7 @@ func scriptModeFindings(root string, modes map[string]string) (findings, scripts
 		if err == nil && head == [2]byte{'#', '!'} {
 			scripts = append(scripts, rel)
 			if mode != "100755" {
-				findings = append(findings, fmt.Sprintf("script mode: %s has mode %s, no execute bit (git update-index --chmod=+x %s)", rel, mode, rel))
+				findings = append(findings, fmt.Sprintf("script mode: %s has mode %s, no execute bit (%s %s)", rel, mode, fixCmd, rel))
 			}
 		} else if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 			findings = append(findings, fmt.Sprintf("script mode: %s: %v", rel, err))
@@ -142,7 +144,7 @@ func TestScriptMode_Findings(t *testing.T) {
 		require.NoError(t, err)
 		findings, scripts := scriptModeFindings(root, modes)
 		assert.Equal(t, []string{"bad.sh", "ok.sh"}, scripts)
-		assertFindings(t, findings, "bad.sh has mode 100644")
+		assertFindings(t, findings, "bad.sh has mode 100644, no execute bit (git update-index --chmod=+x bad.sh)")
 
 		gitRepository(t, root, []string{"update-index", "--chmod=+x", "bad.sh"})
 		rep, scripts := run(t, root, true)
@@ -168,6 +170,6 @@ func TestScriptMode_Findings(t *testing.T) {
 		writeFixtureFile(t, root, "bad.sh", "#!/bin/sh\n", 0o644)
 		rep, _ = run(t, root, false)
 		assert.False(t, rep.Stopped)
-		assertFindings(t, rep.Errors, "bad.sh has mode 0644")
+		assertFindings(t, rep.Errors, "bad.sh has mode 0644, no execute bit (chmod +x bad.sh)")
 	})
 }
