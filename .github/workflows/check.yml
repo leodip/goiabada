@@ -1055,9 +1055,9 @@ jobs:
       # Each image for both platforms a release pushes, linux/amd64 and linux/arm64, so the scan
       # below reads every binary a release ships; the Dockerfiles cross-compile, so the arm64
       # builds take no emulation. With the build arguments a release passes, so the smoke run
-      # below reads back the version, build date and commit this job chose rather than the
-      # "development" defaults, and with the cache filter a release passes, which reruns the
-      # Dockerfiles' certificate refresh and ships the CA bundle it fetched. Their bases come
+      # below reads back the exact version this job chose and rejects empty or "development"
+      # build_date and git_commit values, and with the cache filter a release passes, which reruns
+      # the Dockerfiles' certificate refresh and ships the CA bundle it fetched. Their bases come
       # from CI's mirror, baseRegistry, as no build a release ships does: see the note on the
       # docs job.
       - name: Build both images, for both platforms
@@ -1088,10 +1088,11 @@ jobs:
       # it cannot copy out or a scan that errors. A finding is a vulnerable symbol present in the
       # binary, which does not prove the code reaches it. These are this job's validation builds
       # of the commit, from the release's Dockerfiles and build arguments, not the published
-      # images: inside a release, the images job rebuilds and pushes its own after this job
-      # passes, and the weekly Image scan reads the published ones. A Go module finding in the
-      # source is the Vulnerabilities job's. Not on pull requests: an advisory arrives on its own
-      # schedule, not with a change, and the source scan already runs there.
+      # images: a release requires this commit's push Check run on main (Build validation
+      # included) to have passed before its images job rebuilds and pushes the published ones,
+      # which the weekly Image scan reads. A Go module finding in the source is the
+      # Vulnerabilities job's. Not on pull requests: an advisory arrives on its own schedule, not
+      # with a change, and the source scan already runs there.
       - name: Scan both images' binaries, on both platforms
         working-directory: src/build
         run: |
@@ -1102,9 +1103,9 @@ jobs:
       # it with TZ set, the one host where the servers' own TZ resolution is
       # observable (#331), and waits for both to turn healthy by their own
       # check under OpenShift's restrictions; the script says why each. It
-      # runs the amd64 builds, the runner's platform. Inside a release this job
-      # is part of Checks, which the images job needs, so an image that fails
-      # here is never pushed.
+      # runs the amd64 builds, the runner's platform. Release's checks job
+      # queries this commit's push Check run on main before its images job runs,
+      # so an image that fails here blocks the release from pushing.
       - name: Smoke-run both images
         working-directory: src/build
         run: ./smoke-test-images.sh --version "$SMOKE_VERSION" goiabada-authserver:ci-amd64 goiabada-adminconsole:ci-amd64

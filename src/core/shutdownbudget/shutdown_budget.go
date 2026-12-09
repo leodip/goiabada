@@ -43,8 +43,9 @@ const (
 
 // GracePeriod is the stop grace period both servers share in generated deployments: the longer of
 // AuthServerBudget and AdminConsoleListenerDrain, plus Headroom (60s today). A grace period is a
-// ceiling, not a wait, so the shorter-stopping server exits as soon as its own drain finishes, and
-// raising either server's stop bounds raises the shared value rather than eating Headroom.
+// ceiling, not a wait, so the shorter-stopping server exits as soon as its own drain finishes.
+// Either server can determine the shared period, and raising a server's stop bounds raises it
+// whenever the increase raises that maximum, rather than eating Headroom.
 func GracePeriod() time.Duration {
 	return max(AuthServerBudget, AdminConsoleListenerDrain) + Headroom
 }

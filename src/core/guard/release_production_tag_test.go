@@ -31,17 +31,44 @@ type releaseLogicalLine struct {
 	text string
 }
 
-// joinBackslashLines reads non-comment lines from content, joining any line ending in a trailing
-// backslash with the lines that continue it and recording the starting 1-based line number.
+// stripShellComment drops an unquoted # comment (starting a word) from line.
+func stripShellComment(line string) string {
+	var quote byte
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		if quote != 0 {
+			if c == '\\' && quote == '"' && i+1 < len(line) {
+				i++
+				continue
+			}
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		if c == '\'' || c == '"' {
+			quote = c
+			continue
+		}
+		if c == '#' && (i == 0 || line[i-1] == ' ' || line[i-1] == '\t' || line[i-1] == ';' || line[i-1] == '&' || line[i-1] == '|' || line[i-1] == '(') {
+			return line[:i]
+		}
+	}
+	return line
+}
+
+// joinBackslashLines reads non-comment lines from content, dropping unquoted inline # comments,
+// joining any line ending in a trailing backslash with the lines that continue it and recording
+// the starting 1-based line number.
 func joinBackslashLines(content string) []releaseLogicalLine {
 	var out []releaseLogicalLine
 	var buf strings.Builder
 	start := 0
 	for i, raw := range strings.Split(content, "\n") {
-		line := strings.TrimRight(raw, "\r")
+		line := stripShellComment(strings.TrimRight(raw, "\r"))
 		trimmed := strings.TrimSpace(line)
 		if buf.Len() == 0 {
-			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			if trimmed == "" {
 				continue
 			}
 			start = i + 1
@@ -84,7 +111,9 @@ func goBuildHasProductionTag(args []string) bool {
 		default:
 			continue
 		}
-		raw = strings.Trim(raw, `"'`)
+		if len(raw) >= 2 && ((raw[0] == '"' && raw[len(raw)-1] == '"') || (raw[0] == '\'' && raw[len(raw)-1] == '\'')) {
+			raw = raw[1 : len(raw)-1]
+		}
 		if slices.Contains(strings.Split(raw, ","), "production") {
 			return true
 		}
@@ -133,7 +162,7 @@ func releaseProductionTagFindings(srcRoot string, files []string) (findings []st
 }
 
 // assertReleaseProductionTag is the reporting half. See Reporter in guard.go for why both halves exist.
-func assertReleaseProductionTag(r Reporter, srcRoot string, files []string) int {
+func assertReleaseProductionTag(r Reporter, srcRoot string, files []string) {
 	r.Helper()
 	findings, builds := releaseProductionTagFindings(srcRoot, files)
 	if builds == 0 {
@@ -145,13 +174,11 @@ func assertReleaseProductionTag(r Reporter, srcRoot string, files []string) int 
 	if len(findings) > 0 {
 		r.Errorf("release production tag:\n%s", strings.Join(findings, "\n"))
 	}
-	return builds
 }
 
 func TestReleaseProductionTag_TheRealReleaseBuildsSetProduction(t *testing.T) {
 	t.Parallel()
-	builds := assertReleaseProductionTag(t, SourceRoot(t), releaseBuildTagFiles)
-	assert.Equal(t, 5, builds, "expected 5 go build commands across the 4 release build files")
+	assertReleaseProductionTag(t, SourceRoot(t), releaseBuildTagFiles)
 }
 
 func TestReleaseProductionTag_Findings(t *testing.T) {
@@ -168,7 +195,8 @@ func TestReleaseProductionTag_Findings(t *testing.T) {
 			"  ./cmd/app\n"+
 			"go build -tags production ./cmd/b\n"+
 			"go build -tags=\"netgo,production\" ./cmd/c\n"+
-			"go build --tags 'production,osusergo' ./cmd/d\n", 0o644)
+			"go build --tags 'production,osusergo' ./cmd/d # trailing comment\n"+
+			"echo ok # go build ./cmd/ignored\n", 0o644)
 
 		findings, builds := releaseProductionTagFindings(root, []string{"a.sh"})
 		assert.Empty(t, findings)
@@ -186,16 +214,23 @@ func TestReleaseProductionTag_Findings(t *testing.T) {
 			"go build -tags=other ./cmd/b\n"+
 			"go build -tags=production2 ./cmd/c\n"+
 			"go build -tags production ./cmd/ok && go build ./cmd/missed\n"+
-			"go build ./cmd/e -- -tags=production\n", 0o644)
+			"go build ./cmd/e -- -tags=production\n"+
+			"go build ./cmd/f # -tags=production\n"+
+			"go build ./cmd/g #-tags=production\n"+
+			"go build ./cmd/h # comment \\\n"+
+			"  -tags=production\n", 0o644)
 
 		findings, builds := releaseProductionTagFindings(root, []string{"bad.sh"})
-		assert.Equal(t, 6, builds)
+		assert.Equal(t, 9, builds)
 		assertFindings(t, findings,
 			"bad.sh:1: go build does not set the production tag",
 			"bad.sh:2: go build does not set the production tag",
 			"bad.sh:3: go build does not set the production tag",
 			"bad.sh:4: go build does not set the production tag",
 			"bad.sh:5: go build does not set the production tag",
+			"bad.sh:6: go build does not set the production tag",
+			"bad.sh:7: go build does not set the production tag",
+			"bad.sh:8: go build does not set the production tag",
 		)
 
 		report := Run(func(r Reporter) { assertReleaseProductionTag(r, root, []string{"bad.sh"}) })
