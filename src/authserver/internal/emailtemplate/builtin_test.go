@@ -409,6 +409,123 @@ func TestSaysLogInOrOut(t *testing.T) {
 	}
 }
 
+// Local copy of the French and Italian typography checkers from core/i18n's test code, which lives
+// in another module and cannot be imported here (#1106 decision 2).
+var (
+	emailHTMLTagPattern         = regexp.MustCompile(`</?[A-Za-z][A-Za-z0-9-]*(?:\s+[^>]*)?>`)
+	emailPlaceholderPattern     = regexp.MustCompile(`\{\{\s*\.?[A-Za-z_][A-Za-z0-9_]*\s*\}\}`)
+	emailFrenchURLPattern       = regexp.MustCompile(`https?://(?:[^\s<>«»"'()\[\]]*[^\s<>«»"'()\[\].,;:?!])?`)
+	emailFrenchHostPortPattern  = regexp.MustCompile(`\b(?:localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+):\d{1,5}\b`)
+	emailFrenchSchemePattern    = regexp.MustCompile(`\b(?:https?|data|mailto|tel):`)
+	emailFrenchIPv6Pattern      = regexp.MustCompile(`\[[0-9A-Fa-f:]+\]`)
+	emailFrenchScopePattern     = regexp.MustCompile(`\b(?:authserver:[A-Za-z][A-Za-z0-9_-]*|resource:permission)\b`)
+	emailFrenchTimeRatioPattern = regexp.MustCompile(`\b\d+(?:[.,]\d+)?:\d+(?::\d+)?\b`)
+)
+
+func stripFrenchNonProse(s string) string {
+	s = emailHTMLTagPattern.ReplaceAllString(s, "X")
+	s = emailPlaceholderPattern.ReplaceAllString(s, "X")
+	s = emailFrenchURLPattern.ReplaceAllString(s, "X")
+	s = emailFrenchHostPortPattern.ReplaceAllString(s, "X")
+	s = emailFrenchSchemePattern.ReplaceAllString(s, "X")
+	s = emailFrenchIPv6Pattern.ReplaceAllString(s, "X")
+	s = emailFrenchScopePattern.ReplaceAllString(s, "X")
+	s = emailFrenchTimeRatioPattern.ReplaceAllString(s, "X")
+	return s
+}
+
+func frenchTypographyError(s string) string {
+	cleaned := stripFrenchNonProse(s)
+	if strings.ContainsRune(cleaned, '\'') {
+		return "straight apostrophe (') in French prose; use curly ’"
+	}
+	runes := []rune(cleaned)
+	for i, r := range runes {
+		switch r {
+		case ':', '?', '!', ';', '»':
+			if i == 0 || runes[i-1] != '\u00a0' {
+				return "missing U+00A0 before " + string(r) + " in " + string(runes[max(0, i-8):min(len(runes), i+3)])
+			}
+		case '«':
+			if i+1 >= len(runes) || runes[i+1] != '\u00a0' {
+				return "missing U+00A0 after « in " + string(runes[i:min(len(runes), i+10)])
+			}
+		}
+	}
+	return ""
+}
+
+func italianTypographyError(s string) string {
+	if strings.ContainsRune(s, '’') {
+		return "curly apostrophe (’) in Italian text; use straight '"
+	}
+	return ""
+}
+
+type typographyEmailRule struct {
+	lang  string
+	check func(string) string
+}
+
+// typographyEmailRules lists languages currently held by TestBuiltIns_Typography. Slices 5 and 6
+// add French and Italian rows here.
+var typographyEmailRules = []typographyEmailRule{}
+
+// TestBuiltIns_Typography holds built-in emails in listed languages to their typography rules
+// (#1106 decision 2).
+func TestBuiltIns_Typography(t *testing.T) {
+	for _, rule := range typographyEmailRules {
+		t.Run(rule.lang, func(t *testing.T) {
+			for _, email := range BuiltIns() {
+				text, ok := email.BuiltIn[rule.lang]
+				if !assert.Truef(t, ok, "%s has %s text", email.ID, rule.lang) {
+					continue
+				}
+				for part, val := range map[string]string{"subject": text.Subject, "body": text.Body, "button label": text.ButtonLabel} {
+					errMsg := rule.check(val)
+					assert.Emptyf(t, errMsg, "%s: %s %s fails typography rule (%s): %q", email.ID, rule.lang, part, errMsg, val)
+				}
+			}
+		})
+	}
+}
+
+func TestFrenchTypography(t *testing.T) {
+	for _, v := range []string{
+		"ici:",
+		"ici :",
+		"ici\u202f:",
+		"« Mot de passe oublié ? »",
+		"Codes restants : {{codes_left}}.",
+		"Bienvenue !",
+		"l'authentification",
+		"Voir https://myapp:8080 ici : fin",
+	} {
+		assert.NotEmptyf(t, frenchTypographyError(v), "%q breaks French typography", v)
+	}
+	for _, v := range []string{
+		"ici\u00a0: {{link}}",
+		"«\u00a0Mot de passe oublié\u00a0?\u00a0»",
+		"Codes restants\u00a0: {{codes_left}}.",
+		"Bienvenue\u00a0!",
+		"l’authentification",
+		"Voir https://myapp:8080 ici\u00a0: fin",
+		"Une erreur\u00a0: <span class='text-error'>{{name}}</span>.",
+		"authserver:manage et prompt=consent à 15:04",
+	} {
+		assert.Emptyf(t, frenchTypographyError(v), "%q keeps French typography", v)
+	}
+}
+
+func TestItalianTypography(t *testing.T) {
+	for _, v := range []string{"un’email di prova", "l’invio"} {
+		assert.NotEmptyf(t, italianTypographyError(v), "%q breaks Italian typography", v)
+	}
+	for _, v := range []string{"un'email di prova", "l'invio", "Ti diamo il benvenuto!"} {
+		assert.Emptyf(t, italianTypographyError(v), "%q keeps Italian typography", v)
+	}
+}
+
 // Every email's built-in Russian text writes е, never ё (#666 decision 4): in its subject, its body
 // and its button's label.
 func TestBuiltIns_RussianWritesENeverYo(t *testing.T) {

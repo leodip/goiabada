@@ -1646,3 +1646,717 @@ func TestCatalog_MergedParagraphsKeepTheirLanguagesSentenceJoin(t *testing.T) {
 		}
 	}
 }
+
+// Check 2 (Tier 1 preservation), Check 3 (per-language rejected words), Check 4 (French, Italian
+// and Japanese typography) and Check 5 (Tier 2 Latin client/token refusal) hold the cross-language
+// terminology policy documented in docs/development/i18n.md (#1106).
+
+type tier1PhraseMatcher struct {
+	name string
+	en   *regexp.Regexp
+	tr   *regexp.Regexp
+}
+
+func compileTier1Phrases(phrases []string) []tier1PhraseMatcher {
+	out := make([]tier1PhraseMatcher, 0, len(phrases))
+	for _, phrase := range phrases {
+		words := strings.FieldsFunc(phrase, func(r rune) bool { return r == ' ' || r == '-' })
+		for i, w := range words {
+			words[i] = regexp.QuoteMeta(w)
+		}
+		joined := strings.Join(words, `[ -]+`)
+		out = append(out, tier1PhraseMatcher{
+			name: phrase,
+			en:   regexp.MustCompile(`(?i)\b` + joined + `s?\b`),
+			tr:   regexp.MustCompile(`(?i)\b` + joined + `(?:['’-]?\p{Latin}+)?(?:$|[^A-Za-z0-9_])`),
+		})
+	}
+	return out
+}
+
+// tier1Phrases is the locked list of OAuth2/OIDC protocol phrases kept in English across all 13
+// translations (#1106 decision 2).
+var tier1Phrases = compileTier1Phrases([]string{
+	"authorization code flow",
+	"client credentials",
+	"implicit flow",
+	"access token",
+	"ID token",
+	"refresh token",
+	"scope",
+	"claim",
+	"issuer",
+	"subject",
+	"redirect URI",
+	"back-channel logout",
+	"client secret",
+	"endpoint",
+	"loopback",
+})
+
+// tier1PhraseExemptions exempts entries where "subject" names an email's subject line (or where
+// "claim" is used as an ordinary word) rather than an OIDC protocol term.
+var tier1PhraseExemptions = map[string][]string{
+	"adminconsole.email_templates.editor.field_subject":   {"subject"},
+	"adminconsole.email_templates.editor.preview_subject": {"subject"},
+	"handler.email_template.placeholder_not_in_subject":   {"subject"},
+	"handler.email_template.subject_not_one_line":         {"subject"},
+	"handler.email_template.subject_required":             {"subject"},
+	"handler.email_template.subject_too_long":             {"subject"},
+}
+
+type tier1LiteralMatcher struct {
+	literal string
+	re      *regexp.Regexp
+}
+
+func compileTier1Literals(literals []string) []tier1LiteralMatcher {
+	out := make([]tier1LiteralMatcher, 0, len(literals))
+	for _, lit := range literals {
+		var pattern string
+		switch {
+		case strings.HasSuffix(lit, "/"):
+			pattern = `(?:^|[^A-Za-z0-9_/])` + regexp.QuoteMeta(lit)
+		case strings.HasPrefix(lit, "/"):
+			pattern = `(?:^|[^A-Za-z0-9_/])` + regexp.QuoteMeta(lit) + `(?:$|[^A-Za-z0-9_/-])`
+		default:
+			pattern = `(?:^|[^A-Za-z0-9_])` + regexp.QuoteMeta(lit) + `(?:$|[^A-Za-z0-9_])`
+		}
+		out = append(out, tier1LiteralMatcher{
+			literal: lit,
+			re:      regexp.MustCompile(pattern),
+		})
+	}
+	return out
+}
+
+// tier1Literals holds protocol identifiers that cannot be read as ordinary English words and must
+// stay verbatim in every translation. One-word literals that are also ordinary words (query,
+// fragment, code, token, state, error, picture) are intentionally not held in prose; authserver:*
+// scopes are held separately by TestCatalog_TranslationsNameTheAuthServerScopesEnglishNames.
+var tier1Literals = compileTier1Literals([]string{
+	"client_id",
+	"redirect_uri",
+	"response_mode",
+	"form_post",
+	"offline_access",
+	"prompt=consent",
+	"sid",
+	"iss",
+	"sub",
+	"email_verified",
+	"phone_number_verified",
+	"zoneinfo",
+	"locale",
+	"client_secret_basic",
+	"client_secret_post",
+	"id_token token",
+	"id_token",
+	"error_description",
+	"/userinfo",
+	"/connect/register",
+	"/legal/",
+})
+
+// missingTier1Terms returns the Tier 1 phrases and protocol literals present in english that are
+// missing from translated for key.
+func missingTier1Terms(key, english, translated string) []string {
+	cleanEn := catalogPlaceholder.ReplaceAllString(english, " ")
+	cleanTr := catalogPlaceholder.ReplaceAllString(translated, " ")
+	exempt := tier1PhraseExemptions[key]
+
+	var missing []string
+	for _, p := range tier1Phrases {
+		if slices.Contains(exempt, p.name) {
+			continue
+		}
+		if p.en.MatchString(cleanEn) && !p.tr.MatchString(cleanTr) {
+			missing = append(missing, p.name)
+		}
+	}
+	for _, l := range tier1Literals {
+		if l.re.MatchString(cleanEn) && !l.re.MatchString(cleanTr) {
+			missing = append(missing, l.literal)
+		}
+	}
+	return missing
+}
+
+// tier1NotYetHeld lists translations not yet converted to the #1106 Tier 1 policy. Each language's
+// slice removes its catalog here, and the final slice removes this list.
+var tier1NotYetHeld = map[string]bool{
+	"active.ar.toml":      true,
+	"active.de.toml":      true,
+	"active.es.toml":      true,
+	"active.fr.toml":      true,
+	"active.hi.toml":      true,
+	"active.id.toml":      true,
+	"active.it.toml":      true,
+	"active.ja.toml":      true,
+	"active.ko.toml":      true,
+	"active.pl.toml":      true,
+	"active.pt-BR.toml":   true,
+	"active.ru.toml":      true,
+	"active.zh-Hans.toml": true,
+}
+
+// TestCatalog_Tier1TermsPreserved holds every converted translation to the Tier 1 OAuth2/OIDC
+// protocol phrases and exact protocol literals present in English (docs/development/i18n.md).
+func TestCatalog_Tier1TermsPreserved(t *testing.T) {
+	en := loadCatalogFlat(t, "active.en.toml")
+	var enTerms int
+	for key, val := range en {
+		clean := catalogPlaceholder.ReplaceAllString(val, " ")
+		for _, p := range tier1Phrases {
+			if !slices.Contains(tier1PhraseExemptions[key], p.name) && p.en.MatchString(clean) {
+				enTerms++
+			}
+		}
+		for _, l := range tier1Literals {
+			if l.re.MatchString(clean) {
+				enTerms++
+			}
+		}
+	}
+	require.NotZero(t, enTerms, "active.en.toml holds no Tier 1 term, so this check held nothing")
+
+	for _, name := range catalogNames(t) {
+		if tier1NotYetHeld[name] {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			for key, val := range loadCatalogFlat(t, name) {
+				enVal := englishFor(en, key)
+				if enVal == "" {
+					continue
+				}
+				missing := missingTier1Terms(key, enVal, val)
+				assert.Emptyf(t, missing, "%s: %q is missing Tier 1 term(s) %v (English: %q; got: %q)", name, key, missing, enVal, val)
+			}
+		})
+	}
+}
+
+func TestMissingTier1Terms(t *testing.T) {
+	t.Run("phrases preserved across case, hyphenation and language endings", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, key, en, tr string
+		}{
+			{"German hyphenated plural", "k", "Offline refresh tokens are revoked.", "Offline-Refresh-Tokens werden widerrufen."},
+			{"German hyphenated flow", "k", "Enable the authorization code flow.", "Aktivieren Sie den Authorization-Code-Flow."},
+			{"Polish apostrophe plural", "k", "Requested scopes are shown.", "Żądane scope'y są widoczne."},
+			{"Polish curly apostrophe plural", "k", "Requested scopes are shown.", "Żądane scope’y są widoczne."},
+			{"Polish genitive plural with diacritic", "k", "Requested scopes are shown.", "Lista scope'ów."},
+			{"Polish instrumental plural", "k", "Revokes refresh tokens.", "Unieważnia refresh tokenami."},
+			{"Polish genitive client secret", "k", "Rotate the client secret.", "Obróć client secretu."},
+			{"Japanese particle attached", "k", "Add a redirect URI.", "redirect URIを追加します。"},
+			{"Indonesian suffix", "k", "Its refresh token expires.", "Refresh token-nya kedaluwarsa."},
+			{"Hindi issuer_tooltip with localized fragment", "adminconsole.admin_settings.general.issuer_tooltip",
+				"The iss claim of every token and the issuer in the discovery document: an https URL with no query, fragment or user info, or the auth server's base URL.",
+				"प्रत्येक टोकन का iss claim और डिस्कवरी दस्तावेज़ में issuer: बिना query, फ़्रैगमेंट या यूज़र जानकारी वाला https URL, या ऑथ सर्वर का बेस URL।"},
+			{"Surface A one-time code not held in prose", "auth.otp.title", "Enter the code", "أدخل الرمز"},
+			{"Email subject key exempts subject", "adminconsole.email_templates.editor.field_subject", "Subject", "Betreff"},
+			{"Handler email subject key exempts subject", "handler.email_template.subject_required", "Subject is required.", "L’objet est requis."},
+			{"Placeholder does not trigger phrase", "adminconsole.admin_clients.web_origins.lead", "Calls {{.token_endpoint}}.", "Appelle {{.token_endpoint}}."},
+			{"Response mode list with exact form_post", "auth_error.unsupported_response_mode.message",
+				"Invalid response_mode parameter. Supported values are: query, fragment, form_post.",
+				"अमान्य response_mode पैरामीटर। समर्थित मान हैं: क्वेरी, फ़्रैगमेंट, form_post।"},
+			{"All protocol literals preserved verbatim", "k",
+				"Uses client_id, redirect_uri, offline_access, prompt=consent, sid, email_verified, phone_number_verified, zoneinfo, locale, client_secret_basic, client_secret_post, id_token token, id_token, error_description, /userinfo, /connect/register and /legal/.",
+				"Nutzt client_id, redirect_uri, offline_access, prompt=consent, sid, email_verified, phone_number_verified, zoneinfo, locale, client_secret_basic, client_secret_post, id_token token, id_token, error_description, /userinfo, /connect/register und /legal/."},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				assert.Emptyf(t, missingTier1Terms(tc.key, tc.en, tc.tr), "en=%q tr=%q", tc.en, tc.tr)
+			})
+		}
+	})
+
+	t.Run("missing phrases and respelled literals refused", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, key, en, tr, wantMissing string
+		}{
+			{"French jeton instead of access token", "k", "Revokes access tokens.", "Révoque les jetons d’accès.", "access token"},
+			{"Spanish alcances instead of scopes", "k", "Requested scopes.", "Alcances solicitados.", "scope"},
+			{"French point de terminaison instead of endpoint", "k", "This endpoint requires JSON.", "Ce point de terminaison exige JSON.", "endpoint"}, //nolint:misspell // "terminaison" is French, not a misspelling of "termination"
+			{"Italian uscita back-channel instead of back-channel logout", "k", "Enable back-channel logout.", "Abilita uscita back-channel.", "back-channel logout"},
+			{"Polish localized loopback", "k", "Must use a loopback address.", "Musi używać pętli zwrotnej.", "loopback"},
+			{"OIDC subject is not exempt", "adminconsole.admin_users.details.field.subject", "Subject", "Sujet", "subject"},
+			{"form-post instead of form_post", "auth_error.unsupported_response_mode.message",
+				"Invalid response_mode parameter. Supported values are: query, fragment, form_post.",
+				"Invalid response_mode parameter. Supported values are: query, fragment, form-post.", "form_post"},
+			{"Form_Post wrong case instead of form_post", "auth_error.unsupported_response_mode.message",
+				"Invalid response_mode parameter. Supported values are: query, fragment, form_post.",
+				"Invalid response_mode parameter. Supported values are: query, fragment, Form_Post.", "form_post"},
+			{"Missing /userinfo literal", "k", "Reads claims from /userinfo.", "Lit les claims depuis le profil.", "/userinfo"},
+			{"Respelled client_id literal", "k", "The client_id parameter is missing.", "Der Parameter client-id fehlt.", "client_id"},
+			{"Missing prompt=consent literal", "k", "When a client sends prompt=consent.", "Wenn ein Client prompt=login sendet.", "prompt=consent"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got := missingTier1Terms(tc.key, tc.en, tc.tr)
+				assert.Containsf(t, got, tc.wantMissing, "en=%q tr=%q got=%v", tc.en, tc.tr, got)
+			})
+		}
+	})
+}
+
+type rejectedWordRule struct {
+	find func(string) string
+	hint string
+}
+
+var (
+	deRejectedWords = regexp.MustCompile(`(?i)\b(?:du|dich|dir|admin-konsole|auth-server|audit-logs?|einwilligung(?:en)?)\b`)
+	esRejectedWords = regexp.MustCompile(`(?i:\balcances?\b)|\b(?:Escriba|Escríbalo|Elija|Restáurelo|Corrija|Seleccione|Retírelo|Vuelva)\b`)
+	frRejectedWords = regexp.MustCompile(`(?i)\b(?:jetons?|portées?|points?\s+de\s+terminaison)\b`) //nolint:misspell // "terminaison" is French, not a misspelling of "termination"
+	itRejectedWords = regexp.MustCompile(`(?i)\buscita\s+back-channel\b`)
+
+	ptBRRejectedPhrases   = regexp.MustCompile(`(?i)\b(?:console\s+administrativo|autentica[çc][ãa]o\s+de\s+2\s+fatores|escopos?)\b`) //nolint:misspell // "administrativo" is Portuguese, not a misspelling of "administration"
+	ptBRQuotedEmailLit    = regexp.MustCompile(`"email"`)
+	ptBROIDCEmailClaimLit = regexp.MustCompile(`\b(?:email\s+ou\s+profile|profile\s+ou\s+email)\b`)
+	ptBRHyphenlessEmail   = regexp.MustCompile(`(?i)(?:^|[^A-Za-z0-9_-])(emails?)(?:$|[^A-Za-z0-9_-])`)
+
+	ruRejectedWords = regexp.MustCompile(`(?i:сесси[яиюе]\p{Cyrillic}*)|(?:^|[^A-Za-z0-9_])Id(?:$|[^A-Za-z0-9_])`)
+)
+
+func findPtBRRejectedWord(s string) string {
+	if m := ptBRRejectedPhrases.FindString(s); m != "" {
+		return m
+	}
+	cleaned := catalogPlaceholder.ReplaceAllString(s, " ")
+	cleaned = urlPaths.ReplaceAllString(cleaned, " ")
+	cleaned = ptBRQuotedEmailLit.ReplaceAllString(cleaned, " ")
+	cleaned = ptBROIDCEmailClaimLit.ReplaceAllString(cleaned, " ")
+	if m := ptBRHyphenlessEmail.FindStringSubmatch(cleaned); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+func findJaRejectedWord(s string) string {
+	if strings.Contains(s, "サインイン") {
+		return "サインイン"
+	}
+	const browser = "ブラウザ"
+	for rest := s; ; {
+		idx := strings.Index(rest, browser)
+		if idx < 0 {
+			return ""
+		}
+		after := rest[idx+len(browser):]
+		next, _ := utf8.DecodeRuneInString(after)
+		if next != 'ー' {
+			return browser
+		}
+		rest = after
+	}
+}
+
+var rejectedWordRules = map[string]rejectedWordRule{
+	"de":    {find: deRejectedWords.FindString, hint: "German uses Sie, Verwaltungskonsole, Authentifizierungsserver, Audit-Protokoll and Zustimmungen"},
+	"es":    {find: esRejectedWords.FindString, hint: "Spanish uses scopes and informal tú imperatives"},
+	"fr":    {find: frRejectedWords.FindString, hint: "French uses token, scope and endpoint"},
+	"it":    {find: itRejectedWords.FindString, hint: "Italian uses back-channel logout"},
+	"pt-BR": {find: findPtBRRejectedWord, hint: "Brazilian Portuguese uses console de administração, Autenticação de dois fatores, scope and e-mail"},
+	"ja":    {find: findJaRejectedWord, hint: "Japanese uses ログイン and ブラウザー"},
+	"ru":    {find: func(s string) string { return strings.TrimSpace(ruRejectedWords.FindString(s)) }, hint: "Russian uses сеанс and uppercase ID"},
+	"zh-Hans": {find: func(s string) string {
+		if strings.Contains(s, "已禁用") {
+			return "已禁用"
+		}
+		return ""
+	}, hint: "Simplified Chinese uses 已停用"},
+}
+
+// rejectedWordsCatalogRules lists languages currently held by TestCatalog_RejectedWords. Each
+// language's slice appends its language tag here once its catalog is updated.
+var rejectedWordsCatalogRules = []string{}
+
+// TestCatalog_RejectedWords holds each listed language's catalog free of its rejected words
+// (#1106 decision 2).
+func TestCatalog_RejectedWords(t *testing.T) {
+	for _, lang := range rejectedWordsCatalogRules {
+		rule, ok := rejectedWordRules[lang]
+		require.Truef(t, ok, "rejectedWordRules lacks %s", lang)
+		name := "active." + lang + ".toml"
+		t.Run(name, func(t *testing.T) {
+			for key, val := range loadCatalogFlat(t, name) {
+				found := rule.find(val)
+				assert.Emptyf(t, found, "%s: %q contains rejected wording %q (%q); %s", name, key, found, val, rule.hint)
+			}
+		})
+	}
+}
+
+func TestRejectedWords(t *testing.T) {
+	cases := []struct {
+		lang   string
+		reject []string
+		allow  []string
+	}{
+		{
+			lang:   "de",
+			reject: []string{"bevor du fortfährst", "bittet dich", "hilft dir", "der Admin-Konsole", "auf dem Auth-Server", "des Audit-Logs", "Audit-Log", "die Einwilligungen", "eine Einwilligung"},
+			allow:  []string{"bevor Sie fortfahren", "Verwaltungskonsole", "Authentifizierungsserver", "Audit-Protokoll", "Zustimmungen", "durch", "direkt", "Modul"},
+		},
+		{
+			lang:   "es",
+			reject: []string{"son alcances obtenidos", "un alcance", "Escriba el nombre corto.", "Escríbalo tal como aparece.", "Elija uno de los temas.", "Restáurelo para editarlo.", "Corrija la edición.", "Seleccione sus aplicaciones.", "Retírelo en su lugar.", "Vuelva a cargar."},
+			allow:  []string{"son scopes obtenidos", "Escribe el nombre corto.", "Elige uno de los temas.", "Restáuralo para editarlo.", "Corrige la edición.", "Dejar que cada usuario elija"},
+		},
+		{
+			lang:   "fr",
+			reject: []string{"un jeton d’accès", "les jetons", "des portées obtenues", "la portée", "ce point de terminaison", "les points de terminaison"}, //nolint:misspell // "terminaison" is French, not a misspelling of "termination"
+			allow:  []string{"un access token", "les tokens", "des scopes obtenus", "ce endpoint", "les endpoints"},
+		},
+		{
+			lang:   "it",
+			reject: []string{"URI di uscita back-channel", "Uscita back-channel"},
+			allow:  []string{"back-channel logout URI", "Back-channel logout"},
+		},
+		{
+			lang:   "pt-BR",
+			reject: []string{"no console administrativo", "Autenticação de 2 fatores", "dos escopos concedidos", "um escopo", "enviar o email de configuração", "quando o email voltar", "Emails"}, //nolint:misspell // "administrativo" is Portuguese, not a misspelling of "administration"
+			allow:  []string{"no console de administração", "Autenticação de dois fatores", "dos scopes concedidos", "enviar o e-mail de configuração", "no claim email_verified", "para {{.email}}", "chame /api/v1/account/email", "Claims como email ou profile", `setPasswordType deve ser "now" ou "email"`},
+		},
+		{
+			lang:   "ja",
+			reject: []string{"管理者のサインイン", "ブラウザセッション", "別のブラウザ"},
+			allow:  []string{"管理者のログイン", "ブラウザーセッション", "別のブラウザー"},
+		},
+		{
+			lang:   "ru",
+			reject: []string{"доступ к его сессиям браузера", "эта сессия", "срок сессии", "Id запроса", "Id пользователя:"},
+			allow:  []string{"доступ к сеансам браузера", "этот сеанс", "ID запроса", "ID пользователя:", "brandId", "client_id"},
+		},
+		{
+			lang:   "zh-Hans",
+			reject: []string{"此客户端已禁用。"},
+			allow:  []string{"此客户端已停用。"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.lang, func(t *testing.T) {
+			rule, ok := rejectedWordRules[tc.lang]
+			require.Truef(t, ok, "rejectedWordRules lacks %s", tc.lang)
+			for _, v := range tc.reject {
+				assert.NotEmptyf(t, rule.find(v), "%s: %q should be rejected", tc.lang, v)
+			}
+			for _, v := range tc.allow {
+				assert.Emptyf(t, rule.find(v), "%s: %q should be allowed", tc.lang, v)
+			}
+		})
+	}
+}
+
+var (
+	htmlTagPattern         = regexp.MustCompile(`</?[A-Za-z][A-Za-z0-9-]*(?:\s+[^>]*)?>`)
+	frenchURLPattern       = regexp.MustCompile(`https?://(?:[^\s<>«»"'()\[\]]*[^\s<>«»"'()\[\].,;:?!])?`)
+	frenchHostPortPattern  = regexp.MustCompile(`\b(?:localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+):\d{1,5}\b`)
+	frenchSchemePattern    = regexp.MustCompile(`\b(?:https?|data|mailto|tel):`)
+	frenchIPv6Pattern      = regexp.MustCompile(`\[[0-9A-Fa-f:]+\]`)
+	frenchScopePattern     = regexp.MustCompile(`\b(?:authserver:[A-Za-z][A-Za-z0-9_-]*|resource:permission)\b`)
+	frenchTimeRatioPattern = regexp.MustCompile(`\b\d+(?:[.,]\d+)?:\d+(?::\d+)?\b`)
+)
+
+// stripFrenchNonProse replaces HTML tags, placeholders, URLs, host:port, URI schemes, IPv6
+// literals, scope syntax and clock times/ratios with a single non-space placeholder rune so French
+// typography checks apply to visible prose alone without hiding adjacent spacing mistakes.
+func stripFrenchNonProse(s string) string {
+	s = htmlTagPattern.ReplaceAllString(s, "X")
+	s = catalogPlaceholder.ReplaceAllString(s, "X")
+	s = frenchURLPattern.ReplaceAllString(s, "X")
+	s = frenchHostPortPattern.ReplaceAllString(s, "X")
+	s = frenchSchemePattern.ReplaceAllString(s, "X")
+	s = frenchIPv6Pattern.ReplaceAllString(s, "X")
+	s = frenchScopePattern.ReplaceAllString(s, "X")
+	s = frenchTimeRatioPattern.ReplaceAllString(s, "X")
+	return s
+}
+
+// frenchTypographyError reports the first French typography violation in visible prose: a straight
+// apostrophe (') where French writes curly ’; or a missing space, ordinary ASCII space or U+202F
+// where French requires exactly U+00A0 NO-BREAK SPACE before `: ? ! ; »` and after `«`.
+func frenchTypographyError(s string) string {
+	cleaned := stripFrenchNonProse(s)
+	if strings.ContainsRune(cleaned, '\'') {
+		return "straight apostrophe (') in French prose; use curly ’"
+	}
+	runes := []rune(cleaned)
+	for i, r := range runes {
+		switch r {
+		case ':', '?', '!', ';', '»':
+			if i == 0 || runes[i-1] != '\u00a0' {
+				return "missing U+00A0 before " + string(r) + " in " + string(runes[max(0, i-8):min(len(runes), i+3)])
+			}
+		case '«':
+			if i+1 >= len(runes) || runes[i+1] != '\u00a0' {
+				return "missing U+00A0 after « in " + string(runes[i:min(len(runes), i+10)])
+			}
+		}
+	}
+	return ""
+}
+
+// italianTypographyError reports a curly apostrophe (’) in Italian text, where Italian writes the
+// straight apostrophe (').
+func italianTypographyError(s string) string {
+	if strings.ContainsRune(s, '’') {
+		return "curly apostrophe (’) in Italian text; use straight '"
+	}
+	return ""
+}
+
+func isJapaneseOrFullWidthPunct(r rune) bool {
+	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana) ||
+		(r >= 0x3000 && r <= 0x303F) ||
+		(r >= 0xFF01 && r <= 0xFF60) ||
+		r == 'ー'
+}
+
+// japaneseHalfWidthColon reports a half-width ':' written directly after a Japanese character or
+// full-width punctuation, where Japanese prose writes full-width '：'.
+func japaneseHalfWidthColon(s string) string {
+	var prev rune
+	for i, r := range s {
+		if r == ':' && isJapaneseOrFullWidthPunct(prev) {
+			return lastWord(s[:i+1])
+		}
+		prev = r
+	}
+	return ""
+}
+
+type typographyRule struct {
+	lang  string
+	check func(string) string
+}
+
+// typographyCatalogRules lists languages currently held by TestCatalog_Typography. Slices 5, 6 and
+// 11 add French, Italian and Japanese rows here.
+var typographyCatalogRules = []typographyRule{}
+
+// TestCatalog_Typography holds French, Italian and Japanese catalogs to their typography rules
+// once their rows are enabled (#1106 decision 2).
+func TestCatalog_Typography(t *testing.T) {
+	for _, rule := range typographyCatalogRules {
+		name := "active." + rule.lang + ".toml"
+		t.Run(name, func(t *testing.T) {
+			for key, val := range loadCatalogFlat(t, name) {
+				errMsg := rule.check(val)
+				assert.Emptyf(t, errMsg, "%s: %q fails typography rule (%s): %q", name, key, errMsg, val)
+			}
+		})
+	}
+}
+
+func TestFrenchTypography(t *testing.T) {
+	for _, v := range []string{
+		"ici:",
+		"ici :",
+		"ici\u202f:",
+		"Supprimer ce client ?",
+		"Supprimer ce client?",
+		"Supprimer ce client\u202f?",
+		"Bienvenue !",
+		"Bienvenue!",
+		"premier ; second",
+		"premier; second",
+		"« texte »",
+		"«\u00a0texte»",
+		"«texte\u00a0»",
+		"l'utilisateur",
+		"La console d'administration",
+		"Origine invalide\u00a0: https://myapp:8080 ici : fin",
+		"Origine invalide : https://myapp:8080",
+	} {
+		assert.NotEmptyf(t, frenchTypographyError(v), "%q breaks French typography", v)
+	}
+	for _, v := range []string{
+		"ici\u00a0:",
+		"Supprimer ce client\u00a0?",
+		"Bienvenue\u00a0!",
+		"premier\u00a0; second",
+		"«\u00a0Mot de passe oublié\u00a0?\u00a0»",
+		"l’utilisateur",
+		"Une erreur inattendue est survenue\u00a0: <span class='text-error'>{{detail}}</span>.",
+		"Origine invalide\u00a0: par exemple https://myapp:8080 ici\u00a0: fin", //nolint:misspell // "exemple" is French, not a misspelling of "example"
+		"comme http://app:3000/backchannel sur un réseau privé.",
+		"une image data:.",
+		"une adresse https:, liée sous le nom «\u00a0Page d’assistance\u00a0».",
+		"par exemple https://.", //nolint:misspell // "exemple" is French, not a misspelling of "example"
+		"Seul un administrateur disposant de authserver:manage peut le modifier.",
+		"la forme resource:permission.",
+		"envoie prompt=consent.",
+		"interface (127.0.0.1, [::1] ou localhost)\u00a0: {{.uri}}",
+		"02/01/2006 15:04",
+		"WCAG 2.2\u00a0: 4,5:1 pour le texte, 3:1 pour les contours.",
+		"Déconnecter {{.client}}\u00a0?",
+		"La permission intégrée «\u00a0{{.identifier}}\u00a0» ne peut pas être supprimée.",
+	} {
+		assert.Emptyf(t, frenchTypographyError(v), "%q keeps French typography", v)
+	}
+}
+
+func TestItalianTypography(t *testing.T) {
+	for _, v := range []string{"Mantieni l’accesso", "un’email di prova", "dell’account"} {
+		assert.NotEmptyf(t, italianTypographyError(v), "%q breaks Italian typography", v)
+	}
+	for _, v := range []string{"Mantieni l'accesso", "un'email di prova", "dell'account", "Salva"} {
+		assert.Emptyf(t, italianTypographyError(v), "%q keeps Italian typography", v)
+	}
+}
+
+func TestJapaneseHalfWidthColon(t *testing.T) {
+	for _, v := range []string{"開始: {{.startedAt}}", "サーバー: 有効", "（例）: https://example.com", "入力: 必須"} {
+		assert.NotEmptyf(t, japaneseHalfWidthColon(v), "%q breaks Japanese colon rule", v)
+	}
+	for _, v := range []string{
+		"開始：{{.startedAt}}",
+		"例：https://www.example.com、https://myapp:8080",
+		"http://app:3000/backchannel",
+		"authserver:manage を持つ管理者",
+		"resource:permission の形式",
+		"2006/01/02 15:04",
+		"4.5:1、3:1",
+		"URL は data: の画像のみ",
+		"127.0.0.1、[::1]、localhost",
+	} {
+		assert.Emptyf(t, japaneseHalfWidthColon(v), "%q keeps Japanese colon rule", v)
+	}
+}
+
+type tier2Rule struct {
+	refuseClient bool
+	refuseToken  bool
+}
+
+// tier2Policy names every language whose own word for client (and, where noted, standalone token)
+// is not spelled as the English Latin word (#1106 decisions 1 and 2). Polish's own word for token
+// is Token/Tokeny, Arabic keeps token and Simplified Chinese writes Token, so token is not refused
+// in those three.
+var tier2Policy = map[string]tier2Rule{
+	"ar":      {refuseClient: true, refuseToken: false},
+	"hi":      {refuseClient: true, refuseToken: true},
+	"ja":      {refuseClient: true, refuseToken: true},
+	"ko":      {refuseClient: true, refuseToken: true},
+	"pl":      {refuseClient: true, refuseToken: false},
+	"ru":      {refuseClient: true, refuseToken: true},
+	"zh-Hans": {refuseClient: true, refuseToken: false},
+}
+
+// tier2NotYetHeld lists languages not yet converted to the #1106 Tier 2 policy. Each language's
+// slice removes its language here, and the final slice removes this list.
+var tier2NotYetHeld = map[string]bool{
+	"ar":      true,
+	"hi":      true,
+	"ja":      true,
+	"ko":      true,
+	"pl":      true,
+	"ru":      true,
+	"zh-Hans": true,
+}
+
+var (
+	tier2CodeLiterals = regexp.MustCompile(`\b(?:client_secret_basic|client_secret_post|client_id|id_token token|id_token|clientIdentifier|dpopBoundAccessTokens|includeOpenIDConnectClaimsInAccessToken|includeOpenIDConnectClaimsInIdToken)\b`)
+	tier2Tier1Phrases = regexp.MustCompile(`(?i)\b(?:client[ -]+credentials(?:[ -]+flow)?|client[ -]+secret|access[ -]+token|id[ -]+token|refresh[ -]+token|logout[ -]+token)(?:['’-]?\p{Latin}+)?`)
+	tier2LatinClient  = regexp.MustCompile(`(?i)\b(clien(?:t|ci)(?:['’]?\p{Latin}*)?)(?:$|[^A-Za-z0-9_])`)
+	tier2LatinToken   = regexp.MustCompile(`(?i)\b(token(?:['’]?\p{Latin}*)?)(?:$|[^A-Za-z0-9_])`)
+)
+
+// tier2LatinError reports the first Latin client or token form in value that lang must write in its
+// own word, after stripping placeholders, URL paths, authserver: scopes, protocol/code literals
+// and Tier 1 phrases (with their allowed language endings).
+func tier2LatinError(lang, key, value string) string {
+	policy, ok := tier2Policy[lang]
+	if !ok {
+		return ""
+	}
+	cleaned := catalogPlaceholder.ReplaceAllString(value, " ")
+	cleaned = urlPaths.ReplaceAllString(cleaned, " ")
+	cleaned = authServerScope.ReplaceAllString(cleaned, " ")
+	cleaned = tier2CodeLiterals.ReplaceAllString(cleaned, " ")
+	cleaned = tier2Tier1Phrases.ReplaceAllString(cleaned, " ")
+
+	if policy.refuseClient {
+		if m := tier2LatinClient.FindStringSubmatch(cleaned); m != nil {
+			return m[1]
+		}
+	}
+	// adminconsole.admin_clients.tokens.dpop_required_implicit names the literal OAuth2
+	// response_type "token" alongside "id_token token" and has no prose standalone "token".
+	if policy.refuseToken && key != "adminconsole.admin_clients.tokens.dpop_required_implicit" {
+		if m := tier2LatinToken.FindStringSubmatch(cleaned); m != nil {
+			return m[1]
+		}
+	}
+	return ""
+}
+
+// TestCatalog_Tier2UsesLanguagesOwnWord holds every converted Tier 2 catalog free of Latin client
+// (and, in Russian, Japanese, Korean and Hindi, standalone Latin token) forms (#1106 decision 2).
+func TestCatalog_Tier2UsesLanguagesOwnWord(t *testing.T) {
+	for _, lang := range slices.Sorted(maps.Keys(tier2Policy)) {
+		if tier2NotYetHeld[lang] {
+			continue
+		}
+		name := "active." + lang + ".toml"
+		t.Run(name, func(t *testing.T) {
+			for key, val := range loadCatalogFlat(t, name) {
+				found := tier2LatinError(lang, key, val)
+				assert.Emptyf(t, found, "%s: %q writes Latin %q instead of the language's own Tier 2 word (%q)", name, key, found, val)
+			}
+		})
+	}
+}
+
+func TestTier2LatinError(t *testing.T) {
+	for _, tc := range []struct {
+		lang, key, value string
+	}{
+		{"pl", "k", "Clienty zostały usunięte."},
+		{"pl", "k", "Usuń tego clienta."},
+		{"pl", "k", "Zarządzaj clientami."},
+		{"pl", "k", "Lista clientów."},
+		{"pl", "k", "w poufnym cliencie"},
+		{"ru", "k", "Эти clients не могут обновлять его."},
+		{"ru", "k", "Удалить client."},
+		{"ru", "k", "Срок действия token истек."},
+		{"ru", "k", "Отозвать все tokens."},
+		{"ja", "k", "この client を削除しますか？"},
+		{"ja", "k", "この token は無効です。"},
+		{"ko", "k", "이 client를 삭제하시겠습니까?"},
+		{"ko", "k", "모든 token이 취소됩니다."},
+		{"hi", "k", "इस client को हटाएं।"},
+		{"hi", "k", "सभी token अमान्य हो जाएंगे।"},
+		{"zh-Hans", "k", "删除此 client。"},
+		{"ar", "k", "حذف هذا الـ client؟"},
+		{"ru", "adminconsole.admin_clients.tokens.dpop_required_implicit", "Пока это включено, client не может получать access token."},
+	} {
+		assert.NotEmptyf(t, tier2LatinError(tc.lang, tc.key, tc.value), "%s %q should be refused", tc.lang, tc.value)
+	}
+
+	for _, tc := range []struct {
+		lang, key, value string
+	}{
+		{"pl", "k", "Ważność tokenu i tokenami oraz Tokeny."},
+		{"pl", "k", "Obróć client secretu i unieważnij refresh tokenami."},
+		{"pl", "k", "Przepływ client credentials oraz access tokeny."},
+		{"pl", "k", "Klienci i klienta w poufnym kliencie."},
+		{"ar", "k", "صلاحية الـ token والعميل."},
+		{"zh-Hans", "k", "客户端的 Token 设置。"},
+		{"ru", "k", "Клиенты используют client secret, client credentials, access token, ID token, refresh token и back-channel logout token."},
+		{"ru", "k", "access token/refresh token и client_id,client_secret_basic."},
+		{"ru", "k", "Параметры client_id, client_secret_basic, client_secret_post, id_token, id_token token и authserver:manage-clients."},
+		{"ru", "k", "Поля clientIdentifier, dpopBoundAccessTokens, includeOpenIDConnectClaimsInAccessToken и includeOpenIDConnectClaimsInIdToken."},
+		{"ru", "k", "Вызов /auth/token для {{.client}}, {{client}}, {{.token}} и {{.token_endpoint}}."},
+		{"ru", "adminconsole.admin_clients.tokens.dpop_required_implicit", "Пока это включено, клиент не может получать access token через implicit flow: типы ответа token и id_token token отклоняются."},
+		{"ja", "k", "クライアントは access token と refresh token と client secret を使用します。"},
+		{"ko", "k", "클라이언트는 토큰과 access token 및 client credentials를 사용합니다."},
+		{"hi", "k", "क्लाइंट टोकन, access token और client secret का उपयोग करता है।"},
+		{"de", "k", "Client und Token sind gültig."},
+		{"fr", "k", "Le client et le token."},
+	} {
+		assert.Emptyf(t, tier2LatinError(tc.lang, tc.key, tc.value), "%s %q should be allowed", tc.lang, tc.value)
+	}
+}
