@@ -124,6 +124,16 @@ func yamlMapField(n *yaml.Node, key string) (found *yaml.Node) {
 	return found
 }
 
+func yamlString(n *yaml.Node) string {
+	if n != nil && n.Kind == yaml.AliasNode {
+		n = n.Alias
+	}
+	if n != nil && n.Kind == yaml.ScalarNode && n.ShortTag() == "!!str" {
+		return n.Value
+	}
+	return ""
+}
+
 func specOperations(doc *openAPIDocument) []specOperation {
 	var ops []specOperation
 	for _, path := range slices.Sorted(maps.Keys(doc.Paths)) {
@@ -132,11 +142,7 @@ func specOperations(doc *openAPIDocument) []specOperation {
 				continue
 			}
 			node := doc.Paths[path][method]
-			var opID string
-			if f := yamlMapField(&node, "operationId"); f != nil && f.Kind == yaml.ScalarNode {
-				opID = f.Value
-			}
-			ops = append(ops, specOperation{method, path, routeKey(method, path), opID, node})
+			ops = append(ops, specOperation{method, path, routeKey(method, path), yamlString(yamlMapField(&node, "operationId")), node})
 		}
 	}
 	return ops
@@ -449,7 +455,7 @@ func inPlaceResponseDescriptionFindings(ops []specOperation) ([]string, int) {
 				return
 			}
 			checked++
-			if desc := yamlMapField(resp, "description"); desc == nil || desc.Kind != yaml.ScalarNode || strings.TrimSpace(desc.Value) == "" {
+			if strings.TrimSpace(yamlString(yamlMapField(resp, "description"))) == "" {
 				findings = append(findings, fmt.Sprintf("%s %s '%s' is written out in place with no description", strings.ToUpper(op.method), op.path, code))
 			}
 		})
@@ -595,6 +601,7 @@ func TestOpenAPI_OperationIDFinder(t *testing.T) {
 	runSpecFinderCases(t, []specFinderCase{
 		{"unique operationIds pass", "paths:\n  /api/v1/a: {get: {operationId: getA}}\n  /api/v1/b: {get: {operationId: getB}}\n", ""},
 		{"missing operationId fails", "paths:\n  /api/v1/a: {get: {summary: no id}}\n", "GET /api/v1/a has no operationId"},
+		{"null operationId fails", "paths:\n  /api/v1/a: {get: {operationId: null}}\n", "GET /api/v1/a has no operationId"},
 		{"duplicated operationId fails", "paths:\n  /api/v1/a: {get: {operationId: dupID}}\n  /api/v1/b: {post: {operationId: dupID}}\n", "operationId dupID names 2 operations"},
 	}, func(doc *openAPIDocument) ([]string, int) { return operationIDFindings(specOperations(doc)) })
 }
@@ -647,6 +654,7 @@ func TestOpenAPI_InPlaceResponseDescriptionFinder(t *testing.T) {
 	runSpecFinderCases(t, []specFinderCase{
 		{"described in-place response and ref response pass", "paths:\n  /api/v1/items: {get: {operationId: listItems, responses: {'200': {description: list}, '401': {$ref: '#/components/responses/Unauthorized'}}}}\n", ""},
 		{"in-place response without description fails", "paths:\n  /api/v1/items: {get: {operationId: listItems, responses: {'200': {content: {}}}}}\n", "GET /api/v1/items '200' is written out in place with no description"},
+		{"in-place response with null description fails", "paths:\n  /api/v1/items: {get: {operationId: listItems, responses: {'200': {description: null}}}}\n", "GET /api/v1/items '200' is written out in place with no description"},
 	}, func(doc *openAPIDocument) ([]string, int) {
 		return inPlaceResponseDescriptionFindings(specOperations(doc))
 	})

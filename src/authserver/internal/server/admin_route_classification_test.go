@@ -137,6 +137,12 @@ func TestAdminRoutes_CeilingGuard_PassesClassifiedRouter(t *testing.T) {
 	r.Post("/api/v1/administrators", noop)
 	r.Put("/api/v1/account/profile", noop)
 
+	found, adminRoutes, adminWrites, err := findUnclassifiedAdminRoutes(r)
+	require.NoError(t, err)
+	assert.Empty(t, found, "classified router must produce no gaps")
+	assert.Equal(t, 9, adminRoutes)
+	assert.Equal(t, 5, adminWrites)
+
 	report := guard.Run(func(rep guard.Reporter) { assertAdminRouteCeilingsDeclared(rep, r, 1) })
 	assert.False(t, report.Stopped, "classified router must not stop: %s", report.Fatal)
 	assert.Empty(t, report.Errors, "classified router must pass")
@@ -152,63 +158,28 @@ func TestAdminRoutes_CeilingGuard_FailsOnUnclassifiedOrInvalidRoutes(t *testing.
 	noop := func(http.ResponseWriter, *http.Request) {}
 
 	tests := []struct {
-		name     string
-		register func(admin *routing.Router)
-		want     string
+		name, wantRoute, wantReason string
+		register                    func(*routing.Router)
 	}{
-		{
-			name:     "unclassified write under admin subtree",
-			register: func(admin *routing.Router) { admin.Post("/users/create", noop) },
-			want:     "POST /api/v1/admin/users/create: admin write route has no ceiling classification",
-		},
-		{
-			name:     "unclassified write at admin group root",
-			register: func(admin *routing.Router) { admin.Post("/", noop) },
-			want:     "POST /api/v1/admin: admin write route has no ceiling classification",
-		},
-		{
-			name:     "unclassified all-methods route",
-			register: func(admin *routing.Router) { admin.HandleFunc("/anything", noop) },
-			want:     "* /api/v1/admin/anything: admin write route has no ceiling classification",
-		},
-		{
-			name: "empty classification on write route",
-			register: func(admin *routing.Router) {
-				registerAdminRoute(admin, http.MethodPut, "/users/{id}/enabled", adminRouteCeilings{}, noop)
-			},
-			want: "PUT /api/v1/admin/users/{id}/enabled: classification names neither ceilings nor why the route needs none",
-		},
-		{
-			name: "blank noCeiling reason",
-			register: func(admin *routing.Router) {
-				registerAdminRoute(admin, http.MethodPost, "/users/create", noCeiling("   "), noop)
-			},
-			want: "POST /api/v1/admin/users/create: classification names neither ceilings nor why the route needs none",
-		},
-		{
-			name: "empty classification on classified read route",
-			register: func(admin *routing.Router) {
-				registerAdminRoute(admin, http.MethodPut, "/users/{id}/enabled", withCeilings(ceilingTarget), noop)
-				registerAdminRoute(admin, http.MethodGet, "/clients/{id}/secret", withCeilings(), noop)
-			},
-			want: "GET /api/v1/admin/clients/{id}/secret: classification names neither ceilings nor why the route needs none",
-		},
-		{
-			name: "classification naming both ceilings and reason",
-			register: func(admin *routing.Router) {
-				registerAdminRoute(admin, http.MethodPut, "/users/{id}/enabled", adminRouteCeilings{
-					ceilings: []adminCeiling{ceilingTarget}, outside: "and a reason",
-				}, noop)
-			},
-			want: "PUT /api/v1/admin/users/{id}/enabled: classification names both ceilings and why the route needs none",
-		},
-		{
-			name: "classification naming unknown ceiling",
-			register: func(admin *routing.Router) {
-				registerAdminRoute(admin, http.MethodPut, "/users/{id}/enabled", withCeilings(ceilingTarget, "everything"), noop)
-			},
-			want: `PUT /api/v1/admin/users/{id}/enabled: classification names "everything", which is no ceiling`,
-		},
+		{"unclassified write under admin subtree", "POST /api/v1/admin/users/create", "admin write route has no ceiling classification", func(a *routing.Router) { a.Post("/users/create", noop) }},
+		{"unclassified write at admin group root", "POST /api/v1/admin", "admin write route has no ceiling classification", func(a *routing.Router) { a.Post("/", noop) }},
+		{"unclassified all-methods route", "* /api/v1/admin/anything", "admin write route has no ceiling classification", func(a *routing.Router) { a.HandleFunc("/anything", noop) }},
+		{"empty classification on write route", "PUT /api/v1/admin/users/{id}/enabled", "classification names neither ceilings nor why the route needs none", func(a *routing.Router) {
+			registerAdminRoute(a, http.MethodPut, "/users/{id}/enabled", adminRouteCeilings{}, noop)
+		}},
+		{"blank noCeiling reason", "POST /api/v1/admin/users/create", "classification names neither ceilings nor why the route needs none", func(a *routing.Router) {
+			registerAdminRoute(a, http.MethodPost, "/users/create", noCeiling("   "), noop)
+		}},
+		{"empty classification on classified read route", "GET /api/v1/admin/clients/{id}/secret", "classification names neither ceilings nor why the route needs none", func(a *routing.Router) {
+			registerAdminRoute(a, http.MethodPut, "/users/{id}/enabled", withCeilings(ceilingTarget), noop)
+			registerAdminRoute(a, http.MethodGet, "/clients/{id}/secret", withCeilings(), noop)
+		}},
+		{"classification naming both ceilings and reason", "PUT /api/v1/admin/users/{id}/enabled", "classification names both ceilings and why the route needs none", func(a *routing.Router) {
+			registerAdminRoute(a, http.MethodPut, "/users/{id}/enabled", adminRouteCeilings{ceilings: []adminCeiling{ceilingTarget}, outside: "and a reason"}, noop)
+		}},
+		{"classification naming unknown ceiling", "PUT /api/v1/admin/users/{id}/enabled", `classification names "everything", which is no ceiling`, func(a *routing.Router) {
+			registerAdminRoute(a, http.MethodPut, "/users/{id}/enabled", withCeilings(ceilingTarget, "everything"), noop)
+		}},
 	}
 
 	for _, tc := range tests {
@@ -217,11 +188,17 @@ func TestAdminRoutes_CeilingGuard_FailsOnUnclassifiedOrInvalidRoutes(t *testing.
 			r := routing.New()
 			r.Route("/api/v1/admin", tc.register)
 
+			found, _, _, err := findUnclassifiedAdminRoutes(r)
+			require.NoError(t, err)
+			require.Len(t, found, 1)
+			assert.Equal(t, tc.wantRoute, found[0].route)
+			assert.Contains(t, found[0].reason, tc.wantReason)
+
 			report := guard.Run(func(rep guard.Reporter) { assertAdminRouteCeilingsDeclared(rep, r, 1) })
 			assert.False(t, report.Stopped, "finding case must report via Errorf, not stop: %s", report.Fatal)
 			require.Len(t, report.Errors, 1)
 			assert.Contains(t, report.Errors[0], "1 admin route(s)")
-			assert.Contains(t, report.Errors[0], tc.want)
+			assert.Contains(t, report.Errors[0], tc.wantRoute+": "+tc.wantReason)
 		})
 	}
 }
@@ -231,49 +208,39 @@ func TestAdminRoutes_CeilingGuard_StopsWhenWalkReachesTooFewRoutes(t *testing.T)
 	noop := func(http.ResponseWriter, *http.Request) {}
 
 	tests := []struct {
-		name      string
-		build     func() *routing.Router
-		minWrites int
-		wantFatal string
+		name                             string
+		build                            func() *routing.Router
+		minWrites, wantAdmin, wantWrites int
+		wantFatal                        string
 	}{
-		{
-			name:      "empty router",
-			build:     routing.New,
-			minWrites: 1,
-			wantFatal: "walked no /api/v1/admin route",
-		},
-		{
-			name: "sibling prefix and non-admin routes only",
-			build: func() *routing.Router {
-				r := routing.New()
-				r.Post("/api/v1/administrators", noop)
-				r.Put("/api/v1/account/profile", noop)
-				return r
-			},
-			minWrites: 1,
-			wantFatal: "walked no /api/v1/admin route",
-		},
-		{
-			name: "below write floor",
-			build: func() *routing.Router {
-				r := routing.New()
-				r.Route("/api/v1/admin", func(admin *routing.Router) {
-					admin.Get("/users/{id}", noop)
-					registerAdminRoute(admin, http.MethodPut, "/users/{id}/enabled", withCeilings(ceilingTarget), noop)
-				})
-				return r
-			},
-			minWrites: 2,
-			wantFatal: "walked 1 /api/v1/admin write route(s), below floor 2",
-		},
+		{"empty router", routing.New, 1, 0, 0, "walked no /api/v1/admin route"},
+		{"sibling prefix and non-admin routes only", func() *routing.Router {
+			r := routing.New()
+			r.Post("/api/v1/administrators", noop)
+			r.Put("/api/v1/account/profile", noop)
+			return r
+		}, 1, 0, 0, "walked no /api/v1/admin route"},
+		{"below write floor", func() *routing.Router {
+			r := routing.New()
+			r.Route("/api/v1/admin", func(admin *routing.Router) {
+				admin.Get("/users/{id}", noop)
+				registerAdminRoute(admin, http.MethodPut, "/users/{id}/enabled", withCeilings(ceilingTarget), noop)
+			})
+			return r
+		}, 2, 2, 1, "walked 1 /api/v1/admin write route(s), below floor 2"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			report := guard.Run(func(rep guard.Reporter) {
-				assertAdminRouteCeilingsDeclared(rep, tc.build(), tc.minWrites)
-			})
+			r := tc.build()
+			found, adminRoutes, adminWrites, err := findUnclassifiedAdminRoutes(r)
+			require.NoError(t, err)
+			assert.Empty(t, found)
+			assert.Equal(t, tc.wantAdmin, adminRoutes)
+			assert.Equal(t, tc.wantWrites, adminWrites)
+
+			report := guard.Run(func(rep guard.Reporter) { assertAdminRouteCeilingsDeclared(rep, r, tc.minWrites) })
 			require.True(t, report.Stopped, "walk below floor must stop rather than pass")
 			assert.Contains(t, report.Fatal, tc.wantFatal)
 		})

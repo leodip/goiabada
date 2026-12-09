@@ -122,8 +122,9 @@ type authorizeBrowser interface {
 // Authorization is GET /auth/authorize: it accepts or refuses an authorization request, starts the
 // ceremony that answers it, and routes that ceremony to the login, to the browser's session, or to
 // silent authentication. It collects the ceremony.Request and passes it to ceremony.NewAuthContext;
-// once created, the request lives in AuthContext's unexported field and code outside ceremony
-// cannot rewrite it. The route table builds one.
+// once created (or restored by ceremony.Store's private decoder), the request lives in
+// AuthContext's unexported field, so the compiler refuses a direct write to an existing sign-in's
+// request outside ceremony. The route table builds one.
 type Authorization struct {
 	database             authorizationDatabase
 	sessions             sessionValidity

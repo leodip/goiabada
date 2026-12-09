@@ -776,11 +776,13 @@ state it finds through `requireAuthState`, which answers 400 when it is not one 
 A sign-in splits into two types: `ceremony.Request` holds what `/auth/authorize` accepted,
 including `RequestedScope` (the scope as asked for before any hop narrows `Scope` to what a user
 holds), and `AuthContext`'s exported fields hold the attempt — everything an authentication writes.
-`AuthContext` keeps the `Request` in an unexported field set only by `ceremony.NewAuthContext`, and
-hands out a copy through `AuthContext.Request()` (cloning `UILocales` in both directions);
-`AuthContext` exposes no JSON methods, and `ceremony.Store` encodes and decodes the flat JSON
-through a private form built from both structs' declarations, always into fresh sign-ins (#1089).
-Code outside `ceremony` therefore cannot rewrite the request of an existing sign-in. A restart
+`AuthContext` keeps the `Request` in an unexported field set only when creating a sign-in
+(`ceremony.NewAuthContext`) or restoring one from the session store through `ceremony.Store`'s
+private decoder (`storedAuthContext.toAuthContext`), and hands out a copy through
+`AuthContext.Request()` (cloning `UILocales` in both directions); `AuthContext` exposes no JSON
+methods, and `ceremony.Store` encodes and decodes the flat JSON through a private form built from
+both structs' declarations, always into fresh sign-ins (#1089). The compiler therefore refuses a
+direct write to an existing sign-in's request outside `ceremony`. A restart
 keeps the request and discards the attempt: `AuthContext.Restart()` zeroes every attempt field,
 puts `Scope` back from `Request().RequestedScope` and sets `requires_level_1`, so the second pass
 earns its own `amr`, scope and consent (#140, #436). Three restart routes call it:

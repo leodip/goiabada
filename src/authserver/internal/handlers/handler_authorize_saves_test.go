@@ -207,6 +207,8 @@ func TestHandleAuthorizeGet_EverySaveCarriesADeclaredState(t *testing.T) {
 			}
 
 			req := httptest.NewRequest("GET", target, nil)
+			req.Header.Set("User-Agent", "Mozilla/5.0 TestBrowser/1.0")
+			req.RemoteAddr = "203.0.113.42:54321"
 			ctx := reqctx.WithSettings(req.Context(), &record.Settings{Issuer: "https://issuer.example"})
 			req = req.WithContext(reqctx.WithSessionIdentifier(ctx, "session-123"))
 			rr := httptest.NewRecorder()
@@ -262,6 +264,8 @@ func TestHandleAuthorizeGet_EverySaveCarriesADeclaredState(t *testing.T) {
 			assert.Equal(t, "openid", saved.Request().RequestedScope, "what a restart puts Scope back to")
 			assert.Equal(t, "the-state", saved.Request().State)
 			assert.Equal(t, "the-nonce", saved.Request().Nonce)
+			assert.Equal(t, "Mozilla/5.0 TestBrowser/1.0", saved.Request().UserAgent)
+			assert.Equal(t, "203.0.113.42", saved.Request().IPAddress)
 			assert.Equal(t, tc.hint, saved.Request().IDTokenHintSub)
 			if !tc.scopeInvalid {
 				assert.Equal(t, record.ACRLevel1.String(), saved.Request().TargetACRLevel,
