@@ -12,15 +12,13 @@
 // The value is what is persisted in the audit_logs table's audit_event column and what the
 // admin API's auditEvent filter matches, so a string here is stored data and changing one
 // orphans every row already carrying it. Each name carries the Event prefix, the standard
-// library's shape for a family of named values (http.MethodGet, http.StatusOK): it keeps the
-// events together in godoc and is what the catalog check tells an event from any other
-// constant by. A name can change without its value; a value cannot change at all.
+// library's shape for a family of named values (http.MethodGet, http.StatusOK), which keeps
+// the events together in godoc. A name can change without its value; a value cannot change at
+// all.
 //
-// Adding an event means two edits in this file, the declaration and the catalog entry, and
-// TestAuditCatalog_MatchesTheDeclarations in events_catalog_lint_test.go fails the auth
-// server's unit tier until both are made. That check is the whole of #209: before it, an
-// Audit* constant added to the declarations alone passed the suite and was then missing from
-// the operator's filter dropdown, with nothing going red.
+// Adding an event means two edits in this file, the declaration and its entry in
+// auditEventTypes, kept together by hand: an event declared without a catalog entry is written
+// to audit_logs and absent from the operator's filter dropdown.
 package audit
 
 import "slices"

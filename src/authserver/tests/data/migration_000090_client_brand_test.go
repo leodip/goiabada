@@ -3,7 +3,6 @@ package datatests
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -92,7 +91,7 @@ func TestMigration000090_ClientBrand(t *testing.T) {
 
 	// 2. Walk to head once: the data layer's client and brand reads name the columns of later
 	// migrations.
-	if upErr := h.Migrator.Up(ctx); upErr != nil && !errors.Is(upErr, migrator.ErrNoChange) {
+	if upErr := h.Migrator.Up(ctx); upErr != nil && !migrator.IsNoChange(upErr) {
 		require.NoErrorf(t, upErr, "migrate to head on %s", dbType())
 	}
 	predating, err := h.DB.GetClientByClientIdentifier(ctx, nil, existing)

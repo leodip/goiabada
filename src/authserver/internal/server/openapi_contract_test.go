@@ -271,8 +271,7 @@ func structFields(t *testing.T, dir string) map[string]map[string]bool {
 	return out
 }
 
-// jsonFieldName reports a field's encoding/json wire name and omitempty flag; also shared with
-// openapi_error_envelope_lint_test.go.
+// jsonFieldName reports a field's encoding/json wire name and omitempty flag.
 func jsonFieldName(f *ast.Field) (name string, omitempty bool, marshalled bool) {
 	goName := f.Names[0].Name
 	if !ast.IsExported(goName) {

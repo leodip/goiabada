@@ -2,7 +2,6 @@ package datatests
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -98,7 +97,7 @@ func TestMigration000062_UserSessionPasswordAuthTime(t *testing.T) {
 
 	// The ORM writes every column the record carries, so it writes at head: at 000062 a column a later
 	// migration adds is not there yet, 000063's device_id among them. Up also re-applies 000062.
-	if upErr := h.Migrator.Up(ctx); upErr != nil && !errors.Is(upErr, migrator.ErrNoChange) {
+	if upErr := h.Migrator.Up(ctx); upErr != nil && !migrator.IsNoChange(upErr) {
 		require.NoError(t, upErr, "migrate to head for the round trip")
 	}
 	assert.Zerof(t, count000062(t, h, "user_sessions"), "the re-applied up ends the kept session as well on %s", dbType())

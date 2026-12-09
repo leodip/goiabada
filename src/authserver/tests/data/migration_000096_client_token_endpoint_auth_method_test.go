@@ -3,7 +3,6 @@ package datatests
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"slices"
 	"testing"
 
@@ -64,7 +63,7 @@ func TestMigration000096_ClientTokenEndpointAuthMethod(t *testing.T) {
 
 	// The round trips write through the data layer, which writes every column the record carries,
 	// so they run at head.
-	if err := h.Migrator.Up(ctx); err != nil && !errors.Is(err, migrator.ErrNoChange) {
+	if err := h.Migrator.Up(ctx); err != nil && !migrator.IsNoChange(err) {
 		require.NoError(t, err, "migrate to head for the round trips")
 	}
 

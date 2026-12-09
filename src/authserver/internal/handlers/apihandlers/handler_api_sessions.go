@@ -53,10 +53,8 @@ const maxSessionRequestBytes = sessionstore.MaxSessionWireBytes
 // the 400 itself when either fails, reporting whether the request is usable.
 //
 // It used to return (message, code, ok) for five callers that each wrote the identical
-// writeJSONError line. Writing it here is what keeps every error code on this surface a literal in
-// the code position of a writeJSONError call, which is the one rule the survivor-table lint in
-// api_error_code_lint_test.go can check; a code arriving through a variable is a code nothing
-// holds to the table (#279).
+// writeJSONError line. Writing it here avoids duplicating that error response across callers
+// and keeps each error code a literal at its writeJSONError call site (#279).
 func readSessionRequest(r *http.Request, w http.ResponseWriter, target interface{}, id func() string) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxSessionRequestBytes)
 

@@ -19,7 +19,7 @@ import (
 // and so does GET /api/v1/account/otp/enrollment, which hands out the setup key; PUT
 // /api/v1/account/otp runs it from its handler over an enable alone (#943). Its refusal is 403 CLIENT_NOT_ALLOWED with RFC 6750 section 3.1's insufficient_scope
 // challenge, "the request requires higher privileges than provided by the access token", in
-// English like every bearer refusal (TestBearerRefusals_EnglishOnly holds the sentence).
+// English like every bearer refusal.
 
 const (
 	clientNotAllowedDescription = "This endpoint accepts only access tokens issued to the admin console's own client."

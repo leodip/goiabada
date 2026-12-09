@@ -1,12 +1,11 @@
 package apihandlers
 
-// The API reference's error-code catalog, held to the survivor table (#519 decision 6).
+// The API reference's error-code catalog, held to apiErrorCodes (#519 decision 6).
 //
 // The errors page is where an integrator learns which error_code values the admin and account API
-// can answer and what each one means. apiErrorCodes in api_error_code_lint_test.go is the whole set
-// the surface writes, held there to every write site in both directions. This holds the page's
-// table to that set in both directions too: a code the API gains without its row fails, and so
-// does a row naming a code the API no longer writes.
+// can answer and what each one means. apiErrorCodes below is kept by hand beside this check; this
+// holds the page's table to that set in both directions, so a code added to apiErrorCodes without
+// its row fails, and so does a row naming a code not in apiErrorCodes.
 //
 // It reads files and nothing else.
 
@@ -22,6 +21,73 @@ import (
 	"github.com/leodip/goiabada/core/docsreader"
 	"github.com/leodip/goiabada/core/guard"
 )
+
+// apiErrorCodes lists every error_code the admin and account API answers, and who acts on it.
+// "Category" means no caller routes on it and the HTTP status carries the meaning; it is the
+// answer decision 18 flattened the spellings into.
+//
+// This table is kept by hand: a handler that starts answering a new code needs a row here and on
+// the errors page, and retiring a code removes both.
+var apiErrorCodes = map[string]string{
+	// The three generic conditions decision 18 settled.
+	"VALIDATION_ERROR":     "category: a rejected value, 400. The console's render.ErrorFieldOrBlank marks the first required field sent empty on it.",
+	"INVALID_REQUEST_BODY": "category: a body that will not parse, 400.",
+	"NOT_FOUND":            "category: an absent entity, 404.",
+
+	// Codes the admin console's Go code routes on, beyond VALIDATION_ERROR above.
+	// isHandledAccountOTPError in adminconsole/.../handler_account_otp.go holds the first eight.
+	"AUTHENTICATION_FAILED":                "adminconsole: isHandledAccountOTPError redraws the OTP form with the API's sentence.",
+	"INVALID_OTP_CODE":                     "adminconsole: isHandledAccountOTPError.",
+	"OTP_CODE_REQUIRED":                    "adminconsole: isHandledAccountOTPError.",
+	"OTP_ENROLLMENT_NOT_PENDING":           "adminconsole: isHandledAccountOTPError.",
+	"OTP_CLOCK_AHEAD":                      "adminconsole: isHandledAccountOTPError shows it on the code field (#142).",
+	"SECRET_KEY_NOT_ACCEPTED":              "adminconsole: isHandledAccountOTPError.",
+	"OTP_ALREADY_ENABLED":                  "adminconsole: handler_account_otp.go reloads the page on it, from the enable and from the enrolment fetch.",
+	"OTP_NOT_ENABLED":                      "adminconsole: handler_account_otp.go reloads the page on it, from the disable.",
+	"INVALID_RECOVERY_CODE":                "400 on the account's own deletion: the recovery code sent in place of an authenticator code is wrong or already used, the sign-in page's answer to both (#783).",
+	"ACCOUNT_DELETION_DISABLED":            "403 on the account's own deletion: an administrator turned it off, so only an administrator can delete the account (#783).",
+	"INVALID_OR_EXPIRED_VERIFICATION_CODE": "adminconsole: handler_account_email_verification.go:139.",
+
+	// Conditions an integrator can act on, distinguishable from a plain rejected value. #279 kept
+	// these codes live for that reason, and they are documented in openapi.yaml.
+	"EMAIL_ALREADY_EXISTS": "409 on createUser: the address is taken, so the caller picks another.",
+	"EMAIL_TOO_LONG":       "400: the address exceeds the column, so the caller shortens it.",
+	"VALUE_TOO_LONG":       "400: an attribute value exceeds the column.",
+	"FILE_TOO_LARGE":       "400 on an upload: the caller re-encodes smaller.",
+	"NO_FILE":              "400 on an upload: the multipart part is missing.",
+	"CONCURRENT_UPDATE":    "409 on a list save, the account's email change and code send, the administrator's email verification code generation, and an OTP enable or disable: the stored list or account changed after it was loaded, or another save added the same value at the same moment, so nothing was written and the caller reads it again and retries (#428, #404, #471).",
+	"SMTP_NOT_ENABLED":     "400 on the test email and the email verification code's send and check: SMTP is off, so the caller turns it on first.",
+	"SEND_FAILED":          "400 on the test email: it could not be sent, and error_description says what to check.",
+	"LAST_ADMINISTRATOR":   "409 on the six writes that can remove a holder of authserver:manage: the change would leave no enabled user holding it, so the caller grants it to another user first (#402).",
+
+	// Authentication and authorization. A caller distinguishes "send a token", "the token is not
+	// good enough" and "the session is gone", and retries differently for each.
+	// ACCESS_TOKEN_REQUIRED, INVALID_REQUEST, INVALID_TOKEN, INVALID_DPOP_PROOF, USER_CONTEXT_REQUIRED,
+	// INSUFFICIENT_SCOPE, CLIENT_NOT_ALLOWED and INSUFFICIENT_USER_AUTHENTICATION are the bearer
+	// middleware's; the rest are handlers'. An account handler reached without the token or subject
+	// that middleware guarantees answers the 500, not a 401 of its own (#522 decision 4).
+	"ACCESS_TOKEN_REQUIRED":            "401: no bearer token, so the caller obtains one.",
+	"INVALID_REQUEST":                  "400: the bearer token was sent by two methods at once, or its access_token parameter twice: RFC 6750 section 3.1's invalid_request.",
+	"INVALID_TOKEN":                    "401: the bearer token did not validate.",
+	"INVALID_DPOP_PROOF":               "401: the token was sent with the DPoP scheme and its DPoP proof is missing, invalid or used before, so the caller sends a fresh proof (RFC 9449 section 7.1, #42).",
+	"INVALID_SESSION":                  "401: the session behind the token is gone.",
+	"USER_CONTEXT_REQUIRED":            "403: the endpoint needs a user, and the token carries none.",
+	"INSUFFICIENT_SCOPE":               "403: the token's scopes do not cover the route.",
+	"CLIENT_NOT_ALLOWED":               "403 from RequireAdminConsoleClient: the console-only Account API routes answer only tokens issued to the admin console's own client, whatever the token's scopes (#783), and PUT /api/v1/account/otp's handler runs the same guard over an enable alone, a disable staying open to any client (#943).",
+	"INSUFFICIENT_USER_AUTHENTICATION": "401 from RequireRecentAuthentication, RFC 9470 section 3's step-up refusal: the token's sign-in is too old or below the route's level, so the caller signs the user in again with the challenge's acr_values and max_age (#782).",
+	"FORBIDDEN":                        "403: the caller may not act on this resource.",
+	"MANAGE_SCOPE_REQUIRED":            "403 from the administrative policy: the request acts on an administrator or an administrative permission, which only authserver:manage may do, so no granular scope will ever be enough (#402).",
+
+	// Key rotation, kept by decision 7 where every other 500-adjacent code went: a caller acts on
+	// each, and openapi.yaml documents them.
+	"ROTATION_IN_PROGRESS":     "409 on rotateKeys: another rotation won the race and this call rotated nothing, so the caller does not retry.",
+	"ROTATION_OUTCOME_UNKNOWN": "409 on rotateKeys: the commit that would end the rotation failed for a reason other than a deadlock, so its outcome is unknown and the caller inspects the key set before retrying.",
+	"KEY_SET_INCOMPLETE":       "500 on rotateKeys: the key set is not in a rotatable state.",
+
+	// Written outside a handler, by something in front of one.
+	"INTERNAL_SERVER_ERROR": "category: every 500 on this surface, decision 7.",
+	"TOO_MANY_REQUESTS":     "429 from the auth server's rate limiter: the caller waits and retries.",
+}
 
 // errorCodesSection is the section of the errors page that holds the catalog.
 var errorCodesSection = docSection{apiErrorsPage, "## Error codes"}
@@ -57,7 +123,7 @@ func TestErrorCodesDocs_ACatalogDisagreeingWithTheCodeFails(t *testing.T) {
 		t.Fatalf("the check stopped rather than reporting: %s", report.Fatal)
 	}
 	want := []string{
-		"site/errors.mdx: ## Error codes lists RETIRED_CODE, which the API does not write",
+		"site/errors.mdx: ## Error codes lists RETIRED_CODE, which is not in apiErrorCodes",
 		"site/errors.mdx: ## Error codes lists NOT_FOUND twice",
 		"site/errors.mdx: ## Error codes gives VALIDATION_ERROR no meaning",
 		`site/errors.mdx: ## Error codes has a row whose code is not one backticked UPPER_SNAKE code: "INVALID_TOKEN"`,
@@ -134,7 +200,7 @@ func assertErrorCodeCatalog(r guard.Reporter, root string, section docSection, c
 }
 
 // errorCodeCatalogFindings reads the first table in section, one row per code with its status and
-// its meaning, and returns one finding per row that is not a code the API writes, lists a code a
+// its meaning, and returns one finding per row whose code is not in apiErrorCodes, lists a code a
 // second time, or gives it no meaning, and then one per code in codes with no row. It returns an
 // error, and no findings, for a section not found or holding no table.
 func errorCodeCatalogFindings(root string, section docSection, codes []string) ([]string, error) {
@@ -165,7 +231,7 @@ func errorCodeCatalogFindings(root string, section docSection, codes []string) (
 		code := match[1]
 		switch {
 		case !slices.Contains(codes, code):
-			findings = append(findings, where+" lists "+code+", which the API does not write")
+			findings = append(findings, where+" lists "+code+", which is not in apiErrorCodes")
 		case listed[code]:
 			findings = append(findings, where+" lists "+code+" twice")
 		case cells[2] == "":

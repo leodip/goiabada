@@ -15,13 +15,11 @@ import (
 // the reasoning for each; what stays here is this module's policy, which is the half that must
 // differ between the two (#333).
 //
-// This module carries the whole weight of the guard, which is why it exists at all. The admin
-// console has no handler tests: its seven test_main_test.go files are stubs and the only real
-// handler test is adminclienthandlers/handler_admin_client_redirect_uris_test.go, so the sixteen
-// reads this file covers have no behavioural instrument available. That is the same gap #155 left
-// behind and csrf_lint_test.go was written to cover, in the same module, for the same reason.
-// Building this module's first handler harness would outlive this change and is drafted as a
-// follow-up rather than done here.
+// This guard runs a source-text scan across this module's internal/ tree for the listed field
+// spellings in direct merged-form accessors (.FormValue, .Form.Get, .Form.Has and .Form[...]),
+// catching those direct regressions before they accept a credential from a URL query string.
+// Because it matches exact argument text, it cannot resolve unlisted constant identifiers, computed
+// keys, or reads through an alias of the form map.
 //
 // The list below is this module's, not a shared one, and it is the longer of the two. It carries
 // "code", "state", "error" and "error_description" on top of the eleven credential names because this

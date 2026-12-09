@@ -7,13 +7,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The four properties of the catalog that hold whatever the declarations say, moved here from
-// core/constants with the names themselves (#351). The two that used to sit beside them are
-// gone rather than moved: TestAuditEventTypes_Count pinned a hand-bumped expectedCount, and
-// TestAuditEventTypes_MatchesConstants compared the catalog against allAuditConstants, a third
-// hand-maintained list living inside the test file. Both are replaced by
-// TestAuditCatalog_MatchesTheDeclarations, which derives its expectation from the declarations
-// rather than from a list somebody has to remember to edit (#209, #351 decision 10).
+// Properties of the auditEventTypes catalog in events.go, moved here from core/constants with
+// the event declarations (#351). Keeping auditEventTypes in sync with the Event* declarations
+// beside it in events.go is a convention maintained by hand; these tests check the catalog's
+// own invariants (uniqueness, non-empty names, alphabetical order, and required events).
 
 // TestEventTypes_Uniqueness verifies all event types are unique (no duplicates)
 func TestEventTypes_Uniqueness(t *testing.T) {

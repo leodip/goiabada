@@ -104,8 +104,7 @@ func TestWriteValidationError(t *testing.T) {
 // fifteen names for three conditions. A change that flattened the description alongside the code
 // would pass a status assertion and lose the only part of the body a human reads.
 //
-// api_error_code_lint_test.go is what stops a fourth spelling appearing; this is what says the
-// three mean what they say.
+// This pins the envelope shape and status for each of the three generic condition codes.
 func TestWriteJSONError_GenericConditionEnvelopes(t *testing.T) {
 	tests := []struct {
 		name        string

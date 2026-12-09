@@ -10,16 +10,16 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 `data.Database` (`src/authserver/internal/data/database.go`) is the composition interface. The four
 engine adapters embed `commondb.Database`; common resource files hold each engine's SQL side by
 side. An adapter overrides only operations that need it. A call on `commondb.Database`'s own
-receiver cannot dispatch to an adapter override; `TestDatabase_NoSelfCallToAnOverriddenMethod`
-refuses such calls.
+receiver cannot dispatch to an adapter override, so common methods do not call an overridden
+method on their own receiver.
 - All methods accept `ctx context.Context` then `tx *sql.Tx` (nil = no transaction); the context
   reaches `BeginTx`, `QueryContext` and `ExecContext` (#386)
 - Every statement is plain SQL in each engine's own form, with no query builder: a `statement`
   (`commondb/statement.go`) holds its SQLite, MySQL, PostgreSQL and SQL Server text side by side in
   the shared implementation's file for its resource, and the handle's `Dialect` field
   (`data.Dialect`) picks the version that runs, so the text in the source is the text the engine
-  receives. `TestStatements_EveryEngineHasItsVersion` refuses one missing a version; an IN list is
-  written by `inList`, inside `forEachIDBatch` (#644)
+  receives. Every `statement` and `columnList` literal keys all four engines with non-empty text;
+  an IN list is written by `inList`, inside `forEachIDBatch` (#644)
 - Each record's read column list and whole-row INSERT and UPDATE are written out per engine in
   `commondb/`, with a shared explicit scan function. The `db`, `fieldtag` and `fieldopt` tags stay
   on the records as the column contract: a `dont-update` column is protected by its absence from the

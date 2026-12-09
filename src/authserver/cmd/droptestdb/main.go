@@ -8,8 +8,8 @@
 // run-tests.sh runs it after configuring each mysql, postgres or mssql run, and it reads the same
 // GOIABADA_DB_* variables the server and both tiers read. Before it, goiabada_data and
 // goiabada_integration were created once and reused by every local run, so whatever a run left
-// behind was the next run's starting state: rows a test leaked, which is why
-// fixture_email_lint_test.go exists, and a migration applied and then abandoned, which the next
+// behind was the next run's starting state: rows a test leaked, which collided with later
+// fixtures on unique columns, and a migration applied and then abandoned, which the next
 // run's migrator skipped. SQLite has no server to drop from; run-tests.sh removes its file.
 //
 // It refuses every name but those two, because the variables it reads are the same ones that

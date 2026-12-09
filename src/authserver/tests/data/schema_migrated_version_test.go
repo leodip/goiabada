@@ -68,9 +68,9 @@ func TestSchemaMigratedVersion_ReadsTheRecordedVersion(t *testing.T) {
 	assert.Zerof(t, got, "a refusal answers 0 alongside the error and never a usable version on %s", dbType())
 	setSchemaMigrationsDirty(t, h, false)
 
-	// Empty: an unmigrated database. The runner reports ErrNilVersion for this and a reader
-	// that mapped it to 0 would let a golden file be generated from a database with no
-	// tables in it.
+	// Empty: an unmigrated database. The runner reports a nil version (migrator.IsNilVersion) for
+	// this and a reader that mapped it to 0 would let a golden file be generated from a database
+	// with no tables in it.
 	//
 	// The message is asserted, not just the refusal. An empty table and a row recording
 	// version 0 are two different diagnoses, and either branch alone refuses both, so a test

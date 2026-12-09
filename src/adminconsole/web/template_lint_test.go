@@ -21,12 +21,11 @@ func TestTemplates_NoHTMLInTitle(t *testing.T) {
 	guard.AssertTemplatesNoHTMLInTitle(t, templateFS, "template")
 }
 
-// TestTemplates_NoCSRFField guards the half of the CSRF token deletion that nothing else in this
-// module observes. Measured here rather than assumed: restoring {{ .csrfField }} to
+// TestTemplates_NoCSRFField guards the template side of the CSRF token deletion that nothing else
+// in this module observes. Measured here rather than assumed: restoring {{ .csrfField }} to
 // account_phone.html, which TestRender_AccountPhone and TestRender_JSBootstrapNoKeyLeak both render
-// from a bind map that no longer carries it, left the whole adminconsole tier green. The bind side
-// of the same deletion is guarded by internal/handlers/csrf_lint_test.go, which draws the same
-// lexical boundary.
+// from a bind map that no longer carries it, left the whole adminconsole tier green. Handlers no
+// longer bind csrfField either (#155).
 func TestTemplates_NoCSRFField(t *testing.T) {
 	guard.AssertTemplatesNoCSRFField(t, templateFS, "template")
 }

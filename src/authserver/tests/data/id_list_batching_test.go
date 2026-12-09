@@ -25,10 +25,9 @@ const absentIDBase = int64(1_000_000_000)
 // this is the case that says so on every engine.
 //
 // One table rather than a case per file, because the property is one property and the id-list
-// lookups differ only in what they select. A new lookup adds a row here and the lint in
-// src/authserver/internal/data adds nothing by itself: it can see that forEachIDBatch is called
-// and not that the IN list was built from the batch rather than from the whole list. This is
-// what sees that.
+// lookups differ only in what they select. A new lookup adds a row here so it is exercised with
+// more ids than one statement can bind, proving the IN list is built from each batch rather than
+// from the whole list.
 //
 // The list length is 2,101, one past SQL Server's 2,100-parameter ceiling, with the three real
 // ids in the first, second and final batches (positions 0, 1500 and 2100), so a lookup that builds
