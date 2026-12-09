@@ -58,16 +58,14 @@ const (
 	requestFieldAuthflowPath = requestFieldModuleParent + "authserver/internal/authflow"
 )
 
-// requestFieldSetters are the AuthContext methods that write a request field. A call to one is a
-// write, refused outside the writer like an assignment, and its own body is where that write
-// happens, so the body is exempt. A method writing a request field that is not listed here is
-// therefore refused for the write in its body.
-var requestFieldSetters = []string{"SetTargetACRLevel", "ParkDeferredError"}
+// requestFieldSetters are the AuthContext methods that write a request field. None remain after
+// SetTargetACRLevel and ParkDeferredError moved onto Request; NewAuthContext is the sole writer
+// until slice 6 makes the request unexported and deletes this guard.
+var requestFieldSetters []string
 
-// requestFieldWriter names the one function whose body may write a request field: the operation
-// that accepts the authorization request and creates its ceremony. Function literals inside it are
-// inside it.
-var requestFieldWriter = requestFieldFunc{pkg: requestFieldAuthflowPath, recv: "Authorization", name: "Run"}
+// requestFieldWriter names the one function whose body may write a request field on AuthContext:
+// NewAuthContext, which copies a collected ceremony.Request into a new sign-in.
+var requestFieldWriter = requestFieldFunc{pkg: requestFieldCeremonyPath, name: "NewAuthContext"}
 
 // requestFieldFunc is a function or method named by its package's import path, its receiver's type
 // name (empty for a function) and its own.
@@ -445,7 +443,11 @@ func requestFieldStrings(writes []requestFieldWrite) []string {
 
 // requestFieldFixtureFields are the request fields a fixture's AuthContext declares, one string and
 // the slice, which between them take every write form.
-var requestFieldFixtureFields = []string{"State", "UILocales", "TargetACRLevel"}
+var (
+	requestFieldFixtureFields  = []string{"State", "UILocales", "TargetACRLevel"}
+	requestFieldFixtureSetters = []string{"SetTargetACRLevel", "ParkDeferredError"}
+	requestFieldFixtureWriter  = requestFieldFunc{pkg: requestFieldAuthflowPath, recv: "Authorization", name: "Run"}
+)
 
 // requestFieldCeremonyFixture is the ceremony package in a fixture tree: AuthContext with the fixture
 // request fields and one attempt field, the setter, and the reads production makes.
@@ -644,7 +646,7 @@ func fixture(ac *ceremony.AuthContext) {
 }
 `)
 
-	walk, err := findRequestFieldWrites(root, requestFieldScope, requestFieldFixtureFields, requestFieldSetters, requestFieldWriter)
+	walk, err := findRequestFieldWrites(root, requestFieldScope, requestFieldFixtureFields, requestFieldFixtureSetters, requestFieldFixtureWriter)
 	require.NoError(t, err)
 	assert.Equal(t, 6, walk.files, "the test file is not read, the other six are")
 	assert.True(t, walk.authContextFound)
@@ -694,7 +696,7 @@ func completed(ac *ceremony.AuthContext, effective string) {
 `)
 
 	report := guard.Run(func(r guard.Reporter) {
-		assertRequestFieldsWrittenOnce(r, root, requestFieldScope, requestFieldFixtureFields, requestFieldSetters, requestFieldWriter)
+		assertRequestFieldsWrittenOnce(r, root, requestFieldScope, requestFieldFixtureFields, requestFieldFixtureSetters, requestFieldFixtureWriter)
 	})
 
 	require.True(t, report.Failed(), "a request field written outside Authorization.Run passed the guard")
@@ -722,7 +724,7 @@ func completed(store *ceremony.Store, ac *ceremony.AuthContext) []string {
 `)
 
 	report := guard.Run(func(r guard.Reporter) {
-		assertRequestFieldsWrittenOnce(r, root, requestFieldScope, requestFieldFixtureFields, requestFieldSetters, requestFieldWriter)
+		assertRequestFieldsWrittenOnce(r, root, requestFieldScope, requestFieldFixtureFields, requestFieldFixtureSetters, requestFieldFixtureWriter)
 	})
 
 	assert.False(t, report.Failed(), "the writer or a read failed the guard: %s", report.Text())
@@ -752,7 +754,7 @@ func completed(ac *ceremony.AuthContext, effective string) {
 			writeRequestFieldFixture(t, root, "authserver/internal/ceremony/auth_context.go", requestFieldCeremonyFixture)
 			writeRequestFieldFixture(t, root, "authserver/internal/handlers/handler_auth_completed.go", tc.constraint+write)
 
-			walk, err := findRequestFieldWrites(root, requestFieldScope, requestFieldFixtureFields, requestFieldSetters, requestFieldWriter)
+			walk, err := findRequestFieldWrites(root, requestFieldScope, requestFieldFixtureFields, requestFieldFixtureSetters, requestFieldFixtureWriter)
 			require.NoError(t, err)
 
 			assert.Equal(t, []string{"authserver/internal/handlers/handler_auth_completed.go:8: assigns State"},
@@ -780,7 +782,7 @@ func completed(ac *ceremony.AuthContext, effective string) {
 	writeRequestFieldFixture(t, root, "authserver/internal/handlers/completed_amd64.go", generated)
 	writeRequestFieldFixture(t, root, "authserver/internal/handlers/completed_arm64.go", generated)
 
-	walk, err := findRequestFieldWrites(root, requestFieldScope, requestFieldFixtureFields, requestFieldSetters, requestFieldWriter)
+	walk, err := findRequestFieldWrites(root, requestFieldScope, requestFieldFixtureFields, requestFieldFixtureSetters, requestFieldFixtureWriter)
 	require.NoError(t, err)
 
 	// Which of the two a build reads first depends on the test machine's architecture.
@@ -814,7 +816,7 @@ func completed(ac *ceremony.AuthContext, effective string) int {
 }
 `)
 
-	walk, err := findRequestFieldWrites(root, requestFieldScope, requestFieldFixtureFields, requestFieldSetters, requestFieldWriter)
+	walk, err := findRequestFieldWrites(root, requestFieldScope, requestFieldFixtureFields, requestFieldFixtureSetters, requestFieldFixtureWriter)
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"authserver/internal/handlers/completed.go:9: assigns State"}, requestFieldStrings(walk.found))
@@ -837,7 +839,7 @@ func completed(ac *ceremony.AuthContext) int {
 `)
 
 	report := guard.Run(func(r guard.Reporter) {
-		assertRequestFieldsWrittenOnce(r, root, requestFieldScope, requestFieldFixtureFields, requestFieldSetters, requestFieldWriter)
+		assertRequestFieldsWrittenOnce(r, root, requestFieldScope, requestFieldFixtureFields, requestFieldFixtureSetters, requestFieldFixtureWriter)
 	})
 
 	require.True(t, report.Stopped, "a package that does not compile must be fatal rather than read in part")
@@ -854,7 +856,7 @@ func TestRequestFieldWrites_Guard_IsFatalOnAnEmptyRead(t *testing.T) {
 	writeRequestFieldFixture(t, root, "authserver/internal/ceremony/auth_context_test.go", "package ceremony\n")
 
 	report := guard.Run(func(r guard.Reporter) {
-		assertRequestFieldsWrittenOnce(r, root, requestFieldScope, requestFieldFixtureFields, requestFieldSetters, requestFieldWriter)
+		assertRequestFieldsWrittenOnce(r, root, requestFieldScope, requestFieldFixtureFields, requestFieldFixtureSetters, requestFieldFixtureWriter)
 	})
 
 	require.True(t, report.Stopped, "an empty read must be fatal rather than a pass")
@@ -877,7 +879,7 @@ func issue(ac *AuthContext) {
 `)
 
 	report := guard.Run(func(r guard.Reporter) {
-		assertRequestFieldsWrittenOnce(r, root, requestFieldScope, requestFieldFixtureFields, requestFieldSetters, requestFieldWriter)
+		assertRequestFieldsWrittenOnce(r, root, requestFieldScope, requestFieldFixtureFields, requestFieldFixtureSetters, requestFieldFixtureWriter)
 	})
 
 	require.True(t, report.Stopped, "a walk that never found AuthContext must be fatal rather than a pass")
@@ -894,7 +896,7 @@ func TestRequestFieldWrites_Guard_IsFatalOnAnUndeclaredName(t *testing.T) {
 
 	report := guard.Run(func(r guard.Reporter) {
 		assertRequestFieldsWrittenOnce(r, root, requestFieldScope,
-			append(slices.Clone(requestFieldFixtureFields), "Nonce"), []string{"SetTargetACRLevel", "SetNonce"}, requestFieldWriter)
+			append(slices.Clone(requestFieldFixtureFields), "Nonce"), []string{"SetTargetACRLevel", "SetNonce"}, requestFieldFixtureWriter)
 	})
 
 	require.True(t, report.Stopped, "an undeclared name must be fatal rather than a pass")

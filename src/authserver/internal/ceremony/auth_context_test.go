@@ -295,8 +295,9 @@ func TestGetTargetACRLevel_FallsBackToClientDefault(t *testing.T) {
 // while the ceremony is in flight cannot change what that ceremony was required to do (#240).
 func TestGetTargetACRLevel_SnapshotWinsOverTheLiveClientDefault(t *testing.T) {
 	t.Run("a client default raised mid-ceremony does not raise the target", func(t *testing.T) {
-		ac := &AuthContext{}
-		ac.SetTargetACRLevel(record.ACRLevel1)
+		req := Request{}
+		req.SetTargetACRLevel(record.ACRLevel1)
+		ac := NewAuthContext(req)
 
 		// The administrator raises the row after the ceremony started. Reading it here is what
 		// would stamp an acr naming a second factor the user never performed.
@@ -304,8 +305,9 @@ func TestGetTargetACRLevel_SnapshotWinsOverTheLiveClientDefault(t *testing.T) {
 	})
 
 	t.Run("a client default lowered mid-ceremony does not lower the target", func(t *testing.T) {
-		ac := &AuthContext{}
-		ac.SetTargetACRLevel(record.ACRLevel2Mandatory)
+		req := Request{}
+		req.SetTargetACRLevel(record.ACRLevel2Mandatory)
+		ac := NewAuthContext(req)
 
 		// Reading the lowered row here is what takes /auth/level2's switch to its default branch
 		// and answers 500.
@@ -313,10 +315,11 @@ func TestGetTargetACRLevel_SnapshotWinsOverTheLiveClientDefault(t *testing.T) {
 	})
 
 	t.Run("the snapshot carries the floor, not the raw request", func(t *testing.T) {
-		ac := &AuthContext{ACRValuesFromAuthorizeRequest: "urn:goiabada:level1"}
-		ac.SetTargetACRLevel(record.ACRLevel2Mandatory)
+		req := Request{ACRValuesFromAuthorizeRequest: "urn:goiabada:level1"}
+		req.SetTargetACRLevel(record.ACRLevel2Mandatory)
+		ac := NewAuthContext(req)
 
-		assert.Equal(t, record.ACRLevel2Mandatory.String(), ac.TargetACRLevel)
+		assert.Equal(t, record.ACRLevel2Mandatory.String(), ac.Request().TargetACRLevel)
 		assert.Equal(t, record.ACRLevel2Mandatory, ac.GetTargetACRLevel(record.ACRLevel1))
 	})
 }
@@ -348,15 +351,17 @@ func TestGetTargetACRLevel_UnusableSnapshotFallsBackToTheClientDefault(t *testin
 	}
 }
 
-// SetTargetACRLevel and GetTargetACRLevel are pinned to each other rather than each only to
-// itself: whatever the writer stores, the reader must give back unchanged for every level.
-func TestSetTargetACRLevel_RoundTripsEveryLevel(t *testing.T) {
+// Request.SetTargetACRLevel and AuthContext.GetTargetACRLevel are pinned to each other rather than
+// each only to itself: whatever the request snapshots, the reader must give back unchanged for
+// every level.
+func TestRequest_SetTargetACRLevel_RoundTripsEveryLevel(t *testing.T) {
 	for _, clientDefault := range []record.ACRLevel{record.ACRLevel1, record.ACRLevel2Optional, record.ACRLevel2Mandatory} {
 		t.Run(clientDefault.String(), func(t *testing.T) {
-			ac := &AuthContext{}
-			ac.SetTargetACRLevel(clientDefault)
+			req := Request{}
+			req.SetTargetACRLevel(clientDefault)
+			ac := NewAuthContext(req)
 
-			assert.Equal(t, clientDefault.String(), ac.TargetACRLevel)
+			assert.Equal(t, clientDefault.String(), ac.Request().TargetACRLevel)
 			// Read back against a client default that differs from the snapshot wherever it can,
 			// so a reader ignoring the snapshot answers something else.
 			other := record.ACRLevel1
@@ -375,7 +380,7 @@ func TestSetTargetACRLevel_RoundTripsEveryLevel(t *testing.T) {
 // and nothing is trimmed: a tab, a newline, a no-break space, U+0085 or a vertical tab joins two
 // levels into one value that names none. Until #244 a tab or a newline separated and a padded level
 // was trimmed and recognized.
-func TestSetTargetACRLevel_SplitsACRValuesAsTheSharedSplitterDoes(t *testing.T) {
+func TestRequest_SetTargetACRLevel_SplitsACRValuesAsTheSharedSplitterDoes(t *testing.T) {
 	testCases := []struct {
 		name          string
 		acrValues     string
@@ -442,10 +447,11 @@ func TestSetTargetACRLevel_SplitsACRValuesAsTheSharedSplitterDoes(t *testing.T) 
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ac := &AuthContext{ACRValuesFromAuthorizeRequest: tc.acrValues}
-			ac.SetTargetACRLevel(tc.clientDefault)
+			req := Request{ACRValuesFromAuthorizeRequest: tc.acrValues}
+			req.SetTargetACRLevel(tc.clientDefault)
+			ac := NewAuthContext(req)
 
-			assert.Equal(t, tc.want.String(), ac.TargetACRLevel)
+			assert.Equal(t, tc.want.String(), req.TargetACRLevel)
 			assert.Equal(t, tc.want, ac.GetTargetACRLevel(tc.clientDefault))
 		})
 	}
@@ -453,11 +459,11 @@ func TestSetTargetACRLevel_SplitsACRValuesAsTheSharedSplitterDoes(t *testing.T) 
 
 func TestParseACRValuesFromAuthorizeRequest(t *testing.T) {
 	t.Run("one space between two levels", func(t *testing.T) {
-		ac := &AuthContext{
+		req := Request{
 			ACRValuesFromAuthorizeRequest: "urn:goiabada:level1 urn:goiabada:level2_mandatory",
 		}
 
-		result := ac.parseACRValuesFromAuthorizeRequest()
+		result := req.parseACRValuesFromAuthorizeRequest()
 
 		assert.Equal(t, []record.ACRLevel{record.ACRLevel1, record.ACRLevel2Mandatory}, result)
 	})
@@ -471,44 +477,44 @@ func TestParseACRValuesFromAuthorizeRequest(t *testing.T) {
 		" ",
 	} {
 		t.Run("a malformed value yields an empty slice: "+malformed, func(t *testing.T) {
-			ac := &AuthContext{ACRValuesFromAuthorizeRequest: malformed}
+			req := Request{ACRValuesFromAuthorizeRequest: malformed}
 
-			assert.Empty(t, ac.parseACRValuesFromAuthorizeRequest())
+			assert.Empty(t, req.parseACRValuesFromAuthorizeRequest())
 		})
 	}
 
 	t.Run("deduplicates repeated values preserving first position", func(t *testing.T) {
-		ac := &AuthContext{
+		req := Request{
 			ACRValuesFromAuthorizeRequest: "urn:goiabada:level2_optional urn:goiabada:level1 urn:goiabada:level2_optional",
 		}
 
-		result := ac.parseACRValuesFromAuthorizeRequest()
+		result := req.parseACRValuesFromAuthorizeRequest()
 
 		assert.Equal(t, []record.ACRLevel{record.ACRLevel2Optional, record.ACRLevel1}, result)
 	})
 
 	t.Run("drops unrecognized values", func(t *testing.T) {
-		ac := &AuthContext{
+		req := Request{
 			ACRValuesFromAuthorizeRequest: "nonsense urn:goiabada:level1 more-nonsense",
 		}
 
-		result := ac.parseACRValuesFromAuthorizeRequest()
+		result := req.parseACRValuesFromAuthorizeRequest()
 
 		assert.Equal(t, []record.ACRLevel{record.ACRLevel1}, result)
 	})
 
 	t.Run("empty input yields an empty slice", func(t *testing.T) {
-		ac := &AuthContext{ACRValuesFromAuthorizeRequest: ""}
+		req := Request{ACRValuesFromAuthorizeRequest: ""}
 
-		result := ac.parseACRValuesFromAuthorizeRequest()
+		result := req.parseACRValuesFromAuthorizeRequest()
 
 		assert.Empty(t, result)
 	})
 
 	t.Run("all values unrecognized yields an empty slice", func(t *testing.T) {
-		ac := &AuthContext{ACRValuesFromAuthorizeRequest: "a b c"}
+		req := Request{ACRValuesFromAuthorizeRequest: "a b c"}
 
-		result := ac.parseACRValuesFromAuthorizeRequest()
+		result := req.parseACRValuesFromAuthorizeRequest()
 
 		assert.Empty(t, result)
 	})
@@ -925,13 +931,13 @@ func TestInState(t *testing.T) {
 }
 
 // =============================================================================
-// Tests for ParkDeferredError
+// Tests for Request.ParkDeferredError
 //
 // The whole table for parking. HandleAuthorizeGet's handler cases each park one error and read it
 // back; what the parked description may hold is decided here (#213, #437 seam 1).
 // =============================================================================
 
-func TestParkDeferredError(t *testing.T) {
+func TestRequest_ParkDeferredError(t *testing.T) {
 	testCases := []struct {
 		name            string
 		code            string
@@ -970,22 +976,17 @@ func TestParkDeferredError(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ac := &AuthContext{
-				AuthState: AuthStateLevel1Password,
-				ClientID:  "client-1",
-				Scope:     "openid",
-				UserID:    7,
+			req := Request{
+				ClientID:       "client-1",
+				RequestedScope: "openid",
 			}
 
-			ac.ParkDeferredError(tc.code, tc.description)
+			req.ParkDeferredError(tc.code, tc.description)
 
-			assert.Equal(t, tc.code, ac.DeferredErrorCode)
-			assert.Equal(t, tc.wantDescription, ac.DeferredErrorDescription)
-			assert.Equal(t, AuthStateRequiresLevel1, ac.AuthState,
-				"a parked error is delivered after level 1, so the ceremony goes there")
-			assert.Equal(t, "client-1", ac.ClientID, "parking writes nothing else")
-			assert.Equal(t, "openid", ac.Scope, "parking writes nothing else")
-			assert.Equal(t, int64(7), ac.UserID, "parking writes nothing else")
+			assert.Equal(t, tc.code, req.DeferredErrorCode)
+			assert.Equal(t, tc.wantDescription, req.DeferredErrorDescription)
+			assert.Equal(t, "client-1", req.ClientID, "parking writes nothing else")
+			assert.Equal(t, "openid", req.RequestedScope, "parking writes nothing else")
 		})
 	}
 }

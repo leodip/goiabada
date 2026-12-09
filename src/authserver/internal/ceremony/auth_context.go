@@ -7,7 +7,6 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/core/oauth"
 )
 
 // AuthState is one state of the authorization ceremony's machine: the value AuthContext.AuthState
@@ -281,25 +280,6 @@ func (ac *AuthContext) SetScope(scope string) {
 	ac.Scope = oidc.NormalizeScope(scope)
 }
 
-// ParkDeferredError carries an authorization error across the login ceremony instead of
-// redirecting an anonymous visitor to a host the client chose, and sends the ceremony to
-// requires_level_1; /auth/level1completed delivers it once level 1 credentials are verified (RFC
-// 9700 4.11.2, #213).
-//
-// The description is conformed HERE and not only at the emitter. RFC 6749 Appendix A.8's character
-// set is enforced when the redirect is written as well, and that filter is idempotent so the two
-// paths stay byte-identical, but a bound applied at emission does nothing for a string already
-// parked in the session: descriptions interpolate request text, so an unbounded one would be carried
-// by every request of the ceremony that parked it (#213 decision 10, #266).
-//
-// Both fields are request fields, so this is a setter the request-field guard holds to
-// authflow.Authorization.Run like a direct write (#437).
-func (ac *AuthContext) ParkDeferredError(code, description string) {
-	ac.DeferredErrorCode = code
-	ac.DeferredErrorDescription = oauth.ConformErrorDescription(description)
-	ac.AuthState = AuthStateRequiresLevel1
-}
-
 // RecordPasswordVerified records that this ceremony verified user's password at now, which is
 // level 1 performed here rather than inherited from a session.
 //
@@ -554,38 +534,6 @@ func (ac *AuthContext) OwnsSession(userSession *record.UserSession) bool {
 	return userSession != nil && ac.UserID != 0 && userSession.UserID == ac.UserID
 }
 
-// parseACRValuesFromAuthorizeRequest reads acr_values, which OIDC Core 1.0 section 3.1.2.1 defines
-// as a space-separated string, through oauth.SplitSpaceDelimited, the one splitter for the
-// space-delimited parameters, keeping each recognised level once in request order.
-//
-// A value that is not well formed (oauth.IsWellFormedSpaceDelimited: one space between each two
-// levels, none at either end) is read as no acr_values at all, and is not refused: OIDC Core makes
-// acr_values a request the server may decline to honour (sections 3.1.2.1 and 5.5.1.1), and declining
-// can only leave the target at the client's default, the floor computeTargetACRLevel sets. A level
-// padded with a tab or a no-break space is not recognised either, where a trim used to admit it
-// (#244, #436).
-func (ac *AuthContext) parseACRValuesFromAuthorizeRequest() []record.ACRLevel {
-	arr := []record.ACRLevel{}
-	if !oauth.IsWellFormedSpaceDelimited(ac.ACRValuesFromAuthorizeRequest) {
-		return arr
-	}
-	for _, v := range oauth.SplitSpaceDelimited(ac.ACRValuesFromAuthorizeRequest) {
-		acr, err := record.ACRLevelFromString(v)
-		if err == nil && !slices.Contains(arr, acr) {
-			arr = append(arr, acr)
-		}
-	}
-	return arr
-}
-
-// SetTargetACRLevel snapshots the level this ceremony must reach. Called once, at the point the
-// authorization request is accepted, because a target recomputed later is a target an
-// administrator can move underneath a ceremony that is already in progress. See TargetACRLevel
-// for what that costs (#240).
-func (ac *AuthContext) SetTargetACRLevel(defaultACRLevelFromClient record.ACRLevel) {
-	ac.TargetACRLevel = ac.computeTargetACRLevel(defaultACRLevelFromClient).String()
-}
-
 // GetTargetACRLevel returns the authentication level this ceremony must reach: the snapshot taken
 // when the request was accepted, or, when there is none to read, the level computed from the
 // client's current default. It stays the only way a caller obtains a target, so no handler can
@@ -598,27 +546,8 @@ func (ac *AuthContext) GetTargetACRLevel(defaultACRLevelFromClient record.ACRLev
 			return acr
 		}
 	}
-	return ac.computeTargetACRLevel(defaultACRLevelFromClient)
-}
-
-// computeTargetACRLevel raises the level the request asked for to the client's configured level
-// and never lowers it, so the client's configuration is a floor.
-//
-// acr_values arrives on the front channel with no client authentication, so undo this and whoever
-// composes the URL chooses the authentication policy: appending &acr_values=urn:goiabada:level1
-// then turns off the second factor of a client configured to demand one, for anybody who can get
-// the end user to follow a link. A request asking for MORE than the client's level still gets it,
-// which is what makes this a floor rather than the client default always winning, and dropping
-// that half would leave step-up broken while every clamp case still passed.
-//
-// record.ACRMax is the codebase's existing comparison, already used by SetACRLevel one layer up for
-// the same never-downgrade rule against a session's ACR (#240).
-func (ac *AuthContext) computeTargetACRLevel(defaultACRLevelFromClient record.ACRLevel) record.ACRLevel {
-	acrValuesFromAuthorizeRequest := ac.parseACRValuesFromAuthorizeRequest()
-	if len(acrValuesFromAuthorizeRequest) > 0 {
-		return record.ACRMax(acrValuesFromAuthorizeRequest[0], defaultACRLevelFromClient)
-	}
-	return defaultACRLevelFromClient
+	req := Request{ACRValuesFromAuthorizeRequest: ac.ACRValuesFromAuthorizeRequest}
+	return req.computeTargetACRLevel(defaultACRLevelFromClient)
 }
 
 // InState reports whether the ceremony is on one of the accepted states, the question every gated
@@ -653,5 +582,6 @@ func (ac *AuthContext) PasswordProofExpired(now time.Time) bool {
 // HasPromptValue checks if a specific prompt value was requested.
 // The Prompt field contains normalized, space-delimited prompt values.
 func (ac *AuthContext) HasPromptValue(value string) bool {
-	return slices.Contains(oauth.SplitSpaceDelimited(ac.Prompt), value)
+	req := Request{Prompt: ac.Prompt}
+	return req.HasPromptValue(value)
 }

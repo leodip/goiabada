@@ -270,10 +270,11 @@ func (o *Authorization) ResolveParked(ctx context.Context, params url.Values) (u
 
 // Run, in order:
 //
-//  1. Creates the ceremony from params: a new ceremony id, every request field, the scope the
-//     response type honours, the ui_locales hint and whether it asks for safe mode. Nothing saves it until a route below has
-//     given it a state, so a request refused on the page writes nothing and a sign-in in progress
-//     in the same browser survives a malformed link (#436).
+//  1. Collects the request from params: a new ceremony id, every request field, the scope the
+//     response type honours, the ui_locales hint and whether it asks for safe mode. Nothing creates
+//     or saves the ceremony until the whole request (prompt, id_token_hint subject, target ACR and
+//     any parked error) is settled, so a request refused on the page writes nothing and a sign-in
+//     in progress in the same browser survives a malformed link (#436).
 //  2. Answers on the refusal page a request with a repeated delivery parameter, a client_id or
 //     redirect_uri an answer may not be addressed to, or a response_mode this server cannot encode
 //     (refuseUnaddressableAuthorizeRequest).
@@ -282,13 +283,14 @@ func (o *Authorization) ResolveParked(ctx context.Context, params url.Values) (u
 //  4. Decides the route (decideAuthorizeRoute), loading each fact it asks for, once: the
 //     responder's emission gate, the browser's session and its validity, the validations
 //     (validateAuthorizeRequest), and the session's user. Once the request is accepted, the
-//     ceremony's target ACR is fixed from the client (SetTargetACRLevel). A failed read is returned
-//     as an error, never taken for "no session".
-//  5. Acts on the route:
+//     request's target ACR is fixed from the client (Request.SetTargetACRLevel). A failed read is
+//     returned as an error, never taken for "no session".
+//  5. Creates the ceremony from the collected request (with any parked error set on it first,
+//     #213) through ceremony.NewAuthContext and acts on the route:
 //     - answer now: records a refusal of administrative scopes and returns ClientRefusal, writing
 //     nothing;
-//     - park: records a refusal of administrative scopes, parks the error on the ceremony (#213)
-//     and saves it in requires_level_1, for /auth/level1;
+//     - park: records a refusal of administrative scopes and saves the ceremony in requires_level_1,
+//     for /auth/level1;
 //     - silence: SilentAuthentication answers the request;
 //     - login, forced or for want of a valid session: saves the ceremony in requires_level_1, for
 //     /auth/level1;
@@ -311,14 +313,25 @@ func (o *Authorization) Run(ctx context.Context, browser authorizeBrowser, setti
 		state = ""
 	}
 
+	// requestedScope, the scope asked for and normalized, is what the validations judge; the scope
+	// stored is what the response type honours of it. They differ only when offline_access is asked
+	// for a response type that returns no code, which OIDC Core 1.0 section 11 says to ignore, and
+	// validating the request rather than the stored value keeps a request for offline_access alone
+	// refused as that on every response type (#244).
+	requestedScope := oidc.NormalizeScope(params.Get("scope"))
+	responseType := params.Get("response_type")
+	// The request's scope, which a restart puts Scope back from (#436). It is the honoured scope, so a
+	// restart cannot bring offline_access back onto an implicit ceremony.
+	honouredScope := oidc.NormalizeScope(protocolvalidation.ParseResponseType(responseType).ScopeHonoured(requestedScope))
+
 	// The ceremony id is minted here and nowhere else. Every form the ceremony renders carries it and
 	// every redirect between its steps names it, so a page left open in another tab acts on its own
 	// request and on no other the browser holds (#79, #246).
-	authContext := &ceremony.AuthContext{
+	req := ceremony.Request{
 		CeremonyID:                    ceremony.NewID(),
 		ClientID:                      params.Get("client_id"),
 		RedirectURI:                   params.Get("redirect_uri"),
-		ResponseType:                  params.Get("response_type"),
+		ResponseType:                  responseType,
 		CodeChallengeMethod:           params.Get("code_challenge_method"),
 		CodeChallenge:                 params.Get("code_challenge"),
 		ResponseMode:                  params.Get("response_mode"),
@@ -329,21 +342,12 @@ func (o *Authorization) Run(ctx context.Context, browser authorizeBrowser, setti
 		DPoPJkt:                       params.Get("dpop_jkt"),
 		UserAgent:                     arrival.UserAgent,
 		IPAddress:                     arrival.IPAddress,
+		RequestedScope:                honouredScope,
+		SafeMode:                      AuthorizeSafeMode(params),
 	}
-	// requestedScope, the scope asked for and normalized, is what the validations judge; the scope
-	// stored is what the response type honours of it. They differ only when offline_access is asked
-	// for a response type that returns no code, which OIDC Core 1.0 section 11 says to ignore, and
-	// validating the request rather than the stored value keeps a request for offline_access alone
-	// refused as that on every response type (#244).
-	requestedScope := oidc.NormalizeScope(params.Get("scope"))
-	authContext.SetScope(protocolvalidation.ParseResponseType(authContext.ResponseType).ScopeHonoured(requestedScope))
-	// The request's scope, which a restart puts Scope back from (#436). It is the honoured scope, so a
-	// restart cannot bring offline_access back onto an implicit ceremony.
-	authContext.RequestedScope = authContext.Scope
 	if uiLocales := AuthorizeUILocales(params); len(uiLocales) > 0 {
-		authContext.UILocales = uiLocales
+		req.UILocales = uiLocales
 	}
-	authContext.SafeMode = AuthorizeSafeMode(params)
 
 	pageRefusal, err := refuseUnaddressableAuthorizeRequest(ctx, o.validator, arrival.RequestID, params)
 	if err != nil {
@@ -354,23 +358,23 @@ func (o *Authorization) Run(ctx context.Context, browser authorizeBrowser, setti
 	}
 
 	// From here on the client is known, and every answer names it, a failure's included (#812).
-	known := AuthorizationResult{ClientID: authContext.ClientID}
+	known := AuthorizationResult{ClientID: req.ClientID}
 
 	// The address check above refuses a client that does not exist or is disabled, so the only way
 	// this finds nothing is a client deleted between the two lookups.
-	client, err := o.database.GetClientByClientIdentifier(ctx, nil, authContext.ClientID)
+	client, err := o.database.GetClientByClientIdentifier(ctx, nil, req.ClientID)
 	if err != nil {
 		return known, err
 	}
 	if client == nil {
-		return known, errs.Errorf("client %v not found", authContext.ClientID)
+		return known, errs.Errorf("client %v not found", req.ClientID)
 	}
 
 	// The client's max_age as the session predicate applies it. A malformed value is refused by
 	// ValidateRequest with invalid_request, and until then it is nil and constrains nothing, so a
 	// session holder is answered at once rather than sent to log in for a request that will be
 	// refused anyway (#243).
-	requestedMaxAge, _ := oidc.ParseMaxAge(authContext.MaxAge)
+	requestedMaxAge, _ := oidc.ParseMaxAge(req.MaxAge)
 
 	// Silence and forced re-authentication are read from the raw parameter, every copy of it, because
 	// a prompt the validator refuses is never assigned to the ceremony, and OIDC Core 1.0 section
@@ -396,8 +400,8 @@ func (o *Authorization) Run(ctx context.Context, browser authorizeBrowser, setti
 	for need != authorizeFactNone {
 		switch need {
 		case authorizeFactRedirectEmission:
-			emitted := o.redirects.RedirectWillBeEmitted(ctx, client, authContext.RedirectURI,
-				authContext.ResponseType, "authorize")
+			emitted := o.redirects.RedirectWillBeEmitted(ctx, client, req.RedirectURI,
+				req.ResponseType, "authorize")
 			facts.redirectEmitted = &emitted
 
 		case authorizeFactSessionValidity:
@@ -412,38 +416,38 @@ func (o *Authorization) Run(ctx context.Context, browser authorizeBrowser, setti
 		case authorizeFactValidation:
 			validation, validationErr := validateAuthorizeRequest(ctx, o.validator, o.tokenParser,
 				settings, client, params, &protocolvalidation.ValidateRequestInput{
-					ResponseType:             authContext.ResponseType,
-					CodeChallengeMethod:      authContext.CodeChallengeMethod,
-					CodeChallenge:            authContext.CodeChallenge,
-					ResponseMode:             authContext.ResponseMode,
+					ResponseType:             req.ResponseType,
+					CodeChallengeMethod:      req.CodeChallengeMethod,
+					CodeChallenge:            req.CodeChallenge,
+					ResponseMode:             req.ResponseMode,
 					PKCERequired:             client.IsPKCERequired(settings.PKCERequired),
 					ImplicitGrantEnabled:     client.IsImplicitGrantEnabled(settings.ImplicitFlowEnabled),
 					DPoPBoundAccessTokens:    client.DPoPBoundAccessTokens,
-					DPoPJkt:                  authContext.DPoPJkt,
+					DPoPJkt:                  req.DPoPJkt,
 					AuthorizationCodeEnabled: client.AuthorizationCodeEnabled,
 					Scope:                    requestedScope,
-					Nonce:                    authContext.Nonce,
-					State:                    authContext.State,
-					MaxAge:                   authContext.MaxAge,
+					Nonce:                    req.Nonce,
+					State:                    req.State,
+					MaxAge:                   req.MaxAge,
 				})
 			if validationErr != nil {
 				return known, validationErr
 			}
 			refusal = validation.refusal
 			refusedAdministrativeScopes = validation.refusedAdministrativeScopes
-			authContext.Prompt = validation.prompt
-			authContext.IDTokenHintSub = validation.hintSubject
+			req.Prompt = validation.prompt
+			req.IDTokenHintSub = validation.hintSubject
 			if refusal == nil {
 				// Fixed once, where the request is accepted: every later step, SilentAuthentication
 				// included, reads this snapshot and not the client's row, so an edit to
 				// default_acr_level mid-ceremony cannot change what the step-up decided (#240).
-				authContext.SetTargetACRLevel(client.DefaultACRLevel)
+				req.SetTargetACRLevel(client.DefaultACRLevel)
 			}
 			facts.validated = true
 			facts.refused = refusal != nil
-			facts.promptNone = authContext.HasPromptValue("none")
-			facts.promptLogin = authContext.HasPromptValue("login")
-			facts.hintSubject = authContext.IDTokenHintSub
+			facts.promptNone = req.HasPromptValue("none")
+			facts.promptLogin = req.HasPromptValue("login")
+			facts.hintSubject = req.IDTokenHintSub
 
 		case authorizeFactSessionUser:
 			// The session predicate needs only the session's own timestamps, so its user is loaded
@@ -462,7 +466,17 @@ func (o *Authorization) Run(ctx context.Context, browser authorizeBrowser, setti
 		route, need = decideAuthorizeRoute(facts)
 	}
 
-	result := AuthorizationResult{AuthContext: authContext, ClientID: authContext.ClientID}
+	if route == authorizeRoutePark {
+		// The error rides on the auth context, which the session store seals with an AEAD, so the
+		// visitor cannot choose it, and /auth/level1completed delivers it once the password is
+		// verified. ParkDeferredError conforms and bounds the description.
+		req.ParkDeferredError(refusal.Code(), refusal.Description())
+	}
+
+	authContext := ceremony.NewAuthContext(req)
+	authContext.SetScope(req.RequestedScope)
+
+	result := AuthorizationResult{AuthContext: authContext, ClientID: req.ClientID}
 
 	// answerClient answers the client with an error now, whoever is at the browser, and stores
 	// nothing: a link or redirect that is not even a valid sign-in, sent to this browser from
@@ -507,10 +521,7 @@ func (o *Authorization) Run(ctx context.Context, browser authorizeBrowser, setti
 		if len(refusedAdministrativeScopes) > 0 {
 			warnAdministrativeScopeRefused(ctx, client, refusedAdministrativeScopes)
 		}
-		// The error rides on the auth context, which the session store seals with an AEAD, so the
-		// visitor cannot choose it, and /auth/level1completed delivers it once the password is
-		// verified. ParkDeferredError conforms and bounds the description.
-		authContext.ParkDeferredError(refusal.Code(), refusal.Description())
+		authContext.AuthState = ceremony.AuthStateRequiresLevel1
 		return saveFor("/auth/level1"), nil
 
 	case authorizeRoutePromptNone:
