@@ -80,10 +80,11 @@ var committedClientWrites = []committedClientWrite{
 		},
 		expectWrite: func(database *datamocks.Database) {
 			datamocks.ExpectRunInTransaction(database, clientUpdateTx)
-			database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Once()
-			database.On("SetClientRememberConsent", mock.Anything, clientUpdateTx, targetClientID, true).Return(nil).Once()
+			database.On("AcquireClientRow", mock.Anything, clientUpdateTx, targetClientID).Return(nil).Once()
 			database.On("GetClientByID", mock.Anything, clientUpdateTx, targetClientID).
 				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+			database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Once()
+			database.On("SetClientRememberConsent", mock.Anything, clientUpdateTx, targetClientID, true).Return(nil).Once()
 		},
 		expectFailingWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},

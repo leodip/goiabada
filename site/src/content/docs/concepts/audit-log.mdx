@@ -137,7 +137,7 @@ No entry records a user's email address. An entry about one records `email_diges
 | `client_id` | The client's row id, the id in the Admin API's client paths. |
 | `client_identifier` | The identifier the client is known by, sent as `client_id` in OAuth requests. On a refusal at the token endpoint, it's the one the request named. |
 | `code_id` | The row id of an authorization code. |
-| `command` | `goiabada-authserver recover` on every entry the `recover` command writes, and `goiabada-authserver reencrypt` on the entry the `reencrypt` command writes. An entry an API request made names its token's subject under `logged_in_user` instead. |
+| `command` | `goiabada-authserver recover` on every entry the `recover` command writes, `goiabada-authserver reencrypt` on the entry the `reencrypt` command writes, and `goiabada-authserver rotate-admin-console-secret` on every entry the `rotate-admin-console-secret` command writes. An entry an API request made names its token's subject under `logged_in_user` instead. |
 | `consent_id` | The row id of a consent a user gave a client. |
 | `corners` | A brand's corners after the save: `square`, `rounded` or `pill`. |
 | `custom_css_bytes` | The size of a brand's custom CSS after the save, in bytes, left out when the brand has none. The CSS itself is not recorded. |
@@ -483,6 +483,9 @@ These come from the Account API, which users reach through the admin console's a
 | `rotated_keys` | An administrator rotated the signing keys: the next key became the current one, and a new next key was generated. |
 | `revoked_key` | An administrator deleted a previous signing key. |
 | `reencrypted_stored_secrets` | A run of the `reencrypt` command moved stored secrets to the current AES key, `GOIABADA_AES_ENCRYPTION_KEY`, during a [rotation of that key](/deploy/rotate-secrets/#the-aes-key). It's written as the run ends, even one stopped or failed partway, and only when it re-encrypted at least one value: a run that found everything under the current key writes none. The entry counts what it re-encrypted and what neither key opened, never a key or a value. |
+| `prepared_admin_console_client_secret_rotation` | `goiabada-authserver rotate-admin-console-secret prepare` staged a replacement secret for `admin-console-client` during a [staged secret rotation](/deploy/rotate-secrets/#the-admin-consoles-client-secret). The entry names the command and `client_id`, never a secret or value. |
+| `completed_admin_console_client_secret_rotation` | `goiabada-authserver rotate-admin-console-secret complete` promoted the staged secret for `admin-console-client` to active and retired the previous secret. The entry names the command and `client_id`, never a secret or value. |
+| `cancelled_admin_console_client_secret_rotation` | `goiabada-authserver rotate-admin-console-secret cancel` discarded the pending staged secret for `admin-console-client` and kept the current secret active. The entry names the command and `client_id`, never a secret or value. |
 
 ## Next steps
 

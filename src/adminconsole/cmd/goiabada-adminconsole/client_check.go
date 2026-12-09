@@ -9,7 +9,9 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/noredirect"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/oauth"
 )
 
 // clientTokenSource is what awaitAuthServerAcceptsClient asks for a token: in main, the session
@@ -92,22 +94,41 @@ func authServerRetryDelay(attempt int) time.Duration {
 	return min(time.Second<<(attempt-1), ceiling)
 }
 
+// browserSessionsScope is the scope the admin console's start-up token request asks for, which
+// logClientRefused matches against the token endpoint's scope-not-granted description.
+const browserSessionsScope = builtin.AuthServerResourceIdentifier + ":" + builtin.BrowserSessionsPermissionIdentifier
+
 // logClientRefused writes the one record for an auth server refusing the admin console's token
-// request, which stops the console. invalid_client is the secret the console holds not being the
-// one the auth server's database holds for admin-console-client, and it gets a record of its own
-// with the remedy, because it is the refusal a deployment's own secrets cause: a newly generated
-// secrets file applied to a running deployment, or a rotation half done. The other refusals are
-// the client's provisioning or an address answering for something else, and the error says which,
-// the token client's remedy included. A redirect has its own message, the error naming its origin
-// and the internal URL setting.
+// request, which stops the console (#1033 decision 6). Each refusal of the console's own client
+// names the cause the token endpoint reported and the way out: a wrong secret, the client's
+// settings (disabled, client credentials off, browser-sessions not granted, or a public client
+// refused for presenting a secret), or a database holding no admin-console-client. A redirect has
+// its own record, the error naming its origin and the internal URL setting. Any other refusal
+// keeps the generic record with no remedy.
 func logClientRefused(err error) {
 	var refusal *oauthclient.TokenEndpointError
-	if errors.As(err, &refusal) && refusal.ErrorCode == "invalid_client" {
-		slog.Error("the auth server does not accept the admin console's client secret, so the admin console cannot start",
-			"error", err,
-			"remedy", "set GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET to the secret admin-console-client has in the auth server's database: "+
-				"the one this deployment was set up with, from your backup of it, or the one last generated for that client")
-		return
+	if errors.As(err, &refusal) {
+		switch {
+		case refusal.ErrorCode == "invalid_client" && refusal.ErrorDescription == oauth.WrongClientSecretDescription:
+			slog.Error("the auth server does not accept the admin console's client secret, so the admin console cannot start",
+				"error", err,
+				"remedy", "set GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET to the secret admin-console-client has in the auth server's database, "+
+					"or run goiabada-authserver rotate-admin-console-secret status on the auth server if a secret rotation is in progress")
+			return
+		case refusal.ErrorCode == "invalid_client" && refusal.ErrorDescription == oauth.ClientDisabledDescription,
+			refusal.ErrorCode == "unauthorized_client",
+			refusal.ErrorCode == "invalid_scope" && refusal.ErrorDescription == oauth.ScopeNotGrantedDescription(browserSessionsScope),
+			refusal.ErrorCode == "invalid_request" && refusal.ErrorDescription == oauth.PublicClientSecretNotRequiredDescription:
+			slog.Error("the auth server refused the admin console's client because of its settings, so the admin console cannot start",
+				"error", err,
+				"remedy", "check admin-console-client's settings in the auth server's database and see the Locked out of the admin console guide")
+			return
+		case refusal.ErrorCode == "invalid_client" && refusal.ErrorDescription == oauth.ClientDoesNotExistDescription:
+			slog.Error("the auth server's database holds no admin-console-client, so the admin console cannot start",
+				"error", err,
+				"remedy", "check that the admin console reaches the intended auth server and that the auth server uses the intended database")
+			return
+		}
 	}
 	var redirected *noredirect.Error
 	if errors.As(err, &redirected) {

@@ -249,7 +249,7 @@ func TestUpdateClientNotOwningAuthenticationMode_TheOtherSavesNeverWriteTheIdent
 	database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Once()
 
 	stale := &record.Client{ID: 7, ClientIdentifier: "loaded-name"}
-	require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, stale, nil))
+	require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, stale, nil, consoleClientOwnedSwitches{}))
 
 	assert.Equal(t, "renamed-meanwhile", stale.ClientIdentifier, "the answer takes the row's identifier")
 	assertNotAttemptedOnClientDatabase(t, database, "SetClientIdentifier", "GetClientByClientIdentifier")
@@ -281,6 +281,7 @@ func TestHandleClientAuthenticationPut_AnswersTheIdentifierTheRowHolds(t *testin
 			request: api.UpdateClientAuthenticationRequest{IsPublic: false, ClientSecret: strings.Repeat("Ab3", 20)},
 			loaded:  &record.Client{ID: 7, ClientIdentifier: "old-name", ClientSecretEncrypted: []byte("secret")},
 			expect: func(database *datamocks.Database) {
+				database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 				database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Once()
 				database.On("SetClientRememberConsent", mock.Anything, clientUpdateTx, int64(7), true).Return(nil).Once()
 			},

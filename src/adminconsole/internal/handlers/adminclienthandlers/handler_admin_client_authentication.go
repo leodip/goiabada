@@ -39,6 +39,9 @@ type ClientAuthentication struct {
 	// and empty for a client not held to one, for which it shows nothing (#708 decision 5). The
 	// tab only shows it: nothing the tab saves sets it.
 	TokenEndpointAuthMethod string
+	// SecretRotation is non-nil only on admin-console-client when a staged secret rotation is
+	// pending (#1033). Never carries secret values.
+	SecretRotation *api.ClientSecretRotationStatusResponse
 }
 
 // clientAuthenticationFrom draws the Authentication tab from the client and its secret as the auth
@@ -51,6 +54,7 @@ func clientAuthenticationFrom(c *api.ClientResponse, clientSecret string) Client
 		ClientSecret:            clientSecret,
 		IsSystemLevelClient:     c.IsSystemLevelClient,
 		TokenEndpointAuthMethod: c.TokenEndpointAuthMethod,
+		SecretRotation:          c.SecretRotation,
 	}
 }
 
@@ -200,19 +204,31 @@ func HandleAuthenticationPost(
 			}
 		}
 
-		// The page's radios always send one of the two types, so only a hand-made request reaches
-		// the default. With no type to draw the submission under, the tab is drawn as stored, and
-		// the refusal marks no field (#632).
+		// The page's radios always send one of the two types, except on the admin console's own
+		// client where Public is drawn disabled (#1033 decisions 5 and 11). On a healthy console
+		// client, the stored confidential mode stands whatever the form posts; on a broken public
+		// console client, the stored public mode stands unless the administrator explicitly picks
+		// Confidential. For any other client, only a hand-made request reaches the default: with
+		// no type to draw the submission under, the tab is drawn as stored, and the refusal marks
+		// no field (#632).
 		publicConfidential := r.FormValue("publicConfidential")
 		var isPublic bool
-		switch publicConfidential {
-		case "public":
-			isPublic = true
-		case "confidential":
-			isPublic = false
-		default:
-			renderPage(nil, i18n.T(r.Context(), "adminconsole.refusal.client_authentication.type_required"), "")
-			return
+		if client.IsSystemLevelClient {
+			if client.IsPublic && publicConfidential == "confidential" {
+				isPublic = false
+			} else {
+				isPublic = client.IsPublic
+			}
+		} else {
+			switch publicConfidential {
+			case "public":
+				isPublic = true
+			case "confidential":
+				isPublic = false
+			default:
+				renderPage(nil, i18n.T(r.Context(), "adminconsole.refusal.client_authentication.type_required"), "")
+				return
+			}
 		}
 
 		// ClientSecret reads with r.PostFormValue rather than r.FormValue: r.Form merges the URL

@@ -1,9 +1,12 @@
 package handlers
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/dpop"
@@ -41,9 +44,17 @@ import (
 // every grant to its key (decision 2), and a public client's refresh token too; a refresh token
 // bound to a key is refused without a proof by it (decision 11). A request without the header is
 // answered as before, but for a bound refresh token.
+// tokenEndpointDatabase is what HandleTokenPost needs: revoking a reused authorization code's
+// grant and recording fresh admin sign-in verification during a pending admin-console-client
+// secret rotation (#1033).
+type tokenEndpointDatabase interface {
+	revocation.Database
+	RecordAdminConsoleSecretRotationUsage(ctx context.Context, tx *sql.Tx, rotationID int64, usedStaged bool, verifiedFreshAdminSignIn bool, at time.Time) (bool, error)
+}
+
 func HandleTokenPost(
 	jsonWriter JSONWriter,
-	database revocation.Database,
+	database tokenEndpointDatabase,
 	tokenIssuer TokenIssuer,
 	tokenValidator TokenValidator,
 	auditLogger AuditLogger,
@@ -51,7 +62,7 @@ func HandleTokenPost(
 	tokenMetrics *tokenmetrics.Recorder,
 	proofs TokenProofs,
 ) http.HandlerFunc {
-	responder := tokenResponder{jsonWriter: jsonWriter, issuer: tokenIssuer, auditLogger: auditLogger, metrics: tokenMetrics}
+	responder := tokenResponder{jsonWriter: jsonWriter, database: database, issuer: tokenIssuer, auditLogger: auditLogger, metrics: tokenMetrics}
 
 	return func(w http.ResponseWriter, r *http.Request) {
 		var proof *dpop.Proof
@@ -366,6 +377,7 @@ func auditTokenRefusal(r *http.Request, database revocation.Database, auditLogge
 // response (#437).
 type tokenResponder struct {
 	jsonWriter  JSONWriter
+	database    tokenEndpointDatabase
 	issuer      TokenIssuer
 	auditLogger AuditLogger
 	metrics     *tokenmetrics.Recorder

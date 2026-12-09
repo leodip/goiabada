@@ -32,6 +32,7 @@ func TestDispatch(t *testing.T) {
 		{"a flag in the migrate tail", []string{"migrate", "to", "44", "-db-type=mysql"}, "migrate", []string{"to", "44", "-db-type=mysql"}},
 		{"recover", []string{"recover", "--email", "a@example.com", "--remove-otp"}, "recover", []string{"--email", "a@example.com", "--remove-otp"}},
 		{"reencrypt", []string{"reencrypt", "--db-dsn=file:a.db"}, "reencrypt", []string{"--db-dsn=file:a.db"}},
+		{"rotate-admin-console-secret", []string{"rotate-admin-console-secret", "status", "--db-dsn=file:a.db"}, "rotate-admin-console-secret", []string{"status", "--db-dsn=file:a.db"}},
 	}
 	for _, tc := range accepted {
 		t.Run(tc.name, func(t *testing.T) {
@@ -56,6 +57,7 @@ func TestDispatch(t *testing.T) {
 			assert.Contains(t, msg, "goiabada-authserver [flags] migrate to <version>")
 			assert.Contains(t, msg, "goiabada-authserver [flags] recover --email <address>")
 			assert.Contains(t, msg, "goiabada-authserver [flags] reencrypt")
+			assert.Contains(t, msg, "goiabada-authserver [flags] rotate-admin-console-secret <prepare|status|complete|cancel>")
 			assert.Contains(t, msg, "goiabada-authserver healthcheck, alone,")
 		})
 	}
@@ -79,7 +81,8 @@ func TestDispatch(t *testing.T) {
 			`goiabada-authserver [flags] migrate to <version>, to manage the schema, `+
 			`goiabada-authserver [flags] recover --email <address> [flags], to restore sign-in for `+
 			`one user, goiabada-authserver [flags] reencrypt, to move every stored secret to the current `+
-			`data key, or goiabada-authserver healthcheck, alone, to check the running server's `+
+			`data key, goiabada-authserver [flags] rotate-admin-console-secret <prepare|status|complete|cancel>, `+
+			`to rotate the admin console client secret, or goiabada-authserver healthcheck, alone, to check the running server's `+
 			`health; the server's flags go before the command`, err.Error())
 	})
 }

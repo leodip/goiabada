@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
@@ -26,6 +27,8 @@ type stubAuthenticationAPIClient struct {
 	secretReadFor []int64
 	// updates is every authentication write the handler asked for.
 	updates []*api.UpdateClientAuthenticationRequest
+	// updateErr is returned by UpdateClientAuthentication when non-nil.
+	updateErr error
 }
 
 func (s *stubAuthenticationAPIClient) GetClientByID(_ context.Context, _ string, _ int64) (*api.ClientResponse, error) {
@@ -40,6 +43,9 @@ func (s *stubAuthenticationAPIClient) GetClientSecret(_ context.Context, _ strin
 func (s *stubAuthenticationAPIClient) UpdateClientAuthentication(_ context.Context, _ string, _ int64,
 	request *api.UpdateClientAuthenticationRequest) (*api.ClientResponse, error) {
 	s.updates = append(s.updates, request)
+	if s.updateErr != nil {
+		return nil, s.updateErr
+	}
 	return nil, nil
 }
 
@@ -259,4 +265,114 @@ func TestHandleAuthenticationPost_SavesBodySecretOnlyWithoutReadingStoredSecret(
 			assert.Equal(t, "true", val)
 		})
 	}
+}
+
+// On the admin console's own client, Public is drawn disabled (#1033 decisions 5 and 11). A save
+// of a healthy confidential console client sends IsPublic: false whatever the form posted; a save of
+// a broken public console client that does not switch to Confidential sends IsPublic: true and
+// shows the API's refusal; an explicit switch to Confidential with a new secret still goes through.
+func TestHandleAuthenticationPost_KeepsStoredTypeOnAdminConsoleClient(t *testing.T) {
+	t.Run("healthy confidential console client stays confidential whatever the form posts", func(t *testing.T) {
+		for _, form := range []url.Values{
+			{"publicConfidential": {"public"}, "clientSecret": {"rotated-secret-value"}},
+			{"clientSecret": {"rotated-secret-value"}},
+			{"publicConfidential": {"confidential"}, "clientSecret": {"rotated-secret-value"}},
+		} {
+			apiClient := &stubAuthenticationAPIClient{
+				client: &api.ClientResponse{
+					ID:                  7,
+					ClientIdentifier:    "admin-console-client",
+					IsPublic:            false,
+					IsSystemLevelClient: true,
+				},
+				secret: "the-stored-secret",
+			}
+			httpHelper := &stubHTTPHelper{}
+			req := handlertest.Request(http.MethodPost, "/admin/clients/7/authentication",
+				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+				handlertest.WithForm(form))
+			rec := httptest.NewRecorder()
+
+			HandleAuthenticationPost(httpHelper, newTestSessionStore(), apiClient, consoleBaseURL).ServeHTTP(rec, req)
+
+			require.NoError(t, httpHelper.err)
+			assert.Equal(t, http.StatusFound, rec.Code)
+			require.Len(t, apiClient.updates, 1)
+			assert.Equal(t, &api.UpdateClientAuthenticationRequest{
+				IsPublic:     false,
+				ClientSecret: "rotated-secret-value",
+			}, apiClient.updates[0])
+		}
+	})
+
+	t.Run("broken public console client sends stored IsPublic true when not switching and shows API refusal", func(t *testing.T) {
+		const refusal = "The admin console's client cannot be a public client."
+		for _, form := range []url.Values{
+			{},
+			{"publicConfidential": {"public"}},
+		} {
+			apiClient := &stubAuthenticationAPIClient{
+				client: &api.ClientResponse{
+					ID:                  7,
+					ClientIdentifier:    "admin-console-client",
+					IsPublic:            true,
+					IsSystemLevelClient: true,
+				},
+				updateErr: &apiclient.APIError{
+					Code:       "handler.client_authentication.admin_console_public_not_allowed",
+					Message:    refusal,
+					StatusCode: http.StatusBadRequest,
+				},
+			}
+			httpHelper := &stubHTTPHelper{}
+			req := handlertest.Request(http.MethodPost, "/admin/clients/7/authentication",
+				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+				handlertest.WithForm(form))
+			rec := httptest.NewRecorder()
+
+			HandleAuthenticationPost(httpHelper, newTestSessionStore(), apiClient, consoleBaseURL).ServeHTTP(rec, req)
+
+			require.NoError(t, httpHelper.err)
+			require.Len(t, apiClient.updates, 1)
+			assert.Equal(t, &api.UpdateClientAuthenticationRequest{
+				IsPublic:     true,
+				ClientSecret: "",
+			}, apiClient.updates[0])
+			assert.Equal(t, http.StatusOK, rec.Code)
+			require.NotNil(t, httpHelper.bind)
+			assert.Equal(t, refusal, httpHelper.bind["error"])
+			assert.Empty(t, httpHelper.bind["errorField"])
+			shown := httpHelper.bind["client"].(ClientAuthentication)
+			assert.True(t, shown.IsPublic)
+		}
+	})
+
+	t.Run("broken public console client can still switch to confidential with a new secret", func(t *testing.T) {
+		apiClient := &stubAuthenticationAPIClient{
+			client: &api.ClientResponse{
+				ID:                  7,
+				ClientIdentifier:    "admin-console-client",
+				IsPublic:            true,
+				IsSystemLevelClient: true,
+			},
+		}
+		httpHelper := &stubHTTPHelper{}
+		req := handlertest.Request(http.MethodPost, "/admin/clients/7/authentication",
+			handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+			handlertest.WithForm(url.Values{
+				"publicConfidential": {"confidential"},
+				"clientSecret":       {"a-newly-generated-secret"},
+			}))
+		rec := httptest.NewRecorder()
+
+		HandleAuthenticationPost(httpHelper, newTestSessionStore(), apiClient, consoleBaseURL).ServeHTTP(rec, req)
+
+		require.NoError(t, httpHelper.err)
+		assert.Equal(t, http.StatusFound, rec.Code)
+		require.Len(t, apiClient.updates, 1)
+		assert.Equal(t, &api.UpdateClientAuthenticationRequest{
+			IsPublic:     false,
+			ClientSecret: "a-newly-generated-secret",
+		}, apiClient.updates[0])
+	})
 }

@@ -12,6 +12,7 @@ var aesProtectedColumns = []struct{ table, column string }{
 	{"settings", "smtp_password_encrypted"},
 	{"settings", "turnstile_secret_key_encrypted"},
 	{"clients", "client_secret_encrypted"},
+	{"admin_console_secret_rotations", "staged_secret_encrypted"},
 	{"users", "email_verification_code_encrypted"},
 	{"users", "otp_secret_encrypted"},
 	{"users", "forgot_password_code_encrypted"},

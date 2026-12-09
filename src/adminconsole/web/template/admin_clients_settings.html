@@ -144,11 +144,12 @@
     {{ end }}
     <div class="check-list">
       <label class="check-row" for="enabledDisabled">
-        <input type="checkbox" id="enabledDisabled" name="enabled" aria-describedby="enabledHint"{{ if .client.Enabled }} checked{{ end }}
+        <input type="checkbox" id="enabledDisabled" name="enabled" aria-describedby="enabledHint"{{ if .client.Enabled }} checked{{ end }}{{ if .client.IsSystemLevelClient }} disabled{{ end }}
           data-confirm="{{ T $.ctx "adminconsole.admin_clients.settings.modal.disabled_warning" }}" data-confirm-when="unchecked" data-stored-checked="{{ .storedClient.Enabled }}">
         <span class="grid min-w-0 flex-1 gap-0.5">
           <span class="choice-label">{{ T $.ctx "adminconsole.admin_clients.settings.field.enabled" }}</span>
-          <span class="field-hint" id="enabledHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.enabled_hint" }}</span>
+          <span class="field-hint" id="enabledHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.enabled_hint" }}
+            {{- if .client.IsSystemLevelClient }} <span class="block font-semibold">{{ if .storedClient.Enabled }}{{ T $.ctx "adminconsole.admin_clients.settings.enabled_required" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.settings.enabled_recover" }}{{ end }}</span>{{ end }}</span>
         </span>
       </label>
       <label class="check-row" for="consentRequired">

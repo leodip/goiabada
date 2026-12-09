@@ -158,7 +158,7 @@ test("an invalid identifier is refused on save, and nothing changes", async ({ p
   await expect(page.locator('input[name="clientIdentifier"]')).toHaveValue(client.identifier);
 });
 
-test("the system client warns that it is the admin console's own, and keeps its identifier and allowance", async ({ page }) => {
+test("the system client warns that it is the admin console's own, and keeps its identifier, enabled state and allowance", async ({ page }) => {
   await page.goto(`${env.adminUrl}/admin/clients`);
   await clientRow(page, "admin-console-client").getByRole("link", { name: "admin-console-client", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/clients\/\d+\/settings$/);
@@ -167,24 +167,15 @@ test("the system client warns that it is the admin console's own, and keeps its 
     page.getByText("This is the admin console's own client. A wrong change here can stop administrators from signing in to the admin console."),
   ).toBeVisible();
   await expect(page.locator("#clientIdentifier")).not.toBeEditable();
+  await expect(page.locator("#enabledDisabled")).toBeChecked();
+  await expect(page.locator("#enabledDisabled")).toBeDisabled();
+  await expect(page.getByText("The admin console's client must stay enabled.")).toBeVisible();
   await expect(page.locator("#administrativeScopesAllowed")).toBeDisabled();
   await expect(page.getByText("The admin console's client may always request the administrative scopes.")).toBeVisible();
-  // Saving it asks first, and disabling adds the disable warning too. Cancel is pressed: the suite
-  // never changes the system client.
+  // Saving it asks first. Cancel is pressed: the suite never changes the system client.
   await page.locator("#btnSave").click();
   await cancelDialog(page, "This is the admin console's own client: a wrong change can stop administrators");
   await expect(page.getByText(saved)).toHaveCount(0);
-
-  await page.locator('input[name="enabled"]').uncheck();
-  await page.locator("#btnSave").click();
-  const dialog = page.locator("dialog[open]");
-  await expect(dialog.getByRole("listitem")).toHaveCount(2);
-  await expect(dialog).toContainText("You're disabling the client");
-  await cancelDialog(page, "This is the admin console's own client: a wrong change");
-  await expect(page.getByText(saved)).toHaveCount(0);
-  // A fresh navigation, not a reload, which could restore the unchecked box from the page.
-  await page.goto(page.url());
-  await expect(page.locator('input[name="enabled"]')).toBeChecked();
 });
 
 // Remember consent is offered for a public client only, under Ask users for consent; a confidential

@@ -25,6 +25,7 @@ import (
 type clientPagesAPI struct {
 	client        *api.ClientResponse
 	listed        []api.ResourceResponse
+	permissions   []api.PermissionResponse
 	resourcesRead int
 }
 
@@ -37,7 +38,7 @@ func (s *clientPagesAPI) GetClientIntrospectionResources(context.Context, string
 }
 
 func (s *clientPagesAPI) GetClientPermissions(context.Context, string, int64) (*api.ClientResponse, []api.PermissionResponse, error) {
-	return s.client, nil, nil
+	return s.client, s.permissions, nil
 }
 
 // GetAllResources answers three resources, out of order: the auth server's own and two APIs.

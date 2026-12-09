@@ -381,7 +381,12 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   secret presented: the lookup, the secret check and their refusals' wording and shape, shared by
   every endpoint that authenticates its caller. Reading the credentials off a request and logging a
   refusal stay in `internal/handlers`. It also declares `ChallengeRealm`, the realm the Basic and
-  Bearer challenges share, as the lowest package that writes a challenge (#676)
+  Bearer challenges share, as the lowest package that writes a challenge (#676), and
+  `ValidateSecret`, the 60-to-255-character client secret rule shared by the Admin API's client
+  authentication save and `rotate-admin-console-secret prepare` (#1033)
+- `internal/clientsecretrotation/` - Staged rotation of `admin-console-client`'s own client secret
+  (`Prepare`, `Status`, `Complete`, `Cancel`), running inside `RunInTransaction` under the client's
+  row lock with fresh-sign-in and multi-instance switch verification and no secret output (#1033)
 - `internal/dpop/` - The DPoP proof checker (RFC 9449), the one function the token endpoint and the
   auth server's own resources call. `Checker.Check` takes plain values: the request's `DPoP`
   header values, method and escaped path, the access token presented beside the proof when there

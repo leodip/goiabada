@@ -153,6 +153,12 @@ type Database interface {
 	// DeleteClient deletes the client, its refresh tokens and, by cascade, every row referencing it,
 	// and records its identifier as deleted, in one transaction (#676 decision 6).
 	DeleteClient(ctx context.Context, tx *sql.Tx, clientID int64) error
+
+	CreateAdminConsoleSecretRotation(ctx context.Context, tx *sql.Tx, rotation *record.AdminConsoleSecretRotation) error
+	GetAdminConsoleSecretRotationByClientID(ctx context.Context, tx *sql.Tx, clientID int64) (*record.AdminConsoleSecretRotation, error)
+	GetAdminConsoleSecretRotationByClientIDForUpdate(ctx context.Context, tx *sql.Tx, clientID int64) (*record.AdminConsoleSecretRotation, error)
+	DeleteAdminConsoleSecretRotationByClientID(ctx context.Context, tx *sql.Tx, clientID int64) error
+	RecordAdminConsoleSecretRotationUsage(ctx context.Context, tx *sql.Tx, rotationID int64, usedStaged bool, verifiedFreshAdminSignIn bool, at time.Time) (bool, error)
 	// GetDeletedClientByClientIdentifier returns the latest deletion of a client with this
 	// identifier, or nil when none was deleted. An empty identifier is an error.
 	GetDeletedClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.DeletedClient, error)

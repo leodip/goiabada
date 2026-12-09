@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 )
@@ -129,6 +131,7 @@ func HandleClientPermissionsPut(
 		}
 
 		// Validate that all requested permissions exist
+		wantedPermissions := make([]record.Permission, 0, len(wanted))
 		for _, permissionID := range wanted {
 			permission, getErr := database.GetPermissionByID(r.Context(), nil, permissionID)
 			if getErr != nil {
@@ -137,6 +140,35 @@ func HandleClientPermissionsPut(
 			}
 			if permission == nil {
 				writeJSONError(w, "Permission not found", "NOT_FOUND", http.StatusNotFound)
+				return
+			}
+			wantedPermissions = append(wantedPermissions, *permission)
+		}
+
+		// The admin console's own client requires authserver:browser-sessions: it requests a
+		// client_credentials token with that permission before it starts listening, and stops when
+		// refused (#1033 decision 1). Answered after this endpoint's own 400s and 404 and before
+		// both the grant and target ceilings. The authserver resource lookup stays directly on
+		// database.Get... here rather than behind a helper taking database so the administrative
+		// route-classification guard sees it as a read ahead of the ceilings.
+		if client.IsSystemLevelClient() {
+			hasBrowserSessions := false
+			if candidates := browserSessionsPermissions(wantedPermissions); len(candidates) > 0 {
+				authServerResource, resErr := database.GetResourceByResourceIdentifier(r.Context(), nil, builtin.AuthServerResourceIdentifier)
+				if resErr != nil {
+					writeInternalServerError(w, r, errs.Wrap(resErr, "database error getting authserver resource for console client permissions check"), "client_id", client.ID)
+					return
+				}
+				if authServerResource == nil {
+					writeInternalServerError(w, r, errs.New("the authserver resource does not exist"), "client_id", client.ID)
+					return
+				}
+				hasBrowserSessions = slices.ContainsFunc(candidates, func(p record.Permission) bool {
+					return p.ResourceID == authServerResource.ID
+				})
+			}
+			if !hasBrowserSessions {
+				writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientPermissionsAdminConsoleBrowserSessionsRequired, nil))
 				return
 			}
 		}
@@ -220,4 +252,16 @@ func HandleClientPermissionsPut(
 		resp := api.SuccessResponse{Success: true}
 		writeJSON(w, r, http.StatusOK, resp)
 	}
+}
+
+// browserSessionsPermissions returns the entries in permissions whose identifier is
+// browser-sessions, so the caller queries the authserver resource only when a candidate is present.
+func browserSessionsPermissions(permissions []record.Permission) []record.Permission {
+	var candidates []record.Permission
+	for _, p := range permissions {
+		if p.PermissionIdentifier == builtin.BrowserSessionsPermissionIdentifier {
+			candidates = append(candidates, p)
+		}
+	}
+	return candidates
 }

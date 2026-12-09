@@ -170,8 +170,26 @@ func parseMigrateArgs(args []string, db config.DatabaseConfig) (migrateInvocatio
 	return inv, nil
 }
 
+// flagWalkOptions configures subcommand-specific refusal behavior in walkFlagTokensWithOptions.
+type flagWalkOptions struct {
+	// noValueSwitches names boolean flags that take no value at all: attaching `=...` to one is
+	// refused naming the switch without repeating the attached text (#1033 decision 14).
+	noValueSwitches map[string]bool
+	// hideUnrecognizedFlags refuses any unrecognized flag-shaped token (such as `-secret`,
+	// `--secret` or `-=secret`) by its 1-based position rather than repeating what was typed
+	// (#1033 decision 14).
+	hideUnrecognizedFlags bool
+}
+
+// positionalArg is one non-flag argument walked by walkFlagTokensWithOptions together with its
+// 1-based position in args.
+type positionalArg struct {
+	value string
+	pos   int
+}
+
 // walkFlagTokens reads the arguments after a subcommand's word, resolving each name through fs and
-// leaving the positional arguments it found, so the two subcommands share one grammar (#498).
+// leaving the positional arguments it found, so the subcommands share one grammar (#498).
 //
 // The scan is written here rather than left to FlagSet.Parse, and only the value parse is the flag
 // package's. Parse stops at the first positional argument, so it cannot take flags interleaved
@@ -183,16 +201,34 @@ func parseMigrateArgs(args []string, db config.DatabaseConfig) (migrateInvocatio
 // flags, and a lone `-` positional.
 //
 // command names the subcommand in the undefined-flag refusal and acceptedAfter says what may
-// follow its word, since the two subcommands take different flags there.
+// follow its word, since the subcommands take different flags there.
 func walkFlagTokens(fs *flag.FlagSet, command, acceptedAfter string, args []string) (positionals []string, help bool, err error) {
+	posArgs, help, err := walkFlagTokensWithOptions(fs, command, acceptedAfter, args, flagWalkOptions{})
+	if err != nil {
+		return nil, false, err
+	}
+	if len(posArgs) > 0 {
+		positionals = make([]string, len(posArgs))
+		for i, p := range posArgs {
+			positionals[i] = p.value
+		}
+	}
+	return positionals, help, nil
+}
+
+func walkFlagTokensWithOptions(fs *flag.FlagSet, command, acceptedAfter string, args []string,
+	opts flagWalkOptions) (positionals []positionalArg, help bool, err error) {
+
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
-			positionals = append(positionals, args[i+1:]...)
+			for j := i + 1; j < len(args); j++ {
+				positionals = append(positionals, positionalArg{value: args[j], pos: j + 1})
+			}
 			break
 		}
 		if len(arg) < 2 || arg[0] != '-' {
-			positionals = append(positionals, arg)
+			positionals = append(positionals, positionalArg{value: arg, pos: i + 1})
 			continue
 		}
 
@@ -209,11 +245,19 @@ func walkFlagTokens(fs *flag.FlagSet, command, acceptedAfter string, args []stri
 
 		f := fs.Lookup(name)
 		if name == "" || f == nil {
+			if opts.hideUnrecognizedFlags {
+				return nil, false, errs.Errorf("the %s argument after %s is not a flag %s accepts: %s",
+					ordinal(i+1), command, command, acceptedAfter)
+			}
 			typed := arg
 			if name != "" {
 				typed = arg[:strings.IndexByte(arg+"=", '=')]
 			}
 			return nil, false, errs.Errorf("%s is not a flag %s accepts: %s", typed, command, acceptedAfter)
+		}
+
+		if opts.noValueSwitches[name] && hasValue {
+			return nil, false, errs.Errorf("--%s takes no value", name)
 		}
 
 		if b, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && b.IsBoolFlag() {
@@ -234,6 +278,24 @@ func walkFlagTokens(fs *flag.FlagSet, command, acceptedAfter string, args []stri
 		}
 	}
 	return positionals, help, nil
+}
+
+// ordinal formats a 1-based position as 1st, 2nd, 3rd, 4th, and so on.
+func ordinal(n int) string {
+	mod100 := n % 100
+	if mod100 >= 11 && mod100 <= 13 {
+		return fmt.Sprintf("%dth", n)
+	}
+	switch n % 10 {
+	case 1:
+		return fmt.Sprintf("%dst", n)
+	case 2:
+		return fmt.Sprintf("%dnd", n)
+	case 3:
+		return fmt.Sprintf("%drd", n)
+	default:
+		return fmt.Sprintf("%dth", n)
+	}
 }
 
 // emailCaseReader is what the `migrate to` pre-flight reads through the opened database: the

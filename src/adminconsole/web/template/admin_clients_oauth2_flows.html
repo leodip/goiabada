@@ -15,6 +15,14 @@
      flow it governs would be on, or PKCE optional, whichever way that comes about. */}}
 <form class="panel" method="post" novalidate data-global-pkce-required="{{ .client.GlobalPKCERequired }}" data-global-implicit-enabled="{{ .client.GlobalImplicitFlowEnabled }}" data-global-ropc-enabled="{{ .client.GlobalResourceOwnerPasswordCredentialsEnabled }}"
   {{- if .client.IsSystemLevelClient }} data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_clients.modal.save_title" }}" data-confirm-always="{{ T $.ctx "adminconsole.admin_clients.modal.system_save_warning" }}"{{ end }}>
+  {{ if .error }}
+  <div class="panel-body">
+    <div class="notice notice-danger" role="alert" id="oauth2-flows-error">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+  </div>
+  {{ end }}
   {{ if .savedSuccessfully }}
   <div class="panel-body">
     <div class="notice notice-positive" role="status">
@@ -28,17 +36,19 @@
     <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.recommended_legend" }}</h2>
     <div class="check-list">
       <label class="check-row" for="authCodeEnabled">
-        <input type="checkbox" id="authCodeEnabled" name="authCodeEnabled" aria-describedby="authCodeHint"{{ if .client.AuthorizationCodeEnabled }} checked{{ end }}>
+        <input type="checkbox" id="authCodeEnabled" name="authCodeEnabled" aria-describedby="authCodeHint"{{ if .client.AuthorizationCodeEnabled }} checked{{ end }}{{ if .client.IsSystemLevelClient }} disabled{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
           <span class="choice-label">{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.auth_code_label" }}</span>
-          <span class="field-hint" id="authCodeHint">{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.auth_code_tooltip" }}</span>
+          <span class="field-hint" id="authCodeHint">{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.auth_code_tooltip" }}
+            {{- if .client.IsSystemLevelClient }} <span class="block font-semibold">{{ if .client.AuthorizationCodeEnabled }}{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.auth_code_required" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.auth_code_recover" }}{{ end }}</span>{{ end }}</span>
         </span>
       </label>
       <label class="check-row" for="clientCredentialsEnabled">
-        <input type="checkbox" id="clientCredentialsEnabled" name="clientCredentialsEnabled" aria-describedby="clientCredentialsHint"{{ if .client.ClientCredentialsEnabled }} checked{{ end }}{{ if .client.IsPublic }} disabled{{ end }}>
+        <input type="checkbox" id="clientCredentialsEnabled" name="clientCredentialsEnabled" aria-describedby="clientCredentialsHint"{{ if .client.ClientCredentialsEnabled }} checked{{ end }}{{ if or .client.IsPublic .client.IsSystemLevelClient }} disabled{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
           <span class="choice-label">{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.client_creds_label" }}</span>
-          <span class="field-hint" id="clientCredentialsHint">{{ if .client.IsPublic }}{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.client_creds_public_warning" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.client_creds_tooltip" }}{{ end }}</span>
+          <span class="field-hint" id="clientCredentialsHint">{{ if .client.IsPublic }}{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.client_creds_public_warning" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.client_creds_tooltip" }}{{ end }}
+            {{- if .client.IsSystemLevelClient }} <span class="block font-semibold">{{ if .client.ClientCredentialsEnabled }}{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.client_creds_required" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.client_creds_recover" }}{{ end }}</span>{{ end }}</span>
         </span>
       </label>
     </div>

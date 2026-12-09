@@ -266,6 +266,7 @@ const (
 	ErrCodeClientIdentifierNamesResource        = "handler.client.identifier_names_resource"
 	ErrCodeClientSystemLevelDeleteNotAllowed    = "handler.client.system_level_delete_not_allowed"
 	ErrCodeClientSystemLevelIdentifierFixed     = "handler.client.system_level_identifier_fixed"
+	ErrCodeClientAdminConsoleDisableNotAllowed  = "handler.client.admin_console_disable_not_allowed"
 	ErrCodeClientSelfRegisteredIdentifierFixed  = "handler.client.self_registered_identifier_fixed"
 	ErrCodeClientDefaultACRNotApplicable        = "handler.client.default_acr_not_applicable"
 	ErrCodeClientDefaultACRInvalid              = "handler.client.default_acr_invalid"
@@ -280,10 +281,15 @@ const (
 	ErrCodeClientTermsOfServiceURLSchemeInvalid = "handler.client.terms_of_service_url_scheme_invalid"
 	ErrCodeClientSecretInvalid                  = "handler.client.secret_invalid"
 
-	ErrCodeClientAdministrativeScopesAllowedRequired      = "handler.client_administrative_scopes.allowed_required"
-	ErrCodeClientAdministrativeScopesConsoleAlwaysAllowed = "handler.client_administrative_scopes.console_always_allowed"
-	ErrCodeClientIntrospectionResourcesPublicClient       = "handler.client_introspection_resources.public_client"
-	ErrCodeClientPermissionsClientCredentialsDisabled     = "handler.client_permissions.client_credentials_disabled"
+	ErrCodeClientAuthenticationAdminConsolePublicNotAllowed       = "handler.client_authentication.admin_console_public_not_allowed"
+	ErrCodeClientAuthenticationAdminConsoleSecretRotationRequired = "handler.client_authentication.admin_console_secret_rotation_required"
+	ErrCodeClientOAuth2FlowsAdminConsoleAuthorizationCodeRequired = "handler.client_oauth2_flows.admin_console_authorization_code_required"
+	ErrCodeClientOAuth2FlowsAdminConsoleClientCredentialsRequired = "handler.client_oauth2_flows.admin_console_client_credentials_required"
+	ErrCodeClientAdministrativeScopesAllowedRequired              = "handler.client_administrative_scopes.allowed_required"
+	ErrCodeClientAdministrativeScopesConsoleAlwaysAllowed         = "handler.client_administrative_scopes.console_always_allowed"
+	ErrCodeClientIntrospectionResourcesPublicClient               = "handler.client_introspection_resources.public_client"
+	ErrCodeClientPermissionsClientCredentialsDisabled             = "handler.client_permissions.client_credentials_disabled"
+	ErrCodeClientPermissionsAdminConsoleBrowserSessionsRequired   = "handler.client_permissions.admin_console_browser_sessions_required"
 
 	ErrCodeClientRedirectURIsNoRedirectFlow        = "handler.client_redirect_uris.no_redirect_flow"
 	ErrCodeClientRedirectURIsTooMany               = "handler.client_redirect_uris.too_many" // Args: {"max": int, "count": int}

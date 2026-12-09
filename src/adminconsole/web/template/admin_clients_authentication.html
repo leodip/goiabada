@@ -29,15 +29,16 @@
       <legend class="field-label mb-3">{{ T $.ctx "adminconsole.admin_clients.authentication.type_legend" }}</legend>
       <div class="grid gap-3 md:grid-cols-2">
         <label class="option-card">
-          <input type="radio" id="publicClientRadio" name="publicConfidential" value="public"{{ if .client.IsPublic }} checked{{ end }} aria-labelledby="public-name" aria-describedby="public-hint"
+          <input type="radio" id="publicClientRadio" name="publicConfidential" value="public"{{ if .client.IsPublic }} checked{{ end }}{{ if .client.IsSystemLevelClient }} disabled{{ end }} aria-labelledby="public-name" aria-describedby="public-hint"
             data-confirm="{{ T $.ctx "adminconsole.admin_clients.authentication.modal.confidential_to_public" }}" data-confirm-when="checked" data-stored-checked="{{ .storedClient.IsPublic }}">
           <span class="grid min-w-0 flex-1 gap-1">
             <span class="choice-label" id="public-name">{{ T $.ctx "adminconsole.admin_clients.authentication.public_client" }}</span>
-            <span class="field-hint" id="public-hint">{{ T $.ctx "adminconsole.admin_clients.authentication.public_hint" }}</span>
+            <span class="field-hint" id="public-hint">{{ T $.ctx "adminconsole.admin_clients.authentication.public_hint" }}
+              {{- if .client.IsSystemLevelClient }} <span class="block font-semibold">{{ if .storedClient.IsPublic }}{{ T $.ctx "adminconsole.admin_clients.authentication.public_recover" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.authentication.public_not_allowed" }}{{ end }}</span>{{ end }}</span>
           </span>
         </label>
         <label class="option-card">
-          <input type="radio" id="confidentialClientRadio" name="publicConfidential" value="confidential"{{ if not .client.IsPublic }} checked{{ end }} aria-labelledby="confidential-name" aria-describedby="confidential-hint"
+          <input type="radio" id="confidentialClientRadio" name="publicConfidential" value="confidential"{{ if not .client.IsPublic }} checked{{ end }}{{ if .client.IsSystemLevelClient }} disabled{{ end }} aria-labelledby="confidential-name" aria-describedby="confidential-hint"
             data-confirm="{{ T $.ctx "adminconsole.admin_clients.authentication.modal.public_to_confidential" }}" data-confirm-when="checked" data-stored-checked="{{ not .storedClient.IsPublic }}">
           <span class="grid min-w-0 flex-1 gap-1">
             <span class="choice-label" id="confidential-name">{{ T $.ctx "adminconsole.admin_clients.authentication.confidential_client" }}</span>
@@ -59,10 +60,32 @@
       {{ if .error }}{{ if eq .errorField "clientSecret" }}<p class="field-error" id="clientSecret-error">{{ .error }}</p>{{ end }}{{ end }}
       <p class="field-hint" id="clientSecretHint">{{ T $.ctx "adminconsole.admin_clients.authentication.client_secret_tooltip" }}</p>
       <p class="sr-only" id="secret-copied" role="status"></p>
+      {{ if .client.IsSystemLevelClient }}
+      {{ if and .storedClient.SecretRotation .storedClient.SecretRotation.Pending }}
+      <div class="notice notice-caution mt-4" id="admin-console-secret-rotation-pending" role="status">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+        <div class="grid gap-1">
+          <p class="font-semibold">{{ T $.ctx "adminconsole.admin_clients.authentication.rotation_pending_title" "startedAt" (.storedClient.SecretRotation.StartedAt.UTC.Format "2006-01-02T15:04:05Z") }}</p>
+          {{ if .storedClient.SecretRotation.ReadyToComplete }}
+          <p>{{ T $.ctx "adminconsole.admin_clients.authentication.rotation_pending_ready" "completeCommand" "goiabada-authserver rotate-admin-console-secret complete" "cancelCommand" "goiabada-authserver rotate-admin-console-secret cancel" }}</p>
+          {{ else if .storedClient.SecretRotation.CurrentUsedSinceStagedSignIn }}
+          <p>{{ T $.ctx "adminconsole.admin_clients.authentication.rotation_pending_old_secret_used" "statusCommand" "goiabada-authserver rotate-admin-console-secret status" }}</p>
+          {{ else }}
+          <p>{{ T $.ctx "adminconsole.admin_clients.authentication.rotation_pending_waiting" "completeCommand" "goiabada-authserver rotate-admin-console-secret complete" "cancelCommand" "goiabada-authserver rotate-admin-console-secret cancel" }}</p>
+          {{ end }}
+        </div>
+      </div>
+      {{ end }}
+      <div class="notice notice-note mt-4" id="admin-console-secret-rotation-guide">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
+        <p>{{ T $.ctx "adminconsole.admin_clients.authentication.rotation_managed_note" "command" "goiabada-authserver rotate-admin-console-secret" }} <a class="text-link" href="https://goiabada.dev/deploy/rotate-secrets/#the-admin-consoles-client-secret" target="_blank" rel="noopener noreferrer">{{ T $.ctx "adminconsole.admin_clients.authentication.rotation_guide_link" }}<span class="sr-only"> {{ T $.ctx "common.link.opens_in_new_tab" }}</span></a></p>
+      </div>
+      {{ else }}
       <div class="mt-2">
         <button class="button" type="button" id="generateSecretBtn">{{ T $.ctx "adminconsole.admin_clients.authentication.generate_link" }}</button>
       </div>
       <div class="not-empty:mt-2" id="secret-status" role="status" data-generated="{{ T $.ctx "adminconsole.admin_clients.authentication.secret_generated" }}"></div>
+      {{ end }}
       {{/* A client that registered itself as confidential is held to the method it registered, the
            other refused at the token, revocation and introspection endpoints. The line is drawn
            from the client as stored, and only for the two methods the auth server holds a client
@@ -76,9 +99,11 @@
       {{ end }}
     </div>
   </div>
+  {{ if not .client.IsSystemLevelClient }}
   <div class="panel-footer">
     <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_clients.save_button" }}</button>
   </div>
+  {{ end }}
 </form>
 
 {{ template "modal_dialog" (args "confirmSave" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_clients.save_button") (T $.ctx "adminconsole.admin_clients.modal.save_title")) }}

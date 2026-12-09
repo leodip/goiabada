@@ -851,6 +851,19 @@
     overflow-wrap: anywhere;
   }
 
+  .option-card:has(> input:disabled) {
+    background-color: var(--color-subtle);
+    cursor: not-allowed;
+  }
+
+  .option-card:has(> input:disabled):not(:has(> input:checked)):hover {
+    border-color: var(--color-line);
+  }
+
+  .option-card:has(> input:disabled) .choice-label {
+    color: var(--color-ink-muted);
+  }
+
   /* A checklist: several of many, each a checkbox row with its description, in one box. An
      unticked row's text is dimmed, so what is left out shows at a glance. */
 

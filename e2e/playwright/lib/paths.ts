@@ -24,3 +24,7 @@ export const safeModeScript = path.resolve(here, "../../infra/safe-mode.sh");
 // admin-console-client, for the redirect-URI recovery system test
 // (tests/admin-console/clients/recover-redirect-uris.system.ts).
 export const registerAdminConsoleUrisScript = path.resolve(here, "../../infra/register-admin-console-uris.sh");
+
+// Drives the staged admin-console-client secret rotation against the e2e Compose deployment
+// (tests/admin-console/clients/rotate-admin-console-secret.system.ts).
+export const rotateAdminConsoleSecretScript = path.resolve(here, "../../infra/rotate-admin-console-secret.sh");

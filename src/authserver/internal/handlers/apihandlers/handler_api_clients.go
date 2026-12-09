@@ -13,6 +13,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/clientauth"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/errcode"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -50,6 +51,7 @@ type clientsDatabase interface {
 	DeletePostLogoutRedirectURI(ctx context.Context, tx *sql.Tx, postLogoutRedirectURIID int64) error
 	DeleteRedirectURI(ctx context.Context, tx *sql.Tx, redirectURIID int64) error
 	DeleteWebOrigin(ctx context.Context, tx *sql.Tx, webOriginID int64) error
+	GetAdminConsoleSecretRotationByClientID(ctx context.Context, tx *sql.Tx, clientID int64) (*record.AdminConsoleSecretRotation, error)
 	GetAllClients(ctx context.Context, tx *sql.Tx) ([]record.Client, error)
 	GetClientIntrospectionResourcesByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientIntrospectionResource, error)
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
@@ -63,6 +65,15 @@ type clientsDatabase interface {
 	SetClientDPoPBoundAccessTokens(ctx context.Context, tx *sql.Tx, clientID int64, required bool) error
 	SetClientIdentifier(ctx context.Context, tx *sql.Tx, clientID int64, clientIdentifier string) (bool, error)
 	UpdateClient(ctx context.Context, tx *sql.Tx, client *record.Client) error
+}
+
+// consoleClientOwnedSwitches names which of the admin console client's three lockout-protected
+// switches (Enabled, AuthorizationCodeEnabled, ClientCredentialsEnabled) a whole-row save owns.
+// Any switch the save does not own is taken from the row re-read under its lock, so a save that
+// loaded the client before a recovery cannot write broken values back (#1033 decision 1).
+type consoleClientOwnedSwitches struct {
+	enabled bool
+	flows   bool
 }
 
 // clientSettingsSave is what the settings save writes beside the whole row, under the row's lock.
@@ -138,8 +149,13 @@ type clientSettingsSave struct {
 // takes the value only when the request also loaded it public. A save that loaded the client while
 // it was confidential chose its value for a client that needed no vouching, so it never applies to
 // one made public since, which the switch left off.
-func updateClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, client *record.Client, settings *clientSettingsSave) error {
-	_, err := saveClientNotOwningAuthenticationMode(ctx, database, client, settings)
+//
+// For the admin console's own client, the three lockout-protected switches (Enabled,
+// AuthorizationCodeEnabled, ClientCredentialsEnabled) that this save does not own — as named by
+// owned — are also copied from the row re-read under the lock, so a save loaded before a recovery
+// cannot write broken values back (#1033 decision 1).
+func updateClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, client *record.Client, settings *clientSettingsSave, owned consoleClientOwnedSwitches) error {
+	_, err := saveClientNotOwningAuthenticationMode(ctx, database, client, settings, owned)
 	return err
 }
 
@@ -163,7 +179,7 @@ type clientRename struct {
 // decided by SetClientPublic's (#245): a rename another save committed meanwhile leaves this save's
 // identifier already in the row, which is no change and revokes nothing. revocation.RevokeClientGrantsTx
 // opens the transaction, so the rename and its sweep commit together or not at all.
-func saveClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, client *record.Client, settings *clientSettingsSave) (clientRename, error) {
+func saveClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, client *record.Client, settings *clientSettingsSave, owned consoleClientOwnedSwitches) (clientRename, error) {
 	// Taken before the transaction: the body overwrites client.IsPublic with the row's mode, and a
 	// rerun after a deadlock must still decide against the mode the request loaded.
 	loadedPublic := client.IsPublic
@@ -178,7 +194,7 @@ func saveClientNotOwningAuthenticationMode(ctx context.Context, database clients
 	// check then refuses as in use.
 	if settings == nil {
 		return clientRename{}, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
-			_, err := writeClientNotOwningAuthenticationMode(ctx, database, tx, client, nil, loadedPublic)
+			_, err := writeClientNotOwningAuthenticationMode(ctx, database, tx, client, nil, loadedPublic, owned)
 			return err
 		})
 	}
@@ -186,7 +202,7 @@ func saveClientNotOwningAuthenticationMode(ctx context.Context, database clients
 	var rename clientRename
 	result, err := revocation.RevokeClientGrantsTx(ctx, database, client.ID, revocation.ReasonClientIdentifierChanged,
 		func(tx *sql.Tx) (bool, error) {
-			renamed, err := writeClientNotOwningAuthenticationMode(ctx, database, tx, client, settings, loadedPublic)
+			renamed, err := writeClientNotOwningAuthenticationMode(ctx, database, tx, client, settings, loadedPublic, owned)
 			rename.renamed = renamed
 			return renamed, err
 		})
@@ -201,7 +217,7 @@ func saveClientNotOwningAuthenticationMode(ctx context.Context, database clients
 // transaction, on tx. It answers whether the settings save's identifier write changed the
 // identifier, false for every other save.
 func writeClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, tx *sql.Tx,
-	client *record.Client, settings *clientSettingsSave, loadedPublic bool) (bool, error) {
+	client *record.Client, settings *clientSettingsSave, loadedPublic bool, owned consoleClientOwnedSwitches) (bool, error) {
 	if err := database.AcquireClientRow(ctx, tx, client.ID); err != nil {
 		return false, err
 	}
@@ -234,6 +250,18 @@ func writeClientNotOwningAuthenticationMode(ctx context.Context, database client
 	// held to either, and a switch to public committed since the load cleared it: the answer
 	// takes the row's value, as it does the mode (#708 decision 5).
 	client.TokenEndpointAuthMethod = current.TokenEndpointAuthMethod
+	// For the admin console's own client, any of the three lockout-protected switches this save
+	// does not own is taken from the row under its lock, so a concurrent save cannot write stale
+	// values back (#1033 decision 1).
+	if current.IsSystemLevelClient() {
+		if !owned.enabled {
+			client.Enabled = current.Enabled
+		}
+		if !owned.flows {
+			client.AuthorizationCodeEnabled = current.AuthorizationCodeEnabled
+			client.ClientCredentialsEnabled = current.ClientCredentialsEnabled
+		}
+	}
 
 	client.ApplyPublicClientInvariants()
 
@@ -413,6 +441,14 @@ func HandleClientGet(
 		// Do not include permissions in this endpoint for consistency with users/groups
 
 		clientResponse := apimapping.ToClientResponse(r.Context(), client)
+		if client.IsSystemLevelClient() {
+			rotation, err := database.GetAdminConsoleSecretRotationByClientID(r.Context(), nil, client.ID)
+			if err != nil {
+				writeInternalServerError(w, r, errs.Wrap(err, "database error getting admin console secret rotation status"), "client_id", client.ID)
+				return
+			}
+			clientResponse.SecretRotation = apimapping.ToClientSecretRotationStatusResponse(rotation)
+		}
 
 		response := api.GetClientResponse{
 			Client: *clientResponse,
@@ -841,6 +877,13 @@ func HandleClientUpdatePut(
 			client.DefaultACRLevel = acrLevel
 		}
 
+		// The admin console's own client cannot be disabled (#1033 decision 1). Answered after
+		// this endpoint's own 400s and 404 and before the target ceiling.
+		if client.IsSystemLevelClient() && !updateReq.Enabled {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientAdminConsoleDisableNotAllowed, nil))
+			return
+		}
+
 		// Only authserver:manage writes to an administrator client (#402 decision 1).
 		if !clientTargetCeilingAllows(w, r, database, auditLogger, client) {
 			return
@@ -851,7 +894,7 @@ func HandleClientUpdatePut(
 			identifierValidator: identifierValidator,
 			rememberConsent:     updateReq.RememberConsent,
 		}
-		rename, saveErr := saveClientNotOwningAuthenticationMode(r.Context(), database, client, settings)
+		rename, saveErr := saveClientNotOwningAuthenticationMode(r.Context(), database, client, settings, consoleClientOwnedSwitches{enabled: true})
 		if saveErr != nil {
 			var refusal *i18n.LocalizedError
 			if errors.As(saveErr, &refusal) {
@@ -934,6 +977,12 @@ func HandleClientAuthenticationPut(
 		}
 
 		if req.IsPublic {
+			// The admin console's own client cannot be made public (#1033 decision 1). Answered
+			// after this endpoint's own 400s and 404 and before the credentials ceiling.
+			if client.IsSystemLevelClient() {
+				writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientAuthenticationAdminConsolePublicNotAllowed, nil))
+				return
+			}
 			// Switching to public: remove secret and disable client credentials
 			client.IsPublic = true
 			client.ClientSecretEncrypted = nil
@@ -941,8 +990,14 @@ func HandleClientAuthenticationPut(
 			// that can persist those two columns shares (#245).
 			client.ApplyPublicClientInvariants()
 		} else {
+			// Direct replacement of the admin console's own client secret is blocked; operators
+			// must use the staged rotation procedure (#1033).
+			if client.IsSystemLevelClient() {
+				writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientAuthenticationAdminConsoleSecretRotationRequired, nil))
+				return
+			}
 			// Confidential: require strong secret
-			if err := validateClientSecret(req.ClientSecret); err != nil {
+			if err := clientauth.ValidateSecret(req.ClientSecret); err != nil {
 				writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientSecretInvalid, nil))
 				return
 			}
@@ -1037,19 +1092,16 @@ func HandleClientAuthenticationPut(
 			// a confidential save, writes Remember consent on. In the transaction that writes the
 			// mode, because UpdateClient leaves the column out: written apart, a switch to public
 			// committed between the two would be left with Remember consent on (#711 decision 4).
-			// Safe to rerun after a deadlock: both writes set fixed values, and the read after them
-			// is taken again under the attempt's own row lock.
+			//
+			// AcquireClientRow takes the row lock first so the re-read runs under this
+			// transaction's own lock: TokenEndpointAuthMethod and ClientIdentifier (which
+			// UpdateClient never writes) are taken from the locked row for the answer (#708
+			// decision 5, #710 decision 4). Safe to rerun after a deadlock: the acquisition,
+			// re-read and fixed-value writes rerun together.
 			err := database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
-				if err := database.UpdateClient(r.Context(), tx, client); err != nil {
+				if err := database.AcquireClientRow(r.Context(), tx, client.ID); err != nil {
 					return err
 				}
-				if err := database.SetClientRememberConsent(r.Context(), tx, client.ID, true); err != nil {
-					return err
-				}
-				// UpdateClient never writes the token_endpoint_auth_method a self-registered client
-				// is held to, and a switch to public committed after the load at the top of the
-				// request cleared it. The answer reads it from the row the writes above hold rather
-				// than from that copy (#708 decision 5).
 				current, err := database.GetClientByID(r.Context(), tx, client.ID)
 				if err != nil {
 					return err
@@ -1058,8 +1110,13 @@ func HandleClientAuthenticationPut(
 					return errs.New("client no longer exists")
 				}
 				client.TokenEndpointAuthMethod = current.TokenEndpointAuthMethod
-				// Nor does it write the identifier: the answer takes the row's (#710 decision 4).
 				client.ClientIdentifier = current.ClientIdentifier
+				if err := database.UpdateClient(r.Context(), tx, client); err != nil {
+					return err
+				}
+				if err := database.SetClientRememberConsent(r.Context(), tx, client.ID, true); err != nil {
+					return err
+				}
 				return nil
 			})
 			if err != nil {
@@ -1192,23 +1249,6 @@ func HandleClientAdministrativeScopesPut(
 	}
 }
 
-// validateClientSecret enforces a strong secret suitable for confidential clients.
-func validateClientSecret(secret string) error {
-	// Length policy: min 60, max 255
-	if len(secret) < 60 || len(secret) > 255 {
-		return errs.Errorf("invalid length")
-	}
-	// Allowed charset: 0-9 a-z A-Z - _ .
-	for i := 0; i < len(secret); i++ {
-		c := secret[i]
-		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '_' || c == '.' {
-			continue
-		}
-		return errs.Errorf("invalid character")
-	}
-	return nil
-}
-
 // HandleClientOAuth2FlowsPut - PUT /api/v1/admin/clients/{id}/oauth2-flows
 // Updates which OAuth2 flows are enabled for the client.
 func HandleClientOAuth2FlowsPut(
@@ -1244,6 +1284,18 @@ func HandleClientOAuth2FlowsPut(
 			return
 		}
 
+		// The admin console's own client requires both the authorization code flow and the client
+		// credentials flow (#1033 decision 1). Answered after this endpoint's own 400s and 404 and
+		// before the target ceiling.
+		if client.IsSystemLevelClient() && !req.AuthorizationCodeEnabled {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientOAuth2FlowsAdminConsoleAuthorizationCodeRequired, nil))
+			return
+		}
+		if client.IsSystemLevelClient() && !req.ClientCredentialsEnabled {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientOAuth2FlowsAdminConsoleClientCredentialsRequired, nil))
+			return
+		}
+
 		// Apply changes with current business rules
 		client.AuthorizationCodeEnabled = req.AuthorizationCodeEnabled
 		client.ClientCredentialsEnabled = req.ClientCredentialsEnabled
@@ -1262,7 +1314,7 @@ func HandleClientOAuth2FlowsPut(
 		// became public in between would have its two rules skipped and be saved with client
 		// credentials on and PKCE off, which is the state this whole change exists to make
 		// unreachable (#245, final review finding 1).
-		if err := updateClientNotOwningAuthenticationMode(r.Context(), database, client, nil); err != nil {
+		if err := updateClientNotOwningAuthenticationMode(r.Context(), database, client, nil, consoleClientOwnedSwitches{flows: true}); err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error updating client OAuth2 flows"), "client_id", client.ID)
 			return
 		}
@@ -1745,7 +1797,7 @@ func HandleClientTokensPut(
 			return
 		}
 
-		if err := updateClientNotOwningAuthenticationMode(r.Context(), database, client, nil); err != nil {
+		if err := updateClientNotOwningAuthenticationMode(r.Context(), database, client, nil, consoleClientOwnedSwitches{}); err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error updating client tokens"), "client_id", client.ID)
 			return
 		}

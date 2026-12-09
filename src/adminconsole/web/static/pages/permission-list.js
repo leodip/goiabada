@@ -22,6 +22,7 @@ const permissionRegion = permissionForm.querySelector("[data-list-region]");
 const permissionEmpty = permissionForm.querySelector("[data-list-empty]");
 const permissionAnnounce = permissionForm.querySelector("[data-list-announce]");
 const permissionStatus = document.getElementById("permissionListStatus");
+const lockedScope = permissionForm.dataset.lockedScope || "";
 
 // grantedIds reads the set as the page shows it now, from its rows.
 function grantedIds() {
@@ -82,18 +83,24 @@ function showChoiceDescriptions() {
 // setPermissions fills the permission field with permissions of the resource resourceIdentifier
 // names, after the option asking for one, each labelled with its identifier and its description
 // shortened, the label isolated as the template isolates a resource's (isolateInSentence, #936), and
-// carrying its resource's identifier, and disables it while there are none to choose.
+// carrying its resource's identifier, and disables it while there are none to choose. Any scope
+// locked by the form's data-locked-scope is omitted so it cannot be added through the picker
+// (#1033 decisions 5 and 11).
 function setPermissions(permissions, resourceIdentifier) {
   const placeholder = new Option(permissionForm.dataset.choosePermission, "");
-  const options = permissions.map(function (permission) {
-    const description = (permission.description || "").trim();
-    const label = description ? permission.permissionIdentifier + " – " + shorten(description, 50) : permission.permissionIdentifier;
-    const option = new Option(isolateInSentence(label), String(permission.id));
-    option.dataset.permissionIdentifier = permission.permissionIdentifier;
-    option.dataset.resourceIdentifier = resourceIdentifier;
-    option.dataset.description = description;
-    return option;
-  });
+  const options = permissions
+    .filter(function (permission) {
+      return !lockedScope || resourceIdentifier + ":" + permission.permissionIdentifier !== lockedScope;
+    })
+    .map(function (permission) {
+      const description = (permission.description || "").trim();
+      const label = description ? permission.permissionIdentifier + " – " + shorten(description, 50) : permission.permissionIdentifier;
+      const option = new Option(isolateInSentence(label), String(permission.id));
+      option.dataset.permissionIdentifier = permission.permissionIdentifier;
+      option.dataset.resourceIdentifier = resourceIdentifier;
+      option.dataset.description = description;
+      return option;
+    });
   permissionSelect.replaceChildren(placeholder, ...options);
   permissionSelect.disabled = options.length === 0;
   showChoiceDescriptions();
@@ -184,14 +191,32 @@ function grant() {
   permissionAnnounce.textContent = permissionForm.dataset.added;
 }
 
-// removePermission takes row out of the set, and puts the focus on the next row's Remove, or else
-// the one before, or else the resource field, so it is not lost with the button that had it.
+// nextRemoveButton finds the nearest removable row after row, or before it, skipping any row whose
+// Remove button is absent or disabled (such as authserver:browser-sessions on admin-console-client).
+function nextRemoveButton(row) {
+  for (let cur = row.nextElementSibling; cur; cur = cur.nextElementSibling) {
+    const btn = cur.querySelector("[data-list-remove]:not(:disabled)");
+    if (btn) {
+      return btn;
+    }
+  }
+  for (let cur = row.previousElementSibling; cur; cur = cur.previousElementSibling) {
+    const btn = cur.querySelector("[data-list-remove]:not(:disabled)");
+    if (btn) {
+      return btn;
+    }
+  }
+  return null;
+}
+
+// removePermission takes row out of the set, and puts the focus on the next removable row's Remove,
+// or else the one before, or else the resource field, so it is not lost with the button that had it.
 function removePermission(row) {
-  const next = row.nextElementSibling || row.previousElementSibling;
+  const nextBtn = nextRemoveButton(row);
   row.remove();
   showEmpty();
-  if (next) {
-    next.querySelector("[data-list-remove]").focus();
+  if (nextBtn) {
+    nextBtn.focus();
   } else {
     resourceSelect.focus();
   }
@@ -229,7 +254,7 @@ permissionSelect.addEventListener("change", function () {
 permissionForm.querySelector("[data-permission-grant]").addEventListener("click", grant);
 permissionRows.addEventListener("click", function (event) {
   const remove = event.target.closest("[data-list-remove]");
-  if (remove) {
+  if (remove && !remove.disabled) {
     removePermission(remove.closest("tr"));
   }
 });

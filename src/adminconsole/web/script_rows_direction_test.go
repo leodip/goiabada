@@ -362,3 +362,42 @@ snap(f.querySelector("[data-resource-description]"));`},
 		assert.Equal(t, want, snaps[i], "%s, %s", cases[i].Name, map[bool]string{true: "right to left", false: "left to right"}[cases[i].Dir == "rtl"])
 	}
 }
+
+// On admin-console-client, the form marks data-locked-scope="authserver:browser-sessions" so the
+// grant picker omits that permission rather than offering to re-add it on a broken row; other
+// clients omit the attribute and keep the choice (#1033 decisions 5 and 11).
+func TestPermissionListJS_OmitsLockedScopeFromPicker(t *testing.T) {
+	authserverPerms := []map[string]any{{"Permissions": []map[string]any{
+		{"id": 4, "permissionIdentifier": "manage", "description": ""},
+		{"id": 5, "permissionIdentifier": "browser-sessions", "description": ""},
+	}}}
+	onlyLockedPerm := []map[string]any{{"Permissions": []map[string]any{
+		{"id": 5, "permissionIdentifier": "browser-sessions", "description": ""},
+	}}}
+	steps := `const f = document.getElementById("permissionListForm");
+const resource = f.querySelector("[data-resource-select]");
+resource.value = "1";
+resource.selectedOptions = [{ value: "1", dataset: { resourceIdentifier: "authserver" } }];
+resource.fire("change");
+snap(f.querySelector("[data-permission-select]"));`
+
+	lockedForms := map[string]map[string]string{"permissionListForm": {
+		"choosePermission": "Choose a permission",
+		"lockedScope":      "authserver:browser-sessions",
+	}}
+	lockedSnaps := runRows(t, []rowsCase{
+		{Name: "permission-list.js", Answers: authserverPerms, Steps: steps, forms: lockedForms},
+		{Name: "permission-list.js", Answers: onlyLockedPerm, Steps: steps, forms: lockedForms},
+	})
+	unlockedSnaps := runRows(t, []rowsCase{
+		{Name: "permission-list.js", Answers: authserverPerms, Steps: steps,
+			forms: map[string]map[string]string{"permissionListForm": {"choosePermission": "Choose a permission"}}},
+	})
+
+	assert.Equal(t, [][]string{{"<option>Choose a permission</option>", "<option>manage</option>"}}, lockedSnaps[0],
+		"admin-console-client omits authserver:browser-sessions while keeping other authserver permissions")
+	assert.Equal(t, [][]string{{"<option>Choose a permission</option>"}}, lockedSnaps[1],
+		"when only the locked permission exists, only the placeholder remains")
+	assert.Equal(t, [][]string{{"<option>Choose a permission</option>", "<option>manage</option>", "<option>browser-sessions</option>"}}, unlockedSnaps[0],
+		"ordinary clients still offer authserver:browser-sessions")
+}

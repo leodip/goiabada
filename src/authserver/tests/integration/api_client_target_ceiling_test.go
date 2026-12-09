@@ -141,6 +141,7 @@ var clientTargetCeilingRoutes = []clientTargetCeilingRoute{
 		changed: func(t *testing.T, f *clientTargetFixture) bool {
 			return string(storedClient(t, f.clientID).ClientSecretEncrypted) != f.before
 		},
+		notOnTheConsoleClient: true,
 	},
 	{
 		name: "PUT clients oauth2 flows", method: http.MethodPut, route: "/api/v1/admin/clients/{id}/oauth2-flows",

@@ -19,8 +19,12 @@ import (
 
 // clientPermissionsSaveAPIClient records the request the save hands the API and answers it with err.
 type clientPermissionsSaveAPIClient struct {
-	err  error
-	sent *api.UpdateClientPermissionsRequest
+	client        *api.ClientResponse
+	perms         []api.PermissionResponse
+	resources     []api.ResourceResponse
+	resourcePerms map[int64][]api.PermissionResponse
+	err           error
+	sent          *api.UpdateClientPermissionsRequest
 }
 
 func (s *clientPermissionsSaveAPIClient) UpdateClientPermissions(_ context.Context, _ string, _ int64, request *api.UpdateClientPermissionsRequest) error {
@@ -28,14 +32,19 @@ func (s *clientPermissionsSaveAPIClient) UpdateClientPermissions(_ context.Conte
 	return s.err
 }
 
-// The rest of the ports clientPermissionsSaveAPIClient is passed to, which no test here reaches.
-
-func (*clientPermissionsSaveAPIClient) GetAllResources(context.Context, string) ([]api.ResourceResponse, error) {
-	panic("unexpected call to GetAllResources")
+func (s *clientPermissionsSaveAPIClient) GetAllResources(context.Context, string) ([]api.ResourceResponse, error) {
+	return s.resources, nil
 }
 
-func (*clientPermissionsSaveAPIClient) GetClientPermissions(context.Context, string, int64) (*api.ClientResponse, []api.PermissionResponse, error) {
-	panic("unexpected call to GetClientPermissions")
+func (s *clientPermissionsSaveAPIClient) GetPermissionsByResource(_ context.Context, _ string, resourceID int64) ([]api.PermissionResponse, error) {
+	return s.resourcePerms[resourceID], nil
+}
+
+func (s *clientPermissionsSaveAPIClient) GetClientPermissions(context.Context, string, int64) (*api.ClientResponse, []api.PermissionResponse, error) {
+	if s.client != nil {
+		return s.client, s.perms, nil
+	}
+	return &api.ClientResponse{ID: 5, ClientIdentifier: "portal"}, nil, nil
 }
 
 // The page posts the set as it loaded it beside the set it wants, and the handler hands both to
@@ -116,4 +125,157 @@ func TestHandlePermissionsPost_AConflictReachesTheBrowser(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
 	assert.Equal(t, "CONCURRENT_UPDATE", response["error"])
 	assert.Equal(t, sentence, response["error_description"])
+}
+
+// On the admin console's own client, authserver:browser-sessions is locked in the list and the
+// save keeps the stored grant even if a crafted request omits it (#1033 decisions 5 and 11). On a
+// broken row missing authserver:browser-sessions, the save sends the posted set without it and
+// forwards the API's 400 refusal to the browser.
+func TestHandlePermissionsPost_KeepsBrowserSessionsOnAdminConsoleClient(t *testing.T) {
+	browserSessionsPerm := api.PermissionResponse{
+		ID:                   5,
+		PermissionIdentifier: "browser-sessions",
+		Resource:             api.ResourceResponse{ResourceIdentifier: "authserver"},
+	}
+	otherPerm := api.PermissionResponse{
+		ID:                   9,
+		PermissionIdentifier: "read",
+		Resource:             api.ResourceResponse{ResourceIdentifier: "orders-api"},
+	}
+
+	t.Run("healthy console client keeps stored browser-sessions grant even if omitted", func(t *testing.T) {
+		httpHelper := render.New(nil, nil)
+		req := handlertest.Request(http.MethodPost, "/admin/clients/1/permissions",
+			handlertest.WithAccessToken(),
+			handlertest.WithBody(bytes.NewBufferString(`{"clientId":1,"assignedPermissionsIds":[9],"expectedPermissionIds":[5,9]}`)),
+		)
+		stub := &clientPermissionsSaveAPIClient{
+			client: &api.ClientResponse{ID: 1, ClientIdentifier: "admin-console-client", IsSystemLevelClient: true},
+			perms:  []api.PermissionResponse{browserSessionsPerm, otherPerm},
+			err:    &apiclient.APIError{Code: "VALIDATION_ERROR", Message: "stopped after capture", StatusCode: http.StatusBadRequest},
+		}
+
+		HandlePermissionsPost(httpHelper, nil, stub).ServeHTTP(httptest.NewRecorder(), req)
+
+		require.NotNil(t, stub.sent)
+		assert.ElementsMatch(t, []int64{5, 9}, stub.sent.PermissionIDs, "stored browser-sessions grant is kept")
+		assert.Equal(t, []int64{5, 9}, stub.sent.ExpectedPermissionIDs)
+	})
+
+	t.Run("broken console client missing browser-sessions forwards the API refusal", func(t *testing.T) {
+		const refusal = "The admin console's client requires the authserver:browser-sessions permission."
+		httpHelper := render.New(nil, nil)
+		req := handlertest.Request(http.MethodPost, "/admin/clients/1/permissions",
+			handlertest.WithAccessToken(),
+			handlertest.WithBody(bytes.NewBufferString(`{"clientId":1,"assignedPermissionsIds":[9],"expectedPermissionIds":[]}`)),
+		)
+		rec := httptest.NewRecorder()
+		stub := &clientPermissionsSaveAPIClient{
+			client:        &api.ClientResponse{ID: 1, ClientIdentifier: "admin-console-client", IsSystemLevelClient: true},
+			perms:         nil,
+			resources:     []api.ResourceResponse{{ID: 1, ResourceIdentifier: "authserver"}},
+			resourcePerms: map[int64][]api.PermissionResponse{1: {browserSessionsPerm}},
+			err: &apiclient.APIError{
+				Code:       "handler.client_permissions.admin_console_browser_sessions_required",
+				Message:    refusal,
+				StatusCode: http.StatusBadRequest,
+			},
+		}
+
+		HandlePermissionsPost(httpHelper, nil, stub).ServeHTTP(rec, req)
+
+		require.NotNil(t, stub.sent)
+		assert.Equal(t, []int64{9}, stub.sent.PermissionIDs, "broken row does not invent the missing grant")
+		assert.Equal(t, http.StatusBadRequest, rec.Code)
+		var response map[string]string
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+		assert.Equal(t, "handler.client_permissions.admin_console_browser_sessions_required", response["error"])
+		assert.Equal(t, refusal, response["error_description"])
+	})
+
+	t.Run("broken console client missing browser-sessions strips browser-sessions if submitted", func(t *testing.T) {
+		const refusal = "The admin console's client requires the authserver:browser-sessions permission."
+		for _, tc := range []struct {
+			name     string
+			body     string
+			wantSent []int64
+		}{
+			{
+				name:     "alongside another permission",
+				body:     `{"clientId":1,"assignedPermissionsIds":[5,9],"expectedPermissionIds":[]}`,
+				wantSent: []int64{9},
+			},
+			{
+				name:     "submitted alone",
+				body:     `{"clientId":1,"assignedPermissionsIds":[5],"expectedPermissionIds":[]}`,
+				wantSent: []int64{},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := render.New(nil, nil)
+				req := handlertest.Request(http.MethodPost, "/admin/clients/1/permissions",
+					handlertest.WithAccessToken(),
+					handlertest.WithBody(bytes.NewBufferString(tc.body)),
+				)
+				rec := httptest.NewRecorder()
+				stub := &clientPermissionsSaveAPIClient{
+					client:        &api.ClientResponse{ID: 1, ClientIdentifier: "admin-console-client", IsSystemLevelClient: true},
+					perms:         nil,
+					resources:     []api.ResourceResponse{{ID: 1, ResourceIdentifier: "authserver"}},
+					resourcePerms: map[int64][]api.PermissionResponse{1: {browserSessionsPerm}},
+					err: &apiclient.APIError{
+						Code:       "handler.client_permissions.admin_console_browser_sessions_required",
+						Message:    refusal,
+						StatusCode: http.StatusBadRequest,
+					},
+				}
+
+				HandlePermissionsPost(httpHelper, nil, stub).ServeHTTP(rec, req)
+
+				require.NotNil(t, stub.sent)
+				assert.Equal(t, tc.wantSent, stub.sent.PermissionIDs, "stored absence of browser-sessions is preserved")
+				assert.Equal(t, http.StatusBadRequest, rec.Code)
+				var response map[string]string
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
+				assert.Equal(t, "handler.client_permissions.admin_console_browser_sessions_required", response["error"])
+				assert.Equal(t, refusal, response["error_description"])
+			})
+		}
+	})
+
+	t.Run("ordinary client can remove browser-sessions", func(t *testing.T) {
+		httpHelper := render.New(nil, nil)
+		req := handlertest.Request(http.MethodPost, "/admin/clients/7/permissions",
+			handlertest.WithAccessToken(),
+			handlertest.WithBody(bytes.NewBufferString(`{"clientId":7,"assignedPermissionsIds":[9],"expectedPermissionIds":[5,9]}`)),
+		)
+		stub := &clientPermissionsSaveAPIClient{
+			client: &api.ClientResponse{ID: 7, ClientIdentifier: "ops-tool", IsSystemLevelClient: false},
+			perms:  []api.PermissionResponse{browserSessionsPerm, otherPerm},
+			err:    &apiclient.APIError{Code: "VALIDATION_ERROR", Message: "stopped after capture", StatusCode: http.StatusBadRequest},
+		}
+
+		HandlePermissionsPost(httpHelper, nil, stub).ServeHTTP(httptest.NewRecorder(), req)
+
+		require.NotNil(t, stub.sent)
+		assert.Equal(t, []int64{9}, stub.sent.PermissionIDs)
+	})
+
+	t.Run("ordinary client missing browser-sessions can add it", func(t *testing.T) {
+		httpHelper := render.New(nil, nil)
+		req := handlertest.Request(http.MethodPost, "/admin/clients/7/permissions",
+			handlertest.WithAccessToken(),
+			handlertest.WithBody(bytes.NewBufferString(`{"clientId":7,"assignedPermissionsIds":[5,9],"expectedPermissionIds":[]}`)),
+		)
+		stub := &clientPermissionsSaveAPIClient{
+			client: &api.ClientResponse{ID: 7, ClientIdentifier: "ops-tool", IsSystemLevelClient: false},
+			perms:  nil,
+			err:    &apiclient.APIError{Code: "VALIDATION_ERROR", Message: "stopped after capture", StatusCode: http.StatusBadRequest},
+		}
+
+		HandlePermissionsPost(httpHelper, nil, stub).ServeHTTP(httptest.NewRecorder(), req)
+
+		require.NotNil(t, stub.sent)
+		assert.Equal(t, []int64{5, 9}, stub.sent.PermissionIDs)
+	})
 }

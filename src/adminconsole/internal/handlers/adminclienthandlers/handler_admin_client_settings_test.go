@@ -680,21 +680,29 @@ func TestHandleSettingsPost_TheConsolesOwnBrandDropsItsCachedSettings(t *testing
 }
 
 type stubOAuth2FlowsAPIClient struct {
-	client *api.ClientResponse
-	sent   *api.UpdateClientOAuth2FlowsRequest
+	client    *api.ClientResponse
+	settings  *api.SettingsGeneralResponse
+	sent      *api.UpdateClientOAuth2FlowsRequest
+	updateErr error
 }
 
 func (s *stubOAuth2FlowsAPIClient) GetClientByID(context.Context, string, int64) (*api.ClientResponse, error) {
 	return s.client, nil
 }
 
-func (*stubOAuth2FlowsAPIClient) GetSettingsGeneral(context.Context, string) (*api.SettingsGeneralResponse, error) {
-	panic("unexpected call to GetSettingsGeneral")
+func (s *stubOAuth2FlowsAPIClient) GetSettingsGeneral(context.Context, string) (*api.SettingsGeneralResponse, error) {
+	if s.settings != nil {
+		return s.settings, nil
+	}
+	return &api.SettingsGeneralResponse{}, nil
 }
 
 func (s *stubOAuth2FlowsAPIClient) UpdateClientOAuth2Flows(_ context.Context, _ string, _ int64,
 	request *api.UpdateClientOAuth2FlowsRequest) (*api.ClientResponse, error) {
 	s.sent = request
+	if s.updateErr != nil {
+		return nil, s.updateErr
+	}
 	return s.client, nil
 }
 
@@ -778,4 +786,203 @@ func TestHandleOAuth2FlowsPost_EnforcesPublicClientFlowsAndTriStateOverrides(t *
 			assert.Equal(t, "true", val)
 		})
 	}
+}
+
+// On the admin console's own client, Enabled is drawn disabled and the save sends the stored
+// value, whatever the form posted (#1033 decisions 5 and 11). On a broken row (Enabled: false),
+// the save still sends false and shows the API's refusal.
+func TestHandleSettingsPost_KeepsStoredEnabledOnAdminConsoleClient(t *testing.T) {
+	t.Run("healthy console client keeps enabled true when checkbox is omitted or off", func(t *testing.T) {
+		for _, form := range []url.Values{
+			{"clientIdentifier": {"admin-console-client"}, "description": {"Updated"}},
+			{"clientIdentifier": {"admin-console-client"}, "enabled": {"off"}},
+		} {
+			apiClient := &stubAdministrativeScopesAPIClient{
+				client: &api.ClientResponse{
+					ID:                          7,
+					ClientIdentifier:            "admin-console-client",
+					Enabled:                     true,
+					AdministrativeScopesAllowed: true,
+					IsSystemLevelClient:         true,
+				},
+			}
+			httpHelper := &stubHTTPHelper{}
+
+			rec := postSettings(t, apiClient, httpHelper, form, "")
+
+			require.NoError(t, httpHelper.err)
+			require.NotNil(t, apiClient.sentSettings)
+			assert.True(t, apiClient.sentSettings.Enabled, "the stored enabled state stands")
+			assert.Equal(t, http.StatusFound, rec.Code)
+		}
+	})
+
+	t.Run("broken disabled console client sends stored false and shows the API refusal", func(t *testing.T) {
+		const refusal = "The admin console's client cannot be disabled."
+		for _, form := range []url.Values{
+			{"clientIdentifier": {"admin-console-client"}, "description": {"Updated"}},
+			{"clientIdentifier": {"admin-console-client"}, "enabled": {"on"}},
+		} {
+			apiClient := &stubAdministrativeScopesAPIClient{
+				client: &api.ClientResponse{
+					ID:                          7,
+					ClientIdentifier:            "admin-console-client",
+					Enabled:                     false,
+					AdministrativeScopesAllowed: true,
+					IsSystemLevelClient:         true,
+				},
+				settingsErr: &apiclient.APIError{
+					Code:       "handler.client.admin_console_disable_not_allowed",
+					Message:    refusal,
+					StatusCode: http.StatusBadRequest,
+				},
+			}
+			httpHelper := &stubHTTPHelper{}
+
+			rec := postSettings(t, apiClient, httpHelper, form, "")
+
+			require.NoError(t, httpHelper.err)
+			require.NotNil(t, apiClient.sentSettings)
+			assert.False(t, apiClient.sentSettings.Enabled, "the stored broken value stands")
+			assert.Equal(t, http.StatusOK, rec.Code)
+			require.NotNil(t, httpHelper.bind)
+			assert.Equal(t, refusal, httpHelper.bind["error"])
+			assert.Empty(t, httpHelper.bind["errorField"])
+			shown := httpHelper.bind["client"].(ClientSettings)
+			assert.False(t, shown.Enabled)
+		}
+	})
+
+	t.Run("ordinary client still accepts disabling when checkbox is omitted", func(t *testing.T) {
+		apiClient := &stubAdministrativeScopesAPIClient{
+			client: &api.ClientResponse{
+				ID:               7,
+				ClientIdentifier: "portal",
+				Enabled:          true,
+			},
+		}
+		httpHelper := &stubHTTPHelper{}
+
+		rec := postSettings(t, apiClient, httpHelper, url.Values{"clientIdentifier": {"portal"}}, "")
+
+		require.NoError(t, httpHelper.err)
+		require.NotNil(t, apiClient.sentSettings)
+		assert.False(t, apiClient.sentSettings.Enabled)
+		assert.Equal(t, http.StatusFound, rec.Code)
+	})
+}
+
+// On the admin console's own client, Authorization code and Client credentials are drawn disabled
+// and the save sends the stored values, whatever the form posted (#1033 decisions 5 and 11). On a
+// broken row, the save carries the broken value and re-renders the tab with the API's refusal.
+func TestHandleOAuth2FlowsPost_KeepsStoredFlowsOnAdminConsoleClient(t *testing.T) {
+	boolVal := func(v bool) *bool { return &v }
+
+	t.Run("healthy console client keeps both flows on when disabled checkboxes are omitted", func(t *testing.T) {
+		apiClient := &stubOAuth2FlowsAPIClient{
+			client: &api.ClientResponse{
+				ID:                       7,
+				ClientIdentifier:         "admin-console-client",
+				AuthorizationCodeEnabled: true,
+				ClientCredentialsEnabled: true,
+				IsSystemLevelClient:      true,
+			},
+		}
+		httpHelper := &stubHTTPHelper{}
+		req := handlertest.Request(http.MethodPost, "/admin/clients/7/oauth2-flows",
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("clientId", "7"),
+			handlertest.WithForm(url.Values{
+				"pkceRequired":         {"off"},
+				"implicitGrantEnabled": {"off"},
+				"ropcEnabled":          {"global"},
+			}))
+		rec := httptest.NewRecorder()
+
+		HandleOAuth2FlowsPost(httpHelper, newTestSessionStore(), apiClient, consoleBaseURL).ServeHTTP(rec, req)
+
+		require.NoError(t, httpHelper.err)
+		require.NotNil(t, apiClient.sent)
+		assert.Equal(t, api.UpdateClientOAuth2FlowsRequest{
+			AuthorizationCodeEnabled:                true,
+			ClientCredentialsEnabled:                true,
+			PKCERequired:                            boolVal(false),
+			ImplicitGrantEnabled:                    boolVal(false),
+			ResourceOwnerPasswordCredentialsEnabled: nil,
+		}, *apiClient.sent)
+		assert.Equal(t, http.StatusFound, rec.Code)
+	})
+
+	t.Run("broken console client sends stored broken flow and renders the API refusal", func(t *testing.T) {
+		cases := []struct {
+			name      string
+			authCode  bool
+			clientCre bool
+			code      string
+			refusal   string
+		}{
+			{
+				name:      "authorization code off",
+				authCode:  false,
+				clientCre: true,
+				code:      "handler.client_oauth2_flows.admin_console_authorization_code_required",
+				refusal:   "The admin console's client requires the authorization code flow.",
+			},
+			{
+				name:      "client credentials off",
+				authCode:  true,
+				clientCre: false,
+				code:      "handler.client_oauth2_flows.admin_console_client_credentials_required",
+				refusal:   "The admin console's client requires the client credentials flow.",
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				apiClient := &stubOAuth2FlowsAPIClient{
+					client: &api.ClientResponse{
+						ID:                       7,
+						ClientIdentifier:         "admin-console-client",
+						AuthorizationCodeEnabled: tc.authCode,
+						ClientCredentialsEnabled: tc.clientCre,
+						IsSystemLevelClient:      true,
+					},
+					settings: &api.SettingsGeneralResponse{
+						PKCERequired: true,
+					},
+					updateErr: &apiclient.APIError{
+						Code:       tc.code,
+						Message:    tc.refusal,
+						StatusCode: http.StatusBadRequest,
+					},
+				}
+				httpHelper := &stubHTTPHelper{}
+				req := handlertest.Request(http.MethodPost, "/admin/clients/7/oauth2-flows",
+					handlertest.WithAccessToken(),
+					handlertest.WithPathValue("clientId", "7"),
+					handlertest.WithForm(url.Values{
+						"authCodeEnabled":          {"on"},
+						"clientCredentialsEnabled": {"on"},
+						"pkceRequired":             {"off"},
+						"implicitGrantEnabled":     {"on"},
+						"ropcEnabled":              {"global"},
+					}))
+				rec := httptest.NewRecorder()
+
+				HandleOAuth2FlowsPost(httpHelper, newTestSessionStore(), apiClient, consoleBaseURL).ServeHTTP(rec, req)
+
+				require.NoError(t, httpHelper.err, "a 400 refusal re-renders the form, not 500")
+				require.NotNil(t, apiClient.sent)
+				assert.Equal(t, tc.authCode, apiClient.sent.AuthorizationCodeEnabled)
+				assert.Equal(t, tc.clientCre, apiClient.sent.ClientCredentialsEnabled)
+				assert.Equal(t, http.StatusOK, rec.Code)
+				require.NotNil(t, httpHelper.bind)
+				assert.Equal(t, tc.refusal, httpHelper.bind["error"])
+				bound := reflect.ValueOf(httpHelper.bind["client"])
+				assert.Equal(t, tc.authCode, bound.FieldByName("AuthorizationCodeEnabled").Bool())
+				assert.Equal(t, tc.clientCre, bound.FieldByName("ClientCredentialsEnabled").Bool())
+				assert.True(t, bound.FieldByName("GlobalPKCERequired").Bool())
+			})
+		}
+	})
 }

@@ -31,6 +31,7 @@ type TokenParser interface {
 // presented, and the consent and permissions that decide the scope. A refresh token's state is
 // read through the refresh token check, liveness.RefreshToken.
 type tokenValidatorDatabase interface {
+	clientauth.Database
 	permissions.ScopeResolverDatabase
 	liveness.RefreshDatabase
 	legaldocuments.Database
@@ -39,7 +40,6 @@ type tokenValidatorDatabase interface {
 	ClientLoadRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	CodeLoadClient(ctx context.Context, tx *sql.Tx, code *record.Code) error
 	CodeLoadUser(ctx context.Context, tx *sql.Tx, code *record.Code) error
-	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	GetCodeByCodeHash(ctx context.Context, tx *sql.Tx, codeHash string, used bool) (*record.Code, error)
 	GetConsentByUserIDAndClientID(ctx context.Context, tx *sql.Tx, userID int64, clientID int64) (*record.UserConsent, error)
 	GetUserByEmail(ctx context.Context, tx *sql.Tx, email string) (*record.User, error)
@@ -120,10 +120,11 @@ func (val *TokenValidator) ValidateTokenRequest(ctx context.Context, settings *r
 	// so a caller without the secret learns nothing of the request's grant: not whether it is
 	// accepted here, nor whether it is on for the client, nor whether a code exists (#905 decisions
 	// 1 to 3, #942).
-	client, err := val.clients.Authenticate(ctx, input.ClientID, input.ClientSecret, input.ClientAuthMethod)
+	authResult, err := val.clients.AuthenticateWithResult(ctx, input.ClientID, input.ClientSecret, input.ClientAuthMethod)
 	if err != nil {
 		return nil, err
 	}
+	client := authResult.Client
 
 	// The DPoP requirement depends on the client alone and covers every token request, so it is
 	// answered right after the client authenticates and before grant_type is read: nothing of the
@@ -183,7 +184,15 @@ func (val *TokenValidator) ValidateTokenRequest(ctx context.Context, settings *r
 
 	switch input.GrantType {
 	case oidc.GrantTypeAuthorizationCode:
-		return asTokenGrant(val.validateAuthorizationCodeGrant(ctx, client, input))
+		grant, err := val.validateAuthorizationCodeGrant(ctx, client, input)
+		if err != nil {
+			return nil, err
+		}
+		if authResult.RotationPending {
+			grant.AdminConsoleSecretSlot = authResult.Slot
+			grant.AdminConsoleSecretRotationID = authResult.RotationID
+		}
+		return grant, nil
 	case oidc.GrantTypeClientCredentials:
 		return asTokenGrant(val.validateClientCredentialsGrant(ctx, client, input))
 	case oidc.GrantTypeRefreshToken:
