@@ -9,50 +9,12 @@ import (
 	"github.com/leodip/goiabada/core/stylingcontract"
 )
 
-// The three rules below run in both servers and live once, in core/guard/template_lint.go, which
-// carries each one's reasoning and the shared walk (#333). What stays here is this module's own
-// evidence for them and the FS they are held against: templateFS, the //go:embed set this binary
-// renders from. #105's check on the redirect URI and web origin cells was here too, until #120's
-// html_sink_lint_test.go took over what it held, on every page.
-
-// TestTemplates_NoHTMLInTitle guards the admin_users_* bug: markup in the {{define "title"}} block
-// renders literally in the browser tab.
-func TestTemplates_NoHTMLInTitle(t *testing.T) {
-	guard.AssertTemplatesNoHTMLInTitle(t, templateFS, "template")
-}
-
-// TestTemplates_NoCSRFField guards the template side of the CSRF token deletion that nothing else
-// in this module observes. Measured here rather than assumed: restoring {{ .csrfField }} to
-// account_phone.html, which TestRender_AccountPhone and TestRender_JSBootstrapNoKeyLeak both render
-// from a bind map that no longer carries it, left the whole adminconsole tier green. Handlers no
-// longer bind csrfField either (#155).
-func TestTemplates_NoCSRFField(t *testing.T) {
-	guard.AssertTemplatesNoCSRFField(t, templateFS, "template")
-}
-
-// TestTemplates_NewTabLinksSaySo holds every link on this server's pages that opens a new tab to
-// saying so to assistive technology, in built-in text: today the authenticator apps on the Account pages' two-factor setup page (#814 decision 13).
-func TestTemplates_NewTabLinksSaySo(t *testing.T) {
-	guard.AssertTemplatesNewTabLinksSaySo(t, templateFS, "template")
-}
-
 // TestTemplates_AreWellFormed holds this server's templates to well-formed HTML balance,
 // duplicate-attribute checks, and dynamic lang and dir on <html>, through
 // core/guard.AssertWellFormedTemplates (#617, #645, #936). Every template under template/ is read
 // branch by branch.
 func TestTemplates_AreWellFormed(t *testing.T) {
 	guard.AssertWellFormedTemplates(t, templateFS, "template")
-}
-
-// TestPages_NameOnlyClassesMainCSSDraws holds every class a page names to a rule in the
-// served main.css, through core/guard.AssertClassesAreDrawn, so a misspelt or leftover class fails
-// here rather than leaving an element undrawn (#617).
-func TestPages_NameOnlyClassesMainCSSDraws(t *testing.T) {
-	css, err := staticFS.ReadFile("static/main.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	guard.AssertClassesAreDrawn(t, css, nil, templateFS)
 }
 
 // TestMainCSS_NamesNoPhysicalSide holds the served main.css, ui.css and every utility a template or

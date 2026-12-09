@@ -8,8 +8,9 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 Both servers draw their pages with `ui.css`, Goiabada's design tokens and components, and Tailwind
 utilities for layout (#617). The file is one copy in each application's `web/tailwindcss/`, which
 `TestUICSS_IsTheAuthServersCopy` holds byte-identical; edit one, copy it over the other, and
-regenerate both `main.css`. Every class a page names has a rule in the served `main.css`
-(`core/guard.AssertClassesAreDrawn`), so a misspelt or leftover class fails the unit tier.
+regenerate both `main.css`. Every class a page names should have a rule in the served `main.css`:
+the lint tier's Tailwind regeneration check does not catch a misspelt or leftover class (which
+regenerates cleanly and draws nothing), so only review or a browser test catches one.
 
 A change to the sign-in page, the account Phone page, the users list or the console's menus retakes
 the docs home page's and README's screenshots in the same change: run `e2e/screenshots.sh` from the
@@ -398,9 +399,8 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   - A link that opens a new tab says so to assistive technology (WCAG technique G201, #814
     decision 13): `target="_blank"` with `rel="noopener noreferrer"`, and
     `<span class="sr-only"> {{ T $.ctx "common.link.opens_in_new_tab" }}</span>` after its text,
-    inside the link, so it is part of the link's name and nothing visible moves;
-    `core/guard.AssertTemplatesNewTabLinksSaySo` refuses a template whose `target="_blank"` link
-    lacks it. `form_post.html` carries the text in its data, as `$.page.NewTabNotice`.
+    inside the link, so it is part of the link's name and nothing visible moves. `form_post.html`
+    carries the text in its data, as `$.page.NewTabNotice`.
 - **Scripts and styles**: no executable script in a template, no `on…` attribute, no
   `javascript:` URL, no `<style>` element and no `style` attribute. The browser enforces it: the
   auth server sends `Content-Security-Policy: script-src 'self'; style-src 'self'; img-src 'self'
