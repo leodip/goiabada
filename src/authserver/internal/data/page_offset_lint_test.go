@@ -473,7 +473,7 @@ func TestNoHandRolledPageOffset_AScopeThatIsNotThereIsFatalToo(t *testing.T) {
 	assert.NotContains(t, report.Fatal, "walked no Go files")
 }
 
-// writeLintFixture writes one file into a fixture tree, creating its directories. The three lint
+// writeLintFixture writes one file into a fixture tree, creating its directories. The lint
 // guards in this package share it, and each of their reporting halves is driven through
 // guard.Run against trees it builds.
 func writeLintFixture(t *testing.T, root, rel, src string) {
@@ -481,4 +481,17 @@ func writeLintFixture(t *testing.T, root, rel, src string) {
 	path := filepath.Join(root, filepath.FromSlash(rel))
 	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
 	require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
+}
+
+// itoa avoids importing strconv for the lint guards' line-number formatting.
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b []byte
+	for n > 0 {
+		b = append([]byte{byte('0' + n%10)}, b...)
+		n /= 10
+	}
+	return string(b)
 }

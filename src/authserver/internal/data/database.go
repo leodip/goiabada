@@ -199,7 +199,7 @@ type Database interface {
 	// and returns the new value. Separate from UpdateUser because the column is tagged
 	// dont-update: credential handlers used to write the whole user back, so an ordinary
 	// update would have let a stale model regress the boundary (#106). None does now, and
-	// TestNoWholeRowUserSave holds it, but fixtures still seed through UpdateUser (#471).
+	// golangci-lint's forbidigo holds it, but fixtures still seed through UpdateUser (#471).
 	//
 	// tx is REQUIRED and a nil transaction is rejected. The increment and the read-back
 	// cannot be one statement portably across the four engines, so outside a

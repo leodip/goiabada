@@ -77,7 +77,7 @@ type User struct {
 	// authentication state once the user advances to N+1. Tagged dont-update so that
 	// UpdateUser, which writes every other column from the model it is handed, can never
 	// regress it from a stale model. No production code calls UpdateUser any more, and
-	// TestNoWholeRowUserSave in internal/data holds it, but the data and integration tiers
+	// golangci-lint's forbidigo holds it, but the data and integration tiers
 	// seed fixtures through it (#471). It advances only through
 	// IncrementUserAuthStateGeneration (#106).
 	AuthStateGeneration int64 `db:"auth_state_generation" fieldtag:"dont-update"`
@@ -139,7 +139,7 @@ type User struct {
 	// different seeds and leave only the last one usable, which is exactly the reload bug these
 	// columns exist to close; and any full-row write from a model loaded before issuance would
 	// erase or resurrect the pending seed. No production code writes a user's whole row any
-	// more: every save names its own columns, and TestNoWholeRowUserSave in internal/data
+	// more: every save names its own columns, and golangci-lint's forbidigo
 	// refuses a production call to UpdateUser, which stays for the data and integration tiers'
 	// fixtures (#471). They move only through TryInstallPendingOTPEnrollment and
 	// ClearPendingOTPEnrollment.

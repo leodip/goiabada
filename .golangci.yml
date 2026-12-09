@@ -30,7 +30,8 @@
 #     bodyclose, whose test findings are out of scope below;
 #   - a few production findings each, some of them real: rowserrcheck and
 #     sqlclosecheck (a read error in commondb reported as "user vanished"),
-#     errchkjson, noctx (an outbound request with no context), errorlint
+#     errchkjson, noctx (outbound requests and database/sql Query, QueryRow,
+#     Exec, Prepare and Begin calls without a context), errorlint
 #     (pattern 7's errors.Is and errors.As, mechanically), wastedassign,
 #     unconvert, recvcheck and gocritic (os.Exit past a deferred call in both
 #     mains);
@@ -43,6 +44,7 @@
 #
 # forbidigo holds call-site bans, under its settings below: database/sql's
 # Begin and BeginTx outside the transaction runner and the migrator,
+# BeginTransaction outside commondb/db.go, UpdateUser in production code,
 # passwordhash.Hash inside the integration test package, fmt.Errorf and
 # errors.Join outside core/errs, slog.SetDefault/New/Default/With outside
 # the handler owners, context.Background/TODO in request-path packages,
@@ -112,16 +114,31 @@ linters:
     forbidigo:
       # Every transaction opens through RunInTransaction, whose deadlock retry
       # and commit outcome a transaction from database/sql's own Begin or
-      # BeginTx never gets (docs/development/data.md, "Transactions").
-      # commondb/db.go, which is RunInTransaction, and the migrator open one on
-      # purpose, under exclusions below. begin_transaction_lint_test.go in
-      # internal/data holds the Database method BeginTransaction; this holds
-      # database/sql. analyze-types matches a call by its receiver's type, so a
-      # *sql.Conn's BeginTx is sql.Conn.BeginTx whatever the variable is called.
-      # A BeginTx promoted through a struct that embeds a *sql.DB, or called
-      # through an interface, is read under the struct's or the interface's
-      # own type, and this entry does not see it. The tree's one such struct,
-      # the setup wizard's sqlConn, opens no transaction.
+      # BeginTx or from Database.BeginTransaction never gets
+      # (docs/development/data.md, "Transactions"). commondb/db.go, which is
+      # RunInTransaction, and the migrator open a database/sql transaction on
+      # purpose, and only commondb/db.go calls BeginTransaction, each under
+      # exclusions below anchored on its own quoted reason so the migrator
+      # exemption never reaches BeginTransaction. Non-context database/sql calls
+      # (Query, QueryRow, Exec, Prepare and Begin on *sql.DB, *sql.Tx and
+      # *sql.Stmt) are held in all production code by noctx, enabled above with
+      # only _test.go excluded. analyze-types matches a call by its receiver's
+      # type, so a *sql.Conn's BeginTx is sql.Conn.BeginTx whatever the
+      # variable is called. A BeginTx promoted through a struct that embeds a
+      # *sql.DB, or called through an interface, is read under the struct's or
+      # the interface's own type, and the database/sql entry does not see it.
+      # The tree's one such struct, the setup wizard's sqlConn, opens no
+      # transaction.
+      #
+      # Production code saves a user through a narrow write naming only the
+      # columns it changes (or a compare-and-set), never through whole-row
+      # UpdateUser, which would silently undo concurrent edits to other columns
+      # (docs/development/data.md); tests still seed fixtures through
+      # UpdateUser. Both BeginTransaction and UpdateUser are matched by name as
+      # bare calls, calls on named types or interfaces, and method values
+      # (longer names such as UpdateUserGroup are not matched); forbidigo's
+      # analyze-types does not see a call on an unnamed inline interface
+      # parameter.
       #
       # Integration tests hash fixture users at bcrypt.MinCost through
       # hashTestPassword (docs/development/testing.md), rather than calling the
@@ -164,6 +181,10 @@ linters:
         - pattern: '\.(Begin|BeginTx)$'
           pkg: '^database/sql$'
           msg: "open a transaction through RunInTransaction (docs/development/data.md); only commondb/db.go and the migrator begin one"
+        - pattern: '\.BeginTransaction$'
+          msg: "call RunInTransaction instead of BeginTransaction (docs/development/data.md); only commondb/db.go calls BeginTransaction"
+        - pattern: '\.UpdateUser$'
+          msg: "save a user through a narrow write or compare-and-set instead of whole-row UpdateUser (docs/development/data.md)"
         - pattern: '^passwordhash\.Hash$'
           pkg: '^github\.com/leodip/goiabada/authserver/internal/passwordhash$'
           msg: "hash integration test user passwords with hashTestPassword (docs/development/testing.md)"
@@ -519,7 +540,9 @@ linters:
       # A test builds its requests with httptest.NewRequest and reads responses
       # from recorders and test servers that the test's own end tears down:
       # 1,612 noctx and 83 bodyclose findings there, against 5 and 0 in the
-      # code a binary ships, which is what both are here for.
+      # code a binary ships, which is what both are here for. In production
+      # code, noctx also holds every non-context database/sql call (Query,
+      # QueryRow, Exec, Prepare and Begin on *sql.DB, *sql.Tx and *sql.Stmt).
       - path: _test\.go
         linters: [noctx, bodyclose]
       # The tree-wide guards read the source tree by path and call the test
@@ -542,6 +565,18 @@ linters:
       - path: (authserver/internal/data/commondb/db\.go|authserver/internal/data/migrator/migrator\.go|_test\.go)$
         linters: [forbidigo]
         text: 'because "open a transaction through RunInTransaction'
+      # Only commondb/db.go (RunInTransaction itself) calls BeginTransaction in
+      # production code; tests interleave transactions by hand. Anchored on this
+      # rule's own quoted reason so the migrator exemption above cannot hide a
+      # BeginTransaction call in migrator.go.
+      - path: (_test\.go$|^src/authserver/internal/data/commondb/db\.go$)
+        linters: [forbidigo]
+        text: 'because "call RunInTransaction instead of BeginTransaction'
+      # No production file calls whole-row UpdateUser; data and integration
+      # tests still seed fixtures through it.
+      - path: _test\.go$
+        linters: [forbidigo]
+        text: 'because "save a user through a narrow write or compare-and-set instead of whole-row UpdateUser'
       # Integration tests hash fixture users through hashTestPassword; every
       # other package keeps passwordhash.Hash.
       - path-except: authserver/tests/integration/
