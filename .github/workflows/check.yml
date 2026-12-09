@@ -330,9 +330,11 @@ jobs:
       # sixteen files of churn belonging to nobody, and the staleness was found
       # by whoever happened to regenerate rather than by anything that checks.
       # generate-mocks.sh holds the installed mockery and src/mockery-header.txt
-      # to the pin, and this step catches any committed mock that differs from
-      # what that generator produces, including an interface newly added to a
-      # .mockery.yaml.
+      # to the pin, and verifies after generating that every mockery-generated
+      # file under src/ begins with src/mockery-header.txt (catching an
+      # out-of-date mock omitted from .mockery.yaml); this step catches any
+      # committed mock that differs from what that generator produces, including
+      # an interface newly added to a .mockery.yaml.
       #
       # After the versions.yaml gate above deliberately: src/mockery-header.txt
       # is inlined into every mock and is written by `version-manager.sh update`,

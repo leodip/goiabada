@@ -205,13 +205,15 @@ panics (#421).
 The `*_mock.go` files are written by mockery, at the version `versions.yaml` pins as
 `tools.mockery`, and committed. Regenerate with `src/authserver/generate-mocks.sh` inside the dev
 container, which refuses to run on any other version rather than stamp one that did not produce the
-output, and refuses to run when `src/mockery-header.txt` does not contain `mockery v<pin>`. Each
+output, refuses to run when `src/mockery-header.txt` does not contain `mockery v<pin>`, and checks
+after generation that every mockery-generated file under `src/` begins with `src/mockery-header.txt`
+(catching an out-of-date mock omitted from `.mockery.yaml`). Each
 generated file opens with `src/mockery-header.txt`, inlined by `template-data.boilerplate-file` in
 the three `.mockery.yaml` files (core, authserver and adminconsole) and written from the pin by
 `./version-manager.sh update`, so a clone reads which generator wrote the tree instead of having to
-install one to find out. The lint tier and CI's Lint job run `generate-mocks.sh` and fail on a tree
-it changed, holding every committed mock to the generator and catching an interface newly named in
-a config (#338).
+install one to find out. The lint tier and CI's Lint job run `generate-mocks.sh` and fail if it
+fails or on a tree it changed, holding every committed mock to the generator and catching an
+interface newly named in a config (#338).
 
 ## Lint tier
 

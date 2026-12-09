@@ -1646,9 +1646,11 @@ if should_run_lint; then
     # regenerated for its own reasons collected sixteen files belonging to nobody.
     #
     # generate-mocks.sh holds the installed generator and src/mockery-header.txt to
-    # the pin; comparing digests around it holds every committed mock to that
-    # generator, catching a stale mock, a hand edit, or an interface newly added to a
-    # .mockery.yaml.
+    # the pin, and checks after generating that every mockery-generated file under
+    # src/ begins with src/mockery-header.txt (catching an out-of-date mock omitted
+    # from .mockery.yaml); comparing digests around it holds every configured mock to
+    # that generator, catching a stale mock, a hand edit, or an interface newly added
+    # to a .mockery.yaml.
     #
     # Digests before and after rather than git: git cannot run in here, since a worktree's
     # .git names the main checkout by host path. Comparing digests also means no snapshot
