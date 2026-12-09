@@ -381,7 +381,8 @@ func TestE2ELane_MismatchedContainerRecreatedKeepingVolume(t *testing.T) {
 	assert.NotContains(t, logStr, "docker volume rm")
 }
 
-// stubCertutil simulates NSS certutil -N / -A / -D against <db>/cert9.db (one nickname per line).
+// stubCertutil simulates NSS certutil -N / -A / -L / -D against <db>/cert9.db (one nickname per line),
+// matching real certutil's exit 255 when a database or requested nickname does not exist.
 const stubCertutil = `#!/usr/bin/env bash
 set -euo pipefail
 db="" op="" nick=""
@@ -390,6 +391,7 @@ while (($# > 0)); do
     -d) db="${2#sql:}"; shift 2 ;;
     -N) op="init"; shift ;;
     -A) op="add"; shift ;;
+    -L) op="list"; shift ;;
     -D) op="del"; shift ;;
     -n) nick="$2"; shift 2 ;;
     -t|-i) shift 2 ;;
@@ -399,15 +401,24 @@ while (($# > 0)); do
 done
 case "$op" in
   init)
-    [[ -d "$db" ]] || exit 1
+    [[ -d "$db" ]] || exit 255
     : >>"$db/cert9.db"
     ;;
   add)
-    [[ -f "$db/cert9.db" ]] || exit 1
+    [[ -f "$db/cert9.db" ]] || exit 255
     printf '%s\n' "$nick" >>"$db/cert9.db"
     ;;
+  list)
+    [[ -f "$db/cert9.db" ]] || exit 255
+    if [[ -n "$nick" ]]; then
+      grep -Fxq "$nick" "$db/cert9.db" || exit 255
+    else
+      cat "$db/cert9.db"
+    fi
+    ;;
   del)
-    [[ -f "$db/cert9.db" ]] || exit 1
+    [[ -f "$db/cert9.db" ]] || exit 255
+    grep -Fxq "$nick" "$db/cert9.db" || exit 255
     grep -Fxv "$nick" "$db/cert9.db" >"$db/cert9.db.tmp" || true
     mv "$db/cert9.db.tmp" "$db/cert9.db"
     ;;
@@ -441,14 +452,16 @@ func TestE2ELane_TrustRespectsChromiumNSSStore(t *testing.T) {
 	undoScript := strings.Join(undoLines, "\n")
 
 	for _, tc := range []struct {
-		name             string
-		seedLegacy       bool
-		seedXDG          bool
-		wantLegacyExists bool
+		name               string
+		seedLegacy         bool
+		seedXDG            bool
+		addLegacyAfterInit bool
+		wantLegacyExists   bool
 	}{
 		{name: "existing XDG store keeps XDG active", seedXDG: true, wantLegacyExists: false},
 		{name: "existing legacy store uses legacy", seedLegacy: true, wantLegacyExists: true},
 		{name: "fresh user creates XDG store not legacy", wantLegacyExists: false},
+		{name: "XDG setup then legacy store created before undo", seedXDG: true, addLegacyAfterInit: true, wantLegacyExists: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := filepath.Join(t.TempDir(), "home")
@@ -519,6 +532,11 @@ func TestE2ELane_TrustRespectsChromiumNSSStore(t *testing.T) {
 				assert.Contains(t, string(dbAfterAdd), "Existing Local CA")
 			}
 
+			if tc.addLegacyAfterInit {
+				require.NoError(t, os.MkdirAll(legacyDB, 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(legacyDB, "cert9.db"), []byte("Legacy Local CA\n"), 0o644))
+			}
+
 			// Run the documented undo commands and verify the lane CA is gone while existing CAs remain.
 			undoCmd := exec.Command("bash", "-euo", "pipefail", "-c", undoScript)
 			undoCmd.Env = env
@@ -530,6 +548,12 @@ func TestE2ELane_TrustRespectsChromiumNSSStore(t *testing.T) {
 			assert.NotContains(t, string(dbAfterUndo), "Goiabada e2e lanes")
 			if tc.seedLegacy || tc.seedXDG {
 				assert.Contains(t, string(dbAfterUndo), "Existing Local CA")
+			}
+			if tc.addLegacyAfterInit {
+				legacyAfterUndo, err := os.ReadFile(filepath.Join(legacyDB, "cert9.db"))
+				require.NoError(t, err)
+				assert.Contains(t, string(legacyAfterUndo), "Legacy Local CA")
+				assert.NotContains(t, string(legacyAfterUndo), "Goiabada e2e lanes")
 			}
 		})
 	}
@@ -586,19 +610,50 @@ func TestE2EDeploy_ShowQuotesKnownHostsPath(t *testing.T) {
 		return strings.Split(strings.TrimRight(string(parsed), "\n"), "\n")
 	}
 
-	t.Run("lane with spaces in known_hosts path", func(t *testing.T) {
-		const lane = "E2E_LANE=1\nE2E_VPS_HOST=127.0.2.1\nE2E_VPS_USER=root\nE2E_SSH_PORT=2222\nE2E_SSH_KNOWN_HOSTS=/tmp/lane data/lane-1/known_hosts\n"
-		argv := runShow(t, lane)
-		assert.Equal(t, []string{
-			"ssh",
-			"-o", "ServerAliveInterval=15",
-			"-p", "2222",
-			"-o", `UserKnownHostsFile="/tmp/lane data/lane-1/known_hosts"`,
-			"-N",
-			"-L", "8025:127.0.0.1:18025",
-			"root@127.0.2.1",
-		}, argv)
-	})
+	parseSSHConfig := func(t *testing.T, argv []string) map[string][]string {
+		t.Helper()
+		require.NotEmpty(t, argv)
+		require.Equal(t, "ssh", argv[0])
+		args := append([]string{"-F", "/dev/null", "-G"}, argv[1:]...)
+		out, err := exec.Command("ssh", args...).CombinedOutput()
+		require.NoError(t, err, "ssh -G failed for %q:\n%s", argv, out)
+		cfg := make(map[string][]string)
+		for _, line := range strings.Split(string(out), "\n") {
+			key, val, ok := strings.Cut(line, " ")
+			if ok {
+				cfg[key] = append(cfg[key], val)
+			}
+		}
+		return cfg
+	}
+
+	for _, tc := range []struct {
+		name string
+		path string
+	}{
+		{
+			name: "lane with spaces in known_hosts path",
+			path: "/tmp/lane data/lane-1/known_hosts",
+		},
+		{
+			name: "lane with whitespace and embedded quotes in known_hosts path",
+			path: `/tmp/lane 's "data"/lane-1/known_hosts`,
+		},
+		{
+			name: "lane with backslashes, double quotes, and percent in known_hosts path",
+			path: `/tmp/a\b \"c\" 100%/lane-1/known_hosts`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			lane := "E2E_LANE=1\nE2E_VPS_HOST=127.0.2.1\nE2E_VPS_USER=root\nE2E_SSH_PORT=2222\nE2E_SSH_KNOWN_HOSTS=" + tc.path + "\n"
+			argv := runShow(t, lane)
+			cfg := parseSSHConfig(t, argv)
+			assert.Equal(t, []string{"root"}, cfg["user"])
+			assert.Equal(t, []string{"127.0.2.1"}, cfg["hostname"])
+			assert.Equal(t, []string{"2222"}, cfg["port"])
+			assert.Equal(t, []string{tc.path}, cfg["userknownhostsfile"])
+		})
+	}
 
 	t.Run("VPS without lane settings", func(t *testing.T) {
 		argv := runShow(t, "")
@@ -609,5 +664,9 @@ func TestE2EDeploy_ShowQuotesKnownHostsPath(t *testing.T) {
 			"-L", "8025:127.0.0.1:18025",
 			"root@vps.example",
 		}, argv)
+		cfg := parseSSHConfig(t, argv)
+		assert.Equal(t, []string{"root"}, cfg["user"])
+		assert.Equal(t, []string{"vps.example"}, cfg["hostname"])
+		assert.Equal(t, []string{"22"}, cfg["port"])
 	})
 }

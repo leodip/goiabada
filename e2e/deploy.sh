@@ -42,8 +42,12 @@ setting() { sed -n "s/^$1=//p" "$state"; }
 
 known_hosts_opt=""
 if [[ -n "${E2E_SSH_KNOWN_HOSTS:-}" ]]; then
-  escaped_kh="${E2E_SSH_KNOWN_HOSTS//\'/\'\\\'\'}"
-  known_hosts_opt=" -o 'UserKnownHostsFile=\"$escaped_kh\"'"
+  # Escape for OpenSSH's double-quoted UserKnownHostsFile option (\\, \", %%), then single-quote for the shell.
+  ssh_kh="${E2E_SSH_KNOWN_HOSTS//\\/\\\\}"
+  ssh_kh="${ssh_kh//\"/\\\"}"
+  ssh_kh="${ssh_kh//%/%%}"
+  opt="UserKnownHostsFile=\"$ssh_kh\""
+  known_hosts_opt=" -o '${opt//\'/\'\\\'\'}'"
 fi
 
 step "The environment runs $(setting E2E_TAG), built $(setting E2E_PREPARED_AT)"

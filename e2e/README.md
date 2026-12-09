@@ -114,8 +114,11 @@ To undo the one-time trust setup later:
 #    (and under WSL, remove generateHosts = false from /etc/wsl.conf if you want WSL to manage it again).
 # 2. Remove the CA from the system store, Chromium's NSS store, and your local lane data:
 sudo rm -f /usr/local/share/ca-certificates/goiabada-e2e-lanes.crt && sudo update-ca-certificates --fresh
-if [ -d "$HOME/.pki/nssdb" ]; then nssdb="$HOME/.pki/nssdb"; else nssdb="${XDG_DATA_HOME:-$HOME/.local/share}/pki/nssdb"; fi
-certutil -d "sql:$nssdb" -D -n 'Goiabada e2e lanes'
+for nssdb in "$HOME/.pki/nssdb" "${XDG_DATA_HOME:-$HOME/.local/share}/pki/nssdb"; do
+  if [ -f "$nssdb/cert9.db" ] && certutil -d "sql:$nssdb" -L -n 'Goiabada e2e lanes' >/dev/null 2>&1; then
+    certutil -d "sql:$nssdb" -D -n 'Goiabada e2e lanes'
+  fi
+done
 rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/goiabada-e2e-lanes"
 ```
 
