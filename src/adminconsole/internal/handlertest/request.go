@@ -3,8 +3,8 @@
 // the expectations and call-log reads its rendering performs against the HTTPHelper mock.
 //
 // It is a sibling of internal/handlers rather than a child on purpose. The slog convention guard
-// and the dead-interface guard both key on the adminconsole/internal/handlers path, and neither
-// has anything to say about test support; a child package would be swept into both (#350).
+// keys on the adminconsole/internal/handlers path and has nothing to say about test support; a
+// child package would be swept into it (#350).
 //
 // It holds no assertions of its own about any handler. Everything here builds an input or reads an
 // output back, so a case that adopts it asserts exactly what it asserted before.

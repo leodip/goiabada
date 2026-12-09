@@ -208,8 +208,7 @@ Notes on rows that are not self-evident:
   rule applies (#550), and the standard library through `AssertImportsOnly`, the rule
   `authserver/internal/record` is held by too. The call is made from there rather than beside the package because `go mod tidy` reads the
   tests of every package the wizard imports, and a test in `core/adminpassword` importing
-  `core/guard` put chi and TOML in the wizard's `go.sum`. `AssertNoGuardInTestsReachedFrom` refuses
-  any test the wizard reaches that does so (#500).
+  `core/guard` put chi and TOML in the wizard's `go.sum` (#500).
 - `core/issuerlength` is kernel for `core/adminpassword`'s reason: the auth server's start holds the
   base URL to the issuer's length, since the first start seeds it as the issuer, the general settings
   save holds every issuer to it, and the setup wizard holds the auth server URL it writes to it, so a

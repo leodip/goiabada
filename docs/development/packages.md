@@ -14,9 +14,9 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   leaf of its own, importing only `core/errs` and `core/passwordblocklist`, a standard-library leaf,
   because in `inputvalidation` it linked `core/i18n`, `core/oauth`, TOML and JWT into the wizard.
   `core/guard`'s `imports_only_lint_test.go` holds it there through `AssertImportsOnly`, from that
-  package because `go mod tidy` reads the tests of every package the wizard imports, so no test in a
-  core package the wizard imports may import `core/guard`, which `AssertNoGuardInTestsReachedFrom`
-  holds (#500)
+  package because `go mod tidy` reads the tests of every package the wizard imports, so a test in a
+  core package the wizard imports would put `core/guard`'s dependencies in the wizard's `go.sum`
+  (#500)
 - `api/` - The admin API wire contract: request and response DTOs, declarations only, importing no
   persistence model. The model-to-DTO mapping belongs to the auth server, in `internal/apimapping`
   (#350). One file per resource, each holding its requests beside its responses (#441)

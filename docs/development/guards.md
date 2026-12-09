@@ -27,8 +27,8 @@ that measures that dependency against itself, as `AssertNotCalledArity`'s measur
 matching against testify, because such a guard stops meaning anything the moment the dependency
 changes and nothing says so (#421). Without the last two the first proves nothing, and without the
 reporting half under test a defect in the five lines that report disables the guard across every
-module with nothing going red -- which is what blinding `AssertNoDeadInterfaces` demonstrated on
-`8883642d` (#333).
+module with nothing going red -- which blinding the then-existing dead-interface guard demonstrated
+on `8883642d` (#333).
 
 A guard that must know which object a name refers to reads the tree through `core/pkgload`, which
 returns a module's type-checked packages, and does not load types its own way. Where a file it
@@ -39,8 +39,8 @@ machine's test build. A package that does not load or type-check stops it with o
 package, so every fixture tree compiles, made loadable with `pkgload.MakeLoadable`. So does a
 package that imports one of its own module's packages that `./...` skips, in a directory whose name
 begins with `_` or `.` or is `testdata`, which the build compiles and no guard would read; the
-dead-interface and vacuous-assertion guards also refuse a directory beginning with `_` or `.` among
-those they walk and a requested directory below `testdata`. A guard that reads only syntax, such as
+vacuous-assertion guard also refuses a directory beginning with `_` or `.` among
+those it walks and a requested directory below `testdata`. A guard that reads only syntax, such as
 an import list, parses with `go/parser` rather than matching text: an alias binds a different name
 to the same path.
 
@@ -180,24 +180,6 @@ files, the servers' script's `$LDFLAGS` read from its one assignment, to naming 
 string variable a production build declares, `main.` resolved against the main its `go build`
 compiles: the linker ignores an `-X` that names nothing, so a path a move leaves behind would build
 with exit 0 and ship binaries reporting `development` (#442).
-
-## Dead-interface guard
-
-The auth server and admin console unit tiers each run `TestHandlers_NoDeadInterfaces` over their own
-`internal/handlers` package, holding every interface it declares to having at least one reference
-somewhere in that module, production or test, through `core/guard.AssertNoDeadInterfaces`; the core
-and setup tiers never execute it, because those two handler packages are the only call sites. The
-walk is recursive, so the auth server's has always covered `apihandlers` and `accounthandlers` and
-the ports #387 gave them, and its call names
-`internal/{revocation,emaillinks,otpcredential,userclaims,userconsent,parkedrequest,bootstrap,authflow,recovery}`
-beside it, because a package that declares a port nobody reaches is the same defect wherever it sits
-(#387, #437, #580, #498). Liveness is `go/types` object identity and not a matching spelling — a
-shadowed name and a same-named type in another package each count as nothing, which is how the
-census behind #333 first read `TCPConnectionTester` as live, and a name a dot import brings in
-counts like any other — and structural satisfaction does not count at all, since an interface no
-code names is what dead means here (#333). The module is read through `core/pkgload` as the test
-machine's test build, so a reference the walk misses shows up as a false finding rather than a
-silent pass, and a package that does not type-check stops the guard (#420).
 
 ## Vacuous-assertion guard
 

@@ -30,10 +30,11 @@ import (
 // So nothing anywhere observed a guard failing. A defect in the handful of lines that report -- or
 // a future edit to them -- disabled the guard across every module with nothing going red.
 // Demonstrated on 8883642d: replacing `if len(dead) == 0 { return }` with `if true { return }` in
-// dead_interface_lint.go, so the guard can never report a dead interface, left the entire core
-// module tier green. The equivalent blinding of credential_read_lint.go survived its own rule test
-// likewise, and that guard is the sole enforcement of the credential form-field rule in docs/development/conventions.md, which exists to stop a
-// bearer token or a password reaching a proxy log.
+// the then-existing dead-interface guard, so it could never report a dead interface, left the
+// entire core module tier green. The equivalent blinding of credential_read_lint.go survived its
+// own rule test likewise, and that guard is the sole enforcement of the credential form-field rule
+// in docs/development/conventions.md, which exists to stop a bearer token or a password reaching a
+// proxy log.
 //
 // Reporter and Run close that. Each guard's reporting half takes a Reporter rather than a
 // *testing.T, the exported Assert wrapper passes the real one, and a rule test passes a recorder
@@ -95,7 +96,7 @@ func (g Report) Text() string {
 // reported. The guard is handed the recorder, so a rule test writes:
 //
 //	report := guard.Run(func(r guard.Reporter) {
-//	        assertNoDeadInterfaces(r, root, "mod/handlers")
+//	        assertNotCalledArity(r, root, []string{"mod/handlers"})
 //	})
 //	assert.True(t, report.Failed())
 //

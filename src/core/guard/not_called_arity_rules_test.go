@@ -18,10 +18,26 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/leodip/goiabada/core/pkgload"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
+
+// writeFixture writes one file into a fixture tree, creating its directories.
+func writeFixture(t *testing.T, root, rel, src string) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(rel))
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+	require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
+}
+
+// makeLoadable makes a fixture tree a set of modules the go command can load, which is how the
+// guard reads it. Every tree it is called on compiles: a package that does not is fatal (#420).
+func makeLoadable(t *testing.T, root string) {
+	t.Helper()
+	require.NoError(t, pkgload.MakeLoadable(root))
+}
 
 // notCalledTestifyModules are the modules a fixture importing testify's mock requires: testify
 // itself and the two modules its mock and assert packages import. The go command refuses to load a
