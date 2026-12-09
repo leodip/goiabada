@@ -1,20 +1,22 @@
 # Goiabada Indonesian message catalog (id).
-#
+# See docs/development/i18n.md for the Surface A / Surface B policy and the four terminology tiers.
 # Register: Anda, capitalized, throughout pages, refusals and emails. Sentence case;
 # imperative buttons (Masuk, Keluar, Simpan, Batal, Lanjutkan). Standard Indonesian.
-# Glossary: masuk / keluar; masuk for the noun too (halaman masuk, upaya masuk, never
-# login); client for administrators and aplikasi for the person signing in; kode sekali
-# pakai; autentikasi dua faktor; server autentikasi; kata sandi; akun; pengguna; sesi;
-# kode pemulihan; aplikasi autentikator; email, and alamat email for the address.
-# Keep token, access token, refresh token, ID token, scope, claim, issuer, client,
-# client secret, redirect URI and endpoint, alongside protocol names and identifiers.
+# Tier 2 terms: Client (never klien), Token, Introspeksi, Web origin.
+# Tier 1 terms stay in English (authorization code flow, Authorization code dengan PKCE,
+# client credentials flow, implicit flow, Resource Owner Password Credentials (ROPC),
+# access token, ID token, refresh token, logout token, scope (never cakupan), claim, issuer,
+# subject, redirect URI, back-channel logout, client secret (never rahasia klien), endpoint,
+# loopback, OpenID Connect Discovery).
+# Tier 3 / 4 glossary: konsol admin; server autentikasi; kunci penandatanganan; pencatatan audit /
+# log audit; batas waktu tidak aktif; masuk / keluar (never login); Tetap masuk; aplikasi for end
+# users; kode sekali pakai; autentikasi dua faktor; kata sandi; akun; pengguna; sesi; kode
+# pemulihan; aplikasi autentikator; email, alamat email, and email uji.
 # Typography: standard Indonesian punctuation (PUEBI): no space before : ; ? !, and
 # "straight double quotes" around quoted interface labels.
-# Numeric dates: day/month/year, 24-hour clock. Relative times are whole phrases
-# ("... yang lalu"). Counted values have one form, other, the only CLDR plural category
+# Numeric dates: day/month/year, 24-hour clock. Relative times are whole phrases with U+00A0
+# spaces ("... yang lalu"). Counted values have one form, other, the only CLDR plural category
 # Indonesian has.
-# Terms checked against Keycloak's Indonesian login catalog (themes/src/main/
-# resources-community/theme/base/login/messages/messages_id.properties).
 # Keep Go {{.name}} and JavaScript {{name}} placeholders exactly as in English.
 
 # --- Common shared strings ---------------------------------------------------
@@ -92,7 +94,7 @@
 "auth.pwd.forgot_password" = "Lupa kata sandi?"
 "auth.pwd.no_account_prompt" = "Belum punya akun?"
 "auth.pwd.register_link" = "Buat akun"
-"auth.pwd.keep_signed_in" = "Biarkan saya tetap masuk"
+"auth.pwd.keep_signed_in" = "Tetap masuk"
 "auth.pwd.keep_signed_in_note" = "Menggunakan cookie agar Anda tetap masuk setelah browser ditutup."
 
 # --- OTP verification (auth/otp) --------------------------------------------
@@ -168,7 +170,7 @@
 "consent.scope.attributes.description" = "Atribut yang diberikan administrator kepada Anda"
 "consent.scope.offline_access.description" = "Tetap memiliki akses saat Anda tidak aktif, tanpa bertanya lagi"
 "consent.scope.permission_template" = "Izin {{.permission}} pada sumber daya {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Mengelola akun Anda atas nama Anda: mengubah profil, telepon, alamat, dan foto Anda, melihat dan mengeluarkan sesi Anda, serta melihat dan memutuskan aplikasi yang terhubung ke akun Anda. Mengubah email, kata sandi, atau autentikasi dua faktor Anda tetap memerlukan kata sandi Anda."
+"consent.scope.authserver_manage_account.description" = "Mengelola akun Anda atas nama Anda: mengubah profil, telepon, alamat, dan foto Anda, melihat dan mengakhiri sesi Anda, serta melihat dan memutuskan aplikasi yang terhubung ke akun Anda. Mengubah email, kata sandi, atau autentikasi dua faktor Anda tetap memerlukan kata sandi Anda."
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 
@@ -195,13 +197,13 @@
 
 "auth_error.page_title" = "Kesalahan"
 "auth_error.ceremony_mismatch.title" = "Permintaan ini sudah tidak aktif"
-"auth_error.ceremony_mismatch.message" = "Halaman ini milik proses masuk yang tidak dapat dilanjutkan lagi. Proses itu mungkin sudah selesai, atau proses masuk atau keluar berikutnya di browser ini telah mengakhirinya. Kembali ke aplikasi tempat Anda sedang masuk dan mulai lagi."
+"auth_error.ceremony_mismatch.message" = "Halaman ini milik proses masuk yang tidak dapat dilanjutkan lagi. Proses itu mungkin sudah selesai, atau proses masuk atau keluar berikutnya di browser ini telah mengakhirinya. Kembali ke aplikasi tujuan masuk Anda dan mulai lagi."
 "auth_error.state_mismatch.title" = "Langkah ini sudah tidak tersedia"
-"auth_error.state_mismatch.message" = "Halaman ini milik langkah proses masuk yang sudah Anda lewati, sehingga tidak dapat digunakan lagi. Kembali di browser membuka halaman yang sudah selesai diproses server. Kembali ke aplikasi tempat Anda sedang masuk dan mulai lagi."
+"auth_error.state_mismatch.message" = "Halaman ini milik langkah proses masuk yang sudah Anda lewati, sehingga tidak dapat digunakan lagi. Kembali di browser membuka halaman yang sudah selesai diproses server. Kembali ke aplikasi tujuan masuk Anda dan mulai lagi."
 # An enrolment at /auth/otp that lost to another change of the account's authenticator ends the
 # sign-in here: nothing was stored, so it has no second factor to continue with (#471).
 "auth_error.otp_changed.title" = "Pengaturan autentikasi dua faktor Anda berubah"
-"auth_error.otp_changed.message" = "Pengaturan autentikasi dua faktor akun ini berubah saat Anda sedang masuk, sehingga proses masuk ini tidak dapat dilanjutkan. Kembali ke aplikasi tempat Anda sedang masuk dan masuk lagi."
+"auth_error.otp_changed.message" = "Pengaturan autentikasi dua faktor akun ini berubah saat Anda sedang masuk, sehingga proses masuk ini tidak dapat dilanjutkan. Kembali ke aplikasi tujuan masuk Anda dan masuk lagi."
 "auth_error.rate_limited.title" = "Terlalu banyak upaya"
 "auth_error.rate_limited.message" = "Terlalu banyak permintaan datang dari browser ini, atau untuk akun ini, dalam waktu singkat. Harap tunggu beberapa menit dan coba lagi."
 "auth_error.unable_to_authorize.title" = "Tidak dapat mengotorisasi"
@@ -217,7 +219,7 @@
 # A POST to the authorization endpoint is parked and answered with a redirect that carries a
 # one-time handle (#246). The page says the same whether the handle expired, was used already, never
 # existed or arrived beside other parameters, so it reveals nothing about which.
-"auth_error.request_handle_unusable.message" = "Tautan masuk ini sudah tidak berlaku. Tautan ini mungkin sudah kedaluwarsa, sudah digunakan, atau telah diubah. Kembali ke aplikasi tempat Anda sedang masuk dan mulai lagi."
+"auth_error.request_handle_unusable.message" = "Tautan masuk ini sudah tidak berlaku. Tautan ini mungkin sudah kedaluwarsa, sudah digunakan, atau telah diubah. Kembali ke aplikasi tujuan masuk Anda dan mulai lagi."
 
 # --- Withheld redirect for a self-registered client (auth_redirect_blocked.html)
 # Neutral about why the request stopped on purpose: this page is reached both by someone who
@@ -268,7 +270,7 @@
 "account.activation_result.expired_recovery" = "Daftar lagi untuk mendapatkan tautan baru. Jika tautan lain dari kami sedang terbuka di browser ini, selesaikan di sana, atau tunggu 5 menit dan coba lagi."
 "account.activation_result.register_again" = "Daftar lagi"
 "account.activation_result.success_body" = "Akun Anda sudah siap. Sekarang Anda dapat masuk dengan:"
-"account.activation_result.return_to_app_body" = "Akun Anda sudah siap. Kembali ke aplikasi tempat Anda sedang masuk, lalu masuk dengan kata sandi baru Anda dan alamat email ini:"
+"account.activation_result.return_to_app_body" = "Akun Anda sudah siap. Kembali ke aplikasi tujuan masuk Anda, lalu masuk dengan kata sandi baru Anda dan alamat email ini:"
 
 # --- Forgot password (forgot-password) --------------------------------------
 
@@ -293,7 +295,7 @@
 "reset_password.code_invalid_link" = "Minta tautan baru"
 "reset_password.modal_title" = "Kata sandi ditetapkan"
 "reset_password.modal_body" = "Kata sandi Anda sudah ditetapkan. Sekarang Anda dapat masuk dengan:"
-"reset_password.return_to_app_body" = "Kata sandi Anda sudah ditetapkan. Kembali ke aplikasi tempat Anda sedang masuk, lalu masuk dengan kata sandi baru Anda dan alamat email ini:"
+"reset_password.return_to_app_body" = "Kata sandi Anda sudah ditetapkan. Kembali ke aplikasi tujuan masuk Anda, lalu masuk dengan kata sandi baru Anda dan alamat email ini:"
 
 # --- Generic error and not-found pages --------------------------------------
 
@@ -506,9 +508,9 @@
 "adminconsole.client_tabs.authentication" = "Autentikasi"
 "adminconsole.client_tabs.oauth2_flows" = "Alur OAuth2"
 "adminconsole.client_tabs.redirect_uris" = "Redirect URI"
-"adminconsole.client_tabs.sign_out_redirect_uris" = "Redirect URI setelah keluar"
+"adminconsole.client_tabs.sign_out_redirect_uris" = "Redirect URI keluar"
 "adminconsole.client_tabs.backchannel_logout" = "Back-channel logout"
-"adminconsole.client_tabs.web_origins" = "Origin web"
+"adminconsole.client_tabs.web_origins" = "Web origin"
 "adminconsole.client_tabs.user_sessions" = "Sesi"
 "adminconsole.client_tabs.permissions" = "Izin"
 "adminconsole.client_tabs.introspection" = "Introspeksi"
@@ -587,7 +589,7 @@
 "adminconsole.refusal.client_delete.identifier_mismatch" = "Itu bukan pengenal client ini. Ketik persis seperti yang tertera di atas."
 "adminconsole.refusal.client_delete.system_level" = "Ini adalah client milik konsol admin sendiri, sehingga tidak dapat dihapus."
 "adminconsole.refusal.client_tokens.token_expiration_invalid" = "Masukkan masa berlaku token sebagai bilangan bulat dalam detik."
-"adminconsole.refusal.client_tokens.offline_idle_timeout_invalid" = "Masukkan batas waktu diam offline sebagai bilangan bulat dalam detik."
+"adminconsole.refusal.client_tokens.offline_idle_timeout_invalid" = "Masukkan batas waktu tidak aktif offline sebagai bilangan bulat dalam detik."
 "adminconsole.refusal.client_tokens.offline_max_lifetime_invalid" = "Masukkan masa berlaku maksimum offline sebagai bilangan bulat dalam detik."
 "adminconsole.refusal.group_delete.identifier_required" = "Ketik pengenal grup untuk mengonfirmasi."
 "adminconsole.refusal.group_delete.identifier_mismatch" = "Itu bukan pengenal grup ini. Ketik persis seperti yang tertera di atas."
@@ -598,11 +600,11 @@
 "adminconsole.refusal.resource_delete.identifier_mismatch" = "Itu bukan pengenal sumber daya ini. Ketik persis seperti yang tertera di atas."
 "adminconsole.refusal.brand_delete.name_required" = "Ketik nama merek untuk mengonfirmasi."
 "adminconsole.refusal.brand_delete.name_mismatch" = "Itu bukan nama merek ini. Ketik persis seperti yang tertera di atas."
-"adminconsole.refusal.settings_sessions.idle_timeout_invalid" = "Masukkan batas waktu diam sebagai bilangan bulat dalam detik."
+"adminconsole.refusal.settings_sessions.idle_timeout_invalid" = "Masukkan batas waktu tidak aktif sebagai bilangan bulat dalam detik."
 "adminconsole.refusal.settings_sessions.max_lifetime_invalid" = "Masukkan masa berlaku maksimum sebagai bilangan bulat dalam detik."
 "adminconsole.refusal.settings_sessions.max_sessions_per_user_invalid" = "Masukkan jumlah sesi maksimum per pengguna sebagai bilangan bulat, dari 0 sampai 1000."
 "adminconsole.refusal.settings_tokens.token_expiration_invalid" = "Masukkan masa berlaku token sebagai bilangan bulat dalam detik."
-"adminconsole.refusal.settings_tokens.offline_idle_timeout_invalid" = "Masukkan batas waktu diam offline sebagai bilangan bulat dalam detik."
+"adminconsole.refusal.settings_tokens.offline_idle_timeout_invalid" = "Masukkan batas waktu tidak aktif offline sebagai bilangan bulat dalam detik."
 "adminconsole.refusal.settings_tokens.offline_max_lifetime_invalid" = "Masukkan masa berlaku maksimum offline sebagai bilangan bulat dalam detik."
 "adminconsole.refusal.settings_audit_logs.retention_days_invalid" = "Masukkan masa simpan sebagai bilangan bulat dalam hari."
 "adminconsole.refusal.audit_log_viewer.user_id_invalid" = "Masukkan ID pengguna sebagai bilangan bulat lebih dari 0."
@@ -624,7 +626,7 @@
 "adminconsole.welcome.authenticated_label" = "Anda sudah masuk."
 "adminconsole.welcome.signed_in_as" = "Masuk sebagai"
 "adminconsole.welcome.logout_label" = "Keluar"
-"adminconsole.welcome.discovery_card_title" = "OpenID Connect discovery"
+"adminconsole.welcome.discovery_card_title" = "OpenID Connect Discovery"
 "adminconsole.welcome.discovery_card_body" = "Metadata server autentikasi: endpoint-nya, scope dan claim yang didukung, serta kunci penandatanganan."
 "adminconsole.welcome.account_card_title" = "Akun Anda"
 "adminconsole.welcome.account_card_body" = "Ubah profil, email, kata sandi, dan autentikasi dua faktor Anda."
@@ -671,9 +673,9 @@
 
 "adminconsole.account.address.page_title" = "Alamat"
 "adminconsole.account.address.lead" = "Alamat pos Anda, yang dapat dibaca oleh aplikasi yang Anda izinkan."
-"adminconsole.account.address.field.address_line1" = "Alamat baris 1"
-"adminconsole.account.address.field.address_line2" = "Alamat baris 2"
-"adminconsole.account.address.field.locality" = "Lokalitas (kota, kabupaten)"
+"adminconsole.account.address.field.address_line1" = "Baris alamat 1"
+"adminconsole.account.address.field.address_line2" = "Baris alamat 2"
+"adminconsole.account.address.field.locality" = "Kota / kabupaten"
 "adminconsole.account.address.field.region" = "Wilayah (provinsi, negara bagian)"
 "adminconsole.account.address.field.postal_code" = "Kode pos"
 "adminconsole.account.address.field.country" = "Negara"
@@ -856,11 +858,11 @@
 "adminconsole.account.delete.page_title" = "Hapus akun Anda"
 "adminconsole.account.delete.lead" = "Akun {{.appName}} Anda langsung dihapus. Tindakan ini tidak dapat dibatalkan."
 "adminconsole.account.delete.deleted_label" = "Yang dihapus:"
-"adminconsole.account.delete.deleted" = "profil, alamat email, telepon, dan alamat Anda; kata sandi, aplikasi autentikator, dan kode pemulihan Anda; foto Anda; grup, izin, dan atribut Anda; persetujuan yang Anda berikan kepada aplikasi; dan sesi Anda, sehingga Anda dikeluarkan di mana pun dan aplikasi tidak dapat lagi mengakses akun Anda."
+"adminconsole.account.delete.deleted" = "profil, alamat email, telepon, dan alamat Anda; kata sandi, aplikasi autentikator, dan kode pemulihan Anda; foto Anda; grup, izin, dan atribut Anda; persetujuan yang Anda berikan kepada aplikasi; dan sesi Anda, sehingga Anda keluar dari semua perangkat dan aplikasi tidak dapat lagi mengakses akun Anda."
 "adminconsole.account.delete.kept_label" = "Yang tidak dihapus:"
 "adminconsole.account.delete.kept" = "entri log audit tentang akun Anda, yang menyebutnya dengan ID, bukan alamat email Anda, sampai masa simpan organisasi Anda menghapusnya; log server, yang dapat memuat alamat IP Anda; cadangan yang dibuat sebelum hari ini, sampai cadangan itu diganti; dan data tentang Anda yang sudah diterima aplikasi, seperti nama dan alamat email Anda. Minta setiap aplikasi untuk menghapus data yang dimilikinya."
 "adminconsole.account.delete.field.password" = "Kata sandi"
-"adminconsole.account.delete.field.otp" = "Kode autentikasi"
+"adminconsole.account.delete.field.otp" = "Kode sekali pakai"
 "adminconsole.account.delete.field.recovery_code" = "Kode pemulihan"
 "adminconsole.account.delete.use_recovery_code" = "Gunakan kode pemulihan saja"
 "adminconsole.account.delete.use_authenticator" = "Gunakan aplikasi autentikator saja"
@@ -868,7 +870,7 @@
 "adminconsole.account.delete.confirm_title" = "Hapus akun Anda?"
 "adminconsole.account.delete.confirm_body" = "Tindakan ini tidak dapat dibatalkan."
 "adminconsole.account_deleted.title" = "Akun Anda telah dihapus"
-"adminconsole.account_deleted.message" = "Akun {{.appName}} Anda sudah tidak ada, dan Anda telah dikeluarkan di mana pun. Aplikasi yang Anda gunakan tetap menyimpan data yang sudah diterimanya; minta aplikasi itu untuk menghapusnya."
+"adminconsole.account_deleted.message" = "Akun {{.appName}} Anda sudah tidak ada, dan Anda telah keluar dari semua perangkat. Aplikasi yang Anda gunakan tetap menyimpan data yang sudah diterimanya; minta aplikasi itu untuk menghapusnya."
 
 # --- Your data (#782) -------------------------------------------------------
 
@@ -912,7 +914,7 @@
 "adminconsole.admin_clients.new.field.display_name_tooltip" = "Nama yang dilihat pengguna di halaman masuk dan halaman persetujuan, jika pengaturan client menampilkannya."
 "adminconsole.admin_clients.new.flows_legend" = "Fungsi client"
 "adminconsole.admin_clients.new.toggle.auth_code" = "Authorization code dengan PKCE"
-"adminconsole.admin_clients.new.toggle.auth_code_hint" = "Memasukkan pengguna, dari aplikasi web, aplikasi satu halaman, atau aplikasi seluler."
+"adminconsole.admin_clients.new.toggle.auth_code_hint" = "Memproses masuk pengguna, dari aplikasi web, aplikasi satu halaman, atau aplikasi seluler."
 "adminconsole.admin_clients.new.toggle.client_creds" = "Client credentials"
 "adminconsole.admin_clients.new.toggle.client_creds_hint" = "Untuk panggilan antarmesin, seperti layanan backend yang memanggil API atas namanya sendiri tanpa pengguna yang masuk."
 "adminconsole.admin_clients.new.create_button" = "Buat client"
@@ -922,7 +924,7 @@
 "adminconsole.admin_clients.logo.alt_text" = "Logo client"
 "adminconsole.admin_clients.logo.upload_button" = "Unggah logo"
 "adminconsole.admin_clients.logo.delete_button" = "Hapus logo"
-"adminconsole.admin_clients.logo.format_help" = "Format yang didukung: JPEG, PNG, GIF, WebP. Ukuran maksimum: 3MB. Transparansi dipertahankan untuk PNG dan WebP. Gambar GIF diubah menjadi PNG setelah dipotong."
+"adminconsole.admin_clients.logo.format_help" = "Format yang didukung: JPEG, PNG, GIF, WebP. Ukuran maksimum: 3 MB. Transparansi dipertahankan untuk PNG dan WebP. Gambar GIF diubah menjadi PNG setelah dipotong."
 "adminconsole.admin_clients.logo.crop_modal_title" = "Potong logo"
 "adminconsole.admin_clients.logo.crop_alt" = "Gambar untuk dipotong"
 "adminconsole.admin_clients.logo.crop_cancel" = "Batal"
@@ -1000,13 +1002,13 @@
 "adminconsole.admin_clients.settings.acr_level2_optional" = "Level 2: kata sandi, dan kode sekali pakai dari pengguna yang menyiapkan autentikasi dua faktor"
 "adminconsole.admin_clients.settings.acr_level2_mandatory" = "Level 3: kata sandi dan kode sekali pakai, selalu"
 "adminconsole.admin_clients.settings.field.enabled" = "Aktif"
-"adminconsole.admin_clients.settings.field.enabled_hint" = "Client yang nonaktif tidak dapat memasukkan siapa pun atau mendapatkan token."
+"adminconsole.admin_clients.settings.field.enabled_hint" = "Client yang nonaktif tidak dapat memproses masuk siapa pun atau mendapatkan token."
 "adminconsole.admin_clients.settings.enabled_required" = "Client milik konsol admin harus tetap aktif."
-"adminconsole.admin_clients.settings.enabled_recover" = "Klien ini dinonaktifkan. Klien konsol admin harus diaktifkan."
+"adminconsole.admin_clients.settings.enabled_recover" = "Client ini nonaktif. Client milik konsol admin harus aktif."
 "adminconsole.admin_clients.settings.field.consent_required" = "Minta persetujuan pengguna"
 "adminconsole.admin_clients.settings.field.consent_required_tooltip" = "Setelah masuk, pengguna memilih scope mana dari yang diminta yang didapatkan client. Pengguna tetap ditanya jika client meminta offline_access atau mengirim prompt=consent, dan jika client selain milik konsol admin meminta authserver:manage-account."
 "adminconsole.admin_clients.settings.field.remember_consent" = "Ingat persetujuan"
-"adminconsole.admin_clients.settings.field.remember_consent_tooltip" = "Memungkinkan persetujuan pengguna sebelumnya melewati layar persetujuan. Awalnya nonaktif untuk client publik: tanpa secret, tidak ada yang membuktikan bahwa permintaan berasal dari aplikasi ini dan bukan dari aplikasi lain yang memakai client ID-nya, sehingga pengguna ditanya setiap kali layar itu diperlukan, meskipun mereka pernah menyetujuinya. Aktifkan hanya jika setiap redirect URI adalah alamat https yang hanya diterima oleh aplikasi ini."
+"adminconsole.admin_clients.settings.field.remember_consent_tooltip" = "Memungkinkan persetujuan pengguna sebelumnya melewati layar persetujuan. Awalnya nonaktif untuk client publik: tanpa secret, tidak ada yang membuktikan bahwa permintaan berasal dari aplikasi ini dan bukan dari aplikasi lain yang memakai pengenal client-nya, sehingga pengguna ditanya setiap kali layar itu diperlukan, meskipun mereka pernah menyetujuinya. Aktifkan hanya jika setiap redirect URI adalah alamat https yang hanya diterima oleh aplikasi ini."
 "adminconsole.admin_clients.settings.field.administrative_scopes_allowed" = "Boleh meminta scope administratif"
 "adminconsole.admin_clients.settings.field.administrative_scopes_allowed_tooltip" = "Memungkinkan client meminta authserver:manage dan scope administratif lainnya, authserver:admin-read, authserver:manage-users, authserver:manage-clients, authserver:manage-settings, dan authserver:browser-sessions, atas nama pengguna yang masuk, sehingga client menjadi client administrator. Client yang tidak diizinkan akan ditolak saat memintanya."
 "adminconsole.admin_clients.settings.administrative_scopes_always_allowed" = "Client milik konsol admin selalu boleh meminta scope administratif."
@@ -1029,7 +1031,7 @@
 "adminconsole.admin_clients.settings.modal.identifier_change" = "Anda mengubah pengenal client, sehingga apa pun yang masuk dengan client ini harus mengirim pengenal yang baru. Refresh token-nya akan berhenti berfungsi, sehingga penggunanya harus masuk lagi."
 "adminconsole.admin_clients.settings.modal.disabled_warning" = "Anda menonaktifkan client, sehingga tidak ada yang dapat masuk dengannya atau mendapatkan token melaluinya sampai client diaktifkan lagi."
 "adminconsole.admin_clients.settings.modal.administrative_scopes_warning" = "Anda mengizinkan client meminta scope administratif. Client akan dapat memperoleh token yang membawa wewenang administrator yang masuk, dan client akan menjadi client administrator."
-"adminconsole.admin_clients.settings.modal.remember_consent_warning" = "Anda membiarkan persetujuan sebelumnya melewati layar persetujuan untuk client publik ini. Aplikasi lain yang memakai client ID-nya dan menerima redirect-nya akan mendapatkan token untuk setiap pengguna yang pernah menyetujui aplikasi ini, tanpa bertanya kepada mereka."
+"adminconsole.admin_clients.settings.modal.remember_consent_warning" = "Anda membiarkan persetujuan sebelumnya melewati layar persetujuan untuk client publik ini. Aplikasi lain yang memakai pengenal client-nya dan menerima redirect-nya akan mendapatkan token untuk setiap pengguna yang pernah menyetujui aplikasi ini, tanpa bertanya kepada mereka."
 
 # --- Client tokens ---------------------------------------------------------
 
@@ -1037,10 +1039,10 @@
 "adminconsole.admin_clients.tokens.global_link" = "Pengaturan token global"
 "adminconsole.admin_clients.tokens.field.token_expiration" = "Masa berlaku token, dalam detik"
 "adminconsole.admin_clients.tokens.field.token_expiration_tooltip" = "Berapa lama ID token dan access token tetap berlaku."
-"adminconsole.admin_clients.tokens.field.idle_timeout" = "Batas waktu diam offline, dalam detik"
+"adminconsole.admin_clients.tokens.field.idle_timeout" = "Batas waktu tidak aktif offline, dalam detik"
 "adminconsole.admin_clients.tokens.field.idle_timeout_tooltip" = "Sesi offline, yang dimulai oleh scope offline_access, berakhir jika refresh token-nya tidak digunakan selama waktu ini."
 "adminconsole.admin_clients.tokens.field.max_lifetime" = "Masa berlaku maksimum offline, dalam detik"
-"adminconsole.admin_clients.tokens.field.max_lifetime_tooltip" = "Sesi offline berakhir setelah selama ini sejak dimulai, seberapa sering pun digunakan."
+"adminconsole.admin_clients.tokens.field.max_lifetime_tooltip" = "Sesi offline berakhir setelah durasi ini sejak dimulai, seberapa sering pun digunakan."
 "adminconsole.admin_clients.tokens.duration_too_long" = "Itu terlalu lama. Masukkan durasi yang lebih pendek."
 "adminconsole.admin_clients.tokens.duration_invalid" = "Masukkan bilangan bulat dalam detik."
 "adminconsole.admin_clients.tokens.duration_zero" = "Menggunakan pengaturan global"
@@ -1056,16 +1058,16 @@
 "adminconsole.admin_clients.tokens.id_off" = "Jangan sertakan"
 "adminconsole.admin_clients.tokens.dpop_required" = "Wajibkan DPoP untuk permintaan token"
 "adminconsole.admin_clients.tokens.dpop_required_tooltip" = "Setiap permintaan token dari client ini harus membawa bukti DPoP, sehingga setiap token yang didapatkannya terikat pada kuncinya. Permintaan tanpa bukti itu ditolak."
-"adminconsole.admin_clients.tokens.dpop_required_implicit" = "Selama ini aktif, client tidak dapat memperoleh access token melalui implicit flow: response type token dan id_token token ditolak. id_token saja dan alur authorization code tetap berfungsi seperti sebelumnya."
+"adminconsole.admin_clients.tokens.dpop_required_implicit" = "Selama ini aktif, client tidak dapat memperoleh access token melalui implicit flow: response type token dan id_token token ditolak. id_token saja dan authorization code flow tetap berfungsi seperti sebelumnya."
 "adminconsole.admin_clients.tokens.saved_successfully" = "Pengaturan token disimpan."
 
 # --- Client authentication -------------------------------------------------
 
 "adminconsole.admin_clients.authentication.type_legend" = "Jenis client"
 "adminconsole.admin_clients.authentication.public_client" = "Publik"
-"adminconsole.admin_clients.authentication.public_hint" = "Berjalan di tempat penggunanya dapat membaca kodenya, seperti aplikasi satu halaman atau aplikasi seluler, sehingga tidak dapat menyimpan rahasia. Client ini memasukkan pengguna dengan alur authorization code dan PKCE."
+"adminconsole.admin_clients.authentication.public_hint" = "Berjalan di tempat penggunanya dapat membaca kodenya, seperti aplikasi satu halaman atau aplikasi seluler, sehingga tidak dapat menyimpan rahasia. Client ini memproses masuk pengguna dengan authorization code flow dan PKCE."
 "adminconsole.admin_clients.authentication.public_not_allowed" = "Client milik konsol admin harus tetap rahasia."
-"adminconsole.admin_clients.authentication.public_recover" = "Klien ini bersifat publik. Klien konsol admin harus bersifat rahasia."
+"adminconsole.admin_clients.authentication.public_recover" = "Client ini bersifat publik. Client milik konsol admin harus rahasia."
 "adminconsole.admin_clients.authentication.confidential_client" = "Rahasia"
 "adminconsole.admin_clients.authentication.confidential_hint" = "Berjalan di server, seperti aplikasi web sisi server atau layanan backend, dan membuktikan identitasnya dengan client secret."
 "adminconsole.admin_clients.authentication.field.client_secret" = "Client secret"
@@ -1073,12 +1075,12 @@
 "adminconsole.admin_clients.authentication.registered_method.client_secret_basic" = "Client ini mendaftarkan dirinya untuk client_secret_basic, sehingga harus mengirim secret-nya di header Authorization. Secret yang dikirim di isi permintaan ditolak."
 "adminconsole.admin_clients.authentication.registered_method.client_secret_post" = "Client ini mendaftarkan dirinya untuk client_secret_post, sehingga harus mengirim secret-nya di isi permintaan. Secret yang dikirim di header Authorization ditolak."
 "adminconsole.admin_clients.authentication.generate_link" = "Buat secret baru"
-"adminconsole.admin_clients.authentication.rotation_managed_note" = "Rahasia klien konsol admin tidak dapat diganti di sini. Gunakan {{.command}} di server autentikasi untuk rotasi bertahap."
-"adminconsole.admin_clients.authentication.rotation_guide_link" = "Panduan rotasi rahasia"
-"adminconsole.admin_clients.authentication.rotation_pending_title" = "Rotasi bertahap rahasia klien sedang berlangsung (dimulai {{.startedAt}})."
-"adminconsole.admin_clients.authentication.rotation_pending_waiting" = "Perbarui setiap instans konsol admin dengan rahasia yang disiapkan, mulai ulang semuanya, dan verifikasi masuk administrator baru di jendela privat sebelum menjalankan {{.completeCommand}} (atau batalkan dengan {{.cancelCommand}})."
-"adminconsole.admin_clients.authentication.rotation_pending_ready" = "Masuk administrator baru dengan rahasia yang disiapkan berhasil. Jalankan {{.completeCommand}} di server autentikasi untuk menghentikan rahasia lama, atau kembalikan semua instans ke rahasia lama dan verifikasi masuk sebelum menjalankan {{.cancelCommand}}."
-"adminconsole.admin_clients.authentication.rotation_pending_old_secret_used" = "Sebuah instans konsol admin melakukan autentikasi dengan rahasia lama setelah masuk baru terakhir. Pastikan setiap instans telah dimulai ulang dengan rahasia baru, verifikasi masuk baru lagi, dan periksa {{.statusCommand}}."
+"adminconsole.admin_clients.authentication.rotation_managed_note" = "Client secret milik konsol admin tidak dapat diganti di sini. Gunakan {{.command}} di server autentikasi untuk rotasi bertahap."
+"adminconsole.admin_clients.authentication.rotation_guide_link" = "Panduan rotasi secret"
+"adminconsole.admin_clients.authentication.rotation_pending_title" = "Rotasi bertahap client secret sedang berlangsung (dimulai {{.startedAt}})."
+"adminconsole.admin_clients.authentication.rotation_pending_waiting" = "Perbarui setiap instans konsol admin dengan secret yang disiapkan, mulai ulang semuanya, dan verifikasi masuk administrator baru di jendela privat sebelum menjalankan {{.completeCommand}} (atau batalkan dengan {{.cancelCommand}})."
+"adminconsole.admin_clients.authentication.rotation_pending_ready" = "Masuk administrator baru dengan secret yang disiapkan berhasil. Jalankan {{.completeCommand}} di server autentikasi untuk menghentikan secret lama, atau kembalikan semua instans ke secret lama dan verifikasi masuk sebelum menjalankan {{.cancelCommand}}."
+"adminconsole.admin_clients.authentication.rotation_pending_old_secret_used" = "Sebuah instans konsol admin melakukan autentikasi dengan secret lama setelah masuk baru terakhir. Pastikan setiap instans telah dimulai ulang dengan secret baru, verifikasi masuk baru lagi, dan periksa {{.statusCommand}}."
 "adminconsole.admin_clients.authentication.reveal_link" = "Tampilkan"
 "adminconsole.admin_clients.authentication.hide_link" = "Sembunyikan"
 "adminconsole.admin_clients.authentication.copy_link" = "Salin"
@@ -1093,7 +1095,7 @@
 
 # --- Client redirect URIs --------------------------------------------------
 
-"adminconsole.admin_clients.redirect_uris.requires_redirect_flow" = "Redirect URI digunakan untuk alur authorization code dan alur implisit. Aktifkan salah satunya di tab Alur OAuth2 untuk mengaturnya di sini."
+"adminconsole.admin_clients.redirect_uris.requires_redirect_flow" = "Redirect URI digunakan untuk authorization code flow dan implicit flow. Aktifkan salah satunya di tab Alur OAuth2 untuk mengaturnya di sini."
 "adminconsole.admin_clients.redirect_uris.lead" = "Redirect URI harus cocok persis; wildcard tidak diizinkan. Pada permintaan authorization code, alamat loopback http cocok di port mana pun."
 "adminconsole.admin_clients.redirect_uris.field.uri" = "Redirect URI"
 "adminconsole.admin_clients.redirect_uris.add_button" = "Tambah"
@@ -1105,7 +1107,7 @@
 "adminconsole.admin_clients.redirect_uris.invalid_url" = "Itu bukan URL yang valid. Sertakan skemanya, seperti https://."
 "adminconsole.admin_clients.redirect_uris.added" = "Redirect URI ditambahkan. Simpan untuk mempertahankan perubahan."
 "adminconsole.admin_clients.redirect_uris.removed" = "Redirect URI dihapus. Simpan untuk mempertahankan perubahan."
-"adminconsole.admin_clients.sign_out_redirect_uris.requires_redirect_flow" = "Redirect URI keluar digunakan untuk alur authorization code dan alur implisit. Aktifkan salah satunya di tab Alur OAuth2 untuk mengaturnya di sini."
+"adminconsole.admin_clients.sign_out_redirect_uris.requires_redirect_flow" = "Redirect URI keluar digunakan untuk authorization code flow dan implicit flow. Aktifkan salah satunya di tab Alur OAuth2 untuk mengaturnya di sini."
 "adminconsole.admin_clients.sign_out_redirect_uris.lead" = "Setelah keluar, pengguna hanya dikirim kembali ke alamat yang tercantum di sini, dicocokkan persis, termasuk port. Redirect URI tidak digunakan untuk keluar."
 "adminconsole.admin_clients.sign_out_redirect_uris.field.uri" = "Redirect URI keluar"
 "adminconsole.admin_clients.sign_out_redirect_uris.add_button" = "Tambah"
@@ -1117,7 +1119,7 @@
 "adminconsole.admin_clients.sign_out_redirect_uris.invalid_url" = "Itu bukan URL yang valid. Sertakan skemanya, seperti https://."
 "adminconsole.admin_clients.sign_out_redirect_uris.added" = "Redirect URI keluar ditambahkan. Simpan untuk mempertahankan perubahan."
 "adminconsole.admin_clients.sign_out_redirect_uris.removed" = "Redirect URI keluar dihapus. Simpan untuk mempertahankan perubahan."
-"adminconsole.admin_clients.backchannel_logout.requires_sign_in_flow" = "URI back-channel logout digunakan untuk alur authorization code dan alur implisit. Aktifkan salah satunya di tab Alur OAuth2 untuk mengaturnya di sini."
+"adminconsole.admin_clients.backchannel_logout.requires_sign_in_flow" = "URI back-channel logout digunakan untuk authorization code flow dan implicit flow. Aktifkan salah satunya di tab Alur OAuth2 untuk mengaturnya di sini."
 "adminconsole.admin_clients.backchannel_logout.lead" = "Saat sesi yang digunakan client ini berakhir, server autentikasi mengirim token bertanda tangan dengan POST ke alamat ini di server aplikasi Anda, sehingga aplikasi Anda juga dapat mengeluarkan pengguna. Biarkan kosong agar tidak ada yang dikirim."
 "adminconsole.admin_clients.backchannel_logout.field.uri" = "URI back-channel logout"
 "adminconsole.admin_clients.backchannel_logout.field.uri_hint" = "Alamat https, atau http biasa pada client rahasia yang dibuat oleh administrator, seperti http://app:3000/backchannel di jaringan privat."
@@ -1127,10 +1129,10 @@
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Pengaturan back-channel logout disimpan."
 "adminconsole.admin_clients.backchannel_logout.manage_required" = "Hanya administrator yang memiliki authserver:manage yang dapat mengatur atau mengubah URI back-channel logout. Anda tetap dapat mengosongkannya, atau mengubah apakah pengenal sesi wajib."
 "adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "Ini adalah client administrator. Hanya administrator yang memiliki authserver:manage yang dapat mengubahnya."
-"adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "URI back-channel logout digunakan untuk alur authorization code dan alur implisit, dan client ini tidak memiliki keduanya. Client ini masih memiliki URI di bawah, dan server autentikasi masih dapat mengirim token back-channel logout ke sana saat sesi yang digunakan client ini berakhir. Kosongkan URI dan tidak ada token back-channel logout yang dikirim untuk sesi yang berakhir setelah itu. Untuk mengubahnya, aktifkan salah satu alur di tab Alur OAuth2."
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "URI back-channel logout digunakan untuk authorization code flow dan implicit flow, dan client ini tidak memiliki keduanya. Client ini masih memiliki URI di bawah, dan server autentikasi masih dapat mengirim token back-channel logout ke sana saat sesi yang digunakan client ini berakhir. Kosongkan URI dan tidak ada token back-channel logout yang dikirim untuk sesi yang berakhir setelah itu. Untuk mengubahnya, aktifkan salah satu alur di tab Alur OAuth2."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "Kosongkan URI"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Kosongkan URI back-channel logout?"
-"adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "URI akan dihapus, dan tidak ada token back-channel logout yang akan dikirim ke client ini untuk sesi yang berakhir setelah itu. Untuk mengatur URI lagi, client memerlukan alur authorization code atau alur implisit."
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "URI akan dihapus, dan tidak ada token back-channel logout yang akan dikirim ke client ini untuk sesi yang berakhir setelah itu. Untuk mengatur URI lagi, client memerlukan authorization code flow atau implicit flow."
 "adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "URI back-channel logout dikosongkan."
 
 # --- Client web origins ----------------------------------------------------
@@ -1154,7 +1156,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "Izin yang diberikan di sini adalah scope yang dapat diperoleh client dengan alur client credentials."
+"adminconsole.admin_clients.permissions.lead" = "Izin yang diberikan di sini adalah scope yang dapat diperoleh client dengan client credentials flow."
 "adminconsole.admin_clients.permissions.field.resource" = "Sumber daya"
 "adminconsole.admin_clients.permissions.select_resource" = "Pilih sumber daya"
 "adminconsole.admin_clients.permissions.field.permission" = "Izin"
@@ -1163,10 +1165,10 @@
 "adminconsole.admin_clients.permissions.col_granted" = "Izin yang diberikan"
 "adminconsole.admin_clients.permissions.remove_label" = "Hapus"
 "adminconsole.admin_clients.permissions.none_yet" = "Belum ada izin yang diberikan."
-"adminconsole.admin_clients.permissions.requires_client_creds" = "Izin client adalah scope yang diperolehnya dengan alur client credentials. Aktifkan alur itu di tab Alur OAuth2 untuk memberikannya."
-"adminconsole.admin_clients.permissions.client_creds_recover" = "Izin klien adalah cakupan yang diperoleh melalui alur client credentials, yang sedang nonaktif pada klien konsol admin."
+"adminconsole.admin_clients.permissions.requires_client_creds" = "Izin client adalah scope yang diperolehnya dengan client credentials flow. Aktifkan alur itu di tab Alur OAuth2 untuk memberikannya."
+"adminconsole.admin_clients.permissions.client_creds_recover" = "Izin client adalah scope yang diperolehnya melalui client credentials flow, yang sedang nonaktif pada client milik konsol admin."
 "adminconsole.admin_clients.permissions.browser_sessions_required" = "Client milik konsol admin memerlukan izin authserver:browser-sessions."
-"adminconsole.admin_clients.permissions.browser_sessions_recover" = "Klien konsol admin tidak memiliki izin authserver:browser-sessions yang diperlukan untuk membaca dan menulis sesi browser."
+"adminconsole.admin_clients.permissions.browser_sessions_recover" = "Client milik konsol admin tidak memiliki izin authserver:browser-sessions yang diperlukan untuk membaca dan menulis sesi browser."
 "adminconsole.admin_clients.permissions.saved_successfully" = "Izin disimpan."
 "adminconsole.admin_clients.permissions.error_select_permission" = "Pilih izin yang akan diberikan."
 "adminconsole.admin_clients.permissions.error_already_in_list" = "Client sudah memiliki izin itu."
@@ -1187,18 +1189,18 @@
 "adminconsole.admin_clients.introspection.removed" = "Sumber daya dihapus. Simpan untuk mempertahankan perubahan."
 "adminconsole.admin_clients.legal_documents.lead" = "Dokumen hukum yang berlaku untuk aplikasi ini, baik yang sudah diterbitkan maupun belum. Aplikasi sebuah dokumen dipilih di tab Berlaku untuk miliknya."
 "adminconsole.admin_clients.legal_documents.empty" = "Tidak ada dokumen hukum yang berlaku untuk aplikasi ini."
-"adminconsole.admin_clients.legal_documents.admin_console_notice" = "Pengguna tidak pernah diminta menerima dokumen hukum saat masuk ke konsol admin."
+"adminconsole.admin_clients.legal_documents.admin_console_notice" = "Pengguna tidak pernah diminta menyetujui dokumen hukum saat masuk ke konsol admin."
 
 # --- Client OAuth2 flows ---------------------------------------------------
 
 "adminconsole.admin_clients.oauth2_flows.recommended_legend" = "Alur yang disarankan"
 "adminconsole.admin_clients.oauth2_flows.legacy_legend" = "Alur lama (usang di OAuth 2.1)"
-"adminconsole.admin_clients.oauth2_flows.legacy_hint" = "Aktifkan ini hanya untuk perangkat lunak yang tidak dapat menggunakan alur authorization code."
+"adminconsole.admin_clients.oauth2_flows.legacy_hint" = "Aktifkan ini hanya untuk perangkat lunak yang tidak dapat menggunakan authorization code flow."
 "adminconsole.admin_clients.oauth2_flows.global_link" = "Pengaturan global"
 "adminconsole.admin_clients.oauth2_flows.auth_code_label" = "Authorization code dengan PKCE"
-"adminconsole.admin_clients.oauth2_flows.auth_code_tooltip" = "Memasukkan pengguna dari aplikasi web, aplikasi satu halaman, atau aplikasi seluler."
-"adminconsole.admin_clients.oauth2_flows.auth_code_required" = "Client milik konsol admin memerlukan alur authorization code."
-"adminconsole.admin_clients.oauth2_flows.auth_code_recover" = "Alur authorization code nonaktif pada klien konsol admin, padahal diperlukan untuk masuk sebagai administrator."
+"adminconsole.admin_clients.oauth2_flows.auth_code_tooltip" = "Memproses masuk pengguna dari aplikasi web, aplikasi satu halaman, atau aplikasi seluler."
+"adminconsole.admin_clients.oauth2_flows.auth_code_required" = "Client milik konsol admin memerlukan authorization code flow."
+"adminconsole.admin_clients.oauth2_flows.auth_code_recover" = "Authorization code flow nonaktif pada client milik konsol admin, padahal diperlukan agar administrator dapat masuk."
 "adminconsole.admin_clients.oauth2_flows.enabled" = "Aktif"
 "adminconsole.admin_clients.oauth2_flows.disabled" = "Nonaktif"
 "adminconsole.admin_clients.oauth2_flows.pkce_question" = "PKCE"
@@ -1214,14 +1216,14 @@
 "adminconsole.admin_clients.oauth2_flows.client_creds_label" = "Client credentials"
 "adminconsole.admin_clients.oauth2_flows.client_creds_tooltip" = "Untuk panggilan antarmesin, seperti layanan backend yang memanggil API atas namanya sendiri tanpa pengguna yang masuk."
 "adminconsole.admin_clients.oauth2_flows.client_creds_public_warning" = "Hanya client rahasia yang dapat menggunakannya. Ubah jenisnya di tab Autentikasi."
-"adminconsole.admin_clients.oauth2_flows.client_creds_required" = "Client milik konsol admin memerlukan alur client credentials."
-"adminconsole.admin_clients.oauth2_flows.client_creds_recover" = "Alur client credentials nonaktif pada klien konsol admin, padahal diperlukan untuk mengakses sesi browsernya."
-"adminconsole.admin_clients.oauth2_flows.implicit_label" = "Alur implisit"
+"adminconsole.admin_clients.oauth2_flows.client_creds_required" = "Client milik konsol admin memerlukan client credentials flow."
+"adminconsole.admin_clients.oauth2_flows.client_creds_recover" = "Client credentials flow nonaktif pada client milik konsol admin, padahal diperlukan untuk mengakses sesi browsernya."
+"adminconsole.admin_clients.oauth2_flows.implicit_label" = "Implicit flow"
 "adminconsole.admin_clients.oauth2_flows.implicit_tooltip" = "Mengembalikan token langsung dari authorization endpoint (RFC 6749 bagian 4.2)."
-"adminconsole.admin_clients.oauth2_flows.implicit_warning" = "Alur implisit menaruh token di URL, tempat riwayat browser dan log dapat menyimpannya, dan tidak menerbitkan refresh token. Gunakan alur authorization code dengan PKCE sebisa mungkin."
+"adminconsole.admin_clients.oauth2_flows.implicit_warning" = "Implicit flow menaruh token di URL, tempat riwayat browser dan log dapat menyimpannya, dan tidak menerbitkan refresh token. Gunakan authorization code flow dengan PKCE sebisa mungkin."
 "adminconsole.admin_clients.oauth2_flows.ropc_label" = "Resource Owner Password Credentials (ROPC)"
 "adminconsole.admin_clients.oauth2_flows.ropc_tooltip" = "Client sendiri yang mengirim nama pengguna dan kata sandi pengguna untuk mendapatkan token (RFC 6749 bagian 4.3)."
-"adminconsole.admin_clients.oauth2_flows.ropc_warning" = "Client melihat kata sandi pengguna dan melewati halaman masuk server autentikasi. Pengguna dengan autentikasi dua faktor tidak dapat menggunakan alur ini, dan client yang level ACR bawaannya adalah level 3 ditolak menggunakannya selama alur authorization code-nya aktif, karena alur ini tidak dapat meminta kode sekali pakai. Gunakan alur authorization code dengan PKCE sebisa mungkin."
+"adminconsole.admin_clients.oauth2_flows.ropc_warning" = "Client melihat kata sandi pengguna dan melewati halaman masuk server autentikasi. Pengguna dengan autentikasi dua faktor tidak dapat menggunakan alur ini, dan client yang level ACR bawaannya adalah level 3 ditolak menggunakannya selama authorization code flow-nya aktif, karena alur ini tidak dapat meminta kode sekali pakai. Gunakan authorization code flow dengan PKCE sebisa mungkin."
 "adminconsole.admin_clients.oauth2_flows.saved_successfully" = "Alur OAuth2 disimpan."
 
 # --- Admin users (list, create, delete, details) -----------------------------
@@ -1252,7 +1254,7 @@
 "adminconsole.admin_users.new.field.email_verified" = "Email terverifikasi"
 "adminconsole.admin_users.new.field.given_name" = "Nama depan"
 "adminconsole.admin_users.new.field.middle_name" = "Nama tengah"
-"adminconsole.admin_users.new.field.family_name" = "Nama belakang"
+"adminconsole.admin_users.new.field.family_name" = "Nama keluarga"
 "adminconsole.admin_users.new.field.password" = "Kata sandi"
 "adminconsole.admin_users.new.password_legend" = "Cara kata sandi diatur"
 "adminconsole.admin_users.new.set_password_now" = "Atur kata sandi sekarang"
@@ -1293,7 +1295,7 @@
 "adminconsole.admin_users.profile.field.username" = "Nama pengguna"
 "adminconsole.admin_users.profile.field.given_name" = "Nama depan"
 "adminconsole.admin_users.profile.field.middle_name" = "Nama tengah"
-"adminconsole.admin_users.profile.field.family_name" = "Nama belakang"
+"adminconsole.admin_users.profile.field.family_name" = "Nama keluarga"
 "adminconsole.admin_users.profile.field.nickname" = "Nama panggilan"
 "adminconsole.admin_users.profile.field.website" = "Situs web"
 "adminconsole.admin_users.profile.field.gender" = "Jenis kelamin"
@@ -1328,7 +1330,7 @@
 
 "adminconsole.admin_users.address.field.address_line1" = "Baris alamat 1"
 "adminconsole.admin_users.address.field.address_line2" = "Baris alamat 2"
-"adminconsole.admin_users.address.field.locality" = "Kota (kota, kabupaten)"
+"adminconsole.admin_users.address.field.locality" = "Kota / kabupaten"
 "adminconsole.admin_users.address.field.region" = "Wilayah (provinsi, negara bagian)"
 "adminconsole.admin_users.address.field.postal_code" = "Kode pos"
 "adminconsole.admin_users.address.field.country" = "Negara"
@@ -1339,7 +1341,7 @@
 "adminconsole.admin_users.picture.alt_text" = "Foto pengguna"
 "adminconsole.admin_users.picture.upload_button" = "Unggah foto"
 "adminconsole.admin_users.picture.delete_button" = "Hapus foto"
-"adminconsole.admin_users.picture.format_info" = "Format yang didukung: JPEG, PNG, GIF, WebP. Ukuran maksimum: 3MB. Gambar akan dipotong menjadi 512x512 piksel."
+"adminconsole.admin_users.picture.format_info" = "Format yang didukung: JPEG, PNG, GIF, WebP. Ukuran maksimum: 3 MB. Gambar akan dipotong menjadi 512x512 piksel."
 "adminconsole.admin_users.picture.crop_modal_title" = "Potong foto profil"
 "adminconsole.admin_users.picture.crop_alt" = "Gambar yang akan dipotong"
 "adminconsole.admin_users.picture.cancel_button" = "Batal"
@@ -1373,12 +1375,12 @@
 "adminconsole.admin_users.connected_clients.empty" = "Pengguna ini tidak tersambung ke client mana pun."
 "adminconsole.admin_users.connected_clients.modal_confirm_title" = "Putuskan client ini?"
 "adminconsole.admin_users.connected_clients.disconnect_confirm" = "Putuskan {{.client}}? Persetujuan yang diberikan pengguna kepadanya akan dihapus dan akses yang dipegangnya atas nama pengguna akan dicabut di setiap perangkat, termasuk refresh token offline, meskipun sebagian access token yang sudah diterbitkan dapat tetap berfungsi sampai kedaluwarsa. Server autentikasi akan mencoba memberi tahu client untuk mengeluarkan pengguna. Client tetap dapat meminta pengguna masuk lagi."
-"adminconsole.admin_users.legal_documents.intro" = "Dokumen hukum yang diterima pengguna ini saat masuk ke client, beserta waktunya. Penerimaan tidak dapat diubah atau dihapus; penerimaan dihapus bersama penggunanya."
+"adminconsole.admin_users.legal_documents.intro" = "Dokumen hukum yang disetujui pengguna ini saat masuk ke client, beserta waktunya. Catatan persetujuan tidak dapat diubah atau dihapus; catatan itu dihapus bersama penggunanya."
 "adminconsole.admin_users.legal_documents.col_document" = "Dokumen"
 "adminconsole.admin_users.legal_documents.col_version" = "Versi"
-"adminconsole.admin_users.legal_documents.col_accepted_at" = "Diterima"
+"adminconsole.admin_users.legal_documents.col_accepted_at" = "Disetujui"
 "adminconsole.admin_users.legal_documents.view_text" = "Lihat teks"
-"adminconsole.admin_users.legal_documents.empty" = "Pengguna ini belum menerima dokumen hukum apa pun."
+"adminconsole.admin_users.legal_documents.empty" = "Pengguna ini belum menyetujui dokumen hukum apa pun."
 
 "adminconsole.admin_users.sessions.modal_confirm_title" = "Akhiri sesi ini?"
 "adminconsole.admin_users.sessions.lead" = "Satu sesi untuk setiap perangkat tempat pengguna masuk. Mengakhiri sesi mengeluarkan pengguna dari setiap client yang dimasukinya dari perangkat itu."
@@ -1783,7 +1785,7 @@
 
 "adminconsole.admin_settings.general.page_title" = "Pengaturan umum"
 "adminconsole.admin_settings.general.subtitle" = "Umum"
-"adminconsole.admin_settings.general.lead" = "Nama dan issuer server autentikasi, kebijakan kata sandinya, siapa yang dapat mendaftar, dan alur OAuth yang didapat client kecuali client menentukan lain."
+"adminconsole.admin_settings.general.lead" = "Nama dan issuer server autentikasi, kebijakan kata sandinya, siapa yang dapat mendaftar, dan alur OAuth2 yang didapat client kecuali client menentukan lain."
 "adminconsole.admin_settings.general.section_identity" = "Nama dan issuer"
 "adminconsole.admin_settings.general.field.app_name" = "Nama aplikasi"
 "adminconsole.admin_settings.general.app_name_tooltip" = "Ditampilkan di judul halaman dan di email yang dikirim server autentikasi."
@@ -1817,17 +1819,17 @@
 "adminconsole.admin_settings.general.section_account_deletion" = "Penghapusan akun"
 "adminconsole.admin_settings.general.field.account_deletion_enabled" = "Izinkan pengguna menghapus akunnya sendiri"
 "adminconsole.admin_settings.general.account_deletion_enabled_tooltip" = "Pengguna menghapus akunnya dari halaman akun mereka, dengan kata sandi dan, jika autentikasi dua faktor aktif, sebuah kode. Anda tetap dapat menghapus pengguna mana pun."
-"adminconsole.admin_settings.general.section_flows" = "Alur OAuth"
-"adminconsole.admin_settings.general.flows_lead" = "Setiap client mendapatkan pengaturan ini kecuali tab alur OAuth2-nya menentukan lain."
+"adminconsole.admin_settings.general.section_flows" = "Alur OAuth2"
+"adminconsole.admin_settings.general.flows_lead" = "Setiap client mendapatkan pengaturan ini kecuali tab Alur OAuth2-nya menentukan lain."
 "adminconsole.admin_settings.general.field.pkce_required" = "Wajibkan PKCE"
-"adminconsole.admin_settings.general.pkce_required_tooltip" = "Client rahasia yang menggunakan alur authorization code wajib mengirim PKCE, seperti yang direkomendasikan OAuth 2.1. Client publik selalu wajib."
+"adminconsole.admin_settings.general.pkce_required_tooltip" = "Client rahasia yang menggunakan authorization code flow wajib mengirim PKCE, seperti yang direkomendasikan OAuth 2.1. Client publik selalu wajib."
 "adminconsole.admin_settings.general.pkce_warning" = "Tanpa PKCE, authorization code yang disadap dapat ditukarkan oleh orang lain. Jadikan opsional hanya untuk perangkat lunak yang tidak dapat mengirimnya."
-"adminconsole.admin_settings.general.field.implicit_flow_enabled" = "Alur implicit"
+"adminconsole.admin_settings.general.field.implicit_flow_enabled" = "Implicit flow"
 "adminconsole.admin_settings.general.implicit_flow_tooltip" = "Mengembalikan token langsung dari authorization endpoint (RFC 6749 bagian 4.2). Tidak digunakan lagi di OAuth 2.1."
-"adminconsole.admin_settings.general.implicit_flow_warning" = "Alur implicit menaruh token di URL, tempat riwayat browser dan log dapat menyimpannya, dan tidak menerbitkan refresh token. Gunakan alur authorization code dengan PKCE sebisa mungkin."
+"adminconsole.admin_settings.general.implicit_flow_warning" = "Implicit flow menaruh token di URL, tempat riwayat browser dan log dapat menyimpannya, dan tidak menerbitkan refresh token. Gunakan authorization code flow dengan PKCE sebisa mungkin."
 "adminconsole.admin_settings.general.field.ropc_flow_enabled" = "Resource Owner Password Credentials (ROPC)"
 "adminconsole.admin_settings.general.ropc_flow_tooltip" = "Client sendiri yang mengirim nama pengguna dan kata sandi pengguna untuk mendapatkan token (RFC 6749 bagian 4.3). Tidak digunakan lagi di OAuth 2.1."
-"adminconsole.admin_settings.general.ropc_flow_warning" = "Client melihat kata sandi pengguna, melewati halaman masuk server autentikasi, dan pengguna dengan autentikasi dua faktor tidak dapat menggunakan alur ini. Gunakan alur authorization code dengan PKCE sebisa mungkin."
+"adminconsole.admin_settings.general.ropc_flow_warning" = "Client melihat kata sandi pengguna, melewati halaman masuk server autentikasi, dan pengguna dengan autentikasi dua faktor tidak dapat menggunakan alur ini. Gunakan authorization code flow dengan PKCE sebisa mungkin."
 
 "adminconsole.admin_branding.list.page_title" = "Branding"
 "adminconsole.admin_branding.list.title" = "Branding"
@@ -2025,9 +2027,9 @@
 "adminconsole.admin_settings.tokens.field.token_expiration" = "Masa berlaku token, dalam detik"
 "adminconsole.admin_settings.tokens.token_expiration_tooltip" = "Berapa lama ID token dan access token tetap valid."
 "adminconsole.admin_settings.tokens.field.refresh_idle_timeout" = "Batas waktu tidak aktif offline, dalam detik"
-"adminconsole.admin_settings.tokens.refresh_idle_timeout_tooltip" = "Sesi offline, yang dimulai oleh scope offline_access, berakhir setelah selama ini refresh token-nya tidak digunakan."
+"adminconsole.admin_settings.tokens.refresh_idle_timeout_tooltip" = "Sesi offline, yang dimulai oleh scope offline_access, berakhir jika refresh token-nya tidak digunakan selama waktu ini."
 "adminconsole.admin_settings.tokens.field.refresh_max_lifetime" = "Masa berlaku maksimum offline, dalam detik"
-"adminconsole.admin_settings.tokens.refresh_max_lifetime_tooltip" = "Sesi offline berakhir selama ini setelah dimulai, seberapa sering pun digunakan."
+"adminconsole.admin_settings.tokens.refresh_max_lifetime_tooltip" = "Sesi offline berakhir setelah durasi ini sejak dimulai, seberapa sering pun digunakan."
 "adminconsole.admin_settings.tokens.section_claims" = "Claim"
 "adminconsole.admin_settings.tokens.field.include_oidc_in_access_token" = "Sertakan claim OpenID Connect di access token"
 "adminconsole.admin_settings.tokens.include_oidc_in_access_token_tooltip" = "Claim seperti email atau profile, dari scope yang diberikan kepada token. Tanpa claim ini, resource server membacanya dari /userinfo."
@@ -2038,9 +2040,9 @@
 "adminconsole.admin_settings.sessions.subtitle" = "Sesi"
 "adminconsole.admin_settings.sessions.lead" = "Berapa lama status masuk bertahan, dan berapa banyak sesi yang dapat dimiliki satu pengguna."
 "adminconsole.admin_settings.sessions.field.idle_timeout" = "Batas waktu tidak aktif, dalam detik"
-"adminconsole.admin_settings.sessions.idle_timeout_tooltip" = "Sesi berakhir setelah selama ini tanpa aktivitas."
+"adminconsole.admin_settings.sessions.idle_timeout_tooltip" = "Sesi berakhir setelah durasi ini tanpa aktivitas."
 "adminconsole.admin_settings.sessions.field.max_lifetime" = "Masa berlaku maksimum, dalam detik"
-"adminconsole.admin_settings.sessions.max_lifetime_tooltip" = "Sesi berakhir selama ini setelah dimulai, bahkan saat sedang digunakan."
+"adminconsole.admin_settings.sessions.max_lifetime_tooltip" = "Sesi berakhir setelah durasi ini sejak dimulai, bahkan saat sedang digunakan."
 "adminconsole.admin_settings.sessions.field.max_sessions_per_user" = "Sesi maksimum per pengguna"
 "adminconsole.admin_settings.sessions.max_sessions_per_user_tooltip" = "Jumlah sesi terbanyak yang dapat dimiliki satu pengguna, dari 0 hingga 1000. Jika sebuah upaya masuk akan melampauinya, sesi pengguna yang kedaluwarsa diakhiri lebih dulu, lalu yang paling lama tidak digunakan. 0 berarti tanpa batas."
 "adminconsole.admin_settings.sessions.field.keep_signed_in" = "Biarkan pengguna tetap masuk setelah browser ditutup"
@@ -2107,8 +2109,8 @@
 "adminconsole.admin_settings.turnstile.clear_secret_key" = "Hapus kunci rahasia yang tersimpan"
 "adminconsole.admin_settings.turnstile.clear_secret_key_notice" = "Kunci rahasia yang tersimpan akan dihapus saat Anda menyimpan."
 
-"adminconsole.admin_settings.keys.page_title" = "Kunci penanda tangan"
-"adminconsole.admin_settings.keys.subtitle" = "Kunci penanda tangan"
+"adminconsole.admin_settings.keys.page_title" = "Kunci penandatanganan"
+"adminconsole.admin_settings.keys.subtitle" = "Kunci penandatanganan"
 "adminconsole.admin_settings.keys.lead" = "Kunci saat ini menandatangani setiap token. Kunci berikutnya dipublikasikan sebelum rotasi, sehingga client sudah memercayainya saat kunci itu menjadi kunci saat ini; kunci sebelumnya tetap dipublikasikan hingga Anda mencabutnya atau rotasi berikutnya menghapusnya, sehingga token yang ditandatanganinya tetap dapat diverifikasi selama itu."
 "adminconsole.admin_settings.keys.col_algorithm" = "Algoritma"
 "adminconsole.admin_settings.keys.col_identifier" = "Pengenal kunci"
@@ -2127,7 +2129,7 @@
 "adminconsole.admin_settings.keys.revoked" = "Kunci dicabut."
 "adminconsole.admin_settings.keys.revoked_label" = "Dicabut"
 "adminconsole.admin_settings.keys.rotate_button" = "Rotasi kunci"
-"adminconsole.admin_settings.keys.modal_rotate_title" = "Rotasi kunci penanda tangan?"
+"adminconsole.admin_settings.keys.modal_rotate_title" = "Rotasi kunci penandatanganan?"
 "adminconsole.admin_settings.keys.modal_rotate_body" = "Kunci berikutnya akan menjadi kunci saat ini dan menandatangani setiap token baru, kunci saat ini akan menjadi kunci sebelumnya, dan kunci berikutnya yang baru akan dibuat."
 "adminconsole.admin_settings.keys.modal_rotate_deletes_previous" = "Kunci sebelumnya yang ada akan dihapus, sehingga token yang ditandatanganinya tidak lagi dapat diverifikasi."
 "adminconsole.admin_settings.keys.modal_rotated_body" = "Kunci telah dirotasi: kunci berikutnya kini menjadi kunci saat ini, dan kunci berikutnya yang baru telah dibuat."
@@ -2274,7 +2276,7 @@
 "handler.resource.identifier_names_client" = "Pengenal sumber daya sudah digunakan oleh client"
 "handler.resource.system_level_identifier_fixed" = "Pengenal sumber daya tingkat sistem tidak dapat diubah."
 "handler.resource.system_level_delete_not_allowed" = "Mencoba menghapus sumber daya tingkat sistem"
-"handler.legal_document.kind_invalid" = "Pilih apakah pengguna harus menerima dokumen ini atau dokumen ini hanya untuk informasi."
+"handler.legal_document.kind_invalid" = "Pilih apakah pengguna harus menyetujui dokumen ini atau dokumen ini hanya untuk informasi."
 "handler.legal_document.short_name_required" = "Nama pendek wajib diisi."
 "handler.legal_document.short_name_invalid" = "Nama pendek hanya boleh berisi huruf kecil, angka, dan tanda hubung, serta harus diawali dan diakhiri huruf atau angka."
 "handler.legal_document.short_name_too_long" = "Nama pendek tidak boleh lebih dari {{.max}} karakter."
@@ -2289,7 +2291,7 @@
 "handler.legal_document.not_published" = "Hanya dokumen yang sudah dipublikasikan yang dapat dipensiunkan. Dokumen yang belum pernah dipublikasikan dapat dihapus sebagai gantinya."
 "handler.legal_document.already_retired" = "Dokumen sudah dipensiunkan."
 "handler.legal_document.not_retired" = "Dokumen tidak dipensiunkan."
-"handler.legal_document.published_not_deleted" = "Dokumen yang sudah dipublikasikan tidak dapat dihapus, agar catatan tentang apa yang diterima pengguna tetap tersimpan. Pensiunkan dokumen sebagai gantinya."
+"handler.legal_document.published_not_deleted" = "Dokumen yang sudah dipublikasikan tidak dapat dihapus, agar catatan tentang apa yang disetujui pengguna tetap tersimpan. Pensiunkan dokumen sebagai gantinya."
 "handler.legal_document.published_concurrently" = "Versi lain dari dokumen ini dipublikasikan pada saat yang sama, jadi tidak ada yang dipublikasikan. Muat ulang dokumen dan coba lagi."
 "handler.brand.name_required" = "Nama wajib diisi."
 "handler.brand.name_too_long" = "Nama tidak boleh lebih dari {{.max}} karakter."
@@ -2354,7 +2356,7 @@
 "handler.email_template.brand_not_found" = "Merek tidak ada."
 "handler.legal_document.applies_to_invalid" = "Pilih apakah dokumen berlaku untuk semua aplikasi atau untuk aplikasi yang dipilih."
 "handler.legal_document.apps_with_all_apps" = "Dokumen yang berlaku untuk semua aplikasi tidak mencantumkan aplikasi. Pilih aplikasi yang dipilih untuk mencantumkannya."
-"handler.legal_document.admin_console_client" = "Konsol admin tidak dapat dipilih: pengguna tidak pernah diminta menerima dokumen hukum saat masuk ke konsol admin."
+"handler.legal_document.admin_console_client" = "Konsol admin tidak dapat dipilih: pengguna tidak pernah diminta menyetujui dokumen hukum saat masuk ke konsol admin."
 
 "handler.permission.duplicate_ids" = "ID izin ganda dalam permintaan tidak diperbolehkan"
 "handler.permission.identifier_required" = "Pengenal izin wajib diisi"
@@ -2388,7 +2390,7 @@
 "handler.client.system_level_identifier_fixed" = "Pengenal client tingkat sistem tidak dapat diubah."
 "handler.client.admin_console_disable_not_allowed" = "Client konsol admin tidak dapat dinonaktifkan."
 "handler.client.self_registered_identifier_fixed" = "Pengenal client yang mendaftarkan dirinya sendiri tidak dapat diubah."
-"handler.client.default_acr_not_applicable" = "Level ACR bawaan tidak berlaku saat alur authorization code dinonaktifkan."
+"handler.client.default_acr_not_applicable" = "Level ACR bawaan tidak berlaku saat authorization code flow dinonaktifkan."
 "handler.client.default_acr_invalid" = "Level ACR bawaan tidak valid"
 "handler.client.website_url_too_long" = "URL situs web tidak boleh lebih dari {{.max}} karakter."
 "handler.client.website_url_invalid" = "URL situs web tidak valid."
@@ -2401,15 +2403,15 @@
 "handler.client.terms_of_service_url_scheme_invalid" = "URL ketentuan layanan harus menggunakan skema http atau https."
 "handler.client.secret_invalid" = "Client secret tidak valid. Buat yang baru."
 "handler.client_authentication.admin_console_public_not_allowed" = "Client konsol admin tidak dapat menjadi client publik."
-"handler.client_authentication.admin_console_secret_rotation_required" = "Rahasia klien konsol admin tidak dapat diganti secara langsung. Ikuti prosedur rotasi bertahap di panduan rotasi rahasia."
-"handler.client_oauth2_flows.admin_console_authorization_code_required" = "Client konsol admin memerlukan alur authorization code."
-"handler.client_oauth2_flows.admin_console_client_credentials_required" = "Client konsol admin memerlukan alur client credentials."
+"handler.client_authentication.admin_console_secret_rotation_required" = "Client secret konsol admin tidak dapat diganti secara langsung. Ikuti prosedur rotasi bertahap di panduan rotasi secret."
+"handler.client_oauth2_flows.admin_console_authorization_code_required" = "Client konsol admin memerlukan authorization code flow."
+"handler.client_oauth2_flows.admin_console_client_credentials_required" = "Client konsol admin memerlukan client credentials flow."
 "handler.client_administrative_scopes.allowed_required" = "allowed wajib diisi."
 "handler.client_administrative_scopes.console_always_allowed" = "Client konsol admin selalu diizinkan meminta scope administratif."
 "handler.client_introspection_resources.public_client" = "Client publik tidak dapat melakukan introspeksi token, sehingga tidak dapat mencantumkan sumber daya introspeksi."
-"handler.client_permissions.client_credentials_disabled" = "Izin client hanya dapat dikonfigurasi saat alur client credentials aktif"
+"handler.client_permissions.client_credentials_disabled" = "Izin client hanya dapat dikonfigurasi saat client credentials flow aktif"
 "handler.client_permissions.admin_console_browser_sessions_required" = "Client konsol admin memerlukan izin authserver:browser-sessions."
-"handler.client_redirect_uris.no_redirect_flow" = "Redirect URI digunakan oleh alur authorization code dengan PKCE dan oleh alur implicit, dan keduanya tidak aktif untuk client ini."
+"handler.client_redirect_uris.no_redirect_flow" = "Redirect URI digunakan oleh authorization code flow dengan PKCE dan oleh implicit flow, dan keduanya tidak aktif untuk client ini."
 "handler.client_redirect_uris.too_many" = "Sebuah client dapat memiliki paling banyak {{.max}} redirect URI, dan daftar ini memiliki {{.count}}."
 "handler.client_redirect_uris.empty" = "Redirect URI tidak boleh kosong"
 "handler.client_redirect_uris.too_long" = "Redirect URI terlalu panjang ({{.length}} byte, maksimum {{.max}}): {{.prefix}}..."
@@ -2421,12 +2423,12 @@
 "handler.client_redirect_uris.insecure_http_no_uri" = "Redirect URI tidak boleh menggunakan http biasa pada host selain antarmuka loopback (127.0.0.1, [::1] atau localhost)."
 "handler.client_redirect_uris.not_absolute" = "Redirect URI harus berupa URI absolut (skema wajib ada, fragmen tidak diperbolehkan, percent-escape harus ditulis dengan benar, dan URI http atau https harus menyebutkan host): {{.uri}}"
 "handler.client_redirect_uris.not_absolute_no_uri" = "Redirect URI harus berupa URI absolut (skema wajib ada, fragmen tidak diperbolehkan, percent-escape harus ditulis dengan benar, dan URI http atau https harus menyebutkan host)."
-"handler.client_redirect_uris.invalid_syntax" = "Redirect URI harus mengikuti sintaks RFC 3986 yang valid (kodekan dengan persen spasi, karakter non-ASCII, dan tanda kurung siku di luar alamat IPv6): {{.uri}}"
-"handler.client_redirect_uris.invalid_syntax_no_uri" = "Redirect URI harus mengikuti sintaks RFC 3986 yang valid (kodekan dengan persen spasi, karakter non-ASCII, dan tanda kurung siku di luar alamat IPv6)."
+"handler.client_redirect_uris.invalid_syntax" = "Redirect URI harus mengikuti sintaks RFC 3986 yang valid (percent-encode spasi, karakter non-ASCII, dan tanda kurung siku di luar alamat IPv6): {{.uri}}"
+"handler.client_redirect_uris.invalid_syntax_no_uri" = "Redirect URI harus mengikuti sintaks RFC 3986 yang valid (percent-encode spasi, karakter non-ASCII, dan tanda kurung siku di luar alamat IPv6)."
 "handler.client_redirect_uris.reserved_query_parameter" = "Redirect URI tidak boleh menggunakan parameter kueri yang dicadangkan {{.parameter}} (code, state, error, error_description, dan iss dicadangkan untuk respons otorisasi): {{.uri}}"
 "handler.client_redirect_uris.reserved_query_parameter_no_uri" = "Redirect URI tidak boleh menggunakan parameter kueri yang dicadangkan {{.parameter}} (code, state, error, error_description, dan iss dicadangkan untuk respons otorisasi)."
 "handler.client_redirect_uris.duplicate" = "Redirect URI ganda tidak diperbolehkan"
-"handler.client_post_logout_redirect_uris.no_redirect_flow" = "Redirect URI keluar digunakan oleh client yang memasukkan pengguna melalui alur authorization code dengan PKCE atau alur implicit, dan keduanya tidak aktif untuk client ini."
+"handler.client_post_logout_redirect_uris.no_redirect_flow" = "Redirect URI keluar digunakan oleh client yang memproses masuk pengguna melalui authorization code flow dengan PKCE atau implicit flow, dan keduanya tidak aktif untuk client ini."
 "handler.client_post_logout_redirect_uris.too_many" = "Sebuah client dapat memiliki paling banyak {{.max}} redirect URI keluar, dan daftar ini memiliki {{.count}}."
 "handler.client_post_logout_redirect_uris.empty" = "Redirect URI keluar tidak boleh kosong"
 "handler.client_post_logout_redirect_uris.too_long" = "Redirect URI keluar terlalu panjang ({{.length}} byte, maksimum {{.max}}): {{.prefix}}..."
@@ -2438,17 +2440,17 @@
 "handler.client_post_logout_redirect_uris.insecure_http_no_uri" = "Redirect URI keluar tidak boleh menggunakan http biasa pada host selain antarmuka loopback (127.0.0.1, [::1] atau localhost)."
 "handler.client_post_logout_redirect_uris.not_absolute" = "Redirect URI keluar harus berupa URI absolut (skema wajib ada, fragmen tidak diperbolehkan, percent-escape harus ditulis dengan benar, dan URI http atau https harus menyebutkan host): {{.uri}}"
 "handler.client_post_logout_redirect_uris.not_absolute_no_uri" = "Redirect URI keluar harus berupa URI absolut (skema wajib ada, fragmen tidak diperbolehkan, percent-escape harus ditulis dengan benar, dan URI http atau https harus menyebutkan host)."
-"handler.client_post_logout_redirect_uris.invalid_syntax" = "Redirect URI keluar harus mengikuti sintaks RFC 3986 yang valid (kodekan dengan persen spasi, karakter non-ASCII, dan tanda kurung siku di luar alamat IPv6): {{.uri}}"
-"handler.client_post_logout_redirect_uris.invalid_syntax_no_uri" = "Redirect URI keluar harus mengikuti sintaks RFC 3986 yang valid (kodekan dengan persen spasi, karakter non-ASCII, dan tanda kurung siku di luar alamat IPv6)."
+"handler.client_post_logout_redirect_uris.invalid_syntax" = "Redirect URI keluar harus mengikuti sintaks RFC 3986 yang valid (percent-encode spasi, karakter non-ASCII, dan tanda kurung siku di luar alamat IPv6): {{.uri}}"
+"handler.client_post_logout_redirect_uris.invalid_syntax_no_uri" = "Redirect URI keluar harus mengikuti sintaks RFC 3986 yang valid (percent-encode spasi, karakter non-ASCII, dan tanda kurung siku di luar alamat IPv6)."
 "handler.client_post_logout_redirect_uris.duplicate" = "Redirect URI keluar ganda tidak diperbolehkan"
 "handler.client_backchannel_logout.uri_required" = "backchannelLogoutUri wajib diisi: kirim URI back-channel logout, atau string kosong jika tidak ada."
 "handler.client_backchannel_logout.session_required_required" = "backchannelLogoutSessionRequired wajib diisi: kirim true atau false."
-"handler.client_backchannel_logout.no_sign_in_flow" = "URI back-channel logout digunakan oleh client yang memasukkan pengguna melalui alur authorization code dengan PKCE atau alur implicit, dan keduanya tidak aktif untuk client ini."
+"handler.client_backchannel_logout.no_sign_in_flow" = "URI back-channel logout digunakan oleh client yang memproses masuk pengguna melalui authorization code flow dengan PKCE atau implicit flow, dan keduanya tidak aktif untuk client ini."
 "handler.client_backchannel_logout.uri_too_long" = "URI back-channel logout terlalu panjang ({{.length}} byte, maksimum {{.max}}): {{.prefix}}..."
 "handler.client_backchannel_logout.uri_too_long_no_uri" = "URI back-channel logout terlalu panjang ({{.length}} byte, maksimum {{.max}})."
 "handler.client_backchannel_logout.uri_invalid" = "URI back-channel logout harus berupa URI absolut yang menyebutkan host, tanpa fragmen, dengan percent-escape yang ditulis dengan benar dan tanpa spasi atau karakter yang tidak diizinkan dalam URI: {{.uri}}"
 "handler.client_backchannel_logout.uri_invalid_no_uri" = "URI back-channel logout harus berupa URI absolut yang menyebutkan host, tanpa fragmen, dengan percent-escape yang ditulis dengan benar dan tanpa spasi atau karakter yang tidak diizinkan dalam URI."
-"handler.client_backchannel_logout.uri_invalid_syntax" = "URI back-channel logout harus mengikuti sintaks RFC 3986 yang valid (kodekan dengan persen spasi, karakter non-ASCII, dan tanda kurung siku di luar alamat IPv6)."
+"handler.client_backchannel_logout.uri_invalid_syntax" = "URI back-channel logout harus mengikuti sintaks RFC 3986 yang valid (percent-encode spasi, karakter non-ASCII, dan tanda kurung siku di luar alamat IPv6)."
 "handler.client_backchannel_logout.uri_scheme_invalid" = "URI back-channel logout harus menggunakan https atau http: {{.uri}}"
 "handler.client_backchannel_logout.uri_scheme_invalid_no_uri" = "URI back-channel logout harus menggunakan https atau http."
 "handler.client_backchannel_logout.uri_userinfo" = "URI back-channel logout tidak boleh memuat nama pengguna atau kata sandi."
@@ -2490,7 +2492,7 @@
 "handler.account_otp.enrollment_not_pending" = "Tidak ada pendaftaran OTP yang tertunda, atau pendaftaran yang Anda mulai sudah kedaluwarsa. Minta yang baru dengan GET /api/v1/account/otp/enrollment lalu coba lagi."
 "handler.account_deletion.disabled" = "Penghapusan akun dinonaktifkan. Minta administrator Anda untuk menghapus akun Anda."
 "handler.account_deletion.last_administrator" = "Anda adalah administrator terakhir, jadi Anda tidak dapat menghapus akun Anda. Berikan authserver:manage kepada pengguna lain terlebih dahulu."
-"handler.account_deletion.one_second_factor" = "Kirim kode autentikasi atau kode pemulihan, bukan keduanya."
+"handler.account_deletion.one_second_factor" = "Kirim kode sekali pakai atau kode pemulihan, bukan keduanya."
 "handler.account_logout.post_logout_redirect_uri_required" = "postLogoutRedirectUri wajib diisi"
 "handler.account_logout.client_identifier_invalid" = "Pengenal client tidak valid"
 "handler.account_logout.client_unresolved" = "Tidak dapat menentukan client dari postLogoutRedirectUri; sertakan clientIdentifier."

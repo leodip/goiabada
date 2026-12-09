@@ -44,8 +44,8 @@ Se envió desde la configuración de correo para comprobar que se pueden enviar 
 इसे ईमेल सेटिंग से यह जांचने के लिए भेजा गया था कि ईमेल भेजा जा सकता है। अगर आपको यह ईमेल दिख रहा है, तो और कुछ करने की ज़रूरत नहीं है।`,
 		},
 		"id": {
-			Subject: "{{app_name}} - email uji coba",
-			Body: `Ini adalah email uji coba dari {{app_name}}.
+			Subject: "{{app_name}} - email uji",
+			Body: `Ini adalah email uji dari {{app_name}}.
 
 Email ini dikirim dari pengaturan email untuk memeriksa bahwa email dapat dikirim. Jika Anda dapat membacanya, tidak ada lagi yang perlu dilakukan.`,
 		},

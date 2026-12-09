@@ -53,7 +53,7 @@ func TestIndonesian_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.Welcome, "Selamat datang!", "Akun Anda telah dibuat."},
 		{emailtemplate.VerificationCode, "Verifikasi email - kode 482915", "Kode ini kedaluwarsa dalam 5 menit."},
 		{emailtemplate.NewUserSetup, "Acme Portal - buat kata sandi untuk akun baru Anda", "Anda dapat membuat kata sandi Anda melalui tautan di bawah ini:"},
-		{emailtemplate.TestEmail, "Acme Portal - email uji coba", "Ini adalah email uji coba dari Acme Portal."},
+		{emailtemplate.TestEmail, "Acme Portal - email uji", "Ini adalah email uji dari Acme Portal."},
 		{emailtemplate.EmailAddressChanged, "Alamat email Anda telah diubah", "Jika bukan Anda, orang lain mungkin mengetahui kata sandi Anda."},
 		{emailtemplate.PasswordChanged, "Kata sandi Anda telah diubah", "Jika bukan Anda, orang lain mungkin sedang menggunakan akun Anda."},
 		{emailtemplate.PasswordChangedByAdministrator, "Administrator telah mengubah kata sandi Anda", "Jika Anda tidak mengharapkannya, hubungi administrator Anda."},

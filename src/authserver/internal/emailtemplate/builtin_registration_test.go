@@ -348,7 +348,7 @@ func TestTestEmail_InEachLanguage(t *testing.T) {
 			"Se envió desde la configuración de correo para comprobar que se pueden enviar correos. Si puedes leerlo, no tienes que hacer nada más.", ""},
 		{"fr", "Acme Portal - e-mail de test", "Ceci est un e-mail de test envoyé par Acme Portal.",
 			"Il a été envoyé depuis les paramètres des e-mails pour vérifier que l’envoi d’e-mails fonctionne. Si vous pouvez le lire, vous n’avez rien d’autre à faire.", ""},
-		{"id", "Acme Portal - email uji coba", "Ini adalah email uji coba dari Acme Portal.",
+		{"id", "Acme Portal - email uji", "Ini adalah email uji dari Acme Portal.",
 			"Email ini dikirim dari pengaturan email untuk memeriksa bahwa email dapat dikirim. Jika Anda dapat membacanya, tidak ada lagi yang perlu dilakukan.", ""},
 		{"it", "Acme Portal - email di prova", "Questa è un'email di prova inviata da Acme Portal.",
 			"È stata inviata dalle impostazioni email per verificare che l'invio delle email funzioni. Se riesci a leggerla, non devi fare altro.", ""},

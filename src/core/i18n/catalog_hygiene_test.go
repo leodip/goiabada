@@ -1787,7 +1787,6 @@ func missingTier1Terms(key, english, translated string) []string {
 var tier1NotYetHeld = map[string]bool{
 	"active.ar.toml":      true,
 	"active.hi.toml":      true,
-	"active.id.toml":      true,
 	"active.ja.toml":      true,
 	"active.ko.toml":      true,
 	"active.pl.toml":      true,
