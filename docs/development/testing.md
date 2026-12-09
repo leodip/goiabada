@@ -206,6 +206,14 @@ package. A reading the reader lacks is added to the reader with a rule test besi
 written beside the check: each hand-rolled section finder or row splitter decided for itself what a
 row, a header or a cell was, and disagreed with the reader (#536).
 
+A docs test holds names and values the code owns to that code: a reference table a reader relies on
+to be complete (such as environment variables, flags, metrics, audit events, error codes or styling
+hooks), held in both directions, and the uses of that table's names in the same page's examples
+(such as a metric query's labels and values, an error example's code and catalog description, or the
+events an alert section names). A page's narrative — its guides and steps, quoted log lines,
+troubleshooting text, and examples of anything else — is not held by a test; review keeps it true
+(#1091).
+
 **Settings row in the integration tier**: every integration test runs against one server and one
 settings row, which the server reads on every request, so a value a test leaves there is what every
 later test runs against. A test that changes the row, through the admin API or directly, calls
