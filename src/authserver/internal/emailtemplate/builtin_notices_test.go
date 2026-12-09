@@ -292,7 +292,7 @@ var noticeTexts = []struct {
 		"pt-BR": {"Um código de recuperação foi usado para entrar", "Olá Ana,",
 			"Se não foi você, outra pessoa pode saber a sua senha e ter os seus códigos de recuperação."},
 		"ru": {"Для входа использован код восстановления", "Здравствуйте, Ana!",
-			"Если это были не вы, возможно, кто-то другой знает ваш пароль и имеет ваши коды восстановления."},
+			"Если это были не вы, возможно, кто-то другой знает ваш пароль и получил доступ к вашим кодам восстановления."},
 	}},
 	{"recovery_codes_replaced", map[string]noticeText{
 		"ar": {"تم استبدال رموز الاسترداد", "مرحبًا Ana،",
