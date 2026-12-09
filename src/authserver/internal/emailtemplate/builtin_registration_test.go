@@ -195,7 +195,7 @@ func TestRegistrationExistingAccount_InEachLanguage(t *testing.T) {
 		{"ja", "アカウントはすでに存在します",
 			"どなたか（ご本人かもしれません）が、このメールアドレスで Acme Portal の新しいアカウントを作成しようとしました。このアドレスにはすでにアカウントがあるため、新しいアカウントは作成されていません。",
 			"どなたか（ご本人かもしれません）が、このメールアドレスで Acme Portal の新しいアカウントを作成しようとしました。このアドレスにはすでにアカウントがあるため、新しいアカウントは作成されていません。",
-			"ご本人の場合は、既存のアカウントでログインしてください。パスワードを忘れた場合は、こちらから再設定できます："},
+			"ご本人の場合は、既存のアカウントでログインしてください。パスワードを忘れた場合は、こちらからリセットできます："},
 		{"pl", "Masz już konto", "Dzień dobry,",
 			"Próbowano założyć nowe konto w Acme Portal z użyciem tego adresu e-mail, być może z Twojej inicjatywy. Ten adres ma już konto, więc nie utworzono nowego.", //nolint:misspell // "nowe" is Polish, not a misspelling of "now"
 			"Jeśli to Ty, zaloguj się na istniejące konto. Jeśli nie pamiętasz hasła, możesz je zresetować tutaj: "},

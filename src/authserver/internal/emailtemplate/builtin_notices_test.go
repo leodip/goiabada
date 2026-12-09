@@ -123,7 +123,7 @@ var noticeTexts = []struct {
 			"직접 재설정하지 않으셨다면 다른 사람이 이메일을 읽고 계정을 사용할 수 있는 상황일 수 있습니다."},
 		"zh-Hans": {"您的密码已重置", "Ana，您好：",
 			"如果不是您本人操作，可能有其他人能够阅读您的电子邮件并使用您的账户"},
-		"ja": {"パスワードが再設定されました", "Ana 様",
+		"ja": {"パスワードがリセットされました", "Ana 様",
 			"ご自身で行っていない場合は、第三者があなたのメールを読み、アカウントを使用できる可能性があります"},
 		"en": {"Your password was reset", "Hello Ana,",
 			"If you didn't, someone else may be able to read your email and use your account."},

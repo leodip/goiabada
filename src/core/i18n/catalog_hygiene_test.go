@@ -1787,7 +1787,6 @@ func missingTier1Terms(key, english, translated string) []string {
 var tier1NotYetHeld = map[string]bool{
 	"active.ar.toml":      true,
 	"active.hi.toml":      true,
-	"active.ja.toml":      true,
 	"active.ko.toml":      true,
 	"active.zh-Hans.toml": true,
 }
@@ -1961,7 +1960,7 @@ var rejectedWordRules = map[string]rejectedWordRule{
 
 // rejectedWordsCatalogRules lists languages currently held by TestCatalog_RejectedWords. Each
 // language's slice appends its language tag here once its catalog is updated.
-var rejectedWordsCatalogRules = []string{"de", "es", "fr", "it", "pt-BR", "ru"}
+var rejectedWordsCatalogRules = []string{"de", "es", "fr", "it", "pt-BR", "ru", "ja"}
 
 // TestCatalog_RejectedWords holds each listed language's catalog free of its rejected words
 // (#1106 decision 2).
@@ -2129,6 +2128,7 @@ type typographyRule struct {
 var typographyCatalogRules = []typographyRule{
 	{lang: "fr", check: frenchTypographyError},
 	{lang: "it", check: italianTypographyError},
+	{lang: "ja", check: japaneseHalfWidthColon},
 }
 
 // TestCatalog_Typography holds French, Italian and Japanese catalogs to their typography rules
@@ -2245,7 +2245,6 @@ var tier2Policy = map[string]tier2Rule{
 var tier2NotYetHeld = map[string]bool{
 	"ar":      true,
 	"hi":      true,
-	"ja":      true,
 	"ko":      true,
 	"zh-Hans": true,
 }

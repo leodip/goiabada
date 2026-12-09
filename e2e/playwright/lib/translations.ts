@@ -691,8 +691,8 @@ export const translations: readonly Translation[] = [
     passwordReset: {
       sendLink: "リセットリンクを送信",
       checkEmail: "メールを確認してください",
-      subject: "パスワードの再設定",
-      sentence: "パスワードを再設定できます",
+      subject: "パスワードのリセット",
+      sentence: "パスワードをリセットできます",
       setPassword: "パスワードを設定",
       passwordSet: "パスワードを設定しました",
       sendCode: "コードを送信",

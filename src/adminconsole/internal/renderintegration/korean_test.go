@@ -40,7 +40,7 @@ func TestKorean_AdminPageUsesQueryOrKoreanHeader(t *testing.T) {
 		{"/admin/clients", "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7", "ko", "새 client", "아직 client가 없습니다."},
 		{"/admin/clients", "ko-KP", "ko", "새 client", "아직 client가 없습니다."},
 		{"/admin/clients", "sv-SE,ko;q=0.9", "ko", "새 client", "아직 client가 없습니다."},
-		{"/admin/clients", "ja,ko;q=0.9", "ja", "新しい client", "client はまだありません。"},
+		{"/admin/clients", "ja,ko;q=0.9", "ja", "新しいクライアント", "クライアントはまだありません。"},
 	} {
 		t.Run(tc.target+tc.accept, func(t *testing.T) {
 			req := handlertest.Request(http.MethodGet, tc.target,

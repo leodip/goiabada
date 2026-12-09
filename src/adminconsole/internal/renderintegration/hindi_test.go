@@ -42,7 +42,7 @@ func TestHindi_AdminPageUsesQueryOrHindiHeader(t *testing.T) {
 		{"/admin/clients", "mr,hi;q=0.9", "hi", "नया client", "अभी कोई client नहीं है।"},
 		{"/admin/clients", "en-IN,hi;q=0.9", "hi", "नया client", "अभी कोई client नहीं है।"},
 		{"/admin/clients", "sv-SE,hi;q=0.9", "hi", "नया client", "अभी कोई client नहीं है।"},
-		{"/admin/clients", "ja,hi;q=0.9", "ja", "新しい client", "client はまだありません。"},
+		{"/admin/clients", "ja,hi;q=0.9", "ja", "新しいクライアント", "クライアントはまだありません。"},
 		{"/admin/clients", "en-IN,en;q=0.9,hi;q=0.8", "en", "New client", "No clients yet."},
 		{"/admin/clients", "hi-Latn", "en", "New client", "No clients yet."},
 	} {

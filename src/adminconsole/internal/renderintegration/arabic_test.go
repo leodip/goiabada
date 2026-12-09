@@ -70,7 +70,7 @@ func TestArabic_AdminPageUsesQueryOrArabicHeader(t *testing.T) {
 		{"/admin/clients", "fa,ar;q=0.9", arabic},
 		{"/admin/clients", "en-AE,ar;q=0.9", arabic},
 		{"/admin/clients", "sv-SE,ar;q=0.9", arabic},
-		{"/admin/clients", "ja,ar;q=0.9", page{"ja", "ltr", "新しい client", "client はまだありません。"}},
+		{"/admin/clients", "ja,ar;q=0.9", page{"ja", "ltr", "新しいクライアント", "クライアントはまだありません。"}},
 		{"/admin/clients", "fr-MA,ar;q=0.9", page{"fr", "ltr", "Nouveau client", "Aucun client pour le moment."}},
 		{"/admin/clients", "en-US,en;q=0.9,ar;q=0.8", page{"en", "ltr", "New client", "No clients yet."}},
 		{"/admin/clients", "ar-Latn", page{"en", "ltr", "New client", "No clients yet."}},

@@ -32,8 +32,8 @@ import (
 // 2 and 11 read alike, each with a half-width space between the number and the Japanese after it.
 var japaneseCounts = []int{1, 2, 11}
 
-// A console page asked for in Japanese, through ui_locales or the browser, or listed after Chinese,
-// is drawn in Japanese, client kept in Latin script with a space on each side (#662).
+// A console page asked for in Japanese, through ui_locales or the browser, or listed after
+// Swedish, is drawn in Japanese (#662).
 func TestJapanese_AdminPageUsesQueryOrJapaneseHeader(t *testing.T) {
 	for _, tc := range []struct{ target, accept string }{
 		{"/admin/clients?ui_locales=ja", "en"},
@@ -51,8 +51,8 @@ func TestJapanese_AdminPageUsesQueryOrJapaneseHeader(t *testing.T) {
 			require.NoError(t, err)
 			assert.Contains(t, w.Body.String(), `<html lang="ja"`)
 			assert.Contains(t, w.Body.String(), `data-catalog-lang="ja"`)
-			assert.Contains(t, w.Body.String(), "新しい client")
-			assert.Contains(t, w.Body.String(), "client はまだありません。")
+			assert.Contains(t, w.Body.String(), "新しいクライアント")
+			assert.Contains(t, w.Body.String(), "クライアントはまだありません。")
 		})
 	}
 }
@@ -183,7 +183,7 @@ func TestJapanese_ABrandsDeletionCountsItsClients(t *testing.T) {
 
 			out := html.UnescapeString(w.Body.String())
 			assert.Contains(t, out, `<p class="page-lead">このブランドは削除されます。`+
-				id+` 個の client がこのブランドを使用しています。削除後は、デフォルトのブランド「標準」が使用されます。</p>`)
+				id+` 個のクライアントがこのブランドを使用しています。削除後は、デフォルトのブランド「標準」が使用されます。</p>`)
 			assert.NotContains(t, out, "これら", "no plural pronoun for a count that may be one")
 		})
 	}
@@ -217,8 +217,8 @@ func TestJapanese_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 			require.Equal(t, http.StatusOK, w.Code)
 
 			out := html.UnescapeString(w.Body.String())
-			assert.Contains(t, out, `<p class="page-lead">client の「設定」タブでこのブランドを選ぶと、その client のページがこのブランドで表示されます。`+
-				id+` 個の client がこのブランドを使用しています。</p>`)
+			assert.Contains(t, out, `<p class="page-lead">クライアントの「設定」タブでこのブランドを選ぶと、そのクライアントのページがこのブランドで表示されます。`+
+				id+` 個のクライアントがこのブランドを使用しています。</p>`)
 			assert.Contains(t, out, `id="paletteWarningsCount" role="status">`+id+` 組が最小値を下回っています。`+wcag+`</p>`)
 			assert.Contains(t, out, `<p>ブランドを保存しました。カラーの組み合わせのうち `+id+` 組がコントラストの最小値を下回っています。`+
 				`<a class="text-link" href="#palette-warnings">組み合わせを表示</a></p>`)
@@ -242,10 +242,10 @@ func TestJapanese_SentenceJoinsLeaveNoGapAfterFullStop(t *testing.T) {
 			"brand":           adminsettingshandlers.BrandForm{Name: "標準", Appearance: "auto", Theme: "blueberry"},
 			"brandThemes":     renderThemes,
 			"appearanceTheme": renderThemes[0],
-			"clientsNote":     "2 個の client がこのブランドを使用しています。",
+			"clientsNote":     "2 個のクライアントがこのブランドを使用しています。",
 		}, "ja", true))
 		assert.Contains(t, out,
-			`<p class="page-lead">これはデフォルトのブランドです。独自のブランドを持たない client のページと、どの client にも属さないページは、このブランドで表示されます。2 個の client がこのブランドを使用しています。</p>`)
+			`<p class="page-lead">これはデフォルトのブランドです。独自のブランドを持たないクライアントのページと、どのクライアントにも属さないページは、このブランドで表示されます。2 個のクライアントがこのブランドを使用しています。</p>`)
 	})
 
 	t.Run("setup email warning", func(t *testing.T) {
@@ -279,8 +279,8 @@ func TestJapanese_SentenceJoinsLeaveNoGapAfterFullStop(t *testing.T) {
 	})
 
 	t.Run("rotate keys confirmation dialog", func(t *testing.T) {
-		const body = "次の鍵が現在の鍵になって新しい token すべてに署名し、現在の鍵は前の鍵になり、新しい次の鍵が作成されます。"
-		const deletesPrevious = "既存の前の鍵は削除されるため、その鍵で署名された token は検証できなくなります。"
+		const body = "次の鍵が現在の鍵になって新しいトークンすべてに署名し、現在の鍵は前の鍵になり、新しい次の鍵が作成されます。"
+		const deletesPrevious = "既存の前の鍵は削除されるため、その鍵で署名されたトークンは検証できなくなります。"
 
 		withPrev := html.UnescapeString(renderMenuPageIn(t, "/admin_settings_keys.html", map[string]interface{}{
 			"hasPreviousKey": true,
@@ -432,7 +432,7 @@ func TestJapanese_LinksAfterSentencesLeaveNoGapAfterPunctuation(t *testing.T) {
 			}{ClientID: 7, ClientIdentifier: "portal"},
 		}, "ja", true))
 		assert.Contains(t, out,
-			`<p class="field-hint mt-1">authorization code フローを使用できないソフトウェアの場合にのみオンにしてください。<a class="text-link" href="/admin/settings/general">グローバル設定</a></p>`)
+			`<p class="field-hint mt-1">authorization code flow を使用できないソフトウェアの場合にのみオンにしてください。<a class="text-link" href="/admin/settings/general">グローバル設定</a></p>`)
 	})
 
 	t.Run("client tokens lead", func(t *testing.T) {
@@ -442,7 +442,7 @@ func TestJapanese_LinksAfterSentencesLeaveNoGapAfterPunctuation(t *testing.T) {
 			"global":   &api.SettingsTokensResponse{},
 		}, "ja", true))
 		assert.Contains(t, out,
-			`<p class="text-ink-muted">これらの設定は、グローバル設定の代わりにこの client に適用されます。期間を 0 にするとグローバル設定を使用します。<a class="text-link" href="/admin/settings/tokens">グローバルの token 設定</a></p>`)
+			`<p class="text-ink-muted">これらの設定は、グローバル設定の代わりにこのクライアントに適用されます。期間を 0 にするとグローバル設定を使用します。<a class="text-link" href="/admin/settings/tokens">グローバルのトークン設定</a></p>`)
 	})
 
 	t.Run("audit log viewer not stored notice", func(t *testing.T) {
