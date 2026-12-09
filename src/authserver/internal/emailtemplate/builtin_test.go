@@ -469,7 +469,9 @@ type typographyEmailRule struct {
 
 // typographyEmailRules lists languages currently held by TestBuiltIns_Typography. Slices 5 and 6
 // add French and Italian rows here.
-var typographyEmailRules = []typographyEmailRule{}
+var typographyEmailRules = []typographyEmailRule{
+	{lang: "fr", check: frenchTypographyError},
+}
 
 // TestBuiltIns_Typography holds built-in emails in listed languages to their typography rules
 // (#1106 decision 2).

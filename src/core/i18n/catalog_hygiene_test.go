@@ -1786,7 +1786,6 @@ func missingTier1Terms(key, english, translated string) []string {
 // slice removes its catalog here, and the final slice removes this list.
 var tier1NotYetHeld = map[string]bool{
 	"active.ar.toml":      true,
-	"active.fr.toml":      true,
 	"active.hi.toml":      true,
 	"active.id.toml":      true,
 	"active.it.toml":      true,
@@ -1967,7 +1966,7 @@ var rejectedWordRules = map[string]rejectedWordRule{
 
 // rejectedWordsCatalogRules lists languages currently held by TestCatalog_RejectedWords. Each
 // language's slice appends its language tag here once its catalog is updated.
-var rejectedWordsCatalogRules = []string{"de", "es"}
+var rejectedWordsCatalogRules = []string{"de", "es", "fr"}
 
 // TestCatalog_RejectedWords holds each listed language's catalog free of its rejected words
 // (#1106 decision 2).
@@ -2132,7 +2131,9 @@ type typographyRule struct {
 
 // typographyCatalogRules lists languages currently held by TestCatalog_Typography. Slices 5, 6 and
 // 11 add French, Italian and Japanese rows here.
-var typographyCatalogRules = []typographyRule{}
+var typographyCatalogRules = []typographyRule{
+	{lang: "fr", check: frenchTypographyError},
+}
 
 // TestCatalog_Typography holds French, Italian and Japanese catalogs to their typography rules
 // once their rows are enabled (#1106 decision 2).

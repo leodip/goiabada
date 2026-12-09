@@ -69,7 +69,7 @@ Un administrateur a désactivé l’authentification à deux facteurs de votre c
 
 Si vous l’aviez demandé, vous n’avez rien à faire. Vous pouvez configurer une nouvelle application d’authentification dans les paramètres de votre compte.
 
-**Si vous ne vous y attendiez pas, contactez votre administrateur.** Vous pouvez aussi choisir un nouveau mot de passe avec « Mot de passe oublié ? » sur la page de connexion, puis vous connecter et vérifier vos paramètres d’authentification à deux facteurs.
+**Si vous ne vous y attendiez pas, contactez votre administrateur.** Vous pouvez aussi choisir un nouveau mot de passe avec « Mot de passe oublié ? » sur la page de connexion, puis vous connecter et vérifier vos paramètres d’authentification à deux facteurs.
 
 Cordialement,
 {{app_name}}`,

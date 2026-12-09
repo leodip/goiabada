@@ -65,11 +65,11 @@ Un saludo,
 			Subject: "Un code de récupération a été utilisé pour vous connecter",
 			Body: `Bonjour {{name}},
 
-L’un de vos codes de récupération a été utilisé pour vous connecter à votre compte {{app_name}}, à la place d’un code de votre application d’authentification. Chaque code de récupération ne fonctionne qu’une fois, celui-ci ne fonctionne donc plus. Codes de récupération inutilisés restants : {{codes_left}}.
+L’un de vos codes de récupération a été utilisé pour vous connecter à votre compte {{app_name}}, à la place d’un code de votre application d’authentification. Chaque code de récupération ne fonctionne qu’une fois, celui-ci ne fonctionne donc plus. Codes de récupération inutilisés restants : {{codes_left}}.
 
 Si c’était vous et que vous n’avez plus votre application d’authentification, désactivez l’authentification à deux facteurs dans les paramètres de votre compte, puis configurez une nouvelle application d’authentification, fournie avec un nouveau jeu de codes de récupération. Si vous avez toujours l’application, obtenez un nouveau jeu de codes de récupération dans les paramètres de votre compte, pour pouvoir vous connecter si vous la perdez.
 
-**Sinon, une autre personne connaît peut-être votre mot de passe et possède vos codes de récupération.** Choisissez un nouveau mot de passe avec « Mot de passe oublié ? » sur la page de connexion, puis connectez-vous, désactivez l’authentification à deux facteurs et configurez une nouvelle application d’authentification, ou contactez votre administrateur.
+**Sinon, une autre personne connaît peut-être votre mot de passe et possède vos codes de récupération.** Choisissez un nouveau mot de passe avec « Mot de passe oublié ? » sur la page de connexion, puis connectez-vous, désactivez l’authentification à deux facteurs et configurez une nouvelle application d’authentification, ou contactez votre administrateur.
 
 Cordialement,
 {{app_name}}`,

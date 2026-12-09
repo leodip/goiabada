@@ -68,7 +68,7 @@ L’authentification à deux facteurs de votre compte {{app_name}} a été désa
 
 Si vous avez effectué cette modification, vous n’avez rien à faire.
 
-**Sinon, une autre personne connaît peut-être votre mot de passe.** Choisissez un nouveau mot de passe avec « Mot de passe oublié ? » sur la page de connexion, puis connectez-vous et configurez à nouveau l’authentification à deux facteurs, ou contactez votre administrateur.
+**Sinon, une autre personne connaît peut-être votre mot de passe.** Choisissez un nouveau mot de passe avec « Mot de passe oublié ? » sur la page de connexion, puis connectez-vous et configurez à nouveau l’authentification à deux facteurs, ou contactez votre administrateur.
 
 Cordialement,
 {{app_name}}`,

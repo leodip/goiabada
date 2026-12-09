@@ -69,7 +69,7 @@ L’authentification à deux facteurs a été configurée sur votre compte {{app
 
 Si vous l’avez configurée, vous n’avez rien à faire. Conservez vos codes de récupération en lieu sûr.
 
-**Sinon, une autre personne connaît peut-être votre mot de passe.** Choisissez un nouveau mot de passe avec « Mot de passe oublié ? » sur la page de connexion, puis connectez-vous et vérifiez vos paramètres d’authentification à deux facteurs, ou contactez votre administrateur.
+**Sinon, une autre personne connaît peut-être votre mot de passe.** Choisissez un nouveau mot de passe avec « Mot de passe oublié ? » sur la page de connexion, puis connectez-vous et vérifiez vos paramètres d’authentification à deux facteurs, ou contactez votre administrateur.
 
 Cordialement,
 {{app_name}}`,
