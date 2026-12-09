@@ -30,7 +30,8 @@
 #     bodyclose, whose test findings are out of scope below;
 #   - a few production findings each, some of them real: rowserrcheck and
 #     sqlclosecheck (a read error in commondb reported as "user vanished"),
-#     errchkjson, noctx (an outbound request with no context), errorlint
+#     errchkjson, noctx (outbound requests and database/sql Query, QueryRow,
+#     Exec, Prepare and Begin calls without a context), errorlint
 #     (pattern 7's errors.Is and errors.As, mechanically), wastedassign,
 #     unconvert, recvcheck and gocritic (os.Exit past a deferred call in both
 #     mains);
@@ -41,9 +42,29 @@
 # Left out as noise at their defaults: revive, goconst, modernize, intrange,
 # contextcheck, exhaustive, perfsprint, prealloc, forcetypeassert and dupword.
 #
-# forbidigo was added on its own, under its settings below: database/sql's
-# Begin and BeginTx outside the transaction runner and the migrator, and
-# passwordhash.Hash inside the integration test package.
+# forbidigo holds call-site bans, under its settings below: database/sql's
+# Begin and BeginTx outside the transaction runner and the migrator,
+# BeginTransaction outside commondb/db.go, UpdateUser in production code,
+# passwordhash.Hash inside the integration test package, fmt.Errorf and
+# errors.Join outside core/errs, slog.SetDefault/New/Default/With outside
+# the handler owners, context.Background/TODO in request-path packages,
+# context.WithValue and context.Context.Value in the auth server and admin
+# console outside each application's internal/reqctx directory, and
+# apiclient.AuthServerClient and apiclient.NewAuthServerClient in the admin
+# console's internal/render production files.
+#
+# depguard holds import boundaries, under its settings below: refusing
+# github.com/pkg/errors in every hand-written file, stopping child handler
+# packages in both applications from importing their parent internal/handlers
+# package, holding authserver/internal/record and the nine setup-wizard core
+# leaf packages to their strict allowlists, and keeping
+# authserver/internal/authflow off HTTP packages.
+#
+# err113 is enabled for its dynamic-errors check in production code outside
+# core/errs, refusing direct stdlib errors.New calls inside functions while
+# allowing package-level sentinels written directly in a var. Its error
+# comparison check is excluded below because errorlint already holds error
+# comparisons.
 #
 # The binary itself is pinned in src/authserver/versions.yaml
 # (tools.golangci-lint).
@@ -87,33 +108,293 @@ linters:
     - gocritic
     - testifylint
     - forbidigo
+    - depguard
+    - err113
   settings:
     forbidigo:
       # Every transaction opens through RunInTransaction, whose deadlock retry
       # and commit outcome a transaction from database/sql's own Begin or
-      # BeginTx never gets (docs/development/data.md, "Transactions").
-      # commondb/db.go, which is RunInTransaction, and the migrator open one on
-      # purpose, under exclusions below. begin_transaction_lint_test.go in
-      # internal/data holds the Database method BeginTransaction; this holds
-      # database/sql. analyze-types matches a call by its receiver's type, so a
-      # *sql.Conn's BeginTx is sql.Conn.BeginTx whatever the variable is called.
-      # A BeginTx promoted through a struct that embeds a *sql.DB, or called
-      # through an interface, is read under the struct's or the interface's
-      # own type, and this entry does not see it. The tree's one such struct,
-      # the setup wizard's sqlConn, opens no transaction.
+      # BeginTx or from Database.BeginTransaction never gets
+      # (docs/development/data.md, "Transactions"). commondb/db.go, which is
+      # RunInTransaction, and the migrator open a database/sql transaction on
+      # purpose, and only commondb/db.go calls BeginTransaction, each under
+      # exclusions below anchored on its own quoted reason so the migrator
+      # exemption never reaches BeginTransaction. Non-context database/sql calls
+      # (Query, QueryRow, Exec, Prepare and Begin on *sql.DB, *sql.Tx and
+      # *sql.Stmt) are held in all production code by noctx, enabled above with
+      # only _test.go excluded. analyze-types matches a call by its receiver's
+      # type, so a *sql.Conn's BeginTx is sql.Conn.BeginTx whatever the
+      # variable is called. A BeginTx promoted through a struct that embeds a
+      # *sql.DB, or called through an interface, is read under the struct's or
+      # the interface's own type, and the database/sql entry does not see it.
+      # The tree's one such struct, the setup wizard's sqlConn, opens no
+      # transaction.
+      #
+      # Production code saves a user through a narrow write naming only the
+      # columns it changes (or a compare-and-set), never through whole-row
+      # UpdateUser, which would silently undo concurrent edits to other columns
+      # (docs/development/data.md); tests still seed fixtures through
+      # UpdateUser. Both BeginTransaction and UpdateUser are matched by name as
+      # bare calls, calls on named types or interfaces, and method values
+      # (longer names such as UpdateUserGroup are not matched); forbidigo's
+      # analyze-types does not see a call on an unnamed inline interface
+      # parameter.
       #
       # Integration tests hash fixture users at bcrypt.MinCost through
       # hashTestPassword (docs/development/testing.md), rather than calling the
       # server's full-cost passwordhash.Hash; exclusions below scope that rule
       # to authserver/tests/integration/ alone.
+      #
+      # Production code constructs errors through core/errs so each error tree
+      # captures one origin stack (docs/development/conventions.md); fmt.Errorf
+      # and errors.Join are refused outside core/errs, tests, and mocks.
+      #
+      # core/logging owns the process's slog handler (including logtest below
+      # it), both server mains install it at startup, and schemadump is the one
+      # tool that configures its own; every other production site logs through
+      # the package-level slog functions (docs/development/conventions.md).
+      #
+      # Work started while serving a request runs under that request's context
+      # so cancellation stops it and logs carry request_id; context.Background
+      # and context.TODO are refused in production code outside the 32
+      # no-request directories listed under exclusions below
+      # (docs/development/conventions.md).
+      #
+      # Request-scoped values in the auth server and admin console go through
+      # each application's internal/reqctx typed accessors over unexported keys
+      # (docs/development/packages.md); context.WithValue and
+      # context.Context.Value are refused in production code outside each
+      # internal/reqctx directory itself (not its subdirectories). As with
+      # BeginTx above, forbidigo matches direct context.Context receivers (and
+      # type aliases of context.Context), and does not see Value promoted
+      # through a struct or named interface that embeds context.Context.
+      #
+      # Admin console renderers import internal/apiclient for APIError and
+      # UserExport, never to construct or call the admin API client
+      # (docs/development/packages.md): apiclient.NewAuthServerClient,
+      # apiclient.AuthServerClient, and any method called on a value of that
+      # type are refused in internal/render's own production files (not its
+      # subdirectories or tests). As with BeginTx above, forbidigo does not see
+      # a client method promoted through a struct from another package that
+      # embeds the client, nor a blank import of apiclient.
       analyze-types: true
       forbid:
         - pattern: '\.(Begin|BeginTx)$'
           pkg: '^database/sql$'
           msg: "open a transaction through RunInTransaction (docs/development/data.md); only commondb/db.go and the migrator begin one"
+        - pattern: '\.BeginTransaction$'
+          msg: "call RunInTransaction instead of BeginTransaction (docs/development/data.md); only commondb/db.go calls BeginTransaction"
+        - pattern: '\.UpdateUser$'
+          msg: "save a user through a narrow write or compare-and-set instead of whole-row UpdateUser (docs/development/data.md)"
         - pattern: '^passwordhash\.Hash$'
           pkg: '^github\.com/leodip/goiabada/authserver/internal/passwordhash$'
           msg: "hash integration test user passwords with hashTestPassword (docs/development/testing.md)"
+        - pattern: '^fmt\.Errorf$'
+          pkg: '^fmt$'
+          msg: "construct errors with core/errs (errs.Errorf or errs.Wrapf; docs/development/conventions.md)"
+        - pattern: '^errors\.Join$'
+          pkg: '^errors$'
+          msg: "construct errors with core/errs (errs.Join; docs/development/conventions.md)"
+        - pattern: '^slog\.(SetDefault|New|Default|With)$'
+          pkg: '^log/slog$'
+          msg: "log through the package-level slog functions; core/logging owns the handler (docs/development/conventions.md)"
+        - pattern: '^context\.(Background|TODO)$'
+          pkg: '^context$'
+          msg: "pass the request context instead of a root context (docs/development/conventions.md)"
+        - pattern: '^context\.(WithValue|Context\.Value)$'
+          pkg: '^context$'
+          msg: "read and write request-scoped values through internal/reqctx's typed accessors (docs/development/packages.md)"
+        - pattern: '^apiclient\.(AuthServerClient|NewAuthServerClient)\b'
+          pkg: '^github\.com/leodip/goiabada/adminconsole/internal/apiclient$'
+          msg: "renderers do not construct or call the admin API client; pass data from the handler (docs/development/packages.md)"
+    depguard:
+      rules:
+        # github.com/pkg/errors captured a fresh stack at every call,
+        # multiplying stacks across layers (#279). Every hand-written file
+        # constructs errors through core/errs instead.
+        no-pkg-errors:
+          deny:
+            - pkg: github.com/pkg/errors$
+              desc: "construct errors with core/errs instead of github.com/pkg/errors (docs/development/conventions.md)"
+        # Child handler packages in the auth server declare the narrow ports
+        # they call in their own interfaces.go rather than importing their
+        # parent internal/handlers package (#387). Exact match so tests may
+        # still import handlers/mocks.
+        authserver-handler-children:
+          files:
+            - "**/src/authserver/internal/handlers/apihandlers/*.go"
+            - "**/src/authserver/internal/handlers/accounthandlers/*.go"
+          deny:
+            - pkg: github.com/leodip/goiabada/authserver/internal/handlers$
+              desc: "declare a narrow port in this package's interfaces.go instead of importing the parent handlers package (docs/development/packages.md)"
+        # Child handler packages in the admin console declare the narrow ports
+        # they call in their own interfaces.go rather than importing their
+        # parent internal/handlers package (#440). Exact match so tests may
+        # still import handlers/mocks.
+        adminconsole-handler-children:
+          files:
+            - "**/src/adminconsole/internal/handlers/accounthandlers/*.go"
+            - "**/src/adminconsole/internal/handlers/adminclienthandlers/*.go"
+            - "**/src/adminconsole/internal/handlers/admingrouphandlers/*.go"
+            - "**/src/adminconsole/internal/handlers/adminlegaldocumenthandlers/*.go"
+            - "**/src/adminconsole/internal/handlers/adminresourcehandlers/*.go"
+            - "**/src/adminconsole/internal/handlers/adminsettingshandlers/*.go"
+            - "**/src/adminconsole/internal/handlers/adminuserhandlers/*.go"
+          deny:
+            - pkg: github.com/leodip/goiabada/adminconsole/internal/handlers$
+              desc: "declare a narrow port in this package's interfaces.go instead of importing the parent handlers package (docs/development/packages.md)"
+        # authserver/internal/record holds persistence records and stored-value
+        # enumerations that every layer above data names (#387). Capabilities
+        # (ciphers, parsers, claims, services) belong in the package that owns
+        # them, so record's production files import only the standard library,
+        # core/builtin and core/errs.
+        record:
+          list-mode: strict
+          files:
+            - "**/src/authserver/internal/record/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/leodip/goiabada/core/builtin$
+            - github.com/leodip/goiabada/core/errs$
+        # core/adminpassword is linked by the setup wizard, which pulls in
+        # whatever this package imports (#500, #550). Refusal rendering or any
+        # other dependency belongs with the caller, not the shared rule.
+        adminpassword:
+          list-mode: strict
+          files:
+            - "**/src/core/adminpassword/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/leodip/goiabada/core/errs$
+            - github.com/leodip/goiabada/core/passwordblocklist$
+        # core/baseurl is linked by the setup wizard, which pulls in whatever
+        # this package imports (#713). Localized refusal messages or other
+        # dependencies belong with the caller.
+        baseurl:
+          list-mode: strict
+          files:
+            - "**/src/core/baseurl/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/leodip/goiabada/core/errs$
+            - github.com/leodip/goiabada/core/rfc3986$
+        # core/dnslabel is linked by the setup wizard, which pulls in whatever
+        # this package imports (#713). The RFC 1123 label rule needs only
+        # core/errs and the standard library.
+        dnslabel:
+          list-mode: strict
+          files:
+            - "**/src/core/dnslabel/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/leodip/goiabada/core/errs$
+        # core/docsreader is imported by the setup wizard's docs tests, and
+        # go mod tidy reads test dependencies into the wizard's go.sum (#500,
+        # #536). Keep it a leaf of core/errs and the standard library.
+        docsreader:
+          list-mode: strict
+          files:
+            - "**/src/core/docsreader/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/leodip/goiabada/core/errs$
+        # core/emailaddress is linked by the setup wizard, which pulls in
+        # whatever this package imports (#713). The shared email rule needs only
+        # core/errs, core/dnslabel and the standard library.
+        emailaddress:
+          list-mode: strict
+          files:
+            - "**/src/core/emailaddress/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/leodip/goiabada/core/errs$
+            - github.com/leodip/goiabada/core/dnslabel$
+        # core/issuerlength is linked by the setup wizard, which pulls in
+        # whatever this package imports (#615). The issuer length bound needs
+        # only core/errs and the standard library.
+        issuerlength:
+          list-mode: strict
+          files:
+            - "**/src/core/issuerlength/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/leodip/goiabada/core/errs$
+        # core/loopback is linked by the setup wizard, which pulls in whatever
+        # this package imports (#590, #712). The loopback check needs only the
+        # standard library.
+        loopback:
+          list-mode: strict
+          files:
+            - "**/src/core/loopback/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+        # core/passwordblocklist is linked by the setup wizard through
+        # core/adminpassword (#550). Its whole-password checks need only the
+        # standard library.
+        passwordblocklist:
+          list-mode: strict
+          files:
+            - "**/src/core/passwordblocklist/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+        # core/rfc3986 is linked by the setup wizard through core/baseurl
+        # (#713). Its RFC 3986 absolute-URI grammar scan needs only the standard
+        # library.
+        rfc3986:
+          list-mode: strict
+          files:
+            - "**/src/core/rfc3986/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+        # authserver/internal/authflow operations decide a ceremony step and
+        # make its writes; the handler writes the HTTP response after the
+        # operation returns (#580). Each refused path is written as both an
+        # exact entry (path$) and a subtree entry (path/) because depguard
+        # matches a bare entry as a prefix, which would otherwise refuse a
+        # sibling sharing the prefix (such as internal/handlersx).
+        authflow:
+          files:
+            - "**/src/authserver/internal/authflow/*.go"
+            - "!$test"
+          deny:
+            - pkg: net/http$
+              desc: "authflow operations cannot reach HTTP; pass plain values and browser-session ports from the handler (docs/development/packages.md)"
+            - pkg: net/http/
+              desc: "authflow operations cannot reach HTTP; pass plain values and browser-session ports from the handler (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/routing$
+              desc: "authflow operations cannot reach HTTP routing; keep routing in internal/handlers (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/routing/
+              desc: "authflow operations cannot reach HTTP routing; keep routing in internal/handlers (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/httpmw$
+              desc: "authflow operations cannot reach HTTP middleware; keep middleware in internal/handlers (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/httpmw/
+              desc: "authflow operations cannot reach HTTP middleware; keep middleware in internal/handlers (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/requestid$
+              desc: "authflow operations cannot reach core/requestid; pass the request id from the handler as a plain value (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/core/requestid/
+              desc: "authflow operations cannot reach core/requestid; pass the request id from the handler as a plain value (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/handlers$
+              desc: "authflow operations cannot import internal/handlers; return a typed result for the handler to answer (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/handlers/
+              desc: "authflow operations cannot import internal/handlers; return a typed result for the handler to answer (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/middleware$
+              desc: "authflow operations cannot import internal/middleware; keep request middleware out of authflow (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/middleware/
+              desc: "authflow operations cannot import internal/middleware; keep request middleware out of authflow (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/reqctx$
+              desc: "authflow operations cannot import internal/reqctx; read request-scoped values in the handler and pass them as plain values (docs/development/packages.md)"
+            - pkg: github.com/leodip/goiabada/authserver/internal/reqctx/
+              desc: "authflow operations cannot import internal/reqctx; read request-scoped values in the handler and pass them as plain values (docs/development/packages.md)"
     testifylint:
       # encoded-compare turns assert.Equal into JSONEq wherever a name says
       # JSON. Every comparison it found compares exact bytes on purpose: that
@@ -193,14 +474,11 @@ linters:
       # FuncLit parameters and matches both types by their checked type.
       context: scope
       # The message is a string literal or a constant, so a record is greppable
-      # by its message and its values ride as attributes (#320 decision 4). A
-      # constant is admitted here and msg-style below reads literals only, so
-      # guard.AssertSlogConvention refuses any message that is not a literal
-      # at the call: otherwise a constant is how an opener gets past every guard.
+      # by its message and its values ride as attributes (#320 decision 4).
       static-msg: true
-      # First rune lowercase (#320 decision 4). The component prefix and the
-      # "failed to" / "error " openers the same decision refuses are text
-      # sloglint has no option for, so guard.AssertSlogConvention holds them.
+      # First rune lowercase (#320 decision 4). The rest of the message wording
+      # convention (no component prefix, no "failed to" / "error " opener) lives
+      # in docs/development/conventions.md.
       msg-style: lowercased
       # snake_case keys, one spelling per concept (#320 decision 3).
       key-naming-case: snake
@@ -225,9 +503,7 @@ linters:
       # record. Registering them is what makes sloglint read the keys at their
       # call sites, which is where 328 API 500s and 20 id_token_hint refusals
       # write theirs. msg-pos is -1 because none of them takes a message; the
-      # run begins at args-pos. guard.AssertSlogConvention checks this list
-      # against slogSpreadSites, so a forwarder cannot be registered on one
-      # side only.
+      # run begins at args-pos.
       custom-funcs:
         - name: github.com/leodip/goiabada/authserver/internal/apiresponse.WriteInternalServerError
           msg-pos: -1
@@ -248,8 +524,7 @@ linters:
     rules:
       # Test files read records through logtest.CaptureSlog rather than
       # writing them, and the integration harnesses log however they like.
-      # Mocks are generated scaffolding. Both match AssertNoLegacyErrors'
-      # notion of production code, so one answer holds for every guard.
+      # Mocks are generated scaffolding.
       - path: _test\.go
         linters: [sloglint]
       - path: /mocks/
@@ -268,7 +543,9 @@ linters:
       # A test builds its requests with httptest.NewRequest and reads responses
       # from recorders and test servers that the test's own end tears down:
       # 1,612 noctx and 83 bodyclose findings there, against 5 and 0 in the
-      # code a binary ships, which is what both are here for.
+      # code a binary ships, which is what both are here for. In production
+      # code, noctx also holds every non-context database/sql call (Query,
+      # QueryRow, Exec, Prepare and Begin on *sql.DB, *sql.Tx and *sql.Stmt).
       - path: _test\.go
         linters: [noctx, bodyclose]
       # The tree-wide guards read the source tree by path and call the test
@@ -290,9 +567,100 @@ linters:
       # settings above). A test opens one as it needs.
       - path: (authserver/internal/data/commondb/db\.go|authserver/internal/data/migrator/migrator\.go|_test\.go)$
         linters: [forbidigo]
-        text: RunInTransaction
+        text: 'because "open a transaction through RunInTransaction'
+      # Only commondb/db.go (RunInTransaction itself) calls BeginTransaction in
+      # production code; tests interleave transactions by hand. Anchored on this
+      # rule's own quoted reason so the migrator exemption above cannot hide a
+      # BeginTransaction call in migrator.go.
+      - path: (_test\.go$|^src/authserver/internal/data/commondb/db\.go$)
+        linters: [forbidigo]
+        text: 'because "call RunInTransaction instead of BeginTransaction'
+      # No production file calls whole-row UpdateUser; data and integration
+      # tests still seed fixtures through it.
+      - path: _test\.go$
+        linters: [forbidigo]
+        text: 'because "save a user through a narrow write or compare-and-set instead of whole-row UpdateUser'
       # Integration tests hash fixture users through hashTestPassword; every
       # other package keeps passwordhash.Hash.
       - path-except: authserver/tests/integration/
         linters: [forbidigo]
-        text: hashTestPassword
+        text: 'because "hash integration test user passwords with hashTestPassword'
+      # Error construction in production code goes through core/errs. Tests,
+      # mocks, and core/errs itself are exempt.
+      - path: (_test\.go$|/mocks/|^src/core/errs/)
+        linters: [forbidigo]
+        text: 'because "construct errors with core/errs'
+      - path: (_test\.go$|/mocks/|^src/core/errs/)
+        linters: [err113]
+      # err113 is enabled only for its dynamic-errors check. errorlint already
+      # holds error comparisons, and the few deliberate identity comparisons
+      # carry //nolint:errorlint with their reason. Anchored at the start of
+      # err113's diagnostic so errors.New("do not compare errors directly") is
+      # still reported.
+      - linters: [err113]
+        text: '^do not compare errors directly'
+      # core/logging owns the slog handler (including logtest.CaptureSlog below
+      # it), both server mains install it at startup, and schemadump is a
+      # standalone tool with the only other SetDefault. Tests and mocks are
+      # exempt.
+      - path: (_test\.go$|/mocks/|^src/core/logging/|^src/authserver/cmd/schemadump/|^src/authserver/cmd/goiabada-authserver/|^src/adminconsole/cmd/goiabada-adminconsole/)
+        linters: [forbidigo]
+        text: 'because "log through the package-level slog functions'
+      # Request-path context rule: production packages a request runs through
+      # pass the request's context instead of context.Background/TODO. Tests,
+      # mocks, and the 32 directories below (each matched as one directory, not
+      # its subdirectories) have no request above them. Two functions in
+      # request-path packages carry //nolint:forbidigo on their fallback line:
+      # core/sessionstore's requestContext and core/i18n's WithLocale.
+      - path: (_test\.go$|/mocks/)
+        linters: [forbidigo]
+        text: 'because "pass the request context instead of a root context'
+      # Startup and composition: both server mains, both config and server
+      # packages (loading config and building routes before the first request),
+      # datafactory, migrator, the four engine adapters (connection contexts),
+      # and bootstrap (first-run seed).
+      - path: ^src/(adminconsole/cmd/goiabada-adminconsole|authserver/cmd/goiabada-authserver|adminconsole/internal/config|authserver/internal/config|adminconsole/internal/server|authserver/internal/server|authserver/internal/data/datafactory|authserver/internal/data/migrator|authserver/internal/data/mssqldb|authserver/internal/data/mysqldb|authserver/internal/data/postgresdb|authserver/internal/data/sqlitedb|authserver/internal/bootstrap)/[^/]+\.go$
+        linters: [forbidigo]
+        text: 'because "pass the request context instead of a root context'
+      # Background work: cleanup passes run on a timer with no request above them.
+      - path: ^src/authserver/internal/cleanup/[^/]+\.go$
+        linters: [forbidigo]
+        text: 'because "pass the request context instead of a root context'
+      # Developer tools and generators: droptestdb, both schemadumps,
+      # the countries and timezones generators, and pinnedfetch.
+      - path: ^src/(authserver/cmd/droptestdb|authserver/cmd/schemadump|authserver/internal/data/schemadump|core/countries/generate|core/timezones/generate|core/internal/pinnedfetch)/[^/]+\.go$
+        linters: [forbidigo]
+        text: 'because "pass the request context instead of a root context'
+      # Test support packages (compiled into no server binary): refgraph,
+      # guard, logtest, hostporttest, sessiontest, handlertest,
+      # oauthclienttest, renderintegration, fake, and mailpit.
+      - path: ^src/(core/internal/refgraph|core/guard|core/logging/logtest|core/hostport/hostporttest|core/sessionstore/sessiontest|adminconsole/internal/handlertest|adminconsole/internal/oauthclient/oauthclienttest|adminconsole/internal/renderintegration|authserver/internal/fake|authserver/internal/testutil/mailpit)/[^/]+\.go$
+        linters: [forbidigo]
+        text: 'because "pass the request context instead of a root context'
+      # Standalone commands run as processes of their own: the setup wizard
+      # (run once before either server exists) and healthcheck (makes its own
+      # probe request rather than serving one).
+      - path: ^src/(cmd/goiabada-setup|core/healthcheck)/[^/]+\.go$
+        linters: [forbidigo]
+        text: 'because "pass the request context instead of a root context'
+      # Request-scoped values rule: only authserver and adminconsole production
+      # code is held to internal/reqctx (core packages such as requestid,
+      # routing, httpmw, i18n, metrics and sessionstore carry their own private
+      # context keys). Only each internal/reqctx directory itself is exempt,
+      # not subdirectories beneath it; tests are exempt.
+      - path-except: ^src/(authserver|adminconsole)/
+        linters: [forbidigo]
+        text: 'because "read and write request-scoped values through internal/reqctx'
+      - path: (_test\.go$|^src/(authserver|adminconsole)/internal/reqctx/[^/]+\.go$)
+        linters: [forbidigo]
+        text: 'because "read and write request-scoped values through internal/reqctx'
+      # Admin console renderers name apiclient.APIError and apiclient.UserExport
+      # on purpose, but never construct or call AuthServerClient; only
+      # internal/render's own production files (not its subdirectories or tests)
+      # are held to this rule.
+      - path-except: ^src/adminconsole/internal/render/[^/]+\.go$
+        linters: [forbidigo]
+        text: 'because "renderers do not construct or call the admin API client'
+      - path: _test\.go$
+        linters: [forbidigo]
+        text: 'because "renderers do not construct or call the admin API client'

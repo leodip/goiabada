@@ -33,7 +33,7 @@ on `8883642d` (#333).
 A guard that must know which object a name refers to reads the tree through `core/pkgload`, which
 returns a module's type-checked packages, and does not load types its own way. Where a file it
 missed would pass silently, it reads production code as every one of `pkgload.ReleaseBuilds`
-selects it. The context-value, discarded-error and request-field guards also read the test
+selects it. The discarded-error and request-field guards also read the test
 machine's default build and merge what they find. Any other guard on the loader reads only the test
 machine's test build. A package that does not load or type-check stops it with one message naming the
 package, so every fixture tree compiles, made loadable with `pkgload.MakeLoadable`. So does a
@@ -222,9 +222,14 @@ the commands CI's Lint job uses, then regenerates the Tailwind CSS and the mocks
 differs from what is committed, and runs `check-openapi-client.sh`, which
 generates a Go client from `web/openapi.yaml` with oapi-codegen at its `versions.yaml` pin, with
 `response-type-suffix: Result`, and fails unless it builds and vets; `all` includes it. It fails rather than skips
-when a binary is missing, and refuses `--race`. It is where `sloglint` holds most of the logging
+when a binary is missing, and refuses `--race`. It is where `sloglint` holds the logging
 convention in [Logging](conventions.md#logging), which is why it is a tier of the script and not
-CI-only (#320), and where `gosec` holds shipping code to every rule, each false positive suppressed
+CI-only (#320), where `forbidigo`, `depguard` and `err113` hold error construction, slog handler
+ownership, request-path contexts, request-scoped values, import boundaries (handler child packages,
+`authserver/internal/record`, the nine setup-wizard `core` leaves and `authserver/internal/authflow`)
+and admin console renderers not reaching the API client (and `forbidigo` also holds direct
+`database/sql` and `BeginTransaction` transactions, whole-row `UpdateUser` saves and
+integration-test password hashing), where `gosec` holds shipping code to every rule, each false positive suppressed
 inline with its reason, which `nolintlint` requires (#426), and where the rest of `.golangci.yml`'s
 set holds the tree, each measured before it was enabled and listed with why in that file: among them
 `testifylint`, under which an error assertion is `require`, never `assert`, and `errorlint`,

@@ -9,8 +9,9 @@
 // licence named in the generated file's header. It keeps only the 16,043 entries the policy could
 // otherwise accept, 15 characters or more and at most bcrypt's 72 bytes (#550 decisions 4 and 5).
 //
-// The package imports the standard library alone, because the setup wizard links it through the
-// first administrator's rule, and links whatever it imports.
+// The package imports the standard library alone, held there by depguard in .golangci.yml (list
+// passwordblocklist), because the setup wizard links it through the first administrator's rule, and
+// links whatever it imports.
 package passwordblocklist
 
 import (

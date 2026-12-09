@@ -922,7 +922,7 @@ var selectUserAuthStateGeneration = statement{
 // because credential handlers used to load the whole user and write it back, and leaving
 // it in the ordinary update set would have let a request holding a stale model silently
 // regress the boundary. No production code saves the whole row any more, and
-// TestNoWholeRowUserSave holds it (#471); the tag stays because the data and integration
+// golangci-lint's forbidigo holds it (#471); the tag stays because the data and integration
 // tiers still seed fixtures through UpdateUser.
 func (d *Database) IncrementUserAuthStateGeneration(ctx context.Context, tx *sql.Tx, userID int64) (int64, error) {
 

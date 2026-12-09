@@ -2,9 +2,9 @@
 // recorder as slog's default for one test, under the handler wrapper both servers install.
 //
 // It sits beside core/logging rather than in core/guard because it is that package's test
-// double, not a guard: the slog lint admits a handler install anywhere under core/logging, so this
-// package needs no entry of its own, and core/guard is left holding only the tree-wide guards
-// (#431). No binary imports it.
+// double, not a guard: forbidigo in .golangci.yml admits handler installs anywhere under
+// core/logging, so this package needs no entry of its own, and core/guard is left holding only the
+// tree-wide guards (#431). No binary imports it.
 package logtest
 
 import (
@@ -96,9 +96,10 @@ func (c *SlogCapture) Records() []CapturedRecord {
 // that assert on a line rather than on a record.
 //
 // Keys are already flattened, so a grouped attribute prints as group.key=v where the installed
-// handler would print the same key under a group prefix. Nothing in production opens a group (the
-// slog lint refuses slog.With and slog.Default outside core/logging), so for every record the
-// product writes this is the line the product writes.
+// handler would print the same key under a group prefix. Nothing in production opens a group
+// (forbidigo in .golangci.yml refuses slog.With and slog.Default outside core/logging, both server
+// mains and schemadump), so for every record the product writes this is the line the product
+// writes.
 func (c *SlogCapture) Text() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()

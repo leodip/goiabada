@@ -4,8 +4,7 @@
 //
 // It is a package of its own, importing nothing beyond the standard library, for
 // core/adminpassword's reason: the setup wizard reaches it through the base-URL rule and links
-// whatever this package imports. core/guard's imports_only_lint_test.go holds it to that, from
-// there and not from a test here, for the reason core/adminpassword's doc gives (#500).
+// whatever this package imports. depguard in .golangci.yml (list rfc3986) holds it to that (#500).
 package rfc3986
 
 import "strings"

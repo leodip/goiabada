@@ -1,15 +1,19 @@
 // Package reqctx holds the admin console's three request-scoped values: the signed-in
 // administrator's token set, the auth server's public settings, and whether the request is in safe
-// mode. Each is written by one
-// middleware and read back through a typed accessor, so a reader that finds a value absent
-// answers with one sentinel error rather than a type assertion of its own (#440). It is the twin
-// of the auth server's internal/reqctx (#433).
+// mode. Each is read back through a typed accessor over an unexported key. The token set and
+// public settings are each written by one middleware, and callers that require them answer an
+// absence with ErrNoJWTInfo or ErrNoSettings as a wiring defect rather than a type assertion of
+// their own (#440). Safe mode is a boolean that defaults to false when unset, written by
+// middleware.SafeMode and by the sign-in callback. It is the twin of the auth server's
+// internal/reqctx (#433).
 //
-// The keys are unexported, so nothing outside this package can write either value or read it under
-// the wrong type, and core/guard.AssertContextValuesThroughAccessors, called from the unit tier,
-// refuses a raw context read or write anywhere else in the module. The settings key once shared its
-// spelling with the auth server's, which was never one key: a context key does not leave the process
-// that set it, and the two processes store different types under theirs (#351).
+// The keys are unexported, so nothing outside this package can write any of the three values or
+// read one under the wrong type, and forbidigo in .golangci.yml refuses raw context.WithValue
+// calls and Value calls on direct context.Context receivers (and type aliases) everywhere else in
+// the module's production code (including subdirectories of this package), though it does not see
+// Value promoted through a struct or named interface embedding context.Context. The settings key
+// once shared its spelling with the auth server's, which was never one key: a context key does not
+// leave the process that set it, and the two processes store different types under theirs (#351).
 package reqctx
 
 import (
@@ -60,8 +64,9 @@ func SettingsFrom(ctx context.Context) (*api.PublicSettingsResponse, bool) {
 	return s, ok && s != nil
 }
 
-// WithSafeMode records whether the request is in safe mode: its console session is, or its URL
-// asks for it with goiabada_safe_mode=true (#816 decision 2). middleware.SafeMode writes it.
+// WithSafeMode records whether the request is in safe mode: its console session is, its URL asks
+// for it with goiabada_safe_mode=true, or a sign-in callback carries it in its handshake (#816
+// decision 2). middleware.SafeMode and the sign-in callback write it.
 func WithSafeMode(ctx context.Context, on bool) context.Context {
 	return context.WithValue(ctx, safeModeKey, on)
 }

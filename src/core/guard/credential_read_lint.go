@@ -76,8 +76,8 @@ import (
 // handler_reset_password_test.go and accounthandlers/handler_account_register_test.go. In the admin
 // console this guard is the floor covering its credential reads across every handler and middleware.
 //
-// Scope and shape follow AssertNoLegacyErrors, which carries the reasoning for
-// walking the source root rather than the calling module.
+// Scope is the whole source root (or the directories dirs names relative to it) rather than a
+// single module so every module in the tree is held in one run.
 func AssertNoCredentialQueryFallback(t *testing.T, names []string, dirs ...string) {
 	t.Helper()
 

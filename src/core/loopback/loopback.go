@@ -5,9 +5,8 @@
 // IsPlainHTTPOff, so every place that asks the question gets the same answer, with no prefix
 // match among them (#590). It is a package of its own, importing nothing beyond the standard
 // library, for core/adminpassword's reason: the setup wizard asks the same question of the URLs
-// it writes and links whatever this package imports. core/guard's imports_only_lint_test.go
-// holds it to that, from there and not from a test here, for the reason core/adminpassword's
-// doc gives (#500).
+// it writes and links whatever this package imports. depguard in .golangci.yml (list loopback)
+// holds it to that (#500).
 package loopback
 
 import (
