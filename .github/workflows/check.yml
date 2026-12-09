@@ -1016,6 +1016,10 @@ jobs:
     needs: versions
     if: github.event_name == 'push' || inputs.full
     runs-on: ubuntu-latest
+    env:
+      SMOKE_VERSION: 0.0.0-ci.${{ github.run_number }}
+      SMOKE_AUTHSERVER_DIGEST: sha256:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1
+      SMOKE_ADMINCONSOLE_DIGEST: sha256:b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -1034,10 +1038,21 @@ jobs:
           version: ${{ needs.versions.outputs.tailwind }}
       - name: Cross-compile all platforms
         working-directory: src/build
-        run: ./build-binaries.sh
+        run: ./build-binaries.sh --version "$SMOKE_VERSION"
       - name: Cross-compile the setup tool
         working-directory: src/cmd/goiabada-setup
-        run: ./build-binaries.sh
+        run: >-
+          ./build-binaries.sh
+          --version "$SMOKE_VERSION"
+          --authserver-digest "$SMOKE_AUTHSERVER_DIGEST"
+          --adminconsole-digest "$SMOKE_ADMINCONSOLE_DIGEST"
+      - name: Check native builds and setup tool
+        working-directory: src/build
+        run: >-
+          ./check-native-builds.sh
+          --version "$SMOKE_VERSION"
+          --authserver-digest "$SMOKE_AUTHSERVER_DIGEST"
+          --adminconsole-digest "$SMOKE_ADMINCONSOLE_DIGEST"
       # Each image for both platforms a release pushes, linux/amd64 and linux/arm64, so the scan
       # below reads every binary a release ships; the Dockerfiles cross-compile, so the arm64
       # builds take no emulation. With the build arguments a release passes, so the smoke run
@@ -1049,8 +1064,6 @@ jobs:
       # baseRegistry, as no build a release ships does: see the note on the docs job.
       - name: Build both images, for both platforms
         working-directory: src/build
-        env:
-          SMOKE_VERSION: 0.0.0-ci.${{ github.run_number }}
         run: |
           set -euo pipefail
           args=(
@@ -1096,6 +1109,4 @@ jobs:
       # here is never pushed.
       - name: Smoke-run both images
         working-directory: src/build
-        env:
-          SMOKE_VERSION: 0.0.0-ci.${{ github.run_number }}
         run: ./smoke-test-images.sh --version "$SMOKE_VERSION" goiabada-authserver:ci-amd64 goiabada-adminconsole:ci-amd64
