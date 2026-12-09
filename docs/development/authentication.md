@@ -915,6 +915,17 @@ When user has valid session (`UserSession` in DB + session cookie):
   not overwritten by an older ceremony that resumed after it, and `/auth/completed` answers that
   ceremony with the "no longer active" page, since a newer authentication already describes the
   session
+- The auth server's signed-in browser session row (`sessionbackend.NewAuthServerBackend`) has no
+  idle deadline of its own: it ends one maximum lifetime after the row was created
+  (`sessionstore.ExpiresAt` with `idleTimeout <= 0`, uncapped), and every update or touch recomputes
+  the end from that same `created_at` without moving it; a kept cookie's `Max-Age` is the time left
+  until its row ends, capped at 400 days (`sessionstore.MaxCookieMaxAgeInSeconds`). `user_sessions`
+  alone enforces the idle timeout, so a token refresh keeps single sign-on and `prompt=none` alive
+  without touching `browser_sessions`, and where a rotation gives the browser row a later end than
+  the user session's, the user session decides. The admin console's browser sessions
+  (`sessionbackend.NewAdminConsoleBackend`) keep both the idle timeout and maximum lifetime
+  deadlines, and a sign-in in progress keeps its flat 30 minutes (`sessionstore.PreAuthLifetime`)
+  (#1107 decision 2)
 - Only the page branch refreshes the browser session (`sessionstore.Refreshing`, in `pageChain`
   behind `middleware.NoStore`): a row more than ten seconds stale is touched there, and the
   session's cookie is sent again. A sign-in in progress gets the renewed 30 minutes its row has, so

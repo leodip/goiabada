@@ -899,8 +899,8 @@ func readSession(t *testing.T, store *ServerSideStore, req *http.Request, refres
 	return session, cookies
 }
 
-// A page request that finds a signed-in session's row more than ten seconds stale moves the row's
-// idle deadline and sends the cookie again, naming the same session, with the row's new expiry as
+// A page request that finds a signed-in session's row more than ten seconds stale touches the row
+// and sends the cookie again, naming the same session, with the row's new expiry as
 // its Max-Age: a browser that only ever reads, never saves, keeps its cookie as long as the row
 // lives (#743 decision 8).
 func TestServerSideStore_APageRequestThatRefreshesASignedInSessionSendsItsCookieAgain(t *testing.T) {
@@ -944,7 +944,7 @@ func TestServerSideStore_APageRequestWithinTheTouchThresholdSendsNothing(t *test
 	assert.Empty(t, cookies)
 }
 
-// A request outside the page branch reads the session as it is and never moves its idle deadline,
+// A request outside the page branch reads the session as it is and never touches it,
 // however stale the row: the auth server answers the client logos, the profile pictures and the
 // OpenAPI document cacheable, and a refresh there would have to leave the cookie behind, or send
 // it on an answer a shared cache may store (#743 decision 9).
@@ -1738,6 +1738,7 @@ func TestExpiresAt(t *testing.T) {
 		name          string
 		createdAt     time.Time
 		authenticated bool
+		idle          time.Duration
 		expected      time.Time
 	}{
 		{
@@ -1746,24 +1747,28 @@ func TestExpiresAt(t *testing.T) {
 			name:          "before authentication it is a flat 30 minutes",
 			createdAt:     now,
 			authenticated: false,
+			idle:          idle,
 			expected:      now.Add(30 * time.Minute),
 		},
 		{
 			name:          "before authentication an old row still gets 30 minutes from now",
 			createdAt:     now.Add(-20 * time.Hour),
 			authenticated: false,
+			idle:          idle,
 			expected:      now.Add(30 * time.Minute),
 		},
 		{
 			name:          "after authentication the idle window binds while the day is young",
 			createdAt:     now,
 			authenticated: true,
+			idle:          idle,
 			expected:      now.Add(2 * time.Hour),
 		},
 		{
 			name:          "the maximum lifetime binds once it is nearer than the idle window",
 			createdAt:     now.Add(-23 * time.Hour),
 			authenticated: true,
+			idle:          idle,
 			expected:      now.Add(1 * time.Hour),
 		},
 		{
@@ -1772,13 +1777,35 @@ func TestExpiresAt(t *testing.T) {
 			name:          "a session past its maximum lifetime expires in the past",
 			createdAt:     now.Add(-25 * time.Hour),
 			authenticated: true,
+			idle:          idle,
+			expected:      now.Add(-1 * time.Hour),
+		},
+		{
+			name:          "without an idle deadline a newly created session gets the full maximum lifetime",
+			createdAt:     now,
+			authenticated: true,
+			idle:          0,
+			expected:      now.Add(24 * time.Hour),
+		},
+		{
+			name:          "without an idle deadline an update or touch recomputes from creation",
+			createdAt:     now.Add(-5 * time.Hour),
+			authenticated: true,
+			idle:          0,
+			expected:      now.Add(19 * time.Hour),
+		},
+		{
+			name:          "without an idle deadline a session past its maximum lifetime expires in the past",
+			createdAt:     now.Add(-25 * time.Hour),
+			authenticated: true,
+			idle:          0,
 			expected:      now.Add(-1 * time.Hour),
 		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			assert.Equal(t, test.expected, ExpiresAt(now, test.createdAt, test.authenticated, idle, maxLifetime))
+			assert.Equal(t, test.expected, ExpiresAt(now, test.createdAt, test.authenticated, test.idle, maxLifetime))
 		})
 	}
 }

@@ -163,20 +163,30 @@ type Backend interface {
 //
 // Two phases. A session that has not authenticated gets a flat PreAuthLifetime and
 // neither setting is consulted: an idle timeout means "this person stopped using the
-// application", which says nothing about a form nobody submitted. Once it has
-// authenticated the deployment's own session settings apply unchanged, so the browser
-// session and the SSO session never disagree about when a browser stops being signed in.
+// application", which says nothing about a form nobody submitted.
 //
-// The maximum lifetime is measured from the row's creation, and that is exact rather
-// than approximate: the identifier is rotated at sign-in, so an authenticated session's
-// row was created at the moment it authenticated (#266).
+// Once it has authenticated, the deadline is at most maxLifetime after createdAt,
+// the row's creation instant; an update or touch recomputes it from that same instant
+// and never moves it. When idleTimeout is positive (the admin console's browser
+// sessions, which have no separate user_sessions row and are touched on every console
+// request), the earlier of now + idleTimeout and createdAt + maxLifetime applies. When
+// idleTimeout is zero or negative (the auth server's signed-in browser sessions, #1107
+// decision 2), the browser row has no idle deadline of its own and ends at
+// createdAt + maxLifetime: user_sessions alone enforces the idle timeout, because a
+// token refresh counts as activity on the user session without carrying the browser
+// cookie and cannot move a browser-session idle deadline. Where a rotation creates a
+// browser row later than the user session started, the user session still decides (#266).
 func ExpiresAt(now, createdAt time.Time, authenticated bool, idleTimeout, maxLifetime time.Duration) time.Time {
 	if !authenticated {
 		return now.Add(PreAuthLifetime)
 	}
 
-	idleDeadline := now.Add(idleTimeout)
 	absoluteDeadline := createdAt.Add(maxLifetime)
+	if idleTimeout <= 0 {
+		return absoluteDeadline
+	}
+
+	idleDeadline := now.Add(idleTimeout)
 	if absoluteDeadline.Before(idleDeadline) {
 		return absoluteDeadline
 	}
@@ -735,8 +745,8 @@ func (s *ServerSideStore) setCookie(ctx context.Context, w http.ResponseWriter, 
 // cookieMaxAge decides whether the cookie naming session outlives the browser, and for how long.
 //
 // The cookie's own expiry follows the row's, when it has one: the browser then never holds a
-// handle that outlives what it names, and the operator's session timeout governs both halves
-// through one setting. A row that lives longer than MaxCookieMaxAgeInSeconds gets a cookie asking
+// handle that outlives what it names, and the operator's session maximum lifetime governs both
+// halves through one setting. A row that lives longer than MaxCookieMaxAgeInSeconds gets a cookie asking
 // for that, which a browser keeps whole. A sign-in in progress always has one under a persistent
 // lifetime, its flat PreAuthLifetime, and a signed-in session only while the lifetime's
 // KeepSignedIn answers true for the values it holds (#743 decisions 2 and 5). Otherwise the answer

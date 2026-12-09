@@ -22,9 +22,9 @@ import (
 // request writes itself, from a save, a rotation or a sign-out, says more than the refresh and
 // stands alone (#743).
 //
-// On a request it does not wrap, such a store reads the session without moving its idle deadline:
-// a touch there would either leave the cookie expiring before its row, or send the cookie on an
-// answer that may be cacheable. The auth server mounts it on its page branch, whose answers are
+// On a request it does not wrap, such a store reads the session without touching it or recomputing
+// its deadline: a touch there would either leave the cookie expiring before its row, or send the
+// cookie on an answer that may be cacheable. The auth server mounts it on its page branch, whose answers are
 // no-store, and the only branch that reads the browser session at all, so no cookie rides on a
 // client logo, the OpenAPI document, discovery or JWKS, which a shared cache could store and replay
 // to other visitors (#743 decisions 8 and 9, #825). The admin console's

@@ -54,6 +54,15 @@ func (f *deviceFixture) signInAnswering(t *testing.T, browser *deviceBrowser, au
 	tick bool) keepSignedInBox {
 
 	t.Helper()
+	box, _ := f.signInAnsweringForCode(t, browser, authorizeURL, tick)
+	return box
+}
+
+// signInAnsweringForCode is signInAnswering returning the authorization code the client received.
+func (f *deviceFixture) signInAnsweringForCode(t *testing.T, browser *deviceBrowser, authorizeURL string,
+	tick bool) (keepSignedInBox, string) {
+
+	t.Helper()
 	browser.sessions = nil
 	// follow loads target and answers where it redirects to, which must be the path next.
 	follow := func(target, next string) string {
@@ -90,7 +99,7 @@ func (f *deviceFixture) signInAnswering(t *testing.T, browser *deviceBrowser, au
 	defer func() { _ = issued.Body.Close() }()
 	code, _ := getCodeAndStateFromURL(t, issued)
 	require.NotEmpty(t, code, "the sign-in reaches the client with a code")
-	return box
+	return box, code
 }
 
 // promptLogin is the fixture's authorization request asking for a fresh sign-in.
@@ -99,12 +108,12 @@ func (f *deviceFixture) promptLogin() string {
 }
 
 // assertSignedInCookies holds every sign-in cookie /auth/completed and the steps after it wrote to
-// outliving the browser, for the seeded idle timeout, or to ending with it.
+// outliving the browser, for the seeded maximum lifetime, or to ending with it.
 func assertSignedInCookies(t *testing.T, signedIn []observedDeviceCookie, outlivesTheBrowser bool) {
 	t.Helper()
 	for _, set := range signedIn {
 		if outlivesTheBrowser {
-			assert.InDelta(t, 7200, set.cookie.MaxAge, 3, "the sign-in cookie outlives the browser, on %v", set.path)
+			assert.InDelta(t, 86400, set.cookie.MaxAge, 3, "the sign-in cookie outlives the browser, on %v", set.path)
 		} else {
 			assert.True(t, endsWithTheBrowser(set.cookie),
 				"the sign-in cookie ends with the browser, on %v: Max-Age %d, Expires %q",

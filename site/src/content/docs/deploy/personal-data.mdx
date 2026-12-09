@@ -116,7 +116,7 @@ Behind each cookie that names a session is a **browser-session row**, encrypted 
 | Sessions | Until their idle timeout or maximum lifetime, under **Admin**, **Sessions**, then the cleanup that runs every 12 hours. See [How long a session lasts](/concepts/sessions/#how-long-a-session-lasts) |
 | Refresh tokens | Until they expire or reach their maximum lifetime, revoked ones included, then the same cleanup. See [How long a refresh token lasts](/concepts/refresh-tokens/#how-long-a-refresh-token-lasts) |
 | Authorization codes | A code works for 60 seconds, but its row, with the sign-in's IP address and user agent, stays while any refresh token issued from it lives, up to the offline maximum lifetime. A code with none goes at the next cleanup |
-| Browser-session rows | 30 minutes for a sign-in in progress. Once signed in, until the session's idle timeout or maximum lifetime. Each is deleted within 5 minutes of expiring |
+| Browser-session rows | 30 minutes for a sign-in in progress. Once signed in, until the session's maximum lifetime for the auth server's rows, or until the idle timeout or maximum lifetime for the admin console's. Each is deleted within 5 minutes of expiring |
 | Pending sign-in and sign-out requests | Deleted as soon as the redirected `GET` consumes the one-time handle. Unused rows expire after 5 minutes and are deleted by the cleanup that runs every 5 minutes |
 | Pending registrations | Until the account is activated. One that can no longer be activated goes at the 12-hourly cleanup |
 | Pending email changes | Until the change is confirmed, cancelled or replaced. One whose latest verification code is older than 24 hours lapses and is cleared at the 12-hourly cleanup |

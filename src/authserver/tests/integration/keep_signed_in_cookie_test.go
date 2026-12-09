@@ -72,8 +72,8 @@ func TestKeepSignedIn_TheSignInCookieFollowsTheSettingAndNothingElseDoes(t *test
 
 			for _, set := range signedIn {
 				if mode == record.KeepSignedInAlways {
-					assert.InDelta(t, 7200, set.cookie.MaxAge, 3,
-						"the sign-in cookie outlives the browser, for the idle timeout, on %v", set.path)
+					assert.InDelta(t, 86400, set.cookie.MaxAge, 3,
+						"the sign-in cookie outlives the browser, for the maximum lifetime, on %v", set.path)
 				} else {
 					assert.True(t, endsWithTheBrowser(set.cookie),
 						"the sign-in cookie ends with the browser, on %v: Max-Age %d, Expires %q",

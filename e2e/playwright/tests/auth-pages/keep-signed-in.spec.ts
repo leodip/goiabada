@@ -35,8 +35,8 @@ for (const tick of [true, false]) {
   }) => {
     const user = await users.create();
     const { client } = await browserSignInClient(page, clients);
-    const idleTimeout = tick ? Number((await readSettingsForm(page, sessionsPath)).userSessionIdleTimeoutInSeconds) : 0;
-    if (tick) expect(idleTimeout).toBeGreaterThan(0);
+    const maxLifetime = tick ? Number((await readSettingsForm(page, sessionsPath)).userSessionMaxLifetimeInSeconds) : 0;
+    if (tick) expect(maxLifetime).toBeGreaterThan(0);
 
     const { context, page: signIn } = await openSignIn(browser, { clientId: client.identifier, scope: "openid" });
     try {
@@ -47,8 +47,8 @@ for (const tick of [true, false]) {
       const cookie = (await context.cookies(env.authUrl)).find((c) => c.name === signInCookie);
       expect(cookie, `no ${signInCookie} cookie`).toBeDefined();
       if (tick) {
-        expect(cookie!.expires * 1000, "an expiry, the idle timeout from now").toBeGreaterThan(Date.now() + (idleTimeout - 600) * 1000);
-        expect(cookie!.expires * 1000).toBeLessThan(Date.now() + (idleTimeout + 60) * 1000);
+        expect(cookie!.expires * 1000, "an expiry, the maximum lifetime from now").toBeGreaterThan(Date.now() + (maxLifetime - 600) * 1000);
+        expect(cookie!.expires * 1000).toBeLessThan(Date.now() + (maxLifetime + 60) * 1000);
       } else {
         expect(cookie!.expires, "a session cookie, which ends with the browser").toBe(-1);
       }
