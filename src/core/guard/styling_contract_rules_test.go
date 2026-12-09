@@ -32,10 +32,11 @@ func contractOf(pages []string, classes []string, variables []string, outside []
 // reaches, and by a class an action completes, auth-lead{{ .suffix }}, which draws some other
 // class. textarea-example-hook and textarea-partial-hook appear only inside a conditional within a
 // <textarea>, which renders literal text rather than elements. unused-def-hook and
-// unused-local-hook live only behind an uncalled page-local definition. split_entity.html splits an
-// HTML character reference across a branch, and many_branches.html exceeds the bounded class-prefix
-// cap. page-title is drawn only by an admin page, outside the contract, and email-hook only by an
-// email layout outside the contract.
+// unused-local-hook live only behind an uncalled page-local definition. other-page-helper-hook
+// lives in consent.html's page-local helper matching a call inside a partial only sign_in.html
+// invokes. split_entity.html splits an HTML character reference across a branch, and
+// many_branches.html exceeds the bounded class-prefix cap. page-title is drawn only by an admin
+// page, outside the contract, and email-hook only by an email layout outside the contract.
 func TestStylingContract_TheGuardReportsEveryBrokenPromise(t *testing.T) {
 	fsys := fstest.MapFS{
 		"template/layouts/card.html":  {Data: []byte(contractCard)},
@@ -46,12 +47,14 @@ func TestStylingContract_TheGuardReportsEveryBrokenPromise(t *testing.T) {
 		"template/partials/admin_only.html":       {Data: []byte(`{{define "admin_only"}}<span class="admin-partial-hook">Admin</span>{{end}}`)},
 		"template/partials/unused_chain.html":     {Data: []byte(`{{define "unused_outer"}}{{template "unused_inner" .}}{{end}}{{define "unused_inner"}}<span class="unused-def-hook">Unused</span>{{end}}`)},
 		"template/partials/textarea_partial.html": {Data: []byte(`{{define "textarea_partial"}}<b class="textarea-partial-hook">Text</b>{{end}}`)},
+		"template/partials/shared_callback.html":  {Data: []byte(`{{define "shared_callback"}}{{template "other_page_helper" .}}{{end}}`)},
 		"template/sign_in.html": {Data: []byte(`{{define "title"}}Sign in{{end}}` + "\n" +
-			`{{define "data-page"}}sgin-in{{end}}{{define "body"}}<h1 class="auth-title">Sign in</h1>{{end}}` +
+			`{{define "data-page"}}sgin-in{{end}}{{define "body"}}<h1 class="auth-title">Sign in</h1>{{template "shared_callback" .}}{{end}}` +
 			`{{define "unused_page_def"}}{{template "unused_outer" .}}<div class="unused-local-hook"></div>{{end}}`)},
 		"template/consent.html": {Data: []byte(`{{define "title"}}Consent{{end}}` +
 			`{{define "body"}}<h1 class="auth-lead{{ .suffix }}">Consent</h1>` +
-			`<textarea>{{ if .Example }}<i class="textarea-example-hook">example</i>{{ template "textarea_partial" . }}{{ end }}</textarea>{{end}}`)},
+			`<textarea>{{ if .Example }}<i class="textarea-example-hook">example</i>{{ template "textarea_partial" . }}{{ end }}</textarea>{{end}}` +
+			`{{define "other_page_helper"}}<span class="other-page-helper-hook">Other</span>{{end}}`)},
 		"template/error.html": {Data: []byte(`{{define "title"}}Error{{end}}` +
 			`{{define "data-page"}}error-{{ .code }}{{end}}{{define "body"}}<h1>Error</h1>{{end}}`)},
 		"template/admin_clients.html": {Data: []byte(`{{define "title"}}Clients{{end}}` +
@@ -70,7 +73,7 @@ func TestStylingContract_TheGuardReportsEveryBrokenPromise(t *testing.T) {
 	}
 	contract := contractOf(
 		[]string{"sign-in", "consent", "error", "legal-document", "standalone", "forgot-password", "split-entity", "many-branches"},
-		[]string{"auth-page", "auth-title", "brand-footer-panel", "notice", "auth-lead", "textarea-example-hook", "textarea-partial-hook", "unused-def-hook", "unused-local-hook", "page-title", "admin-partial-hook", "email-hook"},
+		[]string{"auth-page", "auth-title", "brand-footer-panel", "notice", "auth-lead", "textarea-example-hook", "textarea-partial-hook", "unused-def-hook", "unused-local-hook", "other-page-helper-hook", "page-title", "admin-partial-hook", "email-hook"},
 		[]string{"--color-canvas", "--radius-control", "--color-ink", "--font-sans"},
 		[]string{"admin_*.html", "layouts/email_layout.html", "settings_unavailable.html"},
 	)
@@ -98,6 +101,7 @@ func TestStylingContract_TheGuardReportsEveryBrokenPromise(t *testing.T) {
 		`hook class "textarea-partial-hook": promised, and no page in the contract draws it`,
 		`hook class "unused-def-hook": promised, and no page in the contract draws it`,
 		`hook class "unused-local-hook": promised, and no page in the contract draws it`,
+		`hook class "other-page-helper-hook": promised, and no page in the contract draws it`,
 		`hook class "page-title": promised, and no page in the contract draws it`,
 		`template/split_entity.html: unsupported`,
 		`template/many_branches.html: unsupported`,
@@ -122,17 +126,19 @@ func TestStylingContract_TheGuardPassesATreeKeepingEveryPromise(t *testing.T) {
 			`<body>{{template "body" .}}</body></html>`)},
 		"template/partials/notice.html": {Data: []byte(contractNotice)},
 		"template/partials/chain.html": {Data: []byte(`{{define "outer_partial"}}{{template "inner_partial" .}}{{end}}` +
-			`{{define "inner_partial"}}<div class="deep-hook">Deep</div>{{end}}`)},
+			`{{define "inner_partial"}}<div class="deep-hook">Deep</div>{{end}}` +
+			`{{define "page_callback_partial"}}{{template "page_callback_helper" .}}{{end}}`)},
 		"template/sign_in.html": {Data: []byte(`{{define "title"}}Sign in{{end}}` +
 			"{{define \"data-page\"}}\n  sign-in\n{{end}}" +
-			`{{define "body"}}{{ if .x }}<h1 class="auth-title">Sign in</h1>{{ else }}<h1 class="alt-branch">Again</h1>{{ end }}{{template "outer_partial" .}}{{end}}`)},
+			`{{define "body"}}{{ if .x }}<h1 class="auth-title">Sign in</h1>{{ else }}<h1 class="alt-branch">Again</h1>{{ end }}{{template "outer_partial" .}}{{template "page_callback_partial" .}}{{end}}` +
+			`{{define "page_callback_helper"}}<span class="partial-callback-hook">Callback</span>{{end}}`)},
 		"template/consent.html": {Data: []byte(`{{define "title"}}Consent{{end}}{{define "data-page"}}consent{{end}}` +
 			`{{define "body"}}{{ range .items }}<p class="range-hook">{{ . }}</p>{{ else }}<p class="range-else-hook">None</p>{{ end }}` +
 			`<div{{ if .Panel }} class="alt-class-panel"{{ else }} class="alt-class-base"{{ end }}></div>` +
 			`<div class="suffix-base{{ if .Panel }}-panel{{ end }}"></div>` +
 			`<div class="entity&#45;hook"></div>` +
 			`<div class="arm-entity{{ if .Panel }}&#45;{{ else }}&#95;{{ end }}hook"></div>` +
-			`{{ template "local_helper" . }}<h1>Consent</h1>{{end}}` +
+			`{{ template "local_helper" . }}{{ template "page_callback_partial" . }}<h1>Consent</h1>{{end}}` +
 			`{{define "local_helper"}}<span class="local-helper-hook">Helper</span>{{end}}`)},
 		"template/admin_clients.html": {Data: []byte(`{{define "title"}}Clients{{end}}` +
 			`{{define "body"}}<h1 class="page-title">Clients</h1>{{end}}`)},
@@ -144,7 +150,7 @@ func TestStylingContract_TheGuardPassesATreeKeepingEveryPromise(t *testing.T) {
 	}
 	contract := contractOf(
 		[]string{"sign-in", "consent", "form-post"},
-		[]string{"auth-page", "auth-title", "alt-branch", "range-hook", "range-else-hook", "alt-class-panel", "alt-class-base", "suffix-base", "suffix-base-panel", "entity-hook", "arm-entity-hook", "arm-entity_hook", "local-helper-hook", "brand-footer-panel", "notice", "deep-hook", "auth-lead"},
+		[]string{"auth-page", "auth-title", "alt-branch", "range-hook", "range-else-hook", "alt-class-panel", "alt-class-base", "suffix-base", "suffix-base-panel", "entity-hook", "arm-entity-hook", "arm-entity_hook", "local-helper-hook", "partial-callback-hook", "brand-footer-panel", "notice", "deep-hook", "auth-lead"},
 		[]string{"--color-canvas", "--radius-control"},
 		[]string{"admin_*.html", "settings_unavailable.html", "layouts/email_layout.html", "emails/"},
 	)

@@ -190,7 +190,6 @@ func findStylingContractProblems(root string, files map[string]string, contract 
 	drawn := map[string]bool{}
 	layoutSlots := map[string]bool{}
 	partialVisited := map[string]bool{}
-	var partialQueue []string
 
 	recordScan := func(sc templateScan) {
 		for c := range sc.classes {
@@ -199,99 +198,81 @@ func findStylingContractProblems(root string, files map[string]string, contract 
 		found = append(found, sc.problems...)
 	}
 
+	// walkFile follows a layout or page from its document root and any initialSlots through both
+	// its own definitions and shared partials, keeping the file's local definitions in scope when a
+	// reachable partial calls back into them. Each shared partial's classes and findings are
+	// recorded once globally while its calls are still resolved against each calling file's defines.
+	walkFile := func(f scannedTemplateFile, initialSlots map[string]bool, recordSlot func(string)) {
+		recordScan(f.root)
+		localVisited := map[string]bool{}
+		filePartialVisited := map[string]bool{}
+		var localQueue []string
+		var filePartialQueue []string
+		enqueue := func(call string) {
+			if _, local := f.defines[call]; local {
+				if !localVisited[call] {
+					localVisited[call] = true
+					localQueue = append(localQueue, call)
+				}
+				return
+			}
+			if recordSlot != nil {
+				recordSlot(call)
+			}
+			if !filePartialVisited[call] {
+				filePartialVisited[call] = true
+				filePartialQueue = append(filePartialQueue, call)
+			}
+		}
+		for _, call := range f.root.calls {
+			enqueue(call)
+		}
+		if initialSlots != nil {
+			for _, name := range slices.Sorted(maps.Keys(f.defines)) {
+				if initialSlots[name] && !localVisited[name] {
+					localVisited[name] = true
+					localQueue = append(localQueue, name)
+				}
+			}
+		}
+		for len(localQueue) > 0 || len(filePartialQueue) > 0 {
+			for len(localQueue) > 0 {
+				name := localQueue[0]
+				localQueue = localQueue[1:]
+				sc := f.defines[name]
+				recordScan(sc)
+				for _, call := range sc.calls {
+					enqueue(call)
+				}
+			}
+			for len(filePartialQueue) > 0 {
+				name := filePartialQueue[0]
+				filePartialQueue = filePartialQueue[1:]
+				record := !partialVisited[name]
+				partialVisited[name] = true
+				for _, scan := range partialScans[name] {
+					if record {
+						recordScan(scan)
+					}
+					for _, call := range scan.calls {
+						enqueue(call)
+					}
+				}
+			}
+		}
+	}
+
 	// Follow each included layout from its document root through any layout-local defines and
-	// partials it reaches, recording every markup-context call target as a layout slot.
+	// partials it reaches, recording every non-local markup-context call target as a layout slot.
 	for _, lf := range layoutFiles {
-		recordScan(lf.root)
-		localVisited := map[string]bool{}
-		var localQueue []string
-		enqueueLayoutCall := func(call string) {
-			if _, local := lf.defines[call]; local {
-				if !localVisited[call] {
-					localVisited[call] = true
-					localQueue = append(localQueue, call)
-				}
-				return
-			}
+		walkFile(lf, nil, func(call string) {
 			layoutSlots[call] = true
-			partialQueue = append(partialQueue, call)
-		}
-		for _, call := range lf.root.calls {
-			enqueueLayoutCall(call)
-		}
-		for len(localQueue) > 0 {
-			name := localQueue[0]
-			localQueue = localQueue[1:]
-			sc := lf.defines[name]
-			recordScan(sc)
-			for _, call := range sc.calls {
-				enqueueLayoutCall(call)
-			}
-		}
+		})
 	}
-	for len(partialQueue) > 0 {
-		name := partialQueue[0]
-		partialQueue = partialQueue[1:]
-		if partialVisited[name] {
-			continue
-		}
-		partialVisited[name] = true
-		for _, scan := range partialScans[name] {
-			recordScan(scan)
-			for _, call := range scan.calls {
-				layoutSlots[call] = true
-				partialQueue = append(partialQueue, call)
-			}
-		}
-	}
-
 	// Follow each included page from its standalone document root and from the page slots called
-	// by included layouts, traversing reachable page-local defines and enqueueing partial calls.
+	// by included layouts, traversing reachable page-local defines and partials in that page's scope.
 	for _, pf := range pageFiles {
-		recordScan(pf.root)
-		localVisited := map[string]bool{}
-		var localQueue []string
-		enqueuePageCall := func(call string) {
-			if _, local := pf.defines[call]; local {
-				if !localVisited[call] {
-					localVisited[call] = true
-					localQueue = append(localQueue, call)
-				}
-				return
-			}
-			partialQueue = append(partialQueue, call)
-		}
-		for _, call := range pf.root.calls {
-			enqueuePageCall(call)
-		}
-		for _, name := range slices.Sorted(maps.Keys(pf.defines)) {
-			if layoutSlots[name] && !localVisited[name] {
-				localVisited[name] = true
-				localQueue = append(localQueue, name)
-			}
-		}
-		for len(localQueue) > 0 {
-			name := localQueue[0]
-			localQueue = localQueue[1:]
-			sc := pf.defines[name]
-			recordScan(sc)
-			for _, call := range sc.calls {
-				enqueuePageCall(call)
-			}
-		}
-	}
-
-	for len(partialQueue) > 0 {
-		name := partialQueue[0]
-		partialQueue = partialQueue[1:]
-		if partialVisited[name] {
-			continue
-		}
-		partialVisited[name] = true
-		for _, scan := range partialScans[name] {
-			recordScan(scan)
-			partialQueue = append(partialQueue, scan.calls...)
-		}
+		walkFile(pf, layoutSlots, nil)
 	}
 
 	for _, page := range contract.Pages {
