@@ -1,5 +1,5 @@
 // A user deleting their own account from Account, Delete account (#783): with the password alone,
-// with an authentication code and with a recovery code, each asked first in a confirmation dialog,
+// with a one-time code and with a recovery code, each asked first in a confirmation dialog,
 // landing on /account/deleted, sending "Your account was deleted", and leaving nothing to sign in
 // with. A wrong password is refused on the form, with nothing deleted.
 import type { APIRequestContext, Browser, Page } from "@playwright/test";
@@ -88,7 +88,7 @@ test("a deletion with the password checks Cancel and a wrong password first, the
   await expectSignInRefused(browser, user);
 });
 
-test("with two-factor authentication on, a deletion with the authentication code", async ({ browser, request, users }) => {
+test("with two-factor authentication on, a deletion with the one-time code", async ({ browser, request, users }) => {
   const user = await users.create({ emailVerified: true });
   // Stay in the session that enrolled two-factor authentication so only two codes are needed
   // (enrolment on the previous step, deletion on the current one) instead of a third step's wait.
@@ -101,7 +101,7 @@ test("with two-factor authentication on, a deletion with the authentication code
 
   await own.page.goto(`${env.adminUrl}/account/delete`);
   await own.page.getByLabel("Password", { exact: true }).fill(user.password);
-  await own.page.getByLabel("Authentication code").fill(await freshTotp(secret));
+  await own.page.getByLabel("One-time code").fill(await freshTotp(secret));
   await deleteMyAccount(own.page);
   user.markDeleted();
   await expectDeleted(own.page);
@@ -117,9 +117,9 @@ test("with two-factor authentication on, a deletion with a recovery code instead
   const own = await signInToConsole(browser, { ...user, otpSecret: secret }, "/account/delete");
   const page = own.page;
 
-  // The choice swaps the authentication code for the recovery code, and back.
+  // The choice swaps the one-time code for the recovery code, and back.
   await page.getByRole("button", { name: "Use a recovery code instead" }).click();
-  await expect(page.getByLabel("Authentication code")).toBeHidden();
+  await expect(page.getByLabel("One-time code")).toBeHidden();
   await page.getByRole("button", { name: "Use your authenticator app instead" }).click();
   await expect(page.getByLabel("Recovery code")).toBeHidden();
   await page.getByRole("button", { name: "Use a recovery code instead" }).click();

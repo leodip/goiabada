@@ -98,14 +98,14 @@ func TestKorean_TheRecipientReadsKorean(t *testing.T) {
 	}
 }
 
-// The user details page and a client's deletion keep client and token in Latin script, each with
-// the particle its reading aloud takes attached and no space before it: client는, client를, token을
-// (#664 decisions 1 and 5).
-func TestKorean_KeptEnglishTermsTakeTheirParticle(t *testing.T) {
+// The user details page and a client's deletion write client and token in Korean (클라이언트, 토큰)
+// with the right particle attached and no space before it, while keeping Tier 1 terms such as
+// subject in English.
+func TestKorean_ClientAndTokenTermsTakeTheirParticle(t *testing.T) {
 	ctx := WithLocale(context.Background(), true, "ko-KR", "en")
-	assert.Equal(t, "사용 안 함 상태의 사용자는 로그인할 수 없으며, client는 이 사용자의 token을 갱신할 수 없습니다.", T(ctx, "adminconsole.admin_users.details.field.enabled_hint"))
-	assert.Equal(t, "이 client를 삭제하면 사용자가 이 client에 한 동의와 이 client에 할당된 권한을 포함해 연결된 모든 항목도 삭제됩니다. 이 client로 로그인하는 모든 항목이 더 이상 작동하지 않습니다.", T(ctx, "adminconsole.admin_clients.delete.lead"))
-	assert.Equal(t, "아직 client가 없습니다.", T(ctx, "adminconsole.admin_clients.list.empty"))
+	assert.Equal(t, "사용 안 함 상태의 사용자는 로그인할 수 없으며, 클라이언트는 이 사용자의 토큰을 갱신할 수 없습니다.", T(ctx, "adminconsole.admin_users.details.field.enabled_hint"))
+	assert.Equal(t, "이 클라이언트를 삭제하면 사용자가 이 클라이언트에 한 동의와 이 클라이언트에 할당된 권한을 포함해 연결된 모든 항목도 삭제됩니다. 이 클라이언트로 로그인하는 모든 항목이 더 이상 작동하지 않습니다.", T(ctx, "adminconsole.admin_clients.delete.lead"))
+	assert.Equal(t, "아직 클라이언트가 없습니다.", T(ctx, "adminconsole.admin_clients.list.empty"))
 	assert.Equal(t, "이름, 이메일 주소, 사용자 이름 또는 subject", T(ctx, "adminconsole.admin_users.list.search_placeholder"))
 }
 

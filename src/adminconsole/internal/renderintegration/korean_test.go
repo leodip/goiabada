@@ -28,19 +28,19 @@ var koreanCounts = []int{1, 2, 11}
 
 // A console page asked for in Korean, through ui_locales or the browser, by Chrome's Korean list, by
 // a regional tag of North Korea, or listed after a language Goiabada does not ship, is drawn in
-// Korean, client kept in Latin script with its particle attached. Japanese listed before Korean
-// reads Japanese (#664 decisions 1 and 5).
+// Korean, client written as 클라이언트 with its particle attached. Japanese listed before Korean
+// reads Japanese (#664, #1106).
 func TestKorean_AdminPageUsesQueryOrKoreanHeader(t *testing.T) {
 	for _, tc := range []struct {
 		target, accept, lang, create, empty string
 	}{
-		{"/admin/clients?ui_locales=ko", "en", "ko", "새 client", "아직 client가 없습니다."},
-		{"/admin/clients?ui_locales=ko-KR", "en", "ko", "새 client", "아직 client가 없습니다."},
-		{"/admin/clients", "ko-KR", "ko", "새 client", "아직 client가 없습니다."},
-		{"/admin/clients", "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7", "ko", "새 client", "아직 client가 없습니다."},
-		{"/admin/clients", "ko-KP", "ko", "새 client", "아직 client가 없습니다."},
-		{"/admin/clients", "sv-SE,ko;q=0.9", "ko", "새 client", "아직 client가 없습니다."},
-		{"/admin/clients", "ja,ko;q=0.9", "ja", "新しい client", "client はまだありません。"},
+		{"/admin/clients?ui_locales=ko", "en", "ko", "새 클라이언트", "아직 클라이언트가 없습니다."},
+		{"/admin/clients?ui_locales=ko-KR", "en", "ko", "새 클라이언트", "아직 클라이언트가 없습니다."},
+		{"/admin/clients", "ko-KR", "ko", "새 클라이언트", "아직 클라이언트가 없습니다."},
+		{"/admin/clients", "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7", "ko", "새 클라이언트", "아직 클라이언트가 없습니다."},
+		{"/admin/clients", "ko-KP", "ko", "새 클라이언트", "아직 클라이언트가 없습니다."},
+		{"/admin/clients", "sv-SE,ko;q=0.9", "ko", "새 클라이언트", "아직 클라이언트가 없습니다."},
+		{"/admin/clients", "ja,ko;q=0.9", "ja", "新しいクライアント", "クライアントはまだありません。"},
 	} {
 		t.Run(tc.target+tc.accept, func(t *testing.T) {
 			req := handlertest.Request(http.MethodGet, tc.target,
@@ -59,14 +59,14 @@ func TestKorean_AdminPageUsesQueryOrKoreanHeader(t *testing.T) {
 	}
 }
 
-// A client's deletion page in Korean keeps client in Latin script, each time with the particle its
-// reading aloud takes attached: client를, client에, client로 (#664 decision 5).
-func TestKorean_AClientsDeletionKeepsClientWithItsParticle(t *testing.T) {
+// A client's deletion page in Korean writes client as 클라이언트, each time with its particle
+// attached: 클라이언트를, 클라이언트에, 클라이언트로 (#1106).
+func TestKorean_AClientsDeletionWritesClientWithItsParticle(t *testing.T) {
 	out := renderMenuPageIn(t, "/admin_clients_delete.html", map[string]interface{}{
 		"client": map[string]interface{}{"ClientIdentifier": "shop", "IsSystemLevelClient": false},
 	}, "ko", true)
-	assert.Contains(t, out, `<p class="page-lead">이 client를 삭제하면 사용자가 이 client에 한 동의와 이 client에 할당된 권한을 포함해 연결된 모든 항목도 삭제됩니다. 이 client로 로그인하는 모든 항목이 더 이상 작동하지 않습니다.</p>`)
-	assert.NotContains(t, out, "client 를")
+	assert.Contains(t, out, `<p class="page-lead">이 클라이언트를 삭제하면 사용자가 이 클라이언트에 한 동의와 이 클라이언트에 할당된 권한을 포함해 연결된 모든 항목도 삭제됩니다. 이 클라이언트로 로그인하는 모든 항목이 더 이상 작동하지 않습니다.</p>`)
+	assert.NotContains(t, out, "클라이언트 를")
 }
 
 func TestKorean_ConsoleRefusalIsRenderedOnItsForm(t *testing.T) {
@@ -182,7 +182,7 @@ func TestKorean_TheBrandListCountsTheFailingPairs(t *testing.T) {
 
 // A brand's deletion in Korean says how many clients use it, and that the default brand takes their
 // place, with a noun between the brand's name and its particle (#664 decision 4). The clients are
-// named back with 해당, which reads right for one client as for eleven: 이 client would say "this
+// named back with 해당, which reads right for one client as for eleven: 이 클라이언트 would say "this
 // client".
 func TestKorean_ABrandsDeletionCountsItsClients(t *testing.T) {
 	for _, count := range koreanCounts {
@@ -196,8 +196,8 @@ func TestKorean_ABrandsDeletionCountsItsClients(t *testing.T) {
 			require.Equal(t, http.StatusOK, w.Code)
 
 			out := html.UnescapeString(w.Body.String())
-			assert.Contains(t, out, `<p class="page-lead">브랜드가 삭제됩니다. client `+id+`개가 이 브랜드를 사용합니다. 해당 client는 기본 브랜드인 표준 브랜드로 옮겨집니다.</p>`)
-			assert.NotContains(t, out, "이 client는", "no singular demonstrative for a count that may be eleven")
+			assert.Contains(t, out, `<p class="page-lead">브랜드가 삭제됩니다. 클라이언트 `+id+`개가 이 브랜드를 사용합니다. 해당 클라이언트는 기본 브랜드인 표준 브랜드로 옮겨집니다.</p>`)
+			assert.NotContains(t, out, "이 클라이언트는", "no singular demonstrative for a count that may be eleven")
 		})
 	}
 }
@@ -229,7 +229,7 @@ func TestKorean_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 			require.Equal(t, http.StatusOK, w.Code)
 
 			out := html.UnescapeString(w.Body.String())
-			assert.Contains(t, out, `<p class="page-lead">client의 ‘설정’ 탭에서 이 브랜드를 선택하면 그 client의 페이지가 이 브랜드로 표시됩니다. client `+id+`개가 이 브랜드를 사용합니다.</p>`)
+			assert.Contains(t, out, `<p class="page-lead">클라이언트의 ‘설정’ 탭에서 이 브랜드를 선택하면 그 클라이언트의 페이지가 이 브랜드로 표시됩니다. 클라이언트 `+id+`개가 이 브랜드를 사용합니다.</p>`)
 			assert.Contains(t, out, `id="paletteWarningsCount" role="status">`+id+`쌍이 최소 기준에 미달합니다. 해당 쌍으로 표시되는 텍스트와 경계선은 WCAG 2.2 AA 수준의 대비를 충족하지 않습니다.</p>`)
 			assert.Regexp(t, `<p>브랜드를 저장했습니다.\s*색상 `+id+`쌍이 대비 최소 기준에 미달합니다.\s*`+
 				`<a class="text-link" href="#palette-warnings">해당 쌍 보기</a></p>`, out)

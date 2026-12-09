@@ -64,7 +64,7 @@ func TestJapanese_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.EmailAddressChanged, "メールアドレスが変更されました", "Acme Portal のアカウントのメールアドレスが変更されました。"},
 		{emailtemplate.PasswordChanged, "パスワードが変更されました", "第三者があなたのアカウントを使用している可能性があります"},
 		{emailtemplate.PasswordChangedByAdministrator, "管理者があなたのパスワードを変更しました", "管理者が Acme Portal のアカウントのパスワードを変更しました。"},
-		{emailtemplate.PasswordReset, "パスワードが再設定されました", "第三者があなたのメールを読み、アカウントを使用できる可能性があります"},
+		{emailtemplate.PasswordReset, "パスワードがリセットされました", "第三者があなたのメールを読み、アカウントを使用できる可能性があります"},
 		{emailtemplate.OTPEnabled, "二要素認証が設定されました", "あわせて新しいリカバリーコードが発行されました。"},
 		{emailtemplate.OTPDisabled, "二要素認証が無効になりました", "ログインしてもう一度二要素認証を設定するか"},
 		{emailtemplate.OTPDisabledByAdministrator, "管理者があなたの二要素認証を無効にしました", "新しい認証アプリは、アカウント設定で設定できます。"},
@@ -73,7 +73,7 @@ func TestJapanese_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.OTPLockout, "誤ったコードが続けて入力されたため、認証アプリが無効になりました", "リカバリーコードのいずれかでログインし"},
 		{emailtemplate.AccountDeleted, "アカウントが削除されました", "第三者があなたのパスワードを知っていたことになります"},
 		{emailtemplate.AccountDeletedByAdministrator, "管理者があなたのアカウントを削除しました", "管理者が Acme Portal のアカウントを削除しました。"},
-		{emailtemplate.PasswordResetLink, "パスワードの再設定", "以下のリンクから、パスワードを再設定できます。"},
+		{emailtemplate.PasswordResetLink, "パスワードのリセット", "以下のリンクから、パスワードをリセットできます。"},
 	})
 }
 
@@ -98,7 +98,7 @@ func TestJapanese_ARecipientReadingJaJPIsGreetedByFullNameWithTheExpiryWritten(t
 			sentence          string
 		}{
 			{emailtemplate.ActivationLink, "アカウントの有効化", "", "このリンクの有効期限は " + tc.unit + "です。"},
-			{emailtemplate.PasswordResetLink, "パスワードの再設定", "山田太郎 様", "このリンクの有効期限は " + tc.unit + "です。"},
+			{emailtemplate.PasswordResetLink, "パスワードのリセット", "山田太郎 様", "このリンクの有効期限は " + tc.unit + "です。"},
 			{emailtemplate.VerificationCode, "メールアドレスの確認コード：482915", "山田太郎 様", "このコードの有効期限は " + tc.unit + "です。"},
 			{emailtemplate.NewUserSetup, "【Acme Portal】新しいアカウントのパスワードを作成してください", "山田太郎 様", "このリンクの有効期間は " + tc.unit + "です。"},
 		} {

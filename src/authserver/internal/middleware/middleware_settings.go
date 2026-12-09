@@ -41,7 +41,7 @@ func Settings(database settingsDatabase, faults ServerFaults) func(next http.Han
 				// call passes it (#320 decision 2). requestID is still read for the body below,
 				// which is what gives whoever hit this something to quote to an operator.
 				slog.ErrorContext(r.Context(), "unable to load the settings", "error", err)
-				http.Error(w, fmt.Sprintf("fatal failure in GetSettings() middleware. For additional information, refer to the server logs. Request Id: %v", requestID), http.StatusInternalServerError)
+				http.Error(w, fmt.Sprintf("fatal failure in GetSettings() middleware. For additional information, refer to the server logs. Request ID: %v", requestID), http.StatusInternalServerError)
 				return
 			}
 			next.ServeHTTP(w, r.WithContext(reqctx.WithSettings(ctx, settings)))

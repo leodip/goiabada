@@ -44,8 +44,8 @@ func TestRussian_AdminPageUsesQueryOrRussianHeader(t *testing.T) {
 			require.NoError(t, err)
 			assert.Contains(t, w.Body.String(), `<html lang="ru"`)
 			assert.Contains(t, w.Body.String(), `data-catalog-lang="ru"`)
-			assert.Contains(t, w.Body.String(), "Новый client")
-			assert.Contains(t, w.Body.String(), "Пока нет ни одного client.")
+			assert.Contains(t, w.Body.String(), "Новый клиент")
+			assert.Contains(t, w.Body.String(), "Пока нет ни одного клиента.")
 		})
 	}
 }
@@ -171,13 +171,24 @@ func TestRussian_TheBrandListCountsTheFailingPairs(t *testing.T) {
 	}
 }
 
-// A brand's deletion in Russian says how many clients use it, with client undeclined after a
-// Russian noun, and that the default brand takes its place, in a sentence that needs no agreement
-// with the count, so it reads right at 1 as at 21.
+// A brand's deletion in Russian says how many clients use it in the form the count takes, and that
+// the default brand takes its place in a sentence that needs no agreement with the count, so it
+// reads right at 1 as at 21.
 func TestRussian_ABrandsDeletionCountsItsClients(t *testing.T) {
-	for _, count := range russianCounts {
-		t.Run(strconv.Itoa(count), func(t *testing.T) {
-			id := strconv.Itoa(count)
+	for _, tc := range []struct {
+		count int
+		used  string
+	}{
+		{1, "Его использует 1 клиент."},
+		{2, "Его используют 2 клиента."},
+		{5, "Его используют 5 клиентов."},
+		{11, "Его используют 11 клиентов."},
+		{21, "Его использует 21 клиент."},
+		{22, "Его используют 22 клиента."},
+		{25, "Его используют 25 клиентов."},
+	} {
+		t.Run(strconv.Itoa(tc.count), func(t *testing.T) {
+			id := strconv.Itoa(tc.count)
 			req := handlertest.Request(http.MethodGet, "/admin/settings/branding/"+id+"/delete", handlertest.WithAccessToken(),
 				handlertest.WithPathValue("brandId", id),
 				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}), handlertest.WithLocale("ru-RU"))
@@ -185,8 +196,8 @@ func TestRussian_ABrandsDeletionCountsItsClients(t *testing.T) {
 			adminsettingshandlers.HandleBrandDeleteGet(render.New(web.TemplateFS(), web.StaticFS()), russianBrands{}).ServeHTTP(w, req)
 			require.Equal(t, http.StatusOK, w.Code)
 
-			assert.Contains(t, html.UnescapeString(w.Body.String()), `<p class="page-lead">Бренд будет удален. Количество client с этим брендом: `+
-				id+`. Вместо него будет использоваться бренд по умолчанию, Основной.</p>`)
+			assert.Contains(t, html.UnescapeString(w.Body.String()), `<p class="page-lead">Бренд будет удален. `+tc.used+
+				` Вместо него будет использоваться бренд по умолчанию, Основной.</p>`)
 		})
 	}
 }
@@ -219,16 +230,16 @@ func (russianCustomBrand) GetBrandByID(_ context.Context, _ string, brandID int6
 func TestRussian_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 	const wcag = " Текст и границы этих цветов не соответствуют контрасту WCAG 2.2 уровня AA."
 	for _, tc := range []struct {
-		count         int
-		pairs, notice string
+		count                  int
+		clients, pairs, notice string
 	}{
-		{1, "1 пара ниже своего минимума.", "1 пара его цветов ниже минимального контраста."},
-		{2, "2 пары ниже своего минимума.", "2 пары его цветов ниже минимального контраста."},
-		{5, "5 пар ниже своего минимума.", "5 пар его цветов ниже минимального контраста."},
-		{11, "11 пар ниже своего минимума.", "11 пар его цветов ниже минимального контраста."},
-		{21, "21 пара ниже своего минимума.", "21 пара его цветов ниже минимального контраста."},
-		{22, "22 пары ниже своего минимума.", "22 пары его цветов ниже минимального контраста."},
-		{25, "25 пар ниже своего минимума.", "25 пар его цветов ниже минимального контраста."},
+		{1, "Этот бренд использует 1 клиент.", "1 пара ниже своего минимума.", "1 пара его цветов ниже минимального контраста."},
+		{2, "Этот бренд используют 2 клиента.", "2 пары ниже своего минимума.", "2 пары его цветов ниже минимального контраста."},
+		{5, "Этот бренд используют 5 клиентов.", "5 пар ниже своего минимума.", "5 пар его цветов ниже минимального контраста."},
+		{11, "Этот бренд используют 11 клиентов.", "11 пар ниже своего минимума.", "11 пар его цветов ниже минимального контраста."},
+		{21, "Этот бренд использует 21 клиент.", "21 пара ниже своего минимума.", "21 пара его цветов ниже минимального контраста."},
+		{22, "Этот бренд используют 22 клиента.", "22 пары ниже своего минимума.", "22 пары его цветов ниже минимального контраста."},
+		{25, "Этот бренд используют 25 клиентов.", "25 пар ниже своего минимума.", "25 пар его цветов ниже минимального контраста."},
 	} {
 		t.Run(strconv.Itoa(tc.count), func(t *testing.T) {
 			id := strconv.Itoa(tc.count)
@@ -252,8 +263,8 @@ func TestRussian_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 			require.Equal(t, http.StatusOK, w.Code)
 
 			out := html.UnescapeString(w.Body.String())
-			assert.Contains(t, out, `<p class="page-lead">Выберите его на вкладке «Настройки» client, чтобы отображать в нем страницы этого client. `+
-				`Количество client с этим брендом: `+id+`.</p>`)
+			assert.Contains(t, out, `<p class="page-lead">Выберите его на вкладке «Настройки» клиента, чтобы отображать в нем страницы этого клиента. `+
+				tc.clients+`</p>`)
 			assert.Contains(t, out, `id="paletteWarningsCount" role="status">`+tc.pairs+wcag+`</p>`)
 			assert.Contains(t, out, `<p>Бренд сохранен. `+tc.notice+` <a class="text-link" href="#palette-warnings">Показать пары</a></p>`)
 		})

@@ -38,9 +38,9 @@ func faultFormats() []faultFormat {
 	return []faultFormat{
 		{name: "page", faults: PageFaults},
 		{name: "protocol", faults: func() ServerFaults { return ProtocolFaults(render.New(nil, nil, nil)) },
-			body: `{"error":"server_error","error_description":"An unexpected server error has occurred. For additional information, refer to the server logs. Request Id: ` + faultRequestID + `"}`},
+			body: `{"error":"server_error","error_description":"An unexpected server error has occurred. For additional information, refer to the server logs. Request ID: ` + faultRequestID + `"}`},
 		{name: "api", faults: APIFaults,
-			body: `{"error_code":"INTERNAL_SERVER_ERROR","error_description":"An unexpected server error has occurred. For additional information, refer to the server logs. Request Id: ` + faultRequestID + `"}`},
+			body: `{"error_code":"INTERNAL_SERVER_ERROR","error_description":"An unexpected server error has occurred. For additional information, refer to the server logs. Request ID: ` + faultRequestID + `"}`},
 	}
 }
 
@@ -93,7 +93,7 @@ func TestServerFaults_EachFaultInEachFormat(t *testing.T) {
 				db.On("GetSettingsByID", mock.Anything, mock.Anything, int64(1)).Return(nil, errors.New("the database is down"))
 				return Settings(db, faults)
 			},
-			pageSentence: "fatal failure in GetSettings() middleware. For additional information, refer to the server logs. Request Id: " + faultRequestID,
+			pageSentence: "fatal failure in GetSettings() middleware. For additional information, refer to the server logs. Request ID: " + faultRequestID,
 			pageMessage:  "unable to load the settings",
 			cause:        "the database is down",
 		},
@@ -103,7 +103,7 @@ func TestServerFaults_EachFaultInEachFormat(t *testing.T) {
 				store := faultingSessionStore{getErr: errors.New("the session backend is down")}
 				return SessionIdentifier(store, datamocks.NewDatabase(t), faults)
 			},
-			pageSentence: "fatal failure in session middleware. For additional information, refer to the server logs. Request Id: " + faultRequestID,
+			pageSentence: "fatal failure in session middleware. For additional information, refer to the server logs. Request ID: " + faultRequestID,
 			pageMessage:  "unable to get the session store",
 			cause:        "the session backend is down",
 		},
@@ -115,7 +115,7 @@ func TestServerFaults_EachFaultInEachFormat(t *testing.T) {
 				db.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "sid-1").Return(nil, errors.New("the database is down"))
 				return SessionIdentifier(store, db, faults)
 			},
-			pageSentence: "fatal failure in session middleware. For additional information, refer to the server logs. Request Id: " + faultRequestID,
+			pageSentence: "fatal failure in session middleware. For additional information, refer to the server logs. Request ID: " + faultRequestID,
 			pageMessage:  "unable to get the user session",
 			cause:        "the database is down",
 		},
@@ -127,7 +127,7 @@ func TestServerFaults_EachFaultInEachFormat(t *testing.T) {
 				db.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "sid-1").Return(nil, nil)
 				return SessionIdentifier(store, db, faults)
 			},
-			pageSentence: "fatal failure in session middleware. For additional information, refer to the server logs. Request Id: " + faultRequestID,
+			pageSentence: "fatal failure in session middleware. For additional information, refer to the server logs. Request ID: " + faultRequestID,
 			pageMessage:  "unable to save the session",
 			cause:        "the session backend is down",
 		},

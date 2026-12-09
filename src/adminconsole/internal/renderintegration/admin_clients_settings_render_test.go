@@ -73,7 +73,7 @@ func TestRender_AdminClientSettings_TheAllowanceIsSavedByTheTabsOneSave(t *testi
 	assert.Empty(t, saves, "no primary button but the one Save")
 	assert.Equal(t, 1, strings.Count(out, `id="btnSave"`))
 
-	assert.Contains(t, out, "Pode solicitar escopos administrativos", "the label, in pt-BR")
+	assert.Contains(t, out, "Pode solicitar scopes administrativos", "the label, in pt-BR")
 
 	consentAt := strings.Index(out, `name="consentRequired"`)
 	saveAt := strings.Index(out, `id="btnSave"`)
@@ -109,7 +109,7 @@ func TestRender_AdminClientSettings_TheSwitchShowsTheAllowance(t *testing.T) {
 		},
 	}
 
-	const alwaysAllowed = "O cliente do console de administração sempre pode solicitar os escopos administrativos."
+	const alwaysAllowed = "O cliente do console de administração sempre pode solicitar os scopes administrativos."
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -355,7 +355,7 @@ func TestRender_AdminClientSettings_TheConsentTooltipSaysWhenUsersAreAskedRegard
 	require.NotNil(t, m, "the hint is rendered")
 
 	//nolint:misspell // the pt-BR catalog's text: "Eles" is Portuguese, not a misspelling of "Eels"
-	assert.Equal(t, "Depois de entrar, os usuários escolhem quais dos escopos solicitados o cliente recebe. Eles são "+
+	assert.Equal(t, "Depois de entrar, os usuários escolhem quais dos scopes solicitados o cliente recebe. Eles são "+
 		"consultados de qualquer forma quando um cliente solicita offline_access ou envia prompt=consent, e quando "+
 		"um cliente que não seja o do console de administração solicita authserver:manage-account.", html.UnescapeString(m[1]))
 }
@@ -498,7 +498,7 @@ func TestRender_AdminClientSettings_TheBrandSelect(t *testing.T) {
 	assert.Contains(t, tag, `name="brandId"`)
 	assert.Contains(t, tag, `aria-describedby="brandIdHint"`)
 	assert.NotContains(t, tag, "aria-invalid")
-	assert.Contains(t, out, `<p class="field-hint" id="brandIdHint">A marca em que as páginas de entrada e de saída do cliente são exibidas. Na Marca padrão, elas acompanham a padrão quando ela muda.</p>`)
+	assert.Contains(t, out, `<p class="field-hint" id="brandIdHint">A marca usada nas páginas de entrada e de saída do cliente. Com a Marca padrão, elas acompanham a padrão quando ela muda.</p>`)
 
 	assert.Equal(t, []string{
 		`<option value="" selected>Marca padrão (Default)</option>`,

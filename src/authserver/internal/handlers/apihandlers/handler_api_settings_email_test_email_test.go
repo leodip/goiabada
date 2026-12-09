@@ -63,15 +63,15 @@ func TestHandleSettingsEmailSendTestPost_TheTestEmailIsDrawnInTheDefaultBrandInT
 		{"de-DE", "de", "Acme Portal – Test-E-Mail", "Dies ist eine Test-E-Mail von Acme Portal."},
 		{"es", "es", "Acme Portal - correo de prueba", "Este es un correo de prueba enviado por Acme Portal."},
 		{"fr-CA", "fr", "Acme Portal - e-mail de test", "Ceci est un e-mail de test envoyé par Acme Portal."},
-		{"id-ID", "id", "Acme Portal - email uji coba", "Ini adalah email uji coba dari Acme Portal."},
-		{"it", "it", "Acme Portal - email di prova", "Questa è un’email di prova inviata da Acme Portal."},
+		{"id-ID", "id", "Acme Portal - email uji", "Ini adalah email uji dari Acme Portal."},
+		{"it", "it", "Acme Portal - email di prova", "Questa è un'email di prova inviata da Acme Portal."},
 		{"pl-PL", "pl", "Acme Portal – testowa wiadomość e-mail", "To jest testowa wiadomość e-mail z Acme Portal."},
 		{"pt-BR", "pt-BR", "Acme Portal - e-mail de teste", "Este é um e-mail de teste enviado por Acme Portal."},
 		{"ru-RU", "ru", "Acme Portal — тестовое письмо", "Это тестовое письмо от Acme Portal."},
 		{"ja-JP", "ja", "【Acme Portal】テストメール", "これは Acme Portal からのテストメールです。"},
 		{"ko-KR", "ko", "Acme Portal - 테스트 이메일", "Acme Portal에서 보낸 테스트 이메일입니다."},
 		{"hi-IN", "hi", "Acme Portal - टेस्ट ईमेल", "यह Acme Portal से भेजा गया एक टेस्ट ईमेल है।"},
-		{"zh-CN", "zh-Hans", "【Acme Portal】测试电子邮件", "这是一封来自 Acme Portal 的测试电子邮件。"},
+		{"zh-CN", "zh-Hans", "【Acme Portal】测试邮件", "这是一封来自 Acme Portal 的测试邮件。"},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
 			plum := record.NewBrand("Default", record.BrandAppearanceLight, "plum")

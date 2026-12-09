@@ -181,7 +181,7 @@ func HandleAuditLogViewerGet(
 
 		const pageSize = 20
 
-		// The User id box holds a user's row id. A value that is not one is the box's error, and
+		// The User ID box holds a user's row id. A value that is not one is the box's error, and
 		// no page is asked for: listing every user's events under a filter the administrator
 		// believes is set would answer the wrong question (#780, decision 8).
 		userID, userIDOk := auditLogUserID(userIDText)
@@ -268,7 +268,7 @@ func HandleAuditLogViewerGet(
 	}
 }
 
-// auditLogUserID reads the User id box: empty is no filter, answered as 0 and ok; a positive
+// auditLogUserID reads the User ID box: empty is no filter, answered as 0 and ok; a positive
 // decimal row id is that id; anything else, 0 included, is not ok. It accepts what the admin API's
 // userId parameter accepts, so the console never sends a value the API refuses.
 func auditLogUserID(text string) (int64, bool) {

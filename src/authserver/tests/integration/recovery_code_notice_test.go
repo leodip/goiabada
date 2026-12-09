@@ -64,7 +64,7 @@ func TestRecoveryCode_SigningInTellsTheUserHowManyCodesAreLeft(t *testing.T) {
 		{"en", recoveryCodeUsedSubjectEn, "en", "Unused recovery codes left: 9.",
 			"If you still have the app, get a new set of recovery codes there, so you can still sign in if you lose it."},
 		{"es-MX", "Se ha usado un código de recuperación para iniciar sesión", "es", "Códigos de recuperación sin usar restantes: 9.",
-			"Si aún tienes la aplicación, obtén allí un nuevo conjunto de códigos de recuperación, para poder iniciar sesión si la pierdes."},
+			"Si aún tienes la aplicación, obtén en la configuración de tu cuenta un nuevo conjunto de códigos de recuperación, para poder iniciar sesión si la pierdes."},
 	} {
 		t.Run(tc.locale, func(t *testing.T) {
 			client, redirectURI, user, password, _, codes := enrolledNoticeUser(t, tc.locale, true)

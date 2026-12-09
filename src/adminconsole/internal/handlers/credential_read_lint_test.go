@@ -52,7 +52,7 @@ func TestHandlers_NoCredentialQueryFallback(t *testing.T) {
 		`"secretKey"`,
 		`"base64Image"`,
 		`"verificationCode"`,
-		// A recovery code stands in for the authentication code on the Delete account page
+		// A recovery code stands in for the one-time code on the Delete account page
 		// (#783 decision 2).
 		`"recoveryCode"`,
 		`"clientSecret"`,

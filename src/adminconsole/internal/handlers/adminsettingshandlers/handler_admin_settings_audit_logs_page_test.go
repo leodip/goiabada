@@ -468,7 +468,7 @@ func TestAuditLogDetails(t *testing.T) {
 }
 
 // TestHandleAuditLogViewerGet_TheUserIDFilterReachesTheAPIAndThePage is the console half of
-// decision 8 (#780): the User id box is read here, handed to the API as a row id, put back in the
+// decision 8 (#780): the User ID box is read here, handed to the API as a row id, put back in the
 // box, and carried in the paginator's link beside the other two filters.
 func TestHandleAuditLogViewerGet_TheUserIDFilterReachesTheAPIAndThePage(t *testing.T) {
 	testCases := []struct {
@@ -532,7 +532,7 @@ func TestHandleAuditLogViewerGet_TheUserIDFilterSurvivesTheSecondQuery(t *testin
 	assert.Equal(t, []int64{42, 42}, apiClient.userIDs, "the user filter was dropped on the way")
 }
 
-// A User id that is not a positive whole number is the box's error, on the page: never an error
+// A User ID that is not a positive whole number is the box's error, on the page: never an error
 // page, and never the unfiltered log, which would list every user's events under a filter the
 // administrator believes is set (decision 3). The value stays in the box, so it can be corrected.
 func TestHandleAuditLogViewerGet_AUserIDThatIsNoPositiveNumberIsTheBoxsError(t *testing.T) {
@@ -541,7 +541,7 @@ func TestHandleAuditLogViewerGet_AUserIDThatIsNoPositiveNumberIsTheBoxsError(t *
 			bind, apiClient := renderAuditLogsWithQuery(t, "auditEvent=user_login&userId="+url.QueryEscape(raw), 50)
 
 			assert.Empty(t, apiClient.asked, "no page of events was asked for")
-			assert.Equal(t, "Enter the user id as a whole number above 0.", bind["error"])
+			assert.Equal(t, "Enter the user ID as a whole number above 0.", bind["error"])
 			assert.Equal(t, "userId", bind["errorField"])
 			assert.Equal(t, raw, bind["selectedUserId"], "the box keeps what was typed")
 			assert.Equal(t, "user_login", bind["selectedEvent"], "the other filters stay as they were")

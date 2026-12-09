@@ -64,7 +64,7 @@ func TestPasswordResetLink_InEachLanguage(t *testing.T) {
 		{"en", "Password reset", "Reset password", "Hello Ana,", "You can reset your password by clicking the link below:",
 			"The link expires in 5 minutes."},
 		{"de", "Passwort zurücksetzen", "Passwort zurücksetzen", "Guten Tag Ana,",
-			"Öffnen Sie diesen Link, um Ihr Passwort zurückzusetzen:", "Der Link läuft nach 5 Minuten ab."},
+			"öffnen Sie diesen Link, um Ihr Passwort zurückzusetzen:", "Der Link läuft nach 5 Minuten ab."},
 		{"es", "Restablecimiento de contraseña", "Restablecer contraseña", "Hola, Ana:",
 			"Para restablecer tu contraseña, abre este enlace:", "El enlace caduca en 5 minutos."},
 		{"fr", "Réinitialisation du mot de passe", "Réinitialiser le mot de passe", "Bonjour Ana,",
@@ -73,8 +73,8 @@ func TestPasswordResetLink_InEachLanguage(t *testing.T) {
 			"Anda dapat mengatur ulang kata sandi Anda melalui tautan di bawah ini:", "Tautan ini kedaluwarsa dalam 5 menit."},
 		{"it", "Reimpostazione della password", "Reimposta la password", "Ciao Ana,",
 			"Per reimpostare la password, apri questo link:", "Il link scade tra 5 minuti."},
-		{"ja", "パスワードの再設定", "パスワードを再設定", "Ana 様",
-			"以下のリンクから、パスワードを再設定できます。", "このリンクの有効期限は 5 分です。"},
+		{"ja", "パスワードのリセット", "パスワードをリセット", "Ana 様",
+			"以下のリンクから、パスワードをリセットできます。", "このリンクの有効期限は 5 分です。"},
 		{"pl", "Resetowanie hasła", "Zresetuj hasło", "Dzień dobry Ana,",
 			"Aby zresetować hasło, kliknij poniższy link:", "Link wygaśnie za 5 minut."},
 		{"pt-BR", "Redefinição de senha", "Redefinir senha", "Olá Ana,",
@@ -359,6 +359,185 @@ func TestRecipientName_FallsBackToTheAddress(t *testing.T) {
 	assert.Equal(t, "Ana Silva", RecipientName("Ana Silva", "ana@example.com"))
 	assert.Equal(t, "ana@example.com", RecipientName("", "ana@example.com"))
 	assert.Equal(t, "ana@example.com", RecipientName("  ", "ana@example.com"))
+}
+
+// Every email's built-in English text says "sign in" and "sign out" as verbs and "sign-in" as the
+// noun, never login or logout, matching the English catalog's glossary rule (#519, #1106).
+func TestBuiltIns_EnglishSaysSignInAndSignOut(t *testing.T) {
+	for _, email := range BuiltIns() {
+		text, ok := email.BuiltIn["en"]
+		if !assert.Truef(t, ok, "%s has English text", email.ID) {
+			continue
+		}
+		for part, value := range map[string]string{"subject": text.Subject, "body": text.Body, "button label": text.ButtonLabel} {
+			assert.Falsef(t, saysLogInOrOut(value), "%s: the English %s says %q; English emails say sign in, sign out and sign-in", email.ID, part, value)
+		}
+	}
+}
+
+// Local equivalent of the English catalog's login/logout matcher in core/i18n's test code, which
+// lives in another module and cannot be imported here. Protocol values (prompt=login, login_hint,
+// SMTP LOGIN, Back-channel logout, URL paths such as /auth/logout) are excluded.
+var (
+	logInOrOut        = regexp.MustCompile(`(?i)(?:^|[^=\w])log(?:ged|ging)?(?:[ -]?|\s+(?:you|them|me|us)\s+)(?:in|out)\b`)
+	smtpMechanisms    = regexp.MustCompile(`\b(?:PLAIN|LOGIN|CRAM-MD5)\b`)
+	backchannelLogout = regexp.MustCompile(`(?i)\bback-channel logout\b`)
+	urlPaths          = regexp.MustCompile(`(?:^|[\s("'])/[\w.-]+(?:/[\w.-]+)*`)
+)
+
+func saysLogInOrOut(v string) bool {
+	v = urlPaths.ReplaceAllString(v, " ")
+	return logInOrOut.MatchString(backchannelLogout.ReplaceAllString(smtpMechanisms.ReplaceAllString(v, ""), ""))
+}
+
+func TestSaysLogInOrOut(t *testing.T) {
+	for _, v := range []string{
+		"You can login by clicking the link below:", "Login", "Logout", "Are you sure you want to logout?",
+		"Log in", "log-in page", "Log out now", "Logged out", "You have been logged out.",
+		"while logging in", "the application that logged you out", "the back-channel logout URI, then logout",
+		"Log out, then call /auth/logout", "sign in/logout",
+	} {
+		assert.Truef(t, saysLogInOrOut(v), "%q should match", v)
+	}
+	for _, v := range []string{
+		"You can sign in by clicking the link below:", "Sign in", "Sign out", "the sign-in page",
+		"You have been signed out.", "prompt=login", "login_hint", "catalogue", "logo uploads",
+		"the audit log is", "logged into the audit log", "PLAIN, LOGIN or CRAM-MD5",
+		"Back-channel logout URI", "calls /auth/token, /auth/revoke, /auth/logout or /userinfo", "(/auth/logout)",
+	} {
+		assert.Falsef(t, saysLogInOrOut(v), "%q should not match", v)
+	}
+}
+
+// Local copy of the French and Italian typography checkers from core/i18n's test code, which lives
+// in another module and cannot be imported here (#1106 decision 2).
+var (
+	emailHTMLTagPattern         = regexp.MustCompile(`</?[A-Za-z][A-Za-z0-9-]*(?:\s+[^>]*)?>`)
+	emailPlaceholderPattern     = regexp.MustCompile(`\{\{\s*\.?[A-Za-z_][A-Za-z0-9_]*\s*\}\}`)
+	emailFrenchURLPattern       = regexp.MustCompile(`https?://(?:[^\s\p{Z}<>«»"'()\[\]]*[^\s\p{Z}<>«»"'()\[\].,;:?!])?`)
+	emailFrenchHostPortPattern  = regexp.MustCompile(`\b(?:localhost|myapp|app|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+):\d{1,5}\b`)
+	emailFrenchSchemePattern    = regexp.MustCompile(`\b(?:https?|data):`)
+	emailFrenchIPv6Pattern      = regexp.MustCompile(`\[[0-9A-Fa-f:]+\]`)
+	emailFrenchScopePattern     = regexp.MustCompile(`\b(?:authserver:[A-Za-z][A-Za-z0-9_-]*|resource:permission)\b`)
+	emailFrenchTimeRatioPattern = regexp.MustCompile(`\b\d+(?:[.,]\d+)?:\d+(?::\d+)?\b`)
+)
+
+func stripFrenchNonProse(s string) string {
+	s = emailHTMLTagPattern.ReplaceAllString(s, "X")
+	s = emailPlaceholderPattern.ReplaceAllString(s, "X")
+	s = emailFrenchURLPattern.ReplaceAllString(s, "X")
+	s = emailFrenchHostPortPattern.ReplaceAllString(s, "X")
+	s = emailFrenchSchemePattern.ReplaceAllString(s, "X")
+	s = emailFrenchIPv6Pattern.ReplaceAllString(s, "X")
+	s = emailFrenchScopePattern.ReplaceAllString(s, "X")
+	s = emailFrenchTimeRatioPattern.ReplaceAllString(s, "X")
+	return s
+}
+
+func frenchTypographyError(s string) string {
+	cleaned := stripFrenchNonProse(s)
+	if strings.ContainsRune(cleaned, '\'') {
+		return "straight apostrophe (') in French prose; use curly ’"
+	}
+	runes := []rune(cleaned)
+	for i, r := range runes {
+		switch r {
+		case ':', '?', '!', ';', '»':
+			if i == 0 || runes[i-1] != '\u00a0' || (i >= 2 && unicode.IsSpace(runes[i-2])) {
+				return "expected a single U+00A0 before " + string(r) + " in " + string(runes[max(0, i-8):min(len(runes), i+3)])
+			}
+		case '«':
+			if i+1 >= len(runes) || runes[i+1] != '\u00a0' || (i+2 < len(runes) && unicode.IsSpace(runes[i+2])) {
+				return "expected a single U+00A0 after « in " + string(runes[i:min(len(runes), i+10)])
+			}
+		}
+	}
+	return ""
+}
+
+func italianTypographyError(s string) string {
+	if strings.ContainsRune(s, '’') {
+		return "curly apostrophe (’) in Italian text; use straight '"
+	}
+	return ""
+}
+
+type typographyEmailRule struct {
+	lang  string
+	check func(string) string
+}
+
+// typographyEmailRules pairs each language that has a built-in email typography rule with its
+// checker.
+var typographyEmailRules = []typographyEmailRule{
+	{lang: "fr", check: frenchTypographyError},
+	{lang: "it", check: italianTypographyError},
+}
+
+// TestBuiltIns_Typography holds the French and Italian built-in emails to their typography rules
+// (#1106 decision 2).
+func TestBuiltIns_Typography(t *testing.T) {
+	for _, rule := range typographyEmailRules {
+		t.Run(rule.lang, func(t *testing.T) {
+			for _, email := range BuiltIns() {
+				text, ok := email.BuiltIn[rule.lang]
+				if !assert.Truef(t, ok, "%s has %s text", email.ID, rule.lang) {
+					continue
+				}
+				for part, val := range map[string]string{"subject": text.Subject, "body": text.Body, "button label": text.ButtonLabel} {
+					errMsg := rule.check(val)
+					assert.Emptyf(t, errMsg, "%s: %s %s fails typography rule (%s): %q", email.ID, rule.lang, part, errMsg, val)
+				}
+			}
+		})
+	}
+}
+
+func TestFrenchTypography(t *testing.T) {
+	for _, v := range []string{
+		"ici:",
+		"ici :",
+		"ici\u202f:",
+		"« Mot de passe oublié ? »",
+		"Codes restants : {{codes_left}}.",
+		"Bienvenue !",
+		"l'authentification",
+		"Voir https://myapp:8080 ici : fin",
+		"Ici \u00a0:",
+		"Ici\u00a0\u00a0:",
+		"«\u00a0 texte\u00a0»",
+		"Voir https://myapp:8080 ?",
+		"Voir https://myapp:8080\u202f?",
+		"Temps restant:30 secondes.",
+		"Le r\u00e9sultat reste tel: inchang\u00e9.",
+	} {
+		assert.NotEmptyf(t, frenchTypographyError(v), "%q breaks French typography", v)
+	}
+	for _, v := range []string{
+		"ici\u00a0: {{link}}",
+		"«\u00a0Mot de passe oublié\u00a0?\u00a0»",
+		"Codes restants\u00a0: {{codes_left}}.",
+		"Bienvenue\u00a0!",
+		"l’authentification",
+		"Voir https://myapp:8080 ici\u00a0: fin",
+		"Voir https://myapp:8080\u00a0?",
+		"Essayez myapp:8080.",
+		"Essayez app:3000 ou localhost:8080.",
+		"Temps restant\u00a0: 30 secondes.",
+		"Une erreur\u00a0: <span class='text-error'>{{name}}</span>.",
+		"authserver:manage et prompt=consent à 15:04",
+	} {
+		assert.Emptyf(t, frenchTypographyError(v), "%q keeps French typography", v)
+	}
+}
+
+func TestItalianTypography(t *testing.T) {
+	for _, v := range []string{"un’email di prova", "l’invio"} {
+		assert.NotEmptyf(t, italianTypographyError(v), "%q breaks Italian typography", v)
+	}
+	for _, v := range []string{"un'email di prova", "l'invio", "Ti diamo il benvenuto!"} {
+		assert.Emptyf(t, italianTypographyError(v), "%q keeps Italian typography", v)
+	}
 }
 
 // Every email's built-in Russian text writes е, never ё (#666 decision 4): in its subject, its body
@@ -651,15 +830,16 @@ func TestAapStandsAlone(t *testing.T) {
 	}
 }
 
-// Every email's built-in Arabic text keeps the writing rules of #667 in its subject, its body and its
-// button's label, as the Arabic catalog does, one checker per rule: no imperative begins a sentence
-// and no word takes the reader's gender (decision 3); one word per concept, never the names decision
-// 4 rejected; no Arabic letter touches a Latin one, and a tatweel only ends a particle before a kept
-// English term (decision 5); Western digits (decision 6); Arabic's comma, question mark and
-// semicolon, the hamza written, the final yeh and the alef maqsura kept apart, NFC, Arabic's own
-// letters, no direction-control character and no mark but the tanween before an alef; and each
-// subject begins with an Arabic letter, so a mail client that guesses its direction from its first
-// letter reads it right to left (decision 10).
+// Every email's built-in Arabic text keeps the writing rules of #667 and #1106 in its subject, its
+// body and its button's label, as the Arabic catalog does, one checker per rule: no imperative
+// begins a sentence and no word takes the reader's gender (decision 3); one word per concept, never
+// the names decision 4 rejected; no Arabic letter touches a Latin one, and a tatweel only ends a
+// particle before a kept English term (decision 5); Western digits (decision 6); Arabic's comma,
+// question mark and semicolon, the hamza written, the final yeh and the alef maqsura kept apart,
+// NFC, Arabic's own letters, no direction-control character and no mark but the tanween fathatan
+// before an alef and the final kasratan of جارٍ and ثوانٍ (#667 decision 10, #1106 decision 7); and
+// each subject begins with an Arabic letter, so a mail client that guesses its direction from its
+// first letter reads it right to left (decision 10).
 func TestBuiltIns_ArabicWritingRules(t *testing.T) {
 	for _, email := range BuiltIns() {
 		text, ok := email.BuiltIn["ar"]
@@ -681,7 +861,7 @@ func TestBuiltIns_ArabicWritingRules(t *testing.T) {
 			assert.Falsef(t, writesPresentationForm(value), "%s: the Arabic %s says %q; write the letters, never their presentation forms", email.ID, part, value)
 			assert.Falsef(t, writesLookAlike(value), "%s: the Arabic %s says %q; write Arabic's ي, ك and ه, never the Persian or Urdu letters", email.ID, part, value)
 			assert.Falsef(t, writesDirectionControl(value), "%s: the Arabic %s says %q; direction comes from the markup, never a typed control", email.ID, part, value)
-			assert.Emptyf(t, strayVowelMark(value), "%s: the Arabic %s says %q; no vowel mark is written but the tanween before an alef (مرحبًا)", email.ID, part, value)
+			assert.Emptyf(t, strayVowelMark(value), "%s: the Arabic %s says %q; no vowel mark is written but the tanween fathatan before an alef (مرحبًا) and the final kasratan of جارٍ and ثوانٍ", email.ID, part, value)
 		}
 	}
 }
@@ -1051,11 +1231,17 @@ func isArabicMark(r rune) bool {
 	return r >= 0x0610 && r <= 0x061A || r >= 0x064B && r <= 0x065F || r == 0x0670 || r >= 0x06D6 && r <= 0x06ED || r >= 0x08D3 && r <= 0x08FF
 }
 
+// allowedKasratanWords are the exact Arabic defective nouns whose final kasratan (U+064D) is
+// allowed by the Arabic mark rule (#1106 decision 7).
+var allowedKasratanWords = []string{"جارٍ", "ثوانٍ"}
+
 // strayVowelMark answers the first mark on an Arabic letter in s, with what stands around it, that
-// is not the tanween fathatan (U+064B) on the letter before its alef (مرحبًا, never مرحباً): no
-// other mark is written (#667 decision 10).
+// is not the tanween fathatan (U+064B) on the letter before its alef (مرحبًا, never مرحباً) or the
+// final kasratan (U+064D) of the exact words جارٍ and ثوانٍ: no other mark is written (#667
+// decision 10, #1106 decision 7).
 func strayVowelMark(s string) string {
 	runes := []rune(s)
+	isWordPart := func(r rune) bool { return isArabicLetter(r) || isArabicMark(r) || r == 'ـ' }
 	for i, r := range runes {
 		if !isArabicMark(r) {
 			continue
@@ -1063,16 +1249,25 @@ func strayVowelMark(s string) string {
 		if r == 0x064B && i > 0 && isArabicLetter(runes[i-1]) && runes[i-1] != 'ا' && i+1 < len(runes) && runes[i+1] == 'ا' {
 			continue
 		}
+		if r == 0x064D && (i+1 == len(runes) || !isWordPart(runes[i+1])) {
+			start := i
+			for start > 0 && isWordPart(runes[start-1]) {
+				start--
+			}
+			if slices.Contains(allowedKasratanWords, string(runes[start:i+1])) {
+				continue
+			}
+		}
 		return string(runes[max(0, i-3):min(len(runes), i+2)])
 	}
 	return ""
 }
 
 func TestStrayVowelMark(t *testing.T) {
-	for _, v := range []string{"مرحباً", "مُرحبا", "معطّل", "مكوَّن", "إلْغاء", "شكرًً", "ًا"} {
+	for _, v := range []string{"مرحباً", "مُرحبا", "معطّل", "مكوَّن", "إلْغاء", "شكرًً", "ًا", "كتابٍ", "ثانٍ", "ماضٍ", "الجارٍ", "ثوانٍا", "جارٍٍ", "جَارٍ", "ٍ"} {
 		assert.NotEmptyf(t, strayVowelMark(v), "%q breaks the rule", v)
 	}
-	for _, v := range []string{"مرحبًا", "حرفًا", "تلقائيًا", "معطل", "مكون", "Sign in", "11 يومًا"} {
+	for _, v := range []string{"مرحبًا", "حرفًا", "تلقائيًا", "مفعلًا", "سريًا", "معطل", "مكون", "Sign in", "11 يومًا", "جارٍ", "جارٍ الرفع…", "قبل\u00a03\u00a0ثوانٍ"} {
 		assert.Emptyf(t, strayVowelMark(v), "%q keeps the rule", v)
 	}
 }

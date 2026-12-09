@@ -97,13 +97,13 @@ func TestSimplifiedChinese_TheRecipientReadsSimplifiedChinese(t *testing.T) {
 	}
 }
 
-// The user details page keeps client and token in Latin script, with a half-width space between
-// each and the Chinese beside it and none before the full-width punctuation that follows, and the
-// console's menu names the branding page as the page does (#663 decisions 1 and 4).
+// The user details page writes 客户端 and capitalized Token, with a half-width space between Token
+// and the Chinese beside it and none before the full-width punctuation that follows, and the
+// console's menu names the branding page as the page does (#663 decision 4, #1106).
 func TestSimplifiedChinese_UserDetailsAndBrandingMenuWording(t *testing.T) {
 	ctx := WithLocale(context.Background(), true, "zh-CN", "en")
-	assert.Equal(t, "已停用的用户无法登录，client 也无法续期其 token。", T(ctx, "adminconsole.admin_users.details.field.enabled_hint"))
-	assert.Equal(t, "您正在停用此用户，因此该用户将无法登录，client 也将无法续期其 token。", T(ctx, "adminconsole.admin_users.details.disable_warning"))
+	assert.Equal(t, "已停用的用户无法登录，客户端也无法续期其 Token。", T(ctx, "adminconsole.admin_users.details.field.enabled_hint"))
+	assert.Equal(t, "您正在停用此用户，因此该用户将无法登录，客户端也将无法续期其 Token。", T(ctx, "adminconsole.admin_users.details.disable_warning"))
 	assert.Equal(t, "品牌", T(ctx, "adminconsole.admin_menu.settings_branding"))
 	assert.Equal(t, "品牌", T(ctx, "adminconsole.admin_branding.list.title"))
 }
@@ -129,7 +129,7 @@ func TestSimplifiedChinese_SubjectAndEndpointPaths(t *testing.T) {
 	}
 	assert.Equal(t, "姓名、电子邮件地址、用户名或 subject", T(ctx, "adminconsole.admin_users.list.search_placeholder"))
 	assert.Equal(t,
-		"如果此 client 在浏览器中运行，并调用 /auth/token、/auth/revoke 或 /auth/logout，或调用 /userinfo，请在此注册其源：协议、主机和可选的端口，其后不带任何内容，例如 https://www.example.com 或 https://myapp:8080。",
+		"如果此客户端在浏览器中运行，并调用 /auth/token、/auth/revoke 或 /auth/logout，或调用 /userinfo，请在此注册其源：协议、主机和可选的端口，其后不带任何内容，例如 https://www.example.com 或 https://myapp:8080。",
 		T(ctx, "adminconsole.admin_clients.web_origins.lead", map[string]any{
 			"token_endpoint": "/auth/token", "revocation_endpoint": "/auth/revoke", "end_session_endpoint": "/auth/logout",
 			"userinfo_endpoint": "/userinfo"}))
@@ -139,16 +139,16 @@ func TestSimplifiedChinese_SubjectAndEndpointPaths(t *testing.T) {
 // one character too long for a 320 px phone split a word or left a character alone on its last
 // line (#663 decision 7): "将审计事件存储在数据 / 库中", "Authorization code（使 / 用 PKCE）" and
 // "恢复代码不正确，或已被使 / 用。". The audit logging choices drop the subject their page's title
-// already names, the flow's PKCE note is one character shorter, so it breaks at the space before
-// PKCE, and the refusal fits one line.
+// already names, the flow label keeps the full English Tier 1 phrase so it breaks between words,
+// and the refusal fits one line.
 func TestSimplifiedChinese_LabelsAndRefusalsWordedForAPhone(t *testing.T) {
 	ctx := WithLocale(context.Background(), true, "zh-Hans", "en")
 	for key, want := range map[string]string{
 		"adminconsole.admin_settings.audit_logs.field.console_enabled":  "写入服务器的输出",
 		"adminconsole.admin_settings.audit_logs.field.database_enabled": "存储在数据库中",
-		"adminconsole.admin_clients.new.toggle.auth_code":               "Authorization code（含 PKCE）",
-		"adminconsole.admin_clients.delete.flows_authcode":              "Authorization code（含 PKCE）",
-		"adminconsole.admin_clients.delete.flows_both":                  "Authorization code（含 PKCE）、client credentials",
+		"adminconsole.admin_clients.new.toggle.auth_code":               "Authorization code with PKCE",
+		"adminconsole.admin_clients.delete.flows_authcode":              "Authorization code with PKCE",
+		"adminconsole.admin_clients.delete.flows_both":                  "Authorization code with PKCE、client credentials",
 		"handler.otp.incorrect_recovery_code":                           "恢复代码无效或已使用。",
 	} {
 		assert.Equal(t, want, T(ctx, key), key)

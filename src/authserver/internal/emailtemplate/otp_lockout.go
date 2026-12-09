@@ -30,10 +30,10 @@ Best regards,
 {{app_name}}`,
 		},
 		"de": {
-			Subject: "Ihre Authenticator-App wurde nach zu vielen falschen Codes gesperrt",
+			Subject: "Ihre Authenticator-App wurde nach zu vielen falschen Codes deaktiviert",
 			Body: `Guten Tag {{name}},
 
-Die Authenticator-App Ihres Kontos bei {{app_name}} wurde gesperrt, nachdem bei der Anmeldung zu viele falsche Codes nacheinander eingegeben wurden. Ihre Codes werden nicht mehr akzeptiert, auch die richtigen nicht.
+die Authenticator-App Ihres Kontos bei {{app_name}} wurde deaktiviert, nachdem bei der Anmeldung zu viele falsche Codes nacheinander eingegeben wurden. Ihre Codes werden nicht mehr akzeptiert, auch die richtigen nicht.
 
 **Diese Codes konnten nur nach Ihrem Passwort eingegeben werden, also kennt möglicherweise jemand Ihr Passwort.** Melden Sie sich mit einem Ihrer Wiederherstellungscodes an, ändern Sie Ihr Passwort in Ihren Kontoeinstellungen, deaktivieren Sie dann die Zwei-Faktor-Authentifizierung und richten Sie eine neue Authenticator-App ein. Falls Sie keine Wiederherstellungscodes mehr haben, wenden Sie sich an Ihre Administration.
 
@@ -112,16 +112,16 @@ Un saluto,
 
 로그인 중에 잘못된 코드가 연속으로 너무 많이 입력되어 {{app_name}} 계정의 인증 앱이 사용 중지되었습니다. 이제 이 인증 앱의 코드는 올바른 코드라도 받아들여지지 않습니다.
 
-**이 코드는 비밀번호를 입력한 뒤에만 입력할 수 있으므로, 다른 사람이 비밀번호를 알고 있을 수 있습니다.** 복구 코드 중 하나로 로그인하여 계정 설정에서 비밀번호를 변경한 다음, 2단계 인증을 해제하고 새 인증 앱을 설정하세요. 남은 복구 코드가 없다면 관리자에게 문의하세요.
+**이 코드는 비밀번호를 입력한 뒤에만 입력할 수 있으므로, 다른 사람이 비밀번호를 알고 있을 수 있습니다.** 복구 코드 중 하나로 로그인하여 계정 설정에서 비밀번호를 변경한 다음, 2단계 인증을 끄고 새 인증 앱을 설정하세요. 남은 복구 코드가 없다면 관리자에게 문의하세요.
 
 감사합니다.
 {{app_name}}`,
 		},
 		"pl": {
-			Subject: "Zablokowano Twoją aplikację uwierzytelniającą po zbyt wielu błędnych kodach",
+			Subject: "Wyłączono Twoją aplikację uwierzytelniającą po zbyt wielu błędnych kodach",
 			Body: `Dzień dobry {{name}},
 
-Aplikacja uwierzytelniająca Twojego konta w {{app_name}} została zablokowana, ponieważ podczas logowania wpisano zbyt wiele błędnych kodów z rzędu. Jej kody nie są już akceptowane, nawet poprawne.
+Aplikacja uwierzytelniająca Twojego konta w {{app_name}} została wyłączona, ponieważ podczas logowania wpisano zbyt wiele błędnych kodów z rzędu. Jej kody nie są już akceptowane, nawet poprawne.
 
 **Te kody można było wpisać dopiero po haśle, więc ktoś inny może znać Twoje hasło.** Zaloguj się jednym z kodów odzyskiwania, zmień hasło w ustawieniach konta, a potem wyłącz uwierzytelnianie dwuskładnikowe i skonfiguruj nową aplikację uwierzytelniającą. Jeśli nie masz już kodów odzyskiwania, skontaktuj się z administratorem.
 
@@ -154,9 +154,9 @@ Atenciosamente,
 			Subject: "多次输入错误的一次性验证码后，您的身份验证器应用已被停用",
 			Body: `{{name}}，您好：
 
-由于登录时连续多次输入了错误的一次性验证码，您的 {{app_name}} 账户的身份验证器应用已被停用。现在即使是正确的一次性验证码，也不会再被接受。
+由于登录时连续多次输入了错误的验证码，您的 {{app_name}} 账户的身份验证器应用已被停用。现在即使是正确的验证码，也不会再被接受。
 
-**这些一次性验证码只有在输入密码之后才能输入，因此可能有其他人知道您的密码**。请使用您的一个恢复代码登录，在账户设置中更改密码，然后关闭双因素认证并设置新的身份验证器应用。如果您已没有剩余的恢复代码，请联系您的管理员。
+**这些验证码只有在输入密码之后才能输入，因此可能有其他人知道您的密码**。请使用您的一个恢复代码登录，在账户设置中更改密码，然后关闭双因素认证并设置新的身份验证器应用。如果您已没有剩余的恢复代码，请联系您的管理员。
 
 {{app_name}}`,
 		},

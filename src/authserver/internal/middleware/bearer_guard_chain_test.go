@@ -268,8 +268,8 @@ func TestBearerGuardChain_RFC6750OnEachSurface(t *testing.T) {
 // good token is bad (#680). A refused token keeps its 401 in the table above.
 func TestBearerGuardChain_AParserFaultOnEachSurface(t *testing.T) {
 	want := map[string]string{
-		"api":      `{"error_code":"INTERNAL_SERVER_ERROR","error_description":"An unexpected server error has occurred. For additional information, refer to the server logs. Request Id: req-chain-1"}`,
-		"userinfo": `{"error":"server_error","error_description":"An unexpected server error has occurred. For additional information, refer to the server logs. Request Id: req-chain-1"}`,
+		"api":      `{"error_code":"INTERNAL_SERVER_ERROR","error_description":"An unexpected server error has occurred. For additional information, refer to the server logs. Request ID: req-chain-1"}`,
+		"userinfo": `{"error":"server_error","error_description":"An unexpected server error has occurred. For additional information, refer to the server logs. Request ID: req-chain-1"}`,
 	}
 	for _, surface := range chainSurfaces() {
 		t.Run(surface.name, func(t *testing.T) {
@@ -361,9 +361,9 @@ func TestBearerGuardChain_SessionRefusalsOnEachSurface(t *testing.T) {
 				assert.Empty(t, rr.Header().Get("WWW-Authenticate"), "a server fault is not a challenge")
 				assert.Equal(t, "application/json", rr.Header().Get("Content-Type"))
 				if surface.name == "api" {
-					assert.JSONEq(t, `{"error_code":"INTERNAL_SERVER_ERROR","error_description":"An unexpected server error has occurred. For additional information, refer to the server logs. Request Id: req-chain-1"}`, rr.Body.String())
+					assert.JSONEq(t, `{"error_code":"INTERNAL_SERVER_ERROR","error_description":"An unexpected server error has occurred. For additional information, refer to the server logs. Request ID: req-chain-1"}`, rr.Body.String())
 				} else {
-					assert.JSONEq(t, `{"error":"server_error","error_description":"An unexpected server error has occurred. For additional information, refer to the server logs. Request Id: req-chain-1"}`, rr.Body.String())
+					assert.JSONEq(t, `{"error":"server_error","error_description":"An unexpected server error has occurred. For additional information, refer to the server logs. Request ID: req-chain-1"}`, rr.Body.String())
 				}
 
 				records := logs.Records()

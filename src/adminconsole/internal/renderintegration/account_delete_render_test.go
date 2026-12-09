@@ -86,7 +86,7 @@ func TestRender_AccountDelete_SaysWhatIsDeletedAndWhatIsNot(t *testing.T) {
 	assert.NotContains(t, out, "Use a recovery code instead")
 }
 
-// With two-factor authentication on, the page asks for the authentication code, and Use a recovery
+// With two-factor authentication on, the page asks for the one-time code, and Use a recovery
 // code instead shows the recovery code field in its place. The field not shown is disabled, so the
 // form posts only the one the user chose; with JavaScript off, the choice is never offered.
 func TestRender_AccountDelete_AsksForOneSecondFactor(t *testing.T) {
@@ -97,7 +97,7 @@ func TestRender_AccountDelete_AsksForOneSecondFactor(t *testing.T) {
 		out := renderDeletePage(t, map[string]interface{}{"otpEnabled": true, "useRecoveryCode": useRecoveryCode})
 
 		code := codeField.FindStringSubmatch(out)
-		require.NotNil(t, code, "the authentication code field is drawn")
+		require.NotNil(t, code, "the one-time code field is drawn")
 		recovery := recoveryField.FindStringSubmatch(out)
 		require.NotNil(t, recovery, "the recovery code field is drawn")
 
@@ -106,7 +106,7 @@ func TestRender_AccountDelete_AsksForOneSecondFactor(t *testing.T) {
 		assert.Equal(t, !useRecoveryCode, recovery[1] != "", "the recovery field hidden: recovery chosen %v", useRecoveryCode)
 		assert.Equal(t, !useRecoveryCode, recovery[2] != "", "the recovery field disabled: recovery chosen %v", useRecoveryCode)
 
-		assert.Contains(t, out, ">Authentication code</label>")
+		assert.Contains(t, out, ">One-time code</label>")
 		assert.Contains(t, out, ">Recovery code</label>")
 		assert.Regexp(t, `<button class="button button-quiet button-sm" type="button" data-second-factor-toggle[^>]*hidden>`, out,
 			"the choice is drawn hidden, for the page's script to show")
@@ -140,7 +140,7 @@ func TestRender_AccountDelete_IsTranslated(t *testing.T) {
 			out := html.UnescapeString(renderPageWith(t, "/account/delete", "/layouts/menu_layout.html", "/account_delete.html",
 				bind, nil, locale, deletionOn(true)))
 			for _, english := range []string{"Delete your account", deletePageLead, "What's deleted:", "What isn't:",
-				"Delete my account", "Use a recovery code instead", "Authentication code"} {
+				"Delete my account", "Use a recovery code instead", "One-time code"} {
 				assert.NotContains(t, out, english)
 			}
 			deleted := html.UnescapeString(renderPageWith(t, "/account/deleted", "/layouts/no_menu_layout.html", "/account_deleted.html",

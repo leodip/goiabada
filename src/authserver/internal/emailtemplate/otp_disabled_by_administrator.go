@@ -38,7 +38,7 @@ Best regards,
 			Subject: "Ihre Zwei-Faktor-Authentifizierung wurde von der Administration deaktiviert",
 			Body: `Guten Tag {{name}},
 
-Die Administration hat die Zwei-Faktor-Authentifizierung Ihres Kontos bei {{app_name}} deaktiviert. Ihre Authenticator-App und Ihre Wiederherstellungscodes funktionieren für die Anmeldung nicht mehr.
+die Administration hat die Zwei-Faktor-Authentifizierung Ihres Kontos bei {{app_name}} deaktiviert. Ihre Authenticator-App und Ihre Wiederherstellungscodes funktionieren für die Anmeldung nicht mehr.
 
 Falls Sie darum gebeten haben, brauchen Sie nichts zu tun. In Ihren Kontoeinstellungen können Sie eine neue Authenticator-App einrichten.
 
@@ -69,7 +69,7 @@ Un administrateur a désactivé l’authentification à deux facteurs de votre c
 
 Si vous l’aviez demandé, vous n’avez rien à faire. Vous pouvez configurer une nouvelle application d’authentification dans les paramètres de votre compte.
 
-**Si vous ne vous y attendiez pas, contactez votre administrateur.** Vous pouvez aussi choisir un nouveau mot de passe avec « Mot de passe oublié ? » sur la page de connexion, puis vous connecter et vérifier vos paramètres d’authentification à deux facteurs.
+**Si vous ne vous y attendiez pas, contactez votre administrateur.** Vous pouvez aussi choisir un nouveau mot de passe avec « Mot de passe oublié ? » sur la page de connexion, puis vous connecter et vérifier vos paramètres d’authentification à deux facteurs.
 
 Cordialement,
 {{app_name}}`,
@@ -127,14 +127,14 @@ Un saluto,
 {{app_name}}`,
 		},
 		"ko": {
-			Subject: "관리자가 2단계 인증을 해제했습니다",
+			Subject: "관리자가 2단계 인증을 껐습니다",
 			Body: `{{name}} 님, 안녕하세요.
 
-관리자가 {{app_name}} 계정의 2단계 인증을 해제했습니다. 이제 인증 앱과 복구 코드로는 로그인할 수 없습니다.
+관리자가 {{app_name}} 계정의 2단계 인증을 껐습니다. 이제 인증 앱과 복구 코드로는 로그인할 수 없습니다.
 
 직접 요청하셨다면 따로 조치하실 필요가 없습니다. 계정 설정에서 새 인증 앱을 설정할 수 있습니다.
 
-**예상하지 못한 일이라면 관리자에게 문의하세요.** 로그인 페이지의 ‘비밀번호를 잊으셨습니까?’에서 새 비밀번호를 설정한 다음, 로그인하여 2단계 인증 설정을 점검할 수도 있습니다.
+**알고 계신 내용이 아니라면 관리자에게 문의하세요.** 로그인 페이지의 ‘비밀번호를 잊으셨습니까?’에서 새 비밀번호를 설정한 다음, 로그인하여 2단계 인증 설정을 점검할 수도 있습니다.
 
 감사합니다.
 {{app_name}}`,
@@ -187,7 +187,7 @@ Atenciosamente,
 
 如果这是您申请的，则无需进行任何操作。您可以在账户设置中设置新的身份验证器应用。
 
-**如果您没有预料到此事，请联系您的管理员**。您也可以在登录页面通过“忘记密码？”设置新密码，然后登录并检查您的双因素认证设置。
+**如果您对此并不知情，请联系您的管理员**。您也可以在登录页面通过“忘记密码？”设置新密码，然后登录并检查您的双因素认证设置。
 
 {{app_name}}`,
 		},

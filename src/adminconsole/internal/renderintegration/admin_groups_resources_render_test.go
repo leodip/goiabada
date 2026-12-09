@@ -66,7 +66,7 @@ func TestRender_AdminGroups(t *testing.T) {
 	// second row's word for neither. A row that rendered neither arm would still leave the other
 	// row's text, so the counts are what tell them apart.
 	assert.Equal(t, 1, strings.Count(out, `<span class="tag">ID token</span>`))
-	assert.Equal(t, 0, strings.Count(out, `<span class="tag">Token de acesso</span>`))
+	assert.Equal(t, 0, strings.Count(out, `<span class="tag">Access token</span>`))
 	assert.Equal(t, 1, strings.Count(out, `<span class="text-ink-muted">Nenhum</span>`))
 }
 

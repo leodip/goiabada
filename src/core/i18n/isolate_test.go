@@ -58,10 +58,10 @@ func TestT_RightToLeftCatalogIsolatesEveryValueOfASentence(t *testing.T) {
 // A counted phrase isolates its other values and leaves its count, a number, as it is.
 func TestTCount_RightToLeftCatalogIsolatesTheValuesButNotTheCount(t *testing.T) {
 	ctx := inArabic()
-	assert.Equal(t, "قبل\u00a03\u00a0ثوان", i18n.TCount(ctx, "common.since.second", 3))
-	got := i18n.TCount(ctx, "adminconsole.admin_branding.delete.clients", 2, map[string]any{"defaultBrand": "Acme"})
-	assert.Equal(t, "عدد الـ client التي تستخدمها: 2. سينتقل كل منها إلى العلامة التجارية الافتراضية "+lri+"Acme"+pdi+".", got)
-	assert.NotContains(t, got, lri+"2")
+	assert.Equal(t, "قبل\u00a03\u00a0ثوانٍ", i18n.TCount(ctx, "common.since.second", 3))
+	got := i18n.TCount(ctx, "adminconsole.admin_branding.delete.clients", 3, map[string]any{"defaultBrand": "Acme"})
+	assert.Equal(t, "يستخدمها 3 عملاء. سينتقلون إلى العلامة التجارية الافتراضية "+lri+"Acme"+pdi+".", got)
+	assert.NotContains(t, got, lri+"3")
 }
 
 // A refusal localized from a right-to-left catalog carries the invisible characters too, its number

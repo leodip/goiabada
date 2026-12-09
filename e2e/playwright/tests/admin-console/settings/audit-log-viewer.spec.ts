@@ -86,7 +86,7 @@ test("a user's page links to their audit events, and each row links to the users
   await page.locator("#userIdFilter").fill("not-a-number");
   await page.getByRole("button", { name: "Filter", exact: true }).click();
   await expect(page).toHaveURL((url) => url.searchParams.get("userId") === "not-a-number");
-  await expectFieldRefusal(page, "userIdFilter", "Enter the user id as a whole number above 0.");
+  await expectFieldRefusal(page, "userIdFilter", "Enter the user ID as a whole number above 0.");
   await expect(page.locator("#userIdFilter")).toHaveValue("not-a-number");
   await expect(page.locator("#auditLogsTable")).toHaveCount(0);
   await expect(page.locator(".empty-state")).toHaveCount(0);

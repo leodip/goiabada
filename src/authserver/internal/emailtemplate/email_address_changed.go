@@ -38,7 +38,7 @@ Best regards,
 			Subject: "Ihre E-Mail-Adresse wurde geändert",
 			Body: `Guten Tag {{name}},
 
-Die E-Mail-Adresse Ihres Kontos bei {{app_name}} wurde geändert. An diese Adresse werden daher keine Nachrichten zu Ihrem Konto mehr gesendet, auch keine Links zum Zurücksetzen des Passworts.
+die E-Mail-Adresse Ihres Kontos bei {{app_name}} wurde geändert. An diese Adresse werden daher keine Nachrichten zu Ihrem Konto mehr gesendet, auch keine Links zum Zurücksetzen des Passworts.
 
 Falls Sie diese Änderung selbst vorgenommen haben, brauchen Sie nichts zu tun.
 
@@ -55,7 +55,7 @@ La dirección de correo electrónico de tu cuenta de {{app_name}} ha cambiado. E
 
 Si has hecho este cambio, no necesitas hacer nada.
 
-**Si no has sido tú, puede que otra persona conozca tu contraseña.** Inicia sesión, cambia tu contraseña y restablece tu dirección de correo electrónico, o contacta con tu administrador.
+**Si no has sido tú, puede que otra persona conozca tu contraseña.** Inicia sesión, cambia tu contraseña y restaura tu dirección de correo electrónico, o contacta con tu administrador.
 
 Un saludo,
 {{app_name}}`,
@@ -116,7 +116,7 @@ Un saluto,
 			Subject: "メールアドレスが変更されました",
 			Body: `{{name}} 様
 
-{{app_name}} のアカウントのメールアドレスが変更されました。今後、パスワード再設定用のリンクを含め、このアカウントに関するメールはこのアドレスに届きません。
+{{app_name}} のアカウントのメールアドレスが変更されました。今後、パスワードのリセット用のリンクを含め、このアカウントに関するメールはこのアドレスに届きません。
 
 この変更をご自身で行った場合は、対応は不要です。
 
@@ -181,7 +181,7 @@ Atenciosamente,
 			Subject: "您的电子邮件地址已更改",
 			Body: `{{name}}，您好：
 
-您的 {{app_name}} 账户的电子邮件地址已更改，因此此地址将不再收到与该账户有关的电子邮件，包括密码重置链接。
+您的 {{app_name}} 账户的电子邮件地址已更改，因此此地址将不再收到与该账户有关的邮件，包括密码重置链接。
 
 如果这是您本人所做的更改，则无需进行任何操作。
 

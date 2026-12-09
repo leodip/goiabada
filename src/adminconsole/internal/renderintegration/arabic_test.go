@@ -51,13 +51,13 @@ var arabicCounts = []arabicCount{
 
 // A console page asked for in Arabic, through ui_locales or the browser, by a regional tag, by
 // Chrome's Arabic lists, or listed after Persian, Emirati English or a language Goiabada does not
-// ship, is drawn in Arabic, marked lang="ar" and dir="rtl", client kept in Latin script and
-// uninflected. Japanese listed before Arabic reads Japanese, Moroccan French listed before it reads
-// French, American English listed before it reads English, and Arabic in Latin letters reads
-// English, each left to right (#667 decisions 1 and 5).
+// ship, is drawn in Arabic, marked lang="ar" and dir="rtl", with client in Arabic (عميل). Japanese
+// listed before Arabic reads Japanese, Moroccan French listed before it reads French, American
+// English listed before it reads English, and Arabic in Latin letters reads English, each left to
+// right (#667 decision 1, #1106).
 func TestArabic_AdminPageUsesQueryOrArabicHeader(t *testing.T) {
 	type page struct{ lang, dir, create, empty string }
-	arabic := page{"ar", "rtl", "client جديد", "لا يوجد أي client بعد."}
+	arabic := page{"ar", "rtl", "عميل جديد", "لا يوجد أي عميل بعد."}
 	for _, tc := range []struct {
 		target, accept string
 		want           page
@@ -70,7 +70,7 @@ func TestArabic_AdminPageUsesQueryOrArabicHeader(t *testing.T) {
 		{"/admin/clients", "fa,ar;q=0.9", arabic},
 		{"/admin/clients", "en-AE,ar;q=0.9", arabic},
 		{"/admin/clients", "sv-SE,ar;q=0.9", arabic},
-		{"/admin/clients", "ja,ar;q=0.9", page{"ja", "ltr", "新しい client", "client はまだありません。"}},
+		{"/admin/clients", "ja,ar;q=0.9", page{"ja", "ltr", "新しいクライアント", "クライアントはまだありません。"}},
 		{"/admin/clients", "fr-MA,ar;q=0.9", page{"fr", "ltr", "Nouveau client", "Aucun client pour le moment."}},
 		{"/admin/clients", "en-US,en;q=0.9,ar;q=0.8", page{"en", "ltr", "New client", "No clients yet."}},
 		{"/admin/clients", "ar-Latn", page{"en", "ltr", "New client", "No clients yet."}},
@@ -91,16 +91,15 @@ func TestArabic_AdminPageUsesQueryOrArabicHeader(t *testing.T) {
 	}
 }
 
-// A client's deletion page in Arabic keeps client in Latin script, the article reaching it through a
-// tatweel and a space ("هذا الـ client"), never written onto it (#667 decision 5).
-func TestArabic_AClientsDeletionKeepsClientWithItsTatweel(t *testing.T) {
+// A client's deletion page in Arabic writes client in Arabic (العميل) (#1106).
+func TestArabic_AClientsDeletionUsesArabicClientWord(t *testing.T) {
 	out := renderMenuPageIn(t, "/admin_clients_delete.html", map[string]interface{}{
 		"client": map[string]interface{}{"ClientIdentifier": "shop", "IsSystemLevelClient": false},
 	}, "ar", true)
 	assert.Contains(t, out, `<html lang="ar" dir="rtl"`)
-	assert.Contains(t, out, `<p class="page-lead">سيؤدي حذف هذا الـ client أيضًا إلى حذف كل ما يرتبط به، بما في ذلك الموافقات التي منحها له المستخدمون والأذونات الممنوحة له. سيتوقف عن العمل كل ما يسجل الدخول به.</p>`)
-	assert.Contains(t, out, ">حذف الـ client</button>")
-	assert.NotContains(t, out, "الclient")
+	assert.Contains(t, out, `<p class="page-lead">سيؤدي حذف هذا العميل أيضًا إلى حذف كل ما يرتبط به، بما في ذلك الموافقات التي منحها له المستخدمون والأذونات الممنوحة له. سيتوقف عن العمل كل ما يسجل الدخول به.</p>`)
+	assert.Contains(t, out, ">حذف العميل</button>")
+	assert.NotContains(t, out, "الـ client")
 }
 
 // A refusal on a console form in Arabic is drawn on its form, an instruction of يرجى with a verbal
@@ -231,10 +230,20 @@ func TestArabic_TheBrandListCountsTheFailingPairs(t *testing.T) {
 	}
 }
 
-// A brand's deletion in Arabic says how many clients use it, as a label and a value worded around the
-// kept English term, the same in every form, and that the default brand, named and isolated as a
-// value, takes their place (#667 decision 5).
+// A brand's deletion in Arabic says how many clients use it in the form of the count's Arabic
+// plural category (عميل واحد، عميلان، 3 عملاء، 11 عميلًا، 100 عميل), and that the default brand,
+// named and isolated as a value, takes their place (#667 decision 7, #1106).
 func TestArabic_ABrandsDeletionCountsItsClients(t *testing.T) {
+	want := map[int]string{
+		1:   "يستخدمها عميل واحد. سينتقل إلى العلامة التجارية الافتراضية " + arabicFSI + "أساسية" + arabicPDI + ".",
+		2:   "يستخدمها عميلان. سينتقلان إلى العلامة التجارية الافتراضية " + arabicFSI + "أساسية" + arabicPDI + ".",
+		3:   "يستخدمها 3 عملاء. سينتقلون إلى العلامة التجارية الافتراضية " + arabicFSI + "أساسية" + arabicPDI + ".",
+		11:  "يستخدمها 11 عميلًا. سينتقلون إلى العلامة التجارية الافتراضية " + arabicFSI + "أساسية" + arabicPDI + ".",
+		100: "يستخدمها 100 عميل. سينتقلون إلى العلامة التجارية الافتراضية " + arabicFSI + "أساسية" + arabicPDI + ".",
+		101: "يستخدمها 101 عميل. سينتقلون إلى العلامة التجارية الافتراضية " + arabicFSI + "أساسية" + arabicPDI + ".",
+		102: "يستخدمها 102 عميل. سينتقلون إلى العلامة التجارية الافتراضية " + arabicFSI + "أساسية" + arabicPDI + ".",
+		103: "يستخدمها 103 عملاء. سينتقلون إلى العلامة التجارية الافتراضية " + arabicFSI + "أساسية" + arabicPDI + ".",
+	}
 	for _, c := range arabicCounts {
 		t.Run(strconv.Itoa(c.count)+"/"+c.category, func(t *testing.T) {
 			id := strconv.Itoa(c.count)
@@ -246,8 +255,7 @@ func TestArabic_ABrandsDeletionCountsItsClients(t *testing.T) {
 			require.Equal(t, http.StatusOK, w.Code)
 
 			out := html.UnescapeString(w.Body.String())
-			assert.Contains(t, out, `<p class="page-lead">سيتم حذف العلامة التجارية. عدد الـ client التي تستخدمها: `+id+
-				`. سينتقل كل منها إلى العلامة التجارية الافتراضية `+arabicFSI+`أساسية`+arabicPDI+`.</p>`)
+			assert.Contains(t, out, `<p class="page-lead">سيتم حذف العلامة التجارية. `+want[c.count]+`</p>`)
 		})
 	}
 }
@@ -259,14 +267,14 @@ func TestArabic_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 	const wcag = " النص والحدود المرسومة %s لا تستوفي تباين WCAG 2.2 بالمستوى AA."
 	for _, tc := range []struct {
 		arabicCount
-		warnings, savedNotice string
+		clients, warnings, savedNotice string
 	}{
-		{arabicCount{1, "one"}, "زوج واحد دون حده الأدنى." + strings.Replace(wcag, "%s", "به", 1), "زوج واحد من ألوانها دون الحد الأدنى للتباين."},
-		{arabicCount{2, "two"}, "زوجان دون حدهما الأدنى." + strings.Replace(wcag, "%s", "بهما", 1), "زوجان من ألوانها دون الحد الأدنى للتباين."},
-		{arabicCount{3, "few"}, "3 أزواج دون حدها الأدنى." + strings.Replace(wcag, "%s", "بها", 1), "3 أزواج من ألوانها دون الحد الأدنى للتباين."},
-		{arabicCount{11, "many"}, "11 زوجًا دون حدها الأدنى." + strings.Replace(wcag, "%s", "بها", 1), "11 زوجًا من ألوانها دون الحد الأدنى للتباين."},
-		{arabicCount{100, "other"}, "100 زوج دون حدها الأدنى." + strings.Replace(wcag, "%s", "بها", 1), "100 زوج من ألوانها دون الحد الأدنى للتباين."},
-		{arabicCount{103, "few"}, "103 أزواج دون حدها الأدنى." + strings.Replace(wcag, "%s", "بها", 1), "103 أزواج من ألوانها دون الحد الأدنى للتباين."},
+		{arabicCount{1, "one"}, "يستخدم عميل واحد هذه العلامة التجارية.", "زوج واحد دون حده الأدنى." + strings.Replace(wcag, "%s", "به", 1), "زوج واحد من ألوانها دون الحد الأدنى للتباين."},
+		{arabicCount{2, "two"}, "يستخدم عميلان هذه العلامة التجارية.", "زوجان دون حدهما الأدنى." + strings.Replace(wcag, "%s", "بهما", 1), "زوجان من ألوانها دون الحد الأدنى للتباين."},
+		{arabicCount{3, "few"}, "يستخدم 3 عملاء هذه العلامة التجارية.", "3 أزواج دون حدها الأدنى." + strings.Replace(wcag, "%s", "بها", 1), "3 أزواج من ألوانها دون الحد الأدنى للتباين."},
+		{arabicCount{11, "many"}, "يستخدم 11 عميلًا هذه العلامة التجارية.", "11 زوجًا دون حدها الأدنى." + strings.Replace(wcag, "%s", "بها", 1), "11 زوجًا من ألوانها دون الحد الأدنى للتباين."},
+		{arabicCount{100, "other"}, "يستخدم 100 عميل هذه العلامة التجارية.", "100 زوج دون حدها الأدنى." + strings.Replace(wcag, "%s", "بها", 1), "100 زوج من ألوانها دون الحد الأدنى للتباين."},
+		{arabicCount{103, "few"}, "يستخدم 103 عملاء هذه العلامة التجارية.", "103 أزواج دون حدها الأدنى." + strings.Replace(wcag, "%s", "بها", 1), "103 أزواج من ألوانها دون الحد الأدنى للتباين."},
 	} {
 		t.Run(strconv.Itoa(tc.count)+"/"+tc.category, func(t *testing.T) {
 			id := strconv.Itoa(tc.count)
@@ -290,8 +298,7 @@ func TestArabic_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 			require.Equal(t, http.StatusOK, w.Code)
 
 			out := html.UnescapeString(w.Body.String())
-			assert.Contains(t, out, `<p class="page-lead">يمكن اختيارها في تبويب الإعدادات للـ client لعرض صفحاته بها. `+
-				`عدد الـ client التي تستخدم هذه العلامة التجارية: `+id+`.</p>`)
+			assert.Contains(t, out, `<p class="page-lead">يمكن اختيارها في تبويب الإعدادات للعميل لعرض صفحاته بها. `+tc.clients+`</p>`)
 			assert.Contains(t, out, `id="paletteWarningsCount" role="status">`+tc.warnings+`</p>`)
 			assert.Regexp(t, `<p>تم حفظ العلامة التجارية.\s*`+tc.savedNotice+`\s*`+
 				`<a class="text-link" href="#palette-warnings">عرض الأزواج</a></p>`, out)

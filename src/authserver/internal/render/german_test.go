@@ -47,7 +47,7 @@ func TestGerman_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.RegistrationExistingAccount, "Sie haben bereits ein Konto", "Daher wurde kein neues Konto erstellt."},
 		{emailtemplate.Welcome, "Willkommen!", "Ihr Konto wurde erstellt."},
 		{emailtemplate.VerificationCode, "E-Mail-Bestätigung – Code 482915", "Der Code läuft nach 5 Minuten ab."},
-		{emailtemplate.NewUserSetup, "Acme Portal – Passwort für Ihr neues Konto festlegen", "Öffnen Sie diesen Link, um Ihr Passwort festzulegen:"},
+		{emailtemplate.NewUserSetup, "Acme Portal – Passwort für Ihr neues Konto festlegen", "öffnen Sie diesen Link, um Ihr Passwort festzulegen:"},
 		{emailtemplate.TestEmail, "Acme Portal – Test-E-Mail", "Dies ist eine Test-E-Mail von Acme Portal."},
 		{emailtemplate.EmailAddressChanged, "Ihre E-Mail-Adresse wurde geändert", "Andernfalls kennt möglicherweise jemand Ihr Passwort."},
 		{emailtemplate.PasswordChanged, "Ihr Passwort wurde geändert", "Andernfalls verwendet möglicherweise jemand anderes Ihr Konto."},
@@ -58,8 +58,8 @@ func TestGerman_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.OTPDisabledByAdministrator, "Ihre Zwei-Faktor-Authentifizierung wurde von der Administration deaktiviert", "In Ihren Kontoeinstellungen können Sie eine neue Authenticator-App einrichten."},
 		{emailtemplate.RecoveryCodeUsed, "Für die Anmeldung wurde ein Wiederherstellungscode verwendet", "Verbleibende unbenutzte Wiederherstellungscodes: 3."},
 		{emailtemplate.RecoveryCodesReplaced, "Ihre Wiederherstellungscodes wurden ersetzt", "Ihre bisherigen Wiederherstellungscodes funktionieren nicht mehr"},
-		{emailtemplate.OTPLockout, "Ihre Authenticator-App wurde nach zu vielen falschen Codes gesperrt", "Melden Sie sich mit einem Ihrer Wiederherstellungscodes an"},
+		{emailtemplate.OTPLockout, "Ihre Authenticator-App wurde nach zu vielen falschen Codes deaktiviert", "Melden Sie sich mit einem Ihrer Wiederherstellungscodes an"},
 		{emailtemplate.AccountDeleted, "Ihr Konto wurde gelöscht", "Andernfalls kannte jemand anderes Ihr Passwort."},
-		{emailtemplate.AccountDeletedByAdministrator, "Ihr Konto wurde von der Administration gelöscht", "Die Administration hat Ihr Konto bei"},
+		{emailtemplate.AccountDeletedByAdministrator, "Ihr Konto wurde von der Administration gelöscht", "die Administration hat Ihr Konto bei"},
 	})
 }

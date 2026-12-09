@@ -37,7 +37,7 @@ Best regards,
 			Subject: "Die Zwei-Faktor-Authentifizierung wurde deaktiviert",
 			Body: `Guten Tag {{name}},
 
-Die Zwei-Faktor-Authentifizierung Ihres Kontos bei {{app_name}} wurde in Ihren Kontoeinstellungen deaktiviert. Ihre Authenticator-App und Ihre Wiederherstellungscodes funktionieren für die Anmeldung nicht mehr.
+die Zwei-Faktor-Authentifizierung Ihres Kontos bei {{app_name}} wurde in Ihren Kontoeinstellungen deaktiviert. Ihre Authenticator-App und Ihre Wiederherstellungscodes funktionieren für die Anmeldung nicht mehr.
 
 Falls Sie diese Änderung selbst vorgenommen haben, brauchen Sie nichts zu tun.
 
@@ -68,7 +68,7 @@ L’authentification à deux facteurs de votre compte {{app_name}} a été désa
 
 Si vous avez effectué cette modification, vous n’avez rien à faire.
 
-**Sinon, une autre personne connaît peut-être votre mot de passe.** Choisissez un nouveau mot de passe avec « Mot de passe oublié ? » sur la page de connexion, puis connectez-vous et configurez à nouveau l’authentification à deux facteurs, ou contactez votre administrateur.
+**Sinon, une autre personne connaît peut-être votre mot de passe.** Choisissez un nouveau mot de passe avec « Mot de passe oublié ? » sur la page de connexion, puis connectez-vous et configurez à nouveau l’authentification à deux facteurs, ou contactez votre administrateur.
 
 Cordialement,
 {{app_name}}`,
@@ -125,10 +125,10 @@ Un saluto,
 {{app_name}}`,
 		},
 		"ko": {
-			Subject: "2단계 인증이 해제되었습니다",
+			Subject: "2단계 인증이 꺼졌습니다",
 			Body: `{{name}} 님, 안녕하세요.
 
-계정 설정에서 {{app_name}} 계정의 2단계 인증이 해제되었습니다. 이제 인증 앱과 복구 코드로는 로그인할 수 없습니다.
+계정 설정에서 {{app_name}} 계정의 2단계 인증이 꺼졌습니다. 이제 인증 앱과 복구 코드로는 로그인할 수 없습니다.
 
 직접 변경하셨다면 따로 조치하실 필요가 없습니다.
 

@@ -37,7 +37,7 @@ Best regards,
 			Subject: "Ihr Passwort wurde zurückgesetzt",
 			Body: `Guten Tag {{name}},
 
-Das Passwort Ihres Kontos bei {{app_name}} wurde über einen Link zurückgesetzt, der an diese E-Mail-Adresse gesendet wurde.
+das Passwort Ihres Kontos bei {{app_name}} wurde über einen Link zurückgesetzt, der an diese E-Mail-Adresse gesendet wurde.
 
 Falls Sie es selbst zurückgesetzt haben, brauchen Sie nichts zu tun.
 
@@ -113,12 +113,12 @@ Un saluto,
 {{app_name}}`,
 		},
 		"ja": {
-			Subject: "パスワードが再設定されました",
+			Subject: "パスワードがリセットされました",
 			Body: `{{name}} 様
 
-{{app_name}} のアカウントのパスワードが、このメールアドレスに送信されたリンクから再設定されました。
+{{app_name}} のアカウントのパスワードが、このメールアドレスに送信されたリンクからリセットされました。
 
-ご自身で再設定した場合は、対応は不要です。
+ご自身でリセットした場合は、対応は不要です。
 
 **ご自身で行っていない場合は、第三者があなたのメールを読み、アカウントを使用できる可能性があります**。メールアカウントの安全を確保したうえで、ログインページの「パスワードをお忘れですか？」から新しいパスワードを設定し、ログインして二要素認証の設定を確認するか、管理者にお問い合わせください。
 

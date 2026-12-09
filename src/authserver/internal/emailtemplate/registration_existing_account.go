@@ -39,7 +39,7 @@ Best regards,
 			Subject: "Sie haben bereits ein Konto",
 			Body: `Guten Tag,
 
-Jemand hat versucht, mit dieser E-Mail-Adresse ein neues Konto bei {{app_name}} zu erstellen. Möglicherweise waren Sie das selbst. Für diese Adresse gibt es bereits ein Konto. Daher wurde kein neues Konto erstellt.
+jemand hat versucht, mit dieser E-Mail-Adresse ein neues Konto bei {{app_name}} zu erstellen. Möglicherweise waren Sie das selbst. Für diese Adresse gibt es bereits ein Konto. Daher wurde kein neues Konto erstellt.
 
 Falls Sie die Anfrage gestellt haben, melden Sie sich mit Ihrem bestehenden Konto an. Wenn Sie Ihr Passwort vergessen haben, können Sie es hier zurücksetzen: {{link}}
 
@@ -115,7 +115,7 @@ Un saluto,
 			Subject: "アカウントはすでに存在します",
 			Body: `どなたか（ご本人かもしれません）が、このメールアドレスで {{app_name}} の新しいアカウントを作成しようとしました。このアドレスにはすでにアカウントがあるため、新しいアカウントは作成されていません。
 
-ご本人の場合は、既存のアカウントでログインしてください。パスワードを忘れた場合は、こちらから再設定できます：{{link}}
+ご本人の場合は、既存のアカウントでログインしてください。パスワードを忘れた場合は、こちらからリセットできます：{{link}}
 
 ご本人でない場合は、このメールを無視してください。アカウントは変更されていません。
 
@@ -182,7 +182,7 @@ Atenciosamente,
 
 如果是您本人，请使用现有账户登录。如果您忘记了密码，可以在此重置：{{link}}
 
-如果不是您本人，可以忽略此电子邮件。您的账户未作任何更改。
+如果不是您本人，可以忽略此邮件。您的账户未作任何更改。
 
 {{app_name}}`,
 		},

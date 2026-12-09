@@ -72,7 +72,7 @@ func TestSimplifiedChinese_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.Welcome, "欢迎！", "恭喜！您的账户已创建。"},
 		{emailtemplate.VerificationCode, "电子邮件地址验证码：482915", "该验证码将在5分钟后过期。"},
 		{emailtemplate.NewUserSetup, "【Acme Portal】为您的新账户创建密码", "您可以点击下面的链接创建密码："},
-		{emailtemplate.TestEmail, "【Acme Portal】测试电子邮件", "这是一封来自 Acme Portal 的测试电子邮件。"},
+		{emailtemplate.TestEmail, "【Acme Portal】测试邮件", "这是一封来自 Acme Portal 的测试邮件。"},
 		{emailtemplate.EmailAddressChanged, "您的电子邮件地址已更改", "您的 Acme Portal 账户的电子邮件地址已更改"},
 		{emailtemplate.PasswordChanged, "您的密码已更改", "可能有其他人正在使用您的账户"},
 		{emailtemplate.PasswordChangedByAdministrator, "管理员更改了您的密码", "管理员更改了您的 Acme Portal 账户的密码。"},
@@ -183,17 +183,17 @@ func TestSimplifiedChinese_BoldSentencesBesideChinesePunctuationAreDrawnBold(t *
 		bold  string
 	}{
 		{emailtemplate.NewUserSetup, "该链接的有效期为5分钟。如果链接已过期，请联系您的管理员，管理员可以为您设置密码，或让您从登录页面申请新的链接。"},
-		{emailtemplate.PasswordResetLink, "如果您没有申请重置密码，请忽略此电子邮件。"},
+		{emailtemplate.PasswordResetLink, "如果您没有申请重置密码，请忽略此邮件。"},
 		{emailtemplate.EmailAddressChanged, "如果不是您本人操作，可能有其他人知道您的密码"},
 		{emailtemplate.PasswordChanged, "如果不是您本人操作，可能有其他人正在使用您的账户"},
-		{emailtemplate.PasswordChangedByAdministrator, "如果您没有预料到此事，请联系您的管理员"},
+		{emailtemplate.PasswordChangedByAdministrator, "如果您对此并不知情，请联系您的管理员"},
 		{emailtemplate.PasswordReset, "如果不是您本人操作，可能有其他人能够阅读您的电子邮件并使用您的账户"},
 		{emailtemplate.OTPEnabled, "如果不是您本人操作，可能有其他人知道您的密码"},
 		{emailtemplate.OTPDisabled, "如果不是您本人操作，可能有其他人知道您的密码"},
-		{emailtemplate.OTPDisabledByAdministrator, "如果您没有预料到此事，请联系您的管理员"},
+		{emailtemplate.OTPDisabledByAdministrator, "如果您对此并不知情，请联系您的管理员"},
 		{emailtemplate.RecoveryCodeUsed, "如果不是您本人，可能有其他人知道您的密码并持有您的恢复代码"},
 		{emailtemplate.RecoveryCodesReplaced, "如果不是您本人操作，可能有其他人知道您的密码"},
-		{emailtemplate.OTPLockout, "这些一次性验证码只有在输入密码之后才能输入，因此可能有其他人知道您的密码"},
+		{emailtemplate.OTPLockout, "这些验证码只有在输入密码之后才能输入，因此可能有其他人知道您的密码"},
 		{emailtemplate.AccountDeleted, "如果不是您本人操作，说明有其他人知道您的密码"},
 	} {
 		t.Run(tc.email.ID, func(t *testing.T) {

@@ -548,7 +548,7 @@ func TestRegisterRoutes_APanicIsAnswered500OnEachBranch(t *testing.T) {
 				assertFaultFormat(t, request.format, "", rr)
 				var body map[string]string
 				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
-				assert.True(t, strings.HasSuffix(body["error_description"], "Request Id: "+requestID), body["error_description"])
+				assert.True(t, strings.HasSuffix(body["error_description"], "Request ID: "+requestID), body["error_description"])
 			}
 
 			records := httpRequestRecords(logged)

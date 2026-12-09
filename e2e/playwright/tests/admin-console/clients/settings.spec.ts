@@ -193,7 +193,7 @@ test("Remember consent is shown, unticked, for a public client and not for a con
   await expect(remember).toBeVisible();
   await expect(remember).not.toBeChecked();
   await expect(page.locator("#rememberConsentHint")).toHaveText(
-    "Lets a user's earlier approval skip the consent screen. It starts off for a public client: with no secret, nothing proves a request comes from this app rather than another app using its client ID, so users are asked whenever the screen is owed, even if they approved before. Turn it on only when every redirect URI is an https address that only this app receives.",
+    "Lets a user's earlier approval skip the consent screen. It starts off for a public client: with no secret, nothing proves a request comes from this app rather than another app using its client identifier, so users are asked whenever the screen is owed, even if they approved before. Turn it on only when every redirect URI is an https address that only this app receives.",
   );
 });
 
@@ -207,7 +207,7 @@ test("Remember consent asks first, Cancel saves nothing, confirming saves it, an
   await page.locator("#btnSave").click();
   await cancelDialog(
     page,
-    "You're letting an earlier approval skip the consent screen for this public client. Another app that uses its client ID and receives its redirects would get tokens for any user who approved this app before, without asking them.",
+    "You're letting an earlier approval skip the consent screen for this public client. Another app that uses its client identifier and receives its redirects would get tokens for any user who approved this app before, without asking them.",
   );
   await expect(page.getByText(saved)).toHaveCount(0);
 

@@ -142,7 +142,7 @@ func TestWriteInternalServerError_AnswersOneCodeAndLogsOnce(t *testing.T) {
 	code, description := decodeEnvelope(t, rr)
 	assert.Equal(t, "INTERNAL_SERVER_ERROR", code)
 	assert.Equal(t, "An unexpected server error has occurred. For additional information, "+
-		"refer to the server logs. Request Id: "+requestID, description)
+		"refer to the server logs. Request ID: "+requestID, description)
 
 	require.Len(t, records, 1, "exactly one record, which is the point of the primitive")
 	// The level is pinned rather than merely observed. Nothing in the text of a call holds a

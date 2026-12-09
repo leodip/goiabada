@@ -20,11 +20,11 @@ var rememberConsentRe = regexp.MustCompile(`<input [^>]*id="rememberConsent"[^>]
 const (
 	rememberConsentLabel = "Remember consent"
 	rememberConsentHint  = "Lets a user's earlier approval skip the consent screen. It starts off for a public client: " +
-		"with no secret, nothing proves a request comes from this app rather than another app using its client ID, so " +
+		"with no secret, nothing proves a request comes from this app rather than another app using its client identifier, so " +
 		"users are asked whenever the screen is owed, even if they approved before. Turn it on only when every redirect " +
 		"URI is an https address that only this app receives."
 	rememberConsentWarning = "You're letting an earlier approval skip the consent screen for this public client. " +
-		"Another app that uses its client ID and receives its redirects would get tokens for any user who approved this " +
+		"Another app that uses its client identifier and receives its redirects would get tokens for any user who approved this " +
 		"app before, without asking them."
 	makePublicLastSentence = "Its introspection resources will be cleared, Remember consent will be turned off, and " +
 		"users will stay signed in to other clients."

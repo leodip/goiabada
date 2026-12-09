@@ -339,7 +339,7 @@ The link expires in 5 minutes.
 
 If you have trouble clicking the link, you can copy and paste it into your web browser.
 
-In case you didn't request a password reset, kindly disregard this email.
+If you didn't request a password reset, ignore this message.
 
 Best regards,
 Acme Portal

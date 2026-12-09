@@ -42,7 +42,7 @@ Best regards,
 			Subject: "E-Mail-Bestätigung – Code {{code}}",
 			Body: `Guten Tag {{name}},
 
-Mit diesem Code können Sie Ihre E-Mail-Adresse bestätigen:
+mit diesem Code können Sie Ihre E-Mail-Adresse bestätigen:
 
 {{code}}
 

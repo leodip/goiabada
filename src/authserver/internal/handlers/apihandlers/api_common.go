@@ -73,7 +73,7 @@ func writeInternalServerError(w http.ResponseWriter, r *http.Request, err error,
 // (#279 decision 7).
 func writeInternalServerErrorWithCode(w http.ResponseWriter, r *http.Request, err error, message, code string) {
 	requestID := apiresponse.LogInternalServerError(r, err)
-	writeJSONError(w, fmt.Sprintf("%s. Request Id: %v", message, requestID), code,
+	writeJSONError(w, fmt.Sprintf("%s. Request ID: %v", message, requestID), code,
 		http.StatusInternalServerError)
 }
 

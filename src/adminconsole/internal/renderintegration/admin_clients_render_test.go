@@ -65,14 +65,14 @@ func TestRender_AdminClientRedirectURIs(t *testing.T) {
 	manageable := page(true)
 	assert.Contains(t, manageable, `id="uriListForm"`)
 	assert.Contains(t, manageable, `id="btnSave"`)
-	assert.NotContains(t, manageable, "URIs de redirecionamento servem ao fluxo")
+	assert.NotContains(t, manageable, "Redirect URIs servem ao authorization code flow")
 
 	blocked := page(false)
 	assert.NotContains(t, blocked, `id="uriListForm"`)
 	assert.NotContains(t, blocked, `id="btnSave"`)
 	// The sentence names both redirect-based flows, which is the whole point of the change:
 	// an implicit-only administrator used to be told to enable a flow their client never uses.
-	assert.Contains(t, blocked, "URIs de redirecionamento servem ao fluxo authorization code e ao fluxo implícito.")
+	assert.Contains(t, blocked, "Redirect URIs servem ao authorization code flow e ao implicit flow.")
 }
 
 // The redirect URIs page keeps the list as it loaded it and sends that copy with every save, so the

@@ -50,7 +50,7 @@ Best regards,
 			ButtonLabel: "Konto aktivieren",
 			Body: `Guten Tag,
 
-Öffnen Sie diesen Link und wählen Sie ein Passwort, um Ihr Konto bei {{app_name}} fertig einzurichten:
+öffnen Sie diesen Link und wählen Sie ein Passwort, um Ihr Konto bei {{app_name}} fertig einzurichten:
 
 {{button}}
 
@@ -248,7 +248,7 @@ Atenciosamente,
 
 该链接将在{{expiry}}后过期。如果无法点击链接，请将其复制并粘贴到浏览器的地址栏中。
 
-如果您没有申请创建账户，请忽略此电子邮件：除非使用该链接，否则不会创建账户。
+如果您没有申请创建账户，请忽略此邮件：除非使用该链接，否则不会创建账户。
 
 {{app_name}}`,
 		},

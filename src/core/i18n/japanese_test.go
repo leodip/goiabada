@@ -75,22 +75,21 @@ func TestJapanese_TheRecipientReadsJapanese(t *testing.T) {
 	}
 }
 
-// The user details page keeps client and token in Latin script, with a half-width space between
-// each and the Japanese beside it, and the console's menu names the branding page as the page does.
+// The user details page writes クライアント and トークン in Japanese, and the console's menu names the
+// branding page as the page does.
 func TestJapanese_UserDetailsAndBrandingMenuWording(t *testing.T) {
 	ctx := WithLocale(context.Background(), true, "ja", "en")
-	assert.Equal(t, "無効なユーザーはログインできず、client もそのユーザーの token を更新できません。", T(ctx, "adminconsole.admin_users.details.field.enabled_hint"))
-	assert.Equal(t, "ユーザーを無効にしようとしています。このユーザーはログインできなくなり、client もそのユーザーの token を更新できなくなります。", T(ctx, "adminconsole.admin_users.details.disable_warning"))
+	assert.Equal(t, "無効なユーザーはログインできず、クライアントもそのユーザーのトークンを更新できません。", T(ctx, "adminconsole.admin_users.details.field.enabled_hint"))
+	assert.Equal(t, "ユーザーを無効にしようとしています。このユーザーはログインできなくなり、クライアントもそのユーザーのトークンを更新できなくなります。", T(ctx, "adminconsole.admin_users.details.disable_warning"))
 	assert.Equal(t, "ブランディング", T(ctx, "adminconsole.admin_menu.settings_branding"))
 	assert.Equal(t, "ブランディング", T(ctx, "adminconsole.admin_branding.list.title"))
 }
 
-// Every list and page that shows a user's subject identifier names it Subject, in Latin script as
-// the Russian catalog keeps it (#662 decision 4), so the group members' and a permission's users'
-// lists read as the users list does, and the users search names the subject in the same spelling.
-// The page that shows the most kept terms, a client's web origins, writes each endpoint path in
-// 「」, so a narrow page can break the line between them: a run of paths joined by 、 alone has no
-// break opportunity, and at 320 px it pushed the page sideways.
+// Every list and page that shows a user's subject identifier names it Subject, in Latin script
+// (Tier 1), so the group members' and a permission's users' lists read as the users list does, and
+// the users search names the subject in the same spelling. The web origins lead writes each
+// endpoint path in 「」, so a narrow page can break the line between them: a run of paths joined by
+// 、 alone has no break opportunity, and at 320 px it pushed the page sideways.
 func TestJapanese_SubjectAndEndpointPaths(t *testing.T) {
 	ctx := WithLocale(context.Background(), true, "ja", "en")
 	for _, key := range []string{
@@ -106,7 +105,7 @@ func TestJapanese_SubjectAndEndpointPaths(t *testing.T) {
 	}
 	assert.Equal(t, "名前、メールアドレス、ユーザー名、subject", T(ctx, "adminconsole.admin_users.list.search_placeholder"))
 	assert.Equal(t,
-		"この client がブラウザーで動作し、「/auth/token」「/auth/revoke」「/auth/logout」「/userinfo」を呼び出す場合は、ここにそのオリジンを登録してください。スキーム、ホスト、任意のポートで構成し、その後ろには何も付けません（例：https://www.example.com、https://myapp:8080）。",
+		"このクライアントがブラウザーで動作し、「/auth/token」「/auth/revoke」「/auth/logout」「/userinfo」を呼び出す場合は、ここにそのオリジンを登録してください。スキーム、ホスト、任意のポートで構成し、その後ろには何も付けません（例：https://www.example.com、https://myapp:8080）。",
 		T(ctx, "adminconsole.admin_clients.web_origins.lead", map[string]any{
 			"token_endpoint": "/auth/token", "revocation_endpoint": "/auth/revoke", "end_session_endpoint": "/auth/logout",
 			"userinfo_endpoint": "/userinfo"}))

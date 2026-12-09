@@ -45,7 +45,7 @@ func SessionIdentifier(sessionStore sessionIdentifierStore, database sessionIden
 			ctx := r.Context()
 			requestID := requestid.FromContext(ctx)
 
-			errorMsg := fmt.Sprintf("fatal failure in session middleware. For additional information, refer to the server logs. Request Id: %v", requestID)
+			errorMsg := fmt.Sprintf("fatal failure in session middleware. For additional information, refer to the server logs. Request ID: %v", requestID)
 
 			sess, err := sessionStore.Get(r, sessionkeys.AuthServerSessionName)
 			if err != nil {

@@ -63,6 +63,7 @@ needed to locate an owner; a full repository briefing is unnecessary for a small
 | SQL, transactions, locking, list saves or migrations | [Data](docs/development/data.md) |
 | Handlers, credentials, errors, logging or metrics | [Application conventions](docs/development/conventions.md) |
 | Templates, scripts, themes, accessibility or UI wording | [UI development](docs/development/ui.md) |
+| Catalog or built-in email text in any language | [Translation guide](docs/development/i18n.md) |
 | A new test's tier, fixtures, transaction mocks or integration isolation | [Test development](docs/development/testing.md) |
 | A repository guard or lint assertion | [Guard development](docs/development/guards.md) |
 | Playwright browser or rate-limit tests | [E2e contribution and running instructions](e2e/README.md) |

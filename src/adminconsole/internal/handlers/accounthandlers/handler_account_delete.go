@@ -67,7 +67,7 @@ func accountDeletionShown(httpHelper HTTPHelper, w http.ResponseWriter, r *http.
 }
 
 // HandleDeleteAccountGet draws the Delete account page: what is deleted and what is kept, the
-// password, and while two-factor authentication is on, the authentication code, with the recovery
+// password, and while two-factor authentication is on, the one-time code, with the recovery
 // code as the other choice (#783 decisions 2 and 9). It answers 404 while deletion is off.
 func HandleDeleteAccountGet(
 	httpHelper HTTPHelper,

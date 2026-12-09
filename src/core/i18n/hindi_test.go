@@ -105,30 +105,29 @@ func TestHindi_TheRecipientReadsHindi(t *testing.T) {
 	}
 }
 
-// The user details page, a client's deletion and the clients list keep client and token in Latin
-// script, uninflected and the same for one and for several, each postposition a word of its own
-// ("client को") (#670 decisions 1 and 5).
-func TestHindi_KeptEnglishTermsTakeTheirPostpositionApart(t *testing.T) {
+// The user details page, a client's deletion and the clients list write client and token in Hindi
+// (क्लाइंट, टोकन), each postposition a word of its own ("क्लाइंट को") (#1106).
+func TestHindi_ClientAndTokenTermsUseDevanagari(t *testing.T) {
 	ctx := WithLocale(context.Background(), true, "hi-IN", "en")
-	assert.Equal(t, "बंद उपयोगकर्ता लॉग इन नहीं कर सकता, और client उसके token रिन्यू नहीं कर सकते।", T(ctx, "adminconsole.admin_users.details.field.enabled_hint"))
-	assert.Equal(t, "इस client को मिटाने से इससे जुड़ी हर चीज़ भी मिट जाएगी, जिसमें उपयोगकर्ताओं की इसे दी गई सहमतियां और इसे दी गई अनुमतियां शामिल हैं। इससे लॉग इन करने वाली हर चीज़ काम करना बंद कर देगी।", T(ctx, "adminconsole.admin_clients.delete.lead"))
-	assert.Equal(t, "अभी कोई client नहीं है।", T(ctx, "adminconsole.admin_clients.list.empty"))
-	assert.Equal(t, "नया client", T(ctx, "adminconsole.admin_clients.list.create_button"))
+	assert.Equal(t, "बंद उपयोगकर्ता लॉग इन नहीं कर सकता, और क्लाइंट उसके टोकन रिन्यू नहीं कर सकते।", T(ctx, "adminconsole.admin_users.details.field.enabled_hint"))
+	assert.Equal(t, "इस क्लाइंट को मिटाने से इससे जुड़ी हर चीज़ भी मिट जाएगी, जिसमें उपयोगकर्ताओं की इसे दी गई सहमतियां और इसे दी गई अनुमतियां शामिल हैं। इससे लॉग इन करने वाली हर चीज़ काम करना बंद कर देगी।", T(ctx, "adminconsole.admin_clients.delete.lead"))
+	assert.Equal(t, "अभी कोई क्लाइंट नहीं है।", T(ctx, "adminconsole.admin_clients.list.empty"))
+	assert.Equal(t, "नया क्लाइंट", T(ctx, "adminconsole.admin_clients.list.create_button"))
 }
 
 // A Hindi counted phrase has two forms, and one covers 0 and 1: the brand list's warning reads
-// जोड़ी at 0 and 1 and जोड़ियां at 2 and 11, each with its number written; a brand's clients, a kept
-// English term, change only their verb (#670 decision 5).
+// जोड़ी at 0 and 1 and जोड़ियां at 2 and 11, each with its number written; a brand's clients
+// (क्लाइंट) change only their verb (#670 decision 5, #1106).
 func TestHindi_CountedPhrasesReadTheOneFormAtZeroAndOne(t *testing.T) {
 	ctx := WithLocale(context.Background(), true, "hi-IN", "en")
 	for _, tc := range []struct {
 		count            int
 		warnings, client string
 	}{
-		{0, "0 जोड़ी न्यूनतम कंट्रास्ट से कम", "0 client इस ब्रांड का उपयोग करता है।"},
-		{1, "1 जोड़ी न्यूनतम कंट्रास्ट से कम", "1 client इस ब्रांड का उपयोग करता है।"},
-		{2, "2 जोड़ियां न्यूनतम कंट्रास्ट से कम", "2 client इस ब्रांड का उपयोग करते हैं।"},
-		{11, "11 जोड़ियां न्यूनतम कंट्रास्ट से कम", "11 client इस ब्रांड का उपयोग करते हैं।"},
+		{0, "0 जोड़ी न्यूनतम कंट्रास्ट से कम", "0 क्लाइंट इस ब्रांड का उपयोग करता है।"},
+		{1, "1 जोड़ी न्यूनतम कंट्रास्ट से कम", "1 क्लाइंट इस ब्रांड का उपयोग करता है।"},
+		{2, "2 जोड़ियां न्यूनतम कंट्रास्ट से कम", "2 क्लाइंट इस ब्रांड का उपयोग करते हैं।"},
+		{11, "11 जोड़ियां न्यूनतम कंट्रास्ट से कम", "11 क्लाइंट इस ब्रांड का उपयोग करते हैं।"},
 	} {
 		t.Run(strconv.Itoa(tc.count), func(t *testing.T) {
 			assert.Equal(t, tc.warnings, TCount(ctx, "adminconsole.admin_branding.list.warnings", tc.count))

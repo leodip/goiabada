@@ -44,16 +44,16 @@ Se envió desde la configuración de correo para comprobar que se pueden enviar 
 इसे ईमेल सेटिंग से यह जांचने के लिए भेजा गया था कि ईमेल भेजा जा सकता है। अगर आपको यह ईमेल दिख रहा है, तो और कुछ करने की ज़रूरत नहीं है।`,
 		},
 		"id": {
-			Subject: "{{app_name}} - email uji coba",
-			Body: `Ini adalah email uji coba dari {{app_name}}.
+			Subject: "{{app_name}} - email uji",
+			Body: `Ini adalah email uji dari {{app_name}}.
 
 Email ini dikirim dari pengaturan email untuk memeriksa bahwa email dapat dikirim. Jika Anda dapat membacanya, tidak ada lagi yang perlu dilakukan.`,
 		},
 		"it": {
 			Subject: "{{app_name}} - email di prova",
-			Body: `Questa è un’email di prova inviata da {{app_name}}.
+			Body: `Questa è un'email di prova inviata da {{app_name}}.
 
-È stata inviata dalle impostazioni email per verificare che l’invio delle email funzioni. Se riesci a leggerla, non devi fare altro.`,
+È stata inviata dalle impostazioni email per verificare che l'invio delle email funzioni. Se riesci a leggerla, non devi fare altro.`,
 		},
 		"ja": {
 			Subject: "【{{app_name}}】テストメール",
@@ -89,10 +89,10 @@ Ele foi enviado pelas configurações de e-mail para verificar se o envio de e-m
 Оно отправлено из настроек электронной почты, чтобы проверить, что письма отправляются. Если вы его читаете, больше ничего делать не нужно.`,
 		},
 		"zh-Hans": {
-			Subject: "【{{app_name}}】测试电子邮件",
-			Body: `这是一封来自 {{app_name}} 的测试电子邮件。
+			Subject: "【{{app_name}}】测试邮件",
+			Body: `这是一封来自 {{app_name}} 的测试邮件。
 
-它是从电子邮件设置中发送的，用于检查能否发送电子邮件。如果您能阅读此电子邮件，则无需进行其他操作。`,
+它是从电子邮件设置中发送的，用于检查能否发送邮件。如果您能阅读此邮件，则无需进行其他操作。`,
 		},
 	},
 }

@@ -203,7 +203,7 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client.default_acr_not_applicable",
 			english:    "Default ACR level is not applicable when authorization code flow is disabled.",
-			portuguese: "O nível ACR padrão não se aplica quando o fluxo authorization code está desabilitado.",
+			portuguese: "O nível ACR padrão não se aplica quando o authorization code flow está desabilitado.",
 		},
 		{
 			name:       "a website URL past the bound",
@@ -302,7 +302,7 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 				}),
 			status:     http.StatusBadRequest,
 			code:       "handler.client.system_level_delete_not_allowed",
-			english:    "Trying to delete a system level client",
+			english:    "Trying to delete a system-level client",
 			portuguese: "Tentativa de excluir um cliente em nível de sistema",
 		},
 		{
@@ -315,7 +315,7 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client.secret_invalid",
 			english:    "Invalid client secret. Please generate a new one.",
-			portuguese: "Segredo do cliente inválido. Gere um novo.",
+			portuguese: "Client secret inválido. Gere um novo.",
 		},
 		{
 			name: "making the admin console's client public",
@@ -339,7 +339,7 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_authentication.admin_console_secret_rotation_required",
 			english:    "The admin console's client secret can't be replaced directly. Use the staged rotation procedure in the Rotate secrets guide.",
-			portuguese: "O segredo do cliente do console de administração não pode ser substituído diretamente. Siga o procedimento de rotação em etapas no guia de rotação de segredos.",
+			portuguese: "O client secret do console de administração não pode ser substituído diretamente. Siga o procedimento de rotação em etapas no guia de rotação de segredos.",
 		},
 		{
 			name: "turning off the admin console's authorization code flow",
@@ -351,7 +351,7 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_oauth2_flows.admin_console_authorization_code_required",
 			english:    "The admin console's client requires the authorization code flow.",
-			portuguese: "O cliente do console de administração exige o fluxo authorization code.",
+			portuguese: "O cliente do console de administração exige o authorization code flow.",
 		},
 		{
 			name: "turning off the admin console's client credentials flow",
@@ -363,7 +363,7 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_oauth2_flows.admin_console_client_credentials_required",
 			english:    "The admin console's client requires the client credentials flow.",
-			portuguese: "O cliente do console de administração exige o fluxo client credentials.",
+			portuguese: "O cliente do console de administração exige o client credentials flow.",
 		},
 		{
 			name: "the administrative scopes with no allowed",
@@ -386,7 +386,7 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_administrative_scopes.console_always_allowed",
 			english:    "The admin console's client is always allowed to request the administrative scopes.",
-			portuguese: "O cliente do console de administração sempre pode solicitar os escopos administrativos.",
+			portuguese: "O cliente do console de administração sempre pode solicitar os scopes administrativos.",
 		},
 	})
 }
@@ -433,7 +433,7 @@ func TestClientPermissionRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_permissions.client_credentials_disabled",
 			english:    "Client permissions can only be configured when client credentials flow is enabled",
-			portuguese: "As permissões do cliente só podem ser configuradas quando o fluxo client credentials está habilitado",
+			portuguese: "As permissões do cliente só podem ser configuradas quando o client credentials flow está habilitado",
 		},
 		{
 			name: "admin console client without browser-sessions",
@@ -476,7 +476,7 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_redirect_uris.no_redirect_flow",
 			english:    "Redirect URIs are used by the authorization code with PKCE flow and by the implicit flow, and neither is enabled for this client.",
-			portuguese: "URIs de redirecionamento são usadas pelo fluxo authorization code com PKCE e pelo fluxo implicit, e nenhum deles está habilitado para este cliente.",
+			portuguese: "Redirect URIs são usadas pelo authorization code with PKCE flow e pelo implicit flow, e nenhum deles está habilitado para este cliente.",
 		},
 		{
 			name:       "more redirect URIs than a client holds",
@@ -484,7 +484,7 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_redirect_uris.too_many",
 			english:    "A client can have at most 60 redirect URIs, and this list has 61.",
-			portuguese: "Um cliente pode ter no máximo 60 URIs de redirecionamento, e esta lista tem 61.",
+			portuguese: "Um cliente pode ter no máximo 60 redirect URIs, e esta lista tem 61.",
 		},
 		{
 			name:       "an empty redirect URI",
@@ -492,7 +492,7 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_redirect_uris.empty",
 			english:    "Redirect URI cannot be empty",
-			portuguese: "A URI de redirecionamento não pode ficar vazia",
+			portuguese: "A redirect URI não pode ficar vazia",
 		},
 		{
 			name:       "a redirect URI past the bound",
@@ -500,7 +500,7 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_redirect_uris.too_long",
 			english:    "Redirect URI is too long (2068 bytes, the maximum is 2048): https://example.com/" + strings.Repeat("x", 60) + "...",
-			portuguese: "A URI de redirecionamento é longa demais (2068 bytes, o máximo é 2048): https://example.com/" + strings.Repeat("x", 60) + "...",
+			portuguese: "A redirect URI é longa demais (2068 bytes, o máximo é 2048): https://example.com/" + strings.Repeat("x", 60) + "...",
 		},
 		{
 			name:       "a redirect URI that does not parse",
@@ -508,7 +508,7 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_redirect_uris.invalid",
 			english:    "Invalid redirect URI: not a uri",
-			portuguese: "URI de redirecionamento inválida: not a uri",
+			portuguese: "Redirect URI inválida: not a uri",
 		},
 		{
 			name:       "a redirect URI carrying @ that does not parse",
@@ -516,7 +516,7 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_redirect_uris.invalid",
 			english:    "Invalid redirect URI.",
-			portuguese: "URI de redirecionamento inválida.",
+			portuguese: "Redirect URI inválida.",
 		},
 		{
 			name:       "a redirect URI that is not absolute",
@@ -524,7 +524,7 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_redirect_uris.not_absolute",
 			english:    "Redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): https://example.com/cb#fragment",
-			portuguese: "A URI de redirecionamento precisa ser absoluta (o esquema é obrigatório, fragmentos não são permitidos, os escapes por porcentagem precisam estar bem formados e uma URI http ou https precisa nomear um host): https://example.com/cb#fragment",
+			portuguese: "A redirect URI precisa ser absoluta (o esquema é obrigatório, fragmentos não são permitidos, os escapes por porcentagem precisam estar bem formados e uma URI http ou https precisa nomear um host): https://example.com/cb#fragment",
 		},
 		{
 			name:       "a redirect URI with userinfo and a port-only authority",
@@ -532,7 +532,7 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_redirect_uris.not_absolute",
 			english:    "Redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host).",
-			portuguese: "A URI de redirecionamento precisa ser absoluta (o esquema é obrigatório, fragmentos não são permitidos, os escapes por porcentagem precisam estar bem formados e uma URI http ou https precisa nomear um host).",
+			portuguese: "A redirect URI precisa ser absoluta (o esquema é obrigatório, fragmentos não são permitidos, os escapes por porcentagem precisam estar bem formados e uma URI http ou https precisa nomear um host).",
 		},
 		{
 			name:       "a plain-http redirect URI on a host other than loopback",
@@ -540,7 +540,7 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_redirect_uris.insecure_http",
 			english:    "Redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost): http://app.example.com/cb",
-			portuguese: "A URI de redirecionamento não pode usar http simples em um host que não seja a interface de loopback (127.0.0.1, [::1] ou localhost): http://app.example.com/cb",
+			portuguese: "A redirect URI não pode usar http simples em um host que não seja a interface de loopback (127.0.0.1, [::1] ou localhost): http://app.example.com/cb",
 		},
 		{
 			name: "a stored plain-http redirect URI carrying userinfo",
@@ -555,7 +555,7 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_redirect_uris.insecure_http",
 			english:    "Redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost).",
-			portuguese: "A URI de redirecionamento não pode usar http simples em um host que não seja a interface de loopback (127.0.0.1, [::1] ou localhost).",
+			portuguese: "A redirect URI não pode usar http simples em um host que não seja a interface de loopback (127.0.0.1, [::1] ou localhost).",
 		},
 		{
 			name:       "a redirect URI carrying a user name or password",
@@ -563,7 +563,7 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_redirect_uris.userinfo",
 			english:    "An http or https redirect URI must not carry a user name or password.",
-			portuguese: "Uma URI de redirecionamento http ou https não pode conter nome de usuário nem senha.",
+			portuguese: "Uma redirect URI http ou https não pode conter nome de usuário nem senha.",
 		},
 		{
 			name:       "a redirect URI breaking RFC 3986 syntax",
@@ -571,7 +571,7 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_redirect_uris.invalid_syntax",
 			english:    "Redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/cb[bad]",
-			portuguese: "A URI de redirecionamento precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6): https://app.example.com/cb[bad]",
+			portuguese: "A redirect URI precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6): https://app.example.com/cb[bad]",
 		},
 		{
 			name:       "a redirect URI using a reserved query parameter",
@@ -579,7 +579,7 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_redirect_uris.reserved_query_parameter",
 			english:    "Redirect URI must not use the reserved query parameter state (code, state, error, error_description and iss are reserved for authorization responses): https://app.example.com/cb?state=fixed",
-			portuguese: "A URI de redirecionamento não pode usar o parâmetro de consulta reservado state (code, state, error, error_description e iss são reservados para respostas de autorização): https://app.example.com/cb?state=fixed",
+			portuguese: "A redirect URI não pode usar o parâmetro de consulta reservado state (code, state, error, error_description e iss são reservados para respostas de autorização): https://app.example.com/cb?state=fixed",
 		},
 		{
 			name:       "a redirect URI twice",
@@ -587,7 +587,7 @@ func TestClientRedirectURIRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status:     http.StatusBadRequest,
 			code:       "handler.client_redirect_uris.duplicate",
 			english:    "Duplicate redirect URIs are not allowed",
-			portuguese: "URIs de redirecionamento duplicadas não são permitidas",
+			portuguese: "Redirect URIs duplicadas não são permitidas",
 		},
 	})
 }
@@ -618,7 +618,7 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			status:     http.StatusBadRequest,
 			code:       "handler.client_post_logout_redirect_uris.no_redirect_flow",
 			english:    "Sign-out redirect URIs are used by clients that sign users in through the authorization code with PKCE flow or the implicit flow, and neither is enabled for this client.",
-			portuguese: "URIs de redirecionamento de saída servem a um cliente que faz o login dos usuários pelo fluxo authorization code com PKCE ou pelo fluxo implicit, e nenhum deles está habilitado para este cliente.",
+			portuguese: "Redirect URIs de saída servem a clientes que fazem usuários entrarem pelo authorization code with PKCE flow ou pelo implicit flow, e nenhum deles está habilitado para este cliente.", //nolint:misspell // the pt-BR catalog's text: "clientes" is Portuguese, not a misspelling of "clients"
 		},
 		{
 			name:       "more sign-out redirect URIs than a client holds",
@@ -626,7 +626,7 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			status:     http.StatusBadRequest,
 			code:       "handler.client_post_logout_redirect_uris.too_many",
 			english:    "A client can have at most 60 sign-out redirect URIs, and this list has 61.",
-			portuguese: "Um cliente pode ter no máximo 60 URIs de redirecionamento de saída, e esta lista tem 61.",
+			portuguese: "Um cliente pode ter no máximo 60 redirect URIs de saída, e esta lista tem 61.",
 		},
 		{
 			name:       "an empty sign-out redirect URI",
@@ -634,7 +634,7 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			status:     http.StatusBadRequest,
 			code:       "handler.client_post_logout_redirect_uris.empty",
 			english:    "Sign-out redirect URI cannot be empty",
-			portuguese: "A URI de redirecionamento de saída não pode ficar vazia",
+			portuguese: "A redirect URI de saída não pode ficar vazia",
 		},
 		{
 			name:       "a sign-out redirect URI past the bound",
@@ -642,7 +642,7 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			status:     http.StatusBadRequest,
 			code:       "handler.client_post_logout_redirect_uris.too_long",
 			english:    "Sign-out redirect URI is too long (2068 bytes, the maximum is 2048): https://example.com/" + strings.Repeat("x", 60) + "...",
-			portuguese: "A URI de redirecionamento de saída é longa demais (2068 bytes, o máximo é 2048): https://example.com/" + strings.Repeat("x", 60) + "...",
+			portuguese: "A redirect URI de saída é longa demais (2068 bytes, o máximo é 2048): https://example.com/" + strings.Repeat("x", 60) + "...",
 		},
 		{
 			name:       "a sign-out redirect URI that does not parse",
@@ -650,7 +650,7 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			status:     http.StatusBadRequest,
 			code:       "handler.client_post_logout_redirect_uris.invalid",
 			english:    "Invalid sign-out redirect URI: not a uri",
-			portuguese: "URI de redirecionamento de saída inválida: not a uri",
+			portuguese: "Redirect URI de saída inválida: not a uri",
 		},
 		{
 			name:       "a sign-out redirect URI carrying @ that does not parse",
@@ -658,7 +658,7 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			status:     http.StatusBadRequest,
 			code:       "handler.client_post_logout_redirect_uris.invalid",
 			english:    "Invalid sign-out redirect URI.",
-			portuguese: "URI de redirecionamento de saída inválida.",
+			portuguese: "Redirect URI de saída inválida.",
 		},
 		{
 			name:       "a sign-out redirect URI that is not absolute",
@@ -666,7 +666,7 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			status:     http.StatusBadRequest,
 			code:       "handler.client_post_logout_redirect_uris.not_absolute",
 			english:    "Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host): https://example.com/bye#fragment",
-			portuguese: "A URI de redirecionamento de saída precisa ser absoluta (o esquema é obrigatório, fragmentos não são permitidos, os escapes por porcentagem precisam estar bem formados e uma URI http ou https precisa nomear um host): https://example.com/bye#fragment",
+			portuguese: "A redirect URI de saída precisa ser absoluta (o esquema é obrigatório, fragmentos não são permitidos, os escapes por porcentagem precisam estar bem formados e uma URI http ou https precisa nomear um host): https://example.com/bye#fragment",
 		},
 		{
 			name:       "a sign-out redirect URI with userinfo and a port-only authority",
@@ -674,7 +674,7 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			status:     http.StatusBadRequest,
 			code:       "handler.client_post_logout_redirect_uris.not_absolute",
 			english:    "Sign-out redirect URI must be an absolute URI (a scheme is required, a fragment is not permitted, percent-escapes must be well formed, and an http or https URI must name a host).",
-			portuguese: "A URI de redirecionamento de saída precisa ser absoluta (o esquema é obrigatório, fragmentos não são permitidos, os escapes por porcentagem precisam estar bem formados e uma URI http ou https precisa nomear um host).",
+			portuguese: "A redirect URI de saída precisa ser absoluta (o esquema é obrigatório, fragmentos não são permitidos, os escapes por porcentagem precisam estar bem formados e uma URI http ou https precisa nomear um host).",
 		},
 		{
 			name:       "a plain-http sign-out redirect URI on a host other than loopback",
@@ -682,7 +682,7 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			status:     http.StatusBadRequest,
 			code:       "handler.client_post_logout_redirect_uris.insecure_http",
 			english:    "Sign-out redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost): http://app.example.com/bye",
-			portuguese: "A URI de redirecionamento de saída não pode usar http simples em um host que não seja a interface de loopback (127.0.0.1, [::1] ou localhost): http://app.example.com/bye",
+			portuguese: "A redirect URI de saída não pode usar http simples em um host que não seja a interface de loopback (127.0.0.1, [::1] ou localhost): http://app.example.com/bye",
 		},
 		{
 			name: "a stored plain-http sign-out redirect URI carrying userinfo",
@@ -697,7 +697,7 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			status:     http.StatusBadRequest,
 			code:       "handler.client_post_logout_redirect_uris.insecure_http",
 			english:    "Sign-out redirect URI must not use plain http on a host other than the loopback interface (127.0.0.1, [::1] or localhost).",
-			portuguese: "A URI de redirecionamento de saída não pode usar http simples em um host que não seja a interface de loopback (127.0.0.1, [::1] ou localhost).",
+			portuguese: "A redirect URI de saída não pode usar http simples em um host que não seja a interface de loopback (127.0.0.1, [::1] ou localhost).",
 		},
 		{
 			name:       "a sign-out redirect URI carrying a user name or password",
@@ -705,7 +705,7 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			status:     http.StatusBadRequest,
 			code:       "handler.client_post_logout_redirect_uris.userinfo",
 			english:    "An http or https sign-out redirect URI must not carry a user name or password.",
-			portuguese: "Uma URI de redirecionamento de saída http ou https não pode conter nome de usuário nem senha.",
+			portuguese: "Uma redirect URI de saída http ou https não pode conter nome de usuário nem senha.",
 		},
 		{
 			name:       "a sign-out redirect URI breaking RFC 3986 syntax",
@@ -713,7 +713,7 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			status:     http.StatusBadRequest,
 			code:       "handler.client_post_logout_redirect_uris.invalid_syntax",
 			english:    "Sign-out redirect URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address): https://app.example.com/bye[bad]",
-			portuguese: "A URI de redirecionamento de saída precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6): https://app.example.com/bye[bad]",
+			portuguese: "A redirect URI de saída precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6): https://app.example.com/bye[bad]",
 		},
 		{
 			name:       "a sign-out redirect URI twice",
@@ -721,7 +721,7 @@ func TestClientPostLogoutRedirectURIRefusals_AreInTheRequestsLanguage(t *testing
 			status:     http.StatusBadRequest,
 			code:       "handler.client_post_logout_redirect_uris.duplicate",
 			english:    "Duplicate sign-out redirect URIs are not allowed",
-			portuguese: "URIs de redirecionamento de saída duplicadas não são permitidas",
+			portuguese: "Redirect URIs de saída duplicadas não são permitidas",
 		},
 	})
 }
@@ -922,7 +922,7 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			status:     http.StatusBadRequest,
 			code:       "handler.client_backchannel_logout.uri_required",
 			english:    "backchannelLogoutUri is required: send the back-channel logout URI, or an empty string for none.",
-			portuguese: "backchannelLogoutUri é obrigatório: envie a URI de logout back-channel, ou uma string vazia para nenhuma.",
+			portuguese: "backchannelLogoutUri é obrigatório: envie a back-channel logout URI, ou uma string vazia para nenhuma.",
 		},
 		{
 			name:       "no session-required flag",
@@ -938,7 +938,7 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			status:     http.StatusBadRequest,
 			code:       "handler.client_backchannel_logout.no_sign_in_flow",
 			english:    "A back-channel logout URI is used by clients that sign users in through the authorization code with PKCE flow or the implicit flow, and neither is enabled for this client.",
-			portuguese: "Uma URI de logout back-channel serve a um cliente que faz o login dos usuários pelo fluxo authorization code com PKCE ou pelo fluxo implicit, e nenhum deles está habilitado para este cliente.",
+			portuguese: "Uma back-channel logout URI serve a clientes que fazem usuários entrarem pelo authorization code with PKCE flow ou pelo implicit flow, e nenhum deles está habilitado para este cliente.", //nolint:misspell // the pt-BR catalog's text: "clientes" is Portuguese, not a misspelling of "clients"
 		},
 		{
 			name:       "a URI past the bound",
@@ -946,7 +946,7 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			status:     http.StatusBadRequest,
 			code:       "handler.client_backchannel_logout.uri_too_long",
 			english:    "Back-channel logout URI is too long (2068 bytes, the maximum is 2048): https://example.com/" + strings.Repeat("x", 60) + "...",
-			portuguese: "A URI de logout back-channel é longa demais (2068 bytes, o máximo é 2048): https://example.com/" + strings.Repeat("x", 60) + "...",
+			portuguese: "A back-channel logout URI é longa demais (2068 bytes, o máximo é 2048): https://example.com/" + strings.Repeat("x", 60) + "...",
 		},
 		{
 			name:       "a URI with a fragment",
@@ -954,7 +954,7 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			status:     http.StatusBadRequest,
 			code:       "handler.client_backchannel_logout.uri_invalid",
 			english:    "Back-channel logout URI must be an absolute URI that names a host, with no fragment, well-formed percent-escapes and no spaces or characters a URI excludes: https://example.com/bcl#x",
-			portuguese: "A URI de logout back-channel precisa ser uma URI absoluta que nomeie um host, sem fragmento, com escapes por porcentagem bem formados e sem espaços ou caracteres que uma URI exclui: https://example.com/bcl#x",
+			portuguese: "A back-channel logout URI precisa ser uma URI absoluta que nomeie um host, sem fragmento, com escapes por porcentagem bem formados e sem espaços ou caracteres que uma URI exclui: https://example.com/bcl#x",
 		},
 		{
 			name:       "a URI of another scheme",
@@ -962,7 +962,7 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			status:     http.StatusBadRequest,
 			code:       "handler.client_backchannel_logout.uri_scheme_invalid",
 			english:    "Back-channel logout URI must use https or http: ftp://example.com/bcl",
-			portuguese: "A URI de logout back-channel precisa usar https ou http: ftp://example.com/bcl",
+			portuguese: "A back-channel logout URI precisa usar https ou http: ftp://example.com/bcl",
 		},
 		{
 			name:       "a URI of another scheme carrying @",
@@ -970,7 +970,7 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			status:     http.StatusBadRequest,
 			code:       "handler.client_backchannel_logout.uri_scheme_invalid",
 			english:    "Back-channel logout URI must use https or http.",
-			portuguese: "A URI de logout back-channel precisa usar https ou http.",
+			portuguese: "A back-channel logout URI precisa usar https ou http.",
 		},
 		{
 			name:       "a URI with userinfo",
@@ -978,7 +978,7 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			status:     http.StatusBadRequest,
 			code:       "handler.client_backchannel_logout.uri_userinfo",
 			english:    "Back-channel logout URI must not carry a user name or password.",
-			portuguese: "A URI de logout back-channel não pode conter nome de usuário nem senha.",
+			portuguese: "A back-channel logout URI não pode conter nome de usuário nem senha.",
 		},
 		{
 			name:    "an http URI on a public client",
@@ -987,7 +987,7 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			code:    "handler.client_backchannel_logout.uri_http_public_client",
 			english: "Back-channel logout URI must use https on a public client. Plain http is allowed only on a confidential client an administrator created: http://app.internal/bcl",
 			//nolint:misspell // the pt-BR catalog's text: "confidencial" is Portuguese, not a misspelling of "confidential"
-			portuguese: "A URI de logout back-channel precisa usar https em um cliente público. http simples só é permitido em um cliente confidencial criado por um administrador: http://app.internal/bcl",
+			portuguese: "A back-channel logout URI precisa usar https em um cliente público. http simples só é permitido em um cliente confidencial criado por um administrador: http://app.internal/bcl",
 		},
 		{
 			name:    "an http URI carrying @ on a public client",
@@ -996,7 +996,7 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			code:    "handler.client_backchannel_logout.uri_http_public_client",
 			english: "Back-channel logout URI must use https on a public client. Plain http is allowed only on a confidential client an administrator created.",
 			//nolint:misspell // the pt-BR catalog's text: "confidencial" is Portuguese, not a misspelling of "confidential"
-			portuguese: "A URI de logout back-channel precisa usar https em um cliente público. http simples só é permitido em um cliente confidencial criado por um administrador.",
+			portuguese: "A back-channel logout URI precisa usar https em um cliente público. http simples só é permitido em um cliente confidencial criado por um administrador.",
 		},
 		{
 			name:    "an http URI on a confidential client that registered itself",
@@ -1005,7 +1005,7 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			code:    "handler.client_backchannel_logout.uri_http_self_registered",
 			english: "Back-channel logout URI must use https on a client that registered itself, whatever its type. Plain http is allowed only on a confidential client an administrator created: http://app.internal/bcl",
 			//nolint:misspell // the pt-BR catalog's text: "confidencial" is Portuguese, not a misspelling of "confidential"
-			portuguese: "A URI de logout back-channel precisa usar https em um cliente que se registrou sozinho, seja qual for o tipo. http simples só é permitido em um cliente confidencial criado por um administrador: http://app.internal/bcl",
+			portuguese: "A back-channel logout URI precisa usar https em um cliente que se registrou sozinho, seja qual for o tipo. http simples só é permitido em um cliente confidencial criado por um administrador: http://app.internal/bcl",
 		},
 		{
 			name:    "an http URI carrying @ on a confidential client that registered itself",
@@ -1014,7 +1014,7 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			code:    "handler.client_backchannel_logout.uri_http_self_registered",
 			english: "Back-channel logout URI must use https on a client that registered itself, whatever its type. Plain http is allowed only on a confidential client an administrator created.",
 			//nolint:misspell // the pt-BR catalog's text: "confidencial" is Portuguese, not a misspelling of "confidential"
-			portuguese: "A URI de logout back-channel precisa usar https em um cliente que se registrou sozinho, seja qual for o tipo. http simples só é permitido em um cliente confidencial criado por um administrador.",
+			portuguese: "A back-channel logout URI precisa usar https em um cliente que se registrou sozinho, seja qual for o tipo. http simples só é permitido em um cliente confidencial criado por um administrador.",
 		},
 		{
 			name:       "a URI breaking RFC 3986 syntax",
@@ -1022,7 +1022,7 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 			status:     http.StatusBadRequest,
 			code:       "handler.client_backchannel_logout.uri_invalid_syntax",
 			english:    "Back-channel logout URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address).",
-			portuguese: "A URI de logout back-channel precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6).",
+			portuguese: "A back-channel logout URI precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6).",
 		},
 	})
 }

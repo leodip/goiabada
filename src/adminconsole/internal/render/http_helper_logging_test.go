@@ -262,7 +262,7 @@ func TestJSONError_LogsOnceOnTheGenericBranch(t *testing.T) {
 	var response map[string]string
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
 	assert.Equal(t, "server_error", response["error"])
-	assert.Contains(t, response["error_description"], requestID)
+	assert.Equal(t, "An unexpected server error has occurred. For additional information, refer to the server logs. Request ID: "+requestID, response["error_description"])
 }
 
 // The branch between the two: an *ErrorDetail carrying no status at all. It is answered 500, and a
@@ -341,7 +341,7 @@ func TestJSONError_AnExplicit500DetailLogsAndCorrelates(t *testing.T) {
 	var response map[string]string
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
 	assert.Equal(t, "server_error", response["error"])
-	assert.Equal(t, "The operation failed. Request Id: "+requestID, response["error_description"],
+	assert.Equal(t, "The operation failed. Request ID: "+requestID, response["error_description"],
 		"the id on the wire and the id on the log line have to be the same string")
 }
 

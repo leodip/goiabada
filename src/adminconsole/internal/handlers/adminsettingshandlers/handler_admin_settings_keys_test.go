@@ -54,7 +54,7 @@ func (*stubAPIClient) DeleteSettingsKey(context.Context, string, int64) error {
 // fault stays the error page, its detail in the log rather than on the screen.
 func TestHandleKeysRotatePost_ARefusalRedrawsThePageWithItsSentence(t *testing.T) {
 	const inProgress = "Another key rotation is in progress"
-	const outcomeUnknown = "The key rotation may or may not have happened. Check the signing keys before you rotate again. Request Id: req-1"
+	const outcomeUnknown = "The key rotation may or may not have happened. Check the signing keys before you rotate again. Request ID: req-1"
 	for _, refused := range []struct {
 		apiErr  error
 		refusal string

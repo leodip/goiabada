@@ -160,7 +160,7 @@ func TestRender_AdminSettingsBrandingFormDrawsTheFooterSectionsAfterTheKit(t *te
 	require.Positive(t, fit)
 	require.Greater(t, links, fit, "the footer links follow the kit")
 	require.Greater(t, contact, links, "the contact follows the links")
-	assert.Contains(t, form, `<p class="field-hint mt-1" id="footerLinksHint">Até três links, exibidos nesta ordem no rodapé de cada página nesta marca. Cada um precisa de um rótulo e de um endereço https:. Uma linha deixada vazia não é um link.</p>`)
+	assert.Contains(t, form, `<p class="field-hint mt-1" id="footerLinksHint">Até três links, exibidos nesta ordem no rodapé de cada página com esta marca. Cada um precisa de um rótulo e de um endereço https:. Uma linha deixada vazia não é um link.</p>`)
 
 	// Three rows, each a group named by its number, holding the stored link or nothing; every value is
 	// text.

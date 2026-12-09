@@ -70,7 +70,7 @@ func TestRender_AdminSettingsGeneralWarnsWhenRegistrationNeedsEmail(t *testing.T
 }
 
 // The caution is about email verification: it closes the list of the user registration choices,
-// before Dynamic client registration's own list and the OAuth flows, and links to the email settings
+// before Dynamic client registration's own list and the OAuth2 flows, and links to the email settings
 // it asks for.
 func TestRender_AdminSettingsGeneralPutsTheWarningUnderEmailVerification(t *testing.T) {
 	out := renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{
@@ -296,7 +296,7 @@ func TestRender_AdminSettingsGeneralRegistrationEmailStringsInPtBR(t *testing.T)
 // accountDeletionBoxRe matches the "Let users delete their own account" checkbox.
 var accountDeletionBoxRe = regexp.MustCompile(`<input type="checkbox" id="accountDeletionEnabled"[^>]*>`)
 
-// Account deletion is a section of its own, right after Registration and before the OAuth flows,
+// Account deletion is a section of its own, right after Registration and before the OAuth2 flows,
 // with the one checkbox "Let users delete their own account" and its hint, ticked as stored (#783
 // decisions 5 and 9).
 func TestRender_AdminSettingsGeneralShowsAccountDeletionAfterRegistration(t *testing.T) {
@@ -308,12 +308,12 @@ func TestRender_AdminSettingsGeneralShowsAccountDeletionAfterRegistration(t *tes
 
 		registration := strings.Index(out, `<input type="checkbox" id="dynamicClientRegistrationEnabled"`)
 		section := strings.Index(out, `<h2 class="panel-title">Account deletion</h2>`)
-		flows := strings.Index(out, `<h2 class="panel-title">OAuth flows</h2>`)
+		flows := strings.Index(out, `<h2 class="panel-title">OAuth2 flows</h2>`)
 		require.NotEqual(t, -1, registration)
 		require.NotEqual(t, -1, section, "the section is titled Account deletion")
 		require.NotEqual(t, -1, flows)
 		assert.Less(t, registration, section, "the section follows Registration")
-		assert.Less(t, section, flows, "the section comes before the OAuth flows")
+		assert.Less(t, section, flows, "the section comes before the OAuth2 flows")
 
 		box := accountDeletionBoxRe.FindString(out)
 		require.NotEmpty(t, box)

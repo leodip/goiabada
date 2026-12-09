@@ -34,7 +34,7 @@ Best regards,
 			Subject: "Ihr Konto wurde von der Administration gelöscht",
 			Body: `Guten Tag {{name}},
 
-Die Administration hat Ihr Konto bei {{app_name}} gelöscht. Sie können sich damit nicht mehr anmelden.
+die Administration hat Ihr Konto bei {{app_name}} gelöscht. Sie können sich damit nicht mehr anmelden.
 
 Falls Sie damit nicht gerechnet haben, wenden Sie sich an Ihre Administration.
 
@@ -113,7 +113,7 @@ Un saluto,
 
 관리자가 {{app_name}} 계정을 삭제했습니다. 이제 이 계정으로 로그인할 수 없습니다.
 
-예상하지 못한 일이라면 관리자에게 문의하세요.
+알고 계신 내용이 아니라면 관리자에게 문의하세요.
 
 감사합니다.
 {{app_name}}`,
@@ -157,7 +157,7 @@ Atenciosamente,
 
 管理员删除了您的 {{app_name}} 账户。您无法再使用该账户登录。
 
-如果您没有预料到此事，请联系您的管理员。
+如果您对此并不知情，请联系您的管理员。
 
 {{app_name}}`,
 		},

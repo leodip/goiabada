@@ -23,7 +23,7 @@ The link expires in {{expiry}}.
 
 If you have trouble clicking the link, you can copy and paste it into your web browser.
 
-**In case you didn't request a password reset, kindly disregard this email.**
+**If you didn't request a password reset, ignore this message.**
 
 Best regards,
 {{app_name}}`,
@@ -53,7 +53,7 @@ Best regards,
 			ButtonLabel: "Passwort zurücksetzen",
 			Body: `Guten Tag {{name}},
 
-Öffnen Sie diesen Link, um Ihr Passwort zurückzusetzen:
+öffnen Sie diesen Link, um Ihr Passwort zurückzusetzen:
 
 {{button}}
 
@@ -162,11 +162,11 @@ Un saluto,
 {{app_name}}`,
 		},
 		"ja": {
-			Subject:     "パスワードの再設定",
-			ButtonLabel: "パスワードを再設定",
+			Subject:     "パスワードのリセット",
+			ButtonLabel: "パスワードをリセット",
 			Body: `{{name}} 様
 
-以下のリンクから、パスワードを再設定できます。
+以下のリンクから、パスワードをリセットできます。
 
 {{button}}
 
@@ -176,7 +176,7 @@ Un saluto,
 
 リンクをクリックできない場合は、コピーしてブラウザーのアドレスバーに貼り付けてください。
 
-**パスワードの再設定を依頼していない場合は、このメールを無視してください。**
+**パスワードのリセットを依頼していない場合は、このメールを無視してください。**
 
 {{app_name}}`,
 		},
@@ -276,7 +276,7 @@ Atenciosamente,
 
 如果无法点击链接，请将其复制并粘贴到浏览器的地址栏中。
 
-**如果您没有申请重置密码，请忽略此电子邮件。**
+**如果您没有申请重置密码，请忽略此邮件。**
 
 {{app_name}}`,
 		},

@@ -13,6 +13,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/logging/logtest"
+	"github.com/leodip/goiabada/core/requestid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -44,7 +45,7 @@ func TestPageLanguage_ADatabaseFailureStopsThePage(t *testing.T) {
 			db.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).Return(nil, cause).Once()
 
 			req := httptest.NewRequest(http.MethodGet, "/auth/consent", nil)
-			req = req.WithContext(reqctx.WithSessionUserID(reqctx.WithSessionIdentifier(req.Context(), "the-session"), 7))
+			req = req.WithContext(requestid.NewContext(reqctx.WithSessionUserID(reqctx.WithSessionIdentifier(req.Context(), "the-session"), 7), "req-lang-1"))
 			reached := false
 			rr := httptest.NewRecorder()
 			PageLanguage(tc.signIn, db)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
@@ -54,7 +55,7 @@ func TestPageLanguage_ADatabaseFailureStopsThePage(t *testing.T) {
 			assert.False(t, reached, "the page is not drawn")
 			assert.Equal(t, http.StatusInternalServerError, rr.Code)
 			assert.Equal(t, "text/plain; charset=utf-8", rr.Header().Get("Content-Type"))
-			assert.Contains(t, rr.Body.String(), "fatal failure in page language middleware")
+			assert.Equal(t, "fatal failure in page language middleware. For additional information, refer to the server logs. Request ID: req-lang-1\n", rr.Body.String())
 			assert.NotContains(t, rr.Body.String(), cause.Error(), "the cause stays out of the response")
 
 			records := logs.Records()

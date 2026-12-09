@@ -155,7 +155,7 @@ func TestRenderEmail_AnInvalidEditSendsTheBuiltInTextAndWarns(t *testing.T) {
 			sent := renderWithEdits(t, edits, emailtemplate.PasswordResetLink, "de-AT")
 
 			assert.Equal(t, "Passwort zurücksetzen", sent.subject, "the built-in subject, not the valid edited one")
-			assert.Contains(t, sent.main, "Öffnen Sie diesen Link, um Ihr Passwort zurückzusetzen:")
+			assert.Contains(t, sent.main, "öffnen Sie diesen Link, um Ihr Passwort zurückzusetzen:")
 			assert.Contains(t, sent.main, "Guten Tag Ana,")
 			assert.Equal(t, []string{"Passwort zurücksetzen"}, sent.buttons)
 

@@ -40,8 +40,8 @@ func TestPolish_AdminPageUsesQueryOrPolishHeader(t *testing.T) {
 			require.NoError(t, err)
 			assert.Contains(t, w.Body.String(), `<html lang="pl"`)
 			assert.Contains(t, w.Body.String(), `data-catalog-lang="pl"`)
-			assert.Contains(t, w.Body.String(), "Nowy client")
-			assert.Contains(t, w.Body.String(), "Nie ma jeszcze clientów.")
+			assert.Contains(t, w.Body.String(), "Nowy klient")
+			assert.Contains(t, w.Body.String(), "Nie ma jeszcze klientów.")
 		})
 	}
 }
@@ -170,10 +170,10 @@ func TestPolish_ABrandsDeletionCountsItsClients(t *testing.T) {
 		count int
 		want  string
 	}{
-		{1, "Używa jej 1 client. Zostanie przeniesiony do marki domyślnej, Domyślna."},
-		{2, "Używają jej 2 clienty. Zostaną przeniesione do marki domyślnej, Domyślna."},
-		{5, "Używa jej 5 clientów. Zostaną przeniesione do marki domyślnej, Domyślna."},
-		{22, "Używają jej 22 clienty. Zostaną przeniesione do marki domyślnej, Domyślna."},
+		{1, "Używa jej 1 klient. Zostanie przeniesiony do marki domyślnej, Domyślna."},
+		{2, "Używa jej 2 klientów. Zostaną przeniesieni do marki domyślnej, Domyślna."},
+		{5, "Używa jej 5 klientów. Zostaną przeniesieni do marki domyślnej, Domyślna."},
+		{22, "Używa jej 22 klientów. Zostaną przeniesieni do marki domyślnej, Domyślna."},
 	} {
 		t.Run(strconv.Itoa(tc.count), func(t *testing.T) {
 			id := strconv.Itoa(tc.count)
@@ -220,13 +220,13 @@ func TestPolish_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 		count                     int
 		clients, warnings, notice string
 	}{
-		{1, "1 client używa tej marki.", "1 para jest poniżej swojego minimum." + wcag,
+		{1, "1 klient używa tej marki.", "1 para jest poniżej swojego minimum." + wcag,
 			"1 para jej kolorów jest poniżej minimalnego kontrastu."},
-		{2, "2 clienty używają tej marki.", "2 pary są poniżej swojego minimum." + wcag,
+		{2, "2 klientów używa tej marki.", "2 pary są poniżej swojego minimum." + wcag,
 			"2 pary jej kolorów są poniżej minimalnego kontrastu."},
-		{5, "5 clientów używa tej marki.", "5 par jest poniżej swojego minimum." + wcag,
+		{5, "5 klientów używa tej marki.", "5 par jest poniżej swojego minimum." + wcag,
 			"5 par jej kolorów jest poniżej minimalnego kontrastu."},
-		{22, "22 clienty używają tej marki.", "22 pary są poniżej swojego minimum." + wcag,
+		{22, "22 klientów używa tej marki.", "22 pary są poniżej swojego minimum." + wcag,
 			"22 pary jej kolorów są poniżej minimalnego kontrastu."},
 	} {
 		t.Run(strconv.Itoa(tc.count), func(t *testing.T) {
@@ -251,7 +251,7 @@ func TestPolish_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 			require.Equal(t, http.StatusOK, w.Code)
 
 			out := html.UnescapeString(w.Body.String())
-			assert.Contains(t, out, `<p class="page-lead">Wybierz ją na karcie Ustawienia clienta, aby wyświetlać w niej jego strony. `+tc.clients+`</p>`)
+			assert.Contains(t, out, `<p class="page-lead">Wybierz ją na karcie Ustawienia klienta, aby wyświetlać w niej jego strony. `+tc.clients+`</p>`)
 			assert.Contains(t, out, `id="paletteWarningsCount" role="status">`+tc.warnings+`</p>`)
 			assert.Contains(t, out, `<p>Zapisano markę. `+tc.notice+` <a class="text-link" href="#palette-warnings">Pokaż pary</a></p>`)
 		})

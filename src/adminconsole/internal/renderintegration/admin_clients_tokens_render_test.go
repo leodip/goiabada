@@ -282,7 +282,7 @@ func TestRender_AdminClientTokens_TheDPoPRequirementIsASwitchOfTheTab(t *testing
 
 		assert.Contains(t, out, `<span class="choice-label" id="dpopBoundAccessTokensLabel">Exigir DPoP nas solicitações de token</span>`)
 		assert.Contains(t, out, `<span class="field-hint" id="dpopBoundAccessTokensHint">Toda solicitação de token deste cliente precisa trazer uma prova DPoP`)
-		assert.Contains(t, out, `<span class="field-hint" id="dpopBoundAccessTokensImplicit">Enquanto esta opção estiver ativa, o cliente não consegue tokens de acesso pelo fluxo implícito`)
+		assert.Contains(t, out, `<span class="field-hint" id="dpopBoundAccessTokensImplicit">Enquanto esta opção estiver ativa, o cliente não consegue access tokens pelo implicit flow`)
 
 		// Inside the tab's one form, before its Save.
 		formStart := strings.Index(out, `<form class="panel" method="post"`)

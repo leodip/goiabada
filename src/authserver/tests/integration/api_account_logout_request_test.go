@@ -1024,7 +1024,7 @@ var (
 	signedOutPortuguese = signedOutTexts{
 		pageTitle: "Sessão encerrada",
 		heading:   "Sessão encerrada",
-		message:   "Você saiu da sua conta. Qualquer aplicativo que use este login vai pedir que você entre de novo. Você pode fechar esta página.",
+		message:   "Você saiu da sua conta. Qualquer aplicativo em que você entra por aqui vai pedir que você entre de novo. Você pode fechar esta página.",
 		declined:  "Não foi possível levar você de volta ao aplicativo do qual você saiu.",
 	}
 )

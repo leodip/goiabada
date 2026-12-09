@@ -24,7 +24,7 @@ var emailButtonLabels = map[string]map[string]string{
 	"password_reset_link": {
 		"en": "Reset password", "de": "Passwort zurücksetzen", "es": "Restablecer contraseña",
 		"fr": "Réinitialiser le mot de passe", "it": "Reimposta la password", "pl": "Zresetuj hasło", "pt-BR": "Redefinir senha",
-		"id": "Atur ulang kata sandi", "ru": "Сбросить пароль", "ja": "パスワードを再設定", "ko": "비밀번호 재설정", "hi": "पासवर्ड रीसेट करें", "ar": "إعادة تعيين كلمة المرور", "zh-Hans": "重置密码",
+		"id": "Atur ulang kata sandi", "ru": "Сбросить пароль", "ja": "パスワードをリセット", "ko": "비밀번호 재설정", "hi": "पासवर्ड रीसेट करें", "ar": "إعادة تعيين كلمة المرور", "zh-Hans": "重置密码",
 	},
 	"activation_link": {
 		"en": "Activate account", "de": "Konto aktivieren", "es": "Activar cuenta",

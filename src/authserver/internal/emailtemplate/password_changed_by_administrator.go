@@ -37,7 +37,7 @@ Best regards,
 			Subject: "Ihr Passwort wurde von der Administration geändert",
 			Body: `Guten Tag {{name}},
 
-Die Administration hat das Passwort Ihres Kontos bei {{app_name}} geändert.
+die Administration hat das Passwort Ihres Kontos bei {{app_name}} geändert.
 
 Falls Sie darum gebeten haben, brauchen Sie nichts zu tun.
 
@@ -132,7 +132,7 @@ Un saluto,
 
 직접 요청하셨다면 따로 조치하실 필요가 없습니다.
 
-**예상하지 못한 일이라면 관리자에게 문의하세요.** 로그인 페이지의 ‘비밀번호를 잊으셨습니까?’에서 새 비밀번호를 설정한 다음, 로그인하여 2단계 인증 설정을 점검할 수도 있습니다.
+**알고 계신 내용이 아니라면 관리자에게 문의하세요.** 로그인 페이지의 ‘비밀번호를 잊으셨습니까?’에서 새 비밀번호를 설정한 다음, 로그인하여 2단계 인증 설정을 점검할 수도 있습니다.
 
 감사합니다.
 {{app_name}}`,
@@ -185,7 +185,7 @@ Atenciosamente,
 
 如果这是您申请的，则无需进行任何操作。
 
-**如果您没有预料到此事，请联系您的管理员**。您也可以在登录页面通过“忘记密码？”设置新密码，然后登录并检查您的双因素认证设置。
+**如果您对此并不知情，请联系您的管理员**。您也可以在登录页面通过“忘记密码？”设置新密码，然后登录并检查您的双因素认证设置。
 
 {{app_name}}`,
 		},

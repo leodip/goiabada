@@ -86,7 +86,7 @@ func TestHandleDeleteAccount_IsNotFoundWhileTheSettingIsOff(t *testing.T) {
 }
 
 // The page asks for the second factor only while two-factor authentication is on, and opens on the
-// authentication code, not the recovery code.
+// one-time code, not the recovery code.
 func TestHandleDeleteAccountGet_AsksForASecondFactorOnlyWithTwoFactorOn(t *testing.T) {
 	for _, otpEnabled := range []bool{true, false} {
 		httpHelper := handlersmocks.NewHTTPHelper(t)
@@ -99,7 +99,7 @@ func TestHandleDeleteAccountGet_AsksForASecondFactorOnlyWithTwoFactorOn(t *testi
 
 		bind := handlertest.Bind(t, httpHelper)
 		assert.Equal(t, otpEnabled, bind["otpEnabled"], "two-factor authentication on: %v", otpEnabled)
-		assert.Equal(t, false, bind["useRecoveryCode"], "the page opens on the authentication code")
+		assert.Equal(t, false, bind["useRecoveryCode"], "the page opens on the one-time code")
 		assert.Nil(t, bind["error"])
 	}
 }
@@ -114,7 +114,7 @@ func TestHandleDeleteAccountPost_SendsThePasswordAndTheCodeShown(t *testing.T) {
 	}{
 		{"the password alone", url.Values{"password": {"P4ss!word"}},
 			api.DeleteAccountRequest{Password: "P4ss!word"}},
-		{"with an authentication code", url.Values{"password": {"P4ss!word"}, "otp": {"123456"}},
+		{"with a one-time code", url.Values{"password": {"P4ss!word"}, "otp": {"123456"}},
 			api.DeleteAccountRequest{Password: "P4ss!word", OTPCode: "123456"}},
 		{"with a recovery code", url.Values{"password": {"P4ss!word"}, "recoveryCode": {"7kq2-m9xh-4trw-b3np-j6vd-egac"}},
 			api.DeleteAccountRequest{Password: "P4ss!word", RecoveryCode: "7kq2-m9xh-4trw-b3np-j6vd-egac"}},
@@ -193,7 +193,7 @@ func TestHandleDeleteAccountPost_EachRefusalIsShownOnTheForm(t *testing.T) {
 			url.Values{"password": {"P4ss!word"}, "otp": {""}}, "otp", false},
 		{"no recovery code", "OTP_CODE_REQUIRED", http.StatusBadRequest,
 			url.Values{"password": {"P4ss!word"}, "recoveryCode": {""}}, "recoveryCode", true},
-		{"a wrong authentication code", "INVALID_OTP_CODE", http.StatusBadRequest,
+		{"a wrong one-time code", "INVALID_OTP_CODE", http.StatusBadRequest,
 			url.Values{"password": {"P4ss!word"}, "otp": {"000000"}}, "otp", false},
 		{"a wrong or used recovery code", "INVALID_RECOVERY_CODE", http.StatusBadRequest,
 			url.Values{"password": {"P4ss!word"}, "recoveryCode": {"aaaa-bbbb-cccc-dddd-eeee-ffff"}}, "recoveryCode", true},

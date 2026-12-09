@@ -38,7 +38,7 @@ Best regards,
 			Subject: "Ihre Wiederherstellungscodes wurden ersetzt",
 			Body: `Guten Tag {{name}},
 
-Für Ihr Konto bei {{app_name}} wurde in Ihren Kontoeinstellungen ein neuer Satz Wiederherstellungscodes erstellt. Ihre bisherigen Wiederherstellungscodes funktionieren nicht mehr, ob benutzt oder nicht.
+für Ihr Konto bei {{app_name}} wurde in Ihren Kontoeinstellungen ein neuer Satz Wiederherstellungscodes erstellt. Ihre bisherigen Wiederherstellungscodes funktionieren nicht mehr, ob benutzt oder nicht.
 
 Falls Sie ihn selbst erstellt haben, brauchen Sie nichts zu tun. Bewahren Sie die neuen Codes sicher auf.
 
@@ -68,7 +68,7 @@ Un nouveau jeu de codes de récupération a été créé pour votre compte {{app
 
 Si vous l’avez créé, vous n’avez rien à faire. Conservez les nouveaux codes en lieu sûr.
 
-**Sinon, une autre personne connaît peut-être votre mot de passe.** Choisissez un nouveau mot de passe avec « Mot de passe oublié ? » sur la page de connexion, puis connectez-vous et créez un nouveau jeu de codes de récupération dans les paramètres de votre compte, ou contactez votre administrateur.
+**Sinon, une autre personne connaît peut-être votre mot de passe.** Choisissez un nouveau mot de passe avec « Mot de passe oublié ? » sur la page de connexion, puis connectez-vous et créez un nouveau jeu de codes de récupération dans les paramètres de votre compte, ou contactez votre administrateur.
 
 Cordialement,
 {{app_name}}`,

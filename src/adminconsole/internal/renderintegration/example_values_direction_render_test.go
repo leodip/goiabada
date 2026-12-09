@@ -68,7 +68,7 @@ func TestRender_ACodeTokenReadsTheRightWayRoundInArabic(t *testing.T) {
 			"هذا ليس أصلًا صالحًا. يرجى تضمين المخطط، مثل https."},
 		{"/admin_clients_web_origins.html",
 			"If this client runs in a browser and calls /auth/token, /auth/revoke, /auth/logout or /userinfo, register its origin here",
-			"إذا كان هذا الـ client يعمل في متصفح ويستدعي " + consoleLRI + "/auth/token" + consolePDI + " أو " + consoleLRI + "/auth/revoke" + consolePDI +
+			"إذا كان هذا العميل يعمل في متصفح ويستدعي " + consoleLRI + "/auth/token" + consolePDI + " أو " + consoleLRI + "/auth/revoke" + consolePDI +
 				" أو " + consoleLRI + "/auth/logout" + consolePDI + " أو " + consoleLRI + "/userinfo" + consolePDI + "، فيرجى تسجيل أصله هنا"},
 		{"/admin_clients_tokens.html",
 			"Without them, a resource server reads them from /userinfo.",
@@ -78,16 +78,16 @@ func TestRender_ACodeTokenReadsTheRightWayRoundInArabic(t *testing.T) {
 			"دونها، يقرؤها خادم الموارد من الـ endpoint /userinfo."},
 		{"/admin_users_attributes_add.html",
 			"In the attributes claim of the ID token and of /userinfo, when a client asks for the attributes scope.",
-			"في الـ claim attributes من الـ ID token ومن الـ endpoint /userinfo، عندما يطلب الـ client الـ scope attributes."},
+			"في الـ claim attributes من الـ ID token ومن الـ endpoint /userinfo، عندما يطلب العميل الـ scope attributes."},
 		{"/admin_groups_new.html",
 			"In the groups claim of its members' ID tokens and of /userinfo, when a client asks for the groups scope.",
-			"في الـ claim groups ضمن كل ID token لأعضائها وفي الـ endpoint /userinfo، عندما يطلب client الـ scope groups."},
+			"في الـ claim groups ضمن كل ID token لأعضائها وفي الـ endpoint /userinfo، عندما يطلب عميل الـ scope groups."},
 		{"/admin_groups_attributes_add.html",
 			"In the attributes claim of its members' ID tokens and of /userinfo, when a client asks for the attributes scope.",
-			"في الـ claim attributes ضمن كل ID token لأعضائها وفي الـ endpoint /userinfo، عندما يطلب client الـ scope attributes."},
+			"في الـ claim attributes ضمن كل ID token لأعضائها وفي الـ endpoint /userinfo، عندما يطلب عميل الـ scope attributes."},
 		{"/admin_settings_general.html",
 			"Clients can register themselves at /connect/register (RFC 7591), which the discovery document then advertises.",
-			"يمكن لكل client تسجيل نفسه عبر الـ endpoint /connect/register (RFC 7591)، ويعلن مستند الاكتشاف عندها عن ذلك."},
+			"يمكن للعملاء تسجيل أنفسهم عبر الـ endpoint /connect/register (RFC 7591)، ويعلن مستند الاكتشاف عندها عن ذلك."},
 	}
 	bind := func() map[string]interface{} {
 		return map[string]interface{}{

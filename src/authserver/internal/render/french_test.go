@@ -56,7 +56,7 @@ func TestFrench_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.OTPEnabled, "L’authentification à deux facteurs a été configurée", "Un nouveau jeu de codes de récupération a été créé avec elle."},
 		{emailtemplate.OTPDisabled, "L’authentification à deux facteurs a été désactivée", "configurez à nouveau l’authentification à deux facteurs"},
 		{emailtemplate.OTPDisabledByAdministrator, "Un administrateur a désactivé votre authentification à deux facteurs", "Vous pouvez configurer une nouvelle application d’authentification"},
-		{emailtemplate.RecoveryCodeUsed, "Un code de récupération a été utilisé pour vous connecter", "Codes de récupération inutilisés restants : 3."},
+		{emailtemplate.RecoveryCodeUsed, "Un code de récupération a été utilisé pour vous connecter", "Codes de récupération inutilisés restants\u00a0: 3."},
 		{emailtemplate.RecoveryCodesReplaced, "Vos codes de récupération ont été remplacés", "Vos anciens codes de récupération ne fonctionnent plus"},
 		{emailtemplate.OTPLockout, "Votre application d’authentification a été bloquée après trop de codes erronés", "Connectez-vous avec l’un de vos codes de récupération"},
 		{emailtemplate.AccountDeleted, "Votre compte a été supprimé", "Sinon, une autre personne connaissait votre mot de passe."},
