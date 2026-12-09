@@ -261,22 +261,26 @@ func TestAccountProfilePicturePost_ABodyTheLimitCut(t *testing.T) {
 	form, contentType := multipartPicture(t, "picture")
 	body := form.Bytes()
 
-	serve := func(t *testing.T, limit int, httpHelper *handlersmocks.HTTPHelper, apiClient *uploadRecorder) *httptest.ResponseRecorder {
+	serve := func(t *testing.T, limit int, httpHelper *handlersmocks.HTTPHelper, apiClient *uploadRecorder) {
 		rr := httptest.NewRecorder()
 		req := handlertest.Request(http.MethodPost, "/account/picture",
 			handlertest.WithContentType(contentType), handlertest.WithAccessToken())
 		req.Body = http.MaxBytesReader(rr, io.NopCloser(bytes.NewReader(body)), int64(limit))
 
 		HandleProfilePicturePost(httpHelper, apiClient).ServeHTTP(rr, req)
-		return rr
 	}
 
 	t.Run("at exactly the limit the picture is forwarded", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		httpHelper.On("EncodeJSON", mock.Anything, mock.Anything, map[string]interface{}{
+			"success":    true,
+			"pictureUrl": "https://auth.example.com/userinfo/picture/a-subject",
+		}).Return().Once()
 		apiClient := &uploadRecorder{}
 
-		rr := serve(t, len(body), handlersmocks.NewHTTPHelper(t), apiClient)
+		serve(t, len(body), httpHelper, apiClient)
 
-		assert.Equal(t, http.StatusOK, rr.Code)
+		httpHelper.AssertExpectations(t)
 		assert.Equal(t, []byte("not really a jpeg, but bytes are bytes here"), apiClient.picture)
 	})
 

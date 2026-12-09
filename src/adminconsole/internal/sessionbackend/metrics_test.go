@@ -34,7 +34,7 @@ func TestHTTPBackend_RecordsEachAttemptUnderTheSessionsTarget(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		alwaysOK(api.SessionLoadResponse{Data: "ciphertext"})(w, attempt)
+		alwaysOK(t, api.SessionLoadResponse{Data: "ciphertext"})(w, attempt)
 	})
 	reg := metrics.NewRegistry()
 	backend := New(stub.server.URL, newStubTokens(), nil, upstreammetrics.Register(reg))

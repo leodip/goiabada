@@ -63,7 +63,6 @@ func MakeLoadable(root string) error {
 			text += "\nrequire " + other.path + " " + syntheticVersion(other.path) +
 				"\n\nreplace " + other.path + " => " + quoteIfNeeded(rel) + "\n"
 		}
-		//nolint:gosec,nolintlint // G703: a go.mod the walk found under the fixture root a test gave; nolintlint because gosec v2.29.0 finds this G703 on some runs only (securego/gosec#1712, #494)
 		if err := os.WriteFile(m.file, []byte(text), 0o600); err != nil {
 			return errs.Wrapf(err, "writing %s", m.file)
 		}

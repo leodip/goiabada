@@ -51,7 +51,7 @@ func (f *fakeMailpit) start(t *testing.T) *Client {
 		for _, m := range f.messages {
 			summaries = append(summaries, Summary{ID: m.ID, MessageID: m.MessageID, From: m.From, To: m.To, Subject: m.Subject, Created: m.Created})
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"total": len(summaries), "messages": summaries})
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"total": len(summaries), "messages": summaries}))
 	})
 	mux.HandleFunc("GET /api/v1/message/{id}", func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -64,7 +64,7 @@ func (f *fakeMailpit) start(t *testing.T) *Client {
 		}
 		for _, m := range f.messages {
 			if m.ID == id {
-				_ = json.NewEncoder(w).Encode(m)
+				assert.NoError(t, json.NewEncoder(w).Encode(m))
 				return
 			}
 		}

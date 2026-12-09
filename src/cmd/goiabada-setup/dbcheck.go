@@ -262,7 +262,7 @@ func mssqlConnectionFor(t dbTarget, dsn string) (dbConnection, error) {
 	if checksCertificate(t.TLSMode) && c.TLSConfig != nil {
 		c.TLSConfig.RootCAs = t.TLSRoots
 		if t.TLSMode == "verify-ca" {
-			c.TLSConfig.InsecureSkipVerify = true
+			c.TLSConfig.InsecureSkipVerify = true //nolint:gosec // G402: VerifyConnection checks the chain against RootCAs
 			c.TLSConfig.VerifyConnection = verifyChainOnly(t.TLSRoots)
 		}
 	}

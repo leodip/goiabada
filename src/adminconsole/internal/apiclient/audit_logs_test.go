@@ -53,7 +53,7 @@ func TestGetAuditLogsPaginated_BothFiltersReachTheServerEscaped(t *testing.T) {
 				got = r.URL.Query()
 				gotPath = r.URL.Path
 				w.Header().Set("Content-Type", "application/json")
-				_ = json.NewEncoder(w).Encode(api.GetAuditLogsResponse{Total: 0, Page: 1, Size: 20})
+				assert.NoError(t, json.NewEncoder(w).Encode(api.GetAuditLogsResponse{Total: 0, Page: 1, Size: 20}))
 			}))
 			defer server.Close()
 

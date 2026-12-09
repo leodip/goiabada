@@ -2,7 +2,6 @@ package accounthandlers
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -127,8 +126,7 @@ func HandleProfilePicturePost(
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		httpHelper.EncodeJSON(w, r, map[string]interface{}{
 			"success":    true,
 			"pictureUrl": response.PictureURL,
 		})
@@ -155,8 +153,7 @@ func HandleProfilePictureDelete(
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		httpHelper.EncodeJSON(w, r, map[string]interface{}{
 			"success": true,
 		})
 	}

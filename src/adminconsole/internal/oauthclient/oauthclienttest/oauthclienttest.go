@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/core/oauth"
@@ -117,7 +118,7 @@ func NewMutableJWKSServer(t testing.TB, keys ...oauth.JWK) *JWKSServer {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(oauth.JWKS{Keys: keys})
+		assert.NoError(t, json.NewEncoder(w).Encode(oauth.JWKS{Keys: keys}))
 	}))
 	t.Cleanup(s.Close)
 	return s

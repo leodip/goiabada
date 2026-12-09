@@ -59,7 +59,7 @@ func connConfig(cfg *DatabaseConfig, dsn string) (msdsn.Config, error) {
 	}
 	c.TLSConfig.RootCAs = cfg.TLSRoots
 	if mode == data.TLSVerifyCA {
-		c.TLSConfig.InsecureSkipVerify = true
+		c.TLSConfig.InsecureSkipVerify = true //nolint:gosec // G402: VerifyConnection checks the chain against RootCAs
 		c.TLSConfig.VerifyConnection = data.VerifyChainOnly(cfg.TLSRoots)
 	}
 	return c, nil

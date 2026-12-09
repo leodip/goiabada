@@ -2,7 +2,6 @@ package adminclienthandlers
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -140,8 +139,7 @@ func HandleLogoPost(
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		httpHelper.EncodeJSON(w, r, map[string]interface{}{
 			"success":    true,
 			"pictureUrl": response.PictureURL,
 		})
@@ -172,8 +170,7 @@ func HandleLogoDelete(
 			return
 		}
 
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		httpHelper.EncodeJSON(w, r, map[string]interface{}{
 			"success": true,
 		})
 	}

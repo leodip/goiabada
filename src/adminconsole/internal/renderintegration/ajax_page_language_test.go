@@ -123,8 +123,8 @@ func TestAjax_ThePagesLanguageOutranksTheBrowser(t *testing.T) {
 				apiLanguage = r.Header.Get("Accept-Language")
 				ctx := i18n.ResolveRequestLocale(r.Context(), r)
 				w.WriteHeader(http.StatusConflict)
-				_ = json.NewEncoder(w).Encode(api.ErrorResponse{ErrorCode: "CONCURRENT_UPDATE",
-					ErrorDescription: i18n.T(ctx, "handler.list_save.changed_since_loaded")})
+				assert.NoError(t, json.NewEncoder(w).Encode(api.ErrorResponse{ErrorCode: "CONCURRENT_UPDATE",
+					ErrorDescription: i18n.T(ctx, "handler.list_save.changed_since_loaded")}))
 			}))
 			defer upstream.Close()
 

@@ -126,14 +126,14 @@ func newStubTokens() *stubTokens { return &stubTokens{token: "the-token"} }
 // The identifier used throughout, long enough to be recognisable in a request target.
 const httpTestSessionID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 
-func alwaysOK(body interface{}) func(http.ResponseWriter, int) {
+func alwaysOK(t *testing.T, body interface{}) func(http.ResponseWriter, int) {
 	return func(w http.ResponseWriter, _ int) {
 		w.Header().Set("Content-Type", "application/json")
 		if body == nil {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(body)
+		assert.NoError(t, json.NewEncoder(w).Encode(body))
 	}
 }
 
@@ -175,7 +175,7 @@ func TestHTTPBackend_EachOperationHitsItsOwnPath(t *testing.T) {
 
 	for _, testCase := range cases {
 		t.Run(testCase.operation, func(t *testing.T) {
-			stub := newStubEndpoint(t, alwaysOK(testCase.answer))
+			stub := newStubEndpoint(t, alwaysOK(t, testCase.answer))
 			backend := New(stub.server.URL, newStubTokens(), nil, nil)
 
 			require.NoError(t, testCase.call(backend))
@@ -195,7 +195,7 @@ func TestHTTPBackend_EachOperationHitsItsOwnPath(t *testing.T) {
 // endpoint's shape.
 func TestHTTPBackend_TheIdentifierNeverReachesTheRequestTarget(t *testing.T) {
 	stub := newStubEndpoint(t, func(w http.ResponseWriter, _ int) {
-		_ = json.NewEncoder(w).Encode(api.SessionLoadResponse{Data: "ciphertext"})
+		assert.NoError(t, json.NewEncoder(w).Encode(api.SessionLoadResponse{Data: "ciphertext"}))
 	})
 	backend := New(stub.server.URL, newStubTokens(), nil, nil)
 
@@ -227,7 +227,7 @@ func TestHTTPBackend_LoadCarriesTheRecordBack(t *testing.T) {
 	lastAccessed := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
 	expiresAt := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
 
-	stub := newStubEndpoint(t, alwaysOK(api.SessionLoadResponse{
+	stub := newStubEndpoint(t, alwaysOK(t, api.SessionLoadResponse{
 		Data: "the-ciphertext", LastAccessed: lastAccessed, ExpiresAt: expiresAt,
 	}))
 	backend := New(stub.server.URL, newStubTokens(), nil, nil)
@@ -244,7 +244,7 @@ func TestHTTPBackend_LoadCarriesTheRecordBack(t *testing.T) {
 // applies, so dropping it would silently give every admin console session the thirty minute
 // pre-authentication window.
 func TestHTTPBackend_WriteOperationsCarryTheirArguments(t *testing.T) {
-	stub := newStubEndpoint(t, alwaysOK(api.SessionWriteResponse{ExpiresAt: time.Now().UTC()}))
+	stub := newStubEndpoint(t, alwaysOK(t, api.SessionWriteResponse{ExpiresAt: time.Now().UTC()}))
 	backend := New(stub.server.URL, newStubTokens(), nil, nil)
 
 	_, err := backend.Create(context.Background(), httpTestSessionID, []byte("the-ciphertext"), true)
@@ -328,7 +328,7 @@ func TestHTTPBackend_ADroppedConnectionIsRetriedOnce(t *testing.T) {
 			_ = conn.Close()
 			return
 		}
-		_ = json.NewEncoder(w).Encode(api.SessionLoadResponse{Data: "ciphertext"})
+		assert.NoError(t, json.NewEncoder(w).Encode(api.SessionLoadResponse{Data: "ciphertext"}))
 	})
 	backend := New(stub.server.URL, newStubTokens(), nil, nil)
 
@@ -364,7 +364,7 @@ func TestHTTPBackend_A401DrivesExactlyOneRefresh(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		_ = json.NewEncoder(w).Encode(api.SessionLoadResponse{Data: "ciphertext"})
+		assert.NoError(t, json.NewEncoder(w).Encode(api.SessionLoadResponse{Data: "ciphertext"}))
 	})
 	tokens := newStubTokens()
 	backend := New(stub.server.URL, tokens, nil, nil)
@@ -398,7 +398,7 @@ func TestHTTPBackend_APersistent401StopsAfterOneRefresh(t *testing.T) {
 // that just failed for another token produces the same failure, so spending the retry on it
 // would double the cost of an outage and change nothing about its outcome.
 func TestHTTPBackend_ATokenFailureIsNotRetried(t *testing.T) {
-	stub := newStubEndpoint(t, alwaysOK(api.SessionLoadResponse{}))
+	stub := newStubEndpoint(t, alwaysOK(t, api.SessionLoadResponse{}))
 	tokens := &stubTokens{err: errors.New("the token endpoint is down")}
 	backend := New(stub.server.URL, tokens, nil, nil)
 
@@ -413,7 +413,7 @@ func TestHTTPBackend_ATokenFailureIsNotRetried(t *testing.T) {
 // every one of them, which reads in a log as the endpoint refusing the admin console rather
 // than as the token never having arrived.
 func TestHTTPBackend_AnEmptyTokenIsRefusedBeforeTheWire(t *testing.T) {
-	stub := newStubEndpoint(t, alwaysOK(api.SessionLoadResponse{}))
+	stub := newStubEndpoint(t, alwaysOK(t, api.SessionLoadResponse{}))
 	backend := New(stub.server.URL, &stubTokens{token: "   "}, nil, nil)
 
 	_, err := backend.Load(context.Background(), httpTestSessionID)
@@ -425,7 +425,7 @@ func TestHTTPBackend_AnEmptyTokenIsRefusedBeforeTheWire(t *testing.T) {
 // configuration, so an operator writing it with a trailing slash is a matter of when rather
 // than whether, and a doubled slash is a 404 that would read as a missing session.
 func TestHTTPBackend_TrailingSlashInTheBaseURLDoesNotDoubleUp(t *testing.T) {
-	stub := newStubEndpoint(t, alwaysOK(api.SessionLoadResponse{}))
+	stub := newStubEndpoint(t, alwaysOK(t, api.SessionLoadResponse{}))
 	backend := New(stub.server.URL+"/", newStubTokens(), nil, nil)
 
 	_, err := backend.Load(context.Background(), httpTestSessionID)
@@ -441,7 +441,7 @@ func TestHTTPBackend_TrailingSlashInTheBaseURLDoesNotDoubleUp(t *testing.T) {
 // its own; a caller that has gone away is not owed a second attempt, and retrying one would
 // keep working on behalf of a request that no longer exists.
 func TestHTTPBackend_ACancelledContextIsNotRetried(t *testing.T) {
-	stub := newStubEndpoint(t, alwaysOK(api.SessionLoadResponse{}))
+	stub := newStubEndpoint(t, alwaysOK(t, api.SessionLoadResponse{}))
 	backend := New(stub.server.URL, newStubTokens(), nil, nil)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -501,11 +501,11 @@ func TestHTTPBackend_AMaximalSessionCrossesTheWireInBothDirections(t *testing.T)
 
 	stub := newStubEndpoint(t, func(w http.ResponseWriter, _ int) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(api.SessionLoadResponse{
+		assert.NoError(t, json.NewEncoder(w).Encode(api.SessionLoadResponse{
 			Data:         maximal,
 			LastAccessed: time.Now().UTC(),
 			ExpiresAt:    time.Now().UTC().Add(time.Hour),
-		})
+		}))
 	})
 	backend := New(stub.server.URL, newStubTokens(), nil, nil)
 

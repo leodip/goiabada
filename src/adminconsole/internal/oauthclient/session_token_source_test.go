@@ -80,14 +80,14 @@ func (s *tokenStub) recorded() []url.Values {
 
 // issues answers every request with a distinct access token and the given lifetime, so a
 // case can tell a cached token from a freshly fetched one by its value.
-func issues(expiresIn int64) func(http.ResponseWriter, int) {
+func issues(t *testing.T, expiresIn int64) func(http.ResponseWriter, int) {
 	return func(w http.ResponseWriter, attempt int) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(oauth.TokenResponse{
+		assert.NoError(t, json.NewEncoder(w).Encode(oauth.TokenResponse{
 			AccessToken: "token-" + string(rune('0'+attempt)),
 			TokenType:   "Bearer",
 			ExpiresIn:   expiresIn,
-		})
+		}))
 	}
 }
 
@@ -101,7 +101,7 @@ func newTestTokenSource(stub *tokenStub) *SessionTokenSource {
 // to drive the whole admin API with no user present, so the request asks for one permission
 // and never one of the manage-* scopes.
 func TestSessionTokenSource_RequestsClientCredentialsWithTheNarrowScope(t *testing.T) {
-	stub := newTokenStub(t, issues(3600))
+	stub := newTokenStub(t, issues(t, 3600))
 	source := newTestTokenSource(stub)
 
 	token, err := source.Token(context.Background())
@@ -127,7 +127,7 @@ func TestSessionTokenSource_RequestsClientCredentialsWithTheNarrowScope(t *testi
 // backend it feeds sits on the request path of every admin console page, and a token request
 // per page would double the traffic between the two processes for no gain.
 func TestSessionTokenSource_ReusesACachedToken(t *testing.T) {
-	stub := newTokenStub(t, issues(3600))
+	stub := newTokenStub(t, issues(t, 3600))
 	source := newTestTokenSource(stub)
 
 	first, err := source.Token(context.Background())
@@ -145,7 +145,7 @@ func TestSessionTokenSource_ReusesACachedToken(t *testing.T) {
 // a 401 and a retry for nothing.
 func TestSessionTokenSource_RefetchesWithinTheExpiryMargin(t *testing.T) {
 	// Ten seconds, well inside the thirty second margin, so the cache is never eligible.
-	stub := newTokenStub(t, issues(10))
+	stub := newTokenStub(t, issues(t, 10))
 	source := newTestTokenSource(stub)
 
 	first, err := source.Token(context.Background())
@@ -161,7 +161,7 @@ func TestSessionTokenSource_RefetchesWithinTheExpiryMargin(t *testing.T) {
 // And the other side of the margin: a token with a little more than thirty seconds left is
 // still served, so the case above is the margin and not "every short-lived token is spent".
 func TestSessionTokenSource_ServesATokenJustOutsideTheMargin(t *testing.T) {
-	stub := newTokenStub(t, issues(45))
+	stub := newTokenStub(t, issues(t, 45))
 	source := newTestTokenSource(stub)
 
 	first, err := source.Token(context.Background())
@@ -178,7 +178,7 @@ func TestSessionTokenSource_ServesATokenJustOutsideTheMargin(t *testing.T) {
 // on. If Invalidate did not actually drop the cache, a revoked token would be presented over
 // and over and the retry would refuse forever.
 func TestSessionTokenSource_InvalidateForcesARefetch(t *testing.T) {
-	stub := newTokenStub(t, issues(3600))
+	stub := newTokenStub(t, issues(t, 3600))
 	source := newTestTokenSource(stub)
 
 	first, err := source.Token(context.Background())
@@ -205,7 +205,7 @@ func TestSessionTokenSource_ConcurrentMissesFetchOnce(t *testing.T) {
 	release := make(chan struct{})
 	stub := newTokenStub(t, func(w http.ResponseWriter, attempt int) {
 		<-release
-		issues(3600)(w, attempt)
+		issues(t, 3600)(w, attempt)
 	})
 	source := newTestTokenSource(stub)
 
@@ -274,7 +274,7 @@ func TestSessionTokenSource_ARefusalCarriesTheClientAndTheRemedy(t *testing.T) {
 // through.
 func TestSessionTokenSource_A200WithNoAccessTokenIsAnError(t *testing.T) {
 	stub := newTokenStub(t, func(w http.ResponseWriter, _ int) {
-		_ = json.NewEncoder(w).Encode(oauth.TokenResponse{TokenType: "Bearer", ExpiresIn: 3600})
+		assert.NoError(t, json.NewEncoder(w).Encode(oauth.TokenResponse{TokenType: "Bearer", ExpiresIn: 3600}))
 	})
 	source := newTestTokenSource(stub)
 
@@ -301,7 +301,7 @@ func TestSessionTokenSource_AGarbageBodyIsAnError(t *testing.T) {
 func TestSessionTokenSource_AFailureDoesNotLeaveAStaleTokenCached(t *testing.T) {
 	stub := newTokenStub(t, func(w http.ResponseWriter, attempt int) {
 		if attempt == 1 {
-			issues(10)(w, attempt)
+			issues(t, 10)(w, attempt)
 			return
 		}
 		w.WriteHeader(http.StatusInternalServerError)
