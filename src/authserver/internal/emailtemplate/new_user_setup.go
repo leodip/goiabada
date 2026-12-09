@@ -49,7 +49,7 @@ Best regards,
 			ButtonLabel: "Passwort festlegen",
 			Body: `Guten Tag {{name}},
 
-Öffnen Sie diesen Link, um Ihr Passwort festzulegen:
+öffnen Sie diesen Link, um Ihr Passwort festzulegen:
 
 {{button}}
 

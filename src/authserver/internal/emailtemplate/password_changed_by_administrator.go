@@ -37,7 +37,7 @@ Best regards,
 			Subject: "Ihr Passwort wurde von der Administration geändert",
 			Body: `Guten Tag {{name}},
 
-Die Administration hat das Passwort Ihres Kontos bei {{app_name}} geändert.
+die Administration hat das Passwort Ihres Kontos bei {{app_name}} geändert.
 
 Falls Sie darum gebeten haben, brauchen Sie nichts zu tun.
 

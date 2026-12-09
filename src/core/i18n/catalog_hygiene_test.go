@@ -1786,7 +1786,6 @@ func missingTier1Terms(key, english, translated string) []string {
 // slice removes its catalog here, and the final slice removes this list.
 var tier1NotYetHeld = map[string]bool{
 	"active.ar.toml":      true,
-	"active.de.toml":      true,
 	"active.es.toml":      true,
 	"active.fr.toml":      true,
 	"active.hi.toml":      true,
@@ -1905,7 +1904,7 @@ type rejectedWordRule struct {
 }
 
 var (
-	deRejectedWords = regexp.MustCompile(`(?i)\b(?:du|dich|dir|admin-konsole|auth-server|audit-logs?|einwilligung(?:en)?)\b`)
+	deRejectedWords = regexp.MustCompile(`(?i)\b(?:du|dich|dir|admin-konsolen?|auth-server|audit-logs?|einwilligung(?:en)?)\b`)
 	esRejectedWords = regexp.MustCompile(`(?i:\balcances?\b)|\b(?:Escriba|Escríbalo|Elija|Restáurelo|Corrija|Seleccione|Retírelo|Vuelva)\b`)
 	frRejectedWords = regexp.MustCompile(`(?i)\b(?:jetons?|portées?|points?\s+de\s+terminaison)\b`) //nolint:misspell // "terminaison" is French, not a misspelling of "termination"
 	itRejectedWords = regexp.MustCompile(`(?i)\buscita\s+back-channel\b`)
@@ -1969,7 +1968,7 @@ var rejectedWordRules = map[string]rejectedWordRule{
 
 // rejectedWordsCatalogRules lists languages currently held by TestCatalog_RejectedWords. Each
 // language's slice appends its language tag here once its catalog is updated.
-var rejectedWordsCatalogRules = []string{}
+var rejectedWordsCatalogRules = []string{"de"}
 
 // TestCatalog_RejectedWords holds each listed language's catalog free of its rejected words
 // (#1106 decision 2).
@@ -1995,7 +1994,7 @@ func TestRejectedWords(t *testing.T) {
 	}{
 		{
 			lang:   "de",
-			reject: []string{"bevor du fortfährst", "bittet dich", "hilft dir", "der Admin-Konsole", "auf dem Auth-Server", "des Audit-Logs", "Audit-Log", "die Einwilligungen", "eine Einwilligung"},
+			reject: []string{"bevor du fortfährst", "bittet dich", "hilft dir", "der Admin-Konsole", "eine Admin-Konsolen-Instanz", "auf dem Auth-Server", "des Audit-Logs", "Audit-Log", "die Einwilligungen", "eine Einwilligung"},
 			allow:  []string{"bevor Sie fortfahren", "Verwaltungskonsole", "Authentifizierungsserver", "Audit-Protokoll", "Zustimmungen", "durch", "direkt", "Modul"},
 		},
 		{

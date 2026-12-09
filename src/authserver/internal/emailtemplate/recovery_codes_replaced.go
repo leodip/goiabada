@@ -38,7 +38,7 @@ Best regards,
 			Subject: "Ihre Wiederherstellungscodes wurden ersetzt",
 			Body: `Guten Tag {{name}},
 
-Für Ihr Konto bei {{app_name}} wurde in Ihren Kontoeinstellungen ein neuer Satz Wiederherstellungscodes erstellt. Ihre bisherigen Wiederherstellungscodes funktionieren nicht mehr, ob benutzt oder nicht.
+für Ihr Konto bei {{app_name}} wurde in Ihren Kontoeinstellungen ein neuer Satz Wiederherstellungscodes erstellt. Ihre bisherigen Wiederherstellungscodes funktionieren nicht mehr, ob benutzt oder nicht.
 
 Falls Sie ihn selbst erstellt haben, brauchen Sie nichts zu tun. Bewahren Sie die neuen Codes sicher auf.
 

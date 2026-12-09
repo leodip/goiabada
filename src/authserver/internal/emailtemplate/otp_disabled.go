@@ -37,7 +37,7 @@ Best regards,
 			Subject: "Die Zwei-Faktor-Authentifizierung wurde deaktiviert",
 			Body: `Guten Tag {{name}},
 
-Die Zwei-Faktor-Authentifizierung Ihres Kontos bei {{app_name}} wurde in Ihren Kontoeinstellungen deaktiviert. Ihre Authenticator-App und Ihre Wiederherstellungscodes funktionieren für die Anmeldung nicht mehr.
+die Zwei-Faktor-Authentifizierung Ihres Kontos bei {{app_name}} wurde in Ihren Kontoeinstellungen deaktiviert. Ihre Authenticator-App und Ihre Wiederherstellungscodes funktionieren für die Anmeldung nicht mehr.
 
 Falls Sie diese Änderung selbst vorgenommen haben, brauchen Sie nichts zu tun.
 

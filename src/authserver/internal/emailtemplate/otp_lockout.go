@@ -30,10 +30,10 @@ Best regards,
 {{app_name}}`,
 		},
 		"de": {
-			Subject: "Ihre Authenticator-App wurde nach zu vielen falschen Codes gesperrt",
+			Subject: "Ihre Authenticator-App wurde nach zu vielen falschen Codes deaktiviert",
 			Body: `Guten Tag {{name}},
 
-Die Authenticator-App Ihres Kontos bei {{app_name}} wurde gesperrt, nachdem bei der Anmeldung zu viele falsche Codes nacheinander eingegeben wurden. Ihre Codes werden nicht mehr akzeptiert, auch die richtigen nicht.
+die Authenticator-App Ihres Kontos bei {{app_name}} wurde deaktiviert, nachdem bei der Anmeldung zu viele falsche Codes nacheinander eingegeben wurden. Ihre Codes werden nicht mehr akzeptiert, auch die richtigen nicht.
 
 **Diese Codes konnten nur nach Ihrem Passwort eingegeben werden, also kennt möglicherweise jemand Ihr Passwort.** Melden Sie sich mit einem Ihrer Wiederherstellungscodes an, ändern Sie Ihr Passwort in Ihren Kontoeinstellungen, deaktivieren Sie dann die Zwei-Faktor-Authentifizierung und richten Sie eine neue Authenticator-App ein. Falls Sie keine Wiederherstellungscodes mehr haben, wenden Sie sich an Ihre Administration.
 

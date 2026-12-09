@@ -37,7 +37,7 @@ Best regards,
 			Subject: "Ihr Passwort wurde geändert",
 			Body: `Guten Tag {{name}},
 
-Das Passwort Ihres Kontos bei {{app_name}} wurde in Ihren Kontoeinstellungen geändert.
+das Passwort Ihres Kontos bei {{app_name}} wurde in Ihren Kontoeinstellungen geändert.
 
 Falls Sie diese Änderung selbst vorgenommen haben, brauchen Sie nichts zu tun.
 

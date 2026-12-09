@@ -37,7 +37,7 @@ Best regards,
 			Subject: "Ihr Passwort wurde zurückgesetzt",
 			Body: `Guten Tag {{name}},
 
-Das Passwort Ihres Kontos bei {{app_name}} wurde über einen Link zurückgesetzt, der an diese E-Mail-Adresse gesendet wurde.
+das Passwort Ihres Kontos bei {{app_name}} wurde über einen Link zurückgesetzt, der an diese E-Mail-Adresse gesendet wurde.
 
 Falls Sie es selbst zurückgesetzt haben, brauchen Sie nichts zu tun.
 

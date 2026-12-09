@@ -34,7 +34,7 @@ Best regards,
 			Subject: "Ihr Konto wurde von der Administration gelöscht",
 			Body: `Guten Tag {{name}},
 
-Die Administration hat Ihr Konto bei {{app_name}} gelöscht. Sie können sich damit nicht mehr anmelden.
+die Administration hat Ihr Konto bei {{app_name}} gelöscht. Sie können sich damit nicht mehr anmelden.
 
 Falls Sie damit nicht gerechnet haben, wenden Sie sich an Ihre Administration.
 

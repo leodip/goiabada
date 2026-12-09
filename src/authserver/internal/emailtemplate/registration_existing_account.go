@@ -39,7 +39,7 @@ Best regards,
 			Subject: "Sie haben bereits ein Konto",
 			Body: `Guten Tag,
 
-Jemand hat versucht, mit dieser E-Mail-Adresse ein neues Konto bei {{app_name}} zu erstellen. Möglicherweise waren Sie das selbst. Für diese Adresse gibt es bereits ein Konto. Daher wurde kein neues Konto erstellt.
+jemand hat versucht, mit dieser E-Mail-Adresse ein neues Konto bei {{app_name}} zu erstellen. Möglicherweise waren Sie das selbst. Für diese Adresse gibt es bereits ein Konto. Daher wurde kein neues Konto erstellt.
 
 Falls Sie die Anfrage gestellt haben, melden Sie sich mit Ihrem bestehenden Konto an. Wenn Sie Ihr Passwort vergessen haben, können Sie es hier zurücksetzen: {{link}}
 

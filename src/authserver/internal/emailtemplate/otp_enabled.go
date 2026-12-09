@@ -38,7 +38,7 @@ Best regards,
 			Subject: "Die Zwei-Faktor-Authentifizierung wurde eingerichtet",
 			Body: `Guten Tag {{name}},
 
-Für Ihr Konto bei {{app_name}} wurde die Zwei-Faktor-Authentifizierung eingerichtet. Bei der Anmeldung bei Apps, die Zwei-Faktor-Authentifizierung verwenden, wird jetzt ein Code aus der eingerichteten Authenticator-App abgefragt. Dazu wurde ein neuer Satz Wiederherstellungscodes erstellt, mit dem Sie sich anmelden können, falls Sie diese App verlieren.
+für Ihr Konto bei {{app_name}} wurde die Zwei-Faktor-Authentifizierung eingerichtet. Bei der Anmeldung bei Apps, die Zwei-Faktor-Authentifizierung verwenden, wird jetzt ein Code aus der eingerichteten Authenticator-App abgefragt. Dazu wurde ein neuer Satz Wiederherstellungscodes erstellt, mit dem Sie sich anmelden können, falls Sie diese App verlieren.
 
 Falls Sie sie selbst eingerichtet haben, brauchen Sie nichts zu tun. Bewahren Sie Ihre Wiederherstellungscodes sicher auf.
 

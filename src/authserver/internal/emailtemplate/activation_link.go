@@ -50,7 +50,7 @@ Best regards,
 			ButtonLabel: "Konto aktivieren",
 			Body: `Guten Tag,
 
-Öffnen Sie diesen Link und wählen Sie ein Passwort, um Ihr Konto bei {{app_name}} fertig einzurichten:
+öffnen Sie diesen Link und wählen Sie ein Passwort, um Ihr Konto bei {{app_name}} fertig einzurichten:
 
 {{button}}
 

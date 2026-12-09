@@ -53,7 +53,7 @@ Best regards,
 			ButtonLabel: "Passwort zurücksetzen",
 			Body: `Guten Tag {{name}},
 
-Öffnen Sie diesen Link, um Ihr Passwort zurückzusetzen:
+öffnen Sie diesen Link, um Ihr Passwort zurückzusetzen:
 
 {{button}}
 

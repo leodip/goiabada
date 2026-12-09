@@ -64,7 +64,7 @@ func TestPasswordResetLink_InEachLanguage(t *testing.T) {
 		{"en", "Password reset", "Reset password", "Hello Ana,", "You can reset your password by clicking the link below:",
 			"The link expires in 5 minutes."},
 		{"de", "Passwort zurücksetzen", "Passwort zurücksetzen", "Guten Tag Ana,",
-			"Öffnen Sie diesen Link, um Ihr Passwort zurückzusetzen:", "Der Link läuft nach 5 Minuten ab."},
+			"öffnen Sie diesen Link, um Ihr Passwort zurückzusetzen:", "Der Link läuft nach 5 Minuten ab."},
 		{"es", "Restablecimiento de contraseña", "Restablecer contraseña", "Hola, Ana:",
 			"Para restablecer tu contraseña, abre este enlace:", "El enlace caduca en 5 minutos."},
 		{"fr", "Réinitialisation du mot de passe", "Réinitialiser le mot de passe", "Bonjour Ana,",

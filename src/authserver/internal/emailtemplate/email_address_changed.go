@@ -38,7 +38,7 @@ Best regards,
 			Subject: "Ihre E-Mail-Adresse wurde geändert",
 			Body: `Guten Tag {{name}},
 
-Die E-Mail-Adresse Ihres Kontos bei {{app_name}} wurde geändert. An diese Adresse werden daher keine Nachrichten zu Ihrem Konto mehr gesendet, auch keine Links zum Zurücksetzen des Passworts.
+die E-Mail-Adresse Ihres Kontos bei {{app_name}} wurde geändert. An diese Adresse werden daher keine Nachrichten zu Ihrem Konto mehr gesendet, auch keine Links zum Zurücksetzen des Passworts.
 
 Falls Sie diese Änderung selbst vorgenommen haben, brauchen Sie nichts zu tun.
 

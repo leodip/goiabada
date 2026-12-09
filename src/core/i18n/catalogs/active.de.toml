@@ -1,12 +1,17 @@
 # Goiabada German catalog (de), using Germany's standard spelling across regions.
-# Address readers as Sie. Prefer neutral wording where natural, without marked gender forms.
-# Glossary: anmelden / abmelden; Anmeldung; Client for administrators, Anwendung for
-# account holders; Einmalcode; Zwei-Faktor-Authentifizierung; Authentifizierungsserver;
-# E-Mail-Adresse. Keep Token, Access Token, Refresh Token, ID Token, Scope, Claim, Subject, Endpoint,
-# Backend and protocol identifiers where natural in technical copy.
+# See docs/development/i18n.md for the Surface A / Surface B policy and the four terminology tiers.
+# Address readers as Sie everywhere (never du/dich/dir). Prefer neutral wording without marked
+# gender forms. In emails, start the first non-noun word after "Guten Tag …," in lowercase (DIN 5008).
+# Tier 2 terms: Client / Clients, Token / Tokens, Introspektion, Web-Origin / Web-Origins.
+# Tier 1 terms stay in English in consistent German Title Case (Authorization Code Flow,
+# Client Credentials Flow, Implicit Flow, Access Token, ID Token, Refresh Token, Logout Token,
+# Scope, Claim, Issuer, Subject, Redirect-URI, Back-Channel-Logout, Client-Secret, Endpoint,
+# loopback, OpenID Connect Discovery).
+# Tier 3 / 4 glossary: Verwaltungskonsole (never Admin-Konsole); Authentifizierungsserver
+# (never Auth-Server); Audit-Protokoll (never Audit-Log); Zustimmung / Zustimmungen
+# (never Einwilligung); System-Client; Rechtsdokument; anmelden / abmelden; Anmeldung;
+# Anwendung for account holders; Einmalcode; Zwei-Faktor-Authentifizierung; E-Mail-Adresse.
 # Go date layout: day.month.year, 24-hour clock. Relative times use the dative.
-# Terms checked against Keycloak's German login catalog:
-# https://github.com/keycloak/keycloak/blob/main/themes/src/main/resources-community/theme/base/login/messages/messages_de.properties
 
 # --- Common shared strings ---------------------------------------------------
 
@@ -183,7 +188,7 @@
 
 "logged_out.page_title" = "Abgemeldet"
 "logged_out.title" = "Abgemeldet"
-"logged_out.message" = "Sie sind abgemeldet. Jede Anwendung, über die Sie sich hier anmelden, wird Sie erneut zur Anmeldung auffordern. Sie können diese Seite schließen."
+"logged_out.message" = "Sie sind abgemeldet. Jede Anwendung, bei der Sie sich hier anmelden, wird Sie erneut zur Anmeldung auffordern. Sie können diese Seite schließen."
 "logged_out.redirect_declined" = "Sie konnten nicht zu der Anwendung zurückgeleitet werden, von der Sie sich abgemeldet haben."
 
 # --- OAuth/internal error page (auth_error.html) ----------------------------
@@ -314,11 +319,11 @@
 "legal_documents.page.versions" = "Versionen"
 "legal_acceptance.page_title" = "Bedingungen akzeptieren"
 "legal_acceptance.title" = "Bedingungen akzeptieren"
-"legal_acceptance.intro" = "{{.app}} bittet dich, die folgenden Dokumente zu akzeptieren, bevor du fortfährst. Lies jedes und setze dann das Häkchen daneben."
+"legal_acceptance.intro" = "{{.app}} bittet Sie, die folgenden Dokumente zu akzeptieren, bevor Sie fortfahren. Lesen Sie jedes Dokument und setzen Sie dann das Häkchen daneben."
 "legal_acceptance.legend" = "Zu akzeptierende Dokumente"
 "legal_acceptance.version" = "Version {{.version}}"
-"legal_acceptance.unticked" = "Setze das Häkchen neben jedem Dokument, um sie zu akzeptieren, oder lehne ab."
-"legal_acceptance.changed" = "Ein Dokument hat sich geändert, während diese Seite geöffnet war. Lies die aktuelle Version und akzeptiere sie dann."
+"legal_acceptance.unticked" = "Setzen Sie das Häkchen neben allen Dokumenten, um sie zu akzeptieren, oder lehnen Sie ab."
+"legal_acceptance.changed" = "Ein Dokument hat sich geändert, während diese Seite geöffnet war. Lesen Sie die aktuelle Version und akzeptieren Sie sie dann."
 "legal_acceptance.button.decline" = "Ablehnen"
 "legal_acceptance.button.accept" = "Akzeptieren"
 
@@ -434,7 +439,7 @@
 "adminconsole.email_templates.email.password_reset_link.name" = "Link zum Zurücksetzen des Passworts"
 "adminconsole.email_templates.email.password_reset_link.sent" = "Wird gesendet, wenn jemand das Zurücksetzen eines vergessenen Passworts anfordert."
 "adminconsole.email_templates.email.password_reset.name" = "Passwort zurückgesetzt"
-"adminconsole.email_templates.email.password_reset.sent" = "Teilt einem Benutzer mit, dass sein Passwort über einen Link zum Zurücksetzen zurückgesetzt wurde."
+"adminconsole.email_templates.email.password_reset.sent" = "Teilt einem Benutzer mit, dass sein Passwort über einen Link zum Zurücksetzen neu festgelegt wurde."
 "adminconsole.email_templates.email.password_changed.name" = "Passwort geändert"
 "adminconsole.email_templates.email.password_changed.sent" = "Teilt einem Benutzer mit, dass er sein Passwort auf seinen Kontoseiten geändert hat."
 "adminconsole.email_templates.email.password_changed_by_administrator.name" = "Passwort von einem Administrator geändert"
@@ -443,14 +448,14 @@
 "adminconsole.email_templates.email.verification_code.sent" = "Sendet den Code, der die E-Mail-Adresse eines Benutzers bestätigt."
 "adminconsole.email_templates.email.otp_enabled.name" = "Zwei-Faktor-Authentifizierung eingerichtet"
 "adminconsole.email_templates.email.otp_enabled.sent" = "Teilt einem Benutzer mit, dass für sein Konto eine Authenticator-App eingerichtet wurde."
-"adminconsole.email_templates.email.otp_disabled.name" = "Zwei-Faktor-Authentifizierung ausgeschaltet"
-"adminconsole.email_templates.email.otp_disabled.sent" = "Teilt einem Benutzer mit, dass er die Zwei-Faktor-Authentifizierung ausgeschaltet hat."
-"adminconsole.email_templates.email.otp_disabled_by_administrator.name" = "Zwei-Faktor-Authentifizierung von einem Administrator ausgeschaltet"
-"adminconsole.email_templates.email.otp_disabled_by_administrator.sent" = "Teilt einem Benutzer mit, dass ein Administrator seine Zwei-Faktor-Authentifizierung ausgeschaltet hat."
+"adminconsole.email_templates.email.otp_disabled.name" = "Zwei-Faktor-Authentifizierung deaktiviert"
+"adminconsole.email_templates.email.otp_disabled.sent" = "Teilt einem Benutzer mit, dass er die Zwei-Faktor-Authentifizierung deaktiviert hat."
+"adminconsole.email_templates.email.otp_disabled_by_administrator.name" = "Zwei-Faktor-Authentifizierung von einem Administrator deaktiviert"
+"adminconsole.email_templates.email.otp_disabled_by_administrator.sent" = "Teilt einem Benutzer mit, dass ein Administrator seine Zwei-Faktor-Authentifizierung deaktiviert hat."
 "adminconsole.email_templates.email.otp_lockout.name" = "Authenticator deaktiviert"
 "adminconsole.email_templates.email.otp_lockout.sent" = "Teilt einem Benutzer mit, dass sein Authenticator nach zu vielen falschen Codes deaktiviert wurde."
 "adminconsole.email_templates.email.recovery_code_used.name" = "Wiederherstellungscode verwendet"
-"adminconsole.email_templates.email.recovery_code_used.sent" = "Teilt einem Benutzer mit, dass mit einem Wiederherstellungscode angemeldet wurde, und wie viele noch übrig sind."
+"adminconsole.email_templates.email.recovery_code_used.sent" = "Teilt einem Benutzer mit, dass ein Wiederherstellungscode zur Anmeldung verwendet wurde und wie viele Codes noch übrig sind."
 "adminconsole.email_templates.email.recovery_codes_replaced.name" = "Wiederherstellungscodes ersetzt"
 "adminconsole.email_templates.email.recovery_codes_replaced.sent" = "Teilt einem Benutzer mit, dass neue Wiederherstellungscodes die alten ersetzt haben."
 "adminconsole.email_templates.email.new_user_setup.name" = "Einrichtung eines neuen Benutzers"
@@ -556,7 +561,7 @@
 # say what an operator should check, and share one message per kind on purpose.
 "adminconsole.sign_in_error.session.title" = "Diese Anmeldung kann nicht abgeschlossen werden"
 "adminconsole.sign_in_error.session.body" = "Sie ist möglicherweise abgelaufen, wurde in einem anderen Tab oder Fenster gestartet oder wurde unterbrochen."
-"adminconsole.sign_in_error.no_session.body" = "Ihr Browser hat die Sitzung dieser Anmeldung nicht zurückgebracht. Das passiert, wenn die Anmeldung zu lange gedauert hat, Cookies blockiert werden oder die Verwaltungskonsole und der Authentifizierungsserver auf unterschiedlichen Websites liegen."
+"adminconsole.sign_in_error.no_session.body" = "Ihr Browser hat die Sitzung dieser Anmeldung nicht zurückgesendet. Das passiert, wenn die Anmeldung zu lange gedauert hat, Cookies blockiert werden oder die Verwaltungskonsole und der Authentifizierungsserver auf unterschiedlichen Websites liegen."
 "adminconsole.sign_in_error.refused.title" = "Authentifizierungsserver hat die Anmeldung abgelehnt"
 "adminconsole.sign_in_error.refused.body_description" = "Die Antwort lautet: {{.description}}"
 "adminconsole.sign_in_error.refused.body_code" = "Die Antwort enthielt den Fehlercode {{.code}} ohne Beschreibung."
@@ -794,8 +799,8 @@
 "adminconsole.account.applications.disconnected" = "Anwendung getrennt."
 "adminconsole.account.applications.empty" = "Keine Anwendung ist mit Ihrem Konto verbunden."
 "adminconsole.account.applications.modal_confirm_title" = "Diese Anwendung trennen?"
-"adminconsole.account.applications.disconnect_confirm" = "Möchten Sie {{.client}} trennen? Der Zugriff, den die Anwendung erhalten hat, wird auf allen Geräten widerrufen und eine von Ihnen erteilte Zustimmung entfernt, wobei ein Teil dieses Zugriffs bis zu seinem Ablauf bestehen bleiben kann. Wir versuchen, sie aufzufordern, Sie abzumelden. Sie kann Sie weiterhin bitten, sich erneut anzumelden."
-"adminconsole.account.applications.disconnect_confirm_unverified" = "Möchten Sie {{.client}} trennen? Diese Anwendung hat sich selbst registriert und wurde nicht überprüft. Der Zugriff, den sie erhalten hat, wird auf allen Geräten widerrufen und eine von Ihnen erteilte Zustimmung entfernt, wobei ein Teil dieses Zugriffs bis zu seinem Ablauf bestehen bleiben kann. Wir versuchen, sie aufzufordern, Sie abzumelden. Sie kann Sie weiterhin bitten, sich erneut anzumelden."
+"adminconsole.account.applications.disconnect_confirm" = "Möchten Sie {{.client}} trennen? Der Zugriff der Anwendung wird auf allen Geräten widerrufen und eine von Ihnen erteilte Zustimmung entfernt; bereits gewährter Zugriff kann jedoch bis zu seinem Ablauf bestehen bleiben. Wir versuchen, die Anwendung zu benachrichtigen, damit sie Sie abmeldet. Sie kann Sie weiterhin um eine erneute Anmeldung bitten."
+"adminconsole.account.applications.disconnect_confirm_unverified" = "Möchten Sie {{.client}} trennen? Diese Anwendung hat sich selbst registriert und wurde nicht überprüft. Ihr Zugriff wird auf allen Geräten widerrufen und eine von Ihnen erteilte Zustimmung entfernt; bereits gewährter Zugriff kann jedoch bis zu seinem Ablauf bestehen bleiben. Wir versuchen, die Anwendung zu benachrichtigen, damit sie Sie abmeldet. Sie kann Sie weiterhin um eine erneute Anmeldung bitten."
 "adminconsole.account.legal_documents.page_title" = "Rechtsdokumente"
 "adminconsole.account.legal_documents.intro" = "Die Rechtsdokumente, die Sie bei der Anmeldung bei einer Anwendung akzeptiert haben."
 "adminconsole.account.legal_documents.col_document" = "Dokument"
@@ -852,11 +857,11 @@
 "adminconsole.account.delete.page_title" = "Ihr Konto löschen"
 "adminconsole.account.delete.lead" = "Ihr Konto bei {{.appName}} wird sofort gelöscht. Das lässt sich nicht rückgängig machen."
 "adminconsole.account.delete.deleted_label" = "Was gelöscht wird:"
-"adminconsole.account.delete.deleted" = "Ihr Profil, Ihre E-Mail-Adresse, Telefonnummer und Anschrift; Ihr Passwort, Ihr Authenticator und Ihre Wiederherstellungscodes; Ihr Bild; Ihre Gruppen, Berechtigungen und Attribute; die Einwilligungen, die Sie Apps gegeben haben; und Ihre Sitzungen, sodass Sie überall abgemeldet sind und Apps keinen Zugriff mehr auf Ihr Konto erhalten."
+"adminconsole.account.delete.deleted" = "Ihr Profil, Ihre E-Mail-Adresse, Telefonnummer und Anschrift; Ihr Passwort, Ihr Authenticator und Ihre Wiederherstellungscodes; Ihr Bild; Ihre Gruppen, Berechtigungen und Attribute; die Zustimmungen, die Sie Apps gegeben haben; und Ihre Sitzungen, sodass Sie überall abgemeldet sind und Apps keinen Zugriff mehr auf Ihr Konto erhalten."
 "adminconsole.account.delete.kept_label" = "Was nicht:"
-"adminconsole.account.delete.kept" = "die Einträge des Audit-Logs zu Ihrem Konto, die es mit einer ID statt mit Ihrer E-Mail-Adresse nennen, bis die Aufbewahrungsfrist Ihrer Organisation sie entfernt; Serverprotokolle, die Ihre IP-Adresse enthalten können; Sicherungen von vor heute, bis sie ersetzt werden; und was Apps bereits über Sie erhalten haben, etwa Ihren Namen und Ihre E-Mail-Adresse. Bitten Sie jede App, zu löschen, was sie speichert."
+"adminconsole.account.delete.kept" = "die Einträge des Audit-Protokolls zu Ihrem Konto, die es mit einer ID statt mit Ihrer E-Mail-Adresse nennen, bis die Aufbewahrungsfrist Ihrer Organisation sie entfernt; Serverprotokolle, die Ihre IP-Adresse enthalten können; Sicherungen von vor heute, bis sie ersetzt werden; und was Apps bereits über Sie erhalten haben, etwa Ihren Namen und Ihre E-Mail-Adresse. Bitten Sie jede App, zu löschen, was sie speichert."
 "adminconsole.account.delete.field.password" = "Passwort"
-"adminconsole.account.delete.field.otp" = "Authentifizierungscode"
+"adminconsole.account.delete.field.otp" = "Einmalcode"
 "adminconsole.account.delete.field.recovery_code" = "Wiederherstellungscode"
 "adminconsole.account.delete.use_recovery_code" = "Stattdessen einen Wiederherstellungscode verwenden"
 "adminconsole.account.delete.use_authenticator" = "Stattdessen die Authenticator-App verwenden"
@@ -871,7 +876,7 @@
 "adminconsole.account.data.page_title" = "Ihre Daten herunterladen"
 "adminconsole.account.data.lead" = "Eine Kopie Ihrer Daten bei {{.appName}}, in einer JSON-Datei."
 "adminconsole.account.data.included_label" = "Was sie enthält:"
-"adminconsole.account.data.included" = "Ihr Profil und Ihre Kontaktdaten; Ihre Gruppen und Berechtigungen sowie die Attribute, die Apps erhalten können; die Einwilligungen, die Sie Apps gegeben haben; Ihre Sitzungen; die Apps, die noch auf Ihr Konto zugreifen können, mit der IP-Adresse und dem Browser, mit denen Sie sich angemeldet haben; die Rechtsdokumente, die Sie akzeptiert haben; Ihr Bild; und die Einträge des Audit-Protokolls zu Ihrem Konto. Änderungen durch einen Administrator sind als solche gekennzeichnet, ohne ihn zu nennen."
+"adminconsole.account.data.included" = "Ihr Profil und Ihre Kontaktdaten; Ihre Gruppen und Berechtigungen sowie die Attribute, die Apps erhalten können; die Zustimmungen, die Sie Apps gegeben haben; Ihre Sitzungen; die Apps, die noch auf Ihr Konto zugreifen können, mit der IP-Adresse und dem Browser, mit denen Sie sich angemeldet haben; die Rechtsdokumente, die Sie akzeptiert haben; Ihr Bild; und die Einträge des Audit-Protokolls zu Ihrem Konto. Änderungen durch einen Administrator sind als solche gekennzeichnet, ohne ihn zu nennen."
 "adminconsole.account.data.sign_in_again" = "Wenn Sie sich in den letzten Minuten nicht angemeldet haben, werden Sie zuerst gebeten, sich erneut anzumelden."
 "adminconsole.account.data.signed_in_again" = "Sie haben sich erneut angemeldet. Wählen Sie „Meine Daten herunterladen“, um Ihre Datei zu erhalten."
 "adminconsole.account.data.button" = "Meine Daten herunterladen"
@@ -998,7 +1003,7 @@
 "adminconsole.admin_clients.settings.field.enabled" = "Aktiviert"
 "adminconsole.admin_clients.settings.field.enabled_hint" = "Ein deaktivierter Client kann niemanden anmelden und keine Tokens erhalten."
 "adminconsole.admin_clients.settings.enabled_required" = "Der Client der Verwaltungskonsole muss aktiviert bleiben."
-"adminconsole.admin_clients.settings.enabled_recover" = "Dieser Client ist deaktiviert. Der Client der Admin-Konsole muss aktiviert sein."
+"adminconsole.admin_clients.settings.enabled_recover" = "Dieser Client ist deaktiviert. Der Client der Verwaltungskonsole muss aktiviert sein."
 "adminconsole.admin_clients.settings.field.consent_required" = "Um Zustimmung bitten"
 "adminconsole.admin_clients.settings.field.consent_required_tooltip" = "Nach der Anmeldung wird ausgewählt, welche der angeforderten Scopes der Client erhält. Eine Zustimmung wird immer verlangt, wenn ein Client offline_access anfordert oder prompt=consent sendet. Das gilt auch, wenn ein anderer Client als der der Verwaltungskonsole authserver:manage-account anfordert."
 "adminconsole.admin_clients.settings.field.remember_consent" = "Zustimmung merken"
@@ -1061,7 +1066,7 @@
 "adminconsole.admin_clients.authentication.public_client" = "Öffentlich"
 "adminconsole.admin_clients.authentication.public_hint" = "Läuft dort, wo der Code eingesehen werden kann, zum Beispiel als Single-Page-App oder mobile App. Er kann daher kein Secret sicher aufbewahren. Für Anmeldungen verwendet er den Authorization Code Flow mit PKCE."
 "adminconsole.admin_clients.authentication.public_not_allowed" = "Der Client der Verwaltungskonsole muss vertraulich bleiben."
-"adminconsole.admin_clients.authentication.public_recover" = "Dieser Client ist öffentlich. Der Client der Admin-Konsole muss vertraulich sein."
+"adminconsole.admin_clients.authentication.public_recover" = "Dieser Client ist öffentlich. Der Client der Verwaltungskonsole muss vertraulich sein."
 "adminconsole.admin_clients.authentication.confidential_client" = "Vertraulich"
 "adminconsole.admin_clients.authentication.confidential_hint" = "Läuft auf einem Server, zum Beispiel als serverseitige Web-App oder Backend-Dienst, und weist seine Identität mit einem Client-Secret nach."
 "adminconsole.admin_clients.authentication.field.client_secret" = "Client-Secret"
@@ -1069,12 +1074,12 @@
 "adminconsole.admin_clients.authentication.registered_method.client_secret_basic" = "Dieser Client hat sich selbst für client_secret_basic registriert und muss sein Client-Secret daher im Authorization-Header senden. Ein im Anfragetext gesendetes Secret wird abgelehnt."
 "adminconsole.admin_clients.authentication.registered_method.client_secret_post" = "Dieser Client hat sich selbst für client_secret_post registriert und muss sein Client-Secret daher im Anfragetext senden. Ein im Authorization-Header gesendetes Secret wird abgelehnt."
 "adminconsole.admin_clients.authentication.generate_link" = "Neues Secret generieren"
-"adminconsole.admin_clients.authentication.rotation_managed_note" = "Das Client-Secret der Admin-Konsole kann hier nicht ersetzt werden. Verwenden Sie {{.command}} auf dem Auth-Server für eine gestufte Rotation."
+"adminconsole.admin_clients.authentication.rotation_managed_note" = "Das Client-Secret der Verwaltungskonsole kann hier nicht ersetzt werden. Verwenden Sie {{.command}} auf dem Authentifizierungsserver für eine gestufte Rotation."
 "adminconsole.admin_clients.authentication.rotation_guide_link" = "Anleitung zur Secret-Rotation"
 "adminconsole.admin_clients.authentication.rotation_pending_title" = "Eine gestufte Rotation des Client-Secrets ist ausstehend (gestartet {{.startedAt}})."
-"adminconsole.admin_clients.authentication.rotation_pending_waiting" = "Aktualisieren Sie jede Admin-Konsolen-Instanz mit dem vorbereiteten Secret, starten Sie sie neu und prüfen Sie eine neue Administrator-Anmeldung in einem privaten Fenster, bevor Sie {{.completeCommand}} ausführen (oder brechen Sie mit {{.cancelCommand}} ab)."
-"adminconsole.admin_clients.authentication.rotation_pending_ready" = "Eine neue Administrator-Anmeldung mit dem vorbereiteten Secret war erfolgreich. Führen Sie {{.completeCommand}} auf dem Auth-Server aus, um das alte Secret zu entfernen, oder stellen Sie alle Instanzen zurück und prüfen Sie die Anmeldung vor {{.cancelCommand}}."
-"adminconsole.admin_clients.authentication.rotation_pending_old_secret_used" = "Eine Admin-Konsolen-Instanz hat sich nach der letzten neuen Anmeldung noch mit dem alten Secret authentifiziert. Stellen Sie sicher, dass jede Instanz mit dem neuen Secret neu gestartet wurde, prüfen Sie eine neue Anmeldung erneut und kontrollieren Sie {{.statusCommand}}."
+"adminconsole.admin_clients.authentication.rotation_pending_waiting" = "Aktualisieren Sie jede Instanz der Verwaltungskonsole mit dem vorbereiteten Secret, starten Sie sie neu und prüfen Sie eine neue Administrator-Anmeldung in einem privaten Fenster, bevor Sie {{.completeCommand}} ausführen (oder brechen Sie mit {{.cancelCommand}} ab)."
+"adminconsole.admin_clients.authentication.rotation_pending_ready" = "Eine neue Administrator-Anmeldung mit dem vorbereiteten Secret war erfolgreich. Führen Sie {{.completeCommand}} auf dem Authentifizierungsserver aus, um das alte Secret zu entfernen, oder stellen Sie alle Instanzen zurück und prüfen Sie die Anmeldung vor {{.cancelCommand}}."
+"adminconsole.admin_clients.authentication.rotation_pending_old_secret_used" = "Eine Instanz der Verwaltungskonsole hat sich nach der letzten neuen Anmeldung noch mit dem alten Secret authentifiziert. Stellen Sie sicher, dass jede Instanz mit dem neuen Secret neu gestartet wurde, prüfen Sie eine neue Anmeldung erneut und kontrollieren Sie {{.statusCommand}}."
 "adminconsole.admin_clients.authentication.reveal_link" = "Anzeigen"
 "adminconsole.admin_clients.authentication.hide_link" = "Ausblenden"
 "adminconsole.admin_clients.authentication.copy_link" = "Kopieren"
@@ -1084,7 +1089,7 @@
 "adminconsole.admin_clients.authentication.secret_generated" = "Neues Secret generiert. Speichern Sie, um es zu verwenden. Bis dahin gilt weiterhin das bisherige Secret."
 "adminconsole.admin_clients.authentication.saved_successfully" = "Authentifizierung gespeichert."
 "adminconsole.admin_clients.authentication.modal.secret_change" = "Sie ändern das Client-Secret. Alles, was noch das alte Secret sendet, wird bis zur Aktualisierung abgelehnt."
-"adminconsole.admin_clients.authentication.modal.confidential_to_public" = "Sie machen den Client öffentlich. Sein Secret wird entfernt. Alles, was sich damit anmeldet, muss angepasst werden. Seine Refresh Tokens und Autorisierungscodes werden widerrufen, und die damit ausgestellten Access Tokens werden sofort abgelehnt, vom Authentifizierungsserver und von APIs, die Tokens bei ihm prüfen. Eine API, die nur die Signatur eines Tokens prüft, akzeptiert sie bis zum Ablauf. Seine Introspektions-Ressourcen werden geleert, und „Zustimmung merken“ wird ausgeschaltet. Anmeldungen bei anderen Clients bleiben bestehen."
+"adminconsole.admin_clients.authentication.modal.confidential_to_public" = "Sie machen den Client öffentlich. Sein Secret wird entfernt. Alles, was sich damit anmeldet, muss angepasst werden. Seine Refresh Tokens und Authorization Codes werden widerrufen, und die damit ausgestellten Access Tokens werden sofort abgelehnt, vom Authentifizierungsserver und von APIs, die Tokens bei ihm prüfen. Eine API, die nur die Signatur eines Tokens prüft, akzeptiert sie bis zum Ablauf. Seine Introspektionsressourcen werden geleert, und „Zustimmung merken“ wird ausgeschaltet. Anmeldungen bei anderen Clients bleiben bestehen."
 "adminconsole.admin_clients.authentication.modal.public_to_confidential" = "Sie machen den Client vertraulich. Alles, was sich damit anmeldet, muss dann das Client-Secret senden."
 
 # --- Client redirect URIs --------------------------------------------------
@@ -1160,9 +1165,9 @@
 "adminconsole.admin_clients.permissions.remove_label" = "Entfernen"
 "adminconsole.admin_clients.permissions.none_yet" = "Noch keine Berechtigungen erteilt."
 "adminconsole.admin_clients.permissions.requires_client_creds" = "Die Berechtigungen eines Clients sind Scopes, die er über den Client Credentials Flow erhält. Aktivieren Sie diesen Flow im Tab „OAuth2-Flows“, um Berechtigungen zu erteilen."
-"adminconsole.admin_clients.permissions.client_creds_recover" = "Client-Berechtigungen sind Scopes aus dem Client-Credentials-Flow, der für den Client der Admin-Konsole deaktiviert ist."
+"adminconsole.admin_clients.permissions.client_creds_recover" = "Client-Berechtigungen sind Scopes aus dem Client Credentials Flow, der für den Client der Verwaltungskonsole deaktiviert ist."
 "adminconsole.admin_clients.permissions.browser_sessions_required" = "Der Client der Verwaltungskonsole benötigt die Berechtigung authserver:browser-sessions."
-"adminconsole.admin_clients.permissions.browser_sessions_recover" = "Dem Client der Admin-Konsole fehlt authserver:browser-sessions, das zum Lesen und Schreiben von Browser-Sitzungen erforderlich ist."
+"adminconsole.admin_clients.permissions.browser_sessions_recover" = "Dem Client der Verwaltungskonsole fehlt authserver:browser-sessions, das zum Lesen und Schreiben von Browser-Sitzungen erforderlich ist."
 "adminconsole.admin_clients.permissions.saved_successfully" = "Berechtigungen gespeichert."
 "adminconsole.admin_clients.permissions.error_select_permission" = "Wählen Sie eine Berechtigung aus, die Sie erteilen möchten."
 "adminconsole.admin_clients.permissions.error_already_in_list" = "Der Client hat diese Berechtigung bereits."
@@ -1183,7 +1188,7 @@
 "adminconsole.admin_clients.introspection.removed" = "Ressource entfernt. Speichern Sie, um die Änderung zu übernehmen."
 "adminconsole.admin_clients.legal_documents.lead" = "Die Rechtsdokumente, die für diese App gelten, veröffentlicht oder nicht. Die Apps eines Dokuments wählen Sie auf seinem Tab „Gilt für“."
 "adminconsole.admin_clients.legal_documents.empty" = "Für diese App gilt kein Rechtsdokument."
-"adminconsole.admin_clients.legal_documents.admin_console_notice" = "Benutzer werden bei der Anmeldung an der Admin-Konsole nie gebeten, ein Rechtsdokument zu akzeptieren."
+"adminconsole.admin_clients.legal_documents.admin_console_notice" = "Benutzer werden bei der Anmeldung an der Verwaltungskonsole nie gebeten, ein Rechtsdokument zu akzeptieren."
 
 # --- Client OAuth2 flows ---------------------------------------------------
 
@@ -1194,11 +1199,11 @@
 "adminconsole.admin_clients.oauth2_flows.auth_code_label" = "Authorization Code mit PKCE"
 "adminconsole.admin_clients.oauth2_flows.auth_code_tooltip" = "Ermöglicht die Anmeldung über eine Web-, Single-Page- oder mobile App."
 "adminconsole.admin_clients.oauth2_flows.auth_code_required" = "Der Client der Verwaltungskonsole benötigt den Authorization Code Flow."
-"adminconsole.admin_clients.oauth2_flows.auth_code_recover" = "Der Authorization-Code-Flow ist für den Client der Admin-Konsole deaktiviert, wird aber für die Anmeldung von Administratoren benötigt."
+"adminconsole.admin_clients.oauth2_flows.auth_code_recover" = "Der Authorization Code Flow ist für den Client der Verwaltungskonsole deaktiviert, wird aber für die Anmeldung von Administratoren benötigt."
 "adminconsole.admin_clients.oauth2_flows.enabled" = "Aktiviert"
 "adminconsole.admin_clients.oauth2_flows.disabled" = "Deaktiviert"
 "adminconsole.admin_clients.oauth2_flows.pkce_question" = "PKCE"
-"adminconsole.admin_clients.oauth2_flows.pkce_hint" = "PKCE verhindert, dass ein abgefangener Autorisierungscode von Dritten eingelöst wird."
+"adminconsole.admin_clients.oauth2_flows.pkce_hint" = "PKCE verhindert, dass ein abgefangener Authorization Code von Dritten eingelöst wird."
 "adminconsole.admin_clients.oauth2_flows.pkce_required" = "Erforderlich"
 "adminconsole.admin_clients.oauth2_flows.pkce_optional" = "Optional (nicht empfohlen)"
 "adminconsole.admin_clients.oauth2_flows.global_required" = "Globale Einstellung (erforderlich)"
@@ -1206,14 +1211,14 @@
 "adminconsole.admin_clients.oauth2_flows.global_enabled" = "Globale Einstellung (aktiviert)"
 "adminconsole.admin_clients.oauth2_flows.global_disabled" = "Globale Einstellung (deaktiviert)"
 "adminconsole.admin_clients.oauth2_flows.pkce_public_note" = "Ein öffentlicher Client erfordert immer PKCE. Ändern Sie den Client im Tab „Authentifizierung“ in einen vertraulichen Client, um diese Einstellung zu ändern."
-"adminconsole.admin_clients.oauth2_flows.pkce_warning_confidential" = "Ohne PKCE kann ein abgefangener Autorisierungscode von Dritten eingelöst werden. Machen Sie PKCE nur für Software optional, die es nicht senden kann."
+"adminconsole.admin_clients.oauth2_flows.pkce_warning_confidential" = "Ohne PKCE kann ein abgefangener Authorization Code von Dritten eingelöst werden. Machen Sie PKCE nur für Software optional, die es nicht senden kann."
 "adminconsole.admin_clients.oauth2_flows.client_creds_label" = "Client Credentials"
 "adminconsole.admin_clients.oauth2_flows.client_creds_tooltip" = "Für die Kommunikation zwischen Systemen, zum Beispiel wenn ein Backend-Dienst ohne angemeldete Person unter eigener Identität eine API aufruft."
 "adminconsole.admin_clients.oauth2_flows.client_creds_public_warning" = "Nur ein vertraulicher Client kann diesen Flow verwenden. Ändern Sie den Typ im Tab „Authentifizierung“."
 "adminconsole.admin_clients.oauth2_flows.client_creds_required" = "Der Client der Verwaltungskonsole benötigt den Client Credentials Flow."
-"adminconsole.admin_clients.oauth2_flows.client_creds_recover" = "Der Client-Credentials-Flow ist für den Client der Admin-Konsole deaktiviert, wird aber für den Zugriff auf Browser-Sitzungen benötigt."
+"adminconsole.admin_clients.oauth2_flows.client_creds_recover" = "Der Client Credentials Flow ist für den Client der Verwaltungskonsole deaktiviert, wird aber für den Zugriff auf Browser-Sitzungen benötigt."
 "adminconsole.admin_clients.oauth2_flows.implicit_label" = "Implicit Flow"
-"adminconsole.admin_clients.oauth2_flows.implicit_tooltip" = "Gibt Tokens direkt vom Autorisierungsendpoint zurück (RFC 6749, Abschnitt 4.2)."
+"adminconsole.admin_clients.oauth2_flows.implicit_tooltip" = "Gibt Tokens direkt vom Authorization Endpoint zurück (RFC 6749, Abschnitt 4.2)."
 "adminconsole.admin_clients.oauth2_flows.implicit_warning" = "Der Implicit Flow überträgt Tokens in URLs, wo sie im Browserverlauf und in Protokollen gespeichert werden können. Er stellt keine Refresh Tokens aus. Verwenden Sie nach Möglichkeit den Authorization Code Flow mit PKCE."
 "adminconsole.admin_clients.oauth2_flows.ropc_label" = "Resource Owner Password Credentials (ROPC)"
 "adminconsole.admin_clients.oauth2_flows.ropc_tooltip" = "Der Client sendet den Benutzernamen und das Passwort des Kontos selbst, um Tokens zu erhalten (RFC 6749, Abschnitt 4.3)."
@@ -1355,7 +1360,7 @@
 "adminconsole.admin_users.authentication.otp_authenticator_disabled" = "Der Authenticator dieses Kontos wurde nach 100 falschen Einmalcodes in Folge deaktiviert. Deshalb wird jeder Code abgelehnt, auch ein richtiger. Diese Codes wurden von jemandem gesendet, der das Passwort kannte oder Zugriff auf eine Sitzung hatte. Gehen Sie daher davon aus, dass das Passwort bekannt ist. Legen Sie ein neues Passwort fest und deaktivieren Sie die Zwei-Faktor-Authentifizierung beim selben Speichern, um den Zugriff wieder zu ermöglichen. Die Person kann sich dann mit dem neuen Passwort anmelden und einen neuen Authenticator einrichten."
 "adminconsole.admin_users.authentication.otp_not_set_up" = "Für dieses Konto ist keine Zwei-Faktor-Authentifizierung eingerichtet. Sie kann nur vom Konto selbst eingerichtet werden."
 
-"adminconsole.admin_users.connected_clients.intro" = "Die Clients, denen dieses Konto zugestimmt hat oder für die es ein Refresh Token hat, und die Scopes jedes Clients. Beim Trennen wird eine Zustimmung des Kontos zu diesem Client gelöscht und der Zugriff, den der Client für das Konto hat, auf allen Geräten widerrufen, einschließlich der Offline-Tokens. Manche bereits ausgestellten Access Tokens können jedoch bis zu ihrem Ablauf gültig bleiben. Der Authentifizierungsserver versucht, den Client aufzufordern, das Konto abzumelden. Das Konto bleibt angemeldet, und der Client kann es erneut um eine Anmeldung bitten."
+"adminconsole.admin_users.connected_clients.intro" = "Die Clients, denen dieses Konto zugestimmt hat oder für die es ein Refresh Token hat, und die Scopes jedes Clients. Beim Trennen wird eine Zustimmung des Kontos zu diesem Client gelöscht und der Zugriff, den der Client für das Konto hat, auf allen Geräten widerrufen, einschließlich der Offline-Refresh-Tokens. Manche bereits ausgestellten Access Tokens können jedoch bis zu ihrem Ablauf gültig bleiben. Der Authentifizierungsserver versucht, den Client aufzufordern, das Konto abzumelden. Das Konto bleibt angemeldet, und der Client kann es erneut um eine Anmeldung bitten."
 "adminconsole.admin_users.connected_clients.col_client" = "Client"
 "adminconsole.admin_users.connected_clients.col_scopes" = "Scopes"
 "adminconsole.admin_users.connected_clients.consent_scope_label" = "Zugestimmt"
@@ -1368,7 +1373,7 @@
 "adminconsole.admin_users.connected_clients.disconnected" = "Client getrennt."
 "adminconsole.admin_users.connected_clients.empty" = "Dieses Konto ist mit keinem Client verbunden."
 "adminconsole.admin_users.connected_clients.modal_confirm_title" = "Diesen Client trennen?"
-"adminconsole.admin_users.connected_clients.disconnect_confirm" = "Möchten Sie {{.client}} trennen? Eine Zustimmung des Kontos zu diesem Client wird gelöscht und sein Zugriff auf dieses Konto auf allen Geräten widerrufen, einschließlich der Offline-Tokens. Manche bereits ausgestellten Access Tokens können jedoch bis zu ihrem Ablauf gültig bleiben. Der Authentifizierungsserver versucht, den Client aufzufordern, das Konto abzumelden. Er kann das Konto weiterhin um eine erneute Anmeldung bitten."
+"adminconsole.admin_users.connected_clients.disconnect_confirm" = "Möchten Sie {{.client}} trennen? Eine Zustimmung des Kontos zu diesem Client wird gelöscht und sein Zugriff auf dieses Konto auf allen Geräten widerrufen, einschließlich der Offline-Refresh-Tokens. Manche bereits ausgestellten Access Tokens können jedoch bis zu ihrem Ablauf gültig bleiben. Der Authentifizierungsserver versucht, den Client aufzufordern, das Konto abzumelden. Er kann das Konto weiterhin um eine erneute Anmeldung bitten."
 "adminconsole.admin_users.legal_documents.intro" = "Die Rechtsdokumente, die dieses Konto bei der Anmeldung bei einem Client akzeptiert hat, und wann. Akzeptierungen können weder bearbeitet noch entfernt werden; sie werden mit dem Konto gelöscht."
 "adminconsole.admin_users.legal_documents.col_document" = "Dokument"
 "adminconsole.admin_users.legal_documents.col_version" = "Version"
@@ -1636,7 +1641,7 @@
 "adminconsole.admin_legal_documents.apps.all_apps_hint" = "Jede App, auch später hinzugefügte."
 "adminconsole.admin_legal_documents.apps.selected_apps_hint" = "Nur die unten markierten Apps. Ist keine markiert, gilt das Dokument für niemanden."
 "adminconsole.admin_legal_documents.apps.apps_legend" = "Apps"
-"adminconsole.admin_legal_documents.apps.apps_hint" = "Die Admin-Konsole ist nicht aufgeführt: Benutzer werden bei der Anmeldung an ihr nie gebeten, ein Dokument zu akzeptieren."
+"adminconsole.admin_legal_documents.apps.apps_hint" = "Die Verwaltungskonsole ist nicht aufgeführt: Benutzer werden bei der Anmeldung an ihr nie gebeten, ein Dokument zu akzeptieren."
 "adminconsole.admin_legal_documents.apps.no_clients" = "Es gibt keine Apps zur Auswahl."
 "adminconsole.admin_legal_documents.apps.no_apps_notice" = "Keine App ist ausgewählt, daher gilt dieses Dokument für niemanden. Wählen Sie seine Apps aus oder wählen Sie „Alle Apps“."
 "adminconsole.admin_legal_documents.apps.retired_notice" = "Dieses Dokument ist außer Kraft gesetzt, daher können die Apps, für die es gilt, nicht geändert werden. Stellen Sie es wieder her, um sie zu ändern."
@@ -1779,7 +1784,7 @@
 
 "adminconsole.admin_settings.general.page_title" = "Allgemeine Einstellungen"
 "adminconsole.admin_settings.general.subtitle" = "Allgemein"
-"adminconsole.admin_settings.general.lead" = "Name und Issuer des Authentifizierungsservers, Passwortrichtlinie, Registrierungsmöglichkeiten und die standardmäßigen OAuth-Flows für Clients."
+"adminconsole.admin_settings.general.lead" = "Name und Issuer des Authentifizierungsservers, Passwortrichtlinie, Registrierungsmöglichkeiten und die standardmäßigen OAuth2-Flows für Clients."
 "adminconsole.admin_settings.general.section_identity" = "Name und Issuer"
 "adminconsole.admin_settings.general.field.app_name" = "Name der Anwendung"
 "adminconsole.admin_settings.general.app_name_tooltip" = "Wird in Seitentiteln und in den E-Mails des Authentifizierungsservers angezeigt."
@@ -1813,13 +1818,13 @@
 "adminconsole.admin_settings.general.section_account_deletion" = "Kontolöschung"
 "adminconsole.admin_settings.general.field.account_deletion_enabled" = "Löschen des eigenen Kontos erlauben"
 "adminconsole.admin_settings.general.account_deletion_enabled_tooltip" = "Konten werden auf den eigenen Kontoseiten gelöscht, mit dem Passwort und, wenn die Zwei-Faktor-Authentifizierung aktiv ist, einem Code. Sie selbst können jedes Konto unabhängig davon löschen."
-"adminconsole.admin_settings.general.section_flows" = "OAuth-Flows"
+"adminconsole.admin_settings.general.section_flows" = "OAuth2-Flows"
 "adminconsole.admin_settings.general.flows_lead" = "Diese gelten für jeden Client, sofern sein Tab „OAuth2-Flows“ nichts anderes festlegt."
 "adminconsole.admin_settings.general.field.pkce_required" = "PKCE verlangen"
 "adminconsole.admin_settings.general.pkce_required_tooltip" = "Vertrauliche Clients mit Authorization Code Flow müssen PKCE senden, wie in OAuth 2.1 empfohlen. Für öffentliche Clients ist es immer erforderlich."
-"adminconsole.admin_settings.general.pkce_warning" = "Ohne PKCE kann ein abgefangener Autorisierungscode von Dritten eingelöst werden. Machen Sie PKCE nur für Software optional, die es nicht senden kann."
+"adminconsole.admin_settings.general.pkce_warning" = "Ohne PKCE kann ein abgefangener Authorization Code von Dritten eingelöst werden. Machen Sie PKCE nur für Software optional, die es nicht senden kann."
 "adminconsole.admin_settings.general.field.implicit_flow_enabled" = "Implicit Flow"
-"adminconsole.admin_settings.general.implicit_flow_tooltip" = "Gibt Tokens direkt vom Autorisierungsendpoint zurück (RFC 6749, Abschnitt 4.2). In OAuth 2.1 veraltet."
+"adminconsole.admin_settings.general.implicit_flow_tooltip" = "Gibt Tokens direkt vom Authorization Endpoint zurück (RFC 6749, Abschnitt 4.2). In OAuth 2.1 veraltet."
 "adminconsole.admin_settings.general.implicit_flow_warning" = "Der Implicit Flow überträgt Tokens in URLs, wo sie im Browserverlauf und in Protokollen gespeichert werden können. Er stellt keine Refresh Tokens aus. Verwenden Sie nach Möglichkeit den Authorization Code Flow mit PKCE."
 "adminconsole.admin_settings.general.field.ropc_flow_enabled" = "Resource Owner Password Credentials (ROPC)"
 "adminconsole.admin_settings.general.ropc_flow_tooltip" = "Der Client sendet den Benutzernamen und das Passwort des Kontos selbst, um Tokens zu erhalten (RFC 6749, Abschnitt 4.3). In OAuth 2.1 veraltet."
@@ -2355,7 +2360,7 @@
 "handler.email_template.brand_not_found" = "Die Marke existiert nicht."
 "handler.legal_document.applies_to_invalid" = "Wählen Sie, ob das Dokument für alle Apps oder für ausgewählte Apps gilt."
 "handler.legal_document.apps_with_all_apps" = "Ein Dokument, das für alle Apps gilt, führt keine Apps auf. Wählen Sie ausgewählte Apps, um sie aufzuführen."
-"handler.legal_document.admin_console_client" = "Die Admin-Konsole kann nicht ausgewählt werden: Benutzer werden bei der Anmeldung an ihr nie gebeten, ein rechtliches Dokument zu akzeptieren."
+"handler.legal_document.admin_console_client" = "Die Verwaltungskonsole kann nicht ausgewählt werden: Benutzer werden bei der Anmeldung an ihr nie gebeten, ein Rechtsdokument zu akzeptieren."
 
 "handler.permission.duplicate_ids" = "Doppelte Berechtigungs-IDs in der Anfrage sind nicht erlaubt."
 "handler.permission.identifier_required" = "Geben Sie eine Berechtigungskennung ein."
@@ -2385,8 +2390,8 @@
 "handler.client.display_name_too_long" = "Der Anzeigename darf höchstens {{.max}} Zeichen lang sein."
 "handler.client.identifier_in_use" = "Die Client-Kennung wird bereits verwendet."
 "handler.client.identifier_names_resource" = "Die Client-Kennung wird bereits von einer Ressource verwendet."
-"handler.client.system_level_delete_not_allowed" = "Ein Systemclient kann nicht gelöscht werden."
-"handler.client.system_level_identifier_fixed" = "Die Kennung eines Systemclients kann nicht geändert werden."
+"handler.client.system_level_delete_not_allowed" = "Ein System-Client kann nicht gelöscht werden."
+"handler.client.system_level_identifier_fixed" = "Die Kennung eines System-Clients kann nicht geändert werden."
 "handler.client.admin_console_disable_not_allowed" = "Der Client der Verwaltungskonsole kann nicht deaktiviert werden."
 "handler.client.self_registered_identifier_fixed" = "Die Kennung eines selbst registrierten Clients kann nicht geändert werden."
 "handler.client.default_acr_not_applicable" = "Die Standard-ACR-Stufe ist bei deaktiviertem Authorization Code Flow nicht anwendbar."
@@ -2402,7 +2407,7 @@
 "handler.client.terms_of_service_url_scheme_invalid" = "Die URL der Nutzungsbedingungen muss das Schema http oder https verwenden."
 "handler.client.secret_invalid" = "Ungültiges Client-Secret. Bitte generieren Sie ein neues."
 "handler.client_authentication.admin_console_public_not_allowed" = "Der Client der Verwaltungskonsole kann kein öffentlicher Client sein."
-"handler.client_authentication.admin_console_secret_rotation_required" = "Das Client-Secret der Admin-Konsole kann nicht direkt ersetzt werden. Folgen Sie dem Verfahren zur gestuften Rotation in der Anleitung zur Secret-Rotation."
+"handler.client_authentication.admin_console_secret_rotation_required" = "Das Client-Secret der Verwaltungskonsole kann nicht direkt ersetzt werden. Folgen Sie dem Verfahren zur gestuften Rotation in der Anleitung zur Secret-Rotation."
 "handler.client_oauth2_flows.admin_console_authorization_code_required" = "Der Client der Verwaltungskonsole erfordert den Authorization Code Flow."
 "handler.client_oauth2_flows.admin_console_client_credentials_required" = "Der Client der Verwaltungskonsole erfordert den Client Credentials Flow."
 "handler.client_administrative_scopes.allowed_required" = "allowed muss angegeben werden."
@@ -2491,7 +2496,7 @@
 "handler.account_otp.enrollment_not_pending" = "Es ist keine OTP-Einrichtung offen oder die begonnene Einrichtung ist abgelaufen. Fordern Sie mit GET /api/v1/account/otp/enrollment eine neue an und versuchen Sie es erneut."
 "handler.account_deletion.disabled" = "Das Löschen von Konten ist deaktiviert. Bitten Sie Ihre Administration, Ihr Konto zu löschen."
 "handler.account_deletion.last_administrator" = "Sie sind die letzte Person mit Administrationsrechten und können Ihr Konto deshalb nicht löschen. Erteilen Sie zuerst einem anderen Konto authserver:manage."
-"handler.account_deletion.one_second_factor" = "Senden Sie einen Authentifizierungscode oder einen Wiederherstellungscode, nicht beides."
+"handler.account_deletion.one_second_factor" = "Senden Sie einen Einmalcode oder einen Wiederherstellungscode, nicht beides."
 "handler.account_logout.post_logout_redirect_uri_required" = "postLogoutRedirectUri muss angegeben werden."
 "handler.account_logout.client_identifier_invalid" = "Ungültige Client-Kennung."
 "handler.account_logout.client_unresolved" = "Der Client konnte anhand von postLogoutRedirectUri nicht ermittelt werden. Geben Sie clientIdentifier an."

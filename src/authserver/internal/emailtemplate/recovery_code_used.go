@@ -38,9 +38,9 @@ Best regards,
 			Subject: "Für die Anmeldung wurde ein Wiederherstellungscode verwendet",
 			Body: `Guten Tag {{name}},
 
-Bei der Anmeldung an Ihrem Konto bei {{app_name}} wurde einer Ihrer Wiederherstellungscodes anstelle eines Codes aus Ihrer Authenticator-App verwendet. Jeder Wiederherstellungscode funktioniert nur einmal, dieser also nicht mehr. Verbleibende unbenutzte Wiederherstellungscodes: {{codes_left}}.
+bei der Anmeldung an Ihrem Konto bei {{app_name}} wurde einer Ihrer Wiederherstellungscodes anstelle eines Codes aus Ihrer Authenticator-App verwendet. Jeder Wiederherstellungscode funktioniert nur einmal, dieser also nicht mehr. Verbleibende unbenutzte Wiederherstellungscodes: {{codes_left}}.
 
-Falls Sie das selbst waren und Ihre Authenticator-App nicht mehr haben, deaktivieren Sie in Ihren Kontoeinstellungen die Zwei-Faktor-Authentifizierung und richten Sie eine neue Authenticator-App ein. Dazu wird ein neuer Satz Wiederherstellungscodes erstellt. Haben Sie die App noch, erstellen Sie dort einen neuen Satz Wiederherstellungscodes, damit Sie sich weiterhin anmelden können, falls Sie sie verlieren.
+Falls Sie das selbst waren und Ihre Authenticator-App nicht mehr haben, deaktivieren Sie in Ihren Kontoeinstellungen die Zwei-Faktor-Authentifizierung und richten Sie eine neue Authenticator-App ein. Dazu wird ein neuer Satz Wiederherstellungscodes erstellt. Haben Sie die App noch, erstellen Sie in Ihren Kontoeinstellungen einen neuen Satz Wiederherstellungscodes, damit Sie sich weiterhin anmelden können, falls Sie sie verlieren.
 
 **Andernfalls kennt möglicherweise jemand Ihr Passwort und hat Ihre Wiederherstellungscodes.** Wählen Sie auf der Anmeldeseite über „Passwort vergessen?“ ein neues Passwort, melden Sie sich dann an, deaktivieren Sie die Zwei-Faktor-Authentifizierung und richten Sie eine neue Authenticator-App ein. Sie können sich auch an Ihre Administration wenden.
 

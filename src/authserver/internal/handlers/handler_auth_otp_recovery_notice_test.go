@@ -324,7 +324,7 @@ func TestHandleAuthOTPPost_TellsTheUserTheRefusalThatDisabledTheirAuthenticator(
 		expectSubject string
 	}{
 		{"a wrong code, to an English user", "en", false, "Your authenticator was disabled after too many wrong codes"},
-		{"a replayed code, to a German user", "de", true, "Ihre Authenticator-App wurde nach zu vielen falschen Codes gesperrt"},
+		{"a replayed code, to a German user", "de", true, "Ihre Authenticator-App wurde nach zu vielen falschen Codes deaktiviert"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pageRenderer := handlersmocks.NewPageRenderer(t)

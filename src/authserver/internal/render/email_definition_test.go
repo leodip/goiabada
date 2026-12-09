@@ -58,7 +58,7 @@ func TestRenderEmail_ThePasswordResetLinkFollowsTheRecipient(t *testing.T) {
 	}{
 		{"en", "en", "Password reset", "You can reset your password by clicking the link below:"},
 		{"en-GB", "en", "Password reset", "You can reset your password by clicking the link below:"},
-		{"de-AT", "de", "Passwort zurücksetzen", "Öffnen Sie diesen Link, um Ihr Passwort zurückzusetzen:"},
+		{"de-AT", "de", "Passwort zurücksetzen", "öffnen Sie diesen Link, um Ihr Passwort zurückzusetzen:"},
 		{"es-MX", "es", "Restablecimiento de contraseña", "Para restablecer tu contraseña, abre este enlace:"},
 		{"fr-CA", "fr", "Réinitialisation du mot de passe", "Pour réinitialiser votre mot de passe"},
 		{"id-ID", "id", "Atur ulang kata sandi", "Anda dapat mengatur ulang kata sandi Anda melalui tautan di bawah ini:"},
