@@ -1785,9 +1785,8 @@ func missingTier1Terms(key, english, translated string) []string {
 // tier1NotYetHeld lists translations not yet converted to the #1106 Tier 1 policy. Each language's
 // slice removes its catalog here, and the final slice removes this list.
 var tier1NotYetHeld = map[string]bool{
-	"active.ar.toml":      true,
-	"active.hi.toml":      true,
-	"active.zh-Hans.toml": true,
+	"active.ar.toml": true,
+	"active.hi.toml": true,
 }
 
 // TestCatalog_Tier1TermsPreserved holds every converted translation to the Tier 1 OAuth2/OIDC
@@ -1959,7 +1958,7 @@ var rejectedWordRules = map[string]rejectedWordRule{
 
 // rejectedWordsCatalogRules lists languages currently held by TestCatalog_RejectedWords. Each
 // language's slice appends its language tag here once its catalog is updated.
-var rejectedWordsCatalogRules = []string{"de", "es", "fr", "it", "pt-BR", "ru", "ja"}
+var rejectedWordsCatalogRules = []string{"de", "es", "fr", "it", "pt-BR", "ru", "ja", "zh-Hans"}
 
 // TestCatalog_RejectedWords holds each listed language's catalog free of its rejected words
 // (#1106 decision 2).
@@ -2242,9 +2241,8 @@ var tier2Policy = map[string]tier2Rule{
 // tier2NotYetHeld lists languages not yet converted to the #1106 Tier 2 policy. Each language's
 // slice removes its language here, and the final slice removes this list.
 var tier2NotYetHeld = map[string]bool{
-	"ar":      true,
-	"hi":      true,
-	"zh-Hans": true,
+	"ar": true,
+	"hi": true,
 }
 
 var (

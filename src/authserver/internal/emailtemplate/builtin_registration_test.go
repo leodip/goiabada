@@ -365,8 +365,8 @@ func TestTestEmail_InEachLanguage(t *testing.T) {
 			"이메일을 보낼 수 있는지 점검하려고 이메일 설정에서 보냈습니다. 이 이메일을 읽을 수 있다면 더 할 일은 없습니다.", ""},
 		{"hi", "Acme Portal - टेस्ट ईमेल", "यह Acme Portal से भेजा गया एक टेस्ट ईमेल है।",
 			"इसे ईमेल सेटिंग से यह जांचने के लिए भेजा गया था कि ईमेल भेजा जा सकता है। अगर आपको यह ईमेल दिख रहा है, तो और कुछ करने की ज़रूरत नहीं है।", ""},
-		{"zh-Hans", "【Acme Portal】测试电子邮件", "这是一封来自 Acme Portal 的测试电子邮件。",
-			"它是从电子邮件设置中发送的，用于检查能否发送电子邮件。如果您能阅读此电子邮件，则无需进行其他操作。", ""},
+		{"zh-Hans", "【Acme Portal】测试邮件", "这是一封来自 Acme Portal 的测试邮件。",
+			"它是从电子邮件设置中发送的，用于检查能否发送邮件。如果您能阅读此邮件，则无需进行其他操作。", ""},
 		// Arabic's subject begins with an Arabic letter, so a mail client that guesses its direction
 		// from its first letter reads it right to left (#667 decision 10).
 		{"ar", "رسالة تجريبية من " + lri + "Acme Portal" + pdi, `هذه رسالة تجريبية من <span dir="ltr">Acme Portal</span>.`,

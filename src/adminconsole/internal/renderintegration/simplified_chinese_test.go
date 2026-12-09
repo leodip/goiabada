@@ -27,21 +27,20 @@ import (
 var chineseCounts = []int{1, 2, 11}
 
 // A console page asked for in Simplified Chinese, through ui_locales or the browser, or by what
-// Chrome set to Chinese (Taiwan) sends, is drawn in Simplified Chinese, client kept in Latin script
-// with a space between it and the Chinese beside it and none before the 。 after it. A request
-// naming only Traditional Chinese reads English (#663 decisions 1, 3 and 4).
+// Chrome set to Chinese (Taiwan) sends, is drawn in Simplified Chinese using 客户端. A request
+// naming only Traditional Chinese reads English (#663 decisions 3 and 4, #1106).
 func TestSimplifiedChinese_AdminPageUsesQueryOrChineseHeader(t *testing.T) {
 	for _, tc := range []struct {
 		target, accept, lang, create, empty string
 	}{
-		{"/admin/clients?ui_locales=zh-Hans", "en", "zh-Hans", "新建 client", "尚无 client。"},
-		{"/admin/clients?ui_locales=zh", "en", "zh-Hans", "新建 client", "尚无 client。"},
-		{"/admin/clients?ui_locales=zh-CN", "en", "zh-Hans", "新建 client", "尚无 client。"},
-		{"/admin/clients", "zh-CN", "zh-Hans", "新建 client", "尚无 client。"},
-		{"/admin/clients", "zh-CN,zh;q=0.9,en;q=0.8", "zh-Hans", "新建 client", "尚无 client。"},
-		{"/admin/clients", "zh-SG", "zh-Hans", "新建 client", "尚无 client。"},
-		{"/admin/clients", "zh-Hans-HK", "zh-Hans", "新建 client", "尚无 client。"},
-		{"/admin/clients", "zh-TW,zh;q=0.9", "zh-Hans", "新建 client", "尚无 client。"},
+		{"/admin/clients?ui_locales=zh-Hans", "en", "zh-Hans", "新建客户端", "尚无客户端。"},
+		{"/admin/clients?ui_locales=zh", "en", "zh-Hans", "新建客户端", "尚无客户端。"},
+		{"/admin/clients?ui_locales=zh-CN", "en", "zh-Hans", "新建客户端", "尚无客户端。"},
+		{"/admin/clients", "zh-CN", "zh-Hans", "新建客户端", "尚无客户端。"},
+		{"/admin/clients", "zh-CN,zh;q=0.9,en;q=0.8", "zh-Hans", "新建客户端", "尚无客户端。"},
+		{"/admin/clients", "zh-SG", "zh-Hans", "新建客户端", "尚无客户端。"},
+		{"/admin/clients", "zh-Hans-HK", "zh-Hans", "新建客户端", "尚无客户端。"},
+		{"/admin/clients", "zh-TW,zh;q=0.9", "zh-Hans", "新建客户端", "尚无客户端。"},
 		{"/admin/clients", "zh-TW", "en", "New client", "No clients yet."},
 		{"/admin/clients", "zh-HK", "en", "New client", "No clients yet."},
 		{"/admin/clients", "zh-Hant", "en", "New client", "No clients yet."},
@@ -191,7 +190,7 @@ func TestSimplifiedChinese_ABrandsDeletionCountsItsClients(t *testing.T) {
 
 			out := html.UnescapeString(w.Body.String())
 			assert.Contains(t, out, `<p class="page-lead">该品牌将被删除。`)
-			assert.Contains(t, out, id+`个 client 使用它，删除后将改用默认品牌“标准”。</p>`)
+			assert.Contains(t, out, id+`个客户端使用它，删除后将改用默认品牌“标准”。</p>`)
 			assert.NotContains(t, out, "它们", "no plural pronoun for a count that may be one")
 		})
 	}
@@ -225,8 +224,8 @@ func TestSimplifiedChinese_ABrandsEditorCountsItsClientsAndFailingPairs(t *testi
 			require.Equal(t, http.StatusOK, w.Code)
 
 			out := html.UnescapeString(w.Body.String())
-			assert.Contains(t, out, `<p class="page-lead">在 client 的“设置”标签页中选择它，即可使用它绘制该 client 的页面。`)
-			assert.Contains(t, out, id+`个 client 使用此品牌。</p>`)
+			assert.Contains(t, out, `<p class="page-lead">在客户端的“设置”标签页中选择它，即可使用它绘制该客户端的页面。`)
+			assert.Contains(t, out, id+`个客户端使用此品牌。</p>`)
 			assert.Contains(t, out, `id="paletteWarningsCount" role="status">`+id+`对颜色低于最低要求。`+wcag+`</p>`)
 			assert.Regexp(t, `<p>品牌已保存。\s*该品牌有`+id+`对颜色低于对比度最低要求。\s*`+
 				`<a class="text-link" href="#palette-warnings">查看这些颜色对</a></p>`, out)
