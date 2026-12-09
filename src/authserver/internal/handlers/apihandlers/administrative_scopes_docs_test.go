@@ -92,7 +92,7 @@ func clientJSONFields() map[string]bool {
 	return fields
 }
 
-// openAPIPaths is every path openapi.yaml documents, which the OpenAPI contract lint holds to the
+// openAPIPaths is every path openapi.yaml documents, which the OpenAPI contract test holds to the
 // routes the server registers.
 func openAPIPaths(t *testing.T) map[string]bool {
 	t.Helper()

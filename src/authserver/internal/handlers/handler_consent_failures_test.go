@@ -99,13 +99,14 @@ func TestHandleConsentGet_Failures(t *testing.T) {
 			req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "consent-session"))
 			rr := httptest.NewRecorder()
 
-			ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
+			authContext := ceremony.NewAuthContext(ceremony.Request{
 				CeremonyID: testCeremonyID,
-				AuthState:  ceremony.AuthStateRequiresConsent,
-				UserID:     1,
 				ClientID:   "test-client",
-				Scope:      "openid",
-			}, nil)
+			})
+			authContext.AuthState = ceremony.AuthStateRequiresConsent
+			authContext.UserID = 1
+			authContext.Scope = "openid"
+			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 			sess := &record.UserSession{ID: 1, SessionIdentifier: "consent-session", UserID: 1}
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "consent-session").
 				Return(sess, nil).Once()
@@ -223,13 +224,14 @@ func TestHandleConsentPost_GrantFailures(t *testing.T) {
 			req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 			rr := httptest.NewRecorder()
 
-			ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-				AuthState:  ceremony.AuthStateRequiresConsent,
+			authContext := ceremony.NewAuthContext(ceremony.Request{
 				CeremonyID: testCeremonyID,
-				UserID:     1,
 				ClientID:   "test-client",
-				Scope:      "openid profile",
-			}, nil)
+			})
+			authContext.AuthState = ceremony.AuthStateRequiresConsent
+			authContext.UserID = 1
+			authContext.Scope = "openid profile"
+			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 			sess := &record.UserSession{ID: 1, SessionIdentifier: "consent-session", UserID: 1}
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "consent-session").
 				Return(sess, nil).Once()
@@ -280,13 +282,14 @@ func TestHandleConsentPost_GrantFailures(t *testing.T) {
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
-		ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateRequiresConsent,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
-			UserID:     1,
 			ClientID:   "test-client",
-			Scope:      "openid profile",
-		}, nil)
+		})
+		authContext.AuthState = ceremony.AuthStateRequiresConsent
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		sess := &record.UserSession{ID: 1, SessionIdentifier: "consent-session", UserID: 1}
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "consent-session").
 			Return(sess, nil).Once()

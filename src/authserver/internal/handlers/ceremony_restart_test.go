@@ -32,7 +32,7 @@ import (
 func abandonedAttempt(state ceremony.AuthState) *ceremony.AuthContext {
 	authenticatedAt := time.Date(2026, 9, 29, 10, 0, 0, 0, time.UTC)
 	otpConfigGeneration := int64(4)
-	return &ceremony.AuthContext{
+	ac := ceremony.NewAuthContext(ceremony.Request{
 		CeremonyID:          testCeremonyID,
 		ClientID:            "test-client",
 		RedirectURI:         "https://example.com/callback",
@@ -48,24 +48,24 @@ func abandonedAttempt(state ceremony.AuthState) *ceremony.AuthContext {
 		Prompt:              "login",
 		TargetACRLevel:      record.ACRLevel1.String(),
 		RequestedScope:      "openid profile email",
-
-		AuthState:           state,
-		Scope:               "openid profile",
-		ConsentedScope:      "openid",
-		UserID:              1,
-		ACRLevel:            record.ACRLevel2Optional,
-		AuthMethods:         "pwd otp",
-		AuthenticatedAt:     &authenticatedAt,
-		Level1AuthCompleted: false,
-		AuthStateGeneration: 7,
-		OTPConfigGeneration: &otpConfigGeneration,
-	}
+	})
+	ac.AuthState = state
+	ac.Scope = "openid profile"
+	ac.ConsentedScope = "openid"
+	ac.UserID = 1
+	ac.ACRLevel = record.ACRLevel2Optional
+	ac.AuthMethods = "pwd otp"
+	ac.AuthenticatedAt = &authenticatedAt
+	ac.Level1AuthCompleted = false
+	ac.AuthStateGeneration = 7
+	ac.OTPConfigGeneration = &otpConfigGeneration
+	return ac
 }
 
 // restartedRequest is abandonedAttempt after a restart: the request as it was, Scope put back to
 // RequestedScope, the state requires_level_1 and nothing else.
 func restartedRequest() ceremony.AuthContext {
-	return ceremony.AuthContext{
+	ac := ceremony.NewAuthContext(ceremony.Request{
 		CeremonyID:          testCeremonyID,
 		ClientID:            "test-client",
 		RedirectURI:         "https://example.com/callback",
@@ -81,10 +81,10 @@ func restartedRequest() ceremony.AuthContext {
 		Prompt:              "login",
 		TargetACRLevel:      record.ACRLevel1.String(),
 		RequestedScope:      "openid profile email",
-
-		AuthState: ceremony.AuthStateRequiresLevel1,
-		Scope:     "openid profile email",
-	}
+	})
+	ac.AuthState = ceremony.AuthStateRequiresLevel1
+	ac.Scope = "openid profile email"
+	return *ac
 }
 
 func TestRestartRoute1_SavesTheRequestWithTheAttemptDiscarded(t *testing.T) {
@@ -167,7 +167,7 @@ func TestRestartRoute2_SavesTheRequestWithTheAttemptDiscarded(t *testing.T) {
 	attempt.Level1AuthCompleted = true
 	ceremonyStore.On("GetAuthContext", req).Return(attempt, nil)
 	database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), liveSessionIdentifier).Return(nil, nil)
-	armIssueGate(database, userSessionManager, permissionChecker, attempt.RedirectURI)
+	armIssueGate(database, userSessionManager, permissionChecker, attempt.Request().RedirectURI)
 
 	var saved *ceremony.AuthContext
 	ceremonyStore.On("SaveAuthContext", rr, req, mock.Anything).Run(func(args mock.Arguments) {
@@ -214,19 +214,19 @@ func TestAuthCompleted_ALegacyRestartedContextIsDeniedAnEmptyScope(t *testing.T)
 	rr := httptest.NewRecorder()
 
 	pwdAuthTime := time.Now().UTC().Add(-time.Minute)
-	authContext := &ceremony.AuthContext{
-		CeremonyID:          testCeremonyID,
-		AuthState:           ceremony.AuthStateAuthenticationCompleted,
-		ClientID:            "test-client",
-		RedirectURI:         "https://example.com/callback",
-		ResponseMode:        "query",
-		State:               "some-state",
-		UserID:              1,
-		AuthMethods:         "pwd",
-		AuthenticatedAt:     &pwdAuthTime,
-		PasswordVerifiedAt:  &pwdAuthTime,
-		Level1AuthCompleted: true,
-	}
+	authContext := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID:   testCeremonyID,
+		ClientID:     "test-client",
+		RedirectURI:  "https://example.com/callback",
+		ResponseMode: "query",
+		State:        "some-state",
+	})
+	authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+	authContext.UserID = 1
+	authContext.AuthMethods = "pwd"
+	authContext.AuthenticatedAt = &pwdAuthTime
+	authContext.PasswordVerifiedAt = &pwdAuthTime
+	authContext.Level1AuthCompleted = true
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 	database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(nil, nil)

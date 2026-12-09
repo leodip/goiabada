@@ -78,7 +78,7 @@ func carryOnSignIn(w http.ResponseWriter, r *http.Request, ceremonies signInCere
 
 	// 303, as every redirect answering a POST of the sign-in is: the browser follows with a GET and
 	// sends the form's body, the password among it, nowhere (RFC 9700 section 4.12).
-	next := baseURL + result.NextStep + "?" + url.Values{ceremony.QueryParameter: {authContext.CeremonyID}}.Encode()
+	next := baseURL + result.NextStep + "?" + url.Values{ceremony.QueryParameter: {authContext.Request().CeremonyID}}.Encode()
 	http.Redirect(w, r, next, http.StatusSeeOther)
 	return true
 }

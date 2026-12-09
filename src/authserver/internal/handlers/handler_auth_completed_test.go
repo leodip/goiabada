@@ -56,13 +56,13 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		// SSO reuse: AuthenticatedAt is nil (not set by password handler)
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateAuthenticationCompleted,
 			ClientID:   "test-client",
-			UserID:     1,
-			Scope:      "openid profile",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
 
 		sessionIdentifier := "test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -212,18 +212,18 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		// session: prompt=login and an id_token_hint naming someone else both arrive here
 		// in exactly this shape.
 		pwdAuthTime := time.Now().UTC()
-		authContext := &ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateAuthenticationCompleted,
-			ClientID:            "test-client",
-			UserID:              2,
-			Scope:               "openid profile",
-			AuthMethods:         "pwd",
-			AuthStateGeneration: 3,
-			AuthenticatedAt:     &pwdAuthTime,
-			PasswordVerifiedAt:  &pwdAuthTime,
-			Level1AuthCompleted: true,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 2
+		authContext.Scope = "openid profile"
+		authContext.AuthMethods = "pwd"
+		authContext.AuthStateGeneration = 3
+		authContext.AuthenticatedAt = &pwdAuthTime
+		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "session-of-user-1"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -423,18 +423,18 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		pwdAuthTime := time.Now().UTC()
-		authContext := &ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateAuthenticationCompleted,
-			ClientID:            "test-client",
-			UserID:              2,
-			Scope:               "openid profile",
-			AuthMethods:         "pwd",
-			AuthStateGeneration: 3,
-			AuthenticatedAt:     &pwdAuthTime,
-			PasswordVerifiedAt:  &pwdAuthTime,
-			Level1AuthCompleted: true,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 2
+		authContext.Scope = "openid profile"
+		authContext.AuthMethods = "pwd"
+		authContext.AuthStateGeneration = 3
+		authContext.AuthenticatedAt = &pwdAuthTime
+		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "expired-session-of-user-1"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -547,18 +547,18 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		pwdAuthTime := time.Now().UTC()
-		authContext := &ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateAuthenticationCompleted,
-			ClientID:            "test-client",
-			UserID:              1,
-			Scope:               "openid profile",
-			AuthMethods:         "pwd",
-			AuthStateGeneration: 3,
-			AuthenticatedAt:     &pwdAuthTime,
-			PasswordVerifiedAt:  &pwdAuthTime,
-			Level1AuthCompleted: true,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
+		authContext.AuthMethods = "pwd"
+		authContext.AuthStateGeneration = 3
+		authContext.AuthenticatedAt = &pwdAuthTime
+		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "expired-session-of-user-1"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -705,18 +705,18 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 			rr := httptest.NewRecorder()
 
 			pwdAuthTime := time.Now().UTC()
-			authContext := &ceremony.AuthContext{
-				CeremonyID:          testCeremonyID,
-				AuthState:           ceremony.AuthStateAuthenticationCompleted,
-				ClientID:            "test-client",
-				UserID:              1,
-				Scope:               "openid profile",
-				AuthMethods:         "pwd",
-				AuthStateGeneration: 3,
-				AuthenticatedAt:     &pwdAuthTime,
-				PasswordVerifiedAt:  &pwdAuthTime,
-				Level1AuthCompleted: true,
-			}
+			authContext := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID: testCeremonyID,
+				ClientID:   "test-client",
+			})
+			authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+			authContext.UserID = 1
+			authContext.Scope = "openid profile"
+			authContext.AuthMethods = "pwd"
+			authContext.AuthStateGeneration = 3
+			authContext.AuthenticatedAt = &pwdAuthTime
+			authContext.PasswordVerifiedAt = &pwdAuthTime
+			authContext.Level1AuthCompleted = true
 
 			sessionIdentifier := "expired-session-of-user-1"
 			req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier))
@@ -820,18 +820,18 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		pwdAuthTime := time.Now().UTC()
-		authContext := &ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateAuthenticationCompleted,
-			ClientID:            "test-client",
-			UserID:              2,
-			Scope:               "openid profile",
-			AuthMethods:         "pwd",
-			AuthStateGeneration: 3,
-			AuthenticatedAt:     &pwdAuthTime,
-			PasswordVerifiedAt:  &pwdAuthTime,
-			Level1AuthCompleted: true,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 2
+		authContext.Scope = "openid profile"
+		authContext.AuthMethods = "pwd"
+		authContext.AuthStateGeneration = 3
+		authContext.AuthenticatedAt = &pwdAuthTime
+		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "session-of-user-1"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -944,18 +944,18 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		pwdAuthTime := time.Now().UTC()
-		authContext := &ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateAuthenticationCompleted,
-			ClientID:            "test-client",
-			UserID:              2,
-			Scope:               "openid profile",
-			AuthMethods:         "pwd",
-			AuthStateGeneration: 3,
-			AuthenticatedAt:     &pwdAuthTime,
-			PasswordVerifiedAt:  &pwdAuthTime,
-			Level1AuthCompleted: true,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 2
+		authContext.Scope = "openid profile"
+		authContext.AuthMethods = "pwd"
+		authContext.AuthStateGeneration = 3
+		authContext.AuthenticatedAt = &pwdAuthTime
+		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "session-of-user-1"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -1077,14 +1077,14 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		// are two different times whenever the browser pauses, and only an old capture can tell
 		// the two apart. "now" would pass against either behaviour (#252 decision 8).
 		pwdAuthTime := time.Now().UTC().Add(-90 * time.Minute)
-		authContext := &ceremony.AuthContext{
-			CeremonyID:      testCeremonyID,
-			AuthState:       ceremony.AuthStateAuthenticationCompleted,
-			ClientID:        "test-client",
-			UserID:          1,
-			Scope:           "openid profile",
-			AuthenticatedAt: &pwdAuthTime,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
+		authContext.AuthenticatedAt = &pwdAuthTime
 
 		sessionIdentifier := "test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -1190,17 +1190,17 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		pwdAuthTime := time.Now().UTC().Add(-2 * time.Minute)
-		authContext := &ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateAuthenticationCompleted,
-			ClientID:            "test-client",
-			UserID:              1,
-			Scope:               "openid",
-			AuthMethods:         "pwd",
-			AuthenticatedAt:     &pwdAuthTime,
-			PasswordVerifiedAt:  &pwdAuthTime,
-			Level1AuthCompleted: true,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid"
+		authContext.AuthMethods = "pwd"
+		authContext.AuthenticatedAt = &pwdAuthTime
+		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1AuthCompleted = true
 		sessionIdentifier := "test-session"
 		req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier))
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -1288,14 +1288,14 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		// Non-nil but zero, which is what an AuthContext round-tripped through the cookie
 		// yields for an absent RFC 3339 timestamp.
 		var zeroAuthenticatedAt time.Time
-		authContext := &ceremony.AuthContext{
-			CeremonyID:      testCeremonyID,
-			AuthState:       ceremony.AuthStateAuthenticationCompleted,
-			ClientID:        "test-client",
-			UserID:          1,
-			Scope:           "openid profile",
-			AuthenticatedAt: &zeroAuthenticatedAt,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
+		authContext.AuthenticatedAt = &zeroAuthenticatedAt
 
 		sessionIdentifier := "test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -1393,21 +1393,21 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		// credential instant rather than reading the clock: with "now" the assertion would pass
 		// against either behaviour (#252 decision 8).
 		pwdAuthTime := time.Now().UTC().Add(-10 * time.Minute)
-		authContext := &ceremony.AuthContext{
-			CeremonyID:  testCeremonyID,
-			AuthState:   ceremony.AuthStateAuthenticationCompleted,
-			ClientID:    "test-client",
-			UserID:      1,
-			Scope:       "openid profile",
-			AuthMethods: "pwd",
-			// Nonzero so the StartNewUserSession expectation below pins that the handler
-			// forwards THIS value. With 0 the assertion would also pass against a
-			// hard-coded zero (#106 decision 11).
-			AuthStateGeneration: 7,
-			AuthenticatedAt:     &pwdAuthTime,
-			PasswordVerifiedAt:  &pwdAuthTime,
-			Level1AuthCompleted: true,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
+		authContext.AuthMethods = "pwd"
+		// Nonzero so the StartNewUserSession expectation below pins that the handler
+		// forwards THIS value. With 0 the assertion would also pass against a
+		// hard-coded zero (#106 decision 11).
+		authContext.AuthStateGeneration = 7
+		authContext.AuthenticatedAt = &pwdAuthTime
+		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "new-test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -1516,16 +1516,16 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		// 4 rather than 0, so the assertion below cannot also pass against a hard-coded zero.
 		captured := int64(4)
-		authContext := &ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateAuthenticationCompleted,
-			ClientID:            "test-client",
-			UserID:              1,
-			Scope:               "openid profile",
-			AuthMethods:         "pwd otp",
-			OTPConfigGeneration: &captured,
-			OTPClaimGeneration:  &captured,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
+		authContext.AuthMethods = "pwd otp"
+		authContext.OTPConfigGeneration = &captured
+		authContext.OTPClaimGeneration = &captured
 
 		sessionIdentifier := "test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -1627,15 +1627,15 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		captured := int64(4)
-		authContext := &ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateAuthenticationCompleted,
-			ClientID:            "test-client",
-			UserID:              1,
-			Scope:               "openid profile",
-			AuthMethods:         "pwd",
-			OTPConfigGeneration: &captured,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
+		authContext.AuthMethods = "pwd"
+		authContext.OTPConfigGeneration = &captured
 
 		sessionIdentifier := "test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -1734,15 +1734,15 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		// The methods and the generation of their code adopted from the session below.
 		adoptedGeneration := int64(3)
-		authContext := &ceremony.AuthContext{
-			CeremonyID:         testCeremonyID,
-			AuthState:          ceremony.AuthStateAuthenticationCompleted,
-			ClientID:           "test-client",
-			UserID:             1,
-			Scope:              "openid profile",
-			AuthMethods:        "pwd otp",
-			OTPClaimGeneration: &adoptedGeneration,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
+		authContext.AuthMethods = "pwd otp"
+		authContext.OTPClaimGeneration = &adoptedGeneration
 
 		sessionIdentifier := "test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -1838,20 +1838,20 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		captured := int64(4)
 		pwdAuthTime := time.Now().UTC()
-		authContext := &ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateAuthenticationCompleted,
-			ClientID:            "test-client",
-			UserID:              1,
-			Scope:               "openid profile",
-			AuthMethods:         "pwd otp",
-			AuthStateGeneration: 7,
-			OTPConfigGeneration: &captured,
-			OTPClaimGeneration:  &captured,
-			AuthenticatedAt:     &pwdAuthTime,
-			PasswordVerifiedAt:  &pwdAuthTime,
-			Level1AuthCompleted: true,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
+		authContext.AuthMethods = "pwd otp"
+		authContext.AuthStateGeneration = 7
+		authContext.OTPConfigGeneration = &captured
+		authContext.OTPClaimGeneration = &captured
+		authContext.AuthenticatedAt = &pwdAuthTime
+		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "new-test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -1982,10 +1982,10 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		req = withSessionSettings(req)
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateReadyToIssueCode,
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		expectAuthStateMismatch(t, pageRenderer, rr, req)
@@ -2019,11 +2019,11 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		req = withSessionSettings(req)
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateAuthenticationCompleted,
 			ClientID:   "test-client",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		sessionIdentifier := "test-session"
@@ -2070,16 +2070,16 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		// SSO reuse: AuthenticatedAt is nil
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateAuthenticationCompleted,
 			ClientID:     "test-client",
-			UserID:       1,
-			Scope:        "openid profile",
 			ResponseMode: "query",
 			RedirectURI:  "https://example.com/callback",
 			State:        "some-state",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
 
 		sessionIdentifier := "test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -2176,16 +2176,16 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		req = withSessionSettings(req)
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateAuthenticationCompleted,
 			ClientID:     "test-client",
-			UserID:       1,
-			Scope:        "openid profile",
 			ResponseMode: "query",
 			RedirectURI:  "https://example.com/callback",
 			State:        "some-state",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
 
 		sessionIdentifier := "test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -2276,16 +2276,16 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		req = withSessionSettings(req)
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateAuthenticationCompleted,
 			ClientID:     "test-client",
-			UserID:       1,
-			Scope:        "openid profile",
 			ResponseMode: "form_post",
 			RedirectURI:  "https://example.com/callback",
 			State:        "some-state",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
 
 		sessionIdentifier := "test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -2372,16 +2372,16 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		req = withSessionSettings(req)
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateAuthenticationCompleted,
 			ClientID:     "test-client",
-			UserID:       1,
-			Scope:        "openid profile",
 			ResponseMode: "form_post",
 			RedirectURI:  "https://example.com/callback",
 			State:        "some-state",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
 
 		sessionIdentifier := "test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -2464,16 +2464,16 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		// SSO reuse: AuthenticatedAt is nil
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateAuthenticationCompleted,
 			ClientID:     "test-client",
-			UserID:       1,
-			Scope:        "openid profile",
 			ResponseMode: "query",
 			RedirectURI:  "https://example.com/callback",
 			State:        "some-state",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
 
 		sessionIdentifier := "test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -2572,16 +2572,16 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		req = withSessionSettings(req)
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateAuthenticationCompleted,
 			ClientID:     "test-client",
-			UserID:       1,
-			Scope:        "openid profile",
 			ResponseMode: "query",
 			RedirectURI:  "https://example.com/callback",
 			State:        "some-state",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
 
 		sessionIdentifier := "test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -2667,16 +2667,16 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		req = withSessionSettings(req)
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateAuthenticationCompleted,
 			ClientID:     "test-client",
-			UserID:       1,
-			Scope:        "openid profile",
 			ResponseMode: "form_post",
 			RedirectURI:  "https://example.com/callback",
 			State:        "some-state",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
 
 		sessionIdentifier := "test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -2760,16 +2760,16 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		req = withSessionSettings(req)
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID:   testCeremonyID,
-			AuthState:    ceremony.AuthStateAuthenticationCompleted,
 			ClientID:     "test-client",
-			UserID:       1,
-			Scope:        "openid profile",
 			ResponseMode: "form_post",
 			RedirectURI:  "https://example.com/callback",
 			State:        "some-state",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
 
 		sessionIdentifier := "test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -2855,21 +2855,21 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		// Positive control for the #129 gate, as in the subtest above.
 		pwdAuthTime := time.Now().UTC()
-		authContext := &ceremony.AuthContext{
-			CeremonyID:  testCeremonyID,
-			AuthState:   ceremony.AuthStateAuthenticationCompleted,
-			ClientID:    "test-client",
-			UserID:      1,
-			Scope:       "openid profile",
-			AuthMethods: "pwd",
-			// Nonzero so the StartNewUserSession expectation below pins that the handler
-			// forwards THIS value. With 0 the assertion would also pass against a
-			// hard-coded zero (#106 decision 11).
-			AuthStateGeneration: 7,
-			AuthenticatedAt:     &pwdAuthTime,
-			PasswordVerifiedAt:  &pwdAuthTime,
-			Level1AuthCompleted: true,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
+		authContext.AuthMethods = "pwd"
+		// Nonzero so the StartNewUserSession expectation below pins that the handler
+		// forwards THIS value. With 0 the assertion would also pass against a
+		// hard-coded zero (#106 decision 11).
+		authContext.AuthStateGeneration = 7
+		authContext.AuthenticatedAt = &pwdAuthTime
+		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "new-test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -2964,20 +2964,20 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		// Positive control for the #129 gate, as in the two subtests above.
 		pwdAuthTime := time.Now().UTC()
-		authContext := &ceremony.AuthContext{
-			CeremonyID:  testCeremonyID,
-			AuthState:   ceremony.AuthStateAuthenticationCompleted,
-			ClientID:    "test-client",
-			UserID:      1,
-			Scope:       "openid profile offline_access",
-			AuthMethods: "pwd",
-			// Nonzero for the same reason as the other cases: it pins that the handler
-			// forwards this value rather than a hard-coded zero (#106).
-			AuthStateGeneration: 7,
-			AuthenticatedAt:     &pwdAuthTime,
-			PasswordVerifiedAt:  &pwdAuthTime,
-			Level1AuthCompleted: true,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile offline_access"
+		authContext.AuthMethods = "pwd"
+		// Nonzero for the same reason as the other cases: it pins that the handler
+		// forwards this value rather than a hard-coded zero (#106).
+		authContext.AuthStateGeneration = 7
+		authContext.AuthenticatedAt = &pwdAuthTime
+		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "new-test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -3087,16 +3087,16 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		// generation onto the context and never reached the password handler, so both
 		// AuthenticatedAt and Level1AuthCompleted are unset. The session was then ended
 		// mid-flight.
-		authContext := &ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateAuthenticationCompleted,
-			ClientID:            "test-client",
-			UserID:              1,
-			Scope:               "openid profile",
-			AuthMethods:         "pwd",
-			AuthStateGeneration: 7,
-			Level1AuthCompleted: false,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
+		authContext.AuthMethods = "pwd"
+		authContext.AuthStateGeneration = 7
+		authContext.Level1AuthCompleted = false
 
 		sessionIdentifier := "terminated-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -3167,17 +3167,17 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		// code, but no password was ever entered, so Level1AuthCompleted stays false. A gate
 		// reading userReallyAuthenticated recreates the session here; this gate must not.
 		otpAuthTime := time.Now().UTC()
-		authContext := &ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateAuthenticationCompleted,
-			ClientID:            "test-client",
-			UserID:              1,
-			Scope:               "openid profile",
-			AuthMethods:         "pwd otp",
-			AuthStateGeneration: 7,
-			AuthenticatedAt:     &otpAuthTime,
-			Level1AuthCompleted: false,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
+		authContext.AuthMethods = "pwd otp"
+		authContext.AuthStateGeneration = 7
+		authContext.AuthenticatedAt = &otpAuthTime
+		authContext.Level1AuthCompleted = false
 
 		sessionIdentifier := "terminated-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -3270,17 +3270,17 @@ func TestHandleAuthCompletedGet_ReuseArmFailures(t *testing.T) {
 
 			captured := int64(4)
 			authenticatedAt := time.Now().UTC().Add(-time.Minute)
-			authContext := &ceremony.AuthContext{
-				CeremonyID:          testCeremonyID,
-				AuthState:           ceremony.AuthStateAuthenticationCompleted,
-				ClientID:            "test-client",
-				UserID:              1,
-				Scope:               "openid",
-				AuthMethods:         "pwd otp",
-				AuthenticatedAt:     &authenticatedAt,
-				OTPConfigGeneration: &captured,
-				OTPClaimGeneration:  &captured,
-			}
+			authContext := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID: testCeremonyID,
+				ClientID:   "test-client",
+			})
+			authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+			authContext.UserID = 1
+			authContext.Scope = "openid"
+			authContext.AuthMethods = "pwd otp"
+			authContext.AuthenticatedAt = &authenticatedAt
+			authContext.OTPConfigGeneration = &captured
+			authContext.OTPClaimGeneration = &captured
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 			userSession := &record.UserSession{ID: 9, UserID: 1, ACRLevel: record.ACRLevel1, AuthMethods: "pwd"}
@@ -3457,24 +3457,24 @@ func TestHandleAuthCompletedGet_DecidesOnTheUserBeforeBinding(t *testing.T) {
 				rr := httptest.NewRecorder()
 
 				authenticatedAt := time.Now().UTC().Add(-time.Minute)
-				authContext := &ceremony.AuthContext{
-					CeremonyID:          testCeremonyID,
-					AuthState:           ceremony.AuthStateAuthenticationCompleted,
-					ClientID:            "test-client",
-					UserID:              1,
-					RequestedScope:      "openid profile",
-					Scope:               "openid",
-					ResponseMode:        "query",
-					RedirectURI:         "https://example.com/callback",
-					State:               "some-state",
-					AuthMethods:         cmp.Or(u.methods, "pwd"),
-					AuthStateGeneration: ceremonyGeneration,
-					AuthenticatedAt:     &authenticatedAt,
-					PasswordVerifiedAt:  &authenticatedAt,
-					Level1AuthCompleted: arm.level1Completed,
-					OTPClaimGeneration:  func() *int64 { g := claimGeneration; return &g }(),
-					IDTokenHintSub:      u.hint,
-				}
+				authContext := ceremony.NewAuthContext(ceremony.Request{
+					CeremonyID:     testCeremonyID,
+					ClientID:       "test-client",
+					RequestedScope: "openid profile",
+					ResponseMode:   "query",
+					RedirectURI:    "https://example.com/callback",
+					State:          "some-state",
+					IDTokenHintSub: u.hint,
+				})
+				authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+				authContext.UserID = 1
+				authContext.Scope = "openid"
+				authContext.AuthMethods = cmp.Or(u.methods, "pwd")
+				authContext.AuthStateGeneration = ceremonyGeneration
+				authContext.AuthenticatedAt = &authenticatedAt
+				authContext.PasswordVerifiedAt = &authenticatedAt
+				authContext.Level1AuthCompleted = arm.level1Completed
+				authContext.OTPClaimGeneration = func() *int64 { g := claimGeneration; return &g }()
 				ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 				database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(arm.session, nil)
@@ -3598,23 +3598,23 @@ func TestHandleAuthCompletedGet_AHintRefusalEndsTheForeignSessionOnlyWhileItHold
 			rr := httptest.NewRecorder()
 
 			at := time.Now().UTC().Add(-time.Minute)
-			authContext := &ceremony.AuthContext{
-				CeremonyID:          testCeremonyID,
-				AuthState:           ceremony.AuthStateAuthenticationCompleted,
-				ClientID:            "test-client",
-				UserID:              1,
-				RequestedScope:      "openid",
-				Scope:               "openid",
-				ResponseMode:        "query",
-				RedirectURI:         "https://example.com/callback",
-				State:               "some-state",
-				AuthMethods:         "pwd",
-				AuthStateGeneration: 7,
-				AuthenticatedAt:     &at,
-				PasswordVerifiedAt:  &at,
-				Level1AuthCompleted: true,
-				IDTokenHintSub:      "the-hint",
-			}
+			authContext := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID:     testCeremonyID,
+				ClientID:       "test-client",
+				RequestedScope: "openid",
+				ResponseMode:   "query",
+				RedirectURI:    "https://example.com/callback",
+				State:          "some-state",
+				IDTokenHintSub: "the-hint",
+			})
+			authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+			authContext.UserID = 1
+			authContext.Scope = "openid"
+			authContext.AuthMethods = "pwd"
+			authContext.AuthStateGeneration = 7
+			authContext.AuthenticatedAt = &at
+			authContext.PasswordVerifiedAt = &at
+			authContext.Level1AuthCompleted = true
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 			foreignSession := &record.UserSession{ID: 9, UserID: 2, SessionIdentifier: sessionIdentifier,
@@ -3776,20 +3776,20 @@ func TestHandleAuthCompletedGet_AnAuthenticatorRemovedAtTheWriteRestarts(t *test
 
 			generation := int64(4)
 			at := time.Now().UTC().Add(-time.Minute)
-			authContext := &ceremony.AuthContext{
-				CeremonyID:          testCeremonyID,
-				AuthState:           ceremony.AuthStateAuthenticationCompleted,
-				ClientID:            "test-client",
-				UserID:              1,
-				Scope:               "openid",
-				RequestedScope:      "openid",
-				AuthMethods:         "pwd otp",
-				AuthenticatedAt:     &at,
-				PasswordVerifiedAt:  &at,
-				Level1AuthCompleted: create,
-				OTPConfigGeneration: &generation,
-				OTPClaimGeneration:  &generation,
-			}
+			authContext := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID:     testCeremonyID,
+				ClientID:       "test-client",
+				RequestedScope: "openid",
+			})
+			authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+			authContext.UserID = 1
+			authContext.Scope = "openid"
+			authContext.AuthMethods = "pwd otp"
+			authContext.AuthenticatedAt = &at
+			authContext.PasswordVerifiedAt = &at
+			authContext.Level1AuthCompleted = create
+			authContext.OTPConfigGeneration = &generation
+			authContext.OTPClaimGeneration = &generation
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 			var session *record.UserSession
@@ -3853,19 +3853,17 @@ func TestHandleAuthCompletedGet_AStaleBindAtTheWriteIsAnsweredAsReplaced(t *test
 	generation := int64(4)
 
 	for _, tc := range []struct {
-		name        string
-		authContext func() *ceremony.AuthContext
-		replace     bool
-		handed      func(usersession.Authentication) bool
+		name      string
+		configure func(*ceremony.AuthContext)
+		replace   bool
+		handed    func(usersession.Authentication) bool
 	}{
 		{
 			name: "an SSO ceremony hands over the instant it adopted",
-			authContext: func() *ceremony.AuthContext {
-				return &ceremony.AuthContext{
-					AuthMethods:            "pwd otp",
-					AdoptedSessionAuthTime: &adopted,
-					OTPClaimGeneration:     &generation,
-				}
+			configure: func(ac *ceremony.AuthContext) {
+				ac.AuthMethods = "pwd otp"
+				ac.AdoptedSessionAuthTime = &adopted
+				ac.OTPClaimGeneration = &generation
 			},
 			replace: false,
 			handed: func(a usersession.Authentication) bool {
@@ -3874,13 +3872,11 @@ func TestHandleAuthCompletedGet_AStaleBindAtTheWriteIsAnsweredAsReplaced(t *test
 		},
 		{
 			name: "a ceremony that authenticated afresh hands over its credential's instant",
-			authContext: func() *ceremony.AuthContext {
-				return &ceremony.AuthContext{
-					AuthMethods:         "pwd",
-					AuthenticatedAt:     &entered,
-					PasswordVerifiedAt:  &entered,
-					Level1AuthCompleted: true,
-				}
+			configure: func(ac *ceremony.AuthContext) {
+				ac.AuthMethods = "pwd"
+				ac.AuthenticatedAt = &entered
+				ac.PasswordVerifiedAt = &entered
+				ac.Level1AuthCompleted = true
 			},
 			replace: true,
 			handed: func(a usersession.Authentication) bool {
@@ -3912,13 +3908,15 @@ func TestHandleAuthCompletedGet_AStaleBindAtTheWriteIsAnsweredAsReplaced(t *test
 			req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier))
 			rr := httptest.NewRecorder()
 
-			authContext := tc.authContext()
-			authContext.CeremonyID = testCeremonyID
+			authContext := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID:     testCeremonyID,
+				ClientID:       "test-client",
+				RequestedScope: "openid",
+			})
 			authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
-			authContext.ClientID = "test-client"
 			authContext.UserID = 1
 			authContext.Scope = "openid"
-			authContext.RequestedScope = "openid"
+			tc.configure(authContext)
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 			// A level 3 session holding pwd otp, at a level 1 client, so neither case raises a
@@ -3997,18 +3995,18 @@ func TestHandleAuthCompletedGet_AStaleCeremonyIsRefusedBeforeItRotates(t *testin
 
 			// An SSO ceremony that adopted a level 1 session and stepped up with a code for a level 3
 			// client: binding it raises the session, so the plan rotates the identifier.
-			authContext := &ceremony.AuthContext{
-				CeremonyID:             testCeremonyID,
-				AuthState:              ceremony.AuthStateAuthenticationCompleted,
-				ClientID:               "test-client",
-				UserID:                 1,
-				Scope:                  "openid",
-				RequestedScope:         "openid",
-				AuthMethods:            "pwd otp",
-				AuthenticatedAt:        &entered,
-				AdoptedSessionAuthTime: &adopted,
-				OTPClaimGeneration:     &generation,
-			}
+			authContext := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID:     testCeremonyID,
+				ClientID:       "test-client",
+				RequestedScope: "openid",
+			})
+			authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+			authContext.UserID = 1
+			authContext.Scope = "openid"
+			authContext.AuthMethods = "pwd otp"
+			authContext.AuthenticatedAt = &entered
+			authContext.AdoptedSessionAuthTime = &adopted
+			authContext.OTPClaimGeneration = &generation
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 			session := &record.UserSession{ID: 9, UserID: 1, ACRLevel: record.ACRLevel1, AuthMethods: "pwd",
@@ -4088,18 +4086,19 @@ func TestHandleAuthCompletedGet_ASaveFindingItsCeremonyReplacedAnswersNoLongerAc
 			sessionIdentifier := "new-test-session"
 			req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier))
 
-			ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-				CeremonyID:          testCeremonyID,
-				AuthState:           ceremony.AuthStateAuthenticationCompleted,
-				ClientID:            "test-client",
-				UserID:              1,
-				Scope:               "openid profile",
-				AuthMethods:         "pwd",
-				AuthStateGeneration: 7,
-				AuthenticatedAt:     &pwdAuthTime,
-				PasswordVerifiedAt:  &pwdAuthTime,
-				Level1AuthCompleted: true,
-			}, nil)
+			authContext := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID: testCeremonyID,
+				ClientID:   "test-client",
+			})
+			authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+			authContext.UserID = 1
+			authContext.Scope = "openid profile"
+			authContext.AuthMethods = "pwd"
+			authContext.AuthStateGeneration = 7
+			authContext.AuthenticatedAt = &pwdAuthTime
+			authContext.PasswordVerifiedAt = &pwdAuthTime
+			authContext.Level1AuthCompleted = true
+			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(nil, nil)
 			database.On("UserSessionLoadUser", mock.Anything, mock.Anything, (*record.UserSession)(nil)).Return(nil)
 			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(&record.Client{
@@ -4162,15 +4161,16 @@ func TestHandleAuthCompletedGet_ASaveFindingItsCeremonyReplacedAnswersNoLongerAc
 		req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier))
 
 		// An SSO ceremony whose session ended mid-flight: restart route 1.
-		ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-			CeremonyID:          testCeremonyID,
-			AuthState:           ceremony.AuthStateAuthenticationCompleted,
-			ClientID:            "test-client",
-			UserID:              1,
-			Scope:               "openid profile",
-			AuthMethods:         "pwd",
-			AuthStateGeneration: 7,
-		}, nil)
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
+		authContext.AuthMethods = "pwd"
+		authContext.AuthStateGeneration = 7
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(nil, nil)
 		database.On("UserSessionLoadUser", mock.Anything, mock.Anything, (*record.UserSession)(nil)).Return(nil)
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(&record.Client{

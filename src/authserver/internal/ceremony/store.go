@@ -118,16 +118,46 @@ func (s *Store) heldNow(r *http.Request) ([]AuthContext, error) {
 	return heldIn(sess.Values)
 }
 
+// storedAuthContext is the flat JSON shape Store writes to and reads from the browser session,
+// built from Request's and AuthContext's own field declarations so no field list is kept by hand.
+// AuthContext itself exposes no JSON methods, so code outside ceremony cannot decode into an
+// existing sign-in to rewrite its request (#1089 decision 6).
+type storedAuthContext struct {
+	Request
+	AuthContext
+}
+
+func toStoredAuthContext(ac AuthContext) storedAuthContext {
+	return storedAuthContext{
+		Request:     ac.request,
+		AuthContext: ac,
+	}
+}
+
+func (s storedAuthContext) toAuthContext() AuthContext {
+	ac := s.AuthContext
+	ac.request = s.Request
+	return ac
+}
+
 // heldIn decodes the ceremonies values hold, least recently written first, and none when they hold
-// none. A list that is there but does not decode is a fault and is returned as one.
+// none. Every entry is decoded into a fresh AuthContext. A list that is there but does not decode
+// is a fault and is returned as one.
 func heldIn(values map[string]any) ([]AuthContext, error) {
 	jsonData, ok := values[sessionkeys.AuthContexts].(string)
 	if !ok {
 		return nil, nil
 	}
-	var held []AuthContext
-	if err := json.Unmarshal([]byte(jsonData), &held); err != nil {
+	var stored []storedAuthContext
+	if err := json.Unmarshal([]byte(jsonData), &stored); err != nil {
 		return nil, errs.Wrap(err, "unable to read the sign-ins the browser session holds")
+	}
+	if stored == nil {
+		return nil, nil
+	}
+	held := make([]AuthContext, len(stored))
+	for i := range stored {
+		held[i] = stored[i].toAuthContext()
 	}
 	return held, nil
 }
@@ -141,7 +171,11 @@ func putHeld(values map[string]any, held []AuthContext) error {
 		delete(values, sessionkeys.AuthContexts)
 		return nil
 	}
-	jsonData, err := json.Marshal(held)
+	stored := make([]storedAuthContext, len(held))
+	for i := range held {
+		stored[i] = toStoredAuthContext(held[i])
+	}
+	jsonData, err := json.Marshal(stored)
 	if err != nil {
 		return err
 	}
@@ -153,7 +187,7 @@ func putHeld(values map[string]any, held []AuthContext) error {
 // An empty id is never held, as idMatches refuses it.
 func indexOf(held []AuthContext, ceremonyID string) int {
 	for i := range held {
-		if idMatches(held[i].CeremonyID, ceremonyID) {
+		if idMatches(held[i].Request().CeremonyID, ceremonyID) {
 			return i
 		}
 	}
@@ -179,7 +213,7 @@ func without(held []AuthContext, i int) []AuthContext {
 // last-writer-wins between themselves, as a double-submitted consent form needs. An empty id is
 // never held, as idMatches refuses it.
 func (s *Store) SaveAuthContext(w http.ResponseWriter, r *http.Request, authContext *AuthContext) error {
-	return s.changeOwnCeremony(w, r, authContext.CeremonyID, func(held []AuthContext, i int) []AuthContext {
+	return s.changeOwnCeremony(w, r, authContext.Request().CeremonyID, func(held []AuthContext, i int) []AuthContext {
 		return append(without(held, i), *authContext)
 	})
 }
@@ -344,7 +378,7 @@ func (s *Store) AddAuthContext(w http.ResponseWriter, r *http.Request, authConte
 		if readErr != nil {
 			return readErr
 		}
-		if i := indexOf(ceremonies, authContext.CeremonyID); i >= 0 {
+		if i := indexOf(ceremonies, authContext.Request().CeremonyID); i >= 0 {
 			ceremonies = without(ceremonies, i)
 		}
 		ceremonies = append(ceremonies, *authContext)
@@ -574,10 +608,14 @@ func (s *Store) ConfirmCeremony(w http.ResponseWriter, r *http.Request, ceremony
 // middleware renders every page in.
 func (s *Store) UILocales(r *http.Request) []string {
 	authContext := s.pageAuthContext(r)
-	if authContext == nil || len(authContext.UILocales) == 0 {
+	if authContext == nil {
 		return nil
 	}
-	return authContext.UILocales
+	uiLocales := authContext.Request().UILocales
+	if len(uiLocales) == 0 {
+		return nil
+	}
+	return uiLocales
 }
 
 // SignInUserID is the user of the sign-in the page belongs to (pageAuthContext) once it knows one:

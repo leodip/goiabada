@@ -33,7 +33,7 @@ func TestCeremonyBoundary_StepRedirect(t *testing.T) {
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/auth/level1?ceremony="+testCeremonyID, nil)
 
-	boundary.stepRedirect(rr, req, "/auth/pwd", &ceremony.AuthContext{CeremonyID: testCeremonyID})
+	boundary.stepRedirect(rr, req, "/auth/pwd", ceremony.NewAuthContext(ceremony.Request{CeremonyID: testCeremonyID}))
 
 	assert.Equal(t, http.StatusFound, rr.Code)
 	assert.Equal(t, "https://auth.boundary.test/auth/pwd?ceremony="+testCeremonyID, rr.Header().Get("Location"))
@@ -97,8 +97,10 @@ func TestCeremonyBoundary_RejectCeremonyMismatchBoundsTheAuditedAddress(t *testi
 	pageRenderer.On("RenderTemplate", rr, req, "/layouts/no_menu_layout.html", "/auth_error.html",
 		mock.Anything).Return(nil).Once()
 
+	authContext := ceremony.NewAuthContext(ceremony.Request{ClientID: "test-client"})
+	authContext.AuthState = ceremony.AuthStateLevel1Password
 	testCeremonyBoundary(pageRenderer, nil, auditLogger).rejectCeremonyMismatch(rr, req,
-		&ceremony.AuthContext{ClientID: "test-client", AuthState: ceremony.AuthStateLevel1Password})
+		authContext)
 }
 
 // A "no longer active" page that cannot be rendered is the 500 page, carrying the render's error.
@@ -121,7 +123,8 @@ func TestCeremonyBoundary_BeginStepHandsBackTheRequestsSettings(t *testing.T) {
 	settings := &record.Settings{UserSessionIdleTimeoutInSeconds: 1234}
 	req := withSettings(httptest.NewRequest(http.MethodGet, "/auth/level2?ceremony="+testCeremonyID, nil), settings)
 	rr := httptest.NewRecorder()
-	stored := &ceremony.AuthContext{CeremonyID: testCeremonyID, AuthState: ceremony.AuthStateRequiresLevel2}
+	stored := ceremony.NewAuthContext(ceremony.Request{CeremonyID: testCeremonyID})
+	stored.AuthState = ceremony.AuthStateRequiresLevel2
 	ceremonyStore.On("GetAuthContext", req).Return(stored, nil).Once()
 
 	gotSettings, gotContext, ok := boundary.beginStep(rr, req, ceremony.AuthStateRequiresLevel2)
@@ -140,8 +143,11 @@ func TestCeremonyBoundary_BeginStepStopsAtTheStateGate(t *testing.T) {
 	boundary := testCeremonyBoundary(pageRenderer, ceremonyStore, handlersmocks.NewAuditLogger(t))
 	req := withSessionSettings(httptest.NewRequest(http.MethodGet, "/auth/level2?ceremony="+testCeremonyID, nil))
 	rr := httptest.NewRecorder()
-	ceremonyStore.On("GetAuthContext", req).Return(&ceremony.AuthContext{
-		CeremonyID: testCeremonyID, AuthState: ceremony.AuthStateLevel2OTP}, nil).Once()
+	authContext := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: testCeremonyID,
+	})
+	authContext.AuthState = ceremony.AuthStateLevel2OTP
+	ceremonyStore.On("GetAuthContext", req).Return(authContext, nil).Once()
 	expectAuthStateMismatch(t, pageRenderer, rr, req)
 
 	gotSettings, gotContext, ok := boundary.beginStep(rr, req, ceremony.AuthStateRequiresLevel2)

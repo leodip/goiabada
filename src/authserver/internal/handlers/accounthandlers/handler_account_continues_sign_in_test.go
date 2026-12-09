@@ -76,7 +76,9 @@ func (s *signInsHeld) SaveAuthContext(_ http.ResponseWriter, _ *http.Request, au
 
 // atThePasswordStep is a sign-in for an app, at the step whose page has the Create an account link.
 func atThePasswordStep() *ceremony.AuthContext {
-	return &ceremony.AuthContext{CeremonyID: aCeremonyID, ClientID: "shop", AuthState: ceremony.AuthStateLevel1Password}
+	ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: aCeremonyID, ClientID: "shop"})
+	ac.AuthState = ceremony.AuthStateLevel1Password
+	return ac
 }
 
 // continuedSignIn is where a carried-on sign-in is sent: its next step after the password, naming it.
@@ -99,7 +101,7 @@ func assertCarriedOn(t *testing.T, signIns *signInsHeld) {
 	assert.Equal(t, ceremony.AuthStateLevel1PasswordCompleted, signIns.saved.AuthState)
 	assert.Equal(t, newAccountID, signIns.saved.UserID)
 	assert.True(t, signIns.saved.Level1AuthCompleted)
-	assert.Equal(t, "shop", signIns.saved.ClientID)
+	assert.Equal(t, "shop", signIns.saved.Request().ClientID)
 }
 
 // registerWithoutVerification is the register form submitted with a password, at the URL the

@@ -314,21 +314,21 @@ func TestHandleIssueGet_ImplicitFlow_FormPost(t *testing.T) {
 	req := requestWithSessionIdentifier(t, liveSessionIdentifier)
 	rr := httptest.NewRecorder()
 
-	authContext := &ceremony.AuthContext{
-		CeremonyID:      testCeremonyID,
-		AuthState:       ceremony.AuthStateReadyToIssueCode,
-		ClientID:        "test-client",
-		UserID:          123,
-		ResponseMode:    "form_post",
-		ResponseType:    "id_token token",
-		RedirectURI:     "https://example.com/callback",
-		Scope:           "openid",
-		State:           "test-state",
-		Nonce:           "test-nonce",
-		ACRLevel:        "urn:goiabada:pwd",
-		AuthMethods:     "pwd",
-		AuthenticatedAt: &testIssueAuthTime,
-	}
+	authContext := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID:   testCeremonyID,
+		ClientID:     "test-client",
+		ResponseMode: "form_post",
+		ResponseType: "id_token token",
+		RedirectURI:  "https://example.com/callback",
+		State:        "test-state",
+		Nonce:        "test-nonce",
+	})
+	authContext.AuthState = ceremony.AuthStateReadyToIssueCode
+	authContext.UserID = 123
+	authContext.Scope = "openid"
+	authContext.ACRLevel = "urn:goiabada:pwd"
+	authContext.AuthMethods = "pwd"
+	authContext.AuthenticatedAt = &testIssueAuthTime
 	ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
@@ -344,7 +344,7 @@ func TestHandleIssueGet_ImplicitFlow_FormPost(t *testing.T) {
 	ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
 
 	stubLiveSession(database, 123)
-	armIssueGate(database, userSessionManager, permissionChecker, authContext.RedirectURI)
+	armIssueGate(database, userSessionManager, permissionChecker, authContext.Request().RedirectURI)
 
 	handler.ServeHTTP(rr, req)
 

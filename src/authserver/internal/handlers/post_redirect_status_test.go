@@ -40,7 +40,7 @@ func TestRedirectStatus_TheStepRedirect(t *testing.T) {
 			req := stepRequestFor(tc.method, "/auth/pwd", testCeremonyID, testCeremonyID)
 
 			testCeremonyBoundary(nil, nil, nil).stepRedirect(rr, req, "/auth/level1completed",
-				&ceremony.AuthContext{CeremonyID: testCeremonyID})
+				ceremony.NewAuthContext(ceremony.Request{CeremonyID: testCeremonyID}))
 
 			assert.Equal(t, tc.status, rr.Code)
 			assert.Equal(t, testBaseURL+"/auth/level1completed?ceremony="+testCeremonyID, rr.Header().Get("Location"))
@@ -146,16 +146,17 @@ func TestRedirectStatus_TheDeclinedConsent(t *testing.T) {
 			req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 			rr := httptest.NewRecorder()
 
-			ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-				AuthState:    ceremony.AuthStateRequiresConsent,
+			authContext := ceremony.NewAuthContext(ceremony.Request{
 				CeremonyID:   testCeremonyID,
-				UserID:       1,
 				ClientID:     "test-client",
 				ResponseType: "code",
 				ResponseMode: tc.responseMode,
 				RedirectURI:  "https://example.com/callback",
 				State:        "test-state",
-			}, nil)
+			})
+			authContext.AuthState = ceremony.AuthStateRequiresConsent
+			authContext.UserID = 1
+			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 			sess := &record.UserSession{ID: 1, SessionIdentifier: "consent-session", UserID: 1}
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "consent-session").
 				Return(sess, nil).Once()

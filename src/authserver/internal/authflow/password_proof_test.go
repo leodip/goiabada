@@ -44,11 +44,11 @@ func (b *proofBrowser) SaveAuthContext(authContext *ceremony.AuthContext) error 
 func TestPasswordProof_RecordsThePasswordRotatesAndThenSaves(t *testing.T) {
 	auditLogger := &fakeAuditLogger{}
 	browser := &proofBrowser{}
-	authContext := &ceremony.AuthContext{
-		AuthState:  ceremony.AuthStateLevel1Password,
+	authContext := ceremony.NewAuthContext(ceremony.Request{
 		CeremonyID: "the-sign-in",
 		ClientID:   "shop",
-	}
+	})
+	authContext.AuthState = ceremony.AuthStateLevel1Password
 	user := &record.User{ID: 57, Email: "new@example.com", Enabled: true, AuthStateGeneration: 3, OTPConfigGeneration: 2}
 
 	fixedNow := time.Date(2026, 10, 15, 14, 30, 0, 0, time.FixedZone("UTC-3", -3*60*60))
@@ -82,7 +82,8 @@ func TestPasswordProof_RecordsThePasswordRotatesAndThenSaves(t *testing.T) {
 
 func TestPasswordProof_AFailedRotationIsNeverFollowedByTheSave(t *testing.T) {
 	browser := &proofBrowser{rotateErr: errs.WithStack(ceremony.ErrCeremonyReplaced)}
-	authContext := &ceremony.AuthContext{AuthState: ceremony.AuthStateLevel1Password, CeremonyID: "the-sign-in"}
+	authContext := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "the-sign-in"})
+	authContext.AuthState = ceremony.AuthStateLevel1Password
 
 	result := NewPasswordProof(&fakeAuditLogger{}).Record(context.Background(), browser, authContext,
 		&record.User{ID: 57, Enabled: true}, nil)
@@ -93,7 +94,8 @@ func TestPasswordProof_AFailedRotationIsNeverFollowedByTheSave(t *testing.T) {
 
 func TestPasswordProof_AFailedSaveIsAnswered(t *testing.T) {
 	browser := &proofBrowser{saveErr: errs.WithStack(ceremony.ErrCeremonyReplaced)}
-	authContext := &ceremony.AuthContext{AuthState: ceremony.AuthStateLevel1Password, CeremonyID: "the-sign-in"}
+	authContext := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "the-sign-in"})
+	authContext.AuthState = ceremony.AuthStateLevel1Password
 
 	result := NewPasswordProof(&fakeAuditLogger{}).Record(context.Background(), browser, authContext,
 		&record.User{ID: 57, Enabled: true}, nil)
@@ -109,7 +111,8 @@ func TestPasswordProof_RecordsTheKeepMeSignedInAnswer(t *testing.T) {
 	for name, answer := range map[string]*bool{"ticked": &ticked, "unticked": &unticked, "no box": nil} {
 		t.Run(name, func(t *testing.T) {
 			browser := &proofBrowser{}
-			authContext := &ceremony.AuthContext{AuthState: ceremony.AuthStateLevel1Password, CeremonyID: "the-sign-in"}
+			authContext := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "the-sign-in"})
+			authContext.AuthState = ceremony.AuthStateLevel1Password
 
 			result := NewPasswordProof(&fakeAuditLogger{}).Record(context.Background(), browser, authContext,
 				&record.User{ID: 57, Enabled: true}, answer)

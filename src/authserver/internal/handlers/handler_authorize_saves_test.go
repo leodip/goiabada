@@ -207,6 +207,8 @@ func TestHandleAuthorizeGet_EverySaveCarriesADeclaredState(t *testing.T) {
 			}
 
 			req := httptest.NewRequest("GET", target, nil)
+			req.Header.Set("User-Agent", "Mozilla/5.0 TestBrowser/1.0")
+			req.RemoteAddr = "203.0.113.42:54321"
 			ctx := reqctx.WithSettings(req.Context(), &record.Settings{Issuer: "https://issuer.example"})
 			req = req.WithContext(reqctx.WithSessionIdentifier(ctx, "session-123"))
 			rr := httptest.NewRecorder()
@@ -249,22 +251,24 @@ func TestHandleAuthorizeGet_EverySaveCarriesADeclaredState(t *testing.T) {
 			assert.Equal(t, http.StatusFound, rr.Code)
 			require.Len(t, saves, 1, "each exit saves the auth context exactly once")
 			saved := saves[0]
-			assert.Equal(t, saved.CeremonyID, assertStepLocation(t, rr.Header().Get("Location"), tc.wantLocation),
+			assert.Equal(t, saved.Request().CeremonyID, assertStepLocation(t, rr.Header().Get("Location"), tc.wantLocation),
 				"the redirect names the ceremony this request just saved")
 			assert.Equal(t, tc.wantState, saved.AuthState)
-			assert.Equal(t, tc.wantDeferred, saved.DeferredErrorCode)
+			assert.Equal(t, tc.wantDeferred, saved.Request().DeferredErrorCode)
 
-			assert.Len(t, saved.CeremonyID, ceremony.IDLength)
-			assert.Equal(t, "test-client", saved.ClientID)
-			assert.Equal(t, "https://example.com", saved.RedirectURI)
-			assert.Equal(t, "code", saved.ResponseType)
+			assert.Len(t, saved.Request().CeremonyID, ceremony.IDLength)
+			assert.Equal(t, "test-client", saved.Request().ClientID)
+			assert.Equal(t, "https://example.com", saved.Request().RedirectURI)
+			assert.Equal(t, "code", saved.Request().ResponseType)
 			assert.Equal(t, "openid", saved.Scope)
-			assert.Equal(t, "openid", saved.RequestedScope, "what a restart puts Scope back to")
-			assert.Equal(t, "the-state", saved.State)
-			assert.Equal(t, "the-nonce", saved.Nonce)
-			assert.Equal(t, tc.hint, saved.IDTokenHintSub)
+			assert.Equal(t, "openid", saved.Request().RequestedScope, "what a restart puts Scope back to")
+			assert.Equal(t, "the-state", saved.Request().State)
+			assert.Equal(t, "the-nonce", saved.Request().Nonce)
+			assert.Equal(t, "Mozilla/5.0 TestBrowser/1.0", saved.Request().UserAgent)
+			assert.Equal(t, "203.0.113.42", saved.Request().IPAddress)
+			assert.Equal(t, tc.hint, saved.Request().IDTokenHintSub)
 			if !tc.scopeInvalid {
-				assert.Equal(t, record.ACRLevel1.String(), saved.TargetACRLevel,
+				assert.Equal(t, record.ACRLevel1.String(), saved.Request().TargetACRLevel,
 					"the target is fixed before the exit saves")
 			}
 

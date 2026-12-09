@@ -90,8 +90,9 @@ func LinkedSignInPageClient(ceremonies linkedSignInCeremonies) func(next http.Ha
 // namePageSignIn draws the request's pages as authContext's sign-in draws them: for its client, and
 // in safe mode when it asked for it.
 func namePageSignIn(r *http.Request, authContext *ceremony.AuthContext) {
-	reqctx.NamePageClient(r.Context(), authContext.ClientID)
-	if authContext.SafeMode {
+	req := authContext.Request()
+	reqctx.NamePageClient(r.Context(), req.ClientID)
+	if req.SafeMode {
 		reqctx.KeepPageSafeMode(r.Context())
 	}
 }

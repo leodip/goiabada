@@ -24,12 +24,12 @@ import (
 // is still held as it was, and no cookie is written. Driven over the real ceremony store, so what
 // the browser holds afterwards is what the store reads, not what a mock was told.
 func TestHandleAuthorizeGet_AnErrorAnsweredAtOnceLeavesTheSignInInProgress(t *testing.T) {
-	inProgress := &ceremony.AuthContext{
+	inProgress := ceremony.NewAuthContext(ceremony.Request{
 		CeremonyID: testCeremonyID,
-		AuthState:  ceremony.AuthStateLevel1Password,
 		ClientID:   "other-client",
 		State:      "the-first-request",
-	}
+	})
+	inProgress.AuthState = ceremony.AuthStateLevel1Password
 
 	testCases := []struct {
 		name    string

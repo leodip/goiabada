@@ -204,24 +204,24 @@ func newTwelveStepFixture(t *testing.T, row twelveStepRow, proofIsPassword bool,
 		workingScope = "openid"
 	}
 
-	ac := &ceremony.AuthContext{
-		CeremonyID:          testCeremonyID,
-		AuthState:           state,
-		UserID:              1,
-		ClientID:            "test-client",
-		RedirectURI:         otpProofRedirect,
-		ResponseType:        "code",
-		ResponseMode:        "query",
-		State:               otpProofState,
-		RequestedScope:      "openid profile",
-		Scope:               workingScope,
-		MaxAge:              "60",
-		ACRLevel:            record.ACRLevel1,
-		AuthMethods:         "pwd",
-		Level1AuthCompleted: proofIsPassword,
-		AuthStateGeneration: twelveStepGeneration,
-		AuthenticatedAt:     &freshAt,
-	}
+	ac := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID:     testCeremonyID,
+		ClientID:       "test-client",
+		RedirectURI:    otpProofRedirect,
+		ResponseType:   "code",
+		ResponseMode:   "query",
+		State:          otpProofState,
+		RequestedScope: "openid profile",
+		MaxAge:         "60",
+	})
+	ac.AuthState = state
+	ac.UserID = 1
+	ac.Scope = workingScope
+	ac.ACRLevel = record.ACRLevel1
+	ac.AuthMethods = "pwd"
+	ac.Level1AuthCompleted = proofIsPassword
+	ac.AuthStateGeneration = twelveStepGeneration
+	ac.AuthenticatedAt = &freshAt
 	if proofIsPassword {
 		switch cond {
 		case condPasswordExpired:

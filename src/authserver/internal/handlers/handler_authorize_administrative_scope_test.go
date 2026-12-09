@@ -109,8 +109,8 @@ func TestHandleAuthorizeGet_AnAdministrativeScopeTheClientMayNotRequest(t *testi
 			case deferToLogin:
 				ceremonyStore.On("AddAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 					return ac.AuthState == ceremony.AuthStateRequiresLevel1 &&
-						ac.DeferredErrorCode == "invalid_scope" &&
-						ac.DeferredErrorDescription == administrativeScopeRefusedDescription
+						ac.Request().DeferredErrorCode == "invalid_scope" &&
+						ac.Request().DeferredErrorDescription == administrativeScopeRefusedDescription
 				})).Return(nil).Once()
 			case answerClient:
 				// Answered at once, which writes nothing to the browser session (#246).
@@ -218,7 +218,7 @@ func TestHandleAuthorizeGet_AnAllowedClientIsNotRefusedAnAdministrativeScope(t *
 			userSessionManager.On("HasValidUserSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 				Return(false)
 			ceremonyStore.On("AddAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
-				return ac.AuthState == ceremony.AuthStateRequiresLevel1 && ac.DeferredErrorCode == "" &&
+				return ac.AuthState == ceremony.AuthStateRequiresLevel1 && ac.Request().DeferredErrorCode == "" &&
 					ac.Scope == "openid authserver:manage"
 			})).Return(nil).Once()
 

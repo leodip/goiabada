@@ -222,7 +222,7 @@ func otpFormBind(authContext *ceremony.AuthContext, displayInfo *authflow.Client
 
 	return map[string]interface{}{
 		"error":                   message,
-		"ceremonyId":              authContext.CeremonyID,
+		"ceremonyId":              authContext.Request().CeremonyID,
 		"layoutShowClientSection": displayInfo.ShowSection,
 		"layoutClientName":        displayInfo.ClientName,
 		"layoutHasClientLogo":     displayInfo.HasLogo,

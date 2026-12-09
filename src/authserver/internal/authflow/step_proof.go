@@ -176,14 +176,15 @@ func evaluateStepProof(
 		auditLogger.Log(ctx, audit.EventUserDisabled, map[string]interface{}{
 			"user_id": user.ID,
 		})
-		client := clientProvenance(ctx, database, authContext.ClientID)
+		req := authContext.Request()
+		client := clientProvenance(ctx, database, req.ClientID)
 		return stepProofResult{
 			ClientError: &ClientError{
 				Client:      client,
 				Code:        "access_denied",
 				Description: userDisabledDescription,
 			},
-			ClearErr: browser.ClearAuthContext(authContext.CeremonyID),
+			ClearErr: browser.ClearAuthContext(req.CeremonyID),
 		}, nil
 	}
 

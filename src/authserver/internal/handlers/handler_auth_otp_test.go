@@ -134,10 +134,10 @@ func TestHandleAuthOTPGet(t *testing.T) {
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
-			AuthState:  ceremony.AuthStateReadyToIssueCode,
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		expectAuthStateMismatch(t, pageRenderer, rr, req)
@@ -170,15 +170,15 @@ func TestHandleAuthOTPGet(t *testing.T) {
 		// The stale pair is what this case is about as much as the render is: a ceremony that
 		// reached /auth/otp before the user enrolled somewhere else carries a seed that is now
 		// dead, and HandleAuthOTPPost picks its error template by whether one is present.
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-			OTPKeyURL:           otpTestKeyURL("STALESECRETSTALE"),
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.UserID = 1
+		authContext.OTPKeyURL = otpTestKeyURL("STALESECRETSTALE")
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 			return ac.OTPKeyURL == ""
@@ -268,14 +268,14 @@ func TestHandleAuthOTPGet(t *testing.T) {
 		ctx := reqctx.WithSettings(req.Context(), settings)
 		req = req.WithContext(ctx)
 
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 		// A real key URL, because the handler parses what the generator returns: the page's
 		// secret and QR code are both derived from it (#247).
@@ -388,15 +388,15 @@ func TestHandleAuthOTPGet(t *testing.T) {
 		req = req.WithContext(ctx)
 
 		firstRenderKeyURL := otpTestKeyURL("FIRSTRENDERSECRET")
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-			OTPKeyURL:           firstRenderKeyURL,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.UserID = 1
+		authContext.OTPKeyURL = firstRenderKeyURL
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 		ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 			return ac.OTPKeyURL == firstRenderKeyURL
@@ -535,10 +535,10 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateReadyToIssueCode,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		expectAuthStateMismatch(t, pageRenderer, rr, req)
@@ -633,12 +633,12 @@ func TestHandleAuthOTPPost(t *testing.T) {
 				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 				rr := httptest.NewRecorder()
 
-				authContext := &ceremony.AuthContext{
-					AuthState:  tc.authState,
+				authContext := ceremony.NewAuthContext(ceremony.Request{
 					CeremonyID: tc.stored,
-					UserID:     1,
 					ClientID:   "test-client",
-				}
+				})
+				authContext.AuthState = tc.authState
+				authContext.UserID = 1
 				ceremonyStore, cookies := holdingCeremony(t, authContext)
 				req = withCookies(req, cookies)
 				expectCeremonyMismatchOf(t, pageRenderer, auditLogger, rr, req, authContext)
@@ -679,14 +679,14 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		user := &record.User{
@@ -742,14 +742,14 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		user := &record.User{
@@ -811,14 +811,14 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		user := &record.User{
@@ -876,14 +876,14 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		authContext.OTPKeyURL = otpTestKeyURL("test-secret")
@@ -940,14 +940,14 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		user := &record.User{
@@ -1009,12 +1009,12 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		req = req.WithContext(ctx)
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel2OTP,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
-			UserID:     1,
 			ClientID:   "test-client",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		sess := &record.UserSession{ID: 7, SessionIdentifier: otpProofSessionID, UserID: 1}
@@ -1103,14 +1103,15 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 		rr := httptest.NewRecorder()
 
-		ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-		}, nil)
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.UserID = 1
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
 			ID:                  1,
 			Enabled:             true,
@@ -1162,12 +1163,12 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		req = req.WithContext(ctx)
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:  ceremony.AuthStateLevel2OTP,
+		authContext := ceremony.NewAuthContext(ceremony.Request{
 			CeremonyID: testCeremonyID,
-			UserID:     1,
 			ClientID:   "test-client",
-		}
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		sess := &record.UserSession{ID: 7, SessionIdentifier: otpProofSessionID, UserID: 1}
@@ -1330,14 +1331,14 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		authContext.OTPKeyURL = otpTestKeyURL(otpSecret)
@@ -1405,14 +1406,14 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		authContext.OTPKeyURL = otpTestKeyURL(otpSecret)
@@ -1481,14 +1482,14 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  &pwdAt,
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = &pwdAt
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		user := &record.User{
@@ -1585,15 +1586,15 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		// The seed is on the ceremony rather than on the user row, which is what makes this
 		// the enrolling arm: the user has no authenticator yet.
 		keyURL := otpTestKeyURL(otpSecret)
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  &pwdAt,
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-			OTPKeyURL:           keyURL,
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = &pwdAt
+		authContext.UserID = 1
+		authContext.OTPKeyURL = keyURL
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
@@ -1672,14 +1673,14 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 		rr := httptest.NewRecorder()
 
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		user := &record.User{
@@ -1762,15 +1763,15 @@ func TestHandleAuthOTPPost_ALostEnrolmentEndsTheSignIn(t *testing.T) {
 			req = req.WithContext(i18n.WithLocale(req.Context(), true, tc.locale))
 			rr := httptest.NewRecorder()
 
-			authContext := &ceremony.AuthContext{
-				AuthState:           ceremony.AuthStateLevel2OTP,
-				Level1AuthCompleted: true,
-				PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-				CeremonyID:          testCeremonyID,
-				UserID:              1,
-				ClientID:            "test-client",
-				OTPKeyURL:           otpTestKeyURL(otpSecret),
-			}
+			authContext := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID: testCeremonyID,
+				ClientID:   "test-client",
+			})
+			authContext.AuthState = ceremony.AuthStateLevel2OTP
+			authContext.Level1AuthCompleted = true
+			authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+			authContext.UserID = 1
+			authContext.OTPKeyURL = otpTestKeyURL(otpSecret)
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 			user := &record.User{ID: 1, Enabled: true, OTPEnabled: false, OTPConfigGeneration: 3}
@@ -1839,15 +1840,16 @@ func TestHandleAuthOTPPost_AnEnrolmentFormAfterAnEnrolmentElsewhereEndsTheSignIn
 	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 	rr := httptest.NewRecorder()
 
-	ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-		AuthState:           ceremony.AuthStateLevel2OTP,
-		Level1AuthCompleted: true,
-		PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-		CeremonyID:          testCeremonyID,
-		UserID:              1,
-		ClientID:            "test-client",
-		OTPKeyURL:           otpTestKeyURL(otpSecret),
-	}, nil)
+	authContext := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID: testCeremonyID,
+		ClientID:   "test-client",
+	})
+	authContext.AuthState = ceremony.AuthStateLevel2OTP
+	authContext.Level1AuthCompleted = true
+	authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+	authContext.UserID = 1
+	authContext.OTPKeyURL = otpTestKeyURL(otpSecret)
+	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	// The account has an authenticator now, set up after this ceremony rendered its enrolment.
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
 		Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 4}, nil)
@@ -1892,14 +1894,14 @@ func TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
-		authContext := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-		}
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 		// Only the accepted-code case reaches it, and this table covers both outcomes.
@@ -2101,14 +2103,14 @@ func TestHandleAuthOTPPost_ANextStepCodeDiffersBetweenSignInAndSetup(t *testing.
 			})
 
 			otpSecret := otpTestMintedSecret(t)
-			authContext := &ceremony.AuthContext{
-				AuthState:           ceremony.AuthStateLevel2OTP,
-				Level1AuthCompleted: true,
-				PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-				CeremonyID:          testCeremonyID,
-				UserID:              1,
-				ClientID:            "test-client",
-			}
+			authContext := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID: testCeremonyID,
+				ClientID:   "test-client",
+			})
+			authContext.AuthState = ceremony.AuthStateLevel2OTP
+			authContext.Level1AuthCompleted = true
+			authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+			authContext.UserID = 1
 			user := &record.User{ID: 1, Enabled: true, OTPConfigGeneration: 3}
 			if arm.enrolled {
 				user.OTPEnabled = true
@@ -2191,15 +2193,16 @@ func TestHandleAuthOTPPost_EnrolmentAuditsRevokedPasswordGrantsOnlyWhenTokensRev
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 		rr := httptest.NewRecorder()
 
-		ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-			OTPKeyURL:           otpTestKeyURL(otpSecret),
-		}, nil)
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.UserID = 1
+		authContext.OTPKeyURL = otpTestKeyURL(otpSecret)
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
 			Return(&record.User{ID: 1, Enabled: true, OTPEnabled: false}, nil)
 		database.On("TryConsumeUserOTPStep", mock.Anything, mock.Anything, int64(1), mock.Anything).
@@ -2268,15 +2271,16 @@ func TestHandleAuthOTPPost_EnrolmentAuditsRevokedPasswordGrantsOnlyWhenTokensRev
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
 		rr := httptest.NewRecorder()
 
-		ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-			CeremonyID:          testCeremonyID,
-			UserID:              1,
-			ClientID:            "test-client",
-			OTPKeyURL:           otpTestKeyURL(otpSecret),
-		}, nil)
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.UserID = 1
+		authContext.OTPKeyURL = otpTestKeyURL(otpSecret)
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
 			Return(&record.User{ID: 1, Enabled: true, OTPEnabled: false}, nil)
 		database.On("TryConsumeUserOTPStep", mock.Anything, mock.Anything, int64(1), mock.Anything).

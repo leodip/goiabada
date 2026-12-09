@@ -33,8 +33,8 @@ on `8883642d` (#333).
 A guard that must know which object a name refers to reads the tree through `core/pkgload`, which
 returns a module's type-checked packages, and does not load types its own way. Where a file it
 missed would pass silently, it reads production code as every one of `pkgload.ReleaseBuilds`
-selects it. The discarded-error and request-field guards also read the test
-machine's default build and merge what they find. Any other guard on the loader reads only the test
+selects it. The discarded-error guard also reads the test machine's default
+build and merges what it finds. Any other guard on the loader reads only the test
 machine's test build. A package that does not load or type-check stops it with one message naming the
 package, so every fixture tree compiles, made loadable with `pkgload.MakeLoadable`. So does a
 package that imports one of its own module's packages that `./...` skips, in a directory whose name
@@ -61,9 +61,9 @@ nor made to work in a build environment or with a fixture input the repository d
 as `GOPACKAGESDRIVER`, a Windows test host, or a `go.mod` shape no fixture writes. A
 guard that learns one more form of Go or of the Actions syntax with each review never finishes,
 while one that refuses what it cannot read cannot pass what it misread. #261's OpenAPI status lint
-grew by about 2,450 lines over four passes of review comments, each on a form `routes.go` never
-writes, and none of them changed what it said about the real route table; #867's workflow guards
-went the same way. A Go guard that follows names (variables, receivers, fields, calls) type-checks
+(since removed in #1089) grew by about 2,450 lines over four passes of review comments, each on a
+form `routes.go` never writes, and none of them changed what it said about the real route table;
+#867's workflow guards went the same way. A Go guard that follows names (variables, receivers, fields, calls) type-checks
 the package and reads `types.Info.Uses` and `Defs`, as the auth server's discarded-error lint in
 `internal/server` does, and never matches a name by its spelling, so shadowing, block scope and
 import aliases need no code of their own. A workflow guard reads the file as YAML through

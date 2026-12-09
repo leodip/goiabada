@@ -360,13 +360,22 @@ func TestHandleAuthorizeGet_ARequestHandleRunsTheCeremonyFromTheParkedRequest(t 
 	assertStepLocation(t, rr.Header().Get("Location"), "/auth/level1")
 	e.assertExpectations(t)
 
-	require.NotEmpty(t, direct.CeremonyID)
-	require.NotEmpty(t, replayed.CeremonyID)
-	assert.NotEqual(t, direct.CeremonyID, replayed.CeremonyID, "each ceremony is its own")
-	direct.CeremonyID, replayed.CeremonyID = "", ""
-	assert.Equal(t, direct, replayed)
-	assert.Equal(t, parked.Get("state"), replayed.State, "the parked value comes back byte for byte")
-	assert.Equal(t, []string{"pt-BR"}, replayed.UILocales)
+	directReq, replayedReq := direct.Request(), replayed.Request()
+	require.NotEmpty(t, directReq.CeremonyID)
+	require.NotEmpty(t, replayedReq.CeremonyID)
+	assert.NotEqual(t, directReq.CeremonyID, replayedReq.CeremonyID, "each ceremony is its own")
+	directReq.CeremonyID, replayedReq.CeremonyID = "", ""
+	assert.Equal(t, directReq, replayedReq)
+	wantDirect := ceremony.NewAuthContext(direct.Request())
+	wantDirect.AuthState = direct.AuthState
+	wantDirect.Scope = direct.Scope
+	wantReplayed := ceremony.NewAuthContext(replayed.Request())
+	wantReplayed.AuthState = direct.AuthState
+	wantReplayed.Scope = direct.Scope
+	assert.Equal(t, *wantDirect, direct)
+	assert.Equal(t, *wantReplayed, replayed)
+	assert.Equal(t, parked.Get("state"), replayedReq.State, "the parked value comes back byte for byte")
+	assert.Equal(t, []string{"pt-BR"}, replayedReq.UILocales)
 }
 
 // A handle beside any other authorization parameter is refused and never merged: which of the two

@@ -168,7 +168,7 @@ func registrationClient(r *http.Request, ceremonies registrationCeremonies) (str
 	if err != nil {
 		return "", err
 	}
-	return authContext.ClientID, nil
+	return authContext.Request().ClientID, nil
 }
 
 // registrationRequiresEmailVerification is the mode in which an account comes from the emailed

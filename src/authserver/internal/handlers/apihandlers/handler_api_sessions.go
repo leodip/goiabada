@@ -28,15 +28,10 @@ import (
 // flight under the old identifier. Collapsing them here would put that distinction on a
 // boolean and let a caller get it wrong.
 //
-// Each handler writes its own statuses rather than delegating them to a shared helper.
-// openapi_contract_lint_test reads a handler's failure surface from its body and from every
-// helper of this package it reaches, a branch the handler cannot take included, so a status
-// written from inside a shared helper becomes every caller's. Writing them in the handler
-// keeps each operation's surface exact, which is why create declares no 404 and delete
-// declares no 404 either.
-//
+// Each handler writes its own statuses rather than delegating them to a shared helper, so each
+// operation's failure surface stays explicit in its handler: create and delete declare no 404.
 // readSessionRequest is the one shared helper: it answers its own 400, for a body that will
-// not decode and for a missing session id, and each of the five callers declares it (#279).
+// not decode and for a missing session id, which all five operations share (#279).
 
 // maxSessionRequestBytes bounds a request body. The largest real payload is an admin
 // console session holding a full token set, which measures about 13 KB of ciphertext, and

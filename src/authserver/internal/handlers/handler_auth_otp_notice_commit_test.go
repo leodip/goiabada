@@ -104,15 +104,16 @@ func TestHandleAuthOTPPost_NoticesGoToTheRowTheChangeCommittedBeside(t *testing.
 				rr *httptest.ResponseRecorder, before *record.User) *http.Request {
 				secret := otpTestMintedSecret(t)
 				req := signInNoticeRequest(t, signInNoticeSettings(), otptest.Code(t, secret, time.Now()))
-				ceremonyStore.On("GetAuthContext", mock.Anything).Return(&ceremony.AuthContext{
-					AuthState:           ceremony.AuthStateLevel2OTP,
-					CeremonyID:          testCeremonyID,
-					UserID:              1,
-					ClientID:            "test-client",
-					OTPKeyURL:           otpTestKeyURL(secret),
-					Level1AuthCompleted: true,
-					PasswordVerifiedAt:  recentPasswordVerifiedAt(),
-				}, nil)
+				authContext := ceremony.NewAuthContext(ceremony.Request{
+					CeremonyID: testCeremonyID,
+					ClientID:   "test-client",
+				})
+				authContext.AuthState = ceremony.AuthStateLevel2OTP
+				authContext.UserID = 1
+				authContext.OTPKeyURL = otpTestKeyURL(secret)
+				authContext.Level1AuthCompleted = true
+				authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+				ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 				stubSignInEnrolment(database, auditLogger, before)
 				ceremonyStore.On("RegenerateSession", rr, req, testCeremonyID, int64(1)).Return(nil).Once()
 				ceremonyStore.On("SaveAuthContext", rr, req, mock.Anything).Return(nil).Once()

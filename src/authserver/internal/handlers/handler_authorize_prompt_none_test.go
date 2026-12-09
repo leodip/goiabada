@@ -473,7 +473,7 @@ func TestHandlePromptNone_TheCeremonyCarriesTheSessionsAuthTime(t *testing.T) {
 	f.handler.ServeHTTP(f.rr, f.req)
 
 	require.Equal(t, http.StatusFound, f.rr.Code)
-	assert.Equal(t, saved.CeremonyID, assertStepLocation(t, f.rr.Header().Get("Location"), "/auth/issue"))
+	assert.Equal(t, saved.Request().CeremonyID, assertStepLocation(t, f.rr.Header().Get("Location"), "/auth/issue"))
 	require.NotNil(t, saved.AuthenticatedAt)
 	assert.Equal(t, authTime, *saved.AuthenticatedAt)
 	assert.Equal(t, ceremony.AuthStateReadyToIssueCode, saved.AuthState)

@@ -19,7 +19,7 @@ import (
 // We assert the rendered HTML contains a pt-BR string ("Entrar") rather than
 // its English counterpart ("Sign in") — both are present in the catalog, so
 // failing this test means the locale was lost somewhere in the redirect chain
-// (likely AuthContext.UILocales not being read by the global locale middleware,
+// (likely Request.UILocales not being read by the global locale middleware,
 // or the form-body capture not being persisted on POST authorize).
 func TestAuthPwd_UILocales_PreservedAcrossFlow(t *testing.T) {
 	client := createClientWithDisplaySettings(t, ClientDisplaySettings{

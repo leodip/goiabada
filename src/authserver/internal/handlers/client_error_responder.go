@@ -89,14 +89,15 @@ type redirectErrorInput struct {
 func redirectErrorFromAuthContext(authContext *ceremony.AuthContext, client *record.Client,
 	code string, description string) redirectErrorInput {
 
+	req := authContext.Request()
 	return redirectErrorInput{
 		client:       client,
 		code:         code,
 		description:  description,
-		responseMode: authContext.ResponseMode,
-		redirectURI:  authContext.RedirectURI,
-		state:        authContext.State,
-		responseType: authContext.ResponseType,
+		responseMode: req.ResponseMode,
+		redirectURI:  req.RedirectURI,
+		state:        req.State,
+		responseType: req.ResponseType,
 	}
 }
 

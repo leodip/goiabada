@@ -1,0 +1,101 @@
+package ceremony
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// TestNewAuthContext_RequestCopiesWithoutAliasing pins that NewAuthContext stores every field of
+// Request, that Request() hands back every field as a copy, and that neither the ui_locales slice
+// handed to NewAuthContext nor the one Request() returns aliases what is stored, while nil and
+// empty ui_locales stay distinct.
+func TestNewAuthContext_RequestCopiesWithoutAliasing(t *testing.T) {
+	t.Run("every field round-trips and neither direction aliases ui_locales", func(t *testing.T) {
+		inputLocales := []string{"pt-BR", "en"}
+		req := Request{
+			CeremonyID:                    "ceremony-1",
+			ClientID:                      "client-1",
+			RedirectURI:                   "https://rp.example/cb",
+			ResponseType:                  "code",
+			CodeChallengeMethod:           "S256",
+			CodeChallenge:                 "challenge-1",
+			ResponseMode:                  "query",
+			MaxAge:                        "300",
+			ACRValuesFromAuthorizeRequest: "urn:goiabada:level2_optional",
+			State:                         "state-1",
+			Nonce:                         "nonce-1",
+			UserAgent:                     "agent/1.0",
+			IPAddress:                     "203.0.113.7",
+			UILocales:                     inputLocales,
+			Prompt:                        "login consent",
+			IDTokenHintSub:                "sub-1",
+			TargetACRLevel:                "urn:goiabada:level2_mandatory",
+			DeferredErrorCode:             "invalid_scope",
+			DeferredErrorDescription:      "bad scope",
+			RequestedScope:                "openid profile",
+			DPoPJkt:                       "thumbprint-1",
+			SafeMode:                      true,
+		}
+		// Guard the literal itself: every field of Request must be non-zero here so an uncopied
+		// field in NewAuthContext or Request() cannot hide behind a zero value.
+		val := reflect.ValueOf(req)
+		for i := range val.NumField() {
+			require.Falsef(t, val.Field(i).IsZero(), "Request.%s must be non-zero in the round-trip literal", val.Type().Field(i).Name)
+		}
+
+		ac := NewAuthContext(req)
+
+		// Mutating the caller's slice after construction must not affect the stored request.
+		inputLocales[0] = "fr"
+		got := ac.Request()
+		require.Equal(t, Request{
+			CeremonyID:                    "ceremony-1",
+			ClientID:                      "client-1",
+			RedirectURI:                   "https://rp.example/cb",
+			ResponseType:                  "code",
+			CodeChallengeMethod:           "S256",
+			CodeChallenge:                 "challenge-1",
+			ResponseMode:                  "query",
+			MaxAge:                        "300",
+			ACRValuesFromAuthorizeRequest: "urn:goiabada:level2_optional",
+			State:                         "state-1",
+			Nonce:                         "nonce-1",
+			UserAgent:                     "agent/1.0",
+			IPAddress:                     "203.0.113.7",
+			UILocales:                     []string{"pt-BR", "en"},
+			Prompt:                        "login consent",
+			IDTokenHintSub:                "sub-1",
+			TargetACRLevel:                "urn:goiabada:level2_mandatory",
+			DeferredErrorCode:             "invalid_scope",
+			DeferredErrorDescription:      "bad scope",
+			RequestedScope:                "openid profile",
+			DPoPJkt:                       "thumbprint-1",
+			SafeMode:                      true,
+		}, got)
+
+		// Mutating what Request() returned (both scalar fields and an element of UILocales) must
+		// not affect the stored request.
+		got.ClientID = "other-client"
+		got.UILocales[0] = "de"
+		gotAgain := ac.Request()
+		assert.Equal(t, "client-1", gotAgain.ClientID)
+		assert.Equal(t, []string{"pt-BR", "en"}, gotAgain.UILocales)
+	})
+
+	t.Run("nil ui_locales stays nil", func(t *testing.T) {
+		ac := NewAuthContext(Request{UILocales: nil})
+
+		assert.Nil(t, ac.Request().UILocales)
+	})
+
+	t.Run("empty non-nil ui_locales stays empty and non-nil", func(t *testing.T) {
+		ac := NewAuthContext(Request{UILocales: []string{}})
+
+		got := ac.Request().UILocales
+		assert.NotNil(t, got)
+		assert.Empty(t, got)
+	})
+}

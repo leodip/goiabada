@@ -33,7 +33,7 @@ func TestSignInPageClient_NamesTheClientOfTheSignInTheRequestNames(t *testing.T)
 		ceremonies heldSignIn
 		want       string
 	}{
-		{"a sign-in the browser holds", heldSignIn{authContext: &ceremony.AuthContext{ClientID: "app-1"}}, "app-1"},
+		{"a sign-in the browser holds", heldSignIn{authContext: ceremony.NewAuthContext(ceremony.Request{ClientID: "app-1"})}, "app-1"},
 		{"a sign-in the browser does not hold", heldSignIn{err: errs.WithStack(ceremony.ErrCeremonyNotHeld)}, ""},
 		{"a browser holding no sign-in", heldSignIn{err: ceremony.ErrNoAuthContext}, ""},
 		{"a sign-in that cannot be read", heldSignIn{err: errs.New("the session went away")}, ""},
@@ -71,7 +71,7 @@ func (h heldSignInNamed) HeldAuthContext(_ *http.Request, ceremonyID string) (*c
 	if h.err != nil {
 		return nil, h.err
 	}
-	if h.authContext == nil || h.authContext.CeremonyID != ceremonyID {
+	if h.authContext == nil || h.authContext.Request().CeremonyID != ceremonyID {
 		return nil, errs.WithStack(ceremony.ErrCeremonyNotHeld)
 	}
 	return h.authContext, nil
@@ -83,7 +83,7 @@ func (h heldSignInNamed) HeldAuthContext(_ *http.Request, ceremonyID string) (*c
 // page still runs (#812 decision 4).
 func TestLinkedSignInPageClient_NamesTheClientOfTheSignInTheURLNames(t *testing.T) {
 	const heldID = "abcdefghijklmnopqrstuvwxyz012345"
-	held := &ceremony.AuthContext{CeremonyID: heldID, ClientID: "app-1"}
+	held := ceremony.NewAuthContext(ceremony.Request{CeremonyID: heldID, ClientID: "app-1"})
 	otherID := "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
 
 	for _, tc := range []struct {
@@ -137,8 +137,8 @@ func TestSignInPageClient_KeepsTheSafeModeOfTheSignInTheRequestNames(t *testing.
 		ceremonies heldSignIn
 		want       bool
 	}{
-		{"a sign-in in safe mode", heldSignIn{authContext: &ceremony.AuthContext{ClientID: "app-1", SafeMode: true}}, true},
-		{"a sign-in drawn as usual", heldSignIn{authContext: &ceremony.AuthContext{ClientID: "app-1"}}, false},
+		{"a sign-in in safe mode", heldSignIn{authContext: ceremony.NewAuthContext(ceremony.Request{ClientID: "app-1", SafeMode: true})}, true},
+		{"a sign-in drawn as usual", heldSignIn{authContext: ceremony.NewAuthContext(ceremony.Request{ClientID: "app-1"})}, false},
 		{"a sign-in the browser does not hold", heldSignIn{err: errs.WithStack(ceremony.ErrCeremonyNotHeld)}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -164,11 +164,11 @@ func TestLinkedSignInPageClient_KeepsTheSafeModeOfTheSignInTheURLNames(t *testin
 		target   string
 		wantSafe bool
 	}{
-		{"a sign-in in safe mode", &ceremony.AuthContext{CeremonyID: heldID, ClientID: "app-1", SafeMode: true},
+		{"a sign-in in safe mode", ceremony.NewAuthContext(ceremony.Request{CeremonyID: heldID, ClientID: "app-1", SafeMode: true}),
 			"/forgot-password?ceremony=" + heldID, true},
-		{"a sign-in drawn as usual", &ceremony.AuthContext{CeremonyID: heldID, ClientID: "app-1"},
+		{"a sign-in drawn as usual", ceremony.NewAuthContext(ceremony.Request{CeremonyID: heldID, ClientID: "app-1"}),
 			"/forgot-password?ceremony=" + heldID, false},
-		{"a URL naming no sign-in", &ceremony.AuthContext{CeremonyID: heldID, ClientID: "app-1", SafeMode: true},
+		{"a URL naming no sign-in", ceremony.NewAuthContext(ceremony.Request{CeremonyID: heldID, ClientID: "app-1", SafeMode: true}),
 			"/forgot-password", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

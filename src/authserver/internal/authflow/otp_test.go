@@ -168,15 +168,15 @@ func TestOTPSubmission_ChecksProofBeforeReadingSubmission(t *testing.T) {
 			tc.setupDB(db)
 			browser := &fakeOTPSubmissionBrowser{}
 			auditLogger := &fakeAuditLogger{}
-			ac := &ceremony.AuthContext{
-				AuthState:           ceremony.AuthStateLevel2OTP,
-				CeremonyID:          "ceremony-1",
-				UserID:              7,
-				ClientID:            "app-client",
-				Level1AuthCompleted: tc.level1AuthCompleted,
-				PasswordVerifiedAt:  tc.passwordVerifiedAt,
-				AuthStateGeneration: 3,
-			}
+			ac := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID: "ceremony-1",
+				ClientID:   "app-client",
+			})
+			ac.AuthState = ceremony.AuthStateLevel2OTP
+			ac.UserID = 7
+			ac.Level1AuthCompleted = tc.level1AuthCompleted
+			ac.PasswordVerifiedAt = tc.passwordVerifiedAt
+			ac.AuthStateGeneration = 3
 
 			readCalls := 0
 			readSubmission := func() OTPFormSubmission {
@@ -235,15 +235,15 @@ func TestOTPSubmission_ReadsSubmissionOnceWhenProofStands(t *testing.T) {
 			db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app-client").
 				Return(&record.Client{ID: 10, ClientIdentifier: "app-client", Enabled: true}, nil).Once()
 
-			ac := &ceremony.AuthContext{
-				AuthState:           ceremony.AuthStateLevel2OTP,
-				CeremonyID:          "ceremony-1",
-				UserID:              7,
-				ClientID:            "app-client",
-				Level1AuthCompleted: true,
-				PasswordVerifiedAt:  &recentPwd,
-				AuthStateGeneration: 3,
-			}
+			ac := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID: "ceremony-1",
+				ClientID:   "app-client",
+			})
+			ac.AuthState = ceremony.AuthStateLevel2OTP
+			ac.UserID = 7
+			ac.Level1AuthCompleted = true
+			ac.PasswordVerifiedAt = &recentPwd
+			ac.AuthStateGeneration = 3
 
 			readCalls := 0
 			readSubmission := func() OTPFormSubmission {
@@ -335,15 +335,15 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 
 			browser := &fakeOTPSubmissionBrowser{}
 			auditLogger := &fakeAuditLogger{}
-			ac := &ceremony.AuthContext{
-				AuthState:           ceremony.AuthStateLevel2OTP,
-				CeremonyID:          "ceremony-1",
-				UserID:              7,
-				ClientID:            "app-client",
-				Level1AuthCompleted: true,
-				PasswordVerifiedAt:  &recentPwd,
-				AuthStateGeneration: 3,
-			}
+			ac := ceremony.NewAuthContext(ceremony.Request{
+				CeremonyID: "ceremony-1",
+				ClientID:   "app-client",
+			})
+			ac.AuthState = ceremony.AuthStateLevel2OTP
+			ac.UserID = 7
+			ac.Level1AuthCompleted = true
+			ac.PasswordVerifiedAt = &recentPwd
+			ac.AuthStateGeneration = 3
 
 			op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, auditLogger, cipher).
 				WithNow(func() time.Time { return now })
@@ -395,15 +395,15 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 
 		browser := &fakeOTPSubmissionBrowser{}
 		auditLogger := &fakeAuditLogger{}
-		ac := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			CeremonyID:          "ceremony-1",
-			UserID:              7,
-			ClientID:            "app-client",
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  &recentPwd,
-			AuthStateGeneration: 3,
-		}
+		ac := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: "ceremony-1",
+			ClientID:   "app-client",
+		})
+		ac.AuthState = ceremony.AuthStateLevel2OTP
+		ac.UserID = 7
+		ac.Level1AuthCompleted = true
+		ac.PasswordVerifiedAt = &recentPwd
+		ac.AuthStateGeneration = 3
 
 		op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, auditLogger, cipher).
 			WithNow(func() time.Time { return now })
@@ -449,16 +449,16 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 
 		browser := &fakeOTPSubmissionBrowser{}
 		auditLogger := &fakeAuditLogger{}
-		ac := &ceremony.AuthContext{
-			AuthState:           ceremony.AuthStateLevel2OTP,
-			CeremonyID:          "ceremony-1",
-			UserID:              7,
-			ClientID:            "app-client",
-			Level1AuthCompleted: true,
-			PasswordVerifiedAt:  &recentPwd,
-			AuthStateGeneration: 3,
-			OTPKeyURL:           "otpauth://totp/Goiabada:user@example.com?secret=" + seed + "&issuer=Goiabada",
-		}
+		ac := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: "ceremony-1",
+			ClientID:   "app-client",
+		})
+		ac.AuthState = ceremony.AuthStateLevel2OTP
+		ac.UserID = 7
+		ac.Level1AuthCompleted = true
+		ac.PasswordVerifiedAt = &recentPwd
+		ac.AuthStateGeneration = 3
+		ac.OTPKeyURL = "otpauth://totp/Goiabada:user@example.com?secret=" + seed + "&issuer=Goiabada"
 
 		op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, auditLogger, cipher).
 			WithNow(func() time.Time { return now })
