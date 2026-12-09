@@ -226,44 +226,44 @@ func TestHandleClientGet_RedirectURIProblemsInRequestLanguage(t *testing.T) {
 	assert.Equal(t, []wireURIProblem{
 		{
 			Rule:    "invalid_syntax",
-			Message: "A URI de redirecionamento precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6): https://app.example/cb[bad]?state=y",
+			Message: "A redirect URI precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6): https://app.example/cb[bad]?state=y",
 		},
 		{
 			Rule:    "reserved_query_parameter",
-			Message: "A URI de redirecionamento não pode usar o parâmetro de consulta reservado state (code, state, error, error_description e iss são reservados para respostas de autorização): https://app.example/cb[bad]?state=y",
+			Message: "A redirect URI não pode usar o parâmetro de consulta reservado state (code, state, error, error_description e iss são reservados para respostas de autorização): https://app.example/cb[bad]?state=y",
 		},
 	}, decodeWireProblems(t, body.Client.RedirectURIs[0].Problems))
 
 	assert.Equal(t, []wireURIProblem{
 		{
 			Rule:    "userinfo",
-			Message: "Uma URI de redirecionamento http ou https não pode conter nome de usuário nem senha.",
+			Message: "Uma redirect URI http ou https não pode conter nome de usuário nem senha.",
 		},
 		{
 			Rule:    "invalid_syntax",
-			Message: "A URI de redirecionamento precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6).",
+			Message: "A redirect URI precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6).",
 		},
 		{
 			Rule:    "reserved_query_parameter",
-			Message: "A URI de redirecionamento não pode usar o parâmetro de consulta reservado state (code, state, error, error_description e iss são reservados para respostas de autorização).",
+			Message: "A redirect URI não pode usar o parâmetro de consulta reservado state (code, state, error, error_description e iss são reservados para respostas de autorização).",
 		},
 	}, decodeWireProblems(t, body.Client.RedirectURIs[1].Problems))
 
 	assert.Equal(t, []wireURIProblem{
 		{
 			Rule:    "invalid_syntax",
-			Message: "A URI de redirecionamento de saída precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6): https://app.example/bye[bad]",
+			Message: "A redirect URI de saída precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6): https://app.example/bye[bad]",
 		},
 	}, decodeWireProblems(t, body.Client.PostLogoutRedirectURIs[0].Problems))
 
 	assert.Equal(t, []wireURIProblem{
 		{
 			Rule:    "userinfo",
-			Message: "Uma URI de redirecionamento de saída http ou https não pode conter nome de usuário nem senha.",
+			Message: "Uma redirect URI de saída http ou https não pode conter nome de usuário nem senha.",
 		},
 		{
 			Rule:    "invalid_syntax",
-			Message: "A URI de redirecionamento de saída precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6).",
+			Message: "A redirect URI de saída precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6).",
 		},
 	}, decodeWireProblems(t, body.Client.PostLogoutRedirectURIs[1].Problems))
 }
@@ -316,7 +316,7 @@ func TestHandleClientsGet_IncludesURIProblemsInCallerLanguage(t *testing.T) {
 	assert.Equal(t, []wireURIProblem{
 		{
 			Rule:    "reserved_query_parameter",
-			Message: "A URI de redirecionamento não pode usar o parâmetro de consulta reservado code (code, state, error, error_description e iss são reservados para respostas de autorização): https://legacy.example/cb?code=1",
+			Message: "A redirect URI não pode usar o parâmetro de consulta reservado code (code, state, error, error_description e iss são reservados para respostas de autorização): https://legacy.example/cb?code=1",
 		},
 	}, decodeWireProblems(t, body.Clients[1].RedirectURIs[0].Problems))
 
@@ -324,7 +324,7 @@ func TestHandleClientsGet_IncludesURIProblemsInCallerLanguage(t *testing.T) {
 	assert.Equal(t, []wireURIProblem{
 		{
 			Rule:    "userinfo",
-			Message: "Uma URI de redirecionamento de saída http ou https não pode conter nome de usuário nem senha.",
+			Message: "Uma redirect URI de saída http ou https não pode conter nome de usuário nem senha.",
 		},
 	}, decodeWireProblems(t, body.Clients[1].PostLogoutRedirectURIs[0].Problems))
 }
@@ -368,7 +368,7 @@ func TestHandleClientUpdates_ReturnURIProblemsInCallerLanguage(t *testing.T) {
 	assert.Equal(t, []wireURIProblem{
 		{
 			Rule:    "invalid_syntax",
-			Message: "A URI de redirecionamento precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6): https://app.example/cb[bad]",
+			Message: "A redirect URI precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6): https://app.example/cb[bad]",
 		},
 	}, decodeWireProblems(t, body.Client.RedirectURIs[0].Problems))
 	require.Len(t, body.Client.PostLogoutRedirectURIs, 1)
@@ -383,7 +383,7 @@ func TestHandleClientUpdates_ReturnURIProblemsInCallerLanguage(t *testing.T) {
 func TestHandleClientGet_BackchannelLogoutURIProblems(t *testing.T) {
 	const (
 		englishMsg    = "Back-channel logout URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)."
-		portugueseMsg = "A URI de logout back-channel precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6)."
+		portugueseMsg = "A back-channel logout URI precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6)."
 	)
 
 	cases := []struct {
@@ -515,7 +515,7 @@ func TestHandleClientsGet_IncludesBackchannelLogoutURIProblems(t *testing.T) {
 	assert.Equal(t, []wireURIProblem{
 		{
 			Rule:    "invalid_syntax",
-			Message: "A URI de logout back-channel precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6).",
+			Message: "A back-channel logout URI precisa seguir a sintaxe da RFC 3986 (codifique por porcentagem espaços, caracteres não ASCII e colchetes fora de um endereço IPv6).",
 		},
 	}, decodeWireProblems(t, body.Clients[1].BackchannelLogoutURIProblems))
 }

@@ -386,7 +386,7 @@ func TestRender_AdminSettingsBranding_LinksToTheEmailTemplates(t *testing.T) {
 		"brands": []adminsettingshandlers.BrandRow{},
 	})
 
-	assert.Contains(t, out, "Os e-mails também são exibidos nestas marcas")
+	assert.Contains(t, out, "Os e-mails também usam estas marcas")
 	assert.Contains(t, out, `<a class="text-link" href="/admin/settings/email/templates">Ir para Modelos de e-mail</a>`)
 }
 

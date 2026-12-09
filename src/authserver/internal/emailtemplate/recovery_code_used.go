@@ -158,7 +158,7 @@ Pozdrawiamy
 
 Um dos seus códigos de recuperação foi usado para entrar na sua conta {{app_name}}, no lugar de um código do aplicativo autenticador. Cada código de recuperação funciona uma única vez, então esse não funciona mais. Códigos de recuperação sem uso restantes: {{codes_left}}.
 
-Se foi você e você não tem mais o aplicativo autenticador, desative a autenticação de dois fatores nas configurações da sua conta e configure um novo autenticador, que vem com um novo conjunto de códigos de recuperação. Se você ainda tem o aplicativo, gere lá um novo conjunto de códigos de recuperação, para poder entrar se perdê-lo.
+Se foi você e você não tem mais o aplicativo autenticador, desative a autenticação de dois fatores nas configurações da sua conta e configure um novo autenticador, que vem com um novo conjunto de códigos de recuperação. Se você ainda tem o aplicativo, gere um novo conjunto de códigos de recuperação nas configurações da sua conta, para poder entrar se perdê-lo.
 
 **Se não foi você, outra pessoa pode saber a sua senha e ter os seus códigos de recuperação.** Escolha uma nova senha em "Esqueceu sua senha?" na página de entrada, depois entre na sua conta, desative a autenticação de dois fatores e configure um novo autenticador, ou entre em contato com o administrador.
 

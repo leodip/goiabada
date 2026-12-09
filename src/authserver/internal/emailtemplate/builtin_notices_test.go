@@ -442,7 +442,7 @@ func TestRecoveryCodeUsed_OneWordingForEveryCount(t *testing.T) {
 		{"pl", "Pozostałe nieużyte kody odzyskiwania: %s.",
 			"Jeśli nadal masz tę aplikację, wygeneruj nowy zestaw kodów odzyskiwania w ustawieniach konta, aby móc się zalogować, jeśli ją stracisz."},
 		{"pt-BR", "Códigos de recuperação sem uso restantes: %s.",
-			"Se você ainda tem o aplicativo, gere lá um novo conjunto de códigos de recuperação, para poder entrar se perdê-lo."},
+			"Se você ainda tem o aplicativo, gere um novo conjunto de códigos de recuperação nas configurações da sua conta, para poder entrar se perdê-lo."},
 		{"ru", "Осталось неиспользованных кодов восстановления: %s.",
 			"Если приложение у вас еще есть, создайте в настройках аккаунта новый набор кодов восстановления, чтобы сохранить возможность войти, если вы его потеряете."},
 		{"hi", "अभी तक उपयोग न किए गए रिकवरी कोड: %s।",

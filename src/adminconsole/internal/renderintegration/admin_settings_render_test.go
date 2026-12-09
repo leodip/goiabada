@@ -66,12 +66,12 @@ func TestRender_AdminSettingsAuditLogViewer(t *testing.T) {
 	// Each event names its request id, localized: pt-BR, like every other page in this package.
 	// The id links to that request's events, as one query parameter whatever it holds, and an entry
 	// written off a request names none.
-	assert.Contains(t, out, `Id da requisição: <a class="text-link inline-block max-w-full font-mono wrap-anywhere" dir="ltr" `+
+	assert.Contains(t, out, `ID da requisição: <a class="text-link inline-block max-w-full font-mono wrap-anywhere" dir="ltr" `+
 		`href="/admin/settings/audit-log-viewer?requestId=host%2fPpg6bHPK5f-000012">host/Ppg6bHPK5f-000012`+
 		`<span class="sr-only"> – mostrar todos os eventos desta requisição</span></a>`)
 	assert.Contains(t, out, `href="/admin/settings/audit-log-viewer?requestId=x%22%3e%3cb%3ey%3c%2fb%3e%26page%3d9">`+
 		`x&#34;&gt;&lt;b&gt;y&lt;/b&gt;&amp;page=9<span`)
-	assert.Equal(t, 2, strings.Count(out, "Id da requisição: <a"), "the entry written off a request names no id")
+	assert.Equal(t, 2, strings.Count(out, "ID da requisição: <a"), "the entry written off a request names no id")
 
 	// An event's name may break after each underscore, and nowhere else.
 	assert.Contains(t, out, "><bdi dir=\"ltr\">revoked_<wbr>user_<wbr>auth_<wbr>state</bdi></span>")
@@ -121,7 +121,7 @@ func TestRender_AdminSettingsAuditLogViewerSaysWhenNothingIsStored(t *testing.T)
 	})
 
 	assert.Contains(t, out, "não está guardando eventos de auditoria no banco de dados")
-	assert.Contains(t, out, `<a class="text-link" href="/admin/settings/audit-logs">Registro de auditoria</a>`)
+	assert.Contains(t, out, `<a class="text-link" href="/admin/settings/audit-logs">Configurações do log de auditoria</a>`)
 	assert.Contains(t, out, `<p class="empty-state">Nenhum evento de auditoria ainda.</p>`)
 }
 
@@ -182,7 +182,7 @@ func TestRender_AdminSettingsAuditLogViewerNamesEachRowsUsers(t *testing.T) {
 	assert.Equal(t, 2, strings.Count(out, "Usuário: <a"), "the row about no user names none")
 	assert.Equal(t, 1, strings.Count(out, "Feito por: <a"), "only the row made with a user's token names who acted")
 
-	assert.Contains(t, out, `<label class="field-label" for="userIdFilter">Id do usuário</label>`)
+	assert.Contains(t, out, `<label class="field-label" for="userIdFilter">ID do usuário</label>`)
 	assert.Contains(t, out, `<input class="control" id="userIdFilter" type="search" name="userId" value="42" inputmode="numeric" autocomplete="off" spellcheck="false">`)
 	assert.Contains(t, out, `<a class="text-link" href="/admin/settings/audit-log-viewer">Limpar filtros</a>`,
 		"the user id alone is a filter to clear")
@@ -242,12 +242,12 @@ func TestRender_AdminSettingsAuditLogViewerRefusedUserID(t *testing.T) {
 		"paginatorLink":       "/admin/settings/audit-log-viewer",
 		"auditEventTypes":     []string{"user_login"},
 		"auditLogsInDatabase": true,
-		"error":               "Informe o id do usuário como um número inteiro maior que 0.",
+		"error":               "Informe o ID do usuário como um número inteiro maior que 0.",
 		"errorField":          "userId",
 	})
 
 	assert.Contains(t, out, `<input class="control" id="userIdFilter" type="search" name="userId" value="&#34;&gt;&lt;b&gt;x&lt;/b&gt;" inputmode="numeric" autocomplete="off" spellcheck="false" aria-invalid="true" aria-describedby="userIdFilter-error" autofocus>`)
-	assert.Contains(t, out, `<p class="field-error" id="userIdFilter-error">Informe o id do usuário como um número inteiro maior que 0.</p>`)
+	assert.Contains(t, out, `<p class="field-error" id="userIdFilter-error">Informe o ID do usuário como um número inteiro maior que 0.</p>`)
 	assert.NotContains(t, out, "<b>x</b>")
 	assert.NotContains(t, out, `class="empty-state"`, "no filter was applied, so nothing was found or not found")
 	assert.NotContains(t, out, `id="auditLogsTable"`)

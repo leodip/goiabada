@@ -46,7 +46,7 @@ func TestRender_AdminSettingsBrandingListMarksTheDefault(t *testing.T) {
 
 	// The lead says where a brand is used, and the Clients column how many clients each draws
 	// (#812 decision 3).
-	assert.Contains(t, out, `<p class="page-lead">As páginas de um cliente são exibidas na marca escolhida na aba Configurações dele, ou na marca padrão quando nenhuma é escolhida. Este console de administração é exibido na marca do seu próprio cliente.</p>`)
+	assert.Contains(t, out, `<p class="page-lead">As páginas de um cliente são exibidas com a marca escolhida na aba Configurações dele, ou com a marca padrão quando nenhuma é escolhida. Este console de administração é exibido com a marca do seu próprio cliente.</p>`)
 	assert.Regexp(t, `<th scope="col">Tema</th>\s*<th scope="col">Clientes</th>`, out) //nolint:misspell // the pt-BR catalog's text: "clientes" is Portuguese, not a misspelling of "clients"
 	assert.Contains(t, out, `<td data-label="Clientes">2</td>`)                        //nolint:misspell // the pt-BR catalog's text: "clientes" is Portuguese, not a misspelling of "clients"
 	assert.Contains(t, out, `<td data-label="Clientes">13</td>`)                       //nolint:misspell // the pt-BR catalog's text: "clientes" is Portuguese, not a misspelling of "clients"
@@ -119,8 +119,8 @@ func TestRender_AdminSettingsBrandingFormDrawsTheSwatchesFromThePalettes(t *test
 	assert.Contains(t, out, `action="/admin/settings/branding/4/make-default" data-confirm-dialog="makeDefault"`)
 	assert.Contains(t, out, `id="makeDefault_modalDialog"`)
 	assert.NotContains(t, out, "Nenhuma página é exibida")
-	assert.Contains(t, out, `<p class="page-lead">Escolha-a na aba Configurações de um cliente para exibir as páginas desse cliente nela. 1 cliente usa esta marca.</p>`)
-	assert.Contains(t, out, `data-confirm-always="As páginas de todo cliente sem marca própria, e as páginas que não pertencem a nenhum cliente, passarão a ser exibidas nesta marca imediatamente."`)
+	assert.Contains(t, out, `<p class="page-lead">Escolha-a na aba Configurações de um cliente para exibir as páginas desse cliente com ela. 1 cliente usa esta marca.</p>`)
+	assert.Contains(t, out, `data-confirm-always="As páginas de todo cliente sem marca própria, e as páginas que não pertencem a nenhum cliente, passarão a ser exibidas com esta marca imediatamente."`)
 }
 
 func TestRender_AdminSettingsBrandingFormOfTheDefaultOffersNoMakeDefault(t *testing.T) {
@@ -133,7 +133,7 @@ func TestRender_AdminSettingsBrandingFormOfTheDefaultOffersNoMakeDefault(t *test
 		"savedSuccessfully": true,
 		"clientsNote":       "13 clientes usam esta marca.", //nolint:misspell // the pt-BR catalog's text: "clientes" is Portuguese, not a misspelling of "clients"
 	})
-	assert.Contains(t, out, `<p class="page-lead">Esta é a marca padrão. As páginas de todo cliente sem marca própria são exibidas nela, assim como as páginas que não pertencem a nenhum cliente. 13 clientes usam esta marca.</p>`) //nolint:misspell // the pt-BR catalog's text: "clientes" is Portuguese, not a misspelling of "clients"
+	assert.Contains(t, out, `<p class="page-lead">Esta é a marca padrão. As páginas de todo cliente sem marca própria são exibidas com ela, assim como as páginas que não pertencem a nenhum cliente. 13 clientes usam esta marca.</p>`) //nolint:misspell // the pt-BR catalog's text: "clientes" is Portuguese, not a misspelling of "clients"
 
 	assert.NotContains(t, out, "make-default")
 	assert.NotContains(t, out, "makeDefault_modalDialog")
@@ -329,7 +329,7 @@ func TestRender_AdminSettingsBrandingFormDrawsThePreview(t *testing.T) {
 			assert.Contains(t, editor, `<h2 class="brand-preview-title" id="brand-preview-title">Pré-visualização</h2>`)
 			// One paragraph holds what it shows and the sentence saying which modes apply, so the
 			// preview fits a 1280×800 screen beside the form in every language.
-			assert.Regexp(t, `<p class="field-hint"><span>Amostras de páginas nesta marca, como o formulário está agora\. A marca só muda quando você salva\.</span>\s*<span data-brand-preview-note="auto" hidden>`, editor)
+			assert.Regexp(t, `<p class="field-hint"><span>Amostras de páginas com esta marca, como o formulário está agora\. A marca só muda quando você salva\.</span>\s*<span data-brand-preview-note="auto" hidden>`, editor)
 
 			// The view switch (#815 decision 10), on the heading's line, before the Light/Dark
 			// switch, shown whatever the appearance and the theme, on the sign-in view.

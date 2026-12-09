@@ -1791,7 +1791,6 @@ var tier1NotYetHeld = map[string]bool{
 	"active.ja.toml":      true,
 	"active.ko.toml":      true,
 	"active.pl.toml":      true,
-	"active.pt-BR.toml":   true,
 	"active.ru.toml":      true,
 	"active.zh-Hans.toml": true,
 }
@@ -1965,7 +1964,7 @@ var rejectedWordRules = map[string]rejectedWordRule{
 
 // rejectedWordsCatalogRules lists languages currently held by TestCatalog_RejectedWords. Each
 // language's slice appends its language tag here once its catalog is updated.
-var rejectedWordsCatalogRules = []string{"de", "es", "fr", "it"}
+var rejectedWordsCatalogRules = []string{"de", "es", "fr", "it", "pt-BR"}
 
 // TestCatalog_RejectedWords holds each listed language's catalog free of its rejected words
 // (#1106 decision 2).
