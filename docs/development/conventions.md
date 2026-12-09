@@ -157,9 +157,10 @@ Error means someone must act,
 Warn a refused or handled request, Info lifecycle and configuration, Debug per-request tracing.
 `.golangci.yml`, run by `./run-tests.sh --type lint` and CI's Lint job over type-checked code,
 holds the mechanical rules. `sloglint` holds the static lowercase message, the snake_case keys, the
-refused `err`, `request_id`, `email` and `query` keys, and the `*Context` variant wherever a
-`context.Context` or `*http.Request` is in scope; a function that hands its caller's key/value run
-to a record is registered there under `custom-funcs` so the keys are read at its call sites.
+refused `err`, `request_id`, `email` and `query` keys, and the `*Context` variant inside any
+function (at any enclosing depth) with a `context.Context` or `*http.Request` parameter; a function
+that hands its caller's key/value run to a record is registered there under `custom-funcs` so the
+keys are read at its call sites.
 `forbidigo` refuses `slog.SetDefault`, `slog.New`, `slog.Default` and `slog.With` in production
 code outside `core/logging` (including `logtest`), both server mains and `schemadump` (tests and
 mocks exempt). `forbidigo` also holds request-path contexts: it refuses `context.Background` and

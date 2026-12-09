@@ -165,8 +165,9 @@ linters:
       # (docs/development/packages.md); context.WithValue and
       # context.Context.Value are refused in production code outside each
       # internal/reqctx directory itself (not its subdirectories). As with
-      # BeginTx above, forbidigo does not see Value promoted through a struct
-      # that embeds context.Context.
+      # BeginTx above, forbidigo matches direct context.Context receivers (and
+      # type aliases of context.Context), and does not see Value promoted
+      # through a struct or named interface that embeds context.Context.
       #
       # Admin console renderers import internal/apiclient for APIError and
       # UserExport, never to construct or call the admin API client
@@ -233,7 +234,12 @@ linters:
         adminconsole-handler-children:
           files:
             - "**/src/adminconsole/internal/handlers/accounthandlers/*.go"
-            - "**/src/adminconsole/internal/handlers/admin*handlers/*.go"
+            - "**/src/adminconsole/internal/handlers/adminclienthandlers/*.go"
+            - "**/src/adminconsole/internal/handlers/admingrouphandlers/*.go"
+            - "**/src/adminconsole/internal/handlers/adminlegaldocumenthandlers/*.go"
+            - "**/src/adminconsole/internal/handlers/adminresourcehandlers/*.go"
+            - "**/src/adminconsole/internal/handlers/adminsettingshandlers/*.go"
+            - "**/src/adminconsole/internal/handlers/adminuserhandlers/*.go"
           deny:
             - pkg: github.com/leodip/goiabada/adminconsole/internal/handlers$
               desc: "declare a narrow port in this package's interfaces.go instead of importing the parent handlers package (docs/development/packages.md)"

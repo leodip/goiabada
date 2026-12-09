@@ -2,9 +2,10 @@
 // values a handler reads off its request context, the path values its URL carries, and
 // the expectations and call-log reads its rendering performs against the HTTPHelper mock.
 //
-// It is a sibling of internal/handlers rather than a child on purpose. The slog convention guard
-// and the dead-interface guard both key on the adminconsole/internal/handlers path, and neither
-// has anything to say about test support; a child package would be swept into both (#350).
+// It is a sibling of internal/handlers rather than a child on purpose. The dead-interface guard
+// walks the adminconsole/internal/handlers subtree and has nothing to say about test support; a
+// child package would be swept into it (#350). Its synthetic context.Background() requests are
+// exempt from the request-path context forbidigo rule in .golangci.yml as a test-support package.
 //
 // It holds no assertions of its own about any handler. Everything here builds an input or reads an
 // output back, so a case that adopts it asserts exactly what it asserted before.

@@ -1,8 +1,11 @@
 // Package reqctx holds the admin console's three request-scoped values: the signed-in
 // administrator's token set, the auth server's public settings, and whether the request is in safe
-// mode. Each is written by one middleware and read back through a typed accessor, so a reader that
-// finds a value absent answers with one sentinel error rather than a type assertion of its own
-// (#440). It is the twin of the auth server's internal/reqctx (#433).
+// mode. Each is read back through a typed accessor over an unexported key. The token set and
+// public settings are each written by one middleware, and callers that require them answer an
+// absence with ErrNoJWTInfo or ErrNoSettings as a wiring defect rather than a type assertion of
+// their own (#440). Safe mode is a boolean that defaults to false when unset, written by
+// middleware.SafeMode and by the sign-in callback. It is the twin of the auth server's
+// internal/reqctx (#433).
 //
 // The keys are unexported, so nothing outside this package can write any of the three values or
 // read one under the wrong type, and forbidigo in .golangci.yml refuses raw context.WithValue and
@@ -60,8 +63,9 @@ func SettingsFrom(ctx context.Context) (*api.PublicSettingsResponse, bool) {
 	return s, ok && s != nil
 }
 
-// WithSafeMode records whether the request is in safe mode: its console session is, or its URL
-// asks for it with goiabada_safe_mode=true (#816 decision 2). middleware.SafeMode writes it.
+// WithSafeMode records whether the request is in safe mode: its console session is, its URL asks
+// for it with goiabada_safe_mode=true, or a sign-in callback carries it in its handshake (#816
+// decision 2). middleware.SafeMode and the sign-in callback write it.
 func WithSafeMode(ctx context.Context, on bool) context.Context {
 	return context.WithValue(ctx, safeModeKey, on)
 }
