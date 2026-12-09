@@ -1786,7 +1786,6 @@ func missingTier1Terms(key, english, translated string) []string {
 // slice removes its catalog here, and the final slice removes this list.
 var tier1NotYetHeld = map[string]bool{
 	"active.ar.toml": true,
-	"active.hi.toml": true,
 }
 
 // TestCatalog_Tier1TermsPreserved holds every converted translation to the Tier 1 OAuth2/OIDC
@@ -2242,7 +2241,6 @@ var tier2Policy = map[string]tier2Rule{
 // slice removes its language here, and the final slice removes this list.
 var tier2NotYetHeld = map[string]bool{
 	"ar": true,
-	"hi": true,
 }
 
 var (

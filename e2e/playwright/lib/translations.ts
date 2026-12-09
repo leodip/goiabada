@@ -879,7 +879,7 @@ export const translations: readonly Translation[] = [
       saveRecoveryCodes: "अपने रिकवरी कोड सेव करें",
       recoveryCodesShown: "आपके रिकवरी कोड पहले ही दिखाए जा चुके हैं",
       continue: "जारी रखें",
-      consentTitle: "एक्सेस की अनुमति दें",
+      consentTitle: "पहुंच की अनुमति दें",
       allow: "अनुमति दें",
       notRedirected: "आपको कहीं नहीं भेजा गया है",
       backToApplication: "ऐप्लिकेशन पर वापस भेजा जा रहा है",

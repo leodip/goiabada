@@ -27,21 +27,20 @@ import (
 var hindiCounts = []int{1, 2, 11}
 
 // A console page asked for in Hindi, through ui_locales or the browser, by Chrome's Hindi list, or
-// listed after Marathi, Indian English or a language Goiabada does not ship, is drawn in Hindi,
-// client kept in Latin script and uninflected. Japanese listed before Hindi reads Japanese, Indian
-// English listed before it reads English, and Hindi in Latin script reads English (#670 decisions 1
-// and 5).
+// listed after Marathi, Indian English or a language Goiabada does not ship, is drawn in Hindi
+// using क्लाइंट for clients. Japanese listed before Hindi reads Japanese, Indian English listed
+// before it reads English, and Hindi in Latin script reads English (#670, #1106).
 func TestHindi_AdminPageUsesQueryOrHindiHeader(t *testing.T) {
 	for _, tc := range []struct {
 		target, accept, lang, create, empty string
 	}{
-		{"/admin/clients?ui_locales=hi", "en", "hi", "नया client", "अभी कोई client नहीं है।"},
-		{"/admin/clients?ui_locales=hi-IN", "en", "hi", "नया client", "अभी कोई client नहीं है।"},
-		{"/admin/clients", "hi-IN", "hi", "नया client", "अभी कोई client नहीं है।"},
-		{"/admin/clients", "hi-IN,hi;q=0.9,en-US;q=0.8,en;q=0.7", "hi", "नया client", "अभी कोई client नहीं है।"},
-		{"/admin/clients", "mr,hi;q=0.9", "hi", "नया client", "अभी कोई client नहीं है।"},
-		{"/admin/clients", "en-IN,hi;q=0.9", "hi", "नया client", "अभी कोई client नहीं है।"},
-		{"/admin/clients", "sv-SE,hi;q=0.9", "hi", "नया client", "अभी कोई client नहीं है।"},
+		{"/admin/clients?ui_locales=hi", "en", "hi", "नया क्लाइंट", "अभी कोई क्लाइंट नहीं है।"},
+		{"/admin/clients?ui_locales=hi-IN", "en", "hi", "नया क्लाइंट", "अभी कोई क्लाइंट नहीं है।"},
+		{"/admin/clients", "hi-IN", "hi", "नया क्लाइंट", "अभी कोई क्लाइंट नहीं है।"},
+		{"/admin/clients", "hi-IN,hi;q=0.9,en-US;q=0.8,en;q=0.7", "hi", "नया क्लाइंट", "अभी कोई क्लाइंट नहीं है।"},
+		{"/admin/clients", "mr,hi;q=0.9", "hi", "नया क्लाइंट", "अभी कोई क्लाइंट नहीं है।"},
+		{"/admin/clients", "en-IN,hi;q=0.9", "hi", "नया क्लाइंट", "अभी कोई क्लाइंट नहीं है।"},
+		{"/admin/clients", "sv-SE,hi;q=0.9", "hi", "नया क्लाइंट", "अभी कोई क्लाइंट नहीं है।"},
 		{"/admin/clients", "ja,hi;q=0.9", "ja", "新しいクライアント", "クライアントはまだありません。"},
 		{"/admin/clients", "en-IN,en;q=0.9,hi;q=0.8", "en", "New client", "No clients yet."},
 		{"/admin/clients", "hi-Latn", "en", "New client", "No clients yet."},
@@ -63,14 +62,14 @@ func TestHindi_AdminPageUsesQueryOrHindiHeader(t *testing.T) {
 	}
 }
 
-// A client's deletion page in Hindi keeps client in Latin script, its postposition a word of its own
-// ("इस client को"), and ends each sentence in the danda (#670 decisions 3 and 5).
-func TestHindi_AClientsDeletionKeepsClientWithItsPostpositionApart(t *testing.T) {
+// A client's deletion page in Hindi writes क्लाइंट with its postposition a word of its own
+// ("इस क्लाइंट को"), and ends each sentence in the danda (#670 decision 3, #1106).
+func TestHindi_AClientsDeletionUsesDevanagariClient(t *testing.T) {
 	out := renderMenuPageIn(t, "/admin_clients_delete.html", map[string]interface{}{
 		"client": map[string]interface{}{"ClientIdentifier": "shop", "IsSystemLevelClient": false},
 	}, "hi", true)
-	assert.Contains(t, out, `<p class="page-lead">इस client को मिटाने से इससे जुड़ी हर चीज़ भी मिट जाएगी, जिसमें उपयोगकर्ताओं की इसे दी गई सहमतियां और इसे दी गई अनुमतियां शामिल हैं। इससे लॉग इन करने वाली हर चीज़ काम करना बंद कर देगी।</p>`)
-	assert.NotContains(t, out, "clientको")
+	assert.Contains(t, out, `<p class="page-lead">इस क्लाइंट को मिटाने से इससे जुड़ी हर चीज़ भी मिट जाएगी, जिसमें उपयोगकर्ताओं की इसे दी गई सहमतियां और इसे दी गई अनुमतियां शामिल हैं। इससे लॉग इन करने वाली हर चीज़ काम करना बंद कर देगी।</p>`)
+	assert.NotContains(t, out, "इस client को")
 }
 
 // A refusal on a console form in Hindi is drawn on its form, its sentences ending in the danda.
@@ -186,17 +185,17 @@ func TestHindi_TheBrandListCountsTheFailingPairs(t *testing.T) {
 	}
 }
 
-// A brand's deletion in Hindi says how many clients use it, client uninflected and only its verb
+// A brand's deletion in Hindi says how many clients use it, क्लाइंट uninflected and only its verb
 // and pronoun changing between the two forms, and that the default brand, named, takes their place,
-// its postposition joined to the name with no comma between (#670 decision 5).
+// its postposition joined to the name with no comma between (#670 decision 5, #1106).
 func TestHindi_ABrandsDeletionCountsItsClients(t *testing.T) {
 	for _, tc := range []struct {
 		count int
 		want  string
 	}{
-		{1, "ब्रांड मिटा दिया जाएगा। 1 client इसका उपयोग करता है। उसे डिफ़ॉल्ट ब्रांड मानक पर ले जाया जाएगा।"},
-		{2, "ब्रांड मिटा दिया जाएगा। 2 client इसका उपयोग करते हैं। उन्हें डिफ़ॉल्ट ब्रांड मानक पर ले जाया जाएगा।"},
-		{11, "ब्रांड मिटा दिया जाएगा। 11 client इसका उपयोग करते हैं। उन्हें डिफ़ॉल्ट ब्रांड मानक पर ले जाया जाएगा।"},
+		{1, "ब्रांड मिटा दिया जाएगा। 1 क्लाइंट इसका उपयोग करता है। उसे डिफ़ॉल्ट ब्रांड मानक पर ले जाया जाएगा।"},
+		{2, "ब्रांड मिटा दिया जाएगा। 2 क्लाइंट इसका उपयोग करते हैं। उन्हें डिफ़ॉल्ट ब्रांड मानक पर ले जाया जाएगा।"},
+		{11, "ब्रांड मिटा दिया जाएगा। 11 क्लाइंट इसका उपयोग करते हैं। उन्हें डिफ़ॉल्ट ब्रांड मानक पर ले जाया जाएगा।"},
 	} {
 		t.Run(strconv.Itoa(tc.count), func(t *testing.T) {
 			id := strconv.Itoa(tc.count)
@@ -222,13 +221,13 @@ func TestHindi_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 		count                          int
 		clients, warnings, savedNotice string
 	}{
-		{1, "1 client इस ब्रांड का उपयोग करता है।",
+		{1, "1 क्लाइंट इस ब्रांड का उपयोग करता है।",
 			"1 जोड़ी अपने न्यूनतम से कम है। इस जोड़ी के रंगों में बना टेक्स्ट और सीमाएं WCAG 2.2 लेवल AA कंट्रास्ट को पूरा नहीं करतीं।",
 			"इसके रंगों की 1 जोड़ी अपने न्यूनतम कंट्रास्ट से कम है।"},
-		{2, "2 client इस ब्रांड का उपयोग करते हैं।",
+		{2, "2 क्लाइंट इस ब्रांड का उपयोग करते हैं।",
 			"2 जोड़ियां अपने न्यूनतम से कम हैं। इन जोड़ियों के रंगों में बना टेक्स्ट और सीमाएं WCAG 2.2 लेवल AA कंट्रास्ट को पूरा नहीं करतीं।",
 			"इसके रंगों की 2 जोड़ियां अपने न्यूनतम कंट्रास्ट से कम हैं।"},
-		{11, "11 client इस ब्रांड का उपयोग करते हैं।",
+		{11, "11 क्लाइंट इस ब्रांड का उपयोग करते हैं।",
 			"11 जोड़ियां अपने न्यूनतम से कम हैं। इन जोड़ियों के रंगों में बना टेक्स्ट और सीमाएं WCAG 2.2 लेवल AA कंट्रास्ट को पूरा नहीं करतीं।",
 			"इसके रंगों की 11 जोड़ियां अपने न्यूनतम कंट्रास्ट से कम हैं।"},
 	} {
@@ -254,7 +253,7 @@ func TestHindi_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 			require.Equal(t, http.StatusOK, w.Code)
 
 			out := html.UnescapeString(w.Body.String())
-			assert.Contains(t, out, `<p class="page-lead">किसी client के पेज इसमें दिखाने के लिए, उस client के सेटिंग टैब पर इसे चुनें। `+tc.clients+`</p>`)
+			assert.Contains(t, out, `<p class="page-lead">किसी क्लाइंट के पेज इसमें दिखाने के लिए, उस क्लाइंट के सेटिंग टैब पर इसे चुनें। `+tc.clients+`</p>`)
 			assert.Contains(t, out, `id="paletteWarningsCount" role="status">`+tc.warnings+`</p>`)
 			assert.Regexp(t, `<p>ब्रांड सेव किया गया।\s*`+tc.savedNotice+`\s*`+
 				`<a class="text-link" href="#palette-warnings">जोड़ियां देखें</a></p>`, out)
