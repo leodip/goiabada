@@ -430,7 +430,7 @@ func TestRecoveryCodeUsed_OneWordingForEveryCount(t *testing.T) {
 		{"de", "Verbleibende unbenutzte Wiederherstellungscodes: %s.",
 			"Haben Sie die App noch, erstellen Sie in Ihren Kontoeinstellungen einen neuen Satz Wiederherstellungscodes, damit Sie sich weiterhin anmelden können, falls Sie sie verlieren."},
 		{"es", "Códigos de recuperación sin usar restantes: %s.",
-			"Si aún tienes la aplicación, obtén allí un nuevo conjunto de códigos de recuperación, para poder iniciar sesión si la pierdes."},
+			"Si aún tienes la aplicación, obtén en la configuración de tu cuenta un nuevo conjunto de códigos de recuperación, para poder iniciar sesión si la pierdes."},
 		{"fr", "Codes de récupération inutilisés restants : %s.",
 			"Si vous avez toujours l’application, obtenez un nouveau jeu de codes de récupération dans les paramètres de votre compte, pour pouvoir vous connecter si vous la perdez."},
 		{"id", "Sisa kode pemulihan yang belum digunakan: %s.",

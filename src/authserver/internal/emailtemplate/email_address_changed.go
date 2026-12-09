@@ -55,7 +55,7 @@ La dirección de correo electrónico de tu cuenta de {{app_name}} ha cambiado. E
 
 Si has hecho este cambio, no necesitas hacer nada.
 
-**Si no has sido tú, puede que otra persona conozca tu contraseña.** Inicia sesión, cambia tu contraseña y restablece tu dirección de correo electrónico, o contacta con tu administrador.
+**Si no has sido tú, puede que otra persona conozca tu contraseña.** Inicia sesión, cambia tu contraseña y restaura tu dirección de correo electrónico, o contacta con tu administrador.
 
 Un saludo,
 {{app_name}}`,

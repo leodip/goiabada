@@ -54,7 +54,7 @@ Mit freundlichen Grüßen
 
 Se ha usado uno de tus códigos de recuperación para iniciar sesión en tu cuenta de {{app_name}}, en lugar de un código de tu aplicación de autenticación. Cada código de recuperación sirve una sola vez, así que ese ya no sirve. Códigos de recuperación sin usar restantes: {{codes_left}}.
 
-Si has sido tú y ya no tienes tu aplicación de autenticación, desactiva la autenticación de dos factores en la configuración de tu cuenta y configura una nueva aplicación de autenticación, que viene con un nuevo conjunto de códigos de recuperación. Si aún tienes la aplicación, obtén allí un nuevo conjunto de códigos de recuperación, para poder iniciar sesión si la pierdes.
+Si has sido tú y ya no tienes tu aplicación de autenticación, desactiva la autenticación de dos factores en la configuración de tu cuenta y configura una nueva aplicación de autenticación, que viene con un nuevo conjunto de códigos de recuperación. Si aún tienes la aplicación, obtén en la configuración de tu cuenta un nuevo conjunto de códigos de recuperación, para poder iniciar sesión si la pierdes.
 
 **Si no has sido tú, puede que otra persona conozca tu contraseña y tenga tus códigos de recuperación.** Elige una contraseña nueva con «¿Olvidaste tu contraseña?» en la página de inicio de sesión. Después, inicia sesión, desactiva la autenticación de dos factores y configura una nueva aplicación de autenticación, o contacta con tu administrador.
 
