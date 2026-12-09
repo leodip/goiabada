@@ -66,8 +66,19 @@ form `routes.go` never writes, and none of them changed what it said about the r
 #867's workflow guards went the same way. A Go guard that follows names (variables, receivers, fields, calls) type-checks
 the package and reads `types.Info.Uses` and `Defs`, as the auth server's discarded-error lint in
 `internal/server` does, and never matches a name by its spelling, so shadowing, block scope and
-import aliases need no code of their own. A workflow guard reads the file as YAML through
-`readWorkflowJobs` in `core/guard`, never by matching lines.
+import aliases need no code of their own. No guard re-reads a workflow, Dockerfile, Compose file
+or CI script to mirror how CI is wired — the jobs, steps, triggers, registries, pins or cache
+flags it writes — because CI runs those files for real; checks of what a release builds belong on
+the built artifacts in the job that builds them, as the image smoke test, the binary scan and the
+native-build check do, which Build validation runs after each push to `main` on its own builds of
+that commit, while a release does not start publishing until that commit's Check run has passed
+(#1092). A guard may still read these files to hold a property of what ships that nothing can
+check on an artifact before merge: the stack-secret guard holds every runnable file (workflows and
+Compose files included) to carrying no literal data key, database password or previously published
+value (#501); the scratch-image guard holds the release images' `FROM scratch` final stage, its
+exact contents and runtime configuration (copied files, user, health check and entrypoint), and
+the certificate and directory layout it copies from; and the `production` tag check holds every
+release `go build` to setting the `production` tag.
 
 ## Template markup guard
 
@@ -148,16 +159,17 @@ variables on Go's default mux the moment they are linked (#462), and `golang.org
 package loading `core/pkgload` reads the tree through, so the loader stays developer tooling (#420);
 the three mains are `shippedMains`
 in `architecture.go`, and the guard fails when one is not found (#331). It reads each main with the
-`production` tag set because all three release builds set it, the setup wizard's since #463, and
-`TestReleaseBuilds_TheRealReleaseBuildsSetProduction` in core's tier holds them to it: every `go
-build` in the servers' cross-compile script, the two server Dockerfiles and the wizard's
-cross-compile script sets `production`, the mains they build are exactly `shippedMains`, and both
-scripts' `build_platform` calls equal `pkgload.ReleasePlatforms` as a set (#463). Beside it,
-`TestReleaseBuilds_TheRealStampsNameVariables` holds every `-ldflags -X` target in the same four
-files, the servers' script's `$LDFLAGS` read from its one assignment, to naming a package-level
-string variable a production build declares, `main.` resolved against the main its `go build`
-compiles: the linker ignores an `-X` that names nothing, so a path a move leaves behind would build
-with exit 0 and ship binaries reporting `development` (#442).
+`production` tag set because all three release builds set it, the setup wizard's since #463. On
+every pull request, `TestReleaseProductionTag_TheRealReleaseBuildsSetProduction` in core's tier
+reads the servers' cross-compile script, the two server Dockerfiles and the wizard's cross-compile
+script and fails when any `go build` in them omits `production`, or when a file cannot be read or
+holds no `go build` (#1092). After merge, CI's Build validation job checks the built artifacts
+themselves (and a release requires that commit's Check run to have passed): `scan-image-binaries.sh`
+and `check-native-builds.sh` verify `production` and `CGO_ENABLED=0` on every release image and
+native binary, and `smoke-test-images.sh` and `check-native-builds.sh` verify the build stamps on
+the `linux/amd64` builds (each server's version, build date and commit, and the wizard's version,
+image tag and both image digests) because the linker ignores an `-ldflags -X` that names nothing and would otherwise ship
+binaries reporting `development` or deployments without version and digest pins (#442, #1092).
 
 ## Vacuous-assertion guard
 

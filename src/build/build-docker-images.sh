@@ -111,8 +111,7 @@ echo ""
 
 # Every build below passes --no-cache-filter certs --no-cache-filter final, which reruns the
 # Dockerfiles' certificate refresh and ships the CA bundle it fetched, while the Go build stays
-# cached: the Dockerfiles say why both stages, and
-# src/core/guard/release_cache_filter_test.go holds each build here to them.
+# cached; the Dockerfiles say why both stages are listed.
 
 # Setup buildx builder
 #

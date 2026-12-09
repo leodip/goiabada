@@ -122,9 +122,10 @@ const (
 // looking for package main, because schemadump, droptestdb, imagescanreport, screenshotcheck and
 // the reference-data generators are main packages too, ship in no release, and may link what they
 // like. Every release build of all three sets the production tag, which is what lets rule 7 read
-// each with production set; TestReleaseBuilds_TheRealReleaseBuildsSetProduction holds the release
-// scripts and Dockerfiles to that, and fails while a main listed here has no release build listed
-// there (#463).
+// each with production set; TestReleaseProductionTag_TheRealReleaseBuildsSetProduction holds the
+// release scripts and Dockerfiles to setting production on every pull request, and Build
+// validation's scan-image-binaries.sh and check-native-builds.sh verify it on the built artifacts
+// after merge (#463, #1092). Update shippedMains when a new binary is added to releases.
 var shippedMains = []string{
 	"authserver/cmd/goiabada-authserver",
 	"adminconsole/cmd/goiabada-adminconsole",

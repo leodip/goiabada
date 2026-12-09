@@ -28,8 +28,8 @@
 # (#331). So each image is started twice with no configuration:
 #
 #   - With TZ=Asia/Kolkata, which has no daylight saving, its first record must carry +05:30, and
-#     its "build information" record the version the image was built with. A reverted fix logs in
-#     UTC here.
+#     its "build information" record the version the image was built with, and a build_date and
+#     git_commit other than development. A reverted fix logs in UTC here.
 #   - With a TZ naming no zone, it must exit 2, a malformed variable's code. A reverted fix logs in
 #     UTC and goes on to fail later, on something else.
 #
@@ -247,8 +247,20 @@ for image in "${IMAGES[@]}"; do
     if [[ ! "$first" =~ ^time=[^[:space:]]+\+05:30[[:space:]] ]]; then
         fail "$image with TZ=Asia/Kolkata: the first record does not carry +05:30: $first"
     fi
-    if ! grep -q -F -e "msg=\"build information\" version=$VERSION " <<<"$OUTPUT"; then
-        fail "$image: no build information record carries version $VERSION"
+    build_info=$(grep -F -m 1 'msg="build information" ' <<<"$OUTPUT" || true)
+    if [ -z "$build_info" ]; then
+        fail "$image: no build information record found"
+    else
+        grep -q -F -e "msg=\"build information\" version=$VERSION " <<<"$build_info" ||
+            fail "$image: no build information record carries version $VERSION"
+        build_date=$(awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^build_date=/) { print substr($i, 12); exit } }' <<<"$build_info")
+        git_commit=$(awk '{ for (i = 1; i <= NF; i++) if ($i ~ /^git_commit=/) { print substr($i, 12); exit } }' <<<"$build_info")
+        build_date="${build_date#\"}"; build_date="${build_date%\"}"
+        git_commit="${git_commit#\"}"; git_commit="${git_commit%\"}"
+        [ -n "$build_date" ] && [ "$build_date" != development ] ||
+            fail "$image: build information record has build_date=${build_date:-empty}, where it must not be development"
+        [ -n "$git_commit" ] && [ "$git_commit" != development ] ||
+            fail "$image: build information record has git_commit=${git_commit:-empty}, where it must not be development"
     fi
 
     echo "=== $image, TZ=$UNKNOWN_TZ"

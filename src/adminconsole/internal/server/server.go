@@ -35,6 +35,7 @@ import (
 	"github.com/leodip/goiabada/core/metrics"
 	"github.com/leodip/goiabada/core/requestid"
 	"github.com/leodip/goiabada/core/routing"
+	"github.com/leodip/goiabada/core/shutdownbudget"
 )
 
 type Server struct {
@@ -465,7 +466,7 @@ func serveAndDrain(ctx context.Context, listeners []listener) error {
 		slog.InfoContext(ctx, "shutdown signal received")
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), httpShutdownTimeout)
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownbudget.AdminConsoleListenerDrain)
 	defer cancel()
 
 	for _, l := range listeners {
@@ -487,13 +488,6 @@ func serveAndDrain(ctx context.Context, listeners []listener) error {
 
 	return errs.Join(failed...)
 }
-
-// httpShutdownTimeout bounds how long in-flight requests get to finish. The auth server's value: a
-// console request in flight is waiting on auth server calls deadlined at 10s each (apiclient's
-// generalAPITimeout), and 15s lets the one under way finish. The three calls that send mail wait
-// up to 50s (apiclient's mailSendingAPITimeout), and a user's export up to five minutes, so a
-// shutdown can cut one of them short.
-const httpShutdownTimeout = 15 * time.Second
 
 // newHTTPServer builds one of Start's listeners, unstarted. The address comes from hostport.Join,
 // so an IPv6 host such as `::1` listens, where a Sprintf'd `host:port` stopped the console at

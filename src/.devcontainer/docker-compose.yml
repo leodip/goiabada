@@ -69,10 +69,9 @@ services:
     network_mode: none
 
   mysql-server:
-    # The image the generated deployments run, which the setup wizard's
-    # TestDevelopmentStacks_RunTheGeneratedDatabaseImages holds this to: a
-    # major upgrade is one change to both (this container keeps its data in
-    # memory, so there is no volume to dump and restore here).
+    # The image the generated deployments run: keep major upgrades in step with
+    # them and CI (this container keeps its data in memory, so there is no
+    # volume to dump and restore here).
     #
     # /var/lib/mysql sits on tmpfs, as in CI, so MySQL starts empty with its
     # container: every schema statement waits for a disk write, and the data

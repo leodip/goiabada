@@ -249,10 +249,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   several modules for several builds, one slice per build, where a module a build selects no package
   of adds nothing, and returns the first other error in build order, so it never reports an empty
   walk; `Position` is where a loaded position is in the file a developer edits, its physical
-  position or, in a file cgo generated, the original's. It holds the one declaration of the release
-  platforms, `ReleasePlatforms`, and their release builds, `ReleaseBuilds` (the `production` tag and
-  `ReleaseEnv`: cgo off, the default `GOAMD64` and `GOARM64`), which rule 7 and the release-build
-  test read too, and `MakeLoadable`, which gives a fixture tree's go.mod files a go line and each
+  position or, in a file cgo generated, the original's. It declares the five release platforms,
+  `ReleasePlatforms`, and their release builds, `ReleaseBuilds` (the `production` tag and
+  `ReleaseEnv`: cgo off, the default `GOAMD64` and `GOARM64`), which rule 7 and the guards that load
+  release builds read, and `MakeLoadable`, which gives a fixture tree's go.mod files a go line and each
   other module by its directory. It imports neither `testing` nor testify, and the refused-packages
   table keeps `golang.org/x/tools` out of every shipped binary (#420)
 - `requestid/` - The request id both servers carry: `Middleware` adopts an incoming `X-Request-Id`
@@ -297,6 +297,13 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   console's browser session stays last-writer-wins (#579). `GetFresh` loads the session as stored
   now, past the request's memo and writing nothing, which the admin console's refresh re-reads
   through under its per-session lock (#621)
+- `shutdownbudget/` - Both servers' shutdown bounds (`AuthServerListenerDrain`,
+  `AuthServerHandedOffWork`, `AuthServerCleanupWorker`, `AuthServerBudget`,
+  `AdminConsoleListenerDrain`), the deployment `Headroom`, and the shared `GracePeriod` (the longer
+  stop budget plus headroom). Both servers stop by these values and the setup wizard derives its
+  Compose and Kubernetes grace periods and comment numbers from them, so neither deployment can fall
+  short of either server's stop budget. A standard-library leaf, for `adminpassword/`'s reason, held
+  there by `depguard` in `.golangci.yml` (list `shutdownbudget`) (#1092)
 - `sourceroot/` - The one declaration of the four module directories, `ModuleDirs`, and the ascent
   that finds the source root from them, `FindSourceRoot`, which the tree-wide guards (through
   `guard.SourceRoot`) and the auth server's `schemadump` root their walks with. It

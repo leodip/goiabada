@@ -69,10 +69,12 @@ build_platform() {
     # means one thing, release build, for all three shipped binaries: rule 7 in
     # ARCHITECTURE.md reads the wizard with it set, and a test helper tagged
     # //go:build !production stays out of the wizard as the generated mocks stay
-    # out of the servers. TestReleaseBuilds_TheRealReleaseBuildsSetProduction,
-    # in core's unit tier, fails when a go build here loses the tag or when the
-    # build_platform calls below stop matching the guard's release targets
-    # (#463).
+    # out of the servers. On every pull request,
+    # TestReleaseProductionTag_TheRealReleaseBuildsSetProduction in core's unit
+    # tier fails when a go build here omits the production tag; after merge,
+    # Build validation's src/build/check-native-builds.sh checks every native
+    # wizard binary for CGO_ENABLED=0 and production, and checks the
+    # linux/amd64 binary's version, image tag and digest stamps (#463, #1092).
     GOOS=$os GOARCH=$arch go build -v -tags=production \
         -ldflags "-w -X main.version=${VERSION} -X main.imageTag=${VERSION} -X main.authserverDigest=${AUTHSERVER_DIGEST} -X main.adminconsoleDigest=${ADMINCONSOLE_DIGEST}" \
         -o "${BUILD_DIR}/goiabada-setup-${os}-${arch}${extension}" \

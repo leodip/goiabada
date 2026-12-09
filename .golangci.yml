@@ -356,6 +356,16 @@ linters:
             - "!$test"
           allow:
             - $gostd
+        # core/shutdownbudget is linked by the setup wizard, which pulls in
+        # whatever this package imports (#1092). The shutdown bounds need only
+        # the standard library.
+        shutdownbudget:
+          list-mode: strict
+          files:
+            - "**/src/core/shutdownbudget/*.go"
+            - "!$test"
+          allow:
+            - $gostd
         # authserver/internal/authflow operations decide a ceremony step and
         # make its writes; the handler writes the HTTP response after the
         # operation returns (#580). Each refused path is written as both an

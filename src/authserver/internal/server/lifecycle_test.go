@@ -16,6 +16,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/config"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/metrics"
+	"github.com/leodip/goiabada/core/shutdownbudget"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -146,7 +147,7 @@ func TestServeAndDrain_CancellationWaitsForTheHeldRequest(t *testing.T) {
 	var drained bool
 	go func() {
 		var err error
-		drained, err = serveAndDrain(ctx, []listener{served}, httpShutdownTimeout, afterDrain)
+		drained, err = serveAndDrain(ctx, []listener{served}, shutdownbudget.AuthServerListenerDrain, afterDrain)
 		returned <- err
 	}()
 
@@ -225,7 +226,7 @@ func TestServeAndDrain_BackgroundWorkOutlivingItsTimeoutIsNotDrained(t *testing.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	drained, err := serveAndDrain(ctx, []listener{served}, httpShutdownTimeout, func() bool { return false })
+	drained, err := serveAndDrain(ctx, []listener{served}, shutdownbudget.AuthServerListenerDrain, func() bool { return false })
 
 	require.NoError(t, err)
 	assert.False(t, drained, "a job or a sweep still running may still use the database")
@@ -254,7 +255,7 @@ func TestServeAndDrain_AFailedListenerDrainsTheOtherFirst(t *testing.T) {
 	var workerStops atomic.Int32
 	returned := make(chan error, 1)
 	go func() {
-		_, err := serveAndDrain(context.Background(), []listener{healthy, failing}, httpShutdownTimeout,
+		_, err := serveAndDrain(context.Background(), []listener{healthy, failing}, shutdownbudget.AuthServerListenerDrain,
 			func() bool { workerStops.Add(1); return true })
 		returned <- err
 	}()

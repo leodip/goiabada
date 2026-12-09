@@ -16,10 +16,9 @@
 # Then govulncheck -mode=binary scans it, in its default text output, which exits 3 on a finding.
 # Its JSON, SARIF and OpenVEX outputs exit 0 "regardless of the number of detected
 # vulnerabilities" (govulncheck v1.9.0, Exit codes), so the weekly Image scan's JSON invocation is
-# not one to copy here; src/core/guard/release_binary_scan_test.go holds this script to the text
-# output. A binary-mode finding is a vulnerable symbol present in the binary, which does not prove
-# the code reaches it: "It may also report false positives for code that is in the binary but
-# unreachable" (govulncheck v1.9.0, Limitations).
+# not one to copy here. A binary-mode finding is a vulnerable symbol present in the binary, which
+# does not prove the code reaches it: "It may also report false positives for code that is in the
+# binary but unreachable" (govulncheck v1.9.0, Limitations).
 #
 # The images it reads are build validation's own builds of the commit, from the release's
 # Dockerfiles and build arguments, and never the published images: a release's Images job rebuilds
