@@ -6,9 +6,8 @@ import (
 	"strings"
 )
 
-// The one reader of the code a server serves, shared by AssertNoHTMLSinks and the admin console's
-// rule for its dialog builder, so the two read the same code the same way (#120). The reading is
-// lexical, over a small JavaScript tokenizer.
+// The lexical reader of the code a server serves, used by AssertNoHTMLSinks (#120), over a small
+// JavaScript tokenizer.
 //
 // It reads every place a page hands text to the JavaScript parser: a .js file whole; in a .html
 // file every <script> element's body, every on... attribute's value and every javascript: URL, an
@@ -23,53 +22,51 @@ import (
 // Its boundary: a name assembled at run time, el["inner" + "HTML"], or a sink reached through
 // Reflect or a function held in a variable, is beyond a lexical reading.
 
-// ScriptKind is what a ScriptToken is.
-type ScriptKind int
+// scriptKind is what a scriptToken is.
+type scriptKind int
 
 const (
-	// ScriptEnd is the zero token, past the end of a script.
-	ScriptEnd ScriptKind = iota
-	// ScriptIdent is an identifier or a keyword.
-	ScriptIdent
-	// ScriptPunct is an operator or a bracket; a run of operator characters is one token.
-	ScriptPunct
-	// ScriptString is a '...' or "..." literal; Text is its contents.
-	ScriptString
-	// ScriptTemplate is one stretch of a template literal's text, between its backticks and its
+	// scriptEnd is the zero token, past the end of a script.
+	scriptEnd scriptKind = iota
+	// scriptIdent is an identifier or a keyword.
+	scriptIdent
+	// scriptPunct is an operator or a bracket; a run of operator characters is one token.
+	scriptPunct
+	// scriptString is a '...' or "..." literal; text is its contents.
+	scriptString
+	// scriptTemplate is one stretch of a template literal's text, between its backticks and its
 	// interpolations; the interpolations themselves are tokens of their own.
-	ScriptTemplate
-	// ScriptValue is a number, a regex literal or a template action outside a string.
-	ScriptValue
+	scriptTemplate
+	// scriptValue is a number, a regex literal or a template action outside a string.
+	scriptValue
 )
 
-// ScriptToken is one token of a Script.
-type ScriptToken struct {
-	Kind ScriptKind
-	Text string
-	// Line is the line of the file the token is on, from one.
-	Line int
-	// Offset is the token's byte offset in the code it was read from.
-	Offset int
-	// Newline records a line break between this token and the one before it.
-	Newline bool
-	// Actions are the template actions inside a string or a template literal's text, in a page.
-	Actions []string
+// scriptToken is one token of a parsedScript.
+type scriptToken struct {
+	kind scriptKind
+	text string
+	// line is the line of the file the token is on, from one.
+	line int
+	// newline records a line break between this token and the one before it.
+	newline bool
+	// actions are the template actions inside a string or a template literal's text, in a page.
+	actions []string
 }
 
-// Is reports whether t is of kind and spelled text.
-func (t ScriptToken) Is(kind ScriptKind, text string) bool { return t.Kind == kind && t.Text == text }
+// is reports whether t is of kind and spelled text.
+func (t scriptToken) is(kind scriptKind, text string) bool { return t.kind == kind && t.text == text }
 
-// Script is the code of one place a served file hands text to the JavaScript parser: a .js file,
-// a <script> element, an on... attribute or a javascript: URL.
-type Script struct {
-	// Path is the file as the walked fs.FS spells it.
-	Path   string
-	Tokens []ScriptToken
+// parsedScript is the code of one place a served file hands text to the JavaScript parser: a .js
+// file, a <script> element, an on... attribute or a javascript: URL.
+type parsedScript struct {
+	// path is the file as the walked fs.FS spells it.
+	path   string
+	tokens []scriptToken
 	file   string
 }
 
-// LineText returns line n of the file the script is in, trimmed.
-func (s Script) LineText(n int) string {
+// lineText returns line n of the file the script is in, trimmed.
+func (s parsedScript) lineText(n int) string {
 	lines := strings.Split(s.file, "\n")
 	if n < 1 || n > len(lines) {
 		return ""
@@ -77,10 +74,10 @@ func (s Script) LineText(n int) string {
 	return strings.TrimSpace(lines[n-1])
 }
 
-// ReadScripts walks fsys and returns the code of every .html and .js file in it, with how many such
+// readScripts walks fsys and returns the code of every .html and .js file in it, with how many such
 // files it read, so a caller can tell "nothing to report" from "nothing was read".
-func ReadScripts(fsys fs.FS) ([]Script, int, error) {
-	var scripts []Script
+func readScripts(fsys fs.FS) ([]parsedScript, int, error) {
+	var scripts []parsedScript
 	n := 0
 	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -97,20 +94,15 @@ func ReadScripts(fsys fs.FS) ([]Script, int, error) {
 		n++
 		src := string(b)
 		if !page {
-			scripts = append(scripts, Script{Path: p, Tokens: TokenizeScript(src), file: src})
+			scripts = append(scripts, parsedScript{path: p, tokens: tokenizeScript(src, 1, false), file: src})
 			return nil
 		}
 		for _, c := range pageCode(src) {
-			scripts = append(scripts, Script{Path: p, Tokens: tokenizeScript(c.code, c.line, true), file: src})
+			scripts = append(scripts, parsedScript{path: p, tokens: tokenizeScript(c.code, c.line, true), file: src})
 		}
 		return nil
 	})
 	return scripts, n, err
-}
-
-// TokenizeScript splits the source of a .js file into tokens, dropping whitespace and comments.
-func TokenizeScript(src string) []ScriptToken {
-	return tokenizeScript(src, 1, false)
 }
 
 // pageCodeSpan is one stretch of code in a page, and the line it starts on.
@@ -241,7 +233,7 @@ type scriptLexer struct {
 	i       int
 	line    int
 	newline bool
-	toks    []ScriptToken
+	toks    []scriptToken
 	// depth counts the braces open; holes holds, for each template interpolation open, the depth
 	// its closing brace returns to.
 	depth int
@@ -250,7 +242,7 @@ type scriptLexer struct {
 
 // tokenizeScript splits code into tokens, dropping whitespace and comments; firstLine is the line
 // of the file code starts on, and page says whether template actions are read as units.
-func tokenizeScript(code string, firstLine int, page bool) []ScriptToken {
+func tokenizeScript(code string, firstLine int, page bool) []scriptToken {
 	l := &scriptLexer{src: code, page: page, line: firstLine}
 	for l.i < len(l.src) {
 		l.next()
@@ -258,8 +250,8 @@ func tokenizeScript(code string, firstLine int, page bool) []ScriptToken {
 	return memberNames(l.toks)
 }
 
-func (l *scriptLexer) push(t ScriptToken) {
-	t.Newline = l.newline
+func (l *scriptLexer) push(t scriptToken) {
+	t.newline = l.newline
 	l.newline = false
 	l.toks = append(l.toks, t)
 }
@@ -291,11 +283,11 @@ func (l *scriptLexer) regexAllowed() bool {
 		return true
 	}
 	last := l.toks[len(l.toks)-1]
-	switch last.Kind {
-	case ScriptIdent:
-		return regexAfter[last.Text]
-	case ScriptPunct:
-		return last.Text != ")" && last.Text != "]"
+	switch last.kind {
+	case scriptIdent:
+		return regexAfter[last.text]
+	case scriptPunct:
+		return last.text != ")" && last.text != "]"
 	}
 	return false
 }
@@ -304,15 +296,15 @@ func (l *scriptLexer) regexAllowed() bool {
 func (l *scriptLexer) next() {
 	src, i := l.src, l.i
 	c := src[i]
-	at := func(kind ScriptKind, end int) {
-		l.push(ScriptToken{Kind: kind, Text: src[i:end], Line: l.line, Offset: i})
+	at := func(kind scriptKind, end int) {
+		l.push(scriptToken{kind: kind, text: src[i:end], line: l.line})
 		l.advance(end)
 	}
 	switch {
 	case c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f':
 		l.advance(i + 1)
 	case l.action(i) >= 0:
-		at(ScriptValue, l.action(i))
+		at(scriptValue, l.action(i))
 	case strings.HasPrefix(src[i:], "//"):
 		k := strings.IndexByte(src[i:], '\n')
 		if k < 0 {
@@ -327,12 +319,12 @@ func (l *scriptLexer) next() {
 			l.advance(i + 2 + k + 2)
 		}
 	case c == '"' || c == '\'':
-		t := ScriptToken{Kind: ScriptString, Line: l.line, Offset: i}
+		t := scriptToken{kind: scriptString, line: l.line}
 		j := i + 1
 		var text strings.Builder
 		for j < len(src) && src[j] != c && src[j] != '\n' {
 			if k := l.action(j); k >= 0 {
-				t.Actions = append(t.Actions, src[j:k])
+				t.actions = append(t.actions, src[j:k])
 				text.WriteString(src[j:k])
 				j = k
 				continue
@@ -344,7 +336,7 @@ func (l *scriptLexer) next() {
 			text.WriteByte(src[j])
 			j++
 		}
-		t.Text = text.String()
+		t.text = text.String()
 		l.push(t)
 		l.advance(j + 1)
 	case c == '`':
@@ -366,15 +358,15 @@ func (l *scriptLexer) next() {
 		for j < len(src) && isIdentByte(src[j]) {
 			j++
 		}
-		at(ScriptValue, j)
+		at(scriptValue, j)
 	case isIdentByte(c):
 		j := i
 		for j < len(src) && isIdentByte(src[j]) {
 			j++
 		}
-		kind := ScriptIdent
+		kind := scriptIdent
 		if c >= '0' && c <= '9' {
-			kind = ScriptValue
+			kind = scriptValue
 		}
 		at(kind, j)
 	case strings.IndexByte("=!<>+-*%&|^?~:", c) >= 0:
@@ -382,10 +374,10 @@ func (l *scriptLexer) next() {
 		for j < len(src) && strings.IndexByte("=!<>+-*%&|^?~:", src[j]) >= 0 {
 			j++
 		}
-		at(ScriptPunct, j)
+		at(scriptPunct, j)
 	case c == '{':
 		l.depth++
-		at(ScriptPunct, i+1)
+		at(scriptPunct, i+1)
 	case c == '}':
 		l.depth--
 		if n := len(l.holes); n > 0 && l.holes[n-1] == l.depth {
@@ -393,9 +385,9 @@ func (l *scriptLexer) next() {
 			l.template(i + 1)
 			return
 		}
-		at(ScriptPunct, i+1)
+		at(scriptPunct, i+1)
 	default:
-		at(ScriptPunct, i+1)
+		at(scriptPunct, i+1)
 	}
 }
 
@@ -403,11 +395,11 @@ func (l *scriptLexer) next() {
 // ${ of its next interpolation, whose code the lexer then reads as code until its closing brace.
 func (l *scriptLexer) template(j int) {
 	src := l.src
-	t := ScriptToken{Kind: ScriptTemplate, Line: l.line, Offset: l.i}
+	t := scriptToken{kind: scriptTemplate, line: l.line}
 	var text strings.Builder
 	for j < len(src) {
 		if k := l.action(j); k >= 0 {
-			t.Actions = append(t.Actions, src[j:k])
+			t.actions = append(t.actions, src[j:k])
 			text.WriteString(src[j:k])
 			j = k
 			continue
@@ -418,12 +410,12 @@ func (l *scriptLexer) template(j int) {
 			j += 2
 			continue
 		case src[j] == '`':
-			t.Text = text.String()
+			t.text = text.String()
 			l.push(t)
 			l.advance(j + 1)
 			return
 		case strings.HasPrefix(src[j:], "${"):
-			t.Text = text.String()
+			t.text = text.String()
 			l.push(t)
 			l.holes = append(l.holes, l.depth)
 			l.depth++
@@ -433,7 +425,7 @@ func (l *scriptLexer) template(j int) {
 		text.WriteByte(src[j])
 		j++
 	}
-	t.Text = text.String()
+	t.text = text.String()
 	l.push(t)
 	l.advance(len(src))
 }
@@ -441,16 +433,16 @@ func (l *scriptLexer) template(j int) {
 // memberNames rewrites each member named by a fixed string, x["name"] or x[`name`], as x.name, so
 // a rule reads one spelling. A "[" after anything that cannot end an operand opens an array, and is
 // left alone.
-func memberNames(toks []ScriptToken) []ScriptToken {
-	out := make([]ScriptToken, 0, len(toks))
+func memberNames(toks []scriptToken) []scriptToken {
+	out := make([]scriptToken, 0, len(toks))
 	for i := 0; i < len(toks); i++ {
-		if i+2 < len(toks) && toks[i].Is(ScriptPunct, "[") && toks[i+2].Is(ScriptPunct, "]") &&
-			(toks[i+1].Kind == ScriptString || toks[i+1].Kind == ScriptTemplate) &&
-			len(toks[i+1].Actions) == 0 && isIdentName(toks[i+1].Text) && len(out) > 0 && endsOperand(out[len(out)-1]) {
+		if i+2 < len(toks) && toks[i].is(scriptPunct, "[") && toks[i+2].is(scriptPunct, "]") &&
+			(toks[i+1].kind == scriptString || toks[i+1].kind == scriptTemplate) &&
+			len(toks[i+1].actions) == 0 && isIdentName(toks[i+1].text) && len(out) > 0 && endsOperand(out[len(out)-1]) {
 			name := toks[i+1]
 			out = append(out,
-				ScriptToken{Kind: ScriptPunct, Text: ".", Line: toks[i].Line, Offset: toks[i].Offset, Newline: toks[i].Newline},
-				ScriptToken{Kind: ScriptIdent, Text: name.Text, Line: name.Line, Offset: name.Offset})
+				scriptToken{kind: scriptPunct, text: ".", line: toks[i].line, newline: toks[i].newline},
+				scriptToken{kind: scriptIdent, text: name.text, line: name.line})
 			i += 2
 			continue
 		}
@@ -460,13 +452,13 @@ func memberNames(toks []ScriptToken) []ScriptToken {
 }
 
 // endsOperand reports whether t can end the operand a following "[" indexes.
-func endsOperand(t ScriptToken) bool {
-	switch t.Kind {
-	case ScriptIdent:
-		return !regexAfter[t.Text]
-	case ScriptPunct:
-		return t.Text == ")" || t.Text == "]"
-	case ScriptString, ScriptTemplate, ScriptValue:
+func endsOperand(t scriptToken) bool {
+	switch t.kind {
+	case scriptIdent:
+		return !regexAfter[t.text]
+	case scriptPunct:
+		return t.text == ")" || t.text == "]"
+	case scriptString, scriptTemplate, scriptValue:
 		return true
 	}
 	return false

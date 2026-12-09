@@ -125,10 +125,9 @@ function escapeHtml(str) {
 
 // The error code the console answers a script's request with once its sign-in has ended, the admin
 // API having refused its access token or the session holding none any more, and the route that then
-// signs the administrator out and says why on the home page. The code is render's sessionEndedCode
-// and the path its sessionEndedPath; a drift test in internal/render holds them to each other. Every
-// fetch site keys on the code rather than on the 403 it arrives with, so no other 403 signs anybody
-// out (#427).
+// signs the administrator out and says why on the home page. Keep these equal to render's
+// sessionEndedCode and sessionEndedPath. Every fetch site keys on the code rather than on the 403
+// it arrives with, so no other 403 signs anybody out (#427).
 const SESSION_ENDED_CODE = "session_ended";
 const SESSION_ENDED_PATH = "/auth/session-ended";
 
@@ -170,8 +169,8 @@ function submitSignOut() {
 // language afresh, and ui_locales is the explicit intent the browser's Accept-Language does not
 // override, so a refusal shown in this page's dialog, the API's or the console's own, is in the
 // page's language (#559 decisions 3 and 7). A user's page language, which drew the page, wins over
-// it on the console's side (#631). Every fetch site here and in
-// image-upload.js sends its URL through it, and a drift test in internal/render holds them to it.
+// it on the console's side (#631). Every fetch site here and in image-upload.js sends its URL
+// through it.
 function withPageLanguage(url) {
   const lang = document.documentElement.dataset.catalogLang;
   if (!lang) {
@@ -189,8 +188,7 @@ function withPageLanguage(url) {
 // dialogMarkupFormat built it, and shows any other message as text, so a value reaching it by any
 // route is never parsed (#120). What marks a message as built, the registry and the function that
 // adds to it, is private to this closure: a page reaches the HTML branch through the two builders,
-// which escape every value, and through nothing else. TestUtilsJS_DialogMarkupBrandIsPrivate holds
-// the closure to exporting these three and nothing more.
+// which escape every value, and through nothing else.
 const { dialogMarkup, dialogMarkupFormat, showModalDialog } = (function () {
   const built = new WeakSet();
 
@@ -202,8 +200,7 @@ const { dialogMarkup, dialogMarkupFormat, showModalDialog } = (function () {
 
   // dialogMarkup builds a dialog message that keeps its markup, an accent span or a line break,
   // from the catalog: parts are catalog literals and values go between them, each escaped, so a
-  // value is always shown as text. A part is never data; TestDialogMessages_MarkupOnlyThroughTheBuilder
-  // holds every call's parts to an array of catalog literals (#120).
+  // value is always shown as text. A part is never data (#120).
   function dialogMarkup(parts, ...values) {
     if (!Array.isArray(parts) || parts.length !== values.length + 1) {
       throw new Error("dialogMarkup takes one more part than it takes arguments to escape");

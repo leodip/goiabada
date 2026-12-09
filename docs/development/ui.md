@@ -146,7 +146,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   is never set on a sample, which keeps the color it was drawn in. Editing a Colors field puts the
   switch on that field's mode under Automatic, and the Custom card's swatch draws the palette being
   edited. The script keeps its own copy
-  of `ui.css`'s two panel shadows, which `TestBrandPreviewJS_ShadowsAreUICSSs` holds equal, and
+  of `ui.css`'s two panel shadows, which must stay equal when either changes, and
   `brand_preview_script_test.go` runs it under Node against a stand-in of the editor. The samples'
   colors are the theme's, under a forced palette too; the editor's own controls are held to the
   page's contrast requirement. The samples take the kit as the form holds it too (#813): the

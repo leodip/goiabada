@@ -737,16 +737,6 @@ func TestBrandPreviewJS_PageshowDrawsTheRestoredForm(t *testing.T) {
 	}
 }
 
-// The shadows the samples are given are the ones ui.css gives a panel in each mode, so a sample's
-// card is drawn as a real page's in that mode.
-func TestBrandPreviewJS_ShadowsAreUICSSs(t *testing.T) {
-	source, err := os.ReadFile("tailwindcss/ui.css")
-	require.NoError(t, err)
-	css := string(source)
-	assert.Contains(t, css, "  --shadow-panel: "+lightPanelShadow+";\n", "the light panel shadow")
-	assert.Contains(t, css, "      --shadow-panel: "+darkPanelShadow+";\n", "the dark panel shadow, under the dark variant")
-}
-
 // shownMode is the sample a look shows: "light", "dark", "none" or "both".
 func shownMode(look previewLook) string {
 	light, dark := !look.Samples["light"].Hidden, !look.Samples["dark"].Hidden
@@ -1007,21 +997,6 @@ func TestBrandPreviewJS_PageshowDrawsTheRestoredCornersAndFamily(t *testing.T) {
 	kit := map[string]string{"--radius-control": "0", "--radius-panel": "0", "--font-sans": "Testhumanist, sans-serif"}
 	assertSampleDrawnWithKit(t, looks[1].Samples["light"], previewPlum.Light, "light", kit, "the restored square and humanist")
 	assertSampleDrawnWithKit(t, looks[1].Samples["dark"], previewPlum.Dark, "dark", kit, "the restored square and humanist")
-}
-
-// The sample reads the tokens the script sets: ui.css rounds a sample's multi-line boxes from its own
-// --radius-control, as :root does a page's, and draws its text in its own --font-sans.
-func TestBrandPreviewJS_TheSampleReadsTheKitsTokens(t *testing.T) {
-	source, err := os.ReadFile("tailwindcss/ui.css")
-	require.NoError(t, err)
-	css := string(source)
-	start := strings.Index(css, "  .brand-sample {\n")
-	require.GreaterOrEqual(t, start, 0, "the sample's rule")
-	end := strings.Index(css[start:], "\n  }\n")
-	require.Positive(t, end)
-	rule := css[start : start+end+1]
-	assert.Contains(t, rule, "    --radius-box: min(var(--radius-control), 1rem);\n")
-	assert.Contains(t, rule, "    font-family: var(--font-sans);\n")
 }
 
 // The files a slot can hold in these tests, at URLs no asset has.

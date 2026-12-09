@@ -23,7 +23,7 @@ const sessionEndedCode = "session_ended"
 
 // scriptRequestHeader and scriptRequestValue mark a request one of the console's page scripts sent:
 // utils.js's scriptRequestHeaders sets them on every fetch, and a navigation cannot carry a header
-// a page chose. The session-ended drift test holds the script's half to these.
+// a page chose. Keep these equal to utils.js's scriptRequestHeaders.
 const (
 	scriptRequestHeader = "X-Requested-With"
 	scriptRequestValue  = "XMLHttpRequest"

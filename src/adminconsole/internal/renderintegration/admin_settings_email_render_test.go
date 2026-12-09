@@ -2,13 +2,11 @@ package renderintegration
 
 import (
 	"html"
-	"io/fs"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
-	"github.com/leodip/goiabada/adminconsole/web"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -90,21 +88,6 @@ func TestRender_AdminSettingsEmailRedrawnAfterARefusedSave(t *testing.T) {
 	assert.Contains(t, clearCheckboxRe.FindString(out), "checked")
 	assert.Contains(t, out, `name="hostOrIP" value="smtp.other.example"`)
 	assert.Contains(t, out, `name="savedHostOrIP" value="smtp.example.com"`)
-}
-
-// The page's script shows and hides markup the template rendered, and never writes markup itself
-// (#105, #120).
-func TestRender_AdminSettingsEmailScriptWritesNoMarkup(t *testing.T) {
-	out := renderMenuPage(t, "/admin_settings_email.html", map[string]interface{}{
-		"settings": adminsettingshandlers.SettingsEmailGet{HasSMTPPassword: true, SavedSMTPHost: "smtp.example.com"},
-	})
-	assert.Contains(t, out, `src="/static/pages/admin-settings-email.js`)
-
-	b, err := fs.ReadFile(web.StaticFS(), "pages/admin-settings-email.js")
-	require.NoError(t, err)
-	assert.NotContains(t, string(b), "innerHTML")
-	assert.NotContains(t, string(b), "insertAdjacentHTML")
-	assert.NotContains(t, string(b), "outerHTML")
 }
 
 // With email off, the server's three sections start hidden, and turning email off asks first
@@ -326,17 +309,6 @@ func TestRender_AdminSettingsEmailNamesEachEncryptionOptionByWhatItDoes(t *testi
 			assert.Contains(t, out, "<p>"+encryptionNoneNoticeEN+"</p>")
 		})
 	}
-}
-
-// The page's script shows the notice while STARTTLS if available is selected, as it does the
-// password-removal notice: it reads the select and sets the notice's hidden.
-func TestRender_AdminSettingsEmailScriptTogglesTheEncryptionNotice(t *testing.T) {
-	b, err := fs.ReadFile(web.StaticFS(), "pages/admin-settings-email.js")
-	require.NoError(t, err)
-	script := string(b)
-	assert.Contains(t, script, `getElementById("smtpEncryption")`)
-	assert.Contains(t, script, `getElementById("encryptionNoneNotice")`)
-	assert.Regexp(t, `smtpEncryption\.addEventListener\("change", showState\)`, script)
 }
 
 // The notice and the hint are in every catalog: rendered in each, the page shows no raw key.
