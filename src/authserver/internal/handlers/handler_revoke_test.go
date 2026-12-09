@@ -914,7 +914,7 @@ func TestHandleRevokePost_AFaultAnswersServiceUnavailable(t *testing.T) {
 			rr := e.post(t, callerForm())
 
 			assertErrorAnswer(t, rr, http.StatusServiceUnavailable, revokeUnavailableCode,
-				"The token could not be revoked. Retry later...")
+				"The token could not be revoked. Retry later. Request ID: ...")
 			assert.Equal(t, revokeOutcome("error"), e.samples(t))
 			var errorRecords []logtest.CapturedRecord
 			for _, record := range logged.Records() {
@@ -1161,7 +1161,7 @@ func TestRevocationFaults_AnswerServiceUnavailable(t *testing.T) {
 	rr := httptest.NewRecorder()
 	writer.JSONError(rr, httptest.NewRequest(http.MethodPost, "/auth/revoke", nil), errors.New("no settings"))
 
-	assertErrorAnswer(t, rr, http.StatusServiceUnavailable, revokeUnavailableCode, "The token could not be revoked. Retry later...")
+	assertErrorAnswer(t, rr, http.StatusServiceUnavailable, revokeUnavailableCode, "The token could not be revoked. Retry later. Request ID: ...")
 	e := &revokeEndpoint{registry: registry}
 	assert.Equal(t, revokeOutcome("error"), e.samples(t))
 }

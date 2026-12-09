@@ -333,7 +333,7 @@ func TestResourceRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			},
 			status:     http.StatusBadRequest,
 			code:       "handler.resource.system_level_delete_not_allowed",
-			english:    "Trying to delete a system level resource",
+			english:    "Trying to delete a system-level resource",
 			portuguese: "Tentativa de excluir um recurso em nível de sistema",
 		},
 	})

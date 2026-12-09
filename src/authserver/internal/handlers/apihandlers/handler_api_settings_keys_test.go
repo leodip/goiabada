@@ -178,7 +178,7 @@ func TestHandleSettingsKeysRotatePost_KeySetIncomplete(t *testing.T) {
 	assert.Contains(t, logged, "request_id="+rotateKeysRequestID)
 	assert.Contains(t, logged, "handler_api_settings_keys.go",
 		"slog's text handler prints an error value with %+v, so the stack rides in the record")
-	assert.Contains(t, body.ErrorDescription, rotateKeysRequestID,
+	assert.Equal(t, "Expected current and next keys to exist. Request ID: "+rotateKeysRequestID, body.ErrorDescription,
 		"the id on the wire and the id in the log have to be the same string")
 
 	require.Error(t, stub.BodyErr, "the refusal reached the helper, which rolls back")
@@ -227,7 +227,7 @@ func TestHandleSettingsKeysRotatePost_CommitOutcomeUnknown(t *testing.T) {
 	body := decodeErrorBody(t, rr)
 	assert.Equal(t, "ROTATION_OUTCOME_UNKNOWN", body.ErrorCode)
 	assert.Equal(t, "The key rotation may or may not have happened. Check the signing keys before you rotate again. "+
-		"Request Id: "+rotateKeysRequestID, body.ErrorDescription,
+		"Request ID: "+rotateKeysRequestID, body.ErrorDescription,
 		"the id on the wire and the id in the log have to be the same string")
 
 	assert.Equal(t, 1, strings.Count(logged, "level=ERROR"), "one record, not none and not two")

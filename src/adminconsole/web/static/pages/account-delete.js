@@ -1,8 +1,8 @@
 // account-delete.js is the Delete account page's choice of second factor: its button swaps the
-// authentication code field for the recovery code field and back. The field not shown is disabled
+// one-time code field for the recovery code field and back. The field not shown is disabled
 // as well as hidden, so the form posts only the code the user chose, which is how the console
 // tells the auth server which one it is (#783 decision 2). The button is drawn hidden and shown
-// here, so without this script the page offers the authentication code alone.
+// here, so without this script the page offers the one-time code alone.
 
 document.querySelectorAll("button[data-second-factor-toggle]").forEach(function (button) {
   const otpField = document.getElementById("otp-field");

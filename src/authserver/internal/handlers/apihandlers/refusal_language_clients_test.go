@@ -302,7 +302,7 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 				}),
 			status:     http.StatusBadRequest,
 			code:       "handler.client.system_level_delete_not_allowed",
-			english:    "Trying to delete a system level client",
+			english:    "Trying to delete a system-level client",
 			portuguese: "Tentativa de excluir um cliente em nível de sistema",
 		},
 		{

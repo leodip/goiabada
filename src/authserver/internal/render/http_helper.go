@@ -289,14 +289,14 @@ func (h *Renderer) JSONError(w http.ResponseWriter, r *http.Request, err error) 
 		// this is the one place a 500 is recorded (#279 decisions 9 and 12, #435).
 		if statusCode == http.StatusInternalServerError {
 			slog.ErrorContext(r.Context(), "internal server error", "error", errs.WithStack(err))
-			errorDescriptionStr = fmt.Sprintf("%s Request Id: %v", errorDescriptionStr, requestID)
+			errorDescriptionStr = fmt.Sprintf("%s Request ID: %v", errorDescriptionStr, requestID)
 		}
 	} else {
 		// any other error
 		w.WriteHeader(http.StatusInternalServerError)
 		slog.ErrorContext(r.Context(), "internal server error", "error", errs.WithStack(err))
 		errorStr = "server_error"
-		errorDescriptionStr = fmt.Sprintf("An unexpected server error has occurred. For additional information, refer to the server logs. Request Id: %v", requestID)
+		errorDescriptionStr = fmt.Sprintf("An unexpected server error has occurred. For additional information, refer to the server logs. Request ID: %v", requestID)
 	}
 
 	// Every caller of this writer is a protocol endpoint (token, userinfo, JWKS, discovery), and RFC

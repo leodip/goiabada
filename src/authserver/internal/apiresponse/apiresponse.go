@@ -27,7 +27,7 @@ const internalServerErrorCode = "INTERNAL_SERVER_ERROR"
 // on the API reads the same as one that fails on the web surface and carries the same request id.
 // Until now the API's 500 body named no request id at all, which left an operator no way to join a
 // caller's report to a log line (#279 decision 7).
-const internalServerErrorDescription = "An unexpected server error has occurred. For additional information, refer to the server logs. Request Id: %v"
+const internalServerErrorDescription = "An unexpected server error has occurred. For additional information, refer to the server logs. Request ID: %v"
 
 // WriteJSON encodes v into a buffer before it writes anything, then writes the status and the body.
 //

@@ -73,7 +73,7 @@ func TestPasswordResetLinkEmail_IsSentFromItsDefinition(t *testing.T) {
 			"<link>\n\n"+
 			"The link expires in 5 minutes.\n\n"+
 			"If you have trouble clicking the link, you can copy and paste it into your web browser.\n\n"+
-			"In case you didn't request a password reset, kindly disregard this email.\n\n"+
+			"If you didn't request a password reset, ignore this message.\n\n"+
 			"Best regards,\n"), text)
 	})
 

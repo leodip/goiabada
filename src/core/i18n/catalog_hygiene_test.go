@@ -1553,8 +1553,8 @@ func TestCatalog_AuditLogViewerRowLabelsEndInTheLanguagesColon(t *testing.T) {
 	// punctuation match the agreement (#931 decision 8).
 	exact := map[string]map[string]string{
 		"active.en.toml": {
-			"adminconsole.admin_settings.audit_log_viewer.col_request_id": "Request id",
-			"adminconsole.admin_settings.audit_log_viewer.row_request_id": "Request id:",
+			"adminconsole.admin_settings.audit_log_viewer.col_request_id": "Request ID",
+			"adminconsole.admin_settings.audit_log_viewer.row_request_id": "Request ID:",
 			"adminconsole.admin_settings.audit_log_viewer.row_user":       "User:",
 			"adminconsole.admin_settings.audit_log_viewer.row_acted_by":   "Acted by:",
 		},

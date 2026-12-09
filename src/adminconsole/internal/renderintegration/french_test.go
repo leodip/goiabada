@@ -56,7 +56,7 @@ func TestFrench_ConsoleRefusalIsRenderedOnItsForm(t *testing.T) {
 }
 
 // The audit log viewer's three row labels write French's no-break space before the colon, while
-// the Request id filter field keeps its bare label (#931 decision 8).
+// the Request ID filter field keeps its bare label (#931 decision 8).
 func TestFrench_AuditLogViewerRowLabelsWriteNoBreakSpaceBeforeColon(t *testing.T) {
 	at := time.Date(2026, 9, 12, 10, 0, 0, 0, time.UTC)
 	entry := api.AuditLogResponse{

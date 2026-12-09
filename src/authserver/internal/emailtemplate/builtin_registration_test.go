@@ -139,7 +139,7 @@ func TestWelcome_InEachLanguage(t *testing.T) {
 	for _, tc := range []struct {
 		lang, subject, button, first, second string
 	}{
-		{"en", "Welcome!", "Sign in", "Congratulations! Your account has been created.", "You can login by clicking the link below:"},
+		{"en", "Welcome!", "Sign in", "Congratulations! Your account has been created.", "You can sign in by clicking the link below:"},
 		{"de", "Willkommen!", "Anmelden", "Ihr Konto wurde erstellt.", "Über diesen Link können Sie sich anmelden:"},
 		{"es", "¡Te damos la bienvenida!", "Iniciar sesión", "¡Tu cuenta ya está creada!", "Puedes iniciar sesión desde este enlace:"},
 		{"fr", "Bienvenue\u00a0!", "Se connecter", "Bienvenue\u00a0! Votre compte a été créé.",

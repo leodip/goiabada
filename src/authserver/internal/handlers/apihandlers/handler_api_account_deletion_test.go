@@ -611,7 +611,7 @@ func TestHandleAccountDeletionPost_BothCodesAtOnceIsRefused(t *testing.T) {
 
 	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 	assert.Equal(t, "VALIDATION_ERROR", errorCodeOf(t, rr))
-	assert.Equal(t, "Send an authentication code or a recovery code, not both.", descriptionOf(t, rr))
+	assert.Equal(t, "Send a one-time code or a recovery code, not both.", descriptionOf(t, rr))
 	assert.Zero(t, f.credentials.failures)
 }
 

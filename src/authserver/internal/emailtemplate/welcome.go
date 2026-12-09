@@ -13,7 +13,7 @@ var Welcome = &Email{
 			ButtonLabel: "Sign in",
 			Body: `Congratulations! Your account has been created.
 
-You can login by clicking the link below:
+You can sign in by clicking the link below:
 
 {{button}}
 

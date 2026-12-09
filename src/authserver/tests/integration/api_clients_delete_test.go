@@ -78,7 +78,7 @@ func TestAPIClientDelete_SystemLevelRejected(t *testing.T) {
 	_ = json.NewDecoder(resp2.Body).Decode(&body)
 	if body["error_description"] != nil {
 		msg := body["error_description"].(string)
-		assert.Contains(t, msg, "system level client")
+		assert.Contains(t, msg, "system-level client")
 	}
 }
 

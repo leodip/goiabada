@@ -582,7 +582,7 @@ func TestJapanese_TheHomePageCards(t *testing.T) {
 }
 
 // The audit log viewer's three row labels write Japanese's full-width colon with no space after
-// it, while the Request id filter field keeps its bare label (#931 decision 8).
+// it, while the Request ID filter field keeps its bare label (#931 decision 8).
 func TestJapanese_AuditLogViewerRowLabelsUseFullWidthColonWithNoGap(t *testing.T) {
 	at := time.Date(2026, 9, 12, 10, 0, 0, 0, time.UTC)
 	entry := api.AuditLogResponse{

@@ -33,7 +33,7 @@ func TestHandleSettingsGeneralGet_WithoutSettingsAnswersTheJSON500Envelope(t *te
 	require.Equal(t, http.StatusInternalServerError, rr.Code)
 	code, description := decodeErrorEnvelope(t, rr)
 	assert.Equal(t, "INTERNAL_SERVER_ERROR", code)
-	assert.Contains(t, description, "Request Id:")
+	assert.Contains(t, description, "Request ID:")
 
 	attrs := oneErrorRecord(t, capture)
 	logged, isError := attrs["error"].(error)

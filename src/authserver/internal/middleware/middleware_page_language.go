@@ -53,7 +53,7 @@ func PageLanguage(ceremonies pageLanguageCeremonies, database pageLanguageDataba
 				user, err := database.GetUserByID(ctx, nil, userID)
 				if err != nil {
 					slog.ErrorContext(ctx, "unable to read the page language", "error", errs.Wrap(err, "unable to get the user"))
-					http.Error(w, fmt.Sprintf("fatal failure in page language middleware. For additional information, refer to the server logs. Request Id: %v",
+					http.Error(w, fmt.Sprintf("fatal failure in page language middleware. For additional information, refer to the server logs. Request ID: %v",
 						requestid.FromContext(ctx)), http.StatusInternalServerError)
 					return
 				}

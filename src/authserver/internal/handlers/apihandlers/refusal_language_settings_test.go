@@ -378,7 +378,7 @@ func TestSettingsKeysRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			status: http.StatusConflict,
 			code:   "ROTATION_OUTCOME_UNKNOWN",
 			english: "The key rotation may or may not have happened. Check the signing keys before you rotate again. " +
-				"Request Id: " + rotateKeysRequestID,
+				"Request ID: " + rotateKeysRequestID,
 			portuguese: "A rotação de chaves pode ou não ter acontecido. Verifique as chaves de assinatura antes de rotacionar novamente. " +
 				"ID da requisição: " + rotateKeysRequestID,
 		},

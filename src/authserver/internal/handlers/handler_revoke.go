@@ -365,7 +365,7 @@ func answerRevocationFault(w http.ResponseWriter, r *http.Request, jsonWriter JS
 	slog.ErrorContext(r.Context(), "unable to answer a token revocation request", "error", errs.WithStack(err))
 	revocationMetrics.Count(revocationmetrics.Error)
 	jsonWriter.JSONError(w, r, oauth.NewErrorDetailWithHTTPStatus("temporarily_unavailable",
-		fmt.Sprintf("The token could not be revoked. Retry later. Request Id: %v", requestid.FromContext(r.Context())),
+		fmt.Sprintf("The token could not be revoked. Retry later. Request ID: %v", requestid.FromContext(r.Context())),
 		http.StatusServiceUnavailable))
 }
 

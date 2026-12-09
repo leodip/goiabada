@@ -185,7 +185,7 @@ func TestWriteListSaveFailure(t *testing.T) {
 			err:             errs.New("the disk is full"),
 			wantStatus:      http.StatusInternalServerError,
 			wantCode:        "INTERNAL_SERVER_ERROR",
-			wantDescription: "Request Id",
+			wantDescription: "Request ID:",
 		},
 	}
 

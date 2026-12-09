@@ -361,6 +361,54 @@ func TestRecipientName_FallsBackToTheAddress(t *testing.T) {
 	assert.Equal(t, "ana@example.com", RecipientName("  ", "ana@example.com"))
 }
 
+// Every email's built-in English text says "sign in" and "sign out" as verbs and "sign-in" as the
+// noun, never login or logout, matching the English catalog's glossary rule (#519, #1106).
+func TestBuiltIns_EnglishSaysSignInAndSignOut(t *testing.T) {
+	for _, email := range BuiltIns() {
+		text, ok := email.BuiltIn["en"]
+		if !assert.Truef(t, ok, "%s has English text", email.ID) {
+			continue
+		}
+		for part, value := range map[string]string{"subject": text.Subject, "body": text.Body, "button label": text.ButtonLabel} {
+			assert.Falsef(t, saysLogInOrOut(value), "%s: the English %s says %q; English emails say sign in, sign out and sign-in", email.ID, part, value)
+		}
+	}
+}
+
+// Local equivalent of the English catalog's login/logout matcher in core/i18n's test code, which
+// lives in another module and cannot be imported here. Protocol values (prompt=login, login_hint,
+// SMTP LOGIN, Back-channel logout, URL paths such as /auth/logout) are excluded.
+var (
+	logInOrOut        = regexp.MustCompile(`(?i)(?:^|[^=\w])log(?:ged|ging)?(?:[ -]?|\s+(?:you|them|me|us)\s+)(?:in|out)\b`)
+	smtpMechanisms    = regexp.MustCompile(`\b(?:PLAIN|LOGIN|CRAM-MD5)\b`)
+	backchannelLogout = regexp.MustCompile(`(?i)\bback-channel logout\b`)
+	urlPaths          = regexp.MustCompile(`(?:^|[\s("'])/[\w.-]+(?:/[\w.-]+)*`)
+)
+
+func saysLogInOrOut(v string) bool {
+	v = urlPaths.ReplaceAllString(v, " ")
+	return logInOrOut.MatchString(backchannelLogout.ReplaceAllString(smtpMechanisms.ReplaceAllString(v, ""), ""))
+}
+
+func TestSaysLogInOrOut(t *testing.T) {
+	for _, v := range []string{
+		"You can login by clicking the link below:", "Login", "Logout", "Are you sure you want to logout?",
+		"Log in", "log-in page", "Log out now", "Logged out", "You have been logged out.",
+		"while logging in", "the application that logged you out", "the back-channel logout URI, then logout",
+		"Log out, then call /auth/logout", "sign in/logout",
+	} {
+		assert.Truef(t, saysLogInOrOut(v), "%q should match", v)
+	}
+	for _, v := range []string{
+		"You can sign in by clicking the link below:", "Sign in", "Sign out", "the sign-in page",
+		"You have been signed out.", "prompt=login", "login_hint", "catalogue", "logo uploads",
+		"the audit log is", "logged into the audit log", "PLAIN, LOGIN or CRAM-MD5",
+		"Back-channel logout URI", "calls /auth/token, /auth/revoke, /auth/logout or /userinfo", "(/auth/logout)",
+	} {
+		assert.Falsef(t, saysLogInOrOut(v), "%q should not match", v)
+	}
+}
+
 // Every email's built-in Russian text writes е, never ё (#666 decision 4): in its subject, its body
 // and its button's label.
 func TestBuiltIns_RussianWritesENeverYo(t *testing.T) {

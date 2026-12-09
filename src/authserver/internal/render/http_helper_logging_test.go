@@ -341,7 +341,7 @@ func TestJSONError_AnExplicit500DetailLogsAndCorrelates(t *testing.T) {
 	var response map[string]string
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
 	assert.Equal(t, "server_error", response["error"])
-	assert.Equal(t, "The operation failed. Request Id: "+requestID, response["error_description"],
+	assert.Equal(t, "The operation failed. Request ID: "+requestID, response["error_description"],
 		"the id on the wire and the id on the log line have to be the same string")
 }
 
@@ -371,7 +371,7 @@ func assertConformsToNQSCHAR(t *testing.T, description string) {
 // id still correlates the response with the log. The last row is the one that fails if conformance
 // rewrites a description that already conforms.
 func TestJSONError_ConformsTheFinalDescription(t *testing.T) {
-	const genericSentence = "An unexpected server error has occurred. For additional information, refer to the server logs. Request Id: "
+	const genericSentence = "An unexpected server error has occurred. For additional information, refer to the server logs. Request ID: "
 
 	tests := []struct {
 		name            string
@@ -404,7 +404,7 @@ func TestJSONError_ConformsTheFinalDescription(t *testing.T) {
 			err:             oauth.NewErrorDetail("server_error", "The operation failed."),
 			wantStatus:      http.StatusInternalServerError,
 			wantCode:        "server_error",
-			wantDescription: "The operation failed. Request Id: id?1",
+			wantDescription: "The operation failed. Request ID: id?1",
 		},
 		{
 			name:      "a description over 512 bytes is cut to 512",

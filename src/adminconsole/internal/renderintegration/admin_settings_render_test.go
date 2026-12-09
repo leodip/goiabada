@@ -147,7 +147,7 @@ func int64Ptr(v int64) *int64 { return &v }
 
 // The user filter on the audit log page (#780, decision 8). Under each row's event, beside its
 // request id, the row names the user it is about and the user who acted, each by id and each
-// linking to that user's events; a row naming neither names no one. The User id box holds the id
+// linking to that user's events; a row naming neither names no one. The User ID box holds the id
 // filtered on, and Clear filters and the filtered empty state count it as a filter.
 func TestRender_AdminSettingsAuditLogViewerNamesEachRowsUsers(t *testing.T) {
 	at := time.Date(2026, 9, 12, 10, 0, 0, 0, time.UTC)
@@ -206,8 +206,9 @@ func TestRender_AdminSettingsAuditLogViewerNamesEachRowsUsers(t *testing.T) {
 		"paginatorLink":       "/admin/settings/audit-log-viewer",
 		"auditLogsInDatabase": true,
 	}, "en", true)
-	assert.Contains(t, enOut, `<label class="field-label" for="requestIdFilter">Request id</label>`)
-	assert.Contains(t, enOut, `<span class="mt-0.5 block text-sm text-ink-muted">Request id: <a class="text-link inline-block max-w-full font-mono wrap-anywhere" dir="ltr" href="/admin/settings/audit-log-viewer?requestId=req-en-1">req-en-1`)
+	assert.Contains(t, enOut, `<label class="field-label" for="requestIdFilter">Request ID</label>`)
+	assert.Contains(t, enOut, `<label class="field-label" for="userIdFilter">User ID</label>`)
+	assert.Contains(t, enOut, `<span class="mt-0.5 block text-sm text-ink-muted">Request ID: <a class="text-link inline-block max-w-full font-mono wrap-anywhere" dir="ltr" href="/admin/settings/audit-log-viewer?requestId=req-en-1">req-en-1`)
 	assert.Contains(t, enOut, `<span class="mt-0.5 block text-sm text-ink-muted">User: <a class="text-link inline-block font-mono" dir="ltr" href="/admin/settings/audit-log-viewer?userId=42">42`)
 	assert.Contains(t, enOut, `<span class="mt-0.5 block text-sm text-ink-muted">Acted by: <a class="text-link inline-block font-mono" dir="ltr" href="/admin/settings/audit-log-viewer?userId=7">7`)
 }
@@ -228,7 +229,7 @@ func TestRender_AdminSettingsAuditLogViewerUserFilterFindsNothing(t *testing.T) 
 	assert.Contains(t, out, `<p class="empty-state">Nenhum evento de auditoria corresponde a estes filtros.</p>`)
 }
 
-// A User id that is not a positive whole number is the box's error: the box is marked invalid,
+// A User ID that is not a positive whole number is the box's error: the box is marked invalid,
 // described by the error and focused, keeps what was typed, escaped, and the page lists nothing,
 // not even the empty state, since no filter was applied.
 func TestRender_AdminSettingsAuditLogViewerRefusedUserID(t *testing.T) {

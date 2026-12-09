@@ -156,7 +156,7 @@ func TestRender_AdminUserDetails(t *testing.T) {
 	assert.Contains(t, out, "Jane Q Doe")
 
 	// The user's id, the number the audit log names users by, is the list's first entry, under
-	// the label the audit log's User id box carries (#780).
+	// the label the audit log's User ID box carries (#780).
 	assert.Regexp(t, `<dl class="detail-list">\s*<dt>Id do usuário</dt>\s*<dd class="font-mono text-sm"><bdi dir="ltr">7</bdi></dd>`, out)
 
 	// Both cells render through DateTime, in pt-BR's catalog layout: this page's dates were
