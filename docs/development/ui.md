@@ -446,8 +446,11 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   never from a list of pages or ids. A form a script only sends by calling `submit()` (the sign-out
   page's `data-auto-submit` form and the email template editor's `#previewFrameForm`) or only
   watches (such as `#emailTemplateForm`'s unsaved-changes guard or `brand-assets.js`'s upload hold)
-  is not held. `TestFormGuard_EveryHeldFormIsTakenOver` holds the layouts, templates, guard and
-  scripts to the rule in both directions. A script that shows something following
+  is not held. Keep that pairing in both directions as a convention—any layout drawing a held form
+  loads `static/form-guard.js` first in `<head>` without `defer` or `async`, and any held form is
+  taken over by a script its page loads, since an untaken held form stops every submit event;
+  `form_guard_script_test.go` tests `form-guard.js`, `utils.js` and the takeover page scripts under
+  Node, and `early-submit.spec.ts` exercises early submissions in the browser. A script that shows something following
   a control's value shows it again on `pageshow`, since a browser restoring the form, as on Back,
   fires no change, and a script asking the server about a choice drops an answer to any request but
   its latest, a failure included, through `sendAjaxRequest`'s `current`; one asking the server to
