@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -13,6 +14,8 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
 // keepSignedInInput is the box's input element on the password page.
@@ -32,26 +35,101 @@ func renderPasswordPage(t *testing.T, bind map[string]interface{}) string {
 }
 
 // Under Let each user choose the password page shows the Keep me signed in box, unticked, named by
-// its label and described by its note, inside the form it is posted with (#743 decisions 2 and 4,
-// #1107 decision 6).
+// a sibling native label and described by a separate note paragraph, inside the form it is posted
+// with (#743 decisions 2 and 4, #1125 decisions 1 and 2).
 func TestPasswordPage_ShowsTheKeepMeSignedInBoxUnticked(t *testing.T) {
-	const note = "Uses a cookie to keep you signed in after you close the browser, for up to 7 days without activity and 30 days in all."
+	const note = "Uses a cookie on this browser for up to 30 days."
 	page := renderPasswordPage(t, map[string]interface{}{
 		"keepSignedInAsked": true,
 		"keepSignedIn":      false,
 		"keepSignedInNote":  note,
 	})
 
-	input := keepSignedInInput.FindString(page)
-	require.NotEmpty(t, input, "the box is on the page")
-	assert.Contains(t, input, `type="checkbox"`)
-	assert.Contains(t, input, `value="true"`)
-	assert.NotContains(t, input, "checked", "the box starts unticked")
-	assert.Contains(t, input, `aria-labelledby="keep-signed-in-label"`)
-	assert.Contains(t, input, `aria-describedby="keep-signed-in-note"`)
-	assert.Contains(t, page, `id="keep-signed-in-label">Keep me signed in</span>`)
-	assert.Contains(t, page, `id="keep-signed-in-note">`+note+`</span>`)
-	assert.Regexp(t, `(?s)<form method="post".*name="keepSignedIn".*</form>`, page, "posted with the password")
+	doc, err := html.Parse(strings.NewReader(page))
+	require.NoError(t, err)
+
+	box := findElement(doc, func(n *html.Node) bool {
+		return n.DataAtom == atom.Input && attrVal(n, "name") == "keepSignedIn"
+	})
+	require.NotNil(t, box, "the box is on the page")
+	assert.Equal(t, "checkbox", attrVal(box, "type"))
+	assert.Equal(t, "keepSignedIn", attrVal(box, "id"))
+	assert.Equal(t, "true", attrVal(box, "value"))
+	assert.False(t, hasAttr(box, "checked"), "the box starts unticked")
+	assert.Equal(t, "keep-signed-in-note", attrVal(box, "aria-describedby"))
+	assert.False(t, hasAttr(box, "aria-labelledby"), "the native label names the box with no ARIA override")
+	assert.Nil(t, ancestorElement(box, atom.Label), "the box is inside no label")
+
+	form := ancestorElement(box, atom.Form)
+	require.NotNil(t, form, "posted with the password")
+	assert.Equal(t, "post", attrVal(form, "method"))
+
+	lbl := findElement(form, func(n *html.Node) bool {
+		return n.DataAtom == atom.Label && attrVal(n, "for") == "keepSignedIn"
+	})
+	require.NotNil(t, lbl, "a native label for the box is inside the form")
+	assert.Equal(t, "Keep me signed in", textContent(lbl))
+
+	noteEl := findElement(form, func(n *html.Node) bool {
+		return n.DataAtom == atom.P && attrVal(n, "id") == "keep-signed-in-note"
+	})
+	require.NotNil(t, noteEl, "the note is a paragraph with its id inside the form")
+	assert.Equal(t, note, textContent(noteEl))
+	assert.Nil(t, ancestorElement(noteEl, atom.Label), "the note is outside any label")
+}
+
+func findElement(root *html.Node, match func(*html.Node) bool) *html.Node {
+	if root.Type == html.ElementNode && match(root) {
+		return root
+	}
+	for c := root.FirstChild; c != nil; c = c.NextSibling {
+		if found := findElement(c, match); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func ancestorElement(n *html.Node, tag atom.Atom) *html.Node {
+	for p := n.Parent; p != nil; p = p.Parent {
+		if p.Type == html.ElementNode && p.DataAtom == tag {
+			return p
+		}
+	}
+	return nil
+}
+
+func hasAttr(n *html.Node, key string) bool {
+	for _, a := range n.Attr {
+		if a.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+func attrVal(n *html.Node, key string) string {
+	for _, a := range n.Attr {
+		if a.Key == key {
+			return a.Val
+		}
+	}
+	return ""
+}
+
+func textContent(n *html.Node) string {
+	var b strings.Builder
+	var walk func(*html.Node)
+	walk = func(cur *html.Node) {
+		if cur.Type == html.TextNode {
+			b.WriteString(cur.Data)
+		}
+		for c := cur.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(n)
+	return b.String()
 }
 
 // A refusal draws the box again as the user left it.
@@ -69,139 +147,60 @@ func TestPasswordPage_ShowsNoBoxUnlessAsked(t *testing.T) {
 	assert.NotContains(t, page, "Keep me signed in")
 }
 
-// KeepSignedInNote names both kept lifetimes when they differ and one when they are equal, each in
-// the largest whole unit among days, hours, minutes and seconds, with no mixed units and no
-// rounding (#1107 decision 6).
-func TestKeepSignedInNote_UnitsAndEquality(t *testing.T) {
+// KeepSignedInNote states the kept maximum lifetime in the largest whole unit among days, hours,
+// minutes and seconds, with no mixed units and no rounding (#1125 decision 1).
+func TestKeepSignedInNote_Units(t *testing.T) {
 	ctx := i18n.WithLocale(context.Background(), true, "en")
 	for _, tc := range []struct {
-		name        string
-		idleSeconds int
-		maxSeconds  int
-		want        string
+		name       string
+		maxSeconds int
+		want       string
 	}{
-		{
-			"days and days (defaults)", 604800, 2592000,
-			"Uses a cookie to keep you signed in after you close the browser, for up to 7 days without activity and 30 days in all.",
-		},
-		{
-			"equal hours", 7200, 7200,
-			"Uses a cookie to keep you signed in after you close the browser, for up to 2 hours.",
-		},
-		{
-			"equal 1 day", 86400, 86400,
-			"Uses a cookie to keep you signed in after you close the browser, for up to 1 day.",
-		},
-		{
-			"90 minutes and 86401 seconds", 5400, 86401,
-			"Uses a cookie to keep you signed in after you close the browser, for up to 90 minutes without activity and 86401 seconds in all.",
-		},
-		{
-			"1 second and 1 minute", 1, 60,
-			"Uses a cookie to keep you signed in after you close the browser, for up to 1 second without activity and 1 minute in all.",
-		},
-		{
-			"61 seconds and 1 hour", 61, 3600,
-			"Uses a cookie to keep you signed in after you close the browser, for up to 61 seconds without activity and 1 hour in all.",
-		},
-		{
-			"1 hour and 1 day", 3600, 86400,
-			"Uses a cookie to keep you signed in after you close the browser, for up to 1 hour without activity and 1 day in all.",
-		},
+		{"default 30 days", 2592000, "Uses a cookie on this browser for up to 30 days."},
+		{"1 day", 86400, "Uses a cookie on this browser for up to 1 day."},
+		{"2 hours", 7200, "Uses a cookie on this browser for up to 2 hours."},
+		{"1 hour", 3600, "Uses a cookie on this browser for up to 1 hour."},
+		{"90 minutes", 5400, "Uses a cookie on this browser for up to 90 minutes."},
+		{"1 minute", 60, "Uses a cookie on this browser for up to 1 minute."},
+		{"86401 seconds (no rounding, no mixed units)", 86401, "Uses a cookie on this browser for up to 86401 seconds."},
+		{"61 seconds", 61, "Uses a cookie on this browser for up to 61 seconds."},
+		{"1 second", 1, "Uses a cookie on this browser for up to 1 second."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.want, KeepSignedInNote(ctx, tc.idleSeconds, tc.maxSeconds))
+			assert.Equal(t, tc.want, KeepSignedInNote(ctx, tc.maxSeconds))
 		})
 	}
 }
 
-// KeepSignedInNote renders in every built-in language, both with distinct lifetimes and with equal
-// lifetimes, choosing each language's plural forms and direction isolation (#1107 decision 6).
+// KeepSignedInNote renders the default 30-day maximum lifetime in every built-in language,
+// choosing each language's plural forms and direction isolation (#1125 decision 1).
 func TestKeepSignedInNote_AllFourteenLanguages(t *testing.T) {
 	const (
 		fsi = "\u2068"
 		pdi = "\u2069"
 	)
 	for _, tc := range []struct {
-		lang      string
-		wantBoth  string
-		wantEqual string
+		lang string
+		want string
 	}{
-		{
-			"en",
-			"Uses a cookie to keep you signed in after you close the browser, for up to 7 days without activity and 30 days in all.",
-			"Uses a cookie to keep you signed in after you close the browser, for up to 2 hours.",
-		},
-		{
-			"ar",
-			"يستخدم ملف تعريف ارتباط لإبقاء تسجيل دخولك بعد إغلاق المتصفح، لمدة تصل إلى " + fsi + "7 أيام" + pdi + " دون نشاط وحتى " + fsi + "30 يومًا" + pdi + " إجمالًا.",
-			"يستخدم ملف تعريف ارتباط لإبقاء تسجيل دخولك بعد إغلاق المتصفح، لمدة تصل إلى " + fsi + "ساعتين" + pdi + ".",
-		},
-		{
-			"de",
-			"Verwendet ein Cookie, damit Sie nach dem Schließen des Browsers angemeldet bleiben, für bis zu 7 Tage ohne Aktivität und insgesamt 30 Tage.",
-			"Verwendet ein Cookie, damit Sie nach dem Schließen des Browsers angemeldet bleiben, für bis zu 2 Stunden.",
-		},
-		{
-			"es",
-			"Usa una cookie para mantener tu sesión iniciada después de cerrar el navegador, hasta 7 días sin actividad y 30 días en total.",
-			"Usa una cookie para mantener tu sesión iniciada después de cerrar el navegador, hasta 2 horas.",
-		},
-		{
-			"fr",
-			"Utilise un cookie pour vous garder connecté après la fermeture du navigateur, jusqu’à 7 jours sans activité et 30 jours au total.", //nolint:misspell // the fr catalog's text: "activité" is French, not a misspelling of "activist"
-			"Utilise un cookie pour vous garder connecté après la fermeture du navigateur, jusqu’à 2 heures.",
-		},
-		{
-			"hi",
-			"ब्राउज़र बंद करने के बाद भी लॉग इन बनाए रखने के लिए एक कुकी का उपयोग किया जाता है, बिना गतिविधि के 7 दिन तक और कुल 30 दिन तक।",
-			"ब्राउज़र बंद करने के बाद भी लॉग इन बनाए रखने के लिए एक कुकी का उपयोग किया जाता है, 2 घंटे तक।",
-		},
-		{
-			"id",
-			"Menggunakan cookie agar Anda tetap masuk setelah browser ditutup, hingga 7 hari tanpa aktivitas dan total 30 hari.",
-			"Menggunakan cookie agar Anda tetap masuk setelah browser ditutup, hingga 2 jam.",
-		},
-		{
-			"it",
-			"Usa un cookie per mantenere l'accesso dopo la chiusura del browser, fino a 7 giorni senza attività e 30 giorni in totale.",
-			"Usa un cookie per mantenere l'accesso dopo la chiusura del browser, fino a 2 ore.",
-		},
-		{
-			"ja",
-			"Cookie を使用して、ブラウザーを閉じた後も、操作なしで最大 7 日、合計 30 日までログインしたままにします。",
-			"Cookie を使用して、ブラウザーを閉じた後も、最大 2 時間までログインしたままにします。",
-		},
-		{
-			"ko",
-			"쿠키를 사용하여 브라우저를 닫은 후에도 활동 없이 최대 7일, 전체 최대 30일 동안 로그인 상태를 유지합니다.",
-			"쿠키를 사용하여 브라우저를 닫은 후에도 최대 2시간 동안 로그인 상태를 유지합니다.",
-		},
-		{
-			"pl",
-			"Używa pliku cookie, aby utrzymać zalogowanie po zamknięciu przeglądarki — przez maksymalnie 7 dni bez aktywności i łącznie 30 dni.",
-			"Używa pliku cookie, aby utrzymać zalogowanie po zamknięciu przeglądarki — przez maksymalnie 2 godziny.",
-		},
-		{
-			"pt-BR",
-			"Usa um cookie para manter você conectado depois de fechar o navegador, por até 7 dias sem atividade e 30 dias no total.",
-			"Usa um cookie para manter você conectado depois de fechar o navegador, por até 2 horas.",
-		},
-		{
-			"ru",
-			"Использует файл cookie, чтобы вы оставались в аккаунте после закрытия браузера — до 7 дней без активности и до 30 дней всего.",
-			"Использует файл cookie, чтобы вы оставались в аккаунте после закрытия браузера — до 2 часов.",
-		},
-		{
-			"zh-Hans",
-			"使用 Cookie，在您关闭浏览器后仍保持登录状态，无活动时最长7天，总计最长30天。",
-			"使用 Cookie，在您关闭浏览器后仍保持登录状态，最长2小时。",
-		},
+		{"en", "Uses a cookie on this browser for up to 30 days."},
+		{"ar", "يستخدم ملف تعريف ارتباط في هذا المتصفح لمدة تصل إلى " + fsi + "30 يومًا" + pdi + "."},
+		{"de", "Verwendet ein Cookie in diesem Browser für bis zu 30 Tage."},
+		{"es", "Usa una cookie en este navegador durante hasta 30 días."},
+		{"fr", "Utilise un cookie dans ce navigateur jusqu’à 30 jours."},
+		{"hi", "इस ब्राउज़र में 30 दिन तक एक कुकी का उपयोग किया जाता है।"},
+		{"id", "Menggunakan cookie di browser ini hingga 30 hari."},
+		{"it", "Usa un cookie in questo browser fino a 30 giorni."},
+		{"ja", "このブラウザーで Cookie を最長 30 日使用します。"},
+		{"ko", "이 브라우저에서 최대 30일 동안 쿠키를 사용합니다."},
+		{"pl", "Używa pliku cookie w tej przeglądarce przez maksymalnie 30 dni."},
+		{"pt-BR", "Usa um cookie neste navegador por até 30 dias."},
+		{"ru", "Использует файл cookie в этом браузере на срок до 30 дней."},
+		{"zh-Hans", "在此浏览器中使用 Cookie，最长30天。"},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
 			ctx := i18n.WithLocale(context.Background(), true, tc.lang)
-			assert.Equal(t, tc.wantBoth, KeepSignedInNote(ctx, 604800, 2592000))
-			assert.Equal(t, tc.wantEqual, KeepSignedInNote(ctx, 7200, 7200))
+			assert.Equal(t, tc.want, KeepSignedInNote(ctx, 2592000))
 		})
 	}
 }

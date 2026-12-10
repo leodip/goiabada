@@ -172,8 +172,7 @@ func renderPasswordForm(w http.ResponseWriter, r *http.Request, pageRenderer Pag
 		"keepSignedIn":            keepSignedInAsked && ticked,
 	}
 	if keepSignedInAsked {
-		bind["keepSignedInNote"] = render.KeepSignedInNote(r.Context(),
-			settings.KeepSignedInIdleTimeoutInSeconds, settings.KeepSignedInMaxLifetimeInSeconds)
+		bind["keepSignedInNote"] = render.KeepSignedInNote(r.Context(), settings.KeepSignedInMaxLifetimeInSeconds)
 	}
 	if refusal != nil {
 		bind["error"] = refusal.Localize(r.Context())
