@@ -76,6 +76,7 @@ func TestBindUserSession_AnOlderReplaceDoesNotWriteOverANewerSignIn(t *testing.T
 	session := bumpedSession()
 	session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime =
 		record.ACRLevel2Mandatory, "pwd otp", newer, newer
+	session.KeepSignedIn = true
 
 	datamocks.ExpectRunInTransaction(database, txSentinel)
 	database.On("AcquireUserSessionRow", mock.Anything, txSentinel, bumpSessionIdentifier).Return(true, nil).Once()
@@ -84,11 +85,12 @@ func TestBindUserSession_AnOlderReplaceDoesNotWriteOverANewerSignIn(t *testing.T
 	olderInstant := older
 	result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
 		UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
-		AuthTime: &olderInstant, PasswordAuthTime: &olderInstant,
+		AuthTime: &olderInstant, PasswordAuthTime: &olderInstant, KeepSignedIn: false,
 	}, true, "")
 
 	require.ErrorIs(t, err, ErrStaleAuthentication)
 	assert.Nil(t, result)
+	assert.True(t, session.KeepSignedIn, "the newer sign-in's KeepSignedIn stands untouched")
 
 	database.AssertNotCalled(t, "UserSessionLoadClients", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)

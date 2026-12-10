@@ -159,11 +159,11 @@ func TestMigrateTo_StepsDownToTheRollbackFloor(t *testing.T) {
 	assert.Contains(t, out.String(), "target schema version: 000044")
 	// Highest first, these are the .down.sql files run from the top down, and the list is the
 	// versions THIS engine carries rather than a count: 000067, 000052 and 000049 are on the other
-	// three engines, so SQLite steps from 000102 through 000068, straight to 000066, through 000053,
+	// three engines, so SQLite steps from 000103 through 000068, straight to 000066, through 000053,
 	// straight to 000051, then 000050, straight to 000048, and down through 000045 to land on 000044.
 	// Spelled out rather than derived, because the CHAIN is what is under test here: a migration
 	// added on other engines alone must not appear in it.
-	assert.Contains(t, out.String(), "migrations to run, in order: 000102, 000101, 000100, 000099, 000098, 000097, 000096, 000095, 000094, 000093, 000092, 000091, 000090, 000089, 000088, 000087, 000086, 000085, 000084, 000083, 000082, 000081, 000080, 000079, 000078, 000077, 000076, 000075, 000074, 000073, 000072, 000071, 000070, 000069, 000068, 000066, 000065, 000064, 000063, 000062, 000061, 000060, 000059, 000058, 000057, 000056, 000055, 000054, 000053, 000051, 000050, 000048, 000047, 000046, 000045\n")
+	assert.Contains(t, out.String(), "migrations to run, in order: 000103, 000102, 000101, 000100, 000099, 000098, 000097, 000096, 000095, 000094, 000093, 000092, 000091, 000090, 000089, 000088, 000087, 000086, 000085, 000084, 000083, 000082, 000081, 000080, 000079, 000078, 000077, 000076, 000075, 000074, 000073, 000072, 000071, 000070, 000069, 000068, 000066, 000065, 000064, 000063, 000062, 000061, 000060, 000059, 000058, 000057, 000056, 000055, 000054, 000053, 000051, 000050, 000048, 000047, 000046, 000045\n")
 	assert.Contains(t, out.String(), "now at schema version 000044")
 
 	version, dirty, err := m.Version(context.Background())

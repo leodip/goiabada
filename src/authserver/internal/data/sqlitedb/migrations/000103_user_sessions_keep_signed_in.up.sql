@@ -1,0 +1,14 @@
+-- Each password entry's Keep me signed in answer on user_sessions (#1107 decision 3).
+--
+-- user_sessions.keep_signed_in records whether the user ticked Keep me signed in at the password
+-- entry that created or last re-authenticated this session. A password entry with no box (under
+-- Always or Never) writes false, and a single sign-on leaves the stored value alone.
+--
+-- Sessions that exist at the upgrade start false through the column's default: their earlier answer
+-- lives inside the encrypted browser session where a migration cannot read it, so they keep the
+-- regular lifetimes until their next password entry. A rolling upgrade rests on the same default:
+-- the previous release inserts sessions naming no keep_signed_in, which land as false.
+--
+-- BOOLEAN, as settings.account_deletion_enabled, mapping directly to parityBool with no schema
+-- parity allowlist entry. The down migration drops the column and every recorded answer with it.
+ALTER TABLE user_sessions ADD COLUMN keep_signed_in BOOLEAN NOT NULL DEFAULT 0;

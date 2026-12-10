@@ -13,6 +13,7 @@ import (
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/usersession"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 )
@@ -86,7 +87,9 @@ func reuseArmCompletion(t *testing.T, passwordEntered bool, answer *bool) (http.
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 	userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds,
 		mock.AnythingOfType("*int64")).Return(true)
-	userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1), mock.Anything,
+	wantSessionKeep := passwordEntered && answer != nil && *answer
+	userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
+		mock.MatchedBy(func(a usersession.Authentication) bool { return a.KeepSignedIn == wantSessionKeep }),
 		passwordEntered, "").Return(userSession, nil).Once()
 	auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
 	user := &record.User{ID: 1, Enabled: true}
@@ -202,8 +205,11 @@ func TestHandleAuthCompletedGet_TheCreateArmRecordsTheAnswerAsItBinds(t *testing
 				testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(false)
 			newSession := &record.UserSession{ID: 2, SessionIdentifier: "new-session-of-user-1", UserID: 1,
 				ACRLevel: record.ACRLevel1, AuthTime: pwdAuthTime}
-			userSessionManager.On("StartNewUserSession", mock.Anything, int64(1), mock.Anything, mock.Anything,
-				mock.Anything, mock.Anything, "", (*record.UserSession)(nil), testSessionSettings).Return(newSession, nil, nil)
+			wantSessionKeep := answer != nil && *answer
+			userSessionManager.On("StartNewUserSession", mock.Anything, int64(1),
+				mock.MatchedBy(func(a usersession.Authentication) bool { return a.KeepSignedIn == wantSessionKeep }),
+				mock.Anything, mock.Anything, mock.Anything, "", (*record.UserSession)(nil), testSessionSettings).
+				Return(newSession, nil, nil).Once()
 			expectCeremonyConfirmed(ceremonyStore, rr, req)
 			ceremonyStore.On("RegenerateSessionAndBind", rr, req, testCeremonyID, int64(1), "new-session-of-user-1",
 				answer).Return(nil).Once()

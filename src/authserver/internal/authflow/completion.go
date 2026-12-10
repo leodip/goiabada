@@ -376,8 +376,9 @@ func restartCompletion(browser stepSaver, authContext *ceremony.AuthContext) Com
 //     (#538), and refuses here, before rotating, so a stale ceremony rotates nothing; then rotates the
 //     browser session's identifier (RegenerateSession).
 //  2. Binds (BindUserSession), in one transaction under the session's row, which raises the
-//     session's level and methods to this ceremony's or, with replaceAuthentication, writes them over
-//     it, and asks again whether the bind is stale and whether the ceremony's code still stands.
+//     session's level and methods to this ceremony's or, with replaceAuthentication, writes them
+//     and the password entry's Keep me signed in answer over it, and asks again whether the bind
+//     is stale and whether the ceremony's code still stands.
 //  3. Promotes the OTP configuration generation, when the plan says so.
 //  4. Audits the bump.
 //  5. When the plan replaces the session's authentication, the ceremony entered the password, so it
@@ -413,6 +414,7 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 	}
 	if plan.replaceAuthentication {
 		authentication.PasswordAuthTime = authContext.PasswordVerifiedAt
+		authentication.KeepSignedIn = authContext.KeepSignedIn != nil && *authContext.KeepSignedIn
 	}
 
 	if plan.rotateIdentifier {
@@ -525,6 +527,7 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 		ACRLevel:         targetACRLevel,
 		AuthTime:         authContext.AuthenticatedAt,
 		PasswordAuthTime: authContext.PasswordVerifiedAt,
+		KeepSignedIn:     authContext.KeepSignedIn != nil && *authContext.KeepSignedIn,
 		OTPClaim:         otpClaimOf(authContext),
 	}, authContext.AuthStateGeneration, authContext.OTPConfigGeneration, device, ipAddress, replacing, settings)
 	if err == nil {

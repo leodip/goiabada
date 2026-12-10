@@ -60,6 +60,7 @@ func TestUpdateUserSession(t *testing.T) {
 	userSession.AuthMethods = "pwd,otp"
 	userSession.ACRLevel = record.ACRLevel2Optional
 	userSession.AuthTime = time.Now().UTC().Add(-30 * time.Minute).Truncate(time.Microsecond)
+	userSession.KeepSignedIn = true
 	userSession.IPAddress = "192.168.1.2"
 	userSession.DeviceName = "Updated Device"
 	userSession.DeviceType = "tablet"
@@ -422,6 +423,9 @@ func assertUserSessionEqual(t *testing.T, expected, actual *record.UserSession) 
 	}
 	if !actual.AuthTime.Equal(expected.AuthTime) {
 		t.Errorf("Expected AuthTime %v, got %v", expected.AuthTime, actual.AuthTime)
+	}
+	if actual.KeepSignedIn != expected.KeepSignedIn {
+		t.Errorf("Expected KeepSignedIn %v, got %v", expected.KeepSignedIn, actual.KeepSignedIn)
 	}
 	if actual.IPAddress != expected.IPAddress {
 		t.Errorf("Expected IPAddress %s, got %s", expected.IPAddress, actual.IPAddress)

@@ -274,3 +274,101 @@ func TestStartNewUserSession_AClaimThatNoLongerStandsCreatesNothing(t *testing.T
 	assert.Empty(t, removed)
 	m.db.AssertNotCalled(t, "CreateUserSession", mock.Anything, mock.Anything, mock.Anything)
 }
+
+// StartNewUserSession stores the password entry's Keep me signed in answer on the new session row
+// (#1107 decision 3).
+func TestStartNewUserSession_RecordsKeepSignedIn(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		keepSignedIn bool
+	}{
+		{"ticked", true},
+		{"unticked", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newStartSessionMocks(t)
+			captured := m.expectPersistThroughCommit(123, nil)
+			at := time.Now().UTC().Add(-time.Minute)
+
+			result, _, err := m.manager.StartNewUserSession(context.Background(), 7,
+				Authentication{
+					UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
+					AuthTime: &at, PasswordAuthTime: &at, KeepSignedIn: tc.keepSignedIn,
+				},
+				0, nil, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
+
+			require.NoError(t, err)
+			assert.Same(t, *captured, result)
+			assert.Equal(t, tc.keepSignedIn, result.KeepSignedIn)
+		})
+	}
+}
+
+// A replacing bind writes the password entry's Keep me signed in answer over the reused session's
+// stored answer in either direction; a non-replacing bind (single sign-on, step-up, or token
+// refresh bump) leaves the session's stored answer untouched (#1107 decisions 3 and 5).
+func TestBindUserSession_ReplaceWritesKeepSignedInAndNonReplaceLeavesIt(t *testing.T) {
+	old := time.Date(2026, 10, 10, 6, 0, 0, 0, time.UTC)
+	signedIn := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
+
+	for _, tc := range []struct {
+		name            string
+		initialKeep     bool
+		incomingKeep    bool
+		replace         bool
+		wantKeepAfter   bool
+		useBumpShortcut bool
+	}{
+		{"replace unticked -> ticked", false, true, true, true, false},
+		{"replace ticked -> unticked", true, false, true, false, false},
+		{"replace ticked -> ticked", true, true, true, true, false},
+		{"replace unticked -> unticked", false, false, true, false, false},
+		{"single sign-on leaves kept session kept", true, false, false, true, false},
+		{"single sign-on leaves regular session regular even if incoming true", false, true, false, false, false},
+		{"bump leaves kept session kept", true, false, false, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			manager := &Manager{database: database}
+
+			session := bumpedSession()
+			session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime =
+				record.ACRLevel1, "pwd", old, old
+			session.KeepSignedIn = tc.initialKeep
+
+			datamocks.ExpectRunInTransaction(database, txSentinel)
+			database.On("AcquireUserSessionRow", mock.Anything, txSentinel, bumpSessionIdentifier).Return(true, nil).Once()
+			database.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, bumpSessionIdentifier).Return(session, nil).Once()
+			database.On("UserSessionLoadClients", mock.Anything, txSentinel, session).Return(nil).Once()
+			var writtenKeep bool
+			database.On("UpdateUserSession", mock.Anything, txSentinel, mock.Anything).Return(nil).Once().
+				Run(func(args mock.Arguments) {
+					writtenKeep = args.Get(2).(*record.UserSession).KeepSignedIn
+				})
+			database.On("CreateUserSessionClient", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
+
+			var (
+				result *record.UserSession
+				err    error
+			)
+			if tc.useBumpShortcut {
+				result, err = manager.BumpUserSession(context.Background(), bumpSessionIdentifier, 456, "", "", "")
+			} else {
+				auth := Authentication{
+					UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
+					KeepSignedIn: tc.incomingKeep,
+				}
+				if tc.replace {
+					auth.AuthTime = &signedIn
+					auth.PasswordAuthTime = &signedIn
+				}
+				result, err = manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, auth, tc.replace, "")
+			}
+
+			require.NoError(t, err)
+			require.NotNil(t, result)
+			assert.Equal(t, tc.wantKeepAfter, writtenKeep)
+			assert.Equal(t, tc.wantKeepAfter, result.KeepSignedIn)
+		})
+	}
+}

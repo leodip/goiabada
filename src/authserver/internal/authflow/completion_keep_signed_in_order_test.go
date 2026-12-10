@@ -156,6 +156,7 @@ func TestBindReusedSession_AnOlderCompletionLeavesTheNewerPasswordEntrysAnswer(t
 				"the-user-session", record.ACRLevel1, "")
 			require.NoError(t, err)
 			require.True(t, row.AuthTime.Equal(newerAt), "the session row holds the newer authentication")
+			assert.Equal(t, tc.wantPersisted, row.KeepSignedIn, "the session row holds the newer password entry's answer")
 
 			readReq := httptest.NewRequest(http.MethodGet, "/", nil)
 			readReq.AddCookie(cookie)
@@ -177,6 +178,101 @@ func TestBindReusedSession_AnOlderCompletionLeavesTheNewerPasswordEntrysAnswer(t
 				assert.Zero(t, next[0].MaxAge, "the cookie ends with the browser, as the newer entry asked")
 				assert.True(t, next[0].Expires.IsZero())
 			}
+		})
+	}
+}
+
+// When the newer password entry finishes its bind first and the older one arrives second, the
+// ordering rule refuses the older bind as stale: neither the user session's keep_signed_in nor the
+// browser session's answer is overwritten by the older entry (#538, #1107 decision 3).
+func TestBindReusedSession_AnOlderPasswordEntryArrivingAfterANewerOneIsRefusedAndLeavesItsAnswer(t *testing.T) {
+	ticked, unticked := true, false
+	for _, tc := range []struct {
+		name         string
+		older, newer *bool
+		wantKept     bool
+	}{
+		{"unticked after ticked", &ticked, &unticked, false},
+		{"no box after ticked", &ticked, nil, false},
+		{"ticked after unticked", &unticked, &ticked, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			backend := sessiontest.NewMemoryBackend()
+			keep := func(_ context.Context, v map[string]any) (bool, error) {
+				answer, _ := v[sessionkeys.KeepSignedIn].(bool)
+				return answer, nil
+			}
+			base, err := sessionstore.NewServerSideStore(backend, sessionkeys.SessionIdentifier, false,
+				sessionstore.PersistentCookie(keep), sessionstore.KeyPair{
+					AuthenticationKey: []byte("12345678901234567890123456789012"),
+					EncryptionKey:     []byte("abcdefghijklmnopqrstuvwxyz123456"),
+				}, nil)
+			require.NoError(t, err)
+			store, err := sessionstore.NewConditionalStore(base, backend)
+			require.NoError(t, err)
+			ceremonies := ceremony.NewStore(store, sessionkeys.AuthServerSessionName)
+
+			olderAt := time.Now().UTC().Add(-2 * time.Minute).Truncate(time.Second)
+			newerAt := olderAt.Add(time.Minute)
+			completed := func(id string, at time.Time, answer *bool) *ceremony.AuthContext {
+				ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: id, ClientID: "the-client"})
+				ac.UserID = 1
+				ac.AuthState = ceremony.AuthStateAuthenticationCompleted
+				ac.AuthMethods = "pwd"
+				ac.Level1AuthCompleted = true
+				ac.AuthenticatedAt = &at
+				ac.PasswordVerifiedAt = &at
+				ac.KeepSignedIn = answer
+				return ac
+			}
+			older := completed("ceremony-older", olderAt, tc.older)
+			newer := completed("ceremony-newer", newerAt, tc.newer)
+
+			seedReq := httptest.NewRequest(http.MethodGet, "/", nil)
+			seedRec := httptest.NewRecorder()
+			require.NoError(t, ceremonies.AddAuthContext(seedRec, seedReq, older))
+			require.NoError(t, ceremonies.AddAuthContext(seedRec, seedReq, newer))
+			session, err := store.Get(seedReq, sessionkeys.AuthServerSessionName)
+			require.NoError(t, err)
+			session.Values[sessionkeys.SessionIdentifier] = "the-user-session"
+			require.NoError(t, session.Save(seedReq, seedRec))
+			seeded := seedRec.Result().Cookies()
+			cookie := seeded[len(seeded)-1]
+			browser := func() *orderBrowser {
+				r := httptest.NewRequest(http.MethodGet, "/auth/completed", nil)
+				r.AddCookie(cookie)
+				return &orderBrowser{store: ceremonies, r: r, w: httptest.NewRecorder()}
+			}
+
+			database := datamocks.NewDatabase(t)
+			tx := &sql.Tx{}
+			datamocks.ExpectRunInTransaction(database, tx)
+			datamocks.ExpectRunInTransaction(database, tx)
+			row := record.UserSession{ID: 1, UserID: 1, SessionIdentifier: "the-user-session",
+				ACRLevel: record.ACRLevel1, AuthMethods: "pwd", AuthTime: olderAt.Add(-time.Hour),
+				Clients: []record.UserSessionClient{{ID: 1, ClientID: 1, UserSessionID: 1}}}
+			database.On("AcquireUserSessionRow", mock.Anything, tx, "the-user-session").Return(true, nil)
+			database.On("GetUserSessionBySessionIdentifier", mock.Anything, tx, "the-user-session").
+				Return(func(context.Context, *sql.Tx, string) *record.UserSession { copied := row; return &copied }, nil)
+			database.On("UserSessionLoadClients", mock.Anything, tx, mock.Anything).Return(nil).Once()
+			database.On("UpdateUserSession", mock.Anything, tx, mock.Anything).Return(nil).Once().
+				Run(func(args mock.Arguments) { row = *args.Get(2).(*record.UserSession) })
+			database.On("UpdateUserSessionClient", mock.Anything, tx, mock.Anything).Return(nil).Once()
+
+			op := &Completion{sessions: usersession.NewManager(database), auditLogger: &afterBindAudit{}}
+			plan := reuseSession(false, true, true, false)
+			client := &record.Client{ID: 1}
+
+			// Newer binds first, then older arrives and is refused as stale.
+			_, err = op.bindReusedSession(context.Background(), browser(), plan, newer, client,
+				"the-user-session", record.ACRLevel1, "")
+			require.NoError(t, err)
+			_, err = op.bindReusedSession(context.Background(), browser(), plan, older, client,
+				"the-user-session", record.ACRLevel1, "")
+			require.ErrorIs(t, err, usersession.ErrStaleAuthentication)
+
+			assert.True(t, row.AuthTime.Equal(newerAt), "the session row holds the newer authentication")
+			assert.Equal(t, tc.wantKept, row.KeepSignedIn, "the session row keeps the newer password entry's answer")
 		})
 	}
 }

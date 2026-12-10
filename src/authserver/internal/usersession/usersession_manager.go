@@ -98,6 +98,11 @@ type Authentication struct {
 	// PasswordAuthTime, when set, becomes the session's password_auth_time: the instant the sign-in
 	// verified the password. A new session requires it, and so does a replacing bind (#542).
 	PasswordAuthTime *time.Time
+	// KeepSignedIn is whether the user ticked Keep me signed in at this password entry (#1107
+	// decision 3). A password entered with no box (under Always or Never) passes false. Written on a
+	// new session and on a replacing bind; a non-replacing bind (single sign-on, step-up, refresh)
+	// leaves the session's stored value alone.
+	KeepSignedIn bool
 	// OTPClaim is the sign-in's claim to a one-time code, checked on the user under the user's row
 	// lock before anything is written (otpcredential.OTPClaim.Recheck).
 	OTPClaim otpcredential.OTPClaim
@@ -247,6 +252,7 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 		ACRLevel:          authentication.ACRLevel,
 		AuthTime:          authentication.AuthTime.UTC(),
 		PasswordAuthTime:  authentication.PasswordAuthTime.UTC(),
+		KeepSignedIn:      authentication.KeepSignedIn,
 		UserID:            userID,
 		DeviceName:        device.Name,
 		DeviceType:        device.Type,
@@ -499,9 +505,9 @@ func (u *Manager) BumpUserSession(ctx context.Context, sessionIdentifier string,
 // BindUserSession binds a completed sign-in to the session the browser arrived with, which is
 // /auth/completed's reuse arm. It is BumpUserSession with what only a sign-in brings:
 //
-//   - replace writes the sign-in's level, methods and password instant over the session's, rather
-//     than raising them, for a ceremony that authenticated afresh (#537), and requires
-//     authentication.PasswordAuthTime;
+//   - replace writes the sign-in's level, methods, password instant and Keep me signed in answer
+//     over the session's, rather than raising them, for a ceremony that authenticated afresh
+//     (#537, #1107), and requires authentication.PasswordAuthTime;
 //   - authentication.AuthTime, when set, becomes the session's auth_time;
 //   - authentication.OTPClaim is checked on the user under the user's row lock, first in the
 //     transaction (otpcredential.OTPClaim.Recheck), and the session must be authentication.UserID's.
@@ -615,11 +621,13 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 
 		if replace {
 			// A new authentication replaces the session's, as /auth/completed's decideCompletion
-			// explains: the level it was asked for, the methods it performed and when it entered
-			// the password, never merged with what the session held before (#537, #542).
+			// explains: the level it was asked for, the methods it performed, when it entered the
+			// password and its Keep me signed in answer, never merged with what the session held
+			// before (#537, #542, #1107).
 			userSession.ACRLevel = acrLevel
 			userSession.AuthMethods = authMethods
 			userSession.PasswordAuthTime = authentication.PasswordAuthTime.UTC()
+			userSession.KeepSignedIn = authentication.KeepSignedIn
 		} else {
 			// Handle step-up authentication: add the methods the current auth flow used that the
 			// session lacks, e.g. "otp" when the user just completed OTP over a pwd-only session.
