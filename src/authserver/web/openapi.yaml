@@ -2414,6 +2414,548 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/admin/users/{id}/roles:
+    get:
+      tags: [Roles]
+      summary: Get user roles
+      description: |
+        Get a user and the roles assigned directly to them. Accepts `authserver:admin-read`,
+        `authserver:manage-users`, or `authserver:manage`.
+      operationId: getUserRoles
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: User roles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetUserRolesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Roles]
+      summary: Set user roles
+      description: |
+        Replace all roles assigned directly to a user. Requires `authserver:manage-users` or
+        `authserver:manage`. Only `authserver:manage` may give or take a role containing an
+        administrative permission, or change any role on an administrator user.
+
+        Carry `expectedRoleIds` as last read (`[]` when none). If the stored set differs under the
+        lock, the save is answered `409 CONCURRENT_UPDATE` with nothing written.
+      operationId: updateUserRoles
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRolesRequest'
+      responses:
+        '200':
+          description: User roles updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Either `CONCURRENT_UPDATE` (the user's stored roles differ from `expectedRoleIds` or a
+            concurrent save inserted the same role) or `LAST_ADMINISTRATOR` (taking the role away
+            would leave no enabled user holding `authserver:manage`). Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/groups/{id}/roles:
+    get:
+      tags: [Roles]
+      summary: Get group roles
+      description: |
+        Get a group and the roles assigned directly to it. Accepts `authserver:admin-read`,
+        `authserver:manage-users`, or `authserver:manage`.
+      operationId: getGroupRoles
+      parameters:
+        - $ref: '#/components/parameters/GroupIdParam'
+      responses:
+        '200':
+          description: Group roles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetGroupRolesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Roles]
+      summary: Set group roles
+      description: |
+        Replace all roles assigned directly to a group. Requires `authserver:manage-users` or
+        `authserver:manage`. Only `authserver:manage` may give or take a role containing an
+        administrative permission, or change any role on an administrative group.
+
+        Carry `expectedRoleIds` as last read (`[]` when none). If the stored set differs under the
+        lock, the save is answered `409 CONCURRENT_UPDATE` with nothing written.
+      operationId: updateGroupRoles
+      parameters:
+        - $ref: '#/components/parameters/GroupIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateGroupRolesRequest'
+      responses:
+        '200':
+          description: Group roles updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Either `CONCURRENT_UPDATE` (the group's stored roles differ from `expectedRoleIds` or a
+            concurrent save inserted the same role) or `LAST_ADMINISTRATOR` (taking the role away
+            would leave no enabled user holding `authserver:manage`). Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/clients/{id}/roles:
+    get:
+      tags: [Roles]
+      summary: Get client roles
+      description: |
+        Get a client and the roles assigned directly to it. A client's roles count toward its own
+        tokens only while its client credentials flow is on and the client is confidential; a
+        public client or one with the flow off receives no token from them. Accepts
+        `authserver:admin-read`, `authserver:manage-clients`, or `authserver:manage`.
+      operationId: getClientRoles
+      parameters:
+        - $ref: '#/components/parameters/ClientIdParam'
+      responses:
+        '200':
+          description: Client roles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetClientRolesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Roles]
+      summary: Set client roles
+      description: |
+        Replace all roles assigned directly to a client. Requires `authserver:manage-clients` or
+        `authserver:manage`. Only `authserver:manage` may give or take a role containing an
+        administrative permission, or change any role on an administrator client.
+
+        A client's roles count toward its own tokens only while its client credentials flow is on
+        and the client is confidential. Saving roles is still allowed when the flow is off or the
+        client is public, and an administrative role stored on such a client still makes it an
+        administrator.
+
+        Carry `expectedRoleIds` as last read (`[]` when none). If the stored set differs under the
+        lock, the save is answered `409 CONCURRENT_UPDATE` with nothing written.
+      operationId: updateClientRoles
+      parameters:
+        - $ref: '#/components/parameters/ClientIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateClientRolesRequest'
+      responses:
+        '200':
+          description: Client roles updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            `CONCURRENT_UPDATE`: the client's stored roles differ from `expectedRoleIds`, or a
+            concurrent save inserted the same role. Nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/roles/{id}/users:
+    get:
+      tags: [Roles]
+      summary: List users holding a role
+      description: |
+        Get the users holding a role directly, paged with `page` and `size`. Accepts
+        `authserver:admin-read`, `authserver:manage-users`, or `authserver:manage`.
+      operationId: getRoleUsers
+      parameters:
+        - $ref: '#/components/parameters/RoleIdParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: Direct user holders of the role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetRoleUsersResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags: [Roles]
+      summary: Give a role to a user
+      description: |
+        Assign a role directly to one user. Requires `authserver:manage-users` or
+        `authserver:manage`. Only `authserver:manage` may give a role containing an administrative
+        permission, or give any role to an administrator user. Returns `400` if the user already
+        holds the role.
+      operationId: addRoleUser
+      parameters:
+        - $ref: '#/components/parameters/RoleIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddRoleUserRequest'
+      responses:
+        '201':
+          description: Role assigned to user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/roles/{id}/users/{userId}:
+    delete:
+      tags: [Roles]
+      summary: Take a role from a user
+      description: |
+        Remove a direct role assignment from one user. Requires `authserver:manage-users` or
+        `authserver:manage`. Only `authserver:manage` may take a role containing an administrative
+        permission, or take any role from an administrator user. Returns `400` if the user does
+        not hold the role.
+      operationId: removeRoleUser
+      parameters:
+        - $ref: '#/components/parameters/RoleIdParam'
+        - name: userId
+          in: path
+          required: true
+          description: User ID to remove the role from
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Role removed from user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/LastAdministrator'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/roles/{id}/groups:
+    get:
+      tags: [Roles]
+      summary: List groups holding a role
+      description: |
+        Get the groups holding a role directly, paged with `page` and `size`. Accepts
+        `authserver:admin-read`, `authserver:manage-users`, or `authserver:manage`.
+      operationId: getRoleGroups
+      parameters:
+        - $ref: '#/components/parameters/RoleIdParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: Direct group holders of the role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetRoleGroupsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags: [Roles]
+      summary: Give a role to a group
+      description: |
+        Assign a role directly to one group. Requires `authserver:manage-users` or
+        `authserver:manage`. Only `authserver:manage` may give a role containing an administrative
+        permission, or give any role to an administrative group. Returns `400` if the group
+        already holds the role.
+      operationId: addRoleGroup
+      parameters:
+        - $ref: '#/components/parameters/RoleIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddRoleGroupRequest'
+      responses:
+        '201':
+          description: Role assigned to group
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/roles/{id}/groups/{groupId}:
+    delete:
+      tags: [Roles]
+      summary: Take a role from a group
+      description: |
+        Remove a direct role assignment from one group. Requires `authserver:manage-users` or
+        `authserver:manage`. Only `authserver:manage` may take a role containing an administrative
+        permission, or take any role from an administrative group. Returns `400` if the group does
+        not hold the role.
+      operationId: removeRoleGroup
+      parameters:
+        - $ref: '#/components/parameters/RoleIdParam'
+        - name: groupId
+          in: path
+          required: true
+          description: Group ID to remove the role from
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Role removed from group
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/LastAdministrator'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/roles/{id}/clients:
+    get:
+      tags: [Roles]
+      summary: List clients holding a role
+      description: |
+        Get the clients holding a role directly, paged with `page` and `size`. A client's roles
+        count toward its own tokens only while its client credentials flow is on and the client is
+        confidential. Accepts `authserver:admin-read`, `authserver:manage-clients`, or
+        `authserver:manage`.
+      operationId: getRoleClients
+      parameters:
+        - $ref: '#/components/parameters/RoleIdParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: Direct client holders of the role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetRoleClientsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      tags: [Roles]
+      summary: Give a role to a client
+      description: |
+        Assign a role directly to one client. Requires `authserver:manage-clients` or
+        `authserver:manage`. Only `authserver:manage` may give a role containing an administrative
+        permission, or give any role to an administrator client. Returns `400` if the client
+        already holds the role.
+
+        A client's roles count toward its own tokens only while its client credentials flow is on
+        and the client is confidential; assigning a role is still allowed when the flow is off or
+        the client is public, and an administrative role stored on such a client still makes it an
+        administrator.
+      operationId: addRoleClient
+      parameters:
+        - $ref: '#/components/parameters/RoleIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddRoleClientRequest'
+      responses:
+        '201':
+          description: Role assigned to client
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/roles/{id}/clients/{clientId}:
+    delete:
+      tags: [Roles]
+      summary: Take a role from a client
+      description: |
+        Remove a direct role assignment from one client. Requires `authserver:manage-clients` or
+        `authserver:manage`. Only `authserver:manage` may take a role containing an administrative
+        permission, or take any role from an administrator client. Returns `400` if the client does
+        not hold the role.
+
+        A client's roles count toward its own tokens only while its client credentials flow is on
+        and the client is confidential.
+      operationId: removeRoleClient
+      parameters:
+        - $ref: '#/components/parameters/RoleIdParam'
+        - name: clientId
+          in: path
+          required: true
+          description: Client ID to remove the role from
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Role removed from client
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   # =============================================================================
   # ADMIN API - LEGAL DOCUMENTS
   # =============================================================================
@@ -8844,6 +9386,180 @@ components:
         - total
         - page
         - size
+
+    GetUserRolesResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/UserResponse'
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoleResponse'
+      required:
+        - user
+        - roles
+
+    UpdateUserRolesRequest:
+      type: object
+      required:
+        - expectedRoleIds
+      properties:
+        roleIds:
+          type: array
+          items:
+            type: integer
+            format: int64
+        expectedRoleIds:
+          type: array
+          description: The user's direct role ids as last read; [] if there were none.
+          items:
+            type: integer
+            format: int64
+
+    GetGroupRolesResponse:
+      type: object
+      properties:
+        group:
+          $ref: '#/components/schemas/GroupResponse'
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoleResponse'
+      required:
+        - group
+        - roles
+
+    UpdateGroupRolesRequest:
+      type: object
+      required:
+        - expectedRoleIds
+      properties:
+        roleIds:
+          type: array
+          items:
+            type: integer
+            format: int64
+        expectedRoleIds:
+          type: array
+          description: The group's direct role ids as last read; [] if there were none.
+          items:
+            type: integer
+            format: int64
+
+    GetClientRolesResponse:
+      type: object
+      properties:
+        client:
+          $ref: '#/components/schemas/ClientResponse'
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoleResponse'
+      required:
+        - client
+        - roles
+
+    UpdateClientRolesRequest:
+      type: object
+      required:
+        - expectedRoleIds
+      properties:
+        roleIds:
+          type: array
+          items:
+            type: integer
+            format: int64
+        expectedRoleIds:
+          type: array
+          description: The client's direct role ids as last read; [] if there were none.
+          items:
+            type: integer
+            format: int64
+
+    GetRoleUsersResponse:
+      type: object
+      properties:
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserResponse'
+        total:
+          type: integer
+        page:
+          type: integer
+        size:
+          type: integer
+      required:
+        - users
+        - total
+        - page
+        - size
+
+    AddRoleUserRequest:
+      type: object
+      required:
+        - userId
+      properties:
+        userId:
+          type: integer
+          format: int64
+
+    GetRoleGroupsResponse:
+      type: object
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/GroupResponse'
+        total:
+          type: integer
+        page:
+          type: integer
+        size:
+          type: integer
+      required:
+        - groups
+        - total
+        - page
+        - size
+
+    AddRoleGroupRequest:
+      type: object
+      required:
+        - groupId
+      properties:
+        groupId:
+          type: integer
+          format: int64
+
+    GetRoleClientsResponse:
+      type: object
+      properties:
+        clients:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClientResponse'
+        total:
+          type: integer
+        page:
+          type: integer
+        size:
+          type: integer
+      required:
+        - clients
+        - total
+        - page
+        - size
+
+    AddRoleClientRequest:
+      type: object
+      required:
+        - clientId
+      properties:
+        clientId:
+          type: integer
+          format: int64
 
     # =========================================================================
     # Group Attribute Schemas

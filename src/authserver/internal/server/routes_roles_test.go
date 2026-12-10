@@ -124,6 +124,101 @@ func TestRoleRoutes_ScopeGates(t *testing.T) {
 			allowed: [][]string{{sManage}},
 			refused: [][]string{{sAdminRead}, {sManageUsers}, {sManageClients}, {sManageUsers, sManageClients}, {sManageSettings}},
 		},
+		// Giving and taking roles (#1116 decision 13):
+		// - user/group roles & role users/groups reads: admin-read, manage-users, manage.
+		// - client roles & role clients reads: admin-read, manage-clients, manage.
+		// - user/group role writes & role user/group writes: manage-users, manage.
+		// - client role writes & role client writes: manage-clients, manage.
+		{
+			method:  http.MethodGet,
+			path:    "/api/v1/admin/users/1/roles",
+			allowed: [][]string{{sAdminRead}, {sManageUsers}, {sManage}},
+			refused: [][]string{{sManageClients}, {sManageSettings}},
+		},
+		{
+			method:  http.MethodPut,
+			path:    "/api/v1/admin/users/1/roles",
+			allowed: [][]string{{sManageUsers}, {sManage}},
+			refused: [][]string{{sAdminRead}, {sManageClients}, {sManageSettings}},
+		},
+		{
+			method:  http.MethodGet,
+			path:    "/api/v1/admin/groups/1/roles",
+			allowed: [][]string{{sAdminRead}, {sManageUsers}, {sManage}},
+			refused: [][]string{{sManageClients}, {sManageSettings}},
+		},
+		{
+			method:  http.MethodPut,
+			path:    "/api/v1/admin/groups/1/roles",
+			allowed: [][]string{{sManageUsers}, {sManage}},
+			refused: [][]string{{sAdminRead}, {sManageClients}, {sManageSettings}},
+		},
+		{
+			method:  http.MethodGet,
+			path:    "/api/v1/admin/clients/1/roles",
+			allowed: [][]string{{sAdminRead}, {sManageClients}, {sManage}},
+			refused: [][]string{{sManageUsers}, {sManageSettings}},
+		},
+		{
+			method:  http.MethodPut,
+			path:    "/api/v1/admin/clients/1/roles",
+			allowed: [][]string{{sManageClients}, {sManage}},
+			refused: [][]string{{sAdminRead}, {sManageUsers}, {sManageSettings}},
+		},
+		{
+			method:  http.MethodGet,
+			path:    "/api/v1/admin/roles/1/users",
+			allowed: [][]string{{sAdminRead}, {sManageUsers}, {sManage}},
+			refused: [][]string{{sManageClients}, {sManageSettings}},
+		},
+		{
+			method:  http.MethodPost,
+			path:    "/api/v1/admin/roles/1/users",
+			allowed: [][]string{{sManageUsers}, {sManage}},
+			refused: [][]string{{sAdminRead}, {sManageClients}, {sManageSettings}},
+		},
+		{
+			method:  http.MethodDelete,
+			path:    "/api/v1/admin/roles/1/users/2",
+			allowed: [][]string{{sManageUsers}, {sManage}},
+			refused: [][]string{{sAdminRead}, {sManageClients}, {sManageSettings}},
+		},
+		{
+			method:  http.MethodGet,
+			path:    "/api/v1/admin/roles/1/groups",
+			allowed: [][]string{{sAdminRead}, {sManageUsers}, {sManage}},
+			refused: [][]string{{sManageClients}, {sManageSettings}},
+		},
+		{
+			method:  http.MethodPost,
+			path:    "/api/v1/admin/roles/1/groups",
+			allowed: [][]string{{sManageUsers}, {sManage}},
+			refused: [][]string{{sAdminRead}, {sManageClients}, {sManageSettings}},
+		},
+		{
+			method:  http.MethodDelete,
+			path:    "/api/v1/admin/roles/1/groups/2",
+			allowed: [][]string{{sManageUsers}, {sManage}},
+			refused: [][]string{{sAdminRead}, {sManageClients}, {sManageSettings}},
+		},
+		{
+			method:  http.MethodGet,
+			path:    "/api/v1/admin/roles/1/clients",
+			allowed: [][]string{{sAdminRead}, {sManageClients}, {sManage}},
+			refused: [][]string{{sManageUsers}, {sManageSettings}},
+		},
+		{
+			method:  http.MethodPost,
+			path:    "/api/v1/admin/roles/1/clients",
+			allowed: [][]string{{sManageClients}, {sManage}},
+			refused: [][]string{{sAdminRead}, {sManageUsers}, {sManageSettings}},
+		},
+		{
+			method:  http.MethodDelete,
+			path:    "/api/v1/admin/roles/1/clients/2",
+			allowed: [][]string{{sManageClients}, {sManage}},
+			refused: [][]string{{sAdminRead}, {sManageUsers}, {sManageSettings}},
+		},
 	}
 
 	buildServer := func(t *testing.T, grantedScopes []string) *Server {
@@ -151,6 +246,9 @@ func TestRoleRoutes_ScopeGates(t *testing.T) {
 		db.On("GetAllRoles", mock.Anything, (*sql.Tx)(nil)).Return([]record.Role{}, nil).Maybe()
 		db.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return((*record.Role)(nil), nil).Maybe()
 		db.On("GetPermissionByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return((*record.Permission)(nil), nil).Maybe()
+		db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return((*record.User)(nil), nil).Maybe()
+		db.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return((*record.Group)(nil), nil).Maybe()
+		db.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return((*record.Client)(nil), nil).Maybe()
 
 		return newRoutingTestServer(t, db)
 	}

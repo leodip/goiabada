@@ -2,12 +2,15 @@ package datatests
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"testing"
 
+	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/handlers/apihandlers"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
@@ -347,5 +350,295 @@ func TestRolePermissionsSave_ReachFingerprintRace(t *testing.T) {
 		storedPerms, err := database.GetRolePermissionsByRoleID(ctx, nil, role.ID)
 		require.NoError(t, err)
 		assert.Empty(t, storedPerms, "nothing written when concurrent group join expanded reach")
+	})
+}
+
+// parkedAfterRolePermissionInsert parks HandleRolePermissionsPut inside its transaction after
+// inserting the administrative permission and before committing, still holding
+// AcquireManagePermissionRow.
+type parkedAfterRolePermissionInsert struct {
+	data.Database
+	b *barrier
+}
+
+func (d *parkedAfterRolePermissionInsert) CreateRolePermission(ctx context.Context, tx *sql.Tx, rp *record.RolePermission) error {
+	err := d.Database.CreateRolePermission(ctx, tx, rp)
+	if err == nil && tx != nil {
+		d.b.arriveBefore(tx)
+	}
+	return err
+}
+
+// parkedAfterUserRoleInsert parks HandleRoleUserAddPost inside its transaction after inserting the
+// user role assignment and before committing, still holding AcquireManagePermissionRow.
+type parkedAfterUserRoleInsert struct {
+	data.Database
+	b *barrier
+}
+
+func (d *parkedAfterUserRoleInsert) CreateUserRole(ctx context.Context, tx *sql.Tx, ur *record.UserRole) error {
+	err := d.Database.CreateUserRole(ctx, tx, ur)
+	if err == nil && tx != nil {
+		d.b.arriveBefore(tx)
+	}
+	return err
+}
+
+// An administrative permission added to a role, carrying the holder counts it was shown, racing
+// the gift of that role to an ordinary user under authserver:manage-users: whichever commits
+// second is refused — the gift 403 MANAGE_SCOPE_REQUIRED because the role is now administrative,
+// or the save 409 ROLE_HOLDERS_CHANGED carrying the current counts (#1116 decisions 15 and 17).
+func TestRoleGift_RacesAdministrativePermissionSave(t *testing.T) {
+	manageScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier
+	manageUsersScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageUsersPermissionIdentifier
+
+	assertGiftRefusedAsAdministrative := func(t *testing.T, ctx context.Context, userID, roleID, adminPermID int64,
+		rr *httptest.ResponseRecorder, recorder *recoveryAuditRecorder) {
+		t.Helper()
+		require.Equal(t, http.StatusForbidden, rr.Code, "expected 403 MANAGE_SCOPE_REQUIRED: %s", rr.Body.String())
+		var errResp api.ErrorResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+		assert.Equal(t, "MANAGE_SCOPE_REQUIRED", errResp.ErrorCode)
+		assert.Contains(t, rr.Header().Get("WWW-Authenticate"), "insufficient_scope")
+
+		require.Equal(t, []string{audit.EventAdministratorChangeRefused}, recorder.events)
+		assert.Equal(t, "grant", recorder.details[0]["ceiling"])
+		assert.Equal(t, "user", recorder.details[0]["target_kind"])
+		assert.Equal(t, userID, recorder.details[0]["target_id"])
+		assert.Equal(t, userID, recorder.details[0]["user_id"])
+		assert.Equal(t, []int64{roleID}, recorder.details[0]["role_ids"])
+		assert.Equal(t, []int64{adminPermID}, recorder.details[0]["permission_ids"])
+
+		assigned, err := database.GetUserRoleByUserIDAndRoleID(ctx, nil, userID, roleID)
+		require.NoError(t, err)
+		assert.Nil(t, assigned, "refused gift must leave no users_roles row")
+	}
+
+	t.Run("sequential on every engine: administrative save commits first, gift is refused 403", func(t *testing.T) {
+		ctx := context.Background()
+		adminRead := authServerPermissionRow(t, builtin.AdminReadPermissionIdentifier)
+		role := createTestRole(t)
+		user := newHolder(t, database, true)
+
+		fpEmpty := fetchRoleReachFingerprint(t, ctx, role.ID)
+		roleIDStr := strconv.FormatInt(role.ID, 10)
+		saveBody, err := json.Marshal(map[string]any{
+			"permissionIds":            []int64{adminRead.ID},
+			"expectedPermissionIds":    []int64{},
+			"expectedUserCount":        0,
+			"expectedGroupCount":       0,
+			"expectedClientCount":      0,
+			"expectedReachFingerprint": fpEmpty,
+		})
+		require.NoError(t, err)
+		giftBody, err := json.Marshal(map[string]int64{"userId": user.ID})
+		require.NoError(t, err)
+
+		var saveRR *httptest.ResponseRecorder
+		giftDB := &beforeTxHook{
+			Database: database,
+			hook: func() {
+				saveRR = serveAdminAPI(ctx, apihandlers.HandleRolePermissionsPut(database, &recoveryAuditRecorder{}),
+					http.MethodPut, "/api/v1/admin/roles/"+roleIDStr+"/permissions",
+					map[string]string{"id": roleIDStr}, saveBody, "admin-1", manageScope)
+			},
+		}
+
+		giftAudit := &recoveryAuditRecorder{}
+		giftRR := serveAdminAPI(ctx, apihandlers.HandleRoleUserAddPost(giftDB, giftAudit),
+			http.MethodPost, "/api/v1/admin/roles/"+roleIDStr+"/users",
+			map[string]string{"id": roleIDStr}, giftBody, "user-admin", manageUsersScope)
+
+		require.True(t, giftDB.fired)
+		require.Equal(t, http.StatusOK, saveRR.Code, saveRR.Body.String())
+		assertGiftRefusedAsAdministrative(t, ctx, user.ID, role.ID, adminRead.ID, giftRR, giftAudit)
+	})
+
+	t.Run("sequential on every engine: gift commits first, administrative save is refused 409 ROLE_HOLDERS_CHANGED", func(t *testing.T) {
+		ctx := context.Background()
+		adminRead := authServerPermissionRow(t, builtin.AdminReadPermissionIdentifier)
+		role := createTestRole(t)
+		user := newHolder(t, database, true)
+
+		fpEmpty := fetchRoleReachFingerprint(t, ctx, role.ID)
+		roleIDStr := strconv.FormatInt(role.ID, 10)
+		saveBody, err := json.Marshal(map[string]any{
+			"permissionIds":            []int64{adminRead.ID},
+			"expectedPermissionIds":    []int64{},
+			"expectedUserCount":        0,
+			"expectedGroupCount":       0,
+			"expectedClientCount":      0,
+			"expectedReachFingerprint": fpEmpty,
+		})
+		require.NoError(t, err)
+		giftBody, err := json.Marshal(map[string]int64{"userId": user.ID})
+		require.NoError(t, err)
+
+		var giftRR *httptest.ResponseRecorder
+		saveDB := &beforeTxHook{
+			Database: database,
+			hook: func() {
+				giftRR = serveAdminAPI(ctx, apihandlers.HandleRoleUserAddPost(database, &recoveryAuditRecorder{}),
+					http.MethodPost, "/api/v1/admin/roles/"+roleIDStr+"/users",
+					map[string]string{"id": roleIDStr}, giftBody, "user-admin", manageUsersScope)
+			},
+		}
+
+		saveRR := serveAdminAPI(ctx, apihandlers.HandleRolePermissionsPut(saveDB, &recoveryAuditRecorder{}),
+			http.MethodPut, "/api/v1/admin/roles/"+roleIDStr+"/permissions",
+			map[string]string{"id": roleIDStr}, saveBody, "admin-1", manageScope)
+
+		require.True(t, saveDB.fired)
+		require.Equal(t, http.StatusCreated, giftRR.Code, giftRR.Body.String())
+		assertRoleHoldersChanged(t, saveRR, 1, 0, 0)
+
+		storedPerms, err := database.GetRolePermissionsByRoleID(ctx, nil, role.ID)
+		require.NoError(t, err)
+		assert.Empty(t, storedPerms, "refused administrative save must leave no roles_permissions row")
+	})
+
+	t.Run("concurrent on overlapping engines: administrative save commits first, gift blocks on lock and is refused 403", func(t *testing.T) {
+		skipWhereRemovalsCannotOverlap(t)
+		ctx := context.Background()
+		other := secondDatabase(t)
+		adminRead := authServerPermissionRow(t, builtin.AdminReadPermissionIdentifier)
+		role := createTestRole(t)
+		user := newHolder(t, database, true)
+
+		fpEmpty := fetchRoleReachFingerprint(t, ctx, role.ID)
+		roleIDStr := strconv.FormatInt(role.ID, 10)
+		saveBody, err := json.Marshal(map[string]any{
+			"permissionIds":            []int64{adminRead.ID},
+			"expectedPermissionIds":    []int64{},
+			"expectedUserCount":        0,
+			"expectedGroupCount":       0,
+			"expectedClientCount":      0,
+			"expectedReachFingerprint": fpEmpty,
+		})
+		require.NoError(t, err)
+		giftBody, err := json.Marshal(map[string]int64{"userId": user.ID})
+		require.NoError(t, err)
+
+		passedPreCheck := make(chan struct{})
+		saveParked := make(chan struct{})
+		parked := newBarrier(t, "the administrative save making the role administrative")
+
+		var giftReached func()
+		giftDB := &beforeTxHook{
+			Database: other,
+			hook: func() {
+				close(passedPreCheck)
+				<-saveParked
+				giftReached()
+			},
+		}
+
+		saveDone := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			<-passedPreCheck
+			saveDone <- serveAdminAPI(ctx,
+				apihandlers.HandleRolePermissionsPut(&parkedAfterRolePermissionInsert{Database: database, b: parked}, &recoveryAuditRecorder{}),
+				http.MethodPut, "/api/v1/admin/roles/"+roleIDStr+"/permissions",
+				map[string]string{"id": roleIDStr}, saveBody, "admin-1", manageScope)
+		}()
+
+		giftAudit := &recoveryAuditRecorder{}
+		giftDone := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			giftDone <- serveAdminAPI(ctx,
+				apihandlers.HandleRoleUserAddPost(giftDB, giftAudit),
+				http.MethodPost, "/api/v1/admin/roles/"+roleIDStr+"/users",
+				map[string]string{"id": roleIDStr}, giftBody, "user-admin", manageUsersScope)
+		}()
+
+		holder := parked.awaitParked(t)
+		second := goBlocked(t, "the role gift waiting for the administrators' lock", holder, func(reached func()) *httptest.ResponseRecorder {
+			giftReached = reached
+			close(saveParked)
+			return <-giftDone
+		})
+		second.requireBlocked(t)
+		second.requireStillWaiting(t)
+
+		parked.releaseParked()
+		saveRR := awaitWorker(t, "the administrative save making the role administrative", saveDone)
+		require.Equal(t, http.StatusOK, saveRR.Code, saveRR.Body.String())
+
+		giftRR := second.await(t)
+		assertGiftRefusedAsAdministrative(t, ctx, user.ID, role.ID, adminRead.ID, giftRR, giftAudit)
+	})
+
+	t.Run("concurrent on overlapping engines: gift commits first, administrative save blocks on lock and is refused 409 ROLE_HOLDERS_CHANGED", func(t *testing.T) {
+		skipWhereRemovalsCannotOverlap(t)
+		ctx := context.Background()
+		other := secondDatabase(t)
+		adminRead := authServerPermissionRow(t, builtin.AdminReadPermissionIdentifier)
+		role := createTestRole(t)
+		user := newHolder(t, database, true)
+
+		fpEmpty := fetchRoleReachFingerprint(t, ctx, role.ID)
+		roleIDStr := strconv.FormatInt(role.ID, 10)
+		saveBody, err := json.Marshal(map[string]any{
+			"permissionIds":            []int64{adminRead.ID},
+			"expectedPermissionIds":    []int64{},
+			"expectedUserCount":        0,
+			"expectedGroupCount":       0,
+			"expectedClientCount":      0,
+			"expectedReachFingerprint": fpEmpty,
+		})
+		require.NoError(t, err)
+		giftBody, err := json.Marshal(map[string]int64{"userId": user.ID})
+		require.NoError(t, err)
+
+		passedPreCheck := make(chan struct{})
+		giftParked := make(chan struct{})
+		parked := newBarrier(t, "the role gift adding a direct holder")
+
+		var saveReached func()
+		saveDB := &beforeTxHook{
+			Database: other,
+			hook: func() {
+				close(passedPreCheck)
+				<-giftParked
+				saveReached()
+			},
+		}
+
+		giftDone := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			<-passedPreCheck
+			giftDone <- serveAdminAPI(ctx,
+				apihandlers.HandleRoleUserAddPost(&parkedAfterUserRoleInsert{Database: database, b: parked}, &recoveryAuditRecorder{}),
+				http.MethodPost, "/api/v1/admin/roles/"+roleIDStr+"/users",
+				map[string]string{"id": roleIDStr}, giftBody, "user-admin", manageUsersScope)
+		}()
+
+		saveDone := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			saveDone <- serveAdminAPI(ctx,
+				apihandlers.HandleRolePermissionsPut(saveDB, &recoveryAuditRecorder{}),
+				http.MethodPut, "/api/v1/admin/roles/"+roleIDStr+"/permissions",
+				map[string]string{"id": roleIDStr}, saveBody, "admin-1", manageScope)
+		}()
+
+		holder := parked.awaitParked(t)
+		second := goBlocked(t, "the administrative role save waiting for the administrators' lock", holder, func(reached func()) *httptest.ResponseRecorder {
+			saveReached = reached
+			close(giftParked)
+			return <-saveDone
+		})
+		second.requireBlocked(t)
+		second.requireStillWaiting(t)
+
+		parked.releaseParked()
+		giftRR := awaitWorker(t, "the role gift adding a direct holder", giftDone)
+		require.Equal(t, http.StatusCreated, giftRR.Code, giftRR.Body.String())
+
+		saveRR := second.await(t)
+		assertRoleHoldersChanged(t, saveRR, 1, 0, 0)
+
+		storedPerms, err := database.GetRolePermissionsByRoleID(ctx, nil, role.ID)
+		require.NoError(t, err)
+		assert.Empty(t, storedPerms, "refused administrative save must leave no roles_permissions row")
 	})
 }

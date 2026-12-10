@@ -36,7 +36,7 @@ These record who can administer Goiabada and who tried to reach past that. See [
 | Event | Written when | Details |
 |---|---|---|
 | `administrator_change_refused` | An Admin API request reached for something [only `authserver:manage` may do](/reference/api/administrators/#what-only-authservermanage-does), and was refused `403 MANAGE_SCOPE_REQUIRED`. One entry per refused request, so a client that retries leaves one per attempt. A token with none of a route's scopes is refused `INSUFFICIENT_SCOPE` instead, and writes nothing. | `logged_in_user`, `method`, `route` (the route pattern, such as `/api/v1/admin/users/{id}/permissions`), `ceiling` (`grant`, `target`, `settings`, `backchannel_logout_uri` or `brand_content`), `target_kind` and `target_id` when the request has a target, `user_id` when the target is a user, `permission_ids` for a grant or a description change, `group_ids` for a group membership change, `role_ids` when administrative roles caused a refusal, `resource_ids` for a client's introspection resources, and `fields` for a brand's footer links, support contact or custom CSS |
-| `administrative_permission_changed` | An administrative permission was granted to or revoked from a user, a group, a client or a role, a user joined or left a group holding one (directly or through a role), or a role containing one was deleted. It's written after the change's own entries, such as `added_user_permission`, `added_role_permission`, `deleted_role` or `user_added_to_group`, never instead of them. Deleting an administrator user or an administrative group writes only its own deletion entry. | `change` (`granted` or `revoked`), `target_kind` (`user`, `group`, `client` or `role`) and `target_id`, `user_id` when the target is a user, `permission_identifiers` (such as `authserver:manage`), `group_id` for a membership change, `role_ids` when a group gives the permission through roles, `user_count`, `group_count` and `client_count` when `target_kind` is `role`, and `logged_in_user`, or `command` for the `recover` command's grant |
+| `administrative_permission_changed` | An administrative permission was granted to or revoked from a user, a group, a client or a role, a role containing one was given to or taken from a user, a group or a client, a user joined or left a group holding one (directly or through a role), or a role containing one was deleted. It's written after the change's own entries, such as `added_user_permission`, `added_role_permission`, `added_user_role`, `deleted_role` or `user_added_to_group`, never instead of them. Deleting an administrator user or an administrative group writes only its own deletion entry. | `change` (`granted` or `revoked`), `target_kind` (`user`, `group`, `client` or `role`) and `target_id`, `user_id` when the target is a user, `permission_identifiers` (such as `authserver:manage`), `group_id` for a membership change, `role_id` when a role was given or taken, `role_ids` when a group gives the permission through roles, `user_count`, `group_count` and `client_count` when `target_kind` is `role`, and `logged_in_user`, or `command` for the `recover` command's grant |
 | `updated_client_administrative_scopes` | A client's **May request administrative scopes** switch was saved, on or off. An allowed client is an administrator client, so watch this beside `administrative_permission_changed`. The Admin API writes it for every call to that route, even one that keeps the value it had; the admin console's **Save** calls it only when the switch changed. | `client_id`, `client_identifier`, `allowed` (the new value) and `logged_in_user` |
 | `administrative_scope_refused` | A client that isn't allowed to ask for the administrative scopes asked for one on a signed-in user's behalf, and was refused (see the answers on [Authorize](/reference/endpoints/authorize/#administrative-scopes) and [Token](/reference/endpoints/token/#administrative-scopes)). It's written at the authorization endpoint when the browser holds a valid session and the request doesn't ask for `prompt=login`, at the last step before a code or tokens are issued, and on the token endpoint's authorization code, refresh token and password grants. A refusal at the authorization endpoint with no valid session, or held back until after the password because of `prompt=login`, writes a Warn log record instead, since anyone can reach that endpoint. | `client_id`, `client_identifier`, `scopes`, `checkpoint` (`"authorize"`, `"issue"`, `"authorization_code"`, `"refresh_token"` or `"password"`) and `user_id` |
 | `viewed_client_secret` | Someone read a client's secret through `GET /api/v1/admin/clients/{id}/secret`. The admin console reads it there each time you open a confidential client's **Authentication** tab. Reading a client with no secret writes nothing. | `client_id`, `client_identifier` and `logged_in_user` |
@@ -133,7 +133,7 @@ No entry records a user's email address. An entry about one records `email_diges
 | `ceiling` | Which rule refused an administrator change: `grant`, `target`, `settings`, `backchannel_logout_uri` or `brand_content`. |
 | `change` | `granted` or `revoked`. |
 | `checkpoint` | Where an administrative scope was refused: `authorize`, `issue`, or the token endpoint's `authorization_code`, `refresh_token` or `password` grant. |
-| `client_count` | How many clients a brand's deletion moved to the default brand. |
+| `client_count` | How many clients a brand's deletion moved to the default brand, or how many clients hold a role directly on a role's `administrative_permission_changed`. |
 | `client_id` | The client's row id, the id in the Admin API's client paths. |
 | `client_identifier` | The identifier the client is known by, sent as `client_id` in OAuth requests. On a refusal at the token endpoint, it's the one the request named. |
 | `code_id` | The row id of an authorization code. |
@@ -158,6 +158,7 @@ No entry records a user's email address. An entry about one records `email_diges
 | `grant_types` | The grant types a client that registered itself can use, as its registration's answer lists them. |
 | `granted_permission_ids` | The row ids of the permissions a client permission save granted. |
 | `group_attribute_id` | The row id of a group's custom attribute. |
+| `group_count` | How many groups hold a role directly on a role's `administrative_permission_changed`. |
 | `group_id` | The group's row id. |
 | `group_identifier` | The identifier the group is known by. |
 | `group_ids` | The row ids of the administrative groups a refused membership change would have moved the user into or out of. |
@@ -215,6 +216,9 @@ No entry records a user's email address. An entry about one records `email_diges
 | `revoked_count` | How many refresh tokens of a replayed token's family were revoked. |
 | `revoked_permission_ids` | The row ids of the permissions a client permission save revoked. |
 | `revoked_refresh_token_jtis` | The `jti` of each refresh token revoked. |
+| `role_id` | The role's row id. |
+| `role_identifier` | The identifier the role is known by. |
+| `role_ids` | The row ids of the administrative roles that caused a refused change, or through which a group gives an administrative permission on `administrative_permission_changed`. |
 | `route` | The route pattern of a refused Admin API request, such as `/api/v1/admin/users/{id}/permissions`. |
 | `scope` | The scope issued, or the scope a token request asked for and was refused. |
 | `scopes` | The administrative scopes a client asked for and was refused. |
@@ -224,8 +228,8 @@ No entry records a user's email address. An entry about one records `email_diges
 | `support_email` | The support email address a brand shows on its pages after the save, left out when unset. It is the brand's published address, not a user's. |
 | `support_phone` | The support phone number a brand shows on its pages after the save, in international format, such as `+442079460958`, left out when unset. |
 | `support_url` | The support page URL a brand links to after the save, left out when unset. |
-| `target_id` | The row id of the user, group, client, resource or brand a request acted on. |
-| `target_kind` | What `target_id` names: `user`, `group`, `client`, `resource` or `brand`. |
+| `target_id` | The row id of the user, group, client, role, resource or brand a request acted on. |
+| `target_kind` | What `target_id` names: `user`, `group`, `client`, `role`, `resource` or `brand`. |
 | `terminated_session_identifiers` | The identifier of each session ended. |
 | `theme` | The key of a brand's theme after the save, such as `blueberry`, or `custom` for a brand on its own palette. |
 | `token_client_id` | The row id of the client a token sent to the revocation endpoint was issued to. |
@@ -236,6 +240,7 @@ No entry records a user's email address. An entry about one records `email_diges
 | `turnstile_site_key` | Under `old` and `new`: the site key of the Turnstile widget. |
 | `unreadable` | How many stored secrets a run of the `reencrypt` command found that neither AES key opens. It left them as they were, and named each on its output. |
 | `user_attribute_id` | The row id of a user's custom attribute. |
+| `user_count` | How many users hold a role directly on a role's `administrative_permission_changed`. |
 | `user_id` | The row id of the user the entry is about. It also fills the entry's `user_id` column, which the Admin API's `userId` filter matches. |
 | `user_session_id` | The row id of a user's session. |
 | `user_session_idle_timeout_in_seconds` | Under `old` and `new`: the session idle timeout, in seconds. |
@@ -410,12 +415,18 @@ These come from the Account API, which users reach through the admin console's a
 | `deleted_role` | An administrator deleted a role. |
 | `added_role_permission` | An administrator added a permission to a role. One entry per permission. |
 | `deleted_role_permission` | An administrator removed a permission from a role. One entry per permission. |
+| `added_user_role` | An administrator gave a role to a user. One entry per role. |
+| `deleted_user_role` | An administrator took a role from a user. One entry per role. |
+| `added_group_role` | An administrator gave a role to a group. One entry per role. |
+| `deleted_group_role` | An administrator took a role from a group. One entry per role. |
+| `added_client_role` | An administrator gave a role to a client. One entry per role. |
+| `deleted_client_role` | An administrator took a role from a client. One entry per role. |
 
 ### Administrators
 
 | Event | Meaning |
 |---|---|
-| `administrative_permission_changed` | Who is an administrator changed: an administrative permission was granted or revoked, a user joined or left a group holding one, or a role containing one was changed or deleted. |
+| `administrative_permission_changed` | Who is an administrator changed: an administrative permission was granted or revoked, a role containing one was given, taken, changed or deleted, or a user joined or left a group holding one. |
 | `administrator_change_refused` | An Admin API request was refused because only `authserver:manage` may make that change. |
 
 ### Clients

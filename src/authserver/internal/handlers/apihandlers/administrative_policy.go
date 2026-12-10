@@ -91,6 +91,14 @@ type administrativeRolePolicyDatabase interface {
 	GetRolePermissionsByRoleID(ctx context.Context, tx *sql.Tx, roleID int64) ([]record.RolePermission, error)
 }
 
+// roleAssignmentPolicyDatabase is what the policy reads to judge giving or taking roles on a user,
+// group or client: the administrative set and the permissions stored on those roles (#1116
+// decisions 11, 12, 15 and 23).
+type roleAssignmentPolicyDatabase interface {
+	administrativePolicyDatabase
+	GetRolePermissionsByRoleIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RolePermission, error)
+}
+
 // administrativeGroupPolicyDatabase is what the policy reads to judge a change of group membership
 // or a group's deletion: the administrative set, and what the groups hold directly and through
 // their roles.
@@ -267,6 +275,167 @@ func roleDeletionRefusal(roleID int64, permissionIDs []int64) administratorChang
 		targetKind:    targetKindRole,
 		targetID:      roleID,
 		permissionIDs: permissionIDs,
+	}
+}
+
+// administrativeRole is a role containing at least one administrative permission, and those
+// permissions each once by id and by identifier.
+type administrativeRole struct {
+	id            int64
+	permissionIDs []int64
+	identifiers   []string
+}
+
+// administrativeRoles returns which of roleIDs contain an administrative permission, in roleIDs'
+// order, each with the administrative permissions it holds. Read on tx, or outside any transaction
+// when tx is nil; roles holding no permission read nothing more (#1116 decisions 11, 12 and 23).
+func administrativeRoles(ctx context.Context, database roleAssignmentPolicyDatabase, tx *sql.Tx, roleIDs []int64) ([]administrativeRole, error) {
+	if len(roleIDs) == 0 {
+		return nil, nil
+	}
+	uniqueRoleIDs := firstOccurrences(roleIDs)
+	grants, err := database.GetRolePermissionsByRoleIDs(ctx, tx, uniqueRoleIDs)
+	if err != nil {
+		return nil, errs.Wrap(err, "unable to read the roles' permissions for the administrative policy")
+	}
+	if len(grants) == 0 {
+		return nil, nil
+	}
+	administrative, err := permissions.AdministrativePermissions(ctx, database, tx)
+	if err != nil {
+		return nil, err
+	}
+
+	held := make(map[int64]*administrativeRole)
+	for _, grant := range grants {
+		identifier := administrative[grant.PermissionID]
+		if identifier == "" {
+			continue
+		}
+		role := held[grant.RoleID]
+		if role == nil {
+			role = &administrativeRole{id: grant.RoleID}
+			held[grant.RoleID] = role
+		}
+		if !slices.Contains(role.permissionIDs, grant.PermissionID) {
+			role.permissionIDs = append(role.permissionIDs, grant.PermissionID)
+			role.identifiers = append(role.identifiers, identifier)
+		}
+	}
+
+	var roles []administrativeRole
+	for _, roleID := range uniqueRoleIDs {
+		if role := held[roleID]; role != nil {
+			roles = append(roles, *role)
+		}
+	}
+	return roles, nil
+}
+
+func roleAssignmentRefusal(targetKind string, targetID int64, roles []administrativeRole) administratorChangeRefusal {
+	var roleIDs, permissionIDs []int64
+	for _, role := range roles {
+		roleIDs = append(roleIDs, role.id)
+		for _, permissionID := range role.permissionIDs {
+			if !slices.Contains(permissionIDs, permissionID) {
+				permissionIDs = append(permissionIDs, permissionID)
+			}
+		}
+	}
+	return administratorChangeRefusal{
+		ceiling:       ceilingGrant,
+		targetKind:    targetKind,
+		targetID:      targetID,
+		permissionIDs: permissionIDs,
+		roleIDs:       roleIDs,
+	}
+}
+
+// roleAssignmentCeilingAllows applies the grant ceiling to giving or taking roles on a holder
+// (user, group or client): only authserver:manage gives or takes a role containing an
+// administrative permission (#1116 decision 12). Re-checked inside the transaction under the
+// administrators' lock (#1116 decision 15).
+func roleAssignmentCeilingAllows(w http.ResponseWriter, r *http.Request, database roleAssignmentPolicyDatabase, auditLogger AuditLogger,
+	targetKind string, targetID int64, roleIDs []int64) bool {
+	if len(roleIDs) == 0 || callerHoldsManage(r) {
+		return true
+	}
+	roles, err := administrativeRoles(r.Context(), database, nil, roleIDs)
+	if err != nil {
+		writeInternalServerError(w, r, err, "target_kind", targetKind, "target_id", targetID, "role_ids", roleIDs)
+		return false
+	}
+	if len(roles) == 0 {
+		return true
+	}
+	refuseAdministratorChange(w, r, auditLogger, roleAssignmentRefusal(targetKind, targetID, roles))
+	return false
+}
+
+// checkRoleAssignmentCeilingTx re-checks the role assignment grant ceiling on tx, under the
+// administrators' lock (#1116 decision 15).
+func checkRoleAssignmentCeilingTx(ctx context.Context, database roleAssignmentPolicyDatabase, tx *sql.Tx,
+	targetKind string, targetID int64, roleIDs []int64) error {
+	if len(roleIDs) == 0 {
+		return nil
+	}
+	roles, err := administrativeRoles(ctx, database, tx, roleIDs)
+	if err != nil {
+		return err
+	}
+	if len(roles) == 0 {
+		return nil
+	}
+	return &errAdministratorChangeRefused{refusal: roleAssignmentRefusal(targetKind, targetID, roles)}
+}
+
+// holderRolesGrantCeilingAllows applies the grant ceiling to a list save replacing a holder's
+// direct roles with wanted over expected. Like userGroupsCeilingAllows, only the removed roles the
+// holder actually holds are judged, bounding pre-transaction reads by stored assignments (#1116
+// decisions 12 and 16).
+func holderRolesGrantCeilingAllows(w http.ResponseWriter, r *http.Request, database roleAssignmentPolicyDatabase, auditLogger AuditLogger,
+	targetKind string, targetID int64, wanted, expected []int64, loadStoredRoleIDs func() ([]int64, error)) bool {
+	if callerHoldsManage(r) {
+		return true
+	}
+	judged, removed := grantedAndRevoked(wanted, expected)
+	if len(removed) > 0 {
+		storedIDs, err := loadStoredRoleIDs()
+		if err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "unable to read the holder's roles for the administrative policy"), "target_kind", targetKind, "target_id", targetID)
+			return false
+		}
+		held := make(map[int64]bool, len(storedIDs))
+		for _, roleID := range storedIDs {
+			held[roleID] = true
+		}
+		for _, roleID := range removed {
+			if held[roleID] {
+				judged = append(judged, roleID)
+			}
+		}
+	}
+	return roleAssignmentCeilingAllows(w, r, database, auditLogger, targetKind, targetID, judged)
+}
+
+// recordRoleAssignmentAdminChanges writes, after a committed role assignment change and after its
+// own records, one administrative_permission_changed record per administrative role given (change
+// granted) or taken (change revoked), naming the holder and the role (#1116 decision 23).
+func recordRoleAssignmentAdminChanges(r *http.Request, auditLogger AuditLogger, targetKind string, targetID int64,
+	change string, roles []administrativeRole) {
+	for _, role := range roles {
+		details := map[string]interface{}{
+			"change":                 change,
+			"target_kind":            targetKind,
+			"target_id":              targetID,
+			"role_id":                role.id,
+			"permission_identifiers": role.identifiers,
+			"logged_in_user":         callerSubject(r),
+		}
+		if targetKind == targetKindUser {
+			details["user_id"] = targetID
+		}
+		auditLogger.Log(r.Context(), audit.EventAdministrativePermissionChanged, details)
 	}
 }
 
@@ -1069,6 +1238,24 @@ func groupTargetCeilingAllows(w http.ResponseWriter, r *http.Request, database a
 		targetID:   groupID,
 	})
 	return false
+}
+
+// checkGroupTargetCeilingTx re-checks the group target ceiling on tx, under the administrators'
+// lock, returning *errAdministratorChangeRefused when the group holds an administrative permission
+// directly or through a role (#1116 decision 15).
+func checkGroupTargetCeilingTx(ctx context.Context, database administrativeGroupPolicyDatabase, tx *sql.Tx, groupID int64) error {
+	groups, err := administrativeGroups(ctx, database, tx, []int64{groupID})
+	if err != nil {
+		return err
+	}
+	if len(groups) == 0 {
+		return nil
+	}
+	return &errAdministratorChangeRefused{refusal: administratorChangeRefusal{
+		ceiling:    ceilingTarget,
+		targetKind: targetKindGroup,
+		targetID:   groupID,
+	}}
 }
 
 // clientTargetPolicyDatabase is what the policy reads to judge a write on a client: the

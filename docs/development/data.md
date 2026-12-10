@@ -81,20 +81,23 @@ Preserve the row locks that make security decisions atomic:
   reading the user's grants. On PostgreSQL the disable's lookup also makes it wait for a sign-in
   inserting a session, which holds a key-share lock on the user's row, so it ends that session too.
 - **Lock order under the administrators' lock (#1116 decision 15).** Admin API writes that make or
-  unmake an administrator — user, group and client permission saves, switching a client's
-  administrative-scopes allowance, moving group members by either route, deleting a group, and the
-  last-administrator guarded writes — take `AcquireManagePermissionRow` as their transaction's first
-  statement. Adding a group member (`HandleGroupMemberAddPost`) checks existing membership and
-  inserts under that lock so two overlapping adds cannot store two rows. Admin API writes that
-  re-read their administrative ceilings inside their transaction for callers below
-  `authserver:manage` — moving group members (both routes), deleting a group, a user's password, OTP
-  removal, email, enabled switch and deletion, and a client's authentication, OAuth2 flows and
-  deletion — take `AcquireManagePermissionRow` first, then take the user's row
+  unmake an administrator — user, group, client and role permission saves, role updates and
+  deletions, giving or taking roles on users, groups and clients (both list saves and single-holder
+  routes), switching a client's administrative-scopes allowance, moving group members by either
+  route, deleting a group, and the last-administrator guarded writes — take
+  `AcquireManagePermissionRow` as their transaction's first statement. Adding a group member
+  (`HandleGroupMemberAddPost`) and giving a role to one holder (`HandleRoleUserAddPost`,
+  `HandleRoleGroupAddPost`, `HandleRoleClientAddPost`) check existing assignment and insert under
+  that lock so two overlapping adds serialize. Admin API writes that re-read their administrative
+  ceilings inside their transaction for callers below `authserver:manage` — giving or taking roles,
+  changing or deleting a role, moving group members (both routes), deleting a group, a user's
+  password, OTP removal, email, enabled switch and deletion, and a client's authentication, OAuth2
+  flows and deletion — take `AcquireManagePermissionRow` first, then take the user's row
   (`GetUserByIDForUpdate`) or the client's row (`AcquireClientRow`) where the write touches that
   row, before any ordinary read, and then re-read what their ceilings depend on. Keeping
   `AcquireManagePermissionRow` ahead of the user's or client's row holds one lock order across these
   writes (matching the deletions and the disable above) and, on MySQL, leaves the snapshot unfixed
-  until both locks are held (`ceiling_race_test.go`).
+  until both locks are held (`ceiling_race_test.go`, `role_race_test.go`).
 - A disconnect (`revocation.DisconnectClientTx`) reads the client and the user's sessions before it
   sweeps, which on MySQL fixes the snapshot. So it reads the consent it deletes with
   `GetConsentByUserIDAndClientIDForUpdate`, and `GetRefreshTokensByUserIDAndClientID` is a
@@ -171,9 +174,9 @@ A request that writes more than one row validates the whole request first, bound
 included, so a refusal writes nothing; then writes in one `RunInTransaction` whose body reads what
 it needs on the transaction, returns each failure through `errs.Wrap` and writes no response, since
 a deadlock victim's body is rerun; then answers, audit events after the commit. A save replacing a
-whole list is the common case, and there are nine: a client's redirect URIs, sign-out redirect URIs,
-web origins and introspection resources, user, group, client and resource permissions, and a user's
-groups. Each requires the list as its caller loaded it (`expectedRedirectURIs` and its siblings;
+whole list is the common case, and there are thirteen: a client's redirect URIs, sign-out redirect
+URIs, web origins and introspection resources, user, group, client, role and resource permissions, a
+user's groups, and a user's, a group's and a client's roles. Each requires the list as its caller loaded it (`expectedRedirectURIs` and its siblings;
 absent or `null` is a 400, `[]` means an empty list was loaded), reads the stored rows on the
 transaction, and answers 409 `CONCURRENT_UPDATE` with nothing written when they differ from it as a
 set; otherwise it applies `replaceSet`'s plan, which deletes every row whose key is not wanted and

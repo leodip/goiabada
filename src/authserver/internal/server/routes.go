@@ -497,6 +497,24 @@ func (s *Server) initRoutes(branches appBranches) {
 		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeSetAnyOf(scopesRolesWrite)), http.MethodPut, "/roles/{id}/permissions", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRolePermissionsPut(s.database, auditLogger))
 		r.With(apiBearer.RequireBearerTokenScope(scope(builtin.ManagePermissionIdentifier))).Get("/roles/{id}/reach", apihandlers.HandleRoleReachGet(s.database))
 
+		// Role assignments: holder list saves and role direct holders (#1116 decisions 13, 16, 20 and 21)
+		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/users/{id}/roles", apihandlers.HandleUserRolesGet(s.database))
+		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPut, "/users/{id}/roles", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleUserRolesPut(s.database, auditLogger))
+		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/groups/{id}/roles", apihandlers.HandleGroupRolesGet(s.database))
+		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPut, "/groups/{id}/roles", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleGroupRolesPut(s.database, auditLogger))
+		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClientsRead)).Get("/clients/{id}/roles", apihandlers.HandleClientRolesGet(s.database))
+		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPut, "/clients/{id}/roles", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleClientRolesPut(s.database, auditLogger))
+
+		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/roles/{id}/users", apihandlers.HandleRoleUsersGet(s.database))
+		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPost, "/roles/{id}/users", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleUserAddPost(s.database, auditLogger))
+		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodDelete, "/roles/{id}/users/{userId}", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleUserDelete(s.database, auditLogger))
+		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/roles/{id}/groups", apihandlers.HandleRoleGroupsGet(s.database))
+		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPost, "/roles/{id}/groups", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleGroupAddPost(s.database, auditLogger))
+		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodDelete, "/roles/{id}/groups/{groupId}", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleGroupDelete(s.database, auditLogger))
+		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClientsRead)).Get("/roles/{id}/clients", apihandlers.HandleRoleClientsGet(s.database))
+		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPost, "/roles/{id}/clients", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleClientAddPost(s.database, auditLogger))
+		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodDelete, "/roles/{id}/clients/{clientId}", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleClientDelete(s.database, auditLogger))
+
 		// Resources routes (part of settings domain - defines permissions structure)
 		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/resources", apihandlers.HandleResourcesGet(s.database))
 		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPost, "/resources",

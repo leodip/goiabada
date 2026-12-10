@@ -194,6 +194,28 @@ func rolePermissionIDs(t *testing.T, roleID int64) []int64 {
 	return ids
 }
 
+func userRoleIDs(t *testing.T, userID int64) []int64 {
+	t.Helper()
+	rows, err := database.GetUserRolesByUserID(context.Background(), nil, userID)
+	require.NoError(t, err)
+	ids := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.RoleID)
+	}
+	return ids
+}
+
+func groupRoleIDs(t *testing.T, groupID int64) []int64 {
+	t.Helper()
+	rows, err := database.GetGroupRolesByGroupID(context.Background(), nil, groupID)
+	require.NoError(t, err)
+	ids := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.RoleID)
+	}
+	return ids
+}
+
 func userGone(t *testing.T, userID int64) bool {
 	t.Helper()
 	user, err := database.GetUserByID(context.Background(), nil, userID)
@@ -424,6 +446,54 @@ var lastAdministratorWrites = []lastAdministratorWrite{
 		},
 		removed: func(t *testing.T, f lastAdministratorFixture) bool {
 			return roleGone(t, f.roleID)
+		},
+	},
+	{
+		name:    "taking a role holding manage from a user via the user's roles",
+		prepare: roleAdministrator,
+		method:  http.MethodPut,
+		path:    func(f lastAdministratorFixture) string { return fmt.Sprintf("/api/v1/admin/users/%d/roles", f.userID) },
+		body: func(f lastAdministratorFixture) any {
+			return map[string]any{"roleIds": []int64{}, "expectedRoleIds": []int64{f.roleID}}
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return len(userRoleIDs(t, f.userID)) == 0
+		},
+	},
+	{
+		name:    "taking a role holding manage from a user via the role's users",
+		prepare: roleAdministrator,
+		method:  http.MethodDelete,
+		path: func(f lastAdministratorFixture) string {
+			return fmt.Sprintf("/api/v1/admin/roles/%d/users/%d", f.roleID, f.userID)
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return len(userRoleIDs(t, f.userID)) == 0
+		},
+	},
+	{
+		name:    "taking a role holding manage from a group via the group's roles",
+		prepare: groupRoleAdministrator,
+		method:  http.MethodPut,
+		path: func(f lastAdministratorFixture) string {
+			return fmt.Sprintf("/api/v1/admin/groups/%d/roles", f.groupID)
+		},
+		body: func(f lastAdministratorFixture) any {
+			return map[string]any{"roleIds": []int64{}, "expectedRoleIds": []int64{f.roleID}}
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return len(groupRoleIDs(t, f.groupID)) == 0
+		},
+	},
+	{
+		name:    "taking a role holding manage from a group via the role's groups",
+		prepare: groupRoleAdministrator,
+		method:  http.MethodDelete,
+		path: func(f lastAdministratorFixture) string {
+			return fmt.Sprintf("/api/v1/admin/roles/%d/groups/%d", f.roleID, f.groupID)
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return len(groupRoleIDs(t, f.groupID)) == 0
 		},
 	},
 }

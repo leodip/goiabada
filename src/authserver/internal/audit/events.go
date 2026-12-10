@@ -247,12 +247,18 @@ const (
 	EventUpdatedGroupAttribute     = "updated_group_attribute"
 	EventAddedGroupPermission      = "added_group_permission"
 	EventDeletedGroupPermission    = "deleted_group_permission"
-	// Roles and their permissions (#1116 decision 22).
+	// Roles, their permissions, and their holder assignments (#1116 decision 22).
 	EventCreatedRole              = "created_role"
 	EventUpdatedRole              = "updated_role"
 	EventDeletedRole              = "deleted_role"
 	EventAddedRolePermission      = "added_role_permission"
 	EventDeletedRolePermission    = "deleted_role_permission"
+	EventAddedUserRole            = "added_user_role"
+	EventDeletedUserRole          = "deleted_user_role"
+	EventAddedGroupRole           = "added_group_role"
+	EventDeletedGroupRole         = "deleted_group_role"
+	EventAddedClientRole          = "added_client_role"
+	EventDeletedClientRole        = "deleted_client_role"
 	EventAddedUserPermission      = "added_user_permission"
 	EventDeletedUserPermission    = "deleted_user_permission"
 	EventDeleteUserAttribute      = "deleted_user_attribute"
@@ -830,11 +836,14 @@ func EventTypes() []string {
 var auditEventTypes = []string{
 	EventAcceptedLegalDocument,
 	EventActivatedAccount,
+	EventAddedClientRole,
 	EventAddedGroupAttribute,
 	EventAddedGroupPermission,
+	EventAddedGroupRole,
 	EventAddedRolePermission,
 	EventAddedUserAttribute,
 	EventAddedUserPermission,
+	EventAddedUserRole,
 	EventAdministrativePermissionChanged,
 	EventAdministrativeScopeRefused,
 	EventAdministratorChangeRefused,
@@ -864,9 +873,11 @@ var auditEventTypes = []string{
 	EventDeletedBrand,
 	EventDeletedClient,
 	EventDeletedClientLogo,
+	EventDeletedClientRole,
 	EventDeletedGroup,
 	EventDeleteGroupAttribute,
 	EventDeletedGroupPermission,
+	EventDeletedGroupRole,
 	EventDeletedLegalDocument,
 	EventDeletedOwnAccount,
 	EventDeletedOwnProfilePicture,
@@ -879,6 +890,7 @@ var auditEventTypes = []string{
 	EventDeletedUserConsent,
 	EventDeletedUserPermission,
 	EventDeletedUserProfilePicture,
+	EventDeletedUserRole,
 	EventDeletedUserSession,
 	EventDeletedUserSessionClient,
 	EventDisabledOTP,

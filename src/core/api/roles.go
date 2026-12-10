@@ -85,3 +85,72 @@ type GetRolesByPermissionResponse struct {
 	Page  int            `json:"page"`
 	Size  int            `json:"size"`
 }
+
+type GetUserRolesResponse struct {
+	User  UserResponse   `json:"user"`
+	Roles []RoleResponse `json:"roles"`
+}
+
+// UpdateUserRolesRequest replaces the whole set of roles assigned directly to a user.
+// ExpectedRoleIDs is required as on every list save (#428, #1116 decision 16).
+type UpdateUserRolesRequest struct {
+	RoleIDs         []int64 `json:"roleIds"`
+	ExpectedRoleIDs []int64 `json:"expectedRoleIds"`
+}
+
+type GetGroupRolesResponse struct {
+	Group GroupResponse  `json:"group"`
+	Roles []RoleResponse `json:"roles"`
+}
+
+// UpdateGroupRolesRequest replaces the whole set of roles assigned directly to a group.
+// ExpectedRoleIDs is required as on every list save (#428, #1116 decision 16).
+type UpdateGroupRolesRequest struct {
+	RoleIDs         []int64 `json:"roleIds"`
+	ExpectedRoleIDs []int64 `json:"expectedRoleIds"`
+}
+
+type GetClientRolesResponse struct {
+	Client ClientResponse `json:"client"`
+	Roles  []RoleResponse `json:"roles"`
+}
+
+// UpdateClientRolesRequest replaces the whole set of roles assigned directly to a client.
+// ExpectedRoleIDs is required as on every list save (#428, #1116 decision 16).
+type UpdateClientRolesRequest struct {
+	RoleIDs         []int64 `json:"roleIds"`
+	ExpectedRoleIDs []int64 `json:"expectedRoleIds"`
+}
+
+type GetRoleUsersResponse struct {
+	Users []UserResponse `json:"users"`
+	Total int            `json:"total"`
+	Page  int            `json:"page"`
+	Size  int            `json:"size"`
+}
+
+type AddRoleUserRequest struct {
+	UserID int64 `json:"userId"`
+}
+
+type GetRoleGroupsResponse struct {
+	Groups []GroupResponse `json:"groups"`
+	Total  int             `json:"total"`
+	Page   int             `json:"page"`
+	Size   int             `json:"size"`
+}
+
+type AddRoleGroupRequest struct {
+	GroupID int64 `json:"groupId"`
+}
+
+type GetRoleClientsResponse struct {
+	Clients []ClientResponse `json:"clients"`
+	Total   int              `json:"total"`
+	Page    int              `json:"page"`
+	Size    int              `json:"size"`
+}
+
+type AddRoleClientRequest struct {
+	ClientID int64 `json:"clientId"`
+}
