@@ -1,1 +1,0 @@
--- Migration 000061 down: intentional no-op. See the sqlite migration of the same number.

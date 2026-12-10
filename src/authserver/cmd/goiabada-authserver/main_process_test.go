@@ -124,10 +124,10 @@ func recordedVersion(t *testing.T, path string) int {
 }
 
 // TestMain_MigrateFindsItsFlagsWhereverTheyAre is R1 at the process: the real main, its real
-// config.Load over a real command line, and a SQLite file stepped down from the head to 44.
-// These are the cases that fail if main stops dispatching on the loaded Args, or stops handing
-// migrate the configuration its flags were parsed into; every function below it can be right
-// while that wiring is wrong.
+// config.Load over a real command line, and a SQLite file stepped up from 000103 to the rollback
+// floor 000104. These are the cases that fail if main stops dispatching on the loaded Args, or
+// stops handing migrate the configuration its flags were parsed into; every function below it can
+// be right while that wiring is wrong.
 func TestMain_MigrateFindsItsFlagsWhereverTheyAre(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -135,16 +135,16 @@ func TestMain_MigrateFindsItsFlagsWhereverTheyAre(t *testing.T) {
 		args func(target, decoy string) []string
 	}{
 		{"flags before migrate", func(f, _ string) []string {
-			return []string{"-db-dsn=file:" + f, "migrate", "to", "44"}
+			return []string{"-db-dsn=file:" + f, "migrate", "to", "104"}
 		}},
 		{"flags after migrate", func(f, _ string) []string {
-			return []string{"migrate", "to", "44", "-db-dsn=file:" + f}
+			return []string{"migrate", "to", "104", "-db-dsn=file:" + f}
 		}},
 		{"flags interleaved", func(f, _ string) []string {
-			return []string{"migrate", "-db-dsn=file:" + f, "to", "44"}
+			return []string{"migrate", "-db-dsn=file:" + f, "to", "104"}
 		}},
 		{"a flag after migrate overrides the same flag before it", func(f, d string) []string {
-			return []string{"-db-dsn=file:" + d, "migrate", "-db-dsn=file:" + f, "to", "44"}
+			return []string{"-db-dsn=file:" + d, "migrate", "-db-dsn=file:" + f, "to", "104"}
 		}},
 	}
 	for _, tc := range cases {
@@ -152,12 +152,12 @@ func TestMain_MigrateFindsItsFlagsWhereverTheyAre(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			target, decoy := filepath.Join(dir, "f.db"), filepath.Join(dir, "d.db")
-			sqlitedbtest.WriteMigrated(t, target)
+			require.NoError(t, os.WriteFile(target, migratedBytesAt(t, 103), 0o600))
 
 			code, stderr := runMainProcess(t, decoy, tc.args(target, decoy)...)
 
 			require.Equal(t, migrateExitOK, code, "stderr: %s", stderr)
-			assert.Equal(t, 44, recordedVersion(t, target))
+			assert.Equal(t, 104, recordedVersion(t, target))
 			assert.NoFileExists(t, decoy)
 		})
 	}
