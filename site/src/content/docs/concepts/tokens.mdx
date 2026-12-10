@@ -140,7 +140,7 @@ User claims, `groups` and `attributes` come on top, as [Scopes](/concepts/scopes
 
 ## Which scopes a token gets
 
-The scope your app asks for isn't always the scope it gets. Once the user has signed in, the auth server drops every [permission scope](/concepts/scopes/#permission-scopes) the user doesn't hold, directly or through a group, without an error. OpenID Connect scopes aren't dropped by permission filtering, nor is `offline_access` in the authorization code flow (the [implicit flow](/legacy-flows/implicit/#what-comes-back) drops `offline_access` when the request arrives). If that leaves nothing, or only `offline_access`, the request ends with `access_denied`, "The user is not authorized to access any of the requested scopes".
+The scope your app asks for isn't always the scope it gets. Once the user has signed in, the auth server drops every [permission scope](/concepts/scopes/#permission-scopes) the user doesn't hold—directly, through a [role](/concepts/glossary/#role), or through a group—without an error. OpenID Connect scopes aren't dropped by permission filtering, nor is `offline_access` in the authorization code flow (the [implicit flow](/legacy-flows/implicit/#what-comes-back) drops `offline_access` when the request arrives). If that leaves nothing, or only `offline_access`, the request ends with `access_denied`, "The user is not authorized to access any of the requested scopes".
 
 What's left is what the [consent screen](/concepts/clients/#consent-required) asks about, when it's shown. The user can untick scopes there, and the tokens carry only the ones they approved; [Consent required](/concepts/clients/#consent-required) lists the selections that end the sign-in as a declined consent instead of saving one.
 

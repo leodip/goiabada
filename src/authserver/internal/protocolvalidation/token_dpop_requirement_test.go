@@ -66,7 +66,7 @@ func TestValidateTokenRequest_AClientRequiringDPoPIsRefusedWithoutAProof(t *test
 			input: ValidateTokenRequestInput{GrantType: "client_credentials"},
 			arrange: func(mockDB *datamocks.Database, _ *protocolvalidationmocks.TokenParser, client *record.Client) {
 				client.ClientCredentialsEnabled = true
-				mockDB.On("ClientLoadPermissions", mock.Anything, mock.Anything, client).Return(stopped).Maybe()
+				mockDB.On("GetClientPermissionScopes", mock.Anything, mock.Anything, client.ID).Return(nil, stopped).Maybe()
 			},
 		},
 		// The flow's switch is answered after the requirement: a client that authenticates learns
@@ -335,7 +335,7 @@ func TestValidateTokenRequest_AClientRequiringDPoPIsRefusedWithoutAProof(t *test
 					assert.Equal(t, "requires-dpop", records[0].Attrs["client_identifier"])
 					assert.Equal(t, string(g.input.GrantType), records[0].Attrs["grant_type"])
 					parser.AssertNotCalled(t, "DecodeAndValidateTokenString", mock.Anything, mock.Anything, mock.Anything)
-					mockDB.AssertNotCalled(t, "ClientLoadPermissions", mock.Anything, mock.Anything, mock.Anything)
+					mockDB.AssertNotCalled(t, "GetClientPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 					mockDB.AssertNotCalled(t, "GetUserByEmail", mock.Anything, mock.Anything, mock.Anything)
 					mockDB.AssertNotCalled(t, "GetCodeByCodeHash", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 				default:

@@ -2,9 +2,9 @@ package permissions
 
 import (
 	"context"
-	"testing"
-
+	"database/sql"
 	"errors"
+	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
@@ -20,161 +20,77 @@ import (
 // This is the authorization gate: handler_authorize.go and
 // handler_auth_completed.go use it (via FilterOutScopesWhereUserIsNotAuthorized)
 // to decide which scopes end up in a token, and the token validator uses it
-// directly for the ROPC and client_credentials flows. A regression here is a
+// directly for the ROPC and refresh token flows. A regression here is a
 // privilege escalation, so the tests below pin both the grant paths and the
 // deny-by-default paths.
+//
+// Checker answers from GetUserPermissionScopes alone, in one read, with no
+// scope resolution (#1116 decision 7).
 // =============================================================================
 
-// expectUserLoaded sets up the four calls UserHasScopePermission always makes
-// before it even looks at the scope string: fetch the user, then load its
-// permissions, groups, and the groups' permissions.
-func expectUserLoaded(mockDB *datamocks.Database, user *record.User, times int) {
-	mockDB.On("GetUserByID", mock.Anything, mock.Anything, user.ID).Return(user, nil).Times(times)
-	mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Times(times)
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Times(times)
-	mockDB.On("GroupsLoadPermissions", mock.Anything, mock.Anything, mock.Anything).Return(nil).Times(times)
-}
-
-func TestUserHasScopePermission_GrantedViaDirectUserPermission(t *testing.T) {
+func TestUserHasScopePermission_GrantedWhenInHeldScopes(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	pc := NewChecker(mockDB)
 
-	user := &record.User{
-		ID:          1,
-		Permissions: []record.Permission{{ID: 5, PermissionIdentifier: "read"}},
-	}
-	expectUserLoaded(mockDB, user, 1)
-
-	resource := &record.Resource{ID: 10, ResourceIdentifier: "backend-svc"}
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").Return(resource, nil).Once()
-	mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(10)).Return(
-		[]record.Permission{{ID: 5, PermissionIdentifier: "read"}}, nil).Once()
+	mockDB.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).
+		Return([]string{"other-svc:write", "backend-svc:read"}, nil).Once()
 
 	result, err := pc.UserHasScopePermission(context.Background(), 1, "backend-svc:read")
 
 	require.NoError(t, err)
 	assert.True(t, result)
+	mockDB.AssertExpectations(t)
 }
 
-func TestUserHasScopePermission_GrantedViaGroupPermission(t *testing.T) {
+func TestUserHasScopePermission_DeniedWhenNotInHeldScopes(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	pc := NewChecker(mockDB)
 
-	// The user has no permission of its own; the grant comes from group membership.
-	user := &record.User{
-		ID:          1,
-		Permissions: []record.Permission{},
-		Groups: []record.Group{
-			{
-				ID:              7,
-				GroupIdentifier: "site-admins",
-				Permissions:     []record.Permission{{ID: 5, PermissionIdentifier: "read"}},
-			},
-		},
-	}
-	expectUserLoaded(mockDB, user, 1)
-
-	resource := &record.Resource{ID: 10, ResourceIdentifier: "backend-svc"}
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").Return(resource, nil).Once()
-	mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(10)).Return(
-		[]record.Permission{{ID: 5, PermissionIdentifier: "read"}}, nil).Once()
-
-	result, err := pc.UserHasScopePermission(context.Background(), 1, "backend-svc:read")
-
-	require.NoError(t, err)
-	assert.True(t, result)
-}
-
-func TestUserHasScopePermission_GrantedViaSecondGroup(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	pc := NewChecker(mockDB)
-
-	// Ensures the group loop does not stop at the first group.
-	user := &record.User{
-		ID:          1,
-		Permissions: []record.Permission{},
-		Groups: []record.Group{
-			{ID: 6, GroupIdentifier: "readers", Permissions: []record.Permission{{ID: 99, PermissionIdentifier: "other"}}},
-			{ID: 7, GroupIdentifier: "writers", Permissions: []record.Permission{{ID: 5, PermissionIdentifier: "read"}}},
-		},
-	}
-	expectUserLoaded(mockDB, user, 1)
-
-	resource := &record.Resource{ID: 10, ResourceIdentifier: "backend-svc"}
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").Return(resource, nil).Once()
-	mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(10)).Return(
-		[]record.Permission{{ID: 5, PermissionIdentifier: "read"}}, nil).Once()
-
-	result, err := pc.UserHasScopePermission(context.Background(), 1, "backend-svc:read")
-
-	require.NoError(t, err)
-	assert.True(t, result)
-}
-
-func TestUserHasScopePermission_DeniedWhenNeitherUserNorGroupHasIt(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	pc := NewChecker(mockDB)
-
-	user := &record.User{
-		ID:          1,
-		Permissions: []record.Permission{{ID: 99, PermissionIdentifier: "other"}},
-		Groups: []record.Group{
-			{ID: 7, Permissions: []record.Permission{{ID: 98, PermissionIdentifier: "another"}}},
-		},
-	}
-	expectUserLoaded(mockDB, user, 1)
-
-	resource := &record.Resource{ID: 10, ResourceIdentifier: "backend-svc"}
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").Return(resource, nil).Once()
-	mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(10)).Return(
-		[]record.Permission{{ID: 5, PermissionIdentifier: "read"}}, nil).Once()
+	mockDB.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).
+		Return([]string{"backend-svc:other", "other-svc:another"}, nil).Once()
 
 	result, err := pc.UserHasScopePermission(context.Background(), 1, "backend-svc:read")
 
 	require.NoError(t, err)
 	assert.False(t, result)
+	mockDB.AssertExpectations(t)
 }
 
 // A permission identifier such as "read" is only unique within its resource.
-// Matching is done on permission ID precisely so that holding "read" on one
-// resource does not grant "read" on another. This test guards that.
+// Matching compares the full resource:permission scope string so holding "read"
+// on one resource does not grant "read" on another.
 func TestUserHasScopePermission_DeniedWhenIdentifierMatchesButResourceDiffers(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	pc := NewChecker(mockDB)
 
-	// The user holds "read" (ID 77) on some other resource.
-	user := &record.User{
-		ID:          1,
-		Permissions: []record.Permission{{ID: 77, PermissionIdentifier: "read", ResourceID: 20}},
-	}
-	expectUserLoaded(mockDB, user, 1)
-
-	// On backend-svc, "read" is a different row (ID 5).
-	resource := &record.Resource{ID: 10, ResourceIdentifier: "backend-svc"}
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").Return(resource, nil).Once()
-	mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(10)).Return(
-		[]record.Permission{{ID: 5, PermissionIdentifier: "read", ResourceID: 10}}, nil).Once()
+	mockDB.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).
+		Return([]string{"other-svc:read"}, nil).Once()
 
 	result, err := pc.UserHasScopePermission(context.Background(), 1, "backend-svc:read")
 
 	require.NoError(t, err)
 	assert.False(t, result, "holding the same permission identifier on a different resource must not grant access")
+	mockDB.AssertExpectations(t)
 }
 
-func TestUserHasScopePermission_UserNotFound(t *testing.T) {
+// A user deleted meanwhile (or holding nothing) yields an empty scope list from
+// GetUserPermissionScopes, which is denied.
+func TestUserHasScopePermission_UserNotFoundOrHoldsNothing(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	pc := NewChecker(mockDB)
 
-	mockDB.On("GetUserByID", mock.Anything, mock.Anything, int64(42)).Return(nil, nil).Once()
+	mockDB.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(42)).
+		Return([]string(nil), nil).Once()
 
 	result, err := pc.UserHasScopePermission(context.Background(), 42, "backend-svc:read")
 
 	require.NoError(t, err)
 	assert.False(t, result, "a missing user must be denied")
+	mockDB.AssertExpectations(t)
 }
 
-// The scope string is only parsed after the user and its groups are loaded, so
-// these malformed-scope cases still expect the four load calls.
+// A malformed scope is an error decided without reading the database: a strict
+// mock with no stubs proves no read runs (#1116 decision 7).
 func TestUserHasScopePermission_MalformedScope(t *testing.T) {
 	testCases := []struct {
 		name  string
@@ -190,141 +106,72 @@ func TestUserHasScopePermission_MalformedScope(t *testing.T) {
 			mockDB := datamocks.NewDatabase(t)
 			pc := NewChecker(mockDB)
 
-			user := &record.User{ID: 1}
-			expectUserLoaded(mockDB, user, 1)
-
 			result, err := pc.UserHasScopePermission(context.Background(), 1, tc.scope)
 
 			assert.False(t, result)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "invalid scope format")
+			mockDB.AssertNotCalled(t, "GetUserPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
 
-// A bare ":" splits into exactly two (empty) parts, so it passes the format
-// check and falls through to a lookup for the resource named "". That must be
-// denied rather than treated as a wildcard.
+// A bare ":" splits into two empty parts, so it passes the format check and is
+// compared against the held set; it is never treated as a wildcard.
 func TestUserHasScopePermission_SeparatorOnlyScopeIsDenied(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	pc := NewChecker(mockDB)
 
-	user := &record.User{ID: 1}
-	expectUserLoaded(mockDB, user, 1)
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "").Return(nil, nil).Once()
+	mockDB.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).
+		Return([]string{"backend-svc:read"}, nil).Once()
 
 	result, err := pc.UserHasScopePermission(context.Background(), 1, ":")
 
 	require.NoError(t, err)
 	assert.False(t, result)
+	mockDB.AssertExpectations(t)
 }
 
-// Both of these fail closed with (false, nil). They used to reach that answer by
-// accident, returning an `err` that happened to be nil at that point; ResolveScope
-// now answers each as an outcome and the checker denies it by rule (#425). These
-// tests pin the deny outcome so that a refactor cannot silently turn it into a grant.
-func TestUserHasScopePermission_DeniedWhenResourceDoesNotExist(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	pc := NewChecker(mockDB)
-
-	user := &record.User{ID: 1}
-	expectUserLoaded(mockDB, user, 1)
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "ghost").Return(nil, nil).Once()
-
-	result, err := pc.UserHasScopePermission(context.Background(), 1, "ghost:read")
-
-	require.NoError(t, err)
-	assert.False(t, result, "an unknown resource must be denied")
-}
-
-func TestUserHasScopePermission_DeniedWhenPermissionIdentifierNotOnResource(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	pc := NewChecker(mockDB)
-
-	user := &record.User{ID: 1}
-	expectUserLoaded(mockDB, user, 1)
-
-	resource := &record.Resource{ID: 10, ResourceIdentifier: "backend-svc"}
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").Return(resource, nil).Once()
-	mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(10)).Return(
-		[]record.Permission{{ID: 5, PermissionIdentifier: "read"}}, nil).Once()
-
-	result, err := pc.UserHasScopePermission(context.Background(), 1, "backend-svc:delete")
-
-	require.NoError(t, err)
-	assert.False(t, result, "a permission identifier not defined on the resource must be denied")
-}
-
-// Every database call in UserHasScopePermission must surface its error rather
-// than being swallowed into a plain deny.
-func TestUserHasScopePermission_DatabaseErrorsPropagate(t *testing.T) {
-	dbErr := errors.New("database is down")
-	user := &record.User{ID: 1}
-	resource := &record.Resource{ID: 10, ResourceIdentifier: "backend-svc"}
-
-	testCases := []struct {
+// An unknown resource or an unknown permission on a known resource is outside
+// the held set, denied in one read with no scope resolution (#1116 decision 7).
+func TestUserHasScopePermission_UnknownResourceOrPermissionDeniedWithoutResolution(t *testing.T) {
+	for _, tc := range []struct {
 		name  string
-		setup func(mockDB *datamocks.Database)
+		scope string
 	}{
-		{
-			name: "GetUserByID fails",
-			setup: func(mockDB *datamocks.Database) {
-				mockDB.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(nil, dbErr).Once()
-			},
-		},
-		{
-			name: "UserLoadPermissions fails",
-			setup: func(mockDB *datamocks.Database) {
-				mockDB.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil).Once()
-				mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(dbErr).Once()
-			},
-		},
-		{
-			name: "UserLoadGroups fails",
-			setup: func(mockDB *datamocks.Database) {
-				mockDB.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil).Once()
-				mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
-				mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(dbErr).Once()
-			},
-		},
-		{
-			name: "GroupsLoadPermissions fails",
-			setup: func(mockDB *datamocks.Database) {
-				mockDB.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil).Once()
-				mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
-				mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Once()
-				mockDB.On("GroupsLoadPermissions", mock.Anything, mock.Anything, mock.Anything).Return(dbErr).Once()
-			},
-		},
-		{
-			name: "GetResourceByResourceIdentifier fails",
-			setup: func(mockDB *datamocks.Database) {
-				expectUserLoaded(mockDB, user, 1)
-				mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").Return(nil, dbErr).Once()
-			},
-		},
-		{
-			name: "GetPermissionsByResourceID fails",
-			setup: func(mockDB *datamocks.Database) {
-				expectUserLoaded(mockDB, user, 1)
-				mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").Return(resource, nil).Once()
-				mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(10)).Return(nil, dbErr).Once()
-			},
-		},
-	}
-
-	for _, tc := range testCases {
+		{"unknown resource", "ghost:read"},
+		{"unknown permission on resource", "backend-svc:delete"},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mockDB := datamocks.NewDatabase(t)
 			pc := NewChecker(mockDB)
-			tc.setup(mockDB)
 
-			result, err := pc.UserHasScopePermission(context.Background(), 1, "backend-svc:read")
+			mockDB.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).
+				Return([]string{"backend-svc:read"}, nil).Once()
 
-			require.Error(t, err)
-			assert.False(t, result, "an error must never produce a grant")
+			result, err := pc.UserHasScopePermission(context.Background(), 1, tc.scope)
+
+			require.NoError(t, err)
+			assert.False(t, result)
+			mockDB.AssertExpectations(t)
 		})
 	}
+}
+
+// A database failure surfaces its error rather than being swallowed into a plain deny.
+func TestUserHasScopePermission_DatabaseErrorsPropagate(t *testing.T) {
+	dbErr := errors.New("database is down")
+	mockDB := datamocks.NewDatabase(t)
+	pc := NewChecker(mockDB)
+
+	mockDB.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).
+		Return(nil, dbErr).Once()
+
+	result, err := pc.UserHasScopePermission(context.Background(), 1, "backend-svc:read")
+
+	require.ErrorIs(t, err, dbErr)
+	assert.False(t, result, "an error must never produce a grant")
+	mockDB.AssertExpectations(t)
 }
 
 // =============================================================================
@@ -392,49 +239,29 @@ func TestFilterOutScopes_KeepsAuthorizedStripsUnauthorized(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	pc := NewChecker(mockDB)
 
-	// The user holds "read" (ID 5) but not "write" (ID 6).
-	user := &record.User{
-		ID:          1,
-		Permissions: []record.Permission{{ID: 5, PermissionIdentifier: "read"}},
-	}
-	// Two resource scopes resolve twice, but the user and their grants load once.
-	expectUserLoaded(mockDB, user, 1)
+	mockDB.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).
+		Return([]string{"backend-svc:read"}, nil).Once()
 
-	resource := &record.Resource{ID: 10, ResourceIdentifier: "backend-svc"}
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").Return(resource, nil).Times(2)
-	mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(10)).Return([]record.Permission{
-		{ID: 5, PermissionIdentifier: "read"},
-		{ID: 6, PermissionIdentifier: "write"},
-	}, nil).Times(2)
-
-	result, err := pc.FilterOutScopesWhereUserIsNotAuthorized(context.Background(), "backend-svc:read backend-svc:write", user)
+	result, err := pc.FilterOutScopesWhereUserIsNotAuthorized(context.Background(), "backend-svc:read backend-svc:write", &record.User{ID: 1})
 
 	require.NoError(t, err)
 	assert.Equal(t, "backend-svc:read", result, "the unauthorized scope must be dropped")
+	mockDB.AssertExpectations(t)
 }
 
 func TestFilterOutScopes_PreservesOrderAndMixesOIDCWithResourceScopes(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	pc := NewChecker(mockDB)
 
-	user := &record.User{
-		ID:          1,
-		Permissions: []record.Permission{{ID: 5, PermissionIdentifier: "read"}},
-	}
-	expectUserLoaded(mockDB, user, 1)
-
-	resource := &record.Resource{ID: 10, ResourceIdentifier: "backend-svc"}
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").Return(resource, nil).Times(2)
-	mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(10)).Return([]record.Permission{
-		{ID: 5, PermissionIdentifier: "read"},
-		{ID: 6, PermissionIdentifier: "write"},
-	}, nil).Times(2)
+	mockDB.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).
+		Return([]string{"backend-svc:read"}, nil).Once()
 
 	result, err := pc.FilterOutScopesWhereUserIsNotAuthorized(context.Background(),
-		"openid backend-svc:write profile backend-svc:read offline_access", user)
+		"openid backend-svc:write profile backend-svc:read offline_access", &record.User{ID: 1})
 
 	require.NoError(t, err)
 	assert.Equal(t, "openid profile backend-svc:read offline_access", result)
+	mockDB.AssertExpectations(t)
 }
 
 // Extra whitespace produces empty elements, which are skipped. The result is
@@ -462,154 +289,77 @@ func TestFilterOutScopes_DoesNotDeduplicate(t *testing.T) {
 	assert.Equal(t, "openid openid", result)
 }
 
-func TestFilterOutScopes_MalformedScopeElementReturnsError(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	pc := NewChecker(mockDB)
-
-	result, err := pc.FilterOutScopesWhereUserIsNotAuthorized(context.Background(), "openid not-a-valid-scope", &record.User{ID: 1})
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "invalid scope format")
-	assert.Empty(t, result, "a malformed element must not yield a partial scope string")
-}
-
-// Every read the filter makes surfaces its error rather than being swallowed into
-// a strip, and no partial scope string comes back with it.
-func TestFilterOutScopes_DatabaseErrorPropagates(t *testing.T) {
-	dbErr := errors.New("database is down")
-	user := &record.User{ID: 1}
-	resource := &record.Resource{ID: 10, ResourceIdentifier: "backend-svc"}
-	stubResolved := func(mockDB *datamocks.Database) {
-		mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").Return(resource, nil).Once()
-		mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(10)).
-			Return([]record.Permission{{ID: 5, PermissionIdentifier: "read"}}, nil).Once()
-	}
-
-	testCases := []struct {
+// A malformed element anywhere in the scope string is an error decided without
+// reading the database (#1116 decision 7).
+func TestFilterOutScopes_MalformedScopeElementReturnsErrorWithoutRead(t *testing.T) {
+	for _, tc := range []struct {
 		name  string
-		setup func(mockDB *datamocks.Database)
+		scope string
 	}{
-		{
-			name: "GetResourceByResourceIdentifier fails",
-			setup: func(mockDB *datamocks.Database) {
-				mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").Return(nil, dbErr).Once()
-			},
-		},
-		{
-			name: "GetPermissionsByResourceID fails",
-			setup: func(mockDB *datamocks.Database) {
-				mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").Return(resource, nil).Once()
-				mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(10)).Return(nil, dbErr).Once()
-			},
-		},
-		{
-			name: "GetUserByID fails",
-			setup: func(mockDB *datamocks.Database) {
-				stubResolved(mockDB)
-				mockDB.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(nil, dbErr).Once()
-			},
-		},
-		{
-			name: "UserLoadPermissions fails",
-			setup: func(mockDB *datamocks.Database) {
-				stubResolved(mockDB)
-				mockDB.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil).Once()
-				mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(dbErr).Once()
-			},
-		},
-		{
-			name: "UserLoadGroups fails",
-			setup: func(mockDB *datamocks.Database) {
-				stubResolved(mockDB)
-				mockDB.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil).Once()
-				mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
-				mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(dbErr).Once()
-			},
-		},
-		{
-			name: "GroupsLoadPermissions fails",
-			setup: func(mockDB *datamocks.Database) {
-				stubResolved(mockDB)
-				mockDB.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil).Once()
-				mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, user).Return(nil).Once()
-				mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, user).Return(nil).Once()
-				mockDB.On("GroupsLoadPermissions", mock.Anything, mock.Anything, mock.Anything).Return(dbErr).Once()
-			},
-		},
-	}
-
-	for _, tc := range testCases {
+		{"after OIDC scope", "openid not-a-valid-scope"},
+		{"after valid resource scope", "backend-svc:read not-a-valid-scope"},
+		{"too many separators", "backend-svc:read:extra"},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mockDB := datamocks.NewDatabase(t)
 			pc := NewChecker(mockDB)
-			tc.setup(mockDB)
 
-			result, err := pc.FilterOutScopesWhereUserIsNotAuthorized(context.Background(), "openid backend-svc:read", &record.User{ID: 1})
+			result, err := pc.FilterOutScopesWhereUserIsNotAuthorized(context.Background(), tc.scope, &record.User{ID: 1})
 
-			require.ErrorIs(t, err, dbErr)
-			assert.Empty(t, result)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "invalid scope format")
+			assert.Empty(t, result, "a malformed element must not yield a partial scope string")
+			mockDB.AssertNotCalled(t, "GetUserPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
 
-// A user that exists as an argument but not in the database yields no resource
-// scopes, rather than passing them through unchecked or on the strength of the
-// caller's copy of the row. The row is read once however many scopes resolve.
+// A database failure propagates unwrapped, and no partial scope string comes back with it.
+func TestFilterOutScopes_DatabaseErrorPropagates(t *testing.T) {
+	dbErr := errors.New("database is down")
+	mockDB := datamocks.NewDatabase(t)
+	pc := NewChecker(mockDB)
+
+	mockDB.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).
+		Return(nil, dbErr).Once()
+
+	result, err := pc.FilterOutScopesWhereUserIsNotAuthorized(context.Background(), "openid backend-svc:read", &record.User{ID: 1})
+
+	require.ErrorIs(t, err, dbErr)
+	assert.Empty(t, result)
+	mockDB.AssertExpectations(t)
+}
+
+// A user deleted since the caller read them yields no scopes from
+// GetUserPermissionScopes, so every resource scope is stripped regardless of
+// whatever the caller's copy of *record.User still claims.
 func TestFilterOutScopes_StripsEveryResourceScopeWhenUserNotInDatabase(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	pc := NewChecker(mockDB)
 
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").
-		Return(&record.Resource{ID: 10, ResourceIdentifier: "backend-svc"}, nil).Times(2)
-	mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(10)).Return([]record.Permission{
-		{ID: 5, PermissionIdentifier: "read"},
-		{ID: 6, PermissionIdentifier: "write"},
-	}, nil).Times(2)
-	mockDB.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
+	mockDB.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).
+		Return([]string(nil), nil).Once()
 
-	// The caller's copy still claims both grants; only the database's answer counts.
 	callersCopy := &record.User{ID: 1, Permissions: []record.Permission{{ID: 5}, {ID: 6}}}
 	result, err := pc.FilterOutScopesWhereUserIsNotAuthorized(context.Background(),
 		"openid backend-svc:read backend-svc:write offline_access", callersCopy)
 
 	require.NoError(t, err)
 	assert.Equal(t, "openid offline_access", result)
+	mockDB.AssertExpectations(t)
 }
 
-// The one-load property (#425): several resource scopes across two resources,
-// with an unknown resource and an unknown permission among them, read the user and
-// their grants exactly once. Each loader is registered .Once(), so a per-scope
-// reload fails on the second call.
-func TestFilterOutScopes_LoadsTheUserAndGrantsOnce(t *testing.T) {
+// One read for the whole scope string (#1116 decision 7): several resource
+// scopes across multiple resources, with an unknown resource and an unknown
+// permission among them, make one GetUserPermissionScopes read and zero scope
+// lookups, and never mutate the caller's struct.
+func TestFilterOutScopes_ReadsUserPermissionScopesOnceWithoutScopeResolution(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	pc := NewChecker(mockDB)
 
-	dbRow := &record.User{ID: 1}
-	mockDB.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(dbRow, nil).Once()
-	mockDB.On("UserLoadPermissions", mock.Anything, mock.Anything, dbRow).Run(func(args mock.Arguments) {
-		args.Get(2).(*record.User).Permissions = []record.Permission{{ID: 5}}
-	}).Return(nil).Once()
-	mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, dbRow).Run(func(args mock.Arguments) {
-		args.Get(2).(*record.User).Groups = []record.Group{{ID: 7}}
-	}).Return(nil).Once()
-	mockDB.On("GroupsLoadPermissions", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
-		args.Get(2).([]record.Group)[0].Permissions = []record.Permission{{ID: 21}}
-	}).Return(nil).Once()
+	mockDB.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).
+		Return([]string{"backend-svc:read", "billing-api:read"}, nil).Once()
 
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").
-		Return(&record.Resource{ID: 10, ResourceIdentifier: "backend-svc"}, nil).Times(3)
-	mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(10)).Return([]record.Permission{
-		{ID: 5, PermissionIdentifier: "read"},
-		{ID: 6, PermissionIdentifier: "write"},
-	}, nil).Times(3)
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "billing-api").
-		Return(&record.Resource{ID: 20, ResourceIdentifier: "billing-api"}, nil).Once()
-	mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(20)).Return([]record.Permission{
-		{ID: 21, PermissionIdentifier: "read"},
-	}, nil).Once()
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "ghost").Return(nil, nil).Once()
-
-	// The caller's struct is never loaded onto: the grants land on the fresh row.
 	callersCopy := &record.User{ID: 1}
 	result, err := pc.FilterOutScopesWhereUserIsNotAuthorized(context.Background(),
 		"openid backend-svc:read ghost:read backend-svc:write billing-api:read backend-svc:delete", callersCopy)
@@ -619,25 +369,6 @@ func TestFilterOutScopes_LoadsTheUserAndGrantsOnce(t *testing.T) {
 	assert.Empty(t, callersCopy.Permissions, "the caller's struct must not be mutated")
 	assert.Empty(t, callersCopy.Groups, "the caller's struct must not be mutated")
 	mockDB.AssertExpectations(t)
-}
-
-// A scope naming no resource, or no permission on one, is stripped on its own
-// lookup: nothing reads the user when no scope resolves.
-func TestFilterOutScopes_UnresolvedScopesNeverReadTheUser(t *testing.T) {
-	mockDB := datamocks.NewDatabase(t)
-	pc := NewChecker(mockDB)
-
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "ghost").Return(nil, nil).Once()
-	mockDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "backend-svc").
-		Return(&record.Resource{ID: 10, ResourceIdentifier: "backend-svc"}, nil).Once()
-	mockDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(10)).
-		Return([]record.Permission{{ID: 5, PermissionIdentifier: "read"}}, nil).Once()
-
-	result, err := pc.FilterOutScopesWhereUserIsNotAuthorized(context.Background(), "openid ghost:read backend-svc:delete", &record.User{ID: 1})
-
-	require.NoError(t, err)
-	assert.Equal(t, "openid", result)
-	mockDB.AssertNotCalled(t, "GetUserByID", mock.Anything, mock.Anything, mock.Anything)
 }
 
 // RFC 6749 section 3.3 makes scope values case-sensitive, so OFFLINE_ACCESS is not
@@ -653,6 +384,7 @@ func TestFilterOutScopes_UppercaseOfflineAccessIsNotExempt(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid scope format")
 	assert.Empty(t, result)
+	mockDB.AssertNotCalled(t, "GetUserPermissionScopes", mock.Anything, mock.Anything, mock.Anything)
 }
 
 // =============================================================================
@@ -818,15 +550,8 @@ func TestUserHasScopePermission_CarriesTheCallersContextToEveryRead(t *testing.T
 	mockDB := datamocks.NewDatabase(t)
 	pc := NewChecker(mockDB)
 
-	user := &record.User{ID: 1, Permissions: []record.Permission{{ID: 5, PermissionIdentifier: "read"}}}
-	mockDB.On("GetUserByID", callersContext, mock.Anything, user.ID).Return(user, nil).Once()
-	mockDB.On("UserLoadPermissions", callersContext, mock.Anything, user).Return(nil).Once()
-	mockDB.On("UserLoadGroups", callersContext, mock.Anything, user).Return(nil).Once()
-	mockDB.On("GroupsLoadPermissions", callersContext, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("GetResourceByResourceIdentifier", callersContext, mock.Anything, "backend-svc").
-		Return(&record.Resource{ID: 10, ResourceIdentifier: "backend-svc"}, nil).Once()
-	mockDB.On("GetPermissionsByResourceID", callersContext, mock.Anything, int64(10)).
-		Return([]record.Permission{{ID: 5, PermissionIdentifier: "read"}}, nil).Once()
+	mockDB.On("GetUserPermissionScopes", callersContext, (*sql.Tx)(nil), int64(1)).
+		Return([]string{"backend-svc:read"}, nil).Once()
 
 	granted, err := pc.UserHasScopePermission(ctx, 1, "backend-svc:read")
 
@@ -835,9 +560,10 @@ func TestUserHasScopePermission_CarriesTheCallersContextToEveryRead(t *testing.T
 	mockDB.AssertExpectations(t)
 }
 
-// The scope filter reaches the database through the resolver and its one grant load, so the
-// context it was given has to survive both hops as well. An OIDC scope is answered without any read
-// at all, which is the reject arm: nothing to carry, nothing to get wrong.
+// The scope filter reaches the database through its single GetUserPermissionScopes
+// read, so the context it was given has to survive that hop as well. An OIDC scope
+// is answered without any read at all, which is the reject arm: nothing to carry,
+// nothing to get wrong.
 func TestFilterOutScopesWhereUserIsNotAuthorized_CarriesTheCallersContextAndSkipsOIDCScopes(t *testing.T) {
 	type marker struct{}
 	ctx := context.WithValue(context.Background(), marker{}, "the caller's own")
@@ -848,17 +574,10 @@ func TestFilterOutScopesWhereUserIsNotAuthorized_CarriesTheCallersContextAndSkip
 	mockDB := datamocks.NewDatabase(t)
 	pc := NewChecker(mockDB)
 
-	user := &record.User{ID: 1, Permissions: []record.Permission{{ID: 5, PermissionIdentifier: "read"}}}
-	mockDB.On("GetUserByID", callersContext, mock.Anything, user.ID).Return(user, nil).Once()
-	mockDB.On("UserLoadPermissions", callersContext, mock.Anything, user).Return(nil).Once()
-	mockDB.On("UserLoadGroups", callersContext, mock.Anything, user).Return(nil).Once()
-	mockDB.On("GroupsLoadPermissions", callersContext, mock.Anything, mock.Anything).Return(nil).Once()
-	mockDB.On("GetResourceByResourceIdentifier", callersContext, mock.Anything, "backend-svc").
-		Return(&record.Resource{ID: 10, ResourceIdentifier: "backend-svc"}, nil).Once()
-	mockDB.On("GetPermissionsByResourceID", callersContext, mock.Anything, int64(10)).
-		Return([]record.Permission{{ID: 5, PermissionIdentifier: "read"}}, nil).Once()
+	mockDB.On("GetUserPermissionScopes", callersContext, (*sql.Tx)(nil), int64(1)).
+		Return([]string{"backend-svc:read"}, nil).Once()
 
-	filtered, err := pc.FilterOutScopesWhereUserIsNotAuthorized(ctx, "openid backend-svc:read", user)
+	filtered, err := pc.FilterOutScopesWhereUserIsNotAuthorized(ctx, "openid backend-svc:read", &record.User{ID: 1})
 
 	require.NoError(t, err)
 	assert.Equal(t, "openid backend-svc:read", filtered)

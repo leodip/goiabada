@@ -76,7 +76,7 @@ Turn it on only for an app of your own that signs users in this way and that you
 | `client_id` | Yes | The client's identifier |
 | `client_secret` | For a confidential client | Its secret, in the form body or as `Authorization: Basic` |
 
-The scope can hold the OpenID Connect scopes, such as `openid`, `profile` and `email`, `offline_access` beside at least one other scope, and `resource:permission` scopes the user holds, directly or through a group. A scope the user doesn't hold is refused, never dropped. An [administrative scope](/concepts/clients/#administrative-scopes) needs a client allowed to request one.
+The scope can hold the OpenID Connect scopes, such as `openid`, `profile` and `email`, `offline_access` beside at least one other scope, and `resource:permission` scopes the user holds—directly, through a [role](/concepts/glossary/#role), or through a group. A scope the user doesn't hold is refused, never dropped. An [administrative scope](/concepts/clients/#administrative-scopes) needs a client allowed to request one.
 
 ## What your app gets
 

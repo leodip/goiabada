@@ -26,8 +26,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A user holding any of the auth server's administrative permissions (directly or through a group)
-// is never kept signed in (#778, #1107 decision 7): on every password entry (new session or reused
+// A user holding any of the auth server's administrative permissions (directly, through a role, or
+// through a group) is never kept signed in (#778, #1107 decision 7, #1116 decision 10): on every
+// password entry (new session or reused
 // session), user_sessions.keep_signed_in is recorded as false and the browser session records the
 // never-outlives mark, so the cookie ends with the browser under every mode. A single sign-on reads
 // no permissions and keeps what the last password entry recorded; a later password entry sets or

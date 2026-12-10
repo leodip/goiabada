@@ -137,7 +137,7 @@ The **Authentication** tab also shows whether the user has two-factor authentica
 
 A group identifier is 3 to 38 characters long. It starts with a letter, ends with a letter or digit, and uses only letters, digits, `-` and `_`, with no `--` or `__`. A description is at most 100 characters.
 
-A user can be in any number of groups. They hold every permission each of their groups holds, as well as their own. Deleting a group takes nobody's account with it: its members just lose what the group gave them.
+A user can be in any number of groups. They hold every permission each of their groups holds—directly or through the group's [roles](/concepts/glossary/#role)—as well as their own permissions and roles. Deleting a group takes nobody's account with it: its members just lose what the group gave them.
 
 A group is listed in the `groups` claim when the client asks for the `groups` scope. **Include in the access token** puts it in the access token, and **Include in the ID token** puts it in the ID token and in the `/userinfo` answer. Turn either off for a group a client has no business seeing.
 
@@ -153,7 +153,7 @@ A user's claim holds their own attributes and those of every group they're in. W
 
 ## Administrators
 
-A user who holds one of the administrative permissions on the `authserver` resource, directly or through a group, is an administrator. So a group holding one makes every member an administrator, and adding a user to it, removing one, or deleting it needs `authserver:manage`, just as granting the permission directly does.
+A user who holds one of the administrative permissions on the `authserver` resource—directly, through a role, or through a group—is an administrator. So a group holding one, directly or through a role, makes every member an administrator, and adding a user to it, removing one, or deleting it needs `authserver:manage`, just as granting the permission directly does.
 
 Goiabada also refuses any change that would leave no enabled user holding `authserver:manage`. [Administrators](/reference/api/administrators/) has the whole rule, including [the last administrator](/reference/api/administrators/#the-last-administrator).
 

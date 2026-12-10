@@ -75,7 +75,7 @@ A service that calls your API on its own, with no user, such as a nightly job, g
 
 ## What a user's token carries
 
-An access token from a sign-in names the user in `sub`, and carries in `scope` the permission scopes your app asked for that the user holds, directly or through a group. A permission the user doesn't hold is left out without an error, so check `scope` rather than assuming your app got what it asked for. Its `aud` names the resource of each permission scope, and `authserver` too when the token carries an OpenID Connect scope or `offline_access`. [Tokens](/concepts/tokens/#the-access-token) lists every claim.
+An access token from a sign-in names the user in `sub`, and carries in `scope` the permission scopes your app asked for that the user holds—directly, through a [role](/concepts/glossary/#role), or through a group. A permission the user doesn't hold is left out without an error, so check `scope` rather than assuming your app got what it asked for. Its `aud` names the resource of each permission scope, and `authserver` too when the token carries an OpenID Connect scope or `offline_access`. [Tokens](/concepts/tokens/#the-access-token) lists every claim.
 
 ## What a service's token carries
 

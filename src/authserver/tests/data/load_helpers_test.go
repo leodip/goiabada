@@ -8,11 +8,8 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 )
 
-// The association loaders in commondb had no direct data-layer tests: they are
-// exercised only indirectly, through the auth flows in the integration suite.
-// They are the queries behind permission checks (UserHasScopePermission loads a
-// user's permissions, groups and the groups' permissions before deciding), so a
-// silent regression in one of them is an authorization bug.
+// The association loaders in commondb back Admin API responses, user data exports,
+// and token claim generation, so each loader must populate exactly its target's rows.
 
 // createUserWithGivenName creates an enabled user with a controlled given name,
 // which GetGroupMembersPaginated orders by.
@@ -357,8 +354,8 @@ func TestGroupLoadPermissions_NoPermissions(t *testing.T) {
 	}
 }
 
-// This is the loader UserHasScopePermission relies on for group-derived
-// permissions, so each group must get exactly its own.
+// GroupsLoadPermissions loads each group's direct permissions in batch; each group
+// must get exactly its own.
 func TestGroupsLoadPermissions(t *testing.T) {
 	resource := createTestResource(t)
 	permissionA := createTestPermission(t, resource)

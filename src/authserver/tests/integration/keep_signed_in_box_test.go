@@ -245,30 +245,45 @@ func TestKeepMeSignedIn_APasswordEnteredWithNoBoxLeavesNoAnswer(t *testing.T) {
 	}
 }
 
-// A user holding an administrative permission, directly or through a group, never gets a sign-in
-// cookie that outlives the browser (#778, #1107 decision 7): neither with Keep me signed in ticked
-// under Let each user choose nor under Always, on the sign-in's own answer or on a later page
-// request that refreshes the browser session and rewrites the cookie.
+// A user holding an administrative permission—directly, through a role, or through a group (its
+// own permissions or its roles)—never gets a sign-in cookie that outlives the browser (#778, #1107
+// decision 7, #1116 decision 10): neither with Keep me signed in ticked under Let each user choose
+// nor under Always, on the sign-in's own answer or on a later page request that refreshes the
+// browser session and rewrites the cookie.
 func TestKeepMeSignedIn_AdministratorsNeverGetAPersistentCookie(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		mode      record.KeepSignedIn
 		tick      bool
-		viaGroup  bool
+		route     string // "direct", "group", "role", "group_role"
 		permIdent string
 	}{
 		{
 			name:      "direct manage permission, box ticked under ask",
 			mode:      record.KeepSignedInAsk,
 			tick:      true,
-			viaGroup:  false,
+			route:     "direct",
 			permIdent: builtin.ManagePermissionIdentifier,
 		},
 		{
 			name:      "group admin-read permission, under always",
 			mode:      record.KeepSignedInAlways,
 			tick:      false,
-			viaGroup:  true,
+			route:     "group",
+			permIdent: builtin.AdminReadPermissionIdentifier,
+		},
+		{
+			name:      "direct role manage permission, box ticked under ask",
+			mode:      record.KeepSignedInAsk,
+			tick:      true,
+			route:     "role",
+			permIdent: builtin.ManagePermissionIdentifier,
+		},
+		{
+			name:      "group role admin-read permission, under always",
+			mode:      record.KeepSignedInAlways,
+			tick:      false,
+			route:     "group_role",
 			permIdent: builtin.AdminReadPermissionIdentifier,
 		},
 	} {
@@ -276,16 +291,34 @@ func TestKeepMeSignedIn_AdministratorsNeverGetAPersistentCookie(t *testing.T) {
 			setKeepSignedIn(t, tc.mode)
 			f := newDeviceFixture(t)
 			permID := authServerPermissionID(t, tc.permIdent)
-			if tc.viaGroup {
+			switch tc.route {
+			case "direct":
+				require.NoError(t, database.CreateUserPermission(context.Background(), nil, &record.UserPermission{
+					UserID:       f.user.ID,
+					PermissionID: permID,
+				}))
+			case "group":
 				groupID := newGroupHolding(t, permID)
 				require.NoError(t, database.CreateUserGroup(context.Background(), nil, &record.UserGroup{
 					UserID:  f.user.ID,
 					GroupID: groupID,
 				}))
-			} else {
-				require.NoError(t, database.CreateUserPermission(context.Background(), nil, &record.UserPermission{
-					UserID:       f.user.ID,
-					PermissionID: permID,
+			case "role":
+				role := createTestRoleWithPermissions(t, permID)
+				require.NoError(t, database.CreateUserRole(context.Background(), nil, &record.UserRole{
+					UserID: f.user.ID,
+					RoleID: role.ID,
+				}))
+			case "group_role":
+				role := createTestRoleWithPermissions(t, permID)
+				groupID := newGroupHolding(t)
+				require.NoError(t, database.CreateGroupRole(context.Background(), nil, &record.GroupRole{
+					GroupID: groupID,
+					RoleID:  role.ID,
+				}))
+				require.NoError(t, database.CreateUserGroup(context.Background(), nil, &record.UserGroup{
+					UserID:  f.user.ID,
+					GroupID: groupID,
 				}))
 			}
 

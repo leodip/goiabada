@@ -2,10 +2,10 @@ package protocolvalidation
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"net/http"
 	"testing"
-
-	"errors"
 
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
@@ -1277,10 +1277,10 @@ func TestValidateTokenRequest_ROPC_OfflineAccessAlone(t *testing.T) {
 
 // TestValidateTokenRequest_ROPC_SkipsUserPermissionAndGroupLoads pins decision 2 of #912: the
 // password grant's validator makes neither UserLoadPermissions nor UserLoadGroups on its own
-// database port, and the permission check is untouched — a resource scope the user holds (directly
-// or through a group) is allowed and one they do not hold is refused with the same invalid_scope
-// answer. The validator and the real permissions.Checker each read from their own strict database
-// stub, so neither removed read can be hidden behind the checker's own fresh loads.
+// database port, and the permission check is untouched — a resource scope the user holds (directly,
+// through a role, or through a group) is allowed and one they do not hold is refused with the same
+// invalid_scope answer. The validator and the real permissions.Checker each read from their own
+// strict database stub, so neither removed read can be hidden behind the checker's own read.
 func TestValidateTokenRequest_ROPC_SkipsUserPermissionAndGroupLoads(t *testing.T) {
 	passwordHash, err := passwordhash.Hash("correctpassword")
 	require.NoError(t, err)
@@ -1354,27 +1354,8 @@ func TestValidateTokenRequest_ROPC_SkipsUserPermissionAndGroupLoads(t *testing.T
 				validatorDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "api").Return(resource, nil).Once()
 				validatorDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(1)).Return(resourcePermissions, nil).Once()
 
-				checkerUser := &record.User{ID: 1, Email: "user@example.com", Enabled: true}
-				checkerDB.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(checkerUser, nil).Once()
-				checkerDB.On("UserLoadPermissions", mock.Anything, mock.Anything, checkerUser).
-					Run(func(args mock.Arguments) {
-						u := args.Get(2).(*record.User)
-						u.Permissions = []record.Permission{{ID: 10, PermissionIdentifier: "read", ResourceID: 1}}
-					}).Return(nil).Once()
-				checkerDB.On("UserLoadGroups", mock.Anything, mock.Anything, checkerUser).
-					Run(func(args mock.Arguments) {
-						u := args.Get(2).(*record.User)
-						u.Groups = []record.Group{{ID: 5, GroupIdentifier: "reporters"}}
-					}).Return(nil).Once()
-				checkerDB.On("GroupsLoadPermissions", mock.Anything, mock.Anything, mock.Anything).
-					Run(func(args mock.Arguments) {
-						groups := args.Get(2).([]record.Group)
-						if len(groups) == 1 && groups[0].ID == 5 {
-							groups[0].Permissions = []record.Permission{{ID: 11, PermissionIdentifier: "report", ResourceID: 1}}
-						}
-					}).Return(nil).Once()
-				checkerDB.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "api").Return(resource, nil).Once()
-				checkerDB.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(1)).Return(resourcePermissions, nil).Once()
+				checkerDB.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).
+					Return([]string{"api:read", "api:report"}, nil).Once()
 			}
 
 			result, err := validator.ValidateTokenRequest(context.Background(),

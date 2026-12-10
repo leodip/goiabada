@@ -1,13 +1,15 @@
 // Package permissions decides what a resource:permission scope means and who holds it: ResolveScope
-// turns a scope into the permission row it names, and Checker answers whether a user
-// holds that row directly or through a group, one scope at a time or over a whole requested scope
-// string. The protocol validators and the authorization handlers ask it; none of them resolves a
-// scope or walks a user's grants on its own (#425).
+// turns a scope into the permission row it names, and Checker answers whether a user holds a
+// permission scope (directly, through a role, or through a group), one scope at a time or over a
+// whole requested scope string, from GetUserPermissionScopes alone. The protocol validators and
+// the authorization handlers ask it; none of them resolves a scope or walks a user's grants on its
+// own (#425, #1116).
 package permissions
 
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/oidc"
@@ -41,9 +43,8 @@ type ScopeResolution struct {
 // ScopeResolverDatabase is what resolving one `resource:permission` scope needs: the resource, and
 // the permissions declared on it.
 //
-// Its own port rather than the checker's, because the protocol validators call ResolveScope too
-// and embed this in ports of their own. Handing them the checker's six to reach these two is the
-// shape #386 decision 3 rejected when it chose a port per file over a port per package.
+// Its own narrow port because the protocol validators call ResolveScope and embed it in ports of
+// their own, while Checker reads GetUserPermissionScopes alone (#386 decision 3, #1116 decision 7).
 type ScopeResolverDatabase interface {
 	GetResourceByResourceIdentifier(ctx context.Context, tx *sql.Tx, resourceIdentifier string) (*record.Resource, error)
 	GetPermissionsByResourceID(ctx context.Context, tx *sql.Tx, resourceID int64) ([]record.Permission, error)
@@ -113,15 +114,11 @@ func ResolveScope(ctx context.Context, db ScopeResolverDatabase, scopeStr string
 	return resolution, nil
 }
 
-// permissionCheckerDatabase is what the permission check needs: the user's own grants and the
-// ones their groups carry, and the scope resolver's two reads.
+// permissionCheckerDatabase is what Checker needs: the single reader that returns every
+// resource:permission scope a user holds across direct grants, direct roles, groups' own
+// permissions and groups' roles (#1116 decision 7).
 type permissionCheckerDatabase interface {
-	ScopeResolverDatabase
-
-	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
-	GroupsLoadPermissions(ctx context.Context, tx *sql.Tx, groups []record.Group) error
-	UserLoadGroups(ctx context.Context, tx *sql.Tx, user *record.User) error
-	UserLoadPermissions(ctx context.Context, tx *sql.Tx, user *record.User) error
+	GetUserPermissionScopes(ctx context.Context, tx *sql.Tx, userID int64) ([]string, error)
 }
 
 type Checker struct {
@@ -134,143 +131,69 @@ func NewChecker(database permissionCheckerDatabase) *Checker {
 	}
 }
 
-// loadGrantHolder reads the user afresh and loads their own permissions, their groups and the
-// groups' permissions onto that row. A nil user and a nil error mean the row is gone, which every
-// caller answers as holding nothing.
-//
-// The fresh row is the point: the caller's *record.User is never loaded onto, so a check cannot
-// mutate a struct its caller goes on to use, and a user deleted since the caller read it holds
-// nothing rather than whatever the caller's copy still says.
-func (pc *Checker) loadGrantHolder(ctx context.Context, userID int64) (*record.User, error) {
-	user, err := pc.database.GetUserByID(ctx, nil, userID)
-	if err != nil {
-		return nil, err
-	}
-	if user == nil {
-		return nil, nil
-	}
-
-	err = pc.database.UserLoadPermissions(ctx, nil, user)
-	if err != nil {
-		return nil, err
-	}
-
-	err = pc.database.UserLoadGroups(ctx, nil, user)
-	if err != nil {
-		return nil, err
-	}
-
-	err = pc.database.GroupsLoadPermissions(ctx, nil, user.Groups)
-	if err != nil {
-		return nil, err
-	}
-
-	return user, nil
-}
-
-// holdsPermission reports whether the loaded user holds the permission row, directly or through
-// any of their groups. It compares row ids, never identifiers, because a permission identifier is
-// only unique within its resource (#104).
-func holdsPermission(user *record.User, permissionID int64) bool {
-	for _, userPerm := range user.Permissions {
-		if userPerm.ID == permissionID {
-			return true
-		}
-	}
-
-	for _, group := range user.Groups {
-		for _, groupPerm := range group.Permissions {
-			if groupPerm.ID == permissionID {
-				return true
-			}
-		}
-	}
-
-	return false
-}
-
 func (pc *Checker) UserHasScopePermission(ctx context.Context, userID int64, scope string) (bool, error) {
-	user, err := pc.loadGrantHolder(ctx, userID)
-	if err != nil {
-		return false, err
-	}
-	if user == nil {
-		return false, nil
-	}
-
-	resolution, err := ResolveScope(ctx, pc.database, scope)
-	if err != nil {
-		return false, err
-	}
-
-	switch resolution.Outcome {
-	case ScopeMalformed:
+	if !IsResourceScope(scope) {
 		return false, errs.New("invalid scope format: " + scope + ". expected format: resource_identifier:permission_identifier")
-	case ScopeOK:
-		return holdsPermission(user, resolution.Permission.ID), nil
-	default:
-		// An unknown resource or an unknown permission on it: nobody holds it.
-		return false, nil
 	}
+
+	heldScopes, err := pc.database.GetUserPermissionScopes(ctx, nil, userID)
+	if err != nil {
+		return false, err
+	}
+
+	return slices.Contains(heldScopes, scope), nil
 }
 
 // FilterOutScopesWhereUserIsNotAuthorized keeps the claim scopes, offline_access and every
 // resource scope the user holds, and strips the rest.
 //
-// Each resource scope is resolved before the user is touched, so a malformed element is an error
-// with no read of the user at all, and a scope naming nothing is stripped at the cost of its own
-// lookup alone. The user and their grants are then loaded once, at the first scope that resolves,
-// and every later scope is answered from that one load: it used to reload them per scope, four of
-// the six reads each resource scope cost (#425).
+// Every non-claim, non-offline_access element is checked with IsResourceScope before the database
+// is touched, so a malformed element is an error with no read at all. When at least one resource
+// scope is present, GetUserPermissionScopes is read once and each resource scope is checked
+// against that set without resolving scopes: a scope in the held set exists, and one outside it is
+// not held, whether it names nothing or the user lacks it (#425, #1116 decision 7).
 func (pc *Checker) FilterOutScopesWhereUserIsNotAuthorized(ctx context.Context, scope string, user *record.User) (string, error) {
-
 	if user == nil {
 		return "", errs.New("user is nil")
 	}
 
-	newScope := ""
-
-	var holder *record.User
-	holderLoaded := false
-
-	// filter
 	scopes := strings.Split(scope, " ")
+	hasResourceScope := false
 	for _, scopeStr := range scopes {
-
-		if scopeStr == "" {
+		if scopeStr == "" || oidc.IsClaimScope(scopeStr) || oidc.IsOfflineAccessScope(scopeStr) {
 			continue
 		}
-
-		if oidc.IsClaimScope(scopeStr) || oidc.IsOfflineAccessScope(scopeStr) {
-			newScope += scopeStr + " "
-			continue
+		if !IsResourceScope(scopeStr) {
+			return "", errs.New("invalid scope format: " + scopeStr)
 		}
+		hasResourceScope = true
+	}
 
-		resolution, err := ResolveScope(ctx, pc.database, scopeStr)
+	var held map[string]struct{}
+	if hasResourceScope {
+		heldScopes, err := pc.database.GetUserPermissionScopes(ctx, nil, user.ID)
 		if err != nil {
 			return "", err
 		}
-
-		switch resolution.Outcome {
-		case ScopeMalformed:
-			return "", errs.New("invalid scope format: " + scopeStr)
-		case ScopeResourceUnknown, ScopePermissionUnknown:
-			continue
-		}
-
-		if !holderLoaded {
-			holder, err = pc.loadGrantHolder(ctx, user.ID)
-			if err != nil {
-				return "", err
-			}
-			holderLoaded = true
-		}
-
-		// A nil holder is a user deleted since the caller read them: every resource scope goes.
-		if holder != nil && holdsPermission(holder, resolution.Permission.ID) {
-			newScope += scopeStr + " "
+		held = make(map[string]struct{}, len(heldScopes))
+		for _, s := range heldScopes {
+			held[s] = struct{}{}
 		}
 	}
 
-	return strings.TrimSpace(newScope), nil
+	var kept []string
+	for _, scopeStr := range scopes {
+		if scopeStr == "" {
+			continue
+		}
+		if oidc.IsClaimScope(scopeStr) || oidc.IsOfflineAccessScope(scopeStr) {
+			kept = append(kept, scopeStr)
+			continue
+		}
+		if _, ok := held[scopeStr]; ok {
+			kept = append(kept, scopeStr)
+		}
+	}
+
+	return strings.Join(kept, " "), nil
 }
