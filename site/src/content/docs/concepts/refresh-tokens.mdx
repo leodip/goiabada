@@ -63,7 +63,7 @@ An offline refresh token's lifetimes are under **Admin**, **Tokens** in the admi
 
 The idle timeout is how long the token keeps working unused: each refresh hands your app a new token with the full idle timeout ahead of it. The maximum lifetime counts from the first token of the grant, when the user signed in, and no refresh goes past it. A client can override both on its own **Tokens** tab, where 0 uses these settings.
 
-A normal refresh token follows the session it's tied to instead: it stops working unused after the session's idle timeout, and at the latest when the session reaches its maximum lifetime. Both are under **Admin**, **Sessions**, and no client overrides them. See [how long a session lasts](/concepts/sessions/#how-long-a-session-lasts). Each refresh with a normal refresh token counts as activity, so it keeps the session from idling out.
+A normal refresh token follows the session it's tied to instead: it stops working unused after that session's idle timeout, and at the latest when the session reaches its maximum lifetime—the kept-signed-in pair for a kept session, and the regular pair otherwise. All four settings are under **Admin**, **Sessions**, and no client overrides them. See [how long a session lasts](/concepts/sessions/#how-long-a-session-lasts). Each refresh with a normal refresh token counts as activity, so it keeps the session—and the browser's single sign-on—from idling out.
 
 `refresh_expires_in` in the answer is how many seconds the new refresh token has left if it isn't used.
 

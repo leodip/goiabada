@@ -171,6 +171,8 @@ No entry records a user's email address. An entry about one records `email_diges
 | `issue_id_token` | Whether the implicit flow issued an ID token. |
 | `jti` | The `jti` of an access token a client revoked, or of a logout token the auth server sent. |
 | `keep_signed_in` | Under `old` and `new`: whether users stay signed in after the browser closes, `always`, `ask` (each user chooses) or `never`. |
+| `keep_signed_in_idle_timeout_in_seconds` | Under `old` and `new`: the idle timeout when kept signed in, in seconds. |
+| `keep_signed_in_max_lifetime_in_seconds` | Under `old` and `new`: the maximum lifetime when kept signed in, in seconds. |
 | `key_id` | The key id (`kid`) of a deleted signing key. |
 | `kind` | A legal document's kind: `must_accept` for terms users must accept, `for_information` for a privacy notice. On `uploaded_brand_asset`, the asset's kind: `logo`, `favicon`, `background` or `font`. |
 | `language` | The language of an email template: `en`, `ar`, `de`, `es`, `fr`, `hi`, `id`, `it`, `ja`, `ko`, `pl`, `pt-BR`, `ru` or `zh-Hans`. |
@@ -474,7 +476,7 @@ These come from the Account API, which users reach through the admin console's a
 | Event | Meaning |
 |---|---|
 | `updated_general_settings` | An administrator saved the **General** settings. |
-| `updated_sessions_settings` | An administrator changed the session settings: the idle timeout, the maximum lifetime, the most sessions one user can hold, or whether users stay signed in after the browser closes. The entry holds the old and the new values. |
+| `updated_sessions_settings` | An administrator changed the session settings: the idle timeout, the maximum lifetime, the most sessions one user can hold, whether users stay signed in after the browser closes, or the kept-signed-in lifetimes. The entry holds the old and the new values. |
 | `updated_tokens_settings` | An administrator changed the default token settings. The entry holds the old and the new values. |
 | `updated_smtp_settings` | An administrator changed the **Email** settings, including turning email on or off. |
 | `sent_test_email` | An administrator sent a test email, from the **Email** settings or of an email template, and the mail server accepted it. The entry names the email template, `test` for the settings' test email, and the language it was sent in. |
