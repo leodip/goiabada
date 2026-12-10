@@ -71,6 +71,7 @@ const (
 	targetKindUser     = "user"
 	targetKindGroup    = "group"
 	targetKindClient   = "client"
+	targetKindRole     = "role"
 	targetKindResource = "resource"
 	targetKindBrand    = "brand"
 )
@@ -81,6 +82,13 @@ const (
 type administrativePolicyDatabase interface {
 	GetPermissionsByResourceID(ctx context.Context, tx *sql.Tx, resourceID int64) ([]record.Permission, error)
 	GetResourceByResourceIdentifier(ctx context.Context, tx *sql.Tx, resourceIdentifier string) (*record.Resource, error)
+}
+
+// administrativeRolePolicyDatabase is what the policy reads to judge a write on a role: the
+// administrative set and the permissions stored on the role (#1116 decisions 11 and 12).
+type administrativeRolePolicyDatabase interface {
+	administrativePolicyDatabase
+	GetRolePermissionsByRoleID(ctx context.Context, tx *sql.Tx, roleID int64) ([]record.RolePermission, error)
 }
 
 // administrativeGroupPolicyDatabase is what the policy reads to judge a change of group membership
@@ -242,6 +250,193 @@ func clientTargetRefusal(clientID int64) administratorChangeRefusal {
 		ceiling:    ceilingTarget,
 		targetKind: targetKindClient,
 		targetID:   clientID,
+	}
+}
+
+func roleTargetRefusal(roleID int64) administratorChangeRefusal {
+	return administratorChangeRefusal{
+		ceiling:    ceilingTarget,
+		targetKind: targetKindRole,
+		targetID:   roleID,
+	}
+}
+
+func roleDeletionRefusal(roleID int64, permissionIDs []int64) administratorChangeRefusal {
+	return administratorChangeRefusal{
+		ceiling:       ceilingGrant,
+		targetKind:    targetKindRole,
+		targetID:      roleID,
+		permissionIDs: permissionIDs,
+	}
+}
+
+// roleCreateGrantCeilingAllows applies the grant ceiling to creating a role with initial
+// permissions: only authserver:manage creates a role containing an administrative permission.
+// A refused create names no target (target_kind and target_id left empty, as a refused brand
+// create does, #1116 decision 12). When allowed, it returns the administrative set so the caller
+// can write administrative_permission_changed after commit, or nil when permissionIDs is empty.
+func roleCreateGrantCeilingAllows(w http.ResponseWriter, r *http.Request, database administrativePolicyDatabase, auditLogger AuditLogger,
+	permissionIDs []int64) (map[int64]string, bool) {
+	if len(permissionIDs) == 0 {
+		return nil, true
+	}
+	administrative, err := permissions.AdministrativePermissions(r.Context(), database, nil)
+	if err != nil {
+		writeInternalServerError(w, r, err)
+		return nil, false
+	}
+	if callerHoldsManage(r) {
+		return administrative, true
+	}
+	var causes []int64
+	for _, permissionID := range firstOccurrences(permissionIDs) {
+		if administrative[permissionID] != "" {
+			causes = append(causes, permissionID)
+		}
+	}
+	if len(causes) == 0 {
+		return administrative, true
+	}
+	refuseAdministratorChange(w, r, auditLogger, administratorChangeRefusal{
+		ceiling:       ceilingGrant,
+		permissionIDs: causes,
+	})
+	return nil, false
+}
+
+// roleAdministrativePermissionsFromRows filters a role's stored permission rows down to the
+// administrative permissions it holds, returning their ids and identifiers once each in row order.
+// An empty slice reads nothing more.
+func roleAdministrativePermissionsFromRows(ctx context.Context, database administrativePolicyDatabase, tx *sql.Tx,
+	rows []record.RolePermission) (permissionIDs []int64, identifiers []string, err error) {
+	if len(rows) == 0 {
+		return nil, nil, nil
+	}
+	administrative, err := permissions.AdministrativePermissions(ctx, database, tx)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, row := range rows {
+		identifier := administrative[row.PermissionID]
+		if identifier == "" || slices.Contains(permissionIDs, row.PermissionID) {
+			continue
+		}
+		permissionIDs = append(permissionIDs, row.PermissionID)
+		identifiers = append(identifiers, identifier)
+	}
+	return permissionIDs, identifiers, nil
+}
+
+// roleAdministrativePermissions reads a role's stored permissions and returns the ids of the
+// administrative permissions it holds.
+func roleAdministrativePermissions(ctx context.Context, database administrativeRolePolicyDatabase, tx *sql.Tx,
+	roleID int64) ([]int64, error) {
+	rows, err := database.GetRolePermissionsByRoleID(ctx, tx, roleID)
+	if err != nil {
+		return nil, errs.Wrap(err, "unable to read the role's permissions for the administrative policy")
+	}
+	permissionIDs, _, err := roleAdministrativePermissionsFromRows(ctx, database, tx, rows)
+	return permissionIDs, err
+}
+
+// roleTargetCeilingAllows applies the target ceiling to a write on an existing role: only
+// authserver:manage changes a role containing an administrative permission (its identifier,
+// description or ordinary permissions, #1116 decision 12).
+func roleTargetCeilingAllows(w http.ResponseWriter, r *http.Request, database administrativeRolePolicyDatabase, auditLogger AuditLogger,
+	roleID int64) bool {
+	if callerHoldsManage(r) {
+		return true
+	}
+	adminPermIDs, err := roleAdministrativePermissions(r.Context(), database, nil, roleID)
+	if err != nil {
+		writeInternalServerError(w, r, err, "role_id", roleID)
+		return false
+	}
+	if len(adminPermIDs) == 0 {
+		return true
+	}
+	refuseAdministratorChange(w, r, auditLogger, roleTargetRefusal(roleID))
+	return false
+}
+
+// checkRoleTargetCeilingTx re-checks the role target ceiling on tx, under the administrators' lock
+// (#1116 decision 15).
+func checkRoleTargetCeilingTx(ctx context.Context, database administrativeRolePolicyDatabase, tx *sql.Tx, roleID int64) error {
+	adminPermIDs, err := roleAdministrativePermissions(ctx, database, tx, roleID)
+	if err != nil {
+		return err
+	}
+	if len(adminPermIDs) == 0 {
+		return nil
+	}
+	return &errAdministratorChangeRefused{refusal: roleTargetRefusal(roleID)}
+}
+
+// roleDeletionCeilingAllows applies the grant ceiling to deleting a role: only authserver:manage
+// deletes a role containing an administrative permission (#1116 decision 12).
+func roleDeletionCeilingAllows(w http.ResponseWriter, r *http.Request, database administrativeRolePolicyDatabase, auditLogger AuditLogger,
+	roleID int64) bool {
+	if callerHoldsManage(r) {
+		return true
+	}
+	adminPermIDs, err := roleAdministrativePermissions(r.Context(), database, nil, roleID)
+	if err != nil {
+		writeInternalServerError(w, r, err, "role_id", roleID)
+		return false
+	}
+	if len(adminPermIDs) == 0 {
+		return true
+	}
+	refuseAdministratorChange(w, r, auditLogger, roleDeletionRefusal(roleID, adminPermIDs))
+	return false
+}
+
+// containsAnyAdministrative reports whether any id in permissionIDs is in the administrative set.
+func containsAnyAdministrative(permissionIDs []int64, administrative map[int64]string) bool {
+	for _, permissionID := range permissionIDs {
+		if administrative[permissionID] != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// recordRoleAdministrativePermissionIdentifiers writes one administrative_permission_changed record
+// for a role, naming the administrative permission identifiers and the role's direct holder counts
+// (#1116 decision 23).
+func recordRoleAdministrativePermissionIdentifiers(r *http.Request, auditLogger AuditLogger, change string,
+	roleID int64, identifiers []string, counts record.RoleHolderCounts) {
+	if len(identifiers) == 0 {
+		return
+	}
+	auditLogger.Log(r.Context(), audit.EventAdministrativePermissionChanged, map[string]interface{}{
+		"change":                 change,
+		"target_kind":            targetKindRole,
+		"target_id":              roleID,
+		"permission_identifiers": identifiers,
+		"user_count":             counts.UserCount,
+		"group_count":            counts.GroupCount,
+		"client_count":           counts.ClientCount,
+		"logged_in_user":         callerSubject(r),
+	})
+}
+
+// recordRoleAdministrativePermissionChanges writes, after a committed role create or permissions
+// save and after its own records, one administrative_permission_changed record per direction
+// (granted, revoked) that changed administrative permissions (#1116 decision 23).
+func recordRoleAdministrativePermissionChanges(r *http.Request, auditLogger AuditLogger, administrative map[int64]string,
+	roleID int64, granted, revoked []int64, counts record.RoleHolderCounts) {
+	for _, direction := range []struct {
+		change        string
+		permissionIDs []int64
+	}{{changeGranted, granted}, {changeRevoked, revoked}} {
+		var identifiers []string
+		for _, permissionID := range direction.permissionIDs {
+			if identifier := administrative[permissionID]; identifier != "" {
+				identifiers = append(identifiers, identifier)
+			}
+		}
+		recordRoleAdministrativePermissionIdentifiers(r, auditLogger, direction.change, roleID, identifiers, counts)
 	}
 }
 

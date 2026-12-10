@@ -58,7 +58,9 @@ var apiErrorCodes = map[string]string{
 	"CONCURRENT_UPDATE":    "409 on a list save, the account's email change and code send, the administrator's email verification code generation, and an OTP enable or disable: the stored list or account changed after it was loaded, or another save added the same value at the same moment, so nothing was written and the caller reads it again and retries (#428, #404, #471).",
 	"SMTP_NOT_ENABLED":     "400 on the test email and the email verification code's send and check: SMTP is off, so the caller turns it on first.",
 	"SEND_FAILED":          "400 on the test email: it could not be sent, and error_description says what to check.",
-	"LAST_ADMINISTRATOR":   "409 on the six writes that can remove a holder of authserver:manage: the change would leave no enabled user holding it, so the caller grants it to another user first (#402).",
+	"LAST_ADMINISTRATOR":   "409 on the writes that can remove a holder of authserver:manage: the change would leave no enabled user holding it, so the caller grants it to another user first (#402, #1116).",
+	"ROLE_HOLDERS_CHANGED": "409 on saving a role's permissions or deleting a role: the role's direct holder counts changed after they were loaded, so nothing was written and the body carries the current userCount, groupCount and clientCount (#1116 decision 17).",
+	"ROLE_REACH_CHANGED":   "409 on saving a role's permissions when adding an administrative permission: who the role reaches changed after the reach fingerprint was loaded, so nothing was written (#1116 decision 18).",
 
 	// Authentication and authorization. A caller distinguishes "send a token", "the token is not
 	// good enough" and "the session is gone", and retries differently for each.

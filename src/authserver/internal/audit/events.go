@@ -247,17 +247,23 @@ const (
 	EventUpdatedGroupAttribute     = "updated_group_attribute"
 	EventAddedGroupPermission      = "added_group_permission"
 	EventDeletedGroupPermission    = "deleted_group_permission"
-	EventAddedUserPermission       = "added_user_permission"
-	EventDeletedUserPermission     = "deleted_user_permission"
-	EventDeleteUserAttribute       = "deleted_user_attribute"
-	EventAddedUserAttribute        = "added_user_attribute"
-	EventUpdatedUserAttribute      = "updated_user_attribute"
-	EventDeletedUser               = "deleted_user"
-	EventUpdatedSMTPSettings       = "updated_smtp_settings"
-	EventUpdatedGeneralSettings    = "updated_general_settings"
-	EventUpdatedSessionsSettings   = "updated_sessions_settings"
-	EventUpdatedTokensSettings     = "updated_tokens_settings"
-	EventUpdatedTurnstileSettings  = "updated_turnstile_settings"
+	// Roles and their permissions (#1116 decision 22).
+	EventCreatedRole              = "created_role"
+	EventUpdatedRole              = "updated_role"
+	EventDeletedRole              = "deleted_role"
+	EventAddedRolePermission      = "added_role_permission"
+	EventDeletedRolePermission    = "deleted_role_permission"
+	EventAddedUserPermission      = "added_user_permission"
+	EventDeletedUserPermission    = "deleted_user_permission"
+	EventDeleteUserAttribute      = "deleted_user_attribute"
+	EventAddedUserAttribute       = "added_user_attribute"
+	EventUpdatedUserAttribute     = "updated_user_attribute"
+	EventDeletedUser              = "deleted_user"
+	EventUpdatedSMTPSettings      = "updated_smtp_settings"
+	EventUpdatedGeneralSettings   = "updated_general_settings"
+	EventUpdatedSessionsSettings  = "updated_sessions_settings"
+	EventUpdatedTokensSettings    = "updated_tokens_settings"
+	EventUpdatedTurnstileSettings = "updated_turnstile_settings"
 	// The brands (#810 decision 5), written by the admin API after each committed change, every
 	// row with brand_id, brand_name and logged_in_user. updated_brand adds the appearance and the
 	// theme it saved. updated_default_brand names the new default as brand_id and brand_name and
@@ -826,6 +832,7 @@ var auditEventTypes = []string{
 	EventActivatedAccount,
 	EventAddedGroupAttribute,
 	EventAddedGroupPermission,
+	EventAddedRolePermission,
 	EventAddedUserAttribute,
 	EventAddedUserPermission,
 	EventAdministrativePermissionChanged,
@@ -850,6 +857,7 @@ var auditEventTypes = []string{
 	EventCreatedGroup,
 	EventCreatedLegalDocument,
 	EventCreatedResource,
+	EventCreatedRole,
 	EventCreatedUser,
 	EventCrossUserSessionReplaced,
 	EventDeclinedLegalDocuments,
@@ -864,6 +872,8 @@ var auditEventTypes = []string{
 	EventDeletedOwnProfilePicture,
 	EventDeletedOwnUserConsent,
 	EventDeletedResource,
+	EventDeletedRole,
+	EventDeletedRolePermission,
 	EventDeletedUser,
 	EventDeleteUserAttribute,
 	EventDeletedUserConsent,
@@ -952,6 +962,7 @@ var auditEventTypes = []string{
 	EventUpdatedRedirectURIs,
 	EventUpdatedResource,
 	EventUpdatedResourcePermissions,
+	EventUpdatedRole,
 	EventUpdatedSessionsSettings,
 	EventUpdatedSMTPSettings,
 	EventUpdatedTokensSettings,

@@ -17,6 +17,8 @@ package api
 //     /palette/light/brand. The refusals of a brand's footer links (#814
 //     decision 10), palette (#815 decision 2) and custom CSS, and of an email
 //     template's text and brandId, set it.
+//   - userCount, groupCount, clientCount: set on 409 ROLE_HOLDERS_CHANGED to the
+//     role's current direct holder counts (#1116 decision 17).
 //
 // Consumers route by HTTP status code (4xx vs 5xx), not by an in-body
 // category string.
@@ -27,6 +29,9 @@ type ErrorResponse struct {
 	ErrorCode        string `json:"error_code,omitempty"`
 	ErrorDescription string `json:"error_description"`
 	ErrorField       string `json:"error_field,omitempty"`
+	UserCount        *int   `json:"userCount,omitempty"`
+	GroupCount       *int   `json:"groupCount,omitempty"`
+	ClientCount      *int   `json:"clientCount,omitempty"`
 }
 
 type SuccessResponse struct {

@@ -87,11 +87,12 @@ func disableOtherAdministrators(t *testing.T) {
 	require.Zero(t, remaining, "disableOtherAdministrators must disable every enabled holder of manage")
 }
 
-// lastAdministratorFixture is one administrator, and the group that gives them manage where the
-// write is about a group.
+// lastAdministratorFixture is one administrator, and the group or role that gives them manage
+// where the write is about a group or a role.
 type lastAdministratorFixture struct {
 	userID  int64
 	groupID int64
+	roleID  int64
 	manage  int64
 }
 
@@ -119,19 +120,19 @@ func newAdministratorThroughGroup(t *testing.T, manage int64) (userID, groupID i
 }
 
 // newAdministratorThroughRole creates an enabled user holding manage only through a role.
-func newAdministratorThroughRole(t *testing.T, manage int64) int64 {
+func newAdministratorThroughRole(t *testing.T, manage int64) (userID, roleID int64) {
 	t.Helper()
 	user := &record.User{Subject: fake.UUID(), Enabled: true, Email: uniqueEmail("last@administrators.test"), GivenName: "Last"}
 	require.NoError(t, database.CreateUser(context.Background(), nil, user))
 	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
 	role := createTestRoleWithPermissions(t, manage)
 	require.NoError(t, database.CreateUserRole(context.Background(), nil, &record.UserRole{UserID: user.ID, RoleID: role.ID}))
-	return user.ID
+	return user.ID, role.ID
 }
 
 // newAdministratorThroughGroupRole creates an enabled user holding manage only through a role
 // assigned to a group they belong to.
-func newAdministratorThroughGroupRole(t *testing.T, manage int64) (userID, groupID int64) {
+func newAdministratorThroughGroupRole(t *testing.T, manage int64) (userID, groupID, roleID int64) {
 	t.Helper()
 	user := &record.User{Subject: fake.UUID(), Enabled: true, Email: uniqueEmail("last@administrators.test"), GivenName: "Last"}
 	require.NoError(t, database.CreateUser(context.Background(), nil, user))
@@ -141,7 +142,7 @@ func newAdministratorThroughGroupRole(t *testing.T, manage int64) (userID, group
 	role := createTestRoleWithPermissions(t, manage)
 	require.NoError(t, database.CreateGroupRole(context.Background(), nil, &record.GroupRole{GroupID: group.ID, RoleID: role.ID}))
 	require.NoError(t, database.CreateUserGroup(context.Background(), nil, &record.UserGroup{UserID: user.ID, GroupID: group.ID}))
-	return user.ID, group.ID
+	return user.ID, group.ID, role.ID
 }
 
 // lastAdministratorWrite is one of the guarded writes.
@@ -166,12 +167,31 @@ func groupAdministrator(t *testing.T, manage int64) lastAdministratorFixture {
 }
 
 func roleAdministrator(t *testing.T, manage int64) lastAdministratorFixture {
-	return lastAdministratorFixture{userID: newAdministratorThroughRole(t, manage), manage: manage}
+	userID, roleID := newAdministratorThroughRole(t, manage)
+	return lastAdministratorFixture{userID: userID, roleID: roleID, manage: manage}
 }
 
 func groupRoleAdministrator(t *testing.T, manage int64) lastAdministratorFixture {
-	userID, groupID := newAdministratorThroughGroupRole(t, manage)
-	return lastAdministratorFixture{userID: userID, groupID: groupID, manage: manage}
+	userID, groupID, roleID := newAdministratorThroughGroupRole(t, manage)
+	return lastAdministratorFixture{userID: userID, groupID: groupID, roleID: roleID, manage: manage}
+}
+
+func roleGone(t *testing.T, roleID int64) bool {
+	t.Helper()
+	role, err := database.GetRoleByID(context.Background(), nil, roleID)
+	require.NoError(t, err)
+	return role == nil
+}
+
+func rolePermissionIDs(t *testing.T, roleID int64) []int64 {
+	t.Helper()
+	rows, err := database.GetRolePermissionsByRoleID(context.Background(), nil, roleID)
+	require.NoError(t, err)
+	ids := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.PermissionID)
+	}
+	return ids
 }
 
 func userGone(t *testing.T, userID int64) bool {
@@ -344,6 +364,68 @@ var lastAdministratorWrites = []lastAdministratorWrite{
 			return groupGone(t, f.groupID)
 		},
 	},
+	{
+		name:    "revoking manage from a role held directly by a user",
+		prepare: roleAdministrator,
+		method:  http.MethodPut,
+		path: func(f lastAdministratorFixture) string {
+			return fmt.Sprintf("/api/v1/admin/roles/%d/permissions", f.roleID)
+		},
+		body: func(f lastAdministratorFixture) any {
+			return map[string]any{
+				"permissionIds":         []int64{},
+				"expectedPermissionIds": []int64{f.manage},
+				"expectedUserCount":     1,
+				"expectedGroupCount":    0,
+				"expectedClientCount":   0,
+			}
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return len(rolePermissionIDs(t, f.roleID)) == 0
+		},
+	},
+	{
+		name:    "deleting a role holding manage held directly by a user",
+		prepare: roleAdministrator,
+		method:  http.MethodDelete,
+		path: func(f lastAdministratorFixture) string {
+			return fmt.Sprintf("/api/v1/admin/roles/%d?expectedUserCount=1&expectedGroupCount=0&expectedClientCount=0", f.roleID)
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return roleGone(t, f.roleID)
+		},
+	},
+	{
+		name:    "revoking manage from a role held by a group",
+		prepare: groupRoleAdministrator,
+		method:  http.MethodPut,
+		path: func(f lastAdministratorFixture) string {
+			return fmt.Sprintf("/api/v1/admin/roles/%d/permissions", f.roleID)
+		},
+		body: func(f lastAdministratorFixture) any {
+			return map[string]any{
+				"permissionIds":         []int64{},
+				"expectedPermissionIds": []int64{f.manage},
+				"expectedUserCount":     0,
+				"expectedGroupCount":    1,
+				"expectedClientCount":   0,
+			}
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return len(rolePermissionIDs(t, f.roleID)) == 0
+		},
+	},
+	{
+		name:    "deleting a role holding manage held by a group",
+		prepare: groupRoleAdministrator,
+		method:  http.MethodDelete,
+		path: func(f lastAdministratorFixture) string {
+			return fmt.Sprintf("/api/v1/admin/roles/%d?expectedUserCount=0&expectedGroupCount=1&expectedClientCount=0", f.roleID)
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return roleGone(t, f.roleID)
+		},
+	},
 }
 
 // sendAdminRequest sends one admin API request under its own request id, so the audit rows it
@@ -469,7 +551,7 @@ func TestLastAdministrator_ItCountsEnabledHoldersNotGrants(t *testing.T) {
 
 	t.Run("revoking the direct grant of a user who keeps manage through a role", func(t *testing.T) {
 		disableOtherAdministrators(t)
-		userID := newAdministratorThroughRole(t, manage)
+		userID, _ := newAdministratorThroughRole(t, manage)
 		require.NoError(t, database.CreateUserPermission(context.Background(), nil, &record.UserPermission{UserID: userID, PermissionID: manage}))
 
 		resp, _ := sendAdminRequest(t, manageToken, http.MethodPut, fmt.Sprintf("/api/v1/admin/users/%d/permissions", userID),
@@ -482,7 +564,7 @@ func TestLastAdministrator_ItCountsEnabledHoldersNotGrants(t *testing.T) {
 	t.Run("disabling a direct administrator while another holds manage through a role", func(t *testing.T) {
 		disableOtherAdministrators(t)
 		direct := newAdministrator(t, manage)
-		newAdministratorThroughRole(t, manage)
+		_, _ = newAdministratorThroughRole(t, manage)
 
 		resp, _ := sendAdminRequest(t, manageToken, http.MethodPut, fmt.Sprintf("/api/v1/admin/users/%d/enabled", direct),
 			map[string]any{"enabled": false})

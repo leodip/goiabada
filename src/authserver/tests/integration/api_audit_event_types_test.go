@@ -44,7 +44,7 @@ func TestAPIAuditEventTypesGet_ServesTheWholeCatalog(t *testing.T) {
 		"the theme setting's event is retired with the setting (#810)")
 	assert.NotContains(t, body.AuditEventTypes, "revoked_consent_grants",
 		"a consent withdrawal writes disconnected_client now, and the old name is retired (#135)")
-	assert.Len(t, body.AuditEventTypes, 149,
+	assert.Len(t, body.AuditEventTypes, 154,
 		"the catalog is the 104 declared names less the four #351 decision 11 deleted, "+
 			"plus failed_account_activation_code (#435), requested_password_reset (#404), "+
 			"administrator_change_refused, administrative_permission_changed and "+

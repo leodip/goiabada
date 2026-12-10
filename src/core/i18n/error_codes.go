@@ -248,6 +248,11 @@ const (
 	ErrCodeGroupAttributeGroupIDRequired = "handler.group_attribute.group_id_required"
 	ErrCodeAttributeValueTooLong         = "handler.attribute.value_too_long" // Args: {"max": int}
 
+	// Roles (#1116 decision 3).
+	ErrCodeRoleIdentifierRequired = "handler.role.identifier_required"
+	ErrCodeRoleDescriptionTooLong = "handler.role.description_too_long" // Args: {"max": int}
+	ErrCodeRoleIdentifierInUse    = "handler.role.identifier_in_use"
+
 	// Users, a user's groups, and the email verification code an administrator generates. The
 	// account's own send says the code's sentence too.
 	ErrCodeUserEmailRequired          = "handler.user.email_required"

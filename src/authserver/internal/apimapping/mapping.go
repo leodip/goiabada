@@ -439,6 +439,48 @@ func ToResourceResponses(resources []record.Resource) []api.ResourceResponse {
 	return responses
 }
 
+func ToRoleResponse(role *record.Role, counts record.RoleHolderCounts) *api.RoleResponse {
+	if role == nil {
+		return nil
+	}
+
+	resp := &api.RoleResponse{
+		ID:             role.ID,
+		RoleIdentifier: role.RoleIdentifier,
+		Description:    role.Description,
+		UserCount:      counts.UserCount,
+		GroupCount:     counts.GroupCount,
+		ClientCount:    counts.ClientCount,
+	}
+
+	if role.CreatedAt.Valid {
+		resp.CreatedAt = &role.CreatedAt.Time
+	}
+	if role.UpdatedAt.Valid {
+		resp.UpdatedAt = &role.UpdatedAt.Time
+	}
+
+	return resp
+}
+
+func ToRoleResponses(roles []record.Role, counts map[int64]record.RoleHolderCounts) []api.RoleResponse {
+	if len(roles) == 0 {
+		return []api.RoleResponse{}
+	}
+
+	responses := make([]api.RoleResponse, 0, len(roles))
+	for _, role := range roles {
+		var c record.RoleHolderCounts
+		if counts != nil {
+			c = counts[role.ID]
+		}
+		if resp := ToRoleResponse(&role, c); resp != nil {
+			responses = append(responses, *resp)
+		}
+	}
+	return responses
+}
+
 func ToGroupAttributeResponse(attr *record.GroupAttribute) *api.GroupAttributeResponse {
 	if attr == nil {
 		return nil

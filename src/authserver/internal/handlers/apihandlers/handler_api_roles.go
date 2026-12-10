@@ -1,0 +1,537 @@
+package apihandlers
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
+	"github.com/leodip/goiabada/authserver/internal/apimapping"
+	"github.com/leodip/goiabada/authserver/internal/apiresponse"
+	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/errcode"
+	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/inputvalidation"
+)
+
+// errRoleNotFound is returned from a role write transaction when the role vanished before the lock
+// was acquired.
+var errRoleNotFound = errors.New("role not found")
+
+// errRoleHoldersChanged is returned from a role permissions save or role deletion transaction when
+// the direct holder counts read under the administrators' lock differ from the counts the caller
+// was shown (#1116 decision 17).
+type errRoleHoldersChanged struct {
+	counts record.RoleHolderCounts
+}
+
+func (e *errRoleHoldersChanged) Error() string {
+	return "role holders changed"
+}
+
+// errRoleReachChanged is returned from a role permissions save adding an administrative permission
+// when the reach fingerprint computed under the administrators' lock differs from the fingerprint
+// the caller sent (#1116 decision 18).
+var errRoleReachChanged = errors.New("role reach changed")
+
+func handleRoleHoldersChanged(w http.ResponseWriter, r *http.Request, err error) bool {
+	var changed *errRoleHoldersChanged
+	if !errors.As(err, &changed) {
+		return false
+	}
+	msg := i18n.NewLocalizedError(errcode.RoleHoldersChanged, nil).Localize(r.Context())
+	apiresponse.WriteErrorWithRoleHolderCounts(
+		w, msg, "ROLE_HOLDERS_CHANGED",
+		changed.counts.UserCount, changed.counts.GroupCount, changed.counts.ClientCount,
+		http.StatusConflict,
+	)
+	return true
+}
+
+func writeRoleReachChanged(w http.ResponseWriter, r *http.Request) {
+	writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.RoleReachChanged, nil), "ROLE_REACH_CHANGED", http.StatusConflict)
+}
+
+func roleIdentifierTaken(w http.ResponseWriter, r *http.Request, err error) bool {
+	if !errors.Is(err, data.ErrUniqueViolation) {
+		return false
+	}
+	writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeRoleIdentifierInUse, nil))
+	return true
+}
+
+func validateRoleFields(w http.ResponseWriter, r *http.Request, identifierValidator *inputvalidation.IdentifierValidator,
+	roleIdentifier, description string) bool {
+	if strings.TrimSpace(roleIdentifier) == "" {
+		writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeRoleIdentifierRequired, nil))
+		return false
+	}
+
+	const maxLengthDescription = 100
+	if inputvalidation.TextLength(description) > maxLengthDescription {
+		writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeRoleDescriptionTooLong, map[string]any{"max": maxLengthDescription}))
+		return false
+	}
+
+	if err := accountvalidation.ValidateNoAngleBrackets(description, i18n.ErrCodeDescriptionAngleBrackets); err != nil {
+		writeValidationError(w, r, err)
+		return false
+	}
+
+	if err := identifierValidator.Validate(roleIdentifier, true); err != nil {
+		writeValidationError(w, r, err)
+		return false
+	}
+
+	return true
+}
+
+func parseExpectedHolderCountQuery(r *http.Request, name string) (int, bool) {
+	raw := strings.TrimSpace(r.URL.Query().Get(name))
+	if raw == "" {
+		return 0, false
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < 0 {
+		return 0, false
+	}
+	return n, true
+}
+
+// rolesDatabase is what the role CRUD endpoints need: the role rows, holder counts, initial
+// permission validation and creation, and what the administrative policy and last-administrator
+// guard read.
+type rolesDatabase interface {
+	administrativeRolePolicyDatabase
+	lastAdministratorDatabase
+	CountHoldersPerRole(ctx context.Context, tx *sql.Tx) (map[int64]record.RoleHolderCounts, error)
+	CountRoleHolders(ctx context.Context, tx *sql.Tx, roleID int64) (record.RoleHolderCounts, error)
+	CreateRole(ctx context.Context, tx *sql.Tx, role *record.Role) error
+	CreateRolePermission(ctx context.Context, tx *sql.Tx, rolePermission *record.RolePermission) error
+	DeleteRole(ctx context.Context, tx *sql.Tx, roleID int64) error
+	GetAllRoles(ctx context.Context, tx *sql.Tx) ([]record.Role, error)
+	GetPermissionByID(ctx context.Context, tx *sql.Tx, permissionID int64) (*record.Permission, error)
+	GetRoleByID(ctx context.Context, tx *sql.Tx, roleID int64) (*record.Role, error)
+	GetRoleByRoleIdentifier(ctx context.Context, tx *sql.Tx, roleIdentifier string) (*record.Role, error)
+	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
+	UpdateRole(ctx context.Context, tx *sql.Tx, role *record.Role) error
+}
+
+func HandleRolesGet(database rolesDatabase) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		roles, err := database.GetAllRoles(r.Context(), nil)
+		if err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error getting all roles"))
+			return
+		}
+
+		var counts map[int64]record.RoleHolderCounts
+		if len(roles) > 0 {
+			counts, err = database.CountHoldersPerRole(r.Context(), nil)
+			if err != nil {
+				writeInternalServerError(w, r, errs.Wrap(err, "database error counting holders per role"))
+				return
+			}
+		}
+
+		roleResponses := apimapping.ToRoleResponses(roles, counts)
+		writeJSON(w, r, http.StatusOK, api.GetRolesResponse{Roles: roleResponses})
+	}
+}
+
+func HandleRoleCreatePost(
+	database rolesDatabase,
+	identifierValidator *inputvalidation.IdentifierValidator,
+	auditLogger AuditLogger,
+) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var createReq api.CreateRoleRequest
+		if err := json.NewDecoder(r.Body).Decode(&createReq); err != nil {
+			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+			return
+		}
+
+		if !validateRoleFields(w, r, identifierValidator, createReq.RoleIdentifier, createReq.Description) {
+			return
+		}
+
+		existingRole, err := database.GetRoleByRoleIdentifier(r.Context(), nil, createReq.RoleIdentifier)
+		if err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error checking role existence by identifier"), "role_identifier", createReq.RoleIdentifier)
+			return
+		}
+		if existingRole != nil {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeRoleIdentifierInUse, nil))
+			return
+		}
+
+		permissionIDs := firstOccurrences(createReq.PermissionIDs)
+		for _, permissionID := range permissionIDs {
+			permission, permErr := database.GetPermissionByID(r.Context(), nil, permissionID)
+			if permErr != nil {
+				writeInternalServerError(w, r, errs.Wrap(permErr, "database error getting permission by ID for role creation"), "permission_id", permissionID)
+				return
+			}
+			if permission == nil {
+				writeJSONError(w, "Permission not found", "NOT_FOUND", http.StatusNotFound)
+				return
+			}
+		}
+
+		administrative, allowed := roleCreateGrantCeilingAllows(w, r, database, auditLogger, permissionIDs)
+		if !allowed {
+			return
+		}
+
+		var createdRole *record.Role
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			// New roles start with both token switches on; the switches are not yet exposed in the
+			// Admin API (#1116 decision 4).
+			role := &record.Role{
+				RoleIdentifier:       strings.TrimSpace(createReq.RoleIdentifier),
+				Description:          strings.TrimSpace(createReq.Description),
+				IncludeInIDToken:     true,
+				IncludeInAccessToken: true,
+			}
+			if createErr := database.CreateRole(r.Context(), tx, role); createErr != nil {
+				return errs.Wrap(createErr, "database error creating role")
+			}
+			for _, permissionID := range permissionIDs {
+				if permErr := database.CreateRolePermission(r.Context(), tx, &record.RolePermission{
+					RoleID:       role.ID,
+					PermissionID: permissionID,
+				}); permErr != nil {
+					return errs.Wrapf(permErr, "database error adding permission %d to role", permissionID)
+				}
+			}
+			createdRole = role
+			return nil
+		})
+		if roleIdentifierTaken(w, r, err) {
+			return
+		}
+		if err != nil {
+			writeInternalServerError(w, r, err, "role_identifier", createReq.RoleIdentifier)
+			return
+		}
+
+		auditLogger.Log(r.Context(), audit.EventCreatedRole, map[string]interface{}{
+			"role_id":         createdRole.ID,
+			"role_identifier": createdRole.RoleIdentifier,
+			"logged_in_user":  callerSubject(r),
+		})
+		for _, permissionID := range permissionIDs {
+			auditLogger.Log(r.Context(), audit.EventAddedRolePermission, map[string]interface{}{
+				"role_id":        createdRole.ID,
+				"permission_id":  permissionID,
+				"logged_in_user": callerSubject(r),
+			})
+		}
+		recordRoleAdministrativePermissionChanges(r, auditLogger, administrative, createdRole.ID, permissionIDs, nil, record.RoleHolderCounts{})
+
+		writeJSON(w, r, http.StatusCreated, api.CreateRoleResponse{
+			Role: *apimapping.ToRoleResponse(createdRole, record.RoleHolderCounts{}),
+		})
+	}
+}
+
+func HandleRoleGet(database rolesDatabase) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		idStr := r.PathValue("id")
+		if idStr == "" {
+			writeJSONError(w, "Role ID is required", "VALIDATION_ERROR", http.StatusBadRequest)
+			return
+		}
+
+		id, err := strconv.ParseInt(idStr, 10, 64)
+		if err != nil {
+			writeJSONError(w, "Invalid role ID", "VALIDATION_ERROR", http.StatusBadRequest)
+			return
+		}
+
+		role, err := database.GetRoleByID(r.Context(), nil, id)
+		if err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error getting role by ID"), "role_id", id)
+			return
+		}
+		if role == nil {
+			writeJSONError(w, "Role not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+
+		counts, err := database.CountRoleHolders(r.Context(), nil, role.ID)
+		if err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error counting role holders"), "role_id", role.ID)
+			return
+		}
+
+		writeJSON(w, r, http.StatusOK, api.GetRoleResponse{
+			Role: *apimapping.ToRoleResponse(role, counts),
+		})
+	}
+}
+
+func HandleRoleUpdatePut(
+	database rolesDatabase,
+	identifierValidator *inputvalidation.IdentifierValidator,
+	auditLogger AuditLogger,
+) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		idStr := r.PathValue("id")
+		if idStr == "" {
+			writeJSONError(w, "Role ID is required", "VALIDATION_ERROR", http.StatusBadRequest)
+			return
+		}
+
+		id, err := strconv.ParseInt(idStr, 10, 64)
+		if err != nil {
+			writeJSONError(w, "Invalid role ID", "VALIDATION_ERROR", http.StatusBadRequest)
+			return
+		}
+
+		role, err := database.GetRoleByID(r.Context(), nil, id)
+		if err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error getting role by ID for update"), "role_id", id)
+			return
+		}
+		if role == nil {
+			writeJSONError(w, "Role not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+
+		var updateReq api.UpdateRoleRequest
+		if decodeErr := json.NewDecoder(r.Body).Decode(&updateReq); decodeErr != nil {
+			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+			return
+		}
+
+		if !validateRoleFields(w, r, identifierValidator, updateReq.RoleIdentifier, updateReq.Description) {
+			return
+		}
+
+		existingRole, err := database.GetRoleByRoleIdentifier(r.Context(), nil, updateReq.RoleIdentifier)
+		if err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error checking role existence by identifier for update"), "role_identifier", updateReq.RoleIdentifier, "role_id", role.ID)
+			return
+		}
+		if existingRole != nil && existingRole.ID != role.ID {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeRoleIdentifierInUse, nil))
+			return
+		}
+
+		// Only authserver:manage writes to an administrative role; re-checked inside the
+		// transaction under the administrators' lock (#1116 decisions 12 and 15).
+		if !roleTargetCeilingAllows(w, r, database, auditLogger, role.ID) {
+			return
+		}
+		holdsManage := callerHoldsManage(r)
+
+		var updatedRole *record.Role
+		var counts record.RoleHolderCounts
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			if _, lockErr := lockAdministrators(r.Context(), database, tx); lockErr != nil {
+				return lockErr
+			}
+			current, readErr := database.GetRoleByID(r.Context(), tx, role.ID)
+			if readErr != nil {
+				return errs.Wrap(readErr, "database error reloading role under lock")
+			}
+			if current == nil {
+				return errRoleNotFound
+			}
+			if !holdsManage {
+				if ceilingErr := checkRoleTargetCeilingTx(r.Context(), database, tx, current.ID); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
+
+			current.RoleIdentifier = strings.TrimSpace(updateReq.RoleIdentifier)
+			current.Description = strings.TrimSpace(updateReq.Description)
+			if updateErr := database.UpdateRole(r.Context(), tx, current); updateErr != nil {
+				return errs.Wrap(updateErr, "database error updating role")
+			}
+			txCounts, countErr := database.CountRoleHolders(r.Context(), tx, current.ID)
+			if countErr != nil {
+				return errs.Wrap(countErr, "database error counting role holders after update")
+			}
+			updatedRole = current
+			counts = txCounts
+			return nil
+		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
+		if errors.Is(err, errRoleNotFound) {
+			writeJSONError(w, "Role not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+		if roleIdentifierTaken(w, r, err) {
+			return
+		}
+		if err != nil {
+			writeInternalServerError(w, r, err, "role_id", role.ID, "role_identifier", updateReq.RoleIdentifier)
+			return
+		}
+
+		auditLogger.Log(r.Context(), audit.EventUpdatedRole, map[string]interface{}{
+			"role_id":         updatedRole.ID,
+			"role_identifier": updatedRole.RoleIdentifier,
+			"logged_in_user":  callerSubject(r),
+		})
+
+		writeJSON(w, r, http.StatusOK, api.UpdateRoleResponse{
+			Role: *apimapping.ToRoleResponse(updatedRole, counts),
+		})
+	}
+}
+
+func HandleRoleDelete(
+	database rolesDatabase,
+	auditLogger AuditLogger,
+) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		idStr := r.PathValue("id")
+		if idStr == "" {
+			writeJSONError(w, "Role ID is required", "VALIDATION_ERROR", http.StatusBadRequest)
+			return
+		}
+
+		id, err := strconv.ParseInt(idStr, 10, 64)
+		if err != nil {
+			writeJSONError(w, "Invalid role ID", "VALIDATION_ERROR", http.StatusBadRequest)
+			return
+		}
+
+		role, err := database.GetRoleByID(r.Context(), nil, id)
+		if err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error getting role by ID for deletion"), "role_id", id)
+			return
+		}
+		if role == nil {
+			writeJSONError(w, "Role not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+
+		expectedUsers, ok := parseExpectedHolderCountQuery(r, "expectedUserCount")
+		if !ok {
+			writeJSONError(w, "expectedUserCount is required and must be a non-negative integer.", "VALIDATION_ERROR", http.StatusBadRequest)
+			return
+		}
+		expectedGroups, ok := parseExpectedHolderCountQuery(r, "expectedGroupCount")
+		if !ok {
+			writeJSONError(w, "expectedGroupCount is required and must be a non-negative integer.", "VALIDATION_ERROR", http.StatusBadRequest)
+			return
+		}
+		expectedClients, ok := parseExpectedHolderCountQuery(r, "expectedClientCount")
+		if !ok {
+			writeJSONError(w, "expectedClientCount is required and must be a non-negative integer.", "VALIDATION_ERROR", http.StatusBadRequest)
+			return
+		}
+		expectedCounts := record.RoleHolderCounts{
+			UserCount:   expectedUsers,
+			GroupCount:  expectedGroups,
+			ClientCount: expectedClients,
+		}
+
+		// Grant ceiling before the transaction, re-checked under the administrators' lock (#1116
+		// decisions 12 and 15).
+		if !roleDeletionCeilingAllows(w, r, database, auditLogger, role.ID) {
+			return
+		}
+		holdsManage := callerHoldsManage(r)
+
+		var deletedRoleIdentifier string
+		var revokedAdminIdentifiers []string
+		var deletedCounts record.RoleHolderCounts
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			administrators, lockErr := lockAdministrators(r.Context(), database, tx)
+			if lockErr != nil {
+				return lockErr
+			}
+			current, readErr := database.GetRoleByID(r.Context(), tx, role.ID)
+			if readErr != nil {
+				return errs.Wrap(readErr, "database error reloading role under lock")
+			}
+			if current == nil {
+				return errRoleNotFound
+			}
+			storedPerms, permsErr := database.GetRolePermissionsByRoleID(r.Context(), tx, current.ID)
+			if permsErr != nil {
+				return errs.Wrap(permsErr, "database error loading role permissions under lock")
+			}
+			adminPermIDs, adminIdentifiers, adminErr := roleAdministrativePermissionsFromRows(r.Context(), database, tx, storedPerms)
+			if adminErr != nil {
+				return adminErr
+			}
+			if !holdsManage && len(adminPermIDs) > 0 {
+				return &errAdministratorChangeRefused{refusal: roleDeletionRefusal(current.ID, adminPermIDs)}
+			}
+
+			counts, countErr := database.CountRoleHolders(r.Context(), tx, current.ID)
+			if countErr != nil {
+				return errs.Wrap(countErr, "database error counting role holders under lock")
+			}
+			if counts != expectedCounts {
+				return &errRoleHoldersChanged{counts: counts}
+			}
+
+			if holdsManage {
+				containsManage := slices.ContainsFunc(storedPerms, func(rp record.RolePermission) bool {
+					return rp.PermissionID == administrators.manageID
+				})
+				if decideErr := administrators.decide(r.Context(), containsManage); decideErr != nil {
+					return decideErr
+				}
+			}
+			if deleteErr := database.DeleteRole(r.Context(), tx, current.ID); deleteErr != nil {
+				return errs.Wrap(deleteErr, "database error deleting role")
+			}
+			if holdsManage {
+				if guardErr := administrators.leavesAnAdministrator(r.Context()); guardErr != nil {
+					return guardErr
+				}
+			}
+
+			deletedRoleIdentifier = current.RoleIdentifier
+			revokedAdminIdentifiers = adminIdentifiers
+			deletedCounts = counts
+			return nil
+		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
+		if errors.Is(err, errRoleNotFound) {
+			writeJSONError(w, "Role not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+		if handleRoleHoldersChanged(w, r, err) {
+			return
+		}
+		if errors.Is(err, errLastAdministrator) {
+			writeLastAdministrator(w, r)
+			return
+		}
+		if err != nil {
+			writeInternalServerError(w, r, err, "role_id", role.ID, "role_identifier", role.RoleIdentifier)
+			return
+		}
+
+		auditLogger.Log(r.Context(), audit.EventDeletedRole, map[string]interface{}{
+			"role_id":         role.ID,
+			"role_identifier": deletedRoleIdentifier,
+			"logged_in_user":  callerSubject(r),
+		})
+		recordRoleAdministrativePermissionIdentifiers(r, auditLogger, changeRevoked, role.ID, revokedAdminIdentifiers, deletedCounts)
+
+		writeJSON(w, r, http.StatusOK, api.SuccessResponse{Success: true})
+	}
+}

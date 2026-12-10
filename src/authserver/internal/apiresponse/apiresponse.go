@@ -72,6 +72,23 @@ func WriteErrorAt(w http.ResponseWriter, message, code, field string, statusCode
 	write(w, statusCode, buf)
 }
 
+// WriteErrorWithRoleHolderCounts writes an ErrorResponse carrying the role's current direct holder
+// counts alongside error_code and error_description, for 409 ROLE_HOLDERS_CHANGED (#1116 decision 17).
+func WriteErrorWithRoleHolderCounts(w http.ResponseWriter, message, code string, userCount, groupCount, clientCount, statusCode int) {
+	buf, err := encode(api.ErrorResponse{
+		ErrorCode:        code,
+		ErrorDescription: message,
+		UserCount:        &userCount,
+		GroupCount:       &groupCount,
+		ClientCount:      &clientCount,
+	})
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return
+	}
+	write(w, statusCode, buf)
+}
+
 func encode(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(v); err != nil {
