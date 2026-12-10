@@ -85,9 +85,21 @@ test("the same permission cannot be granted twice", async ({ page, clients }) =>
   await expect(page.locator("#permissionsTable").getByRole("row").filter({ hasText: permission })).toHaveCount(1);
 });
 
-test("a client without the client credentials flow has no permissions to manage", async ({ page, clients }) => {
+test("a client with the client credentials flow off shows the note and lets its permissions be saved", async ({
+  page,
+  clients,
+}) => {
   const client = await clients.create();
   await page.goto(clientUrl(client.id, "permissions"));
-  await expect(page.getByText(/^A client's permissions are scopes it gets with the client credentials flow\./)).toBeVisible();
-  await expect(page.locator("#resourcesSelect")).toHaveCount(0);
+  const notice = page.locator("#clientCredentialsOffNotice");
+  await expect(notice).toContainText("These count only while this client's Client credentials flow is on. It is off.");
+  await expect(notice.getByRole("link", { name: "OAuth2 flows" })).toHaveAttribute(
+    "href",
+    `/admin/clients/${client.id}/oauth2-flows`,
+  );
+  await addPermissionRow(page, "authserver", "manage-account");
+  await page.locator("#btnSave").click();
+  await expect(page.getByText("Permissions saved.")).toBeVisible();
+  await page.reload();
+  await expect(page.locator("#permissionsTable")).toContainText(permission);
 });
