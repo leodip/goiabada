@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 
@@ -114,24 +113,48 @@ func recordLoggedEvents(auditLogger *handlersmocks.AuditLogger) *[]loggedEvent {
 	return records
 }
 
-// grantCeilingSaves is grantSaves plus the client permissions save against a client whose client
-// credentials flow is off: the flow switch does not gate the grant ceiling (#1024 decision 7).
-func grantCeilingSaves() []grantSave {
-	flowOff := grantSaves[2]
-	flowOff.name = "client permissions with client credentials off"
-	flowOff.owner = &record.Client{ID: grantOwnerID, ClientIdentifier: "a-service", ClientCredentialsEnabled: false}
-	return append(slices.Clone(grantSaves), flowOff)
+type grantCeilingVariant struct {
+	name     string
+	wanted   []int64
+	expected []int64
+	// causes is the administrative permissions the refusal names: those granted, in the order
+	// requested, then those revoked, in the order loaded.
+	causes []int64
+}
+
+func assertGrantCeilingRefused(t *testing.T, save grantSave, variant grantCeilingVariant) {
+	t.Helper()
+	database := datamocks.NewDatabase(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+
+	save.expectOwner(database)
+	expectPermissionsExist(database, variant.wanted...)
+	expectAuthServerPermissions(database)
+	records := recordLoggedEvents(auditLogger)
+
+	rr := save.serveWithScope(database, auditLogger, save.body(t, variant.wanted, variant.expected), granularScopeOf(save))
+
+	status := rr.Code
+	code, description := decodeErrorEnvelope(t, rr)
+	assertManageScopeRequired(t, rr, status, code, description)
+	database.AssertExpectations(t)
+	assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction", save.readMethod, save.createMethod, save.deleteMethod)
+
+	require.Len(t, *records, 1, "one record per refused request")
+	record := (*records)[0]
+	assert.Equal(t, "administrator_change_refused", record.event)
+	assert.Equal(t, grantCaller, record.details["logged_in_user"])
+	assert.Equal(t, http.MethodPut, record.details["method"])
+	assert.Contains(t, record.details, "route")
+	assert.Equal(t, "grant", record.details["ceiling"])
+	assert.Equal(t, save.kind, record.details["target_kind"])
+	assert.Equal(t, grantOwnerID, record.details["target_id"])
+	assertUserIDOfAUserTarget(t, record.details, save.kind, grantOwnerID)
+	assert.Equal(t, variant.causes, record.details["permission_ids"])
 }
 
 func TestGrantCeiling_AGranularTokenChangingAnAdministrativePermissionIsRefused(t *testing.T) {
-	variants := []struct {
-		name     string
-		wanted   []int64
-		expected []int64
-		// causes is the administrative permissions the refusal names: those granted, in the order
-		// requested, then those revoked, in the order loaded.
-		causes []int64
-	}{
+	variants := []grantCeilingVariant{
 		{name: "granting manage", wanted: []int64{permManage}, expected: []int64{}, causes: []int64{permManage}},
 		{name: "revoking manage-users", wanted: []int64{}, expected: []int64{permManageUsers}, causes: []int64{permManageUsers}},
 		{name: "granting browser-sessions beside an ordinary permission", wanted: []int64{6, permBrowserSessions}, expected: []int64{}, causes: []int64{permBrowserSessions}},
@@ -139,38 +162,22 @@ func TestGrantCeiling_AGranularTokenChangingAnAdministrativePermissionIsRefused(
 		{name: "granting manage-clients", wanted: []int64{permManageClients}, expected: []int64{}, causes: []int64{permManageClients}},
 	}
 
-	for _, save := range grantCeilingSaves() {
+	for _, save := range grantSaves {
 		for _, variant := range variants {
 			t.Run(save.name+"/"+variant.name, func(t *testing.T) {
-				database := datamocks.NewDatabase(t)
-				auditLogger := handlersmocks.NewAuditLogger(t)
-
-				save.expectOwner(database)
-				expectPermissionsExist(database, variant.wanted...)
-				expectAuthServerPermissions(database)
-				records := recordLoggedEvents(auditLogger)
-
-				rr := save.serveWithScope(database, auditLogger, save.body(t, variant.wanted, variant.expected), granularScopeOf(save))
-
-				status := rr.Code
-				code, description := decodeErrorEnvelope(t, rr)
-				assertManageScopeRequired(t, rr, status, code, description)
-				database.AssertExpectations(t)
-				assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction", save.readMethod, save.createMethod, save.deleteMethod)
-
-				require.Len(t, *records, 1, "one record per refused request")
-				record := (*records)[0]
-				assert.Equal(t, "administrator_change_refused", record.event)
-				assert.Equal(t, grantCaller, record.details["logged_in_user"])
-				assert.Equal(t, http.MethodPut, record.details["method"])
-				assert.Contains(t, record.details, "route")
-				assert.Equal(t, "grant", record.details["ceiling"])
-				assert.Equal(t, save.kind, record.details["target_kind"])
-				assert.Equal(t, grantOwnerID, record.details["target_id"])
-				assertUserIDOfAUserTarget(t, record.details, save.kind, grantOwnerID)
-				assert.Equal(t, variant.causes, record.details["permission_ids"])
+				assertGrantCeilingRefused(t, save, variant)
 			})
 		}
+	}
+
+	// The client credentials switch does not gate the grant ceiling (#1024 decision 7).
+	flowOffClientSave := grantSaves[2]
+	flowOffClientSave.name = "client permissions with client credentials off"
+	flowOffClientSave.owner = &record.Client{ID: grantOwnerID, ClientIdentifier: "a-service", ClientCredentialsEnabled: false}
+	for _, variant := range variants[:2] {
+		t.Run(flowOffClientSave.name+"/"+variant.name, func(t *testing.T) {
+			assertGrantCeilingRefused(t, flowOffClientSave, variant)
+		})
 	}
 }
 
@@ -188,7 +195,7 @@ func TestGrantCeiling_EveryOtherCallerIsHeldToIt(t *testing.T) {
 		{name: "no validated token", scope: ""},
 	}
 
-	for _, save := range grantCeilingSaves() {
+	for _, save := range grantSaves {
 		for _, caller := range callers {
 			t.Run(save.name+"/"+caller.name, func(t *testing.T) {
 				database := datamocks.NewDatabase(t)
@@ -216,7 +223,7 @@ func TestGrantCeiling_EveryOtherCallerIsHeldToIt(t *testing.T) {
 // manage-account, a custom permission on the authserver resource, and permissions on other
 // resources. The save runs as before and audits as before.
 func TestGrantCeiling_AGranularTokenChangingOrdinaryPermissionsProceeds(t *testing.T) {
-	for _, save := range grantCeilingSaves() {
+	for _, save := range grantSaves {
 		t.Run(save.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
@@ -246,7 +253,7 @@ func TestGrantCeiling_AGranularTokenChangingOrdinaryPermissionsProceeds(t *testi
 // and reads nothing for it. The target ceiling still reads what the owner holds, which here is
 // nothing, so the administrative set is never read.
 func TestGrantCeiling_ASaveThatChangesNothingReadsNothingForTheGrantCeiling(t *testing.T) {
-	for _, save := range grantCeilingSaves() {
+	for _, save := range grantSaves {
 		t.Run(save.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
@@ -272,7 +279,7 @@ func TestGrantCeiling_ASaveThatChangesNothingReadsNothingForTheGrantCeiling(t *t
 // The refusal comes after the request's 404: the named permissions are read to decide, so one that
 // does not exist is answered as before, and nothing is audited.
 func TestGrantCeiling_AMissingPermissionIsAnsweredFirst(t *testing.T) {
-	for _, save := range grantCeilingSaves() {
+	for _, save := range grantSaves {
 		t.Run(save.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
@@ -295,7 +302,7 @@ func TestGrantCeiling_AMissingPermissionIsAnsweredFirst(t *testing.T) {
 // The policy failing to read the administrative set is one 500, with no transaction and no record:
 // a save the policy could not judge is not let through.
 func TestGrantCeiling_AFailedPolicyReadIsOneFiveHundred(t *testing.T) {
-	for _, save := range grantCeilingSaves() {
+	for _, save := range grantSaves {
 		t.Run(save.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
