@@ -13,6 +13,7 @@ import (
 type SessionInfo struct {
 	UserSessionID int64
 	IsCurrent     bool
+	KeptSignedIn  bool
 	// Started and LastAccessed are the instants themselves rather than pre-rendered text: the
 	// page formats them with the DateTime and Since template functions, which read the layout
 	// and the relative phrase from the viewer's catalog. Formatting them here produced an
@@ -50,6 +51,7 @@ func SessionInfos(sessions []api.UserSessionDetailResponse) []SessionInfo {
 		infos = append(infos, SessionInfo{
 			UserSessionID: s.ID,
 			IsCurrent:     s.IsCurrent,
+			KeptSignedIn:  s.KeptSignedIn,
 			Started:       s.Started,
 			LastAccessed:  s.LastAccessed,
 			IPAddress:     s.IPAddress,

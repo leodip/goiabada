@@ -39,6 +39,7 @@
         <td class="cell-wrap" title="{{ Isolate $.ctx .UserAgent }}">
           <bdi>{{ $device }}</bdi>
           {{ if .IsCurrent }}<span class="tag tag-note ms-1">{{ T $.ctx "adminconsole.account.sessions.current_label" }}</span>{{ end }}
+          {{ if .KeptSignedIn }}<span class="tag ms-1">{{ T $.ctx "adminconsole.account.sessions.kept_signed_in_label" }}</span>{{ end }}
         </td>
         <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.account.sessions.col_clients" }}">
           <ul class="grid gap-1">

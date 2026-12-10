@@ -140,7 +140,7 @@ func TestHandleUserSessionsGet_BindsIsCurrentFromTheResponse(t *testing.T) {
 		client: &api.ClientResponse{ID: 3},
 		users:  []api.SessionOwnerResponse{{ID: 7}},
 		sessions: []api.UserSessionDetailResponse{
-			{UserSessionResponse: api.UserSessionResponse{ID: 1, SessionIdentifier: "sid-one"}},
+			{UserSessionResponse: api.UserSessionResponse{ID: 1, SessionIdentifier: "sid-one"}, KeptSignedIn: true},
 			{UserSessionResponse: api.UserSessionResponse{ID: 2, SessionIdentifier: "sid-two"}, IsCurrent: true},
 		},
 	}
@@ -158,7 +158,9 @@ func TestHandleUserSessionsGet_BindsIsCurrentFromTheResponse(t *testing.T) {
 
 	assert.Equal(t, int64(2), sessions[0].UserSessionID)
 	assert.True(t, sessions[0].IsCurrent)
+	assert.False(t, sessions[0].KeptSignedIn)
 	assert.False(t, sessions[1].IsCurrent)
+	assert.True(t, sessions[1].KeptSignedIn)
 }
 
 // The owner columns come from the envelope's users array, and no user is read back one at a

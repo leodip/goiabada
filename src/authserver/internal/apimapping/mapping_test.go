@@ -503,7 +503,7 @@ func TestToUserSessionDetailResponse_IsCurrentComparesTheCallersSid(t *testing.T
 		{"another session", "session-xyz", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			detail := ToUserSessionDetailResponse(&record.UserSession{ID: 3, SessionIdentifier: "session-abc"}, tc.currentSid)
+			detail := ToUserSessionDetailResponse(&record.UserSession{ID: 3, SessionIdentifier: "session-abc"}, nil, tc.currentSid)
 
 			require.NotNil(t, detail)
 			assert.Equal(t, tc.want, detail.IsCurrent)
@@ -515,10 +515,42 @@ func TestToUserSessionDetailResponse_IsCurrentComparesTheCallersSid(t *testing.T
 // must not match an empty sid either. Written separately because the case above fixes the
 // identifier and varies the claim; this one fixes the claim and varies the identifier.
 func TestToUserSessionDetailResponse_AnEmptySessionIdentifierIsNeverCurrent(t *testing.T) {
-	detail := ToUserSessionDetailResponse(&record.UserSession{ID: 3}, "")
+	detail := ToUserSessionDetailResponse(&record.UserSession{ID: 3}, nil, "")
 
 	require.NotNil(t, detail)
 	assert.False(t, detail.IsCurrent)
+}
+
+// Decision 8 (#1107): keptSignedIn is true while the session has the kept lifetimes — the
+// deployment's mode is Let each user choose (ask) and the session's last password entry ticked
+// Keep me signed in (decision 3). Switching to Always or Never returns ticked sessions to the
+// regular lifetimes, so keptSignedIn flips to false at once.
+func TestToUserSessionDetailResponse_KeptSignedInFollowsModeAndSession(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		settings     *record.Settings
+		keepSignedIn bool
+		want         bool
+	}{
+		{"ask, ticked", &record.Settings{KeepSignedIn: record.KeepSignedInAsk}, true, true},
+		{"ask, unticked", &record.Settings{KeepSignedIn: record.KeepSignedInAsk}, false, false},
+		{"always, ticked", &record.Settings{KeepSignedIn: record.KeepSignedInAlways}, true, false},
+		{"always, unticked", &record.Settings{KeepSignedIn: record.KeepSignedInAlways}, false, false},
+		{"never, ticked", &record.Settings{KeepSignedIn: record.KeepSignedInNever}, true, false},
+		{"never, unticked", &record.Settings{KeepSignedIn: record.KeepSignedInNever}, false, false},
+		{"nil settings, ticked", nil, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			detail := ToUserSessionDetailResponse(
+				&record.UserSession{ID: 3, SessionIdentifier: "session-abc", KeepSignedIn: tc.keepSignedIn},
+				tc.settings,
+				"",
+			)
+
+			require.NotNil(t, detail)
+			assert.Equal(t, tc.want, detail.KeptSignedIn)
+		})
+	}
 }
 
 func TestToUserSessionDetailResponse_ClientIdentifiersComeFromTheLoadedClients(t *testing.T) {
@@ -542,7 +574,7 @@ func TestToUserSessionDetailResponse_ClientIdentifiersComeFromTheLoadedClients(t
 		{"nil", nil, []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			detail := ToUserSessionDetailResponse(&record.UserSession{ID: 3, Clients: tc.clients}, "")
+			detail := ToUserSessionDetailResponse(&record.UserSession{ID: 3, Clients: tc.clients}, nil, "")
 
 			require.NotNil(t, detail)
 			require.NotNil(t, detail.ClientIdentifiers)
@@ -558,7 +590,7 @@ func TestToUserSessionDetailResponse_ClientsCarryTheNameUsersAreShown(t *testing
 		{ClientID: 1, Client: record.Client{ID: 1, ClientIdentifier: "portal", DisplayName: "Customer portal", ShowDisplayName: true}},
 		{ClientID: 2, Client: record.Client{ID: 2, ClientIdentifier: "dcr_a3f9", Description: "Payroll Portal", CreatedViaDCR: true}},
 		{ClientID: 3, Client: record.Client{ID: 3, ClientIdentifier: "backoffice", DisplayName: "Back office"}},
-	}}, "")
+	}}, nil, "")
 
 	require.NotNil(t, detail)
 	assert.Equal(t, []api.SessionClientResponse{
@@ -567,13 +599,13 @@ func TestToUserSessionDetailResponse_ClientsCarryTheNameUsersAreShown(t *testing
 		{ClientIdentifier: "backoffice", Name: "backoffice"},
 	}, detail.Clients)
 
-	empty := ToUserSessionDetailResponse(&record.UserSession{ID: 3}, "")
+	empty := ToUserSessionDetailResponse(&record.UserSession{ID: 3}, nil, "")
 	require.NotNil(t, empty.Clients)
 	assert.Empty(t, empty.Clients)
 }
 
 func TestToUserSessionDetailResponse_NilSession(t *testing.T) {
-	assert.Nil(t, ToUserSessionDetailResponse(nil, "session-abc"))
+	assert.Nil(t, ToUserSessionDetailResponse(nil, &record.Settings{KeepSignedIn: record.KeepSignedInAsk}, "session-abc"))
 }
 
 // The embedded base is filled by the same mapper the single-session endpoint uses, so a field
@@ -583,7 +615,7 @@ func TestToUserSessionDetailResponse_CarriesTheBaseResponse(t *testing.T) {
 	started := time.Date(2024, 3, 1, 10, 0, 0, 0, time.UTC)
 	session := &record.UserSession{ID: 3, SessionIdentifier: "session-abc", Started: started, UserID: 42}
 
-	detail := ToUserSessionDetailResponse(session, "")
+	detail := ToUserSessionDetailResponse(session, nil, "")
 
 	require.NotNil(t, detail)
 	assert.Equal(t, *ToUserSessionResponse(session), detail.UserSessionResponse)

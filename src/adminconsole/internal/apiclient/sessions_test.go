@@ -51,6 +51,7 @@ const sessionBodyFields = `
 	"userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 \"odd\" <build>",
 	"userId": 42,
 	"isCurrent": true,
+	"keptSignedIn": true,
 	"clientIdentifiers": ["portal", "backoffice"]`
 
 // servesSessions is `serves` with the whole request target recorded rather than the path alone,
@@ -137,6 +138,7 @@ func TestAuthServerClient_SessionListsDecodeEveryFieldTheConsoleBinds(t *testing
 			assert.Equal(t, "Linux", session.DeviceOS)
 			assert.Equal(t, int64(42), session.UserID)
 			assert.True(t, session.IsCurrent)
+			assert.True(t, session.KeptSignedIn)
 			assert.Equal(t, []string{"portal", "backoffice"}, session.ClientIdentifiers)
 
 			// The raw header, byte for byte. It reaches the page as a tooltip, so a client

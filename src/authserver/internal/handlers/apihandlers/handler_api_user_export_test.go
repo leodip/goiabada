@@ -738,12 +738,12 @@ const exportEverythingParts = `{
 		{"id": 60, "createdAt": null, "updatedAt": null, "sessionIdentifier": "sid-60", "started": %[1]s,
 			"lastAccessed": %[2]s, "authMethods": "pwd", "acrLevel": "urn:goiabada:level1", "authTime": %[1]s,
 			"ipAddress": "198.51.100.4", "deviceName": "Safari", "deviceType": "mobile", "deviceOS": "iOS",
-			"userAgent": "Mozilla/5.0 (iPhone)", "userId": 42, "isCurrent": false,
+			"userAgent": "Mozilla/5.0 (iPhone)", "userId": 42, "isCurrent": false, "keptSignedIn": false,
 			"clientIdentifiers": ["shop"], "clients": [{"clientIdentifier": "shop", "name": "Shop", "nameUnverified": false}]},
 		{"id": 61, "createdAt": null, "updatedAt": null, "sessionIdentifier": "sid-61", "started": %[3]s,
 			"lastAccessed": %[4]s, "authMethods": "pwd otp", "acrLevel": "urn:goiabada:level2_mandatory", "authTime": %[3]s,
 			"ipAddress": "203.0.113.7", "deviceName": "Firefox", "deviceType": "desktop", "deviceOS": "Linux",
-			"userAgent": "Mozilla/5.0 (X11)", "userId": 42, "isCurrent": false,
+			"userAgent": "Mozilla/5.0 (X11)", "userId": 42, "isCurrent": false, "keptSignedIn": false,
 			"clientIdentifiers": ["shop", "forum"], "clients": [
 				{"clientIdentifier": "shop", "name": "Shop", "nameUnverified": false},
 				{"clientIdentifier": "forum", "name": "forum", "nameUnverified": false}]}

@@ -156,19 +156,25 @@ func (s *Settings) IsSelfRegistrationAvailable() bool {
 	return s.SelfRegistrationEnabled && (!s.SelfRegistrationRequiresEmailVerification || s.SMTPEnabled)
 }
 
+// SessionIsKept reports whether session currently uses the kept-signed-in lifetimes under s:
+// the deployment's mode is KeepSignedInAsk (Let each user choose) and the session's last password
+// entry ticked Keep me signed in (#1107 decisions 3 and 8).
+func (s *Settings) SessionIsKept(session *UserSession) bool {
+	return s != nil && s.KeepSignedIn == KeepSignedInAsk && session != nil && session.KeepSignedIn
+}
+
 // UserSessionLifetimes returns the idle timeout and maximum lifetime, in seconds, that apply to a
 // user session under s. Every place that judges a session or derives a token's lifetime from one
 // asks this rule so they cannot disagree.
 //
-// While s.KeepSignedIn is KeepSignedInAsk (Let each user choose) and session is non-nil with
-// KeepSignedIn true, the session takes the kept pair (#1107 decision 3). Under every other mode,
-// for an unticked session, or for a nil session, it returns the regular pair. Nil settings return
-// (0, 0).
+// While s.SessionIsKept(session) holds, the session takes the kept pair (#1107 decision 3). Under
+// every other mode, for an unticked session, or for a nil session, it returns the regular pair.
+// Nil settings return (0, 0).
 func (s *Settings) UserSessionLifetimes(session *UserSession) (idleTimeoutInSeconds, maxLifetimeInSeconds int) {
 	if s == nil {
 		return 0, 0
 	}
-	if s.KeepSignedIn == KeepSignedInAsk && session != nil && session.KeepSignedIn {
+	if s.SessionIsKept(session) {
 		return s.KeepSignedInIdleTimeoutInSeconds, s.KeepSignedInMaxLifetimeInSeconds
 	}
 	return s.UserSessionIdleTimeoutInSeconds, s.UserSessionMaxLifetimeInSeconds

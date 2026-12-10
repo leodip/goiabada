@@ -55,7 +55,7 @@ func buildSessionDetails(
 
 	details := make([]api.UserSessionDetailResponse, 0, len(valid))
 	for i := range valid {
-		detail := apimapping.ToUserSessionDetailResponse(&valid[i], currentSid)
+		detail := apimapping.ToUserSessionDetailResponse(&valid[i], settings, currentSid)
 		if detail == nil {
 			continue
 		}

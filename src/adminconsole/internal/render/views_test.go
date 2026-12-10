@@ -31,6 +31,7 @@ func TestSessionInfos_CarriesEveryFieldTheRowRenders(t *testing.T) {
 			UserAgent:         "Mozilla/5.0 (X11; Linux x86_64; rv:131.0) Gecko/20100101 Firefox/131.0",
 		},
 		IsCurrent:         true,
+		KeptSignedIn:      true,
 		ClientIdentifiers: []string{"admin-console", "billing"},
 		Clients: []api.SessionClientResponse{
 			{ClientIdentifier: "admin-console", Name: "Admin console"},
@@ -42,6 +43,7 @@ func TestSessionInfos_CarriesEveryFieldTheRowRenders(t *testing.T) {
 	assert.Equal(t, SessionInfo{
 		UserSessionID: 41,
 		IsCurrent:     true,
+		KeptSignedIn:  true,
 		Started:       &started,
 		LastAccessed:  &lastAccessed,
 		IPAddress:     "203.0.113.9",
