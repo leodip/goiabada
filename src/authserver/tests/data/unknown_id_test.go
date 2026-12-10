@@ -126,6 +126,26 @@ func byIDReaders() []byIDReader {
 			v, err := database.GetUserSessionClientByID(context.Background(), tx, id)
 			return v != nil, err
 		}},
+		{"GetRoleByID", func(tx *sql.Tx, id int64) (bool, error) {
+			v, err := database.GetRoleByID(context.Background(), tx, id)
+			return v != nil, err
+		}},
+		{"GetRolePermissionByID", func(tx *sql.Tx, id int64) (bool, error) {
+			v, err := database.GetRolePermissionByID(context.Background(), tx, id)
+			return v != nil, err
+		}},
+		{"GetUserRoleByID", func(tx *sql.Tx, id int64) (bool, error) {
+			v, err := database.GetUserRoleByID(context.Background(), tx, id)
+			return v != nil, err
+		}},
+		{"GetClientRoleByID", func(tx *sql.Tx, id int64) (bool, error) {
+			v, err := database.GetClientRoleByID(context.Background(), tx, id)
+			return v != nil, err
+		}},
+		{"GetGroupRoleByID", func(tx *sql.Tx, id int64) (bool, error) {
+			v, err := database.GetGroupRoleByID(context.Background(), tx, id)
+			return v != nil, err
+		}},
 	}
 }
 
@@ -185,6 +205,10 @@ func byValueReaders() []byValueReader {
 		{"GetGroupByGroupIdentifier", randomWord, func(tx *sql.Tx, v string) (bool, error) {
 			g, err := database.GetGroupByGroupIdentifier(context.Background(), tx, v)
 			return g != nil, err
+		}},
+		{"GetRoleByRoleIdentifier", randomWord, func(tx *sql.Tx, v string) (bool, error) {
+			r, err := database.GetRoleByRoleIdentifier(context.Background(), tx, v)
+			return r != nil, err
 		}},
 		{"GetUserSessionBySessionIdentifier", randomUUID, func(tx *sql.Tx, v string) (bool, error) {
 			s, err := database.GetUserSessionBySessionIdentifier(context.Background(), tx, v)

@@ -118,7 +118,7 @@ func TestDeleteClient_ROPCRefreshTokenDoesNotBlockDeletion(t *testing.T) {
 // Exhaustive: every table with a foreign key to the parent
 // =============================================================================
 
-// TestDeleteUser_RemovesAllDependentRows covers all ten tables that reference
+// TestDeleteUser_RemovesAllDependentRows covers all eleven tables that reference
 // users(id), plus the two second-hop tables that hang off them
 // (user_session_clients under user_sessions, refresh_tokens under codes).
 func TestDeleteUser_RemovesAllDependentRows(t *testing.T) {
@@ -133,6 +133,8 @@ func TestDeleteUser_RemovesAllDependentRows(t *testing.T) {
 	session := createTestUserSessionWithClient(t, user.ID, client.ID)
 	group := createTestGroup(t)
 	userGroup := createTestUserGroupWithUserAndGroup(t, user.ID, group.ID)
+	role := createTestRole(t)
+	userRole := giveRoleToUser(t, database, user.ID, role.ID)
 	resource := createTestResource(t)
 	permission := createTestPermission(t, resource)
 	userPermission := createTestUserPermissionWithUserAndPermission(t, user.ID, permission.ID)
@@ -194,6 +196,11 @@ func TestDeleteUser_RemovesAllDependentRows(t *testing.T) {
 	require.NoError(t, err, "GetUserGroupByID")
 	assert.Nil(t, deletedUserGroup, "users_groups must cascade from users")
 
+	// users_roles
+	deletedUserRole, err := database.GetUserRoleByID(context.Background(), nil, userRole.ID)
+	require.NoError(t, err, "GetUserRoleByID")
+	assert.Nil(t, deletedUserRole, "users_roles must cascade from users")
+
 	// users_permissions
 	deletedUserPermission, err := database.GetUserPermissionByID(context.Background(), nil, userPermission.ID)
 	require.NoError(t, err, "GetUserPermissionByID")
@@ -216,11 +223,14 @@ func TestDeleteUser_RemovesAllDependentRows(t *testing.T) {
 	}
 	assert.Zero(t, unusedRecoveryCodes(t, user.ID), "no unused recovery code may outlive its user")
 
-	// The group, resource and permission are independent of the user and must
+	// The group, role, resource and permission are independent of the user and must
 	// survive: cascade must not travel up an association table.
 	survivingGroup, err := database.GetGroupByID(context.Background(), nil, group.ID)
 	require.NoError(t, err, "GetGroupByID")
 	assert.NotNil(t, survivingGroup, "deleting a user must not delete the group")
+	survivingRole, err := database.GetRoleByID(context.Background(), nil, role.ID)
+	require.NoError(t, err, "GetRoleByID")
+	assert.NotNil(t, survivingRole, "deleting a user must not delete the role")
 	survivingPermission, err := database.GetPermissionByID(context.Background(), nil, permission.ID)
 	require.NoError(t, err, "GetPermissionByID")
 	assert.NotNil(t, survivingPermission, "deleting a user must not delete the permission")
@@ -232,8 +242,8 @@ func TestDeleteUser_RemovesAllDependentRows(t *testing.T) {
 	assert.NotNil(t, survivingVersion, "deleting a user must not delete the version they accepted")
 }
 
-// TestDeleteClient_RemovesAllDependentRows covers all eight tables that
-// reference clients(id).
+// TestDeleteClient_RemovesAllDependentRows covers all ten tables that
+// reference clients(id) tested here.
 func TestDeleteClient_RemovesAllDependentRows(t *testing.T) {
 	user := createTestUser(t)
 	client := createTestClient(t)
@@ -267,6 +277,9 @@ func TestDeleteClient_RemovesAllDependentRows(t *testing.T) {
 
 	legalDocument := createLegalDocument(t, record.LegalDocumentKindMustAccept)
 	linkDocumentToClient(t, legalDocument.ID, client.ID)
+
+	role := createTestRole(t)
+	clientRole := giveRoleToClient(t, database, client.ID, role.ID)
 
 	require.NoError(t, database.DeleteClient(context.Background(), nil, client.ID), "DeleteClient")
 
@@ -317,7 +330,12 @@ func TestDeleteClient_RemovesAllDependentRows(t *testing.T) {
 	// legal_documents_clients
 	assert.Empty(t, linkedClientIDs(t, legalDocument.ID), "legal_documents_clients must cascade from clients")
 
-	// The user, its session, the permission and the legal document are independent of the client.
+	// clients_roles
+	deletedClientRole, err := database.GetClientRoleByID(context.Background(), nil, clientRole.ID)
+	require.NoError(t, err, "GetClientRoleByID")
+	assert.Nil(t, deletedClientRole, "clients_roles must cascade from clients")
+
+	// The user, its session, the permission, the role and the legal document are independent of the client.
 	survivingUser, err := database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err, "GetUserByID")
 	assert.NotNil(t, survivingUser, "deleting a client must not delete the user")
@@ -327,6 +345,9 @@ func TestDeleteClient_RemovesAllDependentRows(t *testing.T) {
 	survivingPermission, err := database.GetPermissionByID(context.Background(), nil, permission.ID)
 	require.NoError(t, err, "GetPermissionByID")
 	assert.NotNil(t, survivingPermission, "deleting a client must not delete the permission")
+	survivingRole, err := database.GetRoleByID(context.Background(), nil, role.ID)
+	require.NoError(t, err, "GetRoleByID")
+	assert.NotNil(t, survivingRole, "deleting a client must not delete the role")
 	survivingDocument, err := database.GetLegalDocumentByID(context.Background(), nil, legalDocument.ID)
 	require.NoError(t, err, "GetLegalDocumentByID")
 	assert.NotNil(t, survivingDocument, "deleting a client must not delete a legal document it was listed on")

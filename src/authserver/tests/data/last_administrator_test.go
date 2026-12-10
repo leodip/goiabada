@@ -23,11 +23,12 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The last-administrator guard on real engines (#402 decisions 10 and 11). An administrator remains
-// while at least one enabled user holds authserver:manage, directly or through a group, and a write
-// that would bring that count to zero is refused. What a mock cannot show is what the count reads
-// on each engine, and that two removals of the last two administrators at the same instant end with
-// one committed and one refused rather than both committed.
+// The last-administrator guard on real engines (#402 decisions 10 and 11, #1116 decision 14). An
+// administrator remains while at least one enabled user holds authserver:manage, directly, through
+// a role, or through a group (its own permissions or its roles), and a write that would bring that
+// count to zero is refused. What a mock cannot show is what the count reads on each engine, and
+// that two removals of the last two administrators at the same instant end with one committed and
+// one refused rather than both committed.
 
 // newHolder creates an enabled or disabled user on db, with nothing granted.
 func newHolder(t *testing.T, db data.Database, enabled bool) *record.User {
@@ -52,9 +53,9 @@ func joinGroup(t *testing.T, db data.Database, userID, groupID int64) {
 	require.NoError(t, db.CreateUserGroup(context.Background(), nil, &record.UserGroup{UserID: userID, GroupID: groupID}))
 }
 
-// What the guard counts: the enabled users holding the permission, directly or through any of
-// their groups, each once. A permission of the test's own, so the shared database's other rows
-// cannot reach the count.
+// What the guard counts: the enabled users holding the permission, directly, through any of their
+// roles, or through any of their groups (the groups' own permissions or the groups' roles), each
+// once. A permission of the test's own, so the shared database's other rows cannot reach the count.
 func TestCountEnabledUsersHoldingPermission(t *testing.T) {
 	ctx := context.Background()
 	resource := createTestResource(t)
@@ -66,15 +67,36 @@ func TestCountEnabledUsersHoldingPermission(t *testing.T) {
 	ordinary := createTestGroup(t)
 	grantToGroup(t, database, ordinary.ID, other.ID)
 
+	givingRole := createTestRole(t)
+	grantToRole(t, database, givingRole.ID, held.ID)
+	secondGivingRole := createTestRole(t)
+	grantToRole(t, database, secondGivingRole.ID, held.ID)
+	ordinaryRole := createTestRole(t)
+	grantToRole(t, database, ordinaryRole.ID, other.ID)
+
+	givingRoleGroup := createTestGroup(t)
+	giveRoleToGroup(t, database, givingRoleGroup.ID, givingRole.ID)
+	ordinaryRoleGroup := createTestGroup(t)
+	giveRoleToGroup(t, database, ordinaryRoleGroup.ID, ordinaryRole.ID)
+
 	direct := newHolder(t, database, true)
 	grantToUser(t, database, direct.ID, held.ID)
 
 	throughGroup := newHolder(t, database, true)
 	joinGroup(t, database, throughGroup.ID, giving.ID)
 
-	both := newHolder(t, database, true)
-	grantToUser(t, database, both.ID, held.ID)
-	joinGroup(t, database, both.ID, giving.ID)
+	throughRole := newHolder(t, database, true)
+	giveRoleToUser(t, database, throughRole.ID, givingRole.ID)
+
+	throughGroupRole := newHolder(t, database, true)
+	joinGroup(t, database, throughGroupRole.ID, givingRoleGroup.ID)
+
+	allRoutes := newHolder(t, database, true)
+	grantToUser(t, database, allRoutes.ID, held.ID)
+	joinGroup(t, database, allRoutes.ID, giving.ID)
+	giveRoleToUser(t, database, allRoutes.ID, givingRole.ID)
+	giveRoleToUser(t, database, allRoutes.ID, secondGivingRole.ID)
+	joinGroup(t, database, allRoutes.ID, givingRoleGroup.ID)
 
 	disabledDirect := newHolder(t, database, false)
 	grantToUser(t, database, disabledDirect.ID, held.ID)
@@ -82,13 +104,26 @@ func TestCountEnabledUsersHoldingPermission(t *testing.T) {
 	disabledThroughGroup := newHolder(t, database, false)
 	joinGroup(t, database, disabledThroughGroup.ID, giving.ID)
 
+	disabledThroughRole := newHolder(t, database, false)
+	giveRoleToUser(t, database, disabledThroughRole.ID, givingRole.ID)
+
+	disabledThroughGroupRole := newHolder(t, database, false)
+	joinGroup(t, database, disabledThroughGroupRole.ID, givingRoleGroup.ID)
+
 	holdsAnotherPermission := newHolder(t, database, true)
 	grantToUser(t, database, holdsAnotherPermission.ID, other.ID)
 	joinGroup(t, database, holdsAnotherPermission.ID, ordinary.ID)
+	giveRoleToUser(t, database, holdsAnotherPermission.ID, ordinaryRole.ID)
+	joinGroup(t, database, holdsAnotherPermission.ID, ordinaryRoleGroup.ID)
+
+	// Clients holding the permission directly or through a role never count.
+	client := createTestClient(t)
+	grantToClient(t, client.ID, held.ID)
+	giveRoleToClient(t, database, client.ID, givingRole.ID)
 
 	count, err := database.CountEnabledUsersHoldingPermission(ctx, nil, held.ID)
 	require.NoError(t, err)
-	assert.Equal(t, 3, count, "direct, through the group, and both counted once; the disabled and the other permission's holders not at all")
+	assert.Equal(t, 5, count, "direct, through group, through direct role, through group role, and all routes counted once each; disabled users, clients, and other permission holders not at all")
 
 	t.Run("on a transaction, the count reads the transaction's own writes", func(t *testing.T) {
 		tx := beginTx(t)
@@ -96,14 +131,25 @@ func TestCountEnabledUsersHoldingPermission(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, directGrant)
 		require.NoError(t, database.DeleteUserPermission(ctx, tx, directGrant.ID))
-		membership, err := database.GetUserGroupByUserIDAndGroupID(ctx, tx, both.ID, giving.ID)
+
+		membership, err := database.GetUserGroupByUserIDAndGroupID(ctx, tx, allRoutes.ID, giving.ID)
 		require.NoError(t, err)
 		require.NotNil(t, membership)
 		require.NoError(t, database.DeleteUserGroup(ctx, tx, membership.ID))
 
+		roleAssignment, err := database.GetUserRoleByUserIDAndRoleID(ctx, tx, throughRole.ID, givingRole.ID)
+		require.NoError(t, err)
+		require.NotNil(t, roleAssignment)
+		require.NoError(t, database.DeleteUserRole(ctx, tx, roleAssignment.ID))
+
+		groupRoleAssignment, err := database.GetGroupRoleByGroupIDAndRoleID(ctx, tx, givingRoleGroup.ID, givingRole.ID)
+		require.NoError(t, err)
+		require.NotNil(t, groupRoleAssignment)
+		require.NoError(t, database.DeleteGroupRole(ctx, tx, groupRoleAssignment.ID))
+
 		count, err := database.CountEnabledUsersHoldingPermission(ctx, tx, held.ID)
 		require.NoError(t, err)
-		assert.Equal(t, 2, count, "direct lost its only grant; both still holds it directly")
+		assert.Equal(t, 2, count, "direct, throughRole, and throughGroupRole lost their only route; throughGroup and allRoutes remain")
 		require.NoError(t, database.RollbackTransaction(ctx, tx))
 	})
 

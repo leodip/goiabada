@@ -72,29 +72,59 @@ var deleteClientPermission = statement{
 }
 
 // selectClientPermissionScopes reads the distinct (resource_identifier, permission_identifier)
-// pairs a client holds across all resources (#969 decision 5). Filtering by client_id seeks
-// idx_clients_permissions_client_id rather than scanning other clients' grants.
+// pairs a client holds across all resources, directly or through any of its roles (#969 decision 5,
+// #1116 decision 7). Each UNION branch starts at client_id so it seeks
+// idx_clients_permissions_client_id and idx_clients_roles_client_id rather than scanning other
+// clients' grants.
 var selectClientPermissionScopes = statement{
-	sqlite: "SELECT DISTINCT resources.resource_identifier, permissions.permission_identifier " +
+	sqlite: "SELECT resources.resource_identifier, permissions.permission_identifier " +
 		"FROM clients_permissions " +
 		"INNER JOIN permissions ON permissions.id = clients_permissions.permission_id " +
 		"INNER JOIN resources ON resources.id = permissions.resource_id " +
-		"WHERE clients_permissions.client_id = ?",
-	mysql: "SELECT DISTINCT resources.resource_identifier, permissions.permission_identifier " +
+		"WHERE clients_permissions.client_id = ? " +
+		"UNION " +
+		"SELECT resources.resource_identifier, permissions.permission_identifier " +
+		"FROM clients_roles " +
+		"INNER JOIN roles_permissions ON roles_permissions.role_id = clients_roles.role_id " +
+		"INNER JOIN permissions ON permissions.id = roles_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE clients_roles.client_id = ?",
+	mysql: "SELECT resources.resource_identifier, permissions.permission_identifier " +
 		"FROM clients_permissions " +
 		"INNER JOIN permissions ON permissions.id = clients_permissions.permission_id " +
 		"INNER JOIN resources ON resources.id = permissions.resource_id " +
-		"WHERE clients_permissions.client_id = ?",
-	postgres: "SELECT DISTINCT resources.resource_identifier, permissions.permission_identifier " +
+		"WHERE clients_permissions.client_id = ? " +
+		"UNION " +
+		"SELECT resources.resource_identifier, permissions.permission_identifier " +
+		"FROM clients_roles " +
+		"INNER JOIN roles_permissions ON roles_permissions.role_id = clients_roles.role_id " +
+		"INNER JOIN permissions ON permissions.id = roles_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE clients_roles.client_id = ?",
+	postgres: "SELECT resources.resource_identifier, permissions.permission_identifier " +
 		"FROM clients_permissions " +
 		"INNER JOIN permissions ON permissions.id = clients_permissions.permission_id " +
 		"INNER JOIN resources ON resources.id = permissions.resource_id " +
-		"WHERE clients_permissions.client_id = $1",
-	mssql: "SELECT DISTINCT resources.resource_identifier, permissions.permission_identifier " +
+		"WHERE clients_permissions.client_id = $1 " +
+		"UNION " +
+		"SELECT resources.resource_identifier, permissions.permission_identifier " +
+		"FROM clients_roles " +
+		"INNER JOIN roles_permissions ON roles_permissions.role_id = clients_roles.role_id " +
+		"INNER JOIN permissions ON permissions.id = roles_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE clients_roles.client_id = $2",
+	mssql: "SELECT resources.resource_identifier, permissions.permission_identifier " +
 		"FROM clients_permissions " +
 		"INNER JOIN permissions ON permissions.id = clients_permissions.permission_id " +
 		"INNER JOIN resources ON resources.id = permissions.resource_id " +
-		"WHERE clients_permissions.client_id = @p1",
+		"WHERE clients_permissions.client_id = @p1 " +
+		"UNION " +
+		"SELECT resources.resource_identifier, permissions.permission_identifier " +
+		"FROM clients_roles " +
+		"INNER JOIN roles_permissions ON roles_permissions.role_id = clients_roles.role_id " +
+		"INNER JOIN permissions ON permissions.id = roles_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE clients_roles.client_id = @p2",
 }
 
 func (d *Database) CreateClientPermission(ctx context.Context, tx *sql.Tx, clientPermission *record.ClientPermission) error {
@@ -172,12 +202,13 @@ func (d *Database) DeleteClientPermission(ctx context.Context, tx *sql.Tx, clien
 }
 
 // GetClientPermissionScopes returns the distinct permission scopes (resource:permission) clientID
-// holds across all resources, in one indexed read (#969 decision 5).
+// holds across all resources, directly or through any of its roles, in one indexed read (#969
+// decision 5, #1116 decision 7).
 func (d *Database) GetClientPermissionScopes(ctx context.Context, tx *sql.Tx, clientID int64) ([]string, error) {
 	if clientID <= 0 {
 		return nil, errs.New("client id must be greater than 0")
 	}
 
 	return queryAll(ctx, d, tx, nil, selectClientPermissionScopes.text(d.Dialect),
-		[]any{clientID}, scanPermissionScope, "client permission scope")
+		[]any{clientID, clientID}, scanPermissionScope, "client permission scope")
 }

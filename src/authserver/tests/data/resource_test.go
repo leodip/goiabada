@@ -208,6 +208,9 @@ func TestGetAllResources(t *testing.T) {
 
 func TestDeleteResource(t *testing.T) {
 	resource := createTestResource(t)
+	permission := createTestPermission(t, resource)
+	role := createTestRole(t)
+	rolePerm := grantToRole(t, database, role.ID, permission.ID)
 
 	err := database.DeleteResource(context.Background(), nil, resource.ID)
 	if err != nil {
@@ -220,6 +223,22 @@ func TestDeleteResource(t *testing.T) {
 	}
 	if deletedResource != nil {
 		t.Errorf("Resource still exists after deletion")
+	}
+
+	deletedRolePerm, err := database.GetRolePermissionByID(context.Background(), nil, rolePerm.ID)
+	if err != nil {
+		t.Fatalf("Error while checking for cascaded role_permission: %v", err)
+	}
+	if deletedRolePerm != nil {
+		t.Errorf("roles_permissions row still exists after resource deletion")
+	}
+
+	survivingRole, err := database.GetRoleByID(context.Background(), nil, role.ID)
+	if err != nil {
+		t.Fatalf("Error while checking surviving role: %v", err)
+	}
+	if survivingRole == nil {
+		t.Errorf("Deleting a resource must not delete the role")
 	}
 
 	err = database.DeleteResource(context.Background(), nil, 99999)

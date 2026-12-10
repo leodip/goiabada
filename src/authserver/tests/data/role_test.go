@@ -1,0 +1,779 @@
+package datatests
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func createTestRole(t *testing.T) *record.Role {
+	t.Helper()
+	role := &record.Role{
+		RoleIdentifier:       "test_role_" + fake.LetterN(8),
+		Description:          "Test Role Description",
+		IncludeInIDToken:     true,
+		IncludeInAccessToken: true,
+	}
+	require.NoError(t, database.CreateRole(context.Background(), nil, role))
+	return role
+}
+
+func grantToRole(t *testing.T, db data.Database, roleID, permissionID int64) *record.RolePermission {
+	t.Helper()
+	rp := &record.RolePermission{RoleID: roleID, PermissionID: permissionID}
+	require.NoError(t, db.CreateRolePermission(context.Background(), nil, rp))
+	return rp
+}
+
+func giveRoleToUser(t *testing.T, db data.Database, userID, roleID int64) *record.UserRole {
+	t.Helper()
+	ur := &record.UserRole{UserID: userID, RoleID: roleID}
+	require.NoError(t, db.CreateUserRole(context.Background(), nil, ur))
+	return ur
+}
+
+func giveRoleToClient(t *testing.T, db data.Database, clientID, roleID int64) *record.ClientRole {
+	t.Helper()
+	cr := &record.ClientRole{ClientID: clientID, RoleID: roleID}
+	require.NoError(t, db.CreateClientRole(context.Background(), nil, cr))
+	return cr
+}
+
+func giveRoleToGroup(t *testing.T, db data.Database, groupID, roleID int64) *record.GroupRole {
+	t.Helper()
+	gr := &record.GroupRole{GroupID: groupID, RoleID: roleID}
+	require.NoError(t, db.CreateGroupRole(context.Background(), nil, gr))
+	return gr
+}
+
+func TestCreateRole(t *testing.T) {
+	ctx := context.Background()
+	role := &record.Role{
+		RoleIdentifier:       "test_role_" + fake.LetterN(8),
+		Description:          "Test Role",
+		IncludeInIDToken:     true,
+		IncludeInAccessToken: false,
+	}
+
+	require.NoError(t, database.CreateRole(ctx, nil, role))
+	assert.NotZero(t, role.ID)
+	assert.True(t, role.CreatedAt.Valid && !role.CreatedAt.Time.IsZero())
+	assert.True(t, role.UpdatedAt.Valid && !role.UpdatedAt.Time.IsZero())
+
+	got, err := database.GetRoleByID(ctx, nil, role.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, role.RoleIdentifier, got.RoleIdentifier)
+	assert.Equal(t, role.Description, got.Description)
+	assert.Equal(t, role.IncludeInIDToken, got.IncludeInIDToken)
+	assert.Equal(t, role.IncludeInAccessToken, got.IncludeInAccessToken)
+
+	// Duplicate identifier must surface ErrUniqueViolation on every engine.
+	dup := &record.Role{
+		RoleIdentifier:       role.RoleIdentifier,
+		Description:          "Duplicate",
+		IncludeInIDToken:     true,
+		IncludeInAccessToken: true,
+	}
+	err = database.CreateRole(ctx, nil, dup)
+	require.Error(t, err)
+	require.ErrorIs(t, err, data.ErrUniqueViolation)
+}
+
+func TestUpdateRole(t *testing.T) {
+	ctx := context.Background()
+	role := createTestRole(t)
+	other := createTestRole(t)
+
+	role.RoleIdentifier = "updated_role_" + fake.LetterN(8)
+	role.Description = "Updated Description"
+	role.IncludeInIDToken = false
+	role.IncludeInAccessToken = false
+
+	time.Sleep(timestampTick)
+
+	require.NoError(t, database.UpdateRole(ctx, nil, role))
+
+	got, err := database.GetRoleByID(ctx, nil, role.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, role.RoleIdentifier, got.RoleIdentifier)
+	assert.Equal(t, role.Description, got.Description)
+	assert.False(t, got.IncludeInIDToken)
+	assert.False(t, got.IncludeInAccessToken)
+	assert.True(t, got.UpdatedAt.Time.After(got.CreatedAt.Time))
+
+	// Updating onto another role's identifier surfaces ErrUniqueViolation.
+	role.RoleIdentifier = other.RoleIdentifier
+	err = database.UpdateRole(ctx, nil, role)
+	require.Error(t, err)
+	require.ErrorIs(t, err, data.ErrUniqueViolation)
+
+	// Zero ID is refused.
+	require.Error(t, database.UpdateRole(ctx, nil, &record.Role{}))
+}
+
+func TestGetRoleByRoleIdentifierIsCaseSensitive(t *testing.T) {
+	ctx := context.Background()
+	lower := "case_role_" + strings.ToLower(fake.LetterN(6))
+	upper := strings.ToUpper(lower)
+
+	lowerRole := &record.Role{RoleIdentifier: lower, Description: "lowercase", IncludeInIDToken: true, IncludeInAccessToken: true}
+	require.NoError(t, database.CreateRole(ctx, nil, lowerRole))
+
+	upperRole := &record.Role{RoleIdentifier: upper, Description: "uppercase", IncludeInIDToken: true, IncludeInAccessToken: true}
+	require.NoError(t, database.CreateRole(ctx, nil, upperRole))
+
+	for _, tc := range []struct {
+		name   string
+		lookup string
+		wantID int64
+	}{
+		{"lowercase resolves lowercase role", lower, lowerRole.ID},
+		{"uppercase resolves uppercase role", upper, upperRole.ID},
+		{"mis-cased resolves nothing", "Case_Role_" + strings.ToUpper(lower[10:]), 0},
+		{"trailing space resolves nothing", lower + " ", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := database.GetRoleByRoleIdentifier(ctx, nil, tc.lookup)
+			require.NoError(t, err)
+			if tc.wantID == 0 {
+				assert.Nil(t, got)
+				return
+			}
+			require.NotNil(t, got)
+			assert.Equal(t, tc.wantID, got.ID)
+		})
+	}
+}
+
+func TestGetRolesByIDsAndGetAllRoles(t *testing.T) {
+	ctx := context.Background()
+	role1 := createTestRole(t)
+	role2 := createTestRole(t)
+
+	empty, err := database.GetRolesByIDs(ctx, nil, nil)
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+
+	byIDs, err := database.GetRolesByIDs(ctx, nil, []int64{role1.ID, role2.ID, 999999999})
+	require.NoError(t, err)
+	require.Len(t, byIDs, 2)
+	assert.ElementsMatch(t, []int64{role1.ID, role2.ID}, []int64{byIDs[0].ID, byIDs[1].ID})
+
+	all, err := database.GetAllRoles(ctx, nil)
+	require.NoError(t, err)
+	found1, found2 := false, false
+	for _, r := range all {
+		if r.ID == role1.ID {
+			found1 = true
+		}
+		if r.ID == role2.ID {
+			found2 = true
+		}
+	}
+	assert.True(t, found1, "role1 must appear in GetAllRoles")
+	assert.True(t, found2, "role2 must appear in GetAllRoles")
+}
+
+func TestDeleteRole_CascadesAllDependentRows(t *testing.T) {
+	ctx := context.Background()
+	role := createTestRole(t)
+	resource := createTestResource(t)
+	permission := createTestPermission(t, resource)
+	user := createTestUser(t)
+	client := createTestClient(t)
+	group := createTestGroup(t)
+
+	rolePerm := grantToRole(t, database, role.ID, permission.ID)
+	userRole := giveRoleToUser(t, database, user.ID, role.ID)
+	clientRole := giveRoleToClient(t, database, client.ID, role.ID)
+	groupRole := giveRoleToGroup(t, database, group.ID, role.ID)
+
+	require.NoError(t, database.DeleteRole(ctx, nil, role.ID))
+
+	deletedRole, err := database.GetRoleByID(ctx, nil, role.ID)
+	require.NoError(t, err)
+	assert.Nil(t, deletedRole, "role must be gone")
+
+	deletedRP, err := database.GetRolePermissionByID(ctx, nil, rolePerm.ID)
+	require.NoError(t, err)
+	assert.Nil(t, deletedRP, "roles_permissions must cascade from roles")
+
+	deletedUR, err := database.GetUserRoleByID(ctx, nil, userRole.ID)
+	require.NoError(t, err)
+	assert.Nil(t, deletedUR, "users_roles must cascade from roles")
+
+	deletedCR, err := database.GetClientRoleByID(ctx, nil, clientRole.ID)
+	require.NoError(t, err)
+	assert.Nil(t, deletedCR, "clients_roles must cascade from roles")
+
+	deletedGR, err := database.GetGroupRoleByID(ctx, nil, groupRole.ID)
+	require.NoError(t, err)
+	assert.Nil(t, deletedGR, "groups_roles must cascade from roles")
+
+	// Independent parents must survive.
+	survivingPerm, err := database.GetPermissionByID(ctx, nil, permission.ID)
+	require.NoError(t, err)
+	assert.NotNil(t, survivingPerm, "deleting a role must not delete its permissions")
+	survivingUser, err := database.GetUserByID(ctx, nil, user.ID)
+	require.NoError(t, err)
+	assert.NotNil(t, survivingUser, "deleting a role must not delete its users")
+	survivingClient, err := database.GetClientByID(ctx, nil, client.ID)
+	require.NoError(t, err)
+	assert.NotNil(t, survivingClient, "deleting a role must not delete its clients")
+	survivingGroup, err := database.GetGroupByID(ctx, nil, group.ID)
+	require.NoError(t, err)
+	assert.NotNil(t, survivingGroup, "deleting a role must not delete its groups")
+
+	// Deleting a missing role is a no-op.
+	require.NoError(t, database.DeleteRole(ctx, nil, 999999999))
+}
+
+func TestRoleLoadPermissionsAndRolesLoadPermissions(t *testing.T) {
+	ctx := context.Background()
+	resource := createTestResource(t)
+	permA := createTestPermission(t, resource)
+	permB := createTestPermission(t, resource)
+
+	roleA := createTestRole(t)
+	roleB := createTestRole(t)
+	roleEmpty := createTestRole(t)
+
+	grantToRole(t, database, roleA.ID, permA.ID)
+	grantToRole(t, database, roleA.ID, permB.ID)
+	grantToRole(t, database, roleB.ID, permB.ID)
+
+	require.NoError(t, database.RoleLoadPermissions(ctx, nil, roleA))
+	require.Len(t, roleA.Permissions, 2)
+	assert.ElementsMatch(t, []int64{permA.ID, permB.ID}, []int64{roleA.Permissions[0].ID, roleA.Permissions[1].ID})
+
+	require.NoError(t, database.RoleLoadPermissions(ctx, nil, nil))
+
+	roles := []record.Role{*roleA, *roleB, *roleEmpty}
+	roles[0].Permissions = nil
+	require.NoError(t, database.RolesLoadPermissions(ctx, nil, roles))
+	assert.Len(t, roles[0].Permissions, 2)
+	require.Len(t, roles[1].Permissions, 1)
+	assert.Equal(t, permB.ID, roles[1].Permissions[0].ID)
+	assert.Empty(t, roles[2].Permissions)
+}
+
+func TestRoleJoinTables_CRUDAndUniqueViolations(t *testing.T) {
+	ctx := context.Background()
+	role := createTestRole(t)
+	otherRole := createTestRole(t)
+	resource := createTestResource(t)
+	perm := createTestPermission(t, resource)
+	user := createTestUser(t)
+	client := createTestClient(t)
+	group := createTestGroup(t)
+
+	t.Run("roles_permissions", func(t *testing.T) {
+		require.Error(t, database.CreateRolePermission(ctx, nil, &record.RolePermission{PermissionID: perm.ID}))
+		require.Error(t, database.CreateRolePermission(ctx, nil, &record.RolePermission{RoleID: role.ID}))
+
+		rp := grantToRole(t, database, role.ID, perm.ID)
+		assert.NotZero(t, rp.ID)
+
+		byID, err := database.GetRolePermissionByID(ctx, nil, rp.ID)
+		require.NoError(t, err)
+		require.NotNil(t, byID)
+		assert.Equal(t, role.ID, byID.RoleID)
+		assert.Equal(t, perm.ID, byID.PermissionID)
+
+		byPair, err := database.GetRolePermissionByRoleIDAndPermissionID(ctx, nil, role.ID, perm.ID)
+		require.NoError(t, err)
+		require.NotNil(t, byPair)
+		assert.Equal(t, rp.ID, byPair.ID)
+
+		byRole, err := database.GetRolePermissionsByRoleID(ctx, nil, role.ID)
+		require.NoError(t, err)
+		require.Len(t, byRole, 1)
+		assert.Equal(t, rp.ID, byRole[0].ID)
+
+		byRoles, err := database.GetRolePermissionsByRoleIDs(ctx, nil, []int64{role.ID, otherRole.ID})
+		require.NoError(t, err)
+		require.Len(t, byRoles, 1)
+
+		empty, err := database.GetRolePermissionsByRoleIDs(ctx, nil, nil)
+		require.NoError(t, err)
+		assert.Empty(t, empty)
+
+		dupErr := database.CreateRolePermission(ctx, nil, &record.RolePermission{RoleID: role.ID, PermissionID: perm.ID})
+		require.Error(t, dupErr)
+		require.ErrorIs(t, dupErr, data.ErrUniqueViolation)
+
+		require.NoError(t, database.DeleteRolePermission(ctx, nil, rp.ID))
+		gone, err := database.GetRolePermissionByID(ctx, nil, rp.ID)
+		require.NoError(t, err)
+		assert.Nil(t, gone)
+	})
+
+	t.Run("users_roles", func(t *testing.T) {
+		require.Error(t, database.CreateUserRole(ctx, nil, &record.UserRole{RoleID: role.ID}))
+		require.Error(t, database.CreateUserRole(ctx, nil, &record.UserRole{UserID: user.ID}))
+
+		ur := giveRoleToUser(t, database, user.ID, role.ID)
+		assert.NotZero(t, ur.ID)
+
+		byID, err := database.GetUserRoleByID(ctx, nil, ur.ID)
+		require.NoError(t, err)
+		require.NotNil(t, byID)
+		assert.Equal(t, user.ID, byID.UserID)
+		assert.Equal(t, role.ID, byID.RoleID)
+
+		byPair, err := database.GetUserRoleByUserIDAndRoleID(ctx, nil, user.ID, role.ID)
+		require.NoError(t, err)
+		require.NotNil(t, byPair)
+		assert.Equal(t, ur.ID, byPair.ID)
+
+		byUser, err := database.GetUserRolesByUserID(ctx, nil, user.ID)
+		require.NoError(t, err)
+		require.Len(t, byUser, 1)
+		assert.Equal(t, ur.ID, byUser[0].ID)
+
+		byUsers, err := database.GetUserRolesByUserIDs(ctx, nil, []int64{user.ID})
+		require.NoError(t, err)
+		require.Len(t, byUsers, 1)
+
+		empty, err := database.GetUserRolesByUserIDs(ctx, nil, nil)
+		require.NoError(t, err)
+		assert.Empty(t, empty)
+
+		dupErr := database.CreateUserRole(ctx, nil, &record.UserRole{UserID: user.ID, RoleID: role.ID})
+		require.Error(t, dupErr)
+		require.ErrorIs(t, dupErr, data.ErrUniqueViolation)
+
+		require.NoError(t, database.DeleteUserRole(ctx, nil, ur.ID))
+		gone, err := database.GetUserRoleByID(ctx, nil, ur.ID)
+		require.NoError(t, err)
+		assert.Nil(t, gone)
+	})
+
+	t.Run("clients_roles", func(t *testing.T) {
+		require.Error(t, database.CreateClientRole(ctx, nil, &record.ClientRole{RoleID: role.ID}))
+		require.Error(t, database.CreateClientRole(ctx, nil, &record.ClientRole{ClientID: client.ID}))
+
+		cr := giveRoleToClient(t, database, client.ID, role.ID)
+		assert.NotZero(t, cr.ID)
+
+		byID, err := database.GetClientRoleByID(ctx, nil, cr.ID)
+		require.NoError(t, err)
+		require.NotNil(t, byID)
+		assert.Equal(t, client.ID, byID.ClientID)
+		assert.Equal(t, role.ID, byID.RoleID)
+
+		byPair, err := database.GetClientRoleByClientIDAndRoleID(ctx, nil, client.ID, role.ID)
+		require.NoError(t, err)
+		require.NotNil(t, byPair)
+		assert.Equal(t, cr.ID, byPair.ID)
+
+		byClient, err := database.GetClientRolesByClientID(ctx, nil, client.ID)
+		require.NoError(t, err)
+		require.Len(t, byClient, 1)
+		assert.Equal(t, cr.ID, byClient[0].ID)
+
+		byClients, err := database.GetClientRolesByClientIDs(ctx, nil, []int64{client.ID})
+		require.NoError(t, err)
+		require.Len(t, byClients, 1)
+
+		empty, err := database.GetClientRolesByClientIDs(ctx, nil, nil)
+		require.NoError(t, err)
+		assert.Empty(t, empty)
+
+		dupErr := database.CreateClientRole(ctx, nil, &record.ClientRole{ClientID: client.ID, RoleID: role.ID})
+		require.Error(t, dupErr)
+		require.ErrorIs(t, dupErr, data.ErrUniqueViolation)
+
+		require.NoError(t, database.DeleteClientRole(ctx, nil, cr.ID))
+		gone, err := database.GetClientRoleByID(ctx, nil, cr.ID)
+		require.NoError(t, err)
+		assert.Nil(t, gone)
+	})
+
+	t.Run("groups_roles", func(t *testing.T) {
+		require.Error(t, database.CreateGroupRole(ctx, nil, &record.GroupRole{RoleID: role.ID}))
+		require.Error(t, database.CreateGroupRole(ctx, nil, &record.GroupRole{GroupID: group.ID}))
+
+		gr := giveRoleToGroup(t, database, group.ID, role.ID)
+		assert.NotZero(t, gr.ID)
+
+		byID, err := database.GetGroupRoleByID(ctx, nil, gr.ID)
+		require.NoError(t, err)
+		require.NotNil(t, byID)
+		assert.Equal(t, group.ID, byID.GroupID)
+		assert.Equal(t, role.ID, byID.RoleID)
+
+		byPair, err := database.GetGroupRoleByGroupIDAndRoleID(ctx, nil, group.ID, role.ID)
+		require.NoError(t, err)
+		require.NotNil(t, byPair)
+		assert.Equal(t, gr.ID, byPair.ID)
+
+		byGroup, err := database.GetGroupRolesByGroupID(ctx, nil, group.ID)
+		require.NoError(t, err)
+		require.Len(t, byGroup, 1)
+		assert.Equal(t, gr.ID, byGroup[0].ID)
+
+		byGroups, err := database.GetGroupRolesByGroupIDs(ctx, nil, []int64{group.ID})
+		require.NoError(t, err)
+		require.Len(t, byGroups, 1)
+
+		empty, err := database.GetGroupRolesByGroupIDs(ctx, nil, nil)
+		require.NoError(t, err)
+		assert.Empty(t, empty)
+
+		dupErr := database.CreateGroupRole(ctx, nil, &record.GroupRole{GroupID: group.ID, RoleID: role.ID})
+		require.Error(t, dupErr)
+		require.ErrorIs(t, dupErr, data.ErrUniqueViolation)
+
+		require.NoError(t, database.DeleteGroupRole(ctx, nil, gr.ID))
+		gone, err := database.GetGroupRoleByID(ctx, nil, gr.ID)
+		require.NoError(t, err)
+		assert.Nil(t, gone)
+	})
+}
+
+func TestRoleHoldersAndPermissionRolesPaginated(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("GetRolesByPermissionIDPaginated", func(t *testing.T) {
+		resource := createTestResource(t)
+		perm := createTestPermission(t, resource)
+		otherPerm := createTestPermission(t, resource)
+
+		roleA := &record.Role{RoleIdentifier: "a_role_" + fake.LetterN(6), IncludeInIDToken: true, IncludeInAccessToken: true}
+		roleB := &record.Role{RoleIdentifier: "b_role_" + fake.LetterN(6), IncludeInIDToken: true, IncludeInAccessToken: true}
+		roleC := &record.Role{RoleIdentifier: "c_role_" + fake.LetterN(6), IncludeInIDToken: true, IncludeInAccessToken: true}
+		roleOther := &record.Role{RoleIdentifier: "d_role_" + fake.LetterN(6), IncludeInIDToken: true, IncludeInAccessToken: true}
+		for _, r := range []*record.Role{roleC, roleA, roleB, roleOther} {
+			require.NoError(t, database.CreateRole(ctx, nil, r))
+		}
+		grantToRole(t, database, roleA.ID, perm.ID)
+		grantToRole(t, database, roleB.ID, perm.ID)
+		grantToRole(t, database, roleC.ID, perm.ID)
+		grantToRole(t, database, roleOther.ID, otherPerm.ID)
+
+		p1, total, err := database.GetRolesByPermissionIDPaginated(ctx, nil, perm.ID, 1, 2)
+		require.NoError(t, err)
+		assert.Equal(t, 3, total)
+		require.Len(t, p1, 2)
+		assert.Equal(t, []int64{roleA.ID, roleB.ID}, []int64{p1[0].ID, p1[1].ID})
+
+		p2, total, err := database.GetRolesByPermissionIDPaginated(ctx, nil, perm.ID, 2, 2)
+		require.NoError(t, err)
+		assert.Equal(t, 3, total)
+		require.Len(t, p2, 1)
+		assert.Equal(t, roleC.ID, p2[0].ID)
+
+		_, _, err = database.GetRolesByPermissionIDPaginated(ctx, nil, 0, 1, 10)
+		require.Error(t, err)
+	})
+
+	t.Run("GetRoleUsersPaginated", func(t *testing.T) {
+		role := createTestRole(t)
+		otherRole := createTestRole(t)
+		userA := createUserWithGivenName(t, "Alpha_"+fake.LetterN(6))
+		userB := createUserWithGivenName(t, "Beta_"+fake.LetterN(6))
+		userC := createUserWithGivenName(t, "Gamma_"+fake.LetterN(6))
+		userOther := createUserWithGivenName(t, "Delta_"+fake.LetterN(6))
+
+		giveRoleToUser(t, database, userC.ID, role.ID)
+		giveRoleToUser(t, database, userA.ID, role.ID)
+		giveRoleToUser(t, database, userB.ID, role.ID)
+		giveRoleToUser(t, database, userOther.ID, otherRole.ID)
+
+		// A user who holds the role only through a group is NOT a direct user holder.
+		group := createTestGroup(t)
+		giveRoleToGroup(t, database, group.ID, role.ID)
+		indirectUser := createUserWithGivenName(t, "AAIndirect_"+fake.LetterN(6))
+		joinGroup(t, database, indirectUser.ID, group.ID)
+
+		p1, total, err := database.GetRoleUsersPaginated(ctx, nil, role.ID, 1, 2)
+		require.NoError(t, err)
+		assert.Equal(t, 3, total)
+		require.Len(t, p1, 2)
+		assert.Equal(t, []int64{userA.ID, userB.ID}, []int64{p1[0].ID, p1[1].ID})
+
+		p2, total, err := database.GetRoleUsersPaginated(ctx, nil, role.ID, 2, 2)
+		require.NoError(t, err)
+		assert.Equal(t, 3, total)
+		require.Len(t, p2, 1)
+		assert.Equal(t, userC.ID, p2[0].ID)
+
+		_, _, err = database.GetRoleUsersPaginated(ctx, nil, 0, 1, 10)
+		require.Error(t, err)
+	})
+
+	t.Run("GetRoleGroupsPaginated", func(t *testing.T) {
+		role := createTestRole(t)
+		otherRole := createTestRole(t)
+		groupA := &record.Group{GroupIdentifier: "a_grp_" + fake.LetterN(6)}
+		groupB := &record.Group{GroupIdentifier: "b_grp_" + fake.LetterN(6)}
+		groupC := &record.Group{GroupIdentifier: "c_grp_" + fake.LetterN(6)}
+		groupOther := &record.Group{GroupIdentifier: "d_grp_" + fake.LetterN(6)}
+		for _, g := range []*record.Group{groupC, groupA, groupB, groupOther} {
+			require.NoError(t, database.CreateGroup(ctx, nil, g))
+		}
+		giveRoleToGroup(t, database, groupA.ID, role.ID)
+		giveRoleToGroup(t, database, groupB.ID, role.ID)
+		giveRoleToGroup(t, database, groupC.ID, role.ID)
+		giveRoleToGroup(t, database, groupOther.ID, otherRole.ID)
+
+		p1, total, err := database.GetRoleGroupsPaginated(ctx, nil, role.ID, 1, 2)
+		require.NoError(t, err)
+		assert.Equal(t, 3, total)
+		require.Len(t, p1, 2)
+		assert.Equal(t, []int64{groupA.ID, groupB.ID}, []int64{p1[0].ID, p1[1].ID})
+
+		p2, total, err := database.GetRoleGroupsPaginated(ctx, nil, role.ID, 2, 2)
+		require.NoError(t, err)
+		assert.Equal(t, 3, total)
+		require.Len(t, p2, 1)
+		assert.Equal(t, groupC.ID, p2[0].ID)
+
+		_, _, err = database.GetRoleGroupsPaginated(ctx, nil, 0, 1, 10)
+		require.Error(t, err)
+	})
+
+	t.Run("GetRoleClientsPaginated", func(t *testing.T) {
+		role := createTestRole(t)
+		otherRole := createTestRole(t)
+		clientA := &record.Client{ClientIdentifier: "a_cli_" + fake.LetterN(6), Enabled: true}
+		clientB := &record.Client{ClientIdentifier: "b_cli_" + fake.LetterN(6), Enabled: true}
+		clientC := &record.Client{ClientIdentifier: "c_cli_" + fake.LetterN(6), Enabled: true}
+		clientOther := &record.Client{ClientIdentifier: "d_cli_" + fake.LetterN(6), Enabled: true}
+		for _, c := range []*record.Client{clientC, clientA, clientB, clientOther} {
+			require.NoError(t, database.CreateClient(ctx, nil, c))
+		}
+		giveRoleToClient(t, database, clientA.ID, role.ID)
+		giveRoleToClient(t, database, clientB.ID, role.ID)
+		giveRoleToClient(t, database, clientC.ID, role.ID)
+		giveRoleToClient(t, database, clientOther.ID, otherRole.ID)
+
+		p1, total, err := database.GetRoleClientsPaginated(ctx, nil, role.ID, 1, 2)
+		require.NoError(t, err)
+		assert.Equal(t, 3, total)
+		require.Len(t, p1, 2)
+		assert.Equal(t, []int64{clientA.ID, clientB.ID}, []int64{p1[0].ID, p1[1].ID})
+
+		p2, total, err := database.GetRoleClientsPaginated(ctx, nil, role.ID, 2, 2)
+		require.NoError(t, err)
+		assert.Equal(t, 3, total)
+		require.Len(t, p2, 1)
+		assert.Equal(t, clientC.ID, p2[0].ID)
+
+		_, _, err = database.GetRoleClientsPaginated(ctx, nil, 0, 1, 10)
+		require.Error(t, err)
+	})
+
+	t.Run("paginated direct holder reads enlist in the caller transaction", func(t *testing.T) {
+		tx := beginTx(t)
+		role := &record.Role{RoleIdentifier: "tx_role_" + fake.LetterN(8), IncludeInIDToken: true, IncludeInAccessToken: true}
+		require.NoError(t, database.CreateRole(ctx, tx, role))
+		resource := &record.Resource{ResourceIdentifier: "tx_res_" + fake.LetterN(8)}
+		require.NoError(t, database.CreateResource(ctx, tx, resource))
+		perm := &record.Permission{ResourceID: resource.ID, PermissionIdentifier: "tx_perm_" + fake.LetterN(6)}
+		require.NoError(t, database.CreatePermission(ctx, tx, perm))
+		require.NoError(t, database.CreateRolePermission(ctx, tx, &record.RolePermission{RoleID: role.ID, PermissionID: perm.ID}))
+
+		user := &record.User{Enabled: true, Subject: fake.UUID(), Email: fake.Email(), GivenName: "TxUser"}
+		require.NoError(t, database.CreateUser(ctx, tx, user))
+		require.NoError(t, database.CreateUserRole(ctx, tx, &record.UserRole{UserID: user.ID, RoleID: role.ID}))
+
+		group := &record.Group{GroupIdentifier: "tx_grp_" + fake.LetterN(8)}
+		require.NoError(t, database.CreateGroup(ctx, tx, group))
+		require.NoError(t, database.CreateGroupRole(ctx, tx, &record.GroupRole{GroupID: group.ID, RoleID: role.ID}))
+
+		client := &record.Client{ClientIdentifier: "tx_cli_" + fake.LetterN(8), Enabled: true}
+		require.NoError(t, database.CreateClient(ctx, tx, client))
+		require.NoError(t, database.CreateClientRole(ctx, tx, &record.ClientRole{ClientID: client.ID, RoleID: role.ID}))
+
+		roles, total, err := database.GetRolesByPermissionIDPaginated(ctx, tx, perm.ID, 1, 10)
+		require.NoError(t, err)
+		assert.Equal(t, 1, total)
+		require.Len(t, roles, 1)
+		assert.Equal(t, role.ID, roles[0].ID)
+
+		users, total, err := database.GetRoleUsersPaginated(ctx, tx, role.ID, 1, 10)
+		require.NoError(t, err)
+		assert.Equal(t, 1, total)
+		require.Len(t, users, 1)
+		assert.Equal(t, user.ID, users[0].ID)
+
+		groups, total, err := database.GetRoleGroupsPaginated(ctx, tx, role.ID, 1, 10)
+		require.NoError(t, err)
+		assert.Equal(t, 1, total)
+		require.Len(t, groups, 1)
+		assert.Equal(t, group.ID, groups[0].ID)
+
+		clients, total, err := database.GetRoleClientsPaginated(ctx, tx, role.ID, 1, 10)
+		require.NoError(t, err)
+		assert.Equal(t, 1, total)
+		require.Len(t, clients, 1)
+		assert.Equal(t, client.ID, clients[0].ID)
+
+		require.NoError(t, database.RollbackTransaction(ctx, tx))
+	})
+}
+
+func TestCountRoleHoldersAndCountHoldersPerRole(t *testing.T) {
+	ctx := context.Background()
+	roleA := createTestRole(t)
+	roleEmpty := createTestRole(t)
+
+	u1 := createTestUser(t)
+	u2 := createTestUser(t)
+	g1 := createTestGroup(t)
+	c1 := createTestClient(t)
+	c2 := createTestClient(t)
+	c3 := createTestClient(t)
+
+	giveRoleToUser(t, database, u1.ID, roleA.ID)
+	giveRoleToUser(t, database, u2.ID, roleA.ID)
+	giveRoleToGroup(t, database, g1.ID, roleA.ID)
+	giveRoleToClient(t, database, c1.ID, roleA.ID)
+	giveRoleToClient(t, database, c2.ID, roleA.ID)
+	giveRoleToClient(t, database, c3.ID, roleA.ID)
+
+	// A user inside g1 does NOT increase direct UserCount.
+	indirectUser := createTestUser(t)
+	joinGroup(t, database, indirectUser.ID, g1.ID)
+
+	countsA, err := database.CountRoleHolders(ctx, nil, roleA.ID)
+	require.NoError(t, err)
+	assert.Equal(t, record.RoleHolderCounts{UserCount: 2, GroupCount: 1, ClientCount: 3}, countsA)
+
+	countsEmpty, err := database.CountRoleHolders(ctx, nil, roleEmpty.ID)
+	require.NoError(t, err)
+	assert.Equal(t, record.RoleHolderCounts{}, countsEmpty)
+
+	perRole, err := database.CountHoldersPerRole(ctx, nil)
+	require.NoError(t, err)
+	assert.Equal(t, record.RoleHolderCounts{UserCount: 2, GroupCount: 1, ClientCount: 3}, perRole[roleA.ID])
+	_, hasEmpty := perRole[roleEmpty.ID]
+	assert.False(t, hasEmpty, "a role with no direct holder must be absent from CountHoldersPerRole")
+
+	// Sees uncommitted writes in a transaction.
+	u3 := createTestUser(t)
+	tx := beginTx(t)
+	require.NoError(t, database.CreateUserRole(ctx, tx, &record.UserRole{UserID: u3.ID, RoleID: roleA.ID}))
+	txCounts, err := database.CountRoleHolders(ctx, tx, roleA.ID)
+	require.NoError(t, err)
+	assert.Equal(t, record.RoleHolderCounts{UserCount: 3, GroupCount: 1, ClientCount: 3}, txCounts)
+	require.NoError(t, database.RollbackTransaction(ctx, tx))
+
+	_, err = database.CountRoleHolders(ctx, nil, 0)
+	require.Error(t, err)
+	_, err = database.CountRoleHolders(cancelled(), nil, roleA.ID)
+	require.Error(t, err)
+	require.ErrorIs(t, err, context.Canceled)
+}
+
+func TestGetRoleReach(t *testing.T) {
+	ctx := context.Background()
+	role := createTestRole(t)
+	otherRole := createTestRole(t)
+
+	directUser := newHolder(t, database, true)
+	groupOnlyUser := newHolder(t, database, true)
+	disabledDirectUser := newHolder(t, database, false)
+	disabledGroupUser := newHolder(t, database, false)
+	multiRouteUser := newHolder(t, database, true)
+	unrelatedUser := newHolder(t, database, true)
+
+	groupA := createTestGroup(t)
+	groupB := createTestGroup(t)
+	unrelatedGroup := createTestGroup(t)
+
+	giveRoleToGroup(t, database, groupA.ID, role.ID)
+	giveRoleToGroup(t, database, groupB.ID, role.ID)
+	giveRoleToGroup(t, database, unrelatedGroup.ID, otherRole.ID)
+
+	giveRoleToUser(t, database, directUser.ID, role.ID)
+	giveRoleToUser(t, database, disabledDirectUser.ID, role.ID)
+	giveRoleToUser(t, database, multiRouteUser.ID, role.ID)
+	giveRoleToUser(t, database, unrelatedUser.ID, otherRole.ID)
+
+	joinGroup(t, database, groupOnlyUser.ID, groupA.ID)
+	joinGroup(t, database, disabledGroupUser.ID, groupB.ID)
+	joinGroup(t, database, multiRouteUser.ID, groupA.ID)
+	joinGroup(t, database, multiRouteUser.ID, groupB.ID)
+	joinGroup(t, database, unrelatedUser.ID, unrelatedGroup.ID)
+
+	clientA := createTestClient(t)
+	clientB := createTestClient(t)
+	unrelatedClient := createTestClient(t)
+
+	giveRoleToClient(t, database, clientB.ID, role.ID)
+	giveRoleToClient(t, database, clientA.ID, role.ID)
+	giveRoleToClient(t, database, unrelatedClient.ID, otherRole.ID)
+
+	wantUserIDs := []int64{
+		directUser.ID,
+		groupOnlyUser.ID,
+		disabledDirectUser.ID,
+		disabledGroupUser.ID,
+		multiRouteUser.ID,
+	}
+	slices.Sort(wantUserIDs)
+	wantClientIDs := []int64{clientA.ID, clientB.ID}
+	slices.Sort(wantClientIDs)
+
+	reach, err := database.GetRoleReach(ctx, nil, role.ID)
+	require.NoError(t, err)
+	assert.Equal(t, wantUserIDs, reach.UserIDs, "reached users must include direct, group, and disabled users, deduplicated and sorted ascending by id")
+	assert.Equal(t, wantClientIDs, reach.ClientIDs, "reached clients must be sorted ascending by id")
+
+	t.Run("role with no holders has empty reach", func(t *testing.T) {
+		bare := createTestRole(t)
+		got, err := database.GetRoleReach(ctx, nil, bare.ID)
+		require.NoError(t, err)
+		assert.Empty(t, got.UserIDs)
+		assert.Empty(t, got.ClientIDs)
+	})
+
+	t.Run("on a transaction, reach sees uncommitted additions and removals", func(t *testing.T) {
+		extraUser := newHolder(t, database, true)
+		tx := beginTx(t)
+		require.NoError(t, database.CreateUserGroup(ctx, tx, &record.UserGroup{UserID: extraUser.ID, GroupID: groupA.ID}))
+		// Remove groupOnlyUser from groupA in tx so they leave the reach.
+		ug, err := database.GetUserGroupByUserIDAndGroupID(ctx, tx, groupOnlyUser.ID, groupA.ID)
+		require.NoError(t, err)
+		require.NotNil(t, ug)
+		require.NoError(t, database.DeleteUserGroup(ctx, tx, ug.ID))
+
+		got, err := database.GetRoleReach(ctx, tx, role.ID)
+		require.NoError(t, err)
+		wantTxUsers := []int64{
+			directUser.ID,
+			disabledDirectUser.ID,
+			disabledGroupUser.ID,
+			multiRouteUser.ID,
+			extraUser.ID,
+		}
+		slices.Sort(wantTxUsers)
+		assert.Equal(t, wantTxUsers, got.UserIDs)
+		assert.Equal(t, wantClientIDs, got.ClientIDs)
+
+		require.NoError(t, database.RollbackTransaction(ctx, tx))
+	})
+
+	t.Run("invalid inputs and cancelled context are refused", func(t *testing.T) {
+		_, err := database.GetRoleReach(ctx, nil, 0)
+		require.Error(t, err)
+		_, err = database.GetRoleReach(ctx, nil, -1)
+		require.Error(t, err)
+		_, err = database.GetRoleReach(cancelled(), nil, role.ID)
+		require.Error(t, err)
+		require.ErrorIs(t, err, context.Canceled)
+	})
+}
