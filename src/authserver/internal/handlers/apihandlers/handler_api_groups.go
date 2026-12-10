@@ -332,36 +332,51 @@ func HandleGroupDelete(
 			return
 		}
 
-		// The grant ceiling, after the request's 404 and before the write: only authserver:manage
-		// deletes a group holding an administrative permission (#402). Such a group is an
-		// administrator, and the grant ceiling refuses exactly the groups the target ceiling would, so
-		// it is the one check here.
+		// The grant ceiling, after the request's 404 and before the transaction: only
+		// authserver:manage deletes a group holding an administrative permission (#402). Such a
+		// group is an administrator, and the grant ceiling refuses exactly the groups the target
+		// ceiling would, so it is the one check here. Re-checked inside the transaction under the
+		// administrators' lock (#1116 decision 15).
 		if !groupDeletionCeilingAllows(w, r, database, auditLogger, group.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		// Delete the group. Deleting a group that gives manage takes it from every member at once
 		// and can remove the last administrator, so the deletion runs in a transaction that takes
-		// the administrators' lock first, decides from what the group holds as read under it, and
-		// is rolled back when it would leave no enabled user holding manage (#402 decisions 10 and
-		// 11).
+		// the administrators' lock first, re-checks the grant ceiling for callers below
+		// authserver:manage, decides from what the group holds as read under it, and is rolled back
+		// when it would leave no enabled user holding manage (#402 decisions 10 and 11, #1116
+		// decision 15).
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			administrators, lockErr := lockAdministrators(r.Context(), database, tx)
 			if lockErr != nil {
 				return lockErr
 			}
-			givesManage, readErr := administrators.groupsGiveManage(r.Context(), []int64{group.ID})
-			if readErr != nil {
-				return readErr
-			}
-			if decideErr := administrators.decide(r.Context(), givesManage); decideErr != nil {
-				return decideErr
+			if !holdsManage {
+				if ceilingErr := checkGroupDeletionCeilingTx(r.Context(), database, tx, group.ID); ceilingErr != nil {
+					return ceilingErr
+				}
+			} else {
+				givesManage, readErr := administrators.groupsGiveManage(r.Context(), []int64{group.ID})
+				if readErr != nil {
+					return readErr
+				}
+				if decideErr := administrators.decide(r.Context(), givesManage); decideErr != nil {
+					return decideErr
+				}
 			}
 			if deleteErr := database.DeleteGroup(r.Context(), tx, group.ID); deleteErr != nil {
 				return errs.Wrap(deleteErr, "database error deleting group")
 			}
-			return administrators.leavesAnAdministrator(r.Context())
+			if holdsManage {
+				return administrators.leavesAnAdministrator(r.Context())
+			}
+			return nil
 		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		if errors.Is(err, errLastAdministrator) {
 			writeLastAdministrator(w, r)
 			return

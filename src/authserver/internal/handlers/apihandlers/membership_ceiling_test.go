@@ -118,8 +118,10 @@ type membershipChange struct {
 	expectReads func(database *datamocks.Database, group int64, granular bool)
 	// writes is every write the route makes, none of which a refusal may reach.
 	writes []string
-	// expectWrite registers the write and its audit record for a write that proceeds.
-	expectWrite func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, group int64)
+	// expectWrite registers the write and its audit record for a write that proceeds. granular is
+	// true for a caller below authserver:manage, which re-checks its ceilings under the
+	// administrators' lock inside the transaction (#1116 decision 15).
+	expectWrite func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, group int64, granular bool)
 	// targetKind is the target a refusal names: the user whose memberships change, or the group.
 	targetKind string
 	// namesGroups says whether a refusal names the groups that caused it beside its target.
@@ -128,17 +130,6 @@ type membershipChange struct {
 	// administrative_permission_changed record names it: granted for joining, revoked for leaving,
 	// and empty for a deletion, which keeps its own record alone.
 	change string
-	// expectAlertReads registers what an authserver:manage caller's write reads, outside its
-	// write, to know whether the group is administrative. A save of the user's groups reads it on
-	// its transaction, as part of expectWrite.
-	expectAlertReads func(database *datamocks.Database, group int64)
-}
-
-// expectAlertReadsOutsideTheWrite registers the read of what the group holds and of the
-// administrative set, outside any transaction.
-func expectAlertReadsOutsideTheWrite(database *datamocks.Database, group int64) {
-	expectGroupPermissions(database, group)
-	expectAuthServerPermissions(database)
 }
 
 func (c membershipChange) targetID(group int64) int64 {
@@ -179,15 +170,22 @@ var membershipChanges = []membershipChange{
 				Return([]record.Group{{ID: group, GroupIdentifier: "g"}}, nil).Once()
 		},
 		writes: []string{"RunInTransaction", "CreateUserGroup", "DeleteUserGroup"},
-		expectWrite: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, group int64) {
+		expectWrite: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, group int64, granular bool) {
 			datamocks.ExpectRunInTransaction(database, userGroupsTx)
 			expectAdministratorsLock(database, userGroupsTx)
 			expectStoredMemberships(database)
+			if granular {
+				expectGroupPermissionsOn(database, userGroupsTx, group)
+				expectAuthServerPermissionsOn(database, userGroupsTx)
+				expectHoldsNothingOn(database, userGroupsTx, ceilingMemberID)
+			}
 			database.On("CreateUserGroup", mock.Anything, userGroupsTx, mock.MatchedBy(func(ug *record.UserGroup) bool {
 				return ug.UserID == ceilingMemberID && ug.GroupID == group
 			})).Return(nil).Once()
-			expectGroupPermissionsOn(database, userGroupsTx, group)
-			expectAuthServerPermissionsOn(database, userGroupsTx)
+			if !granular {
+				expectGroupPermissionsOn(database, userGroupsTx, group)
+				expectAuthServerPermissionsOn(database, userGroupsTx)
+			}
 			expectAudit(auditLogger, audit.EventUserAddedToGroup)
 			expectReload(database, nil)
 		},
@@ -213,14 +211,22 @@ var membershipChanges = []membershipChange{
 			}
 		},
 		writes: []string{"RunInTransaction", "CreateUserGroup", "DeleteUserGroup"},
-		expectWrite: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, group int64) {
+		expectWrite: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, group int64, granular bool) {
 			datamocks.ExpectRunInTransaction(database, userGroupsTx)
 			expectAdministratorsLock(database, userGroupsTx)
 			expectStoredMemberships(database, membershipRow{id: ceilingMembershipRowID, groupID: group})
-			expectGuardOfGroup(database, userGroupsTx, group)
+			if granular {
+				expectGroupPermissionsOn(database, userGroupsTx, group)
+				expectAuthServerPermissionsOn(database, userGroupsTx)
+				expectHoldsNothingOn(database, userGroupsTx, ceilingMemberID)
+			} else {
+				expectGuardOfGroup(database, userGroupsTx, group)
+			}
 			database.On("DeleteUserGroup", mock.Anything, userGroupsTx, ceilingMembershipRowID).Return(nil).Once()
-			expectGroupPermissionsOn(database, userGroupsTx, group)
-			expectAuthServerPermissionsOn(database, userGroupsTx)
+			if !granular {
+				expectGroupPermissionsOn(database, userGroupsTx, group)
+				expectAuthServerPermissionsOn(database, userGroupsTx)
+			}
 			expectAudit(auditLogger, audit.EventUserRemovedFromGroup)
 			expectReload(database, nil)
 		},
@@ -243,17 +249,29 @@ var membershipChanges = []membershipChange{
 			database.On("GetUserGroupByUserIDAndGroupID", mock.Anything, (*sql.Tx)(nil), ceilingMemberID, group).
 				Return((*record.UserGroup)(nil), nil).Once()
 		},
-		writes: []string{"CreateUserGroup"},
-		expectWrite: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, group int64) {
-			database.On("CreateUserGroup", mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(ug *record.UserGroup) bool {
+		writes: []string{"RunInTransaction", "CreateUserGroup"},
+		expectWrite: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, group int64, granular bool) {
+			datamocks.ExpectRunInTransaction(database, guardTx)
+			expectAdministratorsLock(database, guardTx)
+			database.On("GetUserGroupByUserIDAndGroupID", mock.Anything, guardTx, ceilingMemberID, group).
+				Return((*record.UserGroup)(nil), nil).Once()
+			if granular {
+				expectGroupPermissionsOn(database, guardTx, group)
+				expectAuthServerPermissionsOn(database, guardTx)
+				expectHoldsNothingOn(database, guardTx, ceilingMemberID)
+			}
+			database.On("CreateUserGroup", mock.Anything, guardTx, mock.MatchedBy(func(ug *record.UserGroup) bool {
 				return ug.UserID == ceilingMemberID && ug.GroupID == group
 			})).Return(nil).Once()
+			if !granular {
+				expectGroupPermissionsOn(database, guardTx, group)
+				expectAuthServerPermissionsOn(database, guardTx)
+			}
 			expectAudit(auditLogger, audit.EventUserAddedToGroup)
 		},
-		targetKind:       targetKindUser,
-		namesGroups:      true,
-		change:           "granted",
-		expectAlertReads: expectAlertReadsOutsideTheWrite,
+		targetKind:  targetKindUser,
+		namesGroups: true,
+		change:      "granted",
 	},
 	{
 		name: "DELETE /groups/{id}/members/{userId}",
@@ -271,17 +289,26 @@ var membershipChanges = []membershipChange{
 				Return(&record.UserGroup{ID: ceilingMembershipRowID, UserID: ceilingMemberID, GroupID: group}, nil).Once()
 		},
 		writes: []string{"RunInTransaction", "DeleteUserGroup"},
-		expectWrite: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, group int64) {
+		expectWrite: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, group int64, granular bool) {
 			datamocks.ExpectRunInTransaction(database, guardTx)
 			expectAdministratorsLock(database, guardTx)
-			expectGuardOfGroup(database, guardTx, group)
+			if granular {
+				expectGroupPermissionsOn(database, guardTx, group)
+				expectAuthServerPermissionsOn(database, guardTx)
+				expectHoldsNothingOn(database, guardTx, ceilingMemberID)
+			} else {
+				expectGuardOfGroup(database, guardTx, group)
+			}
 			database.On("DeleteUserGroup", mock.Anything, guardTx, ceilingMembershipRowID).Return(nil).Once()
+			if !granular {
+				expectGroupPermissionsOn(database, guardTx, group)
+				expectAuthServerPermissionsOn(database, guardTx)
+			}
 			expectAudit(auditLogger, audit.EventUserRemovedFromGroup)
 		},
-		targetKind:       targetKindUser,
-		namesGroups:      true,
-		change:           "revoked",
-		expectAlertReads: expectAlertReadsOutsideTheWrite,
+		targetKind:  targetKindUser,
+		namesGroups: true,
+		change:      "revoked",
 	},
 	{
 		name: "DELETE /groups/{id}",
@@ -295,10 +322,15 @@ var membershipChanges = []membershipChange{
 			expectGroup(database, group)
 		},
 		writes: []string{"RunInTransaction", "DeleteGroup"},
-		expectWrite: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, group int64) {
+		expectWrite: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, group int64, granular bool) {
 			datamocks.ExpectRunInTransaction(database, guardTx)
 			expectAdministratorsLock(database, guardTx)
-			expectGuardOfGroup(database, guardTx, group)
+			if granular {
+				expectGroupPermissionsOn(database, guardTx, group)
+				expectAuthServerPermissionsOn(database, guardTx)
+			} else {
+				expectGuardOfGroup(database, guardTx, group)
+			}
 			database.On("DeleteGroup", mock.Anything, guardTx, group).Return(nil).Once()
 			expectAudit(auditLogger, audit.EventDeletedGroup)
 		},
@@ -464,7 +496,7 @@ func TestMembershipCeiling_AGranularTokenChangingAnOrdinaryGroupProceeds(t *test
 				// The target ceiling's reads of the user moved, who holds nothing of their own.
 				expectHoldsNothing(database, ceilingMemberID)
 			}
-			change.expectWrite(t, database, auditLogger, ordinaryGroupID)
+			change.expectWrite(t, database, auditLogger, ordinaryGroupID, true)
 
 			rr := change.serve(database, auditLogger, ordinaryGroupID, "authserver:manage-users")
 

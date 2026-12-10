@@ -21,6 +21,7 @@ import (
 // the catalogue they are granted from, and what the administrative policy reads to judge a save.
 type clientPermissionsDatabase interface {
 	clientTargetPolicyDatabase
+	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	ClientLoadPermissions(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	CreateClientPermission(ctx context.Context, tx *sql.Tx, clientPermission *record.ClientPermission) error
 	DeleteClientPermission(ctx context.Context, tx *sql.Tx, clientPermissionID int64) error
@@ -185,12 +186,12 @@ func HandleClientPermissionsPut(
 
 		// One transaction, so a failure part way through commits nothing and the 500 is true, where
 		// the autocommitted writes this replaced could leave a grant made or a revocation done under
-		// a 500 (#406). No row lock, as for every list save: two overlapping saves of one client's
-		// grants merge item by item, and client_permissions has no unique key, so a grant the two
-		// both add is stored twice, which is harmless and collapsed by the next save's replaceSet.
-		// Opened through RunInTransaction, so a deadlock victim is rerun whole (#301). The body is
-		// safe to rerun: the plan is recomputed from the rows read on the transaction on every
-		// attempt, and nothing is written to the response inside it (#428).
+		// a 500 (#406). Takes the administrators' lock as its first statement so a concurrent write
+		// re-reading whether this client is an administrator sees any administrative grant this save
+		// commits (#1116 decision 15). Opened through RunInTransaction, so a deadlock victim is
+		// rerun whole (#301). The body is safe to rerun: the plan is recomputed from the rows read
+		// on the transaction on every attempt, and nothing is written to the response inside it
+		// (#428).
 		//
 		// A permission deleted after the validation above read it fails the insert's foreign key,
 		// which undoes the whole save as one 500; the second lookup the add loop made went with the
@@ -198,6 +199,9 @@ func HandleClientPermissionsPut(
 		// reported as a 404 after the grants before it were already written (#406).
 		granted, revoked := []int64{}, []int64{}
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
 			stored, loadErr := database.GetClientPermissionsByClientID(r.Context(), tx, client.ID)
 			if loadErr != nil {
 				return errs.Wrap(loadErr, "database error loading client permissions before update")

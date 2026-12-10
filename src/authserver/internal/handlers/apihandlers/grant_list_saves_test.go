@@ -57,7 +57,8 @@ type grantSave struct {
 	consolidatedEvent string
 	// locksAdministrators is a save that can revoke manage from a user, which takes the
 	// administrators' lock as its transaction's first statement (#402 decision 11). A client is
-	// never counted, so the client save takes none.
+	// locksAdministrators says the save takes the administrators' lock as its transaction's first
+	// statement (#402 decision 11, #1116 decision 15).
 	locksAdministrators bool
 	ownerKey            string
 	handler             func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) http.HandlerFunc
@@ -155,8 +156,9 @@ var grantSaves = []grantSave{
 			cp := arg.(*record.ClientPermission)
 			return cp.ClientID, cp.PermissionID
 		},
-		consolidatedEvent: audit.EventUpdatedClientPermissions,
-		ownerKey:          "client_id",
+		consolidatedEvent:   audit.EventUpdatedClientPermissions,
+		locksAdministrators: true,
+		ownerKey:            "client_id",
 		handler: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) http.HandlerFunc {
 			return HandleClientPermissionsPut(database, auditLogger)
 		},

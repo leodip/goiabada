@@ -39,6 +39,7 @@ type clientsDatabase interface {
 	clientTargetPolicyDatabase
 
 	AcquireClientRow(ctx context.Context, tx *sql.Tx, clientID int64) error
+	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	ClientLoadRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	ClientLoadPostLogoutRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	ClientLoadWebOrigins(ctx context.Context, tx *sql.Tx, client *record.Client) error
@@ -194,7 +195,7 @@ func saveClientNotOwningAuthenticationMode(ctx context.Context, database clients
 	// check then refuses as in use.
 	if settings == nil {
 		return clientRename{}, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
-			_, err := writeClientNotOwningAuthenticationMode(ctx, database, tx, client, nil, loadedPublic, owned)
+			_, err := writeClientNotOwningAuthenticationMode(ctx, database, tx, client, nil, loadedPublic, owned, false)
 			return err
 		})
 	}
@@ -202,7 +203,7 @@ func saveClientNotOwningAuthenticationMode(ctx context.Context, database clients
 	var rename clientRename
 	result, err := revocation.RevokeClientGrantsTx(ctx, database, client.ID, revocation.ReasonClientIdentifierChanged,
 		func(tx *sql.Tx) (bool, error) {
-			renamed, err := writeClientNotOwningAuthenticationMode(ctx, database, tx, client, settings, loadedPublic, owned)
+			renamed, err := writeClientNotOwningAuthenticationMode(ctx, database, tx, client, settings, loadedPublic, owned, false)
 			rename.renamed = renamed
 			return renamed, err
 		})
@@ -215,9 +216,17 @@ func saveClientNotOwningAuthenticationMode(ctx context.Context, database clients
 
 // writeClientNotOwningAuthenticationMode is the body of updateClientNotOwningAuthenticationMode's
 // transaction, on tx. It answers whether the settings save's identifier write changed the
-// identifier, false for every other save.
+// identifier, false for every other save. When recheckTargetCeiling is true, it takes
+// AcquireManagePermissionRow ahead of AcquireClientRow and re-checks the client target ceiling
+// against the locked row (#1116 decision 15).
 func writeClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, tx *sql.Tx,
-	client *record.Client, settings *clientSettingsSave, loadedPublic bool, owned consoleClientOwnedSwitches) (bool, error) {
+	client *record.Client, settings *clientSettingsSave, loadedPublic bool, owned consoleClientOwnedSwitches,
+	recheckTargetCeiling bool) (bool, error) {
+	if recheckTargetCeiling {
+		if _, err := database.AcquireManagePermissionRow(ctx, tx); err != nil {
+			return false, errs.Wrap(err, "unable to take the administrators' lock")
+		}
+	}
 	if err := database.AcquireClientRow(ctx, tx, client.ID); err != nil {
 		return false, err
 	}
@@ -228,6 +237,11 @@ func writeClientNotOwningAuthenticationMode(ctx context.Context, database client
 	}
 	if current == nil {
 		return false, errs.New("client no longer exists")
+	}
+	if recheckTargetCeiling {
+		if err = checkClientTargetCeilingTx(ctx, database, tx, current); err != nil {
+			return false, err
+		}
 	}
 
 	if settings != nil && settings.identifier != current.ClientIdentifier {
@@ -548,12 +562,39 @@ func HandleClientDelete(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator client (#402 decision 1).
+		// Only authserver:manage writes to an administrator client (#402 decision 1). Re-checked
+		// inside the transaction under the administrators' lock (#1116 decision 15).
 		if !clientTargetCeilingAllows(w, r, database, auditLogger, client) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
-		if err := database.DeleteClient(r.Context(), nil, client.ID); err != nil {
+		if holdsManage {
+			err = database.DeleteClient(r.Context(), nil, client.ID)
+		} else {
+			err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+				if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+					return errs.Wrap(lockErr, "unable to take the administrators' lock")
+				}
+				if acquireErr := database.AcquireClientRow(r.Context(), tx, client.ID); acquireErr != nil {
+					return acquireErr
+				}
+				current, readErr := database.GetClientByID(r.Context(), tx, client.ID)
+				if readErr != nil {
+					return readErr
+				}
+				if current != nil {
+					if ceilingErr := checkClientTargetCeilingTx(r.Context(), database, tx, current); ceilingErr != nil {
+						return ceilingErr
+					}
+				}
+				return database.DeleteClient(r.Context(), tx, client.ID)
+			})
+		}
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
+		if err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error deleting client"), "client_id", client.ID, "client_identifier", client.ClientIdentifier)
 			return
 		}
@@ -1015,9 +1056,11 @@ func HandleClientAuthenticationPut(
 		// Only authserver:manage writes to an administrator client (#402 decision 1), or sets the
 		// secret of a client listed for the authserver resource's tokens (#676 decision 14). Making
 		// such a client public clears that list, which the ceiling reads off the client as written.
+		// Re-checked inside the transaction under the administrators' lock (#1116 decision 15).
 		if !clientCredentialsCeilingAllows(w, r, database, auditLogger, client) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		// The confidential-to-public transition is the one that REMOVES the requirement for the
 		// client to authenticate, so it is the one that revokes: every grant this client holds
@@ -1041,6 +1084,24 @@ func HandleClientAuthenticationPut(
 		if req.IsPublic {
 			var becamePublic bool
 			result, err := revocation.RevokeClientGrantsTx(r.Context(), database, client.ID, revocation.ReasonClientBecamePublic, func(tx *sql.Tx) (bool, error) {
+				if !holdsManage {
+					if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+						return false, errs.Wrap(lockErr, "unable to take the administrators' lock")
+					}
+					if acquireErr := database.AcquireClientRow(r.Context(), tx, client.ID); acquireErr != nil {
+						return false, acquireErr
+					}
+					locked, readErr := database.GetClientByID(r.Context(), tx, client.ID)
+					if readErr != nil {
+						return false, readErr
+					}
+					if locked == nil {
+						return false, errs.New("client no longer exists")
+					}
+					if ceilingErr := checkClientTargetCeilingTx(r.Context(), database, tx, locked); ceilingErr != nil {
+						return false, ceilingErr
+					}
+				}
 				var err error
 				becamePublic, err = database.SetClientPublic(r.Context(), tx, client.ID)
 				if err != nil {
@@ -1077,6 +1138,9 @@ func HandleClientAuthenticationPut(
 				client.ClientIdentifier = current.ClientIdentifier
 				return becamePublic, nil
 			})
+			if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+				return
+			}
 			if err != nil {
 				writeInternalServerError(w, r, errs.Wrap(err, "database error updating client authentication"), "client_id", client.ID)
 				return
@@ -1093,12 +1157,19 @@ func HandleClientAuthenticationPut(
 			// mode, because UpdateClient leaves the column out: written apart, a switch to public
 			// committed between the two would be left with Remember consent on (#711 decision 4).
 			//
-			// AcquireClientRow takes the row lock first so the re-read runs under this
-			// transaction's own lock: TokenEndpointAuthMethod and ClientIdentifier (which
+			// For callers below authserver:manage, AcquireManagePermissionRow comes ahead of
+			// AcquireClientRow and the credentials ceiling is re-checked against the locked row
+			// (#1116 decision 15). AcquireClientRow takes the row lock so the re-read runs under
+			// this transaction's own lock: TokenEndpointAuthMethod and ClientIdentifier (which
 			// UpdateClient never writes) are taken from the locked row for the answer (#708
 			// decision 5, #710 decision 4). Safe to rerun after a deadlock: the acquisition,
 			// re-read and fixed-value writes rerun together.
 			err := database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+				if !holdsManage {
+					if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+						return errs.Wrap(lockErr, "unable to take the administrators' lock")
+					}
+				}
 				if err := database.AcquireClientRow(r.Context(), tx, client.ID); err != nil {
 					return err
 				}
@@ -1108,6 +1179,11 @@ func HandleClientAuthenticationPut(
 				}
 				if current == nil {
 					return errs.New("client no longer exists")
+				}
+				if !holdsManage {
+					if ceilingErr := checkClientCredentialsCeilingTx(r.Context(), database, tx, current); ceilingErr != nil {
+						return ceilingErr
+					}
 				}
 				client.TokenEndpointAuthMethod = current.TokenEndpointAuthMethod
 				client.ClientIdentifier = current.ClientIdentifier
@@ -1119,6 +1195,9 @@ func HandleClientAuthenticationPut(
 				}
 				return nil
 			})
+			if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+				return
+			}
 			if err != nil {
 				writeInternalServerError(w, r, errs.Wrap(err, "database error updating client authentication"), "client_id", client.ID)
 				return
@@ -1208,13 +1287,22 @@ func HandleClientAdministrativeScopesPut(
 			return
 		}
 
-		if err = database.SetClientAdministrativeScopesAllowed(r.Context(), nil, client.ID, allowed); err != nil {
+		// Runs inside a transaction whose first statement takes the administrators' lock so a
+		// concurrent write re-reading whether this client is an administrator sees the switch
+		// (#1116 decision 15).
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			return database.SetClientAdministrativeScopesAllowed(r.Context(), tx, client.ID, allowed)
+		})
+		if err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error updating client administrative scopes allowance"), "client_id", client.ID)
 			return
 		}
 
-		// The write ran outside any transaction, so it has committed: it is recorded now, before the
-		// reads building the answer, whose failure answers 500 but does not undo the switch.
+		// The transaction has committed: it is recorded now, before the reads building the answer,
+		// whose failure answers 500 but does not undo the switch.
 		auditLogger.Log(r.Context(), audit.EventUpdatedClientAdministrativeScopes, map[string]interface{}{
 			"client_id":         client.ID,
 			"client_identifier": client.ClientIdentifier,
@@ -1303,10 +1391,12 @@ func HandleClientOAuth2FlowsPut(
 		client.ImplicitGrantEnabled = req.ImplicitGrantEnabled
 		client.ResourceOwnerPasswordCredentialsEnabled = req.ResourceOwnerPasswordCredentialsEnabled
 
-		// Only authserver:manage writes to an administrator client (#402 decision 1).
+		// Only authserver:manage writes to an administrator client (#402 decision 1). Re-checked
+		// inside the transaction under the administrators' lock (#1116 decision 15).
 		if !clientTargetCeilingAllows(w, r, database, auditLogger, client) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		// The two public-client rules are applied by the writer below, inside the write's
 		// transaction and against the is_public the row really carries. They cannot run out
@@ -1314,8 +1404,17 @@ func HandleClientOAuth2FlowsPut(
 		// became public in between would have its two rules skipped and be saved with client
 		// credentials on and PKCE off, which is the state this whole change exists to make
 		// unreachable (#245, final review finding 1).
-		if err := updateClientNotOwningAuthenticationMode(r.Context(), database, client, nil, consoleClientOwnedSwitches{flows: true}); err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error updating client OAuth2 flows"), "client_id", client.ID)
+		loadedPublic := client.IsPublic
+		txErr := database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			_, writeErr := writeClientNotOwningAuthenticationMode(r.Context(), database, tx, client, nil,
+				loadedPublic, consoleClientOwnedSwitches{flows: true}, !holdsManage)
+			return writeErr
+		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, txErr) {
+			return
+		}
+		if txErr != nil {
+			writeInternalServerError(w, r, errs.Wrap(txErr, "database error updating client OAuth2 flows"), "client_id", client.ID)
 			return
 		}
 

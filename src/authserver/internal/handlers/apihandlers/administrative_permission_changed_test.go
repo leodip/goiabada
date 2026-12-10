@@ -255,10 +255,7 @@ func TestAdministrativePermissionChanged_MovingAUserThroughAnAdministrativeGroup
 			auditLogger := handlersmocks.NewAuditLogger(t)
 
 			change.expectReads(database, administrativeGroupID, false)
-			if change.expectAlertReads != nil {
-				change.expectAlertReads(database, administrativeGroupID)
-			}
-			change.expectWrite(t, database, auditLogger, administrativeGroupID)
+			change.expectWrite(t, database, auditLogger, administrativeGroupID, false)
 			var changes []map[string]interface{}
 			auditLogger.On("Log", mock.Anything, "administrative_permission_changed", mock.Anything).
 				Run(func(args mock.Arguments) { changes = append(changes, args.Get(2).(map[string]interface{})) }).
@@ -297,10 +294,7 @@ func TestAdministrativePermissionChanged_MovingAUserThroughAGroupWithAnAdministr
 			auditLogger := handlersmocks.NewAuditLogger(t)
 
 			change.expectReads(database, administrativeRoleGroupID, false)
-			if change.expectAlertReads != nil {
-				change.expectAlertReads(database, administrativeRoleGroupID)
-			}
-			change.expectWrite(t, database, auditLogger, administrativeRoleGroupID)
+			change.expectWrite(t, database, auditLogger, administrativeRoleGroupID, false)
 			var changes []map[string]interface{}
 			auditLogger.On("Log", mock.Anything, "administrative_permission_changed", mock.Anything).
 				Run(func(args mock.Arguments) { changes = append(changes, args.Get(2).(map[string]interface{})) }).
@@ -339,7 +333,7 @@ func TestAdministrativePermissionChanged_DeletingAnAdministrativeGroupKeepsItsOw
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 	deletion.expectReads(database, administrativeGroupID, false)
-	deletion.expectWrite(t, database, auditLogger, administrativeGroupID)
+	deletion.expectWrite(t, database, auditLogger, administrativeGroupID, false)
 
 	rr := deletion.serve(database, auditLogger, administrativeGroupID, "authserver:manage")
 

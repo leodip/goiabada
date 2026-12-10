@@ -140,7 +140,6 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 		tx:   guardTx,
 		expectBeforeTheTransaction: func(database *datamocks.Database) {
 			membershipChanges[3].expectReads(database, administrativeGroupID, false)
-			membershipChanges[3].expectAlertReads(database, administrativeGroupID)
 		},
 		expectDecision: func(database *datamocks.Database) {
 			expectDirectManageGroupPermissionsOn(database, guardTx, administrativeGroupID)
@@ -322,7 +321,6 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 		tx:   guardTx,
 		expectBeforeTheTransaction: func(database *datamocks.Database) {
 			membershipChanges[3].expectReads(database, administrativeRoleGroupID, false)
-			membershipChanges[3].expectAlertReads(database, administrativeRoleGroupID)
 		},
 		expectDecision: func(database *datamocks.Database) {
 			expectGroupPermissionsOn(database, guardTx, administrativeRoleGroupID)

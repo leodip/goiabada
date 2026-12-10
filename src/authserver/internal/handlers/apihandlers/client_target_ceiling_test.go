@@ -194,6 +194,9 @@ type clientTargetWrite struct {
 	// expectFirstWrite registers the route's first write past the ceiling, failing, so a route the
 	// ceiling lets through ends in one 500 there. Nil for the secret read, which writes nothing.
 	expectFirstWrite func(database *datamocks.Database)
+	// expectFirstGranularWrite overrides expectFirstWrite for a granular caller when only granular
+	// callers open a transaction to re-check the ceiling under the administrators' lock.
+	expectFirstGranularWrite func(database *datamocks.Database)
 	// refusedEarlierForTheConsoleClient says the route answers the admin console's own client 400
 	// before the ceiling, as deleting a system-level client does.
 	refusedEarlierForTheConsoleClient bool
@@ -402,8 +405,9 @@ var clientTargetWrites = []clientTargetWrite{
 			HandleClientDelete(database, auditLogger).ServeHTTP(rr, r)
 			return rr
 		},
-		writes:                            []string{"DeleteClient"},
+		writes:                            []string{"RunInTransaction", "DeleteClient"},
 		expectFirstWrite:                  failingWrite("DeleteClient", mock.Anything, (*sql.Tx)(nil), targetClientID),
+		expectFirstGranularWrite:          failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 		refusedEarlierForTheConsoleClient: true,
 	},
 	{
@@ -590,7 +594,9 @@ func TestClientTargetCeiling_AGranularTokenWritingToAnOrdinaryClientProceeds(t *
 		t.Run(write.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
-			if write.expectFirstWrite != nil {
+			if write.expectFirstGranularWrite != nil {
+				write.expectFirstGranularWrite(database)
+			} else if write.expectFirstWrite != nil {
 				write.expectFirstWrite(database)
 			}
 			if write.credentials {

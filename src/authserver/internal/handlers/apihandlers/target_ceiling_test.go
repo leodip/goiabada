@@ -239,6 +239,9 @@ type targetWrite struct {
 	// expectFirstWrite registers the write's first write past the ceiling, failing, so a write the
 	// ceiling lets through ends in one 500 there.
 	expectFirstWrite func(database *datamocks.Database)
+	// expectFirstGranularWrite overrides expectFirstWrite for a granular caller when only granular
+	// callers open a transaction to re-check the ceiling under the administrators' lock.
+	expectFirstGranularWrite func(database *datamocks.Database)
 }
 
 var errFirstWriteFails = errors.New("the first write past the ceiling fails")
@@ -340,8 +343,9 @@ var userTargetWrites = []targetWrite{
 				Return(&record.User{ID: targetUserID, Subject: "sub-52"}, nil).Once()
 			database.On("GetUserByEmail", mock.Anything, mock.Anything, "taken-over@example.com").Return(nil, nil).Once()
 		},
-		writes:           []string{"SetUserEmail"},
-		expectFirstWrite: failingWrite("SetUserEmail", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		writes:                   []string{"RunInTransaction", "SetUserEmail"},
+		expectFirstWrite:         failingWrite("SetUserEmail", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		expectFirstGranularWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "POST /users/{id}/email/verification-code",
@@ -610,18 +614,18 @@ var userTargetWrites = []targetWrite{
 			HandleGroupMemberAddPost(database, auditLogger).ServeHTTP(rr, r)
 			return rr
 		},
-		expectReads: func(database *datamocks.Database, _ bool) {
+		expectReads: func(database *datamocks.Database, granular bool) {
 			expectGroup(database, ordinaryGroupID)
 			expectTargetUser(database, nil)
 			database.On("GetUserGroupByUserIDAndGroupID", mock.Anything, (*sql.Tx)(nil), targetUserID, ordinaryGroupID).
 				Return((*record.UserGroup)(nil), nil).Once()
-			// The grant ceiling's read of what the group holds, which an authserver:manage caller
-			// makes too, for the change's records.
-			expectGroupPermissions(database, ordinaryGroupID)
-			expectAuthServerPermissions(database)
+			if granular {
+				expectGroupPermissions(database, ordinaryGroupID)
+				expectAuthServerPermissions(database)
+			}
 		},
-		writes:           []string{"CreateUserGroup"},
-		expectFirstWrite: failingWrite("CreateUserGroup", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		writes:           []string{"RunInTransaction", "CreateUserGroup"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "DELETE /groups/{id}/members/{userId} of an ordinary group",
@@ -632,13 +636,15 @@ var userTargetWrites = []targetWrite{
 			HandleGroupMemberDelete(database, auditLogger).ServeHTTP(rr, r)
 			return rr
 		},
-		expectReads: func(database *datamocks.Database, _ bool) {
+		expectReads: func(database *datamocks.Database, granular bool) {
 			expectGroup(database, ordinaryGroupID)
 			expectTargetUser(database, nil)
 			database.On("GetUserGroupByUserIDAndGroupID", mock.Anything, (*sql.Tx)(nil), targetUserID, ordinaryGroupID).
 				Return(&record.UserGroup{ID: targetMembershipID, UserID: targetUserID, GroupID: ordinaryGroupID}, nil).Once()
-			expectGroupPermissions(database, ordinaryGroupID)
-			expectAuthServerPermissions(database)
+			if granular {
+				expectGroupPermissions(database, ordinaryGroupID)
+				expectAuthServerPermissions(database)
+			}
 		},
 		writes:           []string{"RunInTransaction", "DeleteUserGroup"},
 		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
@@ -892,7 +898,11 @@ func TestTargetCeiling_AGranularTokenWritingToAnOrdinaryTargetProceeds(t *testin
 
 			c.write.expectReads(database, true)
 			c.expectHolding(database)
-			c.write.expectFirstWrite(database)
+			if c.write.expectFirstGranularWrite != nil {
+				c.write.expectFirstGranularWrite(database)
+			} else {
+				c.write.expectFirstWrite(database)
+			}
 
 			rr := c.write.serve(t, database, auditLogger, granularScopeOfTarget)
 

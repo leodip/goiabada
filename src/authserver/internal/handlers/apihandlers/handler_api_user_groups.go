@@ -182,6 +182,7 @@ func HandleUserGroupsPut(
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		membershipKey := func(ug record.UserGroup) int64 { return ug.GroupID }
 		membershipID := func(ug record.UserGroup) int64 { return ug.ID }
@@ -222,12 +223,22 @@ func HandleUserGroupsPut(
 
 			insert, remove := replaceSet(stored, membershipKey, membershipID, wanted)
 			attemptRemoved := revokedKeys(stored, membershipKey, wanted)
-			leavesManage, guardReadErr := administrators.groupsGiveManage(r.Context(), attemptRemoved)
-			if guardReadErr != nil {
-				return guardReadErr
-			}
-			if decideErr := administrators.decide(r.Context(), leavesManage); decideErr != nil {
-				return decideErr
+			if !holdsManage {
+				changed := append(append([]int64{}, insert...), attemptRemoved...)
+				if ceilingErr := checkMembershipCeilingTx(r.Context(), database, tx, user.ID, changed); ceilingErr != nil {
+					return ceilingErr
+				}
+				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
+					return ceilingErr
+				}
+			} else {
+				leavesManage, guardReadErr := administrators.groupsGiveManage(r.Context(), attemptRemoved)
+				if guardReadErr != nil {
+					return guardReadErr
+				}
+				if decideErr := administrators.decide(r.Context(), leavesManage); decideErr != nil {
+					return decideErr
+				}
 			}
 
 			for _, rowID := range remove {
@@ -243,20 +254,22 @@ func HandleUserGroupsPut(
 					return errs.Wrapf(createErr, "database error adding the user to group %d", groupID)
 				}
 			}
-			if guardErr := administrators.leavesAnAdministrator(r.Context()); guardErr != nil {
-				return guardErr
-			}
 			var attemptJoined, attemptLeft []administrativeGroup
-			if changed := append(append([]int64{}, insert...), attemptRemoved...); len(changed) > 0 {
-				groups, readErr := administrativeGroups(r.Context(), database, tx, changed)
-				if readErr != nil {
-					return readErr
+			if holdsManage {
+				if guardErr := administrators.leavesAnAdministrator(r.Context()); guardErr != nil {
+					return guardErr
 				}
-				for _, group := range groups {
-					if slices.Contains(insert, group.id) {
-						attemptJoined = append(attemptJoined, group)
-					} else {
-						attemptLeft = append(attemptLeft, group)
+				if changed := append(append([]int64{}, insert...), attemptRemoved...); len(changed) > 0 {
+					groups, readErr := administrativeGroups(r.Context(), database, tx, changed)
+					if readErr != nil {
+						return readErr
+					}
+					for _, group := range groups {
+						if slices.Contains(insert, group.id) {
+							attemptJoined = append(attemptJoined, group)
+						} else {
+							attemptLeft = append(attemptLeft, group)
+						}
 					}
 				}
 			}
@@ -264,6 +277,9 @@ func HandleUserGroupsPut(
 			joined, left = attemptJoined, attemptLeft
 			return nil
 		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		if errors.Is(err, errLastAdministrator) {
 			writeLastAdministrator(w, r)
 			return
