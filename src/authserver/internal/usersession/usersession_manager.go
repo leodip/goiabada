@@ -740,14 +740,10 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 
 // staleAuthentication answers whether authentication is an older authentication than the one
 // userSession's row already records, under the lock the caller's transaction holds on it, and so
-// must not be written onto the session (#538). Two comparisons run, and either refusing is enough.
+// must not be written onto the session (#538, #1107). Three comparisons run, and any refusing is
+// enough.
 //
-// The first is the instant the sign-in claims: AuthTime, the credential the ceremony last accepted.
-// A bind that carries none claims no authentication of its own, so by this comparison alone it is
-// never stale. A session whose auth_time is zero -- a legacy row, or one no bind has stamped yet --
-// has no newer authentication for an arriving one to be older than, so every sign-in takes it.
-//
-// The second is the instant the ceremony adopted the session at: AdoptedAuthTime, copied from the
+// The first is the instant the ceremony adopted the session at: AdoptedAuthTime, copied from the
 // adopted session's auth_time when /auth/authorize adopted it. When the session's current auth_time
 // is neither that nor the ceremony's own credential instant, a newer sign-in has reached the session
 // since the adoption, and the methods such a bind merges back and the level it raises the session to
@@ -757,19 +753,33 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 // ceremony, a reload of /auth/completed after a step that failed once the bind had committed, finds
 // its own authentication there and is current.
 //
-// Equal instants are current, not stale, in the first comparison too, for the same second bind: a
-// bind carrying the session's own auth_time is the sign-in the session already describes.
+// The second is the password instant, PasswordAuthTime, when this sign-in verified a password
+// (a replacing bind or same-user replacement). A second factor (OTP or recovery code) advances
+// AuthTime without moving PasswordAuthTime, so an older password entry whose second factor was
+// entered after a newer password entry must not overwrite or replace the newer password entry's
+// session or its Keep me signed in answer (#1107 decision 7). A session whose password_auth_time
+// is zero has no newer password entry to lose to.
 //
-// Equal means equal at the auth_time column's precision, a microsecond on every engine
-// (sameInstant). The instants a ceremony carries are the clock's, to the nanosecond, while the row
-// holds what the engine kept of the same instant, so a ceremony's own instant and the row it wrote
-// differ below a microsecond, in either direction when an engine rounds rather than truncates.
+// The third is the instant the sign-in claims: AuthTime, the credential the ceremony last accepted.
+// A bind that carries none claims no authentication of its own, so by this comparison alone it is
+// never stale. A session whose auth_time is zero -- a legacy row, or one no bind has stamped yet --
+// has no newer authentication for an arriving one to be older than, so every sign-in takes it.
+//
+// Equal instants are current, not stale, in both time comparisons, for the same second bind: a
+// bind carrying the session's own auth_time and password_auth_time is the sign-in the session
+// already describes.
+//
+// Equal means equal at the auth_time and password_auth_time columns' precision, a microsecond on
+// every engine (sameInstant). The instants a ceremony carries are the clock's, to the nanosecond,
+// while the row holds what the engine kept of the same instant, so a ceremony's own instant and the
+// row it wrote differ below a microsecond, in either direction when an engine rounds rather than
+// truncates.
 //
 // The instants authflow.PasswordSubmission and authflow.OTPSubmission stamp come from the auth server instance's clock, so
-// the first comparison assumes the instances of one deployment share a synchronized clock, as NTP
+// the clock comparisons assume the instances of one deployment share a synchronized clock, as NTP
 // keeps them. A host minutes adrift can refuse a genuinely later sign-in, and the user's next
 // sign-in that enters a credential is stamped by the same slow clock, so it can be refused again
-// until the gap has passed. The second comparison reads no clock at all.
+// until the gap has passed. The adopted comparison reads no clock at all.
 func staleAuthentication(session *record.UserSession, authentication Authentication) bool {
 	// The instant this sign-in claims, AuthTime, the credential the ceremony last accepted.
 	claimed := time.Time{}
@@ -787,6 +797,17 @@ func staleAuthentication(session *record.UserSession, authentication Authenticat
 		holdsAdopted := sameInstant(session.AuthTime, *authentication.AdoptedAuthTime)
 		holdsOwn := !claimed.IsZero() && sameInstant(session.AuthTime, claimed)
 		if !holdsAdopted && !holdsOwn {
+			return true
+		}
+	}
+
+	// The password instant, when this sign-in verified a password: a later second factor moves
+	// AuthTime forward without moving PasswordAuthTime, so comparing PasswordAuthTime keeps an
+	// older password entry from overwriting or replacing a newer password entry's session (#1107).
+	if authentication.PasswordAuthTime != nil && !authentication.PasswordAuthTime.IsZero() &&
+		!session.PasswordAuthTime.IsZero() {
+		claimedPassword := authentication.PasswordAuthTime.UTC()
+		if claimedPassword.Before(session.PasswordAuthTime) && !sameInstant(claimedPassword, session.PasswordAuthTime) {
 			return true
 		}
 	}

@@ -2184,7 +2184,7 @@
 "adminconsole.admin_settings.sessions.field.keep_signed_in" = "إبقاء المستخدمين مسجلي الدخول بعد إغلاق المتصفح"
 "adminconsole.admin_settings.sessions.keep_signed_in_tooltip" = "ما إذا كان تسجيل الدخول يبقى بعد إغلاق المتصفح. تنتهي الجلسات مع ذلك عند مهلة خمولها ومدتها القصوى."
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "دائمًا"
-"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "يبقى كل مستخدم لا يملك إذنًا إداريًا مسجل الدخول بعد إغلاق المتصفح، حتى تنتهي الجلسة."
+"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "يبقى كل مستخدم لم يكن يملك إذنًا إداريًا عند آخر إدخال لكلمة المرور مسجل الدخول بعد إغلاق المتصفح، حتى تنتهي الجلسة."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "ترك الخيار لكل مستخدم"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "تسأل صفحة كلمة المرور كل مستخدم، بمربع غير محدد، عما إذا كان سيبقى مسجل الدخول بعد إغلاق المتصفح."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "أبدًا"

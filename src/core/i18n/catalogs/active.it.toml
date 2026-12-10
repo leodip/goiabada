@@ -2070,7 +2070,7 @@
 "adminconsole.admin_settings.sessions.field.keep_signed_in" = "Mantieni gli utenti connessi dopo la chiusura del browser"
 "adminconsole.admin_settings.sessions.keep_signed_in_tooltip" = "Se un accesso sopravvive alla chiusura del browser. Le sessioni terminano comunque al timeout di inattività e alla durata massima."
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Sempre"
-"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Ogni utente senza permessi amministrativi resta connesso dopo aver chiuso il browser, finché la sessione non termina."
+"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Ogni utente che non aveva permessi amministrativi all'ultimo inserimento della password resta connesso dopo aver chiuso il browser, finché la sessione non termina."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Lascia scegliere a ogni utente"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "La pagina della password chiede a ogni utente, con una casella non selezionata, se restare connesso dopo aver chiuso il browser."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Mai"

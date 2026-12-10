@@ -2118,7 +2118,7 @@
 "adminconsole.admin_settings.sessions.field.keep_signed_in" = "Не выполнять выход после закрытия браузера"
 "adminconsole.admin_settings.sessions.keep_signed_in_tooltip" = "Сохраняется ли вход после закрытия браузера. Сеансы все равно завершаются по тайм-ауту бездействия и максимальному сроку."
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Всегда"
-"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Вход каждого пользователя без административных разрешений сохраняется после закрытия браузера, пока сеанс не завершится."
+"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Вход каждого пользователя, у которого при последнем вводе пароля не было административных разрешений, сохраняется после закрытия браузера, пока сеанс не завершится."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Пусть выбирает каждый пользователь"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Страница ввода пароля спрашивает каждого пользователя, с неотмеченным флажком, сохранять ли вход после закрытия браузера."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Никогда"

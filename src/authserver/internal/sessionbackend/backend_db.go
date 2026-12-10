@@ -139,7 +139,7 @@ func (b *dbBackend) Update(ctx context.Context, id string, data []byte, authenti
 	if err != nil {
 		return time.Time{}, err
 	}
-	if !expiresAt.After(now) {
+	if !b.enforceIdle && !expiresAt.After(now) {
 		if delErr := b.database.DeleteBrowserSession(ctx, nil, b.owner, hash); delErr != nil {
 			return time.Time{}, errs.Wrap(delErr, "unable to delete the expired browser session")
 		}
@@ -165,7 +165,7 @@ func (b *dbBackend) Touch(ctx context.Context, id string, authenticated bool) (t
 	if err != nil {
 		return time.Time{}, err
 	}
-	if !expiresAt.After(now) {
+	if !b.enforceIdle && !expiresAt.After(now) {
 		if delErr := b.database.DeleteBrowserSession(ctx, nil, b.owner, hash); delErr != nil {
 			return time.Time{}, errs.Wrap(delErr, "unable to delete the expired browser session")
 		}
@@ -192,9 +192,11 @@ func (b *dbBackend) Delete(ctx context.Context, id string) error {
 
 // UpdateIfUnchanged is Update with the contents the store read in the statement's WHERE, so the
 // write lands only while the row still holds them (#579). The deadline is computed as Update
-// computes it; when the recomputed deadline has already passed (e.g., after shortening the session
-// lifetime or mode, #1107 decision 3), the row is conditionally removed rather than written with a
-// past expiry so callers treat it as expired and save new work in a fresh row.
+// computes it; on the auth server backend (enforceIdle false), when the recomputed deadline has
+// already passed (e.g., after shortening the session lifetime or mode, #1107 decision 3), the row
+// is conditionally removed rather than written with a past expiry so callers treat it as expired
+// and save new work in a fresh row. The admin console backend keeps its existing write behavior
+// unchanged (#1107 decision 9).
 func (b *dbBackend) UpdateIfUnchanged(ctx context.Context, id string, expected, data []byte, authenticated bool) (time.Time, error) {
 	now := b.now()
 	hash := hashutil.HashString(id)
@@ -203,7 +205,7 @@ func (b *dbBackend) UpdateIfUnchanged(ctx context.Context, id string, expected, 
 	if err != nil {
 		return time.Time{}, err
 	}
-	if !expiresAt.After(now) {
+	if !b.enforceIdle && !expiresAt.After(now) {
 		deleted, delErr := b.database.DeleteBrowserSessionIfUnchanged(ctx, nil, b.owner, hash, string(expected), now)
 		if delErr != nil {
 			return time.Time{}, errs.Wrap(delErr, "unable to delete the expired browser session")

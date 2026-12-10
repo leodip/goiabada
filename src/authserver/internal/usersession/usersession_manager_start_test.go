@@ -511,39 +511,78 @@ func TestStartNewUserSession_RefusesToReplaceAnotherUsersSession(t *testing.T) {
 
 // When a same-user replacement targets a session whose committed row already holds a newer
 // authentication (e.g., a newer password entry reused and updated it while this older entry was
-// held in the browser), the ordering rule refuses the replacement under the session row lock
-// before creating or deleting anything (#538, #1107 decision 7).
+// held in the browser, including when the older password entry later completed a second factor),
+// the ordering rule refuses the replacement under the session row lock before creating or deleting
+// anything (#538, #1107 decision 7).
 func TestStartNewUserSession_RefusesStaleReplacementBeforeWriting(t *testing.T) {
-	db := datamocks.NewDatabase(t)
-	db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(123)).
-		Return(&record.User{ID: 123, Subject: "subject-123"}, nil).Once()
-	datamocks.ExpectRunInTransaction(db, txSentinel)
+	olderPwdAt := time.Now().UTC().Add(-3 * time.Minute).Truncate(time.Second)
+	newerPwdAt := olderPwdAt.Add(time.Minute)
+	laterCodeAt := newerPwdAt.Add(time.Minute)
 
-	olderAt := time.Now().UTC().Add(-2 * time.Minute).Truncate(time.Second)
-	newerAt := olderAt.Add(time.Minute)
-	replacing := record.UserSession{
-		ID:                42,
-		SessionIdentifier: "kept-session",
-		UserID:            123,
-		AuthTime:          olderAt.Add(-time.Hour),
-		KeepSignedIn:      true,
+	for _, tc := range []struct {
+		name           string
+		incomingAuthAt time.Time
+		incomingPwdAt  time.Time
+		methods        string
+		level          record.ACRLevel
+	}{
+		{
+			name:           "older password only",
+			incomingAuthAt: olderPwdAt,
+			incomingPwdAt:  olderPwdAt,
+			methods:        "pwd",
+			level:          record.ACRLevel1,
+		},
+		{
+			name:           "older password followed by a later second factor",
+			incomingAuthAt: laterCodeAt,
+			incomingPwdAt:  olderPwdAt,
+			methods:        "pwd otp",
+			level:          record.ACRLevel2Mandatory,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := datamocks.NewDatabase(t)
+			db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(123)).
+				Return(&record.User{ID: 123, Subject: "subject-123"}, nil).Once()
+			datamocks.ExpectRunInTransaction(db, txSentinel)
+
+			replacing := record.UserSession{
+				ID:                42,
+				SessionIdentifier: "kept-session",
+				UserID:            123,
+				AuthTime:          olderPwdAt.Add(-time.Hour),
+				PasswordAuthTime:  olderPwdAt.Add(-time.Hour),
+				KeepSignedIn:      true,
+			}
+			committed := replacing
+			committed.AuthTime = newerPwdAt
+			committed.PasswordAuthTime = newerPwdAt
+
+			db.On("AcquireUserSessionRow", mock.Anything, txSentinel, replacing.SessionIdentifier).Return(true, nil).Once()
+			db.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, replacing.SessionIdentifier).Return(&committed, nil).Once()
+
+			incomingAuthAt := tc.incomingAuthAt
+			incomingPwdAt := tc.incomingPwdAt
+			manager := &Manager{database: db}
+			result, removed, err := manager.StartNewUserSession(context.Background(), 7,
+				Authentication{
+					UserID:           123,
+					AuthMethods:      tc.methods,
+					ACRLevel:         tc.level,
+					AuthTime:         &incomingAuthAt,
+					PasswordAuthTime: &incomingPwdAt,
+					KeepSignedIn:     false,
+				}, 0, nil, thisBrowser(), "192.168.1.50", &replacing, &record.Settings{})
+
+			require.ErrorIs(t, err, ErrStaleAuthentication)
+			assert.Nil(t, result)
+			assert.Empty(t, removed)
+			db.AssertNotCalled(t, "CreateUserSession", mock.Anything, mock.Anything, mock.Anything)
+			db.AssertNotCalled(t, "DeleteUserSession", mock.Anything, mock.Anything, mock.Anything)
+			db.AssertExpectations(t)
+		})
 	}
-	committed := replacing
-	committed.AuthTime = newerAt
-
-	db.On("AcquireUserSessionRow", mock.Anything, txSentinel, replacing.SessionIdentifier).Return(true, nil).Once()
-	db.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, replacing.SessionIdentifier).Return(&committed, nil).Once()
-
-	manager := &Manager{database: db}
-	result, removed, err := manager.StartNewUserSession(context.Background(), 7,
-		authenticationOf(123, "pwd", record.ACRLevel1, &olderAt), 0, nil, thisBrowser(), "192.168.1.50", &replacing, &record.Settings{})
-
-	require.ErrorIs(t, err, ErrStaleAuthentication)
-	assert.Nil(t, result)
-	assert.Empty(t, removed)
-	db.AssertNotCalled(t, "CreateUserSession", mock.Anything, mock.Anything, mock.Anything)
-	db.AssertNotCalled(t, "DeleteUserSession", mock.Anything, mock.Anything, mock.Anything)
-	db.AssertExpectations(t)
 }
 
 // No session is recorded without a device identifier: an empty one has a digest every such browser

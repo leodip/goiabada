@@ -686,6 +686,51 @@ func TestDatabaseBackend_AuthServerHasNoIdleDeadlineWhileAdminConsoleKeepsBoth(t
 		}
 	})
 
+	t.Run("admin console keeps its existing update and touch write when maximum lifetime is lowered", func(t *testing.T) {
+		loweredCtx := reqctx.WithSettings(context.Background(), &record.Settings{
+			UserSessionIdleTimeoutInSeconds: 60 * 60,
+			UserSessionMaxLifetimeInSeconds: 90 * 60,
+		})
+		createdAt := fixedNow.Add(-2 * time.Hour)
+		wantExpiry := fixedNow.Add(-30 * time.Minute) // createdAt + 90m
+
+		t.Run("update", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.EXPECT().GetBrowserSessionByOwnerAndSessionIDHash(mock.Anything, (*sql.Tx)(nil),
+				builtin.AdminConsoleSessionName, hash, fixedNow).
+				Return(&record.BrowserSession{
+					CreatedAt: sql.NullTime{Time: createdAt, Valid: true},
+					ExpiresAt: fixedNow.Add(time.Hour),
+				}, nil)
+			database.EXPECT().UpdateBrowserSessionData(mock.Anything, (*sql.Tx)(nil),
+				builtin.AdminConsoleSessionName, hash, "ciphertext", fixedNow, wantExpiry).Return(true, nil)
+
+			expiresAt, err := adminBackend(database).Update(loweredCtx, id, []byte("ciphertext"), true)
+
+			require.NoError(t, err)
+			assert.Equal(t, wantExpiry, expiresAt)
+			database.AssertNotCalled(t, "DeleteBrowserSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+
+		t.Run("touch", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.EXPECT().GetBrowserSessionByOwnerAndSessionIDHash(mock.Anything, (*sql.Tx)(nil),
+				builtin.AdminConsoleSessionName, hash, fixedNow).
+				Return(&record.BrowserSession{
+					CreatedAt: sql.NullTime{Time: createdAt, Valid: true},
+					ExpiresAt: fixedNow.Add(time.Hour),
+				}, nil)
+			database.EXPECT().TouchBrowserSession(mock.Anything, (*sql.Tx)(nil),
+				builtin.AdminConsoleSessionName, hash, fixedNow, wantExpiry).Return(true, nil)
+
+			expiresAt, err := adminBackend(database).Touch(loweredCtx, id, true)
+
+			require.NoError(t, err)
+			assert.Equal(t, wantExpiry, expiresAt)
+			database.AssertNotCalled(t, "DeleteBrowserSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+	})
+
 	t.Run("sign-in in progress keeps 30 minutes on both backends", func(t *testing.T) {
 		want := fixedNow.Add(30 * time.Minute)
 		for _, tc := range []struct {
