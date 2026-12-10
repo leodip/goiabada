@@ -1168,7 +1168,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "Eine hier erteilte Berechtigung ist ein Scope, den der Client über den Client Credentials Flow erhalten kann."
+"adminconsole.admin_clients.permissions.lead" = "Diese Berechtigungen gehören zum Client selbst."
 "adminconsole.admin_clients.permissions.field.resource" = "Ressource"
 "adminconsole.admin_clients.permissions.select_resource" = "Ressource wählen"
 "adminconsole.admin_clients.permissions.field.permission" = "Berechtigung"

@@ -3703,8 +3703,9 @@ paths:
         Get permissions assigned to a client.
 
         The client credentials flow switch doesn't stop a client's permissions being read, even
-        when the flow is off or the client is public. The client's own client credentials tokens
-        carry them only while the client credentials flow is on and the client is confidential.
+        when the flow is off or the client is public. The auth server issues client credentials
+        tokens carrying these permissions only when the client is confidential and its client
+        credentials flow is on.
       operationId: getClientPermissions
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -3732,8 +3733,9 @@ paths:
         Replace all permissions for a client.
 
         The client credentials flow switch doesn't stop a client's permissions being saved, even
-        when the flow is off or the client is public. The client's own client credentials tokens
-        carry them only while the client credentials flow is on and the client is confidential.
+        when the flow is off or the client is public. The auth server issues client credentials
+        tokens carrying these permissions only when the client is confidential and its client
+        credentials flow is on.
       operationId: updateClientPermissions
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'

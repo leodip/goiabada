@@ -1166,7 +1166,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "A permission granted here is a scope the client can get with the client credentials flow."
+"adminconsole.admin_clients.permissions.lead" = "These permissions belong to the client itself."
 "adminconsole.admin_clients.permissions.field.resource" = "Resource"
 "adminconsole.admin_clients.permissions.select_resource" = "Choose a resource"
 "adminconsole.admin_clients.permissions.field.permission" = "Permission"

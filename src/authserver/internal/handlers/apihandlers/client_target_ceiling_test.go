@@ -43,6 +43,8 @@ type clientHolding struct {
 	readsNothing bool
 	// allowed is the client's stored allowance to request the administrative scopes.
 	allowed bool
+	// clientCredentialsDisabled leaves the client credentials flow off on the target client.
+	clientCredentialsDisabled bool
 }
 
 var (
@@ -51,6 +53,15 @@ var (
 		identifier:    "target-client",
 		grants:        []int64{6, permManage},
 		administrator: true,
+	}
+	// A client holding manage counts as an administrator whatever its client credentials switch
+	// says (#1024 decision 7).
+	clientHoldingManageFlowOff = clientHolding{
+		name:                      "a client holding manage with client credentials off",
+		identifier:                "target-client",
+		grants:                    []int64{6, permManage},
+		administrator:             true,
+		clientCredentialsDisabled: true,
 	}
 	clientHoldingBrowserSessions = clientHolding{
 		name:          "a client holding browser-sessions",
@@ -83,8 +94,8 @@ var (
 	}
 )
 
-// targetClient is the client GetClientByID answers for a holding: confidential, with the code and
-// client credentials flows on, so that every write's own validation lets it through.
+// targetClient is the client GetClientByID answers for a holding: confidential, with the code flow
+// on and, unless clientCredentialsDisabled is set, the client credentials flow on as well.
 func targetClient(t *testing.T, holding clientHolding) *record.Client {
 	t.Helper()
 	sealed, err := testDataCipher.Encrypt(targetClientSecret)
@@ -94,7 +105,7 @@ func targetClient(t *testing.T, holding clientHolding) *record.Client {
 		ClientIdentifier:         holding.identifier,
 		Enabled:                  true,
 		AuthorizationCodeEnabled: true,
-		ClientCredentialsEnabled: true,
+		ClientCredentialsEnabled: !holding.clientCredentialsDisabled,
 		ClientSecretEncrypted:    sealed,
 
 		AdministrativeScopesAllowed: holding.allowed,
@@ -397,7 +408,7 @@ func (c clientTargetCase) name() string { return c.write.name + "/" + c.holding.
 func administratorClientTargets() []clientTargetCase {
 	var cases []clientTargetCase
 	for _, write := range clientTargetWrites {
-		for _, holding := range []clientHolding{clientHoldingManage, clientHoldingBrowserSessions, theConsoleClient, theAllowedClient} {
+		for _, holding := range []clientHolding{clientHoldingManage, clientHoldingManageFlowOff, clientHoldingBrowserSessions, theConsoleClient, theAllowedClient} {
 			if holding.identifier == theConsoleClient.identifier && write.refusedEarlierForTheConsoleClient {
 				continue
 			}

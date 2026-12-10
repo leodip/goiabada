@@ -220,6 +220,7 @@ func TestRender_AdminClientsPermissions_SendsTheLoadedList(t *testing.T) {
 // linking to Authentication for a public client whatever its stored switch says (#1024).
 func TestRender_AdminClientsPermissions_FlowStates(t *testing.T) {
 	const (
+		leadText    = "These permissions belong to the client itself."
 		flowOffNote = "These count only while this client's Client credentials flow is on. It is off."
 		publicNote  = "A public client can't use the client credentials flow, so its permissions give it nothing. Make the client confidential to turn the flow on."
 	)
@@ -237,6 +238,7 @@ func TestRender_AdminClientsPermissions_FlowStates(t *testing.T) {
 		assert.Contains(t, out, `src="/static/pages/permission-list.js`)
 		assert.Contains(t, out, `<tr data-id="9">`)
 		assert.Contains(t, out, `<bdi dir="ltr">orders-api:read</bdi>`)
+		assert.Contains(t, html.UnescapeString(out), leadText)
 	}
 
 	t.Run("confidential client with client credentials on has no flow-state note", func(t *testing.T) {

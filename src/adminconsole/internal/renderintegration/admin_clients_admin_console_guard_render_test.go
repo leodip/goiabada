@@ -501,6 +501,7 @@ func TestRender_AdminConsoleGuard_AllLocales(t *testing.T) {
 		"The admin console's client needs the client credentials flow.",
 		"The admin console's client must stay confidential.",
 		"The admin console's client needs authserver:browser-sessions.",
+		"These permissions belong to the client itself.",
 	}
 	startedAt := time.Date(2026, 12, 8, 22, 0, 0, 0, time.UTC)
 

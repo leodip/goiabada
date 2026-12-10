@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -113,6 +114,15 @@ func recordLoggedEvents(auditLogger *handlersmocks.AuditLogger) *[]loggedEvent {
 	return records
 }
 
+// grantCeilingSaves is grantSaves plus the client permissions save against a client whose client
+// credentials flow is off: the flow switch does not gate the grant ceiling (#1024 decision 7).
+func grantCeilingSaves() []grantSave {
+	flowOff := grantSaves[2]
+	flowOff.name = "client permissions with client credentials off"
+	flowOff.owner = &record.Client{ID: grantOwnerID, ClientIdentifier: "a-service", ClientCredentialsEnabled: false}
+	return append(slices.Clone(grantSaves), flowOff)
+}
+
 func TestGrantCeiling_AGranularTokenChangingAnAdministrativePermissionIsRefused(t *testing.T) {
 	variants := []struct {
 		name     string
@@ -129,7 +139,7 @@ func TestGrantCeiling_AGranularTokenChangingAnAdministrativePermissionIsRefused(
 		{name: "granting manage-clients", wanted: []int64{permManageClients}, expected: []int64{}, causes: []int64{permManageClients}},
 	}
 
-	for _, save := range grantSaves {
+	for _, save := range grantCeilingSaves() {
 		for _, variant := range variants {
 			t.Run(save.name+"/"+variant.name, func(t *testing.T) {
 				database := datamocks.NewDatabase(t)
@@ -178,7 +188,7 @@ func TestGrantCeiling_EveryOtherCallerIsHeldToIt(t *testing.T) {
 		{name: "no validated token", scope: ""},
 	}
 
-	for _, save := range grantSaves {
+	for _, save := range grantCeilingSaves() {
 		for _, caller := range callers {
 			t.Run(save.name+"/"+caller.name, func(t *testing.T) {
 				database := datamocks.NewDatabase(t)
@@ -206,7 +216,7 @@ func TestGrantCeiling_EveryOtherCallerIsHeldToIt(t *testing.T) {
 // manage-account, a custom permission on the authserver resource, and permissions on other
 // resources. The save runs as before and audits as before.
 func TestGrantCeiling_AGranularTokenChangingOrdinaryPermissionsProceeds(t *testing.T) {
-	for _, save := range grantSaves {
+	for _, save := range grantCeilingSaves() {
 		t.Run(save.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
@@ -236,7 +246,7 @@ func TestGrantCeiling_AGranularTokenChangingOrdinaryPermissionsProceeds(t *testi
 // and reads nothing for it. The target ceiling still reads what the owner holds, which here is
 // nothing, so the administrative set is never read.
 func TestGrantCeiling_ASaveThatChangesNothingReadsNothingForTheGrantCeiling(t *testing.T) {
-	for _, save := range grantSaves {
+	for _, save := range grantCeilingSaves() {
 		t.Run(save.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
@@ -262,7 +272,7 @@ func TestGrantCeiling_ASaveThatChangesNothingReadsNothingForTheGrantCeiling(t *t
 // The refusal comes after the request's 404: the named permissions are read to decide, so one that
 // does not exist is answered as before, and nothing is audited.
 func TestGrantCeiling_AMissingPermissionIsAnsweredFirst(t *testing.T) {
-	for _, save := range grantSaves {
+	for _, save := range grantCeilingSaves() {
 		t.Run(save.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
@@ -285,7 +295,7 @@ func TestGrantCeiling_AMissingPermissionIsAnsweredFirst(t *testing.T) {
 // The policy failing to read the administrative set is one 500, with no transaction and no record:
 // a save the policy could not judge is not let through.
 func TestGrantCeiling_AFailedPolicyReadIsOneFiveHundred(t *testing.T) {
-	for _, save := range grantSaves {
+	for _, save := range grantCeilingSaves() {
 		t.Run(save.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)

@@ -1266,7 +1266,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "الإذن الممنوح هنا هو scope يمكن للعميل الحصول عليه عبر الـ client credentials flow."
+"adminconsole.admin_clients.permissions.lead" = "تخص هذه الأذونات العميل نفسه."
 "adminconsole.admin_clients.permissions.field.resource" = "المورد"
 "adminconsole.admin_clients.permissions.select_resource" = "اختيار مورد"
 "adminconsole.admin_clients.permissions.field.permission" = "الإذن"

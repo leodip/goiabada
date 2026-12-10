@@ -1210,7 +1210,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "Разрешение, выданное здесь, — это scope, который клиент может получить через client credentials flow."
+"adminconsole.admin_clients.permissions.lead" = "Эти разрешения принадлежат самому клиенту."
 "adminconsole.admin_clients.permissions.field.resource" = "Ресурс"
 "adminconsole.admin_clients.permissions.select_resource" = "Выберите ресурс"
 "adminconsole.admin_clients.permissions.field.permission" = "Разрешение"

@@ -1216,7 +1216,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "यहां दी गई अनुमति एक scope है, जिसे क्लाइंट, client credentials flow से पा सकता है।"
+"adminconsole.admin_clients.permissions.lead" = "ये अनुमतियां स्वयं क्लाइंट की हैं।"
 "adminconsole.admin_clients.permissions.field.resource" = "संसाधन"
 "adminconsole.admin_clients.permissions.select_resource" = "संसाधन चुनें"
 "adminconsole.admin_clients.permissions.field.permission" = "अनुमति"

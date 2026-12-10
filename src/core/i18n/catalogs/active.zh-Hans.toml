@@ -1184,7 +1184,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "在此授予的权限是此客户端可通过 client credentials flow 获取的 scope。"
+"adminconsole.admin_clients.permissions.lead" = "这些权限属于此客户端本身。"
 "adminconsole.admin_clients.permissions.field.resource" = "资源"
 "adminconsole.admin_clients.permissions.select_resource" = "选择资源"
 "adminconsole.admin_clients.permissions.field.permission" = "权限"

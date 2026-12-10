@@ -1165,7 +1165,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "Izin yang diberikan di sini adalah scope yang dapat diperoleh client dengan client credentials flow."
+"adminconsole.admin_clients.permissions.lead" = "Izin ini milik client itu sendiri."
 "adminconsole.admin_clients.permissions.field.resource" = "Sumber daya"
 "adminconsole.admin_clients.permissions.select_resource" = "Pilih sumber daya"
 "adminconsole.admin_clients.permissions.field.permission" = "Izin"
