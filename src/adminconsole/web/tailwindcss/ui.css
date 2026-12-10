@@ -2944,14 +2944,15 @@
 
   /* A browser may break a Chinese line between any two characters, so at a phone width a short
      label can leave one character alone on its last line: "删除此账 / 户". On a Chinese label,
-     text-wrap: pretty moves a break only to keep a single character from standing alone
-     ("删除此 / 账户") and leaves every other break where it is (#663 decision 7): the labels the
-     Japanese rule covers. Paragraphs and refusals break as they do today; field hints carry
-     text-wrap-style: pretty in every language on .field-hint above (#1125 decision 3). No rule
-     breaks a Chinese line between words, since phrase breaking covers Japanese alone. The longhand
-     sets the style alone: the text-wrap shorthand would also reset the wrap mode, so a label
-     another rule keeps on one line with white-space: nowrap, such as a table's remove button,
-     would wrap. A browser that does not know the property ignores it. */
+     text-wrap-style: pretty asks the browser for better line breaks — in particular, avoiding a
+     single character standing alone on its last line ("删除此 / 账户") — even if it rebalances
+     earlier breaks to do so (#663 decision 7): the labels the Japanese rule covers. Paragraphs and
+     refusals break as they do today; field hints carry text-wrap-style: pretty in every language
+     on .field-hint above (#1125 decision 3). No rule breaks a Chinese line between words, since
+     phrase breaking covers Japanese alone. The longhand sets the style alone: the text-wrap
+     shorthand would also reset the wrap mode, so a label another rule keeps on one line with
+     white-space: nowrap, such as a table's remove button, would wrap. A browser that does not know
+     the property ignores it. */
   :where(
       .page-title,
       .panel-title,

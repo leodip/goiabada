@@ -88,8 +88,9 @@ func TestHandleAuthPwdGet_AsksKeepMeSignedInUnderLetEachUserChooseAlone(t *testi
 	}
 }
 
-// The password page's Keep me signed in hint states the kept maximum lifetime from the settings
-// alone, ignoring the idle timeout, in the page's language (#1125 decision 1).
+// The password page's Keep me signed in hint states the configured kept maximum lifetime alone,
+// ignoring the idle timeout and uncapped by the cookie's 400-day limit, in the page's language
+// (#1125 decision 1).
 func TestHandleAuthPwdGet_KeepMeSignedInNoteReflectsSettingsAndLanguage(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -103,8 +104,8 @@ func TestHandleAuthPwdGet_KeepMeSignedInNoteReflectsSettingsAndLanguage(t *testi
 			"Uses a cookie on this browser for up to 30 days.",
 		},
 		{
-			"distinct lifetimes: states maximum lifetime alone", "en", 1800, 7200,
-			"Uses a cookie on this browser for up to 2 hours.",
+			"maximum above 400-day cookie cap: states configured maximum alone", "en", 1800, 401 * 86400,
+			"Uses a cookie on this browser for up to 401 days.",
 		},
 		{
 			"German page language", "de", 604800, 2592000,

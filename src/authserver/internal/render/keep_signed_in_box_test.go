@@ -191,7 +191,7 @@ func TestKeepSignedInNote_AllFourteenLanguages(t *testing.T) {
 		{"hi", "इस ब्राउज़र में 30 दिन तक एक कुकी का उपयोग किया जाता है।"},
 		{"id", "Menggunakan cookie di browser ini hingga 30 hari."},
 		{"it", "Usa un cookie in questo browser fino a 30 giorni."},
-		{"ja", "このブラウザーで最大 30 日まで Cookie を使用します。"},
+		{"ja", "このブラウザーで Cookie を最長 30 日使用します。"},
 		{"ko", "이 브라우저에서 최대 30일 동안 쿠키를 사용합니다."},
 		{"pl", "Używa pliku cookie w tej przeglądarce przez maksymalnie 30 dni."},
 		{"pt-BR", "Usa um cookie neste navegador por até 30 dias."},
