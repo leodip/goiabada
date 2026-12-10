@@ -1167,7 +1167,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "Estos permisos pertenecen al propio cliente."
+"adminconsole.admin_clients.permissions.lead" = "Un cliente confidencial puede solicitar estos permisos como scopes cuando su client credentials flow está activado."
 "adminconsole.admin_clients.permissions.field.resource" = "Recurso"
 "adminconsole.admin_clients.permissions.select_resource" = "Elige un recurso"
 "adminconsole.admin_clients.permissions.field.permission" = "Permiso"

@@ -1178,7 +1178,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "これらの権限はクライアント自身に属します。"
+"adminconsole.admin_clients.permissions.lead" = "コンフィデンシャルクライアントは、client credentials flow がオンのときにこれらの権限を scope として要求できます。"
 "adminconsole.admin_clients.permissions.field.resource" = "リソース"
 "adminconsole.admin_clients.permissions.select_resource" = "リソースを選択"
 "adminconsole.admin_clients.permissions.field.permission" = "権限"

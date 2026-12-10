@@ -1117,7 +1117,7 @@
 "adminconsole.admin_clients.web_origins.added" = "Origem web adicionada. Salve para manter a alteração."
 "adminconsole.admin_clients.web_origins.removed" = "Origem web removida. Salve para manter a alteração."
 
-"adminconsole.admin_clients.permissions.lead" = "Estas permissões pertencem ao próprio cliente."
+"adminconsole.admin_clients.permissions.lead" = "Um cliente confidencial pode solicitar estas permissões como scopes quando seu client credentials flow está ativado."
 "adminconsole.admin_clients.permissions.field.resource" = "Recurso"
 "adminconsole.admin_clients.permissions.select_resource" = "Escolha um recurso"
 "adminconsole.admin_clients.permissions.field.permission" = "Permissão"

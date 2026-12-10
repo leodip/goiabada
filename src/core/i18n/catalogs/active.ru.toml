@@ -1209,7 +1209,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "Эти разрешения принадлежат самому клиенту."
+"adminconsole.admin_clients.permissions.lead" = "Конфиденциальный клиент может запрашивать эти разрешения как scopes, когда у него включен client credentials flow."
 "adminconsole.admin_clients.permissions.field.resource" = "Ресурс"
 "adminconsole.admin_clients.permissions.select_resource" = "Выберите ресурс"
 "adminconsole.admin_clients.permissions.field.permission" = "Разрешение"

@@ -1183,7 +1183,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "这些权限属于此客户端本身。"
+"adminconsole.admin_clients.permissions.lead" = "当机密客户端的 client credentials flow 开启时，它可以请求这些权限作为 scope。"
 "adminconsole.admin_clients.permissions.field.resource" = "资源"
 "adminconsole.admin_clients.permissions.select_resource" = "选择资源"
 "adminconsole.admin_clients.permissions.field.permission" = "权限"

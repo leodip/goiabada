@@ -1197,7 +1197,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "이 권한은 클라이언트 자체에 속합니다."
+"adminconsole.admin_clients.permissions.lead" = "기밀 클라이언트는 client credentials flow가 켜져 있을 때 이 권한을 scope로 요청할 수 있습니다."
 "adminconsole.admin_clients.permissions.field.resource" = "리소스"
 "adminconsole.admin_clients.permissions.select_resource" = "리소스 선택"
 "adminconsole.admin_clients.permissions.field.permission" = "권한"
