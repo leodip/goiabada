@@ -124,12 +124,6 @@ func HandleClientPermissionsPut(
 
 		wanted := firstOccurrences(request.PermissionIDs)
 
-		// Enforce that client credentials flow must be enabled
-		if !client.ClientCredentialsEnabled {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientPermissionsClientCredentialsDisabled, nil))
-			return
-		}
-
 		// Validate that all requested permissions exist
 		wantedPermissions := make([]record.Permission, 0, len(wanted))
 		for _, permissionID := range wanted {

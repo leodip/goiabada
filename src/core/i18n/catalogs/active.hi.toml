@@ -1215,7 +1215,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "यहां दी गई अनुमति एक scope है, जिसे क्लाइंट, client credentials flow से पा सकता है।"
+"adminconsole.admin_clients.permissions.lead" = "जब गोपनीय क्लाइंट का client credentials flow चालू हो, तो वह इन अनुमतियों को scope के रूप में मांग सकता है।"
 "adminconsole.admin_clients.permissions.field.resource" = "संसाधन"
 "adminconsole.admin_clients.permissions.select_resource" = "संसाधन चुनें"
 "adminconsole.admin_clients.permissions.field.permission" = "अनुमति"
@@ -1224,7 +1224,10 @@
 "adminconsole.admin_clients.permissions.col_granted" = "दी गई अनुमतियां"
 "adminconsole.admin_clients.permissions.remove_label" = "हटाएं"
 "adminconsole.admin_clients.permissions.none_yet" = "अभी कोई अनुमति नहीं दी गई है।"
-"adminconsole.admin_clients.permissions.requires_client_creds" = "क्लाइंट की अनुमतियां वे scope हैं, जो उसे client credentials flow से मिलते हैं। इन्हें देने के लिए, OAuth2 फ़्लो टैब पर यह फ़्लो चालू करें।"
+"adminconsole.admin_clients.permissions.client_creds_off" = "ये अनुमतियां तभी लागू होती हैं जब इस क्लाइंट के लिए client credentials flow चालू हो। यह अभी बंद है।"
+"adminconsole.admin_clients.permissions.oauth2_flows_link" = "OAuth2 फ़्लो"
+"adminconsole.admin_clients.permissions.public_client" = "सार्वजनिक क्लाइंट client credentials flow का उपयोग नहीं कर सकता, इसलिए उसकी अनुमतियां उसे कुछ नहीं देतीं। इस फ़्लो को चालू करने के लिए क्लाइंट को गोपनीय बनाएं।"
+"adminconsole.admin_clients.permissions.authentication_link" = "ऑथेंटिकेशन"
 "adminconsole.admin_clients.permissions.client_creds_recover" = "क्लाइंट की अनुमतियां वे scope हैं जो उसे client credentials flow से मिलते हैं, जो एडमिन कंसोल के क्लाइंट पर बंद है।"
 "adminconsole.admin_clients.permissions.browser_sessions_required" = "एडमिन कंसोल के क्लाइंट को authserver:browser-sessions अनुमति चाहिए।"
 "adminconsole.admin_clients.permissions.browser_sessions_recover" = "एडमिन कंसोल के क्लाइंट में authserver:browser-sessions अनुमति नहीं है, जो ब्राउज़र सेशन पढ़ने और लिखने के लिए ज़रूरी है।"
@@ -2478,7 +2481,6 @@
 "handler.client_administrative_scopes.allowed_required" = "allowed ज़रूरी है।"
 "handler.client_administrative_scopes.console_always_allowed" = "एडमिन कंसोल का क्लाइंट हमेशा एडमिन scope मांग सकता है।"
 "handler.client_introspection_resources.public_client" = "सार्वजनिक क्लाइंट टोकन का इंट्रोस्पेक्शन नहीं कर सकता, इसलिए वह इंट्रोस्पेक्शन संसाधन सूचीबद्ध नहीं कर सकता।"
-"handler.client_permissions.client_credentials_disabled" = "क्लाइंट की अनुमतियां केवल client credentials flow चालू होने पर सेट की जा सकती हैं।"
 "handler.client_permissions.admin_console_browser_sessions_required" = "एडमिन कंसोल के क्लाइंट के लिए authserver:browser-sessions अनुमति ज़रूरी है।"
 "handler.client_redirect_uris.no_redirect_flow" = "Redirect URI का उपयोग authorization code with PKCE flow और implicit flow करते हैं, और इस क्लाइंट के लिए दोनों में से कोई चालू नहीं है।"
 "handler.client_redirect_uris.too_many" = "एक क्लाइंट में अधिकतम {{.max}} redirect URI हो सकते हैं, और इस सूची में {{.count}} हैं।"

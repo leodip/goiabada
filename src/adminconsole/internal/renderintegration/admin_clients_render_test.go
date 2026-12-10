@@ -1,7 +1,9 @@
 package renderintegration
 
 import (
+	"html"
 	"io/fs"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -210,6 +212,100 @@ func TestRender_AdminClientsPermissions_SendsTheLoadedList(t *testing.T) {
 	assert.Contains(t, out, `data-list-key="assignedPermissionsIds" data-expected-key="expectedPermissionIds"`)
 	assert.Contains(t, out, `src="/static/pages/permission-list.js`)
 	assertListScriptSendsTheLoadedList(t, "pages/permission-list.js", "loadedIds", "grantedIds()")
+}
+
+// The client Permissions tab draws the list, its form and permission-list.js in every state, with
+// the note that fits the client: no flow-state note while Client credentials is on, a flow-off note
+// linking to OAuth2 flows for a confidential client with the flow off, and a public-client note
+// linking to Authentication for a public client whatever its stored switch says (#1024).
+func TestRender_AdminClientsPermissions_FlowStates(t *testing.T) {
+	const (
+		leadText    = "A confidential client can request these permissions as scopes when its client credentials flow is on."
+		flowOffNote = "These count only while this client's Client credentials flow is on. It is off."
+		publicNote  = "A public client can't use the client credentials flow, so its permissions give it nothing. Make the client confidential to turn the flow on."
+	)
+	perms := []api.PermissionResponse{
+		{
+			ID:                   9,
+			PermissionIdentifier: "read",
+			Resource:             api.ResourceResponse{ResourceIdentifier: "orders-api"},
+		},
+	}
+	assertListFormAndScript := func(t *testing.T, out string) {
+		t.Helper()
+		assert.Contains(t, out, `id="permissionListForm"`)
+		assert.Contains(t, out, `id="btnSave"`)
+		assert.Contains(t, out, `src="/static/pages/permission-list.js`)
+		assert.Contains(t, out, `<tr data-id="9">`)
+		assert.Contains(t, out, `<bdi dir="ltr">orders-api:read</bdi>`)
+		assert.Contains(t, html.UnescapeString(out), leadText)
+	}
+
+	t.Run("confidential client with client credentials on has no flow-state note", func(t *testing.T) {
+		client := ordinaryConfidentialClient()
+		out := serveClientTab(t, clientTabs(t, &clientPagesAPI{client: client, permissions: perms})["permissions"], "permissions", "en")
+
+		assertListFormAndScript(t, out)
+		assert.NotContains(t, out, `id="clientCredentialsOffNotice"`)
+		assert.NotContains(t, out, `id="publicClientPermissionsNotice"`)
+		assert.NotContains(t, out, `id="clientCredentialsRecoverNotice"`)
+		unescaped := html.UnescapeString(out)
+		assert.NotContains(t, unescaped, flowOffNote)
+		assert.NotContains(t, unescaped, publicNote)
+	})
+
+	t.Run("confidential client with client credentials off shows flow-off note and OAuth2 flows link", func(t *testing.T) {
+		client := ordinaryConfidentialClient()
+		client.ClientCredentialsEnabled = false
+		out := serveClientTab(t, clientTabs(t, &clientPagesAPI{client: client, permissions: perms})["permissions"], "permissions", "en")
+
+		assertListFormAndScript(t, out)
+		notice := regexp.MustCompile(`(?s)<div class="notice notice-note" id="clientCredentialsOffNotice">.*?</div>`).FindString(out)
+		require.NotEmpty(t, notice)
+		assert.Contains(t, html.UnescapeString(notice), flowOffNote)
+		assert.Contains(t, notice, `<a class="text-link" href="/admin/clients/7/oauth2-flows">OAuth2 flows</a>`)
+		assert.NotContains(t, out, `id="publicClientPermissionsNotice"`)
+		assert.NotContains(t, out, `id="clientCredentialsRecoverNotice"`)
+	})
+
+	for _, tc := range []struct {
+		name                     string
+		clientCredentialsEnabled bool
+	}{
+		{"public client with flow off", false},
+		{"public client with stored flow switch on", true},
+	} {
+		t.Run(tc.name+" shows public note and Authentication link", func(t *testing.T) {
+			client := ordinaryConfidentialClient()
+			client.IsPublic = true
+			client.ClientCredentialsEnabled = tc.clientCredentialsEnabled
+			out := serveClientTab(t, clientTabs(t, &clientPagesAPI{client: client, permissions: perms})["permissions"], "permissions", "en")
+
+			assertListFormAndScript(t, out)
+			notice := regexp.MustCompile(`(?s)<div class="notice notice-note" id="publicClientPermissionsNotice">.*?</div>`).FindString(out)
+			require.NotEmpty(t, notice)
+			assert.Contains(t, html.UnescapeString(notice), publicNote)
+			assert.Contains(t, notice, `<a class="text-link" href="/admin/clients/7/authentication">Authentication</a>`)
+			assert.NotContains(t, out, `id="clientCredentialsOffNotice"`)
+			assert.NotContains(t, out, `id="clientCredentialsRecoverNotice"`)
+		})
+	}
+
+	t.Run("Italian public-client notice and lead match the Authentication tab's Riservato option", func(t *testing.T) {
+		client := ordinaryConfidentialClient()
+		client.IsPublic = true
+		client.ClientCredentialsEnabled = false
+		tabs := clientTabs(t, &clientPagesAPI{client: client, permissions: perms})
+
+		authOut := serveClientTab(t, tabs["authentication"], "authentication", "it")
+		assert.Contains(t, authOut, "Riservato")
+
+		permsOut := serveClientTab(t, tabs["permissions"], "permissions", "it")
+		notice := regexp.MustCompile(`(?s)<div class="notice notice-note" id="publicClientPermissionsNotice">.*?</div>`).FindString(permsOut)
+		require.NotEmpty(t, notice)
+		assert.Contains(t, html.UnescapeString(notice), "Rendi il client riservato")
+		assert.NotContains(t, html.UnescapeString(permsOut), "confidenziale")
+	})
 }
 
 // The client Permissions picker draws its script's field-error inside the Permission field,

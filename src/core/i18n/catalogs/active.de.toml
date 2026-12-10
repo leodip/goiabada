@@ -1167,7 +1167,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "Eine hier erteilte Berechtigung ist ein Scope, den der Client über den Client Credentials Flow erhalten kann."
+"adminconsole.admin_clients.permissions.lead" = "Ein vertraulicher Client kann diese Berechtigungen als Scopes anfordern, wenn sein Client Credentials Flow aktiviert ist."
 "adminconsole.admin_clients.permissions.field.resource" = "Ressource"
 "adminconsole.admin_clients.permissions.select_resource" = "Ressource wählen"
 "adminconsole.admin_clients.permissions.field.permission" = "Berechtigung"
@@ -1176,7 +1176,10 @@
 "adminconsole.admin_clients.permissions.col_granted" = "Erteilte Berechtigungen"
 "adminconsole.admin_clients.permissions.remove_label" = "Entfernen"
 "adminconsole.admin_clients.permissions.none_yet" = "Noch keine Berechtigungen erteilt."
-"adminconsole.admin_clients.permissions.requires_client_creds" = "Die Berechtigungen eines Clients sind Scopes, die er über den Client Credentials Flow erhält. Aktivieren Sie diesen Flow im Tab „OAuth2-Flows“, um Berechtigungen zu erteilen."
+"adminconsole.admin_clients.permissions.client_creds_off" = "Diese gelten nur, solange der Client Credentials Flow für diesen Client aktiviert ist. Er ist deaktiviert."
+"adminconsole.admin_clients.permissions.oauth2_flows_link" = "OAuth2-Flows"
+"adminconsole.admin_clients.permissions.public_client" = "Ein öffentlicher Client kann den Client Credentials Flow nicht verwenden, daher bewirken seine Berechtigungen nichts. Machen Sie den Client vertraulich, um den Flow zu aktivieren."
+"adminconsole.admin_clients.permissions.authentication_link" = "Authentifizierung"
 "adminconsole.admin_clients.permissions.client_creds_recover" = "Client-Berechtigungen sind Scopes aus dem Client Credentials Flow, der für den Client der Verwaltungskonsole deaktiviert ist."
 "adminconsole.admin_clients.permissions.browser_sessions_required" = "Der Client der Verwaltungskonsole benötigt die Berechtigung authserver:browser-sessions."
 "adminconsole.admin_clients.permissions.browser_sessions_recover" = "Dem Client der Verwaltungskonsole fehlt authserver:browser-sessions, das zum Lesen und Schreiben von Browser-Sitzungen erforderlich ist."
@@ -2430,7 +2433,6 @@
 "handler.client_administrative_scopes.allowed_required" = "allowed muss angegeben werden."
 "handler.client_administrative_scopes.console_always_allowed" = "Der Client der Verwaltungskonsole darf immer administrative Scopes anfordern."
 "handler.client_introspection_resources.public_client" = "Ein öffentlicher Client kann keine Tokens introspektieren und daher keine Introspektionsressourcen auflisten."
-"handler.client_permissions.client_credentials_disabled" = "Client-Berechtigungen können nur bei aktiviertem Client Credentials Flow konfiguriert werden."
 "handler.client_permissions.admin_console_browser_sessions_required" = "Der Client der Verwaltungskonsole erfordert die Berechtigung authserver:browser-sessions."
 "handler.client_redirect_uris.no_redirect_flow" = "Redirect-URIs werden vom Authorization Code with PKCE Flow und vom Implicit Flow verwendet. Für diesen Client ist keiner der beiden aktiviert."
 "handler.client_redirect_uris.too_many" = "Ein Client kann höchstens {{.max}} Redirect-URIs haben. Diese Liste enthält {{.count}}."

@@ -1178,7 +1178,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "ここで付与した権限は、クライアントが client credentials flow で取得できる scope になります。"
+"adminconsole.admin_clients.permissions.lead" = "コンフィデンシャルクライアントは、client credentials flow がオンのときにこれらの権限を scope として要求できます。"
 "adminconsole.admin_clients.permissions.field.resource" = "リソース"
 "adminconsole.admin_clients.permissions.select_resource" = "リソースを選択"
 "adminconsole.admin_clients.permissions.field.permission" = "権限"
@@ -1187,7 +1187,10 @@
 "adminconsole.admin_clients.permissions.col_granted" = "付与済みの権限"
 "adminconsole.admin_clients.permissions.remove_label" = "削除"
 "adminconsole.admin_clients.permissions.none_yet" = "付与された権限はまだありません。"
-"adminconsole.admin_clients.permissions.requires_client_creds" = "クライアントの権限は、client credentials flow で取得する scope です。権限を付与するには、「OAuth2 フロー」タブでこのフローをオンにしてください。"
+"adminconsole.admin_clients.permissions.client_creds_off" = "これらは、このクライアントの client credentials flow がオンのときのみ有効です。現在はオフになっています。"
+"adminconsole.admin_clients.permissions.oauth2_flows_link" = "OAuth2 フロー"
+"adminconsole.admin_clients.permissions.public_client" = "パブリッククライアントは client credentials flow を使用できないため、ここに付与した権限は何も効力を持ちません。このフローをオンにするには、クライアントをコンフィデンシャルにしてください。"
+"adminconsole.admin_clients.permissions.authentication_link" = "認証"
 "adminconsole.admin_clients.permissions.client_creds_recover" = "クライアントの権限は、client credentials flow で取得する scope ですが、管理コンソールのクライアントではこのフローが無効になっています。"
 "adminconsole.admin_clients.permissions.browser_sessions_required" = "管理コンソールのクライアントには authserver:browser-sessions 権限が必要です。"
 "adminconsole.admin_clients.permissions.browser_sessions_recover" = "管理コンソールのクライアントには、ブラウザーセッションの読み書きに必要な authserver:browser-sessions 権限がありません。"
@@ -2432,7 +2435,6 @@
 "handler.client_administrative_scopes.allowed_required" = "allowed は必須です。"
 "handler.client_administrative_scopes.console_always_allowed" = "管理コンソールのクライアントは、常に管理用 scope を要求できます。"
 "handler.client_introspection_resources.public_client" = "パブリッククライアントはトークンのイントロスペクションができないため、イントロスペクション対象のリソースを指定できません。"
-"handler.client_permissions.client_credentials_disabled" = "クライアントの権限は、client credentials flow が有効な場合にのみ設定できます。"
 "handler.client_permissions.admin_console_browser_sessions_required" = "管理コンソールのクライアントには authserver:browser-sessions 権限が必要です。"
 "handler.client_redirect_uris.no_redirect_flow" = "redirect URI は authorization code with PKCE flow と implicit flow で使用されますが、このクライアントではどちらも有効になっていません。"
 "handler.client_redirect_uris.too_many" = "クライアントに設定できる redirect URI は最大 {{.max}} 個ですが、このリストには {{.count}} 個あります。"

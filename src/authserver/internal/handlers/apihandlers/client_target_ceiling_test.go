@@ -43,6 +43,8 @@ type clientHolding struct {
 	readsNothing bool
 	// allowed is the client's stored allowance to request the administrative scopes.
 	allowed bool
+	// clientCredentialsDisabled leaves the client credentials flow off on the target client.
+	clientCredentialsDisabled bool
 }
 
 var (
@@ -51,6 +53,15 @@ var (
 		identifier:    "target-client",
 		grants:        []int64{6, permManage},
 		administrator: true,
+	}
+	// A client holding manage counts as an administrator whatever its client credentials switch
+	// says (#1024 decision 7).
+	clientHoldingManageFlowOff = clientHolding{
+		name:                      "a client holding manage with client credentials off",
+		identifier:                "target-client",
+		grants:                    []int64{6, permManage},
+		administrator:             true,
+		clientCredentialsDisabled: true,
 	}
 	clientHoldingBrowserSessions = clientHolding{
 		name:          "a client holding browser-sessions",
@@ -83,8 +94,8 @@ var (
 	}
 )
 
-// targetClient is the client GetClientByID answers for a holding: confidential, with the code and
-// client credentials flows on, so that every write's own validation lets it through.
+// targetClient is the client GetClientByID answers for a holding: confidential, with the code flow
+// on and, unless clientCredentialsDisabled is set, the client credentials flow on as well.
 func targetClient(t *testing.T, holding clientHolding) *record.Client {
 	t.Helper()
 	sealed, err := testDataCipher.Encrypt(targetClientSecret)
@@ -94,7 +105,7 @@ func targetClient(t *testing.T, holding clientHolding) *record.Client {
 		ClientIdentifier:         holding.identifier,
 		Enabled:                  true,
 		AuthorizationCodeEnabled: true,
-		ClientCredentialsEnabled: true,
+		ClientCredentialsEnabled: !holding.clientCredentialsDisabled,
 		ClientSecretEncrypted:    sealed,
 
 		AdministrativeScopesAllowed: holding.allowed,
@@ -148,6 +159,25 @@ func expectTheTargetClient(client *record.Client) func(database *datamocks.Datab
 	return func(database *datamocks.Database) {
 		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).Return(client, nil).Once()
 	}
+}
+
+// The grant ceiling lets an ordinary permission through; the target ceiling judges whom it is
+// granted to.
+var clientPermissionsOrdinaryGrantWrite = clientTargetWrite{
+	name: "PUT /clients/{id}/permissions granting an ordinary permission",
+	serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string, client *record.Client) *httptest.ResponseRecorder {
+		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/permissions", `{"permissionIds":[5],"expectedPermissionIds":[]}`, scope)
+		rr := httptest.NewRecorder()
+		HandleClientPermissionsPut(database, auditLogger).ServeHTTP(rr, r)
+		return rr
+	},
+	expectReads: func(database *datamocks.Database, _ *record.Client) {
+		expectPermissionsExist(database, 5)
+		expectAuthServerPermissions(database)
+	},
+	writes:                            []string{"RunInTransaction", "CreateClientPermission", "DeleteClientPermission"},
+	expectFirstWrite:                  failingWrite("RunInTransaction", mock.Anything, mock.Anything),
+	refusedEarlierForTheConsoleClient: true,
 }
 
 var clientTargetWrites = []clientTargetWrite{
@@ -287,24 +317,7 @@ var clientTargetWrites = []clientTargetWrite{
 		expectFirstWrite:                  failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 		refusedEarlierForTheConsoleClient: true,
 	},
-	{
-		// The grant ceiling lets an ordinary permission through; the target ceiling judges whom it
-		// is granted to.
-		name: "PUT /clients/{id}/permissions granting an ordinary permission",
-		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string, client *record.Client) *httptest.ResponseRecorder {
-			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/permissions", `{"permissionIds":[5],"expectedPermissionIds":[]}`, scope)
-			rr := httptest.NewRecorder()
-			HandleClientPermissionsPut(database, auditLogger).ServeHTTP(rr, r)
-			return rr
-		},
-		expectReads: func(database *datamocks.Database, _ *record.Client) {
-			expectPermissionsExist(database, 5)
-			expectAuthServerPermissions(database)
-		},
-		writes:                            []string{"RunInTransaction", "CreateClientPermission", "DeleteClientPermission"},
-		expectFirstWrite:                  failingWrite("RunInTransaction", mock.Anything, mock.Anything),
-		refusedEarlierForTheConsoleClient: true,
-	},
+	clientPermissionsOrdinaryGrantWrite,
 	{
 		// Keeping authserver:browser-sessions passes the console client's lockout guard; adding an
 		// ordinary permission passes the grant ceiling; the target ceiling still reserves the write
@@ -430,7 +443,11 @@ func serveClientCase(t *testing.T, c clientTargetCase, scope string, database *d
 }
 
 func TestClientTargetCeiling_AGranularTokenWritingToAnAdministratorClientIsRefused(t *testing.T) {
-	for _, c := range administratorClientTargets() {
+	cases := append(administratorClientTargets(), clientTargetCase{
+		write:   clientPermissionsOrdinaryGrantWrite,
+		holding: clientHoldingManageFlowOff,
+	})
+	for _, c := range cases {
 		t.Run(c.name(), func(t *testing.T) {
 			require.True(t, c.holding.administrator)
 			database := datamocks.NewDatabase(t)

@@ -403,15 +403,77 @@ func TestRender_AdminConsoleGuard_PermissionsBrowserSessions(t *testing.T) {
 		assert.NotContains(t, html.UnescapeString(out), requiredNote)
 	})
 
-	t.Run("broken admin-console-client with client credentials off shows notice", func(t *testing.T) {
+	t.Run("broken admin-console-client with client credentials off shows recovery caution above list with browser-sessions locked", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			isPublic bool
+		}{
+			{"confidential", false},
+			{"public", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				broken := healthyAdminConsoleClient()
+				broken.ClientCredentialsEnabled = false
+				broken.IsPublic = tc.isPublic
+				pages := &clientPagesAPI{
+					client:      broken,
+					permissions: adminConsolePermissions(),
+				}
+				out := serveClientTab(t, clientTabs(t, pages)["permissions"], "permissions", "en")
+
+				notice := regexp.MustCompile(`(?s)<div class="notice notice-caution" id="clientCredentialsRecoverNotice">.*?</div>`).FindString(out)
+				require.NotEmpty(t, notice)
+				assert.Contains(t, html.UnescapeString(notice), clientCredsOffNote)
+				assert.NotContains(t, notice, "--enable-admin-console-client")
+				assert.NotContains(t, out, `id="clientCredentialsOffNotice"`)
+				assert.NotContains(t, out, `id="publicClientPermissionsNotice"`)
+				assert.NotContains(t, out, `id="browserSessionsRecoverNotice"`)
+				assert.NotContains(t, html.UnescapeString(out), "These count only while")
+				assert.NotContains(t, html.UnescapeString(out), "give it nothing")
+
+				assert.Contains(t, out, `id="permissionListForm"`)
+				assert.Contains(t, out, `id="btnSave"`)
+				assert.Contains(t, out, `src="/static/pages/permission-list.js`)
+				assert.Contains(t, out, `data-locked-scope="authserver:browser-sessions"`)
+
+				bsRow := regexp.MustCompile(`(?s)<tr data-id="5">.*?</tr>`).FindString(out)
+				otherRow := regexp.MustCompile(`(?s)<tr data-id="9">.*?</tr>`).FindString(out)
+				require.NotEmpty(t, bsRow)
+				require.NotEmpty(t, otherRow)
+
+				bsBtn := regexp.MustCompile(`<button [^>]*>.*?</button>`).FindString(bsRow)
+				otherBtn := regexp.MustCompile(`<button [^>]*>.*?</button>`).FindString(otherRow)
+				assert.True(t, hasAttr(bsBtn, "disabled"), "browser-sessions Remove button is disabled: %s", bsBtn)
+				assert.Contains(t, bsBtn, `aria-describedby="permissionRequiredNote-5"`)
+				assert.NotContains(t, bsBtn, `data-list-remove`)
+				assert.Contains(t, html.UnescapeString(bsRow), requiredNote)
+				assert.False(t, hasAttr(otherBtn, "disabled"), "other grants stay removable: %s", otherBtn)
+				assert.Contains(t, otherBtn, `data-list-remove`)
+			})
+		}
+	})
+
+	t.Run("broken admin-console-client with client credentials off and missing browser-sessions shows both cautions", func(t *testing.T) {
 		broken := healthyAdminConsoleClient()
 		broken.ClientCredentialsEnabled = false
-		pages := &clientPagesAPI{client: broken}
+		pages := &clientPagesAPI{
+			client:      broken,
+			permissions: []api.PermissionResponse{adminConsolePermissions()[1]},
+		}
 		out := serveClientTab(t, clientTabs(t, pages)["permissions"], "permissions", "en")
 
-		assert.Contains(t, html.UnescapeString(out), clientCredsOffNote)
-		assert.NotContains(t, out, "--enable-admin-console-client")
-		assert.NotContains(t, out, "Turn that flow on, on the OAuth2 flows tab")
+		credsNotice := regexp.MustCompile(`(?s)<div class="notice notice-caution" id="clientCredentialsRecoverNotice">.*?</div>`).FindString(out)
+		bsNotice := regexp.MustCompile(`(?s)<div class="notice notice-caution" id="browserSessionsRecoverNotice">.*?</div>`).FindString(out)
+		require.NotEmpty(t, credsNotice)
+		require.NotEmpty(t, bsNotice)
+		assert.Contains(t, html.UnescapeString(credsNotice), clientCredsOffNote)
+		assert.Contains(t, html.UnescapeString(bsNotice), missingBSNote)
+		assert.NotContains(t, out, `id="clientCredentialsOffNotice"`)
+		assert.NotContains(t, out, `id="publicClientPermissionsNotice"`)
+		assert.Contains(t, out, `id="permissionListForm"`)
+		assert.Contains(t, out, `id="btnSave"`)
+		assert.Contains(t, out, `src="/static/pages/permission-list.js`)
+		assert.Contains(t, out, `<tr data-id="9">`)
 	})
 
 	t.Run("ordinary client holding browser-sessions can remove it", func(t *testing.T) {
@@ -439,6 +501,7 @@ func TestRender_AdminConsoleGuard_AllLocales(t *testing.T) {
 		"The admin console's client needs the client credentials flow.",
 		"The admin console's client must stay confidential.",
 		"The admin console's client needs authserver:browser-sessions.",
+		"A confidential client can request these permissions as scopes when its client credentials flow is on.",
 	}
 	startedAt := time.Date(2026, 12, 8, 22, 0, 0, 0, time.UTC)
 
@@ -500,9 +563,37 @@ func TestRender_AdminConsoleGuard_AllLocales(t *testing.T) {
 
 			brokenPermsOff := healthyAdminConsoleClient()
 			brokenPermsOff.ClientCredentialsEnabled = false
-			out = serveClientTab(t, clientTabs(t, &clientPagesAPI{client: brokenPermsOff})["permissions"], "permissions", locale)
+			out = serveClientTab(t, clientTabs(t, &clientPagesAPI{client: brokenPermsOff, permissions: adminConsolePermissions()})["permissions"], "permissions", locale)
 			assert.Empty(t, leakedKey.FindString(out))
 			assert.NotContains(t, out, "--enable-admin-console-client")
+
+			// Ordinary confidential flow-off and public client Permissions tabs render cleanly in every locale.
+			flowOffClient := ordinaryConfidentialClient()
+			flowOffClient.ClientCredentialsEnabled = false
+			outFlowOff := serveClientTab(t, clientTabs(t, &clientPagesAPI{client: flowOffClient, permissions: adminConsolePermissions()})["permissions"], "permissions", locale)
+			assert.Empty(t, leakedKey.FindString(outFlowOff), "%s flow-off permissions leaked a catalog key", locale)
+			flowOffNotice := regexp.MustCompile(`(?s)<div class="notice notice-note" id="clientCredentialsOffNotice">.*?</div>`).FindString(outFlowOff)
+			require.NotEmpty(t, flowOffNotice, "%s flow-off permissions notice rendered", locale)
+			assert.Contains(t, flowOffNotice, `href="/admin/clients/7/oauth2-flows"`)
+			if locale != "en" {
+				unescaped := html.UnescapeString(flowOffNotice)
+				assert.NotContains(t, unescaped, "These count only while this client's Client credentials flow is on. It is off.", "%s flow-off permissions note should be translated", locale)
+				assert.NotContains(t, unescaped, ">OAuth2 flows</a>", "%s flow-off permissions link should be translated", locale)
+			}
+
+			publicClient := ordinaryConfidentialClient()
+			publicClient.IsPublic = true
+			publicClient.ClientCredentialsEnabled = false
+			outPublic := serveClientTab(t, clientTabs(t, &clientPagesAPI{client: publicClient, permissions: adminConsolePermissions()})["permissions"], "permissions", locale)
+			assert.Empty(t, leakedKey.FindString(outPublic), "%s public permissions leaked a catalog key", locale)
+			publicNotice := regexp.MustCompile(`(?s)<div class="notice notice-note" id="publicClientPermissionsNotice">.*?</div>`).FindString(outPublic)
+			require.NotEmpty(t, publicNotice, "%s public permissions notice rendered", locale)
+			assert.Contains(t, publicNotice, `href="/admin/clients/7/authentication"`)
+			if locale != "en" {
+				unescaped := html.UnescapeString(publicNotice)
+				assert.NotContains(t, unescaped, "A public client can't use the client credentials flow, so its permissions give it nothing.", "%s public permissions note should be translated", locale)
+				assert.NotContains(t, unescaped, ">Authentication</a>", "%s public permissions link should be translated", locale)
+			}
 		})
 	}
 }

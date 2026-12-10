@@ -183,6 +183,28 @@ func TestAdminConsoleClient_FiveLockoutChangesAreRefused(t *testing.T) {
 		assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction", "CreateClientPermission", "DeleteClientPermission")
 		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	})
+
+	t.Run("permissions: removing browser-sessions is still refused with client credentials off", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		broken := healthyConsoleClient()
+		broken.ClientCredentialsEnabled = false
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+			Return(broken, nil).Once()
+
+		rr := httptest.NewRecorder()
+		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/permissions",
+			`{"permissionIds":[],"expectedPermissionIds":[]}`,
+			"authserver:manage")
+		HandleClientPermissionsPut(database, auditLogger).ServeHTTP(rr, r)
+
+		assert.Equal(t, http.StatusBadRequest, rr.Code)
+		code, description := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "handler.client_permissions.admin_console_browser_sessions_required", code)
+		assert.Equal(t, "The admin console's client requires the authserver:browser-sessions permission.", description)
+		assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction", "CreateClientPermission", "DeleteClientPermission")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
 }
 
 func TestAdminConsoleClient_OtherChangesAndRepairsStayAccepted(t *testing.T) {
@@ -361,25 +383,6 @@ func TestAdminConsoleClient_OwnValidationRunsBeforeLockoutGuards(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, rr.Code)
 		code, _ := decodeErrorEnvelope(t, rr)
 		assert.Equal(t, "handler.client.system_level_identifier_fixed", code)
-	})
-
-	t.Run("permissions: client credentials off answers client_credentials_disabled before browser-sessions guard", func(t *testing.T) {
-		database := datamocks.NewDatabase(t)
-		auditLogger := handlersmocks.NewAuditLogger(t)
-		broken := healthyConsoleClient()
-		broken.ClientCredentialsEnabled = false
-		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
-			Return(broken, nil).Once()
-
-		rr := httptest.NewRecorder()
-		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/permissions",
-			`{"permissionIds":[],"expectedPermissionIds":[]}`,
-			"authserver:manage")
-		HandleClientPermissionsPut(database, auditLogger).ServeHTTP(rr, r)
-
-		assert.Equal(t, http.StatusBadRequest, rr.Code)
-		code, _ := decodeErrorEnvelope(t, rr)
-		assert.Equal(t, "handler.client_permissions.client_credentials_disabled", code)
 	})
 
 	t.Run("permissions: nonexistent permission answers 404 before browser-sessions guard", func(t *testing.T) {

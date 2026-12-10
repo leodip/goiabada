@@ -424,18 +424,6 @@ func TestClientDPoPRefusals_AreInTheRequestsLanguage(t *testing.T) {
 func TestClientPermissionRefusals_AreInTheRequestsLanguage(t *testing.T) {
 	assertRefusalLanguages(t, []refusalCase{
 		{
-			name: "permissions with the client credentials flow off",
-			serve: serveClient(http.MethodPut, "/api/v1/admin/clients/7/permissions", `{"permissionIds":[],"expectedPermissionIds":[]}`,
-				&record.Client{ID: 7, ClientIdentifier: "a-client"}, nil,
-				func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) http.Handler {
-					return HandleClientPermissionsPut(database, auditLogger)
-				}),
-			status:     http.StatusBadRequest,
-			code:       "handler.client_permissions.client_credentials_disabled",
-			english:    "Client permissions can only be configured when client credentials flow is enabled",
-			portuguese: "As permissões do cliente só podem ser configuradas quando o client credentials flow está habilitado",
-		},
-		{
 			name: "admin console client without browser-sessions",
 			serve: serveClient(http.MethodPut, "/api/v1/admin/clients/7/permissions", `{"permissionIds":[],"expectedPermissionIds":[]}`,
 				&record.Client{ID: 7, ClientIdentifier: builtin.AdminConsoleClientIdentifier, ClientCredentialsEnabled: true}, nil,

@@ -1183,7 +1183,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "在此授予的权限是此客户端可通过 client credentials flow 获取的 scope。"
+"adminconsole.admin_clients.permissions.lead" = "当机密客户端的 client credentials flow 开启时，它可以请求这些权限作为 scope。"
 "adminconsole.admin_clients.permissions.field.resource" = "资源"
 "adminconsole.admin_clients.permissions.select_resource" = "选择资源"
 "adminconsole.admin_clients.permissions.field.permission" = "权限"
@@ -1192,7 +1192,10 @@
 "adminconsole.admin_clients.permissions.col_granted" = "已授予的权限"
 "adminconsole.admin_clients.permissions.remove_label" = "移除"
 "adminconsole.admin_clients.permissions.none_yet" = "尚未授予任何权限。"
-"adminconsole.admin_clients.permissions.requires_client_creds" = "客户端的权限是它通过 client credentials flow 获取的 scope。请在“OAuth2 流程”标签页中开启该流程，才能授予权限。"
+"adminconsole.admin_clients.permissions.client_creds_off" = "这些权限仅在此客户端的 client credentials flow 开启时生效。当前已关闭。"
+"adminconsole.admin_clients.permissions.oauth2_flows_link" = "OAuth2 流程"
+"adminconsole.admin_clients.permissions.public_client" = "公共客户端无法使用 client credentials flow，因此这些权限不会赋予它任何能力。请先将此客户端改为机密客户端，再开启该流程。"
+"adminconsole.admin_clients.permissions.authentication_link" = "认证"
 "adminconsole.admin_clients.permissions.client_creds_recover" = "客户端权限是通过 client credentials flow 获取的 scope，而管理控制台的客户端已关闭该流程。"
 "adminconsole.admin_clients.permissions.browser_sessions_required" = "管理控制台的客户端需要 authserver:browser-sessions 权限。"
 "adminconsole.admin_clients.permissions.browser_sessions_recover" = "管理控制台的客户端缺少 authserver:browser-sessions 权限，它需要此权限来读写浏览器会话。"
@@ -2441,7 +2444,6 @@
 "handler.client_administrative_scopes.allowed_required" = "allowed 为必填项。"
 "handler.client_administrative_scopes.console_always_allowed" = "管理控制台的客户端始终可以请求管理 scope。"
 "handler.client_introspection_resources.public_client" = "公共客户端无法内省 Token，因此无法列出内省资源。"
-"handler.client_permissions.client_credentials_disabled" = "只有启用 client credentials flow 时才能配置客户端权限"
 "handler.client_permissions.admin_console_browser_sessions_required" = "管理控制台的客户端需要 authserver:browser-sessions 权限。"
 "handler.client_redirect_uris.no_redirect_flow" = "Redirect URI 由 authorization code with PKCE flow 和 implicit flow 使用，而此客户端两者均未启用。"
 "handler.client_redirect_uris.too_many" = "一个客户端最多可以有{{.max}}个 redirect URI，而此列表有{{.count}}个。"

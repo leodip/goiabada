@@ -1265,7 +1265,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "الإذن الممنوح هنا هو scope يمكن للعميل الحصول عليه عبر الـ client credentials flow."
+"adminconsole.admin_clients.permissions.lead" = "يمكن للعميل السري طلب هذه الأذونات بوصفها scopes عندما يكون الـ client credentials flow الخاص به مفعلًا."
 "adminconsole.admin_clients.permissions.field.resource" = "المورد"
 "adminconsole.admin_clients.permissions.select_resource" = "اختيار مورد"
 "adminconsole.admin_clients.permissions.field.permission" = "الإذن"
@@ -1274,7 +1274,10 @@
 "adminconsole.admin_clients.permissions.col_granted" = "الأذونات الممنوحة"
 "adminconsole.admin_clients.permissions.remove_label" = "إزالة"
 "adminconsole.admin_clients.permissions.none_yet" = "لم يتم منح أي إذن بعد."
-"adminconsole.admin_clients.permissions.requires_client_creds" = "كل إذن للعميل هو scope يحصل عليه عبر الـ client credentials flow. يرجى تفعيل هذا التدفق في علامة التبويب \"تدفقات OAuth2\" لمنح الأذونات."
+"adminconsole.admin_clients.permissions.client_creds_off" = "لا تسري هذه الأذونات إلا أثناء تفعيل الـ client credentials flow لهذا العميل. هذا التدفق معطل حاليًا."
+"adminconsole.admin_clients.permissions.oauth2_flows_link" = "تدفقات OAuth2"
+"adminconsole.admin_clients.permissions.public_client" = "لا يمكن للعميل العام استخدام الـ client credentials flow، لذا لا تمنحه أذوناته أي صلاحية. يرجى جعل العميل سريًا لتفعيل هذا التدفق."
+"adminconsole.admin_clients.permissions.authentication_link" = "المصادقة"
 "adminconsole.admin_clients.permissions.client_creds_recover" = "أذونات العميل هي كل scope يحصل عليه عبر الـ client credentials flow، وهو معطل لدى عميل لوحة الإدارة."
 "adminconsole.admin_clients.permissions.browser_sessions_required" = "يحتاج العميل الخاص بلوحة الإدارة إلى الإذن authserver:browser-sessions."
 "adminconsole.admin_clients.permissions.browser_sessions_recover" = "يفتقد عميل لوحة الإدارة الإذن authserver:browser-sessions اللازم لقراءة جلسات المتصفح وكتابتها."
@@ -2548,7 +2551,6 @@
 "handler.client_administrative_scopes.allowed_required" = "الحقل allowed مطلوب."
 "handler.client_administrative_scopes.console_always_allowed" = "يسمح دائمًا للعميل الخاص بلوحة الإدارة بطلب كل scope إداري."
 "handler.client_introspection_resources.public_client" = "لا يمكن للعميل العام إجراء introspection لأي token، لذا لا يمكنه سرد موارد الـ introspection."
-"handler.client_permissions.client_credentials_disabled" = "لا يمكن تكوين أذونات العميل إلا عند تفعيل الـ client credentials flow"
 "handler.client_permissions.admin_console_browser_sessions_required" = "يتطلب العميل الخاص بلوحة الإدارة الإذن authserver:browser-sessions."
 "handler.client_redirect_uris.no_redirect_flow" = "يستخدم الـ redirect URI في الـ authorization code with PKCE flow وفي الـ implicit flow، وكلاهما غير مفعل لهذا العميل."
 "handler.client_redirect_uris.too_many" = "الحد الأقصى لعدد الـ redirect URI للعميل هو {{.max}}، وتحتوي هذه القائمة على {{.count}}."

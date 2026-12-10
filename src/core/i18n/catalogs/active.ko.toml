@@ -1197,7 +1197,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "여기서 할당한 권한은 클라이언트가 client credentials flow로 받을 수 있는 scope입니다."
+"adminconsole.admin_clients.permissions.lead" = "기밀 클라이언트는 client credentials flow가 켜져 있을 때 이 권한을 scope로 요청할 수 있습니다."
 "adminconsole.admin_clients.permissions.field.resource" = "리소스"
 "adminconsole.admin_clients.permissions.select_resource" = "리소스 선택"
 "adminconsole.admin_clients.permissions.field.permission" = "권한"
@@ -1206,7 +1206,10 @@
 "adminconsole.admin_clients.permissions.col_granted" = "할당된 권한"
 "adminconsole.admin_clients.permissions.remove_label" = "제거"
 "adminconsole.admin_clients.permissions.none_yet" = "아직 할당된 권한이 없습니다."
-"adminconsole.admin_clients.permissions.requires_client_creds" = "클라이언트의 권한은 client credentials flow로 받는 scope입니다. 권한을 할당하려면 ‘OAuth2 플로’ 탭에서 이 플로를 켜세요."
+"adminconsole.admin_clients.permissions.client_creds_off" = "이 권한은 이 클라이언트의 client credentials flow가 켜져 있을 때만 적용됩니다. 현재 꺼져 있습니다."
+"adminconsole.admin_clients.permissions.oauth2_flows_link" = "OAuth2 플로"
+"adminconsole.admin_clients.permissions.public_client" = "공개 클라이언트는 client credentials flow를 사용할 수 없으므로 부여된 권한이 적용되지 않습니다. 이 플로를 켜려면 클라이언트를 기밀로 변경하세요."
+"adminconsole.admin_clients.permissions.authentication_link" = "인증"
 "adminconsole.admin_clients.permissions.client_creds_recover" = "클라이언트 권한은 client credentials flow로 얻는 scope이지만 관리 콘솔 클라이언트에서는 꺼져 있습니다."
 "adminconsole.admin_clients.permissions.browser_sessions_required" = "관리 콘솔의 클라이언트에는 authserver:browser-sessions 권한이 필요합니다."
 "adminconsole.admin_clients.permissions.browser_sessions_recover" = "관리 콘솔 클라이언트에 브라우저 세션 읽기 및 쓰기에 필요한 authserver:browser-sessions 권한이 없습니다."
@@ -2455,7 +2458,6 @@
 "handler.client_administrative_scopes.allowed_required" = "allowed를 지정해야 합니다."
 "handler.client_administrative_scopes.console_always_allowed" = "관리 콘솔의 클라이언트는 항상 관리용 scope를 요청할 수 있습니다."
 "handler.client_introspection_resources.public_client" = "공개 클라이언트는 토큰을 인트로스펙션할 수 없으므로 인트로스펙션 리소스를 지정할 수 없습니다."
-"handler.client_permissions.client_credentials_disabled" = "클라이언트 권한은 client credentials flow를 사용할 때만 구성할 수 있습니다."
 "handler.client_permissions.admin_console_browser_sessions_required" = "관리 콘솔의 클라이언트에는 authserver:browser-sessions 권한이 필요합니다."
 "handler.client_redirect_uris.no_redirect_flow" = "Redirect URI는 authorization code with PKCE flow와 implicit flow에서 사용하는데, 이 클라이언트에서는 둘 다 사용하지 않습니다."
 "handler.client_redirect_uris.too_many" = "클라이언트에는 redirect URI를 최대 {{.max}}개까지 둘 수 있는데, 이 목록에는 {{.count}}개가 있습니다."

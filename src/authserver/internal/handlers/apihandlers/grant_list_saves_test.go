@@ -136,12 +136,10 @@ var grantSaves = []grantSave{
 		},
 	},
 	{
-		name:      "client permissions",
-		kind:      "client",
-		path:      "/api/v1/admin/clients/5/permissions",
-		ownerRead: "GetClientByID",
-		// Client permissions are configurable only with the client credentials flow enabled;
-		// handler_api_client_permissions_test.go owns the refusal when it is not.
+		name:       "client permissions",
+		kind:       "client",
+		path:       "/api/v1/admin/clients/5/permissions",
+		ownerRead:  "GetClientByID",
 		owner:      &record.Client{ID: grantOwnerID, ClientIdentifier: "a-service", ClientCredentialsEnabled: true},
 		readMethod: "GetClientPermissionsByClientID",
 		storedRows: func(rows []grantRow) any {

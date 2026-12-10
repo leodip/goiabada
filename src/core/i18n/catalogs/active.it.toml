@@ -1171,7 +1171,7 @@
 
 # --- Client permissions ----------------------------------------------------
 
-"adminconsole.admin_clients.permissions.lead" = "Un permesso assegnato qui è uno scope che il client può ottenere con il client credentials flow."
+"adminconsole.admin_clients.permissions.lead" = "Un client riservato può richiedere questi permessi come scope quando il suo client credentials flow è attivo."
 "adminconsole.admin_clients.permissions.field.resource" = "Risorsa"
 "adminconsole.admin_clients.permissions.select_resource" = "Scegli una risorsa"
 "adminconsole.admin_clients.permissions.field.permission" = "Permesso"
@@ -1180,7 +1180,10 @@
 "adminconsole.admin_clients.permissions.col_granted" = "Permessi assegnati"
 "adminconsole.admin_clients.permissions.remove_label" = "Rimuovi"
 "adminconsole.admin_clients.permissions.none_yet" = "Non ci sono ancora permessi assegnati."
-"adminconsole.admin_clients.permissions.requires_client_creds" = "I permessi di un client sono scope che ottiene con il client credentials flow. Attiva quel flusso nella scheda Flussi OAuth2 per assegnarli."
+"adminconsole.admin_clients.permissions.client_creds_off" = "Contano solo finché il client credentials flow di questo client è attivo. È disattivato."
+"adminconsole.admin_clients.permissions.oauth2_flows_link" = "Flussi OAuth2"
+"adminconsole.admin_clients.permissions.public_client" = "Un client pubblico non può usare il client credentials flow, quindi i suoi permessi non gli danno nulla. Rendi il client riservato per attivare il flusso."
+"adminconsole.admin_clients.permissions.authentication_link" = "Autenticazione"
 "adminconsole.admin_clients.permissions.client_creds_recover" = "I permessi di un client sono scope ottenuti con il client credentials flow, che è disattivato sul client della console di amministrazione."
 "adminconsole.admin_clients.permissions.browser_sessions_required" = "Il client della console di amministrazione richiede il permesso authserver:browser-sessions."
 "adminconsole.admin_clients.permissions.browser_sessions_recover" = "Al client della console di amministrazione manca authserver:browser-sessions, necessario per leggere e scrivere le sessioni del browser."
@@ -2434,7 +2437,6 @@
 "handler.client_administrative_scopes.allowed_required" = "allowed è obbligatorio."
 "handler.client_administrative_scopes.console_always_allowed" = "Il client della console di amministrazione è sempre autorizzato a richiedere scope amministrativi."
 "handler.client_introspection_resources.public_client" = "Un client pubblico non può fare l'introspezione dei token, quindi non può elencare risorse di introspezione."
-"handler.client_permissions.client_credentials_disabled" = "I permessi del client possono essere configurati solo quando il client credentials flow è attivo"
 "handler.client_permissions.admin_console_browser_sessions_required" = "Il client della console di amministrazione richiede il permesso authserver:browser-sessions."
 "handler.client_redirect_uris.no_redirect_flow" = "I redirect URI sono usati dall'authorization code with PKCE flow e dall'implicit flow, ma nessuno dei due è attivo per questo client."
 "handler.client_redirect_uris.too_many" = "Un client può avere al massimo {{.max}} redirect URI; questo elenco ne contiene {{.count}}."

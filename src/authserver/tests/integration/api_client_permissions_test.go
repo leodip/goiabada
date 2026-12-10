@@ -210,38 +210,101 @@ func TestAPIClientPermissions_Unauthorized(t *testing.T) {
 	assert.Contains(t, buf2.String(), "Access token required.")
 }
 
-// Test PUT validation: client-credentials disabled
-func TestAPIClientPermissions_Put_ClientCredentialsDisabled(t *testing.T) {
+// Test PUT with the client credentials flow off: turning the flow off removes nothing, and
+// permissions can be added and removed on a confidential client with the flow off as well as
+// added on a public client.
+func TestAPIClientPermissions_Put_WithClientCredentialsOff(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
-
-	client := &record.Client{
-		ClientIdentifier:         "api-perm-put-nocc-" + fake.LetterN(6),
-		Enabled:                  true,
-		ClientCredentialsEnabled: false,
-		IsPublic:                 true,
-	}
-	err := database.CreateClient(context.Background(), nil, client)
-	require.NoError(t, err)
-	defer func() { _ = database.DeleteClient(context.Background(), nil, client.ID) }()
-
 	res := createResource(t)
-	p := createPermission(t, res.ID)
+	p1 := createPermission(t, res.ID)
+	p2 := createPermission(t, res.ID)
 
-	putURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/permissions"
-	reqBody := api.UpdateClientPermissionsRequest{PermissionIDs: []int64{p.ID}, ExpectedPermissionIDs: getClientPermissionIDs(t, accessToken, client.ID)}
-	resp := makeAPIRequest(t, "PUT", putURL, accessToken, &reqBody)
-	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	t.Run("confidential client with flow turned off", func(t *testing.T) {
+		client := createClientForPermissionsSave(t)
+		permsURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/permissions"
+		flowsURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/oauth2-flows"
 
-	var errResp api.ErrorResponse
-	_ = json.NewDecoder(resp.Body).Decode(&errResp)
-	assert.Equal(t, "Client permissions can only be configured when client credentials flow is enabled", errResp.ErrorDescription)
+		// Grant p1 while the client credentials flow is on.
+		grantResp := makeAPIRequest(t, "PUT", permsURL, accessToken, api.UpdateClientPermissionsRequest{
+			PermissionIDs:         []int64{p1.ID},
+			ExpectedPermissionIDs: getClientPermissionIDs(t, accessToken, client.ID),
+		})
+		defer func() { _ = grantResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, grantResp.StatusCode)
+
+		// Turn the client credentials flow off through the flows save.
+		flowsResp := makeAPIRequest(t, "PUT", flowsURL, accessToken, api.UpdateClientOAuth2FlowsRequest{
+			ClientCredentialsEnabled: false,
+		})
+		defer func() { _ = flowsResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, flowsResp.StatusCode)
+		var flowsBody api.UpdateClientResponse
+		require.NoError(t, json.NewDecoder(flowsResp.Body).Decode(&flowsBody))
+		require.False(t, flowsBody.Client.ClientCredentialsEnabled)
+
+		// Turning the flow off removes nothing: reading back still returns p1.
+		loadedAfterDisable := getClientPermissionIDs(t, accessToken, client.ID)
+		assert.Equal(t, []int64{p1.ID}, loadedAfterDisable)
+
+		// Add p2 while the flow is off.
+		addResp := makeAPIRequest(t, "PUT", permsURL, accessToken, api.UpdateClientPermissionsRequest{
+			PermissionIDs:         []int64{p1.ID, p2.ID},
+			ExpectedPermissionIDs: loadedAfterDisable,
+		})
+		defer func() { _ = addResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, addResp.StatusCode)
+
+		cps, err := database.GetClientPermissionsByClientID(context.Background(), nil, client.ID)
+		require.NoError(t, err)
+		storedAfterAdd := make([]int64, 0, len(cps))
+		for _, cp := range cps {
+			storedAfterAdd = append(storedAfterAdd, cp.PermissionID)
+		}
+		assert.ElementsMatch(t, []int64{p1.ID, p2.ID}, storedAfterAdd)
+
+		// Remove p1 while the flow is off.
+		loadedAfterAdd := getClientPermissionIDs(t, accessToken, client.ID)
+		removeResp := makeAPIRequest(t, "PUT", permsURL, accessToken, api.UpdateClientPermissionsRequest{
+			PermissionIDs:         []int64{p2.ID},
+			ExpectedPermissionIDs: loadedAfterAdd,
+		})
+		defer func() { _ = removeResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, removeResp.StatusCode)
+
+		cps, err = database.GetClientPermissionsByClientID(context.Background(), nil, client.ID)
+		require.NoError(t, err)
+		require.Len(t, cps, 1)
+		assert.Equal(t, p2.ID, cps[0].PermissionID)
+	})
+
+	t.Run("public client", func(t *testing.T) {
+		client := &record.Client{
+			ClientIdentifier:         "api-perm-put-public-" + strings.ToLower(fake.LetterN(6)),
+			Enabled:                  true,
+			ClientCredentialsEnabled: false,
+			IsPublic:                 true,
+		}
+		require.NoError(t, database.CreateClient(context.Background(), nil, client))
+		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+
+		permsURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10) + "/permissions"
+		addResp := makeAPIRequest(t, "PUT", permsURL, accessToken, api.UpdateClientPermissionsRequest{
+			PermissionIDs:         []int64{p1.ID},
+			ExpectedPermissionIDs: getClientPermissionIDs(t, accessToken, client.ID),
+		})
+		defer func() { _ = addResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, addResp.StatusCode)
+
+		cps, err := database.GetClientPermissionsByClientID(context.Background(), nil, client.ID)
+		require.NoError(t, err)
+		require.Len(t, cps, 1)
+		assert.Equal(t, p1.ID, cps[0].PermissionID)
+	})
 }
 
 // Test PUT on system-level client: verifies that the handler allows modifying
 // permissions on a system-level client (no system-level blocking).
-// The test temporarily enables ClientCredentialsEnabled on the system-level client,
-// saves original permissions, adds a test one, asserts 200, then restores everything.
+// Saves original permissions, adds a test one, asserts 200, then restores everything.
 func TestAPIClientPermissions_Put_SystemLevelAllowed(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 
@@ -251,21 +314,6 @@ func TestAPIClientPermissions_Put_SystemLevelAllowed(t *testing.T) {
 	if sysClient == nil {
 		t.Skip("system-level client not found")
 	}
-
-	// Save original ClientCredentialsEnabled value and ensure it's enabled for the test
-	origCCEnabled := sysClient.ClientCredentialsEnabled
-	if !origCCEnabled {
-		sysClient.ClientCredentialsEnabled = true
-		err = database.UpdateClient(context.Background(), nil, sysClient)
-		require.NoError(t, err)
-	}
-	defer func() {
-		// Restore original ClientCredentialsEnabled value
-		if !origCCEnabled {
-			sysClient.ClientCredentialsEnabled = origCCEnabled
-			_ = database.UpdateClient(context.Background(), nil, sysClient)
-		}
-	}()
 
 	// GET current permissions to save for restore
 	getURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(sysClient.ID, 10) + "/permissions"
@@ -385,7 +433,7 @@ func getClientPermissionIDs(t *testing.T, accessToken string, clientID int64) []
 }
 
 // createClientForPermissionsSave creates a confidential client with the client credentials flow
-// enabled, which is what its permissions are configurable for, and removes it afterwards.
+// enabled and removes it afterwards.
 func createClientForPermissionsSave(t *testing.T) *record.Client {
 	t.Helper()
 	enc, err := dataCipher.Encrypt(fake.Password(32))

@@ -3699,7 +3699,13 @@ paths:
     get:
       tags: [Clients]
       summary: Get client permissions
-      description: Get permissions assigned to a client
+      description: |
+        Get permissions assigned to a client.
+
+        The client credentials flow switch doesn't stop a client's permissions being read, even
+        when the flow is off or the client is public. The auth server issues client credentials
+        tokens carrying these permissions only when the client is confidential and its client
+        credentials flow is on.
       operationId: getClientPermissions
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -3723,7 +3729,13 @@ paths:
     put:
       tags: [Clients]
       summary: Set client permissions
-      description: Replace all permissions for a client
+      description: |
+        Replace all permissions for a client.
+
+        The client credentials flow switch doesn't stop a client's permissions being saved, even
+        when the flow is off or the client is public. The auth server issues client credentials
+        tokens carrying these permissions only when the client is confidential and its client
+        credentials flow is on.
       operationId: updateClientPermissions
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -3743,10 +3755,9 @@ paths:
         '400':
           description: |
             error_code is VALIDATION_ERROR for a malformed client ID or a missing
-            `expectedPermissionIds`, INVALID_REQUEST_BODY for a body that will not parse,
-            `handler.client_permissions.client_credentials_disabled` when the client credentials
-            flow is off, or `handler.client_permissions.admin_console_browser_sessions_required`
-            when the permission set leaves the admin console's own client without
+            `expectedPermissionIds`, INVALID_REQUEST_BODY for a body that will not parse, or
+            `handler.client_permissions.admin_console_browser_sessions_required` when the
+            permission set leaves the admin console's own client without
             `authserver:browser-sessions`.
           content:
             application/json:
