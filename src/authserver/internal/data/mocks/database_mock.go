@@ -5176,16 +5176,16 @@ func (_c *Database_DeleteExpiredRevokedAccessTokens_Call) RunAndReturn(run func(
 }
 
 // DeleteExpiredSessions provides a mock function for the type Database
-func (_mock *Database) DeleteExpiredSessions(ctx context.Context, tx *sql.Tx, maxLifetime time.Duration) error {
-	ret := _mock.Called(ctx, tx, maxLifetime)
+func (_mock *Database) DeleteExpiredSessions(ctx context.Context, tx *sql.Tx, maxLifetime time.Duration, keptMaxLifetime time.Duration) error {
+	ret := _mock.Called(ctx, tx, maxLifetime, keptMaxLifetime)
 
 	if len(ret) == 0 {
 		panic("no return value specified for DeleteExpiredSessions")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, time.Duration) error); ok {
-		r0 = returnFunc(ctx, tx, maxLifetime)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, time.Duration, time.Duration) error); ok {
+		r0 = returnFunc(ctx, tx, maxLifetime, keptMaxLifetime)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -5201,11 +5201,12 @@ type Database_DeleteExpiredSessions_Call struct {
 //   - ctx context.Context
 //   - tx *sql.Tx
 //   - maxLifetime time.Duration
-func (_e *Database_Expecter) DeleteExpiredSessions(ctx any, tx any, maxLifetime any) *Database_DeleteExpiredSessions_Call {
-	return &Database_DeleteExpiredSessions_Call{Call: _e.mock.On("DeleteExpiredSessions", ctx, tx, maxLifetime)}
+//   - keptMaxLifetime time.Duration
+func (_e *Database_Expecter) DeleteExpiredSessions(ctx any, tx any, maxLifetime any, keptMaxLifetime any) *Database_DeleteExpiredSessions_Call {
+	return &Database_DeleteExpiredSessions_Call{Call: _e.mock.On("DeleteExpiredSessions", ctx, tx, maxLifetime, keptMaxLifetime)}
 }
 
-func (_c *Database_DeleteExpiredSessions_Call) Run(run func(ctx context.Context, tx *sql.Tx, maxLifetime time.Duration)) *Database_DeleteExpiredSessions_Call {
+func (_c *Database_DeleteExpiredSessions_Call) Run(run func(ctx context.Context, tx *sql.Tx, maxLifetime time.Duration, keptMaxLifetime time.Duration)) *Database_DeleteExpiredSessions_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -5219,10 +5220,15 @@ func (_c *Database_DeleteExpiredSessions_Call) Run(run func(ctx context.Context,
 		if args[2] != nil {
 			arg2 = args[2].(time.Duration)
 		}
+		var arg3 time.Duration
+		if args[3] != nil {
+			arg3 = args[3].(time.Duration)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -5233,7 +5239,7 @@ func (_c *Database_DeleteExpiredSessions_Call) Return(err error) *Database_Delet
 	return _c
 }
 
-func (_c *Database_DeleteExpiredSessions_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, maxLifetime time.Duration) error) *Database_DeleteExpiredSessions_Call {
+func (_c *Database_DeleteExpiredSessions_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, maxLifetime time.Duration, keptMaxLifetime time.Duration) error) *Database_DeleteExpiredSessions_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -5428,16 +5434,16 @@ func (_c *Database_DeleteGroupPermission_Call) RunAndReturn(run func(ctx context
 }
 
 // DeleteIdleSessions provides a mock function for the type Database
-func (_mock *Database) DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeout time.Duration) error {
-	ret := _mock.Called(ctx, tx, idleTimeout)
+func (_mock *Database) DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeout time.Duration, keptIdleTimeout time.Duration) error {
+	ret := _mock.Called(ctx, tx, idleTimeout, keptIdleTimeout)
 
 	if len(ret) == 0 {
 		panic("no return value specified for DeleteIdleSessions")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, time.Duration) error); ok {
-		r0 = returnFunc(ctx, tx, idleTimeout)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, time.Duration, time.Duration) error); ok {
+		r0 = returnFunc(ctx, tx, idleTimeout, keptIdleTimeout)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -5453,11 +5459,12 @@ type Database_DeleteIdleSessions_Call struct {
 //   - ctx context.Context
 //   - tx *sql.Tx
 //   - idleTimeout time.Duration
-func (_e *Database_Expecter) DeleteIdleSessions(ctx any, tx any, idleTimeout any) *Database_DeleteIdleSessions_Call {
-	return &Database_DeleteIdleSessions_Call{Call: _e.mock.On("DeleteIdleSessions", ctx, tx, idleTimeout)}
+//   - keptIdleTimeout time.Duration
+func (_e *Database_Expecter) DeleteIdleSessions(ctx any, tx any, idleTimeout any, keptIdleTimeout any) *Database_DeleteIdleSessions_Call {
+	return &Database_DeleteIdleSessions_Call{Call: _e.mock.On("DeleteIdleSessions", ctx, tx, idleTimeout, keptIdleTimeout)}
 }
 
-func (_c *Database_DeleteIdleSessions_Call) Run(run func(ctx context.Context, tx *sql.Tx, idleTimeout time.Duration)) *Database_DeleteIdleSessions_Call {
+func (_c *Database_DeleteIdleSessions_Call) Run(run func(ctx context.Context, tx *sql.Tx, idleTimeout time.Duration, keptIdleTimeout time.Duration)) *Database_DeleteIdleSessions_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -5471,10 +5478,15 @@ func (_c *Database_DeleteIdleSessions_Call) Run(run func(ctx context.Context, tx
 		if args[2] != nil {
 			arg2 = args[2].(time.Duration)
 		}
+		var arg3 time.Duration
+		if args[3] != nil {
+			arg3 = args[3].(time.Duration)
+		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -5485,7 +5497,7 @@ func (_c *Database_DeleteIdleSessions_Call) Return(err error) *Database_DeleteId
 	return _c
 }
 
-func (_c *Database_DeleteIdleSessions_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, idleTimeout time.Duration) error) *Database_DeleteIdleSessions_Call {
+func (_c *Database_DeleteIdleSessions_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, idleTimeout time.Duration, keptIdleTimeout time.Duration) error) *Database_DeleteIdleSessions_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -441,12 +441,13 @@ func TestSessionStatements_TheEnginesPageAClientsSessions(t *testing.T) {
 }
 
 // TestSessionStatements_TheCleanupsCutOffAtTheClockLessTheDuration holds the two session reapers to
-// their columns and to a cutoff in the past: a session idle past its timeout, or older than its
-// lifetime, and no other.
+// their columns, to keep_signed_in partitioning regular and kept rows, and to cutoffs in the past:
+// a session idle past its own timeout, or older than its own lifetime, and no other.
 func TestSessionStatements_TheCleanupsCutOffAtTheClockLessTheDuration(t *testing.T) {
 	saoPaulo := time.FixedZone("BRT", -3*60*60)
 	fixedNow := time.Date(2026, 6, 15, 9, 30, 0, 0, saoPaulo)
-	wantCutoff := time.Date(2026, 6, 15, 11, 30, 0, 0, time.UTC)
+	wantRegularCutoff := time.Date(2026, 6, 15, 11, 30, 0, 0, time.UTC)
+	wantKeptCutoff := time.Date(2026, 6, 15, 8, 30, 0, 0, time.UTC)
 
 	for _, c := range []struct {
 		name string
@@ -454,11 +455,11 @@ func TestSessionStatements_TheCleanupsCutOffAtTheClockLessTheDuration(t *testing
 		want string
 	}{
 		{"DeleteIdleSessions", func(ctx context.Context, d *Database) error {
-			return d.DeleteIdleSessions(ctx, nil, time.Hour)
-		}, "DELETE FROM user_sessions WHERE last_accessed < 2026-06-15T11:30:00Z"},
+			return d.DeleteIdleSessions(ctx, nil, time.Hour, 4*time.Hour)
+		}, "DELETE FROM user_sessions WHERE (keep_signed_in = false AND last_accessed < 2026-06-15T11:30:00Z) OR (keep_signed_in = true AND last_accessed < 2026-06-15T08:30:00Z)"},
 		{"DeleteExpiredSessions", func(ctx context.Context, d *Database) error {
-			return d.DeleteExpiredSessions(ctx, nil, time.Hour)
-		}, "DELETE FROM user_sessions WHERE started < 2026-06-15T11:30:00Z"},
+			return d.DeleteExpiredSessions(ctx, nil, time.Hour, 4*time.Hour)
+		}, "DELETE FROM user_sessions WHERE (keep_signed_in = false AND started < 2026-06-15T11:30:00Z) OR (keep_signed_in = true AND started < 2026-06-15T08:30:00Z)"},
 	} {
 		for _, dialect := range allDialects {
 			t.Run(c.name+"/"+string(dialect), func(t *testing.T) {
@@ -473,11 +474,18 @@ func TestSessionStatements_TheCleanupsCutOffAtTheClockLessTheDuration(t *testing
 				assert.Empty(t, problems, "\n%s", strings.Join(problems, "\n"))
 				assert.Equal(t, c.want, rendered)
 
-				require.Len(t, script.execArgs[0], 1)
-				at, ok := script.execArgs[0][0].(time.Time)
-				require.True(t, ok, "the cutoff is bound as a time")
-				assert.Equal(t, time.UTC, at.Location())
-				assert.Equal(t, wantCutoff, at)
+				require.Len(t, script.execArgs[0], 4)
+				assert.Equal(t, false, script.execArgs[0][0])
+				regularAt, ok := script.execArgs[0][1].(time.Time)
+				require.True(t, ok, "the regular cutoff is bound as a time")
+				assert.Equal(t, time.UTC, regularAt.Location())
+				assert.Equal(t, wantRegularCutoff, regularAt)
+
+				assert.Equal(t, true, script.execArgs[0][2])
+				keptAt, ok := script.execArgs[0][3].(time.Time)
+				require.True(t, ok, "the kept cutoff is bound as a time")
+				assert.Equal(t, time.UTC, keptAt.Location())
+				assert.Equal(t, wantKeptCutoff, keptAt)
 			})
 		}
 	}
@@ -488,15 +496,20 @@ func TestSessionStatements_TheCleanupsCutOffAtTheClockLessTheDuration(t *testing
 		script := &scriptedDriver{}
 		db := scriptedDBFor(t, script, data.SQLite)
 		before := time.Now().UTC()
-		require.NoError(t, db.DeleteIdleSessions(context.Background(), nil, time.Hour))
+		require.NoError(t, db.DeleteIdleSessions(context.Background(), nil, time.Hour, 4*time.Hour))
 		after := time.Now().UTC()
 
 		require.Len(t, script.execArgs, 1)
-		require.Len(t, script.execArgs[0], 1)
-		at, ok := script.execArgs[0][0].(time.Time)
-		require.True(t, ok, "the cutoff is bound as a time")
-		assert.Equal(t, time.UTC, at.Location())
-		assert.False(t, at.Before(before.Add(-time.Hour-time.Minute)), "cutoff %v precedes lower bound", at)
-		assert.False(t, at.After(after.Add(-time.Hour+time.Minute)), "cutoff %v exceeds upper bound", at)
+		require.Len(t, script.execArgs[0], 4)
+		regularAt, ok := script.execArgs[0][1].(time.Time)
+		require.True(t, ok, "the regular cutoff is bound as a time")
+		assert.Equal(t, time.UTC, regularAt.Location())
+		assert.False(t, regularAt.Before(before.Add(-time.Hour-time.Minute)), "regular cutoff %v precedes lower bound", regularAt)
+		assert.False(t, regularAt.After(after.Add(-time.Hour+time.Minute)), "regular cutoff %v exceeds upper bound", regularAt)
+
+		keptAt, ok := script.execArgs[0][3].(time.Time)
+		require.True(t, ok, "the kept cutoff is bound as a time")
+		assert.Equal(t, time.UTC, keptAt.Location())
+		assert.Equal(t, 3*time.Hour, regularAt.Sub(keptAt), "both cutoffs come from the same clock reading")
 	})
 }

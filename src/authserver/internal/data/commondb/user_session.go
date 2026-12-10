@@ -191,18 +191,22 @@ var acquireUserSessionRow = statement{
 	mssql:    "UPDATE user_sessions SET updated_at = @p1 WHERE session_identifier = @p2",
 }
 
+// deleteIdleSessions binds false and the regular cutoff, then true and the kept cutoff, so each
+// session is reaped by its own keep_signed_in answer.
 var deleteIdleSessions = statement{
-	sqlite:   "DELETE FROM user_sessions WHERE last_accessed < ?",
-	mysql:    "DELETE FROM user_sessions WHERE last_accessed < ?",
-	postgres: "DELETE FROM user_sessions WHERE last_accessed < $1",
-	mssql:    "DELETE FROM user_sessions WHERE last_accessed < @p1",
+	sqlite:   "DELETE FROM user_sessions WHERE (keep_signed_in = ? AND last_accessed < ?) OR (keep_signed_in = ? AND last_accessed < ?)",
+	mysql:    "DELETE FROM user_sessions WHERE (keep_signed_in = ? AND last_accessed < ?) OR (keep_signed_in = ? AND last_accessed < ?)",
+	postgres: "DELETE FROM user_sessions WHERE (keep_signed_in = $1 AND last_accessed < $2) OR (keep_signed_in = $3 AND last_accessed < $4)",
+	mssql:    "DELETE FROM user_sessions WHERE (keep_signed_in = @p1 AND last_accessed < @p2) OR (keep_signed_in = @p3 AND last_accessed < @p4)",
 }
 
+// deleteExpiredSessions binds false and the regular cutoff, then true and the kept cutoff, so each
+// session is reaped by its own keep_signed_in answer.
 var deleteExpiredSessions = statement{
-	sqlite:   "DELETE FROM user_sessions WHERE started < ?",
-	mysql:    "DELETE FROM user_sessions WHERE started < ?",
-	postgres: "DELETE FROM user_sessions WHERE started < $1",
-	mssql:    "DELETE FROM user_sessions WHERE started < @p1",
+	sqlite:   "DELETE FROM user_sessions WHERE (keep_signed_in = ? AND started < ?) OR (keep_signed_in = ? AND started < ?)",
+	mysql:    "DELETE FROM user_sessions WHERE (keep_signed_in = ? AND started < ?) OR (keep_signed_in = ? AND started < ?)",
+	postgres: "DELETE FROM user_sessions WHERE (keep_signed_in = $1 AND started < $2) OR (keep_signed_in = $3 AND started < $4)",
+	mssql:    "DELETE FROM user_sessions WHERE (keep_signed_in = @p1 AND started < @p2) OR (keep_signed_in = @p3 AND started < @p4)",
 }
 
 // promoteUserSessionGeneration binds the generation, updated_at, then the id.
@@ -502,9 +506,13 @@ func (d *Database) AcquireUserSessionRow(ctx context.Context, tx *sql.Tx, sessio
 	return rowsAffected == 1, nil
 }
 
-// Deletes user sessions that have been idle longer than the specified timeout
-func (d *Database) DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeout time.Duration) error {
-	_, err := d.ExecSQL(ctx, tx, deleteIdleSessions.text(d.Dialect), d.currentTime().UTC().Add(-idleTimeout))
+// DeleteIdleSessions deletes user sessions whose last_accessed is past their idle timeout:
+// idleTimeout for unticked sessions (keep_signed_in = false) and keptIdleTimeout for ticked
+// sessions (keep_signed_in = true).
+func (d *Database) DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeout time.Duration, keptIdleTimeout time.Duration) error {
+	now := d.currentTime().UTC()
+	_, err := d.ExecSQL(ctx, tx, deleteIdleSessions.text(d.Dialect),
+		false, now.Add(-idleTimeout), true, now.Add(-keptIdleTimeout))
 	if err != nil {
 		return errs.Wrap(err, "unable to delete idle sessions")
 	}
@@ -512,9 +520,13 @@ func (d *Database) DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeo
 	return nil
 }
 
-// Deletes user sessions that have existed longer than the specified maximum lifetime
-func (d *Database) DeleteExpiredSessions(ctx context.Context, tx *sql.Tx, maxLifetime time.Duration) error {
-	_, err := d.ExecSQL(ctx, tx, deleteExpiredSessions.text(d.Dialect), d.currentTime().UTC().Add(-maxLifetime))
+// DeleteExpiredSessions deletes user sessions whose started time is past their maximum lifetime:
+// maxLifetime for unticked sessions (keep_signed_in = false) and keptMaxLifetime for ticked
+// sessions (keep_signed_in = true).
+func (d *Database) DeleteExpiredSessions(ctx context.Context, tx *sql.Tx, maxLifetime time.Duration, keptMaxLifetime time.Duration) error {
+	now := d.currentTime().UTC()
+	_, err := d.ExecSQL(ctx, tx, deleteExpiredSessions.text(d.Dialect),
+		false, now.Add(-maxLifetime), true, now.Add(-keptMaxLifetime))
 	if err != nil {
 		return errs.Wrap(err, "unable to delete expired sessions")
 	}

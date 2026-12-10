@@ -66,11 +66,11 @@ type backgroundWorkerDatabase interface {
 	DeleteExpiredBrowserSessions(ctx context.Context, tx *sql.Tx, now time.Time) error
 	DeleteExpiredRateLimitCounters(ctx context.Context, tx *sql.Tx, now time.Time) error
 	DeleteExpiredRefreshTokens(ctx context.Context, tx *sql.Tx) error
-	DeleteExpiredSessions(ctx context.Context, tx *sql.Tx, maxLifetime time.Duration) error
+	DeleteExpiredSessions(ctx context.Context, tx *sql.Tx, maxLifetime time.Duration, keptMaxLifetime time.Duration) error
 	DeleteOrphanedRefreshTokenFamilyRevocations(ctx context.Context, tx *sql.Tx) error
 	DeleteExpiredRevokedAccessTokens(ctx context.Context, tx *sql.Tx, now time.Time) error
 	DeleteExpiredDPoPProofs(ctx context.Context, tx *sql.Tx, now time.Time) error
-	DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeout time.Duration) error
+	DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeout time.Duration, keptIdleTimeout time.Duration) error
 	DeleteOldAuditLogs(ctx context.Context, tx *sql.Tx, cutoff time.Time, maxDeletions int) (int, error)
 	DeleteCodesWithoutRefreshTokens(ctx context.Context, tx *sql.Tx, createdBefore time.Time) error
 	DeleteDeadPreRegistrations(ctx context.Context, tx *sql.Tx, deadBefore time.Time) error
@@ -493,26 +493,38 @@ func (w *Worker) sweep(ctx context.Context) (ranEveryStep, stepFailed bool) {
 		return false, true
 	}
 
-	err = w.database.DeleteIdleSessions(ctx, nil, time.Duration(settings.UserSessionIdleTimeoutInSeconds)*time.Second)
+	// Ask the one lifetimes rule for both regular (unticked) and kept (ticked) sessions so the
+	// cleanup sweep agrees with every live-session check, including when the mode is always or
+	// never (#1107 decision 3).
+	regularIdleSeconds, regularMaxSeconds := settings.UserSessionLifetimes(&record.UserSession{KeepSignedIn: false})
+	keptIdleSeconds, keptMaxSeconds := settings.UserSessionLifetimes(&record.UserSession{KeepSignedIn: true})
+
+	err = w.database.DeleteIdleSessions(ctx, nil,
+		time.Duration(regularIdleSeconds)*time.Second,
+		time.Duration(keptIdleSeconds)*time.Second)
 	if err != nil {
 		slog.ErrorContext(ctx, "unable to delete idle sessions", "error", err)
 		stepFailed = true
 	} else {
 		slog.InfoContext(ctx, "deleted idle sessions",
-			"idle_timeout_seconds", settings.UserSessionIdleTimeoutInSeconds)
+			"idle_timeout_seconds", regularIdleSeconds,
+			"kept_idle_timeout_seconds", keptIdleSeconds)
 	}
 
 	if cancelled(ctx) {
 		return false, stepFailed
 	}
 
-	err = w.database.DeleteExpiredSessions(ctx, nil, time.Duration(settings.UserSessionMaxLifetimeInSeconds)*time.Second)
+	err = w.database.DeleteExpiredSessions(ctx, nil,
+		time.Duration(regularMaxSeconds)*time.Second,
+		time.Duration(keptMaxSeconds)*time.Second)
 	if err != nil {
 		slog.ErrorContext(ctx, "unable to delete expired sessions", "error", err)
 		stepFailed = true
 	} else {
 		slog.InfoContext(ctx, "deleted expired sessions",
-			"max_lifetime_seconds", settings.UserSessionMaxLifetimeInSeconds)
+			"max_lifetime_seconds", regularMaxSeconds,
+			"kept_max_lifetime_seconds", keptMaxSeconds)
 	}
 
 	if cancelled(ctx) {
