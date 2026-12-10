@@ -79,7 +79,7 @@ func TestHandleAuthPwdGet_AsksKeepMeSignedInUnderLetEachUserChooseAlone(t *testi
 			assert.Equal(t, false, rendered["keepSignedIn"], "the box starts unticked: a pre-ticked box is not consent")
 			if tc.wantAsked {
 				assert.Equal(t,
-					"Uses a cookie to keep you signed in after you close the browser, for up to 7 days without activity and 30 days in all.",
+					"Uses a cookie on this browser for up to 30 days.",
 					rendered["keepSignedInNote"])
 			} else {
 				assert.Empty(t, rendered["keepSignedInNote"])
@@ -88,9 +88,8 @@ func TestHandleAuthPwdGet_AsksKeepMeSignedInUnderLetEachUserChooseAlone(t *testi
 	}
 }
 
-// The password page's Keep me signed in hint names both kept lifetimes from the settings, or one
-// when they are equal, each in the largest whole unit among days, hours, minutes and seconds, in
-// the page's language (#1107 decision 6).
+// The password page's Keep me signed in hint states the kept maximum lifetime from the settings
+// alone, ignoring the idle timeout, in the page's language (#1125 decision 1).
 func TestHandleAuthPwdGet_KeepMeSignedInNoteReflectsSettingsAndLanguage(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -100,32 +99,16 @@ func TestHandleAuthPwdGet_KeepMeSignedInNoteReflectsSettingsAndLanguage(t *testi
 		want        string
 	}{
 		{
-			"defaults: 7 days and 30 days", "en", 604800, 2592000,
-			"Uses a cookie to keep you signed in after you close the browser, for up to 7 days without activity and 30 days in all.",
+			"defaults: states 30-day maximum lifetime alone, not 7-day idle timeout", "en", 604800, 2592000,
+			"Uses a cookie on this browser for up to 30 days.",
 		},
 		{
-			"equal lifetimes name one: 2 hours", "en", 7200, 7200,
-			"Uses a cookie to keep you signed in after you close the browser, for up to 2 hours.",
-		},
-		{
-			"90 minutes and 86401 seconds (no rounding, no mixed units)", "en", 5400, 86401,
-			"Uses a cookie to keep you signed in after you close the browser, for up to 90 minutes without activity and 86401 seconds in all.",
-		},
-		{
-			"singular day and singular second", "en", 1, 86400,
-			"Uses a cookie to keep you signed in after you close the browser, for up to 1 second without activity and 1 day in all.",
-		},
-		{
-			"singular minute and singular hour", "en", 60, 3600,
-			"Uses a cookie to keep you signed in after you close the browser, for up to 1 minute without activity and 1 hour in all.",
+			"distinct lifetimes: states maximum lifetime alone", "en", 1800, 7200,
+			"Uses a cookie on this browser for up to 2 hours.",
 		},
 		{
 			"German page language", "de", 604800, 2592000,
-			"Verwendet ein Cookie, damit Sie nach dem Schließen des Browsers angemeldet bleiben, für bis zu 7 Tage ohne Aktivität und insgesamt 30 Tage.",
-		},
-		{
-			"Polish plural categories: 1 hour and 22 hours", "pl", 3600, 22 * 3600,
-			"Używa pliku cookie, aby utrzymać zalogowanie po zamknięciu przeglądarki — przez maksymalnie 1 godzinę bez aktywności i łącznie 22 godziny.",
+			"Verwendet ein Cookie in diesem Browser für bis zu 30 Tage.",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -188,7 +171,7 @@ func TestHandleAuthPwdPost_ARefusalRedrawsTheBoxAsLeft(t *testing.T) {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
 				KeepSignedIn:                     tc.mode,
-				KeepSignedInIdleTimeoutInSeconds: 7200,
+				KeepSignedInIdleTimeoutInSeconds: 1800,
 				KeepSignedInMaxLifetimeInSeconds: 7200,
 			}))
 			rr := httptest.NewRecorder()
@@ -208,7 +191,7 @@ func TestHandleAuthPwdPost_ARefusalRedrawsTheBoxAsLeft(t *testing.T) {
 			assert.Equal(t, tc.wantTicked, rendered["keepSignedIn"], tc.description)
 			if tc.wantAsked {
 				assert.Equal(t,
-					"Uses a cookie to keep you signed in after you close the browser, for up to 2 hours.",
+					"Uses a cookie on this browser for up to 2 hours.",
 					rendered["keepSignedInNote"])
 			} else {
 				assert.Empty(t, rendered["keepSignedInNote"])

@@ -140,7 +140,7 @@ Closing the browser doesn't end a session with the auth server: the session stil
 
 | Setting | The password page | The auth server's cookie and lifetimes |
 |---|---|---|
-| **Let each user choose** | Shows an unticked **Keep me signed in** box with a note stating the kept-signed-in lifetimes | Ticked, the session uses the kept-signed-in lifetimes and its cookie lasts until that maximum lifetime, up to 400 days (except for [administrators](#administrators)). Unticked, it uses the regular lifetimes and the cookie ends when the browser closes. |
+| **Let each user choose** | Shows an unticked **Keep me signed in** box with a note stating the kept-signed-in maximum lifetime, as configured when the page is drawn | Ticked, the session uses the kept-signed-in lifetimes and its cookie lasts until that maximum lifetime, up to 400 days (except for [administrators](#administrators)). Unticked, it uses the regular lifetimes and the cookie ends when the browser closes. |
 | **Always** | Shows no box | Lasts until the regular maximum lifetime, up to 400 days (except for [administrators](#administrators)). Sessions use the regular lifetimes. Whether a persistent cookie without asking needs cookie consent is yours to decide: see [Personal data](/deploy/personal-data/#whats-yours-to-decide). |
 | **Never** | Shows no box | Ends when the browser closes. Sessions use the regular lifetimes. |
 
