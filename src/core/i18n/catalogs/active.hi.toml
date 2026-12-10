@@ -141,7 +141,16 @@
 "auth.pwd.no_account_prompt" = "खाता नहीं है?"
 "auth.pwd.register_link" = "खाता बनाएं"
 "auth.pwd.keep_signed_in" = "लॉग इन रहें"
-"auth.pwd.keep_signed_in_note" = "ब्राउज़र बंद करने के बाद भी लॉग इन बनाए रखने के लिए एक कुकी का उपयोग किया जाता है।"
+"auth.pwd.keep_signed_in_note" = "ब्राउज़र बंद करने के बाद भी लॉग इन बनाए रखने के लिए एक कुकी का उपयोग किया जाता है, बिना गतिविधि के {{.idle}} तक और कुल {{.max}} तक।"
+"auth.pwd.keep_signed_in_note_equal" = "ब्राउज़र बंद करने के बाद भी लॉग इन बनाए रखने के लिए एक कुकी का उपयोग किया जाता है, {{.duration}} तक।"
+"auth.pwd.keep_signed_in_duration.day.one" = "{{.count}} दिन"
+"auth.pwd.keep_signed_in_duration.day.other" = "{{.count}} दिन"
+"auth.pwd.keep_signed_in_duration.hour.one" = "{{.count}} घंटे"
+"auth.pwd.keep_signed_in_duration.hour.other" = "{{.count}} घंटे"
+"auth.pwd.keep_signed_in_duration.minute.one" = "{{.count}} मिनट"
+"auth.pwd.keep_signed_in_duration.minute.other" = "{{.count}} मिनट"
+"auth.pwd.keep_signed_in_duration.second.one" = "{{.count}} सेकंड"
+"auth.pwd.keep_signed_in_duration.second.other" = "{{.count}} सेकंड"
 
 # --- OTP verification (auth/otp) --------------------------------------------
 

@@ -91,7 +91,16 @@
 "auth.pwd.no_account_prompt" = "Don't have an account?"
 "auth.pwd.register_link" = "Create an account"
 "auth.pwd.keep_signed_in" = "Keep me signed in"
-"auth.pwd.keep_signed_in_note" = "Uses a cookie to keep you signed in after you close the browser."
+"auth.pwd.keep_signed_in_note" = "Uses a cookie to keep you signed in after you close the browser, for up to {{.idle}} without activity and {{.max}} in all."
+"auth.pwd.keep_signed_in_note_equal" = "Uses a cookie to keep you signed in after you close the browser, for up to {{.duration}}."
+"auth.pwd.keep_signed_in_duration.day.one" = "{{.count}} day"
+"auth.pwd.keep_signed_in_duration.day.other" = "{{.count}} days"
+"auth.pwd.keep_signed_in_duration.hour.one" = "{{.count}} hour"
+"auth.pwd.keep_signed_in_duration.hour.other" = "{{.count}} hours"
+"auth.pwd.keep_signed_in_duration.minute.one" = "{{.count}} minute"
+"auth.pwd.keep_signed_in_duration.minute.other" = "{{.count}} minutes"
+"auth.pwd.keep_signed_in_duration.second.one" = "{{.count}} second"
+"auth.pwd.keep_signed_in_duration.second.other" = "{{.count}} seconds"
 
 # --- OTP verification (auth/otp) --------------------------------------------
 

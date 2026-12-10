@@ -95,7 +95,12 @@
 "auth.pwd.no_account_prompt" = "Belum punya akun?"
 "auth.pwd.register_link" = "Buat akun"
 "auth.pwd.keep_signed_in" = "Tetap masuk"
-"auth.pwd.keep_signed_in_note" = "Menggunakan cookie agar Anda tetap masuk setelah browser ditutup."
+"auth.pwd.keep_signed_in_note" = "Menggunakan cookie agar Anda tetap masuk setelah browser ditutup, hingga {{.idle}} tanpa aktivitas dan total {{.max}}."
+"auth.pwd.keep_signed_in_note_equal" = "Menggunakan cookie agar Anda tetap masuk setelah browser ditutup, hingga {{.duration}}."
+"auth.pwd.keep_signed_in_duration.day.other" = "{{.count}} hari"
+"auth.pwd.keep_signed_in_duration.hour.other" = "{{.count}} jam"
+"auth.pwd.keep_signed_in_duration.minute.other" = "{{.count}} menit"
+"auth.pwd.keep_signed_in_duration.second.other" = "{{.count}} detik"
 
 # --- OTP verification (auth/otp) --------------------------------------------
 

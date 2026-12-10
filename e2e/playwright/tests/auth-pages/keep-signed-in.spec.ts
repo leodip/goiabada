@@ -20,7 +20,9 @@ test("the password page asks Keep me signed in with an unticked box and its note
     const box = signIn.getByRole("checkbox", { name: "Keep me signed in", exact: true });
     await expect(box).toBeVisible();
     await expect(box).not.toBeChecked();
-    await expect(box).toHaveAccessibleDescription("Uses a cookie to keep you signed in after you close the browser.");
+    await expect(box).toHaveAccessibleDescription(
+      "Uses a cookie to keep you signed in after you close the browser, for up to 7 days without activity and 30 days in all."
+    );
   } finally {
     await context.close();
   }

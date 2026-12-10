@@ -128,7 +128,12 @@
 "auth.pwd.no_account_prompt" = "계정이 없으십니까?"
 "auth.pwd.register_link" = "계정 만들기"
 "auth.pwd.keep_signed_in" = "로그인 상태 유지"
-"auth.pwd.keep_signed_in_note" = "쿠키를 사용하여 브라우저를 닫은 후에도 로그인 상태를 유지합니다."
+"auth.pwd.keep_signed_in_note" = "쿠키를 사용하여 브라우저를 닫은 후에도 활동 없이 최대 {{.idle}}, 전체 최대 {{.max}} 동안 로그인 상태를 유지합니다."
+"auth.pwd.keep_signed_in_note_equal" = "쿠키를 사용하여 브라우저를 닫은 후에도 최대 {{.duration}} 동안 로그인 상태를 유지합니다."
+"auth.pwd.keep_signed_in_duration.day.other" = "{{.count}}일"
+"auth.pwd.keep_signed_in_duration.hour.other" = "{{.count}}시간"
+"auth.pwd.keep_signed_in_duration.minute.other" = "{{.count}}분"
+"auth.pwd.keep_signed_in_duration.second.other" = "{{.count}}초"
 
 # --- OTP verification (auth/otp) --------------------------------------------
 

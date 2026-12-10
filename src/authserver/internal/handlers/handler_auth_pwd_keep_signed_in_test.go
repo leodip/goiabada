@@ -14,6 +14,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -57,7 +58,11 @@ func TestHandleAuthPwdGet_AsksKeepMeSignedInUnderLetEachUserChooseAlone(t *testi
 				database: database, auditLogger: handlersmocks.NewAuditLogger(t)})
 
 			req := httptest.NewRequest(http.MethodGet, "/auth/pwd?ceremony="+testCeremonyID, nil)
-			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{KeepSignedIn: tc.mode}))
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
+				KeepSignedIn:                     tc.mode,
+				KeepSignedInIdleTimeoutInSeconds: 604800,
+				KeepSignedInMaxLifetimeInSeconds: 2592000,
+			}))
 			rr := httptest.NewRecorder()
 
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(passwordPageCeremony(), nil)
@@ -72,6 +77,84 @@ func TestHandleAuthPwdGet_AsksKeepMeSignedInUnderLetEachUserChooseAlone(t *testi
 			require.NotNil(t, rendered)
 			assert.Equal(t, tc.wantAsked, rendered["keepSignedInAsked"])
 			assert.Equal(t, false, rendered["keepSignedIn"], "the box starts unticked: a pre-ticked box is not consent")
+			if tc.wantAsked {
+				assert.Equal(t,
+					"Uses a cookie to keep you signed in after you close the browser, for up to 7 days without activity and 30 days in all.",
+					rendered["keepSignedInNote"])
+			} else {
+				assert.Empty(t, rendered["keepSignedInNote"])
+			}
+		})
+	}
+}
+
+// The password page's Keep me signed in hint names both kept lifetimes from the settings, or one
+// when they are equal, each in the largest whole unit among days, hours, minutes and seconds, in
+// the page's language (#1107 decision 6).
+func TestHandleAuthPwdGet_KeepMeSignedInNoteReflectsSettingsAndLanguage(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		lang        string
+		idleSeconds int
+		maxSeconds  int
+		want        string
+	}{
+		{
+			"defaults: 7 days and 30 days", "en", 604800, 2592000,
+			"Uses a cookie to keep you signed in after you close the browser, for up to 7 days without activity and 30 days in all.",
+		},
+		{
+			"equal lifetimes name one: 2 hours", "en", 7200, 7200,
+			"Uses a cookie to keep you signed in after you close the browser, for up to 2 hours.",
+		},
+		{
+			"90 minutes and 86401 seconds (no rounding, no mixed units)", "en", 5400, 86401,
+			"Uses a cookie to keep you signed in after you close the browser, for up to 90 minutes without activity and 86401 seconds in all.",
+		},
+		{
+			"singular day and singular second", "en", 1, 86400,
+			"Uses a cookie to keep you signed in after you close the browser, for up to 1 second without activity and 1 day in all.",
+		},
+		{
+			"singular minute and singular hour", "en", 60, 3600,
+			"Uses a cookie to keep you signed in after you close the browser, for up to 1 minute without activity and 1 hour in all.",
+		},
+		{
+			"German page language", "de", 604800, 2592000,
+			"Verwendet ein Cookie, damit Sie nach dem Schließen des Browsers angemeldet bleiben, für bis zu 7 Tage ohne Aktivität und insgesamt 30 Tage.",
+		},
+		{
+			"Polish plural categories: 1 hour and 22 hours", "pl", 3600, 22 * 3600,
+			"Używa pliku cookie, aby utrzymać zalogowanie po zamknięciu przeglądarki — przez maksymalnie 1 godzinę bez aktywności i łącznie 22 godziny.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pageRenderer := handlersmocks.NewPageRenderer(t)
+			ceremonyStore := handlersmocks.NewCeremonyStore(t)
+			database := datamocks.NewDatabase(t)
+			handler := buildAuthPwdGet(authPwdGetDeps{pageRenderer: pageRenderer, ceremonyStore: ceremonyStore,
+				database: database, auditLogger: handlersmocks.NewAuditLogger(t)})
+
+			req := httptest.NewRequest(http.MethodGet, "/auth/pwd?ceremony="+testCeremonyID, nil)
+			req = req.WithContext(i18n.WithLocale(req.Context(), true, tc.lang))
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
+				KeepSignedIn:                     record.KeepSignedInAsk,
+				KeepSignedInIdleTimeoutInSeconds: tc.idleSeconds,
+				KeepSignedInMaxLifetimeInSeconds: tc.maxSeconds,
+			}))
+			rr := httptest.NewRecorder()
+
+			ceremonyStore.On("GetAuthContext", mock.Anything).Return(passwordPageCeremony(), nil)
+			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "my-app").
+				Return(&record.Client{ClientIdentifier: "my-app"}, nil)
+			var rendered map[string]interface{}
+			pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_pwd.html",
+				mock.MatchedBy(func(data map[string]interface{}) bool { rendered = data; return true })).Return(nil)
+
+			handler.ServeHTTP(rr, req)
+
+			require.NotNil(t, rendered)
+			assert.Equal(t, tc.want, rendered["keepSignedInNote"])
 		})
 	}
 }
@@ -103,7 +186,11 @@ func TestHandleAuthPwdPost_ARefusalRedrawsTheBoxAsLeft(t *testing.T) {
 			}
 			req := httptest.NewRequest(http.MethodPost, "/auth/pwd", strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{KeepSignedIn: tc.mode}))
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
+				KeepSignedIn:                     tc.mode,
+				KeepSignedInIdleTimeoutInSeconds: 7200,
+				KeepSignedInMaxLifetimeInSeconds: 7200,
+			}))
 			rr := httptest.NewRecorder()
 
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(passwordPageCeremony(), nil)
@@ -119,6 +206,13 @@ func TestHandleAuthPwdPost_ARefusalRedrawsTheBoxAsLeft(t *testing.T) {
 			assert.Equal(t, "Password is required.", rendered["error"], "the refusal this case drives")
 			assert.Equal(t, tc.wantAsked, rendered["keepSignedInAsked"])
 			assert.Equal(t, tc.wantTicked, rendered["keepSignedIn"], tc.description)
+			if tc.wantAsked {
+				assert.Equal(t,
+					"Uses a cookie to keep you signed in after you close the browser, for up to 2 hours.",
+					rendered["keepSignedInNote"])
+			} else {
+				assert.Empty(t, rendered["keepSignedInNote"])
+			}
 		})
 	}
 }
