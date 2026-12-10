@@ -3,8 +3,10 @@ package apihandlers
 import (
 	"database/sql"
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
@@ -106,6 +108,114 @@ func TestHandleRoleReachGet(t *testing.T) {
 		assert.NotEmpty(t, fpUser)
 		assert.NotEqual(t, fpUser, fpClient, "user id 42 and client id 42 must not collide (#1116 decision 18)")
 	})
+
+	t.Run("refreshes reach when a selected user disappears before loading", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Role{ID: 5, RoleIdentifier: "support"}, nil).Once()
+		// First read sees user 10, which vanishes before GetUsersByIDs.
+		database.On("GetRoleReach", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(record.RoleReach{
+			UserIDs: []int64{10},
+		}, nil).Once()
+		database.On("GetUsersByIDs", mock.Anything, (*sql.Tx)(nil), []int64{10}).Return(map[int64]record.User{}, nil).Once()
+		// Second read sees the updated empty reach.
+		database.On("GetRoleReach", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(record.RoleReach{}, nil).Once()
+
+		rr := httptest.NewRecorder()
+		HandleRoleReachGet(database).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodGet, "/api/v1/admin/roles/5/reach?page=1&size=10", nil, roleTestManageScope, map[string]string{"id": "5"}))
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var resp api.GetRoleReachResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		assert.Empty(t, resp.Users)
+		assert.Equal(t, 0, resp.UserTotal)
+		assert.Equal(t, roleReachFingerprint(record.RoleReach{}), resp.Fingerprint)
+	})
+
+	t.Run("refreshes reach when a selected client disappears before loading", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Role{ID: 5, RoleIdentifier: "support"}, nil).Once()
+		// First read sees clients [20, 21]; client 20 vanishes before GetClientsByIDs.
+		database.On("GetRoleReach", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(record.RoleReach{
+			ClientIDs: []int64{20, 21},
+		}, nil).Once()
+		database.On("GetClientsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{20, 21}).Return([]record.Client{
+			{ID: 21, ClientIdentifier: "plain-svc"},
+		}, nil).Once()
+		// Second read sees only client 21.
+		database.On("GetRoleReach", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(record.RoleReach{
+			ClientIDs: []int64{21},
+		}, nil).Once()
+		database.On("GetClientsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{21}).Return([]record.Client{
+			{ID: 21, ClientIdentifier: "plain-svc"},
+		}, nil).Once()
+		database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(21)).Return([]record.ClientPermission{}, nil).Once()
+		database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(21)).Return([]record.ClientRole{}, nil).Once()
+
+		rr := httptest.NewRecorder()
+		HandleRoleReachGet(database).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodGet, "/api/v1/admin/roles/5/reach?page=1&size=10", nil, roleTestManageScope, map[string]string{"id": "5"}))
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var resp api.GetRoleReachResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		require.Len(t, resp.Clients, 1)
+		assert.Equal(t, int64(21), resp.Clients[0].ID)
+		assert.Equal(t, 1, resp.ClientTotal)
+		assert.Equal(t, roleReachFingerprint(record.RoleReach{ClientIDs: []int64{21}}), resp.Fingerprint)
+	})
+
+	t.Run("fails instead of returning inconsistent response when selected record keeps disappearing", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Role{ID: 5, RoleIdentifier: "support"}, nil).Once()
+		database.On("GetRoleReach", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(record.RoleReach{
+			UserIDs: []int64{10},
+		}, nil).Times(3)
+		database.On("GetUsersByIDs", mock.Anything, (*sql.Tx)(nil), []int64{10}).Return(map[int64]record.User{}, nil).Times(3)
+
+		rr := httptest.NewRecorder()
+		HandleRoleReachGet(database).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodGet, "/api/v1/admin/roles/5/reach?page=1&size=10", nil, roleTestManageScope, map[string]string{"id": "5"}))
+
+		assert.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+	})
+
+	t.Run("overflow page returns empty page without wrapping to first entry", func(t *testing.T) {
+		overflowPage := math.MaxInt/2 + 2
+		database := datamocks.NewDatabase(t)
+		database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Role{ID: 5, RoleIdentifier: "support"}, nil).Once()
+		database.On("GetRoleReach", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(record.RoleReach{
+			UserIDs:   []int64{10, 11, 12},
+			ClientIDs: []int64{20},
+		}, nil).Once()
+
+		rr := httptest.NewRecorder()
+		HandleRoleReachGet(database).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodGet,
+			"/api/v1/admin/roles/5/reach?page="+strconv.Itoa(overflowPage)+"&size=4",
+			nil, roleTestManageScope, map[string]string{"id": "5"}))
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var resp api.GetRoleReachResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		assert.Empty(t, resp.Users)
+		assert.Empty(t, resp.Clients)
+		assert.Equal(t, 3, resp.UserTotal)
+		assert.Equal(t, 1, resp.ClientTotal)
+		assert.Equal(t, overflowPage, resp.Page)
+		assert.Equal(t, 4, resp.Size)
+		database.AssertNotCalled(t, "GetUsersByIDs", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetClientsByIDs", mock.Anything, mock.Anything, mock.Anything)
+	})
+}
+
+func TestSlicePage(t *testing.T) {
+	items := []int64{10, 11, 12, 13, 14}
+	assert.Equal(t, []int64{10, 11}, slicePage(items, 1, 2))
+	assert.Equal(t, []int64{12, 13}, slicePage(items, 2, 2))
+	assert.Equal(t, []int64{14}, slicePage(items, 3, 2))
+	assert.Nil(t, slicePage(items, 4, 2))
+	assert.Nil(t, slicePage(items, math.MaxInt/2+2, 4))
+	assert.Nil(t, slicePage(items, math.MaxInt, 10))
+	assert.Nil(t, slicePage(items, 0, 2))
+	assert.Nil(t, slicePage(items, 1, 0))
+	assert.Nil(t, slicePage([]int64{}, 1, 2))
 }
 
 func TestHandlePermissionRolesGet(t *testing.T) {

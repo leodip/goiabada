@@ -97,7 +97,10 @@ func HandleGroupMembersGet(
 // errGroupMemberAlreadyMember is returned inside HandleGroupMemberAddPost's transaction when the
 // user is already in the group as read under the administrators' lock: a concurrent add committed
 // first, so this request writes nothing and answers the same 400 as the check before it (#1116).
-var errGroupMemberAlreadyMember = errors.New("the user is already a member of the group")
+var (
+	errGroupMemberAlreadyMember = errors.New("the user is already a member of the group")
+	errGroupMemberNotMember     = errors.New("the user is not a member of the group")
+)
 
 func HandleGroupMemberAddPost(
 	database groupMembersDatabase,
@@ -330,6 +333,13 @@ func HandleGroupMemberDelete(
 			if lockErr != nil {
 				return lockErr
 			}
+			currentUserGroup, checkErr := database.GetUserGroupByUserIDAndGroupID(r.Context(), tx, user.ID, group.ID)
+			if checkErr != nil {
+				return errs.Wrap(checkErr, "database error reloading group membership under lock")
+			}
+			if currentUserGroup == nil {
+				return errGroupMemberNotMember
+			}
 			if !holdsManage {
 				if ceilingErr := checkMembershipCeilingTx(r.Context(), database, tx, user.ID, []int64{group.ID}); ceilingErr != nil {
 					return ceilingErr
@@ -346,7 +356,7 @@ func HandleGroupMemberDelete(
 					return decideErr
 				}
 			}
-			if deleteErr := database.DeleteUserGroup(r.Context(), tx, userGroup.ID); deleteErr != nil {
+			if deleteErr := database.DeleteUserGroup(r.Context(), tx, currentUserGroup.ID); deleteErr != nil {
 				return errs.Wrap(deleteErr, "database error deleting user group membership")
 			}
 			if holdsManage {
@@ -361,6 +371,10 @@ func HandleGroupMemberDelete(
 			}
 			return nil
 		})
+		if errors.Is(err, errGroupMemberNotMember) {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeGroupMemberNotMember, nil))
+			return
+		}
 		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
 			return
 		}

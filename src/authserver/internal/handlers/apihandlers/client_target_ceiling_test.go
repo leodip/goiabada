@@ -37,10 +37,11 @@ const (
 // clientHolding is what a target client is, as the policy reads it: its identifier, its grants and
 // its roles.
 type clientHolding struct {
-	name       string
-	identifier string
-	grants     []int64
-	roles      []heldRole
+	name        string
+	identifier  string
+	grants      []int64
+	roles       []heldRole
+	wantRoleIDs []int64
 	// administrator is what the holding makes the client, written out rather than derived.
 	administrator bool
 	// readsNothing says the policy decides this client without reading its grants.
@@ -80,6 +81,7 @@ var (
 		identifier:    "target-client",
 		grants:        []int64{6},
 		roles:         []heldRole{{id: heldAdminRoleID, permissionIDs: []int64{permManage}}},
+		wantRoleIDs:   []int64{heldAdminRoleID},
 		administrator: true,
 	}
 	// A client holding an administrative role counts as an administrator whether its client
@@ -88,6 +90,7 @@ var (
 		name:                      "a client holding an administrative role with client credentials off",
 		identifier:                "target-client",
 		roles:                     []heldRole{{id: heldAdminRoleID, permissionIDs: []int64{permManage}}},
+		wantRoleIDs:               []int64{heldAdminRoleID},
 		administrator:             true,
 		clientCredentialsDisabled: true,
 	}
@@ -95,6 +98,7 @@ var (
 		name:                      "a public client holding an administrative role",
 		identifier:                "target-client",
 		roles:                     []heldRole{{id: heldAdminRoleID, permissionIDs: []int64{permManage}}},
+		wantRoleIDs:               []int64{heldAdminRoleID},
 		administrator:             true,
 		clientCredentialsDisabled: true,
 		isPublic:                  true,
@@ -406,8 +410,7 @@ var clientTargetWrites = []clientTargetWrite{
 			return rr
 		},
 		writes:                            []string{"RunInTransaction", "DeleteClient"},
-		expectFirstWrite:                  failingWrite("DeleteClient", mock.Anything, (*sql.Tx)(nil), targetClientID),
-		expectFirstGranularWrite:          failingWrite("RunInTransaction", mock.Anything, mock.Anything),
+		expectFirstWrite:                  failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 		refusedEarlierForTheConsoleClient: true,
 	},
 	{
@@ -531,6 +534,11 @@ func TestClientTargetCeiling_AGranularTokenWritingToAnAdministratorClientIsRefus
 			assert.Equal(t, targetClientID, refusal.details["target_id"])
 			assert.NotContains(t, refusal.details, "user_id", "a client target names no user")
 			assert.NotContains(t, refusal.details, "permission_ids", "a target refusal names the target, not permissions")
+			if len(c.holding.wantRoleIDs) > 0 {
+				assert.Equal(t, c.holding.wantRoleIDs, refusal.details["role_ids"])
+			} else {
+				assert.NotContains(t, refusal.details, "role_ids")
+			}
 		})
 	}
 }

@@ -142,6 +142,8 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 			membershipChanges[3].expectReads(database, administrativeGroupID, false)
 		},
 		expectDecision: func(database *datamocks.Database) {
+			database.On("GetUserGroupByUserIDAndGroupID", mock.Anything, guardTx, ceilingMemberID, administrativeGroupID).
+				Return(&record.UserGroup{ID: ceilingMembershipRowID, UserID: ceilingMemberID, GroupID: administrativeGroupID}, nil).Once()
 			expectDirectManageGroupPermissionsOn(database, guardTx, administrativeGroupID)
 		},
 		expectWrite: func(database *datamocks.Database) {
@@ -323,6 +325,8 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 			membershipChanges[3].expectReads(database, administrativeRoleGroupID, false)
 		},
 		expectDecision: func(database *datamocks.Database) {
+			database.On("GetUserGroupByUserIDAndGroupID", mock.Anything, guardTx, ceilingMemberID, administrativeRoleGroupID).
+				Return(&record.UserGroup{ID: ceilingMembershipRowID, UserID: ceilingMemberID, GroupID: administrativeRoleGroupID}, nil).Once()
 			expectGroupPermissionsOn(database, guardTx, administrativeRoleGroupID)
 		},
 		expectWrite: func(database *datamocks.Database) {

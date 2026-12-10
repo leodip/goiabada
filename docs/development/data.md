@@ -84,7 +84,7 @@ Preserve the row locks that make security decisions atomic:
   unmake an administrator — user, group, client and role permission saves, role updates and
   deletions, giving or taking roles on users, groups and clients (both list saves and single-holder
   routes), switching a client's administrative-scopes allowance, moving group members by either
-  route, deleting a group, and the last-administrator guarded writes — take
+  route, deleting a group, deleting a client, and the last-administrator guarded writes — take
   `AcquireManagePermissionRow` as their transaction's first statement. Adding a group member
   (`HandleGroupMemberAddPost`) and giving a role to one holder (`HandleRoleUserAddPost`,
   `HandleRoleGroupAddPost`, `HandleRoleClientAddPost`) check existing assignment and insert under

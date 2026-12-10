@@ -52,10 +52,11 @@ const (
 // roles, and its groups with what each holds directly and through its roles; for a group, its
 // direct grants and its roles.
 type targetHolding struct {
-	name   string
-	direct []int64
-	roles  []heldRole
-	groups []heldGroup
+	name        string
+	direct      []int64
+	roles       []heldRole
+	groups      []heldGroup
+	wantRoleIDs []int64
 	// administrator is what the holding makes the target, written out rather than derived.
 	administrator bool
 }
@@ -96,6 +97,7 @@ var (
 			{id: heldOrdinaryRoleID, permissionIDs: []int64{permCustomOnAuthServer}},
 			{id: heldAdminRoleID, permissionIDs: []int64{6, permManageUsers}},
 		},
+		wantRoleIDs:   []int64{heldAdminRoleID},
 		administrator: true,
 	}
 	userAdministratorThroughAGroupsRole = targetHolding{
@@ -108,6 +110,7 @@ var (
 				roles:         []heldRole{{id: heldGroupAdminRoleID, permissionIDs: []int64{6, permBrowserSessions}}},
 			},
 		},
+		wantRoleIDs:   []int64{heldGroupAdminRoleID},
 		administrator: true,
 	}
 	ordinaryUser = targetHolding{
@@ -130,6 +133,7 @@ var (
 		name:          "an administrative group through a role",
 		direct:        []int64{permManageAccount},
 		roles:         []heldRole{{id: heldAdminRoleID, permissionIDs: []int64{6, permManageSettings}}},
+		wantRoleIDs:   []int64{heldAdminRoleID},
 		administrator: true,
 	}
 	ordinaryTargetGroup = targetHolding{
@@ -845,6 +849,11 @@ func TestTargetCeiling_AGranularTokenWritingToAnAdministratorIsRefused(t *testin
 			assertUserIDOfAUserTarget(t, refusal.details, c.write.kind, c.targetID())
 			assert.NotContains(t, refusal.details, "permission_ids", "a target refusal names the target, not permissions")
 			assert.NotContains(t, refusal.details, "group_ids")
+			if len(c.holding.wantRoleIDs) > 0 {
+				assert.Equal(t, c.holding.wantRoleIDs, refusal.details["role_ids"])
+			} else {
+				assert.NotContains(t, refusal.details, "role_ids")
+			}
 		})
 	}
 }

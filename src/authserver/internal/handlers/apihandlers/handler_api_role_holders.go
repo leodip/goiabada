@@ -20,6 +20,8 @@ import (
 var (
 	errRoleAlreadyAssigned = errors.New("the holder already holds this role")
 	errRoleNotAssigned     = errors.New("the holder does not hold this role")
+	errUserNotFound        = errors.New("user not found")
+	errGroupNotFound       = errors.New("group not found")
 )
 
 type roleUsersDatabase interface {
@@ -188,6 +190,13 @@ func HandleRoleUserAddPost(database roleUsersDatabase, auditLogger AuditLogger) 
 			if currentRole == nil {
 				return errRoleNotFound
 			}
+			currentUser, userErr := database.GetUserByID(r.Context(), tx, user.ID)
+			if userErr != nil {
+				return errs.Wrap(userErr, "database error reloading user under lock")
+			}
+			if currentUser == nil {
+				return errUserNotFound
+			}
 			currentAssignment, checkErr := database.GetUserRoleByUserIDAndRoleID(r.Context(), tx, user.ID, role.ID)
 			if checkErr != nil {
 				return errs.Wrap(checkErr, "database error checking existing user role under lock")
@@ -223,6 +232,10 @@ func HandleRoleUserAddPost(database roleUsersDatabase, auditLogger AuditLogger) 
 		})
 		if errors.Is(err, errRoleNotFound) {
 			writeJSONError(w, "Role not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, errUserNotFound) {
+			writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
 			return
 		}
 		if errors.Is(err, errRoleAlreadyAssigned) {
@@ -322,6 +335,20 @@ func HandleRoleUserDelete(database roleUsersDatabase, auditLogger AuditLogger) h
 				return errs.Wrap(checkErr, "database error reloading user role under lock")
 			}
 			if currentAssignment == nil {
+				currentRole, roleErr := database.GetRoleByID(r.Context(), tx, role.ID)
+				if roleErr != nil {
+					return errs.Wrap(roleErr, "database error reloading role under lock")
+				}
+				if currentRole == nil {
+					return errRoleNotFound
+				}
+				currentUser, userErr := database.GetUserByID(r.Context(), tx, user.ID)
+				if userErr != nil {
+					return errs.Wrap(userErr, "database error reloading user under lock")
+				}
+				if currentUser == nil {
+					return errUserNotFound
+				}
 				return errRoleNotAssigned
 			}
 			if !holdsManage {
@@ -355,6 +382,14 @@ func HandleRoleUserDelete(database roleUsersDatabase, auditLogger AuditLogger) h
 			}
 			return nil
 		})
+		if errors.Is(err, errRoleNotFound) {
+			writeJSONError(w, "Role not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, errUserNotFound) {
+			writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
 		if errors.Is(err, errRoleNotAssigned) {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeRoleUserNotHolder, nil))
 			return
@@ -496,6 +531,13 @@ func HandleRoleGroupAddPost(database roleGroupsDatabase, auditLogger AuditLogger
 			if currentRole == nil {
 				return errRoleNotFound
 			}
+			currentGroup, groupErr := database.GetGroupByID(r.Context(), tx, group.ID)
+			if groupErr != nil {
+				return errs.Wrap(groupErr, "database error reloading group under lock")
+			}
+			if currentGroup == nil {
+				return errGroupNotFound
+			}
 			currentAssignment, checkErr := database.GetGroupRoleByGroupIDAndRoleID(r.Context(), tx, group.ID, role.ID)
 			if checkErr != nil {
 				return errs.Wrap(checkErr, "database error checking existing group role under lock")
@@ -531,6 +573,10 @@ func HandleRoleGroupAddPost(database roleGroupsDatabase, auditLogger AuditLogger
 		})
 		if errors.Is(err, errRoleNotFound) {
 			writeJSONError(w, "Role not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, errGroupNotFound) {
+			writeJSONError(w, "Group not found", "NOT_FOUND", http.StatusNotFound)
 			return
 		}
 		if errors.Is(err, errRoleAlreadyAssigned) {
@@ -630,6 +676,20 @@ func HandleRoleGroupDelete(database roleGroupsDatabase, auditLogger AuditLogger)
 				return errs.Wrap(checkErr, "database error reloading group role under lock")
 			}
 			if currentAssignment == nil {
+				currentRole, roleErr := database.GetRoleByID(r.Context(), tx, role.ID)
+				if roleErr != nil {
+					return errs.Wrap(roleErr, "database error reloading role under lock")
+				}
+				if currentRole == nil {
+					return errRoleNotFound
+				}
+				currentGroup, groupErr := database.GetGroupByID(r.Context(), tx, group.ID)
+				if groupErr != nil {
+					return errs.Wrap(groupErr, "database error reloading group under lock")
+				}
+				if currentGroup == nil {
+					return errGroupNotFound
+				}
 				return errRoleNotAssigned
 			}
 			if !holdsManage {
@@ -663,6 +723,14 @@ func HandleRoleGroupDelete(database roleGroupsDatabase, auditLogger AuditLogger)
 			}
 			return nil
 		})
+		if errors.Is(err, errRoleNotFound) {
+			writeJSONError(w, "Role not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, errGroupNotFound) {
+			writeJSONError(w, "Group not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
 		if errors.Is(err, errRoleNotAssigned) {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeRoleGroupNotHolder, nil))
 			return
@@ -799,16 +867,12 @@ func HandleRoleClientAddPost(database roleClientsDatabase, auditLogger AuditLogg
 			if currentRole == nil {
 				return errRoleNotFound
 			}
-			var currentClient *record.Client
-			if !holdsManage {
-				var clientErr error
-				currentClient, clientErr = database.GetClientByID(r.Context(), tx, client.ID)
-				if clientErr != nil {
-					return errs.Wrap(clientErr, "database error reloading client under lock")
-				}
-				if currentClient == nil {
-					return errClientNotFound
-				}
+			currentClient, clientErr := database.GetClientByID(r.Context(), tx, client.ID)
+			if clientErr != nil {
+				return errs.Wrap(clientErr, "database error reloading client under lock")
+			}
+			if currentClient == nil {
+				return errClientNotFound
 			}
 			currentAssignment, checkErr := database.GetClientRoleByClientIDAndRoleID(r.Context(), tx, client.ID, role.ID)
 			if checkErr != nil {
@@ -942,25 +1006,35 @@ func HandleRoleClientDelete(database roleClientsDatabase, auditLogger AuditLogge
 			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
 				return errs.Wrap(lockErr, "unable to take the administrators' lock")
 			}
-			var currentClient *record.Client
-			if !holdsManage {
-				var clientErr error
-				currentClient, clientErr = database.GetClientByID(r.Context(), tx, client.ID)
+			currentAssignment, checkErr := database.GetClientRoleByClientIDAndRoleID(r.Context(), tx, client.ID, role.ID)
+			if checkErr != nil {
+				return errs.Wrap(checkErr, "database error reloading client role under lock")
+			}
+			if currentAssignment == nil {
+				currentRole, roleErr := database.GetRoleByID(r.Context(), tx, role.ID)
+				if roleErr != nil {
+					return errs.Wrap(roleErr, "database error reloading role under lock")
+				}
+				if currentRole == nil {
+					return errRoleNotFound
+				}
+				currentClient, clientErr := database.GetClientByID(r.Context(), tx, client.ID)
 				if clientErr != nil {
 					return errs.Wrap(clientErr, "database error reloading client under lock")
 				}
 				if currentClient == nil {
 					return errClientNotFound
 				}
-			}
-			currentAssignment, checkErr := database.GetClientRoleByClientIDAndRoleID(r.Context(), tx, client.ID, role.ID)
-			if checkErr != nil {
-				return errs.Wrap(checkErr, "database error reloading client role under lock")
-			}
-			if currentAssignment == nil {
 				return errRoleNotAssigned
 			}
 			if !holdsManage {
+				currentClient, clientErr := database.GetClientByID(r.Context(), tx, client.ID)
+				if clientErr != nil {
+					return errs.Wrap(clientErr, "database error reloading client under lock")
+				}
+				if currentClient == nil {
+					return errClientNotFound
+				}
 				if ceilingErr := checkRoleAssignmentCeilingTx(r.Context(), database, tx, targetKindClient, client.ID, []int64{role.ID}); ceilingErr != nil {
 					return ceilingErr
 				}
@@ -980,6 +1054,10 @@ func HandleRoleClientDelete(database roleClientsDatabase, auditLogger AuditLogge
 			}
 			return nil
 		})
+		if errors.Is(err, errRoleNotFound) {
+			writeJSONError(w, "Role not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
 		if errors.Is(err, errClientNotFound) {
 			writeJSONError(w, "Client not found", "NOT_FOUND", http.StatusNotFound)
 			return

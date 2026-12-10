@@ -45,7 +45,7 @@ The admin console's own client is the one exception: it gets `authserver:manage-
 
 ## The domains
 
-Each Admin API operation belongs to one domain, and the domain decides which granular scope reaches it:
+Domain-specific Admin API operations fall into three domains, and each domain decides which granular scope reaches them. Operations that span domains (roles, their permissions and reach, and user exports) and the domainless phone-countries read follow the rules under [The Admin API scopes](#the-admin-api-scopes):
 
 | Domain | Operations |
 |---|---|

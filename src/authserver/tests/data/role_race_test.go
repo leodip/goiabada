@@ -642,3 +642,142 @@ func TestRoleGift_RacesAdministrativePermissionSave(t *testing.T) {
 		assert.Empty(t, storedPerms, "refused administrative save must leave no roles_permissions row")
 	})
 }
+
+// parkedAfterClientDelete parks HandleClientDelete inside its transaction after deleting the client
+// (and cascading clients_roles) and before committing, still holding AcquireManagePermissionRow.
+type parkedAfterClientDelete struct {
+	data.Database
+	b *barrier
+}
+
+func (d *parkedAfterClientDelete) DeleteClient(ctx context.Context, tx *sql.Tx, clientID int64) error {
+	err := d.Database.DeleteClient(ctx, tx, clientID)
+	if err == nil && tx != nil {
+		d.b.arriveBefore(tx)
+	}
+	return err
+}
+
+// Deleting a client holding a role (even under authserver:manage) takes the administrators' lock
+// so cascading clients_roles removal serializes with a role permission save's holder count check
+// (#1116 decisions 15 and 17).
+func TestRolePermissionsSave_SerializesWithManageClientDelete(t *testing.T) {
+	manageScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier
+
+	t.Run("sequential on every engine: manage client delete commits first, role save answers 409 ROLE_HOLDERS_CHANGED", func(t *testing.T) {
+		ctx := context.Background()
+		managePermissionRow(t)
+		res := createTestResource(t)
+		perm := createTestPermission(t, res)
+		role := createTestRole(t)
+		client := createTestClient(t)
+		require.NoError(t, database.CreateClientRole(ctx, nil, &record.ClientRole{ClientID: client.ID, RoleID: role.ID}))
+
+		roleIDStr := strconv.FormatInt(role.ID, 10)
+		clientIDStr := strconv.FormatInt(client.ID, 10)
+		saveBody, err := json.Marshal(map[string]any{
+			"permissionIds":         []int64{perm.ID},
+			"expectedPermissionIds": []int64{},
+			"expectedUserCount":     0,
+			"expectedGroupCount":    0,
+			"expectedClientCount":   1,
+		})
+		require.NoError(t, err)
+
+		var delRR *httptest.ResponseRecorder
+		saveDB := &beforeTxHook{
+			Database: database,
+			hook: func() {
+				delRR = serveAdminAPI(ctx, apihandlers.HandleClientDelete(database, &recoveryAuditRecorder{}),
+					http.MethodDelete, "/api/v1/admin/clients/"+clientIDStr,
+					map[string]string{"id": clientIDStr}, nil, "admin-1", manageScope)
+			},
+		}
+
+		saveRR := serveAdminAPI(ctx, apihandlers.HandleRolePermissionsPut(saveDB, &recoveryAuditRecorder{}),
+			http.MethodPut, "/api/v1/admin/roles/"+roleIDStr+"/permissions",
+			map[string]string{"id": roleIDStr}, saveBody, "admin-1", manageScope)
+
+		require.True(t, saveDB.fired)
+		require.Equal(t, http.StatusOK, delRR.Code, delRR.Body.String())
+		assertRoleHoldersChanged(t, saveRR, 0, 0, 0)
+
+		storedPerms, err := database.GetRolePermissionsByRoleID(ctx, nil, role.ID)
+		require.NoError(t, err)
+		assert.Empty(t, storedPerms)
+	})
+
+	t.Run("concurrent on overlapping engines: manage client delete holds administrators lock while role save waits", func(t *testing.T) {
+		skipWhereRemovalsCannotOverlap(t)
+		ctx := context.Background()
+		other := secondDatabase(t)
+		managePermissionRow(t)
+		res := createTestResource(t)
+		perm := createTestPermission(t, res)
+		role := createTestRole(t)
+		client := createTestClient(t)
+		require.NoError(t, database.CreateClientRole(ctx, nil, &record.ClientRole{ClientID: client.ID, RoleID: role.ID}))
+
+		roleIDStr := strconv.FormatInt(role.ID, 10)
+		clientIDStr := strconv.FormatInt(client.ID, 10)
+		saveBody, err := json.Marshal(map[string]any{
+			"permissionIds":         []int64{perm.ID},
+			"expectedPermissionIds": []int64{},
+			"expectedUserCount":     0,
+			"expectedGroupCount":    0,
+			"expectedClientCount":   1,
+		})
+		require.NoError(t, err)
+
+		passedPreCheck := make(chan struct{})
+		delParked := make(chan struct{})
+		parked := newBarrier(t, "the manage client delete removing a direct role holder")
+
+		var saveReached func()
+		saveDB := &beforeTxHook{
+			Database: other,
+			hook: func() {
+				close(passedPreCheck)
+				<-delParked
+				saveReached()
+			},
+		}
+
+		delDone := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			<-passedPreCheck
+			delDone <- serveAdminAPI(ctx,
+				apihandlers.HandleClientDelete(&parkedAfterClientDelete{Database: database, b: parked}, &recoveryAuditRecorder{}),
+				http.MethodDelete, "/api/v1/admin/clients/"+clientIDStr,
+				map[string]string{"id": clientIDStr}, nil, "admin-1", manageScope)
+		}()
+
+		saveDone := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			saveDone <- serveAdminAPI(ctx,
+				apihandlers.HandleRolePermissionsPut(saveDB, &recoveryAuditRecorder{}),
+				http.MethodPut, "/api/v1/admin/roles/"+roleIDStr+"/permissions",
+				map[string]string{"id": roleIDStr}, saveBody, "admin-1", manageScope)
+		}()
+
+		holder := parked.awaitParked(t)
+		second := goBlocked(t, "the role permission save waiting for the administrators' lock", holder, func(reached func()) *httptest.ResponseRecorder {
+			saveReached = reached
+			close(delParked)
+			return <-saveDone
+		})
+		second.requireBlocked(t)
+		second.requireStillWaiting(t)
+
+		parked.releaseParked()
+		delRR := awaitWorker(t, "the manage client delete removing a direct role holder", delDone)
+		require.Equal(t, http.StatusOK, delRR.Code, delRR.Body.String())
+
+		saveRR := second.await(t)
+		assertRoleHoldersChanged(t, saveRR, 0, 0, 0)
+
+		storedPerms, err := database.GetRolePermissionsByRoleID(ctx, nil, role.ID)
+		require.NoError(t, err)
+		assert.Empty(t, storedPerms)
+	})
+}

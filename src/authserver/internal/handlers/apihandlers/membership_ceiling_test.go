@@ -292,6 +292,8 @@ var membershipChanges = []membershipChange{
 		expectWrite: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, group int64, granular bool) {
 			datamocks.ExpectRunInTransaction(database, guardTx)
 			expectAdministratorsLock(database, guardTx)
+			database.On("GetUserGroupByUserIDAndGroupID", mock.Anything, guardTx, ceilingMemberID, group).
+				Return(&record.UserGroup{ID: ceilingMembershipRowID, UserID: ceilingMemberID, GroupID: group}, nil).Once()
 			if granular {
 				expectGroupPermissionsOn(database, guardTx, group)
 				expectAuthServerPermissionsOn(database, guardTx)

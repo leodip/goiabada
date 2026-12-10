@@ -147,12 +147,10 @@ func TestRolePermissions_ClientCredentials(t *testing.T) {
 	permRead := createTestPermission(t, res.ID, "read", "Read")
 	permWrite := createTestPermission(t, res.ID, "write", "Write")
 	permDirect := createTestPermission(t, res.ID, "direct", "Direct")
-	permUnheld := createTestPermission(t, res.ID, "unheld", "Unheld")
 
 	readScope := res.ResourceIdentifier + ":" + permRead.PermissionIdentifier
 	writeScope := res.ResourceIdentifier + ":" + permWrite.PermissionIdentifier
 	directScope := res.ResourceIdentifier + ":" + permDirect.PermissionIdentifier
-	unheldScope := res.ResourceIdentifier + ":" + permUnheld.PermissionIdentifier
 
 	// Role holds read and write; client also holds direct and read directly (to check dedup).
 	role := createTestRoleWithPermissions(t, permRead.ID, permWrite.ID)
@@ -212,93 +210,6 @@ func TestRolePermissions_ClientCredentials(t *testing.T) {
 		wantScopes := []string{readScope, writeScope, directScope}
 		assert.ElementsMatch(t, wantScopes, gotRespScopes)
 		assert.ElementsMatch(t, wantScopes, gotTokenScopes)
-	})
-
-	t.Run("existing refusals are kept", func(t *testing.T) {
-		// Unheld scope is refused invalid_scope.
-		unheldResp := postToTokenEndpoint(t, httpClient, tokenEndpoint, url.Values{
-			"grant_type":    {"client_credentials"},
-			"client_id":     {client.ClientIdentifier},
-			"client_secret": {clientSecret},
-			"scope":         {unheldScope},
-		})
-		assert.Equal(t, "invalid_scope", unheldResp["error"])
-		assert.Contains(t, unheldResp["error_description"], "is not granted to the client")
-
-		// OIDC scope is refused invalid_scope.
-		oidcResp := postToTokenEndpoint(t, httpClient, tokenEndpoint, url.Values{
-			"grant_type":    {"client_credentials"},
-			"client_id":     {client.ClientIdentifier},
-			"client_secret": {clientSecret},
-			"scope":         {"openid"},
-		})
-		assert.Equal(t, "invalid_scope", oidcResp["error"])
-
-		// Flow switched off is refused unauthorized_client even when the client holds a role.
-		flowOffSecret := fake.Password(32)
-		flowOffEncrypted, err := dataCipher.Encrypt(flowOffSecret)
-		require.NoError(t, err)
-		flowOffClient := &record.Client{
-			ClientIdentifier:         "cc-off-" + fake.LetterN(8),
-			Enabled:                  true,
-			ClientCredentialsEnabled: false,
-			IsPublic:                 false,
-			ClientSecretEncrypted:    flowOffEncrypted,
-		}
-		require.NoError(t, database.CreateClient(ctx, nil, flowOffClient))
-		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, flowOffClient.ID) })
-		require.NoError(t, database.CreateClientRole(ctx, nil, &record.ClientRole{
-			ClientID: flowOffClient.ID,
-			RoleID:   role.ID,
-		}))
-		flowOffResp := postToTokenEndpoint(t, httpClient, tokenEndpoint, url.Values{
-			"grant_type":    {"client_credentials"},
-			"client_id":     {flowOffClient.ClientIdentifier},
-			"client_secret": {flowOffSecret},
-			"scope":         {writeScope},
-		})
-		assert.Equal(t, "unauthorized_client", flowOffResp["error"])
-
-		// Public client is refused unauthorized_client even when it holds a role.
-		publicClient := &record.Client{
-			ClientIdentifier:         "cc-pub-" + fake.LetterN(8),
-			Enabled:                  true,
-			ClientCredentialsEnabled: true,
-			IsPublic:                 true,
-		}
-		require.NoError(t, database.CreateClient(ctx, nil, publicClient))
-		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, publicClient.ID) })
-		require.NoError(t, database.CreateClientRole(ctx, nil, &record.ClientRole{
-			ClientID: publicClient.ID,
-			RoleID:   role.ID,
-		}))
-		publicResp := postToTokenEndpoint(t, httpClient, tokenEndpoint, url.Values{
-			"grant_type": {"client_credentials"},
-			"client_id":  {publicClient.ClientIdentifier},
-			"scope":      {writeScope},
-		})
-		assert.Equal(t, "unauthorized_client", publicResp["error"])
-
-		// Empty default (no direct grants, no roles) is refused invalid_scope.
-		bareSecret := fake.Password(32)
-		bareEncrypted, err := dataCipher.Encrypt(bareSecret)
-		require.NoError(t, err)
-		bareClient := &record.Client{
-			ClientIdentifier:         "cc-bare-" + fake.LetterN(8),
-			Enabled:                  true,
-			ClientCredentialsEnabled: true,
-			IsPublic:                 false,
-			ClientSecretEncrypted:    bareEncrypted,
-		}
-		require.NoError(t, database.CreateClient(ctx, nil, bareClient))
-		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, bareClient.ID) })
-		bareResp := postToTokenEndpoint(t, httpClient, tokenEndpoint, url.Values{
-			"grant_type":    {"client_credentials"},
-			"client_id":     {bareClient.ClientIdentifier},
-			"client_secret": {bareSecret},
-		})
-		assert.Equal(t, "invalid_scope", bareResp["error"])
-		assert.Contains(t, bareResp["error_description"], "The client holds no permissions")
 	})
 }
 

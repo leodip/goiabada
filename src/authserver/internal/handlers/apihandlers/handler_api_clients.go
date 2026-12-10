@@ -562,20 +562,20 @@ func HandleClientDelete(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator client (#402 decision 1). Re-checked
-		// inside the transaction under the administrators' lock (#1116 decision 15).
+		// Only authserver:manage writes to an administrator client (#402 decision 1). Every
+		// deletion takes the administrators' lock ahead of the client row so cascading
+		// clients_roles removals serialize with role holder counts and reach; callers below
+		// authserver:manage also re-check the target ceiling under it (#1116 decision 15).
 		if !clientTargetCeilingAllows(w, r, database, auditLogger, client) {
 			return
 		}
 		holdsManage := callerHoldsManage(r)
 
-		if holdsManage {
-			err = database.DeleteClient(r.Context(), nil, client.ID)
-		} else {
-			err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
-				if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
-					return errs.Wrap(lockErr, "unable to take the administrators' lock")
-				}
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			if !holdsManage {
 				if acquireErr := database.AcquireClientRow(r.Context(), tx, client.ID); acquireErr != nil {
 					return acquireErr
 				}
@@ -588,9 +588,9 @@ func HandleClientDelete(
 						return ceilingErr
 					}
 				}
-				return database.DeleteClient(r.Context(), tx, client.ID)
-			})
-		}
+			}
+			return database.DeleteClient(r.Context(), tx, client.ID)
+		})
 		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
 			return
 		}
