@@ -958,18 +958,28 @@ When user has valid session (`UserSession` in DB + session cookie):
   any other `v` or a stored brand that cannot produce the stylesheet gets that same `404` (#946
   decision 4)
 - Whether a signed-in cookie outlives the browser is the store's `KeepSignedIn` rule
-  (`sessionbackend.NewKeepSignedIn`), asked per cookie write. Under Let each user choose it reads the
-  password page's Keep me signed in answer from the browser session (`sessionkeys.KeepSignedIn`, a
-  bool; no key counts as unticked). The answer travels on the ceremony (`AuthContext.KeepSignedIn`,
-  written only by `RecordPasswordVerified`, nil when no box was shown), and `/auth/completed`
-  records it only when the ceremony entered the password: the create arm in `RegenerateSessionAndBind`'s
-  write, the reuse arm (`replaceAuthentication`) through `RecordKeepSignedIn` after the bind. A nil
-  answer deletes the key; an SSO pass leaves it as it is (#743). Each record stamps the answer with
-  its ceremony's `PasswordVerifiedAt` (`sessionkeys.KeepSignedInPasswordAt`), and `RecordKeepSignedIn`
-  leaves an answer stamped later as it is, checked in its conditional write: two held ceremonies can
-  bind in one order and record in the other, and the newer password entry's answer must stand. The
-  create arm records its own answer whatever the stamp, since the session it binds started from
-  that entry
+  (`sessionbackend.NewKeepSignedIn`), asked per cookie write. It reads
+  `sessionkeys.NeverKeepSignedIn` ahead of the mode and answers false whenever that mark is true, so
+  an administrator's cookie ends with the browser under every mode, **Always** and later page
+  refreshes included. Otherwise, under Let each user choose it reads the password page's Keep me
+  signed in answer from the browser session (`sessionkeys.KeepSignedIn`, a bool; no key counts as
+  unticked). The answer travels on the ceremony (`AuthContext.KeepSignedIn`, written only by
+  `RecordPasswordVerified`, nil when no box was shown), and `/auth/completed` records it only when
+  the ceremony entered the password: the create arm in `RegenerateSessionAndBind`'s write, the reuse
+  arm (`replaceAuthentication`) through `RecordKeepSignedIn` after the bind. At that password entry
+  `/auth/completed` reads the user's current permission scopes (`GetUserPermissionScopes`) and checks
+  `permissions.IsAdministrativeScope` (the six administrative permissions on `authserver`, directly
+  or through a group): for an administrator, `user_sessions.keep_signed_in` is recorded as false,
+  `sessionkeys.NeverKeepSignedIn` is set to true and `sessionkeys.KeepSignedIn` is deleted, whatever
+  the box said; for a non-administrator, `sessionkeys.NeverKeepSignedIn` is deleted and
+  `sessionkeys.KeepSignedIn` records the box's answer (a nil answer deletes the key). No permission
+  is read after the password entry: an SSO pass leaves both keys as they are, and the next password
+  entry sets or clears them anew (#743, #778, #1107 decision 7). Each record stamps the answer and
+  mark with its ceremony's `PasswordVerifiedAt` (`sessionkeys.KeepSignedInPasswordAt`), and
+  `RecordKeepSignedIn` leaves a record stamped later as it is, checked in its conditional write: two
+  held ceremonies can bind in one order and record in the other, and the newer password entry's
+  answer and mark must stand. The create arm records its own whatever the stamp, since the session
+  it binds started from that entry
 
 ## SSO and ACR/AMR Details
 

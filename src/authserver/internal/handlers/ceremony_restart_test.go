@@ -243,6 +243,7 @@ func TestAuthCompleted_ALegacyRestartedContextIsDeniedAnEmptyScope(t *testing.T)
 	expectNewSessionBound(ceremonyStore, rr, req, 1, "new-session-of-user-1")
 	auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return()
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
+	database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 
 	const clearedContextCookie = "cleared-auth-context"
 	ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Run(func(args mock.Arguments) {

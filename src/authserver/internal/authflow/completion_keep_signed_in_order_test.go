@@ -43,10 +43,10 @@ func (b *orderBrowser) RegenerateSession(id string, user int64) error {
 	return b.store.RegenerateSession(b.w, b.r, id, user)
 }
 func (b *orderBrowser) ConfirmCeremony(id string) error { return b.store.ConfirmCeremony(b.w, b.r, id) }
-func (b *orderBrowser) RegenerateSessionAndBind(id string, user int64, sid string, keep *bool) error {
+func (b *orderBrowser) RegenerateSessionAndBind(id string, user int64, sid string, keep ceremony.KeepSignedIn) error {
 	return b.store.RegenerateSessionAndBind(b.w, b.r, id, user, sid, keep)
 }
-func (b *orderBrowser) RecordKeepSignedIn(id string, keep *bool) error {
+func (b *orderBrowser) RecordKeepSignedIn(id string, keep ceremony.KeepSignedIn) error {
 	return b.store.RecordKeepSignedIn(b.w, b.r, id, keep)
 }
 func (*orderBrowser) Device() usersession.Device    { return usersession.Device{} }
@@ -68,15 +68,23 @@ func TestBindReusedSession_AnOlderCompletionLeavesTheNewerPasswordEntrysAnswer(t
 	for _, tc := range []struct {
 		name          string
 		older, newer  *bool
+		olderScopes   []string
+		newerScopes   []string
 		wantPersisted bool
+		wantNeverMark bool
 	}{
-		{"unticked after ticked", &ticked, &unticked, false},
-		{"no box after ticked", &ticked, nil, false},
-		{"ticked after unticked", &unticked, &ticked, true},
+		{"unticked after ticked", &ticked, &unticked, nil, nil, false, false},
+		{"no box after ticked", &ticked, nil, nil, nil, false, false},
+		{"ticked after unticked", &unticked, &ticked, nil, nil, true, false},
+		{"admin after non-admin ticked", &ticked, &ticked, nil, []string{"authserver:manage"}, false, true},
+		{"non-admin ticked after admin", &ticked, &ticked, []string{"authserver:manage"}, nil, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			backend := sessiontest.NewMemoryBackend()
 			keep := func(_ context.Context, v map[string]any) (bool, error) {
+				if never, _ := v[sessionkeys.NeverKeepSignedIn].(bool); never {
+					return false, nil
+				}
 				answer, _ := v[sessionkeys.KeepSignedIn].(bool)
 				return answer, nil
 			}
@@ -129,6 +137,8 @@ func TestBindReusedSession_AnOlderCompletionLeavesTheNewerPasswordEntrysAnswer(t
 			tx := &sql.Tx{}
 			datamocks.ExpectRunInTransaction(database, tx)
 			datamocks.ExpectRunInTransaction(database, tx)
+			database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(tc.olderScopes, nil).Once()
+			database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(tc.newerScopes, nil).Once()
 			row := record.UserSession{ID: 1, UserID: 1, SessionIdentifier: "the-user-session",
 				ACRLevel: record.ACRLevel1, AuthMethods: "pwd", AuthTime: olderAt.Add(-time.Hour),
 				Clients: []record.UserSessionClient{{ID: 1, ClientID: 1, UserSessionID: 1}}}
@@ -143,7 +153,7 @@ func TestBindReusedSession_AnOlderCompletionLeavesTheNewerPasswordEntrysAnswer(t
 			// The newer completion runs whole between the older one's bind and its record: bind older,
 			// bind newer, record newer, record older.
 			audit := &afterBindAudit{}
-			op := &Completion{sessions: usersession.NewManager(database), auditLogger: audit}
+			op := &Completion{database: database, sessions: usersession.NewManager(database), auditLogger: audit}
 			plan := reuseSession(false, true, true, false)
 			client := &record.Client{ID: 1}
 			newerBrowser := browser()
@@ -162,10 +172,16 @@ func TestBindReusedSession_AnOlderCompletionLeavesTheNewerPasswordEntrysAnswer(t
 			readReq.AddCookie(cookie)
 			stored, err := store.Get(readReq, sessionkeys.AuthServerSessionName)
 			require.NoError(t, err)
-			if tc.newer == nil {
-				assert.NotContains(t, stored.Values, sessionkeys.KeepSignedIn, "the newer entry showed no box")
+			if tc.wantNeverMark {
+				assert.Equal(t, true, stored.Values[sessionkeys.NeverKeepSignedIn], "the newer admin mark stands")
+				assert.NotContains(t, stored.Values, sessionkeys.KeepSignedIn)
 			} else {
-				assert.Equal(t, *tc.newer, stored.Values[sessionkeys.KeepSignedIn], "the newer entry's answer")
+				assert.NotContains(t, stored.Values, sessionkeys.NeverKeepSignedIn, "any earlier admin mark is cleared")
+				if tc.newer == nil {
+					assert.NotContains(t, stored.Values, sessionkeys.KeepSignedIn, "the newer entry showed no box")
+				} else {
+					assert.Equal(t, *tc.newer, stored.Values[sessionkeys.KeepSignedIn], "the newer entry's answer")
+				}
 			}
 
 			nextWrite := httptest.NewRecorder()
@@ -259,7 +275,8 @@ func TestBindReusedSession_AnOlderPasswordEntryArrivingAfterANewerOneIsRefusedAn
 				Run(func(args mock.Arguments) { row = *args.Get(2).(*record.UserSession) })
 			database.On("UpdateUserSessionClient", mock.Anything, tx, mock.Anything).Return(nil).Once()
 
-			op := &Completion{sessions: usersession.NewManager(database), auditLogger: &afterBindAudit{}}
+			database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(nil, nil)
+			op := &Completion{database: database, sessions: usersession.NewManager(database), auditLogger: &afterBindAudit{}}
 			plan := reuseSession(false, true, true, false)
 			client := &record.Client{ID: 1}
 

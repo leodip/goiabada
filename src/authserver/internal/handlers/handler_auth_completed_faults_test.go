@@ -398,6 +398,7 @@ func TestHandleAuthCompletedGet_ABoundSessionWithNoAuthTimeIsRefused(t *testing.
 			testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(false).Once()
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
 			Return(&record.User{ID: 1, Enabled: true}, nil).Once()
+		f.database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 		expectCeremonyConfirmed(f.ceremonyStore, f.rr, f.req)
 		started := &record.UserSession{ID: 12, SessionIdentifier: "new-session-of-user-1", UserID: 1, ACRLevel: record.ACRLevel1,
 			Started: time.Date(2026, 10, 14, 8, 31, 0, 0, time.UTC)}

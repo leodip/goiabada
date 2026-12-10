@@ -79,16 +79,16 @@ func (b *browserSession) ConfirmCeremony(ceremonyID string) error {
 }
 
 // RegenerateSessionAndBind is CeremonyStore.RegenerateSessionAndBind, the create arm's conditional
-// rotation, which binds the user session it started to the browser session and records the answer
-// the ceremony entered its password with.
+// rotation, which binds the user session it started to the browser session and records the password
+// entry's Keep me signed in answer and never-outlives mark.
 func (b *browserSession) RegenerateSessionAndBind(ceremonyID string, userID int64, userSessionIdentifier string,
-	keepSignedIn *bool) error {
+	keepSignedIn ceremony.KeepSignedIn) error {
 	return b.ceremonyStore.RegenerateSessionAndBind(b.w, b.r, ceremonyID, userID, userSessionIdentifier, keepSignedIn)
 }
 
 // RecordKeepSignedIn is CeremonyStore.RecordKeepSignedIn, the reuse arm's conditional write of the
-// answer its ceremony entered the password with.
-func (b *browserSession) RecordKeepSignedIn(ceremonyID string, keepSignedIn *bool) error {
+// password entry's Keep me signed in answer and never-outlives mark.
+func (b *browserSession) RecordKeepSignedIn(ceremonyID string, keepSignedIn ceremony.KeepSignedIn) error {
 	return b.ceremonyStore.RecordKeepSignedIn(b.w, b.r, ceremonyID, keepSignedIn)
 }
 

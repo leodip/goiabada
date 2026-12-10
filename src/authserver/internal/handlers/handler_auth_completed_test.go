@@ -317,6 +317,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		user := &record.User{ID: 2, Enabled: true, AuthStateGeneration: 3}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(2)).Return(user, nil)
+		database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(2)).Return(nil, nil).Once()
 
 		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid profile", user).Return("openid profile", nil)
 
@@ -492,6 +493,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		user := &record.User{ID: 2, Enabled: true, AuthStateGeneration: 3}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(2)).Return(user, nil)
+		database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(2)).Return(nil, nil).Once()
 
 		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid profile", user).Return("openid profile", nil)
 
@@ -622,6 +624,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		user := &record.User{ID: 1, Enabled: true, AuthStateGeneration: 3}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
+		database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 
 		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid profile", user).Return("openid profile", nil)
 
@@ -731,6 +734,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 			userSessionManager.On("HasValidUserSession", ownSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(false)
 			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
 				Return(&record.User{ID: 1, Enabled: true, AuthStateGeneration: 3}, nil)
+			database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 
 			var events []string
 			var auditedIDs []int64
@@ -752,7 +756,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 				signedInAs(int64(1), "pwd", record.ACRLevel1, &pwdAuthTime), int64(3), (*int64)(nil), aNewDeviceOf(req, &minted), "203.0.113.7", ownSession, testSessionSettings).
 				Return(started, tc.removed, nil)
 			rotateError := errors.New("the backend refused the write")
-			ceremonyStore.On("RegenerateSessionAndBind", rr, req, testCeremonyID, int64(1), "new-session-of-user-1", (*bool)(nil)).
+			ceremonyStore.On("RegenerateSessionAndBind", rr, req, testCeremonyID, int64(1), "new-session-of-user-1", ceremony.KeepSignedIn{}).
 				Return(rotateError).Once()
 			// The rotation's failure, wrapped, is the cause the abandonment is handed; what it answers is
 			// what the 500 carries.
@@ -865,6 +869,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		userSessionManager.On("HasValidUserSession", foreignSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(true)
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(2)).
 			Return(&record.User{ID: 2, Enabled: true, AuthStateGeneration: 3}, nil)
+		database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(2)).Return(nil, nil).Once()
 
 		// The deletion fails, which since #139 is the FIRST write inside the transaction: it is the
 		// statement that takes the session row, and the two sweeps follow it. So the deferred
@@ -989,6 +994,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		userSessionManager.On("HasValidUserSession", foreignSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(true)
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(2)).
 			Return(&record.User{ID: 2, Enabled: true, AuthStateGeneration: 3}, nil).Once()
+		database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(2)).Return(nil, nil).Once()
 
 		var sequence []string
 		stubCrossUserTermination(database, foreignSession, 2, []*record.RefreshToken{
@@ -1232,10 +1238,11 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
 		// The password was entered with no Keep me signed in box, so the session is left with no
 		// answer (#743).
-		ceremonyStore.On("RecordKeepSignedIn", rr, req, testCeremonyID, (*bool)(nil)).Return(nil).Once()
+		ceremonyStore.On("RecordKeepSignedIn", rr, req, testCeremonyID, ceremony.KeepSignedIn{}).Return(nil).Once()
 
 		user := &record.User{ID: 1, Enabled: true}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
+		database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid", user).Return("openid", nil)
 
 		// The code /auth/issue mints carries these: acr level 1, amr ["pwd"], auth_time the
@@ -1455,6 +1462,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 			AuthStateGeneration: 7,
 		}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
+		database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 
 		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid profile", user).Return("openid profile", nil)
 
@@ -1897,6 +1905,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		user := &record.User{ID: 1, Enabled: true, OTPEnabled: true, AuthStateGeneration: 7, OTPConfigGeneration: 4}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
+		database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 
 		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid profile", user).Return("openid profile", nil)
 
@@ -2914,6 +2923,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 			AuthStateGeneration: 7,
 		}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
+		database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 
 		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid profile", user).Return("openid profile", nil)
 
@@ -3022,6 +3032,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 			AuthStateGeneration: 7,
 		}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
+		database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 
 		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid profile offline_access", user).Return("openid profile offline_access", nil)
 
@@ -3813,6 +3824,7 @@ func TestHandleAuthCompletedGet_AnAuthenticatorRemovedAtTheWriteRestarts(t *test
 			})
 			if create {
 				expectCeremonyConfirmed(ceremonyStore, rr, req)
+				database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 				var minted string
 				userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1), claimed, int64(0), &generation, aNewDeviceOf(req, &minted), "",
 					(*record.UserSession)(nil), testSessionSettings).Return(nil, nil, removed).Once()
@@ -3931,6 +3943,9 @@ func TestHandleAuthCompletedGet_AStaleBindAtTheWriteIsAnsweredAsReplaced(t *test
 				mock.AnythingOfType("*int64")).Return(true)
 			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
 				Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: generation}, nil).Once()
+			if tc.replace {
+				database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
+			}
 
 			userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
 				mock.MatchedBy(tc.handed), tc.replace, "").
@@ -4116,6 +4131,7 @@ func TestHandleAuthCompletedGet_ASaveFindingItsCeremonyReplacedAnswersNoLongerAc
 			auditLogger.On("Log", mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Return().Once()
 			user := &record.User{ID: 1, Enabled: true, AuthStateGeneration: 7}
 			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
+			database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 			permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid profile", user).Return("openid profile", nil)
 			expectStepSaveReplaced(t, ceremonyStore, pageRenderer, rr, req)
 

@@ -366,7 +366,7 @@ func (_c *CeremonyStore_LatestAuthContext_Call) RunAndReturn(run func(r *http.Re
 }
 
 // RecordKeepSignedIn provides a mock function for the type CeremonyStore
-func (_mock *CeremonyStore) RecordKeepSignedIn(w http.ResponseWriter, r *http.Request, ceremonyID string, keepSignedIn *bool) error {
+func (_mock *CeremonyStore) RecordKeepSignedIn(w http.ResponseWriter, r *http.Request, ceremonyID string, keepSignedIn ceremony.KeepSignedIn) error {
 	ret := _mock.Called(w, r, ceremonyID, keepSignedIn)
 
 	if len(ret) == 0 {
@@ -374,7 +374,7 @@ func (_mock *CeremonyStore) RecordKeepSignedIn(w http.ResponseWriter, r *http.Re
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(http.ResponseWriter, *http.Request, string, *bool) error); ok {
+	if returnFunc, ok := ret.Get(0).(func(http.ResponseWriter, *http.Request, string, ceremony.KeepSignedIn) error); ok {
 		r0 = returnFunc(w, r, ceremonyID, keepSignedIn)
 	} else {
 		r0 = ret.Error(0)
@@ -391,12 +391,12 @@ type CeremonyStore_RecordKeepSignedIn_Call struct {
 //   - w http.ResponseWriter
 //   - r *http.Request
 //   - ceremonyID string
-//   - keepSignedIn *bool
+//   - keepSignedIn ceremony.KeepSignedIn
 func (_e *CeremonyStore_Expecter) RecordKeepSignedIn(w any, r any, ceremonyID any, keepSignedIn any) *CeremonyStore_RecordKeepSignedIn_Call {
 	return &CeremonyStore_RecordKeepSignedIn_Call{Call: _e.mock.On("RecordKeepSignedIn", w, r, ceremonyID, keepSignedIn)}
 }
 
-func (_c *CeremonyStore_RecordKeepSignedIn_Call) Run(run func(w http.ResponseWriter, r *http.Request, ceremonyID string, keepSignedIn *bool)) *CeremonyStore_RecordKeepSignedIn_Call {
+func (_c *CeremonyStore_RecordKeepSignedIn_Call) Run(run func(w http.ResponseWriter, r *http.Request, ceremonyID string, keepSignedIn ceremony.KeepSignedIn)) *CeremonyStore_RecordKeepSignedIn_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 http.ResponseWriter
 		if args[0] != nil {
@@ -410,9 +410,9 @@ func (_c *CeremonyStore_RecordKeepSignedIn_Call) Run(run func(w http.ResponseWri
 		if args[2] != nil {
 			arg2 = args[2].(string)
 		}
-		var arg3 *bool
+		var arg3 ceremony.KeepSignedIn
 		if args[3] != nil {
-			arg3 = args[3].(*bool)
+			arg3 = args[3].(ceremony.KeepSignedIn)
 		}
 		run(
 			arg0,
@@ -429,7 +429,7 @@ func (_c *CeremonyStore_RecordKeepSignedIn_Call) Return(err error) *CeremonyStor
 	return _c
 }
 
-func (_c *CeremonyStore_RecordKeepSignedIn_Call) RunAndReturn(run func(w http.ResponseWriter, r *http.Request, ceremonyID string, keepSignedIn *bool) error) *CeremonyStore_RecordKeepSignedIn_Call {
+func (_c *CeremonyStore_RecordKeepSignedIn_Call) RunAndReturn(run func(w http.ResponseWriter, r *http.Request, ceremonyID string, keepSignedIn ceremony.KeepSignedIn) error) *CeremonyStore_RecordKeepSignedIn_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -504,7 +504,7 @@ func (_c *CeremonyStore_RegenerateSession_Call) RunAndReturn(run func(w http.Res
 }
 
 // RegenerateSessionAndBind provides a mock function for the type CeremonyStore
-func (_mock *CeremonyStore) RegenerateSessionAndBind(w http.ResponseWriter, r *http.Request, ceremonyID string, userID int64, userSessionIdentifier string, keepSignedIn *bool) error {
+func (_mock *CeremonyStore) RegenerateSessionAndBind(w http.ResponseWriter, r *http.Request, ceremonyID string, userID int64, userSessionIdentifier string, keepSignedIn ceremony.KeepSignedIn) error {
 	ret := _mock.Called(w, r, ceremonyID, userID, userSessionIdentifier, keepSignedIn)
 
 	if len(ret) == 0 {
@@ -512,7 +512,7 @@ func (_mock *CeremonyStore) RegenerateSessionAndBind(w http.ResponseWriter, r *h
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(http.ResponseWriter, *http.Request, string, int64, string, *bool) error); ok {
+	if returnFunc, ok := ret.Get(0).(func(http.ResponseWriter, *http.Request, string, int64, string, ceremony.KeepSignedIn) error); ok {
 		r0 = returnFunc(w, r, ceremonyID, userID, userSessionIdentifier, keepSignedIn)
 	} else {
 		r0 = ret.Error(0)
@@ -531,12 +531,12 @@ type CeremonyStore_RegenerateSessionAndBind_Call struct {
 //   - ceremonyID string
 //   - userID int64
 //   - userSessionIdentifier string
-//   - keepSignedIn *bool
+//   - keepSignedIn ceremony.KeepSignedIn
 func (_e *CeremonyStore_Expecter) RegenerateSessionAndBind(w any, r any, ceremonyID any, userID any, userSessionIdentifier any, keepSignedIn any) *CeremonyStore_RegenerateSessionAndBind_Call {
 	return &CeremonyStore_RegenerateSessionAndBind_Call{Call: _e.mock.On("RegenerateSessionAndBind", w, r, ceremonyID, userID, userSessionIdentifier, keepSignedIn)}
 }
 
-func (_c *CeremonyStore_RegenerateSessionAndBind_Call) Run(run func(w http.ResponseWriter, r *http.Request, ceremonyID string, userID int64, userSessionIdentifier string, keepSignedIn *bool)) *CeremonyStore_RegenerateSessionAndBind_Call {
+func (_c *CeremonyStore_RegenerateSessionAndBind_Call) Run(run func(w http.ResponseWriter, r *http.Request, ceremonyID string, userID int64, userSessionIdentifier string, keepSignedIn ceremony.KeepSignedIn)) *CeremonyStore_RegenerateSessionAndBind_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 http.ResponseWriter
 		if args[0] != nil {
@@ -558,9 +558,9 @@ func (_c *CeremonyStore_RegenerateSessionAndBind_Call) Run(run func(w http.Respo
 		if args[4] != nil {
 			arg4 = args[4].(string)
 		}
-		var arg5 *bool
+		var arg5 ceremony.KeepSignedIn
 		if args[5] != nil {
-			arg5 = args[5].(*bool)
+			arg5 = args[5].(ceremony.KeepSignedIn)
 		}
 		run(
 			arg0,
@@ -579,7 +579,7 @@ func (_c *CeremonyStore_RegenerateSessionAndBind_Call) Return(err error) *Ceremo
 	return _c
 }
 
-func (_c *CeremonyStore_RegenerateSessionAndBind_Call) RunAndReturn(run func(w http.ResponseWriter, r *http.Request, ceremonyID string, userID int64, userSessionIdentifier string, keepSignedIn *bool) error) *CeremonyStore_RegenerateSessionAndBind_Call {
+func (_c *CeremonyStore_RegenerateSessionAndBind_Call) RunAndReturn(run func(w http.ResponseWriter, r *http.Request, ceremonyID string, userID int64, userSessionIdentifier string, keepSignedIn ceremony.KeepSignedIn) error) *CeremonyStore_RegenerateSessionAndBind_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -762,6 +762,7 @@ func twelveSignInSteps() []twelveStepRow {
 				}
 				if proofIsPassword {
 					f.ceremonyStore.On("ConfirmCeremony", mock.Anything, mock.Anything, testCeremonyID).Return(nil).Once()
+					f.database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 					if cond == condSessionForeign {
 						terminateTx := &sql.Tx{}
 						f.userSessionManager.On("HasValidUserSession", sess,
@@ -781,7 +782,7 @@ func twelveSignInSteps() []twelveStepRow {
 						twelveStepGeneration, (*int64)(nil), mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 						Return(boundSession, nil, nil).Once()
 					f.ceremonyStore.On("RegenerateSessionAndBind", mock.Anything, mock.Anything,
-						testCeremonyID, int64(1), "bound-session-id", (*bool)(nil)).Return(nil).Once()
+						testCeremonyID, int64(1), "bound-session-id", ceremony.KeepSignedIn{}).Return(nil).Once()
 					f.auditLogger.On("Log", mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Return().Once()
 				} else {
 					f.userSessionManager.On("BindUserSession", mock.Anything, twelveStepSessionID, int64(10),

@@ -1,14 +1,19 @@
 package integration
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
+	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -229,6 +234,92 @@ func TestKeepMeSignedIn_APasswordEnteredWithNoBoxLeavesNoAnswer(t *testing.T) {
 
 			require.NotEmpty(t, browser.sessions, "the single sign-on writes the session cookie")
 			assertSignedInCookies(t, browser.sessions, false)
+		})
+	}
+}
+
+// A user holding an administrative permission, directly or through a group, never gets a sign-in
+// cookie that outlives the browser (#778, #1107 decision 7): neither with Keep me signed in ticked
+// under Let each user choose nor under Always, on the sign-in's own answer or on a later page
+// request that refreshes the browser session and rewrites the cookie.
+func TestKeepMeSignedIn_AdministratorsNeverGetAPersistentCookie(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		mode      record.KeepSignedIn
+		tick      bool
+		viaGroup  bool
+		permIdent string
+	}{
+		{
+			name:      "direct manage permission, box ticked under ask",
+			mode:      record.KeepSignedInAsk,
+			tick:      true,
+			viaGroup:  false,
+			permIdent: builtin.ManagePermissionIdentifier,
+		},
+		{
+			name:      "group admin-read permission, under always",
+			mode:      record.KeepSignedInAlways,
+			tick:      false,
+			viaGroup:  true,
+			permIdent: builtin.AdminReadPermissionIdentifier,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setKeepSignedIn(t, tc.mode)
+			f := newDeviceFixture(t)
+			permID := authServerPermissionID(t, tc.permIdent)
+			if tc.viaGroup {
+				groupID := newGroupHolding(t, permID)
+				require.NoError(t, database.CreateUserGroup(context.Background(), nil, &record.UserGroup{
+					UserID:  f.user.ID,
+					GroupID: groupID,
+				}))
+			} else {
+				require.NoError(t, database.CreateUserPermission(context.Background(), nil, &record.UserPermission{
+					UserID:       f.user.ID,
+					PermissionID: permID,
+				}))
+			}
+
+			browser := newDeviceBrowser(t)
+			box := f.signInAnswering(t, browser, f.authorizeURL(), tc.tick)
+			assert.Equal(t, tc.mode == record.KeepSignedInAsk, box.shown)
+
+			_, signedIn := splitAtCompleted(t, browser.sessions)
+			assertSignedInCookies(t, signedIn, false)
+
+			sessions := f.storedSessions(t)
+			require.Len(t, sessions, 1)
+			assert.False(t, sessions[0].KeepSignedIn, "administrator's session is recorded as unticked")
+
+			// Make the browser session row stale so the next page request touches it and rewrites
+			// the session cookie, verifying the never-outlives mark still overrides the mode.
+			cookie := signedIn[len(signedIn)-1].cookie
+			hash := hashutil.HashString(decodeSessionIdentifier(t, cookie))
+			now := time.Now().UTC()
+			touched, err := database.TouchBrowserSession(context.Background(), nil,
+				sessionkeys.AuthServerSessionName, hash, now.Add(-time.Minute), now.Add(5*time.Minute))
+			require.NoError(t, err)
+			require.True(t, touched, "the signed-in session has a row")
+			staleRow := readBrowserSessionRow(t, hash)
+
+			resp := getWithSessionCookie(t, appConfig.AuthServer.BaseURL+"/auth/logout/declined", cookie)
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+
+			row := readBrowserSessionRow(t, hash)
+			assert.True(t, row.LastAccessed.After(staleRow.LastAccessed), "the row was touched")
+			var reissued []*http.Cookie
+			for _, set := range resp.Cookies() {
+				if set.Name == browserSessionCookieName() {
+					reissued = append(reissued, set)
+				}
+			}
+			require.Len(t, reissued, 1, "the page request rewrites the session cookie")
+			assert.True(t, endsWithTheBrowser(reissued[0]),
+				"the rewritten cookie still ends with the browser: Max-Age %d, Expires %q",
+				reissued[0].MaxAge, reissued[0].RawExpires)
+			assert.NotEmpty(t, reissued[0].Value, "still naming the session")
 		})
 	}
 }

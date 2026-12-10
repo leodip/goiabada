@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
+	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
@@ -43,6 +44,7 @@ type completionDatabase interface {
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	GetConsentByUserIDAndClientID(ctx context.Context, tx *sql.Tx, userID int64, clientID int64) (*record.UserConsent, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
+	GetUserPermissionScopes(ctx context.Context, tx *sql.Tx, userID int64) ([]string, error)
 	PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error
 	UserSessionLoadUser(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
 }
@@ -96,11 +98,12 @@ type completionBrowser interface {
 	// RegenerateSessionAndBind rotates the browser session's identifier and writes the user session
 	// named into it, the create arm's rotation, keeping no ceremony held for a user other than userID.
 	// It records keepSignedIn in the same write, as RecordKeepSignedIn does.
-	RegenerateSessionAndBind(ceremonyID string, userID int64, userSessionIdentifier string, keepSignedIn *bool) error
-	// RecordKeepSignedIn records in the browser session the answer the password page's Keep me
-	// signed in box was given, which the session's cookie follows from then on: true or false, or
-	// none at all for nil (#743 decisions 2 and 5).
-	RecordKeepSignedIn(ceremonyID string, keepSignedIn *bool) error
+	RegenerateSessionAndBind(ceremonyID string, userID int64, userSessionIdentifier string,
+		keepSignedIn ceremony.KeepSignedIn) error
+	// RecordKeepSignedIn records in the browser session the password entry's Keep me signed in
+	// answer and never-outlives mark, which the session's cookie follows from then on (#743
+	// decisions 2 and 5, #778, #1107 decision 7).
+	RecordKeepSignedIn(ceremonyID string, keepSignedIn ceremony.KeepSignedIn) error
 	// Device is the browser the request comes from: its device cookie's identifier, or a new one,
 	// and its display labels.
 	Device() usersession.Device
@@ -412,9 +415,15 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 	if plan.refreshAuthTime {
 		authentication.AuthTime = authContext.AuthenticatedAt
 	}
+	var keepSignedIn ceremony.KeepSignedIn
 	if plan.replaceAuthentication {
+		holdsAdmin, err := o.holdsAdministrativePermission(ctx, authContext.UserID)
+		if err != nil {
+			return nil, err
+		}
+		keepSignedIn = keepSignedInForPasswordEntry(authContext.KeepSignedIn, holdsAdmin)
 		authentication.PasswordAuthTime = authContext.PasswordVerifiedAt
-		authentication.KeepSignedIn = authContext.KeepSignedIn != nil && *authContext.KeepSignedIn
+		authentication.KeepSignedIn = keepSignedIn.SessionKept()
 	}
 
 	if plan.rotateIdentifier {
@@ -453,7 +462,7 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 	})
 
 	if plan.replaceAuthentication {
-		if err = browser.RecordKeepSignedIn(authContext.Request().CeremonyID, authContext.KeepSignedIn); err != nil {
+		if err = browser.RecordKeepSignedIn(authContext.Request().CeremonyID, keepSignedIn); err != nil {
 			return nil, err
 		}
 	}
@@ -498,12 +507,18 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 		return nil, err
 	}
 
+	holdsAdmin, err := o.holdsAdministrativePermission(ctx, authContext.UserID)
+	if err != nil {
+		return nil, err
+	}
+	keepSignedIn := keepSignedInForPasswordEntry(authContext.KeepSignedIn, holdsAdmin)
+
 	// The browser changed hands, so the session it carried is ended rather than left orphaned with
 	// its refresh tokens working. StartNewUserSession sweeps only the new user's sessions, so it would
 	// never reach this one. Both sweeps key on the session identifier, so the previous user's other
 	// devices are untouched (#133).
 	if plan.terminatesForeignSession() {
-		if err := o.terminateForeignSession(ctx, settings, authContext, client, userSession); err != nil {
+		if err = o.terminateForeignSession(ctx, settings, authContext, client, userSession); err != nil {
 			return nil, err
 		}
 	}
@@ -527,12 +542,12 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 		ACRLevel:         targetACRLevel,
 		AuthTime:         authContext.AuthenticatedAt,
 		PasswordAuthTime: authContext.PasswordVerifiedAt,
-		KeepSignedIn:     authContext.KeepSignedIn != nil && *authContext.KeepSignedIn,
+		KeepSignedIn:     keepSignedIn.SessionKept(),
 		OTPClaim:         otpClaimOf(authContext),
 	}, authContext.AuthStateGeneration, authContext.OTPConfigGeneration, device, ipAddress, replacing, settings)
 	if err == nil {
 		if rotateErr := browser.RegenerateSessionAndBind(ceremonyID, authContext.UserID,
-			newSession.SessionIdentifier, authContext.KeepSignedIn); rotateErr != nil {
+			newSession.SessionIdentifier, keepSignedIn); rotateErr != nil {
 			err = o.sessions.AbandonUserSession(ctx, newSession,
 				errs.Wrap(rotateErr, "unable to rotate the browser session identifier"))
 		} else {
@@ -604,6 +619,34 @@ func (o *Completion) terminateForeignSession(ctx context.Context, settings *reco
 	revocation.LogTerminatedUserSession(ctx, o.auditLogger, userSession, "", terminationResult)
 	o.logoutTokens.Send(ctx, settings.Issuer, terminationResult.LogoutDeliveries)
 	return nil
+}
+
+// holdsAdministrativePermission reports whether userID holds any of the auth server's
+// administrative permissions, directly or through a group, using the single administrative set in
+// permissions.IsAdministrativeScope (#778, #1107 decision 7).
+func (o *Completion) holdsAdministrativePermission(ctx context.Context, userID int64) (bool, error) {
+	scopes, err := o.database.GetUserPermissionScopes(ctx, nil, userID)
+	if err != nil {
+		return false, err
+	}
+	for _, scope := range scopes {
+		if permissions.IsAdministrativeScope(scope) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// keepSignedInForPasswordEntry turns a password entry's Keep me signed in box answer into what the
+// user session and browser session record (#778, #1107 decision 7): an administrator's session is
+// always recorded as unticked and marked NeverOutlives so the cookie ends with the browser under
+// every mode; a non-administrator keeps their box answer with NeverOutlives false so any earlier
+// mark is cleared.
+func keepSignedInForPasswordEntry(answer *bool, holdsAdminPermission bool) ceremony.KeepSignedIn {
+	if holdsAdminPermission {
+		return ceremony.KeepSignedIn{NeverOutlives: true}
+	}
+	return ceremony.KeepSignedIn{Answer: answer}
 }
 
 // otpClaimOf is the ceremony's claim to a one-time code: whether its methods name one, and the

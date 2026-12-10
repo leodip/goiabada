@@ -10020,10 +10020,13 @@ components:
           type: string
           enum: [always, ask, never]
           description: >-
-            Keep users signed in after the browser closes. `always`: every user's sign-in outlasts
-            closing the browser. `ask`: the password page asks each user, with an unticked box.
-            `never`: every user signs in again after closing the browser. Sessions still end at
-            their idle timeout and maximum lifetime in every mode.
+            Keep users signed in after the browser closes. `always`: sign-ins outlast closing the
+            browser, except for administrators. `ask`: the password page asks each user, with an
+            unticked box. `never`: every user signs in again after closing the browser. A user who
+            holds any administrative permission on `authserver` (directly or through a group) at
+            password entry signs in again after closing the browser in every mode, even if they
+            tick the box. Sessions still end at their idle timeout and maximum lifetime in every
+            mode.
         keepSignedInIdleTimeoutInSeconds:
           type: integer
           description: >-
@@ -10062,10 +10065,13 @@ components:
           type: string
           enum: [always, ask, never]
           description: >-
-            Keep users signed in after the browser closes. `always`: every user's sign-in outlasts
-            closing the browser. `ask`: the password page asks each user, with an unticked box.
-            `never`: every user signs in again after closing the browser. Sessions still end at
-            their idle timeout and maximum lifetime in every mode.
+            Keep users signed in after the browser closes. `always`: sign-ins outlast closing the
+            browser, except for administrators. `ask`: the password page asks each user, with an
+            unticked box. `never`: every user signs in again after closing the browser. A user who
+            holds any administrative permission on `authserver` (directly or through a group) at
+            password entry signs in again after closing the browser in every mode, even if they
+            tick the box. Sessions still end at their idle timeout and maximum lifetime in every
+            mode.
         keepSignedInIdleTimeoutInSeconds:
           type: integer
           description: >-

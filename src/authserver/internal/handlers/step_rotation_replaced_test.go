@@ -287,13 +287,14 @@ func TestHandleAuthCompletedGet_ACreateArmRotationFindingItsCeremonyReplacedAnsw
 			rr := httptest.NewRecorder()
 
 			ceremonyStore.On("ConfirmCeremony", rr, req, testCeremonyID).Return(nil).Once()
+			database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 			removed := []usersession.Removal{{Session: record.UserSession{ID: 42}, Reason: audit.DeletedUserSessionSameDevice}}
 			started := &record.UserSession{ID: 43, SessionIdentifier: "the-new-user-session", UserID: 1}
 			var minted string
 			userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1),
 				signedInAs(int64(1), "pwd", record.ACRLevel1, pwdAuthTime), int64(7), (*int64)(nil), aNewDeviceOf(req, &minted), "",
 				(*record.UserSession)(nil), testSessionSettings).Return(started, removed, nil).Once()
-			ceremonyStore.On("RegenerateSessionAndBind", rr, req, testCeremonyID, int64(1), "the-new-user-session", (*bool)(nil)).
+			ceremonyStore.On("RegenerateSessionAndBind", rr, req, testCeremonyID, int64(1), "the-new-user-session", ceremony.KeepSignedIn{}).
 				Return(failure.err).Once()
 			userSessionManager.On("AbandonUserSession", theContextOf(req), started, mock.MatchedBy(func(cause error) bool {
 				return errors.Is(cause, failure.err)
@@ -459,7 +460,7 @@ func aNewDeviceOf(req *http.Request, minted *string) interface{} {
 // for userID, the user the ceremony signed in, whom no other user's ceremony outlives (#246).
 func expectNewSessionBound(ceremonyStore *handlersmocks.CeremonyStore, rr *httptest.ResponseRecorder, req *http.Request,
 	userID int64, userSessionIdentifier string) {
-	ceremonyStore.On("RegenerateSessionAndBind", rr, req, testCeremonyID, userID, userSessionIdentifier, (*bool)(nil)).Return(nil).Once()
+	ceremonyStore.On("RegenerateSessionAndBind", rr, req, testCeremonyID, userID, userSessionIdentifier, ceremony.KeepSignedIn{}).Return(nil).Once()
 }
 
 // expectCeremonyNoLongerActiveOnAnyRequest is expectCeremonyNoLongerActive for a handler that renders

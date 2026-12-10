@@ -6,7 +6,8 @@ package record
 type KeepSignedIn string
 
 const (
-	// KeepSignedInAlways keeps every user signed in after the browser closes.
+	// KeepSignedInAlways keeps users without administrative permissions signed in after the browser
+	// closes (#778, #1107 decision 7).
 	KeepSignedInAlways KeepSignedIn = "always"
 	// KeepSignedInAsk lets each user choose on the password page. It is the default, seeded on a new
 	// deployment and written by migration 000081 on an upgraded one (#743 decision 3).

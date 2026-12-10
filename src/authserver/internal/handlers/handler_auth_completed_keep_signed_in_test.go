@@ -94,6 +94,9 @@ func reuseArmCompletion(t *testing.T, passwordEntered bool, answer *bool) (http.
 	auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
 	user := &record.User{ID: 1, Enabled: true}
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
+	if passwordEntered {
+		database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
+	}
 	permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid", user).
 		Return("openid", nil).Maybe()
 
@@ -109,7 +112,7 @@ func TestHandleAuthCompletedGet_TheReuseArmRecordsTheAnswerOfAPasswordEntered(t 
 			handler, ceremonyStore, _, rr, req := reuseArmCompletion(t, true, answer)
 
 			var steps []string
-			ceremonyStore.On("RecordKeepSignedIn", rr, req, testCeremonyID, answer).Return(nil).Once().
+			ceremonyStore.On("RecordKeepSignedIn", rr, req, testCeremonyID, ceremony.KeepSignedIn{Answer: answer}).Return(nil).Once().
 				Run(func(mock.Arguments) { steps = append(steps, "record") })
 			ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 				return ac.AuthState == ceremony.AuthStateReadyToIssueCode
@@ -146,7 +149,7 @@ func TestHandleAuthCompletedGet_ASingleSignOnRecordsNoAnswer(t *testing.T) {
 func TestHandleAuthCompletedGet_ARecordFindingTheCeremonyReplacedAnswersNoLongerActive(t *testing.T) {
 	ticked := true
 	handler, ceremonyStore, pageRenderer, rr, req := reuseArmCompletion(t, true, &ticked)
-	ceremonyStore.On("RecordKeepSignedIn", rr, req, testCeremonyID, &ticked).Return(ceremony.ErrCeremonyReplaced).Once()
+	ceremonyStore.On("RecordKeepSignedIn", rr, req, testCeremonyID, ceremony.KeepSignedIn{Answer: &ticked}).Return(ceremony.ErrCeremonyReplaced).Once()
 	expectCeremonyNoLongerActive(t, pageRenderer, rr, req)
 
 	handler.ServeHTTP(rr, req)
@@ -212,10 +215,11 @@ func TestHandleAuthCompletedGet_TheCreateArmRecordsTheAnswerAsItBinds(t *testing
 				Return(newSession, nil, nil).Once()
 			expectCeremonyConfirmed(ceremonyStore, rr, req)
 			ceremonyStore.On("RegenerateSessionAndBind", rr, req, testCeremonyID, int64(1), "new-session-of-user-1",
-				answer).Return(nil).Once()
+				ceremony.KeepSignedIn{Answer: answer}).Return(nil).Once()
 			auditLogger.On("Log", mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Return()
 			user := &record.User{ID: 1, Enabled: true}
 			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
+			database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 			permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid", user).Return("openid", nil)
 			ceremonyStore.On("SaveAuthContext", rr, req, mock.Anything).Return(nil).Once()
 
