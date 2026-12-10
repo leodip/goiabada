@@ -44,10 +44,12 @@ func HandleSessionsGet(
 		}
 
 		settingsInfo := SettingsSessionGet{
-			UserSessionIdleTimeoutInSeconds: apiResp.UserSessionIdleTimeoutInSeconds,
-			UserSessionMaxLifetimeInSeconds: apiResp.UserSessionMaxLifetimeInSeconds,
-			MaxUserSessionsPerUser:          apiResp.MaxUserSessionsPerUser,
-			KeepSignedIn:                    apiResp.KeepSignedIn,
+			UserSessionIdleTimeoutInSeconds:  apiResp.UserSessionIdleTimeoutInSeconds,
+			UserSessionMaxLifetimeInSeconds:  apiResp.UserSessionMaxLifetimeInSeconds,
+			MaxUserSessionsPerUser:           apiResp.MaxUserSessionsPerUser,
+			KeepSignedIn:                     apiResp.KeepSignedIn,
+			KeepSignedInIdleTimeoutInSeconds: apiResp.KeepSignedInIdleTimeoutInSeconds,
+			KeepSignedInMaxLifetimeInSeconds: apiResp.KeepSignedInMaxLifetimeInSeconds,
 		}
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
@@ -95,10 +97,12 @@ func HandleSessionsPost(
 		}
 
 		settingsInfo := SettingsSessionPost{
-			UserSessionIdleTimeoutInSeconds: r.FormValue("userSessionIdleTimeoutInSeconds"),
-			UserSessionMaxLifetimeInSeconds: r.FormValue("userSessionMaxLifetimeInSeconds"),
-			MaxUserSessionsPerUser:          r.FormValue("maxUserSessionsPerUser"),
-			KeepSignedIn:                    r.FormValue("keepSignedIn"),
+			UserSessionIdleTimeoutInSeconds:  r.FormValue("userSessionIdleTimeoutInSeconds"),
+			UserSessionMaxLifetimeInSeconds:  r.FormValue("userSessionMaxLifetimeInSeconds"),
+			MaxUserSessionsPerUser:           r.FormValue("maxUserSessionsPerUser"),
+			KeepSignedIn:                     r.FormValue("keepSignedIn"),
+			KeepSignedInIdleTimeoutInSeconds: r.FormValue("keepSignedInIdleTimeoutInSeconds"),
+			KeepSignedInMaxLifetimeInSeconds: r.FormValue("keepSignedInMaxLifetimeInSeconds"),
 		}
 
 		renderError := func(message, errorField string) {
@@ -132,6 +136,16 @@ func HandleSessionsPost(
 			renderError(i18n.T(r.Context(), "adminconsole.refusal.settings_sessions.max_sessions_per_user_invalid"), "maxUserSessionsPerUser")
 			return
 		}
+		keepIdleInt, err := strconv.Atoi(strings.TrimSpace(settingsInfo.KeepSignedInIdleTimeoutInSeconds))
+		if err != nil {
+			renderError(i18n.T(r.Context(), "adminconsole.refusal.settings_sessions.keep_signed_in_idle_timeout_invalid"), "keepSignedInIdleTimeoutInSeconds")
+			return
+		}
+		keepMaxInt, err := strconv.Atoi(strings.TrimSpace(settingsInfo.KeepSignedInMaxLifetimeInSeconds))
+		if err != nil {
+			renderError(i18n.T(r.Context(), "adminconsole.refusal.settings_sessions.keep_signed_in_max_lifetime_invalid"), "keepSignedInMaxLifetimeInSeconds")
+			return
+		}
 
 		updateReq := &api.UpdateSettingsSessionsRequest{
 			UserSessionIdleTimeoutInSeconds: idleInt,
@@ -139,7 +153,9 @@ func HandleSessionsPost(
 			MaxUserSessionsPerUser:          &maxSessionsInt,
 			// Sent as chosen, none included: the auth server refuses a missing or unknown mode, and
 			// the refusal comes back at the radio buttons.
-			KeepSignedIn: settingsInfo.KeepSignedIn,
+			KeepSignedIn:                     settingsInfo.KeepSignedIn,
+			KeepSignedInIdleTimeoutInSeconds: &keepIdleInt,
+			KeepSignedInMaxLifetimeInSeconds: &keepMaxInt,
 		}
 
 		_, err = apiClient.UpdateSettingsSessions(r.Context(), jwtInfo.TokenResponse.AccessToken, updateReq)

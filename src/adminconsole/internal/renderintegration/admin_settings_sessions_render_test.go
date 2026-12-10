@@ -29,6 +29,7 @@ func TestRender_AdminSettingsSessionsOffersTheThreeKeepSignedInModes(t *testing.
 				"settings": adminsettingshandlers.SettingsSessionGet{
 					UserSessionIdleTimeoutInSeconds: 7200, UserSessionMaxLifetimeInSeconds: 86400,
 					MaxUserSessionsPerUser: 20, KeepSignedIn: stored,
+					KeepSignedInIdleTimeoutInSeconds: 604800, KeepSignedInMaxLifetimeInSeconds: 2592000,
 				},
 			}, "en", true)
 			text := html.UnescapeString(out)
@@ -57,9 +58,17 @@ func TestRender_AdminSettingsSessionsOffersTheThreeKeepSignedInModes(t *testing.
 				"The password page asks each user, with an unticked box, whether to stay signed in after closing the browser.",
 				"Never",
 				"Every user signs in again after closing the browser.",
+				"Idle timeout when kept signed in, in seconds",
+				"Maximum lifetime when kept signed in, in seconds",
 			} {
 				assert.Contains(t, text, label)
 			}
+			assert.Contains(t, out, `name="keepSignedInIdleTimeoutInSeconds" value="604800"`)
+			assert.Contains(t, out, `data-duration-for="keepSignedInIdleTimeoutInSeconds"`)
+			assert.Contains(t, out, `name="keepSignedInMaxLifetimeInSeconds" value="2592000"`)
+			assert.Contains(t, out, `data-duration-for="keepSignedInMaxLifetimeInSeconds"`)
+			assert.Greater(t, strings.Index(out, `id="keepSignedInIdleTimeoutInSeconds"`), strings.Index(out, `</fieldset>`),
+				"kept lifetime fields appear below the mode")
 		})
 	}
 }
@@ -109,6 +118,8 @@ func TestRender_AdminSettingsSessionsRefusedFieldsAndNoField(t *testing.T) {
 		{"userSessionIdleTimeoutInSeconds", "userSessionIdleTimeoutInSeconds-error idleTimeoutDescription idleTimeoutHint", "idleTimeoutDescription"},
 		{"userSessionMaxLifetimeInSeconds", "userSessionMaxLifetimeInSeconds-error idleMaxLifetimeDescription maxLifetimeHint", "idleMaxLifetimeDescription"},
 		{"maxUserSessionsPerUser", "maxUserSessionsPerUser-error maxSessionsHint", "maxSessionsHint"},
+		{"keepSignedInIdleTimeoutInSeconds", "keepSignedInIdleTimeoutInSeconds-error keepSignedInIdleTimeoutDescription keepSignedInIdleTimeoutHint", "keepSignedInIdleTimeoutDescription"},
+		{"keepSignedInMaxLifetimeInSeconds", "keepSignedInMaxLifetimeInSeconds-error keepSignedInMaxLifetimeDescription keepSignedInMaxLifetimeHint", "keepSignedInMaxLifetimeDescription"},
 	} {
 		t.Run(tc.field, func(t *testing.T) {
 			out := renderMenuPage(t, "/admin_settings_sessions.html", map[string]interface{}{

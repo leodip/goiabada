@@ -649,6 +649,8 @@
 "adminconsole.refusal.settings_sessions.idle_timeout_invalid" = "निष्क्रियता टाइमआउट सेकंड की पूर्ण संख्या में दर्ज करें।"
 "adminconsole.refusal.settings_sessions.max_lifetime_invalid" = "अधिकतम अवधि सेकंड की पूर्ण संख्या में दर्ज करें।"
 "adminconsole.refusal.settings_sessions.max_sessions_per_user_invalid" = "हर उपयोगकर्ता के अधिकतम सेशन 0 से 1000 तक की पूर्ण संख्या में दर्ज करें।"
+"adminconsole.refusal.settings_sessions.keep_signed_in_idle_timeout_invalid" = "लॉग इन रहने पर निष्क्रियता टाइमआउट सेकंड की पूर्ण संख्या में दर्ज करें।"
+"adminconsole.refusal.settings_sessions.keep_signed_in_max_lifetime_invalid" = "लॉग इन रहने पर अधिकतम अवधि सेकंड की पूर्ण संख्या में दर्ज करें।"
 "adminconsole.refusal.settings_tokens.token_expiration_invalid" = "टोकन की अवधि सेकंड की पूर्ण संख्या में दर्ज करें।"
 "adminconsole.refusal.settings_tokens.offline_idle_timeout_invalid" = "ऑफ़लाइन निष्क्रियता टाइमआउट सेकंड की पूर्ण संख्या में दर्ज करें।"
 "adminconsole.refusal.settings_tokens.offline_max_lifetime_invalid" = "ऑफ़लाइन अधिकतम अवधि सेकंड की पूर्ण संख्या में दर्ज करें।"
@@ -2105,6 +2107,10 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "पासवर्ड पेज हर उपयोगकर्ता से, बिना टिक किए बॉक्स के साथ, पूछता है कि ब्राउज़र बंद करने के बाद भी लॉग इन रहना है या नहीं।"
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "कभी नहीं"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "ब्राउज़र बंद करने के बाद हर उपयोगकर्ता को फिर से लॉग इन करना होता है।"
+"adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" = "लॉग इन रहने पर निष्क्रियता टाइमआउट, सेकंड में"
+"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "हर उपयोगकर्ता को चुनने दें विकल्प के अंतर्गत तब लागू होता है जब उपयोगकर्ता लॉग इन रहें चुनता है। इतनी देर तक कोई गतिविधि न होने पर सेशन समाप्त हो जाता है; यह निष्क्रियता टाइमआउट से कम नहीं हो सकता।"
+"adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" = "लॉग इन रहने पर अधिकतम अवधि, सेकंड में"
+"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "हर उपयोगकर्ता को चुनने दें विकल्प के अंतर्गत तब लागू होता है जब उपयोगकर्ता लॉग इन रहें चुनता है। सेशन शुरू होने के इतनी देर बाद समाप्त हो जाता है, उपयोग में रहते हुए भी; यह अधिकतम अवधि से कम नहीं हो सकती।"
 
 # --- Admin settings (email, keys, audit logs) -------------------------------
 
@@ -2567,6 +2573,15 @@
 "handler.settings_sessions.max_sessions_per_user_out_of_range" = "हर उपयोगकर्ता के अधिकतम सेशन 0 और {{.max}} के बीच होने चाहिए।"
 "handler.settings_sessions.keep_signed_in_required" = "चुनें कि ब्राउज़र बंद होने के बाद भी उपयोगकर्ता लॉग इन रहें या नहीं।"
 "handler.settings_sessions.keep_signed_in_invalid" = "ब्राउज़र बंद होने के बाद उपयोगकर्ताओं को लॉग इन रखने का मान always, ask या never होना चाहिए।"
+"handler.settings_sessions.keep_signed_in_idle_timeout_required" = "लॉग इन रहने पर निष्क्रियता टाइमआउट दर्ज करें।"
+"handler.settings_sessions.keep_signed_in_max_lifetime_required" = "लॉग इन रहने पर अधिकतम अवधि दर्ज करें।"
+"handler.settings_sessions.keep_signed_in_idle_timeout_not_positive" = "लॉग इन रहने पर निष्क्रियता टाइमआउट शून्य से ज़्यादा होना चाहिए।"
+"handler.settings_sessions.keep_signed_in_max_lifetime_not_positive" = "लॉग इन रहने पर अधिकतम अवधि शून्य से ज़्यादा होनी चाहिए।"
+"handler.settings_sessions.keep_signed_in_idle_timeout_too_large" = "लॉग इन रहने पर निष्क्रियता टाइमआउट {{.max}} सेकंड से ज़्यादा नहीं हो सकता।"
+"handler.settings_sessions.keep_signed_in_max_lifetime_too_large" = "लॉग इन रहने पर अधिकतम अवधि {{.max}} सेकंड से ज़्यादा नहीं हो सकती।"
+"handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "लॉग इन रहने पर निष्क्रियता टाइमआउट लॉग इन रहने पर अधिकतम अवधि से लंबा नहीं हो सकता।"
+"handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "लॉग इन रहने पर निष्क्रियता टाइमआउट निष्क्रियता टाइमआउट से कम नहीं हो सकता।"
+"handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "लॉग इन रहने पर अधिकतम अवधि अधिकतम अवधि से कम नहीं हो सकती।"
 
 "handler.settings_tokens.token_expiration_not_positive" = "टोकन की अवधि शून्य से ज़्यादा होनी चाहिए।"
 "handler.settings_tokens.token_expiration_too_large" = "टोकन की अवधि {{.max}} सेकंड से ज़्यादा नहीं हो सकती।"

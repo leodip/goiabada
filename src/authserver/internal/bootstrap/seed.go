@@ -374,6 +374,10 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		MaxUserSessionsPerUser:                  20,       // Migration 000063 gives an existing installation the same
 		// Let each user choose; migration 000081 gives an existing installation the same (#743).
 		KeepSignedIn: record.KeepSignedInAsk,
+		// Kept-session lifetimes: 7 days idle, 30 days max; migration 000102 sets an existing
+		// installation equal to its regular lifetimes (#1107 decision 4).
+		KeepSignedInIdleTimeoutInSeconds: 604800,  // 7 days
+		KeepSignedInMaxLifetimeInSeconds: 2592000, // 30 days
 		// Users may delete their own account; migration 000083 gives an existing installation the
 		// same (#783 decision 5).
 		AccountDeletionEnabled:                  true,

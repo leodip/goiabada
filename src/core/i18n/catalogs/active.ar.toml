@@ -679,6 +679,8 @@
 "adminconsole.refusal.settings_sessions.idle_timeout_invalid" = "يرجى إدخال مهلة الخمول بعدد صحيح من الثواني."
 "adminconsole.refusal.settings_sessions.max_lifetime_invalid" = "يرجى إدخال المدة القصوى بعدد صحيح من الثواني."
 "adminconsole.refusal.settings_sessions.max_sessions_per_user_invalid" = "يرجى إدخال الحد الأقصى للجلسات لكل مستخدم بعدد صحيح، من 0 إلى 1000."
+"adminconsole.refusal.settings_sessions.keep_signed_in_idle_timeout_invalid" = "يرجى إدخال مهلة الخمول عند إبقاء تسجيل الدخول بعدد صحيح من الثواني."
+"adminconsole.refusal.settings_sessions.keep_signed_in_max_lifetime_invalid" = "يرجى إدخال المدة القصوى عند إبقاء تسجيل الدخول بعدد صحيح من الثواني."
 "adminconsole.refusal.settings_tokens.token_expiration_invalid" = "يرجى إدخال مدة صلاحية الـ token بعدد صحيح من الثواني."
 "adminconsole.refusal.settings_tokens.offline_idle_timeout_invalid" = "يرجى إدخال مهلة الخمول دون اتصال بعدد صحيح من الثواني."
 "adminconsole.refusal.settings_tokens.offline_max_lifetime_invalid" = "يرجى إدخال المدة القصوى دون اتصال بعدد صحيح من الثواني."
@@ -2159,6 +2161,10 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "تسأل صفحة كلمة المرور كل مستخدم، بمربع غير محدد، عما إذا كان سيبقى مسجل الدخول بعد إغلاق المتصفح."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "أبدًا"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "يسجل كل مستخدم الدخول من جديد بعد إغلاق المتصفح."
+"adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" = "مهلة الخمول عند إبقاء تسجيل الدخول، بالثواني"
+"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "ينطبق ضمن خيار ترك الخيار لكل مستخدم عندما يحدد المستخدم إبقاء تسجيل الدخول. تنتهي الجلسة بعد مرور هذه المدة دون نشاط، ويجب ألا تقل عن مهلة الخمول."
+"adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" = "المدة القصوى عند إبقاء تسجيل الدخول، بالثواني"
+"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "ينطبق ضمن خيار ترك الخيار لكل مستخدم عندما يحدد المستخدم إبقاء تسجيل الدخول. تنتهي الجلسة بعد مرور هذه المدة على بدئها، حتى أثناء استخدامها، ويجب ألا تقل عن المدة القصوى."
 
 # --- Admin settings (email, keys, audit logs) -------------------------------
 
@@ -2621,6 +2627,15 @@
 "handler.settings_sessions.max_sessions_per_user_out_of_range" = "يجب أن يكون الحد الأقصى للجلسات لكل مستخدم بين 0 و{{.max}}."
 "handler.settings_sessions.keep_signed_in_required" = "يرجى اختيار ما إذا كان تسجيل دخول المستخدمين يبقى قائمًا بعد إغلاق المتصفح."
 "handler.settings_sessions.keep_signed_in_invalid" = "يجب أن تكون قيمة إبقاء تسجيل دخول المستخدمين بعد إغلاق المتصفح always أو ask أو never."
+"handler.settings_sessions.keep_signed_in_idle_timeout_required" = "يرجى إدخال مهلة الخمول عند إبقاء تسجيل الدخول."
+"handler.settings_sessions.keep_signed_in_max_lifetime_required" = "يرجى إدخال المدة القصوى عند إبقاء تسجيل الدخول."
+"handler.settings_sessions.keep_signed_in_idle_timeout_not_positive" = "يجب أن تكون مهلة الخمول عند إبقاء تسجيل الدخول أكبر من صفر."
+"handler.settings_sessions.keep_signed_in_max_lifetime_not_positive" = "يجب أن تكون المدة القصوى عند إبقاء تسجيل الدخول أكبر من صفر."
+"handler.settings_sessions.keep_signed_in_idle_timeout_too_large" = "لا يمكن أن تتجاوز مهلة الخمول عند إبقاء تسجيل الدخول {{.max}} ثانية."
+"handler.settings_sessions.keep_signed_in_max_lifetime_too_large" = "لا يمكن أن تتجاوز المدة القصوى عند إبقاء تسجيل الدخول {{.max}} ثانية."
+"handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "لا يمكن أن تكون مهلة الخمول عند إبقاء تسجيل الدخول أطول من المدة القصوى عند إبقاء تسجيل الدخول."
+"handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "لا يمكن أن تكون مهلة الخمول عند إبقاء تسجيل الدخول أقصر من مهلة الخمول."
+"handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "لا يمكن أن تكون المدة القصوى عند إبقاء تسجيل الدخول أقصر من المدة القصوى."
 
 "handler.settings_tokens.token_expiration_not_positive" = "يجب أن تكون مدة صلاحية الـ token أكبر من صفر."
 "handler.settings_tokens.token_expiration_too_large" = "لا يمكن أن تتجاوز مدة صلاحية الـ token {{.max}} ثانية."

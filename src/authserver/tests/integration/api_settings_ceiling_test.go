@@ -140,11 +140,15 @@ func TestSettingsCeiling_ManageSettingsStillChangesTheOtherSettings(t *testing.T
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, caller.ID) })
 
 	before := settingsRow(t)
+	keepIdle := max(before.KeepSignedInIdleTimeoutInSeconds, before.UserSessionIdleTimeoutInSeconds+60)
+	keepMax := max(before.KeepSignedInMaxLifetimeInSeconds, before.UserSessionMaxLifetimeInSeconds+60)
 	resp, requestID := sendAdmin(t, granularToken, http.MethodPut, "/api/v1/admin/settings/sessions", api.UpdateSettingsSessionsRequest{
-		UserSessionIdleTimeoutInSeconds: before.UserSessionIdleTimeoutInSeconds + 60,
-		UserSessionMaxLifetimeInSeconds: before.UserSessionMaxLifetimeInSeconds + 60,
-		MaxUserSessionsPerUser:          &before.MaxUserSessionsPerUser,
-		KeepSignedIn:                    string(before.KeepSignedIn),
+		UserSessionIdleTimeoutInSeconds:  before.UserSessionIdleTimeoutInSeconds + 60,
+		UserSessionMaxLifetimeInSeconds:  before.UserSessionMaxLifetimeInSeconds + 60,
+		MaxUserSessionsPerUser:           &before.MaxUserSessionsPerUser,
+		KeepSignedIn:                     string(before.KeepSignedIn),
+		KeepSignedInIdleTimeoutInSeconds: &keepIdle,
+		KeepSignedInMaxLifetimeInSeconds: &keepMax,
 	})
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()

@@ -605,6 +605,8 @@
 "adminconsole.refusal.settings_sessions.idle_timeout_invalid" = "Inserisci il timeout di inattività come numero intero di secondi."
 "adminconsole.refusal.settings_sessions.max_lifetime_invalid" = "Inserisci la durata massima come numero intero di secondi."
 "adminconsole.refusal.settings_sessions.max_sessions_per_user_invalid" = "Inserisci il numero massimo di sessioni per utente come numero intero da 0 a 1000."
+"adminconsole.refusal.settings_sessions.keep_signed_in_idle_timeout_invalid" = "Inserisci il timeout di inattività con accesso mantenuto come numero intero di secondi."
+"adminconsole.refusal.settings_sessions.keep_signed_in_max_lifetime_invalid" = "Inserisci la durata massima con accesso mantenuto come numero intero di secondi."
 "adminconsole.refusal.settings_tokens.token_expiration_invalid" = "Inserisci la durata del token come numero intero di secondi."
 "adminconsole.refusal.settings_tokens.offline_idle_timeout_invalid" = "Inserisci il timeout di inattività offline come numero intero di secondi."
 "adminconsole.refusal.settings_tokens.offline_max_lifetime_invalid" = "Inserisci la durata massima offline come numero intero di secondi."
@@ -2061,6 +2063,10 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "La pagina della password chiede a ogni utente, con una casella non selezionata, se restare connesso dopo aver chiuso il browser."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Mai"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "Ogni utente accede di nuovo dopo aver chiuso il browser."
+"adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" = "Timeout di inattività con accesso mantenuto, in secondi"
+"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "Si applica con Lascia scegliere a ogni utente quando un utente seleziona Mantieni l'accesso. Termina la sessione dopo questo intervallo senza attività; deve essere almeno pari al timeout di inattività."
+"adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" = "Durata massima con accesso mantenuto, in secondi"
+"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "Si applica con Lascia scegliere a ogni utente quando un utente seleziona Mantieni l'accesso. Termina la sessione dopo questo intervallo dall'avvio, anche se è in uso; deve essere almeno pari alla durata massima."
 
 # --- Admin settings (email, keys, audit logs) -------------------------------
 
@@ -2523,6 +2529,15 @@
 "handler.settings_sessions.max_sessions_per_user_out_of_range" = "Il numero massimo di sessioni per utente deve essere compreso tra 0 e {{.max}}."
 "handler.settings_sessions.keep_signed_in_required" = "Scegli se gli utenti restano connessi dopo la chiusura del browser."
 "handler.settings_sessions.keep_signed_in_invalid" = "Mantieni gli utenti connessi dopo la chiusura del browser deve essere always, ask o never."
+"handler.settings_sessions.keep_signed_in_idle_timeout_required" = "Inserisci il timeout di inattività con accesso mantenuto."
+"handler.settings_sessions.keep_signed_in_max_lifetime_required" = "Inserisci la durata massima con accesso mantenuto."
+"handler.settings_sessions.keep_signed_in_idle_timeout_not_positive" = "Il timeout di inattività con accesso mantenuto deve essere maggiore di zero."
+"handler.settings_sessions.keep_signed_in_max_lifetime_not_positive" = "La durata massima con accesso mantenuto deve essere maggiore di zero."
+"handler.settings_sessions.keep_signed_in_idle_timeout_too_large" = "Il timeout di inattività con accesso mantenuto non può superare {{.max}} secondi."
+"handler.settings_sessions.keep_signed_in_max_lifetime_too_large" = "La durata massima con accesso mantenuto non può superare {{.max}} secondi."
+"handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "Il timeout di inattività con accesso mantenuto non può superare la durata massima con accesso mantenuto."
+"handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "Il timeout di inattività con accesso mantenuto non può essere inferiore al timeout di inattività."
+"handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "La durata massima con accesso mantenuto non può essere inferiore alla durata massima."
 
 "handler.settings_tokens.token_expiration_not_positive" = "La durata del token deve essere maggiore di zero."
 "handler.settings_tokens.token_expiration_too_large" = "La durata del token non può superare {{.max}} secondi."

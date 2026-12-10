@@ -622,6 +622,8 @@
 "adminconsole.refusal.settings_sessions.idle_timeout_invalid" = "请以整数秒输入空闲超时。"
 "adminconsole.refusal.settings_sessions.max_lifetime_invalid" = "请以整数秒输入最长有效期。"
 "adminconsole.refusal.settings_sessions.max_sessions_per_user_invalid" = "请以0到1000之间的整数输入每个用户的最大会话数。"
+"adminconsole.refusal.settings_sessions.keep_signed_in_idle_timeout_invalid" = "请以整数秒输入保持登录时的空闲超时。"
+"adminconsole.refusal.settings_sessions.keep_signed_in_max_lifetime_invalid" = "请以整数秒输入保持登录时的最长有效期。"
 "adminconsole.refusal.settings_tokens.token_expiration_invalid" = "请以整数秒输入 Token 有效期。"
 "adminconsole.refusal.settings_tokens.offline_idle_timeout_invalid" = "请以整数秒输入离线空闲超时。"
 "adminconsole.refusal.settings_tokens.offline_max_lifetime_invalid" = "请以整数秒输入离线最长有效期。"
@@ -2072,6 +2074,10 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "密码页面会用一个未勾选的复选框询问每个用户，关闭浏览器后是否保持登录。"
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "从不"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "每个用户在关闭浏览器后都需要重新登录。"
+"adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" = "保持登录时的空闲超时（秒）"
+"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "在“由每个用户选择”模式下用户勾选“保持登录状态”时生效。会话在无活动超过此时长后结束，且不能短于空闲超时。"
+"adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" = "保持登录时的最长有效期（秒）"
+"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "在“由每个用户选择”模式下用户勾选“保持登录状态”时生效。会话从开始起经过此时长后结束，即使仍在使用中，且不能短于最长有效期。"
 
 # --- Admin settings (email, keys, audit logs) -------------------------------
 
@@ -2534,6 +2540,15 @@
 "handler.settings_sessions.max_sessions_per_user_out_of_range" = "每个用户的最大会话数必须介于0到{{.max}}之间。"
 "handler.settings_sessions.keep_signed_in_required" = "请选择关闭浏览器后用户是否保持登录。"
 "handler.settings_sessions.keep_signed_in_invalid" = "“关闭浏览器后保持用户登录”必须为“始终”、“由每个用户选择”或“从不”。"
+"handler.settings_sessions.keep_signed_in_idle_timeout_required" = "请输入保持登录时的空闲超时。"
+"handler.settings_sessions.keep_signed_in_max_lifetime_required" = "请输入保持登录时的最长有效期。"
+"handler.settings_sessions.keep_signed_in_idle_timeout_not_positive" = "保持登录时的空闲超时必须大于零。"
+"handler.settings_sessions.keep_signed_in_max_lifetime_not_positive" = "保持登录时的最长有效期必须大于零。"
+"handler.settings_sessions.keep_signed_in_idle_timeout_too_large" = "保持登录时的空闲超时不能超过{{.max}}秒。"
+"handler.settings_sessions.keep_signed_in_max_lifetime_too_large" = "保持登录时的最长有效期不能超过{{.max}}秒。"
+"handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "保持登录时的空闲超时不能长于保持登录时的最长有效期。"
+"handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "保持登录时的空闲超时不能短于空闲超时。"
+"handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "保持登录时的最长有效期不能短于最长有效期。"
 
 "handler.settings_tokens.token_expiration_not_positive" = "Token 有效期必须大于零。"
 "handler.settings_tokens.token_expiration_too_large" = "Token 有效期不能超过{{.max}}秒。"

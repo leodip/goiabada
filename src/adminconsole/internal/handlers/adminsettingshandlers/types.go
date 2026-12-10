@@ -21,15 +21,24 @@ var generalErrorFields = map[string]string{
 
 // sessionsErrorFields maps the session settings' refusals to the field each is about.
 var sessionsErrorFields = map[string]string{
-	i18n.ErrCodeSettingsSessionsIdleTimeoutNotPositive:       "userSessionIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsIdleTimeoutTooLarge:          "userSessionIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsIdleTimeoutAboveMaxLifetime:  "userSessionIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsMaxLifetimeNotPositive:       "userSessionMaxLifetimeInSeconds",
-	i18n.ErrCodeSettingsSessionsMaxLifetimeTooLarge:          "userSessionMaxLifetimeInSeconds",
-	i18n.ErrCodeSettingsSessionsMaxSessionsPerUserRequired:   "maxUserSessionsPerUser",
-	i18n.ErrCodeSettingsSessionsMaxSessionsPerUserOutOfRange: "maxUserSessionsPerUser",
-	i18n.ErrCodeSettingsSessionsKeepSignedInRequired:         "keepSignedIn",
-	i18n.ErrCodeSettingsSessionsKeepSignedInInvalid:          "keepSignedIn",
+	i18n.ErrCodeSettingsSessionsIdleTimeoutNotPositive:                  "userSessionIdleTimeoutInSeconds",
+	i18n.ErrCodeSettingsSessionsIdleTimeoutTooLarge:                     "userSessionIdleTimeoutInSeconds",
+	i18n.ErrCodeSettingsSessionsIdleTimeoutAboveMaxLifetime:             "userSessionIdleTimeoutInSeconds",
+	i18n.ErrCodeSettingsSessionsMaxLifetimeNotPositive:                  "userSessionMaxLifetimeInSeconds",
+	i18n.ErrCodeSettingsSessionsMaxLifetimeTooLarge:                     "userSessionMaxLifetimeInSeconds",
+	i18n.ErrCodeSettingsSessionsMaxSessionsPerUserRequired:              "maxUserSessionsPerUser",
+	i18n.ErrCodeSettingsSessionsMaxSessionsPerUserOutOfRange:            "maxUserSessionsPerUser",
+	i18n.ErrCodeSettingsSessionsKeepSignedInRequired:                    "keepSignedIn",
+	i18n.ErrCodeSettingsSessionsKeepSignedInInvalid:                     "keepSignedIn",
+	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutRequired:         "keepSignedInIdleTimeoutInSeconds",
+	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutNotPositive:      "keepSignedInIdleTimeoutInSeconds",
+	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutTooLarge:         "keepSignedInIdleTimeoutInSeconds",
+	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutAboveMaxLifetime: "keepSignedInIdleTimeoutInSeconds",
+	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutBelowRegular:     "keepSignedInIdleTimeoutInSeconds",
+	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeRequired:         "keepSignedInMaxLifetimeInSeconds",
+	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeNotPositive:      "keepSignedInMaxLifetimeInSeconds",
+	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeTooLarge:         "keepSignedInMaxLifetimeInSeconds",
+	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeBelowRegular:     "keepSignedInMaxLifetimeInSeconds",
 }
 
 // auditLogsErrorFields maps the audit logging settings' refusals to the retention, the one field
@@ -192,17 +201,21 @@ type SettingsKey struct {
 }
 
 type SettingsSessionGet struct {
-	UserSessionIdleTimeoutInSeconds int
-	UserSessionMaxLifetimeInSeconds int
-	MaxUserSessionsPerUser          int
-	KeepSignedIn                    string
+	UserSessionIdleTimeoutInSeconds  int
+	UserSessionMaxLifetimeInSeconds  int
+	MaxUserSessionsPerUser           int
+	KeepSignedIn                     string
+	KeepSignedInIdleTimeoutInSeconds int
+	KeepSignedInMaxLifetimeInSeconds int
 }
 
 type SettingsSessionPost struct {
-	UserSessionIdleTimeoutInSeconds string
-	UserSessionMaxLifetimeInSeconds string
-	MaxUserSessionsPerUser          string
-	KeepSignedIn                    string
+	UserSessionIdleTimeoutInSeconds  string
+	UserSessionMaxLifetimeInSeconds  string
+	MaxUserSessionsPerUser           string
+	KeepSignedIn                     string
+	KeepSignedInIdleTimeoutInSeconds string
+	KeepSignedInMaxLifetimeInSeconds string
 }
 
 type SettingsTokenGet struct {

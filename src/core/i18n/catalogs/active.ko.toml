@@ -636,6 +636,8 @@
 "adminconsole.refusal.settings_sessions.idle_timeout_invalid" = "유휴 시간 제한을 초 단위의 정수로 입력하세요."
 "adminconsole.refusal.settings_sessions.max_lifetime_invalid" = "최대 수명을 초 단위의 정수로 입력하세요."
 "adminconsole.refusal.settings_sessions.max_sessions_per_user_invalid" = "사용자당 최대 세션 수를 0에서 1000 사이의 정수로 입력하세요."
+"adminconsole.refusal.settings_sessions.keep_signed_in_idle_timeout_invalid" = "로그인 유지 시 유휴 시간 제한을 초 단위의 정수로 입력하세요."
+"adminconsole.refusal.settings_sessions.keep_signed_in_max_lifetime_invalid" = "로그인 유지 시 최대 수명을 초 단위의 정수로 입력하세요."
 "adminconsole.refusal.settings_tokens.token_expiration_invalid" = "토큰 수명을 초 단위의 정수로 입력하세요."
 "adminconsole.refusal.settings_tokens.offline_idle_timeout_invalid" = "오프라인 유휴 시간 제한을 초 단위의 정수로 입력하세요."
 "adminconsole.refusal.settings_tokens.offline_max_lifetime_invalid" = "오프라인 최대 수명을 초 단위의 정수로 입력하세요."
@@ -2086,6 +2088,10 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "비밀번호 페이지에서 선택되지 않은 체크박스로 브라우저를 닫은 후에도 로그인 상태를 유지할지 각 사용자에게 묻습니다."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "안 함"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "모든 사용자가 브라우저를 닫은 후 다시 로그인합니다."
+"adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" = "로그인 유지 시 유휴 시간 제한(초)"
+"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "사용자별로 선택 설정에서 사용자가 로그인 상태 유지를 선택했을 때 적용됩니다. 이 시간 동안 활동이 없으면 세션이 종료되며, 유휴 시간 제한 이상이어야 합니다."
+"adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" = "로그인 유지 시 최대 수명(초)"
+"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "사용자별로 선택 설정에서 사용자가 로그인 상태 유지를 선택했을 때 적용됩니다. 사용 중이더라도 시작 후 이 시간이 지나면 세션이 종료되며, 최대 수명 이상이어야 합니다."
 
 # --- Admin settings (email, keys, audit logs) -------------------------------
 
@@ -2548,6 +2554,15 @@
 "handler.settings_sessions.max_sessions_per_user_out_of_range" = "사용자당 최대 세션 수는 0에서 {{.max}} 사이여야 합니다."
 "handler.settings_sessions.keep_signed_in_required" = "브라우저를 닫은 후에도 사용자의 로그인 상태를 유지할지 선택하세요."
 "handler.settings_sessions.keep_signed_in_invalid" = "브라우저를 닫은 후 로그인 상태 유지 값은 always, ask, never 중 하나여야 합니다."
+"handler.settings_sessions.keep_signed_in_idle_timeout_required" = "로그인 유지 시 유휴 시간 제한을 입력하세요."
+"handler.settings_sessions.keep_signed_in_max_lifetime_required" = "로그인 유지 시 최대 수명을 입력하세요."
+"handler.settings_sessions.keep_signed_in_idle_timeout_not_positive" = "로그인 유지 시 유휴 시간 제한은 0보다 커야 합니다."
+"handler.settings_sessions.keep_signed_in_max_lifetime_not_positive" = "로그인 유지 시 최대 수명은 0보다 커야 합니다."
+"handler.settings_sessions.keep_signed_in_idle_timeout_too_large" = "로그인 유지 시 유휴 시간 제한은 {{.max}}초를 넘을 수 없습니다."
+"handler.settings_sessions.keep_signed_in_max_lifetime_too_large" = "로그인 유지 시 최대 수명은 {{.max}}초를 넘을 수 없습니다."
+"handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "로그인 유지 시 유휴 시간 제한은 로그인 유지 시 최대 수명보다 길 수 없습니다."
+"handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "로그인 유지 시 유휴 시간 제한은 유휴 시간 제한보다 짧을 수 없습니다."
+"handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "로그인 유지 시 최대 수명은 최대 수명보다 짧을 수 없습니다."
 
 "handler.settings_tokens.token_expiration_not_positive" = "토큰 수명은 0보다 커야 합니다."
 "handler.settings_tokens.token_expiration_too_large" = "토큰 수명은 {{.max}}초를 넘을 수 없습니다."

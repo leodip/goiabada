@@ -101,6 +101,25 @@ func TestSettingsGeneralSessionsTokensRefusals_AreInTheRequestsLanguage(t *testi
 				return HandleSettingsSessionsPut(database, handlersmocks.NewAuditLogger(t))
 			})
 	}
+	// keptLifetimes sends valid regular lifetimes, cap, and mode, plus the kept values given (nil leaves a field out).
+	keptLifetimes := func(keepIdle, keepMax any) func(*testing.T, string) *httptest.ResponseRecorder {
+		body := map[string]any{
+			"userSessionIdleTimeoutInSeconds": 100,
+			"userSessionMaxLifetimeInSeconds": 200,
+			"maxUserSessionsPerUser":          20,
+			"keepSignedIn":                    "ask",
+		}
+		if keepIdle != nil {
+			body["keepSignedInIdleTimeoutInSeconds"] = keepIdle
+		}
+		if keepMax != nil {
+			body["keepSignedInMaxLifetimeInSeconds"] = keepMax
+		}
+		return settingsRefusal(http.MethodPut, "/api/v1/admin/settings/sessions", body, &record.Settings{}, nil,
+			func(t *testing.T, database *datamocks.Database) http.Handler {
+				return HandleSettingsSessionsPut(database, handlersmocks.NewAuditLogger(t))
+			})
+	}
 	tokens := func(expiration, idle, lifetime int) func(*testing.T, string) *httptest.ResponseRecorder {
 		body := map[string]any{
 			"tokenExpirationInSeconds":                expiration,
@@ -240,6 +259,78 @@ func TestSettingsGeneralSessionsTokensRefusals_AreInTheRequestsLanguage(t *testi
 			code:       "handler.settings_sessions.keep_signed_in_invalid",
 			english:    "Keep users signed in after the browser closes must be always, ask or never.",
 			portuguese: "Manter usuários conectados depois de fechar o navegador precisa ser always, ask ou never.",
+		},
+		{
+			name:       "a missing kept idle timeout",
+			serve:      keptLifetimes(nil, 200),
+			status:     http.StatusBadRequest,
+			code:       "handler.settings_sessions.keep_signed_in_idle_timeout_required",
+			english:    "Enter the idle timeout when kept signed in.",
+			portuguese: "Informe o tempo limite de inatividade quando mantido conectado.",
+		},
+		{
+			name:       "a missing kept maximum lifetime",
+			serve:      keptLifetimes(100, nil),
+			status:     http.StatusBadRequest,
+			code:       "handler.settings_sessions.keep_signed_in_max_lifetime_required",
+			english:    "Enter the maximum lifetime when kept signed in.",
+			portuguese: "Informe a duração máxima quando mantido conectado.",
+		},
+		{
+			name:       "a kept idle timeout of zero",
+			serve:      keptLifetimes(0, 200),
+			status:     http.StatusBadRequest,
+			code:       "handler.settings_sessions.keep_signed_in_idle_timeout_not_positive",
+			english:    "The idle timeout when kept signed in must be greater than zero.",
+			portuguese: "O tempo limite de inatividade quando mantido conectado precisa ser maior que zero.",
+		},
+		{
+			name:       "a kept maximum lifetime of zero",
+			serve:      keptLifetimes(100, 0),
+			status:     http.StatusBadRequest,
+			code:       "handler.settings_sessions.keep_signed_in_max_lifetime_not_positive",
+			english:    "The maximum lifetime when kept signed in must be greater than zero.",
+			portuguese: "A duração máxima quando mantido conectado precisa ser maior que zero.",
+		},
+		{
+			name:       "a kept idle timeout past the bound",
+			serve:      keptLifetimes(tooLarge, tooLarge),
+			status:     http.StatusBadRequest,
+			code:       "handler.settings_sessions.keep_signed_in_idle_timeout_too_large",
+			english:    "The idle timeout when kept signed in can't be more than 160000000 seconds.",
+			portuguese: "O tempo limite de inatividade quando mantido conectado não pode passar de 160000000 segundos.",
+		},
+		{
+			name:       "a kept maximum lifetime past the bound",
+			serve:      keptLifetimes(100, tooLarge),
+			status:     http.StatusBadRequest,
+			code:       "handler.settings_sessions.keep_signed_in_max_lifetime_too_large",
+			english:    "The maximum lifetime when kept signed in can't be more than 160000000 seconds.",
+			portuguese: "A duração máxima quando mantido conectado não pode passar de 160000000 segundos.",
+		},
+		{
+			name:       "a kept idle timeout above its kept maximum lifetime",
+			serve:      keptLifetimes(300, 200),
+			status:     http.StatusBadRequest,
+			code:       "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime",
+			english:    "The idle timeout when kept signed in can't be longer than the maximum lifetime when kept signed in.",
+			portuguese: "O tempo limite de inatividade quando mantido conectado não pode ser maior que a duração máxima quando mantido conectado.",
+		},
+		{
+			name:       "a kept idle timeout below the regular idle timeout",
+			serve:      keptLifetimes(99, 200),
+			status:     http.StatusBadRequest,
+			code:       "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular",
+			english:    "The idle timeout when kept signed in can't be shorter than the idle timeout.",
+			portuguese: "O tempo limite de inatividade quando mantido conectado não pode ser menor que o tempo limite de inatividade.",
+		},
+		{
+			name:       "a kept maximum lifetime below the regular maximum lifetime",
+			serve:      keptLifetimes(100, 199),
+			status:     http.StatusBadRequest,
+			code:       "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular",
+			english:    "The maximum lifetime when kept signed in can't be shorter than the maximum lifetime.",
+			portuguese: "A duração máxima quando mantido conectado não pode ser menor que a duração máxima.",
 		},
 		{
 			name:       "a token expiration of zero",

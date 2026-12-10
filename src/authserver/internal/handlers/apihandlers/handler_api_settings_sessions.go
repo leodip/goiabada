@@ -21,10 +21,12 @@ func HandleSettingsSessionsGet() http.HandlerFunc {
 		}
 
 		resp := api.SettingsSessionsResponse{
-			UserSessionIdleTimeoutInSeconds: settings.UserSessionIdleTimeoutInSeconds,
-			UserSessionMaxLifetimeInSeconds: settings.UserSessionMaxLifetimeInSeconds,
-			MaxUserSessionsPerUser:          settings.MaxUserSessionsPerUser,
-			KeepSignedIn:                    string(settings.KeepSignedIn),
+			UserSessionIdleTimeoutInSeconds:  settings.UserSessionIdleTimeoutInSeconds,
+			UserSessionMaxLifetimeInSeconds:  settings.UserSessionMaxLifetimeInSeconds,
+			MaxUserSessionsPerUser:           settings.MaxUserSessionsPerUser,
+			KeepSignedIn:                     string(settings.KeepSignedIn),
+			KeepSignedInIdleTimeoutInSeconds: settings.KeepSignedInIdleTimeoutInSeconds,
+			KeepSignedInMaxLifetimeInSeconds: settings.KeepSignedInMaxLifetimeInSeconds,
 		}
 
 		writeJSON(w, r, http.StatusOK, resp)
@@ -100,6 +102,47 @@ func HandleSettingsSessionsPut(
 			return
 		}
 
+		// Both kept lifetimes are required, within 1..160000000, kept idle <= kept max, and
+		// neither shorter than its regular counterpart (#1107 decision 4).
+		if req.KeepSignedInIdleTimeoutInSeconds == nil {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutRequired, nil))
+			return
+		}
+		if req.KeepSignedInMaxLifetimeInSeconds == nil {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeRequired, nil))
+			return
+		}
+		keepIdle := *req.KeepSignedInIdleTimeoutInSeconds
+		keepMax := *req.KeepSignedInMaxLifetimeInSeconds
+		if keepIdle <= 0 {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutNotPositive, nil))
+			return
+		}
+		if keepMax <= 0 {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeNotPositive, nil))
+			return
+		}
+		if keepIdle > maxValue {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutTooLarge, map[string]any{"max": maxValue}))
+			return
+		}
+		if keepMax > maxValue {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeTooLarge, map[string]any{"max": maxValue}))
+			return
+		}
+		if keepIdle > keepMax {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutAboveMaxLifetime, nil))
+			return
+		}
+		if keepIdle < req.UserSessionIdleTimeoutInSeconds {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutBelowRegular, nil))
+			return
+		}
+		if keepMax < req.UserSessionMaxLifetimeInSeconds {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeBelowRegular, nil))
+			return
+		}
+
 		// Apply updates, onto the row as stored when the save runs (#407). The old values are that
 		// row's, read under the save's lock, which is what the save replaced.
 		var oldVals map[string]interface{}
@@ -109,6 +152,8 @@ func HandleSettingsSessionsPut(
 			stored.UserSessionMaxLifetimeInSeconds = req.UserSessionMaxLifetimeInSeconds
 			stored.MaxUserSessionsPerUser = *req.MaxUserSessionsPerUser
 			stored.KeepSignedIn = keepSignedIn
+			stored.KeepSignedInIdleTimeoutInSeconds = keepIdle
+			stored.KeepSignedInMaxLifetimeInSeconds = keepMax
 		})
 		if err != nil {
 			writeInternalServerError(w, r, err)
@@ -124,23 +169,27 @@ func HandleSettingsSessionsPut(
 		})
 
 		resp := api.SettingsSessionsResponse{
-			UserSessionIdleTimeoutInSeconds: saved.UserSessionIdleTimeoutInSeconds,
-			UserSessionMaxLifetimeInSeconds: saved.UserSessionMaxLifetimeInSeconds,
-			MaxUserSessionsPerUser:          saved.MaxUserSessionsPerUser,
-			KeepSignedIn:                    string(saved.KeepSignedIn),
+			UserSessionIdleTimeoutInSeconds:  saved.UserSessionIdleTimeoutInSeconds,
+			UserSessionMaxLifetimeInSeconds:  saved.UserSessionMaxLifetimeInSeconds,
+			MaxUserSessionsPerUser:           saved.MaxUserSessionsPerUser,
+			KeepSignedIn:                     string(saved.KeepSignedIn),
+			KeepSignedInIdleTimeoutInSeconds: saved.KeepSignedInIdleTimeoutInSeconds,
+			KeepSignedInMaxLifetimeInSeconds: saved.KeepSignedInMaxLifetimeInSeconds,
 		}
 
 		writeJSON(w, r, http.StatusOK, resp)
 	}
 }
 
-// sessionsSettingsAuditValues is the four session settings as updated_sessions_settings records
+// sessionsSettingsAuditValues is the six session settings as updated_sessions_settings records
 // them under old and new.
 func sessionsSettingsAuditValues(settings *record.Settings) map[string]interface{} {
 	return map[string]interface{}{
-		"user_session_idle_timeout_in_seconds": settings.UserSessionIdleTimeoutInSeconds,
-		"user_session_max_lifetime_in_seconds": settings.UserSessionMaxLifetimeInSeconds,
-		"max_user_sessions_per_user":           settings.MaxUserSessionsPerUser,
-		"keep_signed_in":                       string(settings.KeepSignedIn),
+		"user_session_idle_timeout_in_seconds":   settings.UserSessionIdleTimeoutInSeconds,
+		"user_session_max_lifetime_in_seconds":   settings.UserSessionMaxLifetimeInSeconds,
+		"max_user_sessions_per_user":             settings.MaxUserSessionsPerUser,
+		"keep_signed_in":                         string(settings.KeepSignedIn),
+		"keep_signed_in_idle_timeout_in_seconds": settings.KeepSignedInIdleTimeoutInSeconds,
+		"keep_signed_in_max_lifetime_in_seconds": settings.KeepSignedInMaxLifetimeInSeconds,
 	}
 }

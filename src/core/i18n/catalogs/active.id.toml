@@ -603,6 +603,8 @@
 "adminconsole.refusal.settings_sessions.idle_timeout_invalid" = "Masukkan batas waktu tidak aktif sebagai bilangan bulat dalam detik."
 "adminconsole.refusal.settings_sessions.max_lifetime_invalid" = "Masukkan masa berlaku maksimum sebagai bilangan bulat dalam detik."
 "adminconsole.refusal.settings_sessions.max_sessions_per_user_invalid" = "Masukkan jumlah sesi maksimum per pengguna sebagai bilangan bulat, dari 0 sampai 1000."
+"adminconsole.refusal.settings_sessions.keep_signed_in_idle_timeout_invalid" = "Masukkan batas waktu tidak aktif saat tetap masuk sebagai bilangan bulat dalam detik."
+"adminconsole.refusal.settings_sessions.keep_signed_in_max_lifetime_invalid" = "Masukkan masa berlaku maksimum saat tetap masuk sebagai bilangan bulat dalam detik."
 "adminconsole.refusal.settings_tokens.token_expiration_invalid" = "Masukkan masa berlaku token sebagai bilangan bulat dalam detik."
 "adminconsole.refusal.settings_tokens.offline_idle_timeout_invalid" = "Masukkan batas waktu tidak aktif offline sebagai bilangan bulat dalam detik."
 "adminconsole.refusal.settings_tokens.offline_max_lifetime_invalid" = "Masukkan masa berlaku maksimum offline sebagai bilangan bulat dalam detik."
@@ -2053,6 +2055,10 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Halaman kata sandi menanyakan setiap pengguna, dengan kotak yang tidak dicentang, apakah tetap masuk setelah menutup browser."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Tidak pernah"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "Setiap pengguna masuk lagi setelah menutup browser."
+"adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" = "Batas waktu tidak aktif saat tetap masuk, dalam detik"
+"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "Berlaku pada pilihan Biarkan setiap pengguna memilih ketika pengguna mencentang Tetap masuk. Mengakhiri sesi setelah durasi ini tanpa aktivitas; tidak boleh lebih singkat dari batas waktu tidak aktif."
+"adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" = "Masa berlaku maksimum saat tetap masuk, dalam detik"
+"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "Berlaku pada pilihan Biarkan setiap pengguna memilih ketika pengguna mencentang Tetap masuk. Mengakhiri sesi setelah durasi ini sejak dimulai, bahkan saat sedang digunakan; tidak boleh lebih singkat dari masa berlaku maksimum."
 
 # --- Admin settings (email, keys, audit logs) -------------------------------
 
@@ -2515,6 +2521,15 @@
 "handler.settings_sessions.max_sessions_per_user_out_of_range" = "Jumlah sesi maksimum per pengguna harus antara 0 dan {{.max}}."
 "handler.settings_sessions.keep_signed_in_required" = "Pilih apakah pengguna tetap masuk setelah browser ditutup."
 "handler.settings_sessions.keep_signed_in_invalid" = "Pilihan untuk membuat pengguna tetap masuk setelah browser ditutup harus always, ask, atau never."
+"handler.settings_sessions.keep_signed_in_idle_timeout_required" = "Masukkan batas waktu tidak aktif saat tetap masuk."
+"handler.settings_sessions.keep_signed_in_max_lifetime_required" = "Masukkan masa berlaku maksimum saat tetap masuk."
+"handler.settings_sessions.keep_signed_in_idle_timeout_not_positive" = "Batas waktu tidak aktif saat tetap masuk harus lebih besar dari nol."
+"handler.settings_sessions.keep_signed_in_max_lifetime_not_positive" = "Masa berlaku maksimum saat tetap masuk harus lebih besar dari nol."
+"handler.settings_sessions.keep_signed_in_idle_timeout_too_large" = "Batas waktu tidak aktif saat tetap masuk tidak boleh lebih dari {{.max}} detik."
+"handler.settings_sessions.keep_signed_in_max_lifetime_too_large" = "Masa berlaku maksimum saat tetap masuk tidak boleh lebih dari {{.max}} detik."
+"handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "Batas waktu tidak aktif saat tetap masuk tidak boleh lebih lama dari masa berlaku maksimum saat tetap masuk."
+"handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "Batas waktu tidak aktif saat tetap masuk tidak boleh lebih singkat dari batas waktu tidak aktif."
+"handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "Masa berlaku maksimum saat tetap masuk tidak boleh lebih singkat dari masa berlaku maksimum."
 
 "handler.settings_tokens.token_expiration_not_positive" = "Masa berlaku token harus lebih besar dari nol."
 "handler.settings_tokens.token_expiration_too_large" = "Masa berlaku token tidak boleh lebih dari {{.max}} detik."

@@ -212,7 +212,9 @@ type SettingsSessionsResponse struct {
 	UserSessionMaxLifetimeInSeconds int `json:"userSessionMaxLifetimeInSeconds"`
 	MaxUserSessionsPerUser          int `json:"maxUserSessionsPerUser"`
 	// KeepSignedIn is "Keep users signed in after the browser closes": "always", "ask" or "never".
-	KeepSignedIn string `json:"keepSignedIn"`
+	KeepSignedIn                     string `json:"keepSignedIn"`
+	KeepSignedInIdleTimeoutInSeconds int    `json:"keepSignedInIdleTimeoutInSeconds"`
+	KeepSignedInMaxLifetimeInSeconds int    `json:"keepSignedInMaxLifetimeInSeconds"`
 }
 
 // UpdateSettingsSessionsRequest contains session-related settings fields for update
@@ -226,6 +228,11 @@ type UpdateSettingsSessionsRequest struct {
 	// KeepSignedIn is required on the wire, one of "always", "ask" and "never": a caller that does
 	// not know the field must not choose for the deployment by omission (#743 decision 4).
 	KeepSignedIn string `json:"keepSignedIn"`
+	// KeepSignedInIdleTimeoutInSeconds and KeepSignedInMaxLifetimeInSeconds are required on the
+	// wire: pointers so an absent or null field is refused as missing rather than read as 0 (#1107
+	// decision 4).
+	KeepSignedInIdleTimeoutInSeconds *int `json:"keepSignedInIdleTimeoutInSeconds"`
+	KeepSignedInMaxLifetimeInSeconds *int `json:"keepSignedInMaxLifetimeInSeconds"`
 }
 
 // SettingsTokensResponse represents the token settings returned by the API

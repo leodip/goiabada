@@ -23,10 +23,12 @@ import (
 // or an event naming the wrong field shows.
 func storedSessionsSettings() *record.Settings {
 	return &record.Settings{
-		UserSessionIdleTimeoutInSeconds: 7200,
-		UserSessionMaxLifetimeInSeconds: 86400,
-		MaxUserSessionsPerUser:          20,
-		KeepSignedIn:                    record.KeepSignedInNever,
+		UserSessionIdleTimeoutInSeconds:  7200,
+		UserSessionMaxLifetimeInSeconds:  86400,
+		MaxUserSessionsPerUser:           20,
+		KeepSignedIn:                     record.KeepSignedInNever,
+		KeepSignedInIdleTimeoutInSeconds: 604800,
+		KeepSignedInMaxLifetimeInSeconds: 2592000,
 	}
 }
 
@@ -53,8 +55,117 @@ func TestSettingsSessionsGet_AnswersTheCapAndKeepSignedInBesideTheLifetimes(t *t
 		"userSessionIdleTimeoutInSeconds": 7200,
 		"userSessionMaxLifetimeInSeconds": 86400,
 		"maxUserSessionsPerUser": 20,
-		"keepSignedIn": "never"
+		"keepSignedIn": "never",
+		"keepSignedInIdleTimeoutInSeconds": 604800,
+		"keepSignedInMaxLifetimeInSeconds": 2592000
 	}`, rr.Body.String())
+}
+
+// The PUT requires both kept lifetimes, each above 0 and at most 160,000,000, kept idle no longer
+// than kept max, and neither shorter than its regular counterpart (#1107 decision 4). Nothing is
+// saved and nothing is audited; the strict mocks are the assertion.
+func TestSettingsSessionsPut_RefusesMissingOrInvalidKeptLifetimes(t *testing.T) {
+	const base = `"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":7200,"maxUserSessionsPerUser":20,"keepSignedIn":"ask"`
+	testCases := []struct {
+		name    string
+		body    string
+		code    string
+		message string
+	}{
+		{
+			name:    "kept idle absent",
+			body:    `{` + base + `,"keepSignedInMaxLifetimeInSeconds":86400}`,
+			code:    "handler.settings_sessions.keep_signed_in_idle_timeout_required",
+			message: "Enter the idle timeout when kept signed in.",
+		},
+		{
+			name:    "kept idle null",
+			body:    `{` + base + `,"keepSignedInIdleTimeoutInSeconds":null,"keepSignedInMaxLifetimeInSeconds":86400}`,
+			code:    "handler.settings_sessions.keep_signed_in_idle_timeout_required",
+			message: "Enter the idle timeout when kept signed in.",
+		},
+		{
+			name:    "kept max absent",
+			body:    `{` + base + `,"keepSignedInIdleTimeoutInSeconds":7200}`,
+			code:    "handler.settings_sessions.keep_signed_in_max_lifetime_required",
+			message: "Enter the maximum lifetime when kept signed in.",
+		},
+		{
+			name:    "kept max null",
+			body:    `{` + base + `,"keepSignedInIdleTimeoutInSeconds":7200,"keepSignedInMaxLifetimeInSeconds":null}`,
+			code:    "handler.settings_sessions.keep_signed_in_max_lifetime_required",
+			message: "Enter the maximum lifetime when kept signed in.",
+		},
+		{
+			name:    "kept idle zero",
+			body:    `{` + base + `,"keepSignedInIdleTimeoutInSeconds":0,"keepSignedInMaxLifetimeInSeconds":86400}`,
+			code:    "handler.settings_sessions.keep_signed_in_idle_timeout_not_positive",
+			message: "The idle timeout when kept signed in must be greater than zero.",
+		},
+		{
+			name:    "kept idle negative",
+			body:    `{` + base + `,"keepSignedInIdleTimeoutInSeconds":-1,"keepSignedInMaxLifetimeInSeconds":86400}`,
+			code:    "handler.settings_sessions.keep_signed_in_idle_timeout_not_positive",
+			message: "The idle timeout when kept signed in must be greater than zero.",
+		},
+		{
+			name:    "kept max zero",
+			body:    `{` + base + `,"keepSignedInIdleTimeoutInSeconds":3600,"keepSignedInMaxLifetimeInSeconds":0}`,
+			code:    "handler.settings_sessions.keep_signed_in_max_lifetime_not_positive",
+			message: "The maximum lifetime when kept signed in must be greater than zero.",
+		},
+		{
+			name:    "kept max negative",
+			body:    `{` + base + `,"keepSignedInIdleTimeoutInSeconds":3600,"keepSignedInMaxLifetimeInSeconds":-5}`,
+			code:    "handler.settings_sessions.keep_signed_in_max_lifetime_not_positive",
+			message: "The maximum lifetime when kept signed in must be greater than zero.",
+		},
+		{
+			name:    "kept idle too large",
+			body:    `{` + base + `,"keepSignedInIdleTimeoutInSeconds":160000001,"keepSignedInMaxLifetimeInSeconds":160000001}`,
+			code:    "handler.settings_sessions.keep_signed_in_idle_timeout_too_large",
+			message: "The idle timeout when kept signed in can't be more than 160000000 seconds.",
+		},
+		{
+			name:    "kept max too large",
+			body:    `{` + base + `,"keepSignedInIdleTimeoutInSeconds":7200,"keepSignedInMaxLifetimeInSeconds":160000001}`,
+			code:    "handler.settings_sessions.keep_signed_in_max_lifetime_too_large",
+			message: "The maximum lifetime when kept signed in can't be more than 160000000 seconds.",
+		},
+		{
+			name:    "kept idle above kept max",
+			body:    `{` + base + `,"keepSignedInIdleTimeoutInSeconds":90000,"keepSignedInMaxLifetimeInSeconds":86400}`,
+			code:    "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime",
+			message: "The idle timeout when kept signed in can't be longer than the maximum lifetime when kept signed in.",
+		},
+		{
+			name:    "kept idle below regular idle",
+			body:    `{` + base + `,"keepSignedInIdleTimeoutInSeconds":3599,"keepSignedInMaxLifetimeInSeconds":86400}`,
+			code:    "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular",
+			message: "The idle timeout when kept signed in can't be shorter than the idle timeout.",
+		},
+		{
+			name:    "kept max below regular max",
+			body:    `{` + base + `,"keepSignedInIdleTimeoutInSeconds":3600,"keepSignedInMaxLifetimeInSeconds":7199}`,
+			code:    "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular",
+			message: "The maximum lifetime when kept signed in can't be shorter than the maximum lifetime.",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+
+			rr := serveSessionsPut(database, auditLogger, tc.body)
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			var refusal api.ErrorResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &refusal))
+			assert.Equal(t, tc.code, refusal.ErrorCode)
+			assert.Equal(t, tc.message, refusal.ErrorDescription)
+		})
+	}
 }
 
 // The PUT requires the cap. Absent and null are both refused, where reading either as 0 would turn
@@ -123,10 +234,12 @@ func TestSettingsSessionsPut_SavesACapAtEitherEndOfTheRange(t *testing.T) {
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedSessionsSettings, mock.Anything).Return().Once()
 
 			body, err := json.Marshal(map[string]any{
-				"userSessionIdleTimeoutInSeconds": 3600,
-				"userSessionMaxLifetimeInSeconds": 7200,
-				"maxUserSessionsPerUser":          value,
-				"keepSignedIn":                    "ask",
+				"userSessionIdleTimeoutInSeconds":  3600,
+				"userSessionMaxLifetimeInSeconds":  7200,
+				"maxUserSessionsPerUser":           value,
+				"keepSignedIn":                     "ask",
+				"keepSignedInIdleTimeoutInSeconds": 604800,
+				"keepSignedInMaxLifetimeInSeconds": 2592000,
 			})
 			require.NoError(t, err)
 			rr := serveSessionsPut(database, auditLogger, string(body))
@@ -140,8 +253,9 @@ func TestSettingsSessionsPut_SavesACapAtEitherEndOfTheRange(t *testing.T) {
 	}
 }
 
-// updated_sessions_settings records who saved, each of the four values before the save under old
-// and each after it under new, in the shape updated_tokens_settings uses (#564 decision 10, #743).
+// updated_sessions_settings records who saved, each of the six values before the save under old
+// and each after it under new, in the shape updated_tokens_settings uses (#564 decision 10, #743,
+// #1107 decision 4).
 func TestSettingsSessionsPut_TheEventRecordsTheCallerAndEachValueBeforeAndAfter(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
@@ -153,16 +267,20 @@ func TestSettingsSessionsPut_TheEventRecordsTheCallerAndEachValueBeforeAndAfter(
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedSessionsSettings, map[string]interface{}{
 		"logged_in_user": grantCaller,
 		"old": map[string]interface{}{
-			"user_session_idle_timeout_in_seconds": 7200,
-			"user_session_max_lifetime_in_seconds": 86400,
-			"max_user_sessions_per_user":           20,
-			"keep_signed_in":                       "never",
+			"user_session_idle_timeout_in_seconds":   7200,
+			"user_session_max_lifetime_in_seconds":   86400,
+			"max_user_sessions_per_user":             20,
+			"keep_signed_in":                         "never",
+			"keep_signed_in_idle_timeout_in_seconds": 604800,
+			"keep_signed_in_max_lifetime_in_seconds": 2592000,
 		},
 		"new": map[string]interface{}{
-			"user_session_idle_timeout_in_seconds": 3600,
-			"user_session_max_lifetime_in_seconds": 43200,
-			"max_user_sessions_per_user":           5,
-			"keep_signed_in":                       "always",
+			"user_session_idle_timeout_in_seconds":   3600,
+			"user_session_max_lifetime_in_seconds":   43200,
+			"max_user_sessions_per_user":             5,
+			"keep_signed_in":                         "always",
+			"keep_signed_in_idle_timeout_in_seconds": 172800,
+			"keep_signed_in_max_lifetime_in_seconds": 1209600,
 		},
 	}).Return().Once()
 
@@ -170,7 +288,9 @@ func TestSettingsSessionsPut_TheEventRecordsTheCallerAndEachValueBeforeAndAfter(
 		"userSessionIdleTimeoutInSeconds": 3600,
 		"userSessionMaxLifetimeInSeconds": 43200,
 		"maxUserSessionsPerUser": 5,
-		"keepSignedIn": "always"
+		"keepSignedIn": "always",
+		"keepSignedInIdleTimeoutInSeconds": 172800,
+		"keepSignedInMaxLifetimeInSeconds": 1209600
 	}`)
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
@@ -178,11 +298,15 @@ func TestSettingsSessionsPut_TheEventRecordsTheCallerAndEachValueBeforeAndAfter(
 	assert.Equal(t, 43200, saved.UserSessionMaxLifetimeInSeconds)
 	assert.Equal(t, 5, saved.MaxUserSessionsPerUser)
 	assert.Equal(t, record.KeepSignedInAlways, saved.KeepSignedIn)
+	assert.Equal(t, 172800, saved.KeepSignedInIdleTimeoutInSeconds)
+	assert.Equal(t, 1209600, saved.KeepSignedInMaxLifetimeInSeconds)
 	assert.JSONEq(t, `{
 		"userSessionIdleTimeoutInSeconds": 3600,
 		"userSessionMaxLifetimeInSeconds": 43200,
 		"maxUserSessionsPerUser": 5,
-		"keepSignedIn": "always"
+		"keepSignedIn": "always",
+		"keepSignedInIdleTimeoutInSeconds": 172800,
+		"keepSignedInMaxLifetimeInSeconds": 1209600
 	}`, rr.Body.String())
 	auditLogger.AssertNumberOfCalls(t, "Log", 1)
 }
@@ -243,13 +367,58 @@ func TestSettingsSessionsPut_SavesEachKeepSignedInMode(t *testing.T) {
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedSessionsSettings, mock.Anything).Return().Once()
 
 			rr := serveSessionsPut(database, auditLogger, `{"userSessionIdleTimeoutInSeconds":3600,`+
-				`"userSessionMaxLifetimeInSeconds":7200,"maxUserSessionsPerUser":20,"keepSignedIn":"`+string(mode)+`"}`)
+				`"userSessionMaxLifetimeInSeconds":7200,"maxUserSessionsPerUser":20,"keepSignedIn":"`+string(mode)+`",`+
+				`"keepSignedInIdleTimeoutInSeconds":604800,"keepSignedInMaxLifetimeInSeconds":2592000}`)
 
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			assert.Equal(t, mode, saved.KeepSignedIn)
 			var answered api.SettingsSessionsResponse
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &answered))
 			assert.Equal(t, string(mode), answered.KeepSignedIn)
+		})
+	}
+}
+
+// Boundary kept lifetimes are accepted: equal to the regular lifetimes, equal to each other, and
+// at the 160,000,000-second ceiling.
+func TestSettingsSessionsPut_SavesKeptLifetimesAtBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		keepIdle int
+		keepMax  int
+	}{
+		{"equal to regular", 3600, 7200},
+		{"equal to each other", 86400, 86400},
+		{"at ceiling", 160000000, 160000000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			var saved record.Settings
+			expectSettingsSave(database)
+			database.On("UpdateSettings", mock.Anything, settingsSaveTx, mock.AnythingOfType("*record.Settings")).
+				Run(func(args mock.Arguments) { saved = *args.Get(2).(*record.Settings) }).
+				Return(nil).Once()
+			auditLogger.On("Log", mock.Anything, audit.EventUpdatedSessionsSettings, mock.Anything).Return().Once()
+
+			body, err := json.Marshal(map[string]any{
+				"userSessionIdleTimeoutInSeconds":  3600,
+				"userSessionMaxLifetimeInSeconds":  7200,
+				"maxUserSessionsPerUser":           20,
+				"keepSignedIn":                     "ask",
+				"keepSignedInIdleTimeoutInSeconds": tc.keepIdle,
+				"keepSignedInMaxLifetimeInSeconds": tc.keepMax,
+			})
+			require.NoError(t, err)
+			rr := serveSessionsPut(database, auditLogger, string(body))
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			assert.Equal(t, tc.keepIdle, saved.KeepSignedInIdleTimeoutInSeconds)
+			assert.Equal(t, tc.keepMax, saved.KeepSignedInMaxLifetimeInSeconds)
+			var answered api.SettingsSessionsResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &answered))
+			assert.Equal(t, tc.keepIdle, answered.KeepSignedInIdleTimeoutInSeconds)
+			assert.Equal(t, tc.keepMax, answered.KeepSignedInMaxLifetimeInSeconds)
 		})
 	}
 }

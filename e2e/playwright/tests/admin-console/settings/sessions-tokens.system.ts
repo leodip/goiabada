@@ -25,6 +25,16 @@ test("session timeouts are saved, and refused when inconsistent or not whole num
         field: "userSessionMaxLifetimeInSeconds",
         message: "Enter the maximum lifetime as a whole number of seconds.",
       },
+      {
+        values: { keepSignedInIdleTimeoutInSeconds: "3600" },
+        field: "keepSignedInIdleTimeoutInSeconds",
+        message: "The idle timeout when kept signed in can't be shorter than the idle timeout.",
+      },
+      {
+        values: { keepSignedInIdleTimeoutInSeconds: "43200", keepSignedInMaxLifetimeInSeconds: "43200" },
+        field: "keepSignedInMaxLifetimeInSeconds",
+        message: "The maximum lifetime when kept signed in can't be shorter than the maximum lifetime.",
+      },
     ]) {
       await page.goto(`${env.adminUrl}${sessionsPath}`);
       await fillSettingsForm(page, values);
@@ -46,13 +56,29 @@ test("session timeouts are saved, and refused when inconsistent or not whole num
         await expect(maxLifetime).not.toHaveAttribute("aria-invalid");
       } else if (values.userSessionIdleTimeoutInSeconds === "90000") {
         await expect(page.locator('[data-duration-for="userSessionIdleTimeoutInSeconds"]')).toHaveText("1 day, 1 hour");
+      } else if (values.keepSignedInIdleTimeoutInSeconds === "3600") {
+        await expect(page.locator('[data-duration-for="keepSignedInIdleTimeoutInSeconds"]')).toHaveText("1 hour");
+      } else if (values.keepSignedInMaxLifetimeInSeconds === "43200") {
+        await expect(page.locator('[data-duration-for="keepSignedInMaxLifetimeInSeconds"]')).toHaveText("12 hours");
       }
     }
 
     await page.goto(`${env.adminUrl}${sessionsPath}`);
-    await fillSettingsForm(page, { userSessionIdleTimeoutInSeconds: "3600", userSessionMaxLifetimeInSeconds: "43200" });
+    await expect(page.locator('[data-duration-for="keepSignedInIdleTimeoutInSeconds"]')).toHaveText("7 days");
+    await expect(page.locator('[data-duration-for="keepSignedInMaxLifetimeInSeconds"]')).toHaveText("30 days");
+    await fillSettingsForm(page, {
+      userSessionIdleTimeoutInSeconds: "3600",
+      userSessionMaxLifetimeInSeconds: "43200",
+      keepSignedInIdleTimeoutInSeconds: "172800",
+      keepSignedInMaxLifetimeInSeconds: "1209600",
+    });
     await saveSettings(page);
-    expect(await readSettingsForm(page, sessionsPath)).toMatchObject({ userSessionIdleTimeoutInSeconds: "3600", userSessionMaxLifetimeInSeconds: "43200" });
+    expect(await readSettingsForm(page, sessionsPath)).toMatchObject({
+      userSessionIdleTimeoutInSeconds: "3600",
+      userSessionMaxLifetimeInSeconds: "43200",
+      keepSignedInIdleTimeoutInSeconds: "172800",
+      keepSignedInMaxLifetimeInSeconds: "1209600",
+    });
   });
 });
 

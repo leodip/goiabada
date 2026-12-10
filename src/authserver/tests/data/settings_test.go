@@ -22,6 +22,8 @@ func TestCreateSettings(t *testing.T) {
 		UserSessionMaxLifetimeInSeconds:           43200,
 		MaxUserSessionsPerUser:                    35,
 		KeepSignedIn:                              record.KeepSignedInNever,
+		KeepSignedInIdleTimeoutInSeconds:          86400,
+		KeepSignedInMaxLifetimeInSeconds:          604800,
 		// Off, against the column's default of on, so reading it back shows the insert wrote it.
 		AccountDeletionEnabled:                  false,
 		IncludeOpenIDConnectClaimsInAccessToken: true,
@@ -84,6 +86,8 @@ func TestUpdateSettings(t *testing.T) {
 	// default of 20 (#564).
 	settings.MaxUserSessionsPerUser = 0
 	settings.KeepSignedIn = record.KeepSignedInAlways
+	settings.KeepSignedInIdleTimeoutInSeconds = 172800
+	settings.KeepSignedInMaxLifetimeInSeconds = 1209600
 	// From off to on: read back as on, it shows both the update and the read carry the column.
 	settings.AccountDeletionEnabled = true
 	settings.IncludeOpenIDConnectClaimsInAccessToken = false
@@ -159,6 +163,8 @@ func createTestSettings(t *testing.T) *record.Settings {
 		UserSessionMaxLifetimeInSeconds:           43200,
 		MaxUserSessionsPerUser:                    35,
 		KeepSignedIn:                              record.KeepSignedInNever,
+		KeepSignedInIdleTimeoutInSeconds:          86400,
+		KeepSignedInMaxLifetimeInSeconds:          604800,
 		AccountDeletionEnabled:                    false,
 		IncludeOpenIDConnectClaimsInAccessToken:   true,
 		IncludeOpenIDConnectClaimsInIDToken:       true,
@@ -222,6 +228,12 @@ func compareSettings(t *testing.T, expected, actual *record.Settings) {
 	}
 	if actual.KeepSignedIn != expected.KeepSignedIn {
 		t.Errorf("Expected KeepSignedIn %q, got %q", expected.KeepSignedIn, actual.KeepSignedIn)
+	}
+	if actual.KeepSignedInIdleTimeoutInSeconds != expected.KeepSignedInIdleTimeoutInSeconds {
+		t.Errorf("Expected KeepSignedInIdleTimeoutInSeconds %d, got %d", expected.KeepSignedInIdleTimeoutInSeconds, actual.KeepSignedInIdleTimeoutInSeconds)
+	}
+	if actual.KeepSignedInMaxLifetimeInSeconds != expected.KeepSignedInMaxLifetimeInSeconds {
+		t.Errorf("Expected KeepSignedInMaxLifetimeInSeconds %d, got %d", expected.KeepSignedInMaxLifetimeInSeconds, actual.KeepSignedInMaxLifetimeInSeconds)
 	}
 	if actual.AccountDeletionEnabled != expected.AccountDeletionEnabled {
 		t.Errorf("Expected AccountDeletionEnabled %v, got %v", expected.AccountDeletionEnabled, actual.AccountDeletionEnabled)

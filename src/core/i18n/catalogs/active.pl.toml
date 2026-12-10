@@ -625,6 +625,8 @@
 "adminconsole.refusal.settings_sessions.idle_timeout_invalid" = "Wpisz limit bezczynności jako liczbę całkowitą sekund."
 "adminconsole.refusal.settings_sessions.max_lifetime_invalid" = "Wpisz maksymalny czas życia jako liczbę całkowitą sekund."
 "adminconsole.refusal.settings_sessions.max_sessions_per_user_invalid" = "Wpisz maksymalną liczbę sesji na użytkownika jako liczbę całkowitą od 0 do 1000."
+"adminconsole.refusal.settings_sessions.keep_signed_in_idle_timeout_invalid" = "Wpisz limit bezczynności przy utrzymaniu zalogowania jako liczbę całkowitą sekund."
+"adminconsole.refusal.settings_sessions.keep_signed_in_max_lifetime_invalid" = "Wpisz maksymalny czas życia przy utrzymaniu zalogowania jako liczbę całkowitą sekund."
 "adminconsole.refusal.settings_tokens.token_expiration_invalid" = "Wpisz czas życia tokenu jako liczbę całkowitą sekund."
 "adminconsole.refusal.settings_tokens.offline_idle_timeout_invalid" = "Wpisz limit bezczynności offline jako liczbę całkowitą sekund."
 "adminconsole.refusal.settings_tokens.offline_max_lifetime_invalid" = "Wpisz maksymalny czas życia offline jako liczbę całkowitą sekund."
@@ -2093,6 +2095,10 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Strona hasła pyta każdego użytkownika, za pomocą niezaznaczonego pola, czy utrzymać zalogowanie po zamknięciu przeglądarki."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Nigdy"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "Każdy użytkownik loguje się ponownie po zamknięciu przeglądarki."
+"adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" = "Limit bezczynności przy utrzymaniu zalogowania w sekundach"
+"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "Obowiązuje przy opcji Pozwól wybrać każdemu użytkownikowi, gdy użytkownik zaznaczy Nie wylogowuj mnie. Kończy sesję po tym czasie bez aktywności; nie może być krótszy niż limit bezczynności."
+"adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" = "Maksymalny czas trwania przy utrzymaniu zalogowania w sekundach"
+"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "Obowiązuje przy opcji Pozwól wybrać każdemu użytkownikowi, gdy użytkownik zaznaczy Nie wylogowuj mnie. Kończy sesję po tym czasie od jej rozpoczęcia, nawet jeśli jest używana; nie może być krótszy niż maksymalny czas trwania."
 
 # --- Admin settings (email, keys, audit logs) -------------------------------
 
@@ -2555,6 +2561,15 @@
 "handler.settings_sessions.max_sessions_per_user_out_of_range" = "Maksymalna liczba sesji na użytkownika musi wynosić od 0 do {{.max}}."
 "handler.settings_sessions.keep_signed_in_required" = "Wybierz, czy użytkownicy pozostają zalogowani po zamknięciu przeglądarki."
 "handler.settings_sessions.keep_signed_in_invalid" = "Ustawienie pozostawania zalogowanym po zamknięciu przeglądarki musi mieć wartość: zawsze, pytaj lub nigdy."
+"handler.settings_sessions.keep_signed_in_idle_timeout_required" = "Wpisz limit bezczynności przy utrzymaniu zalogowania."
+"handler.settings_sessions.keep_signed_in_max_lifetime_required" = "Wpisz maksymalny czas życia przy utrzymaniu zalogowania."
+"handler.settings_sessions.keep_signed_in_idle_timeout_not_positive" = "Limit bezczynności przy utrzymaniu zalogowania musi być większy od zera."
+"handler.settings_sessions.keep_signed_in_max_lifetime_not_positive" = "Maksymalny czas życia przy utrzymaniu zalogowania musi być większy od zera."
+"handler.settings_sessions.keep_signed_in_idle_timeout_too_large" = "Limit bezczynności przy utrzymaniu zalogowania może wynosić do {{.max}} sekund."
+"handler.settings_sessions.keep_signed_in_max_lifetime_too_large" = "Maksymalny czas życia przy utrzymaniu zalogowania może wynosić do {{.max}} sekund."
+"handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "Limit bezczynności przy utrzymaniu zalogowania nie może być dłuższy niż maksymalny czas życia przy utrzymaniu zalogowania."
+"handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "Limit bezczynności przy utrzymaniu zalogowania nie może być krótszy niż limit bezczynności."
+"handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "Maksymalny czas życia przy utrzymaniu zalogowania nie może być krótszy niż maksymalny czas życia."
 
 "handler.settings_tokens.token_expiration_not_positive" = "Czas życia tokenu musi być większy od zera."
 "handler.settings_tokens.token_expiration_too_large" = "Czas życia tokenu może wynosić do {{.max}} sekund."

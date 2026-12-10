@@ -33,6 +33,12 @@ type Settings struct {
 	// chooses on the password page) or never (#743). Migration 000081 gives an existing installation
 	// ask, the seed's value.
 	KeepSignedIn KeepSignedIn `db:"keep_signed_in"`
+	// KeepSignedInIdleTimeoutInSeconds and KeepSignedInMaxLifetimeInSeconds are the idle timeout
+	// and maximum lifetime for sessions whose user ticked Keep me signed in under Let each user
+	// choose (#1107 decision 4). A new deployment starts with 604800 (7 days) and 2592000 (30 days);
+	// migration 000102 sets an existing row equal to its own regular idle timeout and maximum lifetime.
+	KeepSignedInIdleTimeoutInSeconds int `db:"keep_signed_in_idle_timeout_in_seconds"`
+	KeepSignedInMaxLifetimeInSeconds int `db:"keep_signed_in_max_lifetime_in_seconds"`
 	// AccountDeletionEnabled is whether users may delete their own account from their account
 	// pages (#783). Administrators delete any user whatever it says. Migration 000083 turns it on
 	// for an existing installation, as the seed does for a new one.
