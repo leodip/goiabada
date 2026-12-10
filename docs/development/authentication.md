@@ -897,8 +897,18 @@ same way. `refuseUnaddressableAuthorizeRequest` refuses it after the unsupported
 
 ### Session Reuse (SSO)
 When user has valid session (`UserSession` in DB + session cookie):
+- Every check of a session, normal refresh token expiry and maximum lifetime, the cleanup sweeps, the
+  auth server's browser session row, a kept cookie and the device cookie read a session's idle
+  timeout and maximum lifetime through one rule, `Settings.UserSessionLifetimes(session)`: while
+  `Settings.KeepSignedIn` is `ask` (Let each user choose) and `session` is non-nil with
+  `KeepSignedIn` true, it returns `KeepSignedInIdleTimeoutInSeconds` and
+  `KeepSignedInMaxLifetimeInSeconds`; under `always`, `never`, for an unticked session or for nil,
+  it returns `UserSessionIdleTimeoutInSeconds` and `UserSessionMaxLifetimeInSeconds` (#1107
+  decision 3). A changed mode or lifetime applies to every live session check at once, and reaches
+  an issued cookie or browser session row at the browser's next auth server page and a normal
+  refresh token at its next rotation, never reviving one already expired
 - Session validated via `usersession.Manager.HasValidUserSession` (checks idle timeout, max
-  lifetime, max_age param)
+  lifetime from `Settings.UserSessionLifetimes`, and `max_age` param)
 - If valid → uses existing `ACRLevel` and `AuthMethods` from session
 - May still need level2 re-auth if target ACR higher than session ACR
 - Reuse never lowers a session: `BumpUserSession` only raises its ACR and only adds methods (#537)
@@ -1012,6 +1022,7 @@ UserSession (DB)
 ├── ACRLevel ("urn:goiabada:level1" etc.)
 ├── AuthTime (when auth occurred: the last credential, a code's time after a step-up)
 ├── PasswordAuthTime (when the password was last entered; a removal lowers AuthTime to it)
+├── KeepSignedIn (bool: answer recorded at the last password entry; false for administrators)
 ├── AuthStateGeneration (snapshot of users.auth_state_generation)
 ├── OTPConfigGeneration (snapshot of users.otp_config_generation)
 ├── DeviceID (digest of the separate device cookie, for same-browser session replacement)
@@ -1019,7 +1030,7 @@ UserSession (DB)
 ```
 
 ### Session Validity (`record/user_session.go`, `IsValid`)
-Valid if ALL true:
+Valid if ALL true (with `IdleTimeoutSeconds` and `MaxLifetimeSeconds` from `Settings.UserSessionLifetimes`):
 1. `now <= LastAccessed + IdleTimeoutSeconds`
 2. `now <= Started + MaxLifetimeSeconds`
 3. If `max_age` param: `now <= AuthTime + max_age` (`Started` when `AuthTime` is zero)
@@ -1076,11 +1087,18 @@ when the user has one, whatever the session already gave. Keycloak does the same
 previous authentications are not considered").
 2. **Replaces the session's authentication** on `/auth/completed`'s reuse arm
 (`reuseSessionPlan.replaceAuthentication`): the session takes the target level, this ceremony's
-methods, its credential's instant and its password's, as the create arm would stamp a new session.
-That can lower the session (`prompt=login` at a level 1 client over a level 3 session leaves it at
-level 1, `pwd`), and the next level 3 request then steps up. The session row is kept, not replaced,
-so other clients' session-bound refresh tokens keep working; their tokens carry the `acr`/`amr` of
-their own codes.
+methods, its credential's instant, its password's, and its `KeepSignedIn` answer (always false for
+an administrator), as the create arm would stamp a new session. That can lower the session
+(`prompt=login` at a level 1 client over a level 3 session leaves it at level 1, `pwd`), and the
+next level 3 request then steps up. Reuse requires the session to be valid both under its pre-entry
+lifetimes (with ownership and `max_age`) and under the lifetimes the entry's effective answer gives
+it (#1107 decision 5): an unticked session past its regular idle timeout or maximum lifetime is
+never revived by ticking the box, and a kept session past the regular lifetimes whose new entry
+unticks it (or is for an administrator) is replaced instead of reused. When a session is replaced,
+whether its apps receive back-channel logout tokens is judged by the stored row's pre-entry
+lifetimes without `max_age`, so a replaced live kept session notifies its apps. Otherwise the
+session row is kept, not replaced, so other clients' session-bound refresh tokens keep working;
+their tokens carry the `acr`/`amr` of their own codes.
 
 Do not "fix" this back. Until #537 the session's code counted: the token said level 3 with `amr`
 `["pwd"]` and a fresh `auth_time`, and `BumpUserSession` replaced the session's `pwd otp` with `pwd`

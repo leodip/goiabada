@@ -282,9 +282,11 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 		database := datamocks.NewDatabase(t)
 		ceremonies, store := newRealAuthServerSessionStore(t, database)
 		settings := &record.Settings{
-			KeepSignedIn:                    record.KeepSignedInAsk,
-			UserSessionIdleTimeoutInSeconds: 7200,
-			UserSessionMaxLifetimeInSeconds: 86400,
+			KeepSignedIn:                     record.KeepSignedInAsk,
+			UserSessionIdleTimeoutInSeconds:  7200,
+			UserSessionMaxLifetimeInSeconds:  86400,
+			KeepSignedInIdleTimeoutInSeconds: 604800,
+			KeepSignedInMaxLifetimeInSeconds: 2592000,
 		}
 
 		now := time.Now().UTC().Truncate(time.Second)
@@ -364,9 +366,11 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 		database := datamocks.NewDatabase(t)
 		ceremonies, store := newRealAuthServerSessionStore(t, database)
 		settings := &record.Settings{
-			KeepSignedIn:                    record.KeepSignedInAsk,
-			UserSessionIdleTimeoutInSeconds: 7200,
-			UserSessionMaxLifetimeInSeconds: 86400,
+			KeepSignedIn:                     record.KeepSignedInAsk,
+			UserSessionIdleTimeoutInSeconds:  7200,
+			UserSessionMaxLifetimeInSeconds:  86400,
+			KeepSignedInIdleTimeoutInSeconds: 604800,
+			KeepSignedInMaxLifetimeInSeconds: 2592000,
 		}
 
 		now := time.Now().UTC().Truncate(time.Second)

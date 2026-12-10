@@ -159,11 +159,11 @@ func TestBindReusedSession_AnOlderCompletionLeavesTheNewerPasswordEntrysAnswer(t
 			newerBrowser := browser()
 			audit.afterBind = func() {
 				_, bindErr := op.bindReusedSession(context.Background(), newerBrowser, plan, newer, client,
-					"the-user-session", record.ACRLevel1, "")
+					"the-user-session", record.ACRLevel1, "", nil)
 				require.NoError(t, bindErr)
 			}
 			_, err = op.bindReusedSession(context.Background(), browser(), plan, older, client,
-				"the-user-session", record.ACRLevel1, "")
+				"the-user-session", record.ACRLevel1, "", nil)
 			require.NoError(t, err)
 			require.True(t, row.AuthTime.Equal(newerAt), "the session row holds the newer authentication")
 			assert.Equal(t, tc.wantPersisted, row.KeepSignedIn, "the session row holds the newer password entry's answer")
@@ -282,10 +282,10 @@ func TestBindReusedSession_AnOlderPasswordEntryArrivingAfterANewerOneIsRefusedAn
 
 			// Newer binds first, then older arrives and is refused as stale.
 			_, err = op.bindReusedSession(context.Background(), browser(), plan, newer, client,
-				"the-user-session", record.ACRLevel1, "")
+				"the-user-session", record.ACRLevel1, "", nil)
 			require.NoError(t, err)
 			_, err = op.bindReusedSession(context.Background(), browser(), plan, older, client,
-				"the-user-session", record.ACRLevel1, "")
+				"the-user-session", record.ACRLevel1, "", nil)
 			require.ErrorIs(t, err, usersession.ErrStaleAuthentication)
 
 			assert.True(t, row.AuthTime.Equal(newerAt), "the session row holds the newer authentication")

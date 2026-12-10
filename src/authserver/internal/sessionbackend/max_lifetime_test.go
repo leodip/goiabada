@@ -30,16 +30,19 @@ func TestMaxLifetime_ReadsTheUserSessionAndAnswersFromTheLifetimesRule(t *testin
 		KeepSignedInMaxLifetimeInSeconds: 2592000,
 	}
 
-	for name, keepSignedIn := range map[string]bool{
-		"regular user session": false,
-		"ticked user session":  true,
+	for name, tc := range map[string]struct {
+		keepSignedIn bool
+		want         time.Duration
+	}{
+		"regular user session": {keepSignedIn: false, want: 86400 * time.Second},
+		"ticked user session":  {keepSignedIn: true, want: 2592000 * time.Second},
 	} {
 		t.Run(name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			ctx := reqctx.WithSettings(context.WithValue(context.Background(), marker{}, "the-request"), settings)
 			row := &record.UserSession{
 				SessionIdentifier: "user-session-1",
-				KeepSignedIn:      keepSignedIn,
+				KeepSignedIn:      tc.keepSignedIn,
 			}
 			database.EXPECT().GetUserSessionBySessionIdentifier(
 				mock.MatchedBy(func(c context.Context) bool { return c.Value(marker{}) == "the-request" }),
@@ -52,7 +55,7 @@ func TestMaxLifetime_ReadsTheUserSessionAndAnswersFromTheLifetimesRule(t *testin
 			})
 
 			require.NoError(t, err)
-			assert.Equal(t, 86400*time.Second, got)
+			assert.Equal(t, tc.want, got)
 			database.AssertNotCalled(t, "GetSettingsByID", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}

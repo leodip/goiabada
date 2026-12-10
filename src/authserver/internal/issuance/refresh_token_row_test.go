@@ -346,8 +346,10 @@ func TestGetRefreshTokenExpiration(t *testing.T) {
 
 	now := time.Now().UTC()
 	settings := &record.Settings{
+		KeepSignedIn:                            record.KeepSignedInAsk,
 		RefreshTokenOfflineIdleTimeoutInSeconds: 3600,
 		UserSessionIdleTimeoutInSeconds:         1800,
+		KeepSignedInIdleTimeoutInSeconds:        604800,
 	}
 	client := &record.Client{
 		RefreshTokenOfflineIdleTimeoutInSeconds: 7200,
@@ -373,10 +375,17 @@ func TestGetRefreshTokenExpiration(t *testing.T) {
 			expectedError:      false,
 		},
 		{
-			name:               "Refresh token",
+			name:               "Refresh token for regular session",
 			refreshTokenType:   TokenTypeRefresh,
-			userSession:        &record.UserSession{Started: now},
+			userSession:        &record.UserSession{Started: now, KeepSignedIn: false},
 			expectedExpiration: now.Add(1800 * time.Second).Unix(),
+			expectedError:      false,
+		},
+		{
+			name:               "Refresh token for kept session",
+			refreshTokenType:   TokenTypeRefresh,
+			userSession:        &record.UserSession{Started: now, KeepSignedIn: true},
+			expectedExpiration: now.Add(604800 * time.Second).Unix(),
 			expectedError:      false,
 		},
 		{
@@ -411,8 +420,10 @@ func TestGetRefreshTokenMaxLifetime(t *testing.T) {
 
 	now := time.Now().UTC()
 	settings := &record.Settings{
+		KeepSignedIn:                            record.KeepSignedInAsk,
 		RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
 		UserSessionMaxLifetimeInSeconds:         43200,
+		KeepSignedInMaxLifetimeInSeconds:        2592000,
 	}
 	client := &record.Client{
 		RefreshTokenOfflineMaxLifetimeInSeconds: 172800,
@@ -438,12 +449,23 @@ func TestGetRefreshTokenMaxLifetime(t *testing.T) {
 			expectedError:    false,
 		},
 		{
-			name:             "Refresh token",
+			name:             "Refresh token for regular session",
 			refreshTokenType: TokenTypeRefresh,
 			expectedLifetime: now.Add(43200 * time.Second).Unix(),
 			expectedError:    false,
 			userSession: &record.UserSession{
-				Started: now,
+				Started:      now,
+				KeepSignedIn: false,
+			},
+		},
+		{
+			name:             "Refresh token for kept session",
+			refreshTokenType: TokenTypeRefresh,
+			expectedLifetime: now.Add(2592000 * time.Second).Unix(),
+			expectedError:    false,
+			userSession: &record.UserSession{
+				Started:      now,
+				KeepSignedIn: true,
 			},
 		},
 		{
@@ -495,4 +517,113 @@ func TestGetRefreshTokenUserSession_SessionRowGone(t *testing.T) {
 	assert.Contains(t, fmt.Sprintf("%+v", err), "getRefreshTokenUserSession", "the error should carry its origin's stack")
 
 	mockDB.AssertExpectations(t)
+}
+
+// TestGenerateRefreshToken_RefreshFollowsKeptSessionLifetimes verifies that a normal (session-bound)
+// refresh token's expiry and maximum lifetime follow its session's pair under the lifetimes rule,
+// both on initial issuance and on rotation (#1107 decision 3).
+func TestGenerateRefreshToken_RefreshFollowsKeptSessionLifetimes(t *testing.T) {
+	now := fixedIssuanceNow
+	privateKeyBytes := getTestPrivateKey(t)
+	publicKeyBytes := getTestPublicKey(t)
+	privKey, err := jwt.ParseRSAPrivateKeyFromPEM(privateKeyBytes)
+	require.NoError(t, err)
+
+	settings := &record.Settings{
+		Issuer:                           "https://test-issuer.com",
+		KeepSignedIn:                     record.KeepSignedInAsk,
+		UserSessionIdleTimeoutInSeconds:  7200,    // 2 hours
+		UserSessionMaxLifetimeInSeconds:  86400,   // 24 hours
+		KeepSignedInIdleTimeoutInSeconds: 604800,  // 7 days
+		KeepSignedInMaxLifetimeInSeconds: 2592000, // 30 days
+	}
+
+	tests := []struct {
+		name           string
+		sessionKept    bool
+		sessionStarted time.Time
+		parent         *record.RefreshToken
+		wantExpiresIn  int64
+	}{
+		{
+			name:           "kept session gets kept idle timeout",
+			sessionKept:    true,
+			sessionStarted: now.Add(-time.Hour),
+			wantExpiresIn:  604800,
+		},
+		{
+			name:           "kept session caps expiry at kept maximum lifetime",
+			sessionKept:    true,
+			sessionStarted: now.Add(-29 * 24 * time.Hour),
+			wantExpiresIn:  86400, // 1 day left of 30 days (< 7 days kept idle)
+		},
+		{
+			name:           "unticked session gets regular idle timeout",
+			sessionKept:    false,
+			sessionStarted: now.Add(-time.Hour),
+			wantExpiresIn:  7200,
+		},
+		{
+			name:           "unticked session caps expiry at regular maximum lifetime",
+			sessionKept:    false,
+			sessionStarted: now.Add(-23 * time.Hour),
+			wantExpiresIn:  3600, // 1 hour left of 24 hours (< 2 hours regular idle)
+		},
+		{
+			name:           "rotation on a session that became kept takes the kept idle timeout",
+			sessionKept:    true,
+			sessionStarted: now.Add(-2 * time.Hour),
+			parent: &record.RefreshToken{
+				RefreshTokenJTI:      "parent-jti",
+				FirstRefreshTokenJTI: "first-jti",
+				AuthStateGeneration:  3,
+			},
+			wantExpiresIn: 604800,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			mockDB := datamocks.NewDatabase(t)
+			tokenIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+
+			sessionIdentifier := "session-kept-lifetimes"
+			code := &record.Code{
+				ID:                10,
+				ClientID:          10,
+				UserID:            10,
+				Scope:             "openid",
+				SessionIdentifier: sessionIdentifier,
+				Client:            record.Client{ID: 10, ClientIdentifier: "test-client"},
+				User:              record.User{ID: 10, Subject: fake.UUID()},
+			}
+
+			var created *record.RefreshToken
+			mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(&record.UserSession{
+				ID:                10,
+				UserID:            10,
+				SessionIdentifier: sessionIdentifier,
+				Started:           tc.sessionStarted,
+				LastAccessed:      now.Add(-5 * time.Minute),
+				KeepSignedIn:      tc.sessionKept,
+			}, nil)
+			mockDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).
+				Run(func(args mock.Arguments) {
+					created = args.Get(2).(*record.RefreshToken)
+				}).Return(nil)
+
+			rt, expiresIn, genErr := tokenIssuer.generateRefreshToken(
+				context.Background(), nil, settings, code, code.Scope, now, privKey, "test-key-id", tc.parent, uuid.New(), "")
+
+			require.NoError(t, genErr)
+			assert.Equal(t, tc.wantExpiresIn, expiresIn)
+			require.NotNil(t, created)
+			assert.Equal(t, now.Add(time.Duration(tc.wantExpiresIn)*time.Second).Unix(), created.ExpiresAt.Time.Unix())
+
+			claims := verifyAndDecodeTokenAt(t, rt, publicKeyBytes, now)
+			assertTimeClaimEqual(t, claims, "exp", now.Add(time.Duration(tc.wantExpiresIn)*time.Second),
+				"normal refresh token exp must follow the session's lifetime pair")
+			mockDB.AssertExpectations(t)
+		})
+	}
 }

@@ -302,11 +302,35 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 	var boundSession *record.UserSession
 	switch mode := plan.(type) {
 	case reuseSessionPlan:
+		var resolvedKeepSignedIn *ceremony.KeepSignedIn
+		if mode.replaceAuthentication {
+			holdsAdmin, permErr := o.holdsAdministrativePermission(ctx, authContext.UserID)
+			if permErr != nil {
+				return CompletionResult{}, permErr
+			}
+			keepSignedIn := keepSignedInForPasswordEntry(authContext.KeepSignedIn, holdsAdmin)
+			nextSession := *userSession
+			nextSession.KeepSignedIn = keepSignedIn.SessionKept()
+			nextIdleTimeout, nextMaxLifetime := settings.UserSessionLifetimes(&nextSession)
+			if (nextIdleTimeout != idleTimeout || nextMaxLifetime != maxLifetime) &&
+				!o.sessions.HasValidUserSession(userSession, nextIdleTimeout, nextMaxLifetime,
+					authContext.RequestedMaxAge()) {
+				// The session was valid under its pre-entry lifetimes but is not valid under the
+				// lifetimes this password entry's answer gives it, so a new session replaces it
+				// instead of reusing a session that would immediately be expired (#1107 decision 5).
+				// StartNewUserSession judges whether to notify the replaced session's apps from the
+				// stored row's pre-entry lifetimes, without max_age.
+				boundSession, err = o.bindNewSession(ctx, browser, createSession(arrivedWithOwnSession),
+					authContext, client, userSession, targetACRLevel, ipAddress, settings, &keepSignedIn)
+				break
+			}
+			resolvedKeepSignedIn = &keepSignedIn
+		}
 		boundSession, err = o.bindReusedSession(ctx, browser, mode, authContext, client, sessionIdentifier,
-			targetACRLevel, ipAddress)
+			targetACRLevel, ipAddress, resolvedKeepSignedIn)
 	case createSessionPlan:
 		boundSession, err = o.bindNewSession(ctx, browser, mode, authContext, client, userSession, targetACRLevel,
-			ipAddress, settings)
+			ipAddress, settings, nil)
 	default:
 		// restartPlan, the third mode.
 		return restartCompletion(browser, authContext), nil
@@ -401,7 +425,7 @@ func restartCompletion(browser stepSaver, authContext *ceremony.AuthContext) Com
 // credential must not be told it signed in just now (#252 decision 8).
 func (o *Completion) bindReusedSession(ctx context.Context, browser completionBrowser, plan reuseSessionPlan,
 	authContext *ceremony.AuthContext, client *record.Client, sessionIdentifier string,
-	targetACRLevel record.ACRLevel, ipAddress string) (*record.UserSession, error) {
+	targetACRLevel record.ACRLevel, ipAddress string, resolvedKeepSignedIn *ceremony.KeepSignedIn) (*record.UserSession, error) {
 
 	authentication := usersession.Authentication{
 		UserID:      authContext.UserID,
@@ -417,11 +441,15 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 	}
 	var keepSignedIn ceremony.KeepSignedIn
 	if plan.replaceAuthentication {
-		holdsAdmin, err := o.holdsAdministrativePermission(ctx, authContext.UserID)
-		if err != nil {
-			return nil, err
+		if resolvedKeepSignedIn != nil {
+			keepSignedIn = *resolvedKeepSignedIn
+		} else {
+			holdsAdmin, err := o.holdsAdministrativePermission(ctx, authContext.UserID)
+			if err != nil {
+				return nil, err
+			}
+			keepSignedIn = keepSignedInForPasswordEntry(authContext.KeepSignedIn, holdsAdmin)
 		}
-		keepSignedIn = keepSignedInForPasswordEntry(authContext.KeepSignedIn, holdsAdmin)
 		authentication.PasswordAuthTime = authContext.PasswordVerifiedAt
 		authentication.KeepSignedIn = keepSignedIn.SessionKept()
 	}
@@ -500,25 +528,31 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 // old session: the fail-closed direction.
 func (o *Completion) bindNewSession(ctx context.Context, browser completionBrowser, plan createSessionPlan,
 	authContext *ceremony.AuthContext, client *record.Client, userSession *record.UserSession,
-	targetACRLevel record.ACRLevel, ipAddress string, settings *record.Settings) (*record.UserSession, error) {
+	targetACRLevel record.ACRLevel, ipAddress string, settings *record.Settings,
+	resolvedKeepSignedIn *ceremony.KeepSignedIn) (*record.UserSession, error) {
 
 	ceremonyID := authContext.Request().CeremonyID
 	if err := browser.ConfirmCeremony(ceremonyID); err != nil {
 		return nil, err
 	}
 
-	holdsAdmin, err := o.holdsAdministrativePermission(ctx, authContext.UserID)
-	if err != nil {
-		return nil, err
+	var keepSignedIn ceremony.KeepSignedIn
+	if resolvedKeepSignedIn != nil {
+		keepSignedIn = *resolvedKeepSignedIn
+	} else {
+		holdsAdmin, err := o.holdsAdministrativePermission(ctx, authContext.UserID)
+		if err != nil {
+			return nil, err
+		}
+		keepSignedIn = keepSignedInForPasswordEntry(authContext.KeepSignedIn, holdsAdmin)
 	}
-	keepSignedIn := keepSignedInForPasswordEntry(authContext.KeepSignedIn, holdsAdmin)
 
 	// The browser changed hands, so the session it carried is ended rather than left orphaned with
 	// its refresh tokens working. StartNewUserSession sweeps only the new user's sessions, so it would
 	// never reach this one. Both sweeps key on the session identifier, so the previous user's other
 	// devices are untouched (#133).
 	if plan.terminatesForeignSession() {
-		if err = o.terminateForeignSession(ctx, settings, authContext, client, userSession); err != nil {
+		if err := o.terminateForeignSession(ctx, settings, authContext, client, userSession); err != nil {
 			return nil, err
 		}
 	}

@@ -160,11 +160,16 @@ func (s *Settings) IsSelfRegistrationAvailable() bool {
 // user session under s. Every place that judges a session or derives a token's lifetime from one
 // asks this rule so they cannot disagree.
 //
-// Today every session receives the regular pair regardless of s.KeepSignedIn; a nil session
-// receives the regular pair as well, and nil settings return (0, 0).
-func (s *Settings) UserSessionLifetimes(_ *UserSession) (idleTimeoutInSeconds, maxLifetimeInSeconds int) {
+// While s.KeepSignedIn is KeepSignedInAsk (Let each user choose) and session is non-nil with
+// KeepSignedIn true, the session takes the kept pair (#1107 decision 3). Under every other mode,
+// for an unticked session, or for a nil session, it returns the regular pair. Nil settings return
+// (0, 0).
+func (s *Settings) UserSessionLifetimes(session *UserSession) (idleTimeoutInSeconds, maxLifetimeInSeconds int) {
 	if s == nil {
 		return 0, 0
+	}
+	if s.KeepSignedIn == KeepSignedInAsk && session != nil && session.KeepSignedIn {
+		return s.KeepSignedInIdleTimeoutInSeconds, s.KeepSignedInMaxLifetimeInSeconds
 	}
 	return s.UserSessionIdleTimeoutInSeconds, s.UserSessionMaxLifetimeInSeconds
 }

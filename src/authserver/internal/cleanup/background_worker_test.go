@@ -563,7 +563,7 @@ func TestWorker_PerformTask_ContinuesAfterAStepFails(t *testing.T) {
 
 // TestWorker_PerformTask_PassesSessionLifetimesFromRule pins that the cleanup sweeps hand
 // DeleteIdleSessions and DeleteExpiredSessions the regular and kept durations returned by
-// settings.UserSessionLifetimes (today the regular pair for both kinds).
+// settings.UserSessionLifetimes.
 func TestWorker_PerformTask_PassesSessionLifetimesFromRule(t *testing.T) {
 	mockDB := datamocks.NewDatabase(t)
 	worker := New(mockDB, metrics.NewRegistry())
@@ -604,9 +604,9 @@ func TestWorker_PerformTask_PassesSessionLifetimesFromRule(t *testing.T) {
 
 	mockDB.AssertExpectations(t)
 	assert.Equal(t, 1800*time.Second, gotIdleRegular)
-	assert.Equal(t, 1800*time.Second, gotIdleKept)
+	assert.Equal(t, 604800*time.Second, gotIdleKept)
 	assert.Equal(t, 43200*time.Second, gotMaxRegular)
-	assert.Equal(t, 43200*time.Second, gotMaxKept)
+	assert.Equal(t, 2592000*time.Second, gotMaxKept)
 }
 
 // Cancellation is observed between steps, so a shutdown truncates the run instead

@@ -14,6 +14,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/hashutil"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -113,12 +114,12 @@ func (f *deviceFixture) promptLogin() string {
 }
 
 // assertSignedInCookies holds every sign-in cookie /auth/completed and the steps after it wrote to
-// outliving the browser, for the seeded maximum lifetime, or to ending with it.
+// outliving the browser, for the seeded kept maximum lifetime, or to ending with it.
 func assertSignedInCookies(t *testing.T, signedIn []observedDeviceCookie, outlivesTheBrowser bool) {
 	t.Helper()
 	for _, set := range signedIn {
 		if outlivesTheBrowser {
-			assert.InDelta(t, 86400, set.cookie.MaxAge, 3, "the sign-in cookie outlives the browser, on %v", set.path)
+			assert.InDelta(t, 2592000, set.cookie.MaxAge, 3, "the sign-in cookie outlives the browser, on %v", set.path)
 		} else {
 			assert.True(t, endsWithTheBrowser(set.cookie),
 				"the sign-in cookie ends with the browser, on %v: Max-Age %d, Expires %q",
@@ -160,7 +161,12 @@ func TestKeepMeSignedIn_TheAnswerDecidesTheSignInCookie(t *testing.T) {
 			for _, set := range inProgress {
 				assert.InDelta(t, 1800, set.cookie.MaxAge, 3, "the sign-in in progress keeps its 30 minutes, on %v", set.path)
 			}
-			assert.Equal(t, 86400, theDeviceCookieSet(t, browser).cookie.MaxAge, "the device cookie keeps the max lifetime")
+			wantDeviceMaxAge := 86400
+			if tick {
+				wantDeviceMaxAge = 2592000
+			}
+			assert.Equal(t, wantDeviceMaxAge, theDeviceCookieSet(t, browser).cookie.MaxAge,
+				"the device cookie takes the session's maximum lifetime")
 		})
 	}
 }
@@ -321,5 +327,145 @@ func TestKeepMeSignedIn_AdministratorsNeverGetAPersistentCookie(t *testing.T) {
 				reissued[0].MaxAge, reissued[0].RawExpires)
 			assert.NotEmpty(t, reissued[0].Value, "still naming the session")
 		})
+	}
+}
+
+// Under Let each user choose, a session whose user ticked Keep me signed in keeps working past the
+// regular idle timeout (2h) and past the regular maximum lifetime (24h) — for single sign-on,
+// prompt=none, and a normal refresh token — while an unticked session stops working at both
+// boundaries; the device cookie takes the kept maximum for a kept session and the regular maximum
+// for an unticked one (#1107 decision 3). Time passes by moving both the user session and browser
+// session timestamps back without sleeping.
+func TestKeepMeSignedIn_KeptSessionWorksPastRegularLifetimesAndUntickedDoesNot(t *testing.T) {
+	// Seeded defaults: regular 7200s (2h) idle / 86400s (24h) max; kept 604800s (7d) idle / 2592000s (30d) max.
+	const (
+		regularMaxSeconds = 86400
+		keptMaxSeconds    = 2592000
+	)
+
+	scenarios := []struct {
+		name           string
+		shift          time.Duration
+		rewindPerCheck bool // keep LastAccessed past the 2h regular idle after each check that bumps it
+	}{
+		{
+			name:           "past regular idle timeout",
+			shift:          3 * time.Hour, // 3h > 2h regular idle, < 24h regular max (even across 3 shifts = 9h), < 7d kept idle
+			rewindPerCheck: true,
+		},
+		{
+			name:           "past regular maximum lifetime",
+			shift:          25 * time.Hour, // 25h > 24h regular max, < 7d kept idle, < 30d kept max
+			rewindPerCheck: false,
+		},
+	}
+
+	for _, sc := range scenarios {
+		for _, tick := range []bool{true, false} {
+			name := sc.name + "/" + map[bool]string{true: "ticked", false: "unticked"}[tick]
+			t.Run(name, func(t *testing.T) {
+				setKeepSignedIn(t, record.KeepSignedInAsk)
+				f := newDeviceFixture(t)
+				browser := newDeviceBrowser(t)
+				browser.observed = nil
+				appClient := createHTTPClient(t)
+
+				_, code := f.signInAnsweringForCode(t, browser,
+					f.authorizeURLFor("openid", oauth.GeneratePKCECodeChallenge(testCodeVerifier)), tick)
+
+				wantDeviceMaxAge := regularMaxSeconds
+				if tick {
+					wantDeviceMaxAge = keptMaxSeconds
+				}
+				assert.Equal(t, wantDeviceMaxAge, theDeviceCookieSet(t, browser).cookie.MaxAge,
+					"the device cookie's Max-Age follows the session's maximum lifetime")
+
+				tokens := postToTokenEndpoint(t, appClient, appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
+					"grant_type":    {"authorization_code"},
+					"client_id":     {f.client.ClientIdentifier},
+					"client_secret": {f.clientSecret},
+					"code":          {code},
+					"redirect_uri":  {f.redirectURI.URI},
+					"code_verifier": {testCodeVerifier},
+				})
+				refreshToken, _ := tokens["refresh_token"].(string)
+				require.NotEmpty(t, refreshToken, "a normal refresh token is issued")
+
+				sessions := f.storedSessions(t)
+				require.Len(t, sessions, 1)
+				sessionIdentifier := sessions[0].SessionIdentifier
+				browserHash := hashutil.HashString(decodeSessionIdentifier(t, requireSessionCookie(t, browser.Client)))
+
+				rewindSessionTimestamps(t, sessionIdentifier, browserHash, sc.shift)
+				totalShift := sc.shift
+
+				// 1. prompt=none
+				silentResp, err := browser.Get(f.authorizeURL() + "&prompt=none")
+				require.NoError(t, err)
+				defer func() { _ = silentResp.Body.Close() }()
+				if tick {
+					issueLoc := assertRedirect(t, silentResp, "/auth/issue")
+					issued := loadPage(t, browser.Client, issueLoc)
+					defer func() { _ = issued.Body.Close() }()
+					require.Equal(t, http.StatusFound, issued.StatusCode)
+					loc, locErr := issued.Location()
+					require.NoError(t, locErr)
+					assert.True(t, strings.HasPrefix(loc.String(), f.redirectURI.URI), "back at the client")
+					assert.Empty(t, loc.Query().Get("error"), "kept session must not answer login_required")
+					assert.NotEmpty(t, loc.Query().Get("code"), "kept session issues a code on prompt=none")
+				} else {
+					require.Equal(t, http.StatusFound, silentResp.StatusCode)
+					loc, locErr := silentResp.Location()
+					require.NoError(t, locErr)
+					assert.True(t, strings.HasPrefix(loc.String(), f.redirectURI.URI), "back at the client")
+					assert.Equal(t, "login_required", loc.Query().Get("error"),
+						"unticked session answers login_required on prompt=none")
+				}
+
+				if tick && sc.rewindPerCheck {
+					rewindSessionTimestamps(t, sessionIdentifier, browserHash, sc.shift)
+					totalShift += sc.shift
+				}
+
+				// 2. Ordinary single sign-on
+				if tick {
+					browser.sessions = nil
+					f.signOnAgain(t, browser)
+					require.NotEmpty(t, browser.sessions, "the single sign-on writes the session cookie")
+					wantRemaining := keptMaxSeconds - int(totalShift.Seconds())
+					for _, set := range browser.sessions {
+						assert.InDelta(t, wantRemaining, set.cookie.MaxAge, 5,
+							"kept cookie tracks time left until creation + kept max lifetime, on %v", set.path)
+					}
+				} else {
+					ssoResp, ssoErr := browser.Get(f.authorizeURL())
+					require.NoError(t, ssoErr)
+					defer func() { _ = ssoResp.Body.Close() }()
+					assertRedirect(t, ssoResp, "/auth/level1")
+				}
+
+				if tick && sc.rewindPerCheck {
+					rewindSessionTimestamps(t, sessionIdentifier, browserHash, sc.shift)
+				}
+
+				// 3. Normal refresh token
+				refreshed := postToTokenEndpoint(t, appClient, appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
+					"grant_type":    {"refresh_token"},
+					"client_id":     {f.client.ClientIdentifier},
+					"client_secret": {f.clientSecret},
+					"refresh_token": {refreshToken},
+				})
+				if tick {
+					assert.NotEmpty(t, refreshed["access_token"], "kept session's refresh succeeds")
+					assert.NotEmpty(t, refreshed["refresh_token"], "kept session's refresh rotates token")
+					after := f.storedSessions(t)
+					require.Len(t, after, 1, "the same kept user session stayed alive throughout")
+					assert.Equal(t, sessionIdentifier, after[0].SessionIdentifier)
+				} else {
+					assert.Equal(t, "invalid_grant", refreshed["error"], "unticked session's refresh is refused")
+					assert.Empty(t, refreshed["access_token"])
+				}
+			})
+		}
 	}
 }

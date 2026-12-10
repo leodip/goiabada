@@ -289,11 +289,11 @@ func TestSessionRefresh_BrowserStaysSignedInWhileAppRefreshesTokens(t *testing.T
 			browser.sessions = nil
 			f.signOnAgain(t, browser)
 			require.NotEmpty(t, browser.sessions, "the single sign-on writes the session cookie")
-			wantRemaining := 86400 - int((2 * shift).Seconds())
+			wantRemaining := 2592000 - int((2 * shift).Seconds())
 			for _, set := range browser.sessions {
 				if tick {
 					assert.InDelta(t, wantRemaining, set.cookie.MaxAge, 5,
-						"a kept cookie asks for the time left until creation + max lifetime, on %v", set.path)
+						"a kept cookie asks for the time left until creation + kept max lifetime, on %v", set.path)
 				} else {
 					assert.True(t, endsWithTheBrowser(set.cookie),
 						"an unticked cookie still ends with the browser, on %v", set.path)
