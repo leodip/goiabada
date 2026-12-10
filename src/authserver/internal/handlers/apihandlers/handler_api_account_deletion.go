@@ -299,9 +299,10 @@ func HandleAccountDeletionPost(
 }
 
 // soleAdministrator reports whether deleting user would leave no enabled user holding
-// authserver:manage: user holds it, directly or through a group, is enabled, and is the only enabled
-// holder. It reads in a transaction of its own that writes nothing, under the administrators' lock
-// the guard's reads are made under, and only the deletion's own transaction decides.
+// authserver:manage: user holds it (directly, through a role, or through a group's own permissions
+// or roles), is enabled, and is the only enabled holder. It reads in a transaction of its own that
+// writes nothing, under the administrators' lock the guard's reads are made under, and only the
+// deletion's own transaction decides.
 func soleAdministrator(ctx context.Context, database accountDeletionDatabase, user *record.User) (bool, error) {
 	// Safe to rerun: sole is the committing attempt's.
 	var sole bool

@@ -1300,6 +1300,30 @@ have plain names, which section 2.2.2 allows.
 - `/api/v1/admin/*` - Admin API; routes accept `authserver:manage` or their granular administrative
   scopes (read routes also accept `authserver:admin-read`); see
   `src/authserver/internal/server/routes.go`
+  - **Administrative policy** (`apihandlers/administrative_policy.go`): only an `authserver:manage`
+    token creates an administrator, changes one, or changes what reaches one; any other token is
+    refused `403 MANAGE_SCOPE_REQUIRED` with one `administrator_change_refused` audit record
+    (#402, #1116 decisions 11, 12 and 23). An administrator is any holder of one of the six
+    administrative permissions on `authserver` (`permissions.AdministrativePermissions`: `manage`,
+    `admin-read`, `manage-users`, `manage-clients`, `manage-settings`, `browser-sessions`):
+    - a user holding one directly, through any of their roles, or through any of their groups (the
+      groups' own permissions or the groups' roles) (`userIsAdministrator`);
+    - a group holding one directly or through any of its roles (`administrativeGroups`), which
+      also governs moving a user into or out of such a group (`membershipCeilingAllows`,
+      `userGroupsCeilingAllows`) and deleting it (`groupDeletionCeilingAllows`); when a group gives
+      an administrative permission through roles, both `administrator_change_refused` and
+      `administrative_permission_changed` name those roles in `role_ids`;
+    - a client holding one directly or through any of its roles (`clientIsAdministrator`), whether
+      its client credentials flow is on or off and whether it is public, plus the admin console's
+      own client and any client allowed to request the administrative scopes.
+  - **Last-administrator guard** (`apihandlers/last_administrator.go`): every write that can remove
+    a holder of `authserver:manage` opens its transaction with `AcquireManagePermissionRow`, decides
+    under that lock whether it removes a holder via `userHoldsManage` (direct grant, direct roles,
+    or groups' own permissions or roles) or `groupsGiveManage` (groups' own permissions or roles),
+    and counts enabled users holding `authserver:manage` across all routes via
+    `CountEnabledUsersHoldingPermission` before and after the write (clients and disabled users do
+    not count). Bringing the count from above zero to zero rolls back the transaction and answers
+    `409 LAST_ADMINISTRATOR` with nothing audited (#402 decisions 10 to 12, #1116 decision 14).
 - `/api/v1/account/*` - User self-service API (requires `authserver:manage-account` permission)
   - `POST /api/v1/account/deletion` also requires a token issued to `admin-console-client`:
     `RequireAdminConsoleClient` answers any other client 403 `CLIENT_NOT_ALLOWED` with the

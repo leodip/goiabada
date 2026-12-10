@@ -284,6 +284,47 @@ func TestAdministrativePermissionChanged_MovingAUserThroughAnAdministrativeGroup
 	}
 }
 
+// authserver:manage moving a user into or out of a group that gives an administrative permission
+// through a role writes administrative_permission_changed naming the group and the role in
+// role_ids, leaving out any ordinary role on the same group (#1116 decision 23).
+func TestAdministrativePermissionChanged_MovingAUserThroughAGroupWithAnAdministrativeRoleNamesTheRoles(t *testing.T) {
+	for _, change := range membershipChanges {
+		if change.change == "" {
+			continue
+		}
+		t.Run(change.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+
+			change.expectReads(database, administrativeRoleGroupID, false)
+			if change.expectAlertReads != nil {
+				change.expectAlertReads(database, administrativeRoleGroupID)
+			}
+			change.expectWrite(t, database, auditLogger, administrativeRoleGroupID)
+			var changes []map[string]interface{}
+			auditLogger.On("Log", mock.Anything, "administrative_permission_changed", mock.Anything).
+				Run(func(args mock.Arguments) { changes = append(changes, args.Get(2).(map[string]interface{})) }).
+				Return().Once()
+
+			rr := change.serve(database, auditLogger, administrativeRoleGroupID, "authserver:manage-users authserver:manage")
+
+			require.Less(t, rr.Code, 300, rr.Body.String())
+			database.AssertExpectations(t)
+			auditLogger.AssertExpectations(t)
+			assert.Equal(t, []map[string]interface{}{{
+				"change":                 change.change,
+				"target_kind":            "user",
+				"target_id":              ceilingMemberID,
+				"user_id":                int64(42),
+				"group_id":               administrativeRoleGroupID,
+				"role_ids":               []int64{adminRoleID},
+				"permission_identifiers": []string{"authserver:manage"},
+				"logged_in_user":         grantCaller,
+			}}, changes)
+		})
+	}
+}
+
 // Deleting an administrative group keeps its own deleted_group record, and is not doubled by an
 // administrative_permission_changed one; an authserver:manage deletion reads nothing for the policy.
 func TestAdministrativePermissionChanged_DeletingAnAdministrativeGroupKeepsItsOwnRecordAlone(t *testing.T) {

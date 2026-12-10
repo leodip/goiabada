@@ -268,25 +268,71 @@ func TestAPIAccountDeletion_RefusedWhileTheSettingIsOff(t *testing.T) {
 	assert.True(t, userExists(t, user.ID))
 }
 
-// The last enabled user holding authserver:manage is refused, with nothing deleted and, since the
-// check comes before the password, nothing spent; once another administrator exists, they delete.
+// The last enabled user holding authserver:manage — directly, through a role, or through a group's
+// role — is refused, with nothing deleted and, since the check comes before the password, nothing
+// spent; once another administrator exists by another route, they delete.
 func TestAPIAccountDeletion_TheLastAdministratorIsRefused(t *testing.T) {
-	disableOtherAdministrators(t)
-	user := consoleSignInUser(t, "en")
-	assignPermissionToUser(t, user.ID, authServerPermissionID(t, builtin.ManagePermissionIdentifier))
-	accessToken := consoleAccessToken(t, user, deletionUserPassword)
+	manage := authServerPermissionID(t, builtin.ManagePermissionIdentifier)
 
-	for i := 0; i < 6; i++ {
-		status, body, _ := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: "Wr0ng!pass"})
-		require.Equal(t, http.StatusConflict, status, "attempt %d: %v", i+1, body)
-		assert.Equal(t, "LAST_ADMINISTRATOR", body["error_code"])
-		assert.Equal(t, "You're the last administrator, so you can't delete your account. Give another user authserver:manage first.",
-			body["error_description"])
+	routes := []struct {
+		name  string
+		grant func(t *testing.T, userID int64)
+		other func(t *testing.T)
+	}{
+		{
+			name: "directly",
+			grant: func(t *testing.T, userID int64) {
+				assignPermissionToUser(t, userID, manage)
+			},
+			other: func(t *testing.T) {
+				newAdministratorThroughRole(t, manage)
+			},
+		},
+		{
+			name: "through a role",
+			grant: func(t *testing.T, userID int64) {
+				role := createTestRoleWithPermissions(t, manage)
+				require.NoError(t, database.CreateUserRole(context.Background(), nil, &record.UserRole{UserID: userID, RoleID: role.ID}))
+			},
+			other: func(t *testing.T) {
+				newAdministrator(t, manage)
+			},
+		},
+		{
+			name: "through a group's role",
+			grant: func(t *testing.T, userID int64) {
+				group := createTestGroup(t)
+				t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, group.ID) })
+				role := createTestRoleWithPermissions(t, manage)
+				require.NoError(t, database.CreateGroupRole(context.Background(), nil, &record.GroupRole{GroupID: group.ID, RoleID: role.ID}))
+				require.NoError(t, database.CreateUserGroup(context.Background(), nil, &record.UserGroup{UserID: userID, GroupID: group.ID}))
+			},
+			other: func(t *testing.T) {
+				newAdministrator(t, manage)
+			},
+		},
 	}
-	assert.True(t, userExists(t, user.ID))
 
-	newAdministrator(t, authServerPermissionID(t, builtin.ManagePermissionIdentifier))
-	status, body, _ := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: deletionUserPassword})
-	require.Equal(t, http.StatusOK, status, "no password attempt was spent on the refusals: %v", body)
-	assert.False(t, userExists(t, user.ID))
+	for _, route := range routes {
+		t.Run(route.name, func(t *testing.T) {
+			disableOtherAdministrators(t)
+			user := consoleSignInUser(t, "en")
+			route.grant(t, user.ID)
+			accessToken := consoleAccessToken(t, user, deletionUserPassword)
+
+			for i := 0; i < 6; i++ {
+				status, body, _ := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: "Wr0ng!pass"})
+				require.Equal(t, http.StatusConflict, status, "attempt %d: %v", i+1, body)
+				assert.Equal(t, "LAST_ADMINISTRATOR", body["error_code"])
+				assert.Equal(t, "You're the last administrator, so you can't delete your account. Give another user authserver:manage first.",
+					body["error_description"])
+			}
+			assert.True(t, userExists(t, user.ID))
+
+			route.other(t)
+			status, body, _ := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: deletionUserPassword})
+			require.Equal(t, http.StatusOK, status, "no password attempt was spent on the refusals: %v", body)
+			assert.False(t, userExists(t, user.ID))
+		})
+	}
 }

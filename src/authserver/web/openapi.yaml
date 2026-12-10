@@ -728,7 +728,8 @@ paths:
             error_code is CONCURRENT_UPDATE; nothing was saved. Read them again and retry.
 
             Or the save would leave no enabled user holding `authserver:manage`,
-            directly or through a group. error_code is LAST_ADMINISTRATOR; nothing
+            directly, through a role, or through a group (its own permissions or
+            its roles). error_code is LAST_ADMINISTRATOR; nothing
             was saved. Grant `authserver:manage` to another user first.
           content:
             application/json:
@@ -796,7 +797,8 @@ paths:
             error_code is CONCURRENT_UPDATE; nothing was saved. Read them again and retry.
 
             Or the save would leave no enabled user holding `authserver:manage`,
-            directly or through a group. error_code is LAST_ADMINISTRATOR; nothing
+            directly, through a role, or through a group (its own permissions or
+            its roles). error_code is LAST_ADMINISTRATOR; nothing
             was saved. Grant `authserver:manage` to another user first.
           content:
             application/json:
@@ -1663,7 +1665,8 @@ paths:
             error_code is CONCURRENT_UPDATE; nothing was saved. Read them again and retry.
 
             Or the save would leave no enabled user holding `authserver:manage`,
-            directly or through a group. error_code is LAST_ADMINISTRATOR; nothing
+            directly, through a role, or through a group (its own permissions or
+            its roles). error_code is LAST_ADMINISTRATOR; nothing
             was saved. Grant `authserver:manage` to another user first.
           content:
             application/json:
@@ -3312,8 +3315,9 @@ paths:
         Get a client's secret, decrypted. This is the one operation that answers a
         client secret, and it requires `authserver:manage-clients` or
         `authserver:manage`: `authserver:admin-read` reads every client and is
-        refused here. The secret of an administrator client, one holding an
-        administrative permission or the admin console's own client, is read with
+        refused here. The secret of an administrator client (one holding an
+        administrative permission directly or through a role, the admin console's
+        own client, or one allowed to request the administrative scopes) is read with
         `authserver:manage` alone, and `authserver:manage-clients` is refused it
         with MANAGE_SCOPE_REQUIRED. So is the secret of a client listed for the
         `authserver` resource among its introspection resources, since whoever
@@ -6485,15 +6489,17 @@ components:
         The granular scopes stop short of administrators. An administrator is a user, group or
         client holding any of the six administrative permissions on the `authserver` resource
         (`manage`, `admin-read`, `manage-users`, `manage-clients`, `manage-settings`,
-        `browser-sessions`), a user directly or through any of its groups, the admin
-        console's own client whatever it holds, and a client allowed to request the
-        administrative scopes. Only `authserver:manage` creates an administrator, changes one,
+        `browser-sessions`): a user directly, through any of their roles, or through any of their
+        groups (the group's own permissions or its roles); a group directly or through any of its
+        roles; a client directly or through any of its roles (whatever its client credentials flow
+        or type), the admin console's own client whatever it holds, or a client allowed to request
+        the administrative scopes. Only `authserver:manage` creates an administrator, changes one,
         or changes what reaches one: a granular scope reaching an operation is still refused,
         with 403 MANAGE_SCOPE_REQUIRED, when the request grants or revokes an administrative
-        permission (directly, or by moving a user into or out of a group holding one, or by
-        deleting such a group), writes to an administrator, switches whether a client may
-        request the administrative scopes, reads an administrator client's secret, adds the
-        `authserver` resource to a client's introspection resources, reads or sets the secret of
+        permission (directly, or by moving a user into or out of a group holding one, directly or
+        through a role, or by deleting such a group), writes to an administrator, switches whether a
+        client may request the administrative scopes, reads an administrator client's secret, adds
+        the `authserver` resource to a client's introspection resources, reads or sets the secret of
         a client listed for it, sets or changes a client's back-channel logout URI, changes the
         email or audit-log settings, saves, resets or sends a test of an email template, sets,
         changes or clears a brand's footer links, support contact or custom CSS, or changes an
@@ -6633,7 +6639,8 @@ components:
     LastAdministrator:
       description: |
         The change would leave no enabled user holding `authserver:manage`,
-        directly or through a group. error_code is LAST_ADMINISTRATOR; nothing
+        directly, through a role, or through a group (its own permissions or
+        its roles). error_code is LAST_ADMINISTRATOR; nothing
         was changed. Grant `authserver:manage` to another user first, then
         repeat the request. A client holding the permission does not count, and
         neither does a disabled user.
@@ -6718,13 +6725,16 @@ components:
         INSUFFICIENT_SCOPE. An administrator is a user, group or client
         holding any of the six administrative permissions (`manage`,
         `admin-read`, `manage-users`, `manage-clients`, `manage-settings`,
-        `browser-sessions`), a user directly or through any of its groups,
-        the admin console's own client whatever it holds, and a client
-        allowed to request the administrative scopes. A granular scope is
-        refused here when it:
+        `browser-sessions`): a user directly, through any of their roles, or
+        through any of their groups (the group's own permissions or its
+        roles); a group directly or through any of its roles; a client
+        directly or through any of its roles (whatever its client credentials
+        flow or type), the admin console's own client whatever it holds, or a
+        client allowed to request the administrative scopes. A granular scope
+        is refused here when it:
           - grants or revokes an administrative permission, directly or by
-            moving a user into or out of a group that holds one, or deletes
-            such a group;
+            moving a user into or out of a group that holds one (directly or
+            through a role), or deletes such a group;
           - writes to an administrator user (profile, credentials, enabled,
             sessions, consents, connected clients, attributes, memberships,
             permissions, deletion), an administrative group (settings,
@@ -10042,7 +10052,8 @@ components:
             Keep users signed in after the browser closes. `always`: sign-ins outlast closing the
             browser, except for administrators. `ask`: the password page asks each user, with an
             unticked box. `never`: every user signs in again after closing the browser. A user who
-            holds any administrative permission on `authserver` (directly or through a group) at
+            holds any administrative permission on `authserver` (directly, through a role, or
+            through a group) at
             password entry signs in again after closing the browser in every mode, even if they
             tick the box. Sessions still end at their idle timeout and maximum lifetime in every
             mode.
@@ -10087,7 +10098,8 @@ components:
             Keep users signed in after the browser closes. `always`: sign-ins outlast closing the
             browser, except for administrators. `ask`: the password page asks each user, with an
             unticked box. `never`: every user signs in again after closing the browser. A user who
-            holds any administrative permission on `authserver` (directly or through a group) at
+            holds any administrative permission on `authserver` (directly, through a role, or
+            through a group) at
             password entry signs in again after closing the browser in every mode, even if they
             tick the box. Sessions still end at their idle timeout and maximum lifetime in every
             mode.

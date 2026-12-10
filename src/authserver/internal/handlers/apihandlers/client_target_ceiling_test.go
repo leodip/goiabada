@@ -19,12 +19,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The target ceiling on clients: a client holding an administrative permission is an administrator,
-// and so is the admin console's own client, whatever it holds. Only an authserver:manage token
-// writes to one in any way, or reads its secret. A granular token is refused 403
+// The target ceiling on clients: a client holding an administrative permission (directly or through
+// any of its roles) is an administrator, and so is the admin console's own client, whatever it
+// holds, and any client allowed to request the administrative scopes. Only an authserver:manage
+// token writes to one in any way, or reads its secret. A granular token is refused 403
 // MANAGE_SCOPE_REQUIRED after the request's own 400 and 404 answers and before any write, with one
 // administrator_change_refused record under ceiling "target" naming the client, and keeps full
-// control of every client that is not an administrator (#402 decisions 1, 2, 4, 5 and 8).
+// control of every client that is not an administrator (#402 decisions 1, 2, 4, 5 and 8, #1116
+// decision 11).
 
 const (
 	targetClientID = int64(58)
@@ -32,11 +34,13 @@ const (
 	targetClientSecret = "the-target-client-secret"
 )
 
-// clientHolding is what a target client is, as the policy reads it: its identifier and its grants.
+// clientHolding is what a target client is, as the policy reads it: its identifier, its grants and
+// its roles.
 type clientHolding struct {
 	name       string
 	identifier string
 	grants     []int64
+	roles      []heldRole
 	// administrator is what the holding makes the client, written out rather than derived.
 	administrator bool
 	// readsNothing says the policy decides this client without reading its grants.
@@ -45,6 +49,8 @@ type clientHolding struct {
 	allowed bool
 	// clientCredentialsDisabled leaves the client credentials flow off on the target client.
 	clientCredentialsDisabled bool
+	// isPublic makes the target client a public client.
+	isPublic bool
 }
 
 var (
@@ -69,6 +75,30 @@ var (
 		grants:        []int64{permCustomOnAuthServer, permBrowserSessions},
 		administrator: true,
 	}
+	clientHoldingAdminRole = clientHolding{
+		name:          "a client holding an administrative role",
+		identifier:    "target-client",
+		grants:        []int64{6},
+		roles:         []heldRole{{id: heldAdminRoleID, permissionIDs: []int64{permManage}}},
+		administrator: true,
+	}
+	// A client holding an administrative role counts as an administrator whether its client
+	// credentials flow is on or off and whether it is public (#1116 decision 11).
+	clientHoldingAdminRoleFlowOff = clientHolding{
+		name:                      "a client holding an administrative role with client credentials off",
+		identifier:                "target-client",
+		roles:                     []heldRole{{id: heldAdminRoleID, permissionIDs: []int64{permManage}}},
+		administrator:             true,
+		clientCredentialsDisabled: true,
+	}
+	publicClientHoldingAdminRole = clientHolding{
+		name:                      "a public client holding an administrative role",
+		identifier:                "target-client",
+		roles:                     []heldRole{{id: heldAdminRoleID, permissionIDs: []int64{permManage}}},
+		administrator:             true,
+		clientCredentialsDisabled: true,
+		isPublic:                  true,
+	}
 	// The admin console's own client is an administrator by what it is: it is the client every
 	// administrator signs in through, so holding nothing makes it no less one.
 	theConsoleClient = clientHolding{
@@ -91,29 +121,36 @@ var (
 		name:       "an ordinary client",
 		identifier: "target-client",
 		grants:     []int64{6, permManageAccount, permCustomOnAuthServer},
+		roles:      []heldRole{{id: heldOrdinaryRoleID, permissionIDs: []int64{6, permManageAccount}}},
 	}
 )
 
-// targetClient is the client GetClientByID answers for a holding: confidential, with the code flow
-// on and, unless clientCredentialsDisabled is set, the client credentials flow on as well.
+// targetClient is the client GetClientByID answers for a holding: confidential (unless isPublic is
+// set), with the code flow on and, unless clientCredentialsDisabled is set, the client credentials
+// flow on as well.
 func targetClient(t *testing.T, holding clientHolding) *record.Client {
 	t.Helper()
-	sealed, err := testDataCipher.Encrypt(targetClientSecret)
-	require.NoError(t, err)
+	var sealed []byte
+	if !holding.isPublic {
+		var err error
+		sealed, err = testDataCipher.Encrypt(targetClientSecret)
+		require.NoError(t, err)
+	}
 	return &record.Client{
-		ID:                       targetClientID,
-		ClientIdentifier:         holding.identifier,
-		Enabled:                  true,
-		AuthorizationCodeEnabled: true,
-		ClientCredentialsEnabled: !holding.clientCredentialsDisabled,
-		ClientSecretEncrypted:    sealed,
-
+		ID:                          targetClientID,
+		ClientIdentifier:            holding.identifier,
+		Enabled:                     true,
+		IsPublic:                    holding.isPublic,
+		AuthorizationCodeEnabled:    true,
+		ClientCredentialsEnabled:    !holding.clientCredentialsDisabled && !holding.isPublic,
+		ClientSecretEncrypted:       sealed,
 		AdministrativeScopesAllowed: holding.allowed,
 	}
 }
 
 // expectClientHolding registers the policy's reads of what the target client holds, outside any
-// transaction: its grants and, when it holds any, the administrative set.
+// transaction: its grants, its roles, what those roles hold and, when it holds any permission, the
+// administrative set.
 func expectClientHolding(database *datamocks.Database, holding clientHolding) {
 	if holding.readsNothing {
 		return
@@ -123,7 +160,22 @@ func expectClientHolding(database *datamocks.Database, holding clientHolding) {
 		grants = append(grants, record.ClientPermission{ClientID: targetClientID, PermissionID: permissionID})
 	}
 	database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).Return(grants, nil).Once()
-	if len(grants) > 0 {
+
+	var roles []record.ClientRole
+	var roleIDs []int64
+	var roleGrants []record.RolePermission
+	for _, role := range holding.roles {
+		roles = append(roles, record.ClientRole{ClientID: targetClientID, RoleID: role.id})
+		roleIDs = append(roleIDs, role.id)
+		for _, permissionID := range role.permissionIDs {
+			roleGrants = append(roleGrants, record.RolePermission{RoleID: role.id, PermissionID: permissionID})
+		}
+	}
+	database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).Return(roles, nil).Once()
+	if len(roleIDs) > 0 {
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), firstOccurrences(roleIDs)).Return(roleGrants, nil).Once()
+	}
+	if len(grants) > 0 || len(roleGrants) > 0 {
 		expectAuthServerPermissions(database)
 	}
 }
@@ -410,7 +462,7 @@ func (c clientTargetCase) name() string { return c.write.name + "/" + c.holding.
 func administratorClientTargets() []clientTargetCase {
 	var cases []clientTargetCase
 	for _, write := range clientTargetWrites {
-		for _, holding := range []clientHolding{clientHoldingManage, clientHoldingBrowserSessions, theConsoleClient, theAllowedClient} {
+		for _, holding := range []clientHolding{clientHoldingManage, clientHoldingBrowserSessions, clientHoldingAdminRole, theConsoleClient, theAllowedClient} {
 			if holding.identifier == theConsoleClient.identifier && write.refusedEarlierForTheConsoleClient {
 				continue
 			}
@@ -443,10 +495,12 @@ func serveClientCase(t *testing.T, c clientTargetCase, scope string, database *d
 }
 
 func TestClientTargetCeiling_AGranularTokenWritingToAnAdministratorClientIsRefused(t *testing.T) {
-	cases := append(administratorClientTargets(), clientTargetCase{
-		write:   clientPermissionsOrdinaryGrantWrite,
-		holding: clientHoldingManageFlowOff,
-	})
+	cases := append(administratorClientTargets(),
+		clientTargetCase{write: clientPermissionsOrdinaryGrantWrite, holding: clientHoldingManageFlowOff},
+		clientTargetCase{write: clientPermissionsOrdinaryGrantWrite, holding: clientHoldingAdminRoleFlowOff},
+		clientTargetCase{write: clientPermissionsOrdinaryGrantWrite, holding: publicClientHoldingAdminRole},
+		clientTargetCase{write: clientTargetWrites[0], holding: publicClientHoldingAdminRole},
+	)
 	for _, c := range cases {
 		t.Run(c.name(), func(t *testing.T) {
 			require.True(t, c.holding.administrator)
@@ -573,8 +627,9 @@ func TestClientTargetCeiling_AManageTokenWritesToAdministratorClientsAndReadsNot
 				assertReachedPastTheCeiling(t, write, rr, records)
 				database.AssertExpectations(t)
 				for _, call := range database.Calls {
-					if call.Method == "GetClientPermissionsByClientID" && call.Arguments.Get(1) == (*sql.Tx)(nil) {
-						t.Errorf("the client's permissions were read for the target ceiling")
+					if (call.Method == "GetClientPermissionsByClientID" || call.Method == "GetClientRolesByClientID") &&
+						call.Arguments.Get(1) == (*sql.Tx)(nil) {
+						t.Errorf("%s was read for the target ceiling", call.Method)
 					}
 				}
 			})
@@ -614,8 +669,8 @@ func TestClientTargetCeiling_AFailedPolicyReadIsOneFiveHundred(t *testing.T) {
 func TestClientTargetCeiling_TheRoutesAnswerTheirOwnFourHundredsFirst(t *testing.T) {
 	assertNoClientPolicyRead := func(t *testing.T, database *datamocks.Database) {
 		t.Helper()
-		assertNotAttemptedOnClientDatabase(t, database, "GetClientPermissionsByClientID",
-			"GetResourceByResourceIdentifier", "GetPermissionsByResourceID")
+		assertNotAttemptedOnClientDatabase(t, database, "GetClientPermissionsByClientID", "GetClientRolesByClientID",
+			"GetRolePermissionsByRoleIDs", "GetResourceByResourceIdentifier", "GetPermissionsByResourceID")
 	}
 
 	t.Run("a client that does not exist", func(t *testing.T) {

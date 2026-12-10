@@ -19,45 +19,80 @@ import (
 )
 
 // The grant ceiling on group membership and group deletion: joining or leaving a group that holds
-// an administrative permission grants or revokes it, so only an authserver:manage token moves a
-// user into or out of such a group, by either membership route, or deletes one. A granular token
-// is refused 403 MANAGE_SCOPE_REQUIRED before any write, with one administrator_change_refused
-// record, and keeps full control of every other group (#402 decisions 1, 2, 4 and 5).
+// an administrative permission (directly or through any of its roles) grants or revokes it, so
+// only an authserver:manage token moves a user into or out of such a group, by either membership
+// route, or deletes one. A granular token is refused 403 MANAGE_SCOPE_REQUIRED before any write,
+// with one administrator_change_refused record, and keeps full control of every other group (#402
+// decisions 1, 2, 4 and 5, #1116 decisions 11, 12 and 23).
 
 // The groups the cases move a user into and out of. The administrative group holds manage beside a
-// permission of another resource; the ordinary one holds manage-account and an operator's custom
-// authserver permission, neither of them administrative. A third administrative group holds
-// admin-read alone.
+// permission of another resource; the ordinary one holds manage-account, an operator's custom
+// authserver permission, and an ordinary role, none of them administrative. A third administrative
+// group holds admin-read alone, and a fourth holds manage only through a role (beside an ordinary
+// role, which must not appear in role_ids).
 const (
-	ceilingMemberID        = int64(42)
-	administrativeGroupID  = int64(7)
-	ordinaryGroupID        = int64(8)
-	adminReadGroupID       = int64(9)
-	ceilingMembershipRowID = int64(31)
+	ceilingMemberID           = int64(42)
+	administrativeGroupID     = int64(7)
+	ordinaryGroupID           = int64(8)
+	adminReadGroupID          = int64(9)
+	administrativeRoleGroupID = int64(10)
+	ceilingMembershipRowID    = int64(31)
+	adminRoleID               = int64(101)
+	ordinaryRoleID            = int64(102)
 )
 
-// groupPermissionRows is what each case group holds.
+// groupPermissionRows is what each case group holds directly.
 var groupPermissionRows = map[int64][]int64{
-	administrativeGroupID: {6, permManage},
-	ordinaryGroupID:       {permManageAccount, permCustomOnAuthServer},
-	adminReadGroupID:      {permAdminRead},
+	administrativeGroupID:     {6, permManage},
+	ordinaryGroupID:           {permManageAccount, permCustomOnAuthServer},
+	adminReadGroupID:          {permAdminRead},
+	administrativeRoleGroupID: {permManageAccount},
 }
 
-// expectGroupPermissions registers the policy's one read of what the groups it judges hold,
-// outside any transaction.
+// groupRoleRows is which roles each case group holds.
+var groupRoleRows = map[int64][]int64{
+	ordinaryGroupID:           {ordinaryRoleID},
+	administrativeRoleGroupID: {ordinaryRoleID, adminRoleID},
+}
+
+// rolePermissionRows is which permissions each case role holds.
+var rolePermissionRows = map[int64][]int64{
+	adminRoleID:    {6, permManage},
+	ordinaryRoleID: {permManageAccount},
+}
+
+// expectGroupPermissions registers the policy's reads of what the groups it judges hold (direct
+// grants and roles), outside any transaction.
 func expectGroupPermissions(database *datamocks.Database, groupIDs ...int64) {
 	expectGroupPermissionsOn(database, nil, groupIDs...)
 }
 
-// expectGroupPermissionsOn registers the same read on tx.
+// expectGroupPermissionsOn registers the same reads on tx.
 func expectGroupPermissionsOn(database *datamocks.Database, tx *sql.Tx, groupIDs ...int64) {
 	var rows []record.GroupPermission
+	var groupRoles []record.GroupRole
+	var roleIDs []int64
 	for _, groupID := range groupIDs {
 		for _, permissionID := range groupPermissionRows[groupID] {
 			rows = append(rows, record.GroupPermission{GroupID: groupID, PermissionID: permissionID})
 		}
+		for _, roleID := range groupRoleRows[groupID] {
+			groupRoles = append(groupRoles, record.GroupRole{GroupID: groupID, RoleID: roleID})
+			roleIDs = append(roleIDs, roleID)
+		}
 	}
 	database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, groupIDs).Return(rows, nil).Once()
+	database.On("GetGroupRolesByGroupIDs", mock.Anything, tx, groupIDs).Return(groupRoles, nil).Once()
+	uniqueRoleIDs := firstOccurrences(roleIDs)
+	if len(uniqueRoleIDs) > 0 {
+		var rolePerms []record.RolePermission
+		for _, roleID := range uniqueRoleIDs {
+			for _, permissionID := range rolePermissionRows[roleID] {
+				rolePerms = append(rolePerms, record.RolePermission{RoleID: roleID, PermissionID: permissionID})
+			}
+		}
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, uniqueRoleIDs).Return(rolePerms, nil).Once()
+	}
 }
 
 // membershipRequest builds a request for one of the routes, with its path values set and a
@@ -286,6 +321,9 @@ func assertNoPolicyRead(t *testing.T, database *datamocks.Database) {
 		if call.Method == "GetGroupPermissionsByGroupIDs" && call.Arguments.Get(1) == (*sql.Tx)(nil) {
 			t.Errorf("what the groups hold was read outside any transaction for the policy")
 		}
+		if call.Method == "GetGroupRolesByGroupIDs" && call.Arguments.Get(1) == (*sql.Tx)(nil) {
+			t.Errorf("what roles the groups hold was read outside any transaction for the policy")
+		}
 		if call.Method == "GetUserGroupsByUserID" && call.Arguments.Get(1) == (*sql.Tx)(nil) {
 			t.Errorf("the user's memberships were read outside the save's transaction for the policy")
 		}
@@ -322,8 +360,50 @@ func TestMembershipCeiling_AGranularTokenMovingAUserThroughAnAdministrativeGroup
 			assert.Equal(t, change.targetID(administrativeGroupID), refusal.details["target_id"])
 			assertUserIDOfAUserTarget(t, refusal.details, change.targetKind, change.targetID(administrativeGroupID))
 			assert.Equal(t, []int64{permManage}, refusal.details["permission_ids"], "the administrative permission the group holds, and not its other one")
+			assert.NotContains(t, refusal.details, "role_ids", "no role caused a direct group refusal")
 			if change.namesGroups {
 				assert.Equal(t, []int64{administrativeGroupID}, refusal.details["group_ids"])
+			} else {
+				assert.NotContains(t, refusal.details, "group_ids")
+			}
+		})
+	}
+}
+
+// A group holding an administrative permission only through a role is judged as an administrative
+// group by every membership route and by group deletion, and the refusal names the administrative
+// role in role_ids (omitting any ordinary role on the same group) (#1116 decisions 11, 12 and 23).
+func TestMembershipCeiling_AGranularTokenMovingAUserThroughAGroupWithAnAdministrativeRoleIsRefused(t *testing.T) {
+	for _, change := range membershipChanges {
+		t.Run(change.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+
+			change.expectReads(database, administrativeRoleGroupID, true)
+			expectGroupPermissions(database, administrativeRoleGroupID)
+			expectAuthServerPermissions(database)
+			records := recordLoggedEvents(auditLogger)
+
+			rr := change.serve(database, auditLogger, administrativeRoleGroupID, "authserver:manage-users")
+
+			status := rr.Code
+			code, description := decodeErrorEnvelope(t, rr)
+			assertManageScopeRequired(t, rr, status, code, description)
+			database.AssertExpectations(t)
+			assertNotAttemptedOnClientDatabase(t, database, change.writes...)
+
+			require.Len(t, *records, 1, "one record per refused request")
+			refusal := (*records)[0]
+			assert.Equal(t, "administrator_change_refused", refusal.event)
+			assert.Equal(t, grantCaller, refusal.details["logged_in_user"])
+			assert.Equal(t, "grant", refusal.details["ceiling"])
+			assert.Equal(t, change.targetKind, refusal.details["target_kind"])
+			assert.Equal(t, change.targetID(administrativeRoleGroupID), refusal.details["target_id"])
+			assertUserIDOfAUserTarget(t, refusal.details, change.targetKind, change.targetID(administrativeRoleGroupID))
+			assert.Equal(t, []int64{permManage}, refusal.details["permission_ids"])
+			assert.Equal(t, []int64{adminRoleID}, refusal.details["role_ids"], "only the administrative role, not the ordinary one")
+			if change.namesGroups {
+				assert.Equal(t, []int64{administrativeRoleGroupID}, refusal.details["group_ids"])
 			} else {
 				assert.NotContains(t, refusal.details, "group_ids")
 			}

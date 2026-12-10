@@ -28,21 +28,48 @@ func expectHoldersCounted(database *datamocks.Database, tx *sql.Tx, before, afte
 }
 
 // expectGuardOfGroup registers what the guard reads, on tx, to decide whether leaving or deleting
-// group removes a holder of manage, and, when the group gives manage, the two counts of a removal
-// that leaves another administrator.
+// group removes a holder of manage (directly or through a role), and, when the group gives manage,
+// the two counts of a removal that leaves another administrator.
 func expectGuardOfGroup(database *datamocks.Database, tx *sql.Tx, group int64) {
-	expectGroupPermissionsOn(database, tx, group)
+	var rows []record.GroupPermission
+	for _, permissionID := range groupPermissionRows[group] {
+		rows = append(rows, record.GroupPermission{GroupID: group, PermissionID: permissionID})
+	}
+	database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, []int64{group}).Return(rows, nil).Once()
 	if slices.Contains(groupPermissionRows[group], permManage) {
+		expectHoldersCounted(database, tx, 2, 1)
+		return
+	}
+	var groupRoles []record.GroupRole
+	var roleIDs []int64
+	var rolePerms []record.RolePermission
+	givesManage := false
+	for _, roleID := range groupRoleRows[group] {
+		groupRoles = append(groupRoles, record.GroupRole{GroupID: group, RoleID: roleID})
+		roleIDs = append(roleIDs, roleID)
+		for _, permissionID := range rolePermissionRows[roleID] {
+			rolePerms = append(rolePerms, record.RolePermission{RoleID: roleID, PermissionID: permissionID})
+			if permissionID == permManage {
+				givesManage = true
+			}
+		}
+	}
+	database.On("GetGroupRolesByGroupIDs", mock.Anything, tx, []int64{group}).Return(groupRoles, nil).Once()
+	if len(roleIDs) > 0 {
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, firstOccurrences(roleIDs)).Return(rolePerms, nil).Once()
+	}
+	if givesManage {
 		expectHoldersCounted(database, tx, 2, 1)
 	}
 }
 
 // expectGuardOfOrdinaryUser registers the administrators' lock on tx and the guard's reads of a user
-// who holds manage neither directly nor through a group, so disabling or deleting them counts
-// nothing.
+// who holds manage neither directly, through a role, nor through a group, so disabling or deleting
+// them counts nothing.
 func expectGuardOfOrdinaryUser(database *datamocks.Database, tx *sql.Tx, userID int64) {
 	expectAdministratorsLock(database, tx)
 	database.On("GetUserPermissionByUserIDAndPermissionID", mock.Anything, tx, userID, permManage).
 		Return((*record.UserPermission)(nil), nil).Once()
+	database.On("GetUserRolesByUserID", mock.Anything, tx, userID).Return([]record.UserRole{}, nil).Once()
 	database.On("GetUserGroupsByUserID", mock.Anything, tx, userID).Return([]record.UserGroup{}, nil).Once()
 }

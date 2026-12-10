@@ -78,6 +78,8 @@ func stubAdminDeletionUpToTheWrite(database *datamocks.Database, before *record.
 	database.On("GetUserByIDForUpdate", mock.Anything, guardTx, adminDeletionNoticeUserID).Return(locked, nil).Once()
 	database.On("GetUserPermissionByUserIDAndPermissionID", mock.Anything, guardTx, adminDeletionNoticeUserID, permManage).
 		Return(nil, nil).Once()
+	database.On("GetUserRolesByUserID", mock.Anything, guardTx, adminDeletionNoticeUserID).
+		Return([]record.UserRole{}, nil).Once()
 	database.On("GetUserGroupsByUserID", mock.Anything, guardTx, adminDeletionNoticeUserID).
 		Return([]record.UserGroup{}, nil).Once()
 }

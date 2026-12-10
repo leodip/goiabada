@@ -21,8 +21,9 @@ import (
 )
 
 // The target ceiling on users and groups: a user holding one of the six administrative
-// permissions, directly or through any of its groups, and a group holding one, are administrators,
-// and only an authserver:manage token writes to one in any way (#402 decisions 1, 2, 4 and 5).
+// permissions (directly, through a role, or through a group's own permissions or roles), and a
+// group holding one (directly or through a role), are administrators, and only an
+// authserver:manage token writes to one in any way (#402 decisions 1, 2, 4 and 5, #1116 decision 11).
 //
 // Each write runs three ways: manage-users against an administrator, made one directly and through
 // a group, is refused 403 MANAGE_SCOPE_REQUIRED with the insufficient_scope challenge, changes
