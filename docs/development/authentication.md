@@ -804,11 +804,10 @@ request is not `prompt=none`. The two types hold the split by construction:
 `TestRestart_KeepsTheRequestAndDiscardsTheAttempt` in `ceremony` fills every field of `Request` and
 `AuthContext` and checks that `Restart()` keeps the request and clears every attempt field, while
 the compiler refuses a direct write to an existing sign-in's request outside `ceremony` (#1089). A
-bind that finds a
-newer authentication already on the session is not a restart: it writes nothing
-(`ErrStaleAuthentication`, #538) and `/auth/completed` answers it with the "no longer active" page,
-saving no auth context: a newer sign-in's authentication has reached the session since this ceremony
-adopted it. A restart would make it verify the password itself, so its bind would replace the
+bind or same-user replacement that finds a newer authentication already on the session is not a
+restart: it writes nothing (`ErrStaleAuthentication`, #538, #1107) and `/auth/completed` answers it
+with the "no longer active" page, saving no auth context: a newer sign-in's authentication has
+already reached the session. A restart would make it verify the password itself, so its bind would replace the
 session's authentication, asking an SSO ceremony for a password nobody requested. A reuse arm that
 rotates the browser session's identifier asks the same rule first (`AuthenticationIsStale`) and
 answers the same page without rotating. Beyond that rule, every write a step after `/auth/authorize`
@@ -897,8 +896,18 @@ same way. `refuseUnaddressableAuthorizeRequest` refuses it after the unsupported
 
 ### Session Reuse (SSO)
 When user has valid session (`UserSession` in DB + session cookie):
+- Every check of a session, normal refresh token expiry and maximum lifetime, the cleanup sweeps, the
+  auth server's browser session row, a kept cookie and the device cookie read a session's idle
+  timeout and maximum lifetime through one rule, `Settings.UserSessionLifetimes(session)`: while
+  `Settings.KeepSignedIn` is `ask` (Let each user choose) and `session` is non-nil with
+  `KeepSignedIn` true, it returns `KeepSignedInIdleTimeoutInSeconds` and
+  `KeepSignedInMaxLifetimeInSeconds`; under `always`, `never`, for an unticked session or for nil,
+  it returns `UserSessionIdleTimeoutInSeconds` and `UserSessionMaxLifetimeInSeconds` (#1107
+  decision 3). A changed mode or lifetime applies to every live session check at once, and reaches
+  an issued cookie or browser session row at the browser's next auth server page and a normal
+  refresh token at its next rotation, never reviving one already expired
 - Session validated via `usersession.Manager.HasValidUserSession` (checks idle timeout, max
-  lifetime, max_age param)
+  lifetime from `Settings.UserSessionLifetimes`, and `max_age` param)
 - If valid → uses existing `ACRLevel` and `AuthMethods` from session
 - May still need level2 re-auth if target ACR higher than session ACR
 - Reuse never lowers a session: `BumpUserSession` only raises its ACR and only adds methods (#537)
@@ -906,15 +915,40 @@ When user has valid session (`UserSession` in DB + session cookie):
   after, in one transaction: `BumpUserSession`, and `BindUserSession`, which is `/auth/completed`'s
   reuse arm and also writes a replacing authentication and the auth time there rather than in a
   second write. Read without the lock, a concurrent removal's lowering was written back over (#542).
-  The token endpoint and `prompt=none` bump with no methods and no level. A bind whose sign-in is
-  older than the session's current `AuthTime`, or whose ceremony adopted the session and the row
-  holds neither the `AuthTime` it adopted (`AdoptedAuthTime`, the SSO case, which enters no
-  credential of its own) nor the ceremony's own credential instant (its own earlier bind, which a
-  reload after a later failure binds again), compared at the column's microsecond, writes nothing
-  and returns `ErrStaleAuthentication` (#538): a newer sign-in's level, methods and auth_time are
-  not overwritten by an older ceremony that resumed after it, and `/auth/completed` answers that
-  ceremony with the "no longer active" page, since a newer authentication already describes the
-  session
+  The token endpoint and `prompt=none` bump with no methods and no level. Under the session's row
+  lock, `BindUserSession` — and `StartNewUserSession` on a same-user replacement, before creating or
+  deleting anything — apply `staleAuthentication` at the column's microsecond precision: a write
+  whose sign-in is older than the session's current `AuthTime`, whose ceremony adopted the session
+  and the row holds neither the `AuthTime` it adopted (`AdoptedAuthTime`, the SSO case, which enters
+  no credential of its own) nor the ceremony's own credential instant (its own earlier bind, which a
+  reload after a later failure binds again), or — for a replacing bind or same-user replacement —
+  whose `PasswordAuthTime` is older than the session's `PasswordAuthTime` (so an earlier password
+  entry is refused even when a later second factor makes its `AuthTime` later), writes nothing and
+  returns `ErrStaleAuthentication` (#538, #1107): a newer sign-in's level, methods, `auth_time`,
+  `password_auth_time` and `KeepSignedIn` answer are not overwritten or replaced by an older
+  ceremony that resumed after it, and `/auth/completed` answers that ceremony with the "no longer
+  active" page, since a newer authentication already describes the session
+- The auth server's signed-in browser session row (`sessionbackend.NewAuthServerBackend`) has no
+  idle deadline of its own: it ends one maximum lifetime after the row was created
+  (`sessionstore.ExpiresAt` with `idleTimeout <= 0`, uncapped), and every update or touch recomputes
+  the end from that same `created_at` without moving it; a kept cookie's `Max-Age` is the time left
+  until its row ends, capped at 400 days (`sessionstore.MaxCookieMaxAgeInSeconds`). `user_sessions`
+  alone enforces the idle timeout, so a token refresh keeps single sign-on and `prompt=none` alive
+  without touching `browser_sessions`, and where a rotation gives the browser row a later end than
+  the user session's, the user session decides. The shared store (`sessionstore.ServerSideStore`)
+  takes an optional `sessionstore.MaxLifetime` rule via `CookieLifetime.WithMaxLifetime`, asks it on
+  create, update, conditional update and touch of a signed-in session, and passes the answer to its
+  backend on the write context (`sessionstore.WithMaxLifetime` / `sessionstore.MaxLifetimeFrom`);
+  with no rule it behaves as before and the backend falls back to `Settings.UserSessionMaxLifetimeInSeconds`.
+  The auth server wires `sessionbackend.NewMaxLifetime`, which reads the `UserSession` named by
+  `sessionkeys.SessionIdentifier` and answers the maximum from `Settings.UserSessionLifetimes`,
+  falling back to the regular maximum when the pointer names no row. The admin console supplies no
+  `MaxLifetime` rule: its HTTP backend, the `/api/v1/sessions` endpoint and that endpoint's request
+  format are unchanged, and its browser sessions (`sessionbackend.NewAdminConsoleBackend`) keep both
+  the idle timeout and maximum lifetime deadlines. A sign-in in progress keeps its flat 30 minutes
+  (`sessionstore.PreAuthLifetime`), and `/auth/completed`'s create arm writes the device cookie for
+  the new session's maximum lifetime from `Settings.UserSessionLifetimes`, capped at 400 days
+  (#1107 decisions 2, 3 and 9)
 - Only the page branch refreshes the browser session (`sessionstore.Refreshing`, in `pageChain`
   behind `middleware.NoStore`): a row more than ten seconds stale is touched there, and the
   session's cookie is sent again. A sign-in in progress gets the renewed 30 minutes its row has, so
@@ -947,18 +981,28 @@ When user has valid session (`UserSession` in DB + session cookie):
   any other `v` or a stored brand that cannot produce the stylesheet gets that same `404` (#946
   decision 4)
 - Whether a signed-in cookie outlives the browser is the store's `KeepSignedIn` rule
-  (`sessionbackend.NewKeepSignedIn`), asked per cookie write. Under Let each user choose it reads the
-  password page's Keep me signed in answer from the browser session (`sessionkeys.KeepSignedIn`, a
-  bool; no key counts as unticked). The answer travels on the ceremony (`AuthContext.KeepSignedIn`,
-  written only by `RecordPasswordVerified`, nil when no box was shown), and `/auth/completed`
-  records it only when the ceremony entered the password: the create arm in `RegenerateSessionAndBind`'s
-  write, the reuse arm (`replaceAuthentication`) through `RecordKeepSignedIn` after the bind. A nil
-  answer deletes the key; an SSO pass leaves it as it is (#743). Each record stamps the answer with
-  its ceremony's `PasswordVerifiedAt` (`sessionkeys.KeepSignedInPasswordAt`), and `RecordKeepSignedIn`
-  leaves an answer stamped later as it is, checked in its conditional write: two held ceremonies can
-  bind in one order and record in the other, and the newer password entry's answer must stand. The
-  create arm records its own answer whatever the stamp, since the session it binds started from
-  that entry
+  (`sessionbackend.NewKeepSignedIn`), asked per cookie write. It reads
+  `sessionkeys.NeverKeepSignedIn` ahead of the mode and answers false whenever that mark is true, so
+  an administrator's cookie ends with the browser under every mode, **Always** and later page
+  refreshes included. Otherwise, under Let each user choose it reads the password page's Keep me
+  signed in answer from the browser session (`sessionkeys.KeepSignedIn`, a bool; no key counts as
+  unticked). The answer travels on the ceremony (`AuthContext.KeepSignedIn`, written only by
+  `RecordPasswordVerified`, nil when no box was shown), and `/auth/completed` records it only when
+  the ceremony entered the password: the create arm in `RegenerateSessionAndBind`'s write, the reuse
+  arm (`replaceAuthentication`) through `RecordKeepSignedIn` after the bind. At that password entry
+  `/auth/completed` reads the user's current permission scopes (`GetUserPermissionScopes`) and checks
+  `permissions.IsAdministrativeScope` (the six administrative permissions on `authserver`, directly
+  or through a group): for an administrator, `user_sessions.keep_signed_in` is recorded as false,
+  `sessionkeys.NeverKeepSignedIn` is set to true and `sessionkeys.KeepSignedIn` is deleted, whatever
+  the box said; for a non-administrator, `sessionkeys.NeverKeepSignedIn` is deleted and
+  `sessionkeys.KeepSignedIn` records the box's answer (a nil answer deletes the key). No permission
+  is read after the password entry: an SSO pass leaves both keys as they are, and the next password
+  entry sets or clears them anew (#743, #778, #1107 decision 7). Each record stamps the answer and
+  mark with its ceremony's `PasswordVerifiedAt` (`sessionkeys.KeepSignedInPasswordAt`), and
+  `RecordKeepSignedIn` leaves a record stamped later as it is, checked in its conditional write: two
+  held ceremonies can bind in one order and record in the other, and the newer password entry's
+  answer and mark must stand. The create arm records its own whatever the stamp, since the session
+  it binds started from that entry
 
 ## SSO and ACR/AMR Details
 
@@ -981,6 +1025,7 @@ UserSession (DB)
 ├── ACRLevel ("urn:goiabada:level1" etc.)
 ├── AuthTime (when auth occurred: the last credential, a code's time after a step-up)
 ├── PasswordAuthTime (when the password was last entered; a removal lowers AuthTime to it)
+├── KeepSignedIn (bool: answer recorded at the last password entry; false for administrators)
 ├── AuthStateGeneration (snapshot of users.auth_state_generation)
 ├── OTPConfigGeneration (snapshot of users.otp_config_generation)
 ├── DeviceID (digest of the separate device cookie, for same-browser session replacement)
@@ -988,7 +1033,7 @@ UserSession (DB)
 ```
 
 ### Session Validity (`record/user_session.go`, `IsValid`)
-Valid if ALL true:
+Valid if ALL true (with `IdleTimeoutSeconds` and `MaxLifetimeSeconds` from `Settings.UserSessionLifetimes`):
 1. `now <= LastAccessed + IdleTimeoutSeconds`
 2. `now <= Started + MaxLifetimeSeconds`
 3. If `max_age` param: `now <= AuthTime + max_age` (`Started` when `AuthTime` is zero)
@@ -1045,11 +1090,18 @@ when the user has one, whatever the session already gave. Keycloak does the same
 previous authentications are not considered").
 2. **Replaces the session's authentication** on `/auth/completed`'s reuse arm
 (`reuseSessionPlan.replaceAuthentication`): the session takes the target level, this ceremony's
-methods, its credential's instant and its password's, as the create arm would stamp a new session.
-That can lower the session (`prompt=login` at a level 1 client over a level 3 session leaves it at
-level 1, `pwd`), and the next level 3 request then steps up. The session row is kept, not replaced,
-so other clients' session-bound refresh tokens keep working; their tokens carry the `acr`/`amr` of
-their own codes.
+methods, its credential's instant, its password's, and its `KeepSignedIn` answer (always false for
+an administrator), as the create arm would stamp a new session. That can lower the session
+(`prompt=login` at a level 1 client over a level 3 session leaves it at level 1, `pwd`), and the
+next level 3 request then steps up. Reuse requires the session to be valid both under its pre-entry
+lifetimes (with ownership and `max_age`) and under the lifetimes the entry's effective answer gives
+it (#1107 decision 5): an unticked session past its regular idle timeout or maximum lifetime is
+never revived by ticking the box, and a kept session past the regular lifetimes whose new entry
+unticks it (or is for an administrator) is replaced instead of reused. When a session is replaced,
+whether its apps receive back-channel logout tokens is judged by the stored row's pre-entry
+lifetimes without `max_age`, so a replaced live kept session notifies its apps. Otherwise the
+session row is kept, not replaced, so other clients' session-bound refresh tokens keep working;
+their tokens carry the `acr`/`amr` of their own codes.
 
 Do not "fix" this back. Until #537 the session's code counted: the token said level 3 with `amr`
 `["pwd"]` and a fresh `auth_time`, and `BumpUserSession` replaced the session's `pwd otp` with `pwd`

@@ -7,6 +7,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/authflow"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/render"
 	"github.com/leodip/goiabada/authserver/internal/turnstile"
 	"github.com/leodip/goiabada/core/i18n"
 )
@@ -169,6 +170,10 @@ func renderPasswordForm(w http.ResponseWriter, r *http.Request, pageRenderer Pag
 		"layoutClientWebsiteUrl":  displayInfo.WebsiteURL,
 		"keepSignedInAsked":       keepSignedInAsked,
 		"keepSignedIn":            keepSignedInAsked && ticked,
+	}
+	if keepSignedInAsked {
+		bind["keepSignedInNote"] = render.KeepSignedInNote(r.Context(),
+			settings.KeepSignedInIdleTimeoutInSeconds, settings.KeepSignedInMaxLifetimeInSeconds)
 	}
 	if refusal != nil {
 		bind["error"] = refusal.Localize(r.Context())

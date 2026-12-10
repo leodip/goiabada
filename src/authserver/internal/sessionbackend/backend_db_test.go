@@ -33,7 +33,7 @@ func settingsContext() context.Context {
 }
 
 func testBackend(database *datamocks.Database, owner string) *dbBackend {
-	backend := newBackend(database, owner)
+	backend := newBackend(database, owner, true)
 	backend.now = func() time.Time { return fixedNow }
 	return backend
 }
@@ -530,4 +530,405 @@ func TestDatabaseBackend_ConstructorsFixEveryOperationOwner(t *testing.T) {
 			})
 		})
 	}
+}
+
+// The auth server's signed-in browser session has no idle deadline of its own: its row ends one
+// maximum lifetime after it was created, uncapped, and an update, conditional update or touch
+// recomputes the end from that same creation instant without moving it, leaving idle timeout
+// enforcement to user_sessions. The admin console's keeps both deadlines, and a sign-in in progress
+// keeps its flat 30 minutes on either backend (#1107 decision 2).
+func TestDatabaseBackend_AuthServerHasNoIdleDeadlineWhileAdminConsoleKeepsBoth(t *testing.T) {
+	const id = "deadline-policy-id"
+	hash := hashutil.HashString(id)
+	ctx := reqctx.WithSettings(context.Background(), &record.Settings{
+		UserSessionIdleTimeoutInSeconds: 2 * 60 * 60,
+		UserSessionMaxLifetimeInSeconds: 24 * 60 * 60,
+	})
+	authBackend := func(database *datamocks.Database) *dbBackend {
+		b := NewAuthServerBackend(database).(*dbBackend)
+		b.now = func() time.Time { return fixedNow }
+		return b
+	}
+	adminBackend := func(database *datamocks.Database) *dbBackend {
+		b := NewAdminConsoleBackend(database).(*dbBackend)
+		b.now = func() time.Time { return fixedNow }
+		return b
+	}
+
+	t.Run("auth server signed-in create gets the full maximum lifetime", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		want := fixedNow.Add(24 * time.Hour)
+		database.EXPECT().CreateBrowserSession(mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(row *record.BrowserSession) bool {
+			return row.Owner == sessionkeys.AuthServerSessionName && row.ExpiresAt.Equal(want)
+		})).Return(nil)
+
+		expiresAt, err := authBackend(database).Create(ctx, id, []byte("ciphertext"), true)
+
+		require.NoError(t, err)
+		assert.Equal(t, want, expiresAt)
+	})
+
+	t.Run("auth server signed-in update recomputes from creation without moving it", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		createdAt := fixedNow.Add(-3 * time.Hour) // past the 2h idle timeout
+		want := fixedNow.Add(21 * time.Hour)      // createdAt + 24h
+		database.EXPECT().GetBrowserSessionByOwnerAndSessionIDHash(mock.Anything, (*sql.Tx)(nil),
+			sessionkeys.AuthServerSessionName, hash, fixedNow).
+			Return(&record.BrowserSession{CreatedAt: sql.NullTime{Time: createdAt, Valid: true}}, nil)
+		database.EXPECT().UpdateBrowserSessionData(mock.Anything, (*sql.Tx)(nil),
+			sessionkeys.AuthServerSessionName, hash, "ciphertext", fixedNow, want).Return(true, nil)
+
+		expiresAt, err := authBackend(database).Update(ctx, id, []byte("ciphertext"), true)
+
+		require.NoError(t, err)
+		assert.Equal(t, want, expiresAt)
+	})
+
+	t.Run("auth server signed-in conditional update recomputes from creation without moving it", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		createdAt := fixedNow.Add(-3 * time.Hour)
+		want := fixedNow.Add(21 * time.Hour)
+		database.EXPECT().GetBrowserSessionByOwnerAndSessionIDHash(mock.Anything, (*sql.Tx)(nil),
+			sessionkeys.AuthServerSessionName, hash, fixedNow).
+			Return(&record.BrowserSession{CreatedAt: sql.NullTime{Time: createdAt, Valid: true}}, nil)
+		database.EXPECT().UpdateBrowserSessionDataIfUnchanged(mock.Anything, (*sql.Tx)(nil),
+			sessionkeys.AuthServerSessionName, hash, "old", "new", fixedNow, want).Return(true, nil)
+
+		expiresAt, err := authBackend(database).UpdateIfUnchanged(ctx, id, []byte("old"), []byte("new"), true)
+
+		require.NoError(t, err)
+		assert.Equal(t, want, expiresAt)
+	})
+
+	t.Run("auth server signed-in touch recomputes from creation without moving it", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		createdAt := fixedNow.Add(-3 * time.Hour)
+		want := fixedNow.Add(21 * time.Hour)
+		database.EXPECT().GetBrowserSessionByOwnerAndSessionIDHash(mock.Anything, (*sql.Tx)(nil),
+			sessionkeys.AuthServerSessionName, hash, fixedNow).
+			Return(&record.BrowserSession{CreatedAt: sql.NullTime{Time: createdAt, Valid: true}}, nil)
+		database.EXPECT().TouchBrowserSession(mock.Anything, (*sql.Tx)(nil),
+			sessionkeys.AuthServerSessionName, hash, fixedNow, want).Return(true, nil)
+
+		expiresAt, err := authBackend(database).Touch(ctx, id, true)
+
+		require.NoError(t, err)
+		assert.Equal(t, want, expiresAt)
+	})
+
+	t.Run("auth server row expiry is not capped at 400 days", func(t *testing.T) {
+		const fiveHundredDays = 500 * 24 * 60 * 60
+		longCtx := reqctx.WithSettings(context.Background(), &record.Settings{
+			UserSessionIdleTimeoutInSeconds: 2 * 60 * 60,
+			UserSessionMaxLifetimeInSeconds: fiveHundredDays,
+		})
+		database := datamocks.NewDatabase(t)
+		want := fixedNow.Add(500 * 24 * time.Hour)
+		database.EXPECT().CreateBrowserSession(mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(row *record.BrowserSession) bool {
+			return row.ExpiresAt.Equal(want)
+		})).Return(nil)
+
+		expiresAt, err := authBackend(database).Create(longCtx, id, []byte("ciphertext"), true)
+
+		require.NoError(t, err)
+		assert.Equal(t, want, expiresAt)
+	})
+
+	t.Run("admin console signed-in create keeps its idle deadline", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		want := fixedNow.Add(2 * time.Hour)
+		database.EXPECT().CreateBrowserSession(mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(row *record.BrowserSession) bool {
+			return row.Owner == builtin.AdminConsoleSessionName && row.ExpiresAt.Equal(want)
+		})).Return(nil)
+
+		expiresAt, err := adminBackend(database).Create(ctx, id, []byte("ciphertext"), true)
+
+		require.NoError(t, err)
+		assert.Equal(t, want, expiresAt)
+	})
+
+	t.Run("admin console signed-in update and touch keep both idle and maximum deadlines", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			createdAt time.Time
+			want      time.Time
+		}{
+			{"idle binds early", fixedNow.Add(-time.Hour), fixedNow.Add(2 * time.Hour)},
+			{"maximum binds near the end", fixedNow.Add(-23 * time.Hour), fixedNow.Add(time.Hour)},
+		} {
+			t.Run(tc.name+"/update", func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				database.EXPECT().GetBrowserSessionByOwnerAndSessionIDHash(mock.Anything, (*sql.Tx)(nil),
+					builtin.AdminConsoleSessionName, hash, fixedNow).
+					Return(&record.BrowserSession{CreatedAt: sql.NullTime{Time: tc.createdAt, Valid: true}}, nil)
+				database.EXPECT().UpdateBrowserSessionData(mock.Anything, (*sql.Tx)(nil),
+					builtin.AdminConsoleSessionName, hash, "ciphertext", fixedNow, tc.want).Return(true, nil)
+
+				expiresAt, err := adminBackend(database).Update(ctx, id, []byte("ciphertext"), true)
+
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, expiresAt)
+			})
+
+			t.Run(tc.name+"/touch", func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				database.EXPECT().GetBrowserSessionByOwnerAndSessionIDHash(mock.Anything, (*sql.Tx)(nil),
+					builtin.AdminConsoleSessionName, hash, fixedNow).
+					Return(&record.BrowserSession{CreatedAt: sql.NullTime{Time: tc.createdAt, Valid: true}}, nil)
+				database.EXPECT().TouchBrowserSession(mock.Anything, (*sql.Tx)(nil),
+					builtin.AdminConsoleSessionName, hash, fixedNow, tc.want).Return(true, nil)
+
+				expiresAt, err := adminBackend(database).Touch(ctx, id, true)
+
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, expiresAt)
+			})
+		}
+	})
+
+	t.Run("admin console keeps its existing update and touch write when maximum lifetime is lowered", func(t *testing.T) {
+		loweredCtx := reqctx.WithSettings(context.Background(), &record.Settings{
+			UserSessionIdleTimeoutInSeconds: 60 * 60,
+			UserSessionMaxLifetimeInSeconds: 90 * 60,
+		})
+		createdAt := fixedNow.Add(-2 * time.Hour)
+		wantExpiry := fixedNow.Add(-30 * time.Minute) // createdAt + 90m
+
+		t.Run("update", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.EXPECT().GetBrowserSessionByOwnerAndSessionIDHash(mock.Anything, (*sql.Tx)(nil),
+				builtin.AdminConsoleSessionName, hash, fixedNow).
+				Return(&record.BrowserSession{
+					CreatedAt: sql.NullTime{Time: createdAt, Valid: true},
+					ExpiresAt: fixedNow.Add(time.Hour),
+				}, nil)
+			database.EXPECT().UpdateBrowserSessionData(mock.Anything, (*sql.Tx)(nil),
+				builtin.AdminConsoleSessionName, hash, "ciphertext", fixedNow, wantExpiry).Return(true, nil)
+
+			expiresAt, err := adminBackend(database).Update(loweredCtx, id, []byte("ciphertext"), true)
+
+			require.NoError(t, err)
+			assert.Equal(t, wantExpiry, expiresAt)
+			database.AssertNotCalled(t, "DeleteBrowserSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+
+		t.Run("touch", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.EXPECT().GetBrowserSessionByOwnerAndSessionIDHash(mock.Anything, (*sql.Tx)(nil),
+				builtin.AdminConsoleSessionName, hash, fixedNow).
+				Return(&record.BrowserSession{
+					CreatedAt: sql.NullTime{Time: createdAt, Valid: true},
+					ExpiresAt: fixedNow.Add(time.Hour),
+				}, nil)
+			database.EXPECT().TouchBrowserSession(mock.Anything, (*sql.Tx)(nil),
+				builtin.AdminConsoleSessionName, hash, fixedNow, wantExpiry).Return(true, nil)
+
+			expiresAt, err := adminBackend(database).Touch(loweredCtx, id, true)
+
+			require.NoError(t, err)
+			assert.Equal(t, wantExpiry, expiresAt)
+			database.AssertNotCalled(t, "DeleteBrowserSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+	})
+
+	t.Run("sign-in in progress keeps 30 minutes on both backends", func(t *testing.T) {
+		want := fixedNow.Add(30 * time.Minute)
+		for _, tc := range []struct {
+			name  string
+			owner string
+			make  func(*datamocks.Database) *dbBackend
+		}{
+			{"auth server", sessionkeys.AuthServerSessionName, authBackend},
+			{"admin console", builtin.AdminConsoleSessionName, adminBackend},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				database.EXPECT().CreateBrowserSession(mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(row *record.BrowserSession) bool {
+					return row.Owner == tc.owner && row.ExpiresAt.Equal(want)
+				})).Return(nil)
+				database.EXPECT().UpdateBrowserSessionData(mock.Anything, (*sql.Tx)(nil),
+					tc.owner, hash, "ciphertext", fixedNow, want).Return(true, nil)
+				database.EXPECT().TouchBrowserSession(mock.Anything, (*sql.Tx)(nil),
+					tc.owner, hash, fixedNow, want).Return(true, nil)
+
+				b := tc.make(database)
+				gotCreate, err := b.Create(ctx, id, []byte("ciphertext"), false)
+				require.NoError(t, err)
+				assert.Equal(t, want, gotCreate)
+
+				gotUpdate, err := b.Update(ctx, id, []byte("ciphertext"), false)
+				require.NoError(t, err)
+				assert.Equal(t, want, gotUpdate)
+
+				gotTouch, err := b.Touch(ctx, id, false)
+				require.NoError(t, err)
+				assert.Equal(t, want, gotTouch)
+			})
+		}
+	})
+}
+
+// When the store's MaxLifetime rule attaches a session-specific maximum lifetime to the write
+// context (#1107 decision 9), the auth server backend honors it on create, update, conditional
+// update and touch (uncapped, even past 400 days, and without needing a settings read). A sign-in
+// in progress ignores it and keeps its flat 30 minutes.
+func TestDatabaseBackend_MaxLifetimeFromContextOverridesTheSettingsMaximum(t *testing.T) {
+	const (
+		id              = "max-lifetime-override-id"
+		thirtyDays      = 30 * 24 * time.Hour
+		fiveHundredDays = 500 * 24 * time.Hour
+	)
+	hash := hashutil.HashString(id)
+	authBackend := func(database *datamocks.Database) *dbBackend {
+		b := NewAuthServerBackend(database).(*dbBackend)
+		b.now = func() time.Time { return fixedNow }
+		return b
+	}
+	// Context with regular 24h settings, overridden by 30d from the rule.
+	ctx := sessionstore.WithMaxLifetime(reqctx.WithSettings(context.Background(), &record.Settings{
+		UserSessionIdleTimeoutInSeconds: 2 * 60 * 60,
+		UserSessionMaxLifetimeInSeconds: 24 * 60 * 60,
+	}), thirtyDays)
+
+	t.Run("create uses the supplied maximum lifetime without reading settings", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		want := fixedNow.Add(thirtyDays)
+		database.EXPECT().CreateBrowserSession(mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(row *record.BrowserSession) bool {
+			return row.Owner == sessionkeys.AuthServerSessionName && row.ExpiresAt.Equal(want)
+		})).Return(nil)
+
+		// No settings on context: auth server backend needs none when MaxLifetime is supplied.
+		noSettingsCtx := sessionstore.WithMaxLifetime(context.Background(), thirtyDays)
+		expiresAt, err := authBackend(database).Create(noSettingsCtx, id, []byte("ciphertext"), true)
+
+		require.NoError(t, err)
+		assert.Equal(t, want, expiresAt)
+		database.AssertNotCalled(t, "GetSettingsByID", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("update recomputes from created_at with the supplied maximum lifetime", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		createdAt := fixedNow.Add(-5 * 24 * time.Hour)
+		want := createdAt.Add(thirtyDays)
+		database.EXPECT().GetBrowserSessionByOwnerAndSessionIDHash(mock.Anything, (*sql.Tx)(nil),
+			sessionkeys.AuthServerSessionName, hash, fixedNow).
+			Return(&record.BrowserSession{CreatedAt: sql.NullTime{Time: createdAt, Valid: true}}, nil)
+		database.EXPECT().UpdateBrowserSessionData(mock.Anything, (*sql.Tx)(nil),
+			sessionkeys.AuthServerSessionName, hash, "ciphertext", fixedNow, want).Return(true, nil)
+
+		expiresAt, err := authBackend(database).Update(ctx, id, []byte("ciphertext"), true)
+
+		require.NoError(t, err)
+		assert.Equal(t, want, expiresAt)
+	})
+
+	t.Run("conditional update recomputes from created_at with the supplied maximum lifetime", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		createdAt := fixedNow.Add(-5 * 24 * time.Hour)
+		want := createdAt.Add(thirtyDays)
+		database.EXPECT().GetBrowserSessionByOwnerAndSessionIDHash(mock.Anything, (*sql.Tx)(nil),
+			sessionkeys.AuthServerSessionName, hash, fixedNow).
+			Return(&record.BrowserSession{CreatedAt: sql.NullTime{Time: createdAt, Valid: true}}, nil)
+		database.EXPECT().UpdateBrowserSessionDataIfUnchanged(mock.Anything, (*sql.Tx)(nil),
+			sessionkeys.AuthServerSessionName, hash, "old", "new", fixedNow, want).Return(true, nil)
+
+		expiresAt, err := authBackend(database).UpdateIfUnchanged(ctx, id, []byte("old"), []byte("new"), true)
+
+		require.NoError(t, err)
+		assert.Equal(t, want, expiresAt)
+	})
+
+	t.Run("touch recomputes from created_at with the supplied maximum lifetime", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		createdAt := fixedNow.Add(-5 * 24 * time.Hour)
+		want := createdAt.Add(thirtyDays)
+		database.EXPECT().GetBrowserSessionByOwnerAndSessionIDHash(mock.Anything, (*sql.Tx)(nil),
+			sessionkeys.AuthServerSessionName, hash, fixedNow).
+			Return(&record.BrowserSession{CreatedAt: sql.NullTime{Time: createdAt, Valid: true}}, nil)
+		database.EXPECT().TouchBrowserSession(mock.Anything, (*sql.Tx)(nil),
+			sessionkeys.AuthServerSessionName, hash, fixedNow, want).Return(true, nil)
+
+		expiresAt, err := authBackend(database).Touch(ctx, id, true)
+
+		require.NoError(t, err)
+		assert.Equal(t, want, expiresAt)
+	})
+
+	t.Run("supplied maximum lifetime past 400 days is not capped on the row", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		want := fixedNow.Add(fiveHundredDays)
+		database.EXPECT().CreateBrowserSession(mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(row *record.BrowserSession) bool {
+			return row.ExpiresAt.Equal(want)
+		})).Return(nil)
+
+		longCtx := sessionstore.WithMaxLifetime(context.Background(), fiveHundredDays)
+		expiresAt, err := authBackend(database).Create(longCtx, id, []byte("ciphertext"), true)
+
+		require.NoError(t, err)
+		assert.Equal(t, want, expiresAt)
+	})
+
+	t.Run("unauthenticated writes ignore the supplied maximum lifetime", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		want := fixedNow.Add(sessionstore.PreAuthLifetime)
+		database.EXPECT().CreateBrowserSession(mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(row *record.BrowserSession) bool {
+			return row.ExpiresAt.Equal(want)
+		})).Return(nil)
+		database.EXPECT().UpdateBrowserSessionData(mock.Anything, (*sql.Tx)(nil),
+			sessionkeys.AuthServerSessionName, hash, "ciphertext", fixedNow, want).Return(true, nil)
+		database.EXPECT().UpdateBrowserSessionDataIfUnchanged(mock.Anything, (*sql.Tx)(nil),
+			sessionkeys.AuthServerSessionName, hash, "old", "new", fixedNow, want).Return(true, nil)
+		database.EXPECT().TouchBrowserSession(mock.Anything, (*sql.Tx)(nil),
+			sessionkeys.AuthServerSessionName, hash, fixedNow, want).Return(true, nil)
+
+		b := authBackend(database)
+		gotCreate, err := b.Create(ctx, id, []byte("ciphertext"), false)
+		require.NoError(t, err)
+		assert.Equal(t, want, gotCreate)
+
+		gotUpdate, err := b.Update(ctx, id, []byte("ciphertext"), false)
+		require.NoError(t, err)
+		assert.Equal(t, want, gotUpdate)
+
+		gotCond, err := b.UpdateIfUnchanged(ctx, id, []byte("old"), []byte("new"), false)
+		require.NoError(t, err)
+		assert.Equal(t, want, gotCond)
+
+		gotTouch, err := b.Touch(ctx, id, false)
+		require.NoError(t, err)
+		assert.Equal(t, want, gotTouch)
+	})
+
+	t.Run("update and touch treat a row whose recomputed deadline has passed as expired", func(t *testing.T) {
+		shortCtx := sessionstore.WithMaxLifetime(context.Background(), 24*time.Hour)
+		createdAt := fixedNow.Add(-25 * time.Hour)
+
+		t.Run("update", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.EXPECT().GetBrowserSessionByOwnerAndSessionIDHash(mock.Anything, (*sql.Tx)(nil),
+				sessionkeys.AuthServerSessionName, hash, fixedNow).
+				Return(&record.BrowserSession{CreatedAt: sql.NullTime{Time: createdAt, Valid: true}}, nil)
+			database.EXPECT().DeleteBrowserSession(mock.Anything, (*sql.Tx)(nil),
+				sessionkeys.AuthServerSessionName, hash).Return(nil)
+
+			_, err := authBackend(database).Update(shortCtx, id, []byte("ciphertext"), true)
+
+			require.ErrorIs(t, err, sessionstore.ErrNotFound)
+			database.AssertNotCalled(t, "UpdateBrowserSessionData", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+
+		t.Run("touch", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.EXPECT().GetBrowserSessionByOwnerAndSessionIDHash(mock.Anything, (*sql.Tx)(nil),
+				sessionkeys.AuthServerSessionName, hash, fixedNow).
+				Return(&record.BrowserSession{CreatedAt: sql.NullTime{Time: createdAt, Valid: true}}, nil)
+			database.EXPECT().DeleteBrowserSession(mock.Anything, (*sql.Tx)(nil),
+				sessionkeys.AuthServerSessionName, hash).Return(nil)
+
+			_, err := authBackend(database).Touch(shortCtx, id, true)
+
+			require.ErrorIs(t, err, sessionstore.ErrNotFound)
+			database.AssertNotCalled(t, "TouchBrowserSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+	})
 }

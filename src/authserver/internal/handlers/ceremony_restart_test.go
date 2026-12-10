@@ -238,11 +238,12 @@ func TestAuthCompleted_ALegacyRestartedContextIsDeniedAnEmptyScope(t *testing.T)
 		testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(false)
 	var minted string
 	userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1),
-		signedInAs(int64(1), "pwd", record.ACRLevel1, &pwdAuthTime), int64(0), (*int64)(nil), aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionLimits).
+		signedInAs(int64(1), "pwd", record.ACRLevel1, &pwdAuthTime), int64(0), (*int64)(nil), aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionSettings).
 		Return(&record.UserSession{ID: 1, SessionIdentifier: "new-session-of-user-1", UserID: 1, ACRLevel: record.ACRLevel1, AuthTime: pwdAuthTime}, nil, nil)
 	expectNewSessionBound(ceremonyStore, rr, req, 1, "new-session-of-user-1")
 	auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return()
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
+	database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 
 	const clearedContextCookie = "cleared-auth-context"
 	ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Run(func(args mock.Arguments) {

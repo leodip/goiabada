@@ -56,7 +56,7 @@ type UserSessionManager interface {
 	// browser session after it returns, and abandons it when that fails.
 	StartNewUserSession(ctx context.Context, clientID int64, authentication usersession.Authentication,
 		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
-		replacing *record.UserSession, limits usersession.SessionLimits) (*record.UserSession, []usersession.Removal, error)
+		replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []usersession.Removal, error)
 	// AbandonUserSession deletes a session StartNewUserSession committed when binding it to the
 	// browser session failed, and returns cause, joined with the delete's failure if it failed.
 	AbandonUserSession(ctx context.Context, userSession *record.UserSession, cause error) error

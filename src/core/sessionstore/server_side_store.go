@@ -163,20 +163,30 @@ type Backend interface {
 //
 // Two phases. A session that has not authenticated gets a flat PreAuthLifetime and
 // neither setting is consulted: an idle timeout means "this person stopped using the
-// application", which says nothing about a form nobody submitted. Once it has
-// authenticated the deployment's own session settings apply unchanged, so the browser
-// session and the SSO session never disagree about when a browser stops being signed in.
+// application", which says nothing about a form nobody submitted.
 //
-// The maximum lifetime is measured from the row's creation, and that is exact rather
-// than approximate: the identifier is rotated at sign-in, so an authenticated session's
-// row was created at the moment it authenticated (#266).
+// Once it has authenticated, the deadline is at most maxLifetime after createdAt,
+// the row's creation instant; an update or touch recomputes it from that same instant
+// and never moves it. When idleTimeout is positive (the admin console's browser
+// sessions, which have no separate user_sessions row and are touched on every console
+// request), the earlier of now + idleTimeout and createdAt + maxLifetime applies. When
+// idleTimeout is zero or negative (the auth server's signed-in browser sessions, #1107
+// decision 2), the browser row has no idle deadline of its own and ends at
+// createdAt + maxLifetime: user_sessions alone enforces the idle timeout, because a
+// token refresh counts as activity on the user session without carrying the browser
+// cookie and cannot move a browser-session idle deadline. Where a rotation creates a
+// browser row later than the user session started, the user session still decides (#266).
 func ExpiresAt(now, createdAt time.Time, authenticated bool, idleTimeout, maxLifetime time.Duration) time.Time {
 	if !authenticated {
 		return now.Add(PreAuthLifetime)
 	}
 
-	idleDeadline := now.Add(idleTimeout)
 	absoluteDeadline := createdAt.Add(maxLifetime)
+	if idleTimeout <= 0 {
+		return absoluteDeadline
+	}
+
+	idleDeadline := now.Add(idleTimeout)
 	if absoluteDeadline.Before(idleDeadline) {
 		return absoluteDeadline
 	}
@@ -250,6 +260,7 @@ type ServerSideStore struct {
 type CookieLifetime struct {
 	persistent   bool
 	keepSignedIn KeepSignedIn
+	maxLifetime  MaxLifetime
 }
 
 // BrowserSessionCookie carries neither Max-Age nor Expires, so the browser drops it when it
@@ -270,12 +281,47 @@ func PersistentCookie(keepSignedIn KeepSignedIn) CookieLifetime {
 	return CookieLifetime{persistent: true, keepSignedIn: keepSignedIn}
 }
 
+// WithMaxLifetime returns a copy of l that asks maxLifetime for a signed-in session's maximum
+// lifetime on every create, update, conditional update and touch, and hands the answer to the
+// backend with the write (#1107 decision 9). A nil rule leaves the store behaving as before, with
+// the backend choosing the lifetime on its own.
+func (l CookieLifetime) WithMaxLifetime(maxLifetime MaxLifetime) CookieLifetime {
+	l.maxLifetime = maxLifetime
+	return l
+}
+
 // KeepSignedIn answers, for a signed-in session whose cookie is about to be written, whether that
 // cookie outlives the browser. It is handed the request's context and the session's values, which
 // only the store can open, so a binary decides from its own settings and from what the session
 // recorded without the store knowing either. An error refuses the write of the cookie, as any
 // other failure to name a session does.
 type KeepSignedIn func(ctx context.Context, values map[string]any) (bool, error)
+
+// MaxLifetime answers, for a signed-in session about to be written or touched, how long the
+// session may live from its row's creation. It is handed the request's context and the session's
+// opened values, which only the store can read, so a binary decides from its own settings and what
+// the session points to without the store knowing either. An error refuses the write or touch, as
+// any other failure to name a session does (#1107 decision 9).
+type MaxLifetime func(ctx context.Context, values map[string]any) (time.Duration, error)
+
+// maxLifetimeContextKey is the unexported context key carrying the maximum lifetime the store's
+// MaxLifetime rule answered for a signed-in session write (#1107 decision 9).
+type maxLifetimeContextKey struct{}
+
+// WithMaxLifetime returns a context derived from ctx carrying maxLifetime for a backend write
+// (#1107 decision 9). ServerSideStore attaches it on create, update, conditional update and touch
+// of a signed-in session when built with a MaxLifetime rule; backends that honor it read it with
+// MaxLifetimeFrom.
+func WithMaxLifetime(ctx context.Context, maxLifetime time.Duration) context.Context {
+	return context.WithValue(ctx, maxLifetimeContextKey{}, maxLifetime)
+}
+
+// MaxLifetimeFrom returns the maximum lifetime a store's MaxLifetime rule attached to ctx for this
+// backend write, and whether one was supplied (#1107 decision 9).
+func MaxLifetimeFrom(ctx context.Context) (time.Duration, bool) {
+	d, ok := ctx.Value(maxLifetimeContextKey{}).(time.Duration)
+	return d, ok
+}
 
 // NewServerSideStore builds a store over the given backend.
 //
@@ -616,7 +662,11 @@ func (s *ServerSideStore) touchIfStale(r *http.Request, session *Session, record
 
 	ctx := requestContext(r)
 	authenticated := s.isAuthenticated(session)
-	expiresAt, err := s.backend.Touch(ctx, session.ID, authenticated)
+	writeCtx, err := s.writeContext(ctx, session.Values, authenticated)
+	if err != nil {
+		return err
+	}
+	expiresAt, err := s.backend.Touch(writeCtx, session.ID, authenticated)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return err
@@ -682,6 +732,10 @@ func (s *ServerSideStore) Save(r *http.Request, w http.ResponseWriter, session *
 	}
 
 	authenticated := s.isAuthenticated(session)
+	writeCtx, err := s.writeContext(ctx, session.Values, authenticated)
+	if err != nil {
+		return err
+	}
 
 	if session.ID == "" {
 		id, createErr := s.newSessionID()
@@ -689,7 +743,7 @@ func (s *ServerSideStore) Save(r *http.Request, w http.ResponseWriter, session *
 			return createErr
 		}
 
-		expiresAt, createErr := s.backend.Create(ctx, id, []byte(encoded), authenticated)
+		expiresAt, createErr := s.backend.Create(writeCtx, id, []byte(encoded), authenticated)
 		if createErr != nil {
 			return errs.Wrap(createErr, "unable to create the browser session")
 		}
@@ -698,7 +752,7 @@ func (s *ServerSideStore) Save(r *http.Request, w http.ResponseWriter, session *
 		return s.setCookie(ctx, w, session, id, expiresAt)
 	}
 
-	expiresAt, err := s.backend.Update(ctx, session.ID, []byte(encoded), authenticated)
+	expiresAt, err := s.backend.Update(writeCtx, session.ID, []byte(encoded), authenticated)
 	if err != nil {
 		return errs.Wrap(err, "unable to update the browser session")
 	}
@@ -735,8 +789,8 @@ func (s *ServerSideStore) setCookie(ctx context.Context, w http.ResponseWriter, 
 // cookieMaxAge decides whether the cookie naming session outlives the browser, and for how long.
 //
 // The cookie's own expiry follows the row's, when it has one: the browser then never holds a
-// handle that outlives what it names, and the operator's session timeout governs both halves
-// through one setting. A row that lives longer than MaxCookieMaxAgeInSeconds gets a cookie asking
+// handle that outlives what it names, and the operator's session maximum lifetime governs both
+// halves through one setting. A row that lives longer than MaxCookieMaxAgeInSeconds gets a cookie asking
 // for that, which a browser keeps whole. A sign-in in progress always has one under a persistent
 // lifetime, its flat PreAuthLifetime, and a signed-in session only while the lifetime's
 // KeepSignedIn answers true for the values it holds (#743 decisions 2 and 5). Otherwise the answer
@@ -858,6 +912,20 @@ func (s *ServerSideStore) valuesAreAuthenticated(values map[string]any) bool {
 		return str != ""
 	}
 	return true
+}
+
+// writeContext asks the store's optional MaxLifetime rule for a signed-in session about to be
+// written or touched, and attaches the answer to ctx for the backend (#1107 decision 9). An
+// unauthenticated session and a store built with no MaxLifetime rule pass ctx through unchanged.
+func (s *ServerSideStore) writeContext(ctx context.Context, values map[string]any, authenticated bool) (context.Context, error) {
+	if !authenticated || s.lifetime.maxLifetime == nil {
+		return ctx, nil
+	}
+	maxLifetime, err := s.lifetime.maxLifetime(ctx, values)
+	if err != nil {
+		return nil, errs.Wrap(err, "unable to decide the browser session's maximum lifetime")
+	}
+	return WithMaxLifetime(ctx, maxLifetime), nil
 }
 
 // requestContext is the request's context, or a background one when there is no request

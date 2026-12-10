@@ -283,10 +283,12 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/settings/sessions",
 				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
-					"userSessionIdleTimeoutInSeconds": {"900"},
-					"userSessionMaxLifetimeInSeconds": {"86400"},
-					"maxUserSessionsPerUser":          {"20"},
-					"keepSignedIn":                    {"ask"},
+					"userSessionIdleTimeoutInSeconds":  {"900"},
+					"userSessionMaxLifetimeInSeconds":  {"86400"},
+					"maxUserSessionsPerUser":           {"20"},
+					"keepSignedIn":                     {"ask"},
+					"keepSignedInIdleTimeoutInSeconds": {"604800"},
+					"keepSignedInMaxLifetimeInSeconds": {"2592000"},
 				})),
 		},
 		{

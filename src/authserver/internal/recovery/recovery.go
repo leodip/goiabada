@@ -248,7 +248,7 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 	if settings != nil {
 		outcome.Issuer = settings.Issuer
 		notice = revocation.LogoutNotice{Subject: user.Subject, UserWide: true,
-			Live: revocation.LiveUnder(settings.UserSessionIdleTimeoutInSeconds, settings.UserSessionMaxLifetimeInSeconds)}
+			Live: revocation.LiveUnder(settings)}
 	}
 	var turnstile turnstileChange
 	var consoleURIs adminConsoleURIsChange

@@ -72,7 +72,7 @@ func TestSchemaParity_TheFourCommittedGoldenFiles(t *testing.T) {
 
 // parityAllowlist is every place the four engines are deliberately allowed to differ.
 //
-// Eleven rules covering 339 places. It is few rules and many instances on purpose: a
+// Eleven rules covering 341 places. It is few rules and many instances on purpose: a
 // difference in VOCABULARY, TEXT against varchar(256) against nvarchar(256), or the four
 // collation names, is a mapping in canonicalType and canonicalCollation and never a rule
 // here. What reaches this list is what survives canonicalisation, which is a real difference
@@ -156,8 +156,8 @@ func parityAllowlist() []parityRule {
 				"nothing about width. The columns are counters and enumerations the data layer " +
 				"writes as Go ints, so the narrower declaration on the other three is the " +
 				"binding one and SQLite accepts everything it can produce.",
-			Count:  13,
-			Digest: "8ebaca5dc37812cd",
+			Count:  15,
+			Digest: "7825a12a09ce085a",
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisType && oddOneOut(d, data.SQLite) &&
 					d.Says[data.SQLite] == "int64" && d.Says[data.MySQL] == "int32"

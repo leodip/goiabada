@@ -43,7 +43,7 @@ A session saves the user their password, not every step. A sign-in through it st
 
 ## How long it lasts
 
-One session serves every client, so its lifetimes apply to all of them. They're under **Admin**, **Sessions** in the admin console: by default a session ends after 2 hours idle, and after 24 hours whatever happens. A sign-in to any app through the session counts as activity, and so does a refresh with a normal [refresh token](/concepts/refresh-tokens/) from it.
+One session serves every client, so its lifetimes apply to all of them. They're under **Admin**, **Sessions** in the admin console; see [How long a session lasts](/concepts/sessions/#how-long-a-session-lasts) for the regular and kept-signed-in lifetimes. A sign-in to any app through the session counts as activity, and so does a refresh with a normal [refresh token](/concepts/refresh-tokens/) from it.
 
 Each app's tokens keep their own lifetimes, set under **Admin**, **Tokens**, or on the client's **Tokens** tab. See [How long tokens last](/concepts/tokens/#how-long-tokens-last).
 

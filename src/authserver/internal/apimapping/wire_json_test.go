@@ -353,7 +353,7 @@ func TestWireJSON_UserSessionFamily(t *testing.T) {
 		Clients: []record.UserSessionClient{
 			{ClientID: 5, Client: record.Client{ID: 5, ClientIdentifier: "admin-console-client"}},
 		},
-	}, "")
+	}, &record.Settings{KeepSignedIn: record.KeepSignedInAsk}, "")
 
 	runWireCases(t, []wireCase{
 		{
@@ -389,19 +389,23 @@ func TestWireJSON_UserSessionFamily(t *testing.T) {
 				`"lastAccessed":"2026-09-16T09:30:00Z","authMethods":"pwd otp",` +
 				`"acrLevel":"urn:goiabada:level2_optional","authTime":"2026-09-16T09:00:00Z",` +
 				`"ipAddress":"203.0.113.7","deviceName":"Firefox","deviceType":"Desktop","deviceOS":"Linux",` +
-				`"userAgent":"Mozilla/5.0","userId":7,"isCurrent":false,` +
+				`"userAgent":"Mozilla/5.0","userId":7,"isCurrent":false,"keptSignedIn":false,` +
 				`"clientIdentifiers":["admin-console-client"],` +
 				`"clients":[{"clientIdentifier":"admin-console-client","name":"admin-console-client","nameUnverified":false}]}`,
 		},
 		{
-			// isCurrent true, which no other row here carries, and the empty
+			// isCurrent and keptSignedIn true, which no other row here carries, and the empty
 			// client list the mapper must publish as [] rather than null.
-			name:  "UserSessionDetailResponse, current and no clients",
-			value: *ToUserSessionDetailResponse(&record.UserSession{ID: 21, SessionIdentifier: "b1c2d3", UserID: 7}, "b1c2d3"),
+			name: "UserSessionDetailResponse, current, kept signed in and no clients",
+			value: *ToUserSessionDetailResponse(
+				&record.UserSession{ID: 21, SessionIdentifier: "b1c2d3", UserID: 7, KeepSignedIn: true},
+				&record.Settings{KeepSignedIn: record.KeepSignedInAsk},
+				"b1c2d3",
+			),
 			literal: `{"id":21,"createdAt":null,"updatedAt":null,"sessionIdentifier":"b1c2d3","started":null,` +
 				`"lastAccessed":null,"authMethods":"","acrLevel":"","authTime":null,"ipAddress":"",` +
 				`"deviceName":"","deviceType":"","deviceOS":"","userAgent":"","userId":7,` +
-				`"isCurrent":true,"clientIdentifiers":[],"clients":[]}`,
+				`"isCurrent":true,"keptSignedIn":true,"clientIdentifiers":[],"clients":[]}`,
 		},
 		{
 			// The declared struct with nothing built it: a nil ClientIdentifiers
@@ -413,7 +417,7 @@ func TestWireJSON_UserSessionFamily(t *testing.T) {
 			literal: `{"id":21,"createdAt":null,"updatedAt":null,"sessionIdentifier":"","started":null,` +
 				`"lastAccessed":null,"authMethods":"","acrLevel":"","authTime":null,"ipAddress":"",` +
 				`"deviceName":"","deviceType":"","deviceOS":"","userAgent":"","userId":7,` +
-				`"isCurrent":false,"clientIdentifiers":null,"clients":null}`,
+				`"isCurrent":false,"keptSignedIn":false,"clientIdentifiers":null,"clients":null}`,
 		},
 	})
 }
@@ -736,11 +740,11 @@ func TestWireJSON_ListMapperNilShapes(t *testing.T) {
 func TestWireJSON_ClientSessionsEnvelope(t *testing.T) {
 	session := *ToUserSessionDetailResponse(&record.UserSession{
 		ID: 21, SessionIdentifier: "b1c2d3", UserID: 7,
-	}, "")
+	}, nil, "")
 	sessionFields := `"id":21,"createdAt":null,"updatedAt":null,"sessionIdentifier":"b1c2d3",` +
 		`"started":null,"lastAccessed":null,"authMethods":"","acrLevel":"","authTime":null,` +
 		`"ipAddress":"","deviceName":"","deviceType":"","deviceOS":"","userAgent":"","userId":7,` +
-		`"isCurrent":false,"clientIdentifiers":[],"clients":[]`
+		`"isCurrent":false,"keptSignedIn":false,"clientIdentifiers":[],"clients":[]`
 
 	runWireCases(t, []wireCase{
 		{

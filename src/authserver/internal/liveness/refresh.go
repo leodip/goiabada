@@ -293,7 +293,8 @@ func RefreshToken(ctx context.Context, database RefreshDatabase, stored *StoredR
 		if settings == nil {
 			return 0, ErrNoSettings
 		}
-		if !session.IsValid(now, settings.UserSessionIdleTimeoutInSeconds, settings.UserSessionMaxLifetimeInSeconds, nil) {
+		idleTimeout, maxLifetime := settings.UserSessionLifetimes(session)
+		if !session.IsValid(now, idleTimeout, maxLifetime, nil) {
 			return RefreshSessionExpired, nil
 		}
 	case issuance.TokenTypeOffline.String():

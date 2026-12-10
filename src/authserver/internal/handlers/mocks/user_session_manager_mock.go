@@ -442,8 +442,8 @@ func (_c *UserSessionManager_HasValidUserSession_Call) RunAndReturn(run func(use
 }
 
 // StartNewUserSession provides a mock function for the type UserSessionManager
-func (_mock *UserSessionManager) StartNewUserSession(ctx context.Context, clientID int64, authentication usersession.Authentication, authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string, replacing *record.UserSession, limits usersession.SessionLimits) (*record.UserSession, []usersession.Removal, error) {
-	ret := _mock.Called(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, limits)
+func (_mock *UserSessionManager) StartNewUserSession(ctx context.Context, clientID int64, authentication usersession.Authentication, authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string, replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []usersession.Removal, error) {
+	ret := _mock.Called(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings)
 
 	if len(ret) == 0 {
 		panic("no return value specified for StartNewUserSession")
@@ -452,25 +452,25 @@ func (_mock *UserSessionManager) StartNewUserSession(ctx context.Context, client
 	var r0 *record.UserSession
 	var r1 []usersession.Removal
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, usersession.SessionLimits) (*record.UserSession, []usersession.Removal, error)); ok {
-		return returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, limits)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings) (*record.UserSession, []usersession.Removal, error)); ok {
+		return returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, usersession.SessionLimits) *record.UserSession); ok {
-		r0 = returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, limits)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings) *record.UserSession); ok {
+		r0 = returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*record.UserSession)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, usersession.SessionLimits) []usersession.Removal); ok {
-		r1 = returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, limits)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings) []usersession.Removal); ok {
+		r1 = returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings)
 	} else {
 		if ret.Get(1) != nil {
 			r1 = ret.Get(1).([]usersession.Removal)
 		}
 	}
-	if returnFunc, ok := ret.Get(2).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, usersession.SessionLimits) error); ok {
-		r2 = returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, limits)
+	if returnFunc, ok := ret.Get(2).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings) error); ok {
+		r2 = returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings)
 	} else {
 		r2 = ret.Error(2)
 	}
@@ -491,12 +491,12 @@ type UserSessionManager_StartNewUserSession_Call struct {
 //   - device usersession.Device
 //   - ipAddress string
 //   - replacing *record.UserSession
-//   - limits usersession.SessionLimits
-func (_e *UserSessionManager_Expecter) StartNewUserSession(ctx any, clientID any, authentication any, authStateGeneration any, otpConfigGeneration any, device any, ipAddress any, replacing any, limits any) *UserSessionManager_StartNewUserSession_Call {
-	return &UserSessionManager_StartNewUserSession_Call{Call: _e.mock.On("StartNewUserSession", ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, limits)}
+//   - settings *record.Settings
+func (_e *UserSessionManager_Expecter) StartNewUserSession(ctx any, clientID any, authentication any, authStateGeneration any, otpConfigGeneration any, device any, ipAddress any, replacing any, settings any) *UserSessionManager_StartNewUserSession_Call {
+	return &UserSessionManager_StartNewUserSession_Call{Call: _e.mock.On("StartNewUserSession", ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings)}
 }
 
-func (_c *UserSessionManager_StartNewUserSession_Call) Run(run func(ctx context.Context, clientID int64, authentication usersession.Authentication, authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string, replacing *record.UserSession, limits usersession.SessionLimits)) *UserSessionManager_StartNewUserSession_Call {
+func (_c *UserSessionManager_StartNewUserSession_Call) Run(run func(ctx context.Context, clientID int64, authentication usersession.Authentication, authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string, replacing *record.UserSession, settings *record.Settings)) *UserSessionManager_StartNewUserSession_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -530,9 +530,9 @@ func (_c *UserSessionManager_StartNewUserSession_Call) Run(run func(ctx context.
 		if args[7] != nil {
 			arg7 = args[7].(*record.UserSession)
 		}
-		var arg8 usersession.SessionLimits
+		var arg8 *record.Settings
 		if args[8] != nil {
-			arg8 = args[8].(usersession.SessionLimits)
+			arg8 = args[8].(*record.Settings)
 		}
 		run(
 			arg0,
@@ -554,7 +554,7 @@ func (_c *UserSessionManager_StartNewUserSession_Call) Return(userSession *recor
 	return _c
 }
 
-func (_c *UserSessionManager_StartNewUserSession_Call) RunAndReturn(run func(ctx context.Context, clientID int64, authentication usersession.Authentication, authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string, replacing *record.UserSession, limits usersession.SessionLimits) (*record.UserSession, []usersession.Removal, error)) *UserSessionManager_StartNewUserSession_Call {
+func (_c *UserSessionManager_StartNewUserSession_Call) RunAndReturn(run func(ctx context.Context, clientID int64, authentication usersession.Authentication, authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string, replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []usersession.Removal, error)) *UserSessionManager_StartNewUserSession_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -38,6 +38,8 @@ func TestAPISettingsSessionsGet_Success(t *testing.T) {
 	assert.Equal(t, settings.UserSessionMaxLifetimeInSeconds, body.UserSessionMaxLifetimeInSeconds)
 	assert.Equal(t, settings.MaxUserSessionsPerUser, body.MaxUserSessionsPerUser)
 	assert.Equal(t, string(settings.KeepSignedIn), body.KeepSignedIn)
+	assert.Equal(t, settings.KeepSignedInIdleTimeoutInSeconds, body.KeepSignedInIdleTimeoutInSeconds)
+	assert.Equal(t, settings.KeepSignedInMaxLifetimeInSeconds, body.KeepSignedInMaxLifetimeInSeconds)
 }
 
 // PUT /api/v1/admin/settings/sessions - success
@@ -46,10 +48,12 @@ func TestAPISettingsSessionsPut_Success(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 
 	req := api.UpdateSettingsSessionsRequest{
-		UserSessionIdleTimeoutInSeconds: 3600,
-		UserSessionMaxLifetimeInSeconds: 7200,
-		MaxUserSessionsPerUser:          sessionCapOf(7),
-		KeepSignedIn:                    "never",
+		UserSessionIdleTimeoutInSeconds:  3600,
+		UserSessionMaxLifetimeInSeconds:  7200,
+		MaxUserSessionsPerUser:           sessionCapOf(7),
+		KeepSignedIn:                     "never",
+		KeepSignedInIdleTimeoutInSeconds: intPtr(86400),
+		KeepSignedInMaxLifetimeInSeconds: intPtr(604800),
 	}
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/settings/sessions"
@@ -67,6 +71,8 @@ func TestAPISettingsSessionsPut_Success(t *testing.T) {
 	assert.Equal(t, req.UserSessionMaxLifetimeInSeconds, body.UserSessionMaxLifetimeInSeconds)
 	assert.Equal(t, 7, body.MaxUserSessionsPerUser)
 	assert.Equal(t, "never", body.KeepSignedIn)
+	assert.Equal(t, 86400, body.KeepSignedInIdleTimeoutInSeconds)
+	assert.Equal(t, 604800, body.KeepSignedInMaxLifetimeInSeconds)
 
 	// Verify DB persisted
 	settings, err2 := database.GetSettingsByID(context.Background(), nil, 1)
@@ -75,6 +81,8 @@ func TestAPISettingsSessionsPut_Success(t *testing.T) {
 	assert.Equal(t, req.UserSessionMaxLifetimeInSeconds, settings.UserSessionMaxLifetimeInSeconds)
 	assert.Equal(t, 7, settings.MaxUserSessionsPerUser)
 	assert.Equal(t, record.KeepSignedIn("never"), settings.KeepSignedIn)
+	assert.Equal(t, 86400, settings.KeepSignedInIdleTimeoutInSeconds)
+	assert.Equal(t, 604800, settings.KeepSignedInMaxLifetimeInSeconds)
 }
 
 // PUT /api/v1/admin/settings/sessions - validation errors
@@ -216,6 +224,10 @@ func sessionCapOf(maxSessions int) *int {
 	return &maxSessions
 }
 
+func intPtr(v int) *int {
+	return &v
+}
+
 // PUT /api/v1/admin/settings/sessions requires maxUserSessionsPerUser, and refuses one outside 0 to
 // 1000, saving nothing (#564 decision 6). The body is raw JSON here, so an absent field is absent.
 func TestAPISettingsSessionsPut_TheCapIsRequiredAndBounded(t *testing.T) {
@@ -262,10 +274,12 @@ func TestAPISettingsSessionsPut_TheCapIsRequiredAndBounded(t *testing.T) {
 
 	t.Run("0, no limit, is saved as 0", func(t *testing.T) {
 		resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateSettingsSessionsRequest{
-			UserSessionIdleTimeoutInSeconds: 3600,
-			UserSessionMaxLifetimeInSeconds: 7200,
-			MaxUserSessionsPerUser:          sessionCapOf(0),
-			KeepSignedIn:                    "ask",
+			UserSessionIdleTimeoutInSeconds:  3600,
+			UserSessionMaxLifetimeInSeconds:  7200,
+			MaxUserSessionsPerUser:           sessionCapOf(0),
+			KeepSignedIn:                     "ask",
+			KeepSignedInIdleTimeoutInSeconds: intPtr(604800),
+			KeepSignedInMaxLifetimeInSeconds: intPtr(2592000),
 		})
 		defer func() { _ = resp.Body.Close() }()
 		require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -275,8 +289,8 @@ func TestAPISettingsSessionsPut_TheCapIsRequiredAndBounded(t *testing.T) {
 	})
 }
 
-// updated_sessions_settings records who saved and the four values before and after the save, under
-// old and new (#564 decision 10, #743).
+// updated_sessions_settings records who saved and the six values before and after the save, under
+// old and new (#564 decision 10, #743, #1107 decision 4).
 func TestAPISettingsSessionsPut_TheEventRecordsEachValueBeforeAndAfter(t *testing.T) {
 	changeSettings(t, func(settings *record.Settings) {
 		settings.AuditLogsInDatabaseEnabled = true
@@ -284,14 +298,18 @@ func TestAPISettingsSessionsPut_TheEventRecordsEachValueBeforeAndAfter(t *testin
 		settings.UserSessionMaxLifetimeInSeconds = 86400
 		settings.MaxUserSessionsPerUser = 20
 		settings.KeepSignedIn = record.KeepSignedInAsk
+		settings.KeepSignedInIdleTimeoutInSeconds = 604800
+		settings.KeepSignedInMaxLifetimeInSeconds = 2592000
 	})
 	accessToken, adminClient := createAdminClientWithToken(t)
 
 	resp, requestID := sendAdmin(t, accessToken, http.MethodPut, "/api/v1/admin/settings/sessions", api.UpdateSettingsSessionsRequest{
-		UserSessionIdleTimeoutInSeconds: 3600,
-		UserSessionMaxLifetimeInSeconds: 43200,
-		MaxUserSessionsPerUser:          sessionCapOf(5),
-		KeepSignedIn:                    "never",
+		UserSessionIdleTimeoutInSeconds:  3600,
+		UserSessionMaxLifetimeInSeconds:  43200,
+		MaxUserSessionsPerUser:           sessionCapOf(5),
+		KeepSignedIn:                     "never",
+		KeepSignedInIdleTimeoutInSeconds: intPtr(172800),
+		KeepSignedInMaxLifetimeInSeconds: intPtr(1209600),
 	})
 	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
@@ -300,16 +318,20 @@ func TestAPISettingsSessionsPut_TheEventRecordsEachValueBeforeAndAfter(t *testin
 	assert.Equal(t, []map[string]any{{
 		"logged_in_user": adminClient.ClientIdentifier,
 		"old": map[string]any{
-			"user_session_idle_timeout_in_seconds": float64(7200),
-			"user_session_max_lifetime_in_seconds": float64(86400),
-			"max_user_sessions_per_user":           float64(20),
-			"keep_signed_in":                       "ask",
+			"user_session_idle_timeout_in_seconds":   float64(7200),
+			"user_session_max_lifetime_in_seconds":   float64(86400),
+			"max_user_sessions_per_user":             float64(20),
+			"keep_signed_in":                         "ask",
+			"keep_signed_in_idle_timeout_in_seconds": float64(604800),
+			"keep_signed_in_max_lifetime_in_seconds": float64(2592000),
 		},
 		"new": map[string]any{
-			"user_session_idle_timeout_in_seconds": float64(3600),
-			"user_session_max_lifetime_in_seconds": float64(43200),
-			"max_user_sessions_per_user":           float64(5),
-			"keep_signed_in":                       "never",
+			"user_session_idle_timeout_in_seconds":   float64(3600),
+			"user_session_max_lifetime_in_seconds":   float64(43200),
+			"max_user_sessions_per_user":             float64(5),
+			"keep_signed_in":                         "never",
+			"keep_signed_in_idle_timeout_in_seconds": float64(172800),
+			"keep_signed_in_max_lifetime_in_seconds": float64(1209600),
 		},
 	}}, auditRows(t, accessToken, "updated_sessions_settings", requestID))
 }
@@ -361,10 +383,12 @@ func TestAPISettingsSessionsPut_KeepSignedInIsRequiredAndOneOfThreeModes(t *test
 	for _, mode := range []string{"always", "never", "ask"} {
 		t.Run(mode+" is saved", func(t *testing.T) {
 			resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateSettingsSessionsRequest{
-				UserSessionIdleTimeoutInSeconds: 3600,
-				UserSessionMaxLifetimeInSeconds: 7200,
-				MaxUserSessionsPerUser:          sessionCapOf(20),
-				KeepSignedIn:                    mode,
+				UserSessionIdleTimeoutInSeconds:  3600,
+				UserSessionMaxLifetimeInSeconds:  7200,
+				MaxUserSessionsPerUser:           sessionCapOf(20),
+				KeepSignedIn:                     mode,
+				KeepSignedInIdleTimeoutInSeconds: intPtr(604800),
+				KeepSignedInMaxLifetimeInSeconds: intPtr(2592000),
 			})
 			defer func() { _ = resp.Body.Close() }()
 			require.Equal(t, http.StatusOK, resp.StatusCode)

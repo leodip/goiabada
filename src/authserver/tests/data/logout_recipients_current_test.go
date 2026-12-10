@@ -101,7 +101,8 @@ func TestLogoutRecipients_AUserWideRevocationTellsAnAppThatJoinedBeforeTheSessio
 	race := newRecipientsRace(t, ctx, true)
 
 	result, err := revocation.RevokeUserAuthStateTx(ctx, race.db, race.user.ID, "", revocation.LogoutNotice{
-		Subject: race.user.Subject, UserWide: true, Live: revocation.LiveUnder(3600, 86400),
+		Subject: race.user.Subject, UserWide: true,
+		Live: revocation.LiveUnder(&record.Settings{UserSessionIdleTimeoutInSeconds: 3600, UserSessionMaxLifetimeInSeconds: 86400}),
 	}, func(*sql.Tx) error { return nil })
 
 	require.NoError(t, err)
@@ -115,7 +116,8 @@ func TestLogoutRecipients_ASessionSpecificRevocationTellsAnAppThatJoinedBeforeTh
 	kept := createTestUserSessionWithClient(t, race.user.ID, race.first.ID)
 
 	result, err := revocation.RevokeUserAuthStateTx(ctx, race.db, race.user.ID, kept.SessionIdentifier, revocation.LogoutNotice{
-		Subject: race.user.Subject, Live: revocation.LiveUnder(3600, 86400),
+		Subject: race.user.Subject,
+		Live:    revocation.LiveUnder(&record.Settings{UserSessionIdleTimeoutInSeconds: 3600, UserSessionMaxLifetimeInSeconds: 86400}),
 	}, func(*sql.Tx) error { return nil })
 
 	require.NoError(t, err)
@@ -281,12 +283,16 @@ func TestLogoutRecipients_ASignInRemovalTellsAnAppThatJoinedBeforeTheSessionLock
 	race := newRecipientsRace(t, ctx, false)
 	signingIn := createTestClient(t)
 
+	// Trigger the removal through the session cap (replacing is nil): StartNewUserSession takes a
+	// replaced session's row before GetUserSessionsByUserID to check authentication ordering, while
+	// cap and same-device removals read the user's sessions first and only then take each removed
+	// session's row, which is the snapshot window this test guards.
 	now := time.Now().UTC()
 	_, removed, err := usersession.NewManager(race.db).StartNewUserSession(ctx, signingIn.ID, usersession.Authentication{
 		UserID: race.user.ID, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
 		AuthTime: &now, PasswordAuthTime: &now,
 	}, race.user.AuthStateGeneration, nil, usersession.Device{Identifier: "recipients-new-device", New: true}, "127.0.0.1",
-		race.session, usersession.SessionLimits{IdleTimeoutInSeconds: 3600, MaxLifetimeInSeconds: 86400, MaxSessionsPerUser: 100})
+		nil, &record.Settings{UserSessionIdleTimeoutInSeconds: 3600, UserSessionMaxLifetimeInSeconds: 86400, MaxUserSessionsPerUser: 1})
 
 	require.NoError(t, err)
 	require.Len(t, removed, 1)

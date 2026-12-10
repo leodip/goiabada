@@ -434,23 +434,42 @@ func (s *Store) RegenerateSession(w http.ResponseWriter, r *http.Request, ceremo
 	return goneIsReplaced(s.sessionStore.ChangeAndRegenerate(w, r, sess, heldRotation(ceremonyID, userID)))
 }
 
+// KeepSignedIn is the cookie-persistence record written to the browser session when a password
+// entry completes (#743, #778, #1107 decision 7).
+//
+// Answer is the answer the user gave the password page's Keep me signed in box (true ticked, false
+// unticked, nil when no box was shown). NeverOutlives marks a sign-in whose cookie must end with
+// the browser under every mode, whatever the box or setting says (administrators); it is distinct
+// from an unticked or absent Answer, which the Always mode overrides.
+type KeepSignedIn struct {
+	Answer        *bool
+	NeverOutlives bool
+}
+
+// SessionKept reports whether the user session row records this password entry as ticked
+// (user_sessions.keep_signed_in): true only when the box was ticked and NeverOutlives is false.
+func (k KeepSignedIn) SessionKept() bool {
+	return !k.NeverOutlives && k.Answer != nil && *k.Answer
+}
+
 // RegenerateSessionAndBind is RegenerateSession for /auth/completed's create arm: the rotation also
 // writes userSessionIdentifier, the user session the arm has just committed, into the browser
 // session, so no identifier that existed before the sign-in names the session it produced, and the
 // sign-in reaches the browser as one Set-Cookie. A planted identifier would otherwise name the row
 // the victim's sign-in fills in (session fixation, #266). The same write records keepSignedIn, the
-// answer the ceremony entered its password with (putKeepSignedIn), so that one Set-Cookie already
-// carries the lifetime the answer asks for (#743 decisions 2 and 5). The answer is stamped with the
-// instant the held ceremony verified the password, which RecordKeepSignedIn orders a later answer
-// against: the session this rotation binds was started from that password entry, so its answer is
-// this one, whatever answer the browser session held before (putKeepSignedIn).
+// password entry's Keep me signed in answer and never-outlives mark (putKeepSignedIn), so that one
+// Set-Cookie already carries the lifetime they ask for (#743 decisions 2 and 5, #778, #1107
+// decision 7). The record is stamped with the instant the held ceremony verified the password,
+// which RecordKeepSignedIn orders a later entry against: the session this rotation binds was
+// started from that password entry, so its record is this one, whatever the browser session held
+// before (putKeepSignedIn).
 //
 // It keeps, as RegenerateSession does, no ceremony held for a user other than userID, the user the
 // session is bound to, and writes only while the browser session still holds the ceremony named,
 // answering ErrCeremonyReplaced, having written nothing and set no cookie, when it does not, or is
 // gone (#579 decision 4). The caller then abandons the user session it bound nothing to.
 func (s *Store) RegenerateSessionAndBind(w http.ResponseWriter, r *http.Request, ceremonyID string,
-	userID int64, userSessionIdentifier string, keepSignedIn *bool) error {
+	userID int64, userSessionIdentifier string, keepSignedIn KeepSignedIn) error {
 
 	sess, err := s.sessionStore.Get(r, s.sessionName)
 	if err != nil {
@@ -472,29 +491,31 @@ func (s *Store) RegenerateSessionAndBind(w http.ResponseWriter, r *http.Request,
 	}))
 }
 
-// RecordKeepSignedIn records keepSignedIn, the answer the ceremony named entered its password with,
-// in the browser session, only while the session still holds that ceremony, as a step's write does
-// (#579): /auth/completed's reuse arm, once a ceremony that entered the password has bound the
-// session the browser arrived with (prompt=login, max_age). The session is read afresh and written
-// on condition nothing wrote it in between, through ChangeAndSave, keeping its identifier and
-// everything else it holds; the write sends the cookie, which follows the answer (#743 decisions 2
-// and 5).
+// RecordKeepSignedIn records keepSignedIn, the Keep me signed in answer and never-outlives mark of
+// the ceremony named's password entry, in the browser session, only while the session still holds
+// that ceremony, as a step's write does (#579): /auth/completed's reuse arm, once a ceremony that
+// entered the password has bound the session the browser arrived with (prompt=login, max_age). The
+// session is read afresh and written on condition nothing wrote it in between, through
+// ChangeAndSave, keeping its identifier and everything else it holds; the write sends the cookie,
+// which follows the record (#743 decisions 2 and 5, #778, #1107 decision 7).
 //
 // It answers ErrCeremonyReplaced, writing nothing and setting no cookie, when the session does not
 // hold the ceremony, or is gone.
 //
-// An older password entry never replaces a newer one's answer. Two ceremonies of one user can both
-// be held and both bind the session, and the bind and this write are separate, so an older
+// An older password entry never replaces a newer one's answer or mark. Two ceremonies of one user
+// can both be held and both bind the session, and the bind and this write are separate, so an older
 // completion can reach this write after a newer one has made both: bind A, bind B, record B, record
-// A. The session row keeps B's authentication, the newer, and so must the browser session's answer,
-// or A's ticked box would make the cookie outlive the browser again after B's unticked one (#743
-// decision 2). The answer is therefore stamped with the instant the held ceremony verified the
-// password, and the write leaves an answer stamped later as it is, answering nil, writing nothing
-// and setting no cookie. The order is checked in the same conditional write that records the
-// answer, so no write lands between the check and the record. An answer with no stamp, or whose
-// stamp does not read, orders before every password entry; a ceremony with no password instant
-// orders before every stamped answer.
-func (s *Store) RecordKeepSignedIn(w http.ResponseWriter, r *http.Request, ceremonyID string, keepSignedIn *bool) error {
+// A. The session row keeps B's authentication, the newer, and so must the browser session's record,
+// or A's ticked box would make the cookie outlive the browser again after B's unticked one or
+// administrator mark (#743 decision 2, #1107 decision 7). The record is therefore stamped with the
+// instant the held ceremony verified the password, and the write leaves a record stamped later as
+// it is, answering nil, writing nothing and setting no cookie. The order is checked in the same
+// conditional write that records it, so no write lands between the check and the record. A record
+// with no stamp, or whose stamp does not read, orders before every password entry; a ceremony with
+// no password instant orders before every stamped record.
+func (s *Store) RecordKeepSignedIn(w http.ResponseWriter, r *http.Request, ceremonyID string,
+	keepSignedIn KeepSignedIn) error {
+
 	sess, err := s.sessionStore.Get(r, s.sessionName)
 	if err != nil {
 		return err
@@ -536,23 +557,36 @@ func heldCeremony(values map[string]any, ceremonyID string) (*AuthContext, error
 	return &ceremonies[i], nil
 }
 
-// putKeepSignedIn writes the answer the password page's Keep me signed in box was given into the
-// browser session's values, under sessionkeys.KeepSignedIn, the key the auth server's Keep users
-// signed in rule reads: true ticked, false unticked, and no key at all for a password entered with
-// no box, which counts as unticked (#743 decision 5). Beside it, under
-// sessionkeys.KeepSignedInPasswordAt, goes passwordVerifiedAt, the password entry the answer belongs
-// to, which RecordKeepSignedIn orders answers by; a nil instant leaves no stamp.
-func putKeepSignedIn(values map[string]any, keepSignedIn *bool, passwordVerifiedAt *time.Time) {
+// putKeepSignedIn writes the password entry's Keep me signed in answer and never-outlives mark into
+// the browser session's values, where the auth server's Keep users signed in rule reads them
+// (#743 decision 5, #778, #1107 decision 7):
+//
+//   - NeverOutlives true: sets sessionkeys.NeverKeepSignedIn to true and removes
+//     sessionkeys.KeepSignedIn, so the cookie ends with the browser under every mode.
+//   - NeverOutlives false: removes sessionkeys.NeverKeepSignedIn and writes Answer under
+//     sessionkeys.KeepSignedIn (true ticked, false unticked, or removed for nil, which counts as
+//     unticked).
+//
+// Beside them, under sessionkeys.KeepSignedInPasswordAt, goes passwordVerifiedAt, the password
+// entry the record belongs to, which RecordKeepSignedIn orders records by; a nil instant leaves no
+// stamp.
+func putKeepSignedIn(values map[string]any, keepSignedIn KeepSignedIn, passwordVerifiedAt *time.Time) {
 	if passwordVerifiedAt == nil {
 		delete(values, sessionkeys.KeepSignedInPasswordAt)
 	} else {
 		values[sessionkeys.KeepSignedInPasswordAt] = passwordVerifiedAt.UTC().Format(time.RFC3339Nano)
 	}
-	if keepSignedIn == nil {
+	if keepSignedIn.NeverOutlives {
+		values[sessionkeys.NeverKeepSignedIn] = true
 		delete(values, sessionkeys.KeepSignedIn)
 		return
 	}
-	values[sessionkeys.KeepSignedIn] = *keepSignedIn
+	delete(values, sessionkeys.NeverKeepSignedIn)
+	if keepSignedIn.Answer == nil {
+		delete(values, sessionkeys.KeepSignedIn)
+		return
+	}
+	values[sessionkeys.KeepSignedIn] = *keepSignedIn.Answer
 }
 
 // answeredLater reports whether values hold the answer of a password entry later than

@@ -76,6 +76,7 @@ func TestBindUserSession_AnOlderReplaceDoesNotWriteOverANewerSignIn(t *testing.T
 	session := bumpedSession()
 	session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime =
 		record.ACRLevel2Mandatory, "pwd otp", newer, newer
+	session.KeepSignedIn = true
 
 	datamocks.ExpectRunInTransaction(database, txSentinel)
 	database.On("AcquireUserSessionRow", mock.Anything, txSentinel, bumpSessionIdentifier).Return(true, nil).Once()
@@ -84,11 +85,12 @@ func TestBindUserSession_AnOlderReplaceDoesNotWriteOverANewerSignIn(t *testing.T
 	olderInstant := older
 	result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
 		UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
-		AuthTime: &olderInstant, PasswordAuthTime: &olderInstant,
+		AuthTime: &olderInstant, PasswordAuthTime: &olderInstant, KeepSignedIn: false,
 	}, true, "")
 
 	require.ErrorIs(t, err, ErrStaleAuthentication)
 	assert.Nil(t, result)
+	assert.True(t, session.KeepSignedIn, "the newer sign-in's KeepSignedIn stands untouched")
 
 	database.AssertNotCalled(t, "UserSessionLoadClients", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
@@ -284,25 +286,36 @@ func TestStaleAuthentication_TheCeremonysOwnInstantAtTheColumnsPrecision(t *test
 	ptr := func(at time.Time) *time.Time { return &at }
 
 	for _, tc := range []struct {
-		name      string
-		row       time.Time
-		adopted   *time.Time
-		own       *time.Time
-		wantStale bool
+		name        string
+		row         time.Time
+		rowPassword time.Time
+		adopted     *time.Time
+		own         *time.Time
+		ownPassword *time.Time
+		wantStale   bool
 	}{
-		{"an SSO step-up binds again over its own first bind, truncated", truncated, ptr(adopted), ptr(code), false},
-		{"an SSO step-up binds again over its own first bind, rounded up", roundedUp, ptr(adopted), ptr(code), false},
-		{"an SSO step-up whose row moved to another sign-in is refused", someoneElse, ptr(adopted), ptr(code), true},
-		{"a credential's retry over the row it truncated is current", truncated, nil, ptr(code), false},
-		{"a credential's retry over the row it rounded up is current", roundedUp, nil, ptr(code), false},
-		{"a credential a microsecond older than the row is refused", code.Add(time.Microsecond), nil, ptr(code), true},
-		{"an adopted instant read back from the row matches it", adopted, ptr(adopted), nil, false},
+		{"an SSO step-up binds again over its own first bind, truncated", truncated, time.Time{}, ptr(adopted), ptr(code), nil, false},
+		{"an SSO step-up binds again over its own first bind, rounded up", roundedUp, time.Time{}, ptr(adopted), ptr(code), nil, false},
+		{"an SSO step-up whose row moved to another sign-in is refused", someoneElse, time.Time{}, ptr(adopted), ptr(code), nil, true},
+		{"a credential's retry over the row it truncated is current", truncated, time.Time{}, nil, ptr(code), nil, false},
+		{"a credential's retry over the row it rounded up is current", roundedUp, time.Time{}, nil, ptr(code), nil, false},
+		{"a credential a microsecond older than the row is refused", code.Add(time.Microsecond), time.Time{}, nil, ptr(code), nil, true},
+		{"an adopted instant read back from the row matches it", adopted, time.Time{}, ptr(adopted), nil, nil, false},
+		{"an older password with a later second factor is refused", adopted.Add(30 * time.Second), adopted.Add(30 * time.Second), nil, ptr(code), ptr(adopted), true},
+		{"a password retry over the row it truncated is current", code, truncated, nil, ptr(code), ptr(code), false},
+		{"a password retry over the row it rounded up is current", code, roundedUp, nil, ptr(code), ptr(code), false},
+		{"a password a microsecond older than the row is refused even with a newer second factor", code, code.Add(time.Microsecond), nil, ptr(someoneElse), ptr(code), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			session := bumpedSession()
 			session.AuthTime = tc.row
+			session.PasswordAuthTime = tc.rowPassword
 
-			stale := staleAuthentication(session, Authentication{AuthTime: tc.own, AdoptedAuthTime: tc.adopted})
+			stale := staleAuthentication(session, Authentication{
+				AuthTime:         tc.own,
+				PasswordAuthTime: tc.ownPassword,
+				AdoptedAuthTime:  tc.adopted,
+			})
 
 			assert.Equal(t, tc.wantStale, stale)
 		})

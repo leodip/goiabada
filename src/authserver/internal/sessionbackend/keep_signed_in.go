@@ -16,9 +16,11 @@ type KeepSignedInDatabase interface {
 }
 
 // NewKeepSignedIn is the rule the auth server's session store asks, per write, whether a signed-in
-// browser session's cookie outlives the browser (#743 decisions 2 and 5), from the Keep users
-// signed in after the browser closes setting in force for the request:
+// browser session's cookie outlives the browser (#743 decisions 2 and 5, #778, #1107 decision 7):
 //
+//   - If the session carries sessionkeys.NeverKeepSignedIn (recorded when a password entry is for a
+//     user holding an administrative permission), it does not, ahead of the mode under every
+//     setting.
 //   - Always: it does.
 //   - Never: it does not.
 //   - Let each user choose: only when the session recorded a ticked Keep me signed in box. A
@@ -30,6 +32,10 @@ type KeepSignedInDatabase interface {
 // a browser session gets.
 func NewKeepSignedIn(database KeepSignedInDatabase) sessionstore.KeepSignedIn {
 	return func(ctx context.Context, values map[string]any) (bool, error) {
+		if never, _ := values[sessionkeys.NeverKeepSignedIn].(bool); never {
+			return false, nil
+		}
+
 		settings, err := settingsFor(ctx, database)
 		if err != nil {
 			return false, err

@@ -125,10 +125,12 @@ func TestAPISettingsSections_ConcurrentSavesOfDifferentSectionsAllSurvive(t *tes
 				SMTPFromEmail:  "concurrent.saves@settings.test",
 			}},
 			{section: "sessions", route: "/api/v1/admin/settings/sessions", body: api.UpdateSettingsSessionsRequest{
-				UserSessionIdleTimeoutInSeconds: idleTimeout,
-				UserSessionMaxLifetimeInSeconds: 86400,
-				MaxUserSessionsPerUser:          &start.MaxUserSessionsPerUser,
-				KeepSignedIn:                    string(start.KeepSignedIn),
+				UserSessionIdleTimeoutInSeconds:  idleTimeout,
+				UserSessionMaxLifetimeInSeconds:  86400,
+				MaxUserSessionsPerUser:           &start.MaxUserSessionsPerUser,
+				KeepSignedIn:                     string(start.KeepSignedIn),
+				KeepSignedInIdleTimeoutInSeconds: &start.KeepSignedInIdleTimeoutInSeconds,
+				KeepSignedInMaxLifetimeInSeconds: &start.KeepSignedInMaxLifetimeInSeconds,
 			}},
 			{section: "tokens", route: "/api/v1/admin/settings/tokens", body: api.UpdateSettingsTokensRequest{
 				TokenExpirationInSeconds:                tokenExpiration,

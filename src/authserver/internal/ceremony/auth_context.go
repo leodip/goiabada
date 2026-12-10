@@ -170,10 +170,11 @@ type AuthContext struct {
 	// ceremony verified the password: true ticked, false unticked, and nil when the page showed no
 	// box, under Always or Never, or when the password was proven elsewhere (registration,
 	// activation). Written only by RecordPasswordVerified, and carried to /auth/completed, which
-	// records it in the browser session when the ceremony entered the password, on either arm, so
-	// the session's next cookie write follows it; nil leaves the session with no answer, which
-	// counts as unticked (#743 decisions 2 and 5). An SSO pass verifies no password and records
-	// nothing, so the session keeps the answer it holds.
+	// records it on the user session (false for nil, #1107 decision 3) and in the browser session
+	// when the ceremony entered the password, on either arm, so the session's next cookie write
+	// follows it; nil leaves the browser session with no answer, which counts as unticked (#743
+	// decisions 2 and 5). An SSO pass verifies no password and records nothing, so the session keeps
+	// the answer it holds.
 	//
 	// Absent from a context written by an older binary it unmarshals as nil: no answer, the
 	// unticked direction.

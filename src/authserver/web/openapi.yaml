@@ -4821,7 +4821,8 @@ paths:
       summary: Get session settings
       description: >-
         Get the session idle timeout, the session maximum lifetime, the most sessions one user can
-        hold, and whether users stay signed in after the browser closes.
+        hold, whether users stay signed in after the browser closes, and the idle timeout and
+        maximum lifetime for kept sessions.
       operationId: getSettingsSessions
       responses:
         '200':
@@ -4842,9 +4843,10 @@ paths:
       tags: [Settings]
       summary: Update session settings
       description: |
-        Replace the session settings. All four fields are required. A request without
-        `maxUserSessionsPerUser`, or with it `null`, is refused with `400`, and so is a value outside
-        0 to 1000.
+        Replace the session settings. All six fields are required. A request without
+        `maxUserSessionsPerUser`, `keepSignedIn`, `keepSignedInIdleTimeoutInSeconds` or
+        `keepSignedInMaxLifetimeInSeconds`, or with any of them `null`, is refused with `400`, and
+        so is a value outside its allowed range.
 
         Lowering `maxUserSessionsPerUser` ends no session at once: each user's sessions over the new
         value end at that user's next sign-in, their expired sessions first and then the least
@@ -7560,6 +7562,13 @@ components:
           properties:
             isCurrent:
               type: boolean
+            keptSignedIn:
+              description: |
+                Whether the session currently uses the kept-signed-in idle timeout and maximum
+                lifetime. True while the `keepSignedIn` setting is `ask` and the session was kept
+                signed in at its last password entry (always false when the user held an
+                administrative permission on `authserver` at that password entry).
+              type: boolean
             clientIdentifiers:
               type: array
               items:
@@ -7573,6 +7582,7 @@ components:
                 $ref: '#/components/schemas/SessionClientResponse'
           required:
             - isCurrent
+            - keptSignedIn
             - clientIdentifiers
             - clients
 
@@ -10018,15 +10028,30 @@ components:
           type: string
           enum: [always, ask, never]
           description: >-
-            Keep users signed in after the browser closes. `always`: every user's sign-in outlasts
-            closing the browser. `ask`: the password page asks each user, with an unticked box.
-            `never`: every user signs in again after closing the browser. Sessions still end at
-            their idle timeout and maximum lifetime in every mode.
+            Keep users signed in after the browser closes. `always`: sign-ins outlast closing the
+            browser, except for administrators. `ask`: the password page asks each user, with an
+            unticked box. `never`: every user signs in again after closing the browser. A user who
+            holds any administrative permission on `authserver` (directly or through a group) at
+            password entry signs in again after closing the browser in every mode, even if they
+            tick the box. Sessions still end at their idle timeout and maximum lifetime in every
+            mode.
+        keepSignedInIdleTimeoutInSeconds:
+          type: integer
+          description: >-
+            Idle timeout when kept signed in, in seconds. Applies under `ask` to sessions whose user
+            ticked Keep me signed in.
+        keepSignedInMaxLifetimeInSeconds:
+          type: integer
+          description: >-
+            Maximum lifetime when kept signed in, in seconds. Applies under `ask` to sessions whose
+            user ticked Keep me signed in.
       required:
         - userSessionIdleTimeoutInSeconds
         - userSessionMaxLifetimeInSeconds
         - maxUserSessionsPerUser
         - keepSignedIn
+        - keepSignedInIdleTimeoutInSeconds
+        - keepSignedInMaxLifetimeInSeconds
 
     UpdateSettingsSessionsRequest:
       type: object
@@ -10048,15 +10073,31 @@ components:
           type: string
           enum: [always, ask, never]
           description: >-
-            Keep users signed in after the browser closes. `always`: every user's sign-in outlasts
-            closing the browser. `ask`: the password page asks each user, with an unticked box.
-            `never`: every user signs in again after closing the browser. Sessions still end at
-            their idle timeout and maximum lifetime in every mode.
+            Keep users signed in after the browser closes. `always`: sign-ins outlast closing the
+            browser, except for administrators. `ask`: the password page asks each user, with an
+            unticked box. `never`: every user signs in again after closing the browser. A user who
+            holds any administrative permission on `authserver` (directly or through a group) at
+            password entry signs in again after closing the browser in every mode, even if they
+            tick the box. Sessions still end at their idle timeout and maximum lifetime in every
+            mode.
+        keepSignedInIdleTimeoutInSeconds:
+          type: integer
+          description: >-
+            Idle timeout when kept signed in, in seconds. At least 1, at most 160000000, no more
+            than `keepSignedInMaxLifetimeInSeconds`, and no less than
+            `userSessionIdleTimeoutInSeconds`.
+        keepSignedInMaxLifetimeInSeconds:
+          type: integer
+          description: >-
+            Maximum lifetime when kept signed in, in seconds. At least 1, at most 160000000, and no
+            less than `userSessionMaxLifetimeInSeconds`.
       required:
         - userSessionIdleTimeoutInSeconds
         - userSessionMaxLifetimeInSeconds
         - maxUserSessionsPerUser
         - keepSignedIn
+        - keepSignedInIdleTimeoutInSeconds
+        - keepSignedInMaxLifetimeInSeconds
 
     GetEmailTemplatesResponse:
       type: object

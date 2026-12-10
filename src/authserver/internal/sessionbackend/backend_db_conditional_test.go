@@ -94,6 +94,40 @@ func TestDatabaseBackend_UpdateIfUnchanged(t *testing.T) {
 		requireWrappedCause(t, err, cause)
 		assert.NotErrorIs(t, err, sessionstore.ErrChanged, "a failure is not a lost race")
 	})
+
+	t.Run("recomputed deadline in the past deletes conditionally and answers not found on auth server backend", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		expiredCreatedAt := fixedNow.Add(-25 * time.Hour)
+		database.EXPECT().GetBrowserSessionByOwnerAndSessionIDHash(mock.Anything, (*sql.Tx)(nil), sessionkeys.AuthServerSessionName, hash, fixedNow).
+			Return(&record.BrowserSession{CreatedAt: sql.NullTime{Time: expiredCreatedAt, Valid: true}}, nil)
+		database.EXPECT().DeleteBrowserSessionIfUnchanged(mock.Anything, (*sql.Tx)(nil), sessionkeys.AuthServerSessionName, hash,
+			"what was read", fixedNow).Return(true, nil)
+
+		backend := NewAuthServerBackend(database).(*dbBackend)
+		backend.now = func() time.Time { return fixedNow }
+		_, err := backend.UpdateIfUnchanged(settingsContext(), id,
+			[]byte("what was read"), []byte("ciphertext"), true)
+
+		require.ErrorIs(t, err, sessionstore.ErrNotFound)
+		database.AssertNotCalled(t, "UpdateBrowserSessionDataIfUnchanged", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("recomputed deadline in the past whose conditional delete lost a race answers changed on auth server backend", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		expiredCreatedAt := fixedNow.Add(-25 * time.Hour)
+		database.EXPECT().GetBrowserSessionByOwnerAndSessionIDHash(mock.Anything, (*sql.Tx)(nil), sessionkeys.AuthServerSessionName, hash, fixedNow).
+			Return(&record.BrowserSession{CreatedAt: sql.NullTime{Time: expiredCreatedAt, Valid: true}}, nil)
+		database.EXPECT().DeleteBrowserSessionIfUnchanged(mock.Anything, (*sql.Tx)(nil), sessionkeys.AuthServerSessionName, hash,
+			"what was read", fixedNow).Return(false, nil)
+
+		backend := NewAuthServerBackend(database).(*dbBackend)
+		backend.now = func() time.Time { return fixedNow }
+		_, err := backend.UpdateIfUnchanged(settingsContext(), id,
+			[]byte("what was read"), []byte("ciphertext"), true)
+
+		require.ErrorIs(t, err, sessionstore.ErrChanged)
+		database.AssertNotCalled(t, "UpdateBrowserSessionDataIfUnchanged", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
 }
 
 func TestDatabaseBackend_DeleteIfUnchanged(t *testing.T) {

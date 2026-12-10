@@ -33,6 +33,12 @@ type Settings struct {
 	// chooses on the password page) or never (#743). Migration 000081 gives an existing installation
 	// ask, the seed's value.
 	KeepSignedIn KeepSignedIn `db:"keep_signed_in"`
+	// KeepSignedInIdleTimeoutInSeconds and KeepSignedInMaxLifetimeInSeconds are the idle timeout
+	// and maximum lifetime for sessions whose user ticked Keep me signed in under Let each user
+	// choose (#1107 decision 4). A new deployment starts with 604800 (7 days) and 2592000 (30 days);
+	// migration 000102 sets an existing row equal to its own regular idle timeout and maximum lifetime.
+	KeepSignedInIdleTimeoutInSeconds int `db:"keep_signed_in_idle_timeout_in_seconds"`
+	KeepSignedInMaxLifetimeInSeconds int `db:"keep_signed_in_max_lifetime_in_seconds"`
 	// AccountDeletionEnabled is whether users may delete their own account from their account
 	// pages (#783). Administrators delete any user whatever it says. Migration 000083 turns it on
 	// for an existing installation, as the seed does for a new one.
@@ -148,4 +154,28 @@ type Settings struct {
 // activation pages ask for SelfRegistrationEnabled alone.
 func (s *Settings) IsSelfRegistrationAvailable() bool {
 	return s.SelfRegistrationEnabled && (!s.SelfRegistrationRequiresEmailVerification || s.SMTPEnabled)
+}
+
+// SessionIsKept reports whether session currently uses the kept-signed-in lifetimes under s:
+// the deployment's mode is KeepSignedInAsk (Let each user choose) and the session's last password
+// entry ticked Keep me signed in (#1107 decisions 3 and 8).
+func (s *Settings) SessionIsKept(session *UserSession) bool {
+	return s != nil && s.KeepSignedIn == KeepSignedInAsk && session != nil && session.KeepSignedIn
+}
+
+// UserSessionLifetimes returns the idle timeout and maximum lifetime, in seconds, that apply to a
+// user session under s. Every place that judges a session or derives a token's lifetime from one
+// asks this rule so they cannot disagree.
+//
+// While s.SessionIsKept(session) holds, the session takes the kept pair (#1107 decision 3). Under
+// every other mode, for an unticked session, or for a nil session, it returns the regular pair.
+// Nil settings return (0, 0).
+func (s *Settings) UserSessionLifetimes(session *UserSession) (idleTimeoutInSeconds, maxLifetimeInSeconds int) {
+	if s == nil {
+		return 0, 0
+	}
+	if s.SessionIsKept(session) {
+		return s.KeepSignedInIdleTimeoutInSeconds, s.KeepSignedInMaxLifetimeInSeconds
+	}
+	return s.UserSessionIdleTimeoutInSeconds, s.UserSessionMaxLifetimeInSeconds
 }

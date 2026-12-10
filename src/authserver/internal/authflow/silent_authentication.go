@@ -88,7 +88,6 @@ func (o *SilentAuthentication) Run(ctx context.Context, browser authorizeBrowser
 	settings *record.Settings, authContext *ceremony.AuthContext, client *record.Client, sessionIdentifier string,
 	ipAddress string) (SilentAuthenticationResult, error) {
 
-	idleTimeout, maxLifetime := settings.UserSessionIdleTimeoutInSeconds, settings.UserSessionMaxLifetimeInSeconds
 	requestedMaxAge := authContext.RequestedMaxAge()
 	facts := silentAuthenticationFacts{
 		MaxAgeRequested:  requestedMaxAge != nil,
@@ -117,10 +116,12 @@ func (o *SilentAuthentication) Run(ctx context.Context, browser authorizeBrowser
 			facts.Session = userSession
 
 		case silentFactValidity:
+			idleTimeout, maxLifetime := settings.UserSessionLifetimes(facts.Session)
 			valid := o.sessions.HasValidUserSession(facts.Session, idleTimeout, maxLifetime, requestedMaxAge)
 			facts.SessionValid = &valid
 
 		case silentFactValidityWithoutMaxAge:
+			idleTimeout, maxLifetime := settings.UserSessionLifetimes(facts.Session)
 			valid := o.sessions.HasValidUserSession(facts.Session, idleTimeout, maxLifetime, nil)
 			facts.SessionValidWithoutMaxAge = &valid
 

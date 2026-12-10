@@ -225,8 +225,8 @@ func checkStepSession(
 	if !authContext.OwnsSession(userSession) {
 		return nil, "session_foreign", nil
 	}
-	if !sessions.HasValidUserSession(userSession, settings.UserSessionIdleTimeoutInSeconds,
-		settings.UserSessionMaxLifetimeInSeconds, requestedMaxAge) {
+	idleTimeout, maxLifetime := settings.UserSessionLifetimes(userSession)
+	if !sessions.HasValidUserSession(userSession, idleTimeout, maxLifetime, requestedMaxAge) {
 		return nil, "session_expired", nil
 	}
 	return userSession, "", nil

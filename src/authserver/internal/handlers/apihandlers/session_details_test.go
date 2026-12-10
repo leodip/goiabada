@@ -145,6 +145,40 @@ func TestBuildSessionDetails_PassesTheCallersSidThrough(t *testing.T) {
 	assert.True(t, details[1].IsCurrent)
 }
 
+// settings reach the mapper so keptSignedIn reflects the deployment's mode as well as each
+// session's answer (#1107 decision 8).
+func TestBuildSessionDetails_PassesSettingsToKeptSignedIn(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+
+	kept := liveSession(1, "sid-1")
+	kept.KeepSignedIn = true
+	regular := liveSession(2, "sid-2")
+
+	askSettings := &record.Settings{
+		Issuer:                           "https://auth.example.com",
+		UserSessionIdleTimeoutInSeconds:  86400,
+		UserSessionMaxLifetimeInSeconds:  604800,
+		KeepSignedIn:                     record.KeepSignedInAsk,
+		KeepSignedInIdleTimeoutInSeconds: 604800,
+		KeepSignedInMaxLifetimeInSeconds: 2592000,
+	}
+
+	details, err := buildSessionDetails(context.Background(), database,
+		[]record.UserSession{kept, regular}, askSettings, "")
+	require.NoError(t, err)
+	require.Len(t, details, 2)
+	assert.True(t, details[0].KeptSignedIn)
+	assert.False(t, details[1].KeptSignedIn)
+
+	alwaysSettings := *askSettings
+	alwaysSettings.KeepSignedIn = record.KeepSignedInAlways
+	details, err = buildSessionDetails(context.Background(), database,
+		[]record.UserSession{kept}, &alwaysSettings, "")
+	require.NoError(t, err)
+	require.Len(t, details, 1)
+	assert.False(t, details[0].KeptSignedIn)
+}
+
 // The error is returned rather than swallowed into a short list: a page silently missing the
 // sessions whose clients failed to load is worse than a 500, because nobody can tell.
 func TestBuildSessionDetails_SurfacesTheClientQueryError(t *testing.T) {

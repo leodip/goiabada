@@ -25,6 +25,16 @@ test("session timeouts are saved, and refused when inconsistent or not whole num
         field: "userSessionMaxLifetimeInSeconds",
         message: "Enter the maximum lifetime as a whole number of seconds.",
       },
+      {
+        values: { keepSignedInIdleTimeoutInSeconds: "3600" },
+        field: "keepSignedInIdleTimeoutInSeconds",
+        message: "The idle timeout when kept signed in can't be shorter than the idle timeout.",
+      },
+      {
+        values: { keepSignedInIdleTimeoutInSeconds: "43200", keepSignedInMaxLifetimeInSeconds: "43200" },
+        field: "keepSignedInMaxLifetimeInSeconds",
+        message: "The maximum lifetime when kept signed in can't be shorter than the maximum lifetime.",
+      },
     ]) {
       await page.goto(`${env.adminUrl}${sessionsPath}`);
       await fillSettingsForm(page, values);
@@ -46,19 +56,35 @@ test("session timeouts are saved, and refused when inconsistent or not whole num
         await expect(maxLifetime).not.toHaveAttribute("aria-invalid");
       } else if (values.userSessionIdleTimeoutInSeconds === "90000") {
         await expect(page.locator('[data-duration-for="userSessionIdleTimeoutInSeconds"]')).toHaveText("1 day, 1 hour");
+      } else if (values.keepSignedInIdleTimeoutInSeconds === "3600") {
+        await expect(page.locator('[data-duration-for="keepSignedInIdleTimeoutInSeconds"]')).toHaveText("1 hour");
+      } else if (values.keepSignedInMaxLifetimeInSeconds === "43200") {
+        await expect(page.locator('[data-duration-for="keepSignedInMaxLifetimeInSeconds"]')).toHaveText("12 hours");
       }
     }
 
     await page.goto(`${env.adminUrl}${sessionsPath}`);
-    await fillSettingsForm(page, { userSessionIdleTimeoutInSeconds: "3600", userSessionMaxLifetimeInSeconds: "43200" });
+    await expect(page.locator('[data-duration-for="keepSignedInIdleTimeoutInSeconds"]')).toHaveText("7 days");
+    await expect(page.locator('[data-duration-for="keepSignedInMaxLifetimeInSeconds"]')).toHaveText("30 days");
+    await fillSettingsForm(page, {
+      userSessionIdleTimeoutInSeconds: "3600",
+      userSessionMaxLifetimeInSeconds: "43200",
+      keepSignedInIdleTimeoutInSeconds: "172800",
+      keepSignedInMaxLifetimeInSeconds: "1209600",
+    });
     await saveSettings(page);
-    expect(await readSettingsForm(page, sessionsPath)).toMatchObject({ userSessionIdleTimeoutInSeconds: "3600", userSessionMaxLifetimeInSeconds: "43200" });
+    expect(await readSettingsForm(page, sessionsPath)).toMatchObject({
+      userSessionIdleTimeoutInSeconds: "3600",
+      userSessionMaxLifetimeInSeconds: "43200",
+      keepSignedInIdleTimeoutInSeconds: "172800",
+      keepSignedInMaxLifetimeInSeconds: "1209600",
+    });
   });
 });
 
 // Keep users signed in after the browser closes: three radio buttons, Let each user choose as seeded,
-// and under Always the sign-in cookie outlives the browser with the idle timeout as its expiry, while
-// under Never it is a session cookie, with no box either way (#743 decisions 2 and 5).
+// and under Always the sign-in cookie outlives the browser with the maximum lifetime as its expiry, while
+// under Never it is a session cookie, with no box either way (#743 decisions 2 and 5, #1107 decision 2).
 const keepSignedInLabels = { always: "Always", ask: "Let each user choose", never: "Never" } as const;
 const signInCookie = "__Host-authserver";
 
@@ -71,8 +97,8 @@ test("keep users signed in is saved, and under Always the sign-in cookie outlive
   const user = await users.create();
   const { client } = await browserSignInClient(page, clients);
   await withSettingsRestored(page, sessionsPath, async () => {
-    const idleTimeout = Number((await readSettingsForm(page, sessionsPath)).userSessionIdleTimeoutInSeconds);
-    expect(idleTimeout).toBeGreaterThan(0);
+    const maxLifetime = Number((await readSettingsForm(page, sessionsPath)).userSessionMaxLifetimeInSeconds);
+    expect(maxLifetime).toBeGreaterThan(0);
     const modes = page.getByRole("group", { name: "Keep users signed in after the browser closes" });
     await expect(modes.getByRole("radio")).toHaveCount(3);
     await expect(modes.getByRole("radio", { name: keepSignedInLabels.ask, exact: true })).toBeChecked();
@@ -94,8 +120,8 @@ test("keep users signed in is saved, and under Always the sign-in cookie outlive
         const cookie = (await context.cookies(env.authUrl)).find((c) => c.name === signInCookie);
         expect(cookie, `no ${signInCookie} cookie under ${mode}`).toBeDefined();
         if (mode === "always") {
-          expect(cookie!.expires * 1000, "an expiry, the idle timeout from now").toBeGreaterThan(Date.now() + (idleTimeout - 600) * 1000);
-          expect(cookie!.expires * 1000).toBeLessThan(Date.now() + (idleTimeout + 60) * 1000);
+          expect(cookie!.expires * 1000, "an expiry, the maximum lifetime from now").toBeGreaterThan(Date.now() + (maxLifetime - 600) * 1000);
+          expect(cookie!.expires * 1000).toBeLessThan(Date.now() + (maxLifetime + 60) * 1000);
         } else {
           expect(cookie!.expires, "a session cookie, which ends with the browser").toBe(-1);
         }

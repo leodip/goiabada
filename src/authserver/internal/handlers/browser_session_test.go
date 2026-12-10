@@ -225,14 +225,15 @@ func TestBrowserSession_RegenerateSessionAndBindCarriesTheHandlersWriterAndReque
 	req := adapterRequest()
 
 	ticked := true
+	keepSignedIn := ceremony.KeepSignedIn{Answer: &ticked}
 	ceremonyStore.On("RegenerateSessionAndBind", theWriter(rr), theRequest(req), testCeremonyID, int64(42), "the-new-user-session",
-		&ticked).
+		keepSignedIn).
 		Run(func(args mock.Arguments) {
 			assert.Equal(t, "this request", requestKeyValue(args.Get(1).(*http.Request)))
 		}).Return(ceremony.ErrCeremonyReplaced).Once()
 
 	err := newSessionStartingBrowserSession(rr, req, ceremonyStore, NewDeviceCookie(false)).
-		RegenerateSessionAndBind(testCeremonyID, 42, "the-new-user-session", &ticked)
+		RegenerateSessionAndBind(testCeremonyID, 42, "the-new-user-session", keepSignedIn)
 
 	require.ErrorIs(t, err, ceremony.ErrCeremonyReplaced)
 	ceremonyStore.AssertExpectations(t)
@@ -246,13 +247,14 @@ func TestBrowserSession_RecordKeepSignedInCarriesTheHandlersWriterAndRequest(t *
 	req := adapterRequest()
 
 	unticked := false
-	ceremonyStore.On("RecordKeepSignedIn", theWriter(rr), theRequest(req), testCeremonyID, &unticked).
+	keepSignedIn := ceremony.KeepSignedIn{Answer: &unticked, NeverOutlives: true}
+	ceremonyStore.On("RecordKeepSignedIn", theWriter(rr), theRequest(req), testCeremonyID, keepSignedIn).
 		Run(func(args mock.Arguments) {
 			assert.Equal(t, "this request", requestKeyValue(args.Get(1).(*http.Request)))
 		}).Return(ceremony.ErrCeremonyReplaced).Once()
 
 	err := newSessionStartingBrowserSession(rr, req, ceremonyStore, NewDeviceCookie(false)).
-		RecordKeepSignedIn(testCeremonyID, &unticked)
+		RecordKeepSignedIn(testCeremonyID, keepSignedIn)
 
 	require.ErrorIs(t, err, ceremony.ErrCeremonyReplaced)
 	ceremonyStore.AssertExpectations(t)

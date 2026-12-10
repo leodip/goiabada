@@ -16,9 +16,10 @@ import (
 )
 
 // The Keep users signed in after the browser closes rule, as the auth server's store asks it about a
-// signed-in browser session (#743 decisions 2 and 5): Always keeps every session signed in, Never
-// none, and Let each user choose only a session whose recorded answer is ticked, a session with no
-// answer counting as unticked.
+// signed-in browser session (#743 decisions 2 and 5, #778, #1107 decision 7): the never-outlives
+// mark overrides every mode; otherwise Always keeps the session signed in, Never none, and Let each
+// user choose only a session whose recorded answer is ticked, a session with no answer counting as
+// unticked.
 func TestKeepSignedIn_FollowsTheSettingAndUnderLetEachUserChooseTheRecordedAnswer(t *testing.T) {
 	signedIn := func(answer ...bool) map[string]any {
 		values := map[string]any{sessionkeys.SessionIdentifier: "a-user-session"}
@@ -93,5 +94,109 @@ func TestKeepSignedIn_ReadsTheSettingsRowWithoutARequestValue(t *testing.T) {
 		_, err := NewKeepSignedIn(database)(context.Background(), map[string]any{})
 
 		require.Error(t, err)
+	})
+}
+
+// The never-outlives mark recorded for an administrator's password entry is read ahead of the mode
+// on every cookie write (#778, #1107 decision 7): when true, the rule answers false under every
+// mode, including Always and Let each user choose with a ticked answer, without even reading the
+// settings row. A false, absent or non-bool mark does not block the mode.
+func TestKeepSignedIn_NeverOutlivesMarkOverridesEveryMode(t *testing.T) {
+	for name, test := range map[string]struct {
+		mode   record.KeepSignedIn
+		values map[string]any
+		want   bool
+	}{
+		"Always, never-outlives mark alone": {
+			mode: record.KeepSignedInAlways,
+			values: map[string]any{
+				sessionkeys.SessionIdentifier: "admin-session",
+				sessionkeys.NeverKeepSignedIn: true,
+			},
+			want: false,
+		},
+		"Always, never-outlives mark beside ticked answer": {
+			mode: record.KeepSignedInAlways,
+			values: map[string]any{
+				sessionkeys.SessionIdentifier: "admin-session",
+				sessionkeys.NeverKeepSignedIn: true,
+				sessionkeys.KeepSignedIn:      true,
+			},
+			want: false,
+		},
+		"Let each user choose, never-outlives mark beside ticked answer": {
+			mode: record.KeepSignedInAsk,
+			values: map[string]any{
+				sessionkeys.SessionIdentifier: "admin-session",
+				sessionkeys.NeverKeepSignedIn: true,
+				sessionkeys.KeepSignedIn:      true,
+			},
+			want: false,
+		},
+		"Never, never-outlives mark": {
+			mode: record.KeepSignedInNever,
+			values: map[string]any{
+				sessionkeys.SessionIdentifier: "admin-session",
+				sessionkeys.NeverKeepSignedIn: true,
+			},
+			want: false,
+		},
+		"unknown mode, never-outlives mark": {
+			mode: "sometimes",
+			values: map[string]any{
+				sessionkeys.SessionIdentifier: "admin-session",
+				sessionkeys.NeverKeepSignedIn: true,
+			},
+			want: false,
+		},
+		"Always, false mark does not override": {
+			mode: record.KeepSignedInAlways,
+			values: map[string]any{
+				sessionkeys.SessionIdentifier: "user-session",
+				sessionkeys.NeverKeepSignedIn: false,
+			},
+			want: true,
+		},
+		"Always, non-bool mark does not override": {
+			mode: record.KeepSignedInAlways,
+			values: map[string]any{
+				sessionkeys.SessionIdentifier: "user-session",
+				sessionkeys.NeverKeepSignedIn: "true",
+			},
+			want: true,
+		},
+		"Let each user choose, false mark beside ticked answer": {
+			mode: record.KeepSignedInAsk,
+			values: map[string]any{
+				sessionkeys.SessionIdentifier: "user-session",
+				sessionkeys.NeverKeepSignedIn: false,
+				sessionkeys.KeepSignedIn:      true,
+			},
+			want: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			ctx := reqctx.WithSettings(context.Background(), &record.Settings{KeepSignedIn: test.mode})
+
+			keep, err := NewKeepSignedIn(database)(ctx, test.values)
+
+			require.NoError(t, err)
+			assert.Equal(t, test.want, keep)
+			database.AssertNotCalled(t, "GetSettingsByID", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+
+	t.Run("mark answers false ahead of settings even with no settings on context", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+
+		keep, err := NewKeepSignedIn(database)(context.Background(), map[string]any{
+			sessionkeys.SessionIdentifier: "admin-session",
+			sessionkeys.NeverKeepSignedIn: true,
+		})
+
+		require.NoError(t, err)
+		assert.False(t, keep)
+		database.AssertNotCalled(t, "GetSettingsByID", mock.Anything, mock.Anything, mock.Anything)
 	})
 }

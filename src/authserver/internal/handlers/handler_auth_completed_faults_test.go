@@ -398,13 +398,14 @@ func TestHandleAuthCompletedGet_ABoundSessionWithNoAuthTimeIsRefused(t *testing.
 			testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(false).Once()
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
 			Return(&record.User{ID: 1, Enabled: true}, nil).Once()
+		f.database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 		expectCeremonyConfirmed(f.ceremonyStore, f.rr, f.req)
 		started := &record.UserSession{ID: 12, SessionIdentifier: "new-session-of-user-1", UserID: 1, ACRLevel: record.ACRLevel1,
 			Started: time.Date(2026, 10, 14, 8, 31, 0, 0, time.UTC)}
 		var minted string
 		f.userSessionManager.On("StartNewUserSession", theContextOf(f.req), int64(1),
 			signedInAs(int64(1), "pwd", record.ACRLevel1, &passwordAt), int64(0), (*int64)(nil), aNewDeviceOf(f.req, &minted), "",
-			(*record.UserSession)(nil), testSessionLimits).Return(started, nil, nil).Once()
+			(*record.UserSession)(nil), testSessionSettings).Return(started, nil, nil).Once()
 		expectNewSessionBound(f.ceremonyStore, f.rr, f.req, 1, "new-session-of-user-1")
 		f.auditLogger.On("Log", mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Return().Once()
 		f.expect500(mock.MatchedBy(hasNoAuthTime))

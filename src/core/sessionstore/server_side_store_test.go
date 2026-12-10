@@ -67,8 +67,11 @@ type fakeBackend struct {
 	lastData          []byte
 	lastAuthenticated bool
 	lastDeletedID     string
+	lastMaxLifetime   time.Duration
+	lastMaxLifetimeOK bool
 
-	expiresAt time.Time
+	expiresAt         time.Time
+	expiryFromContext func(maxLifetime time.Duration) time.Time
 
 	// The conditional pair's own counters and failure, and beforeConditional, which runs at
 	// the start of each conditional write or delete: what another request of the same browser
@@ -102,21 +105,31 @@ func (f *fakeBackend) Load(ctx context.Context, id string) (*Record, error) {
 	return &copied, nil
 }
 
+func (f *fakeBackend) writeExpiry(ctx context.Context, authenticated bool) time.Time {
+	f.lastMaxLifetime, f.lastMaxLifetimeOK = MaxLifetimeFrom(ctx)
+	if authenticated && f.lastMaxLifetimeOK && f.expiryFromContext != nil {
+		return f.expiryFromContext(f.lastMaxLifetime)
+	}
+	return f.expiresAt
+}
+
 func (f *fakeBackend) Create(ctx context.Context, id string, data []byte, authenticated bool) (time.Time, error) {
 	f.creates++
 	f.lastData = data
 	f.lastAuthenticated = authenticated
+	expiresAt := f.writeExpiry(ctx, authenticated)
 	if f.createErr != nil {
 		return time.Time{}, f.createErr
 	}
-	f.rows[id] = &Record{Data: data, LastAccessed: time.Now().UTC(), ExpiresAt: f.expiresAt}
-	return f.expiresAt, nil
+	f.rows[id] = &Record{Data: data, LastAccessed: time.Now().UTC(), ExpiresAt: expiresAt}
+	return expiresAt, nil
 }
 
 func (f *fakeBackend) Update(ctx context.Context, id string, data []byte, authenticated bool) (time.Time, error) {
 	f.updates++
 	f.lastData = data
 	f.lastAuthenticated = authenticated
+	expiresAt := f.writeExpiry(ctx, authenticated)
 	if f.updateErr != nil {
 		return time.Time{}, f.updateErr
 	}
@@ -125,11 +138,13 @@ func (f *fakeBackend) Update(ctx context.Context, id string, data []byte, authen
 		return time.Time{}, ErrNotFound
 	}
 	record.Data = data
-	return f.expiresAt, nil
+	record.ExpiresAt = expiresAt
+	return expiresAt, nil
 }
 
 func (f *fakeBackend) Touch(ctx context.Context, id string, authenticated bool) (time.Time, error) {
 	f.touches++
+	expiresAt := f.writeExpiry(ctx, authenticated)
 	if f.touchErr != nil {
 		return time.Time{}, f.touchErr
 	}
@@ -138,7 +153,8 @@ func (f *fakeBackend) Touch(ctx context.Context, id string, authenticated bool) 
 		return time.Time{}, ErrNotFound
 	}
 	record.LastAccessed = time.Now().UTC()
-	return f.expiresAt, nil
+	record.ExpiresAt = expiresAt
+	return expiresAt, nil
 }
 
 func (f *fakeBackend) Delete(ctx context.Context, id string) error {
@@ -899,8 +915,8 @@ func readSession(t *testing.T, store *ServerSideStore, req *http.Request, refres
 	return session, cookies
 }
 
-// A page request that finds a signed-in session's row more than ten seconds stale moves the row's
-// idle deadline and sends the cookie again, naming the same session, with the row's new expiry as
+// A page request that finds a signed-in session's row more than ten seconds stale touches the row
+// and sends the cookie again, naming the same session, with the row's new expiry as
 // its Max-Age: a browser that only ever reads, never saves, keeps its cookie as long as the row
 // lives (#743 decision 8).
 func TestServerSideStore_APageRequestThatRefreshesASignedInSessionSendsItsCookieAgain(t *testing.T) {
@@ -944,7 +960,7 @@ func TestServerSideStore_APageRequestWithinTheTouchThresholdSendsNothing(t *test
 	assert.Empty(t, cookies)
 }
 
-// A request outside the page branch reads the session as it is and never moves its idle deadline,
+// A request outside the page branch reads the session as it is and never touches it,
 // however stale the row: the auth server answers the client logos, the profile pictures and the
 // OpenAPI document cacheable, and a refresh there would have to leave the cookie behind, or send
 // it on an answer a shared cache may store (#743 decision 9).
@@ -1738,6 +1754,7 @@ func TestExpiresAt(t *testing.T) {
 		name          string
 		createdAt     time.Time
 		authenticated bool
+		idle          time.Duration
 		expected      time.Time
 	}{
 		{
@@ -1746,24 +1763,28 @@ func TestExpiresAt(t *testing.T) {
 			name:          "before authentication it is a flat 30 minutes",
 			createdAt:     now,
 			authenticated: false,
+			idle:          idle,
 			expected:      now.Add(30 * time.Minute),
 		},
 		{
 			name:          "before authentication an old row still gets 30 minutes from now",
 			createdAt:     now.Add(-20 * time.Hour),
 			authenticated: false,
+			idle:          idle,
 			expected:      now.Add(30 * time.Minute),
 		},
 		{
 			name:          "after authentication the idle window binds while the day is young",
 			createdAt:     now,
 			authenticated: true,
+			idle:          idle,
 			expected:      now.Add(2 * time.Hour),
 		},
 		{
 			name:          "the maximum lifetime binds once it is nearer than the idle window",
 			createdAt:     now.Add(-23 * time.Hour),
 			authenticated: true,
+			idle:          idle,
 			expected:      now.Add(1 * time.Hour),
 		},
 		{
@@ -1772,13 +1793,35 @@ func TestExpiresAt(t *testing.T) {
 			name:          "a session past its maximum lifetime expires in the past",
 			createdAt:     now.Add(-25 * time.Hour),
 			authenticated: true,
+			idle:          idle,
+			expected:      now.Add(-1 * time.Hour),
+		},
+		{
+			name:          "without an idle deadline a newly created session gets the full maximum lifetime",
+			createdAt:     now,
+			authenticated: true,
+			idle:          0,
+			expected:      now.Add(24 * time.Hour),
+		},
+		{
+			name:          "without an idle deadline an update or touch recomputes from creation",
+			createdAt:     now.Add(-5 * time.Hour),
+			authenticated: true,
+			idle:          0,
+			expected:      now.Add(19 * time.Hour),
+		},
+		{
+			name:          "without an idle deadline a session past its maximum lifetime expires in the past",
+			createdAt:     now.Add(-25 * time.Hour),
+			authenticated: true,
+			idle:          0,
 			expected:      now.Add(-1 * time.Hour),
 		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			assert.Equal(t, test.expected, ExpiresAt(now, test.createdAt, test.authenticated, idle, maxLifetime))
+			assert.Equal(t, test.expected, ExpiresAt(now, test.createdAt, test.authenticated, test.idle, maxLifetime))
 		})
 	}
 }

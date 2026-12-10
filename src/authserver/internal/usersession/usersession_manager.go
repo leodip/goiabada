@@ -98,6 +98,11 @@ type Authentication struct {
 	// PasswordAuthTime, when set, becomes the session's password_auth_time: the instant the sign-in
 	// verified the password. A new session requires it, and so does a replacing bind (#542).
 	PasswordAuthTime *time.Time
+	// KeepSignedIn is whether the user ticked Keep me signed in at this password entry (#1107
+	// decision 3). A password entered with no box (under Always or Never) passes false. Written on a
+	// new session and on a replacing bind; a non-replacing bind (single sign-on, step-up, refresh)
+	// leaves the session's stored value alone.
+	KeepSignedIn bool
 	// OTPClaim is the sign-in's claim to a one-time code, checked on the user under the user's row
 	// lock before anything is written (otpcredential.OTPClaim.Recheck).
 	OTPClaim otpcredential.OTPClaim
@@ -110,23 +115,14 @@ type Authentication struct {
 	AdoptedAuthTime *time.Time
 }
 
-// ErrStaleAuthentication is returned by a bind that refused to write onto a session a newer
-// authentication had already reached, the ordering rule of the reuse arm's single transaction
-// (#538). A transaction alone serialises two binds, but it does not decide which of two concurrent
-// sign-ins the session should describe. The instants do: a ceremony whose credential predates the
-// session's current auth_time, or whose adopted session holds neither the auth_time it adopted nor
-// the ceremony's own, writes nothing -- not its level, not its methods, not its auth_time -- and
-// /auth/completed answers it with the "no longer active" page.
+// ErrStaleAuthentication is returned by a bind or same-user replacement that refused to write onto
+// or replace a session a newer authentication had already reached, the ordering rule applied under
+// the session's row lock (#538, #1107). A transaction alone serialises two writes, but it does not
+// decide which of two concurrent sign-ins the session should describe. staleAuthentication does: a
+// ceremony refused there writes nothing -- not its level, not its methods, not its auth_time, not
+// its password_auth_time or Keep me signed in answer -- and /auth/completed answers it with the "no
+// longer active" page.
 var ErrStaleAuthentication = errors.New("a newer authentication has already reached this session")
-
-// SessionLimits is what the settings bound a user's sessions to when a sign-in starts a new one. The
-// two lifetimes say which of the user's other sessions have expired, and MaxSessionsPerUser is how
-// many sessions the user may hold once the new one is created, 0 for no limit (#564 decision 5).
-type SessionLimits struct {
-	IdleTimeoutInSeconds int
-	MaxLifetimeInSeconds int
-	MaxSessionsPerUser   int
-}
 
 // Removal is a session StartNewUserSession deleted, and why. Reason is the reason the caller's
 // deleted_user_session event carries for it, one of audit's DeletedUserSessionReason values.
@@ -196,22 +192,25 @@ type Device struct {
 // The transaction deletes, besides creating the row:
 //   - replacing, the session this sign-in replaces for the same user (the one the browser's cookie
 //     named), or nil. A session of another user is refused: the cross-user handover terminates it
-//     with revocation first and passes nil. A re-login replaces a session and revokes nothing: the
-//     replaced session's bound refresh tokens stop, its offline grants survive (#133, #243).
+//     with revocation first and passes nil. Before creating or deleting anything, replacing is
+//     locked and read to apply the authentication ordering rule (#538): when the committed row
+//     already holds a newer authentication, nothing is written and ErrStaleAuthentication is
+//     returned. A re-login replaces a session and revokes nothing: the replaced session's bound
+//     refresh tokens stop, its offline grants survive (#133, #243).
 //   - the user's other sessions recorded with the same device identifier.
-//   - when the user would hold more than limits.MaxSessionsPerUser sessions with the new one, as
+//   - when the user would hold more than settings.MaxUserSessionsPerUser sessions with the new one, as
 //     many of their other sessions as it takes (sessionsOverCap), reported as session_cap (#564
 //     decision 5).
 //
 // Every row removed comes back with its reason, so the caller can audit each, and only when the
-// transaction committed: every failure rolled them back. A removed session still within limits' idle
-// timeout and maximum lifetime, whatever its reason, comes back with the logout tokens for the apps it
+// transaction committed: every failure rolled them back. A removed session still within its idle
+// timeout and maximum lifetime under settings, whatever its reason, comes back with the logout tokens for the apps it
 // served, read under its row before its deletion; an expired one tells nobody (#784 decision 1). The
 // user's subject, which the tokens name, is read before the transaction, so the transaction reads no
 // users row while it holds a session's.
 func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authentication Authentication,
 	authStateGeneration int64, otpConfigGeneration *int64, device Device, ipAddress string,
-	replacing *record.UserSession, limits SessionLimits) (*record.UserSession, []Removal, error) {
+	replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []Removal, error) {
 
 	userID := authentication.UserID
 	if authentication.AuthTime == nil || authentication.AuthTime.IsZero() {
@@ -256,6 +255,7 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 		ACRLevel:          authentication.ACRLevel,
 		AuthTime:          authentication.AuthTime.UTC(),
 		PasswordAuthTime:  authentication.PasswordAuthTime.UTC(),
+		KeepSignedIn:      authentication.KeepSignedIn,
 		UserID:            userID,
 		DeviceName:        device.Name,
 		DeviceType:        device.Type,
@@ -280,15 +280,21 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 	var removed []Removal
 	err = u.database.RunInTransaction(ctx, func(tx *sql.Tx) error {
 		var removedThisAttempt []Removal
+		var replacingLocked bool
 
 		// remove deletes us, reading first the apps to tell when it is still valid: under its row, so
 		// an app a ceremony adds to it at the same moment is either read or finds the session gone.
 		remove := func(us record.UserSession, reason string) error {
 			removal := Removal{Session: us, Reason: reason}
-			if subject != "" && us.IsValid(utcNow, limits.IdleTimeoutInSeconds, limits.MaxLifetimeInSeconds, nil) {
-				held, acquireErr := u.database.AcquireUserSessionRow(ctx, tx, us.SessionIdentifier)
-				if acquireErr != nil {
-					return acquireErr
+			idleTimeout, maxLifetime := settings.UserSessionLifetimes(&us)
+			if subject != "" && us.IsValid(utcNow, idleTimeout, maxLifetime, nil) {
+				held := replacing != nil && us.ID == replacing.ID && replacingLocked
+				if !held {
+					var acquireErr error
+					held, acquireErr = u.database.AcquireUserSessionRow(ctx, tx, us.SessionIdentifier)
+					if acquireErr != nil {
+						return acquireErr
+					}
 				}
 				if held {
 					deliveries, deliveriesErr := backchannel.SessionDeliveries(ctx, u.database, tx, &us, subject)
@@ -307,6 +313,28 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 
 		if claimErr := authentication.OTPClaim.Recheck(ctx, u.database, tx, userID); claimErr != nil {
 			return claimErr
+		}
+
+		// When replacing the browser's own session, apply the authentication ordering rule (#538)
+		// against the committed row under its lock before creating or deleting anything: a newer
+		// password entry may have reused and updated that session while this older entry was held
+		// in the browser (for example, a kept session past the regular maximum reused by a newer
+		// ticked entry, then reached by an older unticked entry).
+		if replacing != nil {
+			held, acquireErr := u.database.AcquireUserSessionRow(ctx, tx, replacing.SessionIdentifier)
+			if acquireErr != nil {
+				return acquireErr
+			}
+			if held {
+				replacingLocked = true
+				committed, getErr := u.database.GetUserSessionBySessionIdentifier(ctx, tx, replacing.SessionIdentifier)
+				if getErr != nil {
+					return getErr
+				}
+				if committed != nil && staleAuthentication(committed, authentication) {
+					return errs.WithStack(ErrStaleAuthentication)
+				}
+			}
 		}
 
 		if createUserSessionErr := u.database.CreateUserSession(ctx, tx, userSession); createUserSessionErr != nil {
@@ -354,7 +382,7 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 
 		// The cap counts what the two rules above left, and the new session, which is not among kept
 		// and so is never chosen (#564 decision 5).
-		for _, us := range sessionsOverCap(kept, utcNow, limits) {
+		for _, us := range sessionsOverCap(kept, utcNow, settings) {
 			if removeErr := remove(us, audit.DeletedUserSessionSessionCap); removeErr != nil {
 				return removeErr
 			}
@@ -375,8 +403,8 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 }
 
 // sessionsOverCap is which of others, the user's sessions besides the one a sign-in just created,
-// go so that the user holds no more than limits.MaxSessionsPerUser sessions with the new one
-// counted, and none when the cap is 0, no limit (#564 decision 5). Every stored session counts,
+// go so that the user holds no more than settings.MaxUserSessionsPerUser sessions with the new one
+// counted, and none when settings is nil or the cap is 0, no limit (#564 decision 5). Every stored session counts,
 // expired ones the background job has not removed yet included.
 //
 // Expired sessions go first, those whose idle timeout or max lifetime has passed at now, and then
@@ -388,17 +416,18 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 // session as not yet there, and leave the user one over the cap until their next sign-in. The cap
 // is a housekeeping bound, and taking the user's row on every sign-in to make it exact buys nothing
 // a user would notice.
-func sessionsOverCap(others []record.UserSession, now time.Time, limits SessionLimits) []record.UserSession {
-	if limits.MaxSessionsPerUser <= 0 {
+func sessionsOverCap(others []record.UserSession, now time.Time, settings *record.Settings) []record.UserSession {
+	if settings == nil || settings.MaxUserSessionsPerUser <= 0 {
 		return nil
 	}
-	excess := len(others) + 1 - limits.MaxSessionsPerUser
+	excess := len(others) + 1 - settings.MaxUserSessionsPerUser
 	if excess <= 0 {
 		return nil
 	}
 
 	expired := func(us *record.UserSession) bool {
-		return !us.IsValid(now, limits.IdleTimeoutInSeconds, limits.MaxLifetimeInSeconds, nil)
+		idleTimeout, maxLifetime := settings.UserSessionLifetimes(us)
+		return !us.IsValid(now, idleTimeout, maxLifetime, nil)
 	}
 	candidates := slices.Clone(others)
 	slices.SortStableFunc(candidates, func(a, b record.UserSession) int {
@@ -506,9 +535,9 @@ func (u *Manager) BumpUserSession(ctx context.Context, sessionIdentifier string,
 // BindUserSession binds a completed sign-in to the session the browser arrived with, which is
 // /auth/completed's reuse arm. It is BumpUserSession with what only a sign-in brings:
 //
-//   - replace writes the sign-in's level, methods and password instant over the session's, rather
-//     than raising them, for a ceremony that authenticated afresh (#537), and requires
-//     authentication.PasswordAuthTime;
+//   - replace writes the sign-in's level, methods, password instant and Keep me signed in answer
+//     over the session's, rather than raising them, for a ceremony that authenticated afresh
+//     (#537, #1107), and requires authentication.PasswordAuthTime;
 //   - authentication.AuthTime, when set, becomes the session's auth_time;
 //   - authentication.OTPClaim is checked on the user under the user's row lock, first in the
 //     transaction (otpcredential.OTPClaim.Recheck), and the session must be authentication.UserID's.
@@ -517,9 +546,8 @@ func (u *Manager) BumpUserSession(ctx context.Context, sessionIdentifier string,
 // used to be a second whole-row write after the bump's, unlocked and outside its transaction, which
 // could undo a removal's lowering as the bump's own write could (#542).
 //
-// A bind whose sign-in predates the session's current authentication, or whose adopted session
-// holds neither the auth_time it adopted nor the ceremony's own, writes nothing and returns
-// ErrStaleAuthentication (#538).
+// A bind that staleAuthentication refuses under the session's row lock writes nothing and returns
+// ErrStaleAuthentication (#538, #1107).
 func (u *Manager) BindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
 	authentication Authentication, replace bool, ipAddress string) (*record.UserSession, error) {
 	if replace && (authentication.PasswordAuthTime == nil || authentication.PasswordAuthTime.IsZero()) {
@@ -579,26 +607,16 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 				userSession.ID, userSession.UserID, authentication.UserID)
 		}
 
-		// The ordering rule (#538). Two ceremonies can complete on the same session: one whose
-		// /auth/completed request stalled after loading its context, and a second that runs a
+		// The ordering rule (#538, #1107). Two ceremonies can complete on the same session: one
+		// whose /auth/completed request stalled after loading its context, and a second that runs a
 		// whole prompt=login or step-up while the first waits. The transaction above already makes
 		// the two writes serial, one whole bind at a time; what it cannot decide is which sign-in
-		// the session should describe when both wrote. The instants decide, and there are two of
-		// them. A ceremony whose credential was accepted before the session's current auth_time is
-		// an older authentication, and its bind writes nothing -- not the level or the methods a
-		// step-up would raise, not the level and methods a prompt=login would replace them with,
-		// and not an auth_time that moves backwards. A session with no auth_time yet (a legacy row,
-		// or one this transaction is the first to stamp) has no newer authentication to lose, so it
-		// takes the write.
-		//
-		// The comparison reads the row this transaction locked, so a concurrent bind answering
-		// the same question waits on AcquireUserSessionRow and then reads the auth_time the
-		// winner committed: the older ceremony loses, the newer one wins, whichever arrives
-		// second, which is the whole of what the ordering adds to the serialisation.
-		//
-		// The second instant is the one the ceremony adopted the session at: a bind built on an
-		// authentication the row no longer holds, adopted at /auth/authorize and since replaced by
-		// a newer sign-in, writes nothing either, for the same reason (#538, the SSO case).
+		// the session should describe when both wrote. The comparisons in staleAuthentication
+		// decide, reading the row this transaction locked: a concurrent bind waits on
+		// AcquireUserSessionRow and then reads the instants the winner committed, so the older
+		// ceremony loses and the newer one wins, whichever arrives second, writing nothing -- not
+		// a raised level or method, not a replaced level, method, password instant or Keep me
+		// signed in answer, and not an auth_time that moves backwards.
 		if staleAuthentication(userSession, authentication) {
 			return errs.WithStack(ErrStaleAuthentication)
 		}
@@ -622,11 +640,13 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 
 		if replace {
 			// A new authentication replaces the session's, as /auth/completed's decideCompletion
-			// explains: the level it was asked for, the methods it performed and when it entered
-			// the password, never merged with what the session held before (#537, #542).
+			// explains: the level it was asked for, the methods it performed, when it entered the
+			// password and its Keep me signed in answer, never merged with what the session held
+			// before (#537, #542, #1107).
 			userSession.ACRLevel = acrLevel
 			userSession.AuthMethods = authMethods
 			userSession.PasswordAuthTime = authentication.PasswordAuthTime.UTC()
+			userSession.KeepSignedIn = authentication.KeepSignedIn
 		} else {
 			// Handle step-up authentication: add the methods the current auth flow used that the
 			// session lacks, e.g. "otp" when the user just completed OTP over a pwd-only session.
@@ -709,14 +729,10 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 
 // staleAuthentication answers whether authentication is an older authentication than the one
 // userSession's row already records, under the lock the caller's transaction holds on it, and so
-// must not be written onto the session (#538). Two comparisons run, and either refusing is enough.
+// must not be written onto the session (#538, #1107). Three comparisons run, and any refusing is
+// enough.
 //
-// The first is the instant the sign-in claims: AuthTime, the credential the ceremony last accepted.
-// A bind that carries none claims no authentication of its own, so by this comparison alone it is
-// never stale. A session whose auth_time is zero -- a legacy row, or one no bind has stamped yet --
-// has no newer authentication for an arriving one to be older than, so every sign-in takes it.
-//
-// The second is the instant the ceremony adopted the session at: AdoptedAuthTime, copied from the
+// The first is the instant the ceremony adopted the session at: AdoptedAuthTime, copied from the
 // adopted session's auth_time when /auth/authorize adopted it. When the session's current auth_time
 // is neither that nor the ceremony's own credential instant, a newer sign-in has reached the session
 // since the adoption, and the methods such a bind merges back and the level it raises the session to
@@ -726,19 +742,33 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 // ceremony, a reload of /auth/completed after a step that failed once the bind had committed, finds
 // its own authentication there and is current.
 //
-// Equal instants are current, not stale, in the first comparison too, for the same second bind: a
-// bind carrying the session's own auth_time is the sign-in the session already describes.
+// The second is the password instant, PasswordAuthTime, when this sign-in verified a password
+// (a replacing bind or same-user replacement). A second factor (OTP or recovery code) advances
+// AuthTime without moving PasswordAuthTime, so an older password entry whose second factor was
+// entered after a newer password entry must not overwrite or replace the newer password entry's
+// session or its Keep me signed in answer (#1107 decision 7). A session whose password_auth_time
+// is zero has no newer password entry to lose to.
 //
-// Equal means equal at the auth_time column's precision, a microsecond on every engine
-// (sameInstant). The instants a ceremony carries are the clock's, to the nanosecond, while the row
-// holds what the engine kept of the same instant, so a ceremony's own instant and the row it wrote
-// differ below a microsecond, in either direction when an engine rounds rather than truncates.
+// The third is the instant the sign-in claims: AuthTime, the credential the ceremony last accepted.
+// A bind that carries none claims no authentication of its own, so by this comparison alone it is
+// never stale. A session whose auth_time is zero -- a legacy row, or one no bind has stamped yet --
+// has no newer authentication for an arriving one to be older than, so every sign-in takes it.
+//
+// Equal instants are current, not stale, in both time comparisons, for the same second bind: a
+// bind carrying the session's own auth_time and password_auth_time is the sign-in the session
+// already describes.
+//
+// Equal means equal at the auth_time and password_auth_time columns' precision, a microsecond on
+// every engine (sameInstant). The instants a ceremony carries are the clock's, to the nanosecond,
+// while the row holds what the engine kept of the same instant, so a ceremony's own instant and the
+// row it wrote differ below a microsecond, in either direction when an engine rounds rather than
+// truncates.
 //
 // The instants authflow.PasswordSubmission and authflow.OTPSubmission stamp come from the auth server instance's clock, so
-// the first comparison assumes the instances of one deployment share a synchronized clock, as NTP
+// the clock comparisons assume the instances of one deployment share a synchronized clock, as NTP
 // keeps them. A host minutes adrift can refuse a genuinely later sign-in, and the user's next
 // sign-in that enters a credential is stamped by the same slow clock, so it can be refused again
-// until the gap has passed. The second comparison reads no clock at all.
+// until the gap has passed. The adopted comparison reads no clock at all.
 func staleAuthentication(session *record.UserSession, authentication Authentication) bool {
 	// The instant this sign-in claims, AuthTime, the credential the ceremony last accepted.
 	claimed := time.Time{}
@@ -756,6 +786,17 @@ func staleAuthentication(session *record.UserSession, authentication Authenticat
 		holdsAdopted := sameInstant(session.AuthTime, *authentication.AdoptedAuthTime)
 		holdsOwn := !claimed.IsZero() && sameInstant(session.AuthTime, claimed)
 		if !holdsAdopted && !holdsOwn {
+			return true
+		}
+	}
+
+	// The password instant, when this sign-in verified a password: a later second factor moves
+	// AuthTime forward without moving PasswordAuthTime, so comparing PasswordAuthTime keeps an
+	// older password entry from overwriting or replacing a newer password entry's session (#1107).
+	if authentication.PasswordAuthTime != nil && !authentication.PasswordAuthTime.IsZero() &&
+		!session.PasswordAuthTime.IsZero() {
+		claimedPassword := authentication.PasswordAuthTime.UTC()
+		if claimedPassword.Before(session.PasswordAuthTime) && !sameInstant(claimedPassword, session.PasswordAuthTime) {
 			return true
 		}
 	}

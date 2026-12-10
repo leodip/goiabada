@@ -93,6 +93,26 @@
       </div>
       {{ if .error }}{{ if eq .errorField "keepSignedIn" }}<p class="field-error mt-2" id="keepSignedIn-error">{{ .error }}</p>{{ end }}{{ end }}
     </fieldset>
+
+    <div class="form-grid">
+      <div class="field">
+        <label class="field-label" for="keepSignedInIdleTimeoutInSeconds">{{ T $.ctx "adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" }}</label>
+        <input class="control" id="keepSignedInIdleTimeoutInSeconds" type="text" inputmode="numeric" name="keepSignedInIdleTimeoutInSeconds" value="{{ .settings.KeepSignedInIdleTimeoutInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "keepSignedInIdleTimeoutInSeconds" }}keepSignedInIdleTimeoutInSeconds-error {{ end }}{{ end }}keepSignedInIdleTimeoutDescription keepSignedInIdleTimeoutHint"
+          {{- if .error }}{{ if eq .errorField "keepSignedInIdleTimeoutInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "keepSignedInIdleTimeoutInSeconds" }}<p class="field-error" id="keepSignedInIdleTimeoutInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
+        <p class="field-hint font-semibold" id="keepSignedInIdleTimeoutDescription" data-duration-for="keepSignedInIdleTimeoutInSeconds" aria-live="polite"></p>
+        <p class="field-hint" id="keepSignedInIdleTimeoutHint">{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" }}</p>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="keepSignedInMaxLifetimeInSeconds">{{ T $.ctx "adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" }}</label>
+        <input class="control" id="keepSignedInMaxLifetimeInSeconds" type="text" inputmode="numeric" name="keepSignedInMaxLifetimeInSeconds" value="{{ .settings.KeepSignedInMaxLifetimeInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "keepSignedInMaxLifetimeInSeconds" }}keepSignedInMaxLifetimeInSeconds-error {{ end }}{{ end }}keepSignedInMaxLifetimeDescription keepSignedInMaxLifetimeHint"
+          {{- if .error }}{{ if eq .errorField "keepSignedInMaxLifetimeInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "keepSignedInMaxLifetimeInSeconds" }}<p class="field-error" id="keepSignedInMaxLifetimeInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
+        <p class="field-hint font-semibold" id="keepSignedInMaxLifetimeDescription" data-duration-for="keepSignedInMaxLifetimeInSeconds" aria-live="polite"></p>
+        <p class="field-hint" id="keepSignedInMaxLifetimeHint">{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" }}</p>
+      </div>
+    </div>
   </div>
   <div class="panel-footer">
     <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_settings.common.save_button" }}</button>

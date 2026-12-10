@@ -966,12 +966,16 @@ type AuthCodeReuseResult struct {
 // over its settings; nil says no session is live, which tells nobody.
 type SessionLive func(session *record.UserSession) bool
 
-// LiveUnder is the SessionLive of a session's two lifetimes as the settings hold them, judged at
-// the moment it is asked: within the idle timeout and the maximum lifetime, whatever max_age any
-// client asked for.
-func LiveUnder(idleTimeoutInSeconds, maxLifetimeInSeconds int) SessionLive {
+// LiveUnder is the SessionLive of a session's two lifetimes under settings, judged at the moment
+// it is asked: within the session's idle timeout and maximum lifetime, whatever max_age any client
+// asked for. Nil settings judge no session live.
+func LiveUnder(settings *record.Settings) SessionLive {
 	return func(session *record.UserSession) bool {
-		return session.IsValid(time.Now().UTC(), idleTimeoutInSeconds, maxLifetimeInSeconds, nil)
+		if session == nil || settings == nil {
+			return false
+		}
+		idleTimeout, maxLifetime := settings.UserSessionLifetimes(session)
+		return session.IsValid(time.Now().UTC(), idleTimeout, maxLifetime, nil)
 	}
 }
 

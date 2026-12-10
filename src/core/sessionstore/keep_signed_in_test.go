@@ -227,8 +227,8 @@ func assertEndsWithTheBrowser(t *testing.T, cookie *http.Cookie) {
 	assert.NotContains(t, cookie.Raw, "Expires")
 }
 
-// A page request that refreshes a signed-in session the rule does not keep still moves the row's
-// idle deadline, and sends the cookie again with neither Max-Age nor Expires: the browser may hold
+// A page request that refreshes a signed-in session the rule does not keep still touches the row
+// and sends the cookie again with neither Max-Age nor Expires: the browser may hold
 // one written under an earlier answer that outlives it, and only this one replaces it (#743
 // decision 8). One the rule keeps is sent with the row's expiry, as TestServerSideStore_APageRequestThat…
 // pins.

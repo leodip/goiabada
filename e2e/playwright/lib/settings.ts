@@ -102,6 +102,8 @@ const baseline: Record<string, FormValues> = {
     userSessionMaxLifetimeInSeconds: "86400",
     maxUserSessionsPerUser: "20",
     keepSignedIn: "ask",
+    keepSignedInIdleTimeoutInSeconds: "604800",
+    keepSignedInMaxLifetimeInSeconds: "2592000",
   },
   "/admin/settings/tokens": {
     tokenExpirationInSeconds: "300",

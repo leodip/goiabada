@@ -608,7 +608,7 @@ func expectedExportParts(user *record.User, p exportedUserParts) string {
 			{"id": %d, "createdAt": %s, "updatedAt": %s, "sessionIdentifier": %q, "started": %s, "lastAccessed": %s,
 				"authMethods": "pwd", "acrLevel": "urn:goiabada:pwd", "authTime": %s, "ipAddress": "192.168.1.100",
 				"deviceName": "Test Device", "deviceType": "computer", "deviceOS": "linux", "userAgent": %q,
-				"userId": %d, "isCurrent": false, "clientIdentifiers": [%q],
+				"userId": %d, "isCurrent": false, "keptSignedIn": false, "clientIdentifiers": [%q],
 				"clients": [{"clientIdentifier": %q, "name": %q, "nameUnverified": false}]}
 		],
 		"profilePicture": {"contentType": "image/png", "data": "iVBORw0KGgoA"}

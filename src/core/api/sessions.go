@@ -31,11 +31,12 @@ type GetUserSessionResponse struct {
 	Session UserSessionDetailResponse `json:"session"`
 }
 
-// UserSessionDetailResponse is a session plus the two things a caller cannot work out for
-// itself: the clients it authorized, which is a join, and whether it is the caller's own,
-// which needs a claim from a token an API caller may not be able to read (RFC 6749 1.4).
-// Everything else a page shows about a session is derived from the embedded timestamps by
-// whoever is rendering it.
+// UserSessionDetailResponse is a session plus the three things a caller cannot work out from the
+// session row alone: the clients it authorized, which is a join, whether it is the caller's own,
+// which needs a claim from a token an API caller may not be able to read (RFC 6749 1.4), and
+// whether it currently has the kept-signed-in lifetimes, which depends on the deployment's session
+// settings (#1107 decision 8). Everything else a page shows about a session is derived from the
+// embedded timestamps by whoever is rendering it.
 //
 // It carried four pre-rendered strings and a constant true isValid until #373. The strings
 // were an English RFC1123 date and a Go duration, computed at the server from instants that
@@ -49,6 +50,7 @@ type GetUserSessionResponse struct {
 type UserSessionDetailResponse struct {
 	UserSessionResponse
 	IsCurrent         bool                    `json:"isCurrent"`
+	KeptSignedIn      bool                    `json:"keptSignedIn"`
 	ClientIdentifiers []string                `json:"clientIdentifiers"`
 	Clients           []SessionClientResponse `json:"clients"`
 }

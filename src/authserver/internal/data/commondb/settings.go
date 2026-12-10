@@ -16,7 +16,8 @@ var settingsColumns = columnList{
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, user_session_idle_timeout_in_seconds, " +
 		"user_session_max_lifetime_in_seconds, include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, aes_encryption_key, " +
+		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, " +
+		"keep_signed_in_idle_timeout_in_seconds, keep_signed_in_max_lifetime_in_seconds, aes_encryption_key, " +
 		"smtp_host, smtp_port, smtp_username, smtp_password_encrypted, smtp_from_name, smtp_from_email, " +
 		"smtp_encryption, smtp_enabled, turnstile_enabled, turnstile_site_key, turnstile_secret_key_encrypted, " +
 		"dynamic_client_registration_enabled, pkce_required, " +
@@ -28,7 +29,8 @@ var settingsColumns = columnList{
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, user_session_idle_timeout_in_seconds, " +
 		"user_session_max_lifetime_in_seconds, include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, aes_encryption_key, " +
+		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, " +
+		"keep_signed_in_idle_timeout_in_seconds, keep_signed_in_max_lifetime_in_seconds, aes_encryption_key, " +
 		"smtp_host, smtp_port, smtp_username, smtp_password_encrypted, smtp_from_name, smtp_from_email, " +
 		"smtp_encryption, smtp_enabled, turnstile_enabled, turnstile_site_key, turnstile_secret_key_encrypted, " +
 		"dynamic_client_registration_enabled, pkce_required, " +
@@ -40,7 +42,8 @@ var settingsColumns = columnList{
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, user_session_idle_timeout_in_seconds, " +
 		"user_session_max_lifetime_in_seconds, include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, aes_encryption_key, " +
+		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, " +
+		"keep_signed_in_idle_timeout_in_seconds, keep_signed_in_max_lifetime_in_seconds, aes_encryption_key, " +
 		"smtp_host, smtp_port, smtp_username, smtp_password_encrypted, smtp_from_name, smtp_from_email, " +
 		"smtp_encryption, smtp_enabled, turnstile_enabled, turnstile_site_key, turnstile_secret_key_encrypted, " +
 		"dynamic_client_registration_enabled, pkce_required, " +
@@ -52,7 +55,8 @@ var settingsColumns = columnList{
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, user_session_idle_timeout_in_seconds, " +
 		"user_session_max_lifetime_in_seconds, include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, aes_encryption_key, " +
+		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, " +
+		"keep_signed_in_idle_timeout_in_seconds, keep_signed_in_max_lifetime_in_seconds, aes_encryption_key, " +
 		"smtp_host, smtp_port, smtp_username, smtp_password_encrypted, smtp_from_name, smtp_from_email, " +
 		"smtp_encryption, smtp_enabled, turnstile_enabled, turnstile_site_key, turnstile_secret_key_encrypted, " +
 		"dynamic_client_registration_enabled, pkce_required, " +
@@ -81,6 +85,8 @@ func scanSettings(row rowScanner, settings *record.Settings) error {
 		&settings.IncludeOpenIDConnectClaimsInIDToken,
 		&settings.MaxUserSessionsPerUser,
 		&settings.KeepSignedIn,
+		&settings.KeepSignedInIdleTimeoutInSeconds,
+		&settings.KeepSignedInMaxLifetimeInSeconds,
 		&settings.AESEncryptionKeyLegacy,
 		&settings.SMTPHost,
 		&settings.SMTPPort,
@@ -117,7 +123,8 @@ var insertSettings = statement{
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, user_session_idle_timeout_in_seconds, " +
 		"user_session_max_lifetime_in_seconds, include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, aes_encryption_key, " +
+		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, " +
+		"keep_signed_in_idle_timeout_in_seconds, keep_signed_in_max_lifetime_in_seconds, aes_encryption_key, " +
 		"smtp_host, smtp_port, smtp_username, smtp_password_encrypted, smtp_from_name, smtp_from_email, " +
 		"smtp_encryption, smtp_enabled, turnstile_enabled, turnstile_site_key, turnstile_secret_key_encrypted, " +
 		"dynamic_client_registration_enabled, pkce_required, " +
@@ -125,13 +132,14 @@ var insertSettings = statement{
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
 		"last_cleanup_at, account_deletion_enabled, default_brand_id) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
 		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-		"?, ?, ?, ?, ?, ?, ?)",
+		"?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	mysql: "INSERT INTO settings (created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, user_session_idle_timeout_in_seconds, " +
 		"user_session_max_lifetime_in_seconds, include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, aes_encryption_key, " +
+		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, " +
+		"keep_signed_in_idle_timeout_in_seconds, keep_signed_in_max_lifetime_in_seconds, aes_encryption_key, " +
 		"smtp_host, smtp_port, smtp_username, smtp_password_encrypted, smtp_from_name, smtp_from_email, " +
 		"smtp_encryption, smtp_enabled, turnstile_enabled, turnstile_site_key, turnstile_secret_key_encrypted, " +
 		"dynamic_client_registration_enabled, pkce_required, " +
@@ -139,13 +147,14 @@ var insertSettings = statement{
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
 		"last_cleanup_at, account_deletion_enabled, default_brand_id) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
 		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-		"?, ?, ?, ?, ?, ?, ?)",
+		"?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	postgres: "INSERT INTO settings (created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, user_session_idle_timeout_in_seconds, " +
 		"user_session_max_lifetime_in_seconds, include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, aes_encryption_key, " +
+		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, " +
+		"keep_signed_in_idle_timeout_in_seconds, keep_signed_in_max_lifetime_in_seconds, aes_encryption_key, " +
 		"smtp_host, smtp_port, smtp_username, smtp_password_encrypted, smtp_from_name, smtp_from_email, " +
 		"smtp_encryption, smtp_enabled, turnstile_enabled, turnstile_site_key, turnstile_secret_key_encrypted, " +
 		"dynamic_client_registration_enabled, pkce_required, " +
@@ -153,13 +162,14 @@ var insertSettings = statement{
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
 		"last_cleanup_at, account_deletion_enabled, default_brand_id) VALUES ($1, $2, $3, $4, '', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, " +
 		"$16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, " +
-		"$32, $33, $34, $35, $36, $37, $38) RETURNING id",
+		"$32, $33, $34, $35, $36, $37, $38, $39, $40) RETURNING id",
 	mssql: "INSERT INTO settings (created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, user_session_idle_timeout_in_seconds, " +
 		"user_session_max_lifetime_in_seconds, include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, aes_encryption_key, " +
+		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, " +
+		"keep_signed_in_idle_timeout_in_seconds, keep_signed_in_max_lifetime_in_seconds, aes_encryption_key, " +
 		"smtp_host, smtp_port, smtp_username, smtp_password_encrypted, smtp_from_name, smtp_from_email, " +
 		"smtp_encryption, smtp_enabled, turnstile_enabled, turnstile_site_key, turnstile_secret_key_encrypted, " +
 		"dynamic_client_registration_enabled, pkce_required, " +
@@ -167,7 +177,7 @@ var insertSettings = statement{
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
 		"last_cleanup_at, account_deletion_enabled, default_brand_id) OUTPUT INSERTED.id VALUES (@p1, @p2, @p3, @p4, '', @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, " +
 		"@p16, @p17, @p18, @p19, @p20, @p21, @p22, @p23, @p24, @p25, @p26, @p27, @p28, @p29, @p30, @p31, " +
-		"@p32, @p33, @p34, @p35, @p36, @p37, @p38)",
+		"@p32, @p33, @p34, @p35, @p36, @p37, @p38, @p39, @p40)",
 }
 
 // insertInitialSettings is the settings row with its id named, written once, by
@@ -178,7 +188,8 @@ var insertInitialSettings = statement{
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, user_session_idle_timeout_in_seconds, " +
 		"user_session_max_lifetime_in_seconds, include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, aes_encryption_key, " +
+		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, " +
+		"keep_signed_in_idle_timeout_in_seconds, keep_signed_in_max_lifetime_in_seconds, aes_encryption_key, " +
 		"smtp_host, smtp_port, smtp_username, smtp_password_encrypted, smtp_from_name, smtp_from_email, " +
 		"smtp_encryption, smtp_enabled, turnstile_enabled, turnstile_site_key, turnstile_secret_key_encrypted, " +
 		"dynamic_client_registration_enabled, pkce_required, " +
@@ -186,13 +197,14 @@ var insertInitialSettings = statement{
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
 		"last_cleanup_at, account_deletion_enabled, default_brand_id) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
 		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-		"?, ?, ?, ?, ?, ?, ?, ?)",
+		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	mysql: "INSERT INTO settings (id, created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, user_session_idle_timeout_in_seconds, " +
 		"user_session_max_lifetime_in_seconds, include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, aes_encryption_key, " +
+		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, " +
+		"keep_signed_in_idle_timeout_in_seconds, keep_signed_in_max_lifetime_in_seconds, aes_encryption_key, " +
 		"smtp_host, smtp_port, smtp_username, smtp_password_encrypted, smtp_from_name, smtp_from_email, " +
 		"smtp_encryption, smtp_enabled, turnstile_enabled, turnstile_site_key, turnstile_secret_key_encrypted, " +
 		"dynamic_client_registration_enabled, pkce_required, " +
@@ -200,13 +212,14 @@ var insertInitialSettings = statement{
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
 		"last_cleanup_at, account_deletion_enabled, default_brand_id) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
 		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-		"?, ?, ?, ?, ?, ?, ?, ?)",
+		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	postgres: "INSERT INTO settings (id, created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, user_session_idle_timeout_in_seconds, " +
 		"user_session_max_lifetime_in_seconds, include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, aes_encryption_key, " +
+		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, " +
+		"keep_signed_in_idle_timeout_in_seconds, keep_signed_in_max_lifetime_in_seconds, aes_encryption_key, " +
 		"smtp_host, smtp_port, smtp_username, smtp_password_encrypted, smtp_from_name, smtp_from_email, " +
 		"smtp_encryption, smtp_enabled, turnstile_enabled, turnstile_site_key, turnstile_secret_key_encrypted, " +
 		"dynamic_client_registration_enabled, pkce_required, " +
@@ -214,13 +227,14 @@ var insertInitialSettings = statement{
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
 		"last_cleanup_at, account_deletion_enabled, default_brand_id) VALUES ($1, $2, $3, $4, $5, '', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, " +
 		"$16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, " +
-		"$32, $33, $34, $35, $36, $37, $38, $39)",
+		"$32, $33, $34, $35, $36, $37, $38, $39, $40, $41)",
 	mssql: "INSERT INTO settings (id, created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, user_session_idle_timeout_in_seconds, " +
 		"user_session_max_lifetime_in_seconds, include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, aes_encryption_key, " +
+		"include_open_id_connect_claims_in_id_token, max_user_sessions_per_user, keep_signed_in, " +
+		"keep_signed_in_idle_timeout_in_seconds, keep_signed_in_max_lifetime_in_seconds, aes_encryption_key, " +
 		"smtp_host, smtp_port, smtp_username, smtp_password_encrypted, smtp_from_name, smtp_from_email, " +
 		"smtp_encryption, smtp_enabled, turnstile_enabled, turnstile_site_key, turnstile_secret_key_encrypted, " +
 		"dynamic_client_registration_enabled, pkce_required, " +
@@ -228,7 +242,7 @@ var insertInitialSettings = statement{
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
 		"last_cleanup_at, account_deletion_enabled, default_brand_id) VALUES (@p1, @p2, @p3, @p4, @p5, '', @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, " +
 		"@p16, @p17, @p18, @p19, @p20, @p21, @p22, @p23, @p24, @p25, @p26, @p27, @p28, @p29, @p30, @p31, " +
-		"@p32, @p33, @p34, @p35, @p36, @p37, @p38, @p39)",
+		"@p32, @p33, @p34, @p35, @p36, @p37, @p38, @p39, @p40, @p41)",
 }
 
 // updateSettings writes the whole row but created_at, aes_encryption_key, last_cleanup_at and
@@ -241,7 +255,7 @@ var updateSettings = statement{
 		"refresh_token_offline_max_lifetime_in_seconds = ?, user_session_idle_timeout_in_seconds = ?, " +
 		"user_session_max_lifetime_in_seconds = ?, include_open_id_connect_claims_in_access_token = ?, " +
 		"include_open_id_connect_claims_in_id_token = ?, max_user_sessions_per_user = ?, " +
-		"keep_signed_in = ?, smtp_host = ?, " +
+		"keep_signed_in = ?, keep_signed_in_idle_timeout_in_seconds = ?, keep_signed_in_max_lifetime_in_seconds = ?, smtp_host = ?, " +
 		"smtp_port = ?, smtp_username = ?, smtp_password_encrypted = ?, smtp_from_name = ?, " +
 		"smtp_from_email = ?, smtp_encryption = ?, smtp_enabled = ?, turnstile_enabled = ?, " +
 		"turnstile_site_key = ?, turnstile_secret_key_encrypted = ?, " +
@@ -255,7 +269,7 @@ var updateSettings = statement{
 		"refresh_token_offline_max_lifetime_in_seconds = ?, user_session_idle_timeout_in_seconds = ?, " +
 		"user_session_max_lifetime_in_seconds = ?, include_open_id_connect_claims_in_access_token = ?, " +
 		"include_open_id_connect_claims_in_id_token = ?, max_user_sessions_per_user = ?, " +
-		"keep_signed_in = ?, smtp_host = ?, " +
+		"keep_signed_in = ?, keep_signed_in_idle_timeout_in_seconds = ?, keep_signed_in_max_lifetime_in_seconds = ?, smtp_host = ?, " +
 		"smtp_port = ?, smtp_username = ?, smtp_password_encrypted = ?, smtp_from_name = ?, " +
 		"smtp_from_email = ?, smtp_encryption = ?, smtp_enabled = ?, turnstile_enabled = ?, " +
 		"turnstile_site_key = ?, turnstile_secret_key_encrypted = ?, " +
@@ -270,14 +284,14 @@ var updateSettings = statement{
 		"user_session_idle_timeout_in_seconds = $10, user_session_max_lifetime_in_seconds = $11, " +
 		"include_open_id_connect_claims_in_access_token = $12, " +
 		"include_open_id_connect_claims_in_id_token = $13, max_user_sessions_per_user = $14, " +
-		"keep_signed_in = $15, " +
-		"smtp_host = $16, smtp_port = $17, smtp_username = $18, smtp_password_encrypted = $19, " +
-		"smtp_from_name = $20, smtp_from_email = $21, smtp_encryption = $22, smtp_enabled = $23, " +
-		"turnstile_enabled = $24, turnstile_site_key = $25, turnstile_secret_key_encrypted = $26, " +
-		"dynamic_client_registration_enabled = $27, pkce_required = $28, implicit_flow_enabled = $29, " +
-		"resource_owner_password_credentials_enabled = $30, audit_logs_in_console_enabled = $31, " +
-		"audit_logs_in_database_enabled = $32, audit_log_retention_days = $33, account_deletion_enabled = $34 " +
-		"WHERE id = $35",
+		"keep_signed_in = $15, keep_signed_in_idle_timeout_in_seconds = $16, keep_signed_in_max_lifetime_in_seconds = $17, " +
+		"smtp_host = $18, smtp_port = $19, smtp_username = $20, smtp_password_encrypted = $21, " +
+		"smtp_from_name = $22, smtp_from_email = $23, smtp_encryption = $24, smtp_enabled = $25, " +
+		"turnstile_enabled = $26, turnstile_site_key = $27, turnstile_secret_key_encrypted = $28, " +
+		"dynamic_client_registration_enabled = $29, pkce_required = $30, implicit_flow_enabled = $31, " +
+		"resource_owner_password_credentials_enabled = $32, audit_logs_in_console_enabled = $33, " +
+		"audit_logs_in_database_enabled = $34, audit_log_retention_days = $35, account_deletion_enabled = $36 " +
+		"WHERE id = $37",
 	mssql: "UPDATE settings SET updated_at = @p1, app_name = @p2, issuer = @p3, " +
 		"password_policy = @p4, self_registration_enabled = @p5, " +
 		"self_registration_requires_email_verification = @p6, token_expiration_in_seconds = @p7, " +
@@ -286,14 +300,14 @@ var updateSettings = statement{
 		"user_session_idle_timeout_in_seconds = @p10, user_session_max_lifetime_in_seconds = @p11, " +
 		"include_open_id_connect_claims_in_access_token = @p12, " +
 		"include_open_id_connect_claims_in_id_token = @p13, max_user_sessions_per_user = @p14, " +
-		"keep_signed_in = @p15, " +
-		"smtp_host = @p16, smtp_port = @p17, smtp_username = @p18, smtp_password_encrypted = @p19, " +
-		"smtp_from_name = @p20, smtp_from_email = @p21, smtp_encryption = @p22, smtp_enabled = @p23, " +
-		"turnstile_enabled = @p24, turnstile_site_key = @p25, turnstile_secret_key_encrypted = @p26, " +
-		"dynamic_client_registration_enabled = @p27, pkce_required = @p28, implicit_flow_enabled = @p29, " +
-		"resource_owner_password_credentials_enabled = @p30, audit_logs_in_console_enabled = @p31, " +
-		"audit_logs_in_database_enabled = @p32, audit_log_retention_days = @p33, account_deletion_enabled = @p34 " +
-		"WHERE id = @p35",
+		"keep_signed_in = @p15, keep_signed_in_idle_timeout_in_seconds = @p16, keep_signed_in_max_lifetime_in_seconds = @p17, " +
+		"smtp_host = @p18, smtp_port = @p19, smtp_username = @p20, smtp_password_encrypted = @p21, " +
+		"smtp_from_name = @p22, smtp_from_email = @p23, smtp_encryption = @p24, smtp_enabled = @p25, " +
+		"turnstile_enabled = @p26, turnstile_site_key = @p27, turnstile_secret_key_encrypted = @p28, " +
+		"dynamic_client_registration_enabled = @p29, pkce_required = @p30, implicit_flow_enabled = @p31, " +
+		"resource_owner_password_credentials_enabled = @p32, audit_logs_in_console_enabled = @p33, " +
+		"audit_logs_in_database_enabled = @p34, audit_log_retention_days = @p35, account_deletion_enabled = @p36 " +
+		"WHERE id = @p37",
 }
 
 var selectSettingsByID = statement{
@@ -339,7 +353,9 @@ func (d *Database) CreateSettings(ctx context.Context, tx *sql.Tx, settings *rec
 		settings.RefreshTokenOfflineIdleTimeoutInSeconds, settings.RefreshTokenOfflineMaxLifetimeInSeconds,
 		settings.UserSessionIdleTimeoutInSeconds, settings.UserSessionMaxLifetimeInSeconds,
 		settings.IncludeOpenIDConnectClaimsInAccessToken, settings.IncludeOpenIDConnectClaimsInIDToken,
-		settings.MaxUserSessionsPerUser, settings.KeepSignedIn, settings.AESEncryptionKeyLegacy, settings.SMTPHost,
+		settings.MaxUserSessionsPerUser, settings.KeepSignedIn,
+		settings.KeepSignedInIdleTimeoutInSeconds, settings.KeepSignedInMaxLifetimeInSeconds,
+		settings.AESEncryptionKeyLegacy, settings.SMTPHost,
 		settings.SMTPPort, settings.SMTPUsername, settings.SMTPPasswordEncrypted, settings.SMTPFromName,
 		settings.SMTPFromEmail, settings.SMTPEncryption, settings.SMTPEnabled,
 		settings.TurnstileEnabled, settings.TurnstileSiteKey, settings.TurnstileSecretKeyEncrypted,
@@ -409,7 +425,9 @@ func (d *Database) CreateInitialSettings(ctx context.Context, tx *sql.Tx, settin
 		settings.RefreshTokenOfflineIdleTimeoutInSeconds, settings.RefreshTokenOfflineMaxLifetimeInSeconds,
 		settings.UserSessionIdleTimeoutInSeconds, settings.UserSessionMaxLifetimeInSeconds,
 		settings.IncludeOpenIDConnectClaimsInAccessToken, settings.IncludeOpenIDConnectClaimsInIDToken,
-		settings.MaxUserSessionsPerUser, settings.KeepSignedIn, settings.AESEncryptionKeyLegacy, settings.SMTPHost,
+		settings.MaxUserSessionsPerUser, settings.KeepSignedIn,
+		settings.KeepSignedInIdleTimeoutInSeconds, settings.KeepSignedInMaxLifetimeInSeconds,
+		settings.AESEncryptionKeyLegacy, settings.SMTPHost,
 		settings.SMTPPort, settings.SMTPUsername, settings.SMTPPasswordEncrypted, settings.SMTPFromName,
 		settings.SMTPFromEmail, settings.SMTPEncryption, settings.SMTPEnabled,
 		settings.TurnstileEnabled, settings.TurnstileSiteKey, settings.TurnstileSecretKeyEncrypted,
@@ -447,6 +465,7 @@ func (d *Database) UpdateSettings(ctx context.Context, tx *sql.Tx, settings *rec
 		settings.RefreshTokenOfflineMaxLifetimeInSeconds, settings.UserSessionIdleTimeoutInSeconds,
 		settings.UserSessionMaxLifetimeInSeconds, settings.IncludeOpenIDConnectClaimsInAccessToken,
 		settings.IncludeOpenIDConnectClaimsInIDToken, settings.MaxUserSessionsPerUser, settings.KeepSignedIn,
+		settings.KeepSignedInIdleTimeoutInSeconds, settings.KeepSignedInMaxLifetimeInSeconds,
 		settings.SMTPHost,
 		settings.SMTPPort, settings.SMTPUsername, settings.SMTPPasswordEncrypted, settings.SMTPFromName,
 		settings.SMTPFromEmail, settings.SMTPEncryption, settings.SMTPEnabled,

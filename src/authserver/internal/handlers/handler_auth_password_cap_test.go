@@ -477,6 +477,7 @@ func TestPasswordCap_ExactBoundary(t *testing.T) {
 			testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, (*int64)(nil)).Return(false).Once()
 		user := &record.User{ID: 1, Enabled: true, AuthStateGeneration: otpProofGeneration}
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil).Once()
+		f.database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 		f.ceremonyStore.On("ConfirmCeremony", mock.Anything, mock.Anything, testCeremonyID).Return(nil).Once()
 		newSess := &record.UserSession{
 			ID:                99,
@@ -490,7 +491,7 @@ func TestPasswordCap_ExactBoundary(t *testing.T) {
 			otpProofGeneration, (*int64)(nil), mock.Anything, mock.Anything, (*record.UserSession)(nil), mock.Anything).
 			Return(newSess, nil, nil).Once()
 		f.ceremonyStore.On("RegenerateSessionAndBind", mock.Anything, mock.Anything, testCeremonyID, int64(1),
-			"brand-new-session", (*bool)(nil)).Return(nil).Once()
+			"brand-new-session", ceremony.KeepSignedIn{}).Return(nil).Once()
 		f.auditLogger.On("Log", mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Once()
 		f.permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid", user).
 			Return("openid", nil).Once()

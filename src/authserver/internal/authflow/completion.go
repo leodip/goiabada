@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
+	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
@@ -43,6 +44,7 @@ type completionDatabase interface {
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	GetConsentByUserIDAndClientID(ctx context.Context, tx *sql.Tx, userID int64, clientID int64) (*record.UserConsent, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
+	GetUserPermissionScopes(ctx context.Context, tx *sql.Tx, userID int64) ([]string, error)
 	PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error
 	UserSessionLoadUser(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
 }
@@ -59,7 +61,7 @@ type completionSessions interface {
 		authentication usersession.Authentication, replace bool, ipAddress string) (*record.UserSession, error)
 	StartNewUserSession(ctx context.Context, clientID int64, authentication usersession.Authentication,
 		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
-		replacing *record.UserSession, limits usersession.SessionLimits) (*record.UserSession, []usersession.Removal, error)
+		replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []usersession.Removal, error)
 	AbandonUserSession(ctx context.Context, userSession *record.UserSession, cause error) error
 }
 
@@ -96,16 +98,17 @@ type completionBrowser interface {
 	// RegenerateSessionAndBind rotates the browser session's identifier and writes the user session
 	// named into it, the create arm's rotation, keeping no ceremony held for a user other than userID.
 	// It records keepSignedIn in the same write, as RecordKeepSignedIn does.
-	RegenerateSessionAndBind(ceremonyID string, userID int64, userSessionIdentifier string, keepSignedIn *bool) error
-	// RecordKeepSignedIn records in the browser session the answer the password page's Keep me
-	// signed in box was given, which the session's cookie follows from then on: true or false, or
-	// none at all for nil (#743 decisions 2 and 5).
-	RecordKeepSignedIn(ceremonyID string, keepSignedIn *bool) error
+	RegenerateSessionAndBind(ceremonyID string, userID int64, userSessionIdentifier string,
+		keepSignedIn ceremony.KeepSignedIn) error
+	// RecordKeepSignedIn records in the browser session the password entry's Keep me signed in
+	// answer and never-outlives mark, which the session's cookie follows from then on (#743
+	// decisions 2 and 5, #778, #1107 decision 7).
+	RecordKeepSignedIn(ceremonyID string, keepSignedIn ceremony.KeepSignedIn) error
 	// Device is the browser the request comes from: its device cookie's identifier, or a new one,
 	// and its display labels.
 	Device() usersession.Device
 	// WriteDeviceCookie gives the browser its device identifier, kept for maxLifetimeInSeconds, the
-	// User session max lifetime the new session started under, up to 400 days. It cannot fail.
+	// maximum lifetime the new session started under, up to 400 days. It cannot fail.
 	WriteDeviceCookie(identifier string, maxLifetimeInSeconds int)
 }
 
@@ -225,10 +228,11 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 	}
 
 	targetACRLevel := authContext.GetTargetACRLevel(client.DefaultACRLevel)
+	idleTimeout, maxLifetime := settings.UserSessionLifetimes(userSession)
 	plan := decideCompletion(completionFacts{
 		sessionPresent: userSession != nil,
-		sessionValid: o.sessions.HasValidUserSession(userSession, settings.UserSessionIdleTimeoutInSeconds,
-			settings.UserSessionMaxLifetimeInSeconds, authContext.RequestedMaxAge()),
+		sessionValid: o.sessions.HasValidUserSession(userSession, idleTimeout, maxLifetime,
+			authContext.RequestedMaxAge()),
 		sessionOwned:    authContext.OwnsSession(userSession),
 		level1Completed: authContext.Level1AuthCompleted,
 		// AuthenticatedAt is set by the password and the OTP steps when a credential is entered, and is
@@ -298,11 +302,35 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 	var boundSession *record.UserSession
 	switch mode := plan.(type) {
 	case reuseSessionPlan:
+		var resolvedKeepSignedIn *ceremony.KeepSignedIn
+		if mode.replaceAuthentication {
+			holdsAdmin, permErr := o.holdsAdministrativePermission(ctx, authContext.UserID)
+			if permErr != nil {
+				return CompletionResult{}, permErr
+			}
+			keepSignedIn := keepSignedInForPasswordEntry(authContext.KeepSignedIn, holdsAdmin)
+			nextSession := *userSession
+			nextSession.KeepSignedIn = keepSignedIn.SessionKept()
+			nextIdleTimeout, nextMaxLifetime := settings.UserSessionLifetimes(&nextSession)
+			if (nextIdleTimeout != idleTimeout || nextMaxLifetime != maxLifetime) &&
+				!o.sessions.HasValidUserSession(userSession, nextIdleTimeout, nextMaxLifetime,
+					authContext.RequestedMaxAge()) {
+				// The session was valid under its pre-entry lifetimes but is not valid under the
+				// lifetimes this password entry's answer gives it, so a new session replaces it
+				// instead of reusing a session that would immediately be expired (#1107 decision 5).
+				// StartNewUserSession judges whether to notify the replaced session's apps from the
+				// stored row's pre-entry lifetimes, without max_age.
+				boundSession, err = o.bindNewSession(ctx, browser, createSession(arrivedWithOwnSession),
+					authContext, client, userSession, targetACRLevel, ipAddress, settings, &keepSignedIn)
+				break
+			}
+			resolvedKeepSignedIn = &keepSignedIn
+		}
 		boundSession, err = o.bindReusedSession(ctx, browser, mode, authContext, client, sessionIdentifier,
-			targetACRLevel, ipAddress)
+			targetACRLevel, ipAddress, resolvedKeepSignedIn)
 	case createSessionPlan:
 		boundSession, err = o.bindNewSession(ctx, browser, mode, authContext, client, userSession, targetACRLevel,
-			ipAddress, settings)
+			ipAddress, settings, nil)
 	default:
 		// restartPlan, the third mode.
 		return restartCompletion(browser, authContext), nil
@@ -375,8 +403,9 @@ func restartCompletion(browser stepSaver, authContext *ceremony.AuthContext) Com
 //     (#538), and refuses here, before rotating, so a stale ceremony rotates nothing; then rotates the
 //     browser session's identifier (RegenerateSession).
 //  2. Binds (BindUserSession), in one transaction under the session's row, which raises the
-//     session's level and methods to this ceremony's or, with replaceAuthentication, writes them over
-//     it, and asks again whether the bind is stale and whether the ceremony's code still stands.
+//     session's level and methods to this ceremony's or, with replaceAuthentication, writes them
+//     and the password entry's Keep me signed in answer over it, and asks again whether the bind
+//     is stale and whether the ceremony's code still stands.
 //  3. Promotes the OTP configuration generation, when the plan says so.
 //  4. Audits the bump.
 //  5. When the plan replaces the session's authentication, the ceremony entered the password, so it
@@ -396,7 +425,7 @@ func restartCompletion(browser stepSaver, authContext *ceremony.AuthContext) Com
 // credential must not be told it signed in just now (#252 decision 8).
 func (o *Completion) bindReusedSession(ctx context.Context, browser completionBrowser, plan reuseSessionPlan,
 	authContext *ceremony.AuthContext, client *record.Client, sessionIdentifier string,
-	targetACRLevel record.ACRLevel, ipAddress string) (*record.UserSession, error) {
+	targetACRLevel record.ACRLevel, ipAddress string, resolvedKeepSignedIn *ceremony.KeepSignedIn) (*record.UserSession, error) {
 
 	authentication := usersession.Authentication{
 		UserID:      authContext.UserID,
@@ -410,8 +439,19 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 	if plan.refreshAuthTime {
 		authentication.AuthTime = authContext.AuthenticatedAt
 	}
+	var keepSignedIn ceremony.KeepSignedIn
 	if plan.replaceAuthentication {
+		if resolvedKeepSignedIn != nil {
+			keepSignedIn = *resolvedKeepSignedIn
+		} else {
+			holdsAdmin, err := o.holdsAdministrativePermission(ctx, authContext.UserID)
+			if err != nil {
+				return nil, err
+			}
+			keepSignedIn = keepSignedInForPasswordEntry(authContext.KeepSignedIn, holdsAdmin)
+		}
 		authentication.PasswordAuthTime = authContext.PasswordVerifiedAt
+		authentication.KeepSignedIn = keepSignedIn.SessionKept()
 	}
 
 	if plan.rotateIdentifier {
@@ -450,7 +490,7 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 	})
 
 	if plan.replaceAuthentication {
-		if err = browser.RecordKeepSignedIn(authContext.Request().CeremonyID, authContext.KeepSignedIn); err != nil {
+		if err = browser.RecordKeepSignedIn(authContext.Request().CeremonyID, keepSignedIn); err != nil {
 			return nil, err
 		}
 	}
@@ -488,17 +528,23 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 // old session: the fail-closed direction.
 func (o *Completion) bindNewSession(ctx context.Context, browser completionBrowser, plan createSessionPlan,
 	authContext *ceremony.AuthContext, client *record.Client, userSession *record.UserSession,
-	targetACRLevel record.ACRLevel, ipAddress string, settings *record.Settings) (*record.UserSession, error) {
+	targetACRLevel record.ACRLevel, ipAddress string, settings *record.Settings,
+	resolvedKeepSignedIn *ceremony.KeepSignedIn) (*record.UserSession, error) {
 
 	ceremonyID := authContext.Request().CeremonyID
 	if err := browser.ConfirmCeremony(ceremonyID); err != nil {
 		return nil, err
 	}
 
-	limits := usersession.SessionLimits{
-		IdleTimeoutInSeconds: settings.UserSessionIdleTimeoutInSeconds,
-		MaxLifetimeInSeconds: settings.UserSessionMaxLifetimeInSeconds,
-		MaxSessionsPerUser:   settings.MaxUserSessionsPerUser,
+	var keepSignedIn ceremony.KeepSignedIn
+	if resolvedKeepSignedIn != nil {
+		keepSignedIn = *resolvedKeepSignedIn
+	} else {
+		holdsAdmin, err := o.holdsAdministrativePermission(ctx, authContext.UserID)
+		if err != nil {
+			return nil, err
+		}
+		keepSignedIn = keepSignedInForPasswordEntry(authContext.KeepSignedIn, holdsAdmin)
 	}
 
 	// The browser changed hands, so the session it carried is ended rather than left orphaned with
@@ -530,15 +576,17 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 		ACRLevel:         targetACRLevel,
 		AuthTime:         authContext.AuthenticatedAt,
 		PasswordAuthTime: authContext.PasswordVerifiedAt,
+		KeepSignedIn:     keepSignedIn.SessionKept(),
 		OTPClaim:         otpClaimOf(authContext),
-	}, authContext.AuthStateGeneration, authContext.OTPConfigGeneration, device, ipAddress, replacing, limits)
+	}, authContext.AuthStateGeneration, authContext.OTPConfigGeneration, device, ipAddress, replacing, settings)
 	if err == nil {
 		if rotateErr := browser.RegenerateSessionAndBind(ceremonyID, authContext.UserID,
-			newSession.SessionIdentifier, authContext.KeepSignedIn); rotateErr != nil {
+			newSession.SessionIdentifier, keepSignedIn); rotateErr != nil {
 			err = o.sessions.AbandonUserSession(ctx, newSession,
 				errs.Wrap(rotateErr, "unable to rotate the browser session identifier"))
 		} else {
-			browser.WriteDeviceCookie(device.Identifier, limits.MaxLifetimeInSeconds)
+			_, maxLifetimeInSeconds := settings.UserSessionLifetimes(newSession)
+			browser.WriteDeviceCookie(device.Identifier, maxLifetimeInSeconds)
 		}
 	}
 
@@ -577,8 +625,8 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 func (o *Completion) terminateForeignSession(ctx context.Context, settings *record.Settings,
 	authContext *ceremony.AuthContext, client *record.Client, userSession *record.UserSession) error {
 
-	live := o.sessions.HasValidUserSession(userSession, settings.UserSessionIdleTimeoutInSeconds,
-		settings.UserSessionMaxLifetimeInSeconds, nil)
+	idleTimeout, maxLifetime := settings.UserSessionLifetimes(userSession)
+	live := o.sessions.HasValidUserSession(userSession, idleTimeout, maxLifetime, nil)
 	terminationResult, err := revocation.TerminateUserSessionTx(ctx, o.database, userSession, live)
 	if err != nil {
 		return err
@@ -606,6 +654,34 @@ func (o *Completion) terminateForeignSession(ctx context.Context, settings *reco
 	revocation.LogTerminatedUserSession(ctx, o.auditLogger, userSession, "", terminationResult)
 	o.logoutTokens.Send(ctx, settings.Issuer, terminationResult.LogoutDeliveries)
 	return nil
+}
+
+// holdsAdministrativePermission reports whether userID holds any of the auth server's
+// administrative permissions, directly or through a group, using the single administrative set in
+// permissions.IsAdministrativeScope (#778, #1107 decision 7).
+func (o *Completion) holdsAdministrativePermission(ctx context.Context, userID int64) (bool, error) {
+	scopes, err := o.database.GetUserPermissionScopes(ctx, nil, userID)
+	if err != nil {
+		return false, err
+	}
+	for _, scope := range scopes {
+		if permissions.IsAdministrativeScope(scope) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// keepSignedInForPasswordEntry turns a password entry's Keep me signed in box answer into what the
+// user session and browser session record (#778, #1107 decision 7): an administrator's session is
+// always recorded as unticked and marked NeverOutlives so the cookie ends with the browser under
+// every mode; a non-administrator keeps their box answer with NeverOutlives false so any earlier
+// mark is cleared.
+func keepSignedInForPasswordEntry(answer *bool, holdsAdminPermission bool) ceremony.KeepSignedIn {
+	if holdsAdminPermission {
+		return ceremony.KeepSignedIn{NeverOutlives: true}
+	}
+	return ceremony.KeepSignedIn{Answer: answer}
 }
 
 // otpClaimOf is the ceremony's claim to a one-time code: whether its methods name one, and the

@@ -550,6 +550,76 @@ func TestRender_SessionListsAskWithTheirOwnSentence(t *testing.T) {
 		"the session is ended through the route the page names")
 }
 
+// Decision 8 (#1107): all three sessions pages mark a kept session with a discreet "Kept signed
+// in" label beside its device, as text and not color alone, following the "This device" marker.
+// An unticked session carries no such label, and a session that is both current and kept carries
+// both markers.
+func TestRender_SessionPagesMarkKeptSignedInSessions(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		page string
+		bind map[string]interface{}
+	}{
+		{
+			name: "account",
+			page: "/account_user_sessions.html",
+			bind: map[string]interface{}{
+				"sessions": []render.SessionInfo{
+					{UserSessionID: 1, DeviceName: "Chrome 130", DeviceType: "Desktop", DeviceOS: "Linux", IsCurrent: true, KeptSignedIn: true},
+					{UserSessionID: 2, DeviceName: "Firefox 128", DeviceType: "Desktop", DeviceOS: "Windows", KeptSignedIn: true},
+					{UserSessionID: 3, DeviceName: "Safari 17", DeviceType: "Mobile", DeviceOS: "iOS"},
+				},
+			},
+		},
+		{
+			name: "admin user",
+			page: "/admin_users_sessions.html",
+			bind: map[string]interface{}{
+				"user": &api.UserResponse{ID: 7, Email: "someone@example.com"},
+				"sessions": []render.SessionInfo{
+					{UserSessionID: 1, DeviceName: "Chrome 130", DeviceType: "Desktop", DeviceOS: "Linux", IsCurrent: true, KeptSignedIn: true},
+					{UserSessionID: 2, DeviceName: "Firefox 128", DeviceType: "Desktop", DeviceOS: "Windows", KeptSignedIn: true},
+					{UserSessionID: 3, DeviceName: "Safari 17", DeviceType: "Mobile", DeviceOS: "iOS"},
+				},
+				"page":  "1",
+				"query": "",
+			},
+		},
+		{
+			name: "admin client",
+			page: "/admin_clients_usersessions.html",
+			bind: map[string]interface{}{
+				"client": &api.ClientResponse{ID: 3, ClientIdentifier: "web-app"},
+				"sessions": []adminclienthandlers.SessionInfo{
+					{UserSessionID: 1, UserID: 7, UserEmail: "someone@example.com", DeviceName: "Chrome 130", DeviceType: "Desktop", DeviceOS: "Linux", IsCurrent: true, KeptSignedIn: true},
+					{UserSessionID: 2, UserID: 8, UserEmail: "other@example.com", DeviceName: "Firefox 128", DeviceType: "Desktop", DeviceOS: "Windows", KeptSignedIn: true},
+					{UserSessionID: 3, UserID: 9, UserEmail: "third@example.com", DeviceName: "Safari 17", DeviceType: "Mobile", DeviceOS: "iOS"},
+				},
+			},
+		},
+	} {
+		t.Run(tc.name+" (en)", func(t *testing.T) {
+			out := renderMenuPageIn(t, tc.page, tc.bind, "en", false)
+
+			assert.Equal(t, 2, strings.Count(out, `<span class="tag ms-1">Kept signed in</span>`),
+				"%s: only the two kept sessions carry the Kept signed in label", tc.page)
+			assert.Regexp(t, `<bdi>Chrome 130 Desktop Linux</bdi>\s*<span class="tag tag-note ms-1">This device</span>\s*<span class="tag ms-1">Kept signed in</span>`, out,
+				"%s: a current kept session renders Kept signed in after This device", tc.page)
+			assert.Regexp(t, `<bdi>Firefox 128 Desktop Windows</bdi>\s*<span class="tag ms-1">Kept signed in</span>`, out,
+				"%s: a non-current kept session renders Kept signed in beside its device", tc.page)
+			assert.Regexp(t, `<bdi>Safari 17 Mobile iOS</bdi>\s*</td>`, out,
+				"%s: an unticked session renders no marker beside its device", tc.page)
+		})
+
+		t.Run(tc.name+" (pt-BR)", func(t *testing.T) {
+			out := renderMenuPage(t, tc.page, tc.bind)
+
+			assert.Equal(t, 2, strings.Count(out, `<span class="tag ms-1">Mantido conectado</span>`),
+				"%s: the Kept signed in label is localized in pt-BR", tc.page)
+		})
+	}
+}
+
 // The account Applications page's and the user's Connected clients tab's Disconnect buttons, held
 // as the sessions pages' are: the sentence, the client's name in it escaped, rides in
 // data-confirm, and row-actions.js shows it as the dialog's plain message, then posts the body the

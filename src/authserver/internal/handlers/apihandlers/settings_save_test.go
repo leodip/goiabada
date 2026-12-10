@@ -109,13 +109,13 @@ func settingsSectionSaves() []settingsSectionSave {
 			name: "sessions",
 			path: "/api/v1/admin/settings/sessions",
 			body: func(*testing.T) string {
-				return `{"userSessionIdleTimeoutInSeconds":3000,"userSessionMaxLifetimeInSeconds":86000,"maxUserSessionsPerUser":7,"keepSignedIn":"always"}`
+				return `{"userSessionIdleTimeoutInSeconds":3000,"userSessionMaxLifetimeInSeconds":86000,"maxUserSessionsPerUser":7,"keepSignedIn":"always","keepSignedInIdleTimeoutInSeconds":604800,"keepSignedInMaxLifetimeInSeconds":2592000}`
 			},
 			handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsSessionsPut(database, auditLogger)
 			},
 			owns: []string{"UserSessionIdleTimeoutInSeconds", "UserSessionMaxLifetimeInSeconds", "MaxUserSessionsPerUser",
-				"KeepSignedIn"},
+				"KeepSignedIn", "KeepSignedInIdleTimeoutInSeconds", "KeepSignedInMaxLifetimeInSeconds"},
 		},
 		{
 			name: "tokens",
@@ -177,6 +177,8 @@ func settingsAsTheRequestLoadedThem() record.Settings {
 		UserSessionMaxLifetimeInSeconds:         3600,
 		MaxUserSessionsPerUser:                  20,
 		KeepSignedIn:                            record.KeepSignedInAsk,
+		KeepSignedInIdleTimeoutInSeconds:        7200,
+		KeepSignedInMaxLifetimeInSeconds:        86400,
 		SMTPHost:                                "before.example.test",
 		SMTPPort:                                25,
 		SMTPUsername:                            "before",
@@ -211,6 +213,8 @@ func settingsSavedMeanwhile() record.Settings {
 		IncludeOpenIDConnectClaimsInIDToken:       true,
 		MaxUserSessionsPerUser:                    21,
 		KeepSignedIn:                              record.KeepSignedInNever,
+		KeepSignedInIdleTimeoutInSeconds:          7201,
+		KeepSignedInMaxLifetimeInSeconds:          86401,
 		AESEncryptionKeyLegacy:                    []byte("legacy"),
 		SMTPHost:                                  "meanwhile.example.test",
 		SMTPPort:                                  2525,

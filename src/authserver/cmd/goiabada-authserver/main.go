@@ -373,6 +373,7 @@ func run() int {
 	sessionStore, err := newSessionStore(
 		sessionbackend.NewAuthServerBackend(database),
 		sessionbackend.NewKeepSignedIn(database),
+		sessionbackend.NewMaxLifetime(database),
 		cfg.AuthServer.IsCookieSecure(),
 		currentKeys,
 		previousKeys,
@@ -581,18 +582,21 @@ func dispatch(args []string) (rest []string, command string, err error) {
 // restart mid-sign-in keeps the steps already done. A signed-in session's cookie keeps one, set per
 // save and per refresh from the row's own expires_at, only while keepSignedIn answers true for it:
 // the Keep users signed in after the browser closes setting, and under Let each user choose the
-// session's recorded answer. Otherwise it ends with the browser (#743 decisions 2 and 5). The
-// admin console's cookie always ends with the browser, and the trade is argued in full in #266. A
-// function of its own so the choice is pinned where it is made: the store's tests pin what each
-// lifetime writes, and this package's pin which one this binary passes (#431).
+// session's recorded answer. Otherwise it ends with the browser (#743 decisions 2 and 5). Each
+// write or touch of a signed-in session also asks maxLifetime for that session's maximum lifetime
+// (#1107 decision 9). The admin console's cookie always ends with the browser and supplies no
+// maximum-lifetime rule, and the trade is argued in full in #266. A function of its own so the
+// choice is pinned where it is made: the store's tests pin what each lifetime writes, and this
+// package's pin which one this binary passes (#431).
 //
 // It is built with a ConditionalBackend, so the store can write a session on condition nothing
 // wrote it since its request read it, which is what keeps a ceremony step from putting back a
 // sign-in another tab has replaced (#579).
-func newSessionStore(backend sessionstore.ConditionalBackend, keepSignedIn sessionstore.KeepSignedIn, secure bool,
+func newSessionStore(backend sessionstore.ConditionalBackend, keepSignedIn sessionstore.KeepSignedIn,
+	maxLifetime sessionstore.MaxLifetime, secure bool,
 	current sessionstore.KeyPair, previous *sessionstore.KeyPair) (*sessionstore.ConditionalStore, error) {
 	store, err := sessionstore.NewServerSideStore(backend, sessionkeys.SessionIdentifier, secure,
-		sessionstore.PersistentCookie(keepSignedIn), current, previous)
+		sessionstore.PersistentCookie(keepSignedIn).WithMaxLifetime(maxLifetime), current, previous)
 	if err != nil {
 		return nil, err
 	}

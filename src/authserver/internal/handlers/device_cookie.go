@@ -71,11 +71,12 @@ func isDeviceIdentifier(value string) bool {
 	return err == nil && len(decoded) == deviceIDBytes && hex.EncodeToString(decoded) == value
 }
 
-// write gives the browser identifier with the session cookie's attributes, for as long as a session
-// can live: maxLifetimeInSeconds, the User session max lifetime the new session started under. The
-// cookie only matters while an earlier session from this browser can still be alive, and the one it
-// was written for lives at most that long from its start, just before (#743 decision 1). It asks for
-// no more than sessionstore.MaxCookieMaxAgeInSeconds, 400 days, as the session cookie does.
+// write gives the browser identifier with the session cookie's attributes, for as long as the new
+// session can live: maxLifetimeInSeconds, the maximum lifetime the new session started under (from
+// Settings.UserSessionLifetimes). The cookie only matters while an earlier session from this
+// browser can still be alive, and the one it was written for lives at most that long from its
+// start, just before (#743 decision 1, #1107 decision 3). It asks for no more than
+// sessionstore.MaxCookieMaxAgeInSeconds, 400 days, as the session cookie does.
 func (d *DeviceCookie) write(w http.ResponseWriter, identifier string, maxLifetimeInSeconds int) {
 	//nolint:gosec // G124: HttpOnly and SameSite are set; Secure follows the base URL's scheme, as on the session cookie
 	http.SetCookie(w, &http.Cookie{

@@ -77,6 +77,7 @@ func HandleUserSessionsGet(
 			usi := SessionInfo{
 				UserSessionID: es.ID,
 				IsCurrent:     es.IsCurrent,
+				KeptSignedIn:  es.KeptSignedIn,
 				UserID:        es.UserID,
 				UserEmail:     "",
 				UserFullName:  "",

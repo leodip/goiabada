@@ -60,6 +60,7 @@ func TestUpdateUserSession(t *testing.T) {
 	userSession.AuthMethods = "pwd,otp"
 	userSession.ACRLevel = record.ACRLevel2Optional
 	userSession.AuthTime = time.Now().UTC().Add(-30 * time.Minute).Truncate(time.Microsecond)
+	userSession.KeepSignedIn = true
 	userSession.IPAddress = "192.168.1.2"
 	userSession.DeviceName = "Updated Device"
 	userSession.DeviceType = "tablet"
@@ -423,6 +424,9 @@ func assertUserSessionEqual(t *testing.T, expected, actual *record.UserSession) 
 	if !actual.AuthTime.Equal(expected.AuthTime) {
 		t.Errorf("Expected AuthTime %v, got %v", expected.AuthTime, actual.AuthTime)
 	}
+	if actual.KeepSignedIn != expected.KeepSignedIn {
+		t.Errorf("Expected KeepSignedIn %v, got %v", expected.KeepSignedIn, actual.KeepSignedIn)
+	}
 	if actual.IPAddress != expected.IPAddress {
 		t.Errorf("Expected IPAddress %s, got %s", expected.IPAddress, actual.IPAddress)
 	}
@@ -594,11 +598,76 @@ func TestDeleteIdleSessions(t *testing.T) {
 		t.Fatalf("Failed to create very idle session client: %v", err)
 	}
 
-	// Set idle timeout to 1 hour
+	// Create a kept session idle past the regular timeout (2 hours ago) but within the kept timeout
+	keptActiveSession := &record.UserSession{
+		SessionIdentifier: fake.UUID(),
+		Started:           now.Add(-3 * time.Hour),
+		LastAccessed:      now.Add(-2 * time.Hour),
+		AuthMethods:       "pwd",
+		ACRLevel:          record.ACRLevel1,
+		AuthTime:          now.Add(-3 * time.Hour),
+		PasswordAuthTime:  now.Add(-3 * time.Hour),
+		KeepSignedIn:      true,
+		IPAddress:         fake.IPv4Address(),
+		DeviceName:        fake.Name(),
+		DeviceType:        "desktop",
+		DeviceOS:          "Windows",
+		UserID:            user.ID,
+	}
+	err = database.CreateUserSession(context.Background(), nil, keptActiveSession)
+	if err != nil {
+		t.Fatalf("Failed to create kept active session: %v", err)
+	}
+
+	keptActiveSessionClient := &record.UserSessionClient{
+		UserSessionID: keptActiveSession.ID,
+		ClientID:      client.ID,
+		Started:       keptActiveSession.Started,
+		LastAccessed:  keptActiveSession.LastAccessed,
+	}
+	err = database.CreateUserSessionClient(context.Background(), nil, keptActiveSessionClient)
+	if err != nil {
+		t.Fatalf("Failed to create kept active session client: %v", err)
+	}
+
+	// Create a kept session idle past the kept timeout (8 hours ago)
+	keptIdleSession := &record.UserSession{
+		SessionIdentifier: fake.UUID(),
+		Started:           now.Add(-9 * time.Hour),
+		LastAccessed:      now.Add(-8 * time.Hour),
+		AuthMethods:       "pwd",
+		ACRLevel:          record.ACRLevel1,
+		AuthTime:          now.Add(-9 * time.Hour),
+		PasswordAuthTime:  now.Add(-9 * time.Hour),
+		KeepSignedIn:      true,
+		IPAddress:         fake.IPv4Address(),
+		DeviceName:        fake.Name(),
+		DeviceType:        "desktop",
+		DeviceOS:          "Windows",
+		UserID:            user.ID,
+	}
+	err = database.CreateUserSession(context.Background(), nil, keptIdleSession)
+	if err != nil {
+		t.Fatalf("Failed to create kept idle session: %v", err)
+	}
+
+	keptIdleSessionClient := &record.UserSessionClient{
+		UserSessionID: keptIdleSession.ID,
+		ClientID:      client.ID,
+		Started:       keptIdleSession.Started,
+		LastAccessed:  keptIdleSession.LastAccessed,
+	}
+	err = database.CreateUserSessionClient(context.Background(), nil, keptIdleSessionClient)
+	if err != nil {
+		t.Fatalf("Failed to create kept idle session client: %v", err)
+	}
+
+	// Set regular idle timeout to 1 hour and kept idle timeout to 6 hours
 	idleTimeout := 1 * time.Hour
+	keptIdleTimeout := 6 * time.Hour
 
 	// Delete idle sessions
-	err = database.DeleteIdleSessions(context.Background(), nil, idleTimeout)
+	err = database.DeleteIdleSessions(context.Background(), nil, idleTimeout, keptIdleTimeout)
 	if err != nil {
 		t.Fatalf("Failed to delete idle sessions: %v", err)
 	}
@@ -655,6 +724,40 @@ func TestDeleteIdleSessions(t *testing.T) {
 	}
 	if len(veryIdleSessionClients) != 0 {
 		t.Error("Very idle session client was not deleted")
+	}
+
+	// Kept session past the regular idle timeout but within the kept idle timeout must remain
+	keptActiveExists, err := database.GetUserSessionByID(context.Background(), nil, keptActiveSession.ID)
+	if err != nil {
+		t.Fatalf("Error checking kept active session: %v", err)
+	}
+	if keptActiveExists == nil {
+		t.Error("Kept session within kept idle timeout was incorrectly deleted")
+	}
+
+	keptActiveSessionClients, err := database.GetUserSessionClientsByUserSessionID(context.Background(), nil, keptActiveSession.ID)
+	if err != nil {
+		t.Fatalf("Error checking kept active session clients: %v", err)
+	}
+	if len(keptActiveSessionClients) != 1 {
+		t.Error("Kept active session client was incorrectly deleted")
+	}
+
+	// Kept session past the kept idle timeout must be deleted
+	keptIdleExists, err := database.GetUserSessionByID(context.Background(), nil, keptIdleSession.ID)
+	if err != nil {
+		t.Fatalf("Error checking kept idle session: %v", err)
+	}
+	if keptIdleExists != nil {
+		t.Error("Kept session past kept idle timeout was not deleted")
+	}
+
+	keptIdleSessionClients, err := database.GetUserSessionClientsByUserSessionID(context.Background(), nil, keptIdleSession.ID)
+	if err != nil {
+		t.Fatalf("Error checking kept idle session clients: %v", err)
+	}
+	if len(keptIdleSessionClients) != 0 {
+		t.Error("Kept idle session client was not deleted")
 	}
 }
 
@@ -795,11 +898,76 @@ func TestDeleteExpiredSessions(t *testing.T) {
 		t.Fatalf("Failed to create very old session client: %v", err)
 	}
 
-	// Set maximum lifetime to 24 hours
+	// Create a kept session started past the regular maximum lifetime (2 days ago) but within the kept one
+	keptOldSession := &record.UserSession{
+		SessionIdentifier: fake.UUID(),
+		Started:           now.Add(-48 * time.Hour),
+		LastAccessed:      now,
+		AuthMethods:       "pwd",
+		ACRLevel:          record.ACRLevel1,
+		AuthTime:          now.Add(-48 * time.Hour),
+		PasswordAuthTime:  now.Add(-48 * time.Hour),
+		KeepSignedIn:      true,
+		IPAddress:         fake.IPv4Address(),
+		DeviceName:        fake.Name(),
+		DeviceType:        "desktop",
+		DeviceOS:          "Windows",
+		UserID:            user.ID,
+	}
+	err = database.CreateUserSession(context.Background(), nil, keptOldSession)
+	if err != nil {
+		t.Fatalf("Failed to create kept old session: %v", err)
+	}
+
+	keptOldSessionClient := &record.UserSessionClient{
+		UserSessionID: keptOldSession.ID,
+		ClientID:      client.ID,
+		Started:       keptOldSession.Started,
+		LastAccessed:  keptOldSession.LastAccessed,
+	}
+	err = database.CreateUserSessionClient(context.Background(), nil, keptOldSessionClient)
+	if err != nil {
+		t.Fatalf("Failed to create kept old session client: %v", err)
+	}
+
+	// Create a kept session started past the kept maximum lifetime (200 hours ago)
+	keptExpiredSession := &record.UserSession{
+		SessionIdentifier: fake.UUID(),
+		Started:           now.Add(-200 * time.Hour),
+		LastAccessed:      now,
+		AuthMethods:       "pwd",
+		ACRLevel:          record.ACRLevel1,
+		AuthTime:          now.Add(-200 * time.Hour),
+		PasswordAuthTime:  now.Add(-200 * time.Hour),
+		KeepSignedIn:      true,
+		IPAddress:         fake.IPv4Address(),
+		DeviceName:        fake.Name(),
+		DeviceType:        "desktop",
+		DeviceOS:          "Windows",
+		UserID:            user.ID,
+	}
+	err = database.CreateUserSession(context.Background(), nil, keptExpiredSession)
+	if err != nil {
+		t.Fatalf("Failed to create kept expired session: %v", err)
+	}
+
+	keptExpiredSessionClient := &record.UserSessionClient{
+		UserSessionID: keptExpiredSession.ID,
+		ClientID:      client.ID,
+		Started:       keptExpiredSession.Started,
+		LastAccessed:  keptExpiredSession.LastAccessed,
+	}
+	err = database.CreateUserSessionClient(context.Background(), nil, keptExpiredSessionClient)
+	if err != nil {
+		t.Fatalf("Failed to create kept expired session client: %v", err)
+	}
+
+	// Set regular maximum lifetime to 24 hours and kept maximum lifetime to 7 days
 	maxLifetime := 24 * time.Hour
+	keptMaxLifetime := 168 * time.Hour
 
 	// Delete expired sessions
-	err = database.DeleteExpiredSessions(context.Background(), nil, maxLifetime)
+	err = database.DeleteExpiredSessions(context.Background(), nil, maxLifetime, keptMaxLifetime)
 	if err != nil {
 		t.Fatalf("Failed to delete expired sessions: %v", err)
 	}
@@ -856,6 +1024,40 @@ func TestDeleteExpiredSessions(t *testing.T) {
 	}
 	if len(veryOldSessionClients) != 0 {
 		t.Error("Very old session client was not deleted")
+	}
+
+	// Kept session past the regular maximum lifetime but within the kept maximum lifetime must remain
+	keptOldExists, err := database.GetUserSessionByID(context.Background(), nil, keptOldSession.ID)
+	if err != nil {
+		t.Fatalf("Error checking kept old session: %v", err)
+	}
+	if keptOldExists == nil {
+		t.Error("Kept session within kept maximum lifetime was incorrectly deleted")
+	}
+
+	keptOldSessionClients, err := database.GetUserSessionClientsByUserSessionID(context.Background(), nil, keptOldSession.ID)
+	if err != nil {
+		t.Fatalf("Error checking kept old session clients: %v", err)
+	}
+	if len(keptOldSessionClients) != 1 {
+		t.Error("Kept old session client was incorrectly deleted")
+	}
+
+	// Kept session past the kept maximum lifetime must be deleted
+	keptExpiredExists, err := database.GetUserSessionByID(context.Background(), nil, keptExpiredSession.ID)
+	if err != nil {
+		t.Fatalf("Error checking kept expired session: %v", err)
+	}
+	if keptExpiredExists != nil {
+		t.Error("Kept session past kept maximum lifetime was not deleted")
+	}
+
+	keptExpiredSessionClients, err := database.GetUserSessionClientsByUserSessionID(context.Background(), nil, keptExpiredSession.ID)
+	if err != nil {
+		t.Fatalf("Error checking kept expired session clients: %v", err)
+	}
+	if len(keptExpiredSessionClients) != 0 {
+		t.Error("Kept expired session client was not deleted")
 	}
 }
 

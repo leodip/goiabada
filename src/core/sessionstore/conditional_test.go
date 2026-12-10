@@ -34,8 +34,10 @@ func (f *fakeBackend) UpdateIfUnchanged(ctx context.Context, id string, expected
 	}
 	f.lastData = data
 	f.lastAuthenticated = authenticated
+	expiresAt := f.writeExpiry(ctx, authenticated)
 	record.Data = data
-	return f.expiresAt, nil
+	record.ExpiresAt = expiresAt
+	return expiresAt, nil
 }
 
 func (f *fakeBackend) DeleteIfUnchanged(ctx context.Context, id string, expected []byte) error {

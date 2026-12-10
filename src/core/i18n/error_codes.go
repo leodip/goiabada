@@ -364,15 +364,24 @@ const (
 	ErrCodeSettingsGeneralPasswordPolicyInvalid          = "handler.settings_general.password_policy_invalid"
 	ErrCodeSettingsGeneralAccountDeletionEnabledRequired = "handler.settings_general.account_deletion_enabled_required"
 
-	ErrCodeSettingsSessionsIdleTimeoutNotPositive       = "handler.settings_sessions.idle_timeout_not_positive"
-	ErrCodeSettingsSessionsMaxLifetimeNotPositive       = "handler.settings_sessions.max_lifetime_not_positive"
-	ErrCodeSettingsSessionsIdleTimeoutTooLarge          = "handler.settings_sessions.idle_timeout_too_large" // Args: {"max": int}
-	ErrCodeSettingsSessionsMaxLifetimeTooLarge          = "handler.settings_sessions.max_lifetime_too_large" // Args: {"max": int}
-	ErrCodeSettingsSessionsIdleTimeoutAboveMaxLifetime  = "handler.settings_sessions.idle_timeout_above_max_lifetime"
-	ErrCodeSettingsSessionsMaxSessionsPerUserRequired   = "handler.settings_sessions.max_sessions_per_user_required"
-	ErrCodeSettingsSessionsMaxSessionsPerUserOutOfRange = "handler.settings_sessions.max_sessions_per_user_out_of_range" // Args: {"max": int}
-	ErrCodeSettingsSessionsKeepSignedInRequired         = "handler.settings_sessions.keep_signed_in_required"
-	ErrCodeSettingsSessionsKeepSignedInInvalid          = "handler.settings_sessions.keep_signed_in_invalid"
+	ErrCodeSettingsSessionsIdleTimeoutNotPositive                  = "handler.settings_sessions.idle_timeout_not_positive"
+	ErrCodeSettingsSessionsMaxLifetimeNotPositive                  = "handler.settings_sessions.max_lifetime_not_positive"
+	ErrCodeSettingsSessionsIdleTimeoutTooLarge                     = "handler.settings_sessions.idle_timeout_too_large" // Args: {"max": int}
+	ErrCodeSettingsSessionsMaxLifetimeTooLarge                     = "handler.settings_sessions.max_lifetime_too_large" // Args: {"max": int}
+	ErrCodeSettingsSessionsIdleTimeoutAboveMaxLifetime             = "handler.settings_sessions.idle_timeout_above_max_lifetime"
+	ErrCodeSettingsSessionsMaxSessionsPerUserRequired              = "handler.settings_sessions.max_sessions_per_user_required"
+	ErrCodeSettingsSessionsMaxSessionsPerUserOutOfRange            = "handler.settings_sessions.max_sessions_per_user_out_of_range" // Args: {"max": int}
+	ErrCodeSettingsSessionsKeepSignedInRequired                    = "handler.settings_sessions.keep_signed_in_required"
+	ErrCodeSettingsSessionsKeepSignedInInvalid                     = "handler.settings_sessions.keep_signed_in_invalid"
+	ErrCodeSettingsSessionsKeepSignedInIdleTimeoutRequired         = "handler.settings_sessions.keep_signed_in_idle_timeout_required"
+	ErrCodeSettingsSessionsKeepSignedInMaxLifetimeRequired         = "handler.settings_sessions.keep_signed_in_max_lifetime_required"
+	ErrCodeSettingsSessionsKeepSignedInIdleTimeoutNotPositive      = "handler.settings_sessions.keep_signed_in_idle_timeout_not_positive"
+	ErrCodeSettingsSessionsKeepSignedInMaxLifetimeNotPositive      = "handler.settings_sessions.keep_signed_in_max_lifetime_not_positive"
+	ErrCodeSettingsSessionsKeepSignedInIdleTimeoutTooLarge         = "handler.settings_sessions.keep_signed_in_idle_timeout_too_large" // Args: {"max": int}
+	ErrCodeSettingsSessionsKeepSignedInMaxLifetimeTooLarge         = "handler.settings_sessions.keep_signed_in_max_lifetime_too_large" // Args: {"max": int}
+	ErrCodeSettingsSessionsKeepSignedInIdleTimeoutAboveMaxLifetime = "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime"
+	ErrCodeSettingsSessionsKeepSignedInIdleTimeoutBelowRegular     = "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular"
+	ErrCodeSettingsSessionsKeepSignedInMaxLifetimeBelowRegular     = "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular"
 
 	ErrCodeSettingsTokensTokenExpirationNotPositive    = "handler.settings_tokens.token_expiration_not_positive"
 	ErrCodeSettingsTokensTokenExpirationTooLarge       = "handler.settings_tokens.token_expiration_too_large" // Args: {"max": int}

@@ -1,9 +1,10 @@
 // Package sessionbackend is the database backend of core/sessionstore: the browser_sessions rows
 // both applications' server-side sessions live in, one owner apiece, keyed by a digest of the
-// identifier the cookie carries. A row's deadlines come from the settings row, so an administrator
-// changing the session lifetimes changes them for every browser at its next request (#266, #334).
-// It is not usersession, which holds the signed-in user's session, nor sessionstore, which holds
-// the codec and the cookie.
+// identifier the cookie carries. A row's deadlines come from the settings row — or, when the
+// store's MaxLifetime rule attached a session-specific maximum lifetime to the write context
+// (#1107 decision 9), from that duration — so an administrator changing the session lifetimes
+// changes them for every browser at its next request (#266, #334). It is not usersession, which
+// holds the signed-in user's session, nor sessionstore, which holds the codec and the cookie.
 package sessionbackend
 
 import (
@@ -44,17 +45,20 @@ type BrowserSessionDatabase interface {
 // column. The identifier itself is never persisted: the model tags it db:"-", the shape migration
 // 000028 established for reset and activation codes (#112, #266).
 type dbBackend struct {
-	database BrowserSessionDatabase
-	owner    string
-	now      func() time.Time
+	database    BrowserSessionDatabase
+	owner       string
+	enforceIdle bool
+	now         func() time.Time
 }
 
 // NewAuthServerBackend returns a database backend scoped to the auth server's rows. It is a
-// ConditionalBackend, which the auth server's store is built with (#579); the admin console's,
-// below, is the same type returned as a plain Backend, because nothing writes its rows on
-// condition.
+// ConditionalBackend, which the auth server's store is built with (#579); its signed-in rows
+// carry no idle deadline of their own and end one maximum lifetime after creation, leaving idle
+// enforcement to user_sessions (#1107 decision 2). The admin console's, below, is the same type
+// returned as a plain Backend, because nothing writes its rows on condition, and keeps both
+// deadlines.
 func NewAuthServerBackend(database BrowserSessionDatabase) sessionstore.ConditionalBackend {
-	return newBackend(database, sessionkeys.AuthServerSessionName)
+	return newBackend(database, sessionkeys.AuthServerSessionName, false)
 }
 
 // NewAdminConsoleBackend returns a database backend scoped to the admin console's rows.
@@ -62,15 +66,18 @@ func NewAuthServerBackend(database BrowserSessionDatabase) sessionstore.Conditio
 // One table holds both applications' sessions, and the owner is all that keeps them
 // apart. Fixing it in these constructors rather than accepting it from a caller makes
 // it impossible for the session endpoint to select the auth server's rows (#334).
+// Admin console sessions have no separate user_sessions row and keep both the idle timeout
+// and maximum lifetime deadlines (#1107 decision 2).
 func NewAdminConsoleBackend(database BrowserSessionDatabase) sessionstore.Backend {
-	return newBackend(database, builtin.AdminConsoleSessionName)
+	return newBackend(database, builtin.AdminConsoleSessionName, true)
 }
 
-func newBackend(database BrowserSessionDatabase, owner string) *dbBackend {
+func newBackend(database BrowserSessionDatabase, owner string, enforceIdle bool) *dbBackend {
 	return &dbBackend{
-		database: database,
-		owner:    owner,
-		now:      func() time.Time { return time.Now().UTC() },
+		database:    database,
+		owner:       owner,
+		enforceIdle: enforceIdle,
+		now:         func() time.Time { return time.Now().UTC() },
 	}
 }
 
@@ -94,14 +101,19 @@ func (b *dbBackend) Load(ctx context.Context, id string) (*sessionstore.Record, 
 func (b *dbBackend) Create(ctx context.Context, id string, data []byte, authenticated bool) (time.Time, error) {
 	now := b.now()
 
-	idleTimeout, maxLifetime, err := b.lifetimes(ctx)
-	if err != nil {
-		return time.Time{}, err
-	}
+	var expiresAt time.Time
+	if authenticated {
+		idleTimeout, maxLifetime, err := b.deadlines(ctx)
+		if err != nil {
+			return time.Time{}, err
+		}
 
-	// A row being created now was created now, so the absolute deadline is measured
-	// from this instant without reading anything back.
-	expiresAt := sessionstore.ExpiresAt(now, now, authenticated, idleTimeout, maxLifetime)
+		// A row being created now was created now, so the absolute deadline is measured
+		// from this instant without reading anything back.
+		expiresAt = b.expiresAt(now, now, true, idleTimeout, maxLifetime)
+	} else {
+		expiresAt = sessionstore.ExpiresAt(now, now, false, 0, 0)
+	}
 
 	browserSession := &record.BrowserSession{
 		Owner:         b.owner,
@@ -127,6 +139,12 @@ func (b *dbBackend) Update(ctx context.Context, id string, data []byte, authenti
 	if err != nil {
 		return time.Time{}, err
 	}
+	if !b.enforceIdle && !expiresAt.After(now) {
+		if delErr := b.database.DeleteBrowserSession(ctx, nil, b.owner, hash); delErr != nil {
+			return time.Time{}, errs.Wrap(delErr, "unable to delete the expired browser session")
+		}
+		return time.Time{}, sessionstore.ErrNotFound
+	}
 
 	updated, err := b.database.UpdateBrowserSessionData(ctx, nil, b.owner, hash, string(data), now, expiresAt)
 	if err != nil {
@@ -146,6 +164,12 @@ func (b *dbBackend) Touch(ctx context.Context, id string, authenticated bool) (t
 	expiresAt, err := b.expiryFor(ctx, hash, authenticated, now)
 	if err != nil {
 		return time.Time{}, err
+	}
+	if !b.enforceIdle && !expiresAt.After(now) {
+		if delErr := b.database.DeleteBrowserSession(ctx, nil, b.owner, hash); delErr != nil {
+			return time.Time{}, errs.Wrap(delErr, "unable to delete the expired browser session")
+		}
+		return time.Time{}, sessionstore.ErrNotFound
 	}
 
 	touched, err := b.database.TouchBrowserSession(ctx, nil, b.owner, hash, now, expiresAt)
@@ -168,7 +192,11 @@ func (b *dbBackend) Delete(ctx context.Context, id string) error {
 
 // UpdateIfUnchanged is Update with the contents the store read in the statement's WHERE, so the
 // write lands only while the row still holds them (#579). The deadline is computed as Update
-// computes it.
+// computes it; on the auth server backend (enforceIdle false), when the recomputed deadline has
+// already passed (e.g., after shortening the session lifetime or mode, #1107 decision 3), the row
+// is conditionally removed rather than written with a past expiry so callers treat it as expired
+// and save new work in a fresh row. The admin console backend keeps its existing write behavior
+// unchanged (#1107 decision 9).
 func (b *dbBackend) UpdateIfUnchanged(ctx context.Context, id string, expected, data []byte, authenticated bool) (time.Time, error) {
 	now := b.now()
 	hash := hashutil.HashString(id)
@@ -176,6 +204,16 @@ func (b *dbBackend) UpdateIfUnchanged(ctx context.Context, id string, expected, 
 	expiresAt, err := b.expiryFor(ctx, hash, authenticated, now)
 	if err != nil {
 		return time.Time{}, err
+	}
+	if !b.enforceIdle && !expiresAt.After(now) {
+		deleted, delErr := b.database.DeleteBrowserSessionIfUnchanged(ctx, nil, b.owner, hash, string(expected), now)
+		if delErr != nil {
+			return time.Time{}, errs.Wrap(delErr, "unable to delete the expired browser session")
+		}
+		if !deleted {
+			return time.Time{}, sessionstore.ErrChanged
+		}
+		return time.Time{}, sessionstore.ErrNotFound
 	}
 
 	updated, err := b.database.UpdateBrowserSessionDataIfUnchanged(ctx, nil, b.owner, hash, string(expected), string(data),
@@ -218,7 +256,7 @@ func (b *dbBackend) expiryFor(ctx context.Context, hash string, authenticated bo
 		return sessionstore.ExpiresAt(now, now, false, 0, 0), nil
 	}
 
-	idleTimeout, maxLifetime, err := b.lifetimes(ctx)
+	idleTimeout, maxLifetime, err := b.deadlines(ctx)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -239,7 +277,36 @@ func (b *dbBackend) expiryFor(ctx context.Context, hash string, authenticated bo
 		createdAt = browserSession.CreatedAt.Time
 	}
 
-	return sessionstore.ExpiresAt(now, createdAt, true, idleTimeout, maxLifetime), nil
+	return b.expiresAt(now, createdAt, true, idleTimeout, maxLifetime), nil
+}
+
+// expiresAt applies this backend's deadline policy: the auth server's signed-in rows carry no idle
+// deadline of their own (idleTimeout = 0), while the admin console's keep both deadlines.
+func (b *dbBackend) expiresAt(now, createdAt time.Time, authenticated bool, idleTimeout, maxLifetime time.Duration) time.Time {
+	if !b.enforceIdle {
+		idleTimeout = 0
+	}
+	return sessionstore.ExpiresAt(now, createdAt, authenticated, idleTimeout, maxLifetime)
+}
+
+// deadlines returns the idle timeout and maximum lifetime for a signed-in write under ctx.
+//
+// When the store's MaxLifetime rule attached a session-specific maximum lifetime to ctx (#1107
+// decision 9), that duration supplies maxLifetime; on the auth server backend (enforceIdle false)
+// no idle deadline applies, so no settings read is needed. Without one, both deadlines come from
+// the deployment's settings as before.
+func (b *dbBackend) deadlines(ctx context.Context) (idleTimeout, maxLifetime time.Duration, err error) {
+	if override, ok := sessionstore.MaxLifetimeFrom(ctx); ok {
+		if !b.enforceIdle {
+			return 0, override, nil
+		}
+		idleTimeout, _, err = b.lifetimes(ctx)
+		if err != nil {
+			return 0, 0, err
+		}
+		return idleTimeout, override, nil
+	}
+	return b.lifetimes(ctx)
 }
 
 // lifetimes returns the deployment's session deadlines, from the settings settingsFor reads.

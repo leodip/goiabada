@@ -46,3 +46,11 @@ const KeepSignedIn string = "KeepSignedIn"
 // leaves the newer answer as it is, ordered by this instant (#743 decision 2). Only ceremony.Store
 // reads or writes it.
 const KeepSignedInPasswordAt string = "KeepSignedInPasswordAt"
+
+// NeverKeepSignedIn marks a browser session whose last password entry was for a user holding an
+// administrative permission (#778, #1107 decision 7): when true, the session's cookie ends with the
+// browser under every Keep users signed in mode, including Always, ahead of the mode check. It is
+// distinct from an unticked or absent KeepSignedIn answer (which Always overrides), is written with
+// the password entry under the same KeepSignedInPasswordAt ordering, and is deleted when a later
+// password entry is for a user holding no administrative permission.
+const NeverKeepSignedIn string = "NeverKeepSignedIn"

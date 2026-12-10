@@ -120,6 +120,10 @@ func assertSeeded(t *testing.T, db *seedDB, cfg Config) string {
 		"a new installation caps a user at 20 sessions, as migration 000063 gives an existing one (#564)")
 	assert.Equal(t, record.KeepSignedIn("ask"), settings.KeepSignedIn,
 		"a new installation lets each user choose whether to stay signed in, as migration 000081 gives an existing one (#743)")
+	assert.Equal(t, 604800, settings.KeepSignedInIdleTimeoutInSeconds,
+		"a new installation starts kept sessions at a 7-day idle timeout (#1107 decision 4)")
+	assert.Equal(t, 2592000, settings.KeepSignedInMaxLifetimeInSeconds,
+		"a new installation starts kept sessions at a 30-day maximum lifetime (#1107 decision 4)")
 	assert.True(t, settings.AccountDeletionEnabled,
 		"a new installation lets users delete their own account, as migration 000083 gives an existing one (#783)")
 	assert.Equal(t, record.PasswordPolicyNist, settings.PasswordPolicy,

@@ -997,10 +997,10 @@ func HandleUserDelete(
 	}
 }
 
-// sessionLive judges a session valid within the settings' idle timeout and maximum lifetime, whatever
-// max_age any client asked for: only such a session's end tells its apps (#784 decision 1).
+// sessionLive judges a session valid within its idle timeout and maximum lifetime under settings,
+// whatever max_age any client asked for: only such a session's end tells its apps (#784 decision 1).
 func sessionLive(settings *record.Settings) revocation.SessionLive {
-	return revocation.LiveUnder(settings.UserSessionIdleTimeoutInSeconds, settings.UserSessionMaxLifetimeInSeconds)
+	return revocation.LiveUnder(settings)
 }
 
 // userWideNotice is the logout notice of an end of every session of user, none kept: every app that

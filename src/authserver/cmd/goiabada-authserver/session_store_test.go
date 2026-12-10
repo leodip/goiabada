@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,10 +15,22 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore/sessiontest"
 )
 
+type maxLifetimeCapturingBackend struct {
+	*sessiontest.MemoryBackend
+	gotMaxLifetime   time.Duration
+	gotMaxLifetimeOK bool
+}
+
+func (b *maxLifetimeCapturingBackend) Create(ctx context.Context, id string, data []byte, authenticated bool) (time.Time, error) {
+	b.gotMaxLifetime, b.gotMaxLifetimeOK = sessionstore.MaxLifetimeFrom(ctx)
+	return b.MemoryBackend.Create(ctx, id, data, authenticated)
+}
+
 // The auth server's half of #266's split, pinned where this binary chooses it: the store's own
 // tests pin what each lifetime writes, and nothing but this pins which one main passes. Crossed,
 // administrators would gain a handle left on disk, or the deployment's Keep users signed in setting
-// would decide nothing, with every store test still passing (#431, #743).
+// would decide nothing, or the session's maximum-lifetime rule would never be consulted, with every
+// store test still passing (#431, #743, #1107 decision 9).
 func TestNewSessionStore_ASignedInCookieFollowsTheRowsExpiryWhileTheRuleKeepsItSignedIn(t *testing.T) {
 	for _, secure := range []bool{false, true} {
 		for _, keep := range []bool{true, false} {
@@ -29,7 +42,13 @@ func TestNewSessionStore_ASignedInCookieFollowsTheRowsExpiryWhileTheRuleKeepsItS
 					asked = values
 					return keep, nil
 				}
-				store, err := newSessionStore(sessiontest.NewMemoryBackend(), keepSignedIn, secure, sessionstore.KeyPair{
+				var askedMax map[string]any
+				maxLifetime := func(_ context.Context, values map[string]any) (time.Duration, error) {
+					askedMax = values
+					return 30 * 24 * time.Hour, nil
+				}
+				backend := &maxLifetimeCapturingBackend{MemoryBackend: sessiontest.NewMemoryBackend()}
+				store, err := newSessionStore(backend, keepSignedIn, maxLifetime, secure, sessionstore.KeyPair{
 					AuthenticationKey: []byte("12345678901234567890123456789012"),
 					EncryptionKey:     []byte("abcdefghijklmnopqrstuvwxyz123456"),
 				}, nil)
@@ -44,6 +63,10 @@ func TestNewSessionStore_ASignedInCookieFollowsTheRowsExpiryWhileTheRuleKeepsItS
 
 				assert.Equal(t, "a-user-session", asked[sessionkeys.SessionIdentifier],
 					"the rule is asked about the session being written")
+				assert.Equal(t, "a-user-session", askedMax[sessionkeys.SessionIdentifier],
+					"the maximum-lifetime rule is asked about the session being written")
+				assert.True(t, backend.gotMaxLifetimeOK, "the maximum lifetime reaches the backend")
+				assert.Equal(t, 30*24*time.Hour, backend.gotMaxLifetime)
 				setCookie := w.Result().Header.Values("Set-Cookie")
 				require.Len(t, setCookie, 1)
 				cookie := w.Result().Cookies()[0]

@@ -1,14 +1,21 @@
 package integration
 
 import (
+	"context"
+	"database/sql"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
+	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/hashutil"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -54,6 +61,15 @@ func (f *deviceFixture) signInAnswering(t *testing.T, browser *deviceBrowser, au
 	tick bool) keepSignedInBox {
 
 	t.Helper()
+	box, _ := f.signInAnsweringForCode(t, browser, authorizeURL, tick)
+	return box
+}
+
+// signInAnsweringForCode is signInAnswering returning the authorization code the client received.
+func (f *deviceFixture) signInAnsweringForCode(t *testing.T, browser *deviceBrowser, authorizeURL string,
+	tick bool) (keepSignedInBox, string) {
+
+	t.Helper()
 	browser.sessions = nil
 	// follow loads target and answers where it redirects to, which must be the path next.
 	follow := func(target, next string) string {
@@ -90,7 +106,7 @@ func (f *deviceFixture) signInAnswering(t *testing.T, browser *deviceBrowser, au
 	defer func() { _ = issued.Body.Close() }()
 	code, _ := getCodeAndStateFromURL(t, issued)
 	require.NotEmpty(t, code, "the sign-in reaches the client with a code")
-	return box
+	return box, code
 }
 
 // promptLogin is the fixture's authorization request asking for a fresh sign-in.
@@ -99,12 +115,12 @@ func (f *deviceFixture) promptLogin() string {
 }
 
 // assertSignedInCookies holds every sign-in cookie /auth/completed and the steps after it wrote to
-// outliving the browser, for the seeded idle timeout, or to ending with it.
+// outliving the browser, for the seeded kept maximum lifetime, or to ending with it.
 func assertSignedInCookies(t *testing.T, signedIn []observedDeviceCookie, outlivesTheBrowser bool) {
 	t.Helper()
 	for _, set := range signedIn {
 		if outlivesTheBrowser {
-			assert.InDelta(t, 7200, set.cookie.MaxAge, 3, "the sign-in cookie outlives the browser, on %v", set.path)
+			assert.InDelta(t, 2592000, set.cookie.MaxAge, 3, "the sign-in cookie outlives the browser, on %v", set.path)
 		} else {
 			assert.True(t, endsWithTheBrowser(set.cookie),
 				"the sign-in cookie ends with the browser, on %v: Max-Age %d, Expires %q",
@@ -146,7 +162,12 @@ func TestKeepMeSignedIn_TheAnswerDecidesTheSignInCookie(t *testing.T) {
 			for _, set := range inProgress {
 				assert.InDelta(t, 1800, set.cookie.MaxAge, 3, "the sign-in in progress keeps its 30 minutes, on %v", set.path)
 			}
-			assert.Equal(t, 86400, theDeviceCookieSet(t, browser).cookie.MaxAge, "the device cookie keeps the max lifetime")
+			wantDeviceMaxAge := 86400
+			if tick {
+				wantDeviceMaxAge = 2592000
+			}
+			assert.Equal(t, wantDeviceMaxAge, theDeviceCookieSet(t, browser).cookie.MaxAge,
+				"the device cookie takes the session's maximum lifetime")
 		})
 	}
 }
@@ -222,4 +243,279 @@ func TestKeepMeSignedIn_APasswordEnteredWithNoBoxLeavesNoAnswer(t *testing.T) {
 			assertSignedInCookies(t, browser.sessions, false)
 		})
 	}
+}
+
+// A user holding an administrative permission, directly or through a group, never gets a sign-in
+// cookie that outlives the browser (#778, #1107 decision 7): neither with Keep me signed in ticked
+// under Let each user choose nor under Always, on the sign-in's own answer or on a later page
+// request that refreshes the browser session and rewrites the cookie.
+func TestKeepMeSignedIn_AdministratorsNeverGetAPersistentCookie(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		mode      record.KeepSignedIn
+		tick      bool
+		viaGroup  bool
+		permIdent string
+	}{
+		{
+			name:      "direct manage permission, box ticked under ask",
+			mode:      record.KeepSignedInAsk,
+			tick:      true,
+			viaGroup:  false,
+			permIdent: builtin.ManagePermissionIdentifier,
+		},
+		{
+			name:      "group admin-read permission, under always",
+			mode:      record.KeepSignedInAlways,
+			tick:      false,
+			viaGroup:  true,
+			permIdent: builtin.AdminReadPermissionIdentifier,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setKeepSignedIn(t, tc.mode)
+			f := newDeviceFixture(t)
+			permID := authServerPermissionID(t, tc.permIdent)
+			if tc.viaGroup {
+				groupID := newGroupHolding(t, permID)
+				require.NoError(t, database.CreateUserGroup(context.Background(), nil, &record.UserGroup{
+					UserID:  f.user.ID,
+					GroupID: groupID,
+				}))
+			} else {
+				require.NoError(t, database.CreateUserPermission(context.Background(), nil, &record.UserPermission{
+					UserID:       f.user.ID,
+					PermissionID: permID,
+				}))
+			}
+
+			browser := newDeviceBrowser(t)
+			box := f.signInAnswering(t, browser, f.authorizeURL(), tc.tick)
+			assert.Equal(t, tc.mode == record.KeepSignedInAsk, box.shown)
+
+			_, signedIn := splitAtCompleted(t, browser.sessions)
+			assertSignedInCookies(t, signedIn, false)
+
+			sessions := f.storedSessions(t)
+			require.Len(t, sessions, 1)
+			assert.False(t, sessions[0].KeepSignedIn, "administrator's session is recorded as unticked")
+
+			// Make the browser session row stale so the next page request touches it and rewrites
+			// the session cookie, verifying the never-outlives mark still overrides the mode.
+			cookie := signedIn[len(signedIn)-1].cookie
+			hash := hashutil.HashString(decodeSessionIdentifier(t, cookie))
+			now := time.Now().UTC()
+			touched, err := database.TouchBrowserSession(context.Background(), nil,
+				sessionkeys.AuthServerSessionName, hash, now.Add(-time.Minute), now.Add(5*time.Minute))
+			require.NoError(t, err)
+			require.True(t, touched, "the signed-in session has a row")
+			staleRow := readBrowserSessionRow(t, hash)
+
+			resp := getWithSessionCookie(t, appConfig.AuthServer.BaseURL+"/auth/logout/declined", cookie)
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+
+			row := readBrowserSessionRow(t, hash)
+			assert.True(t, row.LastAccessed.After(staleRow.LastAccessed), "the row was touched")
+			var reissued []*http.Cookie
+			for _, set := range resp.Cookies() {
+				if set.Name == browserSessionCookieName() {
+					reissued = append(reissued, set)
+				}
+			}
+			require.Len(t, reissued, 1, "the page request rewrites the session cookie")
+			assert.True(t, endsWithTheBrowser(reissued[0]),
+				"the rewritten cookie still ends with the browser: Max-Age %d, Expires %q",
+				reissued[0].MaxAge, reissued[0].RawExpires)
+			assert.NotEmpty(t, reissued[0].Value, "still naming the session")
+		})
+	}
+}
+
+// Under Let each user choose, a session whose user ticked Keep me signed in keeps working past the
+// regular idle timeout (2h) and past the regular maximum lifetime (24h) — for single sign-on,
+// prompt=none, and a normal refresh token — while an unticked session stops working at both
+// boundaries (#1107 decision 3). Time passes by moving both the user session and browser session
+// timestamps back without sleeping.
+func TestKeepMeSignedIn_KeptSessionWorksPastRegularLifetimesAndUntickedDoesNot(t *testing.T) {
+	// Seeded defaults: regular 7200s (2h) idle / 86400s (24h) max; kept 604800s (7d) idle / 2592000s (30d) max.
+	const keptMaxSeconds = 2592000
+
+	scenarios := []struct {
+		name           string
+		shift          time.Duration
+		rewindPerCheck bool // keep LastAccessed past the 2h regular idle after each check that bumps it
+	}{
+		{
+			name:           "past regular idle timeout",
+			shift:          3 * time.Hour, // 3h > 2h regular idle, < 24h regular max (even across 3 shifts = 9h), < 7d kept idle
+			rewindPerCheck: true,
+		},
+		{
+			name:           "past regular maximum lifetime",
+			shift:          25 * time.Hour, // 25h > 24h regular max, < 7d kept idle, < 30d kept max
+			rewindPerCheck: false,
+		},
+	}
+
+	for _, sc := range scenarios {
+		for _, tick := range []bool{true, false} {
+			name := sc.name + "/" + map[bool]string{true: "ticked", false: "unticked"}[tick]
+			t.Run(name, func(t *testing.T) {
+				setKeepSignedIn(t, record.KeepSignedInAsk)
+				f := newDeviceFixture(t)
+				browser := newDeviceBrowser(t)
+				browser.observed = nil
+				appClient := createHTTPClient(t)
+
+				_, code := f.signInAnsweringForCode(t, browser,
+					f.authorizeURLFor("openid", oauth.GeneratePKCECodeChallenge(testCodeVerifier)), tick)
+
+				tokens := postToTokenEndpoint(t, appClient, appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
+					"grant_type":    {"authorization_code"},
+					"client_id":     {f.client.ClientIdentifier},
+					"client_secret": {f.clientSecret},
+					"code":          {code},
+					"redirect_uri":  {f.redirectURI.URI},
+					"code_verifier": {testCodeVerifier},
+				})
+				refreshToken, _ := tokens["refresh_token"].(string)
+				require.NotEmpty(t, refreshToken, "a normal refresh token is issued")
+
+				sessions := f.storedSessions(t)
+				require.Len(t, sessions, 1)
+				sessionIdentifier := sessions[0].SessionIdentifier
+				browserHash := hashutil.HashString(decodeSessionIdentifier(t, requireSessionCookie(t, browser.Client)))
+
+				rewindSessionTimestamps(t, sessionIdentifier, browserHash, sc.shift)
+				totalShift := sc.shift
+
+				// 1. prompt=none
+				silentResp, err := browser.Get(f.authorizeURL() + "&prompt=none")
+				require.NoError(t, err)
+				defer func() { _ = silentResp.Body.Close() }()
+				if tick {
+					issueLoc := assertRedirect(t, silentResp, "/auth/issue")
+					issued := loadPage(t, browser.Client, issueLoc)
+					defer func() { _ = issued.Body.Close() }()
+					require.Equal(t, http.StatusFound, issued.StatusCode)
+					loc, locErr := issued.Location()
+					require.NoError(t, locErr)
+					assert.True(t, strings.HasPrefix(loc.String(), f.redirectURI.URI), "back at the client")
+					assert.Empty(t, loc.Query().Get("error"), "kept session must not answer login_required")
+					assert.NotEmpty(t, loc.Query().Get("code"), "kept session issues a code on prompt=none")
+				} else {
+					require.Equal(t, http.StatusFound, silentResp.StatusCode)
+					loc, locErr := silentResp.Location()
+					require.NoError(t, locErr)
+					assert.True(t, strings.HasPrefix(loc.String(), f.redirectURI.URI), "back at the client")
+					assert.Equal(t, "login_required", loc.Query().Get("error"),
+						"unticked session answers login_required on prompt=none")
+				}
+
+				if tick && sc.rewindPerCheck {
+					rewindSessionTimestamps(t, sessionIdentifier, browserHash, sc.shift)
+					totalShift += sc.shift
+				}
+
+				// 2. Ordinary single sign-on
+				if tick {
+					browser.sessions = nil
+					f.signOnAgain(t, browser)
+					require.NotEmpty(t, browser.sessions, "the single sign-on writes the session cookie")
+					wantRemaining := keptMaxSeconds - int(totalShift.Seconds())
+					for _, set := range browser.sessions {
+						assert.InDelta(t, wantRemaining, set.cookie.MaxAge, 5,
+							"kept cookie tracks time left until creation + kept max lifetime, on %v", set.path)
+					}
+				} else {
+					ssoResp, ssoErr := browser.Get(f.authorizeURL())
+					require.NoError(t, ssoErr)
+					defer func() { _ = ssoResp.Body.Close() }()
+					assertRedirect(t, ssoResp, "/auth/level1")
+				}
+
+				if tick && sc.rewindPerCheck {
+					rewindSessionTimestamps(t, sessionIdentifier, browserHash, sc.shift)
+				}
+
+				// 3. Normal refresh token
+				refreshed := postToTokenEndpoint(t, appClient, appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
+					"grant_type":    {"refresh_token"},
+					"client_id":     {f.client.ClientIdentifier},
+					"client_secret": {f.clientSecret},
+					"refresh_token": {refreshToken},
+				})
+				if tick {
+					assert.NotEmpty(t, refreshed["access_token"], "kept session's refresh succeeds")
+					assert.NotEmpty(t, refreshed["refresh_token"], "kept session's refresh rotates token")
+					after := f.storedSessions(t)
+					require.Len(t, after, 1, "the same kept user session stayed alive throughout")
+					assert.Equal(t, sessionIdentifier, after[0].SessionIdentifier)
+				} else {
+					assert.Equal(t, "invalid_grant", refreshed["error"], "unticked session's refresh is refused")
+					assert.Empty(t, refreshed["access_token"])
+				}
+			})
+		}
+	}
+}
+
+// Shortening a kept session by switching modes must not discard the next client authorization
+// request (#1107 decision 3): a kept browser row older than the regular maximum (25h > 24h) that
+// was touched within the 10-second touch threshold skips Get's touch, so AddAuthContext's save is
+// the first write to recompute its deadline. That write treats the row as expired and saves the new
+// authorization in a fresh sign-in-in-progress row, so /auth/level1 finds the ceremony and password
+// entry completes the original client's authorization instead of redirecting to Account Profile.
+func TestKeepMeSignedIn_ShorteningAKeptSessionPreservesTheNextAuthorization(t *testing.T) {
+	setKeepSignedIn(t, record.KeepSignedInAsk)
+	f := newDeviceFixture(t)
+	browser := newDeviceBrowser(t)
+
+	f.signInAnswering(t, browser, f.authorizeURL(), true)
+
+	sessions := f.storedSessions(t)
+	require.Len(t, sessions, 1)
+	oldBrowserID := decodeSessionIdentifier(t, requireSessionCookie(t, browser.Client))
+	oldBrowserHash := hashutil.HashString(oldBrowserID)
+
+	// Move the user session and browser session creation back 25h (past the 24h regular max, within
+	// the 30d kept max), while keeping the browser row recently touched (2s ago, inside the 10s
+	// TouchThreshold) and its stored expires_at in the future.
+	ctx := context.Background()
+	now := time.Now().UTC()
+	userSession, err := database.GetUserSessionBySessionIdentifier(ctx, nil, sessions[0].SessionIdentifier)
+	require.NoError(t, err)
+	require.NotNil(t, userSession)
+	userSession.Started = now.Add(-25 * time.Hour)
+	userSession.LastAccessed = now.Add(-2 * time.Second)
+	require.NoError(t, database.UpdateUserSession(ctx, nil, userSession))
+
+	oldRow := readBrowserSessionRow(t, oldBrowserHash)
+	engine := commondbEngine(t)
+	result, err := engine.ExecSQL(ctx, nil, rewindBrowserSessionSQL[engine.Dialect],
+		sql.NullTime{Time: now.Add(-25 * time.Hour), Valid: true},
+		now.Add(-2*time.Second),
+		oldRow.ExpiresAt,
+		sessionkeys.AuthServerSessionName,
+		oldBrowserHash,
+	)
+	require.NoError(t, err)
+	affected, err := result.RowsAffected()
+	require.NoError(t, err)
+	require.Equal(t, int64(1), affected)
+
+	setKeepSignedIn(t, record.KeepSignedInNever)
+
+	browser.sessions = nil
+	_, code := f.signInAnsweringForCode(t, browser,
+		f.authorizeURLFor("openid", oauth.GeneratePKCECodeChallenge(testCodeVerifier)), false)
+	assert.NotEmpty(t, code, "the original client authorization completes and issues a code")
+
+	newBrowserID := decodeSessionIdentifier(t, requireSessionCookie(t, browser.Client))
+	assert.NotEqual(t, oldBrowserID, newBrowserID, "the expired row was replaced by a fresh browser session")
+
+	goneRow, err := database.GetBrowserSessionByOwnerAndSessionIDHash(ctx, nil,
+		sessionkeys.AuthServerSessionName, oldBrowserHash, time.Now().UTC())
+	require.NoError(t, err)
+	assert.Nil(t, goneRow, "the old expired browser row is gone")
 }

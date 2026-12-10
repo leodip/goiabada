@@ -164,20 +164,23 @@ func ToUserAttributeResponses(attrs []record.UserAttribute) []api.UserAttributeR
 	return responses
 }
 
-// ToUserSessionDetailResponse maps a session for the three list endpoints: the base response
-// plus whether the session is the caller's own and the identifiers of the clients it
-// authorized.
+// ToUserSessionDetailResponse maps a session for the session endpoints: the base response plus
+// whether the session is the caller's own, whether it currently uses the kept-signed-in lifetimes,
+// and the identifiers and user-facing names of the clients it authorized.
 //
 // currentSid is the "sid" claim of the caller's access token, empty when the token carries
 // none: client_credentials tokens and offline grants have it suppressed, and a caller holding
 // one is correctly told that none of the sessions is its own. Computing it here rather than at
-// each producer is what keeps the field meaning the same thing on all three endpoints; it was
+// each producer is what keeps the field meaning the same thing on all endpoints; it was
 // assigned at one of the three, so the other two published a constant false (#373).
+//
+// settings supplies the current KeepSignedIn mode so keptSignedIn follows the same rule as
+// UserSessionLifetimes (#1107 decisions 3 and 8).
 //
 // session.Clients is read as already loaded and the database is never touched: the caller
 // hydrates the whole list in one query before calling this, which is why the mapping belongs in
 // this package (#350).
-func ToUserSessionDetailResponse(session *record.UserSession, currentSid string) *api.UserSessionDetailResponse {
+func ToUserSessionDetailResponse(session *record.UserSession, settings *record.Settings, currentSid string) *api.UserSessionDetailResponse {
 	base := ToUserSessionResponse(session)
 	if base == nil {
 		return nil
@@ -200,6 +203,7 @@ func ToUserSessionDetailResponse(session *record.UserSession, currentSid string)
 	return &api.UserSessionDetailResponse{
 		UserSessionResponse: *base,
 		IsCurrent:           currentSid != "" && session.SessionIdentifier == currentSid,
+		KeptSignedIn:        settings.SessionIsKept(session),
 		ClientIdentifiers:   clientIdentifiers,
 		Clients:             clients,
 	}

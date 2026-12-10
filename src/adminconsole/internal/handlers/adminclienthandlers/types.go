@@ -131,6 +131,7 @@ type SessionInfo struct {
 	UserEmail     string
 	UserFullName  string
 	IsCurrent     bool
+	KeptSignedIn  bool
 	// Started and LastAccessed are the instants themselves rather than pre-rendered text: the
 	// page formats them with the DateTime and Since template functions, which read the layout
 	// and the relative phrase from the viewer's catalog. Formatting them here produced an

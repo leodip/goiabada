@@ -51,7 +51,7 @@ func TestStartNewUserSession_RecordsTheDevicesDigest(t *testing.T) {
 			captured := m.expectPersistThroughCommit(123, nil)
 
 			_, _, err := m.manager.StartNewUserSession(context.Background(), 7,
-				authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, tc.device, "192.168.1.50", nil, SessionLimits{})
+				authenticationOf(123, "pwd", record.ACRLevel1, someCredentialInstant()), 0, nil, tc.device, "192.168.1.50", nil, &record.Settings{})
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, (*captured).DeviceID)

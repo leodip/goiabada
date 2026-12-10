@@ -15,25 +15,25 @@ import (
 var userSessionColumns = columnList{
 	sqlite: "user_sessions.id, user_sessions.created_at, user_sessions.updated_at, user_sessions.session_identifier, " +
 		"user_sessions.started, user_sessions.last_accessed, user_sessions.auth_methods, user_sessions.acr_level, " +
-		"user_sessions.auth_time, user_sessions.password_auth_time, user_sessions.ip_address, " +
+		"user_sessions.auth_time, user_sessions.password_auth_time, user_sessions.keep_signed_in, user_sessions.ip_address, " +
 		"user_sessions.device_name, user_sessions.device_type, user_sessions.device_os, user_sessions.user_agent, " +
 		"user_sessions.device_id, user_sessions.auth_state_generation, user_sessions.otp_config_generation, " +
 		"user_sessions.user_id",
 	mysql: "user_sessions.id, user_sessions.created_at, user_sessions.updated_at, user_sessions.session_identifier, " +
 		"user_sessions.started, user_sessions.last_accessed, user_sessions.auth_methods, user_sessions.acr_level, " +
-		"user_sessions.auth_time, user_sessions.password_auth_time, user_sessions.ip_address, " +
+		"user_sessions.auth_time, user_sessions.password_auth_time, user_sessions.keep_signed_in, user_sessions.ip_address, " +
 		"user_sessions.device_name, user_sessions.device_type, user_sessions.device_os, user_sessions.user_agent, " +
 		"user_sessions.device_id, user_sessions.auth_state_generation, user_sessions.otp_config_generation, " +
 		"user_sessions.user_id",
 	postgres: "user_sessions.id, user_sessions.created_at, user_sessions.updated_at, user_sessions.session_identifier, " +
 		"user_sessions.started, user_sessions.last_accessed, user_sessions.auth_methods, user_sessions.acr_level, " +
-		"user_sessions.auth_time, user_sessions.password_auth_time, user_sessions.ip_address, " +
+		"user_sessions.auth_time, user_sessions.password_auth_time, user_sessions.keep_signed_in, user_sessions.ip_address, " +
 		"user_sessions.device_name, user_sessions.device_type, user_sessions.device_os, user_sessions.user_agent, " +
 		"user_sessions.device_id, user_sessions.auth_state_generation, user_sessions.otp_config_generation, " +
 		"user_sessions.user_id",
 	mssql: "user_sessions.id, user_sessions.created_at, user_sessions.updated_at, user_sessions.session_identifier, " +
 		"user_sessions.started, user_sessions.last_accessed, user_sessions.auth_methods, user_sessions.acr_level, " +
-		"user_sessions.auth_time, user_sessions.password_auth_time, user_sessions.ip_address, " +
+		"user_sessions.auth_time, user_sessions.password_auth_time, user_sessions.keep_signed_in, user_sessions.ip_address, " +
 		"user_sessions.device_name, user_sessions.device_type, user_sessions.device_os, user_sessions.user_agent, " +
 		"user_sessions.device_id, user_sessions.auth_state_generation, user_sessions.otp_config_generation, " +
 		"user_sessions.user_id",
@@ -52,6 +52,7 @@ func scanUserSession(row rowScanner, userSession *record.UserSession) error {
 		&userSession.ACRLevel,
 		&userSession.AuthTime,
 		&userSession.PasswordAuthTime,
+		&userSession.KeepSignedIn,
 		&userSession.IPAddress,
 		&userSession.DeviceName,
 		&userSession.DeviceType,
@@ -68,22 +69,22 @@ func scanUserSession(row rowScanner, userSession *record.UserSession) error {
 // starts at the generations it was created under and belongs to its user for good.
 var insertUserSession = statement{
 	sqlite: "INSERT INTO user_sessions (created_at, updated_at, session_identifier, started, last_accessed, " +
-		"auth_methods, acr_level, auth_time, password_auth_time, ip_address, device_name, device_type, device_os, " +
-		"user_agent, device_id, auth_state_generation, otp_config_generation, user_id) " +
-		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"auth_methods, acr_level, auth_time, password_auth_time, keep_signed_in, ip_address, device_name, device_type, " +
+		"device_os, user_agent, device_id, auth_state_generation, otp_config_generation, user_id) " +
+		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	mysql: "INSERT INTO user_sessions (created_at, updated_at, session_identifier, started, last_accessed, " +
-		"auth_methods, acr_level, auth_time, password_auth_time, ip_address, device_name, device_type, device_os, " +
-		"user_agent, device_id, auth_state_generation, otp_config_generation, user_id) " +
-		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"auth_methods, acr_level, auth_time, password_auth_time, keep_signed_in, ip_address, device_name, device_type, " +
+		"device_os, user_agent, device_id, auth_state_generation, otp_config_generation, user_id) " +
+		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	postgres: "INSERT INTO user_sessions (created_at, updated_at, session_identifier, started, last_accessed, " +
-		"auth_methods, acr_level, auth_time, password_auth_time, ip_address, device_name, device_type, device_os, " +
-		"user_agent, device_id, auth_state_generation, otp_config_generation, user_id) " +
-		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18) RETURNING id",
+		"auth_methods, acr_level, auth_time, password_auth_time, keep_signed_in, ip_address, device_name, device_type, " +
+		"device_os, user_agent, device_id, auth_state_generation, otp_config_generation, user_id) " +
+		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) RETURNING id",
 	mssql: "INSERT INTO user_sessions (created_at, updated_at, session_identifier, started, last_accessed, " +
-		"auth_methods, acr_level, auth_time, password_auth_time, ip_address, device_name, device_type, device_os, " +
-		"user_agent, device_id, auth_state_generation, otp_config_generation, user_id) " +
+		"auth_methods, acr_level, auth_time, password_auth_time, keep_signed_in, ip_address, device_name, device_type, " +
+		"device_os, user_agent, device_id, auth_state_generation, otp_config_generation, user_id) " +
 		"OUTPUT INSERTED.id VALUES (@p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, " +
-		"@p15, @p16, @p17, @p18)",
+		"@p15, @p16, @p17, @p18, @p19)",
 }
 
 // updateUserSession writes the whole row but created_at, auth_state_generation,
@@ -93,18 +94,19 @@ var insertUserSession = statement{
 // a ceremony takes it (#106, #139, #242).
 var updateUserSession = statement{
 	sqlite: "UPDATE user_sessions SET updated_at = ?, session_identifier = ?, started = ?, last_accessed = ?, " +
-		"auth_methods = ?, acr_level = ?, auth_time = ?, password_auth_time = ?, ip_address = ?, device_name = ?, " +
-		"device_type = ?, device_os = ?, user_agent = ?, device_id = ? WHERE id = ?",
+		"auth_methods = ?, acr_level = ?, auth_time = ?, password_auth_time = ?, keep_signed_in = ?, ip_address = ?, " +
+		"device_name = ?, device_type = ?, device_os = ?, user_agent = ?, device_id = ? WHERE id = ?",
 	mysql: "UPDATE user_sessions SET updated_at = ?, session_identifier = ?, started = ?, last_accessed = ?, " +
-		"auth_methods = ?, acr_level = ?, auth_time = ?, password_auth_time = ?, ip_address = ?, device_name = ?, " +
-		"device_type = ?, device_os = ?, user_agent = ?, device_id = ? WHERE id = ?",
+		"auth_methods = ?, acr_level = ?, auth_time = ?, password_auth_time = ?, keep_signed_in = ?, ip_address = ?, " +
+		"device_name = ?, device_type = ?, device_os = ?, user_agent = ?, device_id = ? WHERE id = ?",
 	postgres: "UPDATE user_sessions SET updated_at = $1, session_identifier = $2, started = $3, last_accessed = $4, " +
-		"auth_methods = $5, acr_level = $6, auth_time = $7, password_auth_time = $8, ip_address = $9, " +
-		"device_name = $10, device_type = $11, device_os = $12, user_agent = $13, device_id = $14 WHERE id = $15",
+		"auth_methods = $5, acr_level = $6, auth_time = $7, password_auth_time = $8, keep_signed_in = $9, " +
+		"ip_address = $10, device_name = $11, device_type = $12, device_os = $13, user_agent = $14, " +
+		"device_id = $15 WHERE id = $16",
 	mssql: "UPDATE user_sessions SET updated_at = @p1, session_identifier = @p2, started = @p3, " +
 		"last_accessed = @p4, auth_methods = @p5, acr_level = @p6, auth_time = @p7, password_auth_time = @p8, " +
-		"ip_address = @p9, device_name = @p10, device_type = @p11, device_os = @p12, user_agent = @p13, " +
-		"device_id = @p14 WHERE id = @p15",
+		"keep_signed_in = @p9, ip_address = @p10, device_name = @p11, device_type = @p12, device_os = @p13, " +
+		"user_agent = @p14, device_id = @p15 WHERE id = @p16",
 }
 
 var selectUserSessionByID = statement{
@@ -189,18 +191,22 @@ var acquireUserSessionRow = statement{
 	mssql:    "UPDATE user_sessions SET updated_at = @p1 WHERE session_identifier = @p2",
 }
 
+// deleteIdleSessions binds false and the regular cutoff, then true and the kept cutoff, so each
+// session is reaped by its own keep_signed_in answer.
 var deleteIdleSessions = statement{
-	sqlite:   "DELETE FROM user_sessions WHERE last_accessed < ?",
-	mysql:    "DELETE FROM user_sessions WHERE last_accessed < ?",
-	postgres: "DELETE FROM user_sessions WHERE last_accessed < $1",
-	mssql:    "DELETE FROM user_sessions WHERE last_accessed < @p1",
+	sqlite:   "DELETE FROM user_sessions WHERE (keep_signed_in = ? AND last_accessed < ?) OR (keep_signed_in = ? AND last_accessed < ?)",
+	mysql:    "DELETE FROM user_sessions WHERE (keep_signed_in = ? AND last_accessed < ?) OR (keep_signed_in = ? AND last_accessed < ?)",
+	postgres: "DELETE FROM user_sessions WHERE (keep_signed_in = $1 AND last_accessed < $2) OR (keep_signed_in = $3 AND last_accessed < $4)",
+	mssql:    "DELETE FROM user_sessions WHERE (keep_signed_in = @p1 AND last_accessed < @p2) OR (keep_signed_in = @p3 AND last_accessed < @p4)",
 }
 
+// deleteExpiredSessions binds false and the regular cutoff, then true and the kept cutoff, so each
+// session is reaped by its own keep_signed_in answer.
 var deleteExpiredSessions = statement{
-	sqlite:   "DELETE FROM user_sessions WHERE started < ?",
-	mysql:    "DELETE FROM user_sessions WHERE started < ?",
-	postgres: "DELETE FROM user_sessions WHERE started < $1",
-	mssql:    "DELETE FROM user_sessions WHERE started < @p1",
+	sqlite:   "DELETE FROM user_sessions WHERE (keep_signed_in = ? AND started < ?) OR (keep_signed_in = ? AND started < ?)",
+	mysql:    "DELETE FROM user_sessions WHERE (keep_signed_in = ? AND started < ?) OR (keep_signed_in = ? AND started < ?)",
+	postgres: "DELETE FROM user_sessions WHERE (keep_signed_in = $1 AND started < $2) OR (keep_signed_in = $3 AND started < $4)",
+	mssql:    "DELETE FROM user_sessions WHERE (keep_signed_in = @p1 AND started < @p2) OR (keep_signed_in = @p3 AND started < @p4)",
 }
 
 // promoteUserSessionGeneration binds the generation, updated_at, then the id.
@@ -257,9 +263,9 @@ func (d *Database) CreateUserSession(ctx context.Context, tx *sql.Tx, userSessio
 	id, err := d.insert(ctx, tx, insertUserSession, "userSession",
 		userSession.CreatedAt, userSession.UpdatedAt, userSession.SessionIdentifier, userSession.Started,
 		userSession.LastAccessed, userSession.AuthMethods, userSession.ACRLevel, userSession.AuthTime,
-		userSession.PasswordAuthTime, userSession.IPAddress, userSession.DeviceName, userSession.DeviceType,
-		userSession.DeviceOS, userSession.UserAgent, userSession.DeviceID, userSession.AuthStateGeneration,
-		userSession.OTPConfigGeneration, userSession.UserID)
+		userSession.PasswordAuthTime, userSession.KeepSignedIn, userSession.IPAddress, userSession.DeviceName,
+		userSession.DeviceType, userSession.DeviceOS, userSession.UserAgent, userSession.DeviceID,
+		userSession.AuthStateGeneration, userSession.OTPConfigGeneration, userSession.UserID)
 	if err != nil {
 		userSession.CreatedAt = originalCreatedAt
 		userSession.UpdatedAt = originalUpdatedAt
@@ -282,8 +288,8 @@ func (d *Database) UpdateUserSession(ctx context.Context, tx *sql.Tx, userSessio
 	_, err := d.ExecSQL(ctx, tx, updateUserSession.text(d.Dialect),
 		userSession.UpdatedAt, userSession.SessionIdentifier, userSession.Started, userSession.LastAccessed,
 		userSession.AuthMethods, userSession.ACRLevel, userSession.AuthTime, userSession.PasswordAuthTime,
-		userSession.IPAddress, userSession.DeviceName, userSession.DeviceType, userSession.DeviceOS,
-		userSession.UserAgent, userSession.DeviceID, userSession.ID)
+		userSession.KeepSignedIn, userSession.IPAddress, userSession.DeviceName, userSession.DeviceType,
+		userSession.DeviceOS, userSession.UserAgent, userSession.DeviceID, userSession.ID)
 	if err != nil {
 		userSession.UpdatedAt = originalUpdatedAt
 		return errs.Wrap(err, "unable to update userSession")
@@ -500,9 +506,13 @@ func (d *Database) AcquireUserSessionRow(ctx context.Context, tx *sql.Tx, sessio
 	return rowsAffected == 1, nil
 }
 
-// Deletes user sessions that have been idle longer than the specified timeout
-func (d *Database) DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeout time.Duration) error {
-	_, err := d.ExecSQL(ctx, tx, deleteIdleSessions.text(d.Dialect), d.currentTime().UTC().Add(-idleTimeout))
+// DeleteIdleSessions deletes user sessions whose last_accessed is past their idle timeout:
+// idleTimeout for unticked sessions (keep_signed_in = false) and keptIdleTimeout for ticked
+// sessions (keep_signed_in = true).
+func (d *Database) DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeout time.Duration, keptIdleTimeout time.Duration) error {
+	now := d.currentTime().UTC()
+	_, err := d.ExecSQL(ctx, tx, deleteIdleSessions.text(d.Dialect),
+		false, now.Add(-idleTimeout), true, now.Add(-keptIdleTimeout))
 	if err != nil {
 		return errs.Wrap(err, "unable to delete idle sessions")
 	}
@@ -510,9 +520,13 @@ func (d *Database) DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeo
 	return nil
 }
 
-// Deletes user sessions that have existed longer than the specified maximum lifetime
-func (d *Database) DeleteExpiredSessions(ctx context.Context, tx *sql.Tx, maxLifetime time.Duration) error {
-	_, err := d.ExecSQL(ctx, tx, deleteExpiredSessions.text(d.Dialect), d.currentTime().UTC().Add(-maxLifetime))
+// DeleteExpiredSessions deletes user sessions whose started time is past their maximum lifetime:
+// maxLifetime for unticked sessions (keep_signed_in = false) and keptMaxLifetime for ticked
+// sessions (keep_signed_in = true).
+func (d *Database) DeleteExpiredSessions(ctx context.Context, tx *sql.Tx, maxLifetime time.Duration, keptMaxLifetime time.Duration) error {
+	now := d.currentTime().UTC()
+	_, err := d.ExecSQL(ctx, tx, deleteExpiredSessions.text(d.Dialect),
+		false, now.Add(-maxLifetime), true, now.Add(-keptMaxLifetime))
 	if err != nil {
 		return errs.Wrap(err, "unable to delete expired sessions")
 	}
