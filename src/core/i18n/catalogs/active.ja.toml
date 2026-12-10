@@ -2433,7 +2433,6 @@
 "handler.client_administrative_scopes.allowed_required" = "allowed は必須です。"
 "handler.client_administrative_scopes.console_always_allowed" = "管理コンソールのクライアントは、常に管理用 scope を要求できます。"
 "handler.client_introspection_resources.public_client" = "パブリッククライアントはトークンのイントロスペクションができないため、イントロスペクション対象のリソースを指定できません。"
-"handler.client_permissions.client_credentials_disabled" = "クライアントの権限は、client credentials flow が有効な場合にのみ設定できます。"
 "handler.client_permissions.admin_console_browser_sessions_required" = "管理コンソールのクライアントには authserver:browser-sessions 権限が必要です。"
 "handler.client_redirect_uris.no_redirect_flow" = "redirect URI は authorization code with PKCE flow と implicit flow で使用されますが、このクライアントではどちらも有効になっていません。"
 "handler.client_redirect_uris.too_many" = "クライアントに設定できる redirect URI は最大 {{.max}} 個ですが、このリストには {{.count}} 個あります。"

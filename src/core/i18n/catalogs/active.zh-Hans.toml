@@ -2442,7 +2442,6 @@
 "handler.client_administrative_scopes.allowed_required" = "allowed 为必填项。"
 "handler.client_administrative_scopes.console_always_allowed" = "管理控制台的客户端始终可以请求管理 scope。"
 "handler.client_introspection_resources.public_client" = "公共客户端无法内省 Token，因此无法列出内省资源。"
-"handler.client_permissions.client_credentials_disabled" = "只有启用 client credentials flow 时才能配置客户端权限"
 "handler.client_permissions.admin_console_browser_sessions_required" = "管理控制台的客户端需要 authserver:browser-sessions 权限。"
 "handler.client_redirect_uris.no_redirect_flow" = "Redirect URI 由 authorization code with PKCE flow 和 implicit flow 使用，而此客户端两者均未启用。"
 "handler.client_redirect_uris.too_many" = "一个客户端最多可以有{{.max}}个 redirect URI，而此列表有{{.count}}个。"

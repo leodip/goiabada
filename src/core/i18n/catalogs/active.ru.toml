@@ -2483,7 +2483,6 @@
 "handler.client_administrative_scopes.allowed_required" = "Укажите allowed."
 "handler.client_administrative_scopes.console_always_allowed" = "Клиент консоли администратора всегда может запрашивать административные scopes."
 "handler.client_introspection_resources.public_client" = "Публичный клиент не может выполнять интроспекцию токенов, поэтому для него нельзя указать ресурсы интроспекции."
-"handler.client_permissions.client_credentials_disabled" = "Разрешения клиента можно настроить, только когда включен client credentials flow"
 "handler.client_permissions.admin_console_browser_sessions_required" = "Клиент консоли администратора требует разрешение authserver:browser-sessions."
 "handler.client_redirect_uris.no_redirect_flow" = "Redirect URIs используются в authorization code with PKCE flow и в implicit flow, а для этого клиента не включен ни один из них."
 "handler.client_redirect_uris.too_many" = "Максимальное количество redirect URIs у клиента: {{.max}}; в этом списке: {{.count}}."

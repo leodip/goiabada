@@ -2479,7 +2479,6 @@
 "handler.client_administrative_scopes.allowed_required" = "allowed ज़रूरी है।"
 "handler.client_administrative_scopes.console_always_allowed" = "एडमिन कंसोल का क्लाइंट हमेशा एडमिन scope मांग सकता है।"
 "handler.client_introspection_resources.public_client" = "सार्वजनिक क्लाइंट टोकन का इंट्रोस्पेक्शन नहीं कर सकता, इसलिए वह इंट्रोस्पेक्शन संसाधन सूचीबद्ध नहीं कर सकता।"
-"handler.client_permissions.client_credentials_disabled" = "क्लाइंट की अनुमतियां केवल client credentials flow चालू होने पर सेट की जा सकती हैं।"
 "handler.client_permissions.admin_console_browser_sessions_required" = "एडमिन कंसोल के क्लाइंट के लिए authserver:browser-sessions अनुमति ज़रूरी है।"
 "handler.client_redirect_uris.no_redirect_flow" = "Redirect URI का उपयोग authorization code with PKCE flow और implicit flow करते हैं, और इस क्लाइंट के लिए दोनों में से कोई चालू नहीं है।"
 "handler.client_redirect_uris.too_many" = "एक क्लाइंट में अधिकतम {{.max}} redirect URI हो सकते हैं, और इस सूची में {{.count}} हैं।"

@@ -2475,7 +2475,6 @@
 "handler.client_administrative_scopes.allowed_required" = "Podaj allowed."
 "handler.client_administrative_scopes.console_always_allowed" = "Klient konsoli administracyjnej zawsze może żądać scope'ów administracyjnych."
 "handler.client_introspection_resources.public_client" = "Publiczny klient nie może przeprowadzać introspekcji tokenów, więc nie może mieć listy zasobów introspekcji."
-"handler.client_permissions.client_credentials_disabled" = "Uprawnienia klienta można skonfigurować tylko wtedy, gdy client credentials flow jest włączony"
 "handler.client_permissions.admin_console_browser_sessions_required" = "Klient konsoli administracyjnej wymaga uprawnienia authserver:browser-sessions."
 "handler.client_redirect_uris.no_redirect_flow" = "Redirect URI są używane przez authorization code with PKCE flow i przez implicit flow, a żaden z nich nie jest włączony dla tego klienta."
 "handler.client_redirect_uris.too_many" = "Maksymalna liczba redirect URI klienta: {{.max}}. Liczba pozycji na tej liście: {{.count}}."

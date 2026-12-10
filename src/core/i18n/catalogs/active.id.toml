@@ -2423,7 +2423,6 @@
 "handler.client_administrative_scopes.allowed_required" = "allowed wajib diisi."
 "handler.client_administrative_scopes.console_always_allowed" = "Client konsol admin selalu diizinkan meminta scope administratif."
 "handler.client_introspection_resources.public_client" = "Client publik tidak dapat melakukan introspeksi token, sehingga tidak dapat mencantumkan sumber daya introspeksi."
-"handler.client_permissions.client_credentials_disabled" = "Izin client hanya dapat dikonfigurasi saat client credentials flow aktif"
 "handler.client_permissions.admin_console_browser_sessions_required" = "Client konsol admin memerlukan izin authserver:browser-sessions."
 "handler.client_redirect_uris.no_redirect_flow" = "Redirect URI digunakan oleh authorization code with PKCE flow dan oleh implicit flow, dan keduanya tidak aktif untuk client ini."
 "handler.client_redirect_uris.too_many" = "Sebuah client dapat memiliki paling banyak {{.max}} redirect URI, dan daftar ini memiliki {{.count}}."
