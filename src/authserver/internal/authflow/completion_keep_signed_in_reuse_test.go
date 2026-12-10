@@ -316,6 +316,9 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 					})
 				database.On("UpdateUserSessionClient", mock.Anything, tx, mock.Anything).Return(nil).Once()
 			} else {
+				database.On("AcquireUserSessionRow", mock.Anything, tx, existingRow.SessionIdentifier).Return(true, nil).Once()
+				database.On("GetUserSessionBySessionIdentifier", mock.Anything, tx, existingRow.SessionIdentifier).
+					Return(func(context.Context, *sql.Tx, string) *record.UserSession { c := existingRow; return &c }, nil).Once()
 				database.On("CreateUserSession", mock.Anything, tx, mock.Anything).Return(nil).Once().
 					Run(func(args mock.Arguments) {
 						us := args.Get(2).(*record.UserSession)
@@ -327,7 +330,6 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 				database.On("GetUserSessionsByUserID", mock.Anything, tx, int64(10)).
 					Return([]record.UserSession{existingRow}, nil).Once()
 				if tc.wantLogoutNotified {
-					database.On("AcquireUserSessionRow", mock.Anything, tx, existingRow.SessionIdentifier).Return(true, nil).Once()
 					database.On("GetCommittedUserSessionClients", mock.Anything, tx, existingRow.ID).Return([]record.UserSessionClient{
 						{
 							ID:            1,

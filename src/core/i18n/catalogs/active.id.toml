@@ -2058,7 +2058,7 @@
 "adminconsole.admin_settings.sessions.field.keep_signed_in" = "Biarkan pengguna tetap masuk setelah browser ditutup"
 "adminconsole.admin_settings.sessions.keep_signed_in_tooltip" = "Apakah status masuk bertahan setelah browser ditutup. Sesi tetap berakhir pada batas waktu tidak aktif dan masa berlaku maksimumnya."
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Selalu"
-"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Setiap pengguna tetap masuk setelah menutup browser, sampai sesi berakhir."
+"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Setiap pengguna tanpa izin administratif tetap masuk setelah menutup browser, sampai sesi berakhir."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Biarkan setiap pengguna memilih"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Halaman kata sandi menanyakan setiap pengguna, dengan kotak yang tidak dicentang, apakah tetap masuk setelah menutup browser."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Tidak pernah"

@@ -2066,7 +2066,7 @@
 "adminconsole.admin_settings.sessions.field.keep_signed_in" = "Nach dem Schließen des Browsers angemeldet bleiben"
 "adminconsole.admin_settings.sessions.keep_signed_in_tooltip" = "Ob eine Anmeldung das Schließen des Browsers übersteht. Sitzungen enden weiterhin nach ihrem Inaktivitätslimit und ihrer maximalen Dauer."
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Immer"
-"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Alle bleiben nach dem Schließen des Browsers angemeldet, bis die Sitzung endet."
+"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Alle ohne administrative Berechtigung bleiben nach dem Schließen des Browsers angemeldet, bis die Sitzung endet."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Jede Person entscheiden lassen"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Die Passwortseite fragt jede Person mit einem nicht angehakten Kästchen, ob sie nach dem Schließen des Browsers angemeldet bleiben möchte."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Nie"

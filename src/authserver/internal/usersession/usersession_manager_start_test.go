@@ -59,6 +59,7 @@ func newStartSessionMocks(t *testing.T) *startSessionMocks {
 	db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), mock.Anything).
 		Return(&record.User{ID: 123, Subject: "subject-123"}, nil).Maybe()
 	db.On("AcquireUserSessionRow", mock.Anything, txSentinel, mock.Anything).Return(true, nil).Maybe()
+	db.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, mock.Anything).Return((*record.UserSession)(nil), nil).Maybe()
 	db.On("GetCommittedUserSessionClients", mock.Anything, txSentinel, mock.Anything).
 		Return([]record.UserSessionClient(nil), nil).Maybe()
 	return &startSessionMocks{db: db, manager: &Manager{database: db}}
@@ -506,6 +507,43 @@ func TestStartNewUserSession_RefusesToReplaceAnotherUsersSession(t *testing.T) {
 	assert.Nil(t, result)
 	assert.Nil(t, removed)
 	m.db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+}
+
+// When a same-user replacement targets a session whose committed row already holds a newer
+// authentication (e.g., a newer password entry reused and updated it while this older entry was
+// held in the browser), the ordering rule refuses the replacement under the session row lock
+// before creating or deleting anything (#538, #1107 decision 7).
+func TestStartNewUserSession_RefusesStaleReplacementBeforeWriting(t *testing.T) {
+	db := datamocks.NewDatabase(t)
+	db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(123)).
+		Return(&record.User{ID: 123, Subject: "subject-123"}, nil).Once()
+	datamocks.ExpectRunInTransaction(db, txSentinel)
+
+	olderAt := time.Now().UTC().Add(-2 * time.Minute).Truncate(time.Second)
+	newerAt := olderAt.Add(time.Minute)
+	replacing := record.UserSession{
+		ID:                42,
+		SessionIdentifier: "kept-session",
+		UserID:            123,
+		AuthTime:          olderAt.Add(-time.Hour),
+		KeepSignedIn:      true,
+	}
+	committed := replacing
+	committed.AuthTime = newerAt
+
+	db.On("AcquireUserSessionRow", mock.Anything, txSentinel, replacing.SessionIdentifier).Return(true, nil).Once()
+	db.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, replacing.SessionIdentifier).Return(&committed, nil).Once()
+
+	manager := &Manager{database: db}
+	result, removed, err := manager.StartNewUserSession(context.Background(), 7,
+		authenticationOf(123, "pwd", record.ACRLevel1, &olderAt), 0, nil, thisBrowser(), "192.168.1.50", &replacing, &record.Settings{})
+
+	require.ErrorIs(t, err, ErrStaleAuthentication)
+	assert.Nil(t, result)
+	assert.Empty(t, removed)
+	db.AssertNotCalled(t, "CreateUserSession", mock.Anything, mock.Anything, mock.Anything)
+	db.AssertNotCalled(t, "DeleteUserSession", mock.Anything, mock.Anything, mock.Anything)
+	db.AssertExpectations(t)
 }
 
 // No session is recorded without a device identifier: an empty one has a digest every such browser

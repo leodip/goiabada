@@ -2114,7 +2114,7 @@
 "adminconsole.admin_settings.sessions.field.keep_signed_in" = "ब्राउज़र बंद होने के बाद भी उपयोगकर्ताओं को लॉग इन रहने दें"
 "adminconsole.admin_settings.sessions.keep_signed_in_tooltip" = "ब्राउज़र बंद करने के बाद भी लॉग इन बना रहे या नहीं। सेशन फिर भी अपने निष्क्रियता टाइमआउट और अधिकतम अवधि पर समाप्त होते हैं।"
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "हमेशा"
-"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "ब्राउज़र बंद करने के बाद भी हर उपयोगकर्ता सेशन समाप्त होने तक लॉग इन रहता है।"
+"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "एडमिन अनुमति के बिना हर उपयोगकर्ता ब्राउज़र बंद करने के बाद भी सेशन समाप्त होने तक लॉग इन रहता है।"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "हर उपयोगकर्ता को चुनने दें"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "पासवर्ड पेज हर उपयोगकर्ता से, बिना टिक किए बॉक्स के साथ, पूछता है कि ब्राउज़र बंद करने के बाद भी लॉग इन रहना है या नहीं।"
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "कभी नहीं"

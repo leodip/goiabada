@@ -53,7 +53,7 @@ func TestRender_AdminSettingsSessionsOffersTheThreeKeepSignedInModes(t *testing.
 			assert.Contains(t, text, "Keep users signed in after the browser closes")
 			for _, label := range []string{
 				"Always",
-				"Every user stays signed in after closing the browser, until the session ends.",
+				"Every user without an administrative permission stays signed in after closing the browser, until the session ends.",
 				"Let each user choose",
 				"The password page asks each user, with an unticked box, whether to stay signed in after closing the browser.",
 				"Never",

@@ -2064,7 +2064,7 @@
 "adminconsole.admin_settings.sessions.field.keep_signed_in" = "Keep users signed in after the browser closes"
 "adminconsole.admin_settings.sessions.keep_signed_in_tooltip" = "Whether a sign-in outlasts closing the browser. Sessions still end at their idle timeout and maximum lifetime."
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Always"
-"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Every user stays signed in after closing the browser, until the session ends."
+"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Every user without an administrative permission stays signed in after closing the browser, until the session ends."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Let each user choose"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "The password page asks each user, with an unticked box, whether to stay signed in after closing the browser."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Never"

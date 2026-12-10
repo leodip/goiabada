@@ -102,6 +102,7 @@ func TestStartNewUserSession_ALiveRemovedSessionTellsItsApps(t *testing.T) {
 			var replacing *record.UserSession
 			if tc.replacing != nil {
 				replacing = tc.replacing(tc.existing)
+				m.db.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, replacing.SessionIdentifier).Return(replacing, nil).Once()
 			}
 
 			_, removed, err := m.manager.StartNewUserSession(context.Background(), 7,

@@ -2110,7 +2110,7 @@
 "adminconsole.admin_settings.sessions.field.keep_signed_in" = "Utrzymuj zalogowanie po zamknięciu przeglądarki"
 "adminconsole.admin_settings.sessions.keep_signed_in_tooltip" = "Czy zalogowanie przetrwa zamknięcie przeglądarki. Sesje i tak kończą się po limicie bezczynności i maksymalnym czasie trwania."
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Zawsze"
-"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Każdy użytkownik pozostaje zalogowany po zamknięciu przeglądarki, aż sesja się skończy."
+"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Każdy użytkownik bez uprawnień administracyjnych pozostaje zalogowany po zamknięciu przeglądarki, aż sesja się skończy."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Pozwól wybrać każdemu użytkownikowi"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Strona hasła pyta każdego użytkownika, za pomocą niezaznaczonego pola, czy utrzymać zalogowanie po zamknięciu przeglądarki."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Nigdy"

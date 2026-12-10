@@ -2077,7 +2077,7 @@
 "adminconsole.admin_settings.sessions.field.keep_signed_in" = "关闭浏览器后保持用户登录"
 "adminconsole.admin_settings.sessions.keep_signed_in_tooltip" = "关闭浏览器后登录是否仍然有效。会话仍会在达到空闲超时和最长有效期时结束。"
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "始终"
-"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "每个用户在关闭浏览器后都保持登录，直到会话结束。"
+"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "所有没有管理权限的用户在关闭浏览器后都保持登录，直到会话结束。"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "由每个用户选择"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "密码页面会用一个未勾选的复选框询问每个用户，关闭浏览器后是否保持登录。"
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "从不"

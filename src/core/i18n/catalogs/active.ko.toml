@@ -2091,7 +2091,7 @@
 "adminconsole.admin_settings.sessions.field.keep_signed_in" = "브라우저를 닫은 후에도 로그인 유지"
 "adminconsole.admin_settings.sessions.keep_signed_in_tooltip" = "브라우저를 닫은 후에도 로그인이 유지되는지 여부입니다. 세션은 여전히 유휴 시간 제한과 최대 수명에 따라 종료됩니다."
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "항상"
-"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "모든 사용자가 브라우저를 닫은 후에도 세션이 끝날 때까지 로그인 상태로 유지됩니다."
+"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "관리 권한이 없는 모든 사용자가 브라우저를 닫은 후에도 세션이 끝날 때까지 로그인 상태로 유지됩니다."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "사용자별로 선택"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "비밀번호 페이지에서 선택되지 않은 체크박스로 브라우저를 닫은 후에도 로그인 상태를 유지할지 각 사용자에게 묻습니다."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "안 함"

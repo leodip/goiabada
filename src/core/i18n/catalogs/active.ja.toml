@@ -2070,7 +2070,7 @@
 "adminconsole.admin_settings.sessions.field.keep_signed_in" = "ブラウザーを閉じた後もログイン状態を維持する"
 "adminconsole.admin_settings.sessions.keep_signed_in_tooltip" = "ブラウザーを閉じた後もログインを維持するかどうかです。セッションは、アイドルタイムアウトと最大有効期間に達すると終了します。"
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "常に維持"
-"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "すべてのユーザーが、ブラウザーを閉じた後もセッションが終了するまでログイン状態を維持します。"
+"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "管理権限を持たないすべてのユーザーが、ブラウザーを閉じた後もセッションが終了するまでログイン状態を維持します。"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "ユーザーごとに選択"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "パスワードページで、ブラウザーを閉じた後もログイン状態を維持するかどうかを、未チェックのチェックボックスで各ユーザーに確認します。"
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "維持しない"

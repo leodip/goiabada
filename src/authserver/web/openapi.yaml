@@ -7566,7 +7566,8 @@ components:
               description: |
                 Whether the session currently uses the kept-signed-in idle timeout and maximum
                 lifetime. True while the `keepSignedIn` setting is `ask` and the session was kept
-                signed in at its last password entry (false for administrators).
+                signed in at its last password entry (always false when the user held an
+                administrative permission on `authserver` at that password entry).
               type: boolean
             clientIdentifiers:
               type: array

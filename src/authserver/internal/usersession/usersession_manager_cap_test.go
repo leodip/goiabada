@@ -128,6 +128,40 @@ func TestStartNewUserSession_TheCapEndsExpiredSessionsFirst(t *testing.T) {
 	assert.Equal(t, map[int64]string{42: "session_cap", 43: "session_cap"}, removedReasons(removed))
 }
 
+// Under Let each user choose, the cap judges each session by its own lifetimes (#1107 decision 3):
+// a live kept session past the regular idle timeout and maximum lifetime is kept ahead of an
+// expired unticked session, even when the kept session is older, less recently used and carries a
+// lower id (so regular lifetimes on both would remove the kept row first). Switching the mode away
+// from Let each user choose returns the ticked row to regular lifetimes, where it goes first.
+func TestStartNewUserSession_TheCapJudgesEachSessionByItsOwnLifetimes(t *testing.T) {
+	kept := otherBrowser(41, 25*time.Hour, 2*time.Hour)
+	kept.KeepSignedIn = true
+	expiredUnticked := otherBrowser(42, 3*time.Hour, 90*time.Minute)
+
+	for _, tc := range []struct {
+		name      string
+		mode      record.KeepSignedIn
+		wantEnded int64
+	}{
+		{"ask keeps live kept session and ends expired unticked one", record.KeepSignedInAsk, 42},
+		{"never judges both by regular lifetimes and ends the less recently used row", record.KeepSignedInNever, 41},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			settings := &record.Settings{
+				KeepSignedIn:                     tc.mode,
+				UserSessionIdleTimeoutInSeconds:  3600,
+				UserSessionMaxLifetimeInSeconds:  86400,
+				KeepSignedInIdleTimeoutInSeconds: 604800,
+				KeepSignedInMaxLifetimeInSeconds: 2592000,
+				MaxUserSessionsPerUser:           2,
+			}
+			removed := startCapped(t, []record.UserSession{kept, expiredUnticked}, settings, tc.wantEnded)
+			assert.Equal(t, []int64{tc.wantEnded}, removedIDs(removed))
+			assert.Equal(t, map[int64]string{tc.wantEnded: "session_cap"}, removedReasons(removed))
+		})
+	}
+}
+
 // Past the expired ones, the cap goes on to the valid sessions, least recently accessed first.
 func TestStartNewUserSession_TheCapGoesOnToValidSessionsOnceTheExpiredAreGone(t *testing.T) {
 	removed := startCapped(t, []record.UserSession{

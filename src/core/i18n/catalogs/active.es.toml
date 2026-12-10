@@ -2066,7 +2066,7 @@
 "adminconsole.admin_settings.sessions.field.keep_signed_in" = "Mantener la sesión de los usuarios al cerrar el navegador"
 "adminconsole.admin_settings.sessions.keep_signed_in_tooltip" = "Si un inicio de sesión dura más allá del cierre del navegador. Las sesiones siguen terminando por inactividad y al alcanzar su duración máxima."
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Siempre"
-"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Todos los usuarios mantienen la sesión iniciada después de cerrar el navegador, hasta que la sesión termina."
+"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Todos los usuarios sin permisos administrativos mantienen la sesión iniciada después de cerrar el navegador, hasta que la sesión termina."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Dejar que cada usuario elija"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "La página de contraseña pregunta a cada usuario, con una casilla sin marcar, si quiere mantener la sesión iniciada después de cerrar el navegador."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Nunca"

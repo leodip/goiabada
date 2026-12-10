@@ -2004,7 +2004,7 @@
 "adminconsole.admin_settings.sessions.field.keep_signed_in" = "Manter usuários conectados depois de fechar o navegador"
 "adminconsole.admin_settings.sessions.keep_signed_in_tooltip" = "Se uma entrada continua valendo depois que o navegador é fechado. As sessões ainda terminam no tempo limite de inatividade e na duração máxima."
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Sempre"
-"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Todo usuário continua conectado depois de fechar o navegador, até a sessão terminar."
+"adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Todo usuário sem permissão administrativa continua conectado depois de fechar o navegador, até a sessão terminar."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Deixar cada usuário escolher"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "A página de senha pergunta a cada usuário, com uma caixa desmarcada, se quer continuar conectado depois de fechar o navegador."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Nunca"

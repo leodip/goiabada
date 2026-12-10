@@ -283,12 +283,16 @@ func TestLogoutRecipients_ASignInRemovalTellsAnAppThatJoinedBeforeTheSessionLock
 	race := newRecipientsRace(t, ctx, false)
 	signingIn := createTestClient(t)
 
+	// Trigger the removal through the session cap (replacing is nil): StartNewUserSession takes a
+	// replaced session's row before GetUserSessionsByUserID to check authentication ordering, while
+	// cap and same-device removals read the user's sessions first and only then take each removed
+	// session's row, which is the snapshot window this test guards.
 	now := time.Now().UTC()
 	_, removed, err := usersession.NewManager(race.db).StartNewUserSession(ctx, signingIn.ID, usersession.Authentication{
 		UserID: race.user.ID, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
 		AuthTime: &now, PasswordAuthTime: &now,
 	}, race.user.AuthStateGeneration, nil, usersession.Device{Identifier: "recipients-new-device", New: true}, "127.0.0.1",
-		race.session, &record.Settings{UserSessionIdleTimeoutInSeconds: 3600, UserSessionMaxLifetimeInSeconds: 86400, MaxUserSessionsPerUser: 100})
+		nil, &record.Settings{UserSessionIdleTimeoutInSeconds: 3600, UserSessionMaxLifetimeInSeconds: 86400, MaxUserSessionsPerUser: 1})
 
 	require.NoError(t, err)
 	require.Len(t, removed, 1)

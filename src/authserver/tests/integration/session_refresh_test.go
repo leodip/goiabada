@@ -267,10 +267,14 @@ func TestSessionRefresh_BrowserStaysSignedInWhileAppRefreshesTokens(t *testing.T
 			sessionIdentifier := sessions[0].SessionIdentifier
 			browserHash := hashutil.HashString(decodeSessionIdentifier(t, requireSessionCookie(t, browser.Client)))
 
-			// Seeded defaults: 7200s (2h) idle timeout, 86400s (24h) max lifetime.
-			// Two shifts of 70m cross the 2h idle timeout (140m > 120m) while staying well within
-			// the 24h maximum lifetime, and each single shift stays within the 2h idle window.
-			const shift = 70 * time.Minute
+			// Seeded defaults: regular 7200s (2h) idle / 86400s (24h) max; kept 604800s (7d) idle /
+			// 2592000s (30d) max. Each shift stays inside the session's own idle timeout while two
+			// shifts cross it and remain within its maximum lifetime: 70m per shift (140m > 2h) for
+			// unticked, 4 days per shift (8d > 7d) for ticked.
+			shift := 70 * time.Minute
+			if tick {
+				shift = 4 * 24 * time.Hour
+			}
 
 			rewindSessionTimestamps(t, sessionIdentifier, browserHash, shift)
 

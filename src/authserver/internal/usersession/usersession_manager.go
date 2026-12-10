@@ -192,8 +192,11 @@ type Device struct {
 // The transaction deletes, besides creating the row:
 //   - replacing, the session this sign-in replaces for the same user (the one the browser's cookie
 //     named), or nil. A session of another user is refused: the cross-user handover terminates it
-//     with revocation first and passes nil. A re-login replaces a session and revokes nothing: the
-//     replaced session's bound refresh tokens stop, its offline grants survive (#133, #243).
+//     with revocation first and passes nil. Before creating or deleting anything, replacing is
+//     locked and read to apply the authentication ordering rule (#538): when the committed row
+//     already holds a newer authentication, nothing is written and ErrStaleAuthentication is
+//     returned. A re-login replaces a session and revokes nothing: the replaced session's bound
+//     refresh tokens stop, its offline grants survive (#133, #243).
 //   - the user's other sessions recorded with the same device identifier.
 //   - when the user would hold more than settings.MaxUserSessionsPerUser sessions with the new one, as
 //     many of their other sessions as it takes (sessionsOverCap), reported as session_cap (#564
@@ -277,6 +280,7 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 	var removed []Removal
 	err = u.database.RunInTransaction(ctx, func(tx *sql.Tx) error {
 		var removedThisAttempt []Removal
+		var replacingLocked bool
 
 		// remove deletes us, reading first the apps to tell when it is still valid: under its row, so
 		// an app a ceremony adds to it at the same moment is either read or finds the session gone.
@@ -284,9 +288,13 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 			removal := Removal{Session: us, Reason: reason}
 			idleTimeout, maxLifetime := settings.UserSessionLifetimes(&us)
 			if subject != "" && us.IsValid(utcNow, idleTimeout, maxLifetime, nil) {
-				held, acquireErr := u.database.AcquireUserSessionRow(ctx, tx, us.SessionIdentifier)
-				if acquireErr != nil {
-					return acquireErr
+				held := replacing != nil && us.ID == replacing.ID && replacingLocked
+				if !held {
+					var acquireErr error
+					held, acquireErr = u.database.AcquireUserSessionRow(ctx, tx, us.SessionIdentifier)
+					if acquireErr != nil {
+						return acquireErr
+					}
 				}
 				if held {
 					deliveries, deliveriesErr := backchannel.SessionDeliveries(ctx, u.database, tx, &us, subject)
@@ -305,6 +313,28 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 
 		if claimErr := authentication.OTPClaim.Recheck(ctx, u.database, tx, userID); claimErr != nil {
 			return claimErr
+		}
+
+		// When replacing the browser's own session, apply the authentication ordering rule (#538)
+		// against the committed row under its lock before creating or deleting anything: a newer
+		// password entry may have reused and updated that session while this older entry was held
+		// in the browser (for example, a kept session past the regular maximum reused by a newer
+		// ticked entry, then reached by an older unticked entry).
+		if replacing != nil {
+			held, acquireErr := u.database.AcquireUserSessionRow(ctx, tx, replacing.SessionIdentifier)
+			if acquireErr != nil {
+				return acquireErr
+			}
+			if held {
+				replacingLocked = true
+				committed, getErr := u.database.GetUserSessionBySessionIdentifier(ctx, tx, replacing.SessionIdentifier)
+				if getErr != nil {
+					return getErr
+				}
+				if committed != nil && staleAuthentication(committed, authentication) {
+					return errs.WithStack(ErrStaleAuthentication)
+				}
+			}
 		}
 
 		if createUserSessionErr := u.database.CreateUserSession(ctx, tx, userSession); createUserSessionErr != nil {
