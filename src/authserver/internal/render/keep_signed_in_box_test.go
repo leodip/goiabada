@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -13,6 +14,8 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
 // keepSignedInInput is the box's input element on the password page.
@@ -32,8 +35,8 @@ func renderPasswordPage(t *testing.T, bind map[string]interface{}) string {
 }
 
 // Under Let each user choose the password page shows the Keep me signed in box, unticked, named by
-// its label and described by its note, inside the form it is posted with (#743 decisions 2 and 4,
-// #1107 decision 6).
+// a sibling native label and described by a separate note paragraph, inside the form it is posted
+// with (#743 decisions 2 and 4, #1125 decisions 1 and 2).
 func TestPasswordPage_ShowsTheKeepMeSignedInBoxUnticked(t *testing.T) {
 	const note = "Uses a cookie on this browser for up to 30 days."
 	page := renderPasswordPage(t, map[string]interface{}{
@@ -42,16 +45,91 @@ func TestPasswordPage_ShowsTheKeepMeSignedInBoxUnticked(t *testing.T) {
 		"keepSignedInNote":  note,
 	})
 
-	input := keepSignedInInput.FindString(page)
-	require.NotEmpty(t, input, "the box is on the page")
-	assert.Contains(t, input, `type="checkbox"`)
-	assert.Contains(t, input, `value="true"`)
-	assert.NotContains(t, input, "checked", "the box starts unticked")
-	assert.Contains(t, input, `aria-labelledby="keep-signed-in-label"`)
-	assert.Contains(t, input, `aria-describedby="keep-signed-in-note"`)
-	assert.Contains(t, page, `id="keep-signed-in-label">Keep me signed in</span>`)
-	assert.Contains(t, page, `id="keep-signed-in-note">`+note+`</span>`)
-	assert.Regexp(t, `(?s)<form method="post".*name="keepSignedIn".*</form>`, page, "posted with the password")
+	doc, err := html.Parse(strings.NewReader(page))
+	require.NoError(t, err)
+
+	box := findElement(doc, func(n *html.Node) bool {
+		return n.DataAtom == atom.Input && attrVal(n, "name") == "keepSignedIn"
+	})
+	require.NotNil(t, box, "the box is on the page")
+	assert.Equal(t, "checkbox", attrVal(box, "type"))
+	assert.Equal(t, "keepSignedIn", attrVal(box, "id"))
+	assert.Equal(t, "true", attrVal(box, "value"))
+	assert.False(t, hasAttr(box, "checked"), "the box starts unticked")
+	assert.Equal(t, "keep-signed-in-note", attrVal(box, "aria-describedby"))
+	assert.False(t, hasAttr(box, "aria-labelledby"), "the native label names the box with no ARIA override")
+	assert.Nil(t, ancestorElement(box, atom.Label), "the box is inside no label")
+
+	form := ancestorElement(box, atom.Form)
+	require.NotNil(t, form, "posted with the password")
+	assert.Equal(t, "post", attrVal(form, "method"))
+
+	lbl := findElement(form, func(n *html.Node) bool {
+		return n.DataAtom == atom.Label && attrVal(n, "for") == "keepSignedIn"
+	})
+	require.NotNil(t, lbl, "a native label for the box is inside the form")
+	assert.Equal(t, "Keep me signed in", textContent(lbl))
+
+	noteEl := findElement(form, func(n *html.Node) bool {
+		return n.DataAtom == atom.P && attrVal(n, "id") == "keep-signed-in-note"
+	})
+	require.NotNil(t, noteEl, "the note is a paragraph with its id inside the form")
+	assert.Equal(t, note, textContent(noteEl))
+	assert.Nil(t, ancestorElement(noteEl, atom.Label), "the note is outside any label")
+}
+
+func findElement(root *html.Node, match func(*html.Node) bool) *html.Node {
+	if root.Type == html.ElementNode && match(root) {
+		return root
+	}
+	for c := root.FirstChild; c != nil; c = c.NextSibling {
+		if found := findElement(c, match); found != nil {
+			return found
+		}
+	}
+	return nil
+}
+
+func ancestorElement(n *html.Node, tag atom.Atom) *html.Node {
+	for p := n.Parent; p != nil; p = p.Parent {
+		if p.Type == html.ElementNode && p.DataAtom == tag {
+			return p
+		}
+	}
+	return nil
+}
+
+func hasAttr(n *html.Node, key string) bool {
+	for _, a := range n.Attr {
+		if a.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+func attrVal(n *html.Node, key string) string {
+	for _, a := range n.Attr {
+		if a.Key == key {
+			return a.Val
+		}
+	}
+	return ""
+}
+
+func textContent(n *html.Node) string {
+	var b strings.Builder
+	var walk func(*html.Node)
+	walk = func(cur *html.Node) {
+		if cur.Type == html.TextNode {
+			b.WriteString(cur.Data)
+		}
+		for c := cur.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	walk(n)
+	return b.String()
 }
 
 // A refusal draws the box again as the user left it.

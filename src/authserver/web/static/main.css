@@ -525,6 +525,7 @@
     line-height: 1.25rem;
     color: var(--color-ink-muted);
     overflow-wrap: anywhere;
+    text-wrap-style: pretty;
   }
   .field-error {
     font-size: 0.8125rem;
