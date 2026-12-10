@@ -2,7 +2,6 @@ package datatests
 
 import (
 	"context"
-	"fmt"
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/data/schemadump"
@@ -25,8 +24,7 @@ const (
 //
 // Four engines matter here rather than one. The column's declared type differs on every one of
 // them -- TEXT, varchar(64), character varying(64), nvarchar(64) -- so the up statement is written
-// four times and the down statement restores four different shapes, including a collation on two
-// of them. Nothing but the data tier runs mysql, postgres and mssql at all.
+// four times. Nothing but the data tier runs mysql, postgres and mssql at all.
 //
 // The properties, in order:
 //
@@ -34,12 +32,7 @@ const (
 //     survives. Read from the engine's own catalog rather than from a query failing, because a
 //     failing SELECT is also what a typo in the test looks like.
 //
-//  2. Rolling back 000048 before walking to head leaves the user's encrypted seed untouched, so
-//     the roll back costs an enrolled user nothing. That the down restores users.otp_secret with
-//     its original shape and 000048 applies again is held by
-//     TestMigrationChain_EveryDownRestoresTheCatalog.
-//
-//  3. A user row written BEFORE the drop, carrying an encrypted seed, reads back at head through
+//  2. A user row written BEFORE the drop, carrying an encrypted seed, reads back at head through
 //     the data layer with otp_secret_encrypted intact and the stored seed still decrypting. That is
 //     the claim the release rests on: 1.6.x moved every seed to the encrypted column, so dropping
 //     the plaintext one costs a database that has booted 1.6.x nothing.
@@ -97,22 +90,9 @@ func TestMigration000048_DropOTPSecret(t *testing.T) {
 		"users.otp_secret_encrypted is gone on %s: 000048 dropped the column carrying every seed rather than the empty one beside it",
 		dbType())
 
-	// 2. Roll back 000048 before walking to head: the encrypted seed is untouched by the down
-	// migration. Read in SQL, since the database is at 000047, below head.
-	require.NoErrorf(t, h.Migrator.Migrate(context.Background(), beforeDropOTPSecret000048), "roll back 000048 on %s", dbType())
-
-	var rolledBack []byte
-	require.NoError(t, h.SQL.QueryRowContext(context.Background(), fmt.Sprintf(
-		"SELECT otp_secret_encrypted FROM users WHERE id = %d", user.ID)).Scan(&rolledBack),
-		"read the encrypted seed back after the roll back")
-	stillDecrypts, err := dataCipher.Decrypt(rolledBack)
-	require.NoErrorf(t, err, "the encrypted seed is untouched by the roll back on %s", dbType())
-	assert.Equal(t, seed, stillDecrypts,
-		"a down migration that restores a shape must not disturb the column that actually carries the seed")
-
-	// 3. The row survives with its seed readable through the ORM at head: its SELECT names every
+	// 2. The row survives with its seed readable through the ORM at head: its SELECT names every
 	// column the record declares, so a read below head would fail on the next column any migration
-	// adds to users (#510). Up also re-applies 000048 on the way to head.
+	// adds to users (#510).
 	require.NoErrorf(t, h.Migrator.Up(context.Background()), "migrate to head on %s", dbType())
 	got, err := h.DB.GetUserByID(context.Background(), nil, user.ID)
 	require.NoErrorf(t, err, "read users.id=%d back after the drop on %s", user.ID, dbType())

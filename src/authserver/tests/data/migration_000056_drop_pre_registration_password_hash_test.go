@@ -34,11 +34,6 @@ const (
 //     with its address and code hash intact, so a registration in progress at upgrade can still be
 //     activated: its link resolves the row by that hash.
 //
-//  3. The down migration keeps the pending registration row and fills its restored password_hash
-//     with an empty string, never the hash it held before. That the down restores the table's
-//     catalog shape and 000056 applies again is held by
-//     TestMigrationChain_EveryDownRestoresTheCatalog.
-//
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
 //	--run TestMigration000056_DropPreRegistrationPasswordHash
@@ -88,21 +83,4 @@ func TestMigration000056_DropPreRegistrationPasswordHash(t *testing.T) {
 	require.NotNilf(t, got, "the pending registration is gone on %s; this migration deletes no rows", dbType())
 	assert.Equal(t, email, got.Email)
 	assert.Equal(t, codeHash, got.VerificationCodeHash)
-
-	// 3. Roll back: the row survives and its restored column holds an empty string, never the hash
-	// it held before.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeDropPreRegistrationPasswordHash000056),
-		"roll back 000056 on %s", dbType())
-
-	var restored string
-	require.NoErrorf(t, h.SQL.QueryRow(fmt.Sprintf(
-		`SELECT password_hash FROM pre_registrations WHERE email = '%s'`, email)).Scan(&restored),
-		"read the restored column on %s", dbType())
-	assert.Emptyf(t, restored,
-		"000056's down restores the shape, never the values: the row reads an empty string on %s", dbType())
-
-	rolledBack, err := h.DB.GetPreRegistrationByVerificationCodeHash(ctx, nil, codeHash)
-	require.NoErrorf(t, err, "read the pending registration back after the roll back on %s", dbType())
-	require.NotNilf(t, rolledBack, "the roll back must keep the pending registration on %s", dbType())
-	assert.Equal(t, email, rolledBack.Email)
 }

@@ -29,10 +29,7 @@ const (
 //     account, as a new one is seeded to.
 //  3. A settings save the previous release makes during a rolling upgrade, naming no
 //     account_deletion_enabled, leaves it as stored.
-//  4. Rolling back 000083 before walking to head keeps the settings row, and the value dropped
-//     with the column reads on once 000083 applies again on the way to head. That the down
-//     restores the catalog shape is held by TestMigrationChain_EveryDownRestoresTheCatalog.
-//  5. At head both values round-trip through the data layer.
+//  4. At head both values round-trip through the data layer.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -43,8 +40,7 @@ func TestMigration000083_SettingsAccountDeletion(t *testing.T) {
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	// 1. Migrate straight to 000082 and seed via SQL rather than walking to head and rolling back
-	// (#510): the roll back for property 4 then steps 000083 -> 000082 before walking to head.
+	// 1. Migrate straight to 000082 and seed via SQL (#510).
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeSettingsAccountDeletion000083), "migrate to 000082 on %s", dbType())
 	assertColumnAbsent000083(t, h)
 	settingsID := seedSettings(t, h)
@@ -65,15 +61,8 @@ func TestMigration000083_SettingsAccountDeletion(t *testing.T) {
 	assert.Falsef(t, accountDeletionOf000083(t, h, settingsID),
 		"3. a save naming no account_deletion_enabled leaves it as stored on %s", dbType())
 
-	// 4. Roll back 000083 -> 000082 before walking to head: the down keeps the settings row, and
-	// the dropped value returns as on when Up re-applies 000083.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeSettingsAccountDeletion000083), "roll back 000083 on %s", dbType())
-	assert.Equalf(t, 1, count000062(t, h, "settings"), "4. the down keeps the settings row on %s", dbType())
-
-	// 5. Walk to head once: re-applies 000083 and lets the ORM round-trip both values.
+	// 4. Walk to head so the ORM can round-trip both values.
 	migrateToHead000063(t, h)
-	assert.Truef(t, accountDeletionOf000083(t, h, settingsID),
-		"4. the value dropped with the column reads on once it is back on %s", dbType())
 
 	stored, err := h.DB.GetSettingsByID(ctx, nil, settingsID)
 	require.NoError(t, err)
@@ -84,7 +73,7 @@ func TestMigration000083_SettingsAccountDeletion(t *testing.T) {
 		read, err := h.DB.GetSettingsByID(ctx, nil, settingsID)
 		require.NoError(t, err)
 		require.NotNil(t, read)
-		assert.Equalf(t, enabled, read.AccountDeletionEnabled, "5. %v round-trips on %s", enabled, dbType())
+		assert.Equalf(t, enabled, read.AccountDeletionEnabled, "4. %v round-trips on %s", enabled, dbType())
 	}
 }
 

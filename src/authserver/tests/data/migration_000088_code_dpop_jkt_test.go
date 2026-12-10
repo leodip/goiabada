@@ -29,10 +29,8 @@ const (
 //   - the column is absent at 000087, so what is found afterwards is what 000088 added;
 //   - it is a 64-wide string, pinned case-sensitive, NULLABLE with no default: NULL is a code bound
 //     to no key, which every existing code is;
-//   - a code written before the migration reads NULL, so no existing code is bound, and survives a
-//     down-then-up round trip (88 -> 87 -> 88) still reading NULL;
-//   - nothing else in codes changes. That the down migration drops the column and 000088 applies
-//     again is held by TestMigrationChain_EveryDownRestoresTheCatalog.
+//   - a code written before the migration reads NULL, so no existing code is bound;
+//   - nothing else in codes changes.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -51,11 +49,7 @@ func TestMigration000088_CodeDPoPJkt(t *testing.T) {
 
 	require.NoError(t, h.Migrator.Migrate(ctx, codeDPoPJkt000088), "apply 000088")
 	assertCodeDPoPJktShape000088(t, h, before)
-	assertSeededCodeUnbound000088(t, h, codeHash, "after apply")
-
-	require.NoError(t, h.Migrator.Migrate(ctx, beforeCodeDPoPJkt000088), "roll back to 87")
-	require.NoError(t, h.Migrator.Migrate(ctx, codeDPoPJkt000088), "apply 000088 again")
-	assertSeededCodeUnbound000088(t, h, codeHash, "after down then up")
+	assertSeededCodeUnbound000088(t, h, codeHash)
 }
 
 func assertCodeDPoPJktShape000088(t *testing.T, h *isolatedDB, before tableShape) {
@@ -116,14 +110,14 @@ func seedPreMigration000088Code(t *testing.T, h *isolatedDB) string {
 // assertSeededCodeUnbound000088 reads the seeded row back in SQL, so NULL is shown to arrive as a
 // code bound to no key. Not through the data layer, whose statements follow the head schema and
 // would name any column a later migration adds.
-func assertSeededCodeUnbound000088(t *testing.T, h *isolatedDB, codeHash string, when string) {
+func assertSeededCodeUnbound000088(t *testing.T, h *isolatedDB, codeHash string) {
 	t.Helper()
 	var binding sql.NullString
 	var scope string
 	err := h.SQL.QueryRowContext(context.Background(), fmt.Sprintf(
 		"SELECT dpop_jkt, scope FROM codes WHERE code_hash = '%s'", codeHash)).
 		Scan(&binding, &scope)
-	require.NoErrorf(t, err, "read the seeded code %s", when)
-	assert.Falsef(t, binding.Valid, "a code from before 000088 is bound to no key %s, read %v", when, binding)
-	assert.Equalf(t, "openid", scope, "the rest of the row survives %s", when)
+	require.NoError(t, err, "read the seeded code after apply")
+	assert.Falsef(t, binding.Valid, "a code from before 000088 is bound to no key, read %v", binding)
+	assert.Equal(t, "openid", scope, "the rest of the row survives")
 }

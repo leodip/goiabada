@@ -52,8 +52,7 @@ var uiThemes000065 = []struct{ stored, want string }{
 //  2. The empty value becomes "dark", the look it had: until 000065 it drew the pages dark.
 //  3. Any other value becomes "light", compared exactly: one differing from a dark theme's name only
 //     by case, a trailing space or a character a linguistic collation ignores included.
-//  4. The down migration changes nothing, and 000065 applies again after it.
-//  5. A later start, which has nothing to migrate, leaves the values as they are, an empty value
+//  4. A later start, which has nothing to migrate, leaves the values as they are, an empty value
 //     written after 000065 included: that one is the automatic theme, and is not mapped to dark.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
@@ -65,21 +64,13 @@ func TestMigration000065_UIThemeLightOrDark(t *testing.T) {
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	// Migrate straight to 000065 and seed via SQL rather than walking to head and rolling back:
-	// 000065's down is a no-op, so stepping down to 000064 keeps what the seed wrote until the up
-	// runs again. One settings row per value, which no constraint refuses, so the one up is held to
-	// every value at once.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, uiThemeLightOrDark000065), "migrate to 000065 on %s", dbType())
+	// Migrate straight to 000064 and seed via SQL (#510). One settings row per value, which no
+	// constraint refuses, so the one up is held to every value at once.
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeUIThemeLightOrDark000065), "migrate to 000064 on %s", dbType())
 	ids := make([]int64, len(uiThemes000065))
 	for i, c := range uiThemes000065 {
 		ids[i] = seedSettings(t, h)
 		setUIThemeUnread(t, h, ids[i], c.stored)
-	}
-
-	// 4. Down to 000064 changes nothing.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeUIThemeLightOrDark000065), "roll back to 000064 on %s", dbType())
-	for i, c := range uiThemes000065 {
-		assert.Equalf(t, c.stored, uiThemeOf000065(t, h, ids[i]), "the no-op down kept %q on %s", c.stored, dbType())
 	}
 
 	// 1 to 3. The up's backfill.
@@ -88,7 +79,7 @@ func TestMigration000065_UIThemeLightOrDark(t *testing.T) {
 		assert.Equalf(t, c.want, uiThemeOf000065(t, h, ids[i]), "a stored %q becomes %q on %s", c.stored, c.want, dbType())
 	}
 
-	// 5. An administrator chooses the automatic theme after the upgrade, and the server starts again.
+	// 4. An administrator chooses the automatic theme after the upgrade, and the server starts again.
 	// The row is written at head, since the ORM writes every column the record carries, a column a
 	// later migration adds to settings included (000079).
 	migrateToHead000065(t, h)

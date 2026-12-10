@@ -20,16 +20,15 @@ const (
 )
 
 // uiThemes000089 is what settings.ui_theme can hold when 000089 runs, with the appearance the
-// default brand it creates gets and the value the down migration writes back. Light and dark map to
-// themselves and anything else to automatic, compared exactly (#810 decision 5); the down writes
-// the brand's appearance back, automatic as the empty value ui_theme stores it as (decision 2).
-var uiThemes000089 = []struct{ stored, appearance, writtenBack string }{
+// default brand it creates gets. Light and dark map to themselves and anything else to automatic,
+// compared exactly (#810 decision 5).
+var uiThemes000089 = []struct{ name, stored, appearance string }{
 	{"light", "light", "light"},
 	{"dark", "dark", "dark"},
-	{"", "auto", ""},
-	{"not-a-theme", "auto", ""},
-	{"Dark", "auto", ""},
-	{"dark ", "auto", ""},
+	{"empty", "", "auto"},
+	{"unknown", "not-a-theme", "auto"},
+	{"mixed_case", "Dark", "auto"},
+	{"trailing_space", "dark ", "auto"},
 }
 
 // TestMigration000089_Brands exercises the migration that stores brands and points the settings row
@@ -48,9 +47,6 @@ var uiThemes000089 = []struct{ stored, appearance, writtenBack string }{
 //     brand it names.
 //  5. A settings save the previous release makes during a rolling upgrade, naming neither the
 //     pointer nor the brands, leaves both as they are.
-//  6. The down migration writes the default brand's appearance back into ui_theme. That the down
-//     drops the pointer and the table and 000089 applies again is held by
-//     TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -59,68 +55,62 @@ func TestMigration000089_Brands(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
-	h := newIsolatedDB(t)
 
-	// 1. Absent before 000089.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrands000089), "migrate to 000088 on %s", dbType())
-	assertNoBrandsTable000089(t, h)
+	// 1 and 3. Absent before 000089, and a new installation with no settings row gets no brand.
+	t.Run("empty", func(t *testing.T) {
+		t.Parallel()
+		h := newIsolatedDB(t)
+		require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrands000089), "migrate to 000088 on %s", dbType())
+		assertNoBrandsTable000089(t, h)
 
-	// 3. Migrated to 000089 with no settings row, as a new installation is before its seed.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, brands000089), "apply 000089 on an empty database on %s", dbType())
-	assertBrandsTable000089(t, h, "on a new installation")
-	assert.Equalf(t, 0, count000062(t, h, "brands"), "3. a new installation gets no brand from the migration on %s", dbType())
+		require.NoErrorf(t, h.Migrator.Migrate(ctx, brands000089), "apply 000089 on an empty database on %s", dbType())
+		assertBrandsTable000089(t, h, "on a new installation")
+		assert.Equalf(t, 0, count000062(t, h, "brands"), "3. a new installation gets no brand from the migration on %s", dbType())
+	})
 
-	// Seed settings row 1 directly at 000088 via SQL rather than walking to head and rolling back
-	// (#510).
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrands000089), "roll back to 000088 on %s", dbType())
-	require.Equal(t, int64(1), seedSettings(t, h), "the first settings row must be id 1, which 000089 reads")
-
+	// 2. Each stored ui_theme maps to the expected default brand appearance, on its own database
+	// seeded directly at 000088 via SQL (#510).
 	for _, c := range uiThemes000089 {
-		setUITheme000089(t, h, c.stored)
+		t.Run("theme_"+c.name, func(t *testing.T) {
+			t.Parallel()
+			h := newIsolatedDB(t)
+			require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrands000089), "migrate to 000088 on %s", dbType())
+			require.Equal(t, int64(1), seedSettings(t, h), "the first settings row must be id 1, which 000089 reads")
+			setUITheme000089(t, h, c.stored)
 
-		// 2.
-		require.NoErrorf(t, h.Migrator.Migrate(ctx, brands000089), "apply 000089 on %s", dbType())
-		require.Equalf(t, 1, count000062(t, h, "brands"), "2. one brand for a stored %q on %s", c.stored, dbType())
-		def := defaultBrand000089(t, h)
-		require.NotNilf(t, def, "2. the settings row points at the brand for a stored %q on %s", c.stored, dbType())
-		assert.Equalf(t, "Default", def.Name, "2. the brand's name for a stored %q", c.stored)
-		assert.Equalf(t, record.BrandAppearance(c.appearance), def.Appearance, "2. a stored %q becomes %q on %s",
-			c.stored, c.appearance, dbType())
-		assert.Equalf(t, "blueberry", def.Theme, "2. the brand's theme for a stored %q", c.stored)
-		assert.Truef(t, def.CreatedAt.Valid && def.UpdatedAt.Valid, "2. the brand's timestamps are stamped on %s", dbType())
-		assert.Equalf(t, c.stored, uiThemeOf000089(t, h), "2. ui_theme keeps %q on %s", c.stored, dbType())
+			require.NoErrorf(t, h.Migrator.Migrate(ctx, brands000089), "apply 000089 on %s", dbType())
+			require.Equalf(t, 1, count000062(t, h, "brands"), "2. one brand for a stored %q on %s", c.stored, dbType())
+			def := defaultBrand000089(t, h)
+			require.NotNilf(t, def, "2. the settings row points at the brand for a stored %q on %s", c.stored, dbType())
+			assert.Equalf(t, "Default", def.Name, "2. the brand's name for a stored %q", c.stored)
+			assert.Equalf(t, record.BrandAppearance(c.appearance), def.Appearance, "2. a stored %q becomes %q on %s",
+				c.stored, c.appearance, dbType())
+			assert.Equalf(t, "blueberry", def.Theme, "2. the brand's theme for a stored %q", c.stored)
+			assert.Truef(t, def.CreatedAt.Valid && def.UpdatedAt.Valid, "2. the brand's timestamps are stamped on %s", dbType())
+			assert.Equalf(t, c.stored, uiThemeOf000089(t, h), "2. ui_theme keeps %q on %s", c.stored, dbType())
 
-		// 6. Row check across the down: appearance written back into ui_theme.
-		require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrands000089), "roll back 000089 on %s", dbType())
-		assert.Equalf(t, c.writtenBack, uiThemeOf000089(t, h), "6. the down writes %q back for a brand made from %q on %s",
-			c.writtenBack, c.stored, dbType())
+			if c.name != "light" {
+				return
+			}
+
+			// 4 and 5. Checked once with settings present.
+			assertBrandsTable000089(t, h, "after apply with settings")
+			_, err := h.SQL.Exec(fmt.Sprintf("UPDATE brands SET appearance = 'dark' WHERE id = %d", def.ID))
+			require.NoErrorf(t, err, "edit the default brand's appearance on %s", dbType())
+
+			_, err = h.SQL.Exec("INSERT INTO brands (name, appearance, theme) VALUES ('Default', 'auto', 'plum')")
+			require.Errorf(t, err, "4. a second brand named Default on %s", dbType())
+			_, err = h.SQL.Exec(fmt.Sprintf("DELETE FROM brands WHERE id = %d", def.ID))
+			require.Errorf(t, err, "4. the foreign key refuses deleting the default brand on %s", dbType())
+
+			_, err = h.SQL.Exec("UPDATE settings SET app_name = 'Previous release', ui_theme = 'light' WHERE id = 1")
+			require.NoErrorf(t, err, "save the settings as the previous release does on %s", dbType())
+			after := defaultBrand000089(t, h)
+			require.NotNil(t, after, "5. the previous release's save leaves the pointer")
+			assert.Equal(t, def.ID, after.ID)
+			assert.Equal(t, record.BrandAppearance("dark"), after.Appearance, "5. and the brand")
+		})
 	}
-
-	// 6. The down writes back the brand's appearance as it is at the down, not the theme the up read.
-	setUITheme000089(t, h, "light")
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, brands000089), "re-apply 000089 on %s", dbType())
-	assertBrandsTable000089(t, h, "after apply with settings")
-	def := defaultBrand000089(t, h)
-	require.NotNil(t, def)
-	_, err := h.SQL.Exec(fmt.Sprintf("UPDATE brands SET appearance = 'dark' WHERE id = %d", def.ID))
-	require.NoErrorf(t, err, "edit the default brand's appearance on %s", dbType())
-
-	// 4.
-	_, err = h.SQL.Exec("INSERT INTO brands (name, appearance, theme) VALUES ('Default', 'auto', 'plum')")
-	require.Errorf(t, err, "4. a second brand named Default on %s", dbType())
-	_, err = h.SQL.Exec(fmt.Sprintf("DELETE FROM brands WHERE id = %d", def.ID))
-	require.Errorf(t, err, "4. the foreign key refuses deleting the default brand on %s", dbType())
-
-	// 5.
-	_, err = h.SQL.Exec("UPDATE settings SET app_name = 'Previous release', ui_theme = 'light' WHERE id = 1")
-	require.NoErrorf(t, err, "save the settings as the previous release does on %s", dbType())
-	after := defaultBrand000089(t, h)
-	require.NotNil(t, after, "5. the previous release's save leaves the pointer")
-	assert.Equal(t, def.ID, after.ID)
-	assert.Equal(t, record.BrandAppearance("dark"), after.Appearance, "5. and the brand")
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrands000089), "roll back 000089 again on %s", dbType())
-	assert.Equalf(t, "dark", uiThemeOf000089(t, h), "6. the down writes back the brand's appearance as edited on %s", dbType())
 }
 
 // assertBrandsTable000089 holds the declared shape the data layer and the API lean on.

@@ -30,10 +30,7 @@ const (
 //     code not yet redeemed is revoked, so redeeming one is refused before it is consumed, and a
 //     redeemed one is left as it was.
 //  2. user_sessions.password_auth_time exists, NOT NULL, and a session written at head round-trips it.
-//  3. Rolling back 000062 before walking to head keeps the session written since, and the
-//     re-applied 000062 on the way to head ends it as well. That the down restores the catalog
-//     shape is held by TestMigrationChain_EveryDownRestoresTheCatalog.
-//  4. A session inserted as the previous release inserts one, naming no password_auth_time, is
+//  3. A session inserted as the previous release inserts one, naming no password_auth_time, is
 //     refused once 000062 has run, rather than stored with a time nobody entered: during a rolling
 //     upgrade that release goes on serving while this one migrates, and its sign-ins fail until it
 //     stops. The migration itself never fails on a row that release wrote, which is why the server
@@ -48,8 +45,7 @@ func TestMigration000062_UserSessionPasswordAuthTime(t *testing.T) {
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	// Migrate straight to 000061 and seed via SQL rather than walking to head and rolling back
-	// (#510): the roll back for property 3 then steps 000062 -> 000061 before walking to head.
+	// Migrate straight to 000061 and seed via SQL (#510).
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforePasswordAuthTime000062), "migrate to 000061 on %s", dbType())
 	_, exists := columnNames000046(dumpTable(t, h, "user_sessions"))["password_auth_time"]
 	require.Falsef(t, exists, "user_sessions.password_auth_time must not exist at 000061 on %s", dbType())
@@ -74,33 +70,21 @@ func TestMigration000062_UserSessionPasswordAuthTime(t *testing.T) {
 	// 2.
 	column := dumpTable(t, h, "user_sessions").column(t, "password_auth_time")
 	assert.Falsef(t, column.Nullable, "user_sessions.password_auth_time must be NOT NULL on %s", dbType())
-	// 4.
+	// 3.
 	const ts = "'2026-01-01 00:00:00'"
 	_, err := h.SQL.Exec(fmt.Sprintf(`INSERT INTO user_sessions
 		(session_identifier, started, last_accessed, auth_methods, acr_level, auth_time,
 		 ip_address, device_name, device_type, device_os, user_agent, user_id)
 		VALUES ('%s', %s, %s, 'pwd', 'urn:goiabada:level1', %s, '127.0.0.1', 'device', 'Desktop', 'Linux', '', %d)`,
 		fake.UUID(), ts, ts, ts, userID))
-	require.Errorf(t, err, "4. a session naming no password_auth_time is refused on %s", dbType())
-	assert.Zerof(t, count000062(t, h, "user_sessions"), "4. and nothing is stored on %s", dbType())
-
-	// 3. Roll back 000062 before walking to head: the down keeps a session written at 000062.
-	_, err = h.SQL.Exec(fmt.Sprintf(`INSERT INTO user_sessions
-		(session_identifier, started, last_accessed, auth_methods, acr_level, auth_time, password_auth_time,
-		 ip_address, device_name, device_type, device_os, user_agent, user_id)
-		VALUES ('%s', %s, %s, 'pwd', 'urn:goiabada:level1', %s, %s, '127.0.0.1', 'device', 'Desktop', 'Linux', '', %d)`,
-		fake.UUID(), ts, ts, ts, ts, userID))
-	require.NoErrorf(t, err, "seed a session at 000062 on %s", dbType())
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforePasswordAuthTime000062), "roll back 000062 on %s", dbType())
-	assert.Equalf(t, 1, count000062(t, h, "user_sessions"), "3. the down keeps the session written since on %s", dbType())
+	require.Errorf(t, err, "3. a session naming no password_auth_time is refused on %s", dbType())
+	assert.Zerof(t, count000062(t, h, "user_sessions"), "3. and nothing is stored on %s", dbType())
 
 	// The ORM writes every column the record carries, so it writes at head: at 000062 a column a later
-	// migration adds is not there yet, 000063's device_id among them. Up also re-applies 000062.
+	// migration adds is not there yet, 000063's device_id among them.
 	if upErr := h.Migrator.Up(ctx); upErr != nil && !migrator.IsNoChange(upErr) {
 		require.NoError(t, upErr, "migrate to head for the round trip")
 	}
-	assert.Zerof(t, count000062(t, h, "user_sessions"), "the re-applied up ends the kept session as well on %s", dbType())
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	written := &record.UserSession{

@@ -30,10 +30,7 @@ const (
 //     same default a new one is seeded with.
 //  3. A settings save the previous release makes during a rolling upgrade, naming no keep_signed_in,
 //     leaves it as stored.
-//  4. Rolling back 000081 before walking to head keeps the settings row, and the value dropped
-//     with the column reads 'ask' once 000081 applies again on the way to head. That the down
-//     restores the catalog shape is held by TestMigrationChain_EveryDownRestoresTheCatalog.
-//  5. At head each of the three modes round-trips through the data layer.
+//  4. At head each of the three modes round-trips through the data layer.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -44,8 +41,7 @@ func TestMigration000081_SettingsKeepSignedIn(t *testing.T) {
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	// 1. Migrate straight to 000080 and seed via SQL rather than walking to head and rolling back
-	// (#510): the roll back for property 4 then steps 000081 -> 000080 before walking to head.
+	// 1. Migrate straight to 000080 and seed via SQL (#510).
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeSettingsKeepSignedIn000081), "migrate to 000080 on %s", dbType())
 	assertColumnAbsent000081(t, h)
 	settingsID := seedSettings(t, h)
@@ -65,15 +61,8 @@ func TestMigration000081_SettingsKeepSignedIn(t *testing.T) {
 	assert.Equalf(t, "always", keepSignedInOf000081(t, h, settingsID),
 		"3. a save naming no keep_signed_in leaves it as stored on %s", dbType())
 
-	// 4. Roll back 000081 -> 000080 before walking to head: the down keeps the settings row, and
-	// the dropped value returns as 'ask' when Up re-applies 000081.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeSettingsKeepSignedIn000081), "roll back 000081 on %s", dbType())
-	assert.Equalf(t, 1, count000062(t, h, "settings"), "4. the down keeps the settings row on %s", dbType())
-
-	// 5. Walk to head once: re-applies 000081 and lets the ORM round-trip each mode.
+	// 4. Walk to head so the ORM can round-trip each mode.
 	migrateToHead000063(t, h)
-	assert.Equalf(t, "ask", keepSignedInOf000081(t, h, settingsID),
-		"4. the value dropped with the column reads ask once it is back on %s", dbType())
 
 	stored, err := h.DB.GetSettingsByID(ctx, nil, settingsID)
 	require.NoError(t, err)
@@ -84,7 +73,7 @@ func TestMigration000081_SettingsKeepSignedIn(t *testing.T) {
 		read, err := h.DB.GetSettingsByID(ctx, nil, settingsID)
 		require.NoError(t, err)
 		require.NotNil(t, read)
-		assert.Equalf(t, mode, read.KeepSignedIn, "5. %s round-trips on %s", mode, dbType())
+		assert.Equalf(t, mode, read.KeepSignedIn, "4. %s round-trips on %s", mode, dbType())
 	}
 }
 

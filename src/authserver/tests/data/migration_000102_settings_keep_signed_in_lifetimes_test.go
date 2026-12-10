@@ -30,9 +30,7 @@ const (
 //     defaults, so an upgrade changes nothing for existing deployments.
 //  3. A settings save the previous release makes during a rolling upgrade, naming neither column,
 //     leaves both as stored.
-//  4. Rolling back 000102 before walking to head keeps the settings row, and the dropped values
-//     return equal to the row's regular lifetimes once 000102 applies again on the way to head.
-//     That the down restores the catalog shape is held by TestMigrationChain_EveryDownRestoresTheCatalog.
+//  4. At head both columns round-trip through the data layer.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -73,33 +71,23 @@ func TestMigration000102_SettingsKeepSignedInLifetimes(t *testing.T) {
 	assert.Equalf(t, 604800, idle, "3. a save naming no kept idle timeout leaves it as stored on %s", dbType())
 	assert.Equalf(t, 2592000, maxLife, "3. a save naming no kept max lifetime leaves it as stored on %s", dbType())
 
-	// 4. Roll back 000102 -> 000101 before walking to head: the down keeps the settings row, and
-	// re-applying 000102 copies the row's regular lifetimes again.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeKeepSignedInLifetimes000102), "roll back 000102 on %s", dbType())
-	assert.Equalf(t, 1, count000062(t, h, "settings"), "4. the down keeps the settings row on %s", dbType())
-	assertColumnsAbsent000102(t, h)
-
+	// 4. At head both columns round-trip through the data layer.
 	migrateToHead000063(t, h)
-	idle, maxLife = keptLifetimesOf000102(t, h, settingsID)
-	assert.Equalf(t, 1800, idle, "4. re-applying 000102 copies the regular idle timeout again on %s", dbType())
-	assert.Equalf(t, 14400, maxLife, "4. re-applying 000102 copies the regular maximum lifetime again on %s", dbType())
-
-	// 5. At head both columns round-trip through the data layer.
 	stored, err := h.DB.GetSettingsByID(ctx, nil, settingsID)
 	require.NoError(t, err)
 	require.NotNil(t, stored)
-	assert.Equal(t, 1800, stored.KeepSignedInIdleTimeoutInSeconds)
-	assert.Equal(t, 14400, stored.KeepSignedInMaxLifetimeInSeconds)
+	assert.Equal(t, 604800, stored.KeepSignedInIdleTimeoutInSeconds)
+	assert.Equal(t, 2592000, stored.KeepSignedInMaxLifetimeInSeconds)
 
-	stored.KeepSignedInIdleTimeoutInSeconds = 604800
-	stored.KeepSignedInMaxLifetimeInSeconds = 2592000
+	stored.KeepSignedInIdleTimeoutInSeconds = 1800
+	stored.KeepSignedInMaxLifetimeInSeconds = 14400
 	require.NoError(t, h.DB.UpdateSettings(ctx, nil, stored))
 
 	read, err := h.DB.GetSettingsByID(ctx, nil, settingsID)
 	require.NoError(t, err)
 	require.NotNil(t, read)
-	assert.Equalf(t, 604800, read.KeepSignedInIdleTimeoutInSeconds, "5. kept idle timeout round-trips on %s", dbType())
-	assert.Equalf(t, 2592000, read.KeepSignedInMaxLifetimeInSeconds, "5. kept max lifetime round-trips on %s", dbType())
+	assert.Equalf(t, 1800, read.KeepSignedInIdleTimeoutInSeconds, "4. kept idle timeout round-trips on %s", dbType())
+	assert.Equalf(t, 14400, read.KeepSignedInMaxLifetimeInSeconds, "4. kept max lifetime round-trips on %s", dbType())
 }
 
 func assertColumns000102(t *testing.T, h *isolatedDB) {

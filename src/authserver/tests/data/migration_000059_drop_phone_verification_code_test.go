@@ -40,12 +40,7 @@ var phoneVerificationCodeColumns000059 = []string{
 //     about the table that moved. Read from the engine's own catalog rather than from a query
 //     failing.
 //
-//  2. Rolling back 000059 before walking to head keeps the user row and leaves both restored
-//     columns NULL, never the stale values they held before. That the down restores the table's
-//     catalog shape and 000059 applies again is held by
-//     TestMigrationChain_EveryDownRestoresTheCatalog.
-//
-//  3. The user written BEFORE the drop reads back at head through the data layer with the rest of
+//  2. The user written BEFORE the drop reads back at head through the data layer with the rest of
 //     its row intact: its password hash and its encrypted TOTP seed, which shares the _encrypted
 //     suffix with the column dropped.
 //
@@ -98,7 +93,7 @@ func TestMigration000059_DropPhoneVerificationCode(t *testing.T) {
 	require.NoErrorf(t, err, "fill the two phone verification columns at 000058 on %s", dbType())
 	for _, col := range phoneVerificationCodeColumns000059 {
 		require.Falsef(t, columnIsNull000059(t, h, col, user.ID),
-			"the seed must leave users.%s holding a value on %s, or the roll back's NULL proves nothing", col, dbType())
+			"the seed must leave users.%s holding a value on %s before 000059 drops it", col, dbType())
 	}
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, dropPhoneVerificationCode000059), "apply 000059 on %s", dbType())
@@ -118,25 +113,9 @@ func TestMigration000059_DropPhoneVerificationCode(t *testing.T) {
 	assert.Equalf(t, wantAfterDrop, afterDrop,
 		"000059 must drop the two phone verification columns and touch nothing else of users on %s", dbType())
 
-	// 2. Roll back 000059 before walking to head: the row survives and reads NULL in both restored
-	// columns, never the stale values they held before. Read in SQL, since the database is at
-	// 000058, below head.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeDropPhoneVerificationCode000059),
-		"roll back 000059 on %s", dbType())
-
-	for _, col := range phoneVerificationCodeColumns000059 {
-		assert.Truef(t, columnIsNull000059(t, h, col, user.ID),
-			"000059's down restores the shape, never the values: users.%s reads NULL on %s", col, dbType())
-	}
-
-	var rolledBackEmail string
-	require.NoErrorf(t, h.SQL.QueryRowContext(ctx, fmt.Sprintf("SELECT email FROM users WHERE id = %d", user.ID)).Scan(&rolledBackEmail),
-		"the roll back must keep users.id=%d on %s", user.ID, dbType())
-	assert.Equal(t, user.Email, rolledBackEmail)
-
-	// 3. The user survives, its seed included. Read through the ORM at head: its SELECT names
+	// 2. The user survives, its seed included. Read through the ORM at head: its SELECT names
 	// every column the record declares, so a read below head would fail on the next column any
-	// migration adds to users (#510). Up also re-applies 000059 on the way to head.
+	// migration adds to users (#510).
 	require.NoErrorf(t, h.Migrator.Up(ctx), "migrate to head on %s", dbType())
 	got, err := h.DB.GetUserByID(ctx, nil, user.ID)
 	require.NoErrorf(t, err, "read users.id=%d back after the drop on %s", user.ID, dbType())

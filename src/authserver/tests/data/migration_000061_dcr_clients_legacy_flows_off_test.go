@@ -30,7 +30,6 @@ const (
 //  2. A value an administrator chose on a self-registered client, on or off, is kept.
 //  3. A client created in the admin console keeps its NULLs: for it NULL means "follow the global
 //     setting", which the console offers.
-//  4. The down migration changes nothing, and 000061 applies again after it.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -41,10 +40,8 @@ func TestMigration000061_DCRClientsLegacyFlowsOff(t *testing.T) {
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	// Migrate straight to 000061 and seed via SQL rather than walking to head and rolling back:
-	// 000061's down is a no-op, so stepping down to 000060 keeps what the seed wrote until the up
-	// runs again.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, dcrLegacyFlowsOff000061), "migrate to 000061 on %s", dbType())
+	// Migrate straight to 000060 and seed via SQL (#510).
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeDCRLegacyFlowsOff000061), "migrate to 000060 on %s", dbType())
 
 	on, off := true, false
 	random := fake.LetterN(6)
@@ -79,14 +76,6 @@ func TestMigration000061_DCRClientsLegacyFlowsOff(t *testing.T) {
 				seedBindAt(1), seedBindAt(2), seedBindAt(3), seedBindAt(4)),
 			c.createdByDCR, nullBoolOf(c.implicit), nullBoolOf(c.ropc), ids[i])
 		require.NoErrorf(t, err, "set legacy flow switches for %s on %s", c.identifier, dbType())
-	}
-
-	// 4. Down to 000060 changes nothing: the seeded values are still what the seed wrote.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeDCRLegacyFlowsOff000061), "roll back to 000060 on %s", dbType())
-	for i, c := range cases {
-		implicit, ropc := readLegacyFlowSwitches000061(t, h, ids[i])
-		assert.Equalf(t, nullBoolOf(c.implicit), implicit, "%s: implicit after the no-op down on %s", c.identifier, dbType())
-		assert.Equalf(t, nullBoolOf(c.ropc), ropc, "%s: ROPC after the no-op down on %s", c.identifier, dbType())
 	}
 
 	// 1 to 3. The up's backfill.

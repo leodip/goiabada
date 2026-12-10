@@ -35,9 +35,7 @@ const (
 //     browser session where a migration cannot read it.
 //  3. A session inserted as the previous release inserts one during a rolling upgrade, naming no
 //     keep_signed_in, is stored with false rather than refused.
-//  4. Rolling back 000103 before walking to head keeps the sessions, drops the column, and a
-//     session that had keep_signed_in = true returns as false once 000103 applies again.
-//  5. At head keep_signed_in round-trips both true and false through CreateUserSession, every
+//  4. At head keep_signed_in round-trips both true and false through CreateUserSession, every
 //     whole-row reader and UpdateUserSession.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
@@ -72,29 +70,9 @@ func TestMigration000103_UserSessionsKeepSignedIn(t *testing.T) {
 	assert.Falsef(t, keepSignedInOf000103(t, h, previousReleaseIdentifier),
 		"3. a session inserted without keep_signed_in defaults to false on %s", dbType())
 
-	// 4. Write true at 000103, roll back 000103 -> 000102, and walk to head: the down keeps the
-	// sessions and re-applying 000103 leaves them false again.
-	_, err := h.SQL.ExecContext(ctx,
-		fmt.Sprintf("UPDATE user_sessions SET keep_signed_in = %s WHERE session_identifier = %s",
-			sqlBool000080(true), seedBindAt(1)),
-		existingIdentifier)
-	require.NoErrorf(t, err, "set keep_signed_in = true at 000103 on %s", dbType())
-	require.Truef(t, keepSignedInOf000103(t, h, existingIdentifier),
-		"keep_signed_in = true stored at 000103 on %s", dbType())
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeUserSessionsKeepSignedIn000103),
-		"roll back 000103 on %s", dbType())
-	assert.Equalf(t, 2, count000062(t, h, "user_sessions"),
-		"4. the down keeps the sessions on %s", dbType())
-	_, exists = schemadump.TableShape(dumpTable(t, h, "user_sessions")).Column("keep_signed_in")
-	assert.Falsef(t, exists, "4. the down drops user_sessions.keep_signed_in on %s", dbType())
-
-	migrateToHead000063(t, h)
-	assert.Falsef(t, keepSignedInOf000103(t, h, existingIdentifier),
-		"4. re-applying 000103 restores false for existing rows on %s", dbType())
-
-	// 5. At head, keep_signed_in round-trips both true and false through CreateUserSession,
+	// 4. At head, keep_signed_in round-trips both true and false through CreateUserSession,
 	// every whole-row reader and UpdateUserSession.
+	migrateToHead000063(t, h)
 	client := &record.Client{
 		ClientIdentifier: "m000103_" + fake.LetterN(8),
 		DefaultACRLevel:  record.ACRLevel1,

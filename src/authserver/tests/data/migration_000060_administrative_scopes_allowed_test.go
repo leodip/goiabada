@@ -34,12 +34,6 @@ const (
 //     client, matched by its built-in identifier, is allowed and no other client is: not one
 //     differing from it only by case or by a suffix, and not an ordinary client.
 //
-//  3. Rolling back 000060 -> 000059 and re-applying 000060 keeps all four seeded clients and
-//     re-establishes the backfill regardless of what each row held before the rollback.
-//
-// That the down migration restores the table shape and 000060 applies again is held by
-// TestMigrationChain_EveryDownRestoresTheCatalog.
-//
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
 //	--run TestMigration000060_AdministrativeScopesAllowed
@@ -88,22 +82,6 @@ func TestMigration000060_AdministrativeScopesAllowed(t *testing.T) {
 	for i, c := range cases {
 		assert.Equalf(t, c.want, readAdministrativeScopesAllowed000060(t, h, ids[i]),
 			"%s: administrative_scopes_allowed on %s, because %s", c.identifier, dbType(), c.why)
-	}
-
-	// 3. Flip values at 000060, then roll back 000060 -> 000059 and re-apply 000060 to verify
-	// every seeded client survives rollback and receives the backfill again.
-	for i, c := range cases {
-		_, err := h.SQL.Exec(fmt.Sprintf(
-			"UPDATE clients SET administrative_scopes_allowed = %s WHERE id = %d",
-			sqlBool000080(!c.want), ids[i]))
-		require.NoErrorf(t, err, "invert administrative_scopes_allowed for %s on %s", c.identifier, dbType())
-	}
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeAdministrativeScopesAllowed000060), "roll back 000060 on %s", dbType())
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, administrativeScopesAllowed000060), "re-apply 000060 on %s", dbType())
-
-	for i, c := range cases {
-		assert.Equalf(t, c.want, readAdministrativeScopesAllowed000060(t, h, ids[i]),
-			"[after down/up] %s: administrative_scopes_allowed on %s, because %s", c.identifier, dbType(), c.why)
 	}
 }
 

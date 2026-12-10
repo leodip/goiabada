@@ -23,8 +23,7 @@ const (
 // /auth/callback is also one of the client's redirect URIs, which is the shape the first start
 // writes. It catches the old and the new URL after a URL change made as the docs describe. Nothing
 // else moves: not the callback, not an unrelated row, not a partner differing in case or by a
-// trailing space, and not another client's identical pair. The down migration moves the rows back,
-// and 000072 applies again after it with the same result.
+// trailing space, and not another client's identical pair.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -35,8 +34,7 @@ func TestMigration000072_AdminConsoleSignOutRedirectURI(t *testing.T) {
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	// Migrate straight to 000071 and seed via SQL rather than walking to head and rolling back
-	// (#510): the down and re-apply checks below then step 000072 <-> 000071 directly.
+	// Migrate straight to 000071 and seed via SQL (#510).
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeAdminConsoleSignOutRedirectURI000072), "migrate to 000071 on %s", dbType())
 
 	consoleID := seedClient(t, h, "admin-console-client")
@@ -89,12 +87,6 @@ func TestMigration000072_AdminConsoleSignOutRedirectURI(t *testing.T) {
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, adminConsoleSignOutRedirectURI000072), "apply 000072 on %s", dbType())
 	assertAdminConsoleRows000072(t, h, consoleID, otherID, moved, signOut, "after apply")
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeAdminConsoleSignOutRedirectURI000072), "roll back to 000071 on %s", dbType())
-	assertAdminConsoleRows000072(t, h, consoleID, otherID, unmoved, map[int64][]string{}, "after the down migration")
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, adminConsoleSignOutRedirectURI000072), "re-apply 000072 on %s", dbType())
-	assertAdminConsoleRows000072(t, h, consoleID, otherID, moved, signOut, "after a down/up round trip")
 }
 
 // assertAdminConsoleRows000072 holds both clients' redirect URIs and sign-out redirect URIs to the

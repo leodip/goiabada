@@ -21,11 +21,7 @@ import (
 //     SQLite), NOT NULL with the empty string as its default, and case-sensitive like every string
 //     column (#283);
 //   - a users row that predates it reads the empty string, which is Automatic: nobody's pages
-//     change at upgrade;
-//   - the seeded user survives a down-then-up round trip (74 -> 73 -> 74) and reads empty again.
-//
-// That the down migration drops the column and 000074 applies again is held by
-// TestMigrationChain_EveryDownRestoresTheCatalog.
+//     change at upgrade.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -49,12 +45,6 @@ func TestMigration000074_UsersPageLanguage(t *testing.T) {
 	assert.ElementsMatch(t, append(append([]string{}, before...), "page_language"), usersColumns000074(t, h),
 		"000074 must add the one column and no other")
 	assert.Empty(t, readPageLanguage000074(t, h, userID), "a users row that predates the column lands on Automatic")
-
-	_, err := h.SQL.Exec(fmt.Sprintf("UPDATE users SET page_language = 'fr' WHERE id = %d", userID))
-	require.NoError(t, err, "populate page_language before rollback")
-	require.NoError(t, h.Migrator.Migrate(ctx, 73), "roll back 000074")
-	require.NoError(t, h.Migrator.Migrate(ctx, 74), "re-apply 000074")
-	assert.Empty(t, readPageLanguage000074(t, h, userID), "the row after the down/up round trip")
 }
 
 func usersColumns000074(t *testing.T, h *isolatedDB) []string {

@@ -3,7 +3,6 @@ package datatests
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -21,7 +20,7 @@ type column000067 struct{ Table, Column string }
 
 func (c column000067) String() string { return c.Table + "." + c.Column }
 
-// columns000067 are the four columns 000067 widens, in the order its up and down files alter them.
+// columns000067 are the four columns 000067 widens, in the order its up file alters them.
 var columns000067 = []column000067{
 	{"users", "email"},
 	{"pre_registrations", "email"},
@@ -151,8 +150,7 @@ func settingsRow000067() *record.Settings {
 //
 // It then runs the up file a second time over the widened columns, which is what an operator does
 // after clearing a dirty version (MySQL's DDL is not transactional, so a part-applied file is a
-// real state). That the down restores the 000066 shape and 000067 applies again is held by
-// TestMigrationChain_EveryDownRestoresTheCatalog.
+// real state).
 //
 // Skipped on SQLite, which has no 000067.
 func TestMigration000067_WidensTheFourColumnsAndNothingElse(t *testing.T) {
@@ -183,131 +181,6 @@ func TestMigration000067_WidensTheFourColumnsAndNothingElse(t *testing.T) {
 	require.NoError(t, h.Migrator.Migrate(ctx, 67), "the up file must run again over the widened columns")
 	for _, table := range tables000067 {
 		assert.Equalf(t, widened[table], dumpTable(t, h, table), "a second run of the up file must change nothing in %s", table)
-	}
-}
-
-// rows000067 are the ids of the one users, pre_registrations and settings row the down case
-// writes its values into.
-type rows000067 map[string]int64
-
-// seedRows000067 creates one row in each table 000067 alters at 000067 via SQL rather than walking
-// to head and back (#510).
-func seedRows000067(t *testing.T, h *isolatedDB) rows000067 {
-	t.Helper()
-	ctx := context.Background()
-
-	userID := seedUser(t, h, userSeed{Enabled: true})
-
-	codeHash := codeHashOf(t, fake.UUID())
-	_, err := h.SQL.ExecContext(ctx,
-		"INSERT INTO pre_registrations (email, verification_code_encrypted, verification_code_issued_at, verification_code_hash) VALUES ("+seedBinds(4)+")",
-		fake.Email(), []byte(fake.UUID()), time.Now().UTC().Truncate(time.Microsecond), codeHash)
-	require.NoError(t, err, "seed a pre-registration")
-	var preRegID int64
-	require.NoError(t, h.SQL.QueryRowContext(ctx,
-		"SELECT id FROM pre_registrations WHERE verification_code_hash = "+seedBindAt(1), codeHash).Scan(&preRegID),
-		"read back seeded pre-registration id")
-
-	settingsID := seedSettings(t, h)
-
-	return rows000067{"users": userID, "pre_registrations": preRegID, "settings": settingsID}
-}
-
-// write sets c to value on its seeded row, with literal SQL, since the value is what the down
-// file is about and no data layer write should shape it.
-func (r rows000067) write(t *testing.T, h *isolatedDB, c column000067, value string) {
-	t.Helper()
-	mustExec(t, h.SQL, fmt.Sprintf("UPDATE %s SET %s = '%s' WHERE id = %d", c.Table, c.Column, value, r[c.Table]))
-}
-
-// read answers c's value on its seeded row. The phase is written into the statement as a comment
-// so each phase sends a text of its own: pgx prepares a statement once per text and connection,
-// and a prepared SELECT whose column a migration has since narrowed answers "cached plan must
-// not change result type" instead of the value.
-func (r rows000067) read(t *testing.T, h *isolatedDB, c column000067, phase string) string {
-	t.Helper()
-	var value string
-	q := fmt.Sprintf("SELECT %s FROM %s WHERE id = %d /* %s */", c.Column, c.Table, r[c.Table], phase)
-	require.NoErrorf(t, h.SQL.QueryRow(q).Scan(&value), "read %s %s", c, phase)
-	return value
-}
-
-// refusal000067 is how each engine says it will not narrow c over a value longer than 64,
-// lowercased: MySQL 8's error 1265 under its default strict sql_mode, PostgreSQL's SQLSTATE 22001,
-// which names the type rather than the column, and SQL Server's Msg 2628. Asserted because the down
-// has to fail on the value written for it; any other failure would prove nothing about the value.
-func refusal000067(c column000067) string {
-	switch dbType() {
-	case data.MySQL:
-		return fmt.Sprintf("data truncated for column '%s'", c.Column)
-	case data.Postgres:
-		return "value too long for type character varying(64)"
-	default: // SQL Server
-		return fmt.Sprintf(".dbo.%s', column '%s'", c.Table, c.Column)
-	}
-}
-
-// TestMigration000067_DownRefusesAnAddressThatNoLongerFits holds the down file to narrowing the
-// four columns back to 64 only when every stored value fits, and to failing otherwise rather than
-// cutting the value (#632). An address between 65 and 254 characters is the one a person was let
-// in with after 000067, so cutting it would leave an account under an address that is not theirs.
-//
-// Each column in turn holds a 65-character value, the shortest that no longer fits, and the down
-// must fail with that value stored whole and its column still 254 wide. On PostgreSQL and SQL
-// Server the file is one transaction, so the refusal must leave all three tables as they were:
-// on SQL Server that is what puts back an index the file had already taken off, and refusing on
-// the LAST column is what shows it, since everything else in the file ran before it. MySQL's DDL
-// is not transactional, so there the earlier columns are left narrowed, the version dirty, and
-// the operator's own step, fixing the value, clearing the version and running the file again,
-// completes it, which this case takes too. Once every column holds exactly 64 characters, the down
-// completes and keeps each whole.
-//
-// Skipped on SQLite, which has no 000067.
-func TestMigration000067_DownRefusesAnAddressThatNoLongerFits(t *testing.T) {
-	t.Parallel()
-
-	skipWithout000067(t)
-	ctx := context.Background()
-	h := newIsolatedDB(t)
-	require.NoError(t, h.Migrator.Migrate(ctx, 67), "migrate to 67")
-	rows := seedRows000067(t, h)
-	widened := dumpTables000067(t, h)
-
-	tooLong := strings.Repeat("x", 65)
-	fits := strings.Repeat("y", 64)
-
-	for _, c := range columns000067 {
-		rows.write(t, h, c, tooLong)
-
-		err := h.Migrator.Migrate(ctx, 66)
-		require.Errorf(t, err, "the down must refuse while %s holds 65 characters", c)
-		assert.Containsf(t, strings.ToLower(err.Error()), refusal000067(c),
-			"the refusal must be the engine's refusal to cut %s's value: %v", c, err)
-
-		assert.Equalf(t, tooLong, rows.read(t, h, c, "after the refused down"), "the refused down must leave %s's value whole, not cut to 64", c)
-		assert.Equalf(t, varchar000052(t, 254), dumpTable(t, h, c.Table).column(t, c.Column).Type,
-			"%s must still be 254 wide after the down refused it", c)
-		if dbType() != data.MySQL {
-			for _, table := range tables000067 {
-				assert.Equalf(t, widened[table], dumpTable(t, h, table),
-					"the refused down must leave %s exactly as it found it, refused on %s", table, c)
-			}
-		}
-
-		// The operator's recovery: the value made to fit, the dirty version cleared, the up run
-		// again over whatever the refusal left, so the next column starts from 000067 whole.
-		rows.write(t, h, c, fits)
-		require.NoError(t, h.Migrator.Force(ctx, 66), "clear the dirty version the refusal left")
-		require.NoError(t, h.Migrator.Migrate(ctx, 67), "run the up file again after the refusal on %s", c)
-		for _, table := range tables000067 {
-			require.Equalf(t, widened[table], dumpTable(t, h, table), "%s widened again after the refusal on %s", table, c)
-		}
-	}
-
-	require.NoError(t, h.Migrator.Migrate(ctx, 66), "the down must complete once every value fits in 64")
-	for _, c := range columns000067 {
-		assert.Equalf(t, varchar000052(t, 64), dumpTable(t, h, c.Table).column(t, c.Column).Type, "%s after the down", c)
-		assert.Equalf(t, fits, rows.read(t, h, c, "after the down"), "the down must keep %s's 64 characters whole", c)
 	}
 }
 

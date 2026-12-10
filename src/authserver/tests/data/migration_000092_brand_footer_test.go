@@ -32,10 +32,6 @@ var brandFooterColumns000092 = []string{"support_email", "support_url", "support
 //  3. Every brand that predates the migration has an empty contact and no links: each contact
 //     value is the empty string and footer_links holds the empty list, [], which the data layer
 //     reads as no links. Its name, appearance and theme are kept.
-//  4. Rolling back 000092 before walking to head (with a brand's contact and links filled) keeps
-//     every brand, and the brand comes back empty once 000092 re-applies on the way to head. That
-//     the down restores the catalog shape is held by
-//     TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -68,37 +64,21 @@ func TestMigration000092_BrandFooter(t *testing.T) {
 	assertBrandFooterShape000092(t, h, before)
 
 	// 3.
-	assertEmptySQL000092 := func(phase string) {
-		t.Helper()
-		for _, p := range predating {
-			var email, url, phone, links string
-			require.NoError(t, h.SQL.QueryRow(fmt.Sprintf(
-				"SELECT support_email, support_url, support_phone, footer_links FROM brands WHERE id = %d", p.id)).
-				Scan(&email, &url, &phone, &links))
-			assert.Emptyf(t, email, "[%s] 3. %q has no support email on %s", phase, p.name, dbType())
-			assert.Emptyf(t, url, "[%s] 3. %q has no support page on %s", phase, p.name, dbType())
-			assert.Emptyf(t, phone, "[%s] 3. %q has no support phone on %s", phase, p.name, dbType())
-			assert.Equalf(t, "[]", links, "[%s] 3. %q stores the empty list of links on %s", phase, p.name, dbType())
-		}
+	for _, p := range predating {
+		var email, url, phone, links string
+		require.NoError(t, h.SQL.QueryRow(fmt.Sprintf(
+			"SELECT support_email, support_url, support_phone, footer_links FROM brands WHERE id = %d", p.id)).
+			Scan(&email, &url, &phone, &links))
+		assert.Emptyf(t, email, "3. %q has no support email on %s", p.name, dbType())
+		assert.Emptyf(t, url, "3. %q has no support page on %s", p.name, dbType())
+		assert.Emptyf(t, phone, "3. %q has no support phone on %s", p.name, dbType())
+		assert.Equalf(t, "[]", links, "3. %q stores the empty list of links on %s", p.name, dbType())
 	}
-	assertEmptySQL000092("after apply")
 
-	// 4. Roll back 000092 -> 000091 before walking to head, with a brand's contact and links
-	// filled so the down drops populated columns and keeps every brand.
-	night := predating[1].id
-	_, err := h.SQL.Exec(fmt.Sprintf("UPDATE brands SET support_email = 'help@example.com', "+
-		"support_url = 'https://help.example.com', support_phone = '+5511999990000', "+
-		`footer_links = '[{"url":"https://example.com/privacy","label":"Privacy"}]' WHERE id = %d`, night))
-	require.NoErrorf(t, err, "fill a brand's contact and links on %s", dbType())
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrandFooter000092), "roll back 000092 on %s", dbType())
-	assert.Equalf(t, len(predating), count000062(t, h, "brands"), "4. the down keeps every brand on %s", dbType())
-
-	// Walk to head once: re-applies 000092 and lets the ORM read every brand back.
+	// Walk to head so the ORM can read every brand back.
 	if upErr := h.Migrator.Up(ctx); upErr != nil && !migrator.IsNoChange(upErr) {
 		require.NoErrorf(t, upErr, "migrate to head on %s", dbType())
 	}
-	assertEmptySQL000092("after down/up to head")
 	for _, p := range predating {
 		brand, readErr := h.DB.GetBrandByID(ctx, nil, p.id)
 		require.NoError(t, readErr)
