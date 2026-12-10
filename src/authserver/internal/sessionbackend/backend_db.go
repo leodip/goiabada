@@ -1,9 +1,10 @@
 // Package sessionbackend is the database backend of core/sessionstore: the browser_sessions rows
 // both applications' server-side sessions live in, one owner apiece, keyed by a digest of the
-// identifier the cookie carries. A row's deadlines come from the settings row, so an administrator
-// changing the session lifetimes changes them for every browser at its next request (#266, #334).
-// It is not usersession, which holds the signed-in user's session, nor sessionstore, which holds
-// the codec and the cookie.
+// identifier the cookie carries. A row's deadlines come from the settings row — or, when the
+// store's MaxLifetime rule attached a session-specific maximum lifetime to the write context
+// (#1107 decision 9), from that duration — so an administrator changing the session lifetimes
+// changes them for every browser at its next request (#266, #334). It is not usersession, which
+// holds the signed-in user's session, nor sessionstore, which holds the codec and the cookie.
 package sessionbackend
 
 import (
@@ -100,14 +101,19 @@ func (b *dbBackend) Load(ctx context.Context, id string) (*sessionstore.Record, 
 func (b *dbBackend) Create(ctx context.Context, id string, data []byte, authenticated bool) (time.Time, error) {
 	now := b.now()
 
-	idleTimeout, maxLifetime, err := b.lifetimes(ctx)
-	if err != nil {
-		return time.Time{}, err
-	}
+	var expiresAt time.Time
+	if authenticated {
+		idleTimeout, maxLifetime, err := b.deadlines(ctx)
+		if err != nil {
+			return time.Time{}, err
+		}
 
-	// A row being created now was created now, so the absolute deadline is measured
-	// from this instant without reading anything back.
-	expiresAt := b.expiresAt(now, now, authenticated, idleTimeout, maxLifetime)
+		// A row being created now was created now, so the absolute deadline is measured
+		// from this instant without reading anything back.
+		expiresAt = b.expiresAt(now, now, true, idleTimeout, maxLifetime)
+	} else {
+		expiresAt = sessionstore.ExpiresAt(now, now, false, 0, 0)
+	}
 
 	browserSession := &record.BrowserSession{
 		Owner:         b.owner,
@@ -224,7 +230,7 @@ func (b *dbBackend) expiryFor(ctx context.Context, hash string, authenticated bo
 		return sessionstore.ExpiresAt(now, now, false, 0, 0), nil
 	}
 
-	idleTimeout, maxLifetime, err := b.lifetimes(ctx)
+	idleTimeout, maxLifetime, err := b.deadlines(ctx)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -255,6 +261,26 @@ func (b *dbBackend) expiresAt(now, createdAt time.Time, authenticated bool, idle
 		idleTimeout = 0
 	}
 	return sessionstore.ExpiresAt(now, createdAt, authenticated, idleTimeout, maxLifetime)
+}
+
+// deadlines returns the idle timeout and maximum lifetime for a signed-in write under ctx.
+//
+// When the store's MaxLifetime rule attached a session-specific maximum lifetime to ctx (#1107
+// decision 9), that duration supplies maxLifetime; on the auth server backend (enforceIdle false)
+// no idle deadline applies, so no settings read is needed. Without one, both deadlines come from
+// the deployment's settings as before.
+func (b *dbBackend) deadlines(ctx context.Context) (idleTimeout, maxLifetime time.Duration, err error) {
+	if override, ok := sessionstore.MaxLifetimeFrom(ctx); ok {
+		if !b.enforceIdle {
+			return 0, override, nil
+		}
+		idleTimeout, _, err = b.lifetimes(ctx)
+		if err != nil {
+			return 0, 0, err
+		}
+		return idleTimeout, override, nil
+	}
+	return b.lifetimes(ctx)
 }
 
 // lifetimes returns the deployment's session deadlines, from the settings settingsFor reads.

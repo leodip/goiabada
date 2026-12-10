@@ -108,7 +108,7 @@ type completionBrowser interface {
 	// and its display labels.
 	Device() usersession.Device
 	// WriteDeviceCookie gives the browser its device identifier, kept for maxLifetimeInSeconds, the
-	// User session max lifetime the new session started under, up to 400 days. It cannot fail.
+	// maximum lifetime the new session started under, up to 400 days. It cannot fail.
 	WriteDeviceCookie(identifier string, maxLifetimeInSeconds int)
 }
 
@@ -551,7 +551,8 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 			err = o.sessions.AbandonUserSession(ctx, newSession,
 				errs.Wrap(rotateErr, "unable to rotate the browser session identifier"))
 		} else {
-			browser.WriteDeviceCookie(device.Identifier, settings.UserSessionMaxLifetimeInSeconds)
+			_, maxLifetimeInSeconds := settings.UserSessionLifetimes(newSession)
+			browser.WriteDeviceCookie(device.Identifier, maxLifetimeInSeconds)
 		}
 	}
 

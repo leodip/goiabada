@@ -67,8 +67,11 @@ type fakeBackend struct {
 	lastData          []byte
 	lastAuthenticated bool
 	lastDeletedID     string
+	lastMaxLifetime   time.Duration
+	lastMaxLifetimeOK bool
 
-	expiresAt time.Time
+	expiresAt         time.Time
+	expiryFromContext func(maxLifetime time.Duration) time.Time
 
 	// The conditional pair's own counters and failure, and beforeConditional, which runs at
 	// the start of each conditional write or delete: what another request of the same browser
@@ -102,21 +105,31 @@ func (f *fakeBackend) Load(ctx context.Context, id string) (*Record, error) {
 	return &copied, nil
 }
 
+func (f *fakeBackend) writeExpiry(ctx context.Context, authenticated bool) time.Time {
+	f.lastMaxLifetime, f.lastMaxLifetimeOK = MaxLifetimeFrom(ctx)
+	if authenticated && f.lastMaxLifetimeOK && f.expiryFromContext != nil {
+		return f.expiryFromContext(f.lastMaxLifetime)
+	}
+	return f.expiresAt
+}
+
 func (f *fakeBackend) Create(ctx context.Context, id string, data []byte, authenticated bool) (time.Time, error) {
 	f.creates++
 	f.lastData = data
 	f.lastAuthenticated = authenticated
+	expiresAt := f.writeExpiry(ctx, authenticated)
 	if f.createErr != nil {
 		return time.Time{}, f.createErr
 	}
-	f.rows[id] = &Record{Data: data, LastAccessed: time.Now().UTC(), ExpiresAt: f.expiresAt}
-	return f.expiresAt, nil
+	f.rows[id] = &Record{Data: data, LastAccessed: time.Now().UTC(), ExpiresAt: expiresAt}
+	return expiresAt, nil
 }
 
 func (f *fakeBackend) Update(ctx context.Context, id string, data []byte, authenticated bool) (time.Time, error) {
 	f.updates++
 	f.lastData = data
 	f.lastAuthenticated = authenticated
+	expiresAt := f.writeExpiry(ctx, authenticated)
 	if f.updateErr != nil {
 		return time.Time{}, f.updateErr
 	}
@@ -125,11 +138,13 @@ func (f *fakeBackend) Update(ctx context.Context, id string, data []byte, authen
 		return time.Time{}, ErrNotFound
 	}
 	record.Data = data
-	return f.expiresAt, nil
+	record.ExpiresAt = expiresAt
+	return expiresAt, nil
 }
 
 func (f *fakeBackend) Touch(ctx context.Context, id string, authenticated bool) (time.Time, error) {
 	f.touches++
+	expiresAt := f.writeExpiry(ctx, authenticated)
 	if f.touchErr != nil {
 		return time.Time{}, f.touchErr
 	}
@@ -138,7 +153,8 @@ func (f *fakeBackend) Touch(ctx context.Context, id string, authenticated bool) 
 		return time.Time{}, ErrNotFound
 	}
 	record.LastAccessed = time.Now().UTC()
-	return f.expiresAt, nil
+	record.ExpiresAt = expiresAt
+	return expiresAt, nil
 }
 
 func (f *fakeBackend) Delete(ctx context.Context, id string) error {

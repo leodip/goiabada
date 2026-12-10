@@ -105,8 +105,14 @@ func (s *ConditionalStore) ChangeAndSave(r *http.Request, w http.ResponseWriter,
 			return err
 		}
 
-		expiresAt, err := s.conditional.UpdateIfUnchanged(ctx, session.ID, record.Data, []byte(encoded),
-			s.valuesAreAuthenticated(values))
+		authenticated := s.valuesAreAuthenticated(values)
+		writeCtx, err := s.writeContext(ctx, values, authenticated)
+		if err != nil {
+			return err
+		}
+
+		expiresAt, err := s.conditional.UpdateIfUnchanged(writeCtx, session.ID, record.Data, []byte(encoded),
+			authenticated)
 		if err != nil {
 			if lostTheRace(err) {
 				continue
@@ -160,7 +166,13 @@ func (s *ConditionalStore) ChangeAndRegenerate(w http.ResponseWriter, r *http.Re
 			return err
 		}
 
-		expiresAt, err := s.conditional.Create(ctx, newID, []byte(encoded), s.valuesAreAuthenticated(values))
+		authenticated := s.valuesAreAuthenticated(values)
+		writeCtx, err := s.writeContext(ctx, values, authenticated)
+		if err != nil {
+			return err
+		}
+
+		expiresAt, err := s.conditional.Create(writeCtx, newID, []byte(encoded), authenticated)
 		if err != nil {
 			return errs.Wrap(err, "unable to create the rotated browser session")
 		}
@@ -236,7 +248,12 @@ func (s *ConditionalStore) create(r *http.Request, w http.ResponseWriter, sessio
 	}
 
 	ctx := requestContext(r)
-	expiresAt, err := s.conditional.Create(ctx, id, []byte(encoded), s.valuesAreAuthenticated(values))
+	authenticated := s.valuesAreAuthenticated(values)
+	writeCtx, err := s.writeContext(ctx, values, authenticated)
+	if err != nil {
+		return err
+	}
+	expiresAt, err := s.conditional.Create(writeCtx, id, []byte(encoded), authenticated)
 	if err != nil {
 		return errs.Wrap(err, "unable to create the browser session")
 	}

@@ -43,8 +43,12 @@ func (s *ServerSideStore) Regenerate(w http.ResponseWriter, r *http.Request, ses
 
 	ctx := requestContext(r)
 	authenticated := s.isAuthenticated(session)
+	writeCtx, err := s.writeContext(ctx, session.Values, authenticated)
+	if err != nil {
+		return err
+	}
 
-	expiresAt, err := s.backend.Create(ctx, newID, []byte(encoded), authenticated)
+	expiresAt, err := s.backend.Create(writeCtx, newID, []byte(encoded), authenticated)
 	if err != nil {
 		return errs.Wrap(err, "unable to create the rotated browser session")
 	}

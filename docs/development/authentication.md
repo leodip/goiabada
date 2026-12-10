@@ -922,10 +922,20 @@ When user has valid session (`UserSession` in DB + session cookie):
   until its row ends, capped at 400 days (`sessionstore.MaxCookieMaxAgeInSeconds`). `user_sessions`
   alone enforces the idle timeout, so a token refresh keeps single sign-on and `prompt=none` alive
   without touching `browser_sessions`, and where a rotation gives the browser row a later end than
-  the user session's, the user session decides. The admin console's browser sessions
-  (`sessionbackend.NewAdminConsoleBackend`) keep both the idle timeout and maximum lifetime
-  deadlines, and a sign-in in progress keeps its flat 30 minutes (`sessionstore.PreAuthLifetime`)
-  (#1107 decision 2)
+  the user session's, the user session decides. The shared store (`sessionstore.ServerSideStore`)
+  takes an optional `sessionstore.MaxLifetime` rule via `CookieLifetime.WithMaxLifetime`, asks it on
+  create, update, conditional update and touch of a signed-in session, and passes the answer to its
+  backend on the write context (`sessionstore.WithMaxLifetime` / `sessionstore.MaxLifetimeFrom`);
+  with no rule it behaves as before and the backend falls back to `Settings.UserSessionMaxLifetimeInSeconds`.
+  The auth server wires `sessionbackend.NewMaxLifetime`, which reads the `UserSession` named by
+  `sessionkeys.SessionIdentifier` and answers the maximum from `Settings.UserSessionLifetimes`,
+  falling back to the regular maximum when the pointer names no row. The admin console supplies no
+  `MaxLifetime` rule: its HTTP backend, the `/api/v1/sessions` endpoint and that endpoint's request
+  format are unchanged, and its browser sessions (`sessionbackend.NewAdminConsoleBackend`) keep both
+  the idle timeout and maximum lifetime deadlines. A sign-in in progress keeps its flat 30 minutes
+  (`sessionstore.PreAuthLifetime`), and `/auth/completed`'s create arm writes the device cookie for
+  the new session's maximum lifetime from `Settings.UserSessionLifetimes`, capped at 400 days
+  (#1107 decisions 2, 3 and 9)
 - Only the page branch refreshes the browser session (`sessionstore.Refreshing`, in `pageChain`
   behind `middleware.NoStore`): a row more than ten seconds stale is touched there, and the
   session's cookie is sent again. A sign-in in progress gets the renewed 30 minutes its row has, so
