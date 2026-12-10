@@ -49,7 +49,11 @@ type userExportDatabase interface {
 	UserLoadGroups(ctx context.Context, tx *sql.Tx, user *record.User) error
 	GetGroupAttributesByGroupID(ctx context.Context, tx *sql.Tx, groupID int64) ([]record.GroupAttribute, error)
 	GroupLoadPermissions(ctx context.Context, tx *sql.Tx, group *record.Group) error
+	GetGroupRolesByGroupIDs(ctx context.Context, tx *sql.Tx, groupIDs []int64) ([]record.GroupRole, error)
 	UserLoadPermissions(ctx context.Context, tx *sql.Tx, user *record.User) error
+	GetUserRolesByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserRole, error)
+	GetRolesByIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.Role, error)
+	RolesLoadPermissions(ctx context.Context, tx *sql.Tx, roles []record.Role) error
 	GetResourceByID(ctx context.Context, tx *sql.Tx, resourceID int64) (*record.Resource, error)
 	GetConsentsByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserConsent, error)
 	UserConsentsLoadClients(ctx context.Context, tx *sql.Tx, userConsents []record.UserConsent) error
@@ -128,7 +132,7 @@ func buildUserExport(ctx context.Context, database userExportDatabase, user *rec
 	}
 
 	resources := permissionResources{database: database, byID: map[int64]*record.Resource{}}
-	groups, err := readUserExportGroups(ctx, database, user, &resources)
+	groups, roles, err := readUserExportGroupsAndRoles(ctx, database, user, &resources)
 	if err != nil {
 		return api.UserExportResponse{}, err
 	}
@@ -194,6 +198,7 @@ func buildUserExport(ctx context.Context, database userExportDatabase, user *rec
 		Attributes:               apimapping.ToUserAttributeResponses(attributes),
 		Groups:                   groups,
 		Permissions:              apimapping.ToPermissionResponses(user.Permissions),
+		Roles:                    roles,
 		Consents:                 apimapping.ToUserConsentResponses(consents),
 		Sessions:                 sessions,
 		LegalDocumentAcceptances: acceptances,
@@ -207,40 +212,107 @@ func buildUserExport(ctx context.Context, database userExportDatabase, user *rec
 	return document, nil
 }
 
-// readUserExportGroups is each group the user is a member of, as GET /users/{id}/groups answers it,
-// with the attributes and permissions the user gets through it, as the group's own
-// /attributes and /permissions answer them.
-func readUserExportGroups(ctx context.Context, database userExportDatabase, user *record.User,
-	resources *permissionResources) ([]api.UserExportGroupResponse, error) {
+// readUserExportGroupsAndRoles is each group the user is a member of, as GET /users/{id}/groups
+// answers it, with the attributes, permissions and roles the user gets through it, plus the roles
+// the user holds directly (#1116 decision 24). All roles held directly or through groups are
+// loaded together with their permissions and resources once.
+func readUserExportGroupsAndRoles(ctx context.Context, database userExportDatabase, user *record.User,
+	resources *permissionResources) ([]userexport.Group, []record.Role, error) {
 
 	if err := database.UserLoadGroups(ctx, nil, user); err != nil {
-		return nil, errs.Wrap(err, "unable to read the user's groups for the export")
+		return nil, nil, errs.Wrap(err, "unable to read the user's groups for the export")
 	}
 	memberCounts, err := countGroupMembers(ctx, database, user.Groups)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	groups := make([]api.UserExportGroupResponse, 0, len(user.Groups))
+	var groupRoleLinks []record.GroupRole
+	if len(user.Groups) > 0 {
+		groupIDs := make([]int64, len(user.Groups))
+		for i, g := range user.Groups {
+			groupIDs[i] = g.ID
+		}
+		groupRoleLinks, err = database.GetGroupRolesByGroupIDs(ctx, nil, groupIDs)
+		if err != nil {
+			return nil, nil, errs.Wrap(err, "unable to read the groups' roles for the export")
+		}
+	}
+
+	userRoleLinks, err := database.GetUserRolesByUserID(ctx, nil, user.ID)
+	if err != nil {
+		return nil, nil, errs.Wrap(err, "unable to read the user's roles for the export")
+	}
+
+	roleIDs := make([]int64, 0, len(userRoleLinks)+len(groupRoleLinks))
+	seenRoles := make(map[int64]bool, len(userRoleLinks)+len(groupRoleLinks))
+	for _, ur := range userRoleLinks {
+		if !seenRoles[ur.RoleID] {
+			seenRoles[ur.RoleID] = true
+			roleIDs = append(roleIDs, ur.RoleID)
+		}
+	}
+	for _, gr := range groupRoleLinks {
+		if !seenRoles[gr.RoleID] {
+			seenRoles[gr.RoleID] = true
+			roleIDs = append(roleIDs, gr.RoleID)
+		}
+	}
+
+	rolesByID := make(map[int64]record.Role, len(roleIDs))
+	if len(roleIDs) > 0 {
+		loadedRoles, err := database.GetRolesByIDs(ctx, nil, roleIDs)
+		if err != nil {
+			return nil, nil, errs.Wrap(err, "unable to read the roles for the export")
+		}
+		if len(loadedRoles) > 0 {
+			if err := database.RolesLoadPermissions(ctx, nil, loadedRoles); err != nil {
+				return nil, nil, errs.Wrap(err, "unable to read the roles' permissions for the export")
+			}
+			for i := range loadedRoles {
+				if err := resources.load(ctx, loadedRoles[i].Permissions); err != nil {
+					return nil, nil, err
+				}
+				rolesByID[loadedRoles[i].ID] = loadedRoles[i]
+			}
+		}
+	}
+
+	directRoles := make([]record.Role, 0, len(userRoleLinks))
+	for _, ur := range userRoleLinks {
+		if role, ok := rolesByID[ur.RoleID]; ok {
+			directRoles = append(directRoles, role)
+		}
+	}
+
+	groupRolesByGroupID := make(map[int64][]record.Role, len(user.Groups))
+	for _, gr := range groupRoleLinks {
+		if role, ok := rolesByID[gr.RoleID]; ok {
+			groupRolesByGroupID[gr.GroupID] = append(groupRolesByGroupID[gr.GroupID], role)
+		}
+	}
+
+	groups := make([]userexport.Group, 0, len(user.Groups))
 	for i := range user.Groups {
 		group := &user.Groups[i]
 		attributes, err := database.GetGroupAttributesByGroupID(ctx, nil, group.ID)
 		if err != nil {
-			return nil, errs.Wrapf(err, "unable to read the attributes of group %d for the export", group.ID)
+			return nil, nil, errs.Wrapf(err, "unable to read the attributes of group %d for the export", group.ID)
 		}
 		if err := database.GroupLoadPermissions(ctx, nil, group); err != nil {
-			return nil, errs.Wrapf(err, "unable to read the permissions of group %d for the export", group.ID)
+			return nil, nil, errs.Wrapf(err, "unable to read the permissions of group %d for the export", group.ID)
 		}
 		if err := resources.load(ctx, group.Permissions); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		groups = append(groups, api.UserExportGroupResponse{
+		groups = append(groups, userexport.Group{
 			GroupResponse: *apimapping.ToGroupResponse(group, memberCounts[group.ID]),
 			Attributes:    apimapping.ToGroupAttributeResponses(attributes),
 			Permissions:   apimapping.ToPermissionResponses(group.Permissions),
+			Roles:         groupRolesByGroupID[group.ID],
 		})
 	}
-	return groups, nil
+	return groups, directRoles, nil
 }
 
 // readUserExportRefreshTokens is every refresh token row the auth server holds for the user, through

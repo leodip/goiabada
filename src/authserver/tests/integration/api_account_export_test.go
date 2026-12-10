@@ -268,6 +268,35 @@ func TestAPIAccountExport_AFreshSignInDownloadsTheUsersOwnDocument(t *testing.T)
 	adminToken, _ := createAdminClientWithToken(t)
 	administratorToken, administrator := createUserAccessTokenWithScope(t, "openid authserver:manage-users authserver:manage-settings")
 	user := consoleSignInUser(t, "en")
+	ctx := context.Background()
+	suffix := strings.ToLower(fake.LetterN(8))
+	resource := createTestResource(t, "own-export-res-"+suffix, "Own export resource")
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, resource.ID) })
+	directPerm := createTestPermission(t, resource.ID, "own-direct-"+suffix, "Direct role permission")
+	groupPerm := createTestPermission(t, resource.ID, "own-group-"+suffix, "Group role permission")
+	directRole := &record.Role{
+		RoleIdentifier: "own-direct-role-" + suffix, Description: "Direct role",
+		IncludeInIDToken: true, IncludeInAccessToken: true,
+	}
+	require.NoError(t, database.CreateRole(ctx, nil, directRole))
+	t.Cleanup(func() { _ = database.DeleteRole(context.Background(), nil, directRole.ID) })
+	require.NoError(t, database.CreateRolePermission(ctx, nil, &record.RolePermission{
+		RoleID: directRole.ID, PermissionID: directPerm.ID,
+	}))
+	require.NoError(t, database.CreateUserRole(ctx, nil, &record.UserRole{UserID: user.ID, RoleID: directRole.ID}))
+	groupRole := &record.Role{
+		RoleIdentifier: "own-group-role-" + suffix, Description: "Group role",
+		IncludeInIDToken: true, IncludeInAccessToken: true,
+	}
+	require.NoError(t, database.CreateRole(ctx, nil, groupRole))
+	t.Cleanup(func() { _ = database.DeleteRole(context.Background(), nil, groupRole.ID) })
+	require.NoError(t, database.CreateRolePermission(ctx, nil, &record.RolePermission{
+		RoleID: groupRole.ID, PermissionID: groupPerm.ID,
+	}))
+	group := createTestGroup(t)
+	t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, group.ID) })
+	require.NoError(t, database.CreateGroupRole(ctx, nil, &record.GroupRole{GroupID: group.ID, RoleID: groupRole.ID}))
+	require.NoError(t, database.CreateUserGroup(ctx, nil, &record.UserGroup{UserID: user.ID, GroupID: group.ID}))
 	signedIn := signInOn(t, createHTTPClient(t), consoleSignInClient(t), user, nil, nil)
 	require.True(t, signedIn.askedPassword)
 	byAdministrator := enableUser(t, administratorToken, user.ID)
@@ -297,13 +326,24 @@ func TestAPIAccountExport_AFreshSignInDownloadsTheUsersOwnDocument(t *testing.T)
 		ExportedAt  time.Time                         `json:"exportedAt"`
 		Identifiers struct{ ID int64 }                `json:"identifiers"`
 		User        struct{ Email, GivenName string } `json:"user"`
-		AuditEvents []json.RawMessage                 `json:"auditEvents"`
+		Roles       json.RawMessage                   `json:"roles"`
+		Groups      []struct {
+			Roles json.RawMessage `json:"roles"`
+		} `json:"groups"`
+		AuditEvents []json.RawMessage `json:"auditEvents"`
 	}
 	require.NoError(t, json.Unmarshal(answer.document(t), &document))
 	assert.WithinRange(t, document.ExportedAt, before.Add(-time.Minute), after.Add(time.Minute))
 	assert.Equal(t, user.ID, document.Identifiers.ID)
 	assert.Equal(t, user.Email, document.User.Email)
 	assert.Equal(t, "Dana", document.User.GivenName)
+	resourceJSON := fmt.Sprintf(`{"id": %d, "resourceIdentifier": %q, "description": "Own export resource", "isSystemLevelResource": false}`,
+		resource.ID, resource.ResourceIdentifier)
+	assert.JSONEq(t, fmt.Sprintf(`[{"roleIdentifier": %q, "description": "Direct role", "permissions": [{"id": %d, "permissionIdentifier": %q, "description": "Direct role permission", "resourceId": %d, "resource": %s}]}]`,
+		directRole.RoleIdentifier, directPerm.ID, directPerm.PermissionIdentifier, resource.ID, resourceJSON), string(document.Roles))
+	require.Len(t, document.Groups, 1)
+	assert.JSONEq(t, fmt.Sprintf(`[{"roleIdentifier": %q, "description": "Group role", "permissions": [{"id": %d, "permissionIdentifier": %q, "description": "Group role permission", "resourceId": %d, "resource": %s}]}]`,
+		groupRole.RoleIdentifier, groupPerm.ID, groupPerm.PermissionIdentifier, resource.ID, resourceJSON), string(document.Groups[0].Roles))
 	assert.Equal(t, fmt.Sprintf(`attachment; filename="user-%d-%s.json"`, user.ID, document.ExportedAt.UTC().Format("2006-01-02")),
 		answer.header.Get("Content-Disposition"))
 

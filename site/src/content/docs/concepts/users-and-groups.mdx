@@ -7,7 +7,7 @@ import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components'
 
 This page helps you create users, put them in groups, and decide what a client learns about them.
 
-A user is a person who signs in. A group is a set of users: the permissions and attributes you give a group apply to every user in it, so you set them once instead of on each user.
+A user is a person who signs in. A group is a set of users: the permissions, [roles](/concepts/glossary/#role) and attributes you give a group apply to every user in it, so you set them once instead of on each user.
 
 ## Create a user
 
@@ -50,7 +50,7 @@ Each user has a **subject**, a random identifier the auth server gives them when
 
 The email address is the user's sign-in name. Two users can't share one, it's stored in lowercase, and it's at most 254 characters long, with at most 64 before the @, the longest that email can deliver to.
 
-Every new user gets the `authserver:manage-account` permission, which lets them manage their own account in the admin console's **Account** pages. Nothing else: a new user holds no other permission and is in no group.
+Every new user gets the `authserver:manage-account` permission, which lets them manage their own account in the admin console's **Account** pages. Nothing else: a new user holds no other permission, has no role and is in no group.
 
 The user's page has these tabs: **Details**, **Profile**, **Picture**, **Email**, **Phone**, **Address**, **Authentication**, **Connected clients**, **Legal documents**, **Sessions**, **Attributes**, **Permissions** and **Groups**. The profile, email, phone and address are what a client reads through [scopes](/concepts/scopes/). **Show audit events**, above the tabs, opens the [audit log](/concepts/audit-log/#see-what-happened) filtered to the events about the user and the ones they made. **Download data**, beside it, saves the user's data as one file: see [A request for a person's data](#a-request-for-a-persons-data).
 
@@ -75,7 +75,7 @@ Either way, the deletion removes:
 - the user's profile, email address, any pending email address, phone and address;
 - their password, authenticator and recovery codes;
 - their picture;
-- their group memberships, permissions and attributes;
+- their group memberships, permissions, roles and attributes;
 - the consents they gave clients, and their acceptances of legal documents;
 - their sessions, authorization codes and refresh tokens, with the IP address and browser each sign-in recorded, so they're signed out everywhere, no client can get a new token for them, and the [apps that knew them are told](/concepts/ending-sessions/#telling-the-apps-that-knew-the-user). The auth server refuses their access tokens from then on. An API that checks an access token without asking the auth server accepts it until it expires.
 
@@ -96,8 +96,8 @@ When someone asks for a copy of the data you hold about them, as the GDPR lets t
 It holds:
 
 - the user's profile, email, any pending email address, phone and address, with whether the email and phone were verified;
-- their attributes, and their groups with the attributes and permissions each gives them, except attributes no app receives;
-- the permissions granted to them directly;
+- their attributes, and their groups with the attributes, permissions and roles each gives them, except attributes no app receives;
+- the permissions and roles granted to them directly;
 - the consents they gave clients;
 - their live sessions, with the clients each one served;
 - every refresh token the auth server holds for them, revoked ones included, with its client, scope, times, whether it's revoked, and the IP address and browser of the sign-in it came from;

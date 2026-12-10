@@ -105,10 +105,11 @@ func TestHandleAccountExportGet_AnswersTheCallersOwnDocumentAsAFileToSave(t *tes
 // The answer is the administrator's download of the same user, byte for byte, but for the instant
 // each was made: the same document, headers and file name.
 func TestHandleAccountExportGet_IsTheAdministratorsDownloadOfTheUser(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
 	for _, acceptEncoding := range []string{"", "gzip"} {
 		t.Run("Accept-Encoding "+acceptEncoding, func(t *testing.T) {
-			own, _ := serveAccountExport(t, accountExportFixture(), accountExportRequest(anaSubject, acceptEncoding))
-			admin, _ := serveExport(t, exportDatabase(), exportRequest("42", acceptEncoding))
+			own, _ := serveAccountExport(t, &accountExportStore{userExportStore: exportEverythingDatabase(now)}, accountExportRequest(anaSubject, acceptEncoding))
+			admin, _ := serveExport(t, exportEverythingDatabase(now), exportRequest("42", acceptEncoding))
 
 			require.Equal(t, http.StatusOK, own.Code)
 			require.Equal(t, http.StatusOK, admin.Code)

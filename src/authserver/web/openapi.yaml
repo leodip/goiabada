@@ -1290,7 +1290,7 @@ paths:
         Nothing secret is in it: no password hash, two-factor secret, recovery code, pending code
         or token. It leaves out every attribute, the user's own or a group's, whose
         `includeInIdToken` and `includeInAccessToken` are both false, since no app receives it;
-        groups and permissions are kept in full. Every list is in id order, oldest first, and is `[]` when empty,
+        groups, permissions and roles are kept in full. Every list is in id order, oldest first, and is `[]` when empty,
         never null. `formatVersion` goes up only for a change that breaks a reader; a field added
         to an entry is additive.
 
@@ -8728,8 +8728,8 @@ components:
     UserExportResponse:
       description: |
         What the auth server holds about one user, but for the attributes no app receives. Each
-        entry is the one the matching Admin API read answers, and every list is in id order,
-        oldest first.
+        entry is the one the matching Admin API read answers (roles carry only their identifier,
+        description and permissions), and every list is in id order, oldest first.
       type: object
       properties:
         formatVersion:
@@ -8755,9 +8755,9 @@ components:
             $ref: '#/components/schemas/UserAttributeResponse'
         groups:
           description: |
-            The groups the user is a member of, each with the attributes and permissions the user
-            gets through it. A group attribute with `includeInIdToken` and `includeInAccessToken`
-            both false is left out.
+            The groups the user is a member of, each with the attributes, permissions and roles the
+            user gets through it. A group attribute with `includeInIdToken` and
+            `includeInAccessToken` both false is left out.
           type: array
           items:
             $ref: '#/components/schemas/UserExportGroupResponse'
@@ -8766,6 +8766,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PermissionResponse'
+        roles:
+          description: |
+            The roles granted to the user directly, each carrying its identifier, description and
+            permissions.
+          type: array
+          items:
+            $ref: '#/components/schemas/UserExportRoleResponse'
         consents:
           type: array
           items:
@@ -8810,6 +8817,7 @@ components:
         - attributes
         - groups
         - permissions
+        - roles
         - consents
         - sessions
         - refreshTokens
@@ -8840,7 +8848,7 @@ components:
     UserExportGroupResponse:
       description: |
         A group the user is a member of, as `GET /api/v1/admin/users/{id}/groups` answers it,
-        with the group's attributes and permissions as the group's own reads answer them.
+        with the group's attributes, permissions and roles.
       allOf:
         - $ref: '#/components/schemas/GroupResponse'
         - type: object
@@ -8856,9 +8864,36 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/PermissionResponse'
+            roles:
+              description: |
+                The roles assigned to the group, each carrying its identifier, description and
+                permissions.
+              type: array
+              items:
+                $ref: '#/components/schemas/UserExportRoleResponse'
           required:
             - attributes
             - permissions
+            - roles
+
+    UserExportRoleResponse:
+      description: |
+        A role the user holds directly or through a group in the user export: its identifier,
+        description and permissions, and nothing more.
+      type: object
+      properties:
+        roleIdentifier:
+          type: string
+        description:
+          type: string
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PermissionResponse'
+      required:
+        - roleIdentifier
+        - description
+        - permissions
 
     UserExportRefreshTokenResponse:
       description: |
