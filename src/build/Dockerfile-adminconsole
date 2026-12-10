@@ -9,7 +9,7 @@ ARG baseRegistry=docker.io/library
 # byte-identical one (#808). Build validation's scan-image-binaries.sh checks each image binary's
 # architecture and CGO_ENABLED=0 (along with static linking and the production tag), and nothing
 # checks this cross-compile form itself any longer (#1092).
-FROM --platform=$BUILDPLATFORM ${baseRegistry}/golang:1.27.4-alpine AS build
+FROM --platform=$BUILDPLATFORM ${baseRegistry}/golang:1.27.5-alpine AS build
 
 ARG version
 ARG buildDate
@@ -76,7 +76,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -buildvcs=false -ta
 # Docker's layer cache, so every release build, build-docker-images.sh and CI's build validation,
 # passes --no-cache-filter certs and --no-cache-filter final: excluding this stage alone reruns it,
 # but the final stage's COPY of its file is cached and ships an earlier build's bundle.
-FROM --platform=$BUILDPLATFORM ${baseRegistry}/golang:1.27.4-alpine AS certs
+FROM --platform=$BUILDPLATFORM ${baseRegistry}/golang:1.27.5-alpine AS certs
 RUN apk upgrade --no-cache ca-certificates-bundle
 
 # ------------------------------------------------------------------------------

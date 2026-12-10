@@ -87,7 +87,7 @@ if [[ "${E2E_SOURCE_BUILD:-false}" == true ]]; then
   if ! docker build --output "type=local,dest=$E2E_REMOTE_DIR" --build-arg "version=$version" \
     --build-arg baseRegistry=ghcr.io/leodip/goiabada-ci -f - "$src" >"$stage/build-wizard.log" 2>&1 <<EOF
 ARG baseRegistry=docker.io/library
-FROM \${baseRegistry}/golang:1.27.4-alpine AS build
+FROM \${baseRegistry}/golang:1.27.5-alpine AS build
 COPY core /src/core
 COPY cmd/goiabada-setup /src/cmd/goiabada-setup
 WORKDIR /src/cmd/goiabada-setup

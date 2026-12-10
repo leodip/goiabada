@@ -8,7 +8,7 @@ ARG baseRegistry=docker.io/library
 
 # Dependencies and sources, with nothing built yet. CI runs `npm test` in this stage, so the tests
 # run on the Node version the image is built with.
-FROM ${baseRegistry}/node:26.14.0-alpine AS sources
+FROM ${baseRegistry}/node:26.15.0-alpine AS sources
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -17,7 +17,7 @@ COPY . .
 FROM sources AS build
 RUN npm run build
 
-FROM ${baseRegistry}/node:26.14.0-alpine
+FROM ${baseRegistry}/node:26.15.0-alpine
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=build /app/.next/standalone ./

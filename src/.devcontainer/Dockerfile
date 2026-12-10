@@ -44,9 +44,9 @@ RUN curl -sfL --retry 3 --retry-delay 5 https://github.com/mikefarah/yq/releases
 RUN rm -rf /var/lib/apt/lists/*
 
 # Install Go
-RUN wget https://go.dev/dl/go1.27.4.linux-amd64.tar.gz -O /tmp/go1.27.4.linux-amd64.tar.gz
-RUN tar -C /usr/local -xzf /tmp/go1.27.4.linux-amd64.tar.gz
-RUN rm -f /tmp/go1.27.4.linux-amd64.tar.gz
+RUN wget https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -O /tmp/go1.27.5.linux-amd64.tar.gz
+RUN tar -C /usr/local -xzf /tmp/go1.27.5.linux-amd64.tar.gz
+RUN rm -f /tmp/go1.27.5.linux-amd64.tar.gz
 ENV PATH="/usr/local/go/bin:${PATH}"
 
 # Install Go development tools to system-wide location
@@ -75,8 +75,8 @@ RUN chmod +x tailwindcss-linux-x64
 RUN mv tailwindcss-linux-x64 /usr/local/bin/tailwindcss
 
 # Install Node.js, the binary alone, which core/guard's script check runs acorn under
-RUN curl -sfL --retry 3 --retry-delay 5 https://nodejs.org/dist/v26.14.0/node-v26.14.0-linux-x64.tar.gz | \
-    tar -xz -C /usr/local --strip-components=1 --no-same-owner node-v26.14.0-linux-x64/bin/node && \
+RUN curl -sfL --retry 3 --retry-delay 5 https://nodejs.org/dist/v26.15.0/node-v26.15.0-linux-x64.tar.gz | \
+    tar -xz -C /usr/local --strip-components=1 --no-same-owner node-v26.15.0-linux-x64/bin/node && \
     node --version
 
 RUN mkdir -p /var/lib/sqlite

@@ -328,9 +328,9 @@ func TestJWTAuthorizationHeaderToContext_ARepeatedAuthorizationHeaderIsInvalidRe
 // pair passed through as no credential at all. A body cut at the request-body limit is the same
 // refusal, as it is at the token endpoint (#426). Nothing is validated, whatever either token is.
 //
-// A form media type whose parameters do not parse is the same refusal, in any case: ParseForm
-// reports it, whether it read the body (a parameter with no value) or not (a parameter given twice
-// with two values). Passed over instead, the body beside a valid header would go unread.
+// A form media type whose parameters do not parse, such as a parameter with no value, is the same
+// refusal, in any case: ParseForm reports it. Passed over instead, the body beside a valid header
+// would go unread.
 func TestJWTAuthorizationHeaderToContext_ABodyThatDoesNotParseIsInvalidRequest(t *testing.T) {
 	for _, tc := range []struct {
 		name, header, contentType, body string
@@ -346,8 +346,6 @@ func TestJWTAuthorizationHeaderToContext_ABodyThatDoesNotParseIsInvalidRequest(t
 			contentType: "application/x-www-form-urlencoded; charset", body: "access_token=bodytoken"},
 		{name: "a form media type in capitals with a parameter that has no value", header: "Bearer headertoken",
 			contentType: "APPLICATION/X-WWW-FORM-URLENCODED; charset", body: "access_token=bodytoken"},
-		{name: "a form media type with one parameter given two values", header: "Bearer headertoken",
-			contentType: "Application/X-WWW-Form-Urlencoded; charset=utf-8; charset=latin1", body: "access_token=bodytoken"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logs := logtest.CaptureSlog(t)
@@ -483,14 +481,16 @@ func TestJWTAuthorizationHeaderToContext_PostBodyContentTypeWithCharset(t *testi
 }
 
 // A media type is case-insensitive (RFC 9110 section 8.3.1), and net/http's ParseForm reads the body
-// of every spelling mime.ParseMediaType normalizes to the form type. The guard must see a body token
-// in exactly those bodies, or a second token sent in one beside the header is never looked at and
-// the header is admitted, which is what a media type in capitals did before (#435). Each spelling is
-// sent beside a header token, refused as two methods, and alone, admitted.
+// of every spelling it normalizes to the form type. The guard must see a body token in exactly those
+// bodies, or a second token sent in one beside the header is never looked at and the header is
+// admitted, which is what a media type in capitals did before (#435). Each spelling is sent beside a
+// header token, refused as two methods, and alone, admitted.
 //
-// The dotted capital I is the row strings.EqualFold would get wrong: strings.ToLower, which mime
-// applies, folds it to i, and ParseForm reads the body. The two Content-Type field lines are read as
-// ParseForm reads them, through Header.Get, so the first decides.
+// The dotted capital I is the row strings.EqualFold would get wrong: strings.ToLower, which ParseForm
+// applies, folds it to i, and ParseForm reads the body. A parameter given twice is the row
+// mime.ParseMediaType would get wrong: it refuses the duplicate, and ParseForm, which checks the
+// parameters' syntax alone, reads the body. The two Content-Type field lines are read as ParseForm
+// reads them, through Header.Get, so the first decides.
 func TestJWTAuthorizationHeaderToContext_EverySpellingOfTheFormMediaTypeIsAForm(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
@@ -500,6 +500,7 @@ func TestJWTAuthorizationHeaderToContext_EverySpellingOfTheFormMediaTypeIsAForm(
 		{"in mixed case with a charset", []string{"Application/X-Www-Form-Urlencoded; charset=UTF-8"}},
 		{"with space around the type", []string{" application/x-www-form-urlencoded ; charset=utf-8"}},
 		{"with a dotted capital I", []string{"applİcation/x-www-form-urlencoded"}},
+		{"with one parameter given two values", []string{"Application/X-WWW-Form-Urlencoded; charset=utf-8; charset=latin1"}},
 		{"in capitals, first of two Content-Type lines", []string{"APPLICATION/X-WWW-FORM-URLENCODED", "application/json"}},
 	} {
 		newRequest := func(t *testing.T) *http.Request {

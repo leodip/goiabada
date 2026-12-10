@@ -95,7 +95,7 @@ const (
 const invalidTokenDescription = "The access token is invalid."
 
 // formMediaType is the media type RFC 6750 section 2.2's body method requires, lowercase, which is
-// how mime.ParseMediaType returns every spelling of it.
+// how net/http's ParseForm reads every spelling of it.
 const formMediaType = "application/x-www-form-urlencoded"
 
 // JWTAuthorizationHeaderToContext is the one place that decides whether a bearer credential was
@@ -341,15 +341,17 @@ func schemesPresented(authorizations []string, inBody bool) schemes {
 // server does not support. A body that does not parse is returned as the error and nothing else,
 // never as the pairs ParseForm managed to read.
 //
-// Whether the body is a form is decided on the media type alone, normalized exactly as
-// mime.ParseMediaType normalizes it before net/http's ParseForm compares it: lowercased with
-// strings.ToLower, then trimmed. A media type is case-insensitive (RFC 9110 section 8.3.1), and a
-// case-sensitive prefix match read APPLICATION/X-WWW-FORM-URLENCODED as no form while ParseForm read
-// its body, so a second token sent there beside the header was never seen and the header was
-// admitted (#435). strings.EqualFold is not the same rule: strings.ToLower folds a dotted capital I
-// to i and EqualFold does not, and ParseForm reads that body too. The parameters are left to
-// ParseForm, so a form whose parameters do not parse is refused as a body that does not parse rather
-// than passed over: ParseForm returns that error, having read the body or not.
+// Whether the body is a form is decided on the media type alone, normalized exactly as net/http's
+// ParseForm normalizes it before comparing it: lowercased with strings.ToLower, then trimmed. A
+// media type is case-insensitive (RFC 9110 section 8.3.1), and a case-sensitive prefix match read
+// APPLICATION/X-WWW-FORM-URLENCODED as no form while ParseForm read its body, so a second token sent
+// there beside the header was never seen and the header was admitted (#435). strings.EqualFold is
+// not the same rule: strings.ToLower folds a dotted capital I to i and EqualFold does not, and
+// ParseForm reads that body too. The parameters are left to ParseForm, which checks their syntax
+// alone: a form whose parameters do not parse is refused as a body that does not parse rather than
+// passed over, since ParseForm returns that error, and a parameter given twice is still a form.
+// mime.ParseMediaType refuses that duplicate, so deciding with it would pass over a body ParseForm
+// reads.
 func bearerTokenFromForm(r *http.Request) (token string, present bool, repeated bool, err error) {
 	mediaType, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
 	if r.Method != http.MethodPost || strings.TrimSpace(strings.ToLower(mediaType)) != formMediaType {

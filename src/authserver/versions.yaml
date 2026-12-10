@@ -77,13 +77,13 @@
 # counted from when the npm registry records the release published, and deps
 # upgrades the npm projects' dependencies only to releases that old.
 tools:
-  go: "1.27.4"
+  go: "1.27.5"
   tailwind: "4.3.5"
-  node: "26.14.0"
+  node: "26.15.0"
   golangci-lint: "2.16.0"
   mockery: "3.9.2"
   oapi-codegen: "2.9.0"
-  oapi-codegen-runtime: "1.9.1"
+  oapi-codegen-runtime: "1.10.0"
   staticcheck: "0.8.2"
   unparam: "0.0.0-20261102141913-394cd0a56cd5"
   govulncheck: "1.10.0"
