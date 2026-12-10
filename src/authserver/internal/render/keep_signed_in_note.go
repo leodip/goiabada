@@ -12,18 +12,12 @@ const (
 	secondsPerDay    = 24 * secondsPerHour
 )
 
-// KeepSignedInNote formats the password page's Keep me signed in hint in the page's language:
-// both kept lifetimes when they differ, or one when they are equal, each as a whole number of
-// the largest unit that divides it evenly among days, hours, minutes and seconds (#1107 decision 6).
-func KeepSignedInNote(ctx context.Context, idleSeconds, maxSeconds int) string {
-	if idleSeconds == maxSeconds {
-		return i18n.T(ctx, "auth.pwd.keep_signed_in_note_equal", map[string]any{
-			"duration": keepSignedInDuration(ctx, idleSeconds),
-		})
-	}
+// KeepSignedInNote formats the password page's Keep me signed in hint in the page's language,
+// stating the kept maximum lifetime as a whole number of the largest unit that divides it evenly
+// among days, hours, minutes and seconds (#1125 decision 1).
+func KeepSignedInNote(ctx context.Context, maxSeconds int) string {
 	return i18n.T(ctx, "auth.pwd.keep_signed_in_note", map[string]any{
-		"idle": keepSignedInDuration(ctx, idleSeconds),
-		"max":  keepSignedInDuration(ctx, maxSeconds),
+		"max": keepSignedInDuration(ctx, maxSeconds),
 	})
 }
 

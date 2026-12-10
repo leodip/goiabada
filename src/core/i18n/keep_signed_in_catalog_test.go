@@ -7,20 +7,19 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// The password page's Keep me signed in box and its note, stating the kept lifetimes (both when
-// they differ, one when they are equal) in Goiabada's wording of WP29 Opinion 04/2012's
-// "remember me (uses cookies)", translated in every built-in catalog (#743 decision 4, #1107
-// decision 6).
+// The password page's Keep me signed in box and its note, stating the kept maximum lifetime in
+// Goiabada's wording of WP29 Opinion 04/2012's "remember me (uses cookies)", translated in every
+// built-in catalog (#743 decision 4, #1125 decision 1).
 func TestCatalog_KeepMeSignedInIsTranslatedEverywhere(t *testing.T) {
 	en := loadCatalogFlat(t, "active.en.toml")
 	want := map[string]string{
-		"auth.pwd.keep_signed_in":            "Keep me signed in",
-		"auth.pwd.keep_signed_in_note":       "Uses a cookie to keep you signed in after you close the browser, for up to {{.idle}} without activity and {{.max}} in all.",
-		"auth.pwd.keep_signed_in_note_equal": "Uses a cookie to keep you signed in after you close the browser, for up to {{.duration}}.",
+		"auth.pwd.keep_signed_in":      "Keep me signed in",
+		"auth.pwd.keep_signed_in_note": "Uses a cookie on this browser for up to {{.max}}.",
 	}
 	for key, value := range want {
 		assert.Equalf(t, value, en[key], "active.en.toml: %q", key)
 	}
+	assert.NotContains(t, en, "auth.pwd.keep_signed_in_note_equal")
 
 	for _, name := range catalogNames(t) {
 		if name == "active.en.toml" {
@@ -31,12 +30,12 @@ func TestCatalog_KeepMeSignedInIsTranslatedEverywhere(t *testing.T) {
 			assert.NotEmptyf(t, translated[key], "%s: %q", name, key)
 			assert.NotEqualf(t, en[key], translated[key], "%s: %q is still the English", name, key)
 		}
+		assert.NotContainsf(t, translated, "auth.pwd.keep_signed_in_note_equal", "%s: removed key still present", name)
 	}
 }
 
 // Each built-in catalog formats the four duration units (day, hour, minute, second) in its own
-// plural forms, and renders both the two-lifetime and equal-lifetime hint sentences (#1107
-// decision 6).
+// plural forms for the Keep me signed in note (#1107 decision 6, #1125 decision 1).
 func TestCatalog_KeepMeSignedInDurationPlurals(t *testing.T) {
 	for _, tc := range []struct {
 		lang   string
@@ -73,7 +72,7 @@ func TestCatalog_KeepMeSignedInDurationPlurals(t *testing.T) {
 		{"ar", "second", 3, "3 ثوانٍ"},
 		{"ar", "second", 11, "11 ثانية"},
 		{"ar", "second", 86401, "86401 ثانية"},
-		// German: one / other (accusative after "für bis zu" and "insgesamt")
+		// German: one / other (accusative after "für bis zu")
 		{"de", "day", 1, "1 Tag"},
 		{"de", "day", 7, "7 Tage"},
 		{"de", "hour", 1, "1 Stunde"},
