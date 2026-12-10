@@ -804,11 +804,10 @@ request is not `prompt=none`. The two types hold the split by construction:
 `TestRestart_KeepsTheRequestAndDiscardsTheAttempt` in `ceremony` fills every field of `Request` and
 `AuthContext` and checks that `Restart()` keeps the request and clears every attempt field, while
 the compiler refuses a direct write to an existing sign-in's request outside `ceremony` (#1089). A
-bind that finds a
-newer authentication already on the session is not a restart: it writes nothing
-(`ErrStaleAuthentication`, #538) and `/auth/completed` answers it with the "no longer active" page,
-saving no auth context: a newer sign-in's authentication has reached the session since this ceremony
-adopted it. A restart would make it verify the password itself, so its bind would replace the
+bind or same-user replacement that finds a newer authentication already on the session is not a
+restart: it writes nothing (`ErrStaleAuthentication`, #538, #1107) and `/auth/completed` answers it
+with the "no longer active" page, saving no auth context: a newer sign-in's authentication has
+already reached the session. A restart would make it verify the password itself, so its bind would replace the
 session's authentication, asking an SSO ceremony for a password nobody requested. A reuse arm that
 rotates the browser session's identifier asks the same rule first (`AuthenticationIsStale`) and
 answers the same page without rotating. Beyond that rule, every write a step after `/auth/authorize`
@@ -916,15 +915,19 @@ When user has valid session (`UserSession` in DB + session cookie):
   after, in one transaction: `BumpUserSession`, and `BindUserSession`, which is `/auth/completed`'s
   reuse arm and also writes a replacing authentication and the auth time there rather than in a
   second write. Read without the lock, a concurrent removal's lowering was written back over (#542).
-  The token endpoint and `prompt=none` bump with no methods and no level. A bind whose sign-in is
-  older than the session's current `AuthTime`, or whose ceremony adopted the session and the row
-  holds neither the `AuthTime` it adopted (`AdoptedAuthTime`, the SSO case, which enters no
-  credential of its own) nor the ceremony's own credential instant (its own earlier bind, which a
-  reload after a later failure binds again), compared at the column's microsecond, writes nothing
-  and returns `ErrStaleAuthentication` (#538): a newer sign-in's level, methods and auth_time are
-  not overwritten by an older ceremony that resumed after it, and `/auth/completed` answers that
-  ceremony with the "no longer active" page, since a newer authentication already describes the
-  session
+  The token endpoint and `prompt=none` bump with no methods and no level. Under the session's row
+  lock, `BindUserSession` — and `StartNewUserSession` on a same-user replacement, before creating or
+  deleting anything — apply `staleAuthentication` at the column's microsecond precision: a write
+  whose sign-in is older than the session's current `AuthTime`, whose ceremony adopted the session
+  and the row holds neither the `AuthTime` it adopted (`AdoptedAuthTime`, the SSO case, which enters
+  no credential of its own) nor the ceremony's own credential instant (its own earlier bind, which a
+  reload after a later failure binds again), or — for a replacing bind or same-user replacement —
+  whose `PasswordAuthTime` is older than the session's `PasswordAuthTime` (so an earlier password
+  entry is refused even when a later second factor makes its `AuthTime` later), writes nothing and
+  returns `ErrStaleAuthentication` (#538, #1107): a newer sign-in's level, methods, `auth_time`,
+  `password_auth_time` and `KeepSignedIn` answer are not overwritten or replaced by an older
+  ceremony that resumed after it, and `/auth/completed` answers that ceremony with the "no longer
+  active" page, since a newer authentication already describes the session
 - The auth server's signed-in browser session row (`sessionbackend.NewAuthServerBackend`) has no
   idle deadline of its own: it ends one maximum lifetime after the row was created
   (`sessionstore.ExpiresAt` with `idleTimeout <= 0`, uncapped), and every update or touch recomputes

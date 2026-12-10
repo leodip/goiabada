@@ -115,13 +115,13 @@ type Authentication struct {
 	AdoptedAuthTime *time.Time
 }
 
-// ErrStaleAuthentication is returned by a bind that refused to write onto a session a newer
-// authentication had already reached, the ordering rule of the reuse arm's single transaction
-// (#538). A transaction alone serialises two binds, but it does not decide which of two concurrent
-// sign-ins the session should describe. The instants do: a ceremony whose credential predates the
-// session's current auth_time, or whose adopted session holds neither the auth_time it adopted nor
-// the ceremony's own, writes nothing -- not its level, not its methods, not its auth_time -- and
-// /auth/completed answers it with the "no longer active" page.
+// ErrStaleAuthentication is returned by a bind or same-user replacement that refused to write onto
+// or replace a session a newer authentication had already reached, the ordering rule applied under
+// the session's row lock (#538, #1107). A transaction alone serialises two writes, but it does not
+// decide which of two concurrent sign-ins the session should describe. staleAuthentication does: a
+// ceremony refused there writes nothing -- not its level, not its methods, not its auth_time, not
+// its password_auth_time or Keep me signed in answer -- and /auth/completed answers it with the "no
+// longer active" page.
 var ErrStaleAuthentication = errors.New("a newer authentication has already reached this session")
 
 // Removal is a session StartNewUserSession deleted, and why. Reason is the reason the caller's
@@ -546,9 +546,8 @@ func (u *Manager) BumpUserSession(ctx context.Context, sessionIdentifier string,
 // used to be a second whole-row write after the bump's, unlocked and outside its transaction, which
 // could undo a removal's lowering as the bump's own write could (#542).
 //
-// A bind whose sign-in predates the session's current authentication, or whose adopted session
-// holds neither the auth_time it adopted nor the ceremony's own, writes nothing and returns
-// ErrStaleAuthentication (#538).
+// A bind that staleAuthentication refuses under the session's row lock writes nothing and returns
+// ErrStaleAuthentication (#538, #1107).
 func (u *Manager) BindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
 	authentication Authentication, replace bool, ipAddress string) (*record.UserSession, error) {
 	if replace && (authentication.PasswordAuthTime == nil || authentication.PasswordAuthTime.IsZero()) {
@@ -608,26 +607,16 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 				userSession.ID, userSession.UserID, authentication.UserID)
 		}
 
-		// The ordering rule (#538). Two ceremonies can complete on the same session: one whose
-		// /auth/completed request stalled after loading its context, and a second that runs a
+		// The ordering rule (#538, #1107). Two ceremonies can complete on the same session: one
+		// whose /auth/completed request stalled after loading its context, and a second that runs a
 		// whole prompt=login or step-up while the first waits. The transaction above already makes
 		// the two writes serial, one whole bind at a time; what it cannot decide is which sign-in
-		// the session should describe when both wrote. The instants decide, and there are two of
-		// them. A ceremony whose credential was accepted before the session's current auth_time is
-		// an older authentication, and its bind writes nothing -- not the level or the methods a
-		// step-up would raise, not the level and methods a prompt=login would replace them with,
-		// and not an auth_time that moves backwards. A session with no auth_time yet (a legacy row,
-		// or one this transaction is the first to stamp) has no newer authentication to lose, so it
-		// takes the write.
-		//
-		// The comparison reads the row this transaction locked, so a concurrent bind answering
-		// the same question waits on AcquireUserSessionRow and then reads the auth_time the
-		// winner committed: the older ceremony loses, the newer one wins, whichever arrives
-		// second, which is the whole of what the ordering adds to the serialisation.
-		//
-		// The second instant is the one the ceremony adopted the session at: a bind built on an
-		// authentication the row no longer holds, adopted at /auth/authorize and since replaced by
-		// a newer sign-in, writes nothing either, for the same reason (#538, the SSO case).
+		// the session should describe when both wrote. The comparisons in staleAuthentication
+		// decide, reading the row this transaction locked: a concurrent bind waits on
+		// AcquireUserSessionRow and then reads the instants the winner committed, so the older
+		// ceremony loses and the newer one wins, whichever arrives second, writing nothing -- not
+		// a raised level or method, not a replaced level, method, password instant or Keep me
+		// signed in answer, and not an auth_time that moves backwards.
 		if staleAuthentication(userSession, authentication) {
 			return errs.WithStack(ErrStaleAuthentication)
 		}
