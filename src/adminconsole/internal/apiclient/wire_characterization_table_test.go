@@ -79,8 +79,12 @@ var (
 	charUpdateUserPwd  = &api.UpdateUserPasswordRequest{NewPassword: "a-new-password"}
 	charUpdateUserOTP  = &api.UpdateUserOTPRequest{Enabled: false}
 
+	charInt0             = 0
+	charInt1             = 1
+	charInt2             = 2
 	charCreateRole       = &api.CreateRoleRequest{RoleIdentifier: "a-new-role", Description: "A new role"}
 	charUpdateRole       = &api.UpdateRoleRequest{RoleIdentifier: "a-role", Description: "Updated role"}
+	charUpdateRolePerms  = &api.UpdateRolePermissionsRequest{PermissionIDs: []int64{8}, ExpectedPermissionIDs: []int64{}, ExpectedUserCount: &charInt1, ExpectedGroupCount: &charInt2, ExpectedClientCount: &charInt0, ExpectedReachFingerprint: "fp-1"}
 	charUpdateUserRoles  = &api.UpdateUserRolesRequest{RoleIDs: []int64{9}, ExpectedRoleIDs: []int64{4}}
 	charUpdateGroupRoles = &api.UpdateGroupRolesRequest{RoleIDs: []int64{9}, ExpectedRoleIDs: []int64{4}}
 	charUpdateClientRole = &api.UpdateClientRolesRequest{RoleIDs: []int64{9}, ExpectedRoleIDs: []int64{4}}
@@ -2182,6 +2186,41 @@ func wireCharacterization() []wireCase {
 			verb: "GET", path: "/api/v1/admin/permissions/8/roles", query: "page=2&size=10",
 			successStatus: 200, reply: `{"roles":[{"id":9}],"total":11,"page":2,"size":10}`,
 			want: []any{int64(9), 11},
+		},
+		{
+			name: "GetRolePermissions",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				role, perms, err := c.GetRolePermissions(ctx, charAccessToken, 9)
+				if err != nil {
+					return nil, err
+				}
+				return []any{role.ID, perms[0].ID}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/roles/9/permissions",
+			successStatus: 200, reply: `{"role":{"id":9},"permissions":[{"id":8}]}`,
+			want: []any{int64(9), int64(8)},
+		},
+		{
+			name: "UpdateRolePermissions",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.UpdateRolePermissions(ctx, charAccessToken, 9, charUpdateRolePerms)
+			},
+			verb: "PUT", path: "/api/v1/admin/roles/9/permissions", contentType: charJSON,
+			bodyOf:        charUpdateRolePerms,
+			successStatus: 200, reply: `{"success":true}`,
+		},
+		{
+			name: "GetRoleReach",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				reach, err := c.GetRoleReach(ctx, charAccessToken, 9, 1, 200)
+				if err != nil {
+					return nil, err
+				}
+				return []any{reach.UserTotal, reach.Fingerprint}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/roles/9/reach", query: "page=1&size=200",
+			successStatus: 200, reply: `{"users":[],"userTotal":3,"clients":[],"clientTotal":0,"page":1,"size":200,"fingerprint":"fp-1"}`,
+			want: []any{3, "fp-1"},
 		},
 	}
 }

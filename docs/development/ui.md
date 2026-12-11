@@ -745,7 +745,14 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   browser restored a non-blank value into. A gated tab whose
   editing form is off while a stored value remains (`admin_clients_backchannel_logout.html`): one
   `panel` holding a `notice-caution`, the stored value as read-only text in a `detail-list`, and one
-  removal action in `button-danger` in the `panel-footer`, asked first in a `confirm` dialog. A new
+  removal action in `button-danger` in the `panel-footer`, asked first in a `confirm` dialog. A
+  confirmation-before-a-save page (`admin_roles_permissions_confirm.html`): a back link to the tab,
+  title and lead, one `panel` in `panel-body` sections holding any refusal `notice-danger` at the
+  top, the planned changes, the affected facts in a `detail-list` (with any paged impact list under
+  its own section and paginator), hidden inputs carrying the draft identifier and concurrency tokens
+  checked on submit, and Cancel (returning to the tab as stored) beside Confirm in `button-primary`
+  in the `panel-footer`; the choice rides in a bounded, expiring draft in the signed-in session so
+  the page's address carries only the draft identifier and page number. A new
   shape gets its reference page and a line here when its first page is built.
 - **Wording**: the glossary's terms (`site/src/content/docs/concepts/glossary.mdx`): sign in and
   sign out, client, one-time code, two-factor authentication, auth server. Client and application

@@ -77,3 +77,34 @@ var roleErrorFields = map[string]string{
 	i18n.ErrCodeRoleDescriptionTooLong:   "description",
 	i18n.ErrCodeDescriptionAngleBrackets: "description",
 }
+
+type RolePermissionsDisplay struct {
+	RoleID         int64
+	RoleIdentifier string
+}
+
+type GrantedPermission struct {
+	ID    int64
+	Scope string
+}
+
+type PermissionsPostInput struct {
+	PermissionIDs         []int64           `json:"permissionIds"`
+	ExpectedPermissionIDs []int64           `json:"expectedPermissionIds"`
+	PermissionScopes      map[string]string `json:"permissionScopes"`
+}
+
+type PermissionsDraftResult struct {
+	Success     bool   `json:"Success"`
+	RedirectURL string `json:"redirectUrl"`
+}
+
+// NewAdminEntry is one user or client named on the role-permissions confirmation page as becoming
+// an administrator when the save adds an administrative permission (#1117 decision 7).
+type NewAdminEntry struct {
+	Kind        string
+	Primary     string
+	FullName    string
+	Username    string
+	Description string
+}

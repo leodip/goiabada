@@ -136,17 +136,17 @@ func (a *roleDetailsRefusalAPI) UpdateRole(context.Context, string, int64, *api.
 func TestRender_AdminRoleDetails_NoRenameConfirmHasDeleteLinkAndRefusalsUnderFields(t *testing.T) {
 	editors := &api.RoleResponse{ID: 4, RoleIdentifier: "editors", Description: "Edit content"}
 
-	t.Run("fresh page has created notice, delete link, and no rename confirmation", func(t *testing.T) {
+	t.Run("fresh page has saved notice, delete link, and no rename confirmation", func(t *testing.T) {
 		out := renderMenuPageIn(t, "/admin_roles_details.html", map[string]interface{}{
 			"roleId":            int64(4),
 			"storedRole":        editors,
 			"roleIdentifier":    "editors",
 			"description":       "Edit content",
-			"roleCreated":       true,
-			"savedSuccessfully": false,
+			"savedSuccessfully": true,
 		}, "en", true)
 
 		assert.NotContains(t, out, "data-confirm-dialog", "renaming a role on Details must not ask first")
+		assert.Contains(t, out, `href="/admin/roles/4/permissions"`)
 		assert.Contains(t, out, `href="/admin/roles/4/delete"`)
 		assert.Contains(t, out, `notice-positive`)
 		assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">editors</bdi></h1>`)
@@ -457,4 +457,113 @@ func TestRender_AdminRoleClientsAdd_DrawsHolderSearchFormAndBackLink(t *testing.
 	assert.Contains(t, out, `data-member-key="HoldsRole"`)
 	assert.Contains(t, out, `data-max-rows="10"`)
 	assert.Contains(t, out, `href="/admin/roles/4/clients"`)
+}
+
+func TestRender_AdminRolePermissions_TabDrawsPickersNoticesAndScript(t *testing.T) {
+	out := renderPageAt(t, "/admin/roles/4/permissions", "/layouts/menu_layout.html", "/admin_roles_permissions.html", map[string]interface{}{
+		"role": adminrolehandlers.RolePermissionsDisplay{
+			RoleID:         4,
+			RoleIdentifier: "order-managers",
+		},
+		"granted": []adminrolehandlers.GrantedPermission{
+			{ID: 3, Scope: "orders-api:read"},
+			{ID: 4, Scope: "orders-api:write"},
+		},
+		"resources": []render.Choice{
+			{ID: 2, Identifier: "orders-api", Description: "Orders API", Label: "orders-api – Orders API"},
+		},
+		"roleCreated":       true,
+		"savedSuccessfully": false,
+		"draftExpired":      true,
+	}, nil, "en", true)
+
+	assert.Contains(t, out, `href="/admin/roles" aria-current="page"`)
+	assert.Contains(t, out, `href="/admin/roles/4/permissions" aria-current="page"`)
+	assert.Contains(t, out, `Role created.`)
+	assert.Contains(t, out, `notice-caution`)
+	assert.Contains(t, out, `data-save-url="/admin/roles/4/permissions"`)
+	assert.Contains(t, out, `data-list-key="permissionIds" data-expected-key="expectedPermissionIds" data-scopes-key="permissionScopes"`)
+	assert.Contains(t, out, `<tr data-id="3" data-scope="orders-api:read">`)
+	assert.Contains(t, out, `<tr data-id="4" data-scope="orders-api:write">`)
+	assert.Contains(t, out, `src="/static/pages/permission-list.js`)
+	assertListScriptSendsTheLoadedList(t, "pages/permission-list.js", "loadedIds", "grantedIds()")
+}
+
+func TestRender_AdminRolePermissionsConfirm_DrawsChangesHoldersAdminListAndHiddenInputs(t *testing.T) {
+	role := &api.RoleResponse{ID: 4, RoleIdentifier: "order-managers"}
+
+	t.Run("non-admin change omits administrators section and draws counts and diff", func(t *testing.T) {
+		out := renderPageAt(t, "/admin/roles/4/permissions/confirm", "/layouts/menu_layout.html", "/admin_roles_permissions_confirm.html", map[string]interface{}{
+			"role":                         role,
+			"draftId":                      "draft-123",
+			"confirmLink":                  "/admin/roles/4/permissions/confirm?draft=draft-123",
+			"addedPermissions":             []adminrolehandlers.GrantedPermission{{ID: 202, Scope: "orders-api:write"}},
+			"removedPermissions":           []adminrolehandlers.GrantedPermission{{ID: 201, Scope: "orders-api:read"}},
+			"userCount":                    2,
+			"groupCount":                   1,
+			"clientCount":                  0,
+			"addsAdministrativePermission": false,
+			"reachFingerprint":             "",
+		}, nil, "en", true)
+
+		assert.Contains(t, out, `action="/admin/roles/4/permissions/confirm"`)
+		assert.Contains(t, out, `<input type="hidden" name="draft" value="draft-123">`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedUserCount" value="2">`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedGroupCount" value="1">`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedClientCount" value="0">`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedReachFingerprint" value="">`)
+		assert.Contains(t, out, `<bdi dir="ltr">orders-api:write</bdi>`)
+		assert.Contains(t, out, `<bdi dir="ltr">orders-api:read</bdi>`)
+		assert.Contains(t, out, "Every member of those groups is reached too.")
+		assert.Contains(t, out, `href="/admin/roles/4/permissions"`)
+		assert.Contains(t, out, `id="btnConfirm"`)
+		assert.NotContains(t, out, `id="newAdminsNotice"`)
+	})
+
+	t.Run("no changes says save changes nothing", func(t *testing.T) {
+		out := renderPageAt(t, "/admin/roles/4/permissions/confirm", "/layouts/menu_layout.html", "/admin_roles_permissions_confirm.html", map[string]interface{}{
+			"role":                         role,
+			"draftId":                      "draft-empty",
+			"confirmLink":                  "/admin/roles/4/permissions/confirm?draft=draft-empty",
+			"userCount":                    0,
+			"groupCount":                   0,
+			"clientCount":                  0,
+			"addsAdministrativePermission": false,
+		}, nil, "en", true)
+
+		assert.Contains(t, out, "This save adds and removes no permissions.")
+	})
+
+	t.Run("admin change draws sentence, names, and-more link, paginator and error notice", func(t *testing.T) {
+		out := renderPageAt(t, "/admin/roles/4/permissions/confirm", "/layouts/menu_layout.html", "/admin_roles_permissions_confirm.html", map[string]interface{}{
+			"role":                         role,
+			"draftId":                      "draft-admin",
+			"confirmLink":                  "/admin/roles/4/permissions/confirm?draft=draft-admin",
+			"error":                        "This role changed while you were editing. It is now held by 1 user, 2 groups and 0 clients. Check and save again.",
+			"addedPermissions":             []adminrolehandlers.GrantedPermission{{ID: 101, Scope: "authserver:manage"}},
+			"userCount":                    1,
+			"groupCount":                   2,
+			"clientCount":                  0,
+			"addsAdministrativePermission": true,
+			"reachFingerprint":             "fp-abc123",
+			"newAdministratorsSentence":    "These 12 users and 1 client will become administrators.",
+			"newAdmins": []adminrolehandlers.NewAdminEntry{
+				{Kind: "user", Primary: "ana@example.com", FullName: "Ana Silva", Username: "ana"},
+				{Kind: "client", Primary: "orders-bot", Description: "Orders bot"},
+			},
+			"remainingNewAdmins": 3,
+			"nextNewAdminsPage":  2,
+			"newAdminsPaginator": pagination.New(13, 10, 1, 5),
+		}, nil, "en", true)
+
+		assert.Contains(t, out, `id="confirm-error"`)
+		assert.Contains(t, out, "This role changed while you were editing. It is now held by 1 user, 2 groups and 0 clients. Check and save again.")
+		assert.Contains(t, out, `<input type="hidden" name="expectedReachFingerprint" value="fp-abc123">`)
+		assert.Contains(t, out, "These 12 users and 1 client will become administrators.")
+		assert.Contains(t, out, `<bdi dir="ltr">ana@example.com</bdi>`)
+		assert.Contains(t, out, `<bdi>Ana Silva</bdi>`)
+		assert.Contains(t, out, `<bdi dir="ltr">orders-bot</bdi>`)
+		assert.Contains(t, out, `<bdi>Orders bot</bdi>`)
+		assert.Contains(t, out, `href="/admin/roles/4/permissions/confirm?draft=draft-admin&amp;page=2">and 3 more</a>`)
+	})
 }

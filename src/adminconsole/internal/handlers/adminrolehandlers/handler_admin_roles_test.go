@@ -163,7 +163,7 @@ func (f *newRoleFakeAPI) CreateRole(_ context.Context, _ string, req *api.Create
 	return f.created, nil
 }
 
-func TestHandleNewPost_SuccessRedirectsToDetailsWithCreatedFlash(t *testing.T) {
+func TestHandleNewPost_SuccessRedirectsToPermissionsWithCreatedFlash(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	handlertest.RefuseInternalServerError(t, httpHelper)
 
@@ -191,10 +191,10 @@ func TestHandleNewPost_SuccessRedirectsToDetailsWithCreatedFlash(t *testing.T) {
 	assert.Equal(t, "editors", apiClient.gotReq.RoleIdentifier)
 	assert.Equal(t, "Edit content", apiClient.gotReq.Description)
 	assert.Equal(t, http.StatusFound, rec.Code)
-	assert.Equal(t, "https://console.example.com/admin/roles/14/details", rec.Header().Get("Location"))
+	assert.Equal(t, "https://console.example.com/admin/roles/14/permissions", rec.Header().Get("Location"))
 
-	val, ok := sess.TakeFlash("/admin/roles/14/details", "roleCreated")
-	assert.True(t, ok, "roleCreated flash must be set on the new role's Details path")
+	val, ok := sess.TakeFlash("/admin/roles/14/permissions", "roleCreated")
+	assert.True(t, ok, "roleCreated flash must be set on the new role's Permissions path")
 	assert.Equal(t, "true", val)
 }
 
@@ -270,7 +270,7 @@ func (f *roleDetailsFakeAPI) UpdateRole(_ context.Context, _ string, roleID int6
 	return f.stored, nil
 }
 
-func TestHandleDetailsGet_BindsRoleAndConsumesFlashes(t *testing.T) {
+func TestHandleDetailsGet_BindsRoleAndConsumesFlash(t *testing.T) {
 	role := &api.RoleResponse{ID: 7, RoleIdentifier: "editors", Description: "Edit content"}
 
 	httpHelper := handlersmocks.NewHTTPHelper(t)
@@ -278,7 +278,7 @@ func TestHandleDetailsGet_BindsRoleAndConsumesFlashes(t *testing.T) {
 	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
 
 	sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
-	sess.SetFlash("/admin/roles/7/details", "roleCreated", "true")
+	sess.SetFlash("/admin/roles/7/details", "savedSuccessfully", "true")
 	sessStore := sessionstoremocks.NewStore(t)
 	sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 	sessStore.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
@@ -294,8 +294,7 @@ func TestHandleDetailsGet_BindsRoleAndConsumesFlashes(t *testing.T) {
 	assert.Equal(t, role, bind["storedRole"])
 	assert.Equal(t, "editors", bind["roleIdentifier"])
 	assert.Equal(t, "Edit content", bind["description"])
-	assert.Equal(t, true, bind["roleCreated"])
-	assert.Equal(t, false, bind["savedSuccessfully"])
+	assert.Equal(t, true, bind["savedSuccessfully"])
 }
 
 func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) {

@@ -34,4 +34,5 @@ func TestSessionKeys_AreStoredData(t *testing.T) {
 	assert.Equal(t, "RequestedScope", RequestedScope)
 	assert.Equal(t, "PageLanguage", PageLanguage)
 	assert.Equal(t, "SafeMode", SafeMode)
+	assert.Equal(t, "RolePermissionsDrafts", RolePermissionsDrafts)
 }

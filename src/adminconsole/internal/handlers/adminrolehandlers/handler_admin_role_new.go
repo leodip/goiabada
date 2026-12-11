@@ -83,9 +83,7 @@ func HandleNewPost(
 			return
 		}
 
-		// Opens the Details tab until the Permissions tab lands (slice 7 moves this redirect to
-		// /permissions).
-		pagePath := fmt.Sprintf("/admin/roles/%v/details", created.ID)
+		pagePath := fmt.Sprintf("/admin/roles/%v/permissions", created.ID)
 		sess.SetFlash(pagePath, "roleCreated", "true")
 		err = httpSession.Save(r, w, sess)
 		if err != nil {

@@ -371,3 +371,97 @@ func TestAuthServerClient_RoleGroupAndClientEndpointsAndRefusals(t *testing.T) {
 		assert.Equal(t, "Client does not hold this role.", apiErr.Message)
 	})
 }
+
+func TestAuthServerClient_RolePermissionsAndReachEndpoints(t *testing.T) {
+	t.Run("GetRolePermissions decodes role counts and permissions with resources", func(t *testing.T) {
+		client, recorded := serves(t, `{"role":{`+roleBodyFields+`},"permissions":[{"id":15,"permissionIdentifier":"read","description":"Read orders","resourceId":3,"resource":{"id":3,"resourceIdentifier":"orders-api"}}]}`)
+
+		role, permissions, err := client.GetRolePermissions(context.Background(), "an-access-token", 9)
+		require.NoError(t, err)
+		require.NotNil(t, role)
+
+		gotPath, gotAuthorization := recorded()
+		assert.Equal(t, "/api/v1/admin/roles/9/permissions", gotPath)
+		assert.Equal(t, "Bearer an-access-token", gotAuthorization)
+		assert.Equal(t, int64(9), role.ID)
+		assert.Equal(t, "order-managers", role.RoleIdentifier)
+		assert.Equal(t, 4, role.UserCount)
+		assert.Equal(t, 2, role.GroupCount)
+		assert.Equal(t, 1, role.ClientCount)
+		require.Len(t, permissions, 1)
+		assert.Equal(t, int64(15), permissions[0].ID)
+		assert.Equal(t, "read", permissions[0].PermissionIdentifier)
+		assert.Equal(t, "orders-api", permissions[0].Resource.ResourceIdentifier)
+	})
+
+	t.Run("UpdateRolePermissions sends expected counts and fingerprint and keeps ROLE_HOLDERS_CHANGED counts", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, http.MethodPut, r.Method)
+			assert.Equal(t, "/api/v1/admin/roles/9/permissions", r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"error_code":"ROLE_HOLDERS_CHANGED","error_description":"Holders changed.","userCount":1,"groupCount":2,"clientCount":0}`))
+		}))
+		t.Cleanup(server.Close)
+
+		u, g, cl := 0, 1, 0
+		client := NewAuthServerClient(server.URL, nil, nil)
+		err := client.UpdateRolePermissions(context.Background(), "an-access-token", 9, &api.UpdateRolePermissionsRequest{
+			PermissionIDs:            []int64{15, 16},
+			ExpectedPermissionIDs:    []int64{15},
+			ExpectedUserCount:        &u,
+			ExpectedGroupCount:       &g,
+			ExpectedClientCount:      &cl,
+			ExpectedReachFingerprint: "fp-abc",
+		})
+		require.Error(t, err)
+
+		var apiErr *APIError
+		require.ErrorAs(t, err, &apiErr)
+		assert.Equal(t, http.StatusConflict, apiErr.StatusCode)
+		assert.Equal(t, "ROLE_HOLDERS_CHANGED", apiErr.Code)
+		require.NotNil(t, apiErr.UserCount)
+		assert.Equal(t, 1, *apiErr.UserCount)
+		require.NotNil(t, apiErr.GroupCount)
+		assert.Equal(t, 2, *apiErr.GroupCount)
+		require.NotNil(t, apiErr.ClientCount)
+		assert.Equal(t, 0, *apiErr.ClientCount)
+	})
+
+	t.Run("GetRoleReach decodes users, clients, administrator marks, totals and fingerprint", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, http.MethodGet, r.Method)
+			assert.Equal(t, "/api/v1/admin/roles/9/reach", r.URL.Path)
+			assert.Equal(t, "page=2&size=200", r.URL.RawQuery)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{
+				"users":[{"id":7,"email":"ana@example.com","givenName":"Ana","familyName":"Silva","isAdministrator":false},{"id":8,"email":"root@example.com","isAdministrator":true}],
+				"userTotal":202,
+				"clients":[{"id":21,"clientIdentifier":"orders-api","description":"Orders","isAdministrator":false}],
+				"clientTotal":1,
+				"page":2,
+				"size":200,
+				"fingerprint":"abc123def456"
+			}`))
+		}))
+		t.Cleanup(server.Close)
+
+		client := NewAuthServerClient(server.URL, nil, nil)
+		reach, err := client.GetRoleReach(context.Background(), "an-access-token", 9, 2, 200)
+		require.NoError(t, err)
+		require.NotNil(t, reach)
+		assert.Equal(t, 202, reach.UserTotal)
+		assert.Equal(t, 1, reach.ClientTotal)
+		assert.Equal(t, 2, reach.Page)
+		assert.Equal(t, 200, reach.Size)
+		assert.Equal(t, "abc123def456", reach.Fingerprint)
+		require.Len(t, reach.Users, 2)
+		assert.Equal(t, "ana@example.com", reach.Users[0].Email)
+		assert.False(t, reach.Users[0].IsAdministrator)
+		assert.True(t, reach.Users[1].IsAdministrator)
+		require.Len(t, reach.Clients, 1)
+		assert.Equal(t, "orders-api", reach.Clients[0].ClientIdentifier)
+		assert.False(t, reach.Clients[0].IsAdministrator)
+	})
+}

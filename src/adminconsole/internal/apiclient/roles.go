@@ -246,3 +246,38 @@ func (c *AuthServerClient) GetRolesByPermission(ctx context.Context, accessToken
 	}
 	return response.Roles, response.Total, nil
 }
+
+func (c *AuthServerClient) GetRolePermissions(ctx context.Context, accessToken string, roleID int64) (*api.RoleResponse, []api.PermissionResponse, error) {
+	response, err := execute[api.GetRolePermissionsResponse](ctx, c, accessToken, apiRequest{
+		method:        "GET",
+		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/permissions", c.baseURL, roleID),
+		successStatus: http.StatusOK,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return &response.Role, response.Permissions, nil
+}
+
+func (c *AuthServerClient) UpdateRolePermissions(ctx context.Context, accessToken string, roleID int64, request *api.UpdateRolePermissionsRequest) error {
+	_, err := c.do(ctx, accessToken, apiRequest{
+		method:        "PUT",
+		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/permissions", c.baseURL, roleID),
+		jsonBody:      request,
+		contentType:   contentTypeJSON,
+		successStatus: http.StatusOK,
+	})
+	return err
+}
+
+func (c *AuthServerClient) GetRoleReach(ctx context.Context, accessToken string, roleID int64, page, size int) (*api.GetRoleReachResponse, error) {
+	response, err := execute[api.GetRoleReachResponse](ctx, c, accessToken, apiRequest{
+		method:        "GET",
+		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/reach?page=%d&size=%d", c.baseURL, roleID, page, size),
+		successStatus: http.StatusOK,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return response, nil
+}

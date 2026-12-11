@@ -61,9 +61,8 @@ func HandleDetailsGet(
 			return
 		}
 
-		_, roleCreated := sess.TakeFlash(r.URL.Path, "roleCreated")
 		_, savedSuccessfully := sess.TakeFlash(r.URL.Path, "savedSuccessfully")
-		if roleCreated || savedSuccessfully {
+		if savedSuccessfully {
 			err = httpSession.Save(r, w, sess)
 			if err != nil {
 				httpHelper.InternalServerError(w, r, err)
@@ -76,7 +75,6 @@ func HandleDetailsGet(
 			"storedRole":        role,
 			"roleIdentifier":    role.RoleIdentifier,
 			"description":       role.Description,
-			"roleCreated":       roleCreated,
 			"savedSuccessfully": savedSuccessfully,
 		}
 

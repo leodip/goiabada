@@ -31,7 +31,20 @@ function grantedIds() {
   });
 }
 
+// rowScopes maps each row's permission id to its scope string when rows carry data-scope, so a
+// confirmation step can name a chosen permission that was deleted meanwhile.
+function rowScopes() {
+  const scopes = {};
+  permissionRows.querySelectorAll("tr").forEach(function (row) {
+    if (row.dataset.id && row.dataset.scope) {
+      scopes[row.dataset.id] = row.dataset.scope;
+    }
+  });
+  return scopes;
+}
+
 const loadedIds = grantedIds();
+const loadedScopes = rowScopes();
 
 function showEmpty() {
   const empty = permissionRows.querySelector("tr") === null;
@@ -152,6 +165,7 @@ function showRestoredChoices() {
 function rowFor(id, scope) {
   const row = document.createElement("tr");
   row.dataset.id = String(id);
+  row.dataset.scope = scope;
   const cell = document.createElement("td");
   cell.className = "cell-mono cell-wrap";
   cell.appendChild(isolatedText(scope, "ltr"));
@@ -230,13 +244,18 @@ function save() {
   }
   body[permissionForm.dataset.listKey] = grantedIds();
   body[permissionForm.dataset.expectedKey] = loadedIds;
+  if (permissionForm.dataset.scopesKey) {
+    body[permissionForm.dataset.scopesKey] = Object.assign({}, loadedScopes, rowScopes());
+  }
   sendAjaxRequest({
     url: permissionForm.dataset.saveUrl,
     method: "POST",
     bodyData: JSON.stringify(body),
     statusRegion: permissionStatus,
     callback: function (result) {
-      if (result.Success) {
+      if (result.redirectUrl) {
+        window.location.href = result.redirectUrl;
+      } else if (result.Success) {
         window.location.href = permissionForm.dataset.reloadUrl || permissionForm.dataset.saveUrl;
       }
     }
