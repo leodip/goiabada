@@ -22,7 +22,7 @@ import (
 // resourcePermissionsAPI is what the resource permissions page needs: the resource, its
 // permissions, and the write.
 type resourcePermissionsAPI interface {
-	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.PermissionResponse, error)
+	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
 	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
 	UpdateResourcePermissions(ctx context.Context, accessToken string, resourceID int64, request *api.UpdateResourcePermissionsRequest) error
 }

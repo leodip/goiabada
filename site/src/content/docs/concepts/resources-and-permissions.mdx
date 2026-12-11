@@ -68,7 +68,10 @@ Either way, access tokens already issued that carry the old scope stop working a
 
 - its identifier can't be changed, and it can't be deleted;
 - its built-in permissions can't be renamed or deleted;
-- its description can be changed, and you can add permissions of your own to it.
+- no permission can be added to it, and no permission on it can be renamed;
+- its description can be changed, and any permission of your own already on it keeps working: you can edit its description or delete it.
+
+If an upgrade renamed a permission of yours on `authserver` to make room for a built-in one, it keeps its grants and its row shows the old name and when it was renamed. Your apps have to ask for the new scope, and access tokens carrying the old scope from before the rename are refused at the auth server's own endpoints and answered `{"active": false}` by introspection. You can delete a renamed permission, or keep it under its new name; if you want another name, add a permission to a resource of your own, where the scope's prefix and the token's `aud` claim are that resource's.
 
 These are its built-in permissions, with the description each starts with:
 

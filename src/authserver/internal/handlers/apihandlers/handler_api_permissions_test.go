@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leodip/goiabada/core/i18n"
 
@@ -46,6 +47,7 @@ func TestHandlePermissionsByResourceGet_TheSystemResourceIsAnsweredAsStored(t *t
 				args.Get(2).([]record.Permission)[i].Resource = *system
 			}
 		}).Return(nil).Once()
+	database.On("GetAllPermissionRenames", mock.Anything, (*sql.Tx)(nil)).Return(nil, nil).Once()
 
 	req := withPathValue(httptest.NewRequest(http.MethodGet, "/api/v1/admin/resources/1/permissions", nil), "resourceId", "1")
 	rr := httptest.NewRecorder()
@@ -60,6 +62,221 @@ func TestHandlePermissionsByResourceGet_TheSystemResourceIsAnsweredAsStored(t *t
 	}
 	assert.Equal(t, []string{"userinfo", builtin.ManageAccountPermissionIdentifier, builtin.ManagePermissionIdentifier}, identifiers)
 	database.AssertExpectations(t)
+}
+
+func TestHandlePermissionsByResourceGet_IncludesRenameMetadataOnlyForRenamedPermissions(t *testing.T) {
+	renamedAt := time.Date(2026, 12, 10, 15, 30, 0, 0, time.UTC)
+
+	t.Run("authserver carries renamedFrom and renamedAt on renamed entries only", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		system := &record.Resource{ID: 1, ResourceIdentifier: builtin.AuthServerResourceIdentifier, Description: "Goiabada"}
+		stored := []record.Permission{
+			{ID: 10, PermissionIdentifier: builtin.ReadUsersPermissionIdentifier, ResourceID: 1, Description: "Read users"},
+			{ID: 20, PermissionIdentifier: "read-users-custom", ResourceID: 1, Description: "Operator custom permission"},
+		}
+		database.On("GetPermissionsByResourceID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(stored, nil).Once()
+		database.On("PermissionsLoadResources", mock.Anything, (*sql.Tx)(nil), mock.Anything).
+			Run(func(args mock.Arguments) {
+				for i := range args.Get(2).([]record.Permission) {
+					args.Get(2).([]record.Permission)[i].Resource = *system
+				}
+			}).Return(nil).Once()
+		database.On("GetAllPermissionRenames", mock.Anything, (*sql.Tx)(nil)).Return([]record.PermissionRename{
+			{
+				ID:                      1,
+				PermissionID:            20,
+				OldPermissionIdentifier: "read-users",
+				NewPermissionIdentifier: "read-users-custom",
+				RenamedAt:               renamedAt,
+			},
+			{
+				ID:                      2,
+				PermissionID:            999, // deleted permission still in record
+				OldPermissionIdentifier: "read-clients",
+				NewPermissionIdentifier: "read-clients-custom",
+				RenamedAt:               renamedAt,
+			},
+		}, nil).Once()
+
+		req := withPathValue(httptest.NewRequest(http.MethodGet, "/api/v1/admin/resources/1/permissions", nil), "resourceId", "1")
+		rr := httptest.NewRecorder()
+		HandlePermissionsByResourceGet(database).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var raw struct {
+			Permissions []map[string]any `json:"permissions"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &raw))
+		require.Len(t, raw.Permissions, 2)
+
+		assert.Equal(t, builtin.ReadUsersPermissionIdentifier, raw.Permissions[0]["permissionIdentifier"])
+		assert.NotContains(t, raw.Permissions[0], "renamedFrom")
+		assert.NotContains(t, raw.Permissions[0], "renamedAt")
+
+		assert.Equal(t, "read-users-custom", raw.Permissions[1]["permissionIdentifier"])
+		assert.Equal(t, "read-users", raw.Permissions[1]["renamedFrom"])
+		assert.Equal(t, "2026-12-10T15:30:00Z", raw.Permissions[1]["renamedAt"])
+		database.AssertExpectations(t)
+	})
+
+	t.Run("non-authserver resource does not read renames or emit rename fields", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		other := &record.Resource{ID: 7, ResourceIdentifier: "billing-api", Description: "Billing"}
+		stored := []record.Permission{
+			{ID: 20, PermissionIdentifier: "read", ResourceID: 7, Description: "Read"},
+		}
+		database.On("GetPermissionsByResourceID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(stored, nil).Once()
+		database.On("PermissionsLoadResources", mock.Anything, (*sql.Tx)(nil), mock.Anything).
+			Run(func(args mock.Arguments) {
+				for i := range args.Get(2).([]record.Permission) {
+					args.Get(2).([]record.Permission)[i].Resource = *other
+				}
+			}).Return(nil).Once()
+
+		req := withPathValue(httptest.NewRequest(http.MethodGet, "/api/v1/admin/resources/7/permissions", nil), "resourceId", "7")
+		rr := httptest.NewRecorder()
+		HandlePermissionsByResourceGet(database).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusOK, rr.Code)
+		var raw struct {
+			Permissions []map[string]any `json:"permissions"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &raw))
+		require.Len(t, raw.Permissions, 1)
+		assert.NotContains(t, raw.Permissions[0], "renamedFrom")
+		assert.NotContains(t, raw.Permissions[0], "renamedAt")
+		database.AssertExpectations(t)
+	})
+
+	t.Run("failed rename read answers 500", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		system := &record.Resource{ID: 1, ResourceIdentifier: builtin.AuthServerResourceIdentifier}
+		stored := []record.Permission{
+			{ID: 10, PermissionIdentifier: builtin.ManagePermissionIdentifier, ResourceID: 1, Description: "Manage"},
+		}
+		database.On("GetPermissionsByResourceID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(stored, nil).Once()
+		database.On("PermissionsLoadResources", mock.Anything, (*sql.Tx)(nil), mock.Anything).
+			Run(func(args mock.Arguments) {
+				for i := range args.Get(2).([]record.Permission) {
+					args.Get(2).([]record.Permission)[i].Resource = *system
+				}
+			}).Return(nil).Once()
+		database.On("GetAllPermissionRenames", mock.Anything, (*sql.Tx)(nil)).Return(nil, errors.New("db down")).Once()
+
+		req := withPathValue(httptest.NewRequest(http.MethodGet, "/api/v1/admin/resources/1/permissions", nil), "resourceId", "1")
+		rr := httptest.NewRecorder()
+		HandlePermissionsByResourceGet(database).ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusInternalServerError, rr.Code)
+		code, _ := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "INTERNAL_SERVER_ERROR", code)
+		database.AssertExpectations(t)
+	})
+}
+
+// Decision 20: renamedFrom and renamedAt belong to GET /resources/{resourceId}/permissions alone.
+// User, group, client and role permission reads keep the shared PermissionResponse shape.
+func TestPermissionReadsOutsideResource_CarryNoRenameFields(t *testing.T) {
+	system := record.Resource{ID: 1, ResourceIdentifier: builtin.AuthServerResourceIdentifier, Description: "Goiabada"}
+	renamedPerm := record.Permission{
+		ID:                   20,
+		PermissionIdentifier: "read-users-custom",
+		Description:          "Operator custom permission",
+		ResourceID:           1,
+		Resource:             system,
+	}
+
+	assertNoRenameFields := func(t *testing.T, body []byte) {
+		t.Helper()
+		var raw struct {
+			Permissions []map[string]any `json:"permissions"`
+		}
+		require.NoError(t, json.Unmarshal(body, &raw))
+		require.Len(t, raw.Permissions, 1)
+		assert.Equal(t, "read-users-custom", raw.Permissions[0]["permissionIdentifier"])
+		assert.NotContains(t, raw.Permissions[0], "renamedFrom")
+		assert.NotContains(t, raw.Permissions[0], "renamedAt")
+	}
+
+	t.Run("user permissions", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.User{ID: 5}, nil).Once()
+		database.On("UserLoadPermissions", mock.Anything, (*sql.Tx)(nil), mock.Anything).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.User).Permissions = []record.Permission{renamedPerm}
+			}).Return(nil).Once()
+		database.On("GetResourceByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(&system, nil).Once()
+
+		req := withPathValue(httptest.NewRequest(http.MethodGet, "/api/v1/admin/users/5/permissions", nil), "id", "5")
+		rr := httptest.NewRecorder()
+		HandleUserPermissionsGet(database).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assertNoRenameFields(t, rr.Body.Bytes())
+		database.AssertExpectations(t)
+	})
+
+	t.Run("group permissions", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), int64(6)).Return(&record.Group{ID: 6}, nil).Once()
+		database.On("GroupLoadPermissions", mock.Anything, (*sql.Tx)(nil), mock.Anything).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.Group).Permissions = []record.Permission{renamedPerm}
+			}).Return(nil).Once()
+		database.On("GetResourceByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(&system, nil).Once()
+		database.On("CountGroupMembers", mock.Anything, (*sql.Tx)(nil), int64(6)).Return(0, nil).Once()
+
+		req := withPathValue(httptest.NewRequest(http.MethodGet, "/api/v1/admin/groups/6/permissions", nil), "id", "6")
+		rr := httptest.NewRecorder()
+		HandleGroupPermissionsGet(database).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assertNoRenameFields(t, rr.Body.Bytes())
+		database.AssertExpectations(t)
+	})
+
+	t.Run("client permissions", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Client{ID: 7}, nil).Once()
+		database.On("ClientLoadPermissions", mock.Anything, (*sql.Tx)(nil), mock.Anything).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.Client).Permissions = []record.Permission{renamedPerm}
+			}).Return(nil).Once()
+		database.On("PermissionsLoadResources", mock.Anything, (*sql.Tx)(nil), mock.Anything).
+			Run(func(args mock.Arguments) {
+				args.Get(2).([]record.Permission)[0].Resource = system
+			}).Return(nil).Once()
+
+		req := withPathValue(httptest.NewRequest(http.MethodGet, "/api/v1/admin/clients/7/permissions", nil), "id", "7")
+		rr := httptest.NewRecorder()
+		HandleClientPermissionsGet(database).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assertNoRenameFields(t, rr.Body.Bytes())
+		database.AssertExpectations(t)
+	})
+
+	t.Run("role permissions", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(8)).Return(&record.Role{ID: 8}, nil).Once()
+		database.On("RoleLoadPermissions", mock.Anything, (*sql.Tx)(nil), mock.Anything).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.Role).Permissions = []record.Permission{renamedPerm}
+			}).Return(nil).Once()
+		database.On("PermissionsLoadResources", mock.Anything, (*sql.Tx)(nil), mock.Anything).
+			Run(func(args mock.Arguments) {
+				args.Get(2).([]record.Permission)[0].Resource = system
+			}).Return(nil).Once()
+		database.On("CountRoleHolders", mock.Anything, (*sql.Tx)(nil), int64(8)).Return(record.RoleHolderCounts{}, nil).Once()
+
+		req := withPathValue(httptest.NewRequest(http.MethodGet, "/api/v1/admin/roles/8/permissions", nil), "id", "8")
+		rr := httptest.NewRecorder()
+		HandleRolePermissionsGet(database).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assertNoRenameFields(t, rr.Body.Bytes())
+		database.AssertExpectations(t)
+	})
 }
 
 // TestHandleResourcePermissionsPut_BuiltInPermissionMissingFromDB verifies that when
@@ -525,7 +742,8 @@ func TestHandleResourcePermissionsPut_ALoadedListEqualAsASetProceeds(t *testing.
 // strict mock carries the reads each refusal needs and nothing else, and reaching RunInTransaction
 // fails the case. The loaded list is required (#428); the identifier rule is the one the update
 // and create loops applied, stated against the rows read here; and the system resource keeps its
-// built-in protection, each of the seven refused on delete and on rename.
+// built-in protection (each of the eighteen refused on delete and on rename) while refusing any
+// new permission or rename of an operator's own permission (#1126 decision 11).
 func TestHandleResourcePermissionsPut_ARefusedSaveNeverOpensTheTransaction(t *testing.T) {
 	stored := resourcePermsStored()
 	loaded := loadedEntries(stored)
@@ -539,6 +757,10 @@ func TestHandleResourcePermissionsPut_ARefusedSaveNeverOpensTheTransaction(t *te
 	for i, identifier := range builtin.AuthServerPermissionIdentifiers() {
 		builtIns = append(builtIns, record.Permission{ID: int64(40 + i), ResourceID: resourcePermsID, PermissionIdentifier: identifier, Description: identifier})
 	}
+	builtInsWithCustom := append(append([]record.Permission{}, builtIns...),
+		record.Permission{ID: 90, ResourceID: resourcePermsID, PermissionIdentifier: "reports", Description: "Reports"})
+	customRenamed := loadedEntries(builtInsWithCustom)
+	customRenamed[len(customRenamed)-1].PermissionIdentifier = "reports-v2"
 	without := func(i int) []api.ResourcePermissionUpsert {
 		wanted := loadedEntries(builtIns)
 		return append(wanted[:i:i], wanted[i+1:]...)
@@ -607,6 +829,24 @@ func TestHandleResourcePermissionsPut_ARefusedSaveNeverOpensTheTransaction(t *te
 			wantStatus:      http.StatusBadRequest,
 			wantCode:        i18n.ErrCodePermissionIdentifierInUse,
 			wantDescription: "Permission identifier read is already in use.",
+		},
+		{
+			name:               "a new permission added to authserver",
+			resourceIdentifier: builtin.AuthServerResourceIdentifier,
+			stored:             builtIns,
+			body:               resourcePermsBody(t, append(loadedEntries(builtIns), api.ResourcePermissionUpsert{PermissionIdentifier: "export", Description: "Export"}), loadedEntries(builtIns)),
+			wantStatus:         http.StatusBadRequest,
+			wantCode:           i18n.ErrCodePermissionAuthServerAddNotAllowed,
+			wantDescription:    "Permissions cannot be added to the authserver resource.",
+		},
+		{
+			name:               "an operator's own permission renamed on authserver",
+			resourceIdentifier: builtin.AuthServerResourceIdentifier,
+			stored:             builtInsWithCustom,
+			body:               resourcePermsBody(t, customRenamed, loadedEntries(builtInsWithCustom)),
+			wantStatus:         http.StatusBadRequest,
+			wantCode:           i18n.ErrCodePermissionAuthServerRenamed,
+			wantDescription:    "Permission 'reports' on the authserver resource cannot be renamed.",
 		},
 	}
 	for i, identifier := range builtin.AuthServerPermissionIdentifiers() {
@@ -679,4 +919,56 @@ func TestHandleResourcePermissionsPut_ANamedRowGoneByTheTransactionIsRefused(t *
 	database.AssertExpectations(t)
 	assertNotAttemptedOnClientDatabase(t, database, "CreatePermission", "UpdatePermission", "DeletePermission")
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+}
+
+// Decision 11: an operator's own permission already on authserver keeps working — its description
+// can still be edited, and it can still be deleted.
+func TestHandleResourcePermissionsPut_AuthServerCustomPermissionDescriptionEditAndDeleteAllowed(t *testing.T) {
+	builtIns := make([]record.Permission, 0, len(builtin.AuthServerPermissionIdentifiers()))
+	for i, identifier := range builtin.AuthServerPermissionIdentifiers() {
+		builtIns = append(builtIns, record.Permission{ID: int64(40 + i), ResourceID: resourcePermsID, PermissionIdentifier: identifier, Description: identifier})
+	}
+	stored := append(append([]record.Permission{}, builtIns...),
+		record.Permission{ID: 90, ResourceID: resourcePermsID, PermissionIdentifier: "reports", Description: "Reports"})
+
+	t.Run("editing description of an operator's own permission", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		expectResourcePermsResource(database, builtin.AuthServerResourceIdentifier)
+		expectResourcePermsChecked(database, stored)
+		datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+		expectResourcePermsRead(database, stored)
+		database.On("UpdatePermission", mock.Anything, resourcePermsTx, mock.MatchedBy(func(p *record.Permission) bool {
+			return p.ID == 90 && p.PermissionIdentifier == "reports" && p.Description == "Updated reports description"
+		})).Return(nil).Once()
+		expectResourcePermsAudit(t, auditLogger, nil)
+
+		wanted := loadedEntries(stored)
+		wanted[len(wanted)-1].Description = "Updated reports description"
+		rr := serveResourcePerms(database, auditLogger, resourcePermsBody(t, wanted, loadedEntries(stored)))
+
+		assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		database.AssertExpectations(t)
+		assertNotAttemptedOnClientDatabase(t, database, "CreatePermission", "DeletePermission")
+	})
+
+	t.Run("deleting an operator's own permission", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		expectResourcePermsResource(database, builtin.AuthServerResourceIdentifier)
+		expectResourcePermsChecked(database, stored)
+		datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+		expectResourcePermsRead(database, stored)
+		database.On("DeletePermission", mock.Anything, resourcePermsTx, int64(90)).Return(nil).Once()
+		expectResourcePermsAudit(t, auditLogger, nil)
+
+		wanted := loadedEntries(builtIns)
+		rr := serveResourcePerms(database, auditLogger, resourcePermsBody(t, wanted, loadedEntries(stored)))
+
+		assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		database.AssertExpectations(t)
+		assertNotAttemptedOnClientDatabase(t, database, "CreatePermission", "UpdatePermission")
+	})
 }

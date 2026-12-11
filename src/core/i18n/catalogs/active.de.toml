@@ -2624,6 +2624,8 @@
 "handler.permission.duplicated" = "Die Berechtigung {{.identifier}} ist doppelt vorhanden."
 "handler.permission.built_in_deleted" = "Die integrierte Berechtigung „{{.identifier}}“ kann nicht gelöscht werden."
 "handler.permission.built_in_renamed" = "Die integrierte Berechtigung „{{.identifier}}“ kann nicht umbenannt werden."
+"handler.permission.authserver_add_not_allowed" = "Der Ressource authserver können keine Berechtigungen hinzugefügt werden."
+"handler.permission.authserver_renamed" = "Die Berechtigung „{{.identifier}}“ der Ressource authserver kann nicht umbenannt werden."
 "handler.permission.identifier_in_use" = "Die Berechtigungskennung {{.identifier}} wird bereits verwendet."
 
 "handler.group.identifier_required" = "Geben Sie eine Gruppenkennung ein."

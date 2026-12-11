@@ -2622,6 +2622,8 @@
 "handler.permission.duplicated" = "Permission {{.identifier}} is duplicated."
 "handler.permission.built_in_deleted" = "Built-in permission '{{.identifier}}' cannot be deleted."
 "handler.permission.built_in_renamed" = "Built-in permission '{{.identifier}}' cannot be renamed."
+"handler.permission.authserver_add_not_allowed" = "Permissions cannot be added to the authserver resource."
+"handler.permission.authserver_renamed" = "Permission '{{.identifier}}' on the authserver resource cannot be renamed."
 "handler.permission.identifier_in_use" = "Permission identifier {{.identifier}} is already in use."
 
 "handler.group.identifier_required" = "Group identifier is required"

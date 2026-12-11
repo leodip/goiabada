@@ -373,6 +373,8 @@ func TestMappers_NilInputReturnsNil(t *testing.T) {
 	assert.Nil(t, ToGroupAttributeResponses(nil))
 	assert.Nil(t, ToPermissionResponse(nil))
 	assert.Nil(t, ToPermissionResponses(nil))
+	assert.Nil(t, ToResourcePermissionResponse(nil, nil))
+	assert.Nil(t, ToResourcePermissionResponses(nil, nil))
 	assert.Nil(t, ToResourceResponse(nil))
 	assert.Nil(t, ToResourceResponses(nil))
 	assert.Nil(t, ToClientResponse(context.Background(), nil))
@@ -889,6 +891,30 @@ func TestToPermissionResponses_MapsEachPermissionDistinctly(t *testing.T) {
 	assert.Len(t, responses, 2)
 	assert.Equal(t, "read", responses[0].PermissionIdentifier)
 	assert.Equal(t, "write", responses[1].PermissionIdentifier)
+}
+
+func TestToResourcePermissionResponses_AttachesRenameMetadataByPermissionID(t *testing.T) {
+	renamedAt := time.Date(2026, 12, 10, 15, 30, 0, 0, time.UTC)
+	responses := ToResourcePermissionResponses(
+		[]record.Permission{
+			{ID: 1, PermissionIdentifier: "read-users", Description: "Built-in"},
+			{ID: 2, PermissionIdentifier: "read-users-custom", Description: "Custom"},
+		},
+		map[int64]record.PermissionRename{
+			2: {
+				PermissionID:            2,
+				OldPermissionIdentifier: "read-users",
+				NewPermissionIdentifier: "read-users-custom",
+				RenamedAt:               renamedAt,
+			},
+		},
+	)
+
+	assert.Len(t, responses, 2)
+	assert.Empty(t, responses[0].RenamedFrom)
+	assert.Nil(t, responses[0].RenamedAt)
+	assert.Equal(t, "read-users", responses[1].RenamedFrom)
+	assert.Equal(t, &renamedAt, responses[1].RenamedAt)
 }
 
 func TestToResourceResponses_MapsEachResourceDistinctly(t *testing.T) {

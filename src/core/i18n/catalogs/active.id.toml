@@ -2610,6 +2610,8 @@
 "handler.permission.duplicated" = "Izin {{.identifier}} tercantum ganda."
 "handler.permission.built_in_deleted" = "Izin bawaan \"{{.identifier}}\" tidak dapat dihapus."
 "handler.permission.built_in_renamed" = "Izin bawaan \"{{.identifier}}\" tidak dapat diganti namanya."
+"handler.permission.authserver_add_not_allowed" = "Izin tidak dapat ditambahkan ke sumber daya authserver."
+"handler.permission.authserver_renamed" = "Izin \"{{.identifier}}\" pada sumber daya authserver tidak dapat diganti namanya."
 "handler.permission.identifier_in_use" = "Pengenal izin {{.identifier}} sudah digunakan."
 
 "handler.group.identifier_required" = "Pengenal grup wajib diisi"

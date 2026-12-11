@@ -529,6 +529,28 @@ func TestWireJSON_PermissionAndResourceFamilies(t *testing.T) {
 				`"resourceId":9,"resource":` + resourceJSON + `}`,
 		},
 		{
+			// ResourcePermissionResponse without a rename record omits both optional
+			// rename fields so its JSON matches PermissionResponse byte for byte.
+			name:  "ResourcePermissionResponse, not renamed",
+			value: ToResourcePermissionResponse(&permission, nil),
+			literal: `{"id":5,"permissionIdentifier":"read-all","description":"read everything",` +
+				`"resourceId":9,"resource":` + resourceJSON + `}`,
+		},
+		{
+			// ResourcePermissionResponse with a rename record carries renamedFrom and
+			// renamedAt in UTC beside PermissionResponse's fields (#1126 decision 20).
+			name: "ResourcePermissionResponse, renamed",
+			value: ToResourcePermissionResponse(&permission, &record.PermissionRename{
+				PermissionID:            5,
+				OldPermissionIdentifier: "read-users",
+				NewPermissionIdentifier: "read-all",
+				RenamedAt:               time.Date(2026, 12, 10, 15, 30, 0, 0, time.UTC),
+			}),
+			literal: `{"id":5,"permissionIdentifier":"read-all","description":"read everything",` +
+				`"resourceId":9,"resource":` + resourceJSON + `,` +
+				`"renamedFrom":"read-users","renamedAt":"2026-12-10T15:30:00Z"}`,
+		},
+		{
 			name:    "ResourceResponse",
 			value:   ToResourceResponse(&resource),
 			literal: resourceJSON,
@@ -718,6 +740,7 @@ func TestWireJSON_ListMapperNilShapes(t *testing.T) {
 		{name: "ToGroupAttributeResponses", value: ToGroupAttributeResponses(nil), literal: `null`},
 		{name: "ToUserConsentResponses", value: ToUserConsentResponses(nil), literal: `null`},
 		{name: "ToPermissionResponses", value: ToPermissionResponses(nil), literal: `null`},
+		{name: "ToResourcePermissionResponses", value: ToResourcePermissionResponses(nil, nil), literal: `null`},
 		{name: "ToResourceResponses", value: ToResourceResponses(nil), literal: `null`},
 	})
 }

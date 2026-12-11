@@ -2672,6 +2672,8 @@
 "handler.permission.duplicated" = "अनुमति {{.identifier}} दो बार है।"
 "handler.permission.built_in_deleted" = "बिल्ट-इन अनुमति '{{.identifier}}' मिटाई नहीं जा सकती।"
 "handler.permission.built_in_renamed" = "बिल्ट-इन अनुमति '{{.identifier}}' का नाम बदला नहीं जा सकता।"
+"handler.permission.authserver_add_not_allowed" = "authserver संसाधन में अनुमतियां जोड़ी नहीं जा सकतीं।"
+"handler.permission.authserver_renamed" = "authserver संसाधन की अनुमति '{{.identifier}}' का नाम बदला नहीं जा सकता।"
 "handler.permission.identifier_in_use" = "अनुमति आइडेंटिफ़ायर {{.identifier}} पहले से उपयोग में है।"
 
 "handler.group.identifier_required" = "ग्रुप का आइडेंटिफ़ायर ज़रूरी है।"

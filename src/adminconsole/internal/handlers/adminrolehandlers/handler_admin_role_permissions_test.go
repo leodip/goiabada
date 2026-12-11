@@ -74,11 +74,16 @@ func (f *rolePermissionsFakeAPI) GetAllResources(_ context.Context, _ string) ([
 	return f.resources, nil
 }
 
-func (f *rolePermissionsFakeAPI) GetPermissionsByResource(_ context.Context, _ string, resourceID int64) ([]api.PermissionResponse, error) {
+func (f *rolePermissionsFakeAPI) GetPermissionsByResource(_ context.Context, _ string, resourceID int64) ([]api.ResourcePermissionResponse, error) {
 	if f.getResPermsErr != nil {
 		return nil, f.getResPermsErr
 	}
-	return f.permsByResource[resourceID], nil
+	perms := f.permsByResource[resourceID]
+	out := make([]api.ResourcePermissionResponse, len(perms))
+	for i, p := range perms {
+		out[i] = api.ResourcePermissionResponse{PermissionResponse: p}
+	}
+	return out, nil
 }
 
 func (f *rolePermissionsFakeAPI) GetRoleReach(_ context.Context, _ string, roleID int64, page, size int) (*api.GetRoleReachResponse, error) {

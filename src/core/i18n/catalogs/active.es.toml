@@ -2624,6 +2624,8 @@
 "handler.permission.duplicated" = "El permiso {{.identifier}} está duplicado."
 "handler.permission.built_in_deleted" = "No se puede eliminar el permiso integrado «{{.identifier}}»."
 "handler.permission.built_in_renamed" = "No se puede renombrar el permiso integrado «{{.identifier}}»."
+"handler.permission.authserver_add_not_allowed" = "No se pueden añadir permisos al recurso authserver."
+"handler.permission.authserver_renamed" = "No se puede renombrar el permiso «{{.identifier}}» del recurso authserver."
 "handler.permission.identifier_in_use" = "El identificador de permiso {{.identifier}} ya está en uso."
 
 "handler.group.identifier_required" = "El identificador del grupo es obligatorio"

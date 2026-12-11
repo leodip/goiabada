@@ -1982,9 +1982,10 @@ paths:
       responses:
         '200':
           description: |
-            Resource permissions. An id that matches no resource is answered
-            here with an empty list rather than a 404: the handler queries the
-            permissions by resource id and never looks the resource up.
+            Resource permissions. Each entry carries optional `renamedFrom` and `renamedAt`
+            fields when an upgrade renamed that permission on the `authserver` resource. An id
+            that matches no resource is answered here with an empty list rather than a 404: the
+            handler queries the permissions by resource id and never looks the resource up.
           content:
             application/json:
               schema:
@@ -2004,13 +2005,17 @@ paths:
         Replace the permissions of a resource. An entry with an `id` updates that permission,
         one without creates it, and a stored permission the list leaves out is deleted.
 
-        The built-in permissions of the `authserver` resource cannot be renamed or deleted, by
-        any caller: the save is refused with 400 and handler.permission.built_in_renamed or
-        handler.permission.built_in_deleted. Changing the description of one of its
-        administrative permissions needs
-        `authserver:manage`, because the admin console shows that description to an operator
-        choosing a permission to grant: `authserver:manage-settings` is refused with 403
-        MANAGE_SCOPE_REQUIRED.
+        On the `authserver` resource, no permission can be added and no permission can be
+        renamed, by any caller: adding a new entry (missing or non-positive `id`) is refused
+        with 400 and handler.permission.authserver_add_not_allowed, renaming a built-in
+        permission is refused with 400 and handler.permission.built_in_renamed, renaming any
+        other permission on `authserver` is refused with 400 and
+        handler.permission.authserver_renamed, and deleting a built-in permission is refused
+        with 400 and handler.permission.built_in_deleted. Non-built-in permissions already on
+        `authserver` can still have their descriptions edited or be deleted. Changing the
+        description of one of its administrative permissions needs `authserver:manage`,
+        because the admin console shows that description to an operator choosing a permission
+        to grant: `authserver:manage-settings` is refused with 403 MANAGE_SCOPE_REQUIRED.
       operationId: updateResourcePermissions
       parameters:
         - name: resourceId
@@ -10118,13 +10123,26 @@ components:
       required:
         - resource
 
+    ResourcePermissionResponse:
+      allOf:
+        - $ref: '#/components/schemas/PermissionResponse'
+        - type: object
+          properties:
+            renamedFrom:
+              type: string
+              description: Bare identifier this permission had before an upgrade renamed it. Present only for a renamed permission.
+            renamedAt:
+              type: string
+              format: date-time
+              description: UTC time the upgrade renamed this permission. Present only for a renamed permission.
+
     GetPermissionsByResourceResponse:
       type: object
       properties:
         permissions:
           type: array
           items:
-            $ref: '#/components/schemas/PermissionResponse'
+            $ref: '#/components/schemas/ResourcePermissionResponse'
       required:
         - permissions
 

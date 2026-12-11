@@ -83,7 +83,7 @@ type rolePermissionsAPI interface {
 type rolePermissionsConfirmReadAPI interface {
 	GetRolePermissions(ctx context.Context, accessToken string, roleID int64) (*api.RoleResponse, []api.PermissionResponse, error)
 	GetAllResources(ctx context.Context, accessToken string) ([]api.ResourceResponse, error)
-	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.PermissionResponse, error)
+	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
 	GetRoleReach(ctx context.Context, accessToken string, roleID int64, page, size int) (*api.GetRoleReachResponse, error)
 }
 
@@ -745,7 +745,7 @@ func resolveConfirmationPermissions(
 				if p.Resource.ResourceIdentifier == "" {
 					p.Resource = res
 				}
-				permsByID[p.ID] = p
+				permsByID[p.ID] = p.PermissionResponse
 			}
 		}
 	}

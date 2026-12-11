@@ -46,9 +46,9 @@ func TestGroupChoices_LabelEachWithItsShortenedDescription(t *testing.T) {
 }
 
 func TestPermissionChoices_NameEachByItsPermissionIdentifier(t *testing.T) {
-	choices := PermissionChoices([]api.PermissionResponse{
-		{ID: 6, PermissionIdentifier: "read", Description: "Read orders", Resource: api.ResourceResponse{ResourceIdentifier: "orders-api"}},
-		{ID: 7, PermissionIdentifier: "write"},
+	choices := PermissionChoices([]api.ResourcePermissionResponse{
+		{PermissionResponse: api.PermissionResponse{ID: 6, PermissionIdentifier: "read", Description: "Read orders", Resource: api.ResourceResponse{ResourceIdentifier: "orders-api"}}},
+		{PermissionResponse: api.PermissionResponse{ID: 7, PermissionIdentifier: "write"}},
 	})
 
 	assert.Equal(t, []Choice{

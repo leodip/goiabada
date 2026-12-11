@@ -16,7 +16,7 @@ import (
 // warns about, and the delete.
 type resourceDeleteAPI interface {
 	DeleteResource(ctx context.Context, accessToken string, resourceID int64) error
-	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.PermissionResponse, error)
+	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
 	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
 }
 

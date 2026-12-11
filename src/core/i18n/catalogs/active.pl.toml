@@ -2680,6 +2680,8 @@
 "handler.permission.duplicated" = "Uprawnienie {{.identifier}} się powtarza."
 "handler.permission.built_in_deleted" = "Wbudowanego uprawnienia „{{.identifier}}” nie można usunąć."
 "handler.permission.built_in_renamed" = "Wbudowanemu uprawnieniu „{{.identifier}}” nie można zmienić nazwy."
+"handler.permission.authserver_add_not_allowed" = "Do zasobu authserver nie można dodawać uprawnień."
+"handler.permission.authserver_renamed" = "Uprawnieniu „{{.identifier}}” w zasobie authserver nie można zmienić nazwy."
 "handler.permission.identifier_in_use" = "Identyfikator uprawnienia {{.identifier}} jest już używany."
 
 "handler.group.identifier_required" = "Podaj identyfikator grupy"

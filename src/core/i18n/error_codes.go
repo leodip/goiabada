@@ -230,12 +230,14 @@ const (
 
 	// A resource's permissions. The description bound is the console's own
 	// handler.admin_resource_permissions.description_too_long, which says the same sentence.
-	ErrCodePermissionDuplicateIDs       = "handler.permission.duplicate_ids"
-	ErrCodePermissionIdentifierRequired = "handler.permission.identifier_required"
-	ErrCodePermissionDuplicated         = "handler.permission.duplicated"        // Args: {"identifier": string}
-	ErrCodePermissionBuiltInDeleted     = "handler.permission.built_in_deleted"  // Args: {"identifier": string}
-	ErrCodePermissionBuiltInRenamed     = "handler.permission.built_in_renamed"  // Args: {"identifier": string}
-	ErrCodePermissionIdentifierInUse    = "handler.permission.identifier_in_use" // Args: {"identifier": string}
+	ErrCodePermissionDuplicateIDs            = "handler.permission.duplicate_ids"
+	ErrCodePermissionIdentifierRequired      = "handler.permission.identifier_required"
+	ErrCodePermissionDuplicated              = "handler.permission.duplicated"       // Args: {"identifier": string}
+	ErrCodePermissionBuiltInDeleted          = "handler.permission.built_in_deleted" // Args: {"identifier": string}
+	ErrCodePermissionBuiltInRenamed          = "handler.permission.built_in_renamed" // Args: {"identifier": string}
+	ErrCodePermissionAuthServerAddNotAllowed = "handler.permission.authserver_add_not_allowed"
+	ErrCodePermissionAuthServerRenamed       = "handler.permission.authserver_renamed" // Args: {"identifier": string}
+	ErrCodePermissionIdentifierInUse         = "handler.permission.identifier_in_use"  // Args: {"identifier": string}
 
 	// Groups, their members and attributes, and a user's attributes. A group's and a user's attribute
 	// key is the console's own handler.attribute.key_required above, and the value bound is one

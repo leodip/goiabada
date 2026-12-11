@@ -27,8 +27,8 @@ func (c *grantOneAPIClient) GetResourceByID(_ context.Context, _ string, resourc
 	return &api.ResourceResponse{ID: resourceID, ResourceIdentifier: "some-resource"}, nil
 }
 
-func (c *grantOneAPIClient) GetPermissionsByResource(_ context.Context, _ string, _ int64) ([]api.PermissionResponse, error) {
-	return []api.PermissionResponse{{ID: 7, PermissionIdentifier: "read"}}, nil
+func (c *grantOneAPIClient) GetPermissionsByResource(_ context.Context, _ string, _ int64) ([]api.ResourcePermissionResponse, error) {
+	return []api.ResourcePermissionResponse{{PermissionResponse: api.PermissionResponse{ID: 7, PermissionIdentifier: "read"}}}, nil
 }
 
 func (c *grantOneAPIClient) GetUserPermissions(_ context.Context, _ string, userID int64) (*api.UserResponse, []api.PermissionResponse, error) {

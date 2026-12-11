@@ -2629,6 +2629,8 @@
 "handler.permission.duplicated" = "权限 {{.identifier}} 重复。"
 "handler.permission.built_in_deleted" = "内置权限“{{.identifier}}”无法删除。"
 "handler.permission.built_in_renamed" = "内置权限“{{.identifier}}”无法重命名。"
+"handler.permission.authserver_add_not_allowed" = "无法向 authserver 资源添加权限。"
+"handler.permission.authserver_renamed" = "无法重命名 authserver 资源上的权限“{{.identifier}}”。"
 "handler.permission.identifier_in_use" = "权限标识符 {{.identifier}} 已被使用。"
 
 "handler.group.identifier_required" = "群组标识符为必填项"

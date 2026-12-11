@@ -36,8 +36,13 @@ func (s *clientPermissionsSaveAPIClient) GetAllResources(context.Context, string
 	return s.resources, nil
 }
 
-func (s *clientPermissionsSaveAPIClient) GetPermissionsByResource(_ context.Context, _ string, resourceID int64) ([]api.PermissionResponse, error) {
-	return s.resourcePerms[resourceID], nil
+func (s *clientPermissionsSaveAPIClient) GetPermissionsByResource(_ context.Context, _ string, resourceID int64) ([]api.ResourcePermissionResponse, error) {
+	perms := s.resourcePerms[resourceID]
+	out := make([]api.ResourcePermissionResponse, len(perms))
+	for i, p := range perms {
+		out[i] = api.ResourcePermissionResponse{PermissionResponse: p}
+	}
+	return out, nil
 }
 
 func (s *clientPermissionsSaveAPIClient) GetClientPermissions(context.Context, string, int64) (*api.ClientResponse, []api.PermissionResponse, error) {

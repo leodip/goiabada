@@ -2628,6 +2628,8 @@
 "handler.permission.duplicated" = "Il permesso {{.identifier}} è duplicato."
 "handler.permission.built_in_deleted" = "Il permesso predefinito '{{.identifier}}' non può essere eliminato."
 "handler.permission.built_in_renamed" = "Il permesso predefinito '{{.identifier}}' non può essere rinominato."
+"handler.permission.authserver_add_not_allowed" = "Non è possibile aggiungere permessi alla risorsa authserver."
+"handler.permission.authserver_renamed" = "Il permesso '{{.identifier}}' della risorsa authserver non può essere rinominato."
 "handler.permission.identifier_in_use" = "L'identificatore del permesso {{.identifier}} è già in uso."
 
 "handler.group.identifier_required" = "L'identificatore del gruppo è obbligatorio"

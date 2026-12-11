@@ -65,7 +65,7 @@ func (s *ctxRecordingAPIClient) GetClientPermissions(ctx context.Context, _ stri
 	return &api.ClientResponse{ID: clientID, ClientIdentifier: "a-client"}, nil, nil
 }
 
-func (s *ctxRecordingAPIClient) GetPermissionsByResource(ctx context.Context, _ string, _ int64) ([]api.PermissionResponse, error) {
+func (s *ctxRecordingAPIClient) GetPermissionsByResource(ctx context.Context, _ string, _ int64) ([]api.ResourcePermissionResponse, error) {
 	return nil, s.record(ctx)
 }
 

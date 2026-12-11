@@ -150,10 +150,8 @@ func TestAPIResourcePermissionsPut_UpdateConflict(t *testing.T) {
 	assert.Contains(t, errResp.ErrorDescription, "already in use")
 }
 
-// Test system-level resource cannot be modified
-
-// Test that adding new permissions to system resource is allowed
-func TestAPIResourcePermissionsPut_SystemResourceAddPermissionAllowed(t *testing.T) {
+// Test that adding a new permission to the authserver resource is refused (#1126 decision 11)
+func TestAPIResourcePermissionsPut_SystemResourceAddPermissionRefused(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 
 	sysRes, err := database.GetResourceByResourceIdentifier(context.Background(), nil, builtin.AuthServerResourceIdentifier)
@@ -165,7 +163,7 @@ func TestAPIResourcePermissionsPut_SystemResourceAddPermissionAllowed(t *testing
 	existingPerms, err := database.GetPermissionsByResourceID(context.Background(), nil, sysRes.ID)
 	require.NoError(t, err)
 
-	// Build request with all existing built-in permissions PLUS a new one
+	// Build request with all existing permissions PLUS a new one
 	var permUpserts []api.ResourcePermissionUpsert
 	for _, p := range existingPerms {
 		permUpserts = append(permUpserts, api.ResourcePermissionUpsert{
@@ -174,16 +172,15 @@ func TestAPIResourcePermissionsPut_SystemResourceAddPermissionAllowed(t *testing
 			Description:          p.Description,
 		})
 	}
-	// Add a new permission
 	newPermIdentifier := "test-new-perm-" + fake.LetterN(6)
 	permUpserts = append(permUpserts, api.ResourcePermissionUpsert{
-		ID:                   0, // New permission
+		ID:                   0,
 		PermissionIdentifier: newPermIdentifier,
 		Description:          "Test new permission",
 	})
 
-	// Cleanup: delete only the specific permission created by this test
-	defer func() {
+	// Defensive cleanup in case a buggy server wrote it anyway.
+	t.Cleanup(func() {
 		afterPerms, _ := database.GetPermissionsByResourceID(context.Background(), nil, sysRes.ID)
 		for _, p := range afterPerms {
 			if p.PermissionIdentifier == newPermIdentifier {
@@ -191,13 +188,24 @@ func TestAPIResourcePermissionsPut_SystemResourceAddPermissionAllowed(t *testing
 				break
 			}
 		}
-	}()
+	})
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(sysRes.ID, 10) + "/permissions"
 	req := api.UpdateResourcePermissionsRequest{Permissions: permUpserts, ExpectedPermissions: storedPermissionEntries(t, sysRes.ID)}
 	resp := makeAPIRequest(t, "PUT", url, accessToken, req)
 	defer func() { _ = resp.Body.Close() }()
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	var errResp api.ErrorResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
+	assert.Equal(t, "handler.permission.authserver_add_not_allowed", errResp.ErrorCode)
+	assert.Equal(t, "Permissions cannot be added to the authserver resource.", errResp.ErrorDescription)
+
+	afterPerms, err := database.GetPermissionsByResourceID(context.Background(), nil, sysRes.ID)
+	require.NoError(t, err)
+	for _, p := range afterPerms {
+		assert.NotEqual(t, newPermIdentifier, p.PermissionIdentifier, "refused save must not create the permission")
+	}
 }
 
 // Test that delete+recreate of a built-in permission is blocked (prevents FK orphaning)
@@ -351,7 +359,7 @@ func storedPermissionEntries(t *testing.T, resourceID int64) []api.ResourcePermi
 }
 
 // readResourcePermissions is the resource's permissions as the API's own GET answers them.
-func readResourcePermissions(t *testing.T, url, accessToken string) []api.PermissionResponse {
+func readResourcePermissions(t *testing.T, url, accessToken string) []api.ResourcePermissionResponse {
 	t.Helper()
 	resp := makeAPIRequest(t, "GET", url, accessToken, nil)
 	defer func() { _ = resp.Body.Close() }()

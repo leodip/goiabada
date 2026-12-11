@@ -2766,6 +2766,8 @@
 "handler.permission.duplicated" = "الإذن {{.identifier}} مكرر."
 "handler.permission.built_in_deleted" = "لا يمكن حذف الإذن المضمن '{{.identifier}}'."
 "handler.permission.built_in_renamed" = "لا يمكن إعادة تسمية الإذن المضمن '{{.identifier}}'."
+"handler.permission.authserver_add_not_allowed" = "لا يمكن إضافة أذونات إلى مورد authserver."
+"handler.permission.authserver_renamed" = "لا يمكن إعادة تسمية الإذن '{{.identifier}}' في مورد authserver."
 "handler.permission.identifier_in_use" = "معرف الإذن {{.identifier}} مستخدم بالفعل."
 
 "handler.group.identifier_required" = "معرف المجموعة مطلوب"

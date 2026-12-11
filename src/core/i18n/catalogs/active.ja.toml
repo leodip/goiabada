@@ -2620,6 +2620,8 @@
 "handler.permission.duplicated" = "権限 {{.identifier}} が重複しています。"
 "handler.permission.built_in_deleted" = "組み込みの権限「{{.identifier}}」は削除できません。"
 "handler.permission.built_in_renamed" = "組み込みの権限「{{.identifier}}」の名前は変更できません。"
+"handler.permission.authserver_add_not_allowed" = "authserver リソースに権限を追加することはできません。"
+"handler.permission.authserver_renamed" = "authserver リソースの権限「{{.identifier}}」の名前は変更できません。"
 "handler.permission.identifier_in_use" = "権限識別子 {{.identifier}} はすでに使用されています。"
 
 "handler.group.identifier_required" = "グループ識別子は必須です。"

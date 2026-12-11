@@ -222,8 +222,12 @@ func (a *resourceGroupsWithPermissionRenderAPI) GetGroupPermissions(_ context.Co
 	return nil, nil, nil
 }
 
-func (a *resourceGroupsWithPermissionRenderAPI) GetPermissionsByResource(_ context.Context, _ string, _ int64) ([]api.PermissionResponse, error) {
-	return a.permissions, nil
+func (a *resourceGroupsWithPermissionRenderAPI) GetPermissionsByResource(_ context.Context, _ string, _ int64) ([]api.ResourcePermissionResponse, error) {
+	out := make([]api.ResourcePermissionResponse, len(a.permissions))
+	for i, p := range a.permissions {
+		out[i] = api.ResourcePermissionResponse{PermissionResponse: p}
+	}
+	return out, nil
 }
 
 func (a *resourceGroupsWithPermissionRenderAPI) GetResourceByID(_ context.Context, _ string, _ int64) (*api.ResourceResponse, error) {
@@ -317,8 +321,12 @@ type resourceRolesWithPermissionRenderAPI struct {
 	total       int
 }
 
-func (a *resourceRolesWithPermissionRenderAPI) GetPermissionsByResource(_ context.Context, _ string, _ int64) ([]api.PermissionResponse, error) {
-	return a.permissions, nil
+func (a *resourceRolesWithPermissionRenderAPI) GetPermissionsByResource(_ context.Context, _ string, _ int64) ([]api.ResourcePermissionResponse, error) {
+	out := make([]api.ResourcePermissionResponse, len(a.permissions))
+	for i, p := range a.permissions {
+		out[i] = api.ResourcePermissionResponse{PermissionResponse: p}
+	}
+	return out, nil
 }
 
 func (a *resourceRolesWithPermissionRenderAPI) GetResourceByID(_ context.Context, _ string, _ int64) (*api.ResourceResponse, error) {

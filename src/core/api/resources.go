@@ -1,5 +1,7 @@
 package api
 
+import "time"
+
 type ResourceResponse struct {
 	ID                 int64  `json:"id"`
 	ResourceIdentifier string `json:"resourceIdentifier"`
@@ -54,8 +56,18 @@ type PermissionResponse struct {
 	Resource             ResourceResponse `json:"resource"`
 }
 
+// ResourcePermissionResponse is one entry of GET /api/v1/admin/resources/{resourceId}/permissions.
+// It extends PermissionResponse with optional upgrade-rename metadata that belongs to that
+// operation alone; user, group, client and role permission reads and user export keep
+// PermissionResponse (#1126 decision 20).
+type ResourcePermissionResponse struct {
+	PermissionResponse
+	RenamedFrom string     `json:"renamedFrom,omitempty"`
+	RenamedAt   *time.Time `json:"renamedAt,omitempty"`
+}
+
 type GetPermissionsByResourceResponse struct {
-	Permissions []PermissionResponse `json:"permissions"`
+	Permissions []ResourcePermissionResponse `json:"permissions"`
 }
 
 // UpdateResourcePermissionsRequest replaces the set of permission definitions

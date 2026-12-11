@@ -2688,6 +2688,8 @@
 "handler.permission.duplicated" = "Разрешение {{.identifier}} повторяется."
 "handler.permission.built_in_deleted" = "Встроенное разрешение «{{.identifier}}» нельзя удалить."
 "handler.permission.built_in_renamed" = "Встроенное разрешение «{{.identifier}}» нельзя переименовать."
+"handler.permission.authserver_add_not_allowed" = "В ресурс authserver нельзя добавлять разрешения."
+"handler.permission.authserver_renamed" = "Разрешение «{{.identifier}}» ресурса authserver нельзя переименовать."
 "handler.permission.identifier_in_use" = "Идентификатор разрешения {{.identifier}} уже используется."
 
 "handler.group.identifier_required" = "Введите идентификатор группы"

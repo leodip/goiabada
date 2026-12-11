@@ -1560,8 +1560,8 @@ func allowanceCeilingAllows(w http.ResponseWriter, r *http.Request, auditLogger 
 // operator choosing a permission to grant, and #402 decision 3 rewrote the seeded ones to state the
 // boundary, so a token that could rewrite one could relabel authserver:manage as something harmless
 // for the next operator holding it to hand out. Only an authserver:manage token changes one. The
-// identifiers need no ceiling: the save refuses renaming or deleting any built-in authserver
-// permission to every caller.
+// identifiers need no ceiling: the save refuses adding or renaming any permission on authserver,
+// and deleting any built-in one, to every caller.
 //
 // The change is judged as grantCeilingAllows judges a grant, each wanted entry against the entry
 // the caller loaded, because that is exactly what the save commits or nothing: its transaction

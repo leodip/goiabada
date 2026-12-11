@@ -13,7 +13,7 @@ import (
 
 // permissionsAPI is what the permissions lookup needs: the one read it answers with.
 type permissionsAPI interface {
-	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.PermissionResponse, error)
+	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
 }
 
 func HandleAdminGetPermissionsGet(
@@ -54,12 +54,10 @@ func HandleAdminGetPermissionsGet(
 			return
 		}
 
-		// Ensure permissions is never nil
-		if permissions == nil {
-			permissions = []api.PermissionResponse{}
+		result.Permissions = make([]api.PermissionResponse, len(permissions))
+		for i, p := range permissions {
+			result.Permissions[i] = p.PermissionResponse
 		}
-
-		result.Permissions = permissions
 		httpHelper.EncodeJSON(w, r, result)
 	}
 }

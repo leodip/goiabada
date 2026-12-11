@@ -19,14 +19,14 @@ var errNoSuchResource = errors.New("the URL names no resource")
 // groups-with-permission and roles-with-permission handler starts from.
 type resourceAndPermissionsReader interface {
 	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
-	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.PermissionResponse, error)
+	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
 }
 
 // resourcePermissions is what those handlers read before anything of their own: the resource the
 // URL names, the permissions it holds, and the access token the rest of the handler reads with.
 type resourcePermissions struct {
 	resource    *api.ResourceResponse
-	permissions []api.PermissionResponse
+	permissions []api.ResourcePermissionResponse
 	accessToken string
 }
 

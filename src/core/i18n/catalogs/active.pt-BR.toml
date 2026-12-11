@@ -2536,6 +2536,8 @@
 "handler.permission.duplicated" = "A permissão {{.identifier}} está duplicada."
 "handler.permission.built_in_deleted" = "A permissão nativa '{{.identifier}}' não pode ser excluída."
 "handler.permission.built_in_renamed" = "A permissão nativa '{{.identifier}}' não pode ser renomeada."
+"handler.permission.authserver_add_not_allowed" = "Não é possível adicionar permissões ao recurso authserver."
+"handler.permission.authserver_renamed" = "A permissão '{{.identifier}}' do recurso authserver não pode ser renomeada."
 "handler.permission.identifier_in_use" = "O identificador de permissão {{.identifier}} já está em uso."
 
 "handler.group.identifier_required" = "O identificador do grupo é obrigatório"
