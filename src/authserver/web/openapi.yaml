@@ -4414,7 +4414,8 @@ paths:
       tags: [Clients]
       summary: Get client
       description: |
-        Get client details by ID.
+        Get client details by ID, along with `globalSettings`, the installation's defaults that
+        the client can inherit.
 
         The response carries no client secret: read it from `getClientSecret`.
         `administrativeScopesAllowed` says whether the client may request the administrative
@@ -11158,13 +11159,49 @@ components:
       required:
         - clients
 
+    ClientGlobalSettingsResponse:
+      type: object
+      description: Installation defaults a client can inherit
+      properties:
+        pkceRequired:
+          type: boolean
+          description: When true, confidential clients must use PKCE. Public clients always require PKCE regardless of this setting
+        implicitFlowEnabled:
+          type: boolean
+          description: When true, the implicit flow is enabled server-wide. Deprecated in OAuth 2.1
+        resourceOwnerPasswordCredentialsEnabled:
+          type: boolean
+          description: When true, grant_type=password is enabled server-wide (RFC 6749 section 4.3). Deprecated in OAuth 2.1
+        tokenExpirationInSeconds:
+          type: integer
+        refreshTokenOfflineIdleTimeoutInSeconds:
+          type: integer
+        refreshTokenOfflineMaxLifetimeInSeconds:
+          type: integer
+        includeOpenIDConnectClaimsInAccessToken:
+          type: boolean
+        includeOpenIDConnectClaimsInIdToken:
+          type: boolean
+      required:
+        - pkceRequired
+        - implicitFlowEnabled
+        - resourceOwnerPasswordCredentialsEnabled
+        - tokenExpirationInSeconds
+        - refreshTokenOfflineIdleTimeoutInSeconds
+        - refreshTokenOfflineMaxLifetimeInSeconds
+        - includeOpenIDConnectClaimsInAccessToken
+        - includeOpenIDConnectClaimsInIdToken
+
     GetClientResponse:
       type: object
       properties:
         client:
           $ref: '#/components/schemas/ClientResponse'
+        globalSettings:
+          $ref: '#/components/schemas/ClientGlobalSettingsResponse'
       required:
         - client
+        - globalSettings
 
     GetClientSecretResponse:
       type: object

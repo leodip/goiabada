@@ -719,6 +719,24 @@ func ToClientSecretRotationStatusResponse(r *record.AdminConsoleSecretRotation) 
 	return resp
 }
 
+// ToClientGlobalSettingsResponse projects the installation defaults a client can inherit, returned
+// beside client on GET /api/v1/admin/clients/{id} (#1131).
+func ToClientGlobalSettingsResponse(settings *record.Settings) api.ClientGlobalSettingsResponse {
+	if settings == nil {
+		return api.ClientGlobalSettingsResponse{}
+	}
+	return api.ClientGlobalSettingsResponse{
+		PKCERequired:                            settings.PKCERequired,
+		ImplicitFlowEnabled:                     settings.ImplicitFlowEnabled,
+		ResourceOwnerPasswordCredentialsEnabled: settings.ResourceOwnerPasswordCredentialsEnabled,
+		TokenExpirationInSeconds:                settings.TokenExpirationInSeconds,
+		RefreshTokenOfflineIdleTimeoutInSeconds: settings.RefreshTokenOfflineIdleTimeoutInSeconds,
+		RefreshTokenOfflineMaxLifetimeInSeconds: settings.RefreshTokenOfflineMaxLifetimeInSeconds,
+		IncludeOpenIDConnectClaimsInAccessToken: settings.IncludeOpenIDConnectClaimsInAccessToken,
+		IncludeOpenIDConnectClaimsInIDToken:     settings.IncludeOpenIDConnectClaimsInIDToken,
+	}
+}
+
 func ToClientResponses(ctx context.Context, clients []record.Client) []api.ClientResponse {
 	if clients == nil {
 		return []api.ClientResponse{}

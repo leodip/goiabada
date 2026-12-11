@@ -422,6 +422,12 @@ func HandleClientGet(
 			return
 		}
 
+		settings, ok := reqctx.SettingsFrom(r.Context())
+		if !ok {
+			writeInternalServerError(w, r, reqctx.ErrNoSettings)
+			return
+		}
+
 		client, err := database.GetClientByID(r.Context(), nil, id)
 		if err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error getting client by ID"), "client_id", id)
@@ -465,7 +471,8 @@ func HandleClientGet(
 		}
 
 		response := api.GetClientResponse{
-			Client: *clientResponse,
+			Client:         *clientResponse,
+			GlobalSettings: apimapping.ToClientGlobalSettingsResponse(settings),
 		}
 
 		writeJSON(w, r, http.StatusOK, response)
