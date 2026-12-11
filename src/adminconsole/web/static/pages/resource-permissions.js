@@ -13,7 +13,7 @@
 // says so, through confirmChanges, then reloads the tab, which says the permissions were saved; a
 // refusal is said in the tab's status region. On the auth server's own resource, there is no add
 // form or identifier editor: built-in permissions are read-only, while operator-owned permissions
-// keep an inline description input and Remove (#1126).
+// keep an inline description field and Remove (#1126).
 
 const permissionsForm = document.getElementById("resourcePermissionsForm");
 const identifierInput = document.getElementById("permissionIdentifier");
@@ -32,17 +32,53 @@ const fieldErrors = {
 };
 const fieldInputs = { permissionIdentifier: identifierInput, description: descriptionInput };
 
-// entries reads the list as the page shows it now, from its rows, reading any inline description
-// input on the authserver resource's operator-owned rows.
-function entries() {
+// storedEntries reads the list as the server sent it, preferring the JSON data block so stored
+// line breaks (including CRLF) survive HTML parsing losslessly, and falling back to the rows' data
+// attributes.
+function storedEntries() {
+  const dataEl = document.getElementById("resourcePermissionsLoaded");
+  if (dataEl && dataEl.textContent && dataEl.textContent.trim() !== "") {
+    return JSON.parse(dataEl.textContent);
+  }
   return Array.from(entryRows.querySelectorAll("tr")).map(function (row) {
-    const descriptionField = row.querySelector("[data-entry-description]");
-    const description = descriptionField ? descriptionField.value : row.dataset.description;
-    return { id: Number(row.dataset.id), permissionIdentifier: row.dataset.identifier, description: description };
+    return { id: Number(row.dataset.id), permissionIdentifier: row.dataset.identifier, description: row.dataset.description };
   });
 }
 
-const loadedEntries = entries();
+const loadedEntries = storedEntries();
+
+const loadedDescriptions = Object.create(null);
+loadedEntries.forEach(function (entry) {
+  loadedDescriptions[String(entry.id)] = entry.description;
+});
+const initialInlineDescriptions = Object.create(null);
+Array.from(entryRows.querySelectorAll("tr")).forEach(function (row) {
+  if (Object.prototype.hasOwnProperty.call(loadedDescriptions, row.dataset.id)) {
+    row.dataset.description = loadedDescriptions[row.dataset.id];
+  }
+  const descriptionField = row.querySelector("[data-entry-description]");
+  if (descriptionField) {
+    initialInlineDescriptions[row.dataset.id] = descriptionField.value;
+    const lines = descriptionField.value.split("\n").length;
+    if (lines > 1) {
+      descriptionField.rows = Math.min(lines, 4);
+    }
+  }
+});
+
+// entries reads the list as the page shows it now, from its rows. On the authserver resource, an
+// untouched inline description keeps its stored value verbatim so control line-ending normalization
+// never alters an unedited row.
+function entries() {
+  return Array.from(entryRows.querySelectorAll("tr")).map(function (row) {
+    const descriptionField = row.querySelector("[data-entry-description]");
+    let description = row.dataset.description;
+    if (descriptionField && descriptionField.value !== initialInlineDescriptions[row.dataset.id]) {
+      description = descriptionField.value;
+    }
+    return { id: Number(row.dataset.id), permissionIdentifier: row.dataset.identifier, description: description };
+  });
+}
 
 // A permission added in the page has no id yet: each takes the next negative one, which the save
 // sends as no id at all.

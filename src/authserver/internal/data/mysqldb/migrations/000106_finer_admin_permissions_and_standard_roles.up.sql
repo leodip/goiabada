@@ -7,7 +7,7 @@
 START TRANSACTION;
 
 INSERT INTO `permission_renames` (`permission_id`, `old_permission_identifier`, `new_permission_identifier`, `renamed_at`)
-WITH RECURSIVE
+WITH
 colliding AS (
     SELECT
         p.`id`,
@@ -51,26 +51,21 @@ need_fallback AS (
         WHERE ep.`resource_id` = c.`resource_id` AND ep.`permission_identifier` = c.cand2
     )
 ),
-fallback_bounds AS (
+-- Generate 1..(K+1) without recursion (MySQL caps recursive CTEs at cte_max_recursion_depth,
+-- default 1000): 1 plus ROW_NUMBER()+1 over the K existing rows sharing this fallback prefix.
+counters AS (
+    SELECT `id`, `resource_id`, prefix, 1 AS c
+    FROM need_fallback
+    UNION ALL
     SELECT
         nf.`id`,
         nf.`resource_id`,
         nf.prefix,
-        (
-            SELECT COUNT(*) + 1
-            FROM `permissions` ep
-            WHERE ep.`resource_id` = nf.`resource_id`
-              AND LEFT(ep.`permission_identifier`, CHAR_LENGTH(nf.prefix)) = nf.prefix
-        ) AS max_c
+        ROW_NUMBER() OVER (PARTITION BY nf.`id` ORDER BY ep.`id`) + 1 AS c
     FROM need_fallback nf
-),
-counters AS (
-    SELECT `id`, `resource_id`, prefix, 1 AS c, max_c
-    FROM fallback_bounds
-    UNION ALL
-    SELECT `id`, `resource_id`, prefix, c + 1, max_c
-    FROM counters
-    WHERE c < max_c
+    INNER JOIN `permissions` ep
+        ON ep.`resource_id` = nf.`resource_id`
+       AND LEFT(ep.`permission_identifier`, CHAR_LENGTH(nf.prefix)) = nf.prefix
 ),
 fallback_candidates AS (
     SELECT

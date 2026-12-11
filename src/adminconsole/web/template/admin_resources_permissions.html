@@ -67,7 +67,7 @@
               <td class="cell-mono cell-wrap"><bdi dir="ltr">{{ .Identifier }}</bdi></td>
               {{ if and $.isSystemLevelResource (not .BuiltIn) }}
               <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_resources.permissions.col_description" }}">
-                <input class="control mt-1 sm:mt-0" type="text" value="{{ .Description }}" autocomplete="off" data-entry-description aria-label="{{ T $.ctx "adminconsole.admin_resources.permissions.description_for" "identifier" .Identifier }}">
+                <textarea class="control min-h-10 mt-1 sm:mt-0" rows="1" autocomplete="off" data-entry-description aria-label="{{ T $.ctx "adminconsole.admin_resources.permissions.description_for" "identifier" .Identifier }}">{{ .Description }}</textarea>
                 {{- if and .RenamedFrom .RenamedAt }}
                 <p class="mt-2 text-sm text-ink-muted" data-renamed-note>{{ T $.ctx "adminconsole.admin_resources.permissions.renamed_note" "oldIdentifier" .RenamedFrom "date" (LongDate $.ctx .RenamedAt) "oldScope" (concat $.resourceIdentifier ":" .RenamedFrom) "newScope" (concat $.resourceIdentifier ":" .Identifier) }}</p>
                 {{- end }}
@@ -103,6 +103,8 @@
   </div>
   {{ end }}
 </form>
+
+<script type="application/json" id="resourcePermissionsLoaded">[{{- range $i, $e := .entries }}{{ if $i }},{{ end }}{"id":{{ $e.ID }},"permissionIdentifier":{{ $e.Identifier }},"description":{{ $e.Description }}}{{ end }}]</script>
 
 {{ template "modal_dialog" (args "confirmSave" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_resources.save_button") (T $.ctx "adminconsole.admin_resources.modal.save_title")) }}
 {{end}}

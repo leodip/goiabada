@@ -3,6 +3,7 @@ package datatests
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -476,10 +477,11 @@ func TestMigration000106_RenameFallbacks(t *testing.T) {
 	validator := inputvalidation.NewIdentifierValidator()
 
 	cases := []struct {
-		name     string
-		permID   int64
-		taken    []string
-		wantName string
+		name               string
+		permID             int64
+		taken              []string
+		takenFallbackCount int
+		wantName           string
 	}{
 		{
 			name:     "9-digit id shortens original name to fit 38 characters",
@@ -513,6 +515,16 @@ func TestMigration000106_RenameFallbacks(t *testing.T) {
 			},
 			wantName: "custom-21i3v9-3",
 		},
+		{
+			name:   "base-36 fallback past 1001 taken counters does not hit recursion limits",
+			permID: 123456789,
+			taken: []string{
+				"manage-legal-documents-custom",
+				"manage-legal-document-custom-123456789",
+			},
+			takenFallbackCount: 1001,
+			wantName:           "custom-21i3v9-ru", // 1002 in base 36
+		},
 	}
 
 	for _, tc := range cases {
@@ -524,12 +536,21 @@ func TestMigration000106_RenameFallbacks(t *testing.T) {
 			require.NoError(t, h.Migrator.Migrate(ctx, permissionRenames000105))
 			authServerID := seedOriginalAuthServer000106(t, h)
 
-			for _, existing := range tc.taken {
-				seedPermission(t, h, authServerID, existing, "Taken name")
+			taken := append([]string(nil), tc.taken...)
+			if tc.takenFallbackCount > 0 {
+				prefix := "custom-" + strconv.FormatInt(tc.permID, 36) + "-"
+				for i := 1; i <= tc.takenFallbackCount; i++ {
+					taken = append(taken, prefix+strconv.FormatInt(int64(i), 36))
+				}
 			}
+			seedPermissionsBatch000106(t, h, authServerID, taken)
 			seedPermissionWithExplicitID000106(t, h, tc.permID, authServerID, "manage-legal-documents", "Operator legal docs")
 
 			require.NoError(t, h.Migrator.Migrate(ctx, finerAdmin000106))
+			version, dirty, verErr := h.Migrator.Version(ctx)
+			require.NoError(t, verErr)
+			assert.Equal(t, finerAdmin000106, version)
+			assert.False(t, dirty, "000106 must leave a clean version on %s", dbType())
 			migrateToHead000063(t, h)
 
 			perm, err := h.DB.GetPermissionByID(ctx, nil, tc.permID)
@@ -652,6 +673,34 @@ func seedRole000106(t *testing.T, h *isolatedDB, identifier, description string,
 		identifier, description, inID, inAccess)
 	require.NoErrorf(t, err, "seed role %s on %s", identifier, dbType())
 	return seedIDByIdentifier(t, h, "roles", "role_identifier", identifier)
+}
+
+func seedPermissionsBatch000106(t *testing.T, h *isolatedDB, resourceID int64, identifiers []string) {
+	t.Helper()
+	if len(identifiers) == 0 {
+		return
+	}
+	ctx := context.Background()
+	tx, err := h.SQL.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	const batchSize = 250
+	for start := 0; start < len(identifiers); start += batchSize {
+		end := start + batchSize
+		if end > len(identifiers) {
+			end = len(identifiers)
+		}
+		var b strings.Builder
+		b.WriteString("INSERT INTO permissions (permission_identifier, description, resource_id) VALUES ")
+		for i, ident := range identifiers[start:end] {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, "('%s','Taken name',%d)", ident, resourceID)
+		}
+		_, execErr := tx.ExecContext(ctx, b.String())
+		require.NoErrorf(t, execErr, "seed permissions batch on %s", dbType())
+	}
+	require.NoError(t, tx.Commit())
 }
 
 func seedPermissionWithExplicitID000106(t *testing.T, h *isolatedDB, id, resourceID int64, identifier, description string) {

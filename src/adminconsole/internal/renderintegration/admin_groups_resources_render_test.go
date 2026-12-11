@@ -2,6 +2,7 @@ package renderintegration
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -285,7 +286,7 @@ func TestRender_AdminResourcePermissions_AuthServerAndCustom(t *testing.T) {
 			resource: authserver,
 			permissions: []api.ResourcePermissionResponse{
 				{PermissionResponse: api.PermissionResponse{ID: 1, PermissionIdentifier: "manage", Description: "Full administration"}},
-				{PermissionResponse: api.PermissionResponse{ID: 20, PermissionIdentifier: "custom-ops", Description: "Operator custom permission"}},
+				{PermissionResponse: api.PermissionResponse{ID: 20, PermissionIdentifier: "custom-ops", Description: "First line\r\nSecond line"}},
 				{
 					PermissionResponse: api.PermissionResponse{ID: 21, PermissionIdentifier: "read-users-custom", Description: "Legacy read users"},
 					RenamedFrom:        "read-users",
@@ -299,8 +300,8 @@ func TestRender_AdminResourcePermissions_AuthServerAndCustom(t *testing.T) {
 		assert.NotContains(t, out, `data-entry-edit`, "no Edit button that would rename an identifier")
 		assert.Contains(t, out, `<td class="cell-mono cell-wrap"><bdi dir="ltr">custom-ops</bdi></td>`)
 		assert.Contains(t, out, `<td class="cell-mono cell-wrap"><bdi dir="ltr">read-users-custom</bdi></td>`)
-		assert.Contains(t, out, `value="Operator custom permission" autocomplete="off" data-entry-description aria-label="Description for custom-ops"`)
-		assert.Contains(t, out, `value="Legacy read users" autocomplete="off" data-entry-description aria-label="Description for read-users-custom"`)
+		assert.Contains(t, out, `<textarea class="control min-h-10 mt-1 sm:mt-0" rows="1" autocomplete="off" data-entry-description aria-label="Description for custom-ops">First line`+"\r\n"+`Second line</textarea>`)
+		assert.Contains(t, out, `<textarea class="control min-h-10 mt-1 sm:mt-0" rows="1" autocomplete="off" data-entry-description aria-label="Description for read-users-custom">Legacy read users</textarea>`)
 		assert.Equal(t, 2, strings.Count(out, `data-entry-description`))
 		assert.Equal(t, 2, strings.Count(out, `data-entry-remove>`))
 		assert.Contains(t, out, `data-entry-remove>Remove<span class="sr-only"> custom-ops</span></button>`)
@@ -309,6 +310,21 @@ func TestRender_AdminResourcePermissions_AuthServerAndCustom(t *testing.T) {
 		assert.Contains(t, out, "Renamed from read-users by the upgrade on 10 December 2026. Applications that ask for authserver:read-users must ask for authserver:read-users-custom.")
 		assert.Contains(t, out, `id="btnSave"`)
 		assert.Contains(t, out, `data-confirm-always="`)
+
+		// The JSON data block preserves stored line endings losslessly for expectedPermissions.
+		const startTag = `<script type="application/json" id="resourcePermissionsLoaded">`
+		start := strings.Index(out, startTag)
+		require.NotEqual(t, -1, start, "page must embed the lossless loaded-entries JSON block")
+		rest := out[start+len(startTag):]
+		end := strings.Index(rest, `</script>`)
+		require.NotEqual(t, -1, end)
+		var loaded []api.ResourcePermissionUpsert
+		require.NoError(t, json.Unmarshal([]byte(rest[:end]), &loaded))
+		assert.Equal(t, []api.ResourcePermissionUpsert{
+			{ID: 1, PermissionIdentifier: "manage", Description: "Full administration"},
+			{ID: 20, PermissionIdentifier: "custom-ops", Description: "First line\r\nSecond line"},
+			{ID: 21, PermissionIdentifier: "read-users-custom", Description: "Legacy read users"},
+		}, loaded)
 	})
 
 	t.Run("authserver renamed note localized in pt-BR and ar", func(t *testing.T) {
@@ -378,7 +394,7 @@ func TestRender_AdminResourcePermissions_SendsTheLoadedList(t *testing.T) {
 
 	assert.Contains(t, out, `data-list-key="permissions" data-expected-key="expectedPermissions"`)
 	assert.Contains(t, out, `src="/static/pages/resource-permissions.js`)
-	assertListScriptSendsTheLoadedList(t, "pages/resource-permissions.js", "loadedEntries", "entries()")
+	assertListScriptSendsTheLoadedList(t, "pages/resource-permissions.js", "loadedEntries", "storedEntries()")
 }
 
 type resourceGroupsWithPermissionRenderAPI struct {

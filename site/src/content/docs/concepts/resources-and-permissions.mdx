@@ -96,7 +96,7 @@ These are its built-in permissions, with the description each starts with:
 | `manage-keys` | Rotate and delete signing keys | Yes |
 | `manage-roles` | Create, change and delete non-administrative roles: a wide right, reaching every holder, clients too | Yes |
 
-Every user gets `manage-account` when they're created. A user, group or client holding any of the seventeen administrative ones is an administrator, and only `authserver:manage` can grant one, revoke one, or change its description. [Administrators](/reference/api/administrators/) has the whole rule, and [Scopes](/reference/api/scopes/) lists which ones open Admin API routes.
+Every user gets `manage-account` when they're created. A user, group or client holding any of the seventeen administrative ones is an administrator, and only `authserver:manage` can grant one, revoke one, or change its description. The eleven narrower permissions (`read-users` through `manage-roles`) open no Admin API route. [Administrators](/reference/api/administrators/) has the whole rule, and [Scopes](/reference/api/scopes/) lists which ones open Admin API routes.
 
 <Aside type="caution">
 Granting an administrative permission is how you make someone an administrator. Grant one as carefully as you'd hand out the admin console's password. Each grant and revocation leaves an `administrative_permission_changed` entry in the [audit log](/concepts/audit-log/#events-to-alert-on) you can alert on.

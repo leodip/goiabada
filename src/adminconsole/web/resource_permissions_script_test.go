@@ -109,14 +109,20 @@ process.stdin.on("end", function () {
   const saveButton = make("button");
   saveButton.id = "btnSave";
 
+  const storedEntries = [];
   function addRow(id, identifier, description, editable) {
+    storedEntries.push({ id: id, permissionIdentifier: identifier, description: description });
     const tr = make("tr");
     tr.dataset.id = String(id);
     tr.dataset.identifier = identifier;
-    tr.dataset.description = description;
+    // HTML5 attribute parsing normalizes raw CRLF/CR to LF while preserving LF.
+    tr.dataset.description = description.replace(/\r\n?/g, "\n");
     if (editable) {
-      const desc = make("input");
-      desc.value = description;
+      const desc = make(request.controlTag);
+      // Match real browser value sanitization: input[type=text] strips CR/LF; textarea normalizes CRLF/CR to LF.
+      desc.value = request.controlTag === "textarea"
+        ? description.replace(/\r\n?/g, "\n")
+        : description.replace(/[\r\n]/g, "");
       desc.dataset.entryDescription = "";
       tr.appendChild(desc);
       const rm = make("button");
@@ -131,6 +137,8 @@ process.stdin.on("end", function () {
   addRow(1, "manage", "Full administration", false);
   const customRow = addRow(20, "custom-ops", "Old description", true);
   const renamedRow = addRow(21, "read-users-custom", "Legacy read users", true);
+  const multilineRow = addRow(22, "multiline-ops", "First line\nSecond line", true);
+  const crlfRow = addRow(23, "crlf-ops", "Alpha line\r\nBeta line", true);
 
   region.appendChild(rows);
   form.appendChild(region);
@@ -143,6 +151,12 @@ process.stdin.on("end", function () {
     resourcePermissionsStatus: make("div"),
     btnSave: saveButton
   };
+  if (request.includeLoadedJSON) {
+    const loadedScript = make("script");
+    loadedScript.id = "resourcePermissionsLoaded";
+    loadedScript.textContent = JSON.stringify(storedEntries);
+    byId.resourcePermissionsLoaded = loadedScript;
+  }
   let formReady = false;
   const sent = [];
   const ctx = {
@@ -160,18 +174,25 @@ process.stdin.on("end", function () {
   vm.createContext(ctx);
   vm.runInContext(request.script, ctx, { filename: "resource-permissions.js" });
 
-  // Edit the inline description of custom-ops and save.
+  // Edit the inline description of custom-ops while multiline rows stay untouched, and save.
   customRow.querySelector("[data-entry-description]").value = "Updated description";
   form.fire("submit");
   const afterEdit = sent[sent.length - 1];
+
+  // Edit multiline-ops itself with a line break, keeping crlf-ops untouched, and save.
+  multilineRow.querySelector("[data-entry-description]").value = "First line\nEdited second line";
+  form.fire("submit");
+  const afterMultilineEdit = sent[sent.length - 1];
 
   // Remove custom-ops: focus moves to renamedRow's Remove button.
   rows.fire("click", { target: customRow.querySelector("[data-entry-remove]") });
   const focusAfterFirstRemove = focused;
   const announcedAfterRemove = announce.textContent;
 
-  // Remove read-users-custom (last removable row; only built-in manage remains): focus falls back to btnSave.
+  // Remove remaining operator rows (only built-in manage remains): focus falls back to btnSave.
   rows.fire("click", { target: renamedRow.querySelector("[data-entry-remove]") });
+  rows.fire("click", { target: multilineRow.querySelector("[data-entry-remove]") });
+  rows.fire("click", { target: crlfRow.querySelector("[data-entry-remove]") });
   const focusAfterLastRemove = focused;
 
   form.fire("submit");
@@ -180,6 +201,7 @@ process.stdin.on("end", function () {
   process.stdout.write(JSON.stringify({
     formReady: formReady,
     afterEdit: afterEdit,
+    afterMultilineEdit: afterMultilineEdit,
     afterRemove: afterRemove,
     focusAfterFirstRemove: focusAfterFirstRemove,
     focusAfterLastRemove: focusAfterLastRemove,
@@ -189,8 +211,9 @@ process.stdin.on("end", function () {
 `
 
 // resource-permissions.js on the authserver Permissions page has no add form, reads inline
-// description inputs while keeping expectedPermissions at what was loaded, and removes operator
-// rows cleanly with focus moving to the next removable row or Save (#1126 decision 21).
+// description controls while capturing expectedPermissions losslessly and preserving untouched
+// multiline descriptions, and removes operator rows cleanly with focus moving to the next
+// removable row or Save (#1126 decision 21).
 func TestResourcePermissionsJS_AuthServerInlineEditAndRemove(t *testing.T) {
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node must be on PATH to run static script tests")
@@ -201,7 +224,11 @@ func TestResourcePermissionsJS_AuthServerInlineEditAndRemove(t *testing.T) {
 	program := filepath.Join(t.TempDir(), "resource-permissions-authserver-test.js")
 	require.NoError(t, os.WriteFile(program, []byte(resourcePermissionsAuthServerRun), 0o600))
 
-	payload, err := json.Marshal(map[string]string{"script": string(script)})
+	payload, err := json.Marshal(map[string]any{
+		"script":            string(script),
+		"controlTag":        "textarea",
+		"includeLoadedJSON": true,
+	})
 	require.NoError(t, err)
 
 	cmd := exec.CommandContext(t.Context(), node, program)
@@ -223,6 +250,7 @@ func TestResourcePermissionsJS_AuthServerInlineEditAndRemove(t *testing.T) {
 	var out struct {
 		FormReady             bool        `json:"formReady"`
 		AfterEdit             savePayload `json:"afterEdit"`
+		AfterMultilineEdit    savePayload `json:"afterMultilineEdit"`
 		AfterRemove           savePayload `json:"afterRemove"`
 		FocusAfterFirstRemove string      `json:"focusAfterFirstRemove"`
 		FocusAfterLastRemove  string      `json:"focusAfterLastRemove"`
@@ -230,17 +258,32 @@ func TestResourcePermissionsJS_AuthServerInlineEditAndRemove(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &out))
 
+	wantExpected := []entry{
+		{ID: 1, Identifier: "manage", Description: "Full administration"},
+		{ID: 20, Identifier: "custom-ops", Description: "Old description"},
+		{ID: 21, Identifier: "read-users-custom", Description: "Legacy read users"},
+		{ID: 22, Identifier: "multiline-ops", Description: "First line\nSecond line"},
+		{ID: 23, Identifier: "crlf-ops", Description: "Alpha line\r\nBeta line"},
+	}
+
 	assert.True(t, out.FormReady, "script must mark the form ready even without the add form")
 	assert.Equal(t, []entry{
 		{ID: 1, Identifier: "manage", Description: "Full administration"},
 		{ID: 20, Identifier: "custom-ops", Description: "Updated description"},
 		{ID: 21, Identifier: "read-users-custom", Description: "Legacy read users"},
-	}, out.AfterEdit.Permissions, "inline description edit must be sent in permissions")
+		{ID: 22, Identifier: "multiline-ops", Description: "First line\nSecond line"},
+		{ID: 23, Identifier: "crlf-ops", Description: "Alpha line\r\nBeta line"},
+	}, out.AfterEdit.Permissions, "editing one row must preserve untouched multiline descriptions verbatim")
+	assert.Equal(t, wantExpected, out.AfterEdit.ExpectedPermissions, "expectedPermissions must capture stored descriptions losslessly")
+
 	assert.Equal(t, []entry{
 		{ID: 1, Identifier: "manage", Description: "Full administration"},
-		{ID: 20, Identifier: "custom-ops", Description: "Old description"},
+		{ID: 20, Identifier: "custom-ops", Description: "Updated description"},
 		{ID: 21, Identifier: "read-users-custom", Description: "Legacy read users"},
-	}, out.AfterEdit.ExpectedPermissions, "expectedPermissions must stay as loaded")
+		{ID: 22, Identifier: "multiline-ops", Description: "First line\nEdited second line"},
+		{ID: 23, Identifier: "crlf-ops", Description: "Alpha line\r\nBeta line"},
+	}, out.AfterMultilineEdit.Permissions, "editing a multiline row must preserve its line breaks while keeping untouched CRLF rows verbatim")
+	assert.Equal(t, wantExpected, out.AfterMultilineEdit.ExpectedPermissions)
 
 	assert.Equal(t, "remove-read-users-custom", out.FocusAfterFirstRemove)
 	assert.Equal(t, "btnSave", out.FocusAfterLastRemove)
@@ -248,5 +291,5 @@ func TestResourcePermissionsJS_AuthServerInlineEditAndRemove(t *testing.T) {
 	assert.Equal(t, []entry{
 		{ID: 1, Identifier: "manage", Description: "Full administration"},
 	}, out.AfterRemove.Permissions)
-	assert.Equal(t, out.AfterEdit.ExpectedPermissions, out.AfterRemove.ExpectedPermissions)
+	assert.Equal(t, wantExpected, out.AfterRemove.ExpectedPermissions)
 }
