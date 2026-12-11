@@ -44,6 +44,7 @@ func renderFooterFormWithLinks(t *testing.T, links [3]adminsettingshandlers.Bran
 	bind := map[string]interface{}{
 		"isNew":       false,
 		"storedBrand": api.BrandResponse{ID: 4, Name: "Autumn", Appearance: "auto", Theme: "plum"},
+		"callerCan":   api.BrandCallerCanResponse{ChangeContent: true},
 		"brand": adminsettingshandlers.BrandForm{Name: "Autumn", Appearance: "auto", Theme: "plum",
 			Corners: "rounded", Font: "system-ui", BackgroundFit: "cover",
 			FooterLinks:  links,
@@ -136,6 +137,7 @@ func TestRender_AdminSettingsBrandingFormLinksFooterLanguagesScript(t *testing.T
 	bind := map[string]interface{}{
 		"isNew":               false,
 		"storedBrand":         api.BrandResponse{ID: 4, Name: "Autumn", Appearance: "auto", Theme: "plum"},
+		"callerCan":           api.BrandCallerCanResponse{ChangeContent: true},
 		"brand":               adminsettingshandlers.BrandForm{Name: "Autumn", Appearance: "auto", Theme: "plum", Corners: "rounded", Font: "system-ui", BackgroundFit: "cover", FooterLinks: defaultRenderFooterLinks},
 		"brandThemes":         renderThemes,
 		"appearanceTheme":     renderThemes[1],

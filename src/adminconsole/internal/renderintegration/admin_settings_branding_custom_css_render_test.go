@@ -26,6 +26,7 @@ func renderCustomCSSForm(t *testing.T, locale, css, errorField string) string {
 	bind := map[string]interface{}{
 		"isNew":               false,
 		"storedBrand":         api.BrandResponse{ID: 4, Name: "Autumn", Appearance: "auto", Theme: "plum"},
+		"callerCan":           api.BrandCallerCanResponse{ChangeContent: true},
 		"brand":               brand,
 		"brandThemes":         renderThemes,
 		"appearanceTheme":     renderThemes[1],

@@ -1,23 +1,26 @@
 {{define "title"}}{{ T $.ctx "adminconsole.admin_settings.keys.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
-{{define "head"}}
-<script src="{{ asset "/static/pages/row-actions.js" }}" defer></script>
+{{define "head"}}{{ if Can $.ctx "keys.write" }}
+<script src="{{ asset "/static/pages/row-actions.js" }}" defer></script>{{ end }}
 <script src="{{ asset "/static/pages/admin-settings-keys.js" }}" defer></script>
 {{end}}
 
 {{define "page"}}
+{{- $canWrite := Can $.ctx "keys.write" }}
 <div class="page-header">
   <div>
     <p class="page-eyebrow">{{ T $.ctx "adminconsole.admin_settings.common.page_title_root" }}</p>
     <h1 class="page-title" id="page-title">{{ T $.ctx "adminconsole.admin_settings.keys.subtitle" }}</h1>
-    <p class="page-lead">{{ T $.ctx "adminconsole.admin_settings.keys.lead" }}</p>
+    <p class="page-lead">{{ if $canWrite }}{{ T $.ctx "adminconsole.admin_settings.keys.lead" }}{{ else }}{{ T $.ctx "adminconsole.admin_settings.keys.lead_readonly" }}{{ end }}</p>
   </div>
+  {{ if $canWrite }}
   {{/* A rotation asks first, in the confirm_change dialog, saying it will delete the previous key
        when there is one, which admin-settings-keys.js keeps true after a revocation with
        data-confirm-without-previous, and answers with the page again, saying it rotated or why not. */}}
   <form class="page-actions" id="rotateForm" method="post" action="/admin/settings/keys/rotate" data-confirm-dialog="confirmRotate" data-confirm-title="{{ T $.ctx "adminconsole.admin_settings.keys.modal_rotate_title" }}" data-confirm-always="{{ T $.ctx "adminconsole.admin_settings.keys.modal_rotate_body" }}{{ if .hasPreviousKey }}{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.admin_settings.keys.modal_rotate_deletes_previous" }}{{ end }}" data-confirm-without-previous="{{ T $.ctx "adminconsole.admin_settings.keys.modal_rotate_body" }}">
     <button class="button button-primary" id="btnRotate" type="submit"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M15.312 11.424a5.5 5.5 0 0 1-9.201 2.466l-.312-.311h2.433a.75.75 0 0 0 0-1.5H3.989a.75.75 0 0 0-.75.75v4.242a.75.75 0 0 0 1.5 0v-2.43l.31.31a7 7 0 0 0 11.712-3.138.75.75 0 0 0-1.449-.39Zm1.23-3.723a.75.75 0 0 0 .219-.53V2.929a.75.75 0 0 0-1.5 0V5.36l-.31-.31A7 7 0 0 0 3.239 8.188a.75.75 0 1 0 1.448.389A5.5 5.5 0 0 1 13.89 6.11l.311.31h-2.432a.75.75 0 0 0 0 1.5h4.243a.75.75 0 0 0 .53-.219Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_settings.keys.rotate_button" }}</button>
   </form>
+  {{ end }}
 </div>
 
 {{ if .error }}
@@ -33,7 +36,9 @@
 </div>
 {{ end }}
 
+{{ if $canWrite }}
 <div class="not-empty:mb-4" id="row-actions-status" role="status" data-confirm-title="{{ T $.ctx "adminconsole.admin_settings.keys.modal_revoke_title" }}"></div>
+{{ end }}
 
 {{/* Each key's public key buttons show it in #publicKeyDialog, read from the signing-keys data
      block by admin-settings-keys.js; a previous key's Revoke asks first and gives way to a tag. */}}
@@ -46,7 +51,7 @@
         <th scope="col">{{ T $.ctx "adminconsole.admin_settings.keys.col_algorithm" }}</th>
         <th scope="col">{{ T $.ctx "adminconsole.admin_settings.keys.col_created_at" }}</th>
         <th scope="col">{{ T $.ctx "adminconsole.admin_settings.keys.col_public_key" }}</th>
-        <th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_settings.keys.col_revoke" }}</span></th>
+        {{ if $canWrite }}<th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_settings.keys.col_revoke" }}</span></th>{{ end }}
       </tr>
     </thead>
     <tbody>
@@ -67,12 +72,14 @@
             <button class="button button-sm" type="button" data-public-key="{{ .KeyIdentifier }}" data-format="der">{{ T $.ctx "adminconsole.admin_settings.keys.format_asn1der" }}<span class="sr-only"> {{ .KeyIdentifier }}</span></button>
           </span>
         </td>
+        {{ if $canWrite }}
         <td class="cell-actions">
           {{- if eq .State "previous" }}
           <button class="button button-sm" type="button" data-action-url="/admin/settings/keys/revoke" data-action-body="{&#34;id&#34;:{{ .ID }}}" data-dialog="revokeKey"
             data-confirm="{{ T $.ctx "adminconsole.admin_settings.keys.modal_revoke_body" }}" data-done="{{ T $.ctx "adminconsole.admin_settings.keys.revoked" }}" data-done-label="{{ T $.ctx "adminconsole.admin_settings.keys.revoked_label" }}">{{ T $.ctx "adminconsole.admin_settings.keys.revoke_link" }}<span class="sr-only"> {{ .KeyIdentifier }}</span></button>
           {{- end }}
         </td>
+        {{ end }}
       </tr>
       {{ end }}
     </tbody>
@@ -94,6 +101,8 @@
   </form>
 </dialog>
 
+{{ if $canWrite }}
 {{ template "modal_dialog" (args "confirmRotate" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_settings.keys.rotate_button") (T $.ctx "adminconsole.admin_settings.keys.modal_rotate_title")) }}
 {{ template "modal_dialog" (args "revokeKey" "confirm" $.ctx (T $.ctx "adminconsole.admin_settings.keys.revoke_dialog_button") (T $.ctx "adminconsole.admin_settings.keys.modal_revoke_title")) }}
+{{ end }}
 {{end}}

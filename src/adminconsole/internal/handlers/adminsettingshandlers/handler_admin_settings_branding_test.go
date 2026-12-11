@@ -43,6 +43,17 @@ func (a *brandingAPI) GetAllBrands(context.Context, string) ([]api.BrandResponse
 	return a.brands, nil
 }
 
+func (a *brandingAPI) GetBrand(ctx context.Context, accessToken string, brandID int64) (*api.GetBrandResponse, error) {
+	brand, err := a.GetBrandByID(ctx, accessToken, brandID)
+	if err != nil {
+		return nil, err
+	}
+	return &api.GetBrandResponse{
+		Brand:     *brand,
+		CallerCan: api.BrandCallerCanResponse{ChangeContent: true},
+	}, nil
+}
+
 func (a *brandingAPI) GetBrandByID(_ context.Context, _ string, brandID int64) (*api.BrandResponse, error) {
 	for _, brand := range a.brands {
 		if brand.ID == brandID {
@@ -400,7 +411,7 @@ func TestHandleBrandPost_SavesTheBrandAndSaysSoOnItsPage(t *testing.T) {
 	w := httptest.NewRecorder()
 
 	HandleBrandPost(httpHelper, store, apiClient, cache, consoleBaseURL).ServeHTTP(w,
-		handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit", handlertest.WithAccessToken(),
+		handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit", withScopeJWT("openid authserver:manage"),
 			handlertest.WithPathValue("brandId", "4"),
 			handlertest.WithForm(withValues(slotsForm("11", "", "", "24", "25", ""), url.Values{
 				"name": {" Winter "}, "appearance": {"light"}, "theme": {"blueberry"},
@@ -495,7 +506,7 @@ func TestHandleBrandWrite_ARefusedFormKeepsItsUploads(t *testing.T) {
 			"brand's form": func(httpHelper *handlersmocks.HTTPHelper, apiClient *brandingAPI) {
 				HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
 					httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
-						handlertest.WithAccessToken(), handlertest.WithPathValue("brandId", "4"), handlertest.WithForm(c.form)))
+						withScopeJWT("openid authserver:manage"), handlertest.WithPathValue("brandId", "4"), handlertest.WithForm(c.form)))
 			},
 		}
 		for name, drawPage := range draw {
@@ -544,7 +555,7 @@ func TestHandleBrandPost_EachRefusalIsShownOnItsField(t *testing.T) {
 			cache := &invalidationRecorder{}
 
 			HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, cache, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
-				handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit", handlertest.WithAccessToken(),
+				handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit", withScopeJWT("openid authserver:manage"),
 					handlertest.WithPathValue("brandId", "4"),
 					handlertest.WithForm(url.Values{"name": {"Default"}, "appearance": {"light"}, "theme": {"guava"},
 						"corners": {"rounded"}, "font": {"geometric"}, "backgroundFit": {"cover"}})))

@@ -196,8 +196,11 @@ func serveEditor(t *testing.T, apiClient *emailTemplatesAPI, language string, op
 func signedInWithSMTP() []handlertest.Option {
 	return []handlertest.Option{
 		handlertest.WithJWTInfo(oauthclient.JWTInfo{
-			TokenResponse: oauth.TokenResponse{AccessToken: handlertest.AccessToken},
-			IDToken:       &oauth.JWTToken{Claims: jwt.MapClaims{"email": "admin@example.com"}},
+			TokenResponse: oauth.TokenResponse{
+				AccessToken: handlertest.AccessToken,
+				Scope:       "openid authserver:manage",
+			},
+			IDToken: &oauth.JWTToken{Claims: jwt.MapClaims{"email": "admin@example.com"}},
 		}),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}),
 	}

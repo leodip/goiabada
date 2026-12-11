@@ -66,6 +66,8 @@
 
 const brandPalettes = JSON.parse(document.getElementById("brand-palettes").textContent);
 const brandKitStyles = JSON.parse(document.getElementById("brand-kit-styles").textContent);
+const brandPreviewStateBlock = document.getElementById("brand-preview-state");
+const brandPreviewState = brandPreviewStateBlock ? JSON.parse(brandPreviewStateBlock.textContent) : null;
 
 // The panel shadow ui.css gives each mode, which the token palettes do not carry.
 const samplePanelShadows = {
@@ -75,9 +77,16 @@ const samplePanelShadows = {
 
 // customColors answers the palettes the Colors section's fields hold, each field by the mode and
 // the token its id names, each value that is a color in lower case, and nothing for any other; or
-// null for a page with no Colors section.
+// null for a page with no Colors section (falling back to brandPreviewState in read-only mode).
 function customColors() {
   if (!document.getElementById("brand-palette")) {
+    if (brandPreviewState && brandPreviewState.custom) {
+      return {
+        key: "custom",
+        light: brandPreviewState.custom.light || {},
+        dark: brandPreviewState.custom.dark || {},
+      };
+    }
     return null;
   }
   const colors = { key: "custom", light: {}, dark: {} };
@@ -95,7 +104,7 @@ function customColors() {
 // and a built-in theme's from the list, or the first listed theme's for a theme the list lacks.
 function chosenTheme(custom) {
   const checked = document.querySelector('input[name="theme"]:checked');
-  const key = checked ? checked.value : "";
+  const key = checked ? checked.value : (brandPreviewState ? brandPreviewState.theme : "");
   if (key === "custom" && custom) {
     return custom;
   }
@@ -106,7 +115,13 @@ function chosenTheme(custom) {
 // form drawn again with an appearance it does not offer checks no card.
 function chosenAppearance() {
   const checked = document.querySelector('input[name="appearance"]:checked');
-  return checked ? checked.value : "auto";
+  if (checked) {
+    return checked.value;
+  }
+  if (!document.querySelector('input[name="appearance"]') && brandPreviewState && brandPreviewState.appearance) {
+    return brandPreviewState.appearance;
+  }
+  return "auto";
 }
 
 // handed answers what the page hands for key in styles, or undefined when it hands nothing, a key
@@ -118,14 +133,16 @@ function handed(styles, key) {
 // chosenRadii answers the radii of the corner shape the form holds, undefined for one that sets none.
 function chosenRadii() {
   const checked = document.querySelector('input[name="corners"]:checked');
-  return handed(brandKitStyles.corners, checked ? checked.value : "");
+  const key = checked ? checked.value : (!document.querySelector('input[name="corners"]') && brandPreviewState ? brandPreviewState.corners : "");
+  return handed(brandKitStyles.corners, key);
 }
 
 // chosenFontStack answers the font-family list of the family the form holds, undefined for one that
 // sets none.
 function chosenFontStack() {
   const select = document.getElementById("font");
-  return handed(brandKitStyles.fonts, select ? select.value : "");
+  const key = select ? select.value : (brandPreviewState ? brandPreviewState.font : "");
+  return handed(brandKitStyles.fonts, key);
 }
 
 // slotUrl answers the URL of the file the form's slot holds, or "" for an empty slot: one whose id
@@ -133,14 +150,18 @@ function chosenFontStack() {
 function slotUrl(slot) {
   const id = document.querySelector('input[type="hidden"][name="' + slot + '"]');
   const url = document.querySelector('input[type="hidden"][name="' + slot + 'Url"]');
-  return id && url && id.value ? url.value : "";
+  if (id || url) {
+    return id && url && id.value ? url.value : "";
+  }
+  return (brandPreviewState && brandPreviewState.slots && brandPreviewState.slots[slot]) || "";
 }
 
 // chosenBackground answers the layout of the fit the form holds, or cover's for a fit the page hands
 // nothing for, as the auth server lays it out.
 function chosenBackground() {
   const checked = document.querySelector('input[name="backgroundFit"]:checked');
-  return handed(brandKitStyles.backgrounds, checked ? checked.value : "") || handed(brandKitStyles.backgrounds, "cover") || {};
+  const key = checked ? checked.value : (!document.querySelector('input[name="backgroundFit"]') && brandPreviewState ? brandPreviewState.backgroundFit : "");
+  return handed(brandKitStyles.backgrounds, key) || handed(brandKitStyles.backgrounds, "cover") || {};
 }
 
 // cssUrl is url() naming address, as a CSS string.
@@ -239,6 +260,16 @@ function fieldValue(id) {
 // order, a row with no label to draw left out: the row's label in lang where it has one, else its own
 // label, as the auth server's FooterLinkLabel picks it.
 function footerLabels(lang) {
+  if (!document.getElementById("footerLinks-0-label") && brandPreviewState && brandPreviewState.footer && Array.isArray(brandPreviewState.footer.links)) {
+    const labels = [];
+    for (const link of brandPreviewState.footer.links) {
+      const label = (lang && link.labels && link.labels[lang]) || link.label || "";
+      if (label.trim()) {
+        labels.push(label.trim());
+      }
+    }
+    return labels;
+  }
   const labels = [];
   for (let row = 0; document.getElementById("footerLinks-" + row + "-label"); row++) {
     const prefix = "footerLinks-" + row + "-";
@@ -248,6 +279,15 @@ function footerLabels(lang) {
     }
   }
   return labels;
+}
+
+// supportFieldValue reads a support contact field from the form when drawn, or from brandPreviewState.
+function supportFieldValue(id, key) {
+  const field = document.getElementById(id);
+  if (field) {
+    return field.value.trim();
+  }
+  return (brandPreviewState && brandPreviewState.footer && brandPreviewState.footer[key]) || "";
 }
 
 // storedPhone answers a phone number as the auth server stores it: without the spaces, hyphens, dots
@@ -377,18 +417,19 @@ function drawPreview() {
   const radii = chosenRadii() || {};
   const fontStack = chosenFontStack();
   const font = document.getElementById("font");
-  declareUploadedFont(font && font.value === "uploaded" ? slotUrl("regularFont") : "", slotUrl("boldFont"));
+  const fontChoice = font ? font.value : (brandPreviewState ? brandPreviewState.font : "");
+  declareUploadedFont(fontChoice === "uploaded" ? slotUrl("regularFont") : "", slotUrl("boldFont"));
   const logo = slotUrl("logo");
   const darkLogo = slotUrl("darkLogo") || logo;
   const switchOn = document.getElementById("hideAppName");
-  const hideName = Boolean(switchOn && switchOn.checked);
+  const hideName = switchOn ? Boolean(switchOn.checked) : Boolean(brandPreviewState && brandPreviewState.hideAppName);
   const background = slotUrl("background");
   const layout = background ? chosenBackground() : {};
   const footer = {
     labels: footerLabels(document.documentElement.lang),
-    email: fieldValue("supportEmail"),
-    phone: storedPhone(fieldValue("supportPhone")),
-    url: fieldValue("supportUrl"),
+    email: supportFieldValue("supportEmail", "email"),
+    phone: storedPhone(supportFieldValue("supportPhone", "phone")),
+    url: supportFieldValue("supportUrl", "url"),
     panel: Boolean(background),
   };
   for (const sample of document.querySelectorAll("[data-brand-sample]")) {

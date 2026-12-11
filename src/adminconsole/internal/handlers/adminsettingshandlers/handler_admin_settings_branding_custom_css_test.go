@@ -29,7 +29,7 @@ func TestHandleBrandGet_DrawsTheStoredCustomCSS(t *testing.T) {
 	apiClient.brands[0].CustomCSS = storedCustomCSS
 
 	HandleBrandGet(httpHelper, newSettingsTestStore(), apiClient).ServeHTTP(httptest.NewRecorder(),
-		handlertest.Request(http.MethodGet, "/admin/settings/branding/4/edit", handlertest.WithAccessToken(),
+		handlertest.Request(http.MethodGet, "/admin/settings/branding/4/edit", withScopeJWT("openid authserver:manage"),
 			handlertest.WithPathValue("brandId", "4")))
 
 	assert.Equal(t, storedCustomCSS, handlertest.Bind(t, httpHelper)["brand"].(BrandForm).CustomCSS)
@@ -45,7 +45,7 @@ func TestHandleBrandNewPost_SendsTheCustomCSSAsTyped(t *testing.T) {
 	apiClient := newBrandingAPI()
 
 	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
-		handlertest.Request(http.MethodPost, "/admin/settings/branding/new", handlertest.WithAccessToken(),
+		handlertest.Request(http.MethodPost, "/admin/settings/branding/new", withScopeJWT("openid authserver:manage"),
 			handlertest.WithForm(footerForm(url.Values{"customCss": {typed}}))))
 
 	require.NotNil(t, apiClient.created)
@@ -70,7 +70,7 @@ func TestHandleBrandPost_SendsTheCustomCSSTheFormHolds(t *testing.T) {
 
 			HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
 				httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
-					handlertest.WithAccessToken(), handlertest.WithPathValue("brandId", "4"),
+					withScopeJWT("openid authserver:manage"), handlertest.WithPathValue("brandId", "4"),
 					handlertest.WithForm(footerForm(url.Values{"customCss": {tc.typed}}))))
 
 			require.NotNil(t, apiClient.updated)
@@ -98,13 +98,13 @@ func TestHandleBrandWrite_EachCustomCSSRefusalIsShownAtTheField(t *testing.T) {
 			for name, post := range map[string]func(httpHelper *handlersmocks.HTTPHelper, apiClient *brandingAPI){
 				"new form": func(httpHelper *handlersmocks.HTTPHelper, apiClient *brandingAPI) {
 					HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
-						handlertest.Request(http.MethodPost, "/admin/settings/branding/new", handlertest.WithAccessToken(),
+						handlertest.Request(http.MethodPost, "/admin/settings/branding/new", withScopeJWT("openid authserver:manage"),
 							handlertest.WithForm(footerForm(url.Values{"customCss": {typed}}))))
 				},
 				"brand's form": func(httpHelper *handlersmocks.HTTPHelper, apiClient *brandingAPI) {
 					HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
 						httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
-							handlertest.WithAccessToken(), handlertest.WithPathValue("brandId", "4"),
+							withScopeJWT("openid authserver:manage"), handlertest.WithPathValue("brandId", "4"),
 							handlertest.WithForm(footerForm(url.Values{"customCss": {typed}}))))
 				},
 			} {

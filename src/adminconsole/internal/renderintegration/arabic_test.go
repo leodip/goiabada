@@ -290,7 +290,7 @@ func TestArabic_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 			saved := httptest.NewRecorder()
 			require.NoError(t, store.Save(saving, saved, sess))
 
-			req := handlertest.Request(http.MethodGet, path, handlertest.WithAccessToken(), handlertest.WithPathValue("brandId", id),
+			req := handlertest.Request(http.MethodGet, path, fullAdminJWT(), handlertest.WithPathValue("brandId", id),
 				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}), handlertest.WithLocale("ar-EG"))
 			for _, cookie := range saved.Result().Cookies() {
 				req.AddCookie(cookie)

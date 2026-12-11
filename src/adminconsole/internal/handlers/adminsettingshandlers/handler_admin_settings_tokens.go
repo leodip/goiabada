@@ -15,16 +15,20 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
-// settingsTokensAPI is what the token settings page needs: the settings, and the write.
-type settingsTokensAPI interface {
+// settingsTokensReadAPI is what the token settings page needs to read.
+type settingsTokensReadAPI interface {
 	GetSettingsTokens(ctx context.Context, accessToken string) (*api.SettingsTokensResponse, error)
+}
+
+// settingsTokensWriteAPI is what the token settings save needs.
+type settingsTokensWriteAPI interface {
 	UpdateSettingsTokens(ctx context.Context, accessToken string, request *api.UpdateSettingsTokensRequest) (*api.SettingsTokensResponse, error)
 }
 
 func HandleTokensGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient settingsTokensAPI,
+	apiClient settingsTokensReadAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -82,7 +86,7 @@ func HandleTokensGet(
 func HandleTokensPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient settingsTokensAPI,
+	apiClient settingsTokensWriteAPI,
 	baseURL string,
 ) http.HandlerFunc {
 

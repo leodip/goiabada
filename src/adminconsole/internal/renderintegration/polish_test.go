@@ -212,6 +212,14 @@ func (polishCustomBrand) GetBrandByID(_ context.Context, _ string, brandID int64
 		Colors:  &api.BrandColors{Light: light, Dark: dark}, ClientCount: int(brandID), ContrastWarnings: warnings}, nil
 }
 
+func (b polishCustomBrand) GetBrand(ctx context.Context, accessToken string, brandID int64) (*api.GetBrandResponse, error) {
+	brand, err := b.GetBrandByID(ctx, accessToken, brandID)
+	if err != nil {
+		return nil, err
+	}
+	return &api.GetBrandResponse{Brand: *brand, CallerCan: api.BrandCallerCanResponse{ChangeContent: true}}, nil
+}
+
 // A custom brand's editor in Polish, drawn again after a save, says how many clients use the brand,
 // how many of its pairs are below their minimum, and in the saved notice how many pairs fail, each
 // in the form the count takes.
@@ -242,7 +250,7 @@ func TestPolish_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 			saved := httptest.NewRecorder()
 			require.NoError(t, store.Save(saving, saved, sess))
 
-			req := handlertest.Request(http.MethodGet, path, handlertest.WithAccessToken(), handlertest.WithPathValue("brandId", id),
+			req := handlertest.Request(http.MethodGet, path, fullAdminJWT(), handlertest.WithPathValue("brandId", id),
 				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}), handlertest.WithLocale("pl-PL"))
 			for _, cookie := range saved.Result().Cookies() {
 				req.AddCookie(cookie)

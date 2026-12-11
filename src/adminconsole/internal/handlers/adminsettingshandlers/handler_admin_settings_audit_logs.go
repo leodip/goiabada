@@ -19,19 +19,28 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// settingsAuditLogsAPI is what the audit logs page needs: the retention settings, the event types
-// it filters by, and the page of records.
-type settingsAuditLogsAPI interface {
+// settingsAuditLogsReadAPI is what the audit log settings page needs to read.
+type settingsAuditLogsReadAPI interface {
+	GetSettingsAuditLogs(ctx context.Context, accessToken string) (*api.SettingsAuditLogsResponse, error)
+}
+
+// settingsAuditLogsWriteAPI is what the audit log settings save needs.
+type settingsAuditLogsWriteAPI interface {
+	UpdateSettingsAuditLogs(ctx context.Context, accessToken string, request *api.UpdateSettingsAuditLogsRequest) (*api.SettingsAuditLogsResponse, error)
+}
+
+// auditLogViewerAPI is what the audit log viewer needs: the retention flag, the event types it
+// filters by, and the page of records.
+type auditLogViewerAPI interface {
+	settingsAuditLogsReadAPI
 	GetAuditEventTypes(ctx context.Context, accessToken string) (*api.GetAuditEventTypesResponse, error)
 	GetAuditLogsPaginated(ctx context.Context, accessToken string, page, pageSize int, auditEvent string, requestID string, userID int64) (*api.GetAuditLogsResponse, error)
-	GetSettingsAuditLogs(ctx context.Context, accessToken string) (*api.SettingsAuditLogsResponse, error)
-	UpdateSettingsAuditLogs(ctx context.Context, accessToken string, request *api.UpdateSettingsAuditLogsRequest) (*api.SettingsAuditLogsResponse, error)
 }
 
 func HandleAuditLogsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient settingsAuditLogsAPI,
+	apiClient settingsAuditLogsReadAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -87,7 +96,7 @@ func HandleAuditLogsGet(
 func HandleAuditLogsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient settingsAuditLogsAPI,
+	apiClient settingsAuditLogsWriteAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -159,7 +168,7 @@ func HandleAuditLogsPost(
 
 func HandleAuditLogViewerGet(
 	httpHelper HTTPHelper,
-	apiClient settingsAuditLogsAPI,
+	apiClient auditLogViewerAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

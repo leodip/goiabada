@@ -18,9 +18,11 @@
   const frameForm = document.getElementById("previewFrameForm");
   const subject = document.getElementById("subject");
   const body = document.getElementById("body");
-  if (!panel || !frameForm || !subject || !body) {
+  const savedBlock = document.getElementById("emailTemplateSaved");
+  if (!panel || !frameForm || ((!subject || !body) && !savedBlock)) {
     return;
   }
+  const saved = (!subject || !body) && savedBlock ? JSON.parse(savedBlock.textContent) : null;
   const buttonLabel = document.getElementById("buttonLabel");
   const brand = document.getElementById("previewBrand");
   const previewStatus = document.getElementById("previewStatus");
@@ -28,13 +30,20 @@
   const previewText = document.getElementById("previewText");
 
   // sample is the text in the form as a save sends it, the subject and the label trimmed, with the
-  // brand chosen, none for the default brand.
+  // brand chosen, none for the default brand. When the page is drawn read-only without form inputs,
+  // it reads the stored text from emailTemplateSaved.
   function sample() {
-    const text = {
-      subject: subject.value.trim(),
-      buttonLabel: buttonLabel ? buttonLabel.value.trim() : "",
-      body: body.value,
-    };
+    const text = saved
+      ? {
+          subject: String(saved.subject || "").trim(),
+          buttonLabel: String(saved.buttonLabel || "").trim(),
+          body: String(saved.body || ""),
+        }
+      : {
+          subject: subject.value.trim(),
+          buttonLabel: buttonLabel ? buttonLabel.value.trim() : "",
+          body: body.value,
+        };
     if (brand && brand.value !== "") {
       text.brandId = Number(brand.value);
     }

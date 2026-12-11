@@ -1,11 +1,13 @@
 {{define "title"}}{{ if .isNew }}{{ T $.ctx "adminconsole.admin_branding.new.page_title" }}{{ else }}{{ T $.ctx "adminconsole.admin_branding.brand.page_title_prefix" }} – {{ Isolate $.ctx .storedBrand.Name }}{{ end }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
-{{define "head"}}<script src="{{ asset "/static/pages/brand-preview.js" }}" defer></script>
+{{define "head"}}{{- $canEdit := or .isNew (Can $.ctx "brands.write") }}{{- $canChangeContent := and $canEdit (Can $.ctx "full-administrator") (or .isNew .callerCan.ChangeContent) }}<script src="{{ asset "/static/pages/brand-preview.js" }}" defer></script>{{ if $canEdit }}
 <script src="{{ asset "/static/pages/brand-assets.js" }}" defer></script>
-<script src="{{ asset "/static/pages/brand-palette.js" }}" defer></script>
-<script src="{{ asset "/static/pages/brand-footer-languages.js" }}" defer></script>{{end}}
+<script src="{{ asset "/static/pages/brand-palette.js" }}" defer></script>{{ end }}{{ if $canChangeContent }}
+<script src="{{ asset "/static/pages/brand-footer-languages.js" }}" defer></script>{{ end }}{{end}}
 
 {{define "page"}}
+{{- $canEdit := or .isNew (Can $.ctx "brands.write") }}
+{{- $canChangeContent := and $canEdit (Can $.ctx "full-administrator") (or .isNew .callerCan.ChangeContent) }}
 <div class="page-header">
   <div>
     <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/settings/branding"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 flip-in-rtl" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_menu.settings_branding" }}</a></p>
@@ -22,16 +24,17 @@
   </div>
   {{/* Making a brand the default draws every page in it at once, so it asks first, in the
        confirm_change dialog, and answers with this page again, saying so. */}}
-  {{ if not .isNew }}{{ if not .storedBrand.IsDefault }}
+  {{ if and (not .isNew) (not .storedBrand.IsDefault) $canEdit }}
   <form class="page-actions" method="post" action="/admin/settings/branding/{{ .storedBrand.ID }}/make-default" data-confirm-dialog="makeDefault" data-confirm-title="{{ T $.ctx "adminconsole.admin_branding.brand.make_default_title" }}" data-confirm-always="{{ T $.ctx "adminconsole.admin_branding.brand.make_default_body" }}">
     <button class="button" id="btnMakeDefault" type="submit">{{ T $.ctx "adminconsole.admin_branding.brand.make_default_button" }}</button>
   </form>
-  {{ end }}{{ end }}
+  {{ end }}
 </div>
 
 {{/* The editor is two panes (#811): the form, and beside it the preview, outside the form, so
      nothing in it is submitted. In a window too narrow for both, the preview follows the form. */}}
 <div class="brand-editor">
+{{ if $canEdit }}
 {{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
      field-error directly under that field or group and named first in its aria-describedby, with
      the field (or the group's first option or Upload button) focused (#845). A refusal naming no
@@ -338,6 +341,7 @@
     </fieldset>
   </div>
 
+  {{ if $canChangeContent }}
   {{/* The footer (#814 decision 11, #956): Link 1, Link 2 and Link 3, each a label and a URL, then
        a row per built-in language drawn on view only while it holds a label or is the refused field,
        each with Remove, and the picker of hidden rows' languages beside Add (drawn hidden while no
@@ -456,6 +460,7 @@
       {{ if .error }}{{ if eq .errorField "customCss" }}<p class="field-error" id="customCss-error">{{ .error }}</p>{{ end }}{{ end }}
     </div>
   </div>
+  {{ end }}
   <div class="panel-footer">
     <a class="button button-quiet" href="/admin/settings/branding">{{ T $.ctx "common.button.cancel" }}</a>
     {{ if .isNew }}
@@ -465,6 +470,99 @@
     {{ end }}
   </div>
 </form>
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.name" }}</dt>
+      <dd><bdi>{{ .brand.Name }}</bdi></dd>
+      <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.appearance" }}</dt>
+      <dd>
+        {{- if eq .brand.Appearance "auto" }}{{ T $.ctx "adminconsole.admin_branding.appearance.auto" }}
+        {{- else if eq .brand.Appearance "light" }}{{ T $.ctx "adminconsole.admin_branding.appearance.light" }}
+        {{- else if eq .brand.Appearance "dark" }}{{ T $.ctx "adminconsole.admin_branding.appearance.dark" }}
+        {{- else }}<bdi dir="ltr">{{ .brand.Appearance }}</bdi>{{ end -}}
+      </dd>
+      <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.theme" }}</dt>
+      <dd><span class="brand-list-theme">{{ with .storedBrand.Colors }}<span class="brand-list-swatch" aria-hidden="true">{{ template "brand_swatch" .Light }}{{ template "brand_swatch" .Dark }}</span>{{ end }}{{ if .brandRow.ThemeName }}{{ .brandRow.ThemeName }}{{ else if eq .brand.Theme "custom" }}{{ T $.ctx "adminconsole.admin_branding.theme.custom" }}{{ else }}{{ .appearanceTheme.Name }}{{ end }}</span></dd>
+      {{ if eq .brand.Theme "custom" }}{{ with .palette }}
+      <dt>{{ T $.ctx "adminconsole.admin_branding.palette.mode_legend" }}</dt>
+      <dd>{{ if .Basic }}{{ T $.ctx "adminconsole.admin_branding.palette.mode.basic" }}{{ else }}{{ T $.ctx "adminconsole.admin_branding.palette.mode.advanced" }}{{ end }}</dd>
+      {{ end }}{{ end }}
+      <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.logo" }}</dt>
+      <dd><span class="brand-asset-row">{{ if .brand.Logo }}<span class="brand-asset-thumb" aria-hidden="true"><img src="{{ .brand.Logo.URL }}" alt=""></span><span>{{ T $.ctx "adminconsole.admin_branding.asset.filled" }}</span>{{ else }}<span class="field-hint">{{ T $.ctx "adminconsole.admin_branding.asset.empty" }}</span>{{ end }}</span></dd>
+      <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.dark_logo" }}</dt>
+      <dd><span class="brand-asset-row">{{ if .brand.DarkLogo }}<span class="brand-asset-thumb brand-asset-thumb-dark" aria-hidden="true"><img src="{{ .brand.DarkLogo.URL }}" alt=""></span><span>{{ T $.ctx "adminconsole.admin_branding.asset.filled" }}</span>{{ else }}<span class="field-hint">{{ T $.ctx "adminconsole.admin_branding.asset.empty" }}</span>{{ end }}</span></dd>
+      <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.hide_app_name" }}</dt>
+      <dd>{{ if .brand.HideAppName }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.favicon" }}</dt>
+      <dd><span class="brand-asset-row">{{ if .brand.Favicon }}<span class="brand-asset-thumb" aria-hidden="true"><img src="{{ .brand.Favicon.URL }}" alt=""></span><span>{{ T $.ctx "adminconsole.admin_branding.asset.filled" }}</span>{{ else }}<span class="field-hint">{{ T $.ctx "adminconsole.admin_branding.asset.empty" }}</span>{{ end }}</span></dd>
+      <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.corners" }}</dt>
+      <dd>
+        {{- if eq .brand.Corners "square" }}{{ T $.ctx "adminconsole.admin_branding.corners.square" }}
+        {{- else if eq .brand.Corners "pill" }}{{ T $.ctx "adminconsole.admin_branding.corners.pill" }}
+        {{- else }}{{ T $.ctx "adminconsole.admin_branding.corners.rounded" }}{{ end -}}
+      </dd>
+      <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.font" }}</dt>
+      <dd>
+        {{- if eq .brand.Font "humanist" }}{{ T $.ctx "adminconsole.admin_branding.font.humanist" }}
+        {{- else if eq .brand.Font "geometric" }}{{ T $.ctx "adminconsole.admin_branding.font.geometric" }}
+        {{- else if eq .brand.Font "serif" }}{{ T $.ctx "adminconsole.admin_branding.font.serif" }}
+        {{- else if eq .brand.Font "neo-grotesque" }}{{ T $.ctx "adminconsole.admin_branding.font.neo_grotesque" }}
+        {{- else if eq .brand.Font "rounded" }}{{ T $.ctx "adminconsole.admin_branding.font.rounded" }}
+        {{- else if eq .brand.Font "uploaded" }}{{ T $.ctx "adminconsole.admin_branding.font.uploaded" }}
+        {{- else }}{{ T $.ctx "adminconsole.admin_branding.font.system_ui" }}{{ end -}}
+      </dd>
+      <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.regular_font" }}</dt>
+      <dd>{{ if .brand.RegularFont }}{{ T $.ctx "adminconsole.admin_branding.asset.filled" }}{{ else }}<span class="field-hint">{{ T $.ctx "adminconsole.admin_branding.asset.empty" }}</span>{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.bold_font" }}</dt>
+      <dd>{{ if .brand.BoldFont }}{{ T $.ctx "adminconsole.admin_branding.asset.filled" }}{{ else }}<span class="field-hint">{{ T $.ctx "adminconsole.admin_branding.asset.empty" }}</span>{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.background_fit" }}</dt>
+      <dd><span class="brand-asset-row">{{ if .brand.Background }}<span class="brand-asset-thumb" aria-hidden="true"><img src="{{ .brand.Background.URL }}" alt=""></span><span>{{ T $.ctx "adminconsole.admin_branding.asset.filled" }}</span>{{ else }}<span class="field-hint">{{ T $.ctx "adminconsole.admin_branding.asset.empty" }}</span>{{ end }}</span>
+        {{- if .brand.Background }} ({{ if eq .brand.BackgroundFit "contain" }}{{ T $.ctx "adminconsole.admin_branding.background_fit.contain" }}{{ else if eq .brand.BackgroundFit "tile" }}{{ T $.ctx "adminconsole.admin_branding.background_fit.tile" }}{{ else }}{{ T $.ctx "adminconsole.admin_branding.background_fit.cover" }}{{ end }}){{ end }}</dd>
+    </dl>
+    {{ with .paletteWarnings }}
+    <div class="palette-warnings" id="palette-warnings">
+      <p class="palette-warnings-count" id="paletteWarningsCount">{{ .CountLine }}</p>
+      {{- if .Items }}
+      <ul class="palette-warning-list" aria-labelledby="paletteWarningsCount">
+        {{- range .Items }}
+        <li class="palette-warning" data-palette-warning-mode="{{ .Mode }}"><svg xmlns="http://www.w3.org/2000/svg" class="palette-warning-swatch" viewBox="0 0 40 24" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="40" height="24" fill="{{ .Background }}"/><rect x="9" y="9" width="22" height="6" rx="1" fill="{{ .Foreground }}"/></svg><span>{{ .Text }}</span></li>
+        {{- end }}
+      </ul>
+      {{- end }}
+    </div>
+    {{ end }}
+  </div>
+  {{ if .storedBrand.FooterLinks }}
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_branding.brand.footer_links.title" }}</h2>
+    <dl class="detail-list">
+      {{- range .storedBrand.FooterLinks }}
+      <dt><bdi>{{ .Label }}</bdi></dt>
+      <dd class="font-mono text-sm break-all"><bdi dir="ltr">{{ .URL }}</bdi></dd>
+      {{- end }}
+    </dl>
+  </div>
+  {{ end }}
+  {{ if or .brand.SupportEmail .brand.SupportURL .brand.SupportPhone }}
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_branding.brand.support.title" }}</h2>
+    <dl class="detail-list">
+      {{ if .brand.SupportEmail }}<dt>{{ T $.ctx "adminconsole.admin_branding.brand.support.email" }}</dt><dd><bdi dir="ltr">{{ .brand.SupportEmail }}</bdi></dd>{{ end }}
+      {{ if .brand.SupportURL }}<dt>{{ T $.ctx "adminconsole.admin_branding.brand.support.url" }}</dt><dd class="break-all"><bdi dir="ltr">{{ .brand.SupportURL }}</bdi></dd>{{ end }}
+      {{ if .brand.SupportPhone }}<dt>{{ T $.ctx "adminconsole.admin_branding.brand.support.phone" }}</dt><dd><bdi dir="ltr">{{ .brand.SupportPhone }}</bdi></dd>{{ end }}
+    </dl>
+  </div>
+  {{ end }}
+  {{ if .brand.CustomCSS }}
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_branding.brand.custom_css.title" }}</h2>
+    <pre class="max-h-[50vh] overflow-auto rounded-md border border-line bg-subtle p-3 font-mono text-sm whitespace-pre-wrap break-all" dir="ltr">{{ .brand.CustomCSS }}</pre>
+  </div>
+  {{ end }}
+</div>
+{{ end }}
 
 {{/* The preview: the Light/Dark switch, what it shows said in text, and a sample of a sign-in page
      in each mode, which brand-preview.js draws in the theme the form holds, from the palettes the
@@ -498,7 +596,7 @@
         <span>{{ T $.ctx "adminconsole.admin_branding.appearance.dark" }}</span></label>
     </fieldset>
   </div>
-  <p class="field-hint"><span>{{ T $.ctx "adminconsole.admin_branding.preview.description" }}</span>{{ SentenceSeparator $.ctx -}}
+  <p class="field-hint"><span>{{ if $canEdit }}{{ T $.ctx "adminconsole.admin_branding.preview.description" }}{{ else }}{{ T $.ctx "adminconsole.admin_branding.preview.description_readonly" }}{{ end }}</span>{{ SentenceSeparator $.ctx -}}
     <span data-brand-preview-note="auto"{{ if ne $previewAppearance "auto" }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_branding.preview.auto_note" }}</span>{{- "" -}}
     <span data-brand-preview-note="light"{{ if ne $previewAppearance "light" }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_branding.preview.light_note" }}</span>{{- "" -}}
     <span data-brand-preview-note="dark"{{ if ne $previewAppearance "dark" }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_branding.preview.dark_note" }}</span></p>
@@ -508,7 +606,8 @@
 </div>
 <script type="application/json" id="brand-palettes">{{ .brandThemes }}</script>
 <script type="application/json" id="brand-kit-styles">{{ .brandKitStyles }}</script>
-{{ if not .isNew }}{{ if not .storedBrand.IsDefault }}
+{{ with .brandPreviewState }}<script type="application/json" id="brand-preview-state">{{ . }}</script>{{ end }}
+{{ if and (not .isNew) (not .storedBrand.IsDefault) $canEdit }}
 {{ template "modal_dialog" (args "makeDefault" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_branding.brand.make_default_button") (T $.ctx "adminconsole.admin_branding.brand.make_default_title")) }}
-{{ end }}{{ end }}
+{{ end }}
 {{end}}

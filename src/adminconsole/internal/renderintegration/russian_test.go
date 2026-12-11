@@ -13,11 +13,13 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminresourcehandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/leodip/goiabada/core/palette"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -225,6 +227,23 @@ func (russianCustomBrand) GetBrandByID(_ context.Context, _ string, brandID int6
 		Colors:  &api.BrandColors{Light: light, Dark: dark}, ClientCount: int(brandID), ContrastWarnings: warnings}, nil
 }
 
+func fullAdminJWT() handlertest.Option {
+	return handlertest.WithJWTInfo(oauthclient.JWTInfo{
+		TokenResponse: oauth.TokenResponse{
+			AccessToken: handlertest.AccessToken,
+			Scope:       "openid authserver:manage",
+		},
+	})
+}
+
+func (b russianCustomBrand) GetBrand(ctx context.Context, accessToken string, brandID int64) (*api.GetBrandResponse, error) {
+	brand, err := b.GetBrandByID(ctx, accessToken, brandID)
+	if err != nil {
+		return nil, err
+	}
+	return &api.GetBrandResponse{Brand: *brand, CallerCan: api.BrandCallerCanResponse{ChangeContent: true}}, nil
+}
+
 // A custom brand's editor in Russian, drawn again after a save, says how many clients use the
 // brand, how many of its pairs are below their minimum, and in the saved notice how many pairs
 // fail, each in the form the count takes.
@@ -254,7 +273,7 @@ func TestRussian_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 			saved := httptest.NewRecorder()
 			require.NoError(t, store.Save(saving, saved, sess))
 
-			req := handlertest.Request(http.MethodGet, path, handlertest.WithAccessToken(), handlertest.WithPathValue("brandId", id),
+			req := handlertest.Request(http.MethodGet, path, fullAdminJWT(), handlertest.WithPathValue("brandId", id),
 				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}), handlertest.WithLocale("ru-RU"))
 			for _, cookie := range saved.Result().Cookies() {
 				req.AddCookie(cookie)

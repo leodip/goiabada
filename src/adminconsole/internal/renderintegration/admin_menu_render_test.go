@@ -19,7 +19,7 @@ func partialAccessRenderer() *render.Renderer {
 		"/admin/roles":                     {abilities.RolesRead},
 		"/admin/users":                     {abilities.UsersFind},
 		"/admin/legal-documents":           {abilities.LegalDocumentsRead},
-		"/admin/settings/audit-log-viewer": {abilities.AuditLogRead},
+		"/admin/settings/audit-log-viewer": {abilities.AuditLogRead, abilities.AuditLogSettingsRead},
 		"/admin/settings/general":          {abilities.SettingsRead},
 		"/admin/settings/branding":         {abilities.BrandsRead},
 		"/admin/settings/sessions":         {abilities.SettingsRead},

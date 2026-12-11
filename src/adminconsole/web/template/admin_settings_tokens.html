@@ -3,6 +3,7 @@
 {{define "head"}}{{end}}
 
 {{define "page"}}
+{{- $canWrite := Can $.ctx "settings.write" }}
 <div class="page-header">
   <div>
     <p class="page-eyebrow">{{ T $.ctx "adminconsole.admin_settings.common.page_title_root" }}</p>
@@ -11,6 +12,7 @@
   </div>
 </div>
 
+{{ if $canWrite }}
 {{/* errorField names the duration a refusal is about: each refusal about a field is drawn as a
      field-error directly under that field and named first in its aria-describedby, with the field
      marked invalid and focused (#845). A refusal naming no field stays in #tokens-error at the
@@ -83,4 +85,29 @@
     <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_settings.common.save_button" }}</button>
   </div>
 </form>
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.tokens.section_lifetimes" }}</h2>
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_settings.tokens.field.token_expiration" }}</dt>
+      <dd>{{ .settings.TokenExpirationInSeconds }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.tokens.field.refresh_idle_timeout" }}</dt>
+      <dd>{{ .settings.RefreshTokenOfflineIdleTimeoutInSeconds }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.tokens.field.refresh_max_lifetime" }}</dt>
+      <dd>{{ .settings.RefreshTokenOfflineMaxLifetimeInSeconds }}</dd>
+    </dl>
+  </div>
+
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.tokens.section_claims" }}</h2>
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_settings.tokens.field.include_oidc_in_access_token" }}</dt>
+      <dd>{{ if .settings.IncludeOpenIDConnectClaimsInAccessToken }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.tokens.field.include_oidc_in_id_token" }}</dt>
+      <dd>{{ if .settings.IncludeOpenIDConnectClaimsInIDToken }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+    </dl>
+  </div>
+</div>
+{{ end }}
 {{end}}

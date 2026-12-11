@@ -48,9 +48,11 @@ document.addEventListener("click", function (event) {
 });
 
 const rotateForm = document.getElementById("rotateForm");
-document.addEventListener("row-action-done", function () {
-  rotateForm.dataset.confirmAlways = rotateForm.dataset.confirmWithoutPrevious;
-});
+if (rotateForm) {
+  document.addEventListener("row-action-done", function () {
+    rotateForm.dataset.confirmAlways = rotateForm.dataset.confirmWithoutPrevious;
+  });
+}
 window.addEventListener("pageshow", function (event) {
   if (event.persisted) {
     location.reload();
