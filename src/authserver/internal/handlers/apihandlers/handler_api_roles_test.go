@@ -263,6 +263,7 @@ func TestHandleRoleCreatePost(t *testing.T) {
 		require.NotNil(t, created)
 		assert.True(t, created.IncludeInIDToken, "new roles start with include_in_id_token on (#1116 decision 4)")
 		assert.True(t, created.IncludeInAccessToken, "new roles start with include_in_access_token on (#1116 decision 4)")
+		assert.True(t, created.VisibleToAllClients, "new roles start visible to all clients (#1119 decision 10)")
 		assert.Equal(t, "Edits invoices", created.Description)
 
 		var resp api.CreateRoleResponse
@@ -466,7 +467,7 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 		auditLogger := handlermocks.NewAuditLogger(t)
 		tx := &sql.Tx{}
 
-		stored := &record.Role{ID: 5, RoleIdentifier: "ordinary", Description: "Old", IncludeInIDToken: true, IncludeInAccessToken: false}
+		stored := &record.Role{ID: 5, RoleIdentifier: "ordinary", Description: "Old", IncludeInIDToken: true, IncludeInAccessToken: false, VisibleToAllClients: true}
 		database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(stored, nil).Once()
 		database.On("GetRoleByRoleIdentifier", mock.Anything, (*sql.Tx)(nil), "renamed").Return((*record.Role)(nil), nil).Once()
 		database.On("GetRolePermissionsByRoleID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return([]record.RolePermission{}, nil).Once()
@@ -501,6 +502,7 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 		assert.Equal(t, "New description", saved.Description)
 		assert.True(t, saved.IncludeInIDToken)
 		assert.False(t, saved.IncludeInAccessToken)
+		assert.True(t, saved.VisibleToAllClients)
 
 		var resp api.UpdateRoleResponse
 		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))

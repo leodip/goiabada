@@ -21,6 +21,7 @@ func createTestRole(t *testing.T) *record.Role {
 		Description:          "Test Role Description",
 		IncludeInIDToken:     true,
 		IncludeInAccessToken: true,
+		VisibleToAllClients:  true,
 	}
 	require.NoError(t, database.CreateRole(context.Background(), nil, role))
 	return role
@@ -54,6 +55,13 @@ func giveRoleToGroup(t *testing.T, db data.Database, groupID, roleID int64) *rec
 	return gr
 }
 
+func makeRoleVisibleToClient(t *testing.T, db data.Database, roleID, clientID int64) *record.RoleVisibleClient {
+	t.Helper()
+	rvc := &record.RoleVisibleClient{RoleID: roleID, ClientID: clientID}
+	require.NoError(t, db.CreateRoleVisibleClient(context.Background(), nil, rvc))
+	return rvc
+}
+
 func TestCreateRole(t *testing.T) {
 	ctx := context.Background()
 	role := &record.Role{
@@ -61,6 +69,7 @@ func TestCreateRole(t *testing.T) {
 		Description:          "Test Role",
 		IncludeInIDToken:     true,
 		IncludeInAccessToken: false,
+		VisibleToAllClients:  true,
 	}
 
 	require.NoError(t, database.CreateRole(ctx, nil, role))
@@ -75,6 +84,36 @@ func TestCreateRole(t *testing.T) {
 	assert.Equal(t, role.Description, got.Description)
 	assert.Equal(t, role.IncludeInIDToken, got.IncludeInIDToken)
 	assert.Equal(t, role.IncludeInAccessToken, got.IncludeInAccessToken)
+	assert.True(t, got.VisibleToAllClients, "visible_to_all_clients = true must round-trip")
+
+	// Explicit false persists across every single-row and multi-row role read.
+	restricted := &record.Role{
+		RoleIdentifier:       "test_role_" + fake.LetterN(8),
+		Description:          "Restricted Role",
+		IncludeInIDToken:     false,
+		IncludeInAccessToken: true,
+		VisibleToAllClients:  false,
+	}
+	require.NoError(t, database.CreateRole(ctx, nil, restricted))
+	gotRestricted, err := database.GetRoleByID(ctx, nil, restricted.ID)
+	require.NoError(t, err)
+	require.NotNil(t, gotRestricted)
+	assert.False(t, gotRestricted.VisibleToAllClients, "explicit visible_to_all_clients = false must persist")
+
+	byIdent, err := database.GetRoleByRoleIdentifier(ctx, nil, restricted.RoleIdentifier)
+	require.NoError(t, err)
+	require.NotNil(t, byIdent)
+	assert.False(t, byIdent.VisibleToAllClients, "GetRoleByRoleIdentifier must read visible_to_all_clients")
+
+	byIDs, err := database.GetRolesByIDs(ctx, nil, []int64{role.ID, restricted.ID})
+	require.NoError(t, err)
+	require.Len(t, byIDs, 2)
+	visByID := map[int64]bool{}
+	for _, r := range byIDs {
+		visByID[r.ID] = r.VisibleToAllClients
+	}
+	assert.True(t, visByID[role.ID])
+	assert.False(t, visByID[restricted.ID])
 
 	// Duplicate identifier must surface ErrUniqueViolation on every engine.
 	dup := &record.Role{
@@ -82,6 +121,7 @@ func TestCreateRole(t *testing.T) {
 		Description:          "Duplicate",
 		IncludeInIDToken:     true,
 		IncludeInAccessToken: true,
+		VisibleToAllClients:  true,
 	}
 	err = database.CreateRole(ctx, nil, dup)
 	require.Error(t, err)
@@ -97,6 +137,7 @@ func TestUpdateRole(t *testing.T) {
 	role.Description = "Updated Description"
 	role.IncludeInIDToken = false
 	role.IncludeInAccessToken = false
+	role.VisibleToAllClients = false
 
 	time.Sleep(timestampTick)
 
@@ -109,7 +150,15 @@ func TestUpdateRole(t *testing.T) {
 	assert.Equal(t, role.Description, got.Description)
 	assert.False(t, got.IncludeInIDToken)
 	assert.False(t, got.IncludeInAccessToken)
+	assert.False(t, got.VisibleToAllClients)
 	assert.True(t, got.UpdatedAt.Time.After(got.CreatedAt.Time))
+
+	role.VisibleToAllClients = true
+	require.NoError(t, database.UpdateRole(ctx, nil, role))
+	got, err = database.GetRoleByID(ctx, nil, role.ID)
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.True(t, got.VisibleToAllClients)
 
 	// Updating onto another role's identifier surfaces ErrUniqueViolation.
 	role.RoleIdentifier = other.RoleIdentifier
@@ -187,6 +236,7 @@ func TestGetRolesByIDsAndGetAllRoles(t *testing.T) {
 func TestDeleteRole_CascadesAllDependentRows(t *testing.T) {
 	ctx := context.Background()
 	role := createTestRole(t)
+	otherRole := createTestRole(t)
 	resource := createTestResource(t)
 	permission := createTestPermission(t, resource)
 	user := createTestUser(t)
@@ -197,6 +247,8 @@ func TestDeleteRole_CascadesAllDependentRows(t *testing.T) {
 	userRole := giveRoleToUser(t, database, user.ID, role.ID)
 	clientRole := giveRoleToClient(t, database, client.ID, role.ID)
 	groupRole := giveRoleToGroup(t, database, group.ID, role.ID)
+	roleVisible := makeRoleVisibleToClient(t, database, role.ID, client.ID)
+	otherVisible := makeRoleVisibleToClient(t, database, otherRole.ID, client.ID)
 
 	require.NoError(t, database.DeleteRole(ctx, nil, role.ID))
 
@@ -219,6 +271,14 @@ func TestDeleteRole_CascadesAllDependentRows(t *testing.T) {
 	deletedGR, err := database.GetGroupRoleByID(ctx, nil, groupRole.ID)
 	require.NoError(t, err)
 	assert.Nil(t, deletedGR, "groups_roles must cascade from roles")
+
+	deletedRV, err := database.GetRoleVisibleClientByID(ctx, nil, roleVisible.ID)
+	require.NoError(t, err)
+	assert.Nil(t, deletedRV, "roles_visible_clients must cascade from roles")
+
+	survivingOtherRV, err := database.GetRoleVisibleClientByID(ctx, nil, otherVisible.ID)
+	require.NoError(t, err)
+	assert.NotNil(t, survivingOtherRV, "deleting a role must leave other roles' visibility rows intact")
 
 	// Independent parents must survive.
 	survivingPerm, err := database.GetPermissionByID(ctx, nil, permission.ID)
@@ -439,6 +499,127 @@ func TestRoleJoinTables_CRUDAndUniqueViolations(t *testing.T) {
 		gone, err := database.GetGroupRoleByID(ctx, nil, gr.ID)
 		require.NoError(t, err)
 		assert.Nil(t, gone)
+	})
+
+	t.Run("roles_visible_clients", func(t *testing.T) {
+		require.Error(t, database.CreateRoleVisibleClient(ctx, nil, &record.RoleVisibleClient{ClientID: client.ID}))
+		require.Error(t, database.CreateRoleVisibleClient(ctx, nil, &record.RoleVisibleClient{RoleID: role.ID}))
+
+		client2 := createTestClient(t)
+		client3 := createTestClient(t)
+		unaskedRole := createTestRole(t)
+
+		// Add in non-ascending client_id order (client3, client) to verify stable id order.
+		rvc1 := makeRoleVisibleToClient(t, database, role.ID, client3.ID)
+		rvc2 := makeRoleVisibleToClient(t, database, role.ID, client.ID)
+		rvcOther := makeRoleVisibleToClient(t, database, otherRole.ID, client.ID)
+		makeRoleVisibleToClient(t, database, unaskedRole.ID, client2.ID)
+		assert.NotZero(t, rvc1.ID)
+		assert.True(t, rvc1.CreatedAt.Valid, "created_at is stamped")
+
+		// Visibility links do not create client role holder assignments.
+		clientRoles, err := database.GetClientRolesByClientID(ctx, nil, client3.ID)
+		require.NoError(t, err)
+		assert.Empty(t, clientRoles, "roles_visible_clients must stay independent of clients_roles")
+
+		byID, err := database.GetRoleVisibleClientByID(ctx, nil, rvc1.ID)
+		require.NoError(t, err)
+		require.NotNil(t, byID)
+		assert.Equal(t, role.ID, byID.RoleID)
+		assert.Equal(t, client3.ID, byID.ClientID)
+
+		byPair, err := database.GetRoleVisibleClientByRoleIDAndClientID(ctx, nil, role.ID, client3.ID)
+		require.NoError(t, err)
+		require.NotNil(t, byPair)
+		assert.Equal(t, rvc1.ID, byPair.ID)
+
+		byRole, err := database.GetRoleVisibleClientsByRoleID(ctx, nil, role.ID)
+		require.NoError(t, err)
+		require.Len(t, byRole, 2)
+		assert.Equal(t, []int64{rvc1.ID, rvc2.ID}, []int64{byRole[0].ID, byRole[1].ID})
+
+		byRoles, err := database.GetRoleVisibleClientsByRoleIDs(ctx, nil, []int64{role.ID, otherRole.ID, role.ID, 999999999})
+		require.NoError(t, err)
+		require.Len(t, byRoles, 3, "only the named roles' visibility links, deduplicated, excluding unaskedRole")
+		assert.Equal(t, []int64{rvc1.ID, rvc2.ID, rvcOther.ID}, []int64{byRoles[0].ID, byRoles[1].ID, byRoles[2].ID})
+
+		// Empty input issues no statement (cancelled context would fail if it reached the driver).
+		empty, err := database.GetRoleVisibleClientsByRoleIDs(cancelled(), nil, nil)
+		require.NoError(t, err)
+		assert.Empty(t, empty)
+		empty, err = database.GetRoleVisibleClientsByRoleIDs(cancelled(), nil, []int64{})
+		require.NoError(t, err)
+		assert.Empty(t, empty)
+
+		byClient, err := database.GetRoleVisibleClientsByClientID(ctx, nil, client.ID)
+		require.NoError(t, err)
+		require.Len(t, byClient, 2)
+		assert.Equal(t, []int64{rvc2.ID, rvcOther.ID}, []int64{byClient[0].ID, byClient[1].ID})
+
+		dupErr := database.CreateRoleVisibleClient(ctx, nil, &record.RoleVisibleClient{RoleID: role.ID, ClientID: client3.ID})
+		require.Error(t, dupErr)
+		require.ErrorIs(t, dupErr, data.ErrUniqueViolation)
+
+		require.NoError(t, database.DeleteRoleVisibleClient(ctx, nil, rvc1.ID))
+		gone, err := database.GetRoleVisibleClientByID(ctx, nil, rvc1.ID)
+		require.NoError(t, err)
+		assert.Nil(t, gone)
+	})
+
+	t.Run("deleting a client removes it from visibility lists and leaves an emptied restricted role restricted", func(t *testing.T) {
+		sharedRestricted := &record.Role{
+			RoleIdentifier:       "vis_shared_" + fake.LetterN(8),
+			Description:          "Two chosen clients",
+			IncludeInIDToken:     true,
+			IncludeInAccessToken: true,
+			VisibleToAllClients:  false,
+		}
+		require.NoError(t, database.CreateRole(ctx, nil, sharedRestricted))
+
+		soleRestricted := &record.Role{
+			RoleIdentifier:       "vis_sole_" + fake.LetterN(8),
+			Description:          "One chosen client",
+			IncludeInIDToken:     true,
+			IncludeInAccessToken: true,
+			VisibleToAllClients:  false,
+		}
+		require.NoError(t, database.CreateRole(ctx, nil, soleRestricted))
+
+		deletedClient := createTestClient(t)
+		keptClient := createTestClient(t)
+
+		makeRoleVisibleToClient(t, database, sharedRestricted.ID, deletedClient.ID)
+		keptLink := makeRoleVisibleToClient(t, database, sharedRestricted.ID, keptClient.ID)
+		makeRoleVisibleToClient(t, database, soleRestricted.ID, deletedClient.ID)
+
+		require.NoError(t, database.DeleteClient(ctx, nil, deletedClient.ID))
+
+		sharedLinks, err := database.GetRoleVisibleClientsByRoleID(ctx, nil, sharedRestricted.ID)
+		require.NoError(t, err)
+		require.Len(t, sharedLinks, 1)
+		assert.Equal(t, keptLink.ID, sharedLinks[0].ID)
+
+		soleLinks, err := database.GetRoleVisibleClientsByRoleID(ctx, nil, soleRestricted.ID)
+		require.NoError(t, err)
+		assert.Empty(t, soleLinks, "sole restricted role has an empty visibility list after its client is deleted")
+
+		deletedLinks, err := database.GetRoleVisibleClientsByClientID(ctx, nil, deletedClient.ID)
+		require.NoError(t, err)
+		assert.Empty(t, deletedLinks)
+
+		for _, id := range []int64{sharedRestricted.ID, soleRestricted.ID} {
+			gotRole, rErr := database.GetRoleByID(ctx, nil, id)
+			require.NoError(t, rErr)
+			require.NotNil(t, gotRole, "deleting a client must not delete the role")
+			assert.False(t, gotRole.VisibleToAllClients, "deleting a client must keep restricted role restricted")
+		}
+
+		// Reusing the deleted client's identifier on a new client does not inherit the deleted visibility.
+		reusedClient := &record.Client{ClientIdentifier: deletedClient.ClientIdentifier, Enabled: true}
+		require.NoError(t, database.CreateClient(ctx, nil, reusedClient))
+		reusedLinks, err := database.GetRoleVisibleClientsByClientID(ctx, nil, reusedClient.ID)
+		require.NoError(t, err)
+		assert.Empty(t, reusedLinks, "a new client reusing a deleted identifier must not inherit visibility rows")
 	})
 }
 

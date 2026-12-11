@@ -103,8 +103,8 @@ var standardAdministratorRoles = map[string]expectedStandardRole{
 //   - the authserver resource carries exactly the 18 built-in permissions (#449, #1126);
 //   - each built-in permission carries its expected description (fitting the API's 100-character
 //     limit);
-//   - the five standard administrator roles exist with both token switches off, their descriptions
-//     and one wide permission each (#1126 decision 7);
+//   - the five standard administrator roles exist with both token switches off, visible to all
+//     clients, their descriptions and one wide permission each (#1126 decision 7, #1119 decision 10);
 //   - the first administrator holds manage-account directly, authserver-administrator through a
 //     role, and no direct manage (#1126 decision 8);
 //   - a default brand named Default (auto, Blueberry, pre-kit defaults) is written and linked from
@@ -195,6 +195,10 @@ func TestSeed_FreshInstallation(t *testing.T) {
 			assert.LessOrEqualf(t, len(role.Description), 100, "%s description fits the API limit", role.RoleIdentifier)
 			assert.Falsef(t, role.IncludeInIDToken, "%s must not be included in ID tokens on %s", role.RoleIdentifier, dbType())
 			assert.Falsef(t, role.IncludeInAccessToken, "%s must not be included in access tokens on %s", role.RoleIdentifier, dbType())
+			assert.Truef(t, role.VisibleToAllClients, "%s must start visible to all clients on %s", role.RoleIdentifier, dbType())
+			visLinks, visErr := h.DB.GetRoleVisibleClientsByRoleID(ctx, nil, role.ID)
+			require.NoError(t, visErr)
+			assert.Emptyf(t, visLinks, "%s must have no selected visible clients on %s", role.RoleIdentifier, dbType())
 
 			rolePerms, rpErr := h.DB.GetRolePermissionsByRoleID(ctx, nil, role.ID)
 			require.NoError(t, rpErr)

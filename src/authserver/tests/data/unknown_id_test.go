@@ -146,6 +146,10 @@ func byIDReaders() []byIDReader {
 			v, err := database.GetGroupRoleByID(context.Background(), tx, id)
 			return v != nil, err
 		}},
+		{"GetRoleVisibleClientByID", func(tx *sql.Tx, id int64) (bool, error) {
+			v, err := database.GetRoleVisibleClientByID(context.Background(), tx, id)
+			return v != nil, err
+		}},
 	}
 }
 

@@ -103,7 +103,7 @@ see: the way up (rows seeded before the migration and what becomes of them, the 
 own version, and writes and reads through the data layer at head), any check of rows across a down
 (kept, dropped, or restored), and any refusal by an up or a down. Leave catalog-only roll-back and
 re-apply checks to `TestMigrationChain_EveryDownRestoresTheCatalog`, which compares the catalog
-across every down and re-apply from the rollback floor (version 106) to head on all four engines
+across every down and re-apply from the rollback floor (version 107) to head on all four engines
 (skipping with the floor named while the floor is the head),
 write no down-migration tests at or below that floor (no `.down.sql` files are kept there, and
 `migrate to` refuses targets below it), and leave the final

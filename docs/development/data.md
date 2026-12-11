@@ -387,7 +387,7 @@ name with `ALTER TABLE ... RENAME INDEX`, in a migration of the same number, as 
 
 The authserver internal tier runs `TestMigrationSource_TheFourCommittedDirectories` in
 `src/authserver/internal/data`, which holds the four `migrations/` directories to the rules
-decidable from the text alone: naming, pairing against `migrator.RollbackFloor` (`000106`; every
+decidable from the text alone: naming, pairing against `migrator.RollbackFloor` (`000107`; every
 migration above the floor requires a `.down.sql`, every `.down.sql` requires its `.up.sql`, and no
 `.down.sql` is allowed at or below the floor), one number meaning one change, the collation pins on
 MySQL and SQL Server, a named `CONSTRAINT` on every added SQL Server `DEFAULT` and a spelled-out

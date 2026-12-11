@@ -1097,6 +1097,14 @@ type Database interface {
 	GetGroupRolesByGroupIDs(ctx context.Context, tx *sql.Tx, groupIDs []int64) ([]record.GroupRole, error)
 	DeleteGroupRole(ctx context.Context, tx *sql.Tx, groupRoleID int64) error
 
+	CreateRoleVisibleClient(ctx context.Context, tx *sql.Tx, roleVisibleClient *record.RoleVisibleClient) error
+	GetRoleVisibleClientByID(ctx context.Context, tx *sql.Tx, roleVisibleClientID int64) (*record.RoleVisibleClient, error)
+	GetRoleVisibleClientByRoleIDAndClientID(ctx context.Context, tx *sql.Tx, roleID, clientID int64) (*record.RoleVisibleClient, error)
+	GetRoleVisibleClientsByRoleID(ctx context.Context, tx *sql.Tx, roleID int64) ([]record.RoleVisibleClient, error)
+	GetRoleVisibleClientsByRoleIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RoleVisibleClient, error)
+	GetRoleVisibleClientsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.RoleVisibleClient, error)
+	DeleteRoleVisibleClient(ctx context.Context, tx *sql.Tx, roleVisibleClientID int64) error
+
 	CreateRefreshToken(ctx context.Context, tx *sql.Tx, refreshToken *record.RefreshToken) error
 	UpdateRefreshToken(ctx context.Context, tx *sql.Tx, refreshToken *record.RefreshToken) error
 	// MarkRefreshTokenAsRevoked atomically flips a refresh token from live to revoked

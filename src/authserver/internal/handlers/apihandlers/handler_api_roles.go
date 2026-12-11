@@ -212,13 +212,14 @@ func HandleRoleCreatePost(
 
 		var createdRole *record.Role
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
-			// New roles start with both token switches on; the switches are not yet exposed in the
-			// Admin API (#1116 decision 4).
+			// New roles start with both token switches on and visible to all clients (#1116
+			// decision 4, #1119 decision 10).
 			role := &record.Role{
 				RoleIdentifier:       strings.TrimSpace(createReq.RoleIdentifier),
 				Description:          strings.TrimSpace(createReq.Description),
 				IncludeInIDToken:     true,
 				IncludeInAccessToken: true,
+				VisibleToAllClients:  true,
 			}
 			if createErr := database.CreateRole(r.Context(), tx, role); createErr != nil {
 				return errs.Wrap(createErr, "database error creating role")

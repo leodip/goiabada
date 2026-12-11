@@ -32,10 +32,10 @@ const absentIDBase = int64(1_000_000_000)
 // The list length is 2,101, one past SQL Server's 2,100-parameter ceiling, with the three real
 // ids in the first, second and final batches (positions 0, 1500 and 2100), so a lookup that builds
 // its IN list from the full slice fails with SQL Server error 8003 and one that drops the final
-// batch loses a row. forEachIDBatch's own exact-multiple loop boundary (2,000) is shared by all
-// fifteen lookups and pinned by TestForEachIDBatch_SplitsAtTheBudget in commondb (#373, #1055).
+// batch loses a row. forEachIDBatch's own exact-multiple loop boundary (2,000) is shared by every
+// lookup and pinned by TestForEachIDBatch_SplitsAtTheBudget in commondb (#373, #1055).
 //
-// Takes about 1.5-2.5 s on SQL Server because each of the fifteen lookups binds 2,101 parameters
+// Takes about 1.5-2.5 s on SQL Server because each lookup binds 2,101 parameters
 // across three statements (1,000, 1,000 and 101) against the shared database.
 //
 // GetClientsByIDs keeps its own pair of cases in client_test.go: it was first, and it carries the
@@ -444,6 +444,26 @@ func TestIDListLookups_MoreIDsThanOneStatementCanCarry(t *testing.T) {
 				found := make([]int64, 0, len(grs))
 				for _, gr := range grs {
 					found = append(found, gr.GroupID)
+				}
+				return found
+			},
+		},
+		{
+			name: "GetRoleVisibleClientsByRoleIDs",
+			rows: func(t *testing.T) []int64 {
+				client := createTestClient(t)
+				return idsOfThree(func() int64 {
+					role := createTestRole(t)
+					makeRoleVisibleToClient(t, database, role.ID, client.ID)
+					return role.ID
+				})
+			},
+			answered: func(t *testing.T, ids []int64) []int64 {
+				links, err := database.GetRoleVisibleClientsByRoleIDs(context.Background(), nil, ids)
+				requireNoLookupError(t, err)
+				found := make([]int64, 0, len(links))
+				for _, link := range links {
+					found = append(found, link.RoleID)
 				}
 				return found
 			},
