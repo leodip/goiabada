@@ -34,6 +34,7 @@ process.stdin.on("end", function () {
         hidden: false,
         value: "",
         checked: false,
+        defaultChecked: false,
         dataset: {},
         childNodes: [],
         listeners: {},
@@ -62,13 +63,16 @@ process.stdin.on("end", function () {
         n.childNodes.map(markup).join("") + "</" + tag + ">";
     }
 
+    const defaultPreset = c.defaultPreset !== undefined ? c.defaultPreset : c.initialPreset;
     const radios = [
       Object.assign(makeEl("input"), {
-        id: "presetEmpty", value: "", checked: c.initialPreset === "",
+        id: "presetEmpty", value: "",
+        defaultChecked: defaultPreset === "", checked: c.initialPreset === "",
         dataset: { presetIdentifier: "", presetDescription: "", presetPermissions: "" }
       }),
       Object.assign(makeEl("input"), {
-        id: "presetUserSupport", value: "user-support", checked: c.initialPreset === "user-support",
+        id: "presetUserSupport", value: "user-support",
+        defaultChecked: defaultPreset === "user-support", checked: c.initialPreset === "user-support",
         dataset: {
           presetIdentifier: "user-support",
           presetDescription: "Help users with passwords, two-factor authentication and sessions.",
@@ -76,7 +80,8 @@ process.stdin.on("end", function () {
         }
       }),
       Object.assign(makeEl("input"), {
-        id: "presetAccessManager", value: "access-manager", checked: c.initialPreset === "access-manager",
+        id: "presetAccessManager", value: "access-manager",
+        defaultChecked: defaultPreset === "access-manager", checked: c.initialPreset === "access-manager",
         dataset: {
           presetIdentifier: "access-manager",
           presetDescription: "Read users, grant permissions and roles, and manage group membership.",
@@ -218,6 +223,30 @@ fireWindow("pageshow");
 snap();
 `,
 		},
+		{
+			"name":               "preset chosen before deferred script runs suggests both fields",
+			"defaultPreset":      "",
+			"initialPreset":      "user-support",
+			"initialIdentifier":  "",
+			"initialDescription": "",
+			"steps":              "snap();",
+		},
+		{
+			"name":               "restored preset beside custom fields before script runs keeps custom values",
+			"defaultPreset":      "",
+			"initialPreset":      "user-support",
+			"initialIdentifier":  "helpdesk-tier-1",
+			"initialDescription": "Tier 1 support",
+			"steps":              "snap();",
+		},
+		{
+			"name":               "refused redraw of server-checked preset keeps cleared fields empty",
+			"defaultPreset":      "user-support",
+			"initialPreset":      "user-support",
+			"initialIdentifier":  "helpdesk-tier-1",
+			"initialDescription": "",
+			"steps":              "snap();",
+		},
 	}
 
 	program := filepath.Join(t.TempDir(), "role-new-test.js")
@@ -322,4 +351,40 @@ snap();
 			`<li><bdi dir="ltr">authserver:support-users</bdi></li>`,
 		},
 	}, answers[2].Snaps[1])
+
+	// Case 3: server drew Empty, user chose User support before deferred script ran.
+	require.Len(t, answers[3].Snaps, 1)
+	assert.Equal(t, roleNewSnap{
+		Preset:            "user-support",
+		Identifier:        "user-support",
+		Description:       "Help users with passwords, two-factor authentication and sessions.",
+		PermissionsHidden: false,
+		PermissionsMarkup: []string{
+			`<li><bdi dir="ltr">authserver:support-users</bdi></li>`,
+		},
+	}, answers[3].Snaps[0])
+
+	// Case 4: server drew Empty, browser restored User support beside custom fields.
+	require.Len(t, answers[4].Snaps, 1)
+	assert.Equal(t, roleNewSnap{
+		Preset:            "user-support",
+		Identifier:        "helpdesk-tier-1",
+		Description:       "Tier 1 support",
+		PermissionsHidden: false,
+		PermissionsMarkup: []string{
+			`<li><bdi dir="ltr">authserver:support-users</bdi></li>`,
+		},
+	}, answers[4].Snaps[0])
+
+	// Case 5: refused redraw where server drew User support with cleared description keeps it empty.
+	require.Len(t, answers[5].Snaps, 1)
+	assert.Equal(t, roleNewSnap{
+		Preset:            "user-support",
+		Identifier:        "helpdesk-tier-1",
+		Description:       "",
+		PermissionsHidden: false,
+		PermissionsMarkup: []string{
+			`<li><bdi dir="ltr">authserver:support-users</bdi></li>`,
+		},
+	}, answers[5].Snaps[0])
 }

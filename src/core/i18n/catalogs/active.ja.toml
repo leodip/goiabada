@@ -1718,7 +1718,7 @@
 "adminconsole.admin_roles.new.preset.user_support_hint" = "ユーザーの検索、パスワードのリセット、二要素認証の解除、セッションの終了、アカウントの有効化・無効化を行います。"
 "adminconsole.admin_roles.new.preset.user_support_description" = "パスワード、二要素認証、セッションでユーザーを支援します。"
 "adminconsole.admin_roles.new.preset.access_manager" = "アクセス管理者"
-"adminconsole.admin_roles.new.preset.access_manager_hint" = "ユーザーの閲覧、ユーザーやグループへのアプリ権限とロールの付与、グループメンバーの管理を行います。"
+"adminconsole.admin_roles.new.preset.access_manager_hint" = "ユーザーの閲覧、ユーザーやグループへのアプリケーション権限とロールの付与、グループメンバーの管理を行います。"
 "adminconsole.admin_roles.new.preset.access_manager_description" = "ユーザーの閲覧、権限とロールの付与、グループメンバーの管理を行います。"
 "adminconsole.admin_roles.new.preset_permissions_heading" = "含まれる権限"
 "adminconsole.admin_roles.new.field.identifier" = "ロール識別子"

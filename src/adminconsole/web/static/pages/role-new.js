@@ -30,6 +30,16 @@ if (presetRadios.length > 0 && roleIdentifierInput && roleDescriptionInput && pr
     presetPermissionsBox.hidden = scopes.length === 0;
   };
 
+  const applyPreset = function (radio) {
+    renderPermissions(radio);
+    if (suggestedIdentifiers.has(roleIdentifierInput.value)) {
+      roleIdentifierInput.value = radio ? (radio.dataset.presetIdentifier || "") : "";
+    }
+    if (suggestedDescriptions.has(roleDescriptionInput.value)) {
+      roleDescriptionInput.value = radio ? (radio.dataset.presetDescription || "") : "";
+    }
+  };
+
   const syncPermissions = function () {
     const checked = presetRadios.find(function (r) {
       return r.checked;
@@ -37,9 +47,18 @@ if (presetRadios.length > 0 && roleIdentifierInput && roleDescriptionInput && pr
     renderPermissions(checked || null);
   };
 
-  // On initial load and bfcache restoration, keep the field values as drawn or restored and sync
-  // only the visible permissions list to the checked radio.
-  syncPermissions();
+  // On initial load, sync the permissions list to the checked radio. If a different radio was
+  // checked before this deferred script ran (!defaultChecked), apply its suggestions without
+  // overwriting custom edits. On refused redraws (defaultChecked) and bfcache restoration
+  // (pageshow), keep the field values as drawn or restored and sync only the permissions list.
+  const initialChecked = presetRadios.find(function (r) {
+    return r.checked;
+  });
+  if (initialChecked && !initialChecked.defaultChecked) {
+    applyPreset(initialChecked);
+  } else {
+    renderPermissions(initialChecked || null);
+  }
   window.addEventListener("pageshow", syncPermissions);
 
   presetRadios.forEach(function (radio) {
@@ -47,13 +66,7 @@ if (presetRadios.length > 0 && roleIdentifierInput && roleDescriptionInput && pr
       if (!radio.checked) {
         return;
       }
-      renderPermissions(radio);
-      if (suggestedIdentifiers.has(roleIdentifierInput.value)) {
-        roleIdentifierInput.value = radio.dataset.presetIdentifier || "";
-      }
-      if (suggestedDescriptions.has(roleDescriptionInput.value)) {
-        roleDescriptionInput.value = radio.dataset.presetDescription || "";
-      }
+      applyPreset(radio);
     });
   });
 }
