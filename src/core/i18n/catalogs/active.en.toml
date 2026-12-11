@@ -70,6 +70,19 @@
 # puts it. Write a space inside a "since" value as a no-break space (U+00A0),
 # so the phrase stays on one line.
 "common.datetime.layout" = "01/02/2006 3:04 PM"
+"common.long_date.format" = "{{.day}} {{.month}} {{.year}}"
+"common.long_date.month.1" = "January"
+"common.long_date.month.2" = "February"
+"common.long_date.month.3" = "March"
+"common.long_date.month.4" = "April"
+"common.long_date.month.5" = "May"
+"common.long_date.month.6" = "June"
+"common.long_date.month.7" = "July"
+"common.long_date.month.8" = "August"
+"common.long_date.month.9" = "September"
+"common.long_date.month.10" = "October"
+"common.long_date.month.11" = "November"
+"common.long_date.month.12" = "December"
 "common.since.just_now" = "just now"
 "common.since.second.one" = "{{.count}} second ago"
 "common.since.second.other" = "{{.count}} seconds ago"
@@ -1921,7 +1934,7 @@
 "adminconsole.admin_resources.list.empty" = "No resources yet."
 
 "adminconsole.admin_resources.common.back_to_list" = "Back to resources"
-"adminconsole.admin_resources.common.system_warning" = "This is the auth server's own resource. Its built-in permissions can't be renamed or deleted, and a wrong change can stop administrators from managing Goiabada."
+"adminconsole.admin_resources.common.system_warning" = "This is the auth server's own resource. Permissions can't be added or renamed here, its built-in permissions can't be deleted, and a wrong change can stop administrators from managing Goiabada."
 "adminconsole.admin_resources.save_button" = "Save"
 "adminconsole.admin_resources.modal.save_title" = "Save these changes?"
 "adminconsole.admin_resources.modal.system_save_warning" = "This is the auth server's own resource: a wrong change can stop administrators from managing Goiabada."
@@ -1974,6 +1987,8 @@
 "adminconsole.admin_resources.permissions.added" = "Permission added. Save to keep the change."
 "adminconsole.admin_resources.permissions.updated" = "Permission updated. Save to keep the change."
 "adminconsole.admin_resources.permissions.removed" = "Permission removed. Save to keep the change."
+"adminconsole.admin_resources.permissions.description_for" = "Description for {{.identifier}}"
+"adminconsole.admin_resources.permissions.renamed_note" = "Renamed from {{.oldIdentifier}} by the upgrade on {{.date}}. Applications that ask for {{.oldScope}} must ask for {{.newScope}}."
 
 "adminconsole.admin_resources.groups_with_permission.modal_remove_title" = "Remove this permission?"
 "adminconsole.admin_resources.groups_with_permission.field.permission" = "Permission"

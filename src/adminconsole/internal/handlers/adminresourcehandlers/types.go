@@ -1,6 +1,8 @@
 package adminresourcehandlers
 
 import (
+	"time"
+
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
 )
@@ -95,13 +97,15 @@ func permissionIDsOf(permissions []api.PermissionResponse) []int64 {
 }
 
 // permissionEntry is a permission as a resource's permissions tab draws it: the id the save sends
-// back, the identifier and description, and whether it is one of the authserver resource's
-// built-in permissions, which the tab draws without Edit or Remove.
+// back, the identifier and description, whether it is one of the authserver resource's built-in
+// permissions, and any upgrade-rename metadata the Admin API reported for it (#1126).
 type permissionEntry struct {
 	ID          int64
 	Identifier  string
 	Description string
 	BuiltIn     bool
+	RenamedFrom string
+	RenamedAt   *time.Time
 }
 
 // resourceErrorFields maps the refusals a resource's settings can meet to the field each is about:

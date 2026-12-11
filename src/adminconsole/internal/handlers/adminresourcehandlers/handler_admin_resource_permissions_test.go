@@ -2,16 +2,21 @@ package adminresourcehandlers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	handlersmocks "github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
+	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/inputvalidation"
@@ -180,4 +185,83 @@ func TestValidatePermissionPost_NamesTheRefusedField(t *testing.T) {
 			assert.Equal(t, tc.field, result.Field)
 		})
 	}
+}
+
+type permissionsGetAPIClient struct {
+	resource    *api.ResourceResponse
+	permissions []api.ResourcePermissionResponse
+}
+
+func (c *permissionsGetAPIClient) GetResourceByID(_ context.Context, _ string, _ int64) (*api.ResourceResponse, error) {
+	return c.resource, nil
+}
+
+func (c *permissionsGetAPIClient) GetPermissionsByResource(_ context.Context, _ string, _ int64) ([]api.ResourcePermissionResponse, error) {
+	return c.permissions, nil
+}
+
+func (*permissionsGetAPIClient) UpdateResourcePermissions(context.Context, string, int64, *api.UpdateResourcePermissionsRequest) error {
+	panic("unexpected call to UpdateResourcePermissions")
+}
+
+// HandlePermissionsGet marks every authserver built-in permission and forwards each renamed
+// permission's RenamedFrom and RenamedAt into the bound entries (#1126 decision 21).
+func TestHandlePermissionsGet_PopulatesBuiltInAndRenameFields(t *testing.T) {
+	renamedAt := time.Date(2026, time.December, 10, 12, 0, 0, 0, time.UTC)
+
+	t.Run("authserver marks built-ins and carries rename metadata", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_resources_permissions.html").Once()
+
+		apiClient := &permissionsGetAPIClient{
+			resource: &api.ResourceResponse{ID: 1, ResourceIdentifier: "authserver", IsSystemLevelResource: true},
+			permissions: []api.ResourcePermissionResponse{
+				{PermissionResponse: api.PermissionResponse{ID: 1, PermissionIdentifier: "read-users", Description: "Read users"}},
+				{PermissionResponse: api.PermissionResponse{ID: 20, PermissionIdentifier: "custom-ops", Description: "Custom"}},
+				{
+					PermissionResponse: api.PermissionResponse{ID: 21, PermissionIdentifier: "read-users-custom", Description: "Legacy"},
+					RenamedFrom:        "read-users",
+					RenamedAt:          &renamedAt,
+				},
+			},
+		}
+
+		req := handlertest.Request(http.MethodGet, "/admin/resources/1/permissions",
+			handlertest.WithAccessToken(), handlertest.WithPathValue("resourceId", "1"))
+		HandlePermissionsGet(httpHelper, testStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		bind := handlertest.Bind(t, httpHelper)
+		entries, ok := bind["entries"].([]permissionEntry)
+		require.True(t, ok)
+		assert.Equal(t, []permissionEntry{
+			{ID: 1, Identifier: "read-users", Description: "Read users", BuiltIn: true},
+			{ID: 20, Identifier: "custom-ops", Description: "Custom", BuiltIn: false},
+			{ID: 21, Identifier: "read-users-custom", Description: "Legacy", BuiltIn: false, RenamedFrom: "read-users", RenamedAt: &renamedAt},
+		}, entries)
+	})
+
+	t.Run("custom resource leaves all permissions non-built-in", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_resources_permissions.html").Once()
+
+		apiClient := &permissionsGetAPIClient{
+			resource: &api.ResourceResponse{ID: 2, ResourceIdentifier: "billing", IsSystemLevelResource: false},
+			permissions: []api.ResourcePermissionResponse{
+				{PermissionResponse: api.PermissionResponse{ID: 9, PermissionIdentifier: "read-users", Description: "Read billing users"}},
+			},
+		}
+
+		req := handlertest.Request(http.MethodGet, "/admin/resources/2/permissions",
+			handlertest.WithAccessToken(), handlertest.WithPathValue("resourceId", "2"))
+		HandlePermissionsGet(httpHelper, testStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		bind := handlertest.Bind(t, httpHelper)
+		entries, ok := bind["entries"].([]permissionEntry)
+		require.True(t, ok)
+		assert.Equal(t, []permissionEntry{
+			{ID: 9, Identifier: "read-users", Description: "Read billing users", BuiltIn: false},
+		}, entries)
+	})
 }

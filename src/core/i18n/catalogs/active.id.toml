@@ -78,6 +78,19 @@
 # puts it. Write a space inside a "since" value as a no-break space (U+00A0),
 # so the phrase stays on one line.
 "common.datetime.layout" = "02/01/2006 15:04"
+"common.long_date.format" = "{{.day}} {{.month}} {{.year}}"
+"common.long_date.month.1" = "Januari"
+"common.long_date.month.2" = "Februari"
+"common.long_date.month.3" = "Maret"
+"common.long_date.month.4" = "April"
+"common.long_date.month.5" = "Mei"
+"common.long_date.month.6" = "Juni"
+"common.long_date.month.7" = "Juli"
+"common.long_date.month.8" = "Agustus"
+"common.long_date.month.9" = "September"
+"common.long_date.month.10" = "Oktober"
+"common.long_date.month.11" = "November"
+"common.long_date.month.12" = "Desember"
 "common.since.just_now" = "baru saja"
 "common.since.second.other" = "{{.count}} detik yang lalu"
 "common.since.minute.other" = "{{.count}} menit yang lalu"
@@ -1914,7 +1927,7 @@
 "adminconsole.admin_resources.list.empty" = "Belum ada sumber daya."
 
 "adminconsole.admin_resources.common.back_to_list" = "Kembali ke sumber daya"
-"adminconsole.admin_resources.common.system_warning" = "Ini adalah sumber daya milik server autentikasi sendiri. Izin bawaannya tidak dapat diganti namanya atau dihapus, dan perubahan yang salah dapat membuat administrator tidak bisa mengelola Goiabada."
+"adminconsole.admin_resources.common.system_warning" = "Ini adalah sumber daya milik server autentikasi sendiri. Izin tidak dapat ditambahkan atau diganti namanya di sini, izin bawaannya tidak dapat dihapus, dan perubahan yang salah dapat membuat administrator tidak bisa mengelola Goiabada."
 "adminconsole.admin_resources.save_button" = "Simpan"
 "adminconsole.admin_resources.modal.save_title" = "Simpan perubahan ini?"
 "adminconsole.admin_resources.modal.system_save_warning" = "Ini adalah sumber daya milik server autentikasi sendiri: perubahan yang salah dapat membuat administrator tidak bisa mengelola Goiabada."
@@ -1967,6 +1980,8 @@
 "adminconsole.admin_resources.permissions.added" = "Izin ditambahkan. Simpan untuk mempertahankan perubahan."
 "adminconsole.admin_resources.permissions.updated" = "Izin diperbarui. Simpan untuk mempertahankan perubahan."
 "adminconsole.admin_resources.permissions.removed" = "Izin dihapus. Simpan untuk mempertahankan perubahan."
+"adminconsole.admin_resources.permissions.description_for" = "Deskripsi untuk {{.identifier}}"
+"adminconsole.admin_resources.permissions.renamed_note" = "Diganti namanya dari {{.oldIdentifier}} oleh pembaruan pada {{.date}}. Aplikasi yang meminta {{.oldScope}} harus meminta {{.newScope}}."
 
 "adminconsole.admin_resources.groups_with_permission.modal_remove_title" = "Cabut izin ini?"
 "adminconsole.admin_resources.groups_with_permission.field.permission" = "Izin"

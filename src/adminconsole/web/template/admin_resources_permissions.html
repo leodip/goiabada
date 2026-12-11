@@ -7,9 +7,14 @@
 {{define "page"}}
 {{ template "resource_header" (args "permissions" .resourceId .resourceIdentifier .isSystemLevelResource $.ctx) }}
 
+{{- $canSave := not .isSystemLevelResource }}
+{{- range .entries }}{{- if not .BuiltIn }}{{- $canSave = true }}{{- end }}{{- end }}
+
 {{/* The permissions are drawn as stored; resource-permissions.js edits them in the page and saves
      the list whole, with the list as drawn, so the server refuses a save from an outdated page
-     (#428). A save asks first on the auth server's own resource. */}}
+     (#428). On the auth server's own resource, no permission may be added or renamed: built-ins
+     are read-only, operator-owned permissions keep an editable description and Remove, and a save
+     asks first (#1126). */}}
 <form class="panel" id="resourcePermissionsForm" novalidate data-script-submit data-save-url="/admin/resources/{{ .resourceId }}/permissions" data-resource-id="{{ .resourceId }}" data-validate-url="/admin/resources/validate-permission" data-list-key="permissions" data-expected-key="expectedPermissions"
   data-duplicate="{{ T $.ctx "adminconsole.admin_resources.permissions.error_already_in_list" }}" data-added="{{ T $.ctx "adminconsole.admin_resources.permissions.added" }}" data-updated="{{ T $.ctx "adminconsole.admin_resources.permissions.updated" }}" data-removed="{{ T $.ctx "adminconsole.admin_resources.permissions.removed" }}"
   data-edit-label="{{ T $.ctx "adminconsole.admin_resources.permissions.edit_label" }}" data-editing-label="{{ T $.ctx "adminconsole.admin_resources.permissions.editing_tag" }}" data-remove-label="{{ T $.ctx "adminconsole.admin_resources.permissions.remove_label" }}" data-description-label="{{ T $.ctx "adminconsole.admin_resources.permissions.col_description" }}"
@@ -24,6 +29,7 @@
     <div class="not-empty:block hidden" id="resourcePermissionsStatus" role="status"></div>
     <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_resources.permissions.lead" }}</p>
 
+    {{ if not .isSystemLevelResource }}
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="permissionIdentifier">{{ T $.ctx "adminconsole.admin_resources.permissions.field.permission_identifier" }}</label>
@@ -43,6 +49,7 @@
       <button class="button" type="button" id="updatePermissionBtn" hidden>{{ T $.ctx "adminconsole.admin_resources.permissions.update_button" }}</button>
       <button class="button button-quiet" type="button" id="cancelEditBtn" hidden>{{ T $.ctx "adminconsole.admin_resources.permissions.cancel_edit" }}</button>
     </div>
+    {{ end }}
 
     <div>
       <div class="table-scroll" role="region" aria-labelledby="permissionsListTitle" tabindex="0"{{ if not .entries }} hidden{{ end }} data-list-region>
@@ -58,6 +65,17 @@
             {{ range .entries }}
             <tr data-id="{{ .ID }}" data-identifier="{{ .Identifier }}" data-description="{{ .Description }}">
               <td class="cell-mono cell-wrap"><bdi dir="ltr">{{ .Identifier }}</bdi></td>
+              {{ if and $.isSystemLevelResource (not .BuiltIn) }}
+              <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_resources.permissions.col_description" }}">
+                <input class="control mt-1 sm:mt-0" type="text" value="{{ .Description }}" autocomplete="off" data-entry-description aria-label="{{ T $.ctx "adminconsole.admin_resources.permissions.description_for" "identifier" .Identifier }}">
+                {{- if and .RenamedFrom .RenamedAt }}
+                <p class="mt-2 text-sm text-ink-muted" data-renamed-note>{{ T $.ctx "adminconsole.admin_resources.permissions.renamed_note" "oldIdentifier" .RenamedFrom "date" (LongDate $.ctx .RenamedAt) "oldScope" (concat $.resourceIdentifier ":" .RenamedFrom) "newScope" (concat $.resourceIdentifier ":" .Identifier) }}</p>
+                {{- end }}
+              </td>
+              <td class="cell-actions">
+                <button class="button button-sm" type="button" data-entry-remove>{{ T $.ctx "adminconsole.admin_resources.permissions.remove_label" }}<span class="sr-only"> {{ .Identifier }}</span></button>
+              </td>
+              {{ else }}
               <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_resources.permissions.col_description" }}"><bdi>{{ .Description }}</bdi></td>
               <td class="cell-actions">
                 {{ if .BuiltIn }}
@@ -69,6 +87,7 @@
                 </span>
                 {{ end }}
               </td>
+              {{ end }}
             </tr>
             {{ end }}
           </tbody>
@@ -78,9 +97,11 @@
     </div>
     <p class="sr-only" role="status" data-list-announce></p>
   </div>
+  {{ if $canSave }}
   <div class="panel-footer">
     <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_resources.save_button" }}</button>
   </div>
+  {{ end }}
 </form>
 
 {{ template "modal_dialog" (args "confirmSave" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_resources.save_button") (T $.ctx "adminconsole.admin_resources.modal.save_title")) }}

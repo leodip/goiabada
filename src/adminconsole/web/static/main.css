@@ -520,6 +520,9 @@
     display: block;
   }
   @media (width >= 40rem) {
+    .sm\:mt-0 {
+      margin-top: 0px;
+    }
     .sm\:min-w-40 {
       min-width: calc(var(--spacing) * 40);
     }

@@ -96,6 +96,19 @@
 # puts it. Write a space inside a "since" value as a no-break space (U+00A0),
 # so the phrase stays on one line.
 "common.datetime.layout" = "02.01.2006 15:04"
+"common.long_date.format" = "{{.day}} {{.month}} {{.year}} г."
+"common.long_date.month.1" = "января"
+"common.long_date.month.2" = "февраля"
+"common.long_date.month.3" = "марта"
+"common.long_date.month.4" = "апреля"
+"common.long_date.month.5" = "мая"
+"common.long_date.month.6" = "июня"
+"common.long_date.month.7" = "июля"
+"common.long_date.month.8" = "августа"
+"common.long_date.month.9" = "сентября"
+"common.long_date.month.10" = "октября"
+"common.long_date.month.11" = "ноября"
+"common.long_date.month.12" = "декабря"
 "common.since.just_now" = "только что"
 "common.since.second.one" = "{{.count}} секунду назад"
 "common.since.second.few" = "{{.count}} секунды назад"
@@ -1977,7 +1990,7 @@
 "adminconsole.admin_resources.list.empty" = "Ресурсов пока нет."
 
 "adminconsole.admin_resources.common.back_to_list" = "Назад к ресурсам"
-"adminconsole.admin_resources.common.system_warning" = "Это собственный ресурс сервера аутентификации. Его встроенные разрешения нельзя переименовать или удалить, а неверное изменение может лишить администраторов возможности управлять Goiabada."
+"adminconsole.admin_resources.common.system_warning" = "Это собственный ресурс сервера аутентификации. Здесь нельзя добавлять или переименовывать разрешения, его встроенные разрешения нельзя удалить, а неверное изменение может лишить администраторов возможности управлять Goiabada."
 "adminconsole.admin_resources.save_button" = "Сохранить"
 "adminconsole.admin_resources.modal.save_title" = "Сохранить изменения?"
 "adminconsole.admin_resources.modal.system_save_warning" = "Это собственный ресурс сервера аутентификации: неверное изменение может лишить администраторов возможности управлять Goiabada."
@@ -2030,6 +2043,8 @@
 "adminconsole.admin_resources.permissions.added" = "Разрешение добавлено. Сохраните, чтобы применить изменение."
 "adminconsole.admin_resources.permissions.updated" = "Разрешение обновлено. Сохраните, чтобы применить изменение."
 "adminconsole.admin_resources.permissions.removed" = "Разрешение удалено. Сохраните, чтобы применить изменение."
+"adminconsole.admin_resources.permissions.description_for" = "Описание разрешения {{.identifier}}"
+"adminconsole.admin_resources.permissions.renamed_note" = "Переименовано из {{.oldIdentifier}} при обновлении {{.date}}. Приложения, запрашивающие {{.oldScope}}, должны запрашивать {{.newScope}}."
 
 "adminconsole.admin_resources.groups_with_permission.modal_remove_title" = "Отозвать это разрешение?"
 "adminconsole.admin_resources.groups_with_permission.field.permission" = "Разрешение"

@@ -72,6 +72,19 @@
 # puts it. Write a space inside a "since" value as a no-break space (U+00A0),
 # so the phrase stays on one line.
 "common.datetime.layout" = "02/01/2006 15:04"
+"common.long_date.format" = "{{.day}} de {{.month}} de {{.year}}"
+"common.long_date.month.1" = "enero"
+"common.long_date.month.2" = "febrero"
+"common.long_date.month.3" = "marzo"
+"common.long_date.month.4" = "abril"
+"common.long_date.month.5" = "mayo"
+"common.long_date.month.6" = "junio"
+"common.long_date.month.7" = "julio"
+"common.long_date.month.8" = "agosto"
+"common.long_date.month.9" = "septiembre"
+"common.long_date.month.10" = "octubre"
+"common.long_date.month.11" = "noviembre"
+"common.long_date.month.12" = "diciembre"
 "common.since.just_now" = "ahora mismo"
 "common.since.second.one" = "hace {{.count}} segundo"
 "common.since.second.other" = "hace {{.count}} segundos"
@@ -1923,7 +1936,7 @@
 "adminconsole.admin_resources.list.empty" = "Todavía no hay recursos."
 
 "adminconsole.admin_resources.common.back_to_list" = "Volver a recursos"
-"adminconsole.admin_resources.common.system_warning" = "Este es el recurso del propio servidor de autenticación. Sus permisos integrados no se pueden renombrar ni eliminar. Un cambio incorrecto puede impedir que los administradores gestionen Goiabada."
+"adminconsole.admin_resources.common.system_warning" = "Este es el recurso del propio servidor de autenticación. Aquí no se pueden añadir ni renombrar permisos, sus permisos integrados no se pueden eliminar y un cambio incorrecto puede impedir que los administradores gestionen Goiabada."
 "adminconsole.admin_resources.save_button" = "Guardar"
 "adminconsole.admin_resources.modal.save_title" = "¿Guardar estos cambios?"
 "adminconsole.admin_resources.modal.system_save_warning" = "Este es el recurso del propio servidor de autenticación: un cambio incorrecto puede impedir que los administradores gestionen Goiabada."
@@ -1976,6 +1989,8 @@
 "adminconsole.admin_resources.permissions.added" = "Permiso añadido. Guarda para conservar el cambio."
 "adminconsole.admin_resources.permissions.updated" = "Permiso actualizado. Guarda para conservar el cambio."
 "adminconsole.admin_resources.permissions.removed" = "Permiso quitado. Guarda para conservar el cambio."
+"adminconsole.admin_resources.permissions.description_for" = "Descripción de {{.identifier}}"
+"adminconsole.admin_resources.permissions.renamed_note" = "Renombrado de {{.oldIdentifier}} por la actualización del {{.date}}. Las aplicaciones que solicitan {{.oldScope}} deben solicitar {{.newScope}}."
 
 "adminconsole.admin_resources.groups_with_permission.modal_remove_title" = "¿Quitar este permiso?"
 "adminconsole.admin_resources.groups_with_permission.field.permission" = "Permiso"

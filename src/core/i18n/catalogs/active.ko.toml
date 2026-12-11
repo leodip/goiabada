@@ -111,6 +111,19 @@
 # puts it. Write a space inside a "since" value as a no-break space (U+00A0),
 # so the phrase stays on one line.
 "common.datetime.layout" = "2006. 1. 2. 15:04"
+"common.long_date.format" = "{{.year}}년 {{.month}} {{.day}}일"
+"common.long_date.month.1" = "1월"
+"common.long_date.month.2" = "2월"
+"common.long_date.month.3" = "3월"
+"common.long_date.month.4" = "4월"
+"common.long_date.month.5" = "5월"
+"common.long_date.month.6" = "6월"
+"common.long_date.month.7" = "7월"
+"common.long_date.month.8" = "8월"
+"common.long_date.month.9" = "9월"
+"common.long_date.month.10" = "10월"
+"common.long_date.month.11" = "11월"
+"common.long_date.month.12" = "12월"
 "common.since.just_now" = "방금 전"
 "common.since.second.other" = "{{.count}}초 전"
 "common.since.minute.other" = "{{.count}}분 전"
@@ -1947,7 +1960,7 @@
 "adminconsole.admin_resources.list.empty" = "아직 리소스가 없습니다."
 
 "adminconsole.admin_resources.common.back_to_list" = "리소스 목록으로 돌아가기"
-"adminconsole.admin_resources.common.system_warning" = "인증 서버의 자체 리소스입니다. 기본 제공 권한은 이름을 바꾸거나 삭제할 수 없으며, 잘못 변경하면 관리자가 Goiabada를 관리하지 못하게 될 수 있습니다."
+"adminconsole.admin_resources.common.system_warning" = "인증 서버의 자체 리소스입니다. 여기서는 권한을 추가하거나 이름을 바꿀 수 없고, 기본 제공 권한은 삭제할 수 없으며, 잘못 변경하면 관리자가 Goiabada를 관리하지 못하게 될 수 있습니다."
 "adminconsole.admin_resources.save_button" = "저장"
 "adminconsole.admin_resources.modal.save_title" = "변경 사항을 저장하시겠습니까?"
 "adminconsole.admin_resources.modal.system_save_warning" = "인증 서버의 자체 리소스입니다. 잘못 변경하면 관리자가 Goiabada를 관리하지 못하게 될 수 있습니다."
@@ -2000,6 +2013,8 @@
 "adminconsole.admin_resources.permissions.added" = "권한을 추가했습니다. 변경 사항을 유지하려면 저장하세요."
 "adminconsole.admin_resources.permissions.updated" = "권한을 업데이트했습니다. 변경 사항을 유지하려면 저장하세요."
 "adminconsole.admin_resources.permissions.removed" = "권한을 제거했습니다. 변경 사항을 유지하려면 저장하세요."
+"adminconsole.admin_resources.permissions.description_for" = "{{.identifier}} 권한 설명"
+"adminconsole.admin_resources.permissions.renamed_note" = "{{.date}} 업그레이드에서 {{.oldIdentifier}} 권한의 이름이 변경되었습니다. {{.oldScope}} scope를 요청하는 애플리케이션은 {{.newScope}} scope를 요청해야 합니다."
 
 "adminconsole.admin_resources.groups_with_permission.modal_remove_title" = "이 권한을 제거하시겠습니까?"
 "adminconsole.admin_resources.groups_with_permission.field.permission" = "권한"

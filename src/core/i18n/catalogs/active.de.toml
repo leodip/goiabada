@@ -72,6 +72,19 @@
 # puts it. Write a space inside a "since" value as a no-break space (U+00A0),
 # so the phrase stays on one line.
 "common.datetime.layout" = "02.01.2006 15:04"
+"common.long_date.format" = "{{.day}}. {{.month}} {{.year}}"
+"common.long_date.month.1" = "Januar"
+"common.long_date.month.2" = "Februar"
+"common.long_date.month.3" = "März"
+"common.long_date.month.4" = "April"
+"common.long_date.month.5" = "Mai"
+"common.long_date.month.6" = "Juni"
+"common.long_date.month.7" = "Juli"
+"common.long_date.month.8" = "August"
+"common.long_date.month.9" = "September"
+"common.long_date.month.10" = "Oktober"
+"common.long_date.month.11" = "November"
+"common.long_date.month.12" = "Dezember"
 "common.since.just_now" = "gerade eben"
 "common.since.second.one" = "vor {{.count}} Sekunde"
 "common.since.second.other" = "vor {{.count}} Sekunden"
@@ -1923,7 +1936,7 @@
 "adminconsole.admin_resources.list.empty" = "Noch keine Ressourcen vorhanden."
 
 "adminconsole.admin_resources.common.back_to_list" = "Zurück zu Ressourcen"
-"adminconsole.admin_resources.common.system_warning" = "Dies ist die eigene Ressource des Authentifizierungsservers. Ihre integrierten Berechtigungen können nicht umbenannt oder gelöscht werden. Eine falsche Änderung kann die Verwaltung von Goiabada verhindern."
+"adminconsole.admin_resources.common.system_warning" = "Dies ist die eigene Ressource des Authentifizierungsservers. Hier können keine Berechtigungen hinzugefügt oder umbenannt werden, ihre integrierten Berechtigungen können nicht gelöscht werden, und eine falsche Änderung kann die Verwaltung von Goiabada verhindern."
 "adminconsole.admin_resources.save_button" = "Speichern"
 "adminconsole.admin_resources.modal.save_title" = "Diese Änderungen speichern?"
 "adminconsole.admin_resources.modal.system_save_warning" = "Dies ist die eigene Ressource des Authentifizierungsservers. Eine falsche Änderung kann die Verwaltung von Goiabada verhindern."
@@ -1976,6 +1989,8 @@
 "adminconsole.admin_resources.permissions.added" = "Berechtigung hinzugefügt. Speichern Sie, um die Änderung zu übernehmen."
 "adminconsole.admin_resources.permissions.updated" = "Berechtigung aktualisiert. Speichern Sie, um die Änderung zu übernehmen."
 "adminconsole.admin_resources.permissions.removed" = "Berechtigung entfernt. Speichern Sie, um die Änderung zu übernehmen."
+"adminconsole.admin_resources.permissions.description_for" = "Beschreibung für {{.identifier}}"
+"adminconsole.admin_resources.permissions.renamed_note" = "Beim Upgrade am {{.date}} von {{.oldIdentifier}} umbenannt. Anwendungen, die {{.oldScope}} anfordern, müssen {{.newScope}} anfordern."
 
 "adminconsole.admin_resources.groups_with_permission.modal_remove_title" = "Diese Berechtigung entfernen?"
 "adminconsole.admin_resources.groups_with_permission.field.permission" = "Berechtigung"

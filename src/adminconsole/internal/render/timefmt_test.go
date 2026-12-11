@@ -1,10 +1,12 @@
 package render
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // timeFmtInstant is the instant every absolute-format case below renders:
@@ -144,4 +146,46 @@ func TestFormatSince_UnknownLocaleFallsBackToEnglish(t *testing.T) {
 	now := timeFmtInstant
 	then := now.Add(-3 * time.Hour)
 	assert.Equal(t, "3\u00a0hours\u00a0ago", formatSince(localeCtx("xx"), &then, now))
+}
+
+// TestLongDate_AllFourteenLocales pins LongDate for every built-in language on 10 December 2026
+// (the date used in #1126 decision 21), plus unknown-locale fallback and nil/zero instants.
+func TestLongDate_AllFourteenLocales(t *testing.T) {
+	longDate, ok := templateFuncMap["LongDate"].(func(context.Context, any) string)
+	require.True(t, ok, `templateFuncMap["LongDate"] must be func(context.Context, any) string`)
+
+	instant := time.Date(2026, time.December, 10, 14, 30, 0, 0, time.UTC)
+	cases := []struct {
+		locale string
+		want   string
+	}{
+		{"en", "10 December 2026"},
+		{"ar", "10 \u2068ديسمبر\u2069 2026"},
+		{"de", "10. Dezember 2026"},
+		{"es", "10 de diciembre de 2026"},
+		{"fr", "10 décembre 2026"},
+		{"hi", "10 दिसंबर 2026"},
+		{"id", "10 Desember 2026"},
+		{"it", "10 dicembre 2026"},
+		{"ja", "2026年12月10日"},
+		{"ko", "2026년 12월 10일"},
+		{"pl", "10 grudnia 2026"},
+		{"pt-BR", "10 de dezembro de 2026"},
+		{"ru", "10 декабря 2026 г."},
+		{"zh-Hans", "2026年12月10日"},
+		{"xx", "10 December 2026"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.locale, func(t *testing.T) {
+			assert.Equal(t, tc.want, longDate(localeCtx(tc.locale), &instant))
+			assert.Equal(t, tc.want, longDate(localeCtx(tc.locale), instant))
+		})
+	}
+
+	t.Run("nil and zero render empty", func(t *testing.T) {
+		ctx := localeCtx("en")
+		assert.Empty(t, longDate(ctx, nil))
+		var zero time.Time
+		assert.Empty(t, longDate(ctx, &zero))
+	})
 }

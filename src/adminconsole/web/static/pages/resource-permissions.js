@@ -11,8 +11,9 @@
 // marked while the edit lasts, its Edit giving way to a tag saying so. An entry added, updated or
 // removed is announced, since the change shows only in the list. Save asks first where the form
 // says so, through confirmChanges, then reloads the tab, which says the permissions were saved; a
-// refusal is said in the tab's status region. The built-in permissions of the auth server's own
-// resource are drawn without Edit or Remove.
+// refusal is said in the tab's status region. On the auth server's own resource, there is no add
+// form or identifier editor: built-in permissions are read-only, while operator-owned permissions
+// keep an inline description input and Remove (#1126).
 
 const permissionsForm = document.getElementById("resourcePermissionsForm");
 const identifierInput = document.getElementById("permissionIdentifier");
@@ -31,10 +32,13 @@ const fieldErrors = {
 };
 const fieldInputs = { permissionIdentifier: identifierInput, description: descriptionInput };
 
-// entries reads the list as the page shows it now, from its rows.
+// entries reads the list as the page shows it now, from its rows, reading any inline description
+// input on the authserver resource's operator-owned rows.
 function entries() {
   return Array.from(entryRows.querySelectorAll("tr")).map(function (row) {
-    return { id: Number(row.dataset.id), permissionIdentifier: row.dataset.identifier, description: row.dataset.description };
+    const descriptionField = row.querySelector("[data-entry-description]");
+    const description = descriptionField ? descriptionField.value : row.dataset.description;
+    return { id: Number(row.dataset.id), permissionIdentifier: row.dataset.identifier, description: description };
   });
 }
 
@@ -240,7 +244,7 @@ function cancelEdit() {
 }
 
 // removeEntry takes row out of the list, ending its edit if the fields held it, and puts the focus
-// on the next row's Remove, or else the one before, or else the identifier field.
+// on the next removable row's Remove, or else the one before, or else the identifier field or Save.
 function removeEntry(row) {
   if (row === editingRow) {
     startAdding();
@@ -248,11 +252,17 @@ function removeEntry(row) {
   const next = row.nextElementSibling || row.previousElementSibling;
   row.remove();
   showEntriesEmpty();
-  const nextRemove = next ? next.querySelector("[data-entry-remove]") : null;
+  const nextRemove = (next ? next.querySelector("[data-entry-remove]") : null) ||
+    entryRows.querySelector("[data-entry-remove]");
   if (nextRemove) {
     nextRemove.focus();
-  } else {
+  } else if (identifierInput) {
     identifierInput.focus();
+  } else {
+    const saveButton = document.getElementById("btnSave");
+    if (saveButton) {
+      saveButton.focus();
+    }
   }
   entryAnnounce.textContent = permissionsForm.dataset.removed;
 }
@@ -274,10 +284,19 @@ function saveEntries() {
   });
 }
 
-addButton.addEventListener("click", addEntry);
-updateButton.addEventListener("click", updateEntry);
-cancelButton.addEventListener("click", cancelEdit);
+if (addButton) {
+  addButton.addEventListener("click", addEntry);
+}
+if (updateButton) {
+  updateButton.addEventListener("click", updateEntry);
+}
+if (cancelButton) {
+  cancelButton.addEventListener("click", cancelEdit);
+}
 [identifierInput, descriptionInput].forEach(function (input) {
+  if (!input) {
+    return;
+  }
   input.addEventListener("input", function () {
     validation++;
     clearRefusals();
