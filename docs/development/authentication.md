@@ -264,6 +264,16 @@ One check decides whether an access token is one under RFC 9068 and still stands
   without `grant_id` (client credentials, implicit) reads no grant; it is live only while its jti
   is not stored in `revoked_access_tokens` (`IsAccessTokenRevoked`, one indexed read), and one
   without a jti is refused unread
+- Next, `permissionRenameAccessToken` refuses a token carrying an `authserver:` permission scope
+  renamed during an upgrade unless the upgraded server issued it after the rename (`PermissionRenamed`,
+  not revocable, #1126 decision 15). `finishAccessToken` stamps the reserved integer claim
+  `authserver_permissions_generation: 1` (with no database read) on every access token carrying any
+  of the eleven `authserver:` scopes added in this release, from every grant; tokens carrying none
+  of them keep their exact form. `liveness.AccessToken` reads `permission_renames` at check time
+  (`GetPermissionRenamesByOldIdentifiers`) only for tokens carrying one of those eleven scopes, so
+  every other token pays no read. When a carried name appears in `permission_renames`, the token is
+  refused unless `authserver_permissions_generation` is an integer of at least 1 and its whole-second
+  `iat` is strictly after `renamed_at` (so a token issued in the rename's second is refused)
 - Next, `flowAccessToken` checks whether the flow that issued the access token is still on for its
   client, using the client, settings and (for a token carrying `grant_id`) the grant family read
   already in hand, at no extra database read and with no exemption for the admin console's own
@@ -311,15 +321,17 @@ One check decides whether an access token is one under RFC 9068 and still stands
 - `RequireValidSession` calls it in front of `/userinfo`, the admin and account APIs and the
   admin console's browser session API (`/api/v1/sessions`), and owns
   the 401 `invalid_token` descriptions and the Warn record of each refusal; a revoked grant, a
-  revoked jti, a disabled issuing flow, a withdrawn client administrative-scope allowance and a
+  revoked jti, a renamed `authserver` permission from before the rename, a disabled issuing flow, a
+  withdrawn client administrative-scope allowance and a
   lost permission each answer "The access token is invalid." as a refusal of the token or its
   client does, with no audit entry. `GrantRevoked` logs `grant_id`, `AccessTokenRevoked` logs
-  `jti`, `FlowDisabled` logs `client_identifier` and `flow` (`authorization_code`,
+  `jti`, `PermissionRenamed` logs the holder's identifier (`user_id` or `client_identifier`) and
+  `scope`, `FlowDisabled` logs `client_identifier` and `flow` (`authorization_code`,
   `client_credentials`, `implicit` or `password`), while the allowance and permission refusals
   (`AdministrativeScopeNotAllowed` and `PermissionNotHeld`) log one Warn record naming the holder's
   identifier (`user_id` or `client_identifier`) and `scope` (plus `client_id` when the client's
   allowance was withdrawn); a fault is a 500, never a refusal (#106, #133, #676, #944 decision 4,
-  #968 decision 5, #969 decision 6)
+  #968 decision 5, #969 decision 6, #1126 decision 15)
 
 ### Refresh Token
 Exchange refresh token for new access/refresh tokens. Works with auth code and ROPC flows.
@@ -1283,7 +1295,8 @@ Goiabada departs from two of RFC 9068's SHOULDs, and the tokens page documents e
 whose scopes name several resources gets one token naming them all in `aud` (section 3, since there
 is no RFC 8707 `resource` parameter; each scope still belongs to one resource in `aud`), and
 `groups` is an array of group identifiers rather than SCIM objects (section 2.2.3.1). The private
-claims `attributes`, `auth_state_generation`, `client_internal_id`, `grant_id` and the `typ` claim
+claims `attributes`, `auth_state_generation`, `authserver_permissions_generation`,
+`client_internal_id`, `grant_id` and the `typ` claim
 have plain names, which section 2.2.2 allows.
 
 ## API Routes

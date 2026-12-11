@@ -95,6 +95,7 @@ func TestAdminRoutes_NarrowPermissionsOpenNoRoute(t *testing.T) {
 		ClientCredentialsEnabled: true,
 	}, nil).Maybe()
 	db.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(88)).Return(narrowScopes, nil).Maybe()
+	db.On("GetPermissionRenamesByOldIdentifiers", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil, nil).Maybe()
 
 	db.On("PoolStats").Return(testPoolStats).Maybe()
 	cfg := &config.Config{}

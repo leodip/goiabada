@@ -338,6 +338,7 @@ func run() int {
 	}
 	logInvalidEmailTemplates(startupCtx, database)
 	logUnregisteredAdminConsoleURIs(startupCtx, database, cfg.AdminConsole.BaseURL)
+	logPermissionRenames(startupCtx, database)
 
 	// Validate and decode the session keys for normal operation, after the bootstrap check,
 	// which mints them on a fresh install. previousKeys is nil unless an operator is rotating
