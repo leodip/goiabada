@@ -32,15 +32,24 @@ type stubBackchannelLogoutAPI struct {
 	writes       int
 }
 
-func (s *stubBackchannelLogoutAPI) GetClientByID(_ context.Context, _ string, _ int64) (*api.ClientResponse, error) {
-	return s.client, nil
-}
-
-func (s *stubBackchannelLogoutAPI) GetSettingsGeneral(_ context.Context, _ string) (*api.SettingsGeneralResponse, error) {
-	if s.settings == nil {
-		return &api.SettingsGeneralResponse{}, nil
+func (s *stubBackchannelLogoutAPI) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
+	if s.client == nil {
+		return nil, nil
 	}
-	return s.settings, nil
+	var global api.ClientGlobalSettingsResponse
+	if s.settings != nil {
+		global.ImplicitFlowEnabled = s.settings.ImplicitFlowEnabled
+		global.PKCERequired = s.settings.PKCERequired
+		global.ResourceOwnerPasswordCredentialsEnabled = s.settings.ResourceOwnerPasswordCredentialsEnabled
+	}
+	return &api.GetClientResponse{
+		Client:         *s.client,
+		GlobalSettings: global,
+		CallerCan: api.ClientCallerCanResponse{
+			Change:                  true,
+			SetBackchannelLogoutURI: true,
+		},
+	}, nil
 }
 
 func (s *stubBackchannelLogoutAPI) UpdateClientBackchannelLogout(_ context.Context, _ string, clientID int64,
@@ -264,7 +273,8 @@ func TestHandleBackchannelLogoutPost_TheManageCeilingIsShownAsRefusal(t *testing
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, "Only a person who holds authserver:manage can make this change.", httpHelper.bind["error"])
 	assert.Empty(t, httpHelper.bind["errorField"])
-	assert.Equal(t, "http://10.0.0.5/bcl", reflect.ValueOf(httpHelper.bind["client"]).FieldByName("BackchannelLogoutURI").String())
+	assert.Empty(t, reflect.ValueOf(httpHelper.bind["client"]).FieldByName("BackchannelLogoutURI").String(),
+		"a caller without full-administrator keeps the stored URI shown as text")
 }
 
 // 403 MANAGE_SCOPE_REQUIRED on clearing or empty URI is answered in the state the submission came
@@ -324,7 +334,7 @@ func TestHandleBackchannelLogoutPost_AdminClientRefusalOnEmptyURI(t *testing.T) 
 		drawn := reflect.ValueOf(httpHelper.bind["client"])
 		assert.True(t, boolField(t, drawn, "CanManageBackchannelLogout"))
 		assert.False(t, boolField(t, drawn, "CanClearBackchannelLogout"))
-		assert.Empty(t, drawn.FieldByName("BackchannelLogoutURI").String())
+		assert.Equal(t, "https://stored.example.com/bcl", drawn.FieldByName("BackchannelLogoutURI").String())
 		assert.True(t, drawn.FieldByName("BackchannelLogoutSessionRequired").Bool())
 	})
 
@@ -350,7 +360,7 @@ func TestHandleBackchannelLogoutPost_AdminClientRefusalOnEmptyURI(t *testing.T) 
 		assert.Empty(t, httpHelper.bind["errorField"])
 		drawn := reflect.ValueOf(httpHelper.bind["client"])
 		assert.True(t, boolField(t, drawn, "CanManageBackchannelLogout"))
-		assert.Equal(t, "   ", drawn.FieldByName("BackchannelLogoutURI").String())
+		assert.Equal(t, "https://stored.example.com/bcl", drawn.FieldByName("BackchannelLogoutURI").String())
 	})
 }
 
@@ -400,7 +410,7 @@ func TestHandleBackchannelLogoutPost_AnotherForbiddenIsAServerError(t *testing.T
 		httpHelper := &stubHTTPHelper{}
 
 		rec := postBackchannelLogout(t, apiClient, httpHelper,
-			url.Values{"backchannelLogoutUri": {"https://typed.example.com/bcl"}}, "", "openid authserver:read-clients")
+			url.Values{"backchannelLogoutUri": {"https://typed.example.com/bcl"}}, "", manageGrant)
 
 		require.NoError(t, httpHelper.err)
 		require.NotNil(t, httpHelper.bind)

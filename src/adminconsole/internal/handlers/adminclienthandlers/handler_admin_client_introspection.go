@@ -10,6 +10,7 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/sessionstore"
@@ -21,18 +22,24 @@ import (
 // public client cannot authenticate, so it never introspects: its tab is left out of the tab bar,
 // and reached by its address it says why and offers nothing to edit.
 
-// clientIntrospectionAPI is what the Introspection tab needs: the resources to choose from, and the
-// client's own list.
-type clientIntrospectionAPI interface {
-	GetAllResources(ctx context.Context, accessToken string) ([]api.ResourceResponse, error)
+// clientIntrospectionGetAPI is what the Introspection tab GET needs: the client envelope with
+// callerCan, the client's own list, and the names-only resource lookup when held (#1127 decisions
+// 13 and 14).
+type clientIntrospectionGetAPI interface {
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
 	GetClientIntrospectionResources(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, []api.ResourceResponse, error)
+	GetLookupResources(ctx context.Context, accessToken string) ([]api.LookupResourceResponse, error)
+}
+
+// clientIntrospectionPostAPI is what the Introspection tab save POST needs.
+type clientIntrospectionPostAPI interface {
 	UpdateClientIntrospectionResources(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientIntrospectionResourcesRequest) error
 }
 
 func HandleIntrospectionGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientIntrospectionAPI,
+	apiClient clientIntrospectionGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +52,17 @@ func HandleIntrospectionGet(
 		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
 		if !ok {
 			httpHelper.InternalServerError(w, r, reqctx.ErrNoJWTInfo)
+			return
+		}
+
+		// Read the client's own envelope for callerCan beside the introspection list read (#1127 decision 13).
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		if err != nil {
+			render.HandleAPIError(httpHelper, w, r, err)
+			return
+		}
+		if clientEnvelope == nil {
+			httpHelper.NotFound(w, r)
 			return
 		}
 
@@ -81,18 +99,27 @@ func HandleIntrospectionGet(
 			return adminClientIntrospection.Resources[i].Identifier < adminClientIntrospection.Resources[j].Identifier
 		})
 
-		// A public client is offered nothing to list, so its resources are not read.
+		// Read the names-only resource lookup only when the client is confidential,
+		// lookup.permissions is held, and the picker will be drawn (#1127 decision 14). Adding
+		// authserver is offered only to full-administrator with callerCan.addAuthServerToIntrospection.
 		choices := []render.Choice{}
-		if !clientResp.IsPublic {
-			resources, getErr := apiClient.GetAllResources(r.Context(), jwtInfo.TokenResponse.AccessToken)
+		if !clientResp.IsPublic && jwtInfo.HasAbility(abilities.LookupPermissions) && jwtInfo.HasAbility(abilities.ClientsWrite) && clientEnvelope.CallerCan.Change {
+			resources, getErr := apiClient.GetLookupResources(r.Context(), jwtInfo.TokenResponse.AccessToken)
 			if getErr != nil {
 				render.HandleAPIError(httpHelper, w, r, getErr)
 				return
 			}
-			sort.Slice(resources, func(i, j int) bool {
-				return resources[i].ResourceIdentifier < resources[j].ResourceIdentifier
-			})
-			choices = render.ResourceChoices(resources)
+			canAddAuthServer := jwtInfo.HasAbility(abilities.FullAdministrator) && clientEnvelope.CallerCan.AddAuthServerToIntrospection
+			if !canAddAuthServer {
+				filtered := make([]api.LookupResourceResponse, 0, len(resources))
+				for _, res := range resources {
+					if res.ResourceIdentifier != builtin.AuthServerResourceIdentifier {
+						filtered = append(filtered, res)
+					}
+				}
+				resources = filtered
+			}
+			choices = render.LookupResourceChoices(resources)
 		}
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
@@ -112,6 +139,7 @@ func HandleIntrospectionGet(
 
 		bind := map[string]interface{}{
 			"client":            adminClientIntrospection,
+			"callerCan":         clientEnvelope.CallerCan,
 			"resources":         choices,
 			"savedSuccessfully": savedSuccessfully,
 		}
@@ -127,7 +155,7 @@ func HandleIntrospectionGet(
 func HandleIntrospectionPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientIntrospectionAPI,
+	apiClient clientIntrospectionPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

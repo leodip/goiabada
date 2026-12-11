@@ -789,7 +789,7 @@ func TestWireJSON_ClientSessionsEnvelope(t *testing.T) {
 			},
 			literal: `{"sessions":[{` + sessionFields + `}],` +
 				`"users":[{"id":7,"email":"jane@example.com","givenName":"Jane",` +
-				`"middleName":"Q","familyName":"Doe"}]}`,
+				`"middleName":"Q","familyName":"Doe","callerCan":{"change":false}}]}`,
 		},
 		{
 			// What an empty page must not look like. Both fields are required arrays in the

@@ -420,10 +420,11 @@ func TestToSessionOwnerResponse_CarriesTheFiveFieldsAndNoOthers(t *testing.T) {
 		FamilyName: "Doe",
 	}, *resp)
 
-	assert.Equal(t, 5, reflect.TypeOf(api.SessionOwnerResponse{}).NumField(),
+	assert.Equal(t, 6, reflect.TypeOf(api.SessionOwnerResponse{}).NumField(),
 		"api.SessionOwnerResponse gained a field: this shape is reachable with the clients "+
-			"scopes alone, so widening it hands a manage-clients token more of a person's "+
-			"profile than the documented scope split allows (#373 decision 12)")
+			"scopes alone, so widening it beyond the five display fields and callerCan (#1127 "+
+			"decision 28) hands a manage-clients token more of a person's profile than the "+
+			"documented scope split allows (#373 decision 12)")
 }
 
 func TestToSessionOwnerResponses_MapsEachUserDistinctly(t *testing.T) {

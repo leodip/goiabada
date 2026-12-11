@@ -34,12 +34,15 @@ type stubClientTokensAPIClient struct {
 	sentDPoPAs   string
 }
 
-func (s *stubClientTokensAPIClient) GetClientByID(_ context.Context, _ string, _ int64) (*api.ClientResponse, error) {
-	return s.client, nil
-}
-
-func (s *stubClientTokensAPIClient) GetSettingsTokens(_ context.Context, _ string) (*api.SettingsTokensResponse, error) {
-	return &api.SettingsTokensResponse{TokenExpirationInSeconds: 300}, nil
+func (s *stubClientTokensAPIClient) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
+	if s.client == nil {
+		return nil, nil
+	}
+	return &api.GetClientResponse{
+		Client:         *s.client,
+		GlobalSettings: api.ClientGlobalSettingsResponse{TokenExpirationInSeconds: 300},
+		CallerCan:      api.ClientCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (s *stubClientTokensAPIClient) UpdateClientTokens(_ context.Context, _ string, _ int64,
@@ -83,7 +86,7 @@ func validTokensForm(extra url.Values) url.Values {
 }
 
 // postTokens posts the Tokens tab for client 7 with form, and with query on the URL when given.
-func postTokens(t *testing.T, apiClient clientTokensAPI, httpHelper *stubHTTPHelper, form url.Values, query string) *httptest.ResponseRecorder {
+func postTokens(t *testing.T, apiClient clientTokensPostAPI, httpHelper *stubHTTPHelper, form url.Values, query string) *httptest.ResponseRecorder {
 	t.Helper()
 	target := "/admin/clients/7/tokens"
 	if query != "" {

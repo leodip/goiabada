@@ -30,6 +30,19 @@ type clientRolesFakeAPI struct {
 	getAllCalls  int
 }
 
+func (f *clientRolesFakeAPI) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
+	if f.getClientErr != nil {
+		return nil, f.getClientErr
+	}
+	if f.client == nil {
+		return nil, nil
+	}
+	return &api.GetClientResponse{
+		Client:    *f.client,
+		CallerCan: api.ClientCallerCanResponse{Change: true},
+	}, nil
+}
+
 func (f *clientRolesFakeAPI) GetClientRoles(_ context.Context, _ string, _ int64) (*api.ClientResponse, []api.RoleResponse, error) {
 	return f.client, f.clientRoles, f.getClientErr
 }
@@ -47,7 +60,7 @@ func (f *clientRolesFakeAPI) UpdateClientRoles(_ context.Context, _ string, clie
 
 func postClientRoles(clientID, body string) *http.Request {
 	return handlertest.Request(http.MethodPost, "/admin/clients/"+clientID+"/roles",
-		handlertest.WithAccessToken(),
+		withTestScope("openid authserver:manage"),
 		handlertest.WithPathValue("clientId", clientID),
 		handlertest.WithBody(bytes.NewBufferString(body)),
 	)
@@ -80,7 +93,7 @@ func TestHandleRolesGet_BindsSortedDirectRolesClientFlagsAndAllRoleChoices(t *te
 		},
 	}
 	req := handlertest.Request(http.MethodGet, "/admin/clients/7/roles",
-		handlertest.WithAccessToken(),
+		withTestScope("openid authserver:manage"),
 		handlertest.WithPathValue("clientId", "7"),
 	)
 

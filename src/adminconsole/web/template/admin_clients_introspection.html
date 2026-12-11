@@ -1,11 +1,17 @@
 {{define "title"}}{{ T $.ctx "adminconsole.client_tabs.introspection" }} – {{ Isolate $.ctx .client.ClientIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
-{{ if not .client.IsPublic }}<script src="{{ asset "/static/pages/introspection-resources.js" }}" defer></script>{{ end }}
+{{ if and (not .client.IsPublic) (Can $.ctx "clients.write") .callerCan.Change }}<script src="{{ asset "/static/pages/introspection-resources.js" }}" defer></script>{{ end }}
 {{end}}
 
 {{define "page"}}
 {{ template "client_header" (args "introspection" .client.ClientID .client.ClientIdentifier .client.IsSystemLevelClient .client.IsPublic $.ctx) }}
+
+{{- $hasWrite := Can $.ctx "clients.write" }}
+{{- $canEdit := and $hasWrite .callerCan.Change }}
+{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+{{- $canChoose := Can $.ctx "lookup.permissions" }}
+{{- $canReadResources := Can $.ctx "resources.read" }}
 
 {{ if .client.IsPublic }}
 <div class="panel">
@@ -16,10 +22,10 @@
     </div>
   </div>
 </div>
-{{ else }}
+{{ else if $canEdit }}
 {{/* The resources are drawn as stored; introspection-resources.js edits them in the page and saves
      the list whole, with the list as drawn, so the server refuses a save from an outdated page (#428). */}}
-<form class="panel" id="introspectionListForm" novalidate data-script-submit data-save-url="/admin/clients/{{ .client.ClientID }}/introspection" data-list-key="resourceIds" data-expected-key="expectedResourceIds"
+<form class="panel" id="introspectionListForm" novalidate data-script-submit data-save-url="/admin/clients/{{ .client.ClientID }}/introspection" data-list-key="resourceIds" data-expected-key="expectedResourceIds" data-can-link-resources="{{ $canReadResources }}"
   data-unchosen="{{ T $.ctx "adminconsole.admin_clients.introspection.error_select_resource" }}" data-duplicate="{{ T $.ctx "adminconsole.admin_clients.introspection.error_already_in_list" }}"
   data-added="{{ T $.ctx "adminconsole.admin_clients.introspection.added" }}" data-removed="{{ T $.ctx "adminconsole.admin_clients.introspection.removed" }}" data-remove-label="{{ T $.ctx "adminconsole.admin_clients.introspection.remove_label" }}"
   data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_clients.modal.save_title" }}"{{ if .client.IsSystemLevelClient }} data-confirm-always="{{ T $.ctx "adminconsole.admin_clients.modal.system_save_warning" }}"{{ end }}>
@@ -33,6 +39,7 @@
     <div class="not-empty:block hidden" id="introspectionListStatus" role="status"></div>
     <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_clients.introspection.lead" }}</p>
 
+    {{ if $canChoose }}
     <div class="field max-w-2xl">
       <label class="field-label" for="introspectionResourcesSelect">{{ T $.ctx "adminconsole.admin_clients.introspection.field.resource" }}</label>
       <div class="input-row">
@@ -47,6 +54,7 @@
       <p class="field-error" id="introspectionResourcesSelect-error" data-resource-error hidden></p>
       <p class="field-hint" id="introspectionResourcesSelect-description" data-resource-description aria-live="polite"></p>
     </div>
+    {{ end }}
 
     <div>
       <div class="table-scroll" role="region" aria-labelledby="introspectionListTitle" tabindex="0"{{ if not .client.Resources }} hidden{{ end }} data-list-region>
@@ -60,7 +68,7 @@
           <tbody data-list-rows>
             {{ range .client.Resources }}
             <tr data-id="{{ .ID }}">
-              <td class="cell-mono cell-wrap"><a class="text-link" href="/admin/resources/{{ .ID }}/settings"><bdi dir="ltr">{{ .Identifier }}</bdi></a></td>
+              <td class="cell-mono cell-wrap">{{ if $canReadResources }}<a class="text-link" href="/admin/resources/{{ .ID }}/settings"><bdi dir="ltr">{{ .Identifier }}</bdi></a>{{ else }}<bdi dir="ltr">{{ .Identifier }}</bdi>{{ end }}</td>
               <td class="cell-actions"><button class="button button-sm" type="button" data-list-remove>{{ T $.ctx "adminconsole.admin_clients.introspection.remove_label" }}<span class="sr-only"> {{ .Identifier }}</span></button></td>
             </tr>
             {{ end }}
@@ -77,5 +85,32 @@
 </form>
 
 {{ template "modal_dialog" (args "confirmSave" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_clients.save_button") (T $.ctx "adminconsole.admin_clients.modal.save_title")) }}
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_clients.introspection.lead" }}</p>
+    {{ if .client.Resources }}
+    <div class="table-scroll" role="region" aria-labelledby="introspectionListTitle" tabindex="0">
+      <table class="data-table" id="introspectionResourcesTable">
+        <thead>
+          <tr>
+            <th scope="col" id="introspectionListTitle">{{ T $.ctx "adminconsole.admin_clients.introspection.col_listed" }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{ range .client.Resources }}
+          <tr>
+            <td class="cell-mono cell-wrap">{{ if $canReadResources }}<a class="text-link" href="/admin/resources/{{ .ID }}/settings"><bdi dir="ltr">{{ .Identifier }}</bdi></a>{{ else }}<bdi dir="ltr">{{ .Identifier }}</bdi>{{ end }}</td>
+          </tr>
+          {{ end }}
+        </tbody>
+      </table>
+    </div>
+    {{ else }}
+    <p class="panel empty-state">{{ T $.ctx "adminconsole.admin_clients.introspection.none_yet" }}</p>
+    {{ end }}
+  </div>
+</div>
 {{ end }}
 {{end}}

@@ -47,6 +47,7 @@ func TestHindi_AdminPageUsesQueryOrHindiHeader(t *testing.T) {
 	} {
 		t.Run(tc.target+tc.accept, func(t *testing.T) {
 			req := handlertest.Request(http.MethodGet, tc.target,
+				withFullAdminJWT(),
 				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}))
 			req.Header.Set("Accept-Language", tc.accept)
 			req = req.WithContext(i18n.ResolveRequestLocale(req.Context(), req))
@@ -66,7 +67,8 @@ func TestHindi_AdminPageUsesQueryOrHindiHeader(t *testing.T) {
 // ("इस क्लाइंट को"), and ends each sentence in the danda (#670 decision 3, #1106).
 func TestHindi_AClientsDeletionUsesDevanagariClient(t *testing.T) {
 	out := renderMenuPageIn(t, "/admin_clients_delete.html", map[string]interface{}{
-		"client": map[string]interface{}{"ClientIdentifier": "shop", "IsSystemLevelClient": false},
+		"client":    map[string]interface{}{"ClientIdentifier": "shop", "IsSystemLevelClient": false},
+		"callerCan": api.ClientCallerCanResponse{Change: true},
 	}, "hi", true)
 	assert.Contains(t, out, `<p class="page-lead">इस क्लाइंट को मिटाने से इससे जुड़ी हर चीज़ भी मिट जाएगी, जिसमें उपयोगकर्ताओं की इसे दी गई सहमतियां और इसे दी गई अनुमतियां शामिल हैं। इससे लॉग इन करने वाली हर चीज़ काम करना बंद कर देगी।</p>`)
 	assert.NotContains(t, out, "इस client को")

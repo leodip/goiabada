@@ -277,13 +277,17 @@ type UpdateClientPostLogoutRedirectURIsRequest struct {
 }
 
 // UpdateClientBackchannelLogoutRequest sets a client's back-channel logout settings, on PUT
-// /clients/{id}/backchannel-logout (#784 decision 9). Both fields are required, so a body that
-// leaves one out cannot clear it by accident: BackchannelLogoutURI is the URI, or "" for none, and
-// BackchannelLogoutSessionRequired whether the client requires the session identifier in every
-// logout token. Setting or changing the URI takes authserver:manage; clearing it, or changing the
-// flag alone, takes either clients scope (#784 decision 15).
+// /clients/{id}/backchannel-logout (#784 decision 9, #1127 decision 16). BackchannelLogoutSessionRequired
+// is always required, and BackchannelLogoutURI is required unless KeepBackchannelLogoutURI is true,
+// so a body that leaves the URI out without asking to keep it cannot clear it by accident:
+// BackchannelLogoutURI is the URI (or "" for none), KeepBackchannelLogoutURI keeps whatever URI
+// the auth server holds (resolved under the client's row lock), and BackchannelLogoutSessionRequired
+// is whether the client requires the session identifier in every logout token. Setting or changing
+// the URI takes authserver:manage; clearing it, keeping it, or changing the flag alone takes either
+// clients scope (#784 decision 15).
 type UpdateClientBackchannelLogoutRequest struct {
-	BackchannelLogoutURI             *string `json:"backchannelLogoutUri"`
+	BackchannelLogoutURI             *string `json:"backchannelLogoutUri,omitempty"`
+	KeepBackchannelLogoutURI         bool    `json:"keepBackchannelLogoutUri,omitempty"`
 	BackchannelLogoutSessionRequired *bool   `json:"backchannelLogoutSessionRequired"`
 }
 

@@ -60,6 +60,7 @@ func TestRender_AdminClientRedirectURIs(t *testing.T) {
 				CanManageRedirectURIs: canManage,
 				RedirectURIs:          []adminclienthandlers.RedirectURIRow{{URI: "https://example.com/cb"}},
 			},
+			"callerCan":         api.ClientCallerCanResponse{Change: true},
 			"savedSuccessfully": false,
 		})
 	}
@@ -100,6 +101,7 @@ func TestRender_AdminClientRedirectURIs_SendsTheLoadedList(t *testing.T) {
 				{URI: "https://example.com/b?x=1&y=2"},
 			},
 		},
+		"callerCan":         api.ClientCallerCanResponse{Change: true},
 		"savedSuccessfully": false,
 	})
 
@@ -140,6 +142,7 @@ func TestRender_AdminClientWebOrigins(t *testing.T) {
 				{Origin: "https://theirs.example.com", ClientIdentifier: "another-app"},
 			},
 		},
+		"callerCan":         api.ClientCallerCanResponse{Change: true},
 		"savedSuccessfully": false,
 	})
 
@@ -181,6 +184,7 @@ func TestRender_AdminClientWebOrigins_SendsTheLoadedList(t *testing.T) {
 			ClientIdentifier: "a-javascript-app",
 			WebOrigins:       []string{"https://a.example.com", "https://b.example.com"},
 		},
+		"callerCan":         api.ClientCallerCanResponse{Change: true},
 		"savedSuccessfully": false,
 	})
 
@@ -204,6 +208,7 @@ func TestRender_AdminClientsPermissions_SendsTheLoadedList(t *testing.T) {
 			},
 		},
 		"resources":         []api.ResourceResponse{},
+		"callerCan":         api.ClientCallerCanResponse{Change: true},
 		"savedSuccessfully": false,
 	})
 
@@ -319,6 +324,7 @@ func TestRender_AdminClientsPermissions_ErrorDirectlyUnderControlBeforeHint(t *t
 			ClientCredentialsEnabled: true,
 		},
 		"resources":         []api.ResourceResponse{},
+		"callerCan":         api.ClientCallerCanResponse{Change: true},
 		"savedSuccessfully": false,
 	})
 
@@ -356,7 +362,8 @@ func TestRender_ListRemoveButtonsAreNamedForTheirRow(t *testing.T) {
 			RedirectURIs          []adminclienthandlers.RedirectURIRow
 			IsSystemLevelClient   bool
 			IsPublic              bool
-		}{ClientID: 7, ClientIdentifier: "an-app", CanManageRedirectURIs: true, RedirectURIs: []adminclienthandlers.RedirectURIRow{{URI: "https://example.com/cb"}}}},
+		}{ClientID: 7, ClientIdentifier: "an-app", CanManageRedirectURIs: true, RedirectURIs: []adminclienthandlers.RedirectURIRow{{URI: "https://example.com/cb"}}},
+			"callerCan": api.ClientCallerCanResponse{Change: true}},
 			"https://example.com/cb", "pages/client-uri-list.js"},
 		{"/admin_clients_web_origins.html", map[string]interface{}{"client": struct {
 			ClientID            int64
@@ -365,7 +372,8 @@ func TestRender_ListRemoveButtonsAreNamedForTheirRow(t *testing.T) {
 			EffectiveWebOrigins []struct{ Origin, ClientIdentifier string }
 			IsSystemLevelClient bool
 			IsPublic            bool
-		}{ClientID: 7, ClientIdentifier: "a-javascript-app", WebOrigins: []string{"https://a.example.com"}}},
+		}{ClientID: 7, ClientIdentifier: "a-javascript-app", WebOrigins: []string{"https://a.example.com"}},
+			"callerCan": api.ClientCallerCanResponse{Change: true}},
 			"https://a.example.com", "pages/client-uri-list.js"},
 		{"/admin_clients_permissions.html", map[string]interface{}{"client": adminclienthandlers.ClientPermissions{
 			ClientID:                 7,
@@ -373,6 +381,7 @@ func TestRender_ListRemoveButtonsAreNamedForTheirRow(t *testing.T) {
 			ClientCredentialsEnabled: true,
 			Permissions:              []adminclienthandlers.GrantedPermission{{ID: 3, Scope: "some-resource:read"}},
 		},
+			"callerCan": api.ClientCallerCanResponse{Change: true},
 			"resources": []api.ResourceResponse{}},
 			"some-resource:read", "pages/permission-list.js"},
 		{"/admin_clients_introspection.html", map[string]interface{}{"client": struct {
@@ -388,6 +397,7 @@ func TestRender_ListRemoveButtonsAreNamedForTheirRow(t *testing.T) {
 			ID         int64
 			Identifier string
 		}{{3, "orders-api"}}},
+			"callerCan": api.ClientCallerCanResponse{Change: true},
 			"resources": []render.Choice{}},
 			"orders-api", "pages/introspection-resources.js"},
 		{"/admin_users_permissions.html", map[string]interface{}{
@@ -442,6 +452,7 @@ func TestRender_ListRemoveButtonsAreNamedForTheirRow(t *testing.T) {
 				ClientCredentialsEnabled: true,
 				Roles:                    []adminclienthandlers.AssignedRole{{ID: 9, RoleIdentifier: "order-manager"}},
 			},
+			"callerCan":   api.ClientCallerCanResponse{Change: true},
 			"roleChoices": []render.Choice{}},
 			"order-manager", "pages/holder-roles.js"},
 	}

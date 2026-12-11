@@ -4791,8 +4791,10 @@ paths:
       description: |
         Set a client's back-channel logout URI, where the auth server POSTs a logout token when a
         session the client was on ends (OpenID Connect Back-Channel Logout 1.0), and whether the
-        client requires the session identifier (`sid`) in every logout token. Send both fields; an
-        empty `backchannelLogoutUri` clears the URI.
+        client requires the session identifier (`sid`) in every logout token. Send both fields, or
+        set `keepBackchannelLogoutUri: true` to keep whatever URI the auth server holds (resolved
+        under the client's row lock) while updating `backchannelLogoutSessionRequired`; an empty
+        `backchannelLogoutUri` clears the URI.
 
         The URI is an absolute `https` URI in valid RFC 3986 syntax that names a host, at most 2048
         bytes, with no user name or password and no fragment. A query is kept as sent. A
@@ -9132,9 +9134,9 @@ components:
 
     SessionOwnerResponse:
       description: |
-        Who a listed session belongs to: the name parts and the email, which is what a
-        session page shows. Not a user profile, because the client sessions endpoint is
-        reached with the clients scopes alone.
+        Who a listed session belongs to: the name parts, the email, and whether the administrative
+        policy lets the caller change that user. Not a user profile, because the client sessions
+        endpoint is reached with the clients scopes alone.
       type: object
       properties:
         id:
@@ -9148,12 +9150,15 @@ components:
           type: string
         familyName:
           type: string
+        callerCan:
+          $ref: '#/components/schemas/UserCallerCanResponse'
       required:
         - id
         - email
         - givenName
         - middleName
         - familyName
+        - callerCan
 
     GetClientSessionsResponse:
       type: object
@@ -11453,16 +11458,23 @@ components:
 
     UpdateClientBackchannelLogoutRequest:
       type: object
-      required: [backchannelLogoutUri, backchannelLogoutSessionRequired]
+      required: [backchannelLogoutSessionRequired]
       properties:
         backchannelLogoutUri:
           type: string
           maxLength: 2048
           description: >-
-            The back-channel logout URI, or an empty string for none. Surrounding spaces are
-            trimmed. A URI that breaks the rules is refused with 400 and nothing is written;
-            error_code is the refusal's catalog key, such as
-            handler.client_backchannel_logout.uri_http_public_client.
+            The back-channel logout URI, or an empty string for none. Required unless
+            keepBackchannelLogoutUri is true (when keepBackchannelLogoutUri is true, this field may
+            be omitted and is ignored if sent). Surrounding spaces are trimmed. A URI that breaks
+            the rules is refused with 400 and nothing is written; error_code is the refusal's
+            catalog key, such as handler.client_backchannel_logout.uri_http_public_client.
+        keepBackchannelLogoutUri:
+          type: boolean
+          description: >-
+            When true, keep whatever back-channel logout URI the auth server holds (resolved under
+            the client's row lock) and update only backchannelLogoutSessionRequired. Leaving
+            backchannelLogoutUri out without setting this to true is still refused with 400.
         backchannelLogoutSessionRequired:
           type: boolean
           description: Whether the client requires the session identifier (sid) in every logout token.

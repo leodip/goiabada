@@ -977,6 +977,7 @@
 # --- Client logo ------------------------------------------------------------
 
 "adminconsole.admin_clients.logo.alt_text" = "クライアントのロゴ"
+"adminconsole.admin_clients.logo.none" = "ロゴはアップロードされていません。"
 "adminconsole.admin_clients.logo.upload_button" = "ロゴをアップロード"
 "adminconsole.admin_clients.logo.delete_button" = "ロゴを削除"
 "adminconsole.admin_clients.logo.format_help" = "対応形式：JPEG、PNG、GIF、WebP。最大サイズ：3 MB。PNG と WebP の透過は保持されます。GIF 画像は切り抜き後に PNG に変換されます。"
@@ -1015,6 +1016,7 @@
 
 "adminconsole.admin_clients.usersessions.col_user" = "ユーザー"
 "adminconsole.admin_clients.usersessions.lead" = "このクライアントにログインしているユーザーです（デバイスごとに 1 つのセッション）。セッションを終了すると、そのユーザーはそのデバイスからログインしたすべてのクライアントからログアウトされます。"
+"adminconsole.admin_clients.usersessions.lead_readonly" = "このクライアントにログインしているユーザーです（デバイスごとに 1 つのセッション）。"
 "adminconsole.admin_clients.usersessions.col_device" = "デバイス"
 "adminconsole.admin_clients.usersessions.col_clients" = "クライアント"
 "adminconsole.admin_clients.usersessions.col_ip" = "IP アドレス"
@@ -1131,6 +1133,7 @@
 "adminconsole.admin_clients.authentication.registered_method.client_secret_basic" = "このクライアントは client_secret_basic で自己登録されているため、secret を Authorization ヘッダーで送信する必要があります。リクエストボディで送信された secret は拒否されます。"
 "adminconsole.admin_clients.authentication.registered_method.client_secret_post" = "このクライアントは client_secret_post で自己登録されているため、secret をリクエストボディで送信する必要があります。Authorization ヘッダーで送信された secret は拒否されます。"
 "adminconsole.admin_clients.authentication.generate_link" = "新しい secret を生成"
+"adminconsole.admin_clients.authentication.secret_manage_only" = "このクライアントの client secret を表示または置き換えできるのは、authserver:manage を持つ管理者だけです。"
 "adminconsole.admin_clients.authentication.rotation_managed_note" = "管理コンソールの client secret はここでは置き換えられません。段階的なローテーションには認証サーバーで {{.command}} を使用してください。"
 "adminconsole.admin_clients.authentication.rotation_guide_link" = "secret のローテーションガイド"
 "adminconsole.admin_clients.authentication.rotation_pending_title" = "client secret の段階的なローテーションが進行中です（開始：{{.startedAt}}）。"
@@ -1177,16 +1180,21 @@
 "adminconsole.admin_clients.sign_out_redirect_uris.removed" = "ログアウト後の redirect URI を削除しました。変更を確定するには保存してください。"
 "adminconsole.admin_clients.backchannel_logout.requires_sign_in_flow" = "Back-channel logout URI は authorization code flow と implicit flow で使用します。ここで設定するには、「OAuth2 フロー」タブでどちらかをオンにしてください。"
 "adminconsole.admin_clients.backchannel_logout.lead" = "このクライアントが使われていたセッションが終了すると、認証サーバーはアプリケーションのサーバー上のこのアドレスに署名付きトークンを POST し、アプリケーション側でもユーザーをログアウトできるようにします。空のままにすると何も送信されません。"
+"adminconsole.admin_clients.backchannel_logout.lead_readonly" = "このクライアントが使われていたセッションが終了すると、認証サーバーはアプリケーションのサーバー上のこのアドレスに署名付きトークンを POST し、アプリケーション側でもユーザーをログアウトできるようにします。"
 "adminconsole.admin_clients.backchannel_logout.field.uri" = "Back-channel logout URI"
 "adminconsole.admin_clients.backchannel_logout.field.uri_hint" = "https のアドレスを指定します。管理者が作成したコンフィデンシャルクライアントでは、プライベートネットワーク上の http://app:3000/backchannel のような http も使用できます。"
 "adminconsole.admin_clients.backchannel_logout.field.uri_manage_only" = "これを設定または変更できるのは、authserver:manage を持つ管理者だけです。クリアすることはできます。"
+"adminconsole.admin_clients.backchannel_logout.field.uri_manage_only_empty" = "これを設定または変更できるのは、authserver:manage を持つ管理者だけです。"
+"adminconsole.admin_clients.backchannel_logout.uri_not_set" = "未設定"
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "セッション識別子を必須にする"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "このクライアントに送信されるすべてのトークンにセッション（sid）が含まれます。アプリケーションが sid だけでセッションを特定する場合はオンにしてください。"
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Back-channel logout の設定を保存しました。"
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "Back-channel logout URI は authorization code flow と implicit flow で使用しますが、このクライアントではどちらも無効です。下の URI が残っており、このクライアントが使われていたセッションが終了すると、認証サーバーは引き続き back-channel logout token を送信できます。URI をクリアすると、その後に終了するセッションでは back-channel logout token は送信されなくなります。代わりに変更するには、「OAuth2 フロー」タブでどちらかのフローをオンにしてください。"
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice_readonly" = "Back-channel logout URI は authorization code flow と implicit flow で使用しますが、このクライアントではどちらも無効です。下の URI が残っており、このクライアントが使われていたセッションが終了すると、認証サーバーは引き続き back-channel logout token を送信できます。"
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "URI をクリア"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Back-channel logout URI をクリアしますか？"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "URI は削除され、その後に終了するセッションではこのクライアントに back-channel logout token は送信されなくなります。再び URI を設定するには、authorization code flow または implicit flow が必要です。"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body_manage_only" = "URI は削除され、その後に終了するセッションではこのクライアントに back-channel logout token は送信されなくなります。新しい URI を設定できるのは、authserver:manage を持つ管理者だけです。"
 "adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "Back-channel logout URI をクリアしました。"
 
 # --- Client web origins ----------------------------------------------------

@@ -13,11 +13,15 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// clientOAuth2FlowsAPI is what the OAuth2 flows page needs: the client, the global switches it
-// reads against, and the write.
-type clientOAuth2FlowsAPI interface {
-	GetClientByID(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, error)
-	GetSettingsGeneral(ctx context.Context, accessToken string) (*api.SettingsGeneralResponse, error)
+// clientOAuth2FlowsGetAPI is what the OAuth2 flows page GET needs: the client envelope, which
+// carries globalSettings and callerCan beside the client (#1127 decisions 13 and 14).
+type clientOAuth2FlowsGetAPI interface {
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
+}
+
+// clientOAuth2FlowsPostAPI is what the OAuth2 flows page POST needs.
+type clientOAuth2FlowsPostAPI interface {
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
 	UpdateClientOAuth2Flows(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientOAuth2FlowsRequest) (*api.ClientResponse, error)
 }
 
@@ -37,7 +41,7 @@ type ClientOAuth2Flows struct {
 	GlobalResourceOwnerPasswordCredentialsEnabled bool
 }
 
-func clientOAuth2FlowsFrom(client *api.ClientResponse, settingsResp *api.SettingsGeneralResponse) ClientOAuth2Flows {
+func clientOAuth2FlowsFrom(client *api.ClientResponse, global api.ClientGlobalSettingsResponse) ClientOAuth2Flows {
 	return ClientOAuth2Flows{
 		ClientID:                                client.ID,
 		ClientIdentifier:                        client.ClientIdentifier,
@@ -46,18 +50,18 @@ func clientOAuth2FlowsFrom(client *api.ClientResponse, settingsResp *api.Setting
 		ClientCredentialsEnabled:                client.ClientCredentialsEnabled,
 		IsSystemLevelClient:                     client.IsSystemLevelClient,
 		PKCERequired:                            client.PKCERequired,
-		GlobalPKCERequired:                      settingsResp.PKCERequired,
+		GlobalPKCERequired:                      global.PKCERequired,
 		ImplicitGrantEnabled:                    client.ImplicitGrantEnabled,
-		GlobalImplicitFlowEnabled:               settingsResp.ImplicitFlowEnabled,
+		GlobalImplicitFlowEnabled:               global.ImplicitFlowEnabled,
 		ResourceOwnerPasswordCredentialsEnabled: client.ResourceOwnerPasswordCredentialsEnabled,
-		GlobalResourceOwnerPasswordCredentialsEnabled: settingsResp.ResourceOwnerPasswordCredentialsEnabled,
+		GlobalResourceOwnerPasswordCredentialsEnabled: global.ResourceOwnerPasswordCredentialsEnabled,
 	}
 }
 
 func HandleOAuth2FlowsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientOAuth2FlowsAPI,
+	apiClient clientOAuth2FlowsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -79,24 +83,17 @@ func HandleOAuth2FlowsGet(
 			httpHelper.InternalServerError(w, r, reqctx.ErrNoJWTInfo)
 			return
 		}
-		client, err := apiClient.GetClientByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if client == nil {
+		if clientEnvelope == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
 
-		// Fetch global settings to get the global PKCE setting
-		settingsResp, err := apiClient.GetSettingsGeneral(r.Context(), jwtInfo.TokenResponse.AccessToken)
-		if err != nil {
-			render.HandleAPIError(httpHelper, w, r, err)
-			return
-		}
-
-		adminClientOAuth2Flows := clientOAuth2FlowsFrom(client, settingsResp)
+		adminClientOAuth2Flows := clientOAuth2FlowsFrom(&clientEnvelope.Client, clientEnvelope.GlobalSettings)
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -115,6 +112,7 @@ func HandleOAuth2FlowsGet(
 
 		bind := map[string]interface{}{
 			"client":            adminClientOAuth2Flows,
+			"callerCan":         clientEnvelope.CallerCan,
 			"savedSuccessfully": savedSuccessfully,
 		}
 
@@ -129,7 +127,7 @@ func HandleOAuth2FlowsGet(
 func HandleOAuth2FlowsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientOAuth2FlowsAPI,
+	apiClient clientOAuth2FlowsPostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -153,15 +151,16 @@ func HandleOAuth2FlowsPost(
 			httpHelper.InternalServerError(w, r, reqctx.ErrNoJWTInfo)
 			return
 		}
-		client, err := apiClient.GetClientByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if client == nil {
+		if clientEnvelope == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		client := &clientEnvelope.Client
 
 		authCodeEnabled := r.FormValue("authCodeEnabled") == "on"
 		clientCredentialsEnabled := r.FormValue("clientCredentialsEnabled") == "on"
@@ -235,20 +234,16 @@ func HandleOAuth2FlowsPost(
 		_, err = apiClient.UpdateClientOAuth2Flows(r.Context(), jwtInfo.TokenResponse.AccessToken, client.ID, req)
 		if err != nil {
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
-				settingsResp, settingsErr := apiClient.GetSettingsGeneral(r.Context(), jwtInfo.TokenResponse.AccessToken)
-				if settingsErr != nil {
-					render.HandleAPIError(httpHelper, w, r, settingsErr)
-					return
-				}
-				shown := clientOAuth2FlowsFrom(client, settingsResp)
+				shown := clientOAuth2FlowsFrom(client, clientEnvelope.GlobalSettings)
 				shown.AuthorizationCodeEnabled = authCodeEnabled
 				shown.ClientCredentialsEnabled = clientCredentialsEnabled
 				shown.PKCERequired = pkceRequired
 				shown.ImplicitGrantEnabled = implicitGrantEnabled
 				shown.ResourceOwnerPasswordCredentialsEnabled = ropcEnabled
 				bind := map[string]interface{}{
-					"client": shown,
-					"error":  message,
+					"client":    shown,
+					"callerCan": clientEnvelope.CallerCan,
+					"error":     message,
 				}
 				if renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_clients_oauth2_flows.html", bind); renderErr != nil {
 					httpHelper.InternalServerError(w, r, renderErr)

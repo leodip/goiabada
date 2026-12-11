@@ -1,11 +1,15 @@
 {{define "title"}}{{ T $.ctx "adminconsole.client_tabs.sign_out_redirect_uris" }} – {{ Isolate $.ctx .client.ClientIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
-{{ if .client.CanManageSignOutRedirectURIs }}<script src="{{ asset "/static/pages/client-uri-list.js" }}" defer></script>{{ end }}
+{{ if and .client.CanManageSignOutRedirectURIs (Can $.ctx "clients.write") .callerCan.Change }}<script src="{{ asset "/static/pages/client-uri-list.js" }}" defer></script>{{ end }}
 {{end}}
 
 {{define "page"}}
 {{ template "client_header" (args "sign-out-redirect-uris" .client.ClientID .client.ClientIdentifier .client.IsSystemLevelClient .client.IsPublic $.ctx) }}
+
+{{- $hasWrite := Can $.ctx "clients.write" }}
+{{- $canEdit := and $hasWrite .callerCan.Change }}
+{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
 
 {{ if not .client.CanManageSignOutRedirectURIs }}
 <div class="panel">
@@ -16,7 +20,7 @@
     </div>
   </div>
 </div>
-{{ else }}
+{{ else if $canEdit }}
 {{/* The list is drawn as stored; client-uri-list.js edits it in the page and saves it whole,
      with the list as drawn, so the server refuses a save from an outdated page (#428). */}}
 <form class="panel" id="uriListForm" novalidate data-script-submit data-save-url="/admin/clients/{{ .client.ClientID }}/sign-out-redirect-uris" data-client-id="{{ .client.ClientID }}" data-list-key="signOutRedirectURIs" data-expected-key="expectedSignOutRedirectURIs"
@@ -89,5 +93,50 @@
 </form>
 
 {{ template "modal_dialog" (args "confirmSave" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_clients.save_button") (T $.ctx "adminconsole.admin_clients.modal.save_title")) }}
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_clients.sign_out_redirect_uris.lead" }}</p>
+    {{ if .client.SignOutRedirectURIs }}
+    <div class="table-scroll" role="region" aria-labelledby="uriListTitle" tabindex="0">
+      <table class="data-table data-table-stack" id="signOutRedirectURIsTable">
+        <thead>
+          <tr>
+            <th scope="col" id="uriListTitle">{{ T $.ctx "adminconsole.admin_clients.sign_out_redirect_uris.col_authorized" }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{ range .client.SignOutRedirectURIs }}
+          <tr>
+            {{- if .Problems }}
+            <td class="cell-wrap">
+              <div class="cell-mono cell-wrap"><bdi dir="ltr">{{ .URI }}</bdi></div>
+              <div class="notice notice-caution mt-2 font-normal" data-list-problems>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+                {{- if eq (len .Problems) 1 }}
+                <p>{{ (index .Problems 0).Message }}</p>
+                {{- else }}
+                <ul class="list-disc ps-5">
+                  {{- range .Problems }}
+                  <li>{{ .Message }}</li>
+                  {{- end }}
+                </ul>
+                {{- end }}
+              </div>
+            </td>
+            {{- else }}
+            <td class="cell-mono cell-wrap"><bdi dir="ltr">{{ .URI }}</bdi></td>
+            {{- end }}
+          </tr>
+          {{ end }}
+        </tbody>
+      </table>
+    </div>
+    {{ else }}
+    <p class="panel empty-state">{{ T $.ctx "adminconsole.admin_clients.sign_out_redirect_uris.none_yet" }}</p>
+    {{ end }}
+  </div>
+</div>
 {{ end }}
 {{end}}

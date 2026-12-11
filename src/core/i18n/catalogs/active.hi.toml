@@ -1014,6 +1014,7 @@
 # --- Client logo ------------------------------------------------------------
 
 "adminconsole.admin_clients.logo.alt_text" = "क्लाइंट का लोगो"
+"adminconsole.admin_clients.logo.none" = "कोई लोगो अपलोड नहीं किया गया है।"
 "adminconsole.admin_clients.logo.upload_button" = "लोगो अपलोड करें"
 "adminconsole.admin_clients.logo.delete_button" = "लोगो मिटाएं"
 "adminconsole.admin_clients.logo.format_help" = "समर्थित फ़ॉर्मैट: JPEG, PNG, GIF, WebP। अधिकतम आकार: 3 MB। PNG और WebP में पारदर्शिता बनी रहती है। क्रॉप करने के बाद GIF इमेज को PNG में बदल दिया जाता है।"
@@ -1052,6 +1053,7 @@
 
 "adminconsole.admin_clients.usersessions.col_user" = "उपयोगकर्ता"
 "adminconsole.admin_clients.usersessions.lead" = "इस क्लाइंट में लॉग इन किए हुए उपयोगकर्ता, हर डिवाइस का एक सेशन। सेशन समाप्त करने पर उसका उपयोगकर्ता उन सभी क्लाइंट से लॉग आउट हो जाता है जिनमें उस डिवाइस से लॉग इन किया गया था।"
+"adminconsole.admin_clients.usersessions.lead_readonly" = "इस क्लाइंट में लॉग इन किए हुए उपयोगकर्ता, हर डिवाइस का एक सेशन।"
 "adminconsole.admin_clients.usersessions.col_device" = "डिवाइस"
 "adminconsole.admin_clients.usersessions.col_clients" = "क्लाइंट"
 "adminconsole.admin_clients.usersessions.col_ip" = "IP पता"
@@ -1168,6 +1170,7 @@
 "adminconsole.admin_clients.authentication.registered_method.client_secret_basic" = "इस क्लाइंट ने खुद को client_secret_basic के लिए रजिस्टर किया है, इसलिए इसे अपना secret Authorization हेडर में भेजना ज़रूरी है। अनुरोध के बॉडी में भेजा गया secret अस्वीकार कर दिया जाता है।"
 "adminconsole.admin_clients.authentication.registered_method.client_secret_post" = "इस क्लाइंट ने खुद को client_secret_post के लिए रजिस्टर किया है, इसलिए इसे अपना secret अनुरोध के बॉडी में भेजना ज़रूरी है। Authorization हेडर में भेजा गया secret अस्वीकार कर दिया जाता है।"
 "adminconsole.admin_clients.authentication.generate_link" = "नया secret जनरेट करें"
+"adminconsole.admin_clients.authentication.secret_manage_only" = "केवल authserver:manage वाला एडमिन ही इस क्लाइंट का client secret देख सकता है या बदल सकता है।"
 "adminconsole.admin_clients.authentication.rotation_managed_note" = "एडमिन कंसोल का client secret यहां नहीं बदला जा सकता। चरणबद्ध रोटेशन के लिए ऑथ सर्वर पर {{.command}} का उपयोग करें।"
 "adminconsole.admin_clients.authentication.rotation_guide_link" = "सीक्रेट रोटेशन गाइड"
 "adminconsole.admin_clients.authentication.rotation_pending_title" = "client secret का चरणबद्ध रोटेशन लंबित है (शुरू: {{.startedAt}})।"
@@ -1214,16 +1217,21 @@
 "adminconsole.admin_clients.sign_out_redirect_uris.removed" = "लॉग आउट redirect URI हटाया गया। बदलाव रखने के लिए सेव करें।"
 "adminconsole.admin_clients.backchannel_logout.requires_sign_in_flow" = "back-channel logout URI, authorization code flow और implicit flow के लिए है। इसे यहां सेट करने के लिए, OAuth2 फ़्लो टैब पर इनमें से एक को चालू करें।"
 "adminconsole.admin_clients.backchannel_logout.lead" = "जब कोई ऐसा सेशन समाप्त होता है जिसमें यह क्लाइंट था, तो ऑथ सर्वर आपके ऐप्लिकेशन के सर्वर पर इस पते पर एक साइन किया गया टोकन POST करता है, ताकि आपका ऐप्लिकेशन भी उपयोगकर्ता को लॉग आउट कर सके। इसे खाली छोड़ने पर कुछ नहीं भेजा जाता।"
+"adminconsole.admin_clients.backchannel_logout.lead_readonly" = "जब कोई ऐसा सेशन समाप्त होता है जिसमें यह क्लाइंट था, तो ऑथ सर्वर आपके ऐप्लिकेशन के सर्वर पर इस पते पर एक साइन किया गया टोकन POST करता है, ताकि आपका ऐप्लिकेशन भी उपयोगकर्ता को लॉग आउट कर सके।"
 "adminconsole.admin_clients.backchannel_logout.field.uri" = "Back-channel logout URI"
 "adminconsole.admin_clients.backchannel_logout.field.uri_hint" = "एक https पता, या किसी एडमिन के बनाए गोपनीय क्लाइंट पर सादा http, जैसे किसी निजी नेटवर्क पर http://app:3000/backchannel।"
 "adminconsole.admin_clients.backchannel_logout.field.uri_manage_only" = "केवल authserver:manage वाला एडमिन ही इसे सेट कर सकता है या बदल सकता है। इसे खाली किया जा सकता है।"
+"adminconsole.admin_clients.backchannel_logout.field.uri_manage_only_empty" = "केवल authserver:manage वाला एडमिन ही इसे सेट कर सकता है या बदल सकता है।"
+"adminconsole.admin_clients.backchannel_logout.uri_not_set" = "सेट नहीं"
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "सेशन आइडेंटिफ़ायर ज़रूरी करें"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "इस क्लाइंट को भेजा गया हर टोकन सेशन (sid) बताता है। इसे तब चालू करें, जब आपका ऐप्लिकेशन अपने सेशन केवल sid से ढूंढता है।"
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Back-channel logout सेटिंग सेव कर दी गई हैं।"
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "back-channel logout URI, authorization code flow और implicit flow के लिए है, और इस क्लाइंट में इनमें से कोई नहीं है। इसमें नीचे दिया गया URI अब भी है, और जब कोई ऐसा सेशन समाप्त होता है जिसमें यह क्लाइंट था, तो ऑथ सर्वर अब भी उस पर back-channel logout token भेज सकता है। URI खाली कर दें, तो इसके बाद समाप्त होने वाले किसी भी सेशन के लिए कोई back-channel logout token नहीं भेजा जाता। इसके बजाय इसे बदलने के लिए, OAuth2 फ़्लो टैब पर इनमें से एक फ़्लो चालू करें।"
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice_readonly" = "back-channel logout URI, authorization code flow और implicit flow के लिए है, और इस क्लाइंट में इनमें से कोई नहीं है। इसमें नीचे दिया गया URI अब भी है, और जब कोई ऐसा सेशन समाप्त होता है जिसमें यह क्लाइंट था, तो ऑथ सर्वर अब भी उस पर back-channel logout token भेज सकता है।"
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "URI खाली करें"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "क्या back-channel logout URI खाली करें?"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "URI हटा दिया जाएगा, और इसके बाद समाप्त होने वाले किसी भी सेशन के लिए इस क्लाइंट को कोई back-channel logout token नहीं भेजा जाएगा। फिर से URI सेट करने के लिए, क्लाइंट में authorization code flow या implicit flow होना ज़रूरी है।"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body_manage_only" = "URI हटा दिया जाएगा, और इसके बाद समाप्त होने वाले किसी भी सेशन के लिए इस क्लाइंट को कोई back-channel logout token नहीं भेजा जाएगा। केवल authserver:manage वाला एडमिन ही नया URI सेट कर सकता है।"
 "adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "Back-channel logout URI खाली कर दिया गया है।"
 
 # --- Client web origins ----------------------------------------------------

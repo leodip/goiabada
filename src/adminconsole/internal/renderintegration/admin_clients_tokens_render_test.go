@@ -37,15 +37,17 @@ type tokensTabAPI struct {
 	dpopRefusal string
 }
 
-func (s *tokensTabAPI) GetClientByID(_ context.Context, _ string, _ int64) (*api.ClientResponse, error) {
-	return s.stored, nil
-}
-
-// GetSettingsTokens answers the global token settings: the claims included in the ID token and
-// left out of the access token, and an hour's token lifetime.
-func (s *tokensTabAPI) GetSettingsTokens(_ context.Context, _ string) (*api.SettingsTokensResponse, error) {
-	return &api.SettingsTokensResponse{TokenExpirationInSeconds: 3600, RefreshTokenOfflineIdleTimeoutInSeconds: 86400,
-		RefreshTokenOfflineMaxLifetimeInSeconds: 2592000, IncludeOpenIDConnectClaimsInIDToken: true}, nil
+func (s *tokensTabAPI) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
+	return &api.GetClientResponse{
+		Client: *s.stored,
+		GlobalSettings: api.ClientGlobalSettingsResponse{
+			TokenExpirationInSeconds:                3600,
+			RefreshTokenOfflineIdleTimeoutInSeconds: 86400,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 2592000,
+			IncludeOpenIDConnectClaimsInIDToken:     true,
+		},
+		CallerCan: api.ClientCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (s *tokensTabAPI) UpdateClientTokens(_ context.Context, _ string, _ int64,
@@ -99,7 +101,7 @@ func newRenderSessionStore(t *testing.T) sessionstore.Store {
 // and returns the page it answers with.
 func serveClientTokens(t *testing.T, handler http.HandlerFunc, method string, form url.Values) string {
 	t.Helper()
-	opts := []handlertest.Option{handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+	opts := []handlertest.Option{withFullAdminJWT(), handlertest.WithPathValue("clientId", "7"),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"})}
 	if form != nil {
 		opts = append(opts, handlertest.WithForm(form))

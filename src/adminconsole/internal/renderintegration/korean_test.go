@@ -44,6 +44,7 @@ func TestKorean_AdminPageUsesQueryOrKoreanHeader(t *testing.T) {
 	} {
 		t.Run(tc.target+tc.accept, func(t *testing.T) {
 			req := handlertest.Request(http.MethodGet, tc.target,
+				withFullAdminJWT(),
 				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}))
 			req.Header.Set("Accept-Language", tc.accept)
 			req = req.WithContext(i18n.ResolveRequestLocale(req.Context(), req))
@@ -63,7 +64,8 @@ func TestKorean_AdminPageUsesQueryOrKoreanHeader(t *testing.T) {
 // attached: 클라이언트를, 클라이언트에, 클라이언트로 (#1106).
 func TestKorean_AClientsDeletionWritesClientWithItsParticle(t *testing.T) {
 	out := renderMenuPageIn(t, "/admin_clients_delete.html", map[string]interface{}{
-		"client": map[string]interface{}{"ClientIdentifier": "shop", "IsSystemLevelClient": false},
+		"client":    map[string]interface{}{"ClientIdentifier": "shop", "IsSystemLevelClient": false},
+		"callerCan": api.ClientCallerCanResponse{Change: true},
 	}, "ko", true)
 	assert.Contains(t, out, `<p class="page-lead">이 클라이언트를 삭제하면 사용자가 이 클라이언트에 한 동의와 이 클라이언트에 할당된 권한을 포함해 연결된 모든 항목도 삭제됩니다. 이 클라이언트로 로그인하는 모든 항목이 더 이상 작동하지 않습니다.</p>`)
 	assert.NotContains(t, out, "클라이언트 를")

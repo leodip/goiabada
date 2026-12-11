@@ -35,6 +35,19 @@ func (s *clientPagesAPI) GetClientByID(context.Context, string, int64) (*api.Cli
 	return s.client, nil
 }
 
+func (s *clientPagesAPI) GetClient(context.Context, string, int64) (*api.GetClientResponse, error) {
+	return &api.GetClientResponse{
+		Client: *s.client,
+		CallerCan: api.ClientCallerCanResponse{
+			Change:                       true,
+			ReadOrReplaceSecret:          true,
+			SwitchAdministrativeScopes:   true,
+			SetBackchannelLogoutURI:      true,
+			AddAuthServerToIntrospection: true,
+		},
+	}, nil
+}
+
 func (s *clientPagesAPI) GetClientIntrospectionResources(context.Context, string, int64) (*api.ClientResponse, []api.ResourceResponse, error) {
 	return s.client, s.listed, nil
 }
@@ -57,12 +70,12 @@ func (s *clientPagesAPI) GetAllRoles(context.Context, string) ([]api.RoleRespons
 	}, nil
 }
 
-// GetAllResources answers three resources, out of order: the auth server's own and two APIs.
-func (s *clientPagesAPI) GetAllResources(context.Context, string) ([]api.ResourceResponse, error) {
+// GetLookupResources answers three resources, out of order: the auth server's own and two APIs.
+func (s *clientPagesAPI) GetLookupResources(context.Context, string) ([]api.LookupResourceResponse, error) {
 	s.resourcesRead++
-	return []api.ResourceResponse{
+	return []api.LookupResourceResponse{
 		{ID: 4, ResourceIdentifier: "orders-api", Description: "Orders"},
-		{ID: 1, ResourceIdentifier: "authserver", Description: "Authorization server (system-level)", IsSystemLevelResource: true},
+		{ID: 1, ResourceIdentifier: "authserver", Description: "Authorization server (system-level)"},
 		{ID: 3, ResourceIdentifier: "billing-api", Description: "Billing"},
 	}, nil
 }
@@ -73,14 +86,6 @@ func (s *clientPagesAPI) GetClientSecret(context.Context, string, int64) (string
 
 func (s *clientPagesAPI) GetClientLogo(context.Context, string, int64) (*api.ClientLogoInfoResponse, error) {
 	return &api.ClientLogoInfoResponse{}, nil
-}
-
-func (s *clientPagesAPI) GetSettingsGeneral(context.Context, string) (*api.SettingsGeneralResponse, error) {
-	return &api.SettingsGeneralResponse{}, nil
-}
-
-func (s *clientPagesAPI) GetSettingsTokens(context.Context, string) (*api.SettingsTokensResponse, error) {
-	return &api.SettingsTokensResponse{}, nil
 }
 
 func (s *clientPagesAPI) GetAllClients(context.Context, string) ([]api.ClientResponse, error) {
@@ -101,8 +106,8 @@ func (*clientPagesAPI) UpdateClientBackchannelLogout(context.Context, string, in
 	panic("unexpected call to UpdateClientBackchannelLogout")
 }
 
-func (*clientPagesAPI) GetAllBrands(context.Context, string) ([]api.BrandResponse, error) {
-	return []api.BrandResponse{{ID: 5, Name: "Default", IsDefault: true}}, nil
+func (*clientPagesAPI) GetLookupBrands(context.Context, string) ([]api.LookupBrandResponse, error) {
+	return []api.LookupBrandResponse{{ID: 5, Name: "Default", IsDefault: true}}, nil
 }
 
 func (*clientPagesAPI) UpdateClientBrand(context.Context, string, int64, *api.UpdateClientBrandRequest) (*api.ClientResponse, error) {
@@ -170,7 +175,7 @@ func (*clientPagesAPI) DeleteUserSessionByID(context.Context, string, int64) err
 func serveClientTab(t *testing.T, handler http.HandlerFunc, tab, locale string) string {
 	t.Helper()
 	req := handlertest.Request(http.MethodGet, "/admin/clients/7/"+tab,
-		handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+		withFullAdminJWT(), handlertest.WithPathValue("clientId", "7"),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}))
 	req = req.WithContext(i18n.WithLocale(req.Context(), true, locale))
 	rec := httptest.NewRecorder()

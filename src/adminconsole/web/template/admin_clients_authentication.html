@@ -1,12 +1,21 @@
 {{define "title"}}{{ T $.ctx "adminconsole.client_tabs.authentication" }} – {{ Isolate $.ctx .storedClient.ClientIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
+{{- if and (Can $.ctx "clients.write") .callerCan.Change (not .client.IsSystemLevelClient) }}
 <script src="{{ asset "/static/pages/admin-clients-authentication.js" }}" defer></script>
+{{- end }}
 {{end}}
 
 {{define "page"}}
 {{ template "client_header" (args "authentication" .client.ClientID .storedClient.ClientIdentifier .client.IsSystemLevelClient .storedClient.IsPublic $.ctx) }}
 
+{{- $hasWrite := Can $.ctx "clients.write" }}
+{{- $canEdit := and $hasWrite .callerCan.Change }}
+{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+{{- $canReadSecret := and (Can $.ctx "clients.secret") .callerCan.ReadOrReplaceSecret }}
+{{- $showSecretControls := or $canReadSecret (and $canEdit .storedClient.IsPublic) }}
+
+{{ if $canEdit }}
 {{/* A save asks first, in one dialog, about a change of type and about a new secret, against the
      client as stored, and always on the admin console's own client. The secret is drawn hidden; a
      public client has none, and its part of the form is hidden and not asked about. */}}
@@ -49,6 +58,7 @@
     </fieldset>
 
     <div class="field" id="confidentialClientPanel"{{ if .client.IsPublic }} hidden{{ end }}>
+      {{ if $showSecretControls }}
       <label class="field-label" for="clientSecret">{{ T $.ctx "adminconsole.admin_clients.authentication.field.client_secret" }}</label>
       <div class="input-row">
         <input class="control control-mono" type="password" dir="ltr" readonly id="clientSecret" name="clientSecret" value="{{ .client.ClientSecret }}" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "clientSecret" }}clientSecret-error {{ end }}{{ end }}clientSecretHint"
@@ -86,6 +96,9 @@
       </div>
       <div class="not-empty:mt-2" id="secret-status" role="status" data-generated="{{ T $.ctx "adminconsole.admin_clients.authentication.secret_generated" }}"></div>
       {{ end }}
+      {{ else }}
+      <p class="field-hint font-semibold" id="clientSecretManageOnly">{{ T $.ctx "adminconsole.admin_clients.authentication.secret_manage_only" }}</p>
+      {{ end }}
       {{/* A client that registered itself as confidential is held to the method it registered, the
            other refused at the token, revocation and introspection endpoints. The line is drawn
            from the client as stored, and only for the two methods the auth server holds a client
@@ -107,4 +120,36 @@
 </form>
 
 {{ template "modal_dialog" (args "confirmSave" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_clients.save_button") (T $.ctx "adminconsole.admin_clients.modal.save_title")) }}
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if .error }}
+    <div class="notice notice-danger" role="alert" id="authentication-error">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}
+    {{ if .savedSuccessfully }}
+    <div class="notice notice-positive" role="status">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_clients.authentication.saved_successfully" }}</p>
+    </div>
+    {{ end }}
+    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_clients.authentication.type_legend" }}</dt>
+      <dd>{{ if .storedClient.IsPublic }}{{ T $.ctx "adminconsole.admin_clients.authentication.public_client" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.authentication.confidential_client" }}{{ end }}</dd>
+    </dl>
+    {{ if not .storedClient.IsPublic }}
+      {{ $held := .storedClient.TokenEndpointAuthMethod }}
+      {{ if or (eq $held "client_secret_basic") (eq $held "client_secret_post") }}
+      <div class="notice notice-note" id="registered-method">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
+        <p>{{ if eq $held "client_secret_basic" }}{{ T $.ctx "adminconsole.admin_clients.authentication.registered_method.client_secret_basic" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.authentication.registered_method.client_secret_post" }}{{ end }}</p>
+      </div>
+      {{ end }}
+    {{ end }}
+  </div>
+</div>
+{{ end }}
 {{end}}

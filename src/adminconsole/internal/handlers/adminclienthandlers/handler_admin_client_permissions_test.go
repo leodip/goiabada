@@ -32,15 +32,19 @@ func (s *clientPermissionsSaveAPIClient) UpdateClientPermissions(_ context.Conte
 	return s.err
 }
 
-func (s *clientPermissionsSaveAPIClient) GetAllResources(context.Context, string) ([]api.ResourceResponse, error) {
-	return s.resources, nil
+func (s *clientPermissionsSaveAPIClient) GetLookupResources(context.Context, string) ([]api.LookupResourceResponse, error) {
+	out := make([]api.LookupResourceResponse, len(s.resources))
+	for i, r := range s.resources {
+		out[i] = api.LookupResourceResponse{ID: r.ID, ResourceIdentifier: r.ResourceIdentifier, Description: r.Description}
+	}
+	return out, nil
 }
 
-func (s *clientPermissionsSaveAPIClient) GetPermissionsByResource(_ context.Context, _ string, resourceID int64) ([]api.ResourcePermissionResponse, error) {
+func (s *clientPermissionsSaveAPIClient) GetLookupResourcePermissions(_ context.Context, _ string, resourceID int64) ([]api.LookupPermissionResponse, error) {
 	perms := s.resourcePerms[resourceID]
-	out := make([]api.ResourcePermissionResponse, len(perms))
+	out := make([]api.LookupPermissionResponse, len(perms))
 	for i, p := range perms {
-		out[i] = api.ResourcePermissionResponse{PermissionResponse: p}
+		out[i] = api.LookupPermissionResponse{ID: p.ID, PermissionIdentifier: p.PermissionIdentifier, Description: p.Description}
 	}
 	return out, nil
 }
@@ -219,7 +223,7 @@ func TestHandlePermissionsPost_KeepsBrowserSessionsOnAdminConsoleClient(t *testi
 			t.Run(tc.name, func(t *testing.T) {
 				httpHelper := render.New(nil, nil)
 				req := handlertest.Request(http.MethodPost, "/admin/clients/1/permissions",
-					handlertest.WithAccessToken(),
+					withTestScope("openid authserver:manage"),
 					handlertest.WithBody(bytes.NewBufferString(tc.body)),
 				)
 				rec := httptest.NewRecorder()

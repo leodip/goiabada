@@ -964,6 +964,7 @@
 # --- Client logo ------------------------------------------------------------
 
 "adminconsole.admin_clients.logo.alt_text" = "Client logo"
+"adminconsole.admin_clients.logo.none" = "No logo uploaded."
 "adminconsole.admin_clients.logo.upload_button" = "Upload logo"
 "adminconsole.admin_clients.logo.delete_button" = "Delete logo"
 "adminconsole.admin_clients.logo.format_help" = "Supported formats: JPEG, PNG, GIF, WebP. Maximum size: 3 MB. Transparency is preserved for PNG and WebP. GIF images are converted to PNG after cropping."
@@ -1002,6 +1003,7 @@
 
 "adminconsole.admin_clients.usersessions.col_user" = "User"
 "adminconsole.admin_clients.usersessions.lead" = "Users signed in to this client, one session per device. Ending a session signs its user out of every client they signed in to from that device."
+"adminconsole.admin_clients.usersessions.lead_readonly" = "Users signed in to this client, one session per device."
 "adminconsole.admin_clients.usersessions.col_device" = "Device"
 "adminconsole.admin_clients.usersessions.col_clients" = "Clients"
 "adminconsole.admin_clients.usersessions.col_ip" = "IP address"
@@ -1118,6 +1120,7 @@
 "adminconsole.admin_clients.authentication.registered_method.client_secret_basic" = "This client registered itself for client_secret_basic, so it must send its secret in the Authorization header. A secret sent in the request body is refused."
 "adminconsole.admin_clients.authentication.registered_method.client_secret_post" = "This client registered itself for client_secret_post, so it must send its secret in the request body. A secret sent in the Authorization header is refused."
 "adminconsole.admin_clients.authentication.generate_link" = "Generate a new secret"
+"adminconsole.admin_clients.authentication.secret_manage_only" = "Only an administrator holding authserver:manage can read or replace this client's secret."
 "adminconsole.admin_clients.authentication.rotation_managed_note" = "The admin console's client secret cannot be replaced here. Use {{.command}} on the auth server for a staged rotation."
 "adminconsole.admin_clients.authentication.rotation_guide_link" = "Rotate secrets guide"
 "adminconsole.admin_clients.authentication.rotation_pending_title" = "A staged client secret rotation is pending (started {{.startedAt}})."
@@ -1164,16 +1167,21 @@
 "adminconsole.admin_clients.sign_out_redirect_uris.removed" = "Sign-out redirect URI removed. Save to keep the change."
 "adminconsole.admin_clients.backchannel_logout.requires_sign_in_flow" = "A back-channel logout URI is for the authorization code flow and the implicit flow. Turn one of them on, on the OAuth2 flows tab, to set it here."
 "adminconsole.admin_clients.backchannel_logout.lead" = "When a session this client was on ends, the auth server POSTs a signed token to this address on your app's server, so your app can sign the user out too. Leave it empty and nothing is sent."
+"adminconsole.admin_clients.backchannel_logout.lead_readonly" = "When a session this client was on ends, the auth server POSTs a signed token to this address on your app's server, so your app can sign the user out too."
 "adminconsole.admin_clients.backchannel_logout.field.uri" = "Back-channel logout URI"
 "adminconsole.admin_clients.backchannel_logout.field.uri_hint" = "An https address, or plain http on a confidential client an administrator created, such as http://app:3000/backchannel on a private network."
 "adminconsole.admin_clients.backchannel_logout.field.uri_manage_only" = "Only an administrator holding authserver:manage can set or change it. You can clear it."
+"adminconsole.admin_clients.backchannel_logout.field.uri_manage_only_empty" = "Only an administrator holding authserver:manage can set or change it."
+"adminconsole.admin_clients.backchannel_logout.uri_not_set" = "Not set"
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "Require the session identifier"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "Every token sent to this client names the session (sid). Turn it on when your app finds its sessions by sid alone."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Back-channel logout settings saved."
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "A back-channel logout URI is for the authorization code flow and the implicit flow, and this client has neither. It still has the URI below, and the auth server can still send back-channel logout tokens to it when a session this client was on ends. Clear the URI and no back-channel logout token is sent for a session that ends after that. To change it instead, turn one of the flows on, on the OAuth2 flows tab."
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice_readonly" = "A back-channel logout URI is for the authorization code flow and the implicit flow, and this client has neither. It still has the URI below, and the auth server can still send back-channel logout tokens to it when a session this client was on ends."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "Clear URI"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Clear the back-channel logout URI?"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "The URI will be removed, and no back-channel logout token will be sent to this client for a session that ends after that. To set a URI again, the client needs the authorization code flow or the implicit flow."
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body_manage_only" = "The URI will be removed, and no back-channel logout token will be sent to this client for a session that ends after that. Only an administrator holding authserver:manage can set a new one."
 "adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "Back-channel logout URI cleared."
 
 # --- Client web origins ----------------------------------------------------

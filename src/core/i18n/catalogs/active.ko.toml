@@ -996,6 +996,7 @@
 # --- Client logo ------------------------------------------------------------
 
 "adminconsole.admin_clients.logo.alt_text" = "클라이언트 로고"
+"adminconsole.admin_clients.logo.none" = "업로드된 로고가 없습니다."
 "adminconsole.admin_clients.logo.upload_button" = "로고 업로드"
 "adminconsole.admin_clients.logo.delete_button" = "로고 삭제"
 "adminconsole.admin_clients.logo.format_help" = "지원 형식: JPEG, PNG, GIF, WebP. 최대 크기: 3MB. PNG와 WebP는 투명도가 유지됩니다. GIF 이미지는 자른 후 PNG로 변환됩니다."
@@ -1034,6 +1035,7 @@
 
 "adminconsole.admin_clients.usersessions.col_user" = "사용자"
 "adminconsole.admin_clients.usersessions.lead" = "이 클라이언트에 로그인한 사용자이며, 기기마다 세션이 하나입니다. 세션을 종료하면 해당 사용자는 그 기기에서 로그인한 모든 클라이언트에서 로그아웃됩니다."
+"adminconsole.admin_clients.usersessions.lead_readonly" = "이 클라이언트에 로그인한 사용자이며, 기기마다 세션이 하나입니다."
 "adminconsole.admin_clients.usersessions.col_device" = "기기"
 "adminconsole.admin_clients.usersessions.col_clients" = "클라이언트"
 "adminconsole.admin_clients.usersessions.col_ip" = "IP 주소"
@@ -1150,6 +1152,7 @@
 "adminconsole.admin_clients.authentication.registered_method.client_secret_basic" = "이 클라이언트는 client_secret_basic으로 자체 등록했으므로 Authorization 헤더로 secret을 보내야 합니다. 요청 본문으로 보낸 secret은 거부됩니다."
 "adminconsole.admin_clients.authentication.registered_method.client_secret_post" = "이 클라이언트는 client_secret_post로 자체 등록했으므로 요청 본문으로 secret을 보내야 합니다. Authorization 헤더로 보낸 secret은 거부됩니다."
 "adminconsole.admin_clients.authentication.generate_link" = "새 secret 생성"
+"adminconsole.admin_clients.authentication.secret_manage_only" = "authserver:manage 권한이 있는 관리자만 이 클라이언트의 client secret을 확인하거나 교체할 수 있습니다."
 "adminconsole.admin_clients.authentication.rotation_managed_note" = "관리 콘솔의 client secret은 여기서 교체할 수 없습니다. 단계적 교체를 위해 인증 서버에서 {{.command}} 명령을 사용하세요."
 "adminconsole.admin_clients.authentication.rotation_guide_link" = "secret 교체 가이드"
 "adminconsole.admin_clients.authentication.rotation_pending_title" = "단계적 client secret 교체가 진행 중입니다(시작: {{.startedAt}})."
@@ -1196,16 +1199,21 @@
 "adminconsole.admin_clients.sign_out_redirect_uris.removed" = "로그아웃 redirect URI를 제거했습니다. 변경 사항을 유지하려면 저장하세요."
 "adminconsole.admin_clients.backchannel_logout.requires_sign_in_flow" = "Back-channel logout URI는 authorization code flow와 implicit flow에 사용됩니다. 여기서 설정하려면 ‘OAuth2 플로’ 탭에서 둘 중 하나를 켜세요."
 "adminconsole.admin_clients.backchannel_logout.lead" = "이 클라이언트가 사용된 세션이 종료되면 인증 서버는 애플리케이션 서버의 이 주소로 서명된 토큰을 POST하므로 애플리케이션에서도 사용자를 로그아웃시킬 수 있습니다. 비워 두면 아무것도 보내지 않습니다."
+"adminconsole.admin_clients.backchannel_logout.lead_readonly" = "이 클라이언트가 사용된 세션이 종료되면 인증 서버는 애플리케이션 서버의 이 주소로 서명된 토큰을 POST하므로 애플리케이션에서도 사용자를 로그아웃시킬 수 있습니다."
 "adminconsole.admin_clients.backchannel_logout.field.uri" = "Back-channel logout URI"
 "adminconsole.admin_clients.backchannel_logout.field.uri_hint" = "https 주소이거나, 관리자가 만든 기밀 클라이언트의 경우 사설 네트워크의 http://app:3000/backchannel과 같은 일반 http 주소입니다."
 "adminconsole.admin_clients.backchannel_logout.field.uri_manage_only" = "authserver:manage 권한이 있는 관리자만 설정하거나 변경할 수 있습니다. 비우는 것은 가능합니다."
+"adminconsole.admin_clients.backchannel_logout.field.uri_manage_only_empty" = "authserver:manage 권한이 있는 관리자만 설정하거나 변경할 수 있습니다."
+"adminconsole.admin_clients.backchannel_logout.uri_not_set" = "설정되지 않음"
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "세션 식별자 필수"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "이 클라이언트로 보내는 모든 토큰에 세션(sid)이 담깁니다. 애플리케이션이 sid만으로 세션을 찾는 경우 켜세요."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Back-channel logout 설정을 저장했습니다."
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "Back-channel logout URI는 authorization code flow와 implicit flow에 사용되지만, 이 클라이언트에는 둘 다 꺼져 있습니다. 아래 URI가 그대로 남아 있어 이 클라이언트가 사용된 세션이 종료될 때 인증 서버가 계속 back-channel logout token을 보낼 수 있습니다. URI를 비우면 그 이후에 종료되는 세션에는 back-channel logout token을 보내지 않습니다. 대신 변경하려면 ‘OAuth2 플로’ 탭에서 둘 중 하나를 켜세요."
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice_readonly" = "Back-channel logout URI는 authorization code flow와 implicit flow에 사용되지만, 이 클라이언트에는 둘 다 꺼져 있습니다. 아래 URI가 그대로 남아 있어 이 클라이언트가 사용된 세션이 종료될 때 인증 서버가 계속 back-channel logout token을 보낼 수 있습니다."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "URI 비우기"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Back-channel logout URI를 비우시겠습니까?"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "URI가 삭제되며, 그 이후에 종료되는 세션에는 이 클라이언트로 back-channel logout token을 보내지 않습니다. URI를 다시 설정하려면 클라이언트에 authorization code flow 또는 implicit flow가 필요합니다."
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body_manage_only" = "URI가 삭제되며, 그 이후에 종료되는 세션에는 이 클라이언트로 back-channel logout token을 보내지 않습니다. 새 URI는 authserver:manage 권한이 있는 관리자만 설정할 수 있습니다."
 "adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "Back-channel logout URI를 비웠습니다."
 
 # --- Client web origins ----------------------------------------------------

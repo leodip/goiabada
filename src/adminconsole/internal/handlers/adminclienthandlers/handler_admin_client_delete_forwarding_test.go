@@ -29,6 +29,16 @@ type deleteClientAPIClient struct {
 	err error
 }
 
+func (c *deleteClientAPIClient) GetClient(_ context.Context, _ string, clientID int64) (*api.GetClientResponse, error) {
+	if c.err != nil {
+		return nil, c.err
+	}
+	return &api.GetClientResponse{
+		Client:    api.ClientResponse{ID: clientID},
+		CallerCan: api.ClientCallerCanResponse{Change: true},
+	}, nil
+}
+
 func (c *deleteClientAPIClient) GetClientPermissions(_ context.Context, accessToken string, clientID int64) (*api.ClientResponse, []api.PermissionResponse, error) {
 	if c.err != nil {
 		return nil, nil, c.err

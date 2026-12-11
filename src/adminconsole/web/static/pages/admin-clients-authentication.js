@@ -14,7 +14,7 @@ const generateButton = document.getElementById("generateSecretBtn");
 const saveButton = document.getElementById("btnSave");
 const secretStatus = document.getElementById("secret-status");
 const confidentialRadio = document.getElementById("confidentialClientRadio");
-const secretToggle = passwordToggle(showButton);
+const secretToggle = showButton ? passwordToggle(showButton) : null;
 
 // One generation runs at a time, Generate disabled meanwhile, so neither a second press nor a page
 // restored from the back/forward cache mid-generation asks for a second secret that would replace
@@ -22,7 +22,7 @@ const secretToggle = passwordToggle(showButton);
 let generating = false;
 
 function generateSecret() {
-  if (generating || !generateButton) {
+  if (generating || !generateButton || !secretField) {
     return;
   }
   generating = true;
@@ -46,16 +46,23 @@ function generateSecret() {
       const hadSecret = secretField.value !== "";
       secretField.value = result.NewSecret;
       if (hadSecret) {
-        secretToggle.show(true);
-        showNotice(secretStatus, "positive", secretStatus.dataset.generated);
+        if (secretToggle) {
+          secretToggle.show(true);
+        }
+        if (secretStatus) {
+          showNotice(secretStatus, "positive", secretStatus.dataset.generated);
+        }
       }
     }
   });
 }
 
 function showType() {
+  if (!secretPanel || !confidentialRadio) {
+    return;
+  }
   secretPanel.hidden = !confidentialRadio.checked;
-  if (confidentialRadio.checked && secretField.value === "") {
+  if (confidentialRadio.checked && secretField && secretField.value === "") {
     generateSecret();
   }
 }

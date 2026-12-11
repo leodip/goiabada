@@ -23,18 +23,22 @@ type effectiveWebOrigin struct {
 	ClientIdentifier string
 }
 
-// clientWebOriginsAPI is what the web origins page needs: the client, every other client it
-// checks against, and the write.
-type clientWebOriginsAPI interface {
+// clientWebOriginsGetAPI is what the web origins page GET needs: the client envelope with
+// callerCan, and every other client it lists effective origins from.
+type clientWebOriginsGetAPI interface {
 	GetAllClients(ctx context.Context, accessToken string) ([]api.ClientResponse, error)
-	GetClientByID(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, error)
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
+}
+
+// clientWebOriginsPostAPI is what the web origins save POST needs.
+type clientWebOriginsPostAPI interface {
 	UpdateClientWebOrigins(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientWebOriginsRequest) (*api.ClientResponse, error)
 }
 
 func HandleWebOriginsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientWebOriginsAPI,
+	apiClient clientWebOriginsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -57,15 +61,16 @@ func HandleWebOriginsGet(
 			return
 		}
 
-		clientResp, err := apiClient.GetClientByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if clientResp == nil {
+		if clientEnvelope == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		clientResp := &clientEnvelope.Client
 
 		// The effective list, which is the page's honest answer to "what may call these
 		// endpoints from a browser today". middleware.CORS checks an incoming Origin against
@@ -145,6 +150,7 @@ func HandleWebOriginsGet(
 
 		bind := map[string]interface{}{
 			"client":            adminClientWebOrigins,
+			"callerCan":         clientEnvelope.CallerCan,
 			"savedSuccessfully": savedSuccessfully,
 		}
 
@@ -159,7 +165,7 @@ func HandleWebOriginsGet(
 func HandleWebOriginsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientWebOriginsAPI,
+	apiClient clientWebOriginsPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

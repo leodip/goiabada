@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminclienthandlers"
+	"github.com/leodip/goiabada/core/api"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,6 +35,7 @@ func renderClientSettingsIn(t *testing.T, locale string, client, stored admincli
 	t.Helper()
 	return renderMenuPageIn(t, "/admin_clients_settings.html", map[string]interface{}{
 		"client": client, "storedClient": stored, "savedSuccessfully": false,
+		"callerCan": api.ClientCallerCanResponse{Change: true, SwitchAdministrativeScopes: true},
 	}, locale, true)
 }
 
@@ -121,6 +123,7 @@ func TestRender_AdminClientAuthentication_MakingAClientPublicSaysRememberConsent
 	client := adminclienthandlers.ClientAuthentication{ClientID: 7, ClientIdentifier: "portal"}
 	out := renderMenuPageIn(t, "/admin_clients_authentication.html", map[string]interface{}{
 		"client": client, "storedClient": client,
+		"callerCan": api.ClientCallerCanResponse{Change: true, ReadOrReplaceSecret: true},
 	}, "en", true)
 
 	m := regexp.MustCompile(`data-confirm="([^"]*)" data-confirm-when="checked" data-stored-checked="false"`).FindStringSubmatch(out)

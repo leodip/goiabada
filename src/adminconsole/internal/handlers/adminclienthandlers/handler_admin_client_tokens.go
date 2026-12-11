@@ -15,12 +15,16 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// clientTokensAPI is what the client tokens page needs: the client, the global token settings each
-// of its "use the global setting" choices names the value of, the token settings write, and the
-// write of "Require DPoP for token requests", which the auth server keeps on a route of its own.
-type clientTokensAPI interface {
-	GetClientByID(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, error)
-	GetSettingsTokens(ctx context.Context, accessToken string) (*api.SettingsTokensResponse, error)
+// clientTokensGetAPI is what the client tokens page GET needs: the client envelope, which carries
+// globalSettings and callerCan beside the client (#1127 decisions 13 and 14).
+type clientTokensGetAPI interface {
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
+}
+
+// clientTokensPostAPI is what the client tokens page POST needs: the client envelope, the token
+// settings write, and the write of "Require DPoP for token requests".
+type clientTokensPostAPI interface {
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
 	UpdateClientTokens(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientTokensRequest) (*api.ClientResponse, error)
 	UpdateClientDPoP(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientDPoPRequest) (*api.ClientResponse, error)
 }
@@ -57,7 +61,7 @@ func clientTokensFrom(c *api.ClientResponse) clientTokens {
 func HandleTokensGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientTokensAPI,
+	apiClient clientTokensGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -81,15 +85,16 @@ func HandleTokensGet(
 			return
 		}
 
-		client, err := apiClient.GetClientByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if client == nil {
+		if clientEnvelope == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		client := &clientEnvelope.Client
 
 		settingsInfo := clientTokensFrom(client)
 
@@ -108,16 +113,11 @@ func HandleTokensGet(
 			}
 		}
 
-		global, err := apiClient.GetSettingsTokens(r.Context(), jwtInfo.TokenResponse.AccessToken)
-		if err != nil {
-			render.HandleAPIError(httpHelper, w, r, err)
-			return
-		}
-
 		bind := map[string]interface{}{
 			"settings":          settingsInfo,
 			"client":            client,
-			"global":            global,
+			"global":            clientEnvelope.GlobalSettings,
+			"callerCan":         clientEnvelope.CallerCan,
 			"savedSuccessfully": savedSuccessfully,
 		}
 
@@ -142,7 +142,7 @@ func HandleTokensGet(
 func HandleTokensPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientTokensAPI,
+	apiClient clientTokensPostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -167,15 +167,16 @@ func HandleTokensPost(
 			return
 		}
 
-		client, err := apiClient.GetClientByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if client == nil {
+		if clientEnvelope == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		client := &clientEnvelope.Client
 
 		requireDPoP := r.PostFormValue("dpopBoundAccessTokens") == "on"
 		if client.IsSystemLevelClient {
@@ -193,18 +194,13 @@ func HandleTokensPost(
 
 		// A refused save draws every input as submitted, a duration that is not a number and both
 		// choices included; the title comes from the stored client, and the global values the choices
-		// name from the global settings.
+		// name from the client's globalSettings (#1127 decision 14).
 		renderError := func(message, errorField string) {
-			global, globalErr := apiClient.GetSettingsTokens(r.Context(), jwtInfo.TokenResponse.AccessToken)
-			if globalErr != nil {
-				render.HandleAPIError(httpHelper, w, r, globalErr)
-				return
-			}
-
 			bind := map[string]interface{}{
 				"settings":   settingsInfo,
 				"client":     client,
-				"global":     global,
+				"global":     clientEnvelope.GlobalSettings,
+				"callerCan":  clientEnvelope.CallerCan,
 				"error":      message,
 				"errorField": errorField,
 			}
@@ -255,15 +251,11 @@ func HandleTokensPost(
 				if updated != nil {
 					stored = updated
 				}
-				global, globalErr := apiClient.GetSettingsTokens(r.Context(), jwtInfo.TokenResponse.AccessToken)
-				if globalErr != nil {
-					render.HandleAPIError(httpHelper, w, r, globalErr)
-					return
-				}
 				bind := map[string]interface{}{
 					"settings":          clientTokensFrom(stored),
 					"client":            stored,
-					"global":            global,
+					"global":            clientEnvelope.GlobalSettings,
+					"callerCan":         clientEnvelope.CallerCan,
 					"savedSuccessfully": true,
 					"dpopError":         message,
 				}

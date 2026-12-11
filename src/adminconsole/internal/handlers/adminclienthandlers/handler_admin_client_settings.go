@@ -9,16 +9,29 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// clientSettingsAPI is what the client settings page needs: the client, the brands its Brand
-// select offers, the settings' write, and the allowance's and the brand's own writes.
-type clientSettingsAPI interface {
-	GetClientByID(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, error)
-	GetAllBrands(ctx context.Context, accessToken string) ([]api.BrandResponse, error)
+// clientSettingsBrandsAPI is the narrow lookup read shared by settings GET and POST.
+type clientSettingsBrandsAPI interface {
+	GetLookupBrands(ctx context.Context, accessToken string) ([]api.LookupBrandResponse, error)
+}
+
+// clientSettingsGetAPI is what the client settings page GET needs: the client with callerCan and
+// the names-only brands lookup (#1127 decisions 13 and 14).
+type clientSettingsGetAPI interface {
+	clientSettingsBrandsAPI
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
+}
+
+// clientSettingsPostAPI is what the client settings page POST needs: the client with callerCan,
+// the names-only brands lookup, and the settings, allowance, and brand writes.
+type clientSettingsPostAPI interface {
+	clientSettingsBrandsAPI
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
 	UpdateClient(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientSettingsRequest) (*api.ClientResponse, error)
 	UpdateClientAdministrativeScopes(ctx context.Context, accessToken string, clientID int64,
 		request *api.UpdateClientAdministrativeScopesRequest) (*api.ClientResponse, error)
@@ -135,13 +148,14 @@ func sameBrand(a, b *int64) bool {
 	return brandIDOf(a) == brandIDOf(b)
 }
 
-// bindBrands adds what the Brand select is drawn from to bind: every brand by name, in the auth
-// server's order, and the name of the default brand, which its first choice names. It answers
-// false, having answered the page that says why, when the brands cannot be read.
-func bindBrands(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request, apiClient clientSettingsAPI,
+// bindBrands adds what the Brand select is drawn from to bind: every brand by name from the
+// names-only brands lookup, in the auth server's order, and the name of the default brand, which
+// its first choice names (#1127 decision 14). It answers false, having answered the page that says
+// why, when the brands cannot be read.
+func bindBrands(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request, apiClient clientSettingsBrandsAPI,
 	accessToken string, bind map[string]interface{}) bool {
 
-	brands, err := apiClient.GetAllBrands(r.Context(), accessToken)
+	brands, err := apiClient.GetLookupBrands(r.Context(), accessToken)
 	if err != nil {
 		render.HandleAPIError(httpHelper, w, r, err)
 		return false
@@ -160,7 +174,7 @@ func bindBrands(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request, a
 }
 
 // renderSettings draws the Settings tab from bind, with the Brand select's brands.
-func renderSettings(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request, apiClient clientSettingsAPI,
+func renderSettings(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request, apiClient clientSettingsBrandsAPI,
 	accessToken string, bind map[string]interface{}) {
 
 	if !bindBrands(httpHelper, w, r, apiClient, accessToken, bind) {
@@ -174,7 +188,7 @@ func renderSettings(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Reques
 func HandleSettingsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientSettingsAPI,
+	apiClient clientSettingsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -197,17 +211,17 @@ func HandleSettingsGet(
 			return
 		}
 
-		clientResp, err := apiClient.GetClientByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if clientResp == nil {
+		if clientEnvelope == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
 
-		adminClientSettings := clientSettingsFrom(clientResp)
+		adminClientSettings := clientSettingsFrom(&clientEnvelope.Client)
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -227,6 +241,7 @@ func HandleSettingsGet(
 		renderSettings(httpHelper, w, r, apiClient, jwtInfo.TokenResponse.AccessToken, map[string]interface{}{
 			"client":            adminClientSettings,
 			"storedClient":      adminClientSettings,
+			"callerCan":         clientEnvelope.CallerCan,
 			"savedSuccessfully": savedSuccessfully,
 		})
 	}
@@ -257,7 +272,7 @@ func HandleSettingsGet(
 func HandleSettingsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientSettingsAPI,
+	apiClient clientSettingsPostAPI,
 	settingsCache settingsInvalidator,
 	baseURL string,
 ) http.HandlerFunc {
@@ -289,15 +304,16 @@ func HandleSettingsPost(
 			return
 		}
 
-		clientResp, err := apiClient.GetClientByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if clientResp == nil {
+		if clientEnvelope == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		clientResp := &clientEnvelope.Client
 
 		isSystemLevelClient := clientResp.IsSystemLevelClient
 
@@ -307,13 +323,14 @@ func HandleSettingsPost(
 			enabled = clientResp.Enabled
 		}
 
-		// The switch as submitted, kept for a refusal to draw again as typed. Only authserver:manage
-		// switches the allowance (#499 decision 4), so for anyone else it is drawn disabled, as it is
-		// for a system-level client, and a disabled switch is never submitted: its absence there is
-		// no "off", and the stored allowance stands.
+		// The switch as submitted, kept for a refusal to draw again as typed. Only
+		// full-administrator with callerCan.switchAdministrativeScopes switches the allowance
+		// (#499 decision 4, #1127 decisions 8 and 13), so for anyone else it is drawn disabled,
+		// as it is for a system-level client, and a disabled switch is never submitted: its
+		// absence there is no "off", and the stored allowance stands.
 		allowed := r.PostFormValue("administrativeScopesAllowed") == "on"
-		mayManage := jwtInfo.HasScope(builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier)
-		if isSystemLevelClient || !mayManage {
+		maySwitchAdminScopes := jwtInfo.HasAbility(abilities.FullAdministrator) && clientEnvelope.CallerCan.SwitchAdministrativeScopes
+		if isSystemLevelClient || !maySwitchAdminScopes {
 			allowed = clientResp.AdministrativeScopesAllowed
 		}
 
@@ -363,6 +380,7 @@ func HandleSettingsPost(
 			renderSettings(httpHelper, w, r, apiClient, accessToken, map[string]interface{}{
 				"client":       adminClientSettings,
 				"storedClient": clientSettingsFrom(clientResp),
+				"callerCan":    clientEnvelope.CallerCan,
 				"error":        message,
 				"errorField":   errorField,
 			})
@@ -408,6 +426,7 @@ func HandleSettingsPost(
 				renderSettings(httpHelper, w, r, apiClient, accessToken, map[string]interface{}{
 					"client":            saved,
 					"storedClient":      saved,
+					"callerCan":         clientEnvelope.CallerCan,
 					"savedSuccessfully": true,
 					errorKey:            message,
 				})

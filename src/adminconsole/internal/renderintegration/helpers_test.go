@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
@@ -28,6 +29,15 @@ var (
 	scriptTagRe    = regexp.MustCompile(`(?s)<script.*?</script>`)
 	sharedRenderer = render.New(web.TemplateFS(), web.StaticFS()).WithPageAccess(allAdminMenuPageAccess())
 )
+
+func withFullAdminJWT() handlertest.Option {
+	return handlertest.WithJWTInfo(oauthclient.JWTInfo{
+		TokenResponse: oauth.TokenResponse{
+			AccessToken: handlertest.AccessToken,
+			Scope:       "openid authserver:manage",
+		},
+	})
+}
 
 func allAdminMenuPageAccess() *render.PageAccess {
 	m := make(map[string][]abilities.Ability, len(render.AdminMenuPaths))

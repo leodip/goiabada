@@ -3,29 +3,64 @@
 {{define "head"}}{{end}}
 
 {{define "page"}}
+{{- $canDelete := and (not .client.IsSystemLevelClient) .callerCan.Change }}
 <div class="page-header">
   <div>
     <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/clients"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 flip-in-rtl" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_menu.clients" }}</a></p>
     <h1 class="page-title">{{ T $.ctx "adminconsole.admin_clients.delete.page_title_prefix" }}</h1>
-    {{ if not .client.IsSystemLevelClient }}<p class="page-lead">{{ T $.ctx "adminconsole.admin_clients.delete.lead" }}</p>{{ end }}
+    {{ if $canDelete }}<p class="page-lead">{{ T $.ctx "adminconsole.admin_clients.delete.lead" }}</p>{{ end }}
   </div>
 </div>
 
+{{ if $canDelete }}
 <form class="panel" method="post" novalidate>
+  <div class="panel-body stacked">
+    {{ if .error }}{{ if not .errorField }}
+    <div class="notice notice-danger" role="alert" id="delete-error">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}{{ end }}
+    {{ template "client_delete_details" . }}
+    <div class="field max-w-md">
+      <label class="field-label" for="clientIdentifier">{{ T $.ctx "adminconsole.admin_clients.delete.field.identifier" }}</label>
+      <input class="control control-mono" id="clientIdentifier" type="text" dir="ltr" name="clientIdentifier" value="" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if and .error (eq .errorField "clientIdentifier") }} aria-invalid="true" aria-describedby="clientIdentifier-error"{{ end }}>
+      {{- if and .error (eq .errorField "clientIdentifier") }}
+      <p class="field-error" id="clientIdentifier-error">{{ .error }}</p>{{ end }}
+    </div>
+  </div>
+  <div class="panel-footer">
+    <a class="button button-quiet" href="/admin/clients">{{ T $.ctx "common.button.cancel" }}</a>
+    <button id="btnDelete" class="button button-danger" type="submit">{{ T $.ctx "adminconsole.admin_clients.delete.button" }}</button>
+  </div>
+</form>
+{{ else }}
+<div class="panel">
   <div class="panel-body stacked">
     {{ if .client.IsSystemLevelClient }}
     <div class="notice notice-caution">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ T $.ctx "adminconsole.admin_clients.delete.system_cannot_delete" }}</p>
     </div>
+    {{ else }}
+    {{ template "manage_only_notice" (args $.ctx) }}
+    {{ end }}
     {{ if .error }}
     <div class="notice notice-danger" role="alert" id="delete-error">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ .error }}</p>
     </div>
     {{ end }}
-    {{ end }}
+    {{ template "client_delete_details" . }}
+  </div>
+  <div class="panel-footer">
+    <a class="button" href="/admin/clients">{{ T $.ctx "adminconsole.admin_clients.common.back_to_list" }}</a>
+  </div>
+</div>
+{{ end }}
+{{end}}
 
+{{define "client_delete_details"}}
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_clients.delete.col_client_identifier" }}</dt>
       <dd class="font-mono text-sm"><bdi dir="ltr">{{ .client.ClientIdentifier }}</bdi></dd>
@@ -53,23 +88,4 @@
       </dd>
       {{ end }}
     </dl>
-
-    {{ if not .client.IsSystemLevelClient }}
-    <div class="field max-w-md">
-      <label class="field-label" for="clientIdentifier">{{ T $.ctx "adminconsole.admin_clients.delete.field.identifier" }}</label>
-      <input class="control control-mono" id="clientIdentifier" type="text" dir="ltr" name="clientIdentifier" value="" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="clientIdentifier-error"{{ end }}>
-      {{- if .error }}
-      <p class="field-error" id="clientIdentifier-error">{{ .error }}</p>{{ end }}
-    </div>
-    {{ end }}
-  </div>
-  <div class="panel-footer">
-    {{ if .client.IsSystemLevelClient }}
-    <a class="button" href="/admin/clients">{{ T $.ctx "adminconsole.admin_clients.common.back_to_list" }}</a>
-    {{ else }}
-    <a class="button button-quiet" href="/admin/clients">{{ T $.ctx "common.button.cancel" }}</a>
-    <button id="btnDelete" class="button button-danger" type="submit">{{ T $.ctx "adminconsole.admin_clients.delete.button" }}</button>
-    {{ end }}
-  </div>
-</form>
 {{end}}

@@ -10,14 +10,22 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// clientRolesAPI is what the client Roles tab needs: the roles to choose from, and the client's
-// own direct role set.
-type clientRolesAPI interface {
+// clientRolesGetAPI is what the client Roles tab GET needs: the client envelope with callerCan,
+// the client's direct roles, and all roles for the choice when roles.read is held (#1127 decision 13).
+type clientRolesGetAPI interface {
+	GetAllRoles(ctx context.Context, accessToken string) ([]api.RoleResponse, error)
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
+	GetClientRoles(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, []api.RoleResponse, error)
+}
+
+// clientRolesPostAPI is what the client Roles tab save POST needs.
+type clientRolesPostAPI interface {
 	GetAllRoles(ctx context.Context, accessToken string) ([]api.RoleResponse, error)
 	GetClientRoles(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, []api.RoleResponse, error)
 	UpdateClientRoles(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientRolesRequest) error
@@ -26,7 +34,7 @@ type clientRolesAPI interface {
 func HandleRolesGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientRolesAPI,
+	apiClient clientRolesGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -48,6 +56,17 @@ func HandleRolesGet(
 			return
 		}
 		accessToken := jwtInfo.TokenResponse.AccessToken
+
+		// Read the client's own envelope for callerCan beside the direct roles read (#1127 decision 13).
+		clientEnvelope, err := apiClient.GetClient(r.Context(), accessToken, id)
+		if err != nil {
+			render.HandleAPIError(httpHelper, w, r, err)
+			return
+		}
+		if clientEnvelope == nil {
+			httpHelper.NotFound(w, r)
+			return
+		}
 
 		clientResp, clientRoles, err := apiClient.GetClientRoles(r.Context(), accessToken, id)
 		if err != nil {
@@ -77,14 +96,19 @@ func HandleRolesGet(
 			return adminClientRoles.Roles[i].RoleIdentifier < adminClientRoles.Roles[j].RoleIdentifier
 		})
 
-		allRoles, err := apiClient.GetAllRoles(r.Context(), accessToken)
-		if err != nil {
-			render.HandleAPIError(httpHelper, w, r, err)
-			return
+		// Read the role choices only when roles.read is held and the picker will be drawn.
+		roleChoices := []render.Choice{}
+		if jwtInfo.HasAbility(abilities.RolesRead) && jwtInfo.HasAbility(abilities.ClientsWrite) && clientEnvelope.CallerCan.Change {
+			allRoles, allRolesErr := apiClient.GetAllRoles(r.Context(), accessToken)
+			if allRolesErr != nil {
+				render.HandleAPIError(httpHelper, w, r, allRolesErr)
+				return
+			}
+			sort.Slice(allRoles, func(i, j int) bool {
+				return allRoles[i].RoleIdentifier < allRoles[j].RoleIdentifier
+			})
+			roleChoices = render.RoleChoices(allRoles)
 		}
-		sort.Slice(allRoles, func(i, j int) bool {
-			return allRoles[i].RoleIdentifier < allRoles[j].RoleIdentifier
-		})
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -103,7 +127,8 @@ func HandleRolesGet(
 
 		bind := map[string]interface{}{
 			"client":            adminClientRoles,
-			"roleChoices":       render.RoleChoices(allRoles),
+			"callerCan":         clientEnvelope.CallerCan,
+			"roleChoices":       roleChoices,
 			"savedSuccessfully": savedSuccessfully,
 		}
 
@@ -118,7 +143,7 @@ func HandleRolesGet(
 func HandleRolesPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientRolesAPI,
+	apiClient clientRolesPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -161,14 +186,18 @@ func HandleRolesPost(
 
 		err = apiClient.UpdateClientRoles(r.Context(), accessToken, id, request)
 		if err != nil {
+			var getAllRoles func() ([]api.RoleResponse, error)
+			if jwtInfo.HasAbility(abilities.RolesRead) {
+				getAllRoles = func() ([]api.RoleResponse, error) {
+					return apiClient.GetAllRoles(r.Context(), accessToken)
+				}
+			}
 			render.HandleHolderRolesSaveError(httpHelper, w, r, err, data.RoleIDs, data.RoleIdentifiers,
 				func() (bool, error) {
 					clientResp, _, getErr := apiClient.GetClientRoles(r.Context(), accessToken, id)
 					return clientResp != nil, getErr
 				},
-				func() ([]api.RoleResponse, error) {
-					return apiClient.GetAllRoles(r.Context(), accessToken)
-				},
+				getAllRoles,
 			)
 			return
 		}

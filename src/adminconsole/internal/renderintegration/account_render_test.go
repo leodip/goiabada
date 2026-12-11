@@ -523,8 +523,8 @@ func TestRender_SessionListsAskWithTheirOwnSentence(t *testing.T) {
 			bind: map[string]interface{}{
 				"client": &api.ClientResponse{ID: 3, ClientIdentifier: "web-app"},
 				"sessions": []adminclienthandlers.SessionInfo{
-					{UserSessionID: 1, UserID: 7, UserEmail: "admin@example.com", DeviceName: markup, DeviceType: "Desktop", DeviceOS: "Linux", UserAgent: "curl/8.5.0", IsCurrent: true},
-					{UserSessionID: 2, UserID: 8, UserEmail: "someone@example.com", DeviceName: "Firefox 128", DeviceType: "Desktop", DeviceOS: "Windows", UserAgent: "curl/8.5.0"},
+					{UserSessionID: 1, UserID: 7, UserEmail: "admin@example.com", DeviceName: markup, DeviceType: "Desktop", DeviceOS: "Linux", UserAgent: "curl/8.5.0", IsCurrent: true, OwnerCanChange: true},
+					{UserSessionID: 2, UserID: 8, UserEmail: "someone@example.com", DeviceName: "Firefox 128", DeviceType: "Desktop", DeviceOS: "Windows", UserAgent: "curl/8.5.0", OwnerCanChange: true},
 				},
 			},
 			endURL: "/admin/clients/3/user-sessions/delete",

@@ -8,6 +8,7 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/i18n"
@@ -15,10 +16,17 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// clientAuthenticationAPI is what the client authentication page needs: the client, its secret,
-// which the client detail does not carry (#403), and its authentication write.
-type clientAuthenticationAPI interface {
-	GetClientByID(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, error)
+// clientAuthenticationGetAPI is what the client authentication page GET needs: the client with
+// callerCan, and its secret only when the caller holds clients.secret and
+// callerCan.readOrReplaceSecret (#403, #1127 decision 15).
+type clientAuthenticationGetAPI interface {
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
+	GetClientSecret(ctx context.Context, accessToken string, clientID int64) (string, error)
+}
+
+// clientAuthenticationPostAPI is what the client authentication page POST needs.
+type clientAuthenticationPostAPI interface {
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
 	GetClientSecret(ctx context.Context, accessToken string, clientID int64) (string, error)
 	UpdateClientAuthentication(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientAuthenticationRequest) (*api.ClientResponse, error)
 }
@@ -61,7 +69,7 @@ func clientAuthenticationFrom(c *api.ClientResponse, clientSecret string) Client
 func HandleAuthenticationGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientAuthenticationAPI,
+	apiClient clientAuthenticationGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -83,20 +91,22 @@ func HandleAuthenticationGet(
 			httpHelper.InternalServerError(w, r, reqctx.ErrNoJWTInfo)
 			return
 		}
-		client, err := apiClient.GetClientByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if client == nil {
+		if clientEnvelope == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		client := &clientEnvelope.Client
 
-		// A public client holds no secret, so none is read: each read of one is audited as
+		// Read the secret only on a confidential client for a caller holding clients.secret whose
+		// callerCan.readOrReplaceSecret is true (#1127 decision 15). Each read is audited as
 		// viewed_client_secret.
 		clientSecret := ""
-		if !client.IsPublic {
+		if !client.IsPublic && jwtInfo.HasAbility(abilities.ClientsSecret) && clientEnvelope.CallerCan.ReadOrReplaceSecret {
 			clientSecret, err = apiClient.GetClientSecret(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 			if err != nil {
 				render.HandleAPIError(httpHelper, w, r, err)
@@ -124,6 +134,7 @@ func HandleAuthenticationGet(
 		bind := map[string]interface{}{
 			"client":            adminClientAuthentication,
 			"storedClient":      adminClientAuthentication,
+			"callerCan":         clientEnvelope.CallerCan,
 			"savedSuccessfully": savedSuccessfully,
 		}
 
@@ -138,7 +149,7 @@ func HandleAuthenticationGet(
 func HandleAuthenticationPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientAuthenticationAPI,
+	apiClient clientAuthenticationPostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -162,22 +173,23 @@ func HandleAuthenticationPost(
 			httpHelper.InternalServerError(w, r, reqctx.ErrNoJWTInfo)
 			return
 		}
-		client, err := apiClient.GetClientByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if client == nil {
+		if clientEnvelope == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		client := &clientEnvelope.Client
+		canReadOrReplaceSecret := jwtInfo.HasAbility(abilities.ClientsSecret) && clientEnvelope.CallerCan.ReadOrReplaceSecret
 
-		// The stored secret is read only for a refusal, as the first draw reads it, so a save that
-		// succeeds records no viewed_client_secret of its own; a public client holds none. The
-		// inputs show what was submitted, or the client as stored when submitted is nil.
+		// The stored secret is read only for a refusal and only when the caller may read it, so a
+		// save that succeeds records no viewed_client_secret of its own (#1127 decision 15).
 		renderPage := func(submitted *ClientAuthentication, message, errorField string) {
 			storedSecret := ""
-			if !client.IsPublic {
+			if !client.IsPublic && canReadOrReplaceSecret {
 				var secretErr error
 				storedSecret, secretErr = apiClient.GetClientSecret(r.Context(), jwtInfo.TokenResponse.AccessToken, client.ID)
 				if secretErr != nil {
@@ -194,6 +206,7 @@ func HandleAuthenticationPost(
 			bind := map[string]interface{}{
 				"client":       shown,
 				"storedClient": storedClient,
+				"callerCan":    clientEnvelope.CallerCan,
 				"error":        message,
 				"errorField":   errorField,
 			}
@@ -248,6 +261,15 @@ func HandleAuthenticationPost(
 		// A refusal of the save keeps what was submitted in the inputs.
 		renderError := func(message, errorField string) {
 			renderPage(&adminClientAuthentication, message, errorField)
+		}
+
+		// On a confidential client whose secret this caller may not read or replace, no secret
+		// control was drawn; a save that keeps the client confidential sends nothing, since the
+		// Admin API requires a secret for a confidential save and nothing changes (#1127 decision 15).
+		if !client.IsPublic && !isPublic && !canReadOrReplaceSecret {
+			pagePath := fmt.Sprintf("/admin/clients/%v/authentication", client.ID)
+			http.Redirect(w, r, baseURL+pagePath, http.StatusFound)
+			return
 		}
 
 		// Build API request

@@ -982,6 +982,7 @@
 # --- Client logo ------------------------------------------------------------
 
 "adminconsole.admin_clients.logo.alt_text" = "客户端徽标"
+"adminconsole.admin_clients.logo.none" = "尚未上传徽标。"
 "adminconsole.admin_clients.logo.upload_button" = "上传徽标"
 "adminconsole.admin_clients.logo.delete_button" = "删除徽标"
 "adminconsole.admin_clients.logo.format_help" = "支持的格式：JPEG、PNG、GIF、WebP。最大大小：3 MB。PNG 和 WebP 会保留透明度。GIF 图片在裁剪后会转换为 PNG。"
@@ -1020,6 +1021,7 @@
 
 "adminconsole.admin_clients.usersessions.col_user" = "用户"
 "adminconsole.admin_clients.usersessions.lead" = "已登录此客户端的用户，每台设备一个会话。结束会话会让该用户退出其从该设备登录的所有客户端。"
+"adminconsole.admin_clients.usersessions.lead_readonly" = "已登录此客户端的用户，每台设备一个会话。"
 "adminconsole.admin_clients.usersessions.col_device" = "设备"
 "adminconsole.admin_clients.usersessions.col_clients" = "客户端"
 "adminconsole.admin_clients.usersessions.col_ip" = "IP 地址"
@@ -1136,6 +1138,7 @@
 "adminconsole.admin_clients.authentication.registered_method.client_secret_basic" = "此客户端自行注册为使用 client_secret_basic，因此必须在 Authorization 标头中发送其 secret。在请求正文中发送的 secret 将被拒绝。"
 "adminconsole.admin_clients.authentication.registered_method.client_secret_post" = "此客户端自行注册为使用 client_secret_post，因此必须在请求正文中发送其 secret。在 Authorization 标头中发送的 secret 将被拒绝。"
 "adminconsole.admin_clients.authentication.generate_link" = "生成新的 secret"
+"adminconsole.admin_clients.authentication.secret_manage_only" = "只有拥有 authserver:manage 的管理员才能查看或替换此客户端的 client secret。"
 "adminconsole.admin_clients.authentication.rotation_managed_note" = "管理控制台的 client secret 无法在此直接替换。请在认证服务器上使用 {{.command}} 执行分阶段轮换。"
 "adminconsole.admin_clients.authentication.rotation_guide_link" = "secret 轮换指南"
 "adminconsole.admin_clients.authentication.rotation_pending_title" = "Client secret 的分阶段轮换正在进行中（开始于 {{.startedAt}}）。"
@@ -1182,16 +1185,21 @@
 "adminconsole.admin_clients.sign_out_redirect_uris.removed" = "已移除退出登录 redirect URI。请保存以保留此更改。"
 "adminconsole.admin_clients.backchannel_logout.requires_sign_in_flow" = "Back-channel logout URI 用于 authorization code flow 和 implicit flow。请在“OAuth2 流程”标签页中开启其中之一，才能在此设置。"
 "adminconsole.admin_clients.backchannel_logout.lead" = "当此客户端所在的会话结束时，认证服务器会向您的应用服务器上的这个地址 POST 一个签名的 Token，让您的应用也能将用户退出登录。留空则不发送任何内容。"
+"adminconsole.admin_clients.backchannel_logout.lead_readonly" = "当此客户端所在的会话结束时，认证服务器会向您的应用服务器上的这个地址 POST 一个签名的 Token，让您的应用也能将用户退出登录。"
 "adminconsole.admin_clients.backchannel_logout.field.uri" = "Back-channel logout URI"
 "adminconsole.admin_clients.backchannel_logout.field.uri_hint" = "一个 https 地址；对于管理员创建的机密客户端，也可以是普通 http 地址，例如私有网络上的 http://app:3000/backchannel。"
 "adminconsole.admin_clients.backchannel_logout.field.uri_manage_only" = "只有拥有 authserver:manage 的管理员才能设置或更改它。您可以清除它。"
+"adminconsole.admin_clients.backchannel_logout.field.uri_manage_only_empty" = "只有拥有 authserver:manage 的管理员才能设置或更改它。"
+"adminconsole.admin_clients.backchannel_logout.uri_not_set" = "未设置"
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "要求会话标识符"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "发送给此客户端的每个 Token 都会注明会话（sid）。当您的应用仅凭 sid 查找其会话时，请开启此项。"
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Back-channel logout 设置已保存。"
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "Back-channel logout URI 用于 authorization code flow 和 implicit flow，但此客户端两者均未开启。它仍保留着下方的 URI，当此客户端所在的会话结束时，认证服务器仍可能向其发送 back-channel logout token。清除该 URI 后，之后结束的会话将不再发送 back-channel logout token。如需改为修改此 URI，请在“OAuth2 流程”标签页中开启其中一个流程。"
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice_readonly" = "Back-channel logout URI 用于 authorization code flow 和 implicit flow，但此客户端两者均未开启。它仍保留着下方的 URI，当此客户端所在的会话结束时，认证服务器仍可能向其发送 back-channel logout token。"
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "清除 URI"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "清除 back-channel logout URI？"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "该 URI 将被移除，之后结束的会话将不再向此客户端发送 back-channel logout token。如需重新设置 URI，此客户端需要开启 authorization code flow 或 implicit flow。"
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body_manage_only" = "该 URI 将被移除，之后结束的会话将不再向此客户端发送 back-channel logout token。只有拥有 authserver:manage 的管理员才能设置新的 URI。"
 "adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "已清除 back-channel logout URI。"
 
 # --- Client web origins ----------------------------------------------------

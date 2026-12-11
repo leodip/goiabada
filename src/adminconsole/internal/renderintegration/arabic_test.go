@@ -77,6 +77,7 @@ func TestArabic_AdminPageUsesQueryOrArabicHeader(t *testing.T) {
 	} {
 		t.Run(tc.target+tc.accept, func(t *testing.T) {
 			req := handlertest.Request(http.MethodGet, tc.target,
+				withFullAdminJWT(),
 				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}))
 			req.Header.Set("Accept-Language", tc.accept)
 			req = req.WithContext(i18n.ResolveRequestLocale(req.Context(), req))
@@ -94,7 +95,8 @@ func TestArabic_AdminPageUsesQueryOrArabicHeader(t *testing.T) {
 // A client's deletion page in Arabic writes client in Arabic (العميل) (#1106).
 func TestArabic_AClientsDeletionUsesArabicClientWord(t *testing.T) {
 	out := renderMenuPageIn(t, "/admin_clients_delete.html", map[string]interface{}{
-		"client": map[string]interface{}{"ClientIdentifier": "shop", "IsSystemLevelClient": false},
+		"client":    map[string]interface{}{"ClientIdentifier": "shop", "IsSystemLevelClient": false},
+		"callerCan": api.ClientCallerCanResponse{Change: true},
 	}, "ar", true)
 	assert.Contains(t, out, `<html lang="ar" dir="rtl"`)
 	assert.Contains(t, out, `<p class="page-lead">سيؤدي حذف هذا العميل أيضًا إلى حذف كل ما يرتبط به، بما في ذلك الموافقات التي منحها له المستخدمون والأذونات الممنوحة له. سيتوقف عن العمل كل ما يسجل الدخول به.</p>`)

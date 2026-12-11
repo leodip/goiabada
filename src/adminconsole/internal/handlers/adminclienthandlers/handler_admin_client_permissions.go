@@ -11,24 +11,27 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// clientPermissionsGetAPI is what the client permissions page needs on GET: the resources to
-// choose from, and the client's own set.
+// clientPermissionsGetAPI is what the client permissions page needs on GET: the client envelope
+// with callerCan, the client's own set, and the names-only resource lookup when held (#1127
+// decisions 13 and 14).
 type clientPermissionsGetAPI interface {
-	GetAllResources(ctx context.Context, accessToken string) ([]api.ResourceResponse, error)
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
 	GetClientPermissions(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, []api.PermissionResponse, error)
+	GetLookupResources(ctx context.Context, accessToken string) ([]api.LookupResourceResponse, error)
 }
 
 // clientPermissionsPostAPI is what the client permissions save needs: the client's stored set,
-// updating it, and resolving authserver:browser-sessions when it is absent from a broken console
-// client row (#1033 decisions 5 and 11).
+// updating it, and resolving authserver:browser-sessions through the names-only lookups when it is
+// absent from a broken console client row (#1033 decisions 5 and 11, #1127 decision 14).
 type clientPermissionsPostAPI interface {
-	GetAllResources(ctx context.Context, accessToken string) ([]api.ResourceResponse, error)
-	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
+	GetLookupResources(ctx context.Context, accessToken string) ([]api.LookupResourceResponse, error)
+	GetLookupResourcePermissions(ctx context.Context, accessToken string, resourceID int64) ([]api.LookupPermissionResponse, error)
 	GetClientPermissions(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, []api.PermissionResponse, error)
 	UpdateClientPermissions(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientPermissionsRequest) error
 }
@@ -39,7 +42,7 @@ func isAdminConsoleBrowserSessions(p api.PermissionResponse) bool {
 }
 
 func lookupBrowserSessionsPermissionID(ctx context.Context, apiClient clientPermissionsPostAPI, accessToken string) (int64, error) {
-	resources, err := apiClient.GetAllResources(ctx, accessToken)
+	resources, err := apiClient.GetLookupResources(ctx, accessToken)
 	if err != nil {
 		return 0, err
 	}
@@ -47,7 +50,7 @@ func lookupBrowserSessionsPermissionID(ctx context.Context, apiClient clientPerm
 		if res.ResourceIdentifier != builtin.AuthServerResourceIdentifier {
 			continue
 		}
-		perms, err := apiClient.GetPermissionsByResource(ctx, accessToken, res.ID)
+		perms, err := apiClient.GetLookupResourcePermissions(ctx, accessToken, res.ID)
 		if err != nil {
 			return 0, err
 		}
@@ -87,6 +90,17 @@ func HandlePermissionsGet(
 			return
 		}
 
+		// Read the client's own envelope for callerCan beside the permissions read (#1127 decision 13).
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		if err != nil {
+			render.HandleAPIError(httpHelper, w, r, err)
+			return
+		}
+		if clientEnvelope == nil {
+			httpHelper.NotFound(w, r)
+			return
+		}
+
 		clientResp, perms, err := apiClient.GetClientPermissions(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
@@ -112,9 +126,10 @@ func HandlePermissionsGet(
 				hasBrowserSessions = true
 			}
 			adminClientPermissions.Permissions = append(adminClientPermissions.Permissions, GrantedPermission{
-				ID:       permission.ID,
-				Scope:    permission.Resource.ResourceIdentifier + ":" + permission.PermissionIdentifier,
-				Required: clientResp.IsSystemLevelClient && browserSessions,
+				ID:               permission.ID,
+				Scope:            permission.Resource.ResourceIdentifier + ":" + permission.PermissionIdentifier,
+				Required:         clientResp.IsSystemLevelClient && browserSessions,
+				IsAdministrative: builtin.IsAdministrativePermission(permission.Resource.ResourceIdentifier, permission.PermissionIdentifier),
 			})
 		}
 		adminClientPermissions.MissingBrowserSessions = clientResp.IsSystemLevelClient && !hasBrowserSessions
@@ -122,15 +137,17 @@ func HandlePermissionsGet(
 			return adminClientPermissions.Permissions[i].Scope < adminClientPermissions.Permissions[j].Scope
 		})
 
-		resources, err := apiClient.GetAllResources(r.Context(), jwtInfo.TokenResponse.AccessToken)
-		if err != nil {
-			render.HandleAPIError(httpHelper, w, r, err)
-			return
+		// Read the names-only resource lookup only when lookup.permissions is held and the picker
+		// will be drawn (#1127 decision 14).
+		resourceChoices := []render.Choice{}
+		if jwtInfo.HasAbility(abilities.LookupPermissions) && jwtInfo.HasAbility(abilities.ClientsWrite) && clientEnvelope.CallerCan.Change {
+			resources, resourcesErr := apiClient.GetLookupResources(r.Context(), jwtInfo.TokenResponse.AccessToken)
+			if resourcesErr != nil {
+				render.HandleAPIError(httpHelper, w, r, resourcesErr)
+				return
+			}
+			resourceChoices = render.LookupResourceChoices(resources)
 		}
-
-		sort.Slice(resources, func(i, j int) bool {
-			return resources[i].ResourceIdentifier < resources[j].ResourceIdentifier
-		})
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -149,7 +166,8 @@ func HandlePermissionsGet(
 
 		bind := map[string]interface{}{
 			"client":            adminClientPermissions,
-			"resources":         render.ResourceChoices(resources),
+			"callerCan":         clientEnvelope.CallerCan,
+			"resources":         resourceChoices,
 			"savedSuccessfully": savedSuccessfully,
 		}
 
@@ -216,7 +234,7 @@ func HandlePermissionsPost(
 				if !slices.Contains(permissionIDs, storedBrowserSessionsID) {
 					permissionIDs = append(permissionIDs, storedBrowserSessionsID)
 				}
-			} else if len(permissionIDs) > 0 {
+			} else if len(permissionIDs) > 0 && jwtInfo.HasAbility(abilities.LookupPermissions) {
 				browserSessionsID, lookupErr := lookupBrowserSessionsPermissionID(r.Context(), apiClient, jwtInfo.TokenResponse.AccessToken)
 				if lookupErr != nil {
 					render.HandleAPIErrorJSON(httpHelper, w, r, lookupErr)

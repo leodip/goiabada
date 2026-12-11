@@ -36,12 +36,21 @@ func (s *stubAPIClient) UpdateClientRedirectURIs(_ context.Context, accessToken 
 	return nil, s.updateErr
 }
 
-func (s *stubAPIClient) GetClientByID(_ context.Context, accessToken string, clientID int64) (*api.ClientResponse, error) {
-	return s.client, nil
-}
-
-func (s *stubAPIClient) GetSettingsGeneral(_ context.Context, accessToken string) (*api.SettingsGeneralResponse, error) {
-	return s.settings, nil
+func (s *stubAPIClient) GetClient(_ context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error) {
+	if s.client == nil {
+		return nil, nil
+	}
+	var global api.ClientGlobalSettingsResponse
+	if s.settings != nil {
+		global.ImplicitFlowEnabled = s.settings.ImplicitFlowEnabled
+		global.PKCERequired = s.settings.PKCERequired
+		global.ResourceOwnerPasswordCredentialsEnabled = s.settings.ResourceOwnerPasswordCredentialsEnabled
+	}
+	return &api.GetClientResponse{
+		Client:         *s.client,
+		GlobalSettings: global,
+		CallerCan:      api.ClientCallerCanResponse{Change: true},
+	}, nil
 }
 
 // stubHTTPHelper captures the bind instead of rendering it. The template is proved separately,

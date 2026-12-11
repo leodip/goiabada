@@ -84,8 +84,14 @@ type authenticationTabAPI struct {
 	secretReads  int
 }
 
-func (s *authenticationTabAPI) GetClientByID(_ context.Context, _ string, _ int64) (*api.ClientResponse, error) {
-	return s.stored, nil
+func (s *authenticationTabAPI) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
+	return &api.GetClientResponse{
+		Client: *s.stored,
+		CallerCan: api.ClientCallerCanResponse{
+			Change:              true,
+			ReadOrReplaceSecret: true,
+		},
+	}, nil
 }
 
 func (s *authenticationTabAPI) GetClientSecret(_ context.Context, _ string, _ int64) (string, error) {

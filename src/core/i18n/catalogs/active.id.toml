@@ -963,6 +963,7 @@
 # --- Client logo ------------------------------------------------------------
 
 "adminconsole.admin_clients.logo.alt_text" = "Logo client"
+"adminconsole.admin_clients.logo.none" = "Belum ada logo yang diunggah."
 "adminconsole.admin_clients.logo.upload_button" = "Unggah logo"
 "adminconsole.admin_clients.logo.delete_button" = "Hapus logo"
 "adminconsole.admin_clients.logo.format_help" = "Format yang didukung: JPEG, PNG, GIF, WebP. Ukuran maksimum: 3 MB. Transparansi dipertahankan untuk PNG dan WebP. Gambar GIF diubah menjadi PNG setelah dipotong."
@@ -1001,6 +1002,7 @@
 
 "adminconsole.admin_clients.usersessions.col_user" = "Pengguna"
 "adminconsole.admin_clients.usersessions.lead" = "Pengguna yang masuk ke client ini, satu sesi per perangkat. Mengakhiri sesi akan mengeluarkan penggunanya dari setiap client yang dimasukinya dari perangkat itu."
+"adminconsole.admin_clients.usersessions.lead_readonly" = "Pengguna yang masuk ke client ini, satu sesi per perangkat."
 "adminconsole.admin_clients.usersessions.col_device" = "Perangkat"
 "adminconsole.admin_clients.usersessions.col_clients" = "Client"
 "adminconsole.admin_clients.usersessions.col_ip" = "Alamat IP"
@@ -1117,6 +1119,7 @@
 "adminconsole.admin_clients.authentication.registered_method.client_secret_basic" = "Client ini mendaftarkan dirinya untuk client_secret_basic, sehingga harus mengirim secret-nya di header Authorization. Secret yang dikirim di isi permintaan ditolak."
 "adminconsole.admin_clients.authentication.registered_method.client_secret_post" = "Client ini mendaftarkan dirinya untuk client_secret_post, sehingga harus mengirim secret-nya di isi permintaan. Secret yang dikirim di header Authorization ditolak."
 "adminconsole.admin_clients.authentication.generate_link" = "Buat secret baru"
+"adminconsole.admin_clients.authentication.secret_manage_only" = "Hanya administrator yang memiliki authserver:manage yang dapat membaca atau mengganti client secret client ini."
 "adminconsole.admin_clients.authentication.rotation_managed_note" = "Client secret milik konsol admin tidak dapat diganti di sini. Gunakan {{.command}} di server autentikasi untuk rotasi bertahap."
 "adminconsole.admin_clients.authentication.rotation_guide_link" = "Panduan rotasi secret"
 "adminconsole.admin_clients.authentication.rotation_pending_title" = "Rotasi bertahap client secret sedang berlangsung (dimulai {{.startedAt}})."
@@ -1163,16 +1166,21 @@
 "adminconsole.admin_clients.sign_out_redirect_uris.removed" = "Redirect URI keluar dihapus. Simpan untuk mempertahankan perubahan."
 "adminconsole.admin_clients.backchannel_logout.requires_sign_in_flow" = "URI back-channel logout digunakan untuk authorization code flow dan implicit flow. Aktifkan salah satunya di tab Alur OAuth2 untuk mengaturnya di sini."
 "adminconsole.admin_clients.backchannel_logout.lead" = "Saat sesi yang digunakan client ini berakhir, server autentikasi mengirim token bertanda tangan dengan POST ke alamat ini di server aplikasi Anda, sehingga aplikasi Anda juga dapat mengeluarkan pengguna. Biarkan kosong agar tidak ada yang dikirim."
+"adminconsole.admin_clients.backchannel_logout.lead_readonly" = "Saat sesi yang digunakan client ini berakhir, server autentikasi mengirim token bertanda tangan dengan POST ke alamat ini di server aplikasi Anda, sehingga aplikasi Anda juga dapat mengeluarkan pengguna."
 "adminconsole.admin_clients.backchannel_logout.field.uri" = "URI back-channel logout"
 "adminconsole.admin_clients.backchannel_logout.field.uri_hint" = "Alamat https, atau http biasa pada client rahasia yang dibuat oleh administrator, seperti http://app:3000/backchannel di jaringan privat."
 "adminconsole.admin_clients.backchannel_logout.field.uri_manage_only" = "Hanya administrator yang memiliki authserver:manage yang dapat mengatur atau mengubahnya. Anda dapat mengosongkannya."
+"adminconsole.admin_clients.backchannel_logout.field.uri_manage_only_empty" = "Hanya administrator yang memiliki authserver:manage yang dapat mengatur atau mengubahnya."
+"adminconsole.admin_clients.backchannel_logout.uri_not_set" = "Belum diatur"
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "Wajibkan pengenal sesi"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "Setiap token yang dikirim ke client ini menyebutkan sesinya (sid). Aktifkan jika aplikasi Anda menemukan sesinya hanya berdasarkan sid."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Pengaturan back-channel logout disimpan."
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "URI back-channel logout digunakan untuk authorization code flow dan implicit flow, dan client ini tidak memiliki keduanya. Client ini masih memiliki URI di bawah, dan server autentikasi masih dapat mengirim back-channel logout token ke sana saat sesi yang digunakan client ini berakhir. Kosongkan URI dan tidak ada back-channel logout token yang dikirim untuk sesi yang berakhir setelah itu. Untuk mengubahnya, aktifkan salah satu alur di tab Alur OAuth2."
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice_readonly" = "URI back-channel logout digunakan untuk authorization code flow dan implicit flow, dan client ini tidak memiliki keduanya. Client ini masih memiliki URI di bawah, dan server autentikasi masih dapat mengirim back-channel logout token ke sana saat sesi yang digunakan client ini berakhir."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "Kosongkan URI"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Kosongkan URI back-channel logout?"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "URI akan dihapus, dan tidak ada back-channel logout token yang akan dikirim ke client ini untuk sesi yang berakhir setelah itu. Untuk mengatur URI lagi, client memerlukan authorization code flow atau implicit flow."
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body_manage_only" = "URI akan dihapus, dan tidak ada back-channel logout token yang akan dikirim ke client ini untuk sesi yang berakhir setelah itu. Hanya administrator yang memiliki authserver:manage yang dapat mengatur URI baru."
 "adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "URI back-channel logout dikosongkan."
 
 # --- Client web origins ----------------------------------------------------

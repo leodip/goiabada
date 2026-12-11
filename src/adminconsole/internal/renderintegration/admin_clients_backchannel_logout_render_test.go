@@ -285,6 +285,13 @@ func renderBackchannelLogout(t *testing.T, bind map[string]interface{}) string {
 
 func renderBackchannelLogoutWithScope(t *testing.T, bind map[string]interface{}, scope string) string {
 	t.Helper()
+	if _, has := bind["callerCan"]; !has {
+		isManage := strings.Contains(scope, "authserver:manage ") || strings.HasSuffix(scope, "authserver:manage")
+		bind["callerCan"] = api.ClientCallerCanResponse{
+			Change:                  true,
+			SetBackchannelLogoutURI: isManage,
+		}
+	}
 	return renderPageWithScope(t, sharedRenderer, "/admin/clients/7/backchannel-logout", "/layouts/menu_layout.html", "/admin_clients_backchannel_logout.html",
 		bind, nil, scope, "en", &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true})
 }
@@ -363,21 +370,28 @@ func TestRender_AdminClientBackchannelLogout_ARefusalMarksItsField(t *testing.T)
 	})
 }
 
-// An administrator without authserver:manage is told under the URI that only an administrator
-// holding it sets or changes the URI, and that they can still clear it; one holding it is not
-// (#784 decision 15).
+// An administrator without authserver:manage sees the stored URI as text (no URI input), is told
+// only an administrator holding authserver:manage sets or changes it, and gets a Clear control when
+// a URI is stored (#1127 decision 16); one holding authserver:manage gets the URI input without that note.
 func TestRender_AdminClientBackchannelLogout_SaysWhoSetsTheURI(t *testing.T) {
 	const manageOnly = "Only an administrator holding authserver:manage can set or change it. You can clear it."
-	client := adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-web-app", CanManageBackchannelLogout: true}
+	client := adminclienthandlers.ClientBackchannelLogout{
+		ClientID:                   7,
+		ClientIdentifier:           "a-web-app",
+		CanManageBackchannelLogout: true,
+		BackchannelLogoutURI:       "https://app.example.com/bcl",
+	}
 
 	withManage := renderBackchannelLogout(t, map[string]interface{}{"client": client})
 	assert.NotContains(t, withManage, manageOnly)
+	assert.NotEmpty(t, uriInputRe.FindString(withManage))
 
 	withoutManage := renderBackchannelLogoutWithScope(t, map[string]interface{}{"client": client}, "openid authserver:manage-clients")
 	assert.Contains(t, withoutManage, manageOnly)
-	uri := uriInputRe.FindString(withoutManage)
-	assert.False(t, hasAttr(uri, "disabled"), "the URI stays editable, since clearing it is allowed: %s", uri)
-	assert.False(t, hasAttr(uri, "readonly"), "the URI stays editable: %s", uri)
+	assert.Empty(t, uriInputRe.FindString(withoutManage), "no URI input for a caller who may not set a URI")
+	assert.Contains(t, withoutManage, `<bdi dir="ltr">https://app.example.com/bcl</bdi>`)
+	assert.Contains(t, withoutManage, `id="btnClearUri"`)
+	assert.Contains(t, withoutManage, `id="btnSave"`)
 }
 
 // A save drawn back from its redirect says it was saved in whichever state the tab then renders:
@@ -409,7 +423,7 @@ func TestRender_AdminClientBackchannelLogout_Saved(t *testing.T) {
 		getHandler := adminclienthandlers.HandleBackchannelLogoutGet(h, sess, apiClient)
 
 		postReq := handlertest.Request(http.MethodPost, "/admin/clients/7/backchannel-logout",
-			handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+			withFullAdminJWT(), handlertest.WithPathValue("clientId", "7"),
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
 			handlertest.WithForm(url.Values{"backchannelLogoutUri": {""}}))
 		postReq = postReq.WithContext(i18n.WithLocale(postReq.Context(), true, "en"))
@@ -421,7 +435,7 @@ func TestRender_AdminClientBackchannelLogout_Saved(t *testing.T) {
 		getTab := func(cookies []*http.Cookie) (string, []*http.Cookie) {
 			t.Helper()
 			req := handlertest.Request(http.MethodGet, "/admin/clients/7/backchannel-logout",
-				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+				withFullAdminJWT(), handlertest.WithPathValue("clientId", "7"),
 				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}))
 			req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))
 			for _, c := range cookies {
@@ -517,12 +531,14 @@ type backchannelLogoutPostAPI struct {
 	updateErr error
 }
 
-func (s *backchannelLogoutPostAPI) GetClientByID(context.Context, string, int64) (*api.ClientResponse, error) {
-	return s.client, nil
-}
-
-func (s *backchannelLogoutPostAPI) GetSettingsGeneral(context.Context, string) (*api.SettingsGeneralResponse, error) {
-	return &api.SettingsGeneralResponse{}, nil
+func (s *backchannelLogoutPostAPI) GetClient(context.Context, string, int64) (*api.GetClientResponse, error) {
+	return &api.GetClientResponse{
+		Client: *s.client,
+		CallerCan: api.ClientCallerCanResponse{
+			Change:                  true,
+			SetBackchannelLogoutURI: true,
+		},
+	}, nil
 }
 
 func (s *backchannelLogoutPostAPI) UpdateClientBackchannelLogout(_ context.Context, _ string, _ int64, req *api.UpdateClientBackchannelLogoutRequest) (*api.ClientResponse, error) {
@@ -547,7 +563,7 @@ func postBackchannelLogoutRender(t *testing.T, apiClient *backchannelLogoutPostA
 	h := sharedRenderer
 	handler := adminclienthandlers.HandleBackchannelLogoutPost(h, newRenderSessionStore(t), apiClient, "https://console.example")
 	req := handlertest.Request(http.MethodPost, "/admin/clients/7/backchannel-logout",
-		handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+		withFullAdminJWT(), handlertest.WithPathValue("clientId", "7"),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
 		handlertest.WithForm(form))
 	req = req.WithContext(i18n.WithLocale(req.Context(), true, locale))
@@ -696,9 +712,9 @@ func TestRender_AdminClientBackchannelLogout_InEveryLocale(t *testing.T) {
 			bind  map[string]interface{}
 			scope string
 		}{
-			{map[string]interface{}{"savedSuccessfully": true, "client": adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-web-app", CanManageBackchannelLogout: true}}, "openid authserver:manage"},
-			{map[string]interface{}{"client": adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-web-app", CanManageBackchannelLogout: true}}, "openid authserver:manage-clients"},
-			{map[string]interface{}{"uriCleared": true, "client": adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-service"}}, "openid authserver:manage"},
+			{map[string]interface{}{"savedSuccessfully": true, "callerCan": api.ClientCallerCanResponse{Change: true, SetBackchannelLogoutURI: true}, "client": adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-web-app", CanManageBackchannelLogout: true}}, "openid authserver:manage"},
+			{map[string]interface{}{"callerCan": api.ClientCallerCanResponse{Change: true}, "client": adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-web-app", CanManageBackchannelLogout: true, BackchannelLogoutURI: "https://app.example.com/bcl"}}, "openid authserver:manage-clients"},
+			{map[string]interface{}{"uriCleared": true, "callerCan": api.ClientCallerCanResponse{Change: true, SetBackchannelLogoutURI: true}, "client": adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-service"}}, "openid authserver:manage"},
 		} {
 			out := renderPageWithScope(t, sharedRenderer, "/admin/clients/7/backchannel-logout", "/layouts/menu_layout.html", "/admin_clients_backchannel_logout.html",
 				tc.bind, nil, tc.scope, locale, &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true})

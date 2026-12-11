@@ -1008,6 +1008,7 @@
 # --- Client logo ------------------------------------------------------------
 
 "adminconsole.admin_clients.logo.alt_text" = "Логотип клиента"
+"adminconsole.admin_clients.logo.none" = "Логотип не загружен."
 "adminconsole.admin_clients.logo.upload_button" = "Загрузить логотип"
 "adminconsole.admin_clients.logo.delete_button" = "Удалить логотип"
 "adminconsole.admin_clients.logo.format_help" = "Поддерживаемые форматы: JPEG, PNG, GIF, WebP. Максимальный размер: 3 МБ. Прозрачность сохраняется для PNG и WebP. Изображения GIF после обрезки преобразуются в PNG."
@@ -1046,6 +1047,7 @@
 
 "adminconsole.admin_clients.usersessions.col_user" = "Пользователь"
 "adminconsole.admin_clients.usersessions.lead" = "Пользователи, выполнившие вход в этот клиент, по одному сеансу на устройство. Завершение сеанса выполняет выход пользователя из всех клиентов, в которые он входил с этого устройства."
+"adminconsole.admin_clients.usersessions.lead_readonly" = "Пользователи, выполнившие вход в этот клиент, по одному сеансу на устройство."
 "adminconsole.admin_clients.usersessions.col_device" = "Устройство"
 "adminconsole.admin_clients.usersessions.col_clients" = "Клиенты"
 "adminconsole.admin_clients.usersessions.col_ip" = "IP-адрес"
@@ -1162,6 +1164,7 @@
 "adminconsole.admin_clients.authentication.registered_method.client_secret_basic" = "Этот клиент зарегистрировался для client_secret_basic, поэтому он должен отправлять секрет в заголовке Authorization. Секрет в теле запроса отклоняется."
 "adminconsole.admin_clients.authentication.registered_method.client_secret_post" = "Этот клиент зарегистрировался для client_secret_post, поэтому он должен отправлять секрет в теле запроса. Секрет в заголовке Authorization отклоняется."
 "adminconsole.admin_clients.authentication.generate_link" = "Создать новый секрет"
+"adminconsole.admin_clients.authentication.secret_manage_only" = "Просматривать или заменять client secret этого клиента может только администратор с authserver:manage."
 "adminconsole.admin_clients.authentication.rotation_managed_note" = "Client secret консоли администратора нельзя заменить здесь. Используйте {{.command}} на сервере аутентификации для поэтапной ротации."
 "adminconsole.admin_clients.authentication.rotation_guide_link" = "Руководство по ротации секретов"
 "adminconsole.admin_clients.authentication.rotation_pending_title" = "Выполняется поэтапная ротация client secret (начата {{.startedAt}})."
@@ -1208,16 +1211,21 @@
 "adminconsole.admin_clients.sign_out_redirect_uris.removed" = "Redirect URI после выхода удален. Сохраните, чтобы применить изменение."
 "adminconsole.admin_clients.backchannel_logout.requires_sign_in_flow" = "URI back-channel logout нужен для authorization code flow и implicit flow. Чтобы задать его здесь, включите один из них на вкладке «Потоки OAuth2»."
 "adminconsole.admin_clients.backchannel_logout.lead" = "Когда завершается сеанс, в котором участвовал этот клиент, сервер аутентификации отправляет POST-запрос с подписанным токеном на этот адрес на сервере вашего приложения, чтобы приложение тоже выполнило выход пользователя. Если оставить поле пустым, ничего не отправляется."
+"adminconsole.admin_clients.backchannel_logout.lead_readonly" = "Когда завершается сеанс, в котором участвовал этот клиент, сервер аутентификации отправляет POST-запрос с подписанным токеном на этот адрес на сервере вашего приложения, чтобы приложение тоже выполнило выход пользователя."
 "adminconsole.admin_clients.backchannel_logout.field.uri" = "URI back-channel logout"
 "adminconsole.admin_clients.backchannel_logout.field.uri_hint" = "Адрес https или обычный http для конфиденциального клиента, созданного администратором, например http://app:3000/backchannel в частной сети."
 "adminconsole.admin_clients.backchannel_logout.field.uri_manage_only" = "Задать или изменить его может только администратор с authserver:manage. Очистить его можете вы."
+"adminconsole.admin_clients.backchannel_logout.field.uri_manage_only_empty" = "Задать или изменить его может только администратор с authserver:manage."
+"adminconsole.admin_clients.backchannel_logout.uri_not_set" = "Не задан"
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "Требовать идентификатор сеанса"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "Каждый токен, отправляемый этому клиенту, указывает сеанс (sid). Включите, если ваше приложение находит свои сеансы только по sid."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Настройки back-channel logout сохранены."
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "URI back-channel logout нужен для authorization code flow и implicit flow, а у этого клиента нет ни одного из них. У него все еще сохранен указанный ниже URI, и сервер аутентификации по-прежнему может отправлять на него back-channel logout tokens при завершении сеанса, в котором участвовал этот клиент. Очистите URI — и для сеансов, завершающихся после этого, back-channel logout tokens отправляться не будут. Чтобы вместо этого изменить его, включите один из потоков на вкладке «Потоки OAuth2»."
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice_readonly" = "URI back-channel logout нужен для authorization code flow и implicit flow, а у этого клиента нет ни одного из них. У него все еще сохранен указанный ниже URI, и сервер аутентификации по-прежнему может отправлять на него back-channel logout tokens при завершении сеанса, в котором участвовал этот клиент."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "Очистить URI"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Очистить URI back-channel logout?"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "URI будет удален, и для сеансов, завершающихся после этого, этому клиенту не будет отправляться back-channel logout token. Чтобы снова задать URI, клиенту нужен authorization code flow или implicit flow."
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body_manage_only" = "URI будет удален, и для сеансов, завершающихся после этого, этому клиенту не будет отправляться back-channel logout token. Задать новый URI может только администратор с authserver:manage."
 "adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "URI back-channel logout очищен."
 
 # --- Client web origins ----------------------------------------------------

@@ -41,7 +41,16 @@ func renderClientSettings(t *testing.T, client adminclienthandlers.ClientSetting
 
 func renderClientSettingsWithScope(t *testing.T, client adminclienthandlers.ClientSettings, extra map[string]interface{}, scope string) string {
 	t.Helper()
-	bind := map[string]interface{}{"client": client, "storedClient": client, "savedSuccessfully": false}
+	isManage := strings.Contains(scope, "authserver:manage ") || strings.HasSuffix(scope, "authserver:manage")
+	bind := map[string]interface{}{
+		"client":            client,
+		"storedClient":      client,
+		"savedSuccessfully": false,
+		"callerCan": api.ClientCallerCanResponse{
+			Change:                     true,
+			SwitchAdministrativeScopes: isManage,
+		},
+	}
 	for k, v := range extra {
 		bind[k] = v
 	}
@@ -159,6 +168,7 @@ func TestRender_AdminClientSettings_TheSwitchingOnQuestionComparesWithTheStoredA
 
 	out := renderMenuPage(t, "/admin_clients_settings.html", map[string]interface{}{
 		"client": typed, "storedClient": stored, "savedSuccessfully": false,
+		"callerCan": api.ClientCallerCanResponse{Change: true, SwitchAdministrativeScopes: true},
 	})
 
 	toggle := allowanceSwitchRe.FindString(out)
@@ -224,8 +234,14 @@ type settingsTabAPI struct {
 	code string
 }
 
-func (s *settingsTabAPI) GetClientByID(_ context.Context, _ string, _ int64) (*api.ClientResponse, error) {
-	return s.stored, nil
+func (s *settingsTabAPI) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
+	return &api.GetClientResponse{
+		Client: *s.stored,
+		CallerCan: api.ClientCallerCanResponse{
+			Change:                     true,
+			SwitchAdministrativeScopes: true,
+		},
+	}, nil
 }
 
 func (s *settingsTabAPI) UpdateClient(_ context.Context, _ string, _ int64,
@@ -237,9 +253,9 @@ func (s *settingsTabAPI) UpdateClient(_ context.Context, _ string, _ int64,
 	return nil, &apiclient.APIError{Code: code, Message: s.refusal, StatusCode: http.StatusBadRequest}
 }
 
-// GetAllBrands answers the brands the Brand select offers when the refused tab is drawn again.
-func (s *settingsTabAPI) GetAllBrands(context.Context, string) ([]api.BrandResponse, error) {
-	return []api.BrandResponse{{ID: 5, Name: "Default", IsDefault: true}}, nil
+// GetLookupBrands answers the brands the Brand select offers when the refused tab is drawn again.
+func (s *settingsTabAPI) GetLookupBrands(context.Context, string) ([]api.LookupBrandResponse, error) {
+	return []api.LookupBrandResponse{{ID: 5, Name: "Default", IsDefault: true}}, nil
 }
 
 // UpdateClientBrand is never reached: the settings' write before it is refused.
@@ -259,7 +275,7 @@ func (s *settingsTabAPI) UpdateClientAdministrativeScopes(_ context.Context, _ s
 func postClientSettings(t *testing.T, apiClient *settingsTabAPI, form url.Values) string {
 	t.Helper()
 	req := handlertest.Request(http.MethodPost, "/admin/clients/7/settings",
-		handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+		withFullAdminJWT(), handlertest.WithPathValue("clientId", "7"),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
 		handlertest.WithForm(form))
 	req = req.WithContext(i18n.WithLocale(req.Context(), true, "pt-BR"))

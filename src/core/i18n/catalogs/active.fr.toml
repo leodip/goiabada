@@ -967,6 +967,7 @@
 # --- Client logo ------------------------------------------------------------
 
 "adminconsole.admin_clients.logo.alt_text" = "Logo du client"
+"adminconsole.admin_clients.logo.none" = "Aucun logo téléversé."
 "adminconsole.admin_clients.logo.upload_button" = "Importer un logo"
 "adminconsole.admin_clients.logo.delete_button" = "Supprimer le logo"
 "adminconsole.admin_clients.logo.format_help" = "Formats acceptés : JPEG, PNG, GIF, WebP. Taille maximale : 3 Mo. La transparence est conservée pour PNG et WebP. Les images GIF sont converties en PNG après recadrage."
@@ -1005,6 +1006,7 @@
 
 "adminconsole.admin_clients.usersessions.col_user" = "Utilisateur"
 "adminconsole.admin_clients.usersessions.lead" = "Les utilisateurs connectés à ce client, avec une session par appareil. Fermer une session déconnecte l’utilisateur de tous les clients auxquels il s’est connecté depuis cet appareil."
+"adminconsole.admin_clients.usersessions.lead_readonly" = "Les utilisateurs connectés à ce client, avec une session par appareil."
 "adminconsole.admin_clients.usersessions.col_device" = "Appareil"
 "adminconsole.admin_clients.usersessions.col_clients" = "Clients"
 "adminconsole.admin_clients.usersessions.col_ip" = "Adresse IP"
@@ -1121,6 +1123,7 @@
 "adminconsole.admin_clients.authentication.registered_method.client_secret_basic" = "Ce client s’est enregistré lui-même avec client_secret_basic et doit donc envoyer son client secret dans l’en-tête Authorization. Un secret envoyé dans le corps de la requête est refusé."
 "adminconsole.admin_clients.authentication.registered_method.client_secret_post" = "Ce client s’est enregistré lui-même avec client_secret_post et doit donc envoyer son client secret dans le corps de la requête. Un secret envoyé dans l’en-tête Authorization est refusé."
 "adminconsole.admin_clients.authentication.generate_link" = "Générer un nouveau secret"
+"adminconsole.admin_clients.authentication.secret_manage_only" = "Seul un administrateur disposant de authserver:manage peut lire ou remplacer le client secret de ce client."
 "adminconsole.admin_clients.authentication.rotation_managed_note" = "Le client secret de la console d’administration ne peut pas être remplacé ici. Utilisez {{.command}} sur le serveur d’authentification pour effectuer une rotation par étapes."
 "adminconsole.admin_clients.authentication.rotation_guide_link" = "Guide de rotation des secrets"
 "adminconsole.admin_clients.authentication.rotation_pending_title" = "Une rotation par étapes du client secret est en cours (démarrée le {{.startedAt}})."
@@ -1167,16 +1170,21 @@
 "adminconsole.admin_clients.sign_out_redirect_uris.removed" = "Redirect URI de déconnexion retirée. Enregistrez pour conserver la modification."
 "adminconsole.admin_clients.backchannel_logout.requires_sign_in_flow" = "Une back-channel logout URI concerne l’authorization code flow et l’implicit flow. Activez l’un d’eux dans l’onglet Flux OAuth2 pour la définir ici."
 "adminconsole.admin_clients.backchannel_logout.lead" = "Quand une session sur laquelle était ce client se termine, le serveur d’authentification envoie par POST un token signé à cette adresse sur le serveur de votre application, pour que votre application déconnecte aussi l’utilisateur. Laissez-la vide et rien n’est envoyé."
+"adminconsole.admin_clients.backchannel_logout.lead_readonly" = "Quand une session sur laquelle était ce client se termine, le serveur d’authentification envoie par POST un token signé à cette adresse sur le serveur de votre application, pour que votre application déconnecte aussi l’utilisateur."
 "adminconsole.admin_clients.backchannel_logout.field.uri" = "Back-channel logout URI"
 "adminconsole.admin_clients.backchannel_logout.field.uri_hint" = "Une adresse https, ou http simple sur un client confidentiel créé par un administrateur, comme http://app:3000/backchannel sur un réseau privé."
 "adminconsole.admin_clients.backchannel_logout.field.uri_manage_only" = "Seul un administrateur disposant de authserver:manage peut la définir ou la modifier. Vous pouvez la vider."
+"adminconsole.admin_clients.backchannel_logout.field.uri_manage_only_empty" = "Seul un administrateur disposant de authserver:manage peut la définir ou la modifier."
+"adminconsole.admin_clients.backchannel_logout.uri_not_set" = "Non renseignée"
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "Exiger l’identifiant de session"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "Chaque token envoyé à ce client nomme la session (sid). Activez-le quand votre application retrouve ses sessions par sid seulement."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Paramètres de back-channel logout enregistrés."
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "Une back-channel logout URI concerne l’authorization code flow et l’implicit flow, et ce client n’a ni l’un ni l’autre. Il conserve l’URI ci-dessous, et le serveur d’authentification peut encore lui envoyer des back-channel logout tokens lorsqu’une session sur laquelle était ce client se termine. Videz l’URI et aucun back-channel logout token n’est envoyé pour une session qui se termine après cela. Pour la modifier plutôt, activez l’un des flux dans l’onglet Flux OAuth2."
+"adminconsole.admin_clients.backchannel_logout.clear_only_notice_readonly" = "Une back-channel logout URI concerne l’authorization code flow et l’implicit flow, et ce client n’a ni l’un ni l’autre. Il conserve l’URI ci-dessous, et le serveur d’authentification peut encore lui envoyer des back-channel logout tokens lorsqu’une session sur laquelle était ce client se termine."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "Vider l’URI"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Vider la back-channel logout URI ?"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_body" = "L’URI sera supprimée et aucun back-channel logout token ne sera envoyé à ce client pour une session qui se termine après cela. Pour définir de nouveau une URI, le client a besoin de l’authorization code flow ou de l’implicit flow."
+"adminconsole.admin_clients.backchannel_logout.clear_confirm_body_manage_only" = "L’URI sera supprimée et aucun back-channel logout token ne sera envoyé à ce client pour une session qui se termine après cela. Seul un administrateur disposant de authserver:manage peut en définir une nouvelle."
 "adminconsole.admin_clients.backchannel_logout.cleared_successfully" = "Back-channel logout URI vidée."
 
 # --- Client web origins ----------------------------------------------------

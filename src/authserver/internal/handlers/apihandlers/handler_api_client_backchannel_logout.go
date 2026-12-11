@@ -50,8 +50,11 @@ func resolveBackchannelLogoutURI(rawURI, stored string) (uri string, unchanged b
 // the client was on ends, and whether the client requires the session identifier in every one
 // (OpenID Connect Back-Channel Logout 1.0 section 2.2), and answers the client (#784 decision 9).
 //
-// Both fields are required, so a body cannot clear what it does not mention. An empty URI clears
-// it. A URI follows decision 6's rule, urlmatch.CheckBackchannelLogoutURI: https on any client,
+// backchannelLogoutSessionRequired is required. The caller either sends backchannelLogoutUri (an
+// empty value clears it) or sets keepBackchannelLogoutUri to true with backchannelLogoutUri
+// omitted, which preserves whatever URI the client row holds when read under the client's lock
+// (#1127 decision 16); sending both, or omitting both, is refused with 400. A URI follows decision
+// 6's rule, urlmatch.CheckBackchannelLogoutURI: https on any client,
 // http only on a confidential one an administrator created (urlmatch.BackchannelLogoutHTTPAllowed),
 // the same rule the sender holds a stored URI to, decided again on the row read under the client's
 // lock, as the other client saves decide what they preserve. Beside it, a newly set or changed URI
@@ -98,8 +101,9 @@ func HandleClientBackchannelLogoutPut(
 			return
 		}
 		// Absent or null is refused rather than read as empty or false: a body that leaves a field
-		// out must not clear it.
-		if req.BackchannelLogoutURI == nil {
+		// out must not clear it, unless keepBackchannelLogoutUri asks to keep the stored address
+		// (#1127 decision 16).
+		if !req.KeepBackchannelLogoutURI && req.BackchannelLogoutURI == nil {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutURIRequired, nil))
 			return
 		}
@@ -107,14 +111,20 @@ func HandleClientBackchannelLogoutPut(
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientBackchannelLogoutSessionRequiredRequired, nil))
 			return
 		}
-		rawURI := *req.BackchannelLogoutURI
-		uri, unchanged := resolveBackchannelLogoutURI(rawURI, client.BackchannelLogoutURI)
+		var rawURI, uri string
+		var unchanged bool
+		if req.KeepBackchannelLogoutURI {
+			uri, unchanged = client.BackchannelLogoutURI, true
+		} else {
+			rawURI = *req.BackchannelLogoutURI
+			uri, unchanged = resolveBackchannelLogoutURI(rawURI, client.BackchannelLogoutURI)
+		}
 		sessionRequired := *req.BackchannelLogoutSessionRequired
 		// Track whether this save passed the initial read only by carrying back a marked stored
 		// URI verbatim (one that breaks RFC 3986 syntax, including a trailing Unicode space such
 		// as U+00A0). On each transaction attempt, that exact value must still be on the locked
 		// row before it can be carried back (#712 decisions 9 and 20).
-		reliedOnSyntaxException := uri != "" && unchanged && !rfc3986.IsAbsoluteURI(uri)
+		reliedOnSyntaxException := !req.KeepBackchannelLogoutURI && uri != "" && unchanged && !rfc3986.IsAbsoluteURI(uri)
 
 		if uri != "" {
 			settings, ok := reqctx.SettingsFrom(r.Context())
@@ -164,11 +174,17 @@ func HandleClientBackchannelLogoutPut(
 			if current == nil {
 				return errs.New("client no longer exists")
 			}
-			uriUnderLock, unchangedUnderLock := resolveBackchannelLogoutURI(rawURI, current.BackchannelLogoutURI)
-			if reliedOnSyntaxException && !unchangedUnderLock {
-				// Keep rawURI untrimmed so a concurrent clear or replacement cannot turn a
-				// trailing-space carry-back into a newly trimmed destination (#712 decision 9).
-				uriUnderLock = rawURI
+			var uriUnderLock string
+			var unchangedUnderLock bool
+			if req.KeepBackchannelLogoutURI {
+				uriUnderLock, unchangedUnderLock = current.BackchannelLogoutURI, true
+			} else {
+				uriUnderLock, unchangedUnderLock = resolveBackchannelLogoutURI(rawURI, current.BackchannelLogoutURI)
+				if reliedOnSyntaxException && !unchangedUnderLock {
+					// Keep rawURI untrimmed so a concurrent clear or replacement cannot turn a
+					// trailing-space carry-back into a newly trimmed destination (#712 decision 9).
+					uriUnderLock = rawURI
+				}
 			}
 			if uriUnderLock != "" && urlmatch.CheckBackchannelLogoutURI(uriUnderLock, urlmatch.BackchannelLogoutHTTPAllowed(current.IsPublic, current.CreatedViaDCR)) == urlmatch.BackchannelLogoutURIPlainHTTP {
 				httpRefusal = backchannelLogoutHTTPRefusal(uriUnderLock, current)

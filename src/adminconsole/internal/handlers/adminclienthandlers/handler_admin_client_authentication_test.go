@@ -13,9 +13,20 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/oauth"
 )
+
+func withTestScope(scope string) handlertest.Option {
+	return handlertest.WithJWTInfo(oauthclient.JWTInfo{
+		TokenResponse: oauth.TokenResponse{
+			AccessToken: handlertest.AccessToken,
+			Scope:       scope,
+		},
+	})
+}
 
 // stubAuthenticationAPIClient answers the Authentication tab's reads: the client from GET
 // /clients/{id}, which carries no secret, and the secret from GET /clients/{id}/secret, the one
@@ -31,8 +42,17 @@ type stubAuthenticationAPIClient struct {
 	updateErr error
 }
 
-func (s *stubAuthenticationAPIClient) GetClientByID(_ context.Context, _ string, _ int64) (*api.ClientResponse, error) {
-	return s.client, nil
+func (s *stubAuthenticationAPIClient) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
+	if s.client == nil {
+		return nil, nil
+	}
+	return &api.GetClientResponse{
+		Client: *s.client,
+		CallerCan: api.ClientCallerCanResponse{
+			Change:              true,
+			ReadOrReplaceSecret: true,
+		},
+	}, nil
 }
 
 func (s *stubAuthenticationAPIClient) GetClientSecret(_ context.Context, _ string, clientID int64) (string, error) {
@@ -53,7 +73,7 @@ func authenticationTabBind(t *testing.T, apiClient *stubAuthenticationAPIClient)
 	t.Helper()
 	httpHelper := &stubHTTPHelper{}
 	req := handlertest.Request(http.MethodGet, "/admin/clients/7/authentication",
-		handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"))
+		withTestScope("openid authserver:manage"), handlertest.WithPathValue("clientId", "7"))
 
 	HandleAuthenticationGet(httpHelper, newTestSessionStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
 
@@ -124,7 +144,7 @@ func TestHandleAuthenticationPost_RefusesAClientTypeThatIsNeither(t *testing.T) 
 			}
 			httpHelper := &stubHTTPHelper{}
 			req := handlertest.Request(http.MethodPost, "/admin/clients/7/authentication",
-				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+				withTestScope("openid authserver:manage"), handlertest.WithPathValue("clientId", "7"),
 				handlertest.WithForm(form))
 			recorder := httptest.NewRecorder()
 
@@ -160,7 +180,7 @@ func TestHandleAuthenticationPost_ARefusedSaveStillDrawsTheMethodTheClientIsHeld
 	}
 	httpHelper := &stubHTTPHelper{}
 	req := handlertest.Request(http.MethodPost, "/admin/clients/7/authentication",
-		handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+		withTestScope("openid authserver:manage"), handlertest.WithPathValue("clientId", "7"),
 		handlertest.WithForm(url.Values{"publicConfidential": {"neither"}}))
 
 	HandleAuthenticationPost(httpHelper, newTestSessionStore(), apiClient, consoleBaseURL).
@@ -180,7 +200,7 @@ func TestHandleAuthenticationPost_ARefusedPublicClientReadsNoSecret(t *testing.T
 	}
 	httpHelper := &stubHTTPHelper{}
 	req := handlertest.Request(http.MethodPost, "/admin/clients/7/authentication",
-		handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+		withTestScope("openid authserver:manage"), handlertest.WithPathValue("clientId", "7"),
 		handlertest.WithForm(url.Values{"publicConfidential": {"neither"}}))
 
 	HandleAuthenticationPost(httpHelper, newTestSessionStore(), apiClient, consoleBaseURL).
@@ -236,7 +256,7 @@ func TestHandleAuthenticationPost_SavesBodySecretOnlyWithoutReadingStoredSecret(
 			httpHelper := &stubHTTPHelper{}
 			store := newTestSessionStore()
 			req := handlertest.Request(http.MethodPost, tc.target,
-				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+				withTestScope("openid authserver:manage"), handlertest.WithPathValue("clientId", "7"),
 				handlertest.WithForm(tc.form))
 			recorder := httptest.NewRecorder()
 
@@ -289,7 +309,7 @@ func TestHandleAuthenticationPost_KeepsStoredTypeOnAdminConsoleClient(t *testing
 			}
 			httpHelper := &stubHTTPHelper{}
 			req := handlertest.Request(http.MethodPost, "/admin/clients/7/authentication",
-				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+				withTestScope("openid authserver:manage"), handlertest.WithPathValue("clientId", "7"),
 				handlertest.WithForm(form))
 			rec := httptest.NewRecorder()
 
@@ -326,7 +346,7 @@ func TestHandleAuthenticationPost_KeepsStoredTypeOnAdminConsoleClient(t *testing
 			}
 			httpHelper := &stubHTTPHelper{}
 			req := handlertest.Request(http.MethodPost, "/admin/clients/7/authentication",
-				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+				withTestScope("openid authserver:manage"), handlertest.WithPathValue("clientId", "7"),
 				handlertest.WithForm(form))
 			rec := httptest.NewRecorder()
 
@@ -358,7 +378,7 @@ func TestHandleAuthenticationPost_KeepsStoredTypeOnAdminConsoleClient(t *testing
 		}
 		httpHelper := &stubHTTPHelper{}
 		req := handlertest.Request(http.MethodPost, "/admin/clients/7/authentication",
-			handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+			withTestScope("openid authserver:manage"), handlertest.WithPathValue("clientId", "7"),
 			handlertest.WithForm(url.Values{
 				"publicConfidential": {"confidential"},
 				"clientSecret":       {"a-newly-generated-secret"},

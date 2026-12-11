@@ -179,11 +179,14 @@ func TestRender_TheCropDialogKeepsThePicturesLeftAndRight(t *testing.T) {
 	}{
 		{"a square crop", "/account/picture", "/account_picture.html", map[string]interface{}{}, []string{"cropZoom", "cropY"}},
 		{"a free crop", "/admin/clients/7/logo", "/admin_clients_logo.html", map[string]interface{}{
-			"client": api.ClientResponse{ID: 7, ClientIdentifier: "web-app"},
+			"client":    api.ClientResponse{ID: 7, ClientIdentifier: "web-app"},
+			"callerCan": api.ClientCallerCanResponse{Change: true},
 		}, []string{"cropZoom", "cropY", "cropWidth", "cropHeight"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out := renderRightToLeft(t, tc.path, "/layouts/menu_layout.html", tc.page, tc.bind, nil)
+			out := renderPageWithScope(t, sharedRenderer, tc.path, "/layouts/menu_layout.html", tc.page, tc.bind, nil,
+				"openid authserver:manage", "ar", &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true})
+			require.Contains(t, out, `<html lang="ar" dir="rtl"`)
 			assert.Contains(t, out, `<div class="crop-area" id="cropArea" dir="ltr"></div>`)
 			assert.Contains(t, out, `<input class="crop-slider" id="cropX" dir="ltr" type="range" min="0" max="100" step="1" value="50" disabled>`)
 			for _, id := range tc.sliders {
