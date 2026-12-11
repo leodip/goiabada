@@ -64,6 +64,7 @@ var getVerbExemptions = map[string]string{
 	"adminclienthandlers.HandleBackchannelLogoutGet": "renders the tab named for the protocol; the POST saves",
 	"adminresourcehandlers.HandleDeleteGet":          "renders the delete confirmation; the POST deletes",
 	"admingrouphandlers.HandleDeleteGet":             "renders the delete confirmation; the POST deletes",
+	"adminrolehandlers.HandleDeleteGet":              "renders the delete confirmation; the POST deletes",
 	"adminuserhandlers.HandleDeleteGet":              "renders the delete confirmation; the POST deletes",
 	"adminlegaldocumenthandlers.HandleDeleteGet":     "renders the delete confirmation; the POST deletes",
 	"admingrouphandlers.HandleAttributesAddGet":      "renders the add-attribute form; the POST adds",

@@ -34,10 +34,13 @@ type AuthServerClient struct {
 // error_code and error_description fields respectively. Consumers route
 // on StatusCode (4xx vs 5xx) rather than on an in-body category.
 type APIError struct {
-	Code       string // "error_code" — stable identifier (UPPER_SNAKE for legacy, dotted lowercase for catalog-keyed)
-	Message    string // "error_description" — the sentence for people to read, localized when Code is a catalog key
-	Field      string // "error_field" — a JSON Pointer to the member of the request body refused, "" when the answer names none
-	StatusCode int
+	Code        string // "error_code" — stable identifier (UPPER_SNAKE for legacy, dotted lowercase for catalog-keyed)
+	Message     string // "error_description" — the sentence for people to read, localized when Code is a catalog key
+	Field       string // "error_field" — a JSON Pointer to the member of the request body refused, "" when the answer names none
+	StatusCode  int
+	UserCount   *int // "userCount" — set on 409 ROLE_HOLDERS_CHANGED; nil when absent
+	GroupCount  *int // "groupCount" — set on 409 ROLE_HOLDERS_CHANGED; nil when absent
+	ClientCount *int // "clientCount" — set on 409 ROLE_HOLDERS_CHANGED; nil when absent
 }
 
 func (e *APIError) Error() string {
@@ -49,10 +52,13 @@ func parseAPIError(resp *http.Response, body []byte) *APIError {
 	var errorResp api.ErrorResponse
 	if err := json.Unmarshal(body, &errorResp); err == nil && (errorResp.ErrorCode != "" || errorResp.ErrorDescription != "") {
 		return &APIError{
-			Code:       errorResp.ErrorCode,
-			Message:    errorResp.ErrorDescription,
-			Field:      errorResp.ErrorField,
-			StatusCode: resp.StatusCode,
+			Code:        errorResp.ErrorCode,
+			Message:     errorResp.ErrorDescription,
+			Field:       errorResp.ErrorField,
+			StatusCode:  resp.StatusCode,
+			UserCount:   errorResp.UserCount,
+			GroupCount:  errorResp.GroupCount,
+			ClientCount: errorResp.ClientCount,
 		}
 	}
 

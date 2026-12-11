@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/admingrouphandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminlegaldocumenthandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminresourcehandlers"
+	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminrolehandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/middleware"
@@ -270,6 +271,15 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		r.Post("/groups/{groupId}/delete", admingrouphandlers.HandleDeletePost(httpHelper, apiClient, baseURL))
 		r.Get("/groups/new", admingrouphandlers.HandleNewGet(httpHelper))
 		r.Post("/groups/new", admingrouphandlers.HandleNewPost(httpHelper, apiClient, baseURL))
+
+		// Role routes
+		r.Get("/roles", adminrolehandlers.HandleListGet(httpHelper, apiClient))
+		r.Get("/roles/new", adminrolehandlers.HandleNewGet(httpHelper))
+		r.Post("/roles/new", adminrolehandlers.HandleNewPost(httpHelper, s.sessionStore, apiClient, baseURL))
+		r.Get("/roles/{roleId}/details", adminrolehandlers.HandleDetailsGet(httpHelper, s.sessionStore, apiClient))
+		r.Post("/roles/{roleId}/details", adminrolehandlers.HandleDetailsPost(httpHelper, s.sessionStore, apiClient, baseURL))
+		r.Get("/roles/{roleId}/delete", adminrolehandlers.HandleDeleteGet(httpHelper, apiClient))
+		r.Post("/roles/{roleId}/delete", adminrolehandlers.HandleDeletePost(httpHelper, apiClient, baseURL))
 
 		// Legal document routes (#622): a document is drafted beside the auth server's preview,
 		// published as numbered versions, and retired, restored, or deleted when never published.

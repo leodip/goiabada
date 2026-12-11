@@ -79,6 +79,9 @@ var (
 	charUpdateUserPwd  = &api.UpdateUserPasswordRequest{NewPassword: "a-new-password"}
 	charUpdateUserOTP  = &api.UpdateUserOTPRequest{Enabled: false}
 
+	charCreateRole = &api.CreateRoleRequest{RoleIdentifier: "a-new-role", Description: "A new role"}
+	charUpdateRole = &api.UpdateRoleRequest{RoleIdentifier: "a-role", Description: "Updated role"}
+
 	charCreateBrand = &api.CreateBrandRequest{Name: "Spring", Appearance: "dark", Theme: "plum"}
 	charUpdateBrand = &api.UpdateBrandRequest{Name: "Autumn", Appearance: "light", Theme: "tangerine"}
 
@@ -1946,6 +1949,67 @@ func wireCharacterization() []wireCase {
 			bodyOf:        charSendTestEmailTemplate,
 			successStatus: 200, reply: `{"success":true,"encrypted":false}`,
 			want: api.SendTestEmailResponse{Success: true, Encrypted: false},
+		},
+
+		// --- roles.go ---------------------------------------------------------------------
+		{
+			name: "GetAllRoles",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetAllRoles(ctx, charAccessToken)
+				if err != nil {
+					return nil, err
+				}
+				return got[0].ID, nil
+			},
+			verb: "GET", path: "/api/v1/admin/roles",
+			successStatus: 200, reply: `{"roles":[{"id":9}]}`, want: int64(9),
+		},
+		{
+			name: "CreateRole",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.CreateRole(ctx, charAccessToken, charCreateRole)
+				if err != nil {
+					return nil, err
+				}
+				return got.ID, nil
+			},
+			verb: "POST", path: "/api/v1/admin/roles", contentType: charJSON,
+			bodyOf:        charCreateRole,
+			successStatus: 201, reply: `{"role":{"id":10}}`, want: int64(10),
+		},
+		{
+			name: "GetRoleByID",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetRoleByID(ctx, charAccessToken, 9)
+				if err != nil {
+					return nil, err
+				}
+				return got.ID, nil
+			},
+			verb: "GET", path: "/api/v1/admin/roles/9",
+			successStatus: 200, reply: `{"role":{"id":9}}`, want: int64(9),
+		},
+		{
+			name: "UpdateRole",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.UpdateRole(ctx, charAccessToken, 9, charUpdateRole)
+				if err != nil {
+					return nil, err
+				}
+				return got.ID, nil
+			},
+			verb: "PUT", path: "/api/v1/admin/roles/9", contentType: charJSON,
+			bodyOf:        charUpdateRole,
+			successStatus: 200, reply: `{"role":{"id":9}}`, want: int64(9),
+		},
+		{
+			name: "DeleteRole",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.DeleteRole(ctx, charAccessToken, 9, 2, 1, 0)
+			},
+			verb: "DELETE", path: "/api/v1/admin/roles/9",
+			query:         "expectedUserCount=2&expectedGroupCount=1&expectedClientCount=0",
+			successStatus: 200, reply: `{"success":true}`,
 		},
 	}
 }

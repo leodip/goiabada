@@ -1,0 +1,248 @@
+package renderintegration
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
+	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminrolehandlers"
+	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/pagination"
+	"github.com/leodip/goiabada/adminconsole/internal/render"
+	web "github.com/leodip/goiabada/adminconsole/web"
+	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestRender_AdminMenu_IncludesRolesRightAfterGroups(t *testing.T) {
+	out := renderMenuPageAt(t, "/admin/roles", "/admin_roles.html", map[string]interface{}{
+		"pageResult":    adminrolehandlers.PageResult{Page: 1, PageSize: 10, Total: 0},
+		"paginator":     pagination.New(0, 10, 1, 5),
+		"paginatorLink": "/admin/roles",
+	})
+
+	groupsIdx := strings.Index(out, `href="/admin/groups"`)
+	rolesIdx := strings.Index(out, `href="/admin/roles"`)
+	usersIdx := strings.Index(out, `href="/admin/users"`)
+	require.Positive(t, groupsIdx, "Groups menu link must exist")
+	require.Greater(t, rolesIdx, groupsIdx, "Roles menu link must come after Groups")
+	require.Greater(t, usersIdx, rolesIdx, "Roles menu link must come before Users")
+	assert.Contains(t, out, `href="/admin/roles" aria-current="page"`)
+}
+
+func TestRender_AdminRoles_ListAndEmptyStates(t *testing.T) {
+	t.Run("lists roles with identifier, description and delete link", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_roles.html", map[string]interface{}{
+			"pageResult": adminrolehandlers.PageResult{
+				Page:     1,
+				PageSize: 10,
+				Total:    2,
+				Roles: []api.RoleResponse{
+					{ID: 4, RoleIdentifier: "order-managers", Description: "Manage customer orders"},
+					{ID: 5, RoleIdentifier: "billing-viewers"},
+				},
+			},
+			"paginator":     pagination.New(2, 10, 1, 5),
+			"paginatorLink": "/admin/roles",
+		}, "en", true)
+
+		assert.Contains(t, out, `href="/admin/roles/new"`)
+		assert.Contains(t, out, `href="/admin/roles/4/details"`)
+		assert.Contains(t, out, `<bdi dir="ltr">order-managers</bdi>`)
+		assert.Contains(t, out, `<bdi>Manage customer orders</bdi>`)
+		assert.Contains(t, out, `href="/admin/roles/4/delete"`)
+		assert.Contains(t, out, `href="/admin/roles/5/delete"`)
+		assert.NotContains(t, out, "No roles yet.")
+	})
+
+	t.Run("empty list reads true with no query", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_roles.html", map[string]interface{}{
+			"pageResult":    adminrolehandlers.PageResult{Page: 1, PageSize: 10, Total: 0},
+			"paginator":     pagination.New(0, 10, 1, 5),
+			"paginatorLink": "/admin/roles",
+		}, "en", true)
+
+		assert.Contains(t, out, "No roles yet.")
+		assert.NotContains(t, out, "No roles found.")
+	})
+
+	t.Run("empty search result shows no-results message and clear link", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_roles.html", map[string]interface{}{
+			"pageResult":    adminrolehandlers.PageResult{Page: 1, PageSize: 10, Total: 0, Query: "missing"},
+			"paginator":     pagination.New(0, 10, 1, 5),
+			"paginatorLink": "/admin/roles?query=missing",
+		}, "en", true)
+
+		assert.Contains(t, out, "No roles found.")
+		assert.Contains(t, out, `href="/admin/roles"`)
+	})
+}
+
+type roleNewRefusalAPI struct{ err error }
+
+func (a *roleNewRefusalAPI) CreateRole(context.Context, string, *api.CreateRoleRequest) (*api.RoleResponse, error) {
+	return nil, a.err
+}
+
+func TestRender_AdminRoleNew_RefusedFieldsKeepTypedValues(t *testing.T) {
+	post := func(err error, form url.Values) string {
+		t.Helper()
+		return serveRefusal(t,
+			adminrolehandlers.HandleNewPost(render.New(web.TemplateFS(), web.StaticFS()), nil, &roleNewRefusalAPI{err: err}, "https://console.example"),
+			"/admin/roles/new", form)
+	}
+
+	t.Run("identifier refused under its field", func(t *testing.T) {
+		out := post(&apiclient.APIError{
+			Code: i18n.ErrCodeRoleIdentifierInUse, Message: "The role identifier is already in use.", StatusCode: http.StatusBadRequest,
+		}, url.Values{"roleIdentifier": {"editors"}, "description": {"Edit content"}})
+
+		assert.NotContains(t, out, `id="role-error"`)
+		assert.Regexp(t, `<input [^>]*id="roleIdentifier"[^>]* value="editors"[^>]* aria-describedby="roleIdentifier-error roleIdentifierHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="roleIdentifier-error">The role identifier is already in use\.</p>`, out)
+		assert.Contains(t, out, `name="description" value="Edit content"`)
+	})
+
+	t.Run("description refused under its field", func(t *testing.T) {
+		out := post(&apiclient.APIError{
+			Code: i18n.ErrCodeRoleDescriptionTooLong, Message: "The description is too long.", StatusCode: http.StatusBadRequest,
+		}, url.Values{"roleIdentifier": {"editors"}, "description": {"Too long"}})
+
+		assert.NotContains(t, out, `id="role-error"`)
+		assert.Regexp(t, `<input [^>]*id="description"[^>]* value="Too long"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="description-error">The description is too long\.</p>`, out)
+		assert.Contains(t, out, `name="roleIdentifier" value="editors"`)
+	})
+}
+
+type roleDetailsRefusalAPI struct {
+	stored *api.RoleResponse
+	err    error
+}
+
+func (a *roleDetailsRefusalAPI) GetRoleByID(context.Context, string, int64) (*api.RoleResponse, error) {
+	stored := *a.stored
+	return &stored, nil
+}
+
+func (a *roleDetailsRefusalAPI) UpdateRole(context.Context, string, int64, *api.UpdateRoleRequest) (*api.RoleResponse, error) {
+	return nil, a.err
+}
+
+func TestRender_AdminRoleDetails_NoRenameConfirmHasDeleteLinkAndRefusalsUnderFields(t *testing.T) {
+	editors := &api.RoleResponse{ID: 4, RoleIdentifier: "editors", Description: "Edit content"}
+
+	t.Run("fresh page has created notice, delete link, and no rename confirmation", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_roles_details.html", map[string]interface{}{
+			"roleId":            int64(4),
+			"storedRole":        editors,
+			"roleIdentifier":    "editors",
+			"description":       "Edit content",
+			"roleCreated":       true,
+			"savedSuccessfully": false,
+		}, "en", true)
+
+		assert.NotContains(t, out, "data-confirm-dialog", "renaming a role on Details must not ask first")
+		assert.Contains(t, out, `href="/admin/roles/4/delete"`)
+		assert.Contains(t, out, `notice-positive`)
+		assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">editors</bdi></h1>`)
+	})
+
+	t.Run("refusal draws under field and keeps stored heading and typed values", func(t *testing.T) {
+		out := serveRefusal(t,
+			adminrolehandlers.HandleDetailsPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
+				&roleDetailsRefusalAPI{stored: editors, err: &apiclient.APIError{
+					Code: i18n.ErrCodeRoleIdentifierInUse, Message: "The role identifier is already in use.", StatusCode: http.StatusBadRequest,
+				}}, "https://console.example"),
+			"/admin/roles/4/details",
+			url.Values{"roleIdentifier": {"admins"}, "description": {"Updated"}},
+			handlertest.WithPathValue("roleId", "4"),
+		)
+
+		assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">editors</bdi></h1>`)
+		assert.Regexp(t, `<input [^>]*id="roleIdentifier"[^>]* value="admins"[^>]* aria-describedby="roleIdentifier-error roleIdentifierHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="roleIdentifier-error">The role identifier is already in use\.</p>`, out)
+		assert.Contains(t, out, `name="description" value="Updated"`)
+	})
+}
+
+type roleDeleteRefusalRenderAPI struct {
+	stored *api.RoleResponse
+	err    error
+}
+
+func (a *roleDeleteRefusalRenderAPI) GetRoleByID(context.Context, string, int64) (*api.RoleResponse, error) {
+	stored := *a.stored
+	return &stored, nil
+}
+
+func (a *roleDeleteRefusalRenderAPI) DeleteRole(context.Context, string, int64, int, int, int) error {
+	return a.err
+}
+
+func TestRender_AdminRoleDelete_DrawsCountsHiddenInputsAndRedrawsOnHoldersChanged(t *testing.T) {
+	editors := &api.RoleResponse{ID: 4, RoleIdentifier: "editors", Description: "Edit content", UserCount: 3, GroupCount: 2, ClientCount: 1}
+	zero := 0
+	five := 5
+
+	t.Run("ROLE_HOLDERS_CHANGED redraws new counts in page and hidden inputs and keeps typed identifier", func(t *testing.T) {
+		out := serveRefusal(t,
+			adminrolehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()),
+				&roleDeleteRefusalRenderAPI{
+					stored: editors,
+					err: &apiclient.APIError{
+						Code:        "ROLE_HOLDERS_CHANGED",
+						Message:     "Holders changed.",
+						StatusCode:  http.StatusConflict,
+						UserCount:   &zero,
+						GroupCount:  &five,
+						ClientCount: &zero,
+					},
+				}, "https://console.example"),
+			"/admin/roles/4/delete",
+			url.Values{
+				"roleIdentifier":      {"editors"},
+				"expectedUserCount":   {"3"},
+				"expectedGroupCount":  {"2"},
+				"expectedClientCount": {"1"},
+			},
+			handlertest.WithPathValue("roleId", "4"),
+		)
+
+		assert.Contains(t, out, `id="delete-error"`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedUserCount" value="0">`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedGroupCount" value="5">`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedClientCount" value="0">`)
+		assert.Contains(t, out, `id="roleIdentifier"`)
+		assert.Contains(t, out, `value="editors"`)
+	})
+
+	t.Run("LAST_ADMINISTRATOR is shown on the page", func(t *testing.T) {
+		out := serveRefusal(t,
+			adminrolehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()),
+				&roleDeleteRefusalRenderAPI{
+					stored: editors,
+					err: &apiclient.APIError{
+						Code:       "LAST_ADMINISTRATOR",
+						Message:    "Cannot delete last administrator.",
+						StatusCode: http.StatusConflict,
+					},
+				}, "https://console.example"),
+			"/admin/roles/4/delete",
+			url.Values{
+				"roleIdentifier":      {"editors"},
+				"expectedUserCount":   {"3"},
+				"expectedGroupCount":  {"2"},
+				"expectedClientCount": {"1"},
+			},
+			handlertest.WithPathValue("roleId", "4"),
+		)
+
+		assert.Contains(t, out, `id="delete-error"`)
+		assert.Contains(t, out, "Cannot delete last administrator.")
+		assert.Contains(t, out, `value="editors"`)
+	})
+}

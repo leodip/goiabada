@@ -1,0 +1,49 @@
+{{define "title"}}{{ T $.ctx "adminconsole.admin_roles.new.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "menu"}}{{ template "admin_menu" . }}{{end}}
+{{define "head"}}{{end}}
+
+{{define "page"}}
+<div class="page-header">
+  <div>
+    <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/roles"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 flip-in-rtl" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_menu.roles" }}</a></p>
+    <h1 class="page-title">{{ T $.ctx "adminconsole.admin_roles.new.page_title" }}</h1>
+    <p class="page-lead">{{ T $.ctx "adminconsole.admin_roles.new.lead" }}</p>
+  </div>
+</div>
+
+{{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
+     field-error directly under that field and named first in its aria-describedby, with the field
+     marked invalid and focused (#845). A refusal naming no field stays in #role-error at the top
+     and leaves the focus on the identifier. */}}
+<form class="panel" method="post" novalidate>
+  <div class="panel-body stacked">
+    {{ if .error }}{{ if not .errorField }}
+    <div class="notice notice-danger" role="alert" id="role-error">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}{{ end }}
+
+    <div class="form-grid">
+      <div class="field">
+        <label class="field-label" for="roleIdentifier">{{ T $.ctx "adminconsole.admin_roles.new.field.identifier" }}</label>
+        <input class="control control-mono" id="roleIdentifier" type="text" dir="ltr" name="roleIdentifier" value="{{ .roleIdentifier }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "roleIdentifier" }}roleIdentifier-error {{ end }}{{ end }}roleIdentifierHint"
+          {{- if .error }}{{ if eq .errorField "roleIdentifier" }} aria-invalid="true"{{ end }}{{ if ne .errorField "description" }} autofocus{{ end }}{{ else }} autofocus{{ end }}>
+        {{ if .error }}{{ if eq .errorField "roleIdentifier" }}<p class="field-error" id="roleIdentifier-error">{{ .error }}</p>{{ end }}{{ end }}
+        <p class="field-hint" id="roleIdentifierHint">{{ T $.ctx "adminconsole.admin_roles.new.identifier_tooltip" }}</p>
+      </div>
+      <div class="field">
+        <label class="field-label" for="description">{{ T $.ctx "adminconsole.admin_roles.new.field.description" }}</label>
+        <input class="control" id="description" type="text" name="description" value="{{ .description }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "description" }}description-error {{ end }}{{ end }}descriptionHint"
+          {{- if .error }}{{ if eq .errorField "description" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "description" }}<p class="field-error" id="description-error">{{ .error }}</p>{{ end }}{{ end }}
+        <p class="field-hint" id="descriptionHint">{{ T $.ctx "adminconsole.admin_roles.new.description_tooltip" }}</p>
+      </div>
+    </div>
+  </div>
+  <div class="panel-footer">
+    <a class="button button-quiet" href="/admin/roles">{{ T $.ctx "common.button.cancel" }}</a>
+    <button id="btnCreate" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_roles.new.create_button" }}</button>
+  </div>
+</form>
+{{end}}
