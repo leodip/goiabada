@@ -110,26 +110,24 @@ func TestAccessToken_RenamedAuthServerPermissionRefusedBeforeCutoffAndAcceptedAf
 	require.True(t, ok, "client token must carry authserver_permissions_generation as a number")
 	assert.InDelta(t, 1.0, clientGen, 0)
 
-	// Control before the rename record exists: user token works on /userinfo, passes liveness on
-	// Admin API (reaching 403 INSUFFICIENT_SCOPE, since read-users opens no Admin API route yet)
-	// and introspects active; client token passes liveness on Admin API and introspects active.
+	// Control before the rename record exists: user token works on /userinfo, opens the Admin API
+	// user search (200 OK under users.find) and introspects active; client token opens the Admin
+	// API user search and introspects active.
 	adminUsersURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/search"
 
 	assertUserinfoAdmits(t, beforeUserToken, user.Subject)
 	resp := makeAPIRequest(t, http.MethodGet, adminUsersURL, beforeUserToken, nil)
-	var userScopeErr api.ErrorResponse
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&userScopeErr))
+	var beforeUserSearch api.SearchUsersResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&beforeUserSearch))
 	_ = resp.Body.Close()
-	require.Equal(t, http.StatusForbidden, resp.StatusCode)
-	assert.Equal(t, "INSUFFICIENT_SCOPE", userScopeErr.ErrorCode)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
 	assertActive(t, introspector.introspect(t, beforeUserToken))
 
 	resp = makeAPIRequest(t, http.MethodGet, adminUsersURL, beforeClientToken, nil)
-	var scopeErr api.ErrorResponse
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&scopeErr))
+	var beforeClientSearch api.SearchUsersResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&beforeClientSearch))
 	_ = resp.Body.Close()
-	require.Equal(t, http.StatusForbidden, resp.StatusCode)
-	assert.Equal(t, "INSUFFICIENT_SCOPE", scopeErr.ErrorCode)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
 	assertActive(t, introspector.introspect(t, beforeClientToken))
 
 	// Write a rename record for read-users timed at the later of the two tokens' iat seconds.
@@ -202,18 +200,16 @@ func TestAccessToken_RenamedAuthServerPermissionRefusedBeforeCutoffAndAcceptedAf
 
 	assertUserinfoAdmits(t, afterUserToken, user.Subject)
 	resp = makeAPIRequest(t, http.MethodGet, adminUsersURL, afterUserToken, nil)
-	var afterUserScopeErr api.ErrorResponse
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&afterUserScopeErr))
+	var afterUserSearch api.SearchUsersResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&afterUserSearch))
 	_ = resp.Body.Close()
-	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
-	assert.Equal(t, "INSUFFICIENT_SCOPE", afterUserScopeErr.ErrorCode)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assertActive(t, introspector.introspect(t, afterUserToken))
 
 	resp = makeAPIRequest(t, http.MethodGet, adminUsersURL, afterClientToken, nil)
-	var afterScopeErr api.ErrorResponse
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&afterScopeErr))
+	var afterClientSearch api.SearchUsersResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&afterClientSearch))
 	_ = resp.Body.Close()
-	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
-	assert.Equal(t, "INSUFFICIENT_SCOPE", afterScopeErr.ErrorCode)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assertActive(t, introspector.introspect(t, afterClientToken))
 }

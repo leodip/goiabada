@@ -59,11 +59,44 @@ func authServerScope(perm string) string {
 }
 
 var (
-	scopeManage         = authServerScope(builtin.ManagePermissionIdentifier)
-	scopeAdminRead      = authServerScope(builtin.AdminReadPermissionIdentifier)
-	scopeManageUsers    = authServerScope(builtin.ManageUsersPermissionIdentifier)
-	scopeManageClients  = authServerScope(builtin.ManageClientsPermissionIdentifier)
-	scopeManageSettings = authServerScope(builtin.ManageSettingsPermissionIdentifier)
+	scopeManage               = authServerScope(builtin.ManagePermissionIdentifier)
+	scopeAdminRead            = authServerScope(builtin.AdminReadPermissionIdentifier)
+	scopeManageUsers          = authServerScope(builtin.ManageUsersPermissionIdentifier)
+	scopeManageClients        = authServerScope(builtin.ManageClientsPermissionIdentifier)
+	scopeManageSettings       = authServerScope(builtin.ManageSettingsPermissionIdentifier)
+	scopeReadUsers            = authServerScope(builtin.ReadUsersPermissionIdentifier)
+	scopeReadClients          = authServerScope(builtin.ReadClientsPermissionIdentifier)
+	scopeReadSettings         = authServerScope(builtin.ReadSettingsPermissionIdentifier)
+	scopeReadAuditLog         = authServerScope(builtin.ReadAuditLogPermissionIdentifier)
+	scopeSupportUsers         = authServerScope(builtin.SupportUsersPermissionIdentifier)
+	scopeGrantPermissions     = authServerScope(builtin.GrantPermissionsPermissionIdentifier)
+	scopeManageBranding       = authServerScope(builtin.ManageBrandingPermissionIdentifier)
+	scopeManageLegalDocuments = authServerScope(builtin.ManageLegalDocumentsPermissionIdentifier)
+	scopeManageResources      = authServerScope(builtin.ManageResourcesPermissionIdentifier)
+	scopeManageKeys           = authServerScope(builtin.ManageKeysPermissionIdentifier)
+	scopeManageRoles          = authServerScope(builtin.ManageRolesPermissionIdentifier)
+
+	// adminAPIScopes holds the sixteen authserver scopes that open the Admin API: the five wide
+	// administrative scopes first in core/builtin's order, followed by the eleven narrow scopes in
+	// its order (#1131 decision 11). manage-account and browser-sessions are excluded.
+	adminAPIScopes = []string{
+		scopeManage,
+		scopeAdminRead,
+		scopeManageUsers,
+		scopeManageClients,
+		scopeManageSettings,
+		scopeReadUsers,
+		scopeReadClients,
+		scopeReadSettings,
+		scopeReadAuditLog,
+		scopeSupportUsers,
+		scopeGrantPermissions,
+		scopeManageBranding,
+		scopeManageLegalDocuments,
+		scopeManageResources,
+		scopeManageKeys,
+		scopeManageRoles,
+	}
 
 	// abilityScopeSets maps each declared ability to its disjunctive normal form of scope
 	// requirements: a token satisfies an ability when it carries every scope in at least one
@@ -73,29 +106,39 @@ var (
 			{scopeAdminRead},
 			{scopeManageUsers},
 			{scopeManage},
+			{scopeReadUsers},
+			{scopeSupportUsers},
+			{scopeGrantPermissions},
 		},
 		UsersSessionsRead: {
 			{scopeAdminRead},
 			{scopeManageUsers},
 			{scopeManage},
+			{scopeReadUsers},
+			{scopeSupportUsers},
 		},
 		UsersRecordsRead: {
 			{scopeAdminRead},
 			{scopeManageUsers},
 			{scopeManage},
+			{scopeReadUsers},
 		},
 		UsersAccessRead: {
 			{scopeAdminRead},
 			{scopeManageUsers},
 			{scopeManage},
+			{scopeReadUsers},
+			{scopeGrantPermissions},
 		},
 		UsersSupport: {
 			{scopeManageUsers},
 			{scopeManage},
+			{scopeSupportUsers},
 		},
 		UsersAccessWrite: {
 			{scopeManageUsers},
 			{scopeManage},
+			{scopeGrantPermissions},
 		},
 		UsersWrite: {
 			{scopeManageUsers},
@@ -105,20 +148,27 @@ var (
 			{scopeAdminRead},
 			{scopeManage},
 			{scopeManageUsers, scopeManageSettings},
+			{scopeManageUsers, scopeReadAuditLog},
+			{scopeReadUsers, scopeManageSettings},
+			{scopeReadUsers, scopeReadAuditLog},
 		},
 		GroupsRead: {
 			{scopeAdminRead},
 			{scopeManageUsers},
 			{scopeManage},
+			{scopeReadUsers},
+			{scopeGrantPermissions},
 		},
 		GroupsAttributesRead: {
 			{scopeAdminRead},
 			{scopeManageUsers},
 			{scopeManage},
+			{scopeReadUsers},
 		},
 		GroupsAccessWrite: {
 			{scopeManageUsers},
 			{scopeManage},
+			{scopeGrantPermissions},
 		},
 		GroupsWrite: {
 			{scopeManageUsers},
@@ -129,10 +179,15 @@ var (
 			{scopeManageUsers},
 			{scopeManageClients},
 			{scopeManage},
+			{scopeReadUsers},
+			{scopeReadClients},
+			{scopeGrantPermissions},
+			{scopeManageRoles},
 		},
 		RolesWrite: {
 			{scopeManage},
 			{scopeManageUsers, scopeManageClients},
+			{scopeManageRoles},
 		},
 		RolesReachRead: {
 			{scopeManage},
@@ -141,24 +196,31 @@ var (
 			{scopeAdminRead},
 			{scopeManageSettings},
 			{scopeManage},
+			{scopeReadSettings},
+			{scopeManageResources},
 		},
 		ResourcesWrite: {
 			{scopeManageSettings},
 			{scopeManage},
+			{scopeManageResources},
 		},
 		LegalDocumentsRead: {
 			{scopeAdminRead},
 			{scopeManageSettings},
 			{scopeManage},
+			{scopeReadSettings},
+			{scopeManageLegalDocuments},
 		},
 		LegalDocumentsWrite: {
 			{scopeManageSettings},
 			{scopeManage},
+			{scopeManageLegalDocuments},
 		},
 		ClientsRead: {
 			{scopeAdminRead},
 			{scopeManageClients},
 			{scopeManage},
+			{scopeReadClients},
 		},
 		ClientsWrite: {
 			{scopeManageClients},
@@ -172,6 +234,7 @@ var (
 			{scopeAdminRead},
 			{scopeManageSettings},
 			{scopeManage},
+			{scopeReadSettings},
 		},
 		SettingsWrite: {
 			{scopeManageSettings},
@@ -181,36 +244,56 @@ var (
 			{scopeAdminRead},
 			{scopeManageSettings},
 			{scopeManage},
+			{scopeReadSettings},
+			{scopeManageBranding},
 		},
 		BrandsWrite: {
 			{scopeManageSettings},
 			{scopeManage},
+			{scopeManageBranding},
 		},
 		KeysRead: {
 			{scopeAdminRead},
 			{scopeManageSettings},
 			{scopeManage},
+			{scopeReadSettings},
+			{scopeManageKeys},
 		},
 		KeysWrite: {
 			{scopeManageSettings},
 			{scopeManage},
+			{scopeManageKeys},
 		},
 		AuditLogSettingsRead: {
 			{scopeAdminRead},
 			{scopeManageSettings},
 			{scopeManage},
+			{scopeReadSettings},
+			{scopeReadAuditLog},
 		},
 		AuditLogRead: {
 			{scopeAdminRead},
 			{scopeManageSettings},
 			{scopeManage},
+			{scopeReadAuditLog},
 		},
 		ReferenceRead: {
+			{scopeManage},
 			{scopeAdminRead},
 			{scopeManageUsers},
 			{scopeManageClients},
 			{scopeManageSettings},
-			{scopeManage},
+			{scopeReadUsers},
+			{scopeReadClients},
+			{scopeReadSettings},
+			{scopeReadAuditLog},
+			{scopeSupportUsers},
+			{scopeGrantPermissions},
+			{scopeManageBranding},
+			{scopeManageLegalDocuments},
+			{scopeManageResources},
+			{scopeManageKeys},
+			{scopeManageRoles},
 		},
 		FullAdministrator: {
 			{scopeManage},
@@ -240,4 +323,12 @@ func ScopeSets(ability Ability) [][]string {
 func IsValid(ability Ability) bool {
 	_, ok := abilityScopeSets[ability]
 	return ok
+}
+
+// AdminAPIScopes returns a fresh copy of the sixteen authserver scopes that open the Admin API:
+// the five wide administrative scopes first in core/builtin's order, followed by the eleven narrow
+// administrative scopes in its order (#1131 decision 11). manage-account and browser-sessions are
+// excluded.
+func AdminAPIScopes() []string {
+	return slices.Clone(adminAPIScopes)
 }

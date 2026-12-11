@@ -176,3 +176,97 @@ func TestAPIUsersSearch_AnnotatePermission_AnAuthServerPermission(t *testing.T) 
 		})
 	}
 }
+
+// GET /api/v1/admin/users/search is under users.find, but requesting annotateGroupMembership or
+// annotatePermissionId also requires users.access.read, refused with the gate's 403
+// INSUFFICIENT_SCOPE before parameter validation or database reads (#1131 decision 8).
+func TestAPIUsersSearch_MarksRequireUsersAccessRead(t *testing.T) {
+	ctx := context.Background()
+
+	supportToken, supportClient := createClientWithGranularScope(t, builtin.SupportUsersPermissionIdentifier)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, supportClient.ID) })
+	readUsersToken, readUsersClient := createClientWithGranularScope(t, builtin.ReadUsersPermissionIdentifier)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, readUsersClient.ID) })
+
+	suffix := fake.LetterN(8)
+	user := &record.User{
+		Subject:   fake.UUID(),
+		Enabled:   true,
+		Username:  "markuser-" + suffix,
+		Email:     "markuser-" + suffix + "@test.com",
+		GivenName: "Mark",
+	}
+	require.NoError(t, database.CreateUser(ctx, nil, user))
+	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
+
+	grp := createTestGroup(t)
+	t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, grp.ID) })
+	require.NoError(t, database.CreateUserGroup(ctx, nil, &record.UserGroup{
+		UserID:  user.ID,
+		GroupID: grp.ID,
+	}))
+
+	res := createResource(t)
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, res.ID) })
+	perm := createPermission(t, res.ID)
+	assignPermissionToUser(t, user.ID, perm.ID)
+
+	baseSearch := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/search?query=" + neturl.QueryEscape(suffix) + "&page=1&size=50"
+	grpParam := "annotateGroupMembership=" + strconv.FormatInt(grp.ID, 10)
+	permParam := "annotatePermissionId=" + strconv.FormatInt(perm.ID, 10)
+
+	t.Run("support-users searches without marks", func(t *testing.T) {
+		resp := makeAPIRequest(t, http.MethodGet, baseSearch, supportToken, nil)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		var searchResp api.SearchUsersResponse
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&searchResp))
+		require.Len(t, searchResp.Users, 1)
+		assert.Equal(t, user.Email, searchResp.Users[0].Email)
+	})
+
+	for _, tc := range []struct {
+		name  string
+		query string
+	}{
+		{"support-users refused group mark", baseSearch + "&" + grpParam},
+		{"support-users refused permission mark", baseSearch + "&" + permParam},
+		{"support-users refused both marks with 403 ahead of 400", baseSearch + "&" + grpParam + "&" + permParam},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resp := makeAPIRequest(t, http.MethodGet, tc.query, supportToken, nil)
+			defer func() { _ = resp.Body.Close() }()
+			require.Equal(t, http.StatusForbidden, resp.StatusCode)
+			assert.Contains(t, resp.Header.Get("WWW-Authenticate"), `error="insufficient_scope"`)
+
+			var errResp api.ErrorResponse
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
+			assert.Equal(t, "INSUFFICIENT_SCOPE", errResp.ErrorCode)
+		})
+	}
+
+	t.Run("read-users answered with group mark", func(t *testing.T) {
+		resp := makeAPIRequest(t, http.MethodGet, baseSearch+"&"+grpParam, readUsersToken, nil)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		var searchResp api.SearchUsersWithGroupAnnotationResponse
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&searchResp))
+		require.Len(t, searchResp.Users, 1)
+		assert.Equal(t, user.Email, searchResp.Users[0].Email)
+		assert.True(t, searchResp.Users[0].InGroup)
+	})
+
+	t.Run("read-users answered with permission mark", func(t *testing.T) {
+		resp := makeAPIRequest(t, http.MethodGet, baseSearch+"&"+permParam, readUsersToken, nil)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		var searchResp api.SearchUsersWithPermissionAnnotationResponse
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&searchResp))
+		require.Len(t, searchResp.Users, 1)
+		assert.Equal(t, user.Email, searchResp.Users[0].Email)
+		assert.True(t, searchResp.Users[0].HasPermission)
+	})
+}

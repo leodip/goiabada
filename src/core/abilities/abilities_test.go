@@ -42,3 +42,39 @@ func TestScopeSets_UnknownAbility(t *testing.T) {
 		assert.Nil(t, ScopeSets(ability), "ability %q must have no scope sets", ability)
 	}
 }
+
+// TestAdminAPIScopes pins the sixteen scopes that open the Admin API in order (five wide in
+// core/builtin's order, then eleven narrow in its order), verifies each call returns a fresh copy,
+// and confirms manage-account and browser-sessions are absent (#1131 decision 11).
+func TestAdminAPIScopes(t *testing.T) {
+	t.Parallel()
+
+	want := []string{
+		"authserver:manage",
+		"authserver:admin-read",
+		"authserver:manage-users",
+		"authserver:manage-clients",
+		"authserver:manage-settings",
+		"authserver:read-users",
+		"authserver:read-clients",
+		"authserver:read-settings",
+		"authserver:read-audit-log",
+		"authserver:support-users",
+		"authserver:grant-permissions",
+		"authserver:manage-branding",
+		"authserver:manage-legal-documents",
+		"authserver:manage-resources",
+		"authserver:manage-keys",
+		"authserver:manage-roles",
+	}
+
+	got := AdminAPIScopes()
+	require.Equal(t, want, got)
+	assert.NotContains(t, got, "authserver:manage-account")
+	assert.NotContains(t, got, "authserver:browser-sessions")
+
+	// Mutating the returned slice must not affect subsequent calls.
+	got[0] = "overwritten"
+	_ = append(got, "extra")
+	assert.Equal(t, want, AdminAPIScopes())
+}

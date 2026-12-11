@@ -82,3 +82,77 @@ func TestRequireAbility_UnknownAbilityPanics(t *testing.T) {
 	assert.Panics(t, func() { apiBearerForTest.RequireAbility("") })
 	assert.Panics(t, func() { apiBearerForTest.RequireAbility("unknown.ability") })
 }
+
+func TestRequireAbilityWhen(t *testing.T) {
+	t.Parallel()
+
+	hasMark := func(r *http.Request) bool {
+		q := r.URL.Query()
+		return q.Get("annotateGroupMembership") != "" || q.Get("annotatePermissionId") != ""
+	}
+
+	t.Run("predicate false skips secondary gate", func(t *testing.T) {
+		t.Parallel()
+
+		token := oauth.JWTToken{Claims: map[string]any{"scope": "authserver:support-users"}}
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/users/search?query=ada", nil)
+		req = req.WithContext(reqctx.WithBearerToken(req.Context(), token))
+		rr := httptest.NewRecorder()
+		reached := false
+
+		apiBearerForTest.RequireAbilityWhen(abilities.UsersAccessRead, hasMark)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			reached = true
+			w.WriteHeader(http.StatusOK)
+		})).ServeHTTP(rr, req)
+
+		assert.True(t, reached)
+		assert.Equal(t, http.StatusOK, rr.Code)
+	})
+
+	t.Run("predicate true refuses token lacking secondary ability", func(t *testing.T) {
+		t.Parallel()
+
+		token := oauth.JWTToken{Claims: map[string]any{"scope": "authserver:support-users"}}
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/users/search?annotateGroupMembership=1&annotatePermissionId=2", nil)
+		req = req.WithContext(reqctx.WithBearerToken(req.Context(), token))
+		rr := httptest.NewRecorder()
+		reached := false
+
+		apiBearerForTest.RequireAbilityWhen(abilities.UsersAccessRead, hasMark)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			reached = true
+			w.WriteHeader(http.StatusOK)
+		})).ServeHTTP(rr, req)
+
+		assert.False(t, reached)
+		assert.Equal(t, http.StatusForbidden, rr.Code)
+		var body map[string]string
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+		assert.Equal(t, "INSUFFICIENT_SCOPE", body["error_code"])
+		assert.Equal(t, "Insufficient scope.", body["error_description"])
+		assert.Contains(t, rr.Header().Get("WWW-Authenticate"), `error="insufficient_scope"`)
+	})
+
+	t.Run("predicate true admits token holding secondary ability", func(t *testing.T) {
+		t.Parallel()
+
+		token := oauth.JWTToken{Claims: map[string]any{"scope": "authserver:read-users"}}
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/users/search?annotatePermissionId=9", nil)
+		req = req.WithContext(reqctx.WithBearerToken(req.Context(), token))
+		rr := httptest.NewRecorder()
+		reached := false
+
+		apiBearerForTest.RequireAbilityWhen(abilities.UsersAccessRead, hasMark)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			reached = true
+			w.WriteHeader(http.StatusOK)
+		})).ServeHTTP(rr, req)
+
+		assert.True(t, reached)
+		assert.Equal(t, http.StatusOK, rr.Code)
+	})
+
+	t.Run("unknown ability panics at registration", func(t *testing.T) {
+		t.Parallel()
+
+		assert.Panics(t, func() { apiBearerForTest.RequireAbilityWhen("unknown.ability", hasMark) })
+	})
+}

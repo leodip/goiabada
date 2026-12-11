@@ -125,16 +125,19 @@ var (
 var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 	// User management
 	{
-		route: "GET /api/v1/admin/users/search",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/users/search",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableSupportUsers, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/users/{id}",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/users/{id}",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableSupportUsers, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "PUT /api/v1/admin/users/{id}/enabled",
-		alone: []string{scopeTableManageUsers, scopeTableManage},
+		route:     "PUT /api/v1/admin/users/{id}/enabled",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableSupportUsers},
+		allEleven: true,
 	},
 	{
 		route: "PUT /api/v1/admin/users/{id}/profile",
@@ -157,16 +160,19 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		alone: []string{scopeTableManageUsers, scopeTableManage},
 	},
 	{
-		route: "PUT /api/v1/admin/users/{id}/password",
-		alone: []string{scopeTableManageUsers, scopeTableManage},
+		route:     "PUT /api/v1/admin/users/{id}/password",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableSupportUsers},
+		allEleven: true,
 	},
 	{
-		route: "PUT /api/v1/admin/users/{id}/otp",
-		alone: []string{scopeTableManageUsers, scopeTableManage},
+		route:     "PUT /api/v1/admin/users/{id}/otp",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableSupportUsers},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/users/{id}/profile-picture",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/users/{id}/profile-picture",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableSupportUsers, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
 		route: "POST /api/v1/admin/users/{id}/profile-picture",
@@ -189,17 +195,23 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		alone: []string{scopeTableAdminRead, scopeTableManage},
 		pairs: [][]string{
 			{scopeTableManageUsers, scopeTableManageSettings},
+			{scopeTableManageUsers, scopeTableReadAuditLog},
+			{scopeTableReadUsers, scopeTableManageSettings},
+			{scopeTableReadUsers, scopeTableReadAuditLog},
 		},
+		allEleven: true,
 	},
 
 	// User attributes
 	{
-		route: "GET /api/v1/admin/users/{id}/attributes",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/users/{id}/attributes",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/user-attributes/{id}",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/user-attributes/{id}",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers},
+		allEleven: true,
 	},
 	{
 		route: "POST /api/v1/admin/user-attributes",
@@ -216,22 +228,26 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 
 	// User sessions
 	{
-		route: "GET /api/v1/admin/users/{id}/sessions",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/users/{id}/sessions",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableSupportUsers},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/user-sessions/{id}",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/user-sessions/{id}",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableSupportUsers},
+		allEleven: true,
 	},
 	{
-		route: "DELETE /api/v1/admin/user-sessions/{id}",
-		alone: []string{scopeTableManageUsers, scopeTableManage},
+		route:     "DELETE /api/v1/admin/user-sessions/{id}",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableSupportUsers},
+		allEleven: true,
 	},
 
 	// User consents
 	{
-		route: "GET /api/v1/admin/users/{id}/consents",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/users/{id}/consents",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers},
+		allEleven: true,
 	},
 	{
 		route: "DELETE /api/v1/admin/user-consents/{id}",
@@ -240,8 +256,9 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 
 	// User connected clients
 	{
-		route: "GET /api/v1/admin/users/{id}/connected-clients",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/users/{id}/connected-clients",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers},
+		allEleven: true,
 	},
 	{
 		route: "DELETE /api/v1/admin/users/{id}/connected-clients/{clientId}",
@@ -250,22 +267,25 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 
 	// User legal document acceptances
 	{
-		route: "GET /api/v1/admin/users/{id}/legal-document-acceptances",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/users/{id}/legal-document-acceptances",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers},
+		allEleven: true,
 	},
 
 	// Group management
 	{
-		route: "GET /api/v1/admin/groups",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/groups",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
 		route: "POST /api/v1/admin/groups",
 		alone: []string{scopeTableManageUsers, scopeTableManage},
 	},
 	{
-		route: "GET /api/v1/admin/groups/{id}",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/groups/{id}",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
 		route: "PUT /api/v1/admin/groups/{id}",
@@ -276,42 +296,50 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		alone: []string{scopeTableManageUsers, scopeTableManage},
 	},
 	{
-		route: "GET /api/v1/admin/groups/{id}/members",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/groups/{id}/members",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "POST /api/v1/admin/groups/{id}/members",
-		alone: []string{scopeTableManageUsers, scopeTableManage},
+		route:     "POST /api/v1/admin/groups/{id}/members",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "DELETE /api/v1/admin/groups/{id}/members/{userId}",
-		alone: []string{scopeTableManageUsers, scopeTableManage},
+		route:     "DELETE /api/v1/admin/groups/{id}/members/{userId}",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/users/{id}/groups",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/users/{id}/groups",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "PUT /api/v1/admin/users/{id}/groups",
-		alone: []string{scopeTableManageUsers, scopeTableManage},
+		route:     "PUT /api/v1/admin/users/{id}/groups",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/groups/search",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/groups/search",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 
 	// Group attributes
 	{
-		route: "GET /api/v1/admin/groups/{id}/attributes",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/groups/{id}/attributes",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers},
+		allEleven: true,
 	},
 	{
 		route: "POST /api/v1/admin/group-attributes",
 		alone: []string{scopeTableManageUsers, scopeTableManage},
 	},
 	{
-		route: "GET /api/v1/admin/group-attributes/{id}",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/group-attributes/{id}",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers},
+		allEleven: true,
 	},
 	{
 		route: "PUT /api/v1/admin/group-attributes/{id}",
@@ -324,72 +352,85 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 
 	// User and group permissions
 	{
-		route: "GET /api/v1/admin/users/{id}/permissions",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/users/{id}/permissions",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "PUT /api/v1/admin/users/{id}/permissions",
-		alone: []string{scopeTableManageUsers, scopeTableManage},
+		route:     "PUT /api/v1/admin/users/{id}/permissions",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/groups/{id}/permissions",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/groups/{id}/permissions",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "PUT /api/v1/admin/groups/{id}/permissions",
-		alone: []string{scopeTableManageUsers, scopeTableManage},
+		route:     "PUT /api/v1/admin/groups/{id}/permissions",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 
 	// Users and roles with a permission
 	{
-		route: "GET /api/v1/admin/permissions/{permissionId}/users",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/permissions/{permissionId}/users",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/permissions/{id}/roles",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManageClients, scopeTableManage},
+		route:     "GET /api/v1/admin/permissions/{id}/roles",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManageClients, scopeTableManage, scopeTableReadUsers, scopeTableReadClients, scopeTableGrantPermissions, scopeTableManageRoles},
+		allEleven: true,
 	},
 
 	// Role management
 	{
-		route: "GET /api/v1/admin/roles",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManageClients, scopeTableManage},
+		route:     "GET /api/v1/admin/roles",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManageClients, scopeTableManage, scopeTableReadUsers, scopeTableReadClients, scopeTableGrantPermissions, scopeTableManageRoles},
+		allEleven: true,
 	},
 	{
 		route: "POST /api/v1/admin/roles",
-		alone: []string{scopeTableManage},
+		alone: []string{scopeTableManage, scopeTableManageRoles},
 		pairs: [][]string{
 			{scopeTableManageUsers, scopeTableManageClients},
 		},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/roles/{id}",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManageClients, scopeTableManage},
+		route:     "GET /api/v1/admin/roles/{id}",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManageClients, scopeTableManage, scopeTableReadUsers, scopeTableReadClients, scopeTableGrantPermissions, scopeTableManageRoles},
+		allEleven: true,
 	},
 	{
 		route: "PUT /api/v1/admin/roles/{id}",
-		alone: []string{scopeTableManage},
+		alone: []string{scopeTableManage, scopeTableManageRoles},
 		pairs: [][]string{
 			{scopeTableManageUsers, scopeTableManageClients},
 		},
+		allEleven: true,
 	},
 	{
 		route: "DELETE /api/v1/admin/roles/{id}",
-		alone: []string{scopeTableManage},
+		alone: []string{scopeTableManage, scopeTableManageRoles},
 		pairs: [][]string{
 			{scopeTableManageUsers, scopeTableManageClients},
 		},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/roles/{id}/permissions",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManageClients, scopeTableManage},
+		route:     "GET /api/v1/admin/roles/{id}/permissions",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManageClients, scopeTableManage, scopeTableReadUsers, scopeTableReadClients, scopeTableGrantPermissions, scopeTableManageRoles},
+		allEleven: true,
 	},
 	{
 		route: "PUT /api/v1/admin/roles/{id}/permissions",
-		alone: []string{scopeTableManage},
+		alone: []string{scopeTableManage, scopeTableManageRoles},
 		pairs: [][]string{
 			{scopeTableManageUsers, scopeTableManageClients},
 		},
+		allEleven: true,
 	},
 	{
 		route: "GET /api/v1/admin/roles/{id}/reach",
@@ -398,56 +439,68 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 
 	// Role assignments
 	{
-		route: "GET /api/v1/admin/users/{id}/roles",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/users/{id}/roles",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "PUT /api/v1/admin/users/{id}/roles",
-		alone: []string{scopeTableManageUsers, scopeTableManage},
+		route:     "PUT /api/v1/admin/users/{id}/roles",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/groups/{id}/roles",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/groups/{id}/roles",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "PUT /api/v1/admin/groups/{id}/roles",
-		alone: []string{scopeTableManageUsers, scopeTableManage},
+		route:     "PUT /api/v1/admin/groups/{id}/roles",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/clients/{id}/roles",
-		alone: []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage},
+		route:     "GET /api/v1/admin/clients/{id}/roles",
+		alone:     []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage, scopeTableReadClients},
+		allEleven: true,
 	},
 	{
 		route: "PUT /api/v1/admin/clients/{id}/roles",
 		alone: []string{scopeTableManageClients, scopeTableManage},
 	},
 	{
-		route: "GET /api/v1/admin/roles/{id}/users",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/roles/{id}/users",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "POST /api/v1/admin/roles/{id}/users",
-		alone: []string{scopeTableManageUsers, scopeTableManage},
+		route:     "POST /api/v1/admin/roles/{id}/users",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "DELETE /api/v1/admin/roles/{id}/users/{userId}",
-		alone: []string{scopeTableManageUsers, scopeTableManage},
+		route:     "DELETE /api/v1/admin/roles/{id}/users/{userId}",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/roles/{id}/groups",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage},
+		route:     "GET /api/v1/admin/roles/{id}/groups",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "POST /api/v1/admin/roles/{id}/groups",
-		alone: []string{scopeTableManageUsers, scopeTableManage},
+		route:     "POST /api/v1/admin/roles/{id}/groups",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "DELETE /api/v1/admin/roles/{id}/groups/{groupId}",
-		alone: []string{scopeTableManageUsers, scopeTableManage},
+		route:     "DELETE /api/v1/admin/roles/{id}/groups/{groupId}",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableGrantPermissions},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/roles/{id}/clients",
-		alone: []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage},
+		route:     "GET /api/v1/admin/roles/{id}/clients",
+		alone:     []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage, scopeTableReadClients},
+		allEleven: true,
 	},
 	{
 		route: "POST /api/v1/admin/roles/{id}/clients",
@@ -460,96 +513,117 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 
 	// Resources
 	{
-		route: "GET /api/v1/admin/resources",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/resources",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings, scopeTableManageResources},
+		allEleven: true,
 	},
 	{
-		route: "POST /api/v1/admin/resources",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "POST /api/v1/admin/resources",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageResources},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/resources/{id}",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/resources/{id}",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings, scopeTableManageResources},
+		allEleven: true,
 	},
 	{
-		route: "PUT /api/v1/admin/resources/{id}",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "PUT /api/v1/admin/resources/{id}",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageResources},
+		allEleven: true,
 	},
 	{
-		route: "DELETE /api/v1/admin/resources/{id}",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "DELETE /api/v1/admin/resources/{id}",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageResources},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/resources/{resourceId}/permissions",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/resources/{resourceId}/permissions",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings, scopeTableManageResources},
+		allEleven: true,
 	},
 	{
-		route: "PUT /api/v1/admin/resources/{resourceId}/permissions",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "PUT /api/v1/admin/resources/{resourceId}/permissions",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageResources},
+		allEleven: true,
 	},
 
 	// Legal documents
 	{
-		route: "GET /api/v1/admin/legal-documents",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/legal-documents",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings, scopeTableManageLegalDocuments},
+		allEleven: true,
 	},
 	{
-		route: "POST /api/v1/admin/legal-documents",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "POST /api/v1/admin/legal-documents",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageLegalDocuments},
+		allEleven: true,
 	},
 	{
-		route: "POST /api/v1/admin/legal-documents/preview",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "POST /api/v1/admin/legal-documents/preview",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageLegalDocuments},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/legal-documents/{id}",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/legal-documents/{id}",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings, scopeTableManageLegalDocuments},
+		allEleven: true,
 	},
 	{
-		route: "DELETE /api/v1/admin/legal-documents/{id}",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "DELETE /api/v1/admin/legal-documents/{id}",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageLegalDocuments},
+		allEleven: true,
 	},
 	{
-		route: "PUT /api/v1/admin/legal-documents/{id}/draft",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "PUT /api/v1/admin/legal-documents/{id}/draft",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageLegalDocuments},
+		allEleven: true,
 	},
 	{
-		route: "POST /api/v1/admin/legal-documents/{id}/publish",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "POST /api/v1/admin/legal-documents/{id}/publish",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageLegalDocuments},
+		allEleven: true,
 	},
 	{
-		route: "POST /api/v1/admin/legal-documents/{id}/retire",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "POST /api/v1/admin/legal-documents/{id}/retire",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageLegalDocuments},
+		allEleven: true,
 	},
 	{
-		route: "POST /api/v1/admin/legal-documents/{id}/restore",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "POST /api/v1/admin/legal-documents/{id}/restore",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageLegalDocuments},
+		allEleven: true,
 	},
 	{
-		route: "PUT /api/v1/admin/legal-documents/{id}/apps",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "PUT /api/v1/admin/legal-documents/{id}/apps",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageLegalDocuments},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/legal-documents/{id}/versions/{version}",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/legal-documents/{id}/versions/{version}",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings, scopeTableManageLegalDocuments},
+		allEleven: true,
 	},
 
 	// Client management
 	{
-		route: "GET /api/v1/admin/clients",
-		alone: []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage},
+		route:     "GET /api/v1/admin/clients",
+		alone:     []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage, scopeTableReadClients},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/clients/{id}",
-		alone: []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage},
+		route:     "GET /api/v1/admin/clients/{id}",
+		alone:     []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage, scopeTableReadClients},
+		allEleven: true,
 	},
 	{
 		route: "GET /api/v1/admin/clients/{id}/secret",
 		alone: []string{scopeTableManageClients, scopeTableManage},
 	},
 	{
-		route: "GET /api/v1/admin/clients/{id}/sessions",
-		alone: []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage},
+		route:     "GET /api/v1/admin/clients/{id}/sessions",
+		alone:     []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage, scopeTableReadClients},
+		allEleven: true,
 	},
 	{
 		route: "POST /api/v1/admin/clients",
@@ -596,24 +670,27 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		alone: []string{scopeTableManageClients, scopeTableManage},
 	},
 	{
-		route: "GET /api/v1/admin/clients/{id}/permissions",
-		alone: []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage},
+		route:     "GET /api/v1/admin/clients/{id}/permissions",
+		alone:     []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage, scopeTableReadClients},
+		allEleven: true,
 	},
 	{
 		route: "PUT /api/v1/admin/clients/{id}/permissions",
 		alone: []string{scopeTableManageClients, scopeTableManage},
 	},
 	{
-		route: "GET /api/v1/admin/clients/{id}/introspection-resources",
-		alone: []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage},
+		route:     "GET /api/v1/admin/clients/{id}/introspection-resources",
+		alone:     []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage, scopeTableReadClients},
+		allEleven: true,
 	},
 	{
 		route: "PUT /api/v1/admin/clients/{id}/introspection-resources",
 		alone: []string{scopeTableManageClients, scopeTableManage},
 	},
 	{
-		route: "GET /api/v1/admin/clients/{id}/legal-documents",
-		alone: []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage},
+		route:     "GET /api/v1/admin/clients/{id}/legal-documents",
+		alone:     []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage, scopeTableReadClients},
+		allEleven: true,
 	},
 	{
 		route: "PUT /api/v1/admin/clients/{id}/administrative-scopes",
@@ -624,8 +701,9 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		alone: []string{scopeTableManageClients, scopeTableManage},
 	},
 	{
-		route: "GET /api/v1/admin/clients/{id}/logo",
-		alone: []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage},
+		route:     "GET /api/v1/admin/clients/{id}/logo",
+		alone:     []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage, scopeTableReadClients},
+		allEleven: true,
 	},
 	{
 		route: "POST /api/v1/admin/clients/{id}/logo",
@@ -638,8 +716,9 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 
 	// Settings - General
 	{
-		route: "GET /api/v1/admin/settings/general",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/settings/general",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings},
+		allEleven: true,
 	},
 	{
 		route: "PUT /api/v1/admin/settings/general",
@@ -648,8 +727,9 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 
 	// Settings - Email and templates
 	{
-		route: "GET /api/v1/admin/settings/email",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/settings/email",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings},
+		allEleven: true,
 	},
 	{
 		route: "PUT /api/v1/admin/settings/email",
@@ -660,12 +740,14 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		alone: []string{scopeTableManageSettings, scopeTableManage},
 	},
 	{
-		route: "GET /api/v1/admin/email-templates",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/email-templates",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/email-templates/{email}",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/email-templates/{email}",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings},
+		allEleven: true,
 	},
 	{
 		route: "PUT /api/v1/admin/email-templates/{email}/{language}",
@@ -676,8 +758,9 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		alone: []string{scopeTableManageSettings, scopeTableManage},
 	},
 	{
-		route: "POST /api/v1/admin/email-templates/{email}/{language}/preview",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "POST /api/v1/admin/email-templates/{email}/{language}/preview",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings},
+		allEleven: true,
 	},
 	{
 		route: "POST /api/v1/admin/email-templates/{email}/{language}/send-test",
@@ -686,8 +769,9 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 
 	// Settings - Turnstile
 	{
-		route: "GET /api/v1/admin/settings/turnstile",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/settings/turnstile",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings},
+		allEleven: true,
 	},
 	{
 		route: "PUT /api/v1/admin/settings/turnstile",
@@ -696,8 +780,9 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 
 	// Settings - Sessions
 	{
-		route: "GET /api/v1/admin/settings/sessions",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/settings/sessions",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings},
+		allEleven: true,
 	},
 	{
 		route: "PUT /api/v1/admin/settings/sessions",
@@ -706,58 +791,71 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 
 	// Brands and brand assets
 	{
-		route: "GET /api/v1/admin/brands",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/brands",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings, scopeTableManageBranding},
+		allEleven: true,
 	},
 	{
-		route: "POST /api/v1/admin/brands",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "POST /api/v1/admin/brands",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageBranding},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/brands/{id}",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/brands/{id}",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings, scopeTableManageBranding},
+		allEleven: true,
 	},
 	{
-		route: "PUT /api/v1/admin/brands/{id}",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "PUT /api/v1/admin/brands/{id}",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageBranding},
+		allEleven: true,
 	},
 	{
-		route: "DELETE /api/v1/admin/brands/{id}",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "DELETE /api/v1/admin/brands/{id}",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageBranding},
+		allEleven: true,
 	},
 	{
-		route: "POST /api/v1/admin/brands/{id}/make-default",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "POST /api/v1/admin/brands/{id}/make-default",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageBranding},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/brand-themes",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/brand-themes",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings, scopeTableManageBranding},
+		allEleven: true,
 	},
 	{
-		route: "POST /api/v1/admin/brand-assets/logo",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "POST /api/v1/admin/brand-assets/logo",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageBranding},
+		allEleven: true,
 	},
 	{
-		route: "POST /api/v1/admin/brand-assets/favicon",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "POST /api/v1/admin/brand-assets/favicon",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageBranding},
+		allEleven: true,
 	},
 	{
-		route: "POST /api/v1/admin/brand-assets/background",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "POST /api/v1/admin/brand-assets/background",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageBranding},
+		allEleven: true,
 	},
 	{
-		route: "POST /api/v1/admin/brand-assets/font",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "POST /api/v1/admin/brand-assets/font",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageBranding},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/brand-assets/{id}",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/brand-assets/{id}",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings, scopeTableManageBranding},
+		allEleven: true,
 	},
 
 	// Settings - Tokens
 	{
-		route: "GET /api/v1/admin/settings/tokens",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/settings/tokens",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings},
+		allEleven: true,
 	},
 	{
 		route: "PUT /api/v1/admin/settings/tokens",
@@ -766,22 +864,26 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 
 	// Settings - Keys
 	{
-		route: "GET /api/v1/admin/settings/keys",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/settings/keys",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings, scopeTableManageKeys},
+		allEleven: true,
 	},
 	{
-		route: "POST /api/v1/admin/settings/keys/rotate",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "POST /api/v1/admin/settings/keys/rotate",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageKeys},
+		allEleven: true,
 	},
 	{
-		route: "DELETE /api/v1/admin/settings/keys/{id}",
-		alone: []string{scopeTableManageSettings, scopeTableManage},
+		route:     "DELETE /api/v1/admin/settings/keys/{id}",
+		alone:     []string{scopeTableManageSettings, scopeTableManage, scopeTableManageKeys},
+		allEleven: true,
 	},
 
 	// Settings - Audit Logs
 	{
-		route: "GET /api/v1/admin/settings/audit-logs",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/settings/audit-logs",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings, scopeTableReadAuditLog},
+		allEleven: true,
 	},
 	{
 		route: "PUT /api/v1/admin/settings/audit-logs",
@@ -790,18 +892,21 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 
 	// Audit Logs Viewer
 	{
-		route: "GET /api/v1/admin/audit-logs",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/audit-logs",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadAuditLog},
+		allEleven: true,
 	},
 	{
-		route: "GET /api/v1/admin/audit-logs/event-types",
-		alone: []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/audit-logs/event-types",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadAuditLog},
+		allEleven: true,
 	},
 
 	// Reference data
 	{
-		route: "GET /api/v1/admin/phone-countries",
-		alone: []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManageClients, scopeTableManageSettings, scopeTableManage},
+		route:     "GET /api/v1/admin/phone-countries",
+		alone:     scopeTableAllSixteen,
+		allEleven: true,
 	},
 }
 

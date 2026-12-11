@@ -354,15 +354,33 @@ func (m *BearerToken) RequireAbility(ability abilities.Ability) func(http.Handle
 	return m.RequireBearerTokenScopeSetAnyOf(sets)
 }
 
+// RequireAbilityWhen requires a bearer token satisfying ability whenever predicate(r) returns true,
+// and passes the request through unchanged otherwise. Used when a route's query parameters ask for
+// data guarded by a narrower ability than the route's base gate (such as user search marks
+// requiring users.access.read, #1131 decision 8).
+func (m *BearerToken) RequireAbilityWhen(ability abilities.Ability, predicate func(*http.Request) bool) func(http.Handler) http.Handler {
+	gate := m.RequireAbility(ability)
+	return func(next http.Handler) http.Handler {
+		guarded := gate(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if predicate(r) {
+				guarded.ServeHTTP(w, r)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // RequireBearerTokenScopeSetAnyOf requires a bearer token carrying EVERY scope of at least one of
 // requiredScopeSets: OR over the sets, AND within each.
 //
-// It is RequireBearerTokenScopeAnyOf for a route that reads more than one domain, which a single
-// scope of a granular domain does not reach. The user export is the one such route: it holds the
-// user's audit events, which belong to the settings domain, so it takes admin-read, manage, or
-// manage-users together with manage-settings (#781 decision 1). A token reaching no set is refused
-// as a token with none of a route's scopes is, 403 INSUFFICIENT_SCOPE, and a request with no token
-// is the same 401 with no error in its challenges.
+// It backs RequireAbility for abilities that accept single scopes and scope pairs alike, such as
+// users.export (admin-read, manage, or any of the four pairs joining a user reader with an
+// audit-log reader) and roles.write (manage, manage-roles, or manage-users together with
+// manage-clients) (#781 decision 1, #1116 decision 13, #1131 decision 4). A token reaching no set
+// is refused 403 INSUFFICIENT_SCOPE with the insufficient_scope challenge, and a request with no
+// token is the same 401 with no error in its challenges.
 //
 // An empty set, or none at all, would admit every token, so building the guard with one panics:
 // it is a wiring fault in routes.go, found when the server starts.

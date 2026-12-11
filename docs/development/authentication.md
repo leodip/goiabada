@@ -1311,14 +1311,21 @@ have plain names, which section 2.2.2 allows.
 - `/.well-known/openid-configuration` - OIDC discovery
 - `/connect/register` - Dynamic Client Registration
 - `/api/v1/admin/*` - Admin API; every route is registered under an ability from `core/abilities`
-  (`adminRoutes.read` for reads without a ceiling, `adminRoutes.route` for writes and
-  ceiling-guarded reads) in `src/authserver/internal/server/routes.go`, mounting
-  `apiBearer.RequireAbility` so the route's gate comes from that ability's scope sets (OR over
-  sets, AND within each set). `TestAdminRoutes_EveryRouteDeclaresItsAbility` walks the router and
-  fails any `/api/v1/admin` route registered without a valid ability. From #1127, the admin
-  console's pages and controls will read the same table (#1131)
-  - **Two `authserver` permission sets** (`core/builtin`, #1126 decision 5): kept apart and shared
-    by the auth server and the admin console:
+  (`adminRoutes.read` for reads without a ceiling, `adminRoutes.readWith` when a read also mounts a
+  conditional gate, `adminRoutes.route` for writes and ceiling-guarded reads) in
+  `src/authserver/internal/server/routes.go`, mounting `apiBearer.RequireAbility` so the route's
+  gate comes from that ability's scope sets (OR over sets, AND within each set).
+  `TestAdminRoutes_EveryRouteDeclaresItsAbility` walks the router and fails any `/api/v1/admin`
+  route registered without a valid ability. From #1127, the admin console's pages and controls will
+  read the same table (#1131)
+  - **User search marks** (`routes.go`, #1131 decision 8): `GET /api/v1/admin/users/search` is
+    registered under `users.find`, and mounts `apiBearer.RequireAbilityWhen(abilities.UsersAccessRead, userSearchRequestsMarks)`
+    ahead of `HandleUsersSearchGet`. A search carrying a non-empty `annotateGroupMembership` or
+    `annotatePermissionId` query parameter therefore requires `users.access.read` and is refused
+    with the gate's `403 INSUFFICIENT_SCOPE` and `insufficient_scope` challenge before the handler
+    validates parameters (including sending both marks) or reads the database.
+  - **Three `authserver` permission and scope sets** (`core/builtin` and `core/abilities`, #1126
+    decision 5, #1131 decision 11): kept apart and shared by the auth server and the admin console:
     - **Built-in permissions** (`builtin.AuthServerPermissionIdentifiers`, 18 names, each at most 22
       characters): `manage-account`, `manage`, `admin-read`, `manage-users`, `manage-clients`,
       `manage-settings`, `browser-sessions`, `read-users`, `read-clients`, `read-settings`,
@@ -1328,9 +1335,15 @@ have plain names, which section 2.2.2 allows.
     - **Administrative permissions** (`builtin.AdministrativePermissionIdentifiers` /
       `builtin.IsAdministrativePermission`, 17 names): every built-in permission except
       `manage-account`. The administrative policy, the kept-signed-in refusal, the client
-      administrative-scopes allowance (#499) and token liveness all read this set. Which scopes open
-      each Admin API route is kept separate in `core/abilities`; the eleven narrower permissions
-      open no Admin API route yet (#1126 decision 4, #1131).
+      administrative-scopes allowance (#499) and token liveness all read this set.
+    - **Admin API scopes** (`abilities.AdminAPIScopes`, 16 full `authserver:*` scope strings, the
+      five wide scopes first in `core/builtin`'s order followed by the eleven narrow scopes in its
+      order): the scopes that open the Admin API (`manage-account` and `browser-sessions` are
+      excluded). Each of the eleven narrow permissions opens its part of the Admin API through the
+      abilities table in `core/abilities` (and each opens `GET /api/v1/admin/phone-countries`),
+      while writes to administrators and other `authserver:manage`-only operations remain behind
+      the handler ceilings. From #1127, the admin console's Admin pages will open to these sixteen
+      scopes.
   - **Administrative policy** (`apihandlers/administrative_policy.go`): only an `authserver:manage`
     token creates an administrator, changes one, or changes what reaches one; any other token is
     refused `403 MANAGE_SCOPE_REQUIRED` with one `administrator_change_refused` audit record

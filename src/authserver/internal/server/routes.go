@@ -102,11 +102,15 @@ func (a adminRoutes) read(pattern string, ability abilities.Ability, handler htt
 	a.register(http.MethodGet, pattern, ability, false, adminRouteCeilings{}, handler)
 }
 
+func (a adminRoutes) readWith(pattern string, ability abilities.Ability, extra func(http.Handler) http.Handler, handler http.HandlerFunc) {
+	a.register(http.MethodGet, pattern, ability, false, adminRouteCeilings{}, handler, extra)
+}
+
 func (a adminRoutes) route(method, pattern string, ability abilities.Ability, class adminRouteCeilings, handler http.HandlerFunc) {
 	a.register(method, pattern, ability, true, class, handler)
 }
 
-func (a adminRoutes) register(method, pattern string, ability abilities.Ability, hasCeilings bool, class adminRouteCeilings, handler http.HandlerFunc) {
+func (a adminRoutes) register(method, pattern string, ability abilities.Ability, hasCeilings bool, class adminRouteCeilings, handler http.HandlerFunc, extra ...func(http.Handler) http.Handler) {
 	var h http.Handler
 	if handler != nil {
 		h = adminRouteHandler{
@@ -116,7 +120,18 @@ func (a adminRoutes) register(method, pattern string, ability abilities.Ability,
 			class:       class,
 		}
 	}
-	a.router.With(a.bearer.RequireAbility(ability)).Method(method, pattern, h)
+	middlewares := make([]func(http.Handler) http.Handler, 0, 1+len(extra))
+	middlewares = append(middlewares, a.bearer.RequireAbility(ability))
+	middlewares = append(middlewares, extra...)
+	a.router.With(middlewares...).Method(method, pattern, h)
+}
+
+// userSearchRequestsMarks reports whether a GET /api/v1/admin/users/search request asks to mark
+// group membership or permission holdings. A parameter counts as present when non-empty, matching
+// HandleUsersSearchGet (#1131 decision 8).
+func userSearchRequestsMarks(r *http.Request) bool {
+	q := r.URL.Query()
+	return q.Get("annotateGroupMembership") != "" || q.Get("annotatePermissionId") != ""
 }
 
 // initRoutes registers the application's routes on the branches initMiddleware returns
@@ -362,7 +377,12 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin := adminRoutes{router: r, bearer: apiBearer}
 
 		// User management routes
-		admin.read("/users/search", abilities.UsersFind, apihandlers.HandleUsersSearchGet(s.database))
+		// Searching users is under users.find; asking to mark group membership or permission
+		// holdings also requires users.access.read, enforced before the handler validates or reads
+		// anything (#1131 decision 8).
+		admin.readWith("/users/search", abilities.UsersFind,
+			apiBearer.RequireAbilityWhen(abilities.UsersAccessRead, userSearchRequestsMarks),
+			apihandlers.HandleUsersSearchGet(s.database))
 		admin.read("/users/{id}", abilities.UsersFind, apihandlers.HandleUserGet(s.database))
 		admin.route(http.MethodPut, "/users/{id}/enabled", abilities.UsersSupport, withCeilings(ceilingTarget), apihandlers.HandleUserEnabledPut(s.database, auditLogger, logoutTokens))
 		admin.route(http.MethodPut, "/users/{id}/profile", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserProfilePut(s.database, profileValidator, auditLogger))
@@ -645,8 +665,8 @@ func (s *Server) initRoutes(branches appBranches) {
 		// that endpoint and tells a caller nothing the endpoint itself does not (#351).
 		admin.read("/audit-logs/event-types", abilities.AuditLogRead, apihandlers.HandleAuditEventTypesGet())
 
-		// Reference data routes (read-only). Static, so it reveals nothing about any user, and a
-		// manage-users caller needs its ids to set a phone (#563).
+		// Reference data routes (read-only). Static, so it reveals nothing about any user, and
+		// every Admin API scope opens it (#563, #1131 decision 4).
 		admin.read("/phone-countries", abilities.ReferenceRead, apihandlers.HandlePhoneCountriesGet())
 	})
 
