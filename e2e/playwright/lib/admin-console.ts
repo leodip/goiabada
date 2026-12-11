@@ -453,16 +453,25 @@ export function roleUrl(id: number, tab: RoleTab): string {
   return `${env.adminUrl}/admin/roles/${id}/${tab}`;
 }
 
+export type RolePreset = "user-support" | "access-manager";
+
 export interface NewRole {
   identifier: string;
   description?: string;
+  preset?: RolePreset;
 }
 
-// Fills and submits the new role form, leaving the page wherever the console answers.
+// Fills and submits the new role form, leaving the page wherever the console answers. When a
+// preset is given, its suggested description is kept unless description is explicitly provided.
 export async function submitNewRole(page: Page, role: NewRole) {
   await page.goto(`${env.adminUrl}/admin/roles/new`);
+  if (role.preset) {
+    await page.locator(`input[name="preset"][value="${role.preset}"]`).check();
+  }
   await page.locator("#roleIdentifier").fill(role.identifier);
-  await page.locator("#description").fill(role.description ?? "");
+  if (role.description !== undefined || !role.preset) {
+    await page.locator("#description").fill(role.description ?? "");
+  }
   await page.locator("#btnCreate").click();
 }
 

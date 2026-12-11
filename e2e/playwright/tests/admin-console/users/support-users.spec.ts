@@ -1,25 +1,44 @@
-import { confirmDialog, grantUserPermission, rowWithCell, userUrl } from "../../../lib/admin-console";
+import { confirmDialog, deleteRole, giveRoleToUser, grantUserPermission, roleIdFrom, rowWithCell, userUrl } from "../../../lib/admin-console";
 import { signInToConsole } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
+import { uniqueIdentifier } from "../../../lib/unique";
 
 const manageOnlyNotice = "Only a person who holds authserver:manage can change this.";
 
-test("a person with authserver:support-users can support a regular user and cannot change an administrator", async ({
+test("a person given a User support role can support a regular user and cannot change an administrator", async ({
   page,
   browser,
   users,
 }) => {
   const rui = await users.create();
-  await grantUserPermission(page, rui.id, "authserver", "support-users");
-
   const regularUser = await users.create();
   const otherAdmin = await users.create();
   await grantUserPermission(page, otherAdmin.id, "authserver", "manage");
 
+  const supportRoleIdentifier = uniqueIdentifier("ro");
+  let supportRoleId: number | undefined;
   let regularSession: Awaited<ReturnType<typeof signInToConsole>> | undefined;
-  const ruiSession = await signInToConsole(browser, rui, "/admin");
+  let ruiSession: Awaited<ReturnType<typeof signInToConsole>> | undefined;
+
   try {
+    // Create the User support role through Start from on New role, editing the suggested identifier
+    // for test isolation, then give it to Rui with no direct administrative grants.
+    await page.goto(`${env.adminUrl}/admin/roles/new`);
+    await page.locator('input[name="preset"][value="user-support"]').check();
+    await expect(page.locator("#roleIdentifier")).toHaveValue("user-support");
+    await expect(page.locator("#description")).not.toHaveValue("");
+    await expect(page.locator("#presetPermissionsList")).toContainText("authserver:support-users");
+    await page.locator("#roleIdentifier").fill(supportRoleIdentifier);
+    await page.locator("#btnCreate").click();
+    await expect(page).toHaveURL(/\/admin\/roles\/\d+\/permissions$/);
+    supportRoleId = roleIdFrom(page.url());
+    await expect(page.getByText("Role created.", { exact: true })).toBeVisible();
+    await expect(page.locator("#permissionsTable")).toContainText("authserver:support-users");
+
+    await giveRoleToUser(page, supportRoleId, rui.email);
+
+    ruiSession = await signInToConsole(browser, rui, "/admin");
     const ruiPage = ruiSession.page;
 
     // Administration lands on Users, and the list has no New user or per-row Delete.
@@ -111,7 +130,8 @@ test("a person with authserver:support-users can support a regular user and cann
     await expect(ruiPage.locator("[data-end-session]")).toHaveCount(0);
     await expect(ruiPage.getByText(manageOnlyNotice)).toBeVisible();
   } finally {
-    await ruiSession.context.close();
+    await ruiSession?.context.close();
     await regularSession?.context.close();
+    if (supportRoleId !== undefined) await deleteRole(page, supportRoleId);
   }
 });

@@ -13,6 +13,7 @@ import {
   rowWithCell,
   userUrl,
 } from "../../../lib/admin-console";
+import { signInToConsole } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { passwordToken, userinfo, userTokens } from "../../../lib/oauth";
@@ -191,4 +192,61 @@ test("a confirmation opened before a group gets the role is stopped with the new
   await expect(page.getByText("Permissions saved.", { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.locator("#permissionsTable")).toContainText(scope);
+});
+
+test("a person given an Access manager role can grant an application permission and add a user to a group", async ({
+  page,
+  browser,
+  resources,
+  groups,
+  users,
+}) => {
+  const resource = await resources.create({ permissions: ["read"] });
+  const group = await groups.create({ description: "App access team" });
+  const accessManager = await users.create();
+  const targetUser = await users.create();
+
+  const roleIdentifier = uniqueIdentifier("ro");
+  const appScope = `${resource.identifier}:read`;
+  let roleId: number | undefined;
+  let managerSession: Awaited<ReturnType<typeof signInToConsole>> | undefined;
+
+  try {
+    // Create the Access manager role from Start from on New role, editing the suggested identifier
+    // for test isolation, then give it to a fresh user with no extra direct administrative grants.
+    await page.goto(`${env.adminUrl}/admin/roles/new`);
+    await page.locator('input[name="preset"][value="access-manager"]').check();
+    await expect(page.locator("#roleIdentifier")).toHaveValue("access-manager");
+    await expect(page.locator("#description")).not.toHaveValue("");
+    await expect(page.locator("#presetPermissionsList")).toContainText("authserver:grant-permissions");
+    await expect(page.locator("#presetPermissionsList")).toContainText("authserver:read-users");
+    await page.locator("#roleIdentifier").fill(roleIdentifier);
+    await page.locator("#btnCreate").click();
+    await expect(page).toHaveURL(/\/admin\/roles\/\d+\/permissions$/);
+    roleId = roleIdFrom(page.url());
+    await expect(page.getByText("Role created.", { exact: true })).toBeVisible();
+    await expect(page.locator("#permissionsTable")).toContainText("authserver:grant-permissions");
+    await expect(page.locator("#permissionsTable")).toContainText("authserver:read-users");
+
+    await giveRoleToUser(page, roleId, accessManager.email);
+
+    managerSession = await signInToConsole(browser, accessManager, "/admin");
+    const managerPage = managerSession.page;
+
+    // Grant the application permission to an ordinary user and verify it persists.
+    await managerPage.goto(userUrl(targetUser.id, "permissions"));
+    await addPermissionRow(managerPage, resource.identifier, "read");
+    await managerPage.locator("#btnSave").click();
+    await expect(managerPage.getByText("Permissions saved.", { exact: true })).toBeVisible();
+    await managerPage.reload();
+    await expect(managerPage.locator("#permissionsTable")).toContainText(appScope);
+
+    // Add the ordinary user to a group and verify the saved membership.
+    await addGroupMember(managerPage, group.id, targetUser.email);
+    await managerPage.goto(groupUrl(group.id, "members"));
+    await expect(rowWithCell(managerPage, targetUser.email)).toHaveCount(1);
+  } finally {
+    await managerSession?.context.close();
+    if (roleId !== undefined) await deleteRole(page, roleId);
+  }
 });

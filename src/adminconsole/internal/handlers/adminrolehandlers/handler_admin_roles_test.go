@@ -150,12 +150,40 @@ func TestHandleListGet_SearchMatchesIdentifierAndDescription(t *testing.T) {
 // ---- New role ----
 
 type newRoleFakeAPI struct {
-	gotReq  *api.CreateRoleRequest
-	created *api.RoleResponse
-	err     error
+	lookupResources      []api.LookupResourceResponse
+	lookupResourcesErr   error
+	lookupResourcesCalls int
+
+	lookupPermsByRes map[int64][]api.LookupPermissionResponse
+	lookupPermsErr   error
+	lookupPermsCalls int
+	gotPermResIDs    []int64
+
+	createCalls int
+	gotReq      *api.CreateRoleRequest
+	created     *api.RoleResponse
+	err         error
+}
+
+func (f *newRoleFakeAPI) GetLookupResources(context.Context, string) ([]api.LookupResourceResponse, error) {
+	f.lookupResourcesCalls++
+	if f.lookupResourcesErr != nil {
+		return nil, f.lookupResourcesErr
+	}
+	return f.lookupResources, nil
+}
+
+func (f *newRoleFakeAPI) GetLookupResourcePermissions(_ context.Context, _ string, resourceID int64) ([]api.LookupPermissionResponse, error) {
+	f.lookupPermsCalls++
+	f.gotPermResIDs = append(f.gotPermResIDs, resourceID)
+	if f.lookupPermsErr != nil {
+		return nil, f.lookupPermsErr
+	}
+	return f.lookupPermsByRes[resourceID], nil
 }
 
 func (f *newRoleFakeAPI) CreateRole(_ context.Context, _ string, req *api.CreateRoleRequest) (*api.RoleResponse, error) {
+	f.createCalls++
 	f.gotReq = req
 	if f.err != nil {
 		return nil, f.err
@@ -163,39 +191,218 @@ func (f *newRoleFakeAPI) CreateRole(_ context.Context, _ string, req *api.Create
 	return f.created, nil
 }
 
+func presetLookupFixture() ([]api.LookupResourceResponse, map[int64][]api.LookupPermissionResponse) {
+	// Arbitrary non-sequential IDs, a decoy resource carrying identical permission identifiers,
+	// and unrelated permissions on authserver so tests catch guessed IDs or wrong-resource matches.
+	resources := []api.LookupResourceResponse{
+		{ID: 404, ResourceIdentifier: "decoy-api", Description: "Decoy"},
+		{ID: 73, ResourceIdentifier: "authserver", Description: "Auth server"},
+		{ID: 505, ResourceIdentifier: "orders-api", Description: "Orders"},
+	}
+	perms := map[int64][]api.LookupPermissionResponse{
+		404: {
+			{ID: 9001, PermissionIdentifier: "support-users"},
+			{ID: 9002, PermissionIdentifier: "grant-permissions"},
+			{ID: 9003, PermissionIdentifier: "read-users"},
+		},
+		73: {
+			{ID: 301, PermissionIdentifier: "manage"},
+			{ID: 317, PermissionIdentifier: "support-users"},
+			{ID: 329, PermissionIdentifier: "manage-account"},
+			{ID: 341, PermissionIdentifier: "read-users"},
+			{ID: 353, PermissionIdentifier: "grant-permissions"},
+		},
+		505: {
+			{ID: 801, PermissionIdentifier: "read"},
+		},
+	}
+	return resources, perms
+}
+
 func TestHandleNewPost_SuccessRedirectsToPermissionsWithCreatedFlash(t *testing.T) {
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	handlertest.RefuseInternalServerError(t, httpHelper)
-
-	sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
-	sessStore := sessionstoremocks.NewStore(t)
-	sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
-	sessStore.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
-
-	apiClient := &newRoleFakeAPI{
-		created: &api.RoleResponse{ID: 14, RoleIdentifier: "editors", Description: "Edit content"},
+	newSession := func(t *testing.T) (*sessionstore.Session, *sessionstoremocks.Store) {
+		t.Helper()
+		sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+		store := sessionstoremocks.NewStore(t)
+		store.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+		store.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
+		return sess, store
 	}
 
-	req := handlertest.Request(http.MethodPost, "/admin/roles/new",
-		handlertest.WithAccessToken(),
-		handlertest.WithForm(url.Values{
-			"roleIdentifier": {"  editors  "},
-			"description":    {"  Edit content  "},
-		}),
-	)
-	rec := httptest.NewRecorder()
+	t.Run("empty role without preset trims fields, skips lookups and redirects with flash", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		sess, sessStore := newSession(t)
 
-	HandleNewPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+		apiClient := &newRoleFakeAPI{
+			created: &api.RoleResponse{ID: 14, RoleIdentifier: "editors", Description: "Edit content"},
+		}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/new",
+			handlertest.WithAccessToken(),
+			handlertest.WithForm(url.Values{
+				"roleIdentifier": {"  editors  "},
+				"description":    {"  Edit content  "},
+			}),
+		)
+		rec := httptest.NewRecorder()
 
-	require.NotNil(t, apiClient.gotReq)
-	assert.Equal(t, "editors", apiClient.gotReq.RoleIdentifier)
-	assert.Equal(t, "Edit content", apiClient.gotReq.Description)
-	assert.Equal(t, http.StatusFound, rec.Code)
-	assert.Equal(t, "https://console.example.com/admin/roles/14/permissions", rec.Header().Get("Location"))
+		HandleNewPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
 
-	val, ok := sess.TakeFlash("/admin/roles/14/permissions", "roleCreated")
-	assert.True(t, ok, "roleCreated flash must be set on the new role's Permissions path")
-	assert.Equal(t, "true", val)
+		assert.Zero(t, apiClient.lookupResourcesCalls)
+		assert.Zero(t, apiClient.lookupPermsCalls)
+		assert.Equal(t, 1, apiClient.createCalls)
+		require.NotNil(t, apiClient.gotReq)
+		assert.Equal(t, "editors", apiClient.gotReq.RoleIdentifier)
+		assert.Equal(t, "Edit content", apiClient.gotReq.Description)
+		assert.Empty(t, apiClient.gotReq.PermissionIDs)
+		assert.Equal(t, http.StatusFound, rec.Code)
+		assert.Equal(t, "https://console.example.com/admin/roles/14/permissions", rec.Header().Get("Location"))
+
+		val, ok := sess.TakeFlash("/admin/roles/14/permissions", "roleCreated")
+		assert.True(t, ok, "roleCreated flash must be set on the new role's Permissions path")
+		assert.Equal(t, "true", val)
+	})
+
+	t.Run("empty or omitted preset skips lookups even when identifier matches a suggestion, query carries preset, or permissionIds are injected", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			target string
+			form   url.Values
+			scope  string
+		}{
+			{
+				name:   "omitted preset with user-support identifier",
+				target: "/admin/roles/new",
+				form:   url.Values{"roleIdentifier": {"user-support"}, "description": {"Custom empty"}},
+				scope:  "openid authserver:manage",
+			},
+			{
+				name:   "explicit empty preset with access-manager identifier",
+				target: "/admin/roles/new",
+				form:   url.Values{"preset": {""}, "roleIdentifier": {"access-manager"}, "description": {"Custom empty"}},
+				scope:  "openid authserver:manage",
+			},
+			{
+				name:   "query-only preset and injected permissionIds are ignored",
+				target: "/admin/roles/new?preset=user-support",
+				form:   url.Values{"roleIdentifier": {"editors"}, "description": {"Edit content"}, "permissionIds": {"317", "353"}},
+				scope:  "openid authserver:manage",
+			},
+			{
+				name:   "narrower role writer with empty preset creates ordinary role without lookups",
+				target: "/admin/roles/new",
+				form:   url.Values{"preset": {""}, "roleIdentifier": {"editors"}, "description": {"Edit content"}},
+				scope:  "openid authserver:manage-roles",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				_, sessStore := newSession(t)
+				resources, perms := presetLookupFixture()
+
+				apiClient := &newRoleFakeAPI{
+					lookupResources:  resources,
+					lookupPermsByRes: perms,
+					created:          &api.RoleResponse{ID: 19, RoleIdentifier: tc.form.Get("roleIdentifier")},
+				}
+				req := handlertest.Request(http.MethodPost, tc.target,
+					jwtWithScope(tc.scope),
+					handlertest.WithForm(tc.form),
+				)
+				rec := httptest.NewRecorder()
+
+				HandleNewPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+
+				assert.Zero(t, apiClient.lookupResourcesCalls)
+				assert.Zero(t, apiClient.lookupPermsCalls)
+				assert.Equal(t, 1, apiClient.createCalls)
+				require.NotNil(t, apiClient.gotReq)
+				assert.Empty(t, apiClient.gotReq.PermissionIDs)
+				assert.Equal(t, http.StatusFound, rec.Code)
+				assert.Equal(t, "https://console.example.com/admin/roles/19/permissions", rec.Header().Get("Location"))
+			})
+		}
+	})
+
+	t.Run("User support preset resolves authserver:support-users and creates in one write with edited fields", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		sess, sessStore := newSession(t)
+		resources, perms := presetLookupFixture()
+
+		apiClient := &newRoleFakeAPI{
+			lookupResources:  resources,
+			lookupPermsByRes: perms,
+			created:          &api.RoleResponse{ID: 21, RoleIdentifier: "helpdesk-support"},
+		}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/new",
+			jwtWithScope("openid authserver:manage"),
+			handlertest.WithForm(url.Values{
+				"preset":         {"user-support"},
+				"roleIdentifier": {"  helpdesk-support  "},
+				"description":    {"  Tier 1 user helpdesk  "},
+				"permissionIds":  {"9001", "301"},
+			}),
+		)
+		rec := httptest.NewRecorder()
+
+		HandleNewPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+
+		assert.Equal(t, 1, apiClient.lookupResourcesCalls)
+		assert.Equal(t, 1, apiClient.lookupPermsCalls)
+		assert.Equal(t, []int64{73}, apiClient.gotPermResIDs)
+		assert.Equal(t, 1, apiClient.createCalls)
+		require.NotNil(t, apiClient.gotReq)
+		assert.Equal(t, "helpdesk-support", apiClient.gotReq.RoleIdentifier)
+		assert.Equal(t, "Tier 1 user helpdesk", apiClient.gotReq.Description)
+		assert.Equal(t, []int64{317}, apiClient.gotReq.PermissionIDs)
+		assert.Equal(t, http.StatusFound, rec.Code)
+		assert.Equal(t, "https://console.example.com/admin/roles/21/permissions", rec.Header().Get("Location"))
+
+		val, ok := sess.TakeFlash("/admin/roles/21/permissions", "roleCreated")
+		assert.True(t, ok)
+		assert.Equal(t, "true", val)
+	})
+
+	t.Run("Access manager preset resolves authserver:grant-permissions and authserver:read-users in one write", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		sess, sessStore := newSession(t)
+		resources, perms := presetLookupFixture()
+
+		apiClient := &newRoleFakeAPI{
+			lookupResources:  resources,
+			lookupPermsByRes: perms,
+			created:          &api.RoleResponse{ID: 22, RoleIdentifier: "team-access-manager"},
+		}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/new",
+			jwtWithScope("openid authserver:manage"),
+			handlertest.WithForm(url.Values{
+				"preset":         {"access-manager"},
+				"roleIdentifier": {"  team-access-manager  "},
+				"description":    {"  Manage app access for EMEA  "},
+			}),
+		)
+		rec := httptest.NewRecorder()
+
+		HandleNewPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+
+		assert.Equal(t, 1, apiClient.lookupResourcesCalls)
+		assert.Equal(t, 1, apiClient.lookupPermsCalls)
+		assert.Equal(t, []int64{73}, apiClient.gotPermResIDs)
+		assert.Equal(t, 1, apiClient.createCalls)
+		require.NotNil(t, apiClient.gotReq)
+		assert.Equal(t, "team-access-manager", apiClient.gotReq.RoleIdentifier)
+		assert.Equal(t, "Manage app access for EMEA", apiClient.gotReq.Description)
+		assert.Equal(t, []int64{353, 341}, apiClient.gotReq.PermissionIDs)
+		assert.Equal(t, http.StatusFound, rec.Code)
+		assert.Equal(t, "https://console.example.com/admin/roles/22/permissions", rec.Header().Get("Location"))
+
+		val, ok := sess.TakeFlash("/admin/roles/22/permissions", "roleCreated")
+		assert.True(t, ok)
+		assert.Equal(t, "true", val)
+	})
 }
 
 func TestHandleNewPost_RefusalsMapToFieldsAndKeepTypedValues(t *testing.T) {
@@ -242,6 +449,315 @@ func TestHandleNewPost_RefusalsMapToFieldsAndKeepTypedValues(t *testing.T) {
 			assert.Equal(t, "Typed description", bind["description"])
 		})
 	}
+
+	t.Run("forged preset from narrower writer is refused without lookups or writes", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			scope  string
+			preset []string
+		}{
+			{"manage-roles forging user-support", "openid authserver:manage-roles", []string{"user-support"}},
+			{"manage-users + manage-clients forging access-manager", "openid authserver:manage-users authserver:manage-clients", []string{"access-manager"}},
+			{"manage-roles forging unknown preset", "openid authserver:manage-roles", []string{"unknown-preset"}},
+			{"manage-roles forging repeated preset", "openid authserver:manage-roles", []string{"", "user-support"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_new.html").Once()
+				resources, perms := presetLookupFixture()
+
+				apiClient := &newRoleFakeAPI{lookupResources: resources, lookupPermsByRes: perms}
+				req := handlertest.Request(http.MethodPost, "/admin/roles/new",
+					jwtWithScope(tc.scope),
+					handlertest.WithForm(url.Values{
+						"preset":         tc.preset,
+						"roleIdentifier": {"my-role"},
+						"description":    {"My description"},
+					}),
+				)
+				rec := httptest.NewRecorder()
+
+				HandleNewPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+
+				assert.Zero(t, apiClient.lookupResourcesCalls)
+				assert.Zero(t, apiClient.lookupPermsCalls)
+				assert.Zero(t, apiClient.createCalls)
+				assert.Empty(t, rec.Header().Get("Location"))
+				bind := handlertest.Bind(t, httpHelper)
+				assert.NotEmpty(t, bind["error"])
+				assert.Empty(t, bind["errorField"], "narrower writer has no preset fieldset so refusal must render at top")
+				assert.Empty(t, bind["preset"])
+				assert.Equal(t, "my-role", bind["roleIdentifier"])
+				assert.Equal(t, "My description", bind["description"])
+			})
+		}
+	})
+
+	t.Run("unknown or repeated preset from full admin is refused without lookups or writes", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			preset []string
+		}{
+			{"unknown value", []string{"super-admin"}},
+			{"whitespace padded value", []string{" user-support "}},
+			{"case mismatch", []string{"User-Support"}},
+			{"repeated different presets", []string{"user-support", "access-manager"}},
+			{"repeated same preset", []string{"user-support", "user-support"}},
+			{"repeated empty and preset", []string{"", "user-support"}},
+			{"repeated empty values", []string{"", ""}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_new.html").Once()
+				resources, perms := presetLookupFixture()
+
+				apiClient := &newRoleFakeAPI{lookupResources: resources, lookupPermsByRes: perms}
+				req := handlertest.Request(http.MethodPost, "/admin/roles/new",
+					jwtWithScope("openid authserver:manage"),
+					handlertest.WithForm(url.Values{
+						"preset":         tc.preset,
+						"roleIdentifier": {"my-role"},
+						"description":    {"My description"},
+					}),
+				)
+				rec := httptest.NewRecorder()
+
+				HandleNewPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+
+				assert.Zero(t, apiClient.lookupResourcesCalls)
+				assert.Zero(t, apiClient.lookupPermsCalls)
+				assert.Zero(t, apiClient.createCalls)
+				assert.Empty(t, rec.Header().Get("Location"))
+				bind := handlertest.Bind(t, httpHelper)
+				assert.NotEmpty(t, bind["error"])
+				assert.Equal(t, "preset", bind["errorField"])
+				assert.Empty(t, bind["preset"])
+				assert.Equal(t, "my-role", bind["roleIdentifier"])
+				assert.Equal(t, "My description", bind["description"])
+			})
+		}
+	})
+
+	t.Run("missing or ambiguous lookup matches refuse with zero writes", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			preset    string
+			resources []api.LookupResourceResponse
+			perms     map[int64][]api.LookupPermissionResponse
+			wantPerms int
+		}{
+			{
+				name:   "missing authserver resource even with decoy",
+				preset: "user-support",
+				resources: []api.LookupResourceResponse{
+					{ID: 404, ResourceIdentifier: "decoy-api"},
+				},
+				perms: map[int64][]api.LookupPermissionResponse{
+					404: {{ID: 9001, PermissionIdentifier: "support-users"}},
+				},
+				wantPerms: 0,
+			},
+			{
+				name:   "ambiguous duplicate authserver resources",
+				preset: "user-support",
+				resources: []api.LookupResourceResponse{
+					{ID: 73, ResourceIdentifier: "authserver"},
+					{ID: 74, ResourceIdentifier: "authserver"},
+				},
+				wantPerms: 0,
+			},
+			{
+				name:      "missing support-users on authserver",
+				preset:    "user-support",
+				resources: []api.LookupResourceResponse{{ID: 73, ResourceIdentifier: "authserver"}},
+				perms: map[int64][]api.LookupPermissionResponse{
+					73: {{ID: 301, PermissionIdentifier: "manage"}},
+				},
+				wantPerms: 1,
+			},
+			{
+				name:      "ambiguous duplicate support-users on authserver",
+				preset:    "user-support",
+				resources: []api.LookupResourceResponse{{ID: 73, ResourceIdentifier: "authserver"}},
+				perms: map[int64][]api.LookupPermissionResponse{
+					73: {
+						{ID: 317, PermissionIdentifier: "support-users"},
+						{ID: 318, PermissionIdentifier: "support-users"},
+					},
+				},
+				wantPerms: 1,
+			},
+			{
+				name:      "missing second permission read-users for Access manager",
+				preset:    "access-manager",
+				resources: []api.LookupResourceResponse{{ID: 73, ResourceIdentifier: "authserver"}},
+				perms: map[int64][]api.LookupPermissionResponse{
+					73: {{ID: 353, PermissionIdentifier: "grant-permissions"}},
+				},
+				wantPerms: 1,
+			},
+			{
+				name:      "ambiguous duplicate read-users for Access manager",
+				preset:    "access-manager",
+				resources: []api.LookupResourceResponse{{ID: 73, ResourceIdentifier: "authserver"}},
+				perms: map[int64][]api.LookupPermissionResponse{
+					73: {
+						{ID: 353, PermissionIdentifier: "grant-permissions"},
+						{ID: 341, PermissionIdentifier: "read-users"},
+						{ID: 342, PermissionIdentifier: "read-users"},
+					},
+				},
+				wantPerms: 1,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_new.html").Once()
+
+				apiClient := &newRoleFakeAPI{
+					lookupResources:  tc.resources,
+					lookupPermsByRes: tc.perms,
+				}
+				req := handlertest.Request(http.MethodPost, "/admin/roles/new",
+					jwtWithScope("openid authserver:manage"),
+					handlertest.WithForm(url.Values{
+						"preset":         {tc.preset},
+						"roleIdentifier": {"edited-role"},
+						"description":    {"Edited description"},
+					}),
+				)
+				rec := httptest.NewRecorder()
+
+				HandleNewPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+
+				assert.Equal(t, 1, apiClient.lookupResourcesCalls)
+				assert.Equal(t, tc.wantPerms, apiClient.lookupPermsCalls)
+				assert.Zero(t, apiClient.createCalls)
+				assert.Empty(t, rec.Header().Get("Location"))
+				bind := handlertest.Bind(t, httpHelper)
+				assert.NotEmpty(t, bind["error"])
+				assert.Empty(t, bind["errorField"])
+				assert.Equal(t, tc.preset, bind["preset"])
+				assert.Equal(t, "edited-role", bind["roleIdentifier"])
+				assert.Equal(t, "Edited description", bind["description"])
+			})
+		}
+	})
+
+	t.Run("lookup API errors route through form classifier with zero writes", func(t *testing.T) {
+		t.Run("GetLookupResources 403 INSUFFICIENT_SCOPE redraws form", func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_new.html").Once()
+
+			apiClient := &newRoleFakeAPI{
+				lookupResourcesErr: &apiclient.APIError{Code: "INSUFFICIENT_SCOPE", Message: "Denied", StatusCode: http.StatusForbidden},
+			}
+			req := handlertest.Request(http.MethodPost, "/admin/roles/new",
+				jwtWithScope("openid authserver:manage"),
+				handlertest.WithForm(url.Values{
+					"preset":         {"user-support"},
+					"roleIdentifier": {"helpdesk"},
+					"description":    {"Helpdesk"},
+				}),
+			)
+			HandleNewPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+
+			assert.Zero(t, apiClient.lookupPermsCalls)
+			assert.Zero(t, apiClient.createCalls)
+			bind := handlertest.Bind(t, httpHelper)
+			assert.NotEmpty(t, bind["error"])
+			assert.Equal(t, "user-support", bind["preset"])
+			assert.Equal(t, "helpdesk", bind["roleIdentifier"])
+			assert.Equal(t, "Helpdesk", bind["description"])
+		})
+
+		t.Run("GetLookupResourcePermissions 429 redraws form with rate-limit message", func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_new.html").Once()
+			resources, _ := presetLookupFixture()
+
+			apiClient := &newRoleFakeAPI{
+				lookupResources: resources,
+				lookupPermsErr:  &apiclient.APIError{Code: "TOO_MANY_REQUESTS", Message: "Slow down", StatusCode: http.StatusTooManyRequests},
+			}
+			req := handlertest.Request(http.MethodPost, "/admin/roles/new",
+				jwtWithScope("openid authserver:manage"),
+				handlertest.WithForm(url.Values{
+					"preset":         {"access-manager"},
+					"roleIdentifier": {"team-access"},
+					"description":    {"Team access"},
+				}),
+			)
+			HandleNewPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+
+			assert.Equal(t, 1, apiClient.lookupResourcesCalls)
+			assert.Equal(t, 1, apiClient.lookupPermsCalls)
+			assert.Zero(t, apiClient.createCalls)
+			bind := handlertest.Bind(t, httpHelper)
+			assert.NotEmpty(t, bind["error"])
+			assert.Equal(t, "access-manager", bind["preset"])
+			assert.Equal(t, "team-access", bind["roleIdentifier"])
+			assert.Equal(t, "Team access", bind["description"])
+		})
+
+		t.Run("GetLookupResources 500 escalates to InternalServerError with zero writes", func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			httpHelper.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).Once()
+
+			apiClient := &newRoleFakeAPI{
+				lookupResourcesErr: &apiclient.APIError{Code: "INTERNAL", Message: "Boom", StatusCode: http.StatusInternalServerError},
+			}
+			req := handlertest.Request(http.MethodPost, "/admin/roles/new",
+				jwtWithScope("openid authserver:manage"),
+				handlertest.WithForm(url.Values{
+					"preset":         {"user-support"},
+					"roleIdentifier": {"helpdesk"},
+				}),
+			)
+			HandleNewPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+
+			assert.Zero(t, apiClient.createCalls)
+		})
+	})
+
+	t.Run("create refusal with preset keeps selection and typed values with no fallback write", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_new.html").Once()
+		resources, perms := presetLookupFixture()
+
+		apiClient := &newRoleFakeAPI{
+			lookupResources:  resources,
+			lookupPermsByRes: perms,
+			err:              &apiclient.APIError{Code: i18n.ErrCodeRoleIdentifierInUse, Message: "The role identifier is already in use.", StatusCode: http.StatusBadRequest},
+		}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/new",
+			jwtWithScope("openid authserver:manage"),
+			handlertest.WithForm(url.Values{
+				"preset":         {"access-manager"},
+				"roleIdentifier": {"access-manager"},
+				"description":    {"Custom access manager"},
+			}),
+		)
+		rec := httptest.NewRecorder()
+
+		HandleNewPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+
+		assert.Equal(t, 1, apiClient.createCalls, "must make only one CreateRole call with no fallback write")
+		assert.Equal(t, []int64{353, 341}, apiClient.gotReq.PermissionIDs)
+		assert.Empty(t, rec.Header().Get("Location"))
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, "The role identifier is already in use.", bind["error"])
+		assert.Equal(t, "roleIdentifier", bind["errorField"])
+		assert.Equal(t, "access-manager", bind["preset"])
+		assert.Equal(t, "access-manager", bind["roleIdentifier"])
+		assert.Equal(t, "Custom access manager", bind["description"])
+	})
 }
 
 // ---- Details ----

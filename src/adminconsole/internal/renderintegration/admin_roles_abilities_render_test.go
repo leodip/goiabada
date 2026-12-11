@@ -1,13 +1,18 @@
 package renderintegration
 
 import (
+	"html"
+	"regexp"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminrolehandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
@@ -42,6 +47,59 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 			bind(), nil, "openid authserver:manage-roles", "en", settings)
 		assert.Contains(t, writer, `/admin/roles/new`)
 		assert.Contains(t, writer, `/admin/roles/4/delete`)
+	})
+
+	t.Run("new role shows Start from presets only to full-administrator and keeps localized descriptions within role bounds", func(t *testing.T) {
+		fullAdmin := renderPageWithScope(t, renderer, "/admin/roles/new", "/layouts/menu_layout.html", "/admin_roles_new.html",
+			map[string]interface{}{}, nil, "openid authserver:manage", "en", settings)
+		assert.Contains(t, fullAdmin, "Start from")
+		assert.Contains(t, fullAdmin, `name="preset" value="" checked`)
+		assert.Contains(t, fullAdmin, `name="preset" value="user-support"`)
+		assert.Contains(t, fullAdmin, `data-preset-identifier="user-support"`)
+		assert.Contains(t, fullAdmin, `<bdi dir="ltr">authserver:support-users</bdi>`)
+		assert.Contains(t, fullAdmin, `name="preset" value="access-manager"`)
+		assert.Contains(t, fullAdmin, `data-preset-identifier="access-manager"`)
+		assert.Contains(t, fullAdmin, `<bdi dir="ltr">authserver:grant-permissions</bdi>`)
+		assert.Contains(t, fullAdmin, `<bdi dir="ltr">authserver:read-users</bdi>`)
+		assert.Contains(t, fullAdmin, `/static/pages/role-new.js`)
+
+		// Narrower role writers, even with lookup.permissions, receive no preset control, script or data.
+		for _, scope := range []string{
+			"openid authserver:manage-roles",
+			"openid authserver:manage-users authserver:manage-clients",
+		} {
+			narrower := renderPageWithScope(t, renderer, "/admin/roles/new", "/layouts/menu_layout.html", "/admin_roles_new.html",
+				map[string]interface{}{}, nil, scope, "en", settings)
+			assert.Contains(t, narrower, `id="roleIdentifier"`)
+			assert.Contains(t, narrower, `id="description"`)
+			assert.NotContains(t, narrower, `name="preset"`)
+			assert.NotContains(t, narrower, "Start from")
+			assert.NotContains(t, narrower, `data-preset-`)
+			assert.NotContains(t, narrower, "authserver:support-users")
+			assert.NotContains(t, narrower, "authserver:grant-permissions")
+			assert.NotContains(t, narrower, "authserver:read-users")
+			assert.NotContains(t, narrower, "role-new.js")
+		}
+
+		// Every built-in language's suggested descriptions must fit the role description limit
+		// (100 UTF-16 code units) and contain neither angle bracket.
+		presetDescRe := regexp.MustCompile(`name="preset" value="(user-support|access-manager)"[^>]*data-preset-description="([^"]*)"`)
+		tags := i18n.CatalogTags()
+		require.Len(t, tags, 14)
+		for _, tag := range tags {
+			out := renderPageWithScope(t, renderer, "/admin/roles/new", "/layouts/menu_layout.html", "/admin_roles_new.html",
+				map[string]interface{}{}, nil, "openid authserver:manage", tag, settings)
+			matches := presetDescRe.FindAllStringSubmatch(out, -1)
+			require.Lenf(t, matches, 2, "expected both preset descriptions in %s", tag)
+			for _, m := range matches {
+				desc := html.UnescapeString(m[2])
+				assert.NotEmptyf(t, desc, "preset %s description in %s must not be empty", m[1], tag)
+				assert.LessOrEqualf(t, len(utf16.Encode([]rune(desc))), 100,
+					"preset %s description in %s exceeds 100 UTF-16 code units: %q", m[1], tag, desc)
+				assert.NotContainsf(t, desc, "<", "preset %s description in %s must not contain '<'", m[1], tag)
+				assert.NotContainsf(t, desc, ">", "preset %s description in %s must not contain '>'", m[1], tag)
+			}
+		}
 	})
 
 	t.Run("role tabs show only open tabs and Details gates Save/Delete on roles.write and callerCan.change", func(t *testing.T) {

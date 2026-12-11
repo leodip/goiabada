@@ -10,11 +10,13 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminrolehandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/oauth"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -84,24 +86,36 @@ func TestRender_AdminRoles_ListAndEmptyStates(t *testing.T) {
 	})
 }
 
-type roleNewRefusalAPI struct{ err error }
+type roleNewRefusalAPI struct {
+	lookupResources  []api.LookupResourceResponse
+	lookupPermsByRes map[int64][]api.LookupPermissionResponse
+	err              error
+}
+
+func (a *roleNewRefusalAPI) GetLookupResources(context.Context, string) ([]api.LookupResourceResponse, error) {
+	return a.lookupResources, nil
+}
+
+func (a *roleNewRefusalAPI) GetLookupResourcePermissions(_ context.Context, _ string, resourceID int64) ([]api.LookupPermissionResponse, error) {
+	return a.lookupPermsByRes[resourceID], nil
+}
 
 func (a *roleNewRefusalAPI) CreateRole(context.Context, string, *api.CreateRoleRequest) (*api.RoleResponse, error) {
 	return nil, a.err
 }
 
 func TestRender_AdminRoleNew_RefusedFieldsKeepTypedValues(t *testing.T) {
-	post := func(err error, form url.Values) string {
+	post := func(apiClient *roleNewRefusalAPI, form url.Values, options ...handlertest.Option) string {
 		t.Helper()
 		return serveRefusal(t,
-			adminrolehandlers.HandleNewPost(render.New(web.TemplateFS(), web.StaticFS()), nil, &roleNewRefusalAPI{err: err}, "https://console.example"),
-			"/admin/roles/new", form)
+			adminrolehandlers.HandleNewPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+			"/admin/roles/new", form, options...)
 	}
 
 	t.Run("identifier refused under its field", func(t *testing.T) {
-		out := post(&apiclient.APIError{
+		out := post(&roleNewRefusalAPI{err: &apiclient.APIError{
 			Code: i18n.ErrCodeRoleIdentifierInUse, Message: "The role identifier is already in use.", StatusCode: http.StatusBadRequest,
-		}, url.Values{"roleIdentifier": {"editors"}, "description": {"Edit content"}})
+		}}, url.Values{"roleIdentifier": {"editors"}, "description": {"Edit content"}})
 
 		assert.NotContains(t, out, `id="role-error"`)
 		assert.Regexp(t, `<input [^>]*id="roleIdentifier"[^>]* value="editors"[^>]* aria-describedby="roleIdentifier-error roleIdentifierHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="roleIdentifier-error">The role identifier is already in use\.</p>`, out)
@@ -109,13 +123,61 @@ func TestRender_AdminRoleNew_RefusedFieldsKeepTypedValues(t *testing.T) {
 	})
 
 	t.Run("description refused under its field", func(t *testing.T) {
-		out := post(&apiclient.APIError{
+		out := post(&roleNewRefusalAPI{err: &apiclient.APIError{
 			Code: i18n.ErrCodeRoleDescriptionTooLong, Message: "The description is too long.", StatusCode: http.StatusBadRequest,
-		}, url.Values{"roleIdentifier": {"editors"}, "description": {"Too long"}})
+		}}, url.Values{"roleIdentifier": {"editors"}, "description": {"Too long"}})
 
 		assert.NotContains(t, out, `id="role-error"`)
 		assert.Regexp(t, `<input [^>]*id="description"[^>]* value="Too long"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="description-error">The description is too long\.</p>`, out)
 		assert.Contains(t, out, `name="roleIdentifier" value="editors"`)
+	})
+
+	t.Run("duplicate identifier with preset keeps selected preset, visible permissions and edited fields", func(t *testing.T) {
+		apiClient := &roleNewRefusalAPI{
+			lookupResources: []api.LookupResourceResponse{{ID: 11, ResourceIdentifier: "authserver"}},
+			lookupPermsByRes: map[int64][]api.LookupPermissionResponse{
+				11: {
+					{ID: 21, PermissionIdentifier: "grant-permissions"},
+					{ID: 22, PermissionIdentifier: "read-users"},
+				},
+			},
+			err: &apiclient.APIError{
+				Code: i18n.ErrCodeRoleIdentifierInUse, Message: "The role identifier is already in use.", StatusCode: http.StatusBadRequest,
+			},
+		}
+		out := post(apiClient, url.Values{
+			"preset":         {"access-manager"},
+			"roleIdentifier": {"access-manager-emea"},
+			"description":    {"Custom EMEA description"},
+		})
+
+		assert.NotContains(t, out, `id="role-error"`)
+		assert.Regexp(t, `<input [^>]*id="roleIdentifier"[^>]* value="access-manager-emea"[^>]* aria-describedby="roleIdentifier-error roleIdentifierHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="roleIdentifier-error">The role identifier is already in use\.</p>`, out)
+		assert.Contains(t, out, `name="description" value="Custom EMEA description"`)
+		assert.Contains(t, out, `name="preset" value="access-manager" checked`)
+		assert.NotContains(t, out, `name="preset" value="" checked`)
+		assert.NotContains(t, out, `id="presetPermissions" aria-live="polite" hidden`)
+		assert.Contains(t, out, `<li class="break-words"><bdi dir="ltr">authserver:grant-permissions</bdi></li>`)
+		assert.Contains(t, out, `<li class="break-words"><bdi dir="ltr">authserver:read-users</bdi></li>`)
+	})
+
+	t.Run("narrower writer forging a preset renders top refusal without preset controls", func(t *testing.T) {
+		out := post(&roleNewRefusalAPI{}, url.Values{
+			"preset":         {"user-support"},
+			"roleIdentifier": {"editors"},
+			"description":    {"Edit content"},
+		}, handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{
+				AccessToken: handlertest.AccessToken,
+				Scope:       "openid authserver:manage-roles",
+			},
+		}))
+
+		assert.Contains(t, out, `id="role-error"`)
+		assert.Contains(t, out, `name="roleIdentifier" value="editors"`)
+		assert.Contains(t, out, `name="description" value="Edit content"`)
+		assert.NotContains(t, out, `name="preset"`)
+		assert.NotContains(t, out, `role-new.js`)
 	})
 }
 
