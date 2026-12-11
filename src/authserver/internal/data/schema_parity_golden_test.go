@@ -72,7 +72,7 @@ func TestSchemaParity_TheFourCommittedGoldenFiles(t *testing.T) {
 
 // parityAllowlist is every place the four engines are deliberately allowed to differ.
 //
-// Eleven rules covering 341 places. It is few rules and many instances on purpose: a
+// Thirteen rules covering 536 places. It is few rules and many instances on purpose: a
 // difference in VOCABULARY, TEXT against varchar(256) against nvarchar(256), or the four
 // collation names, is a mapping in canonicalType and canonicalCollation and never a rule
 // here. What reaches this list is what survives canonicalisation, which is a real difference
@@ -90,8 +90,8 @@ func parityAllowlist() []parityRule {
 				"stored as whatever the driver writes, which is the same microsecond text the " +
 				"other three keep in datetime(6). Declaring a precision there would be a lie " +
 				"about a type SQLite does not enforce.",
-			Count:  98,
-			Digest: "67de1673044b1a0b",
+			Count:  108,
+			Digest: "6607c19019cfb4a4",
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisType && oddOneOut(d, data.SQLite) &&
 					d.Says[data.SQLite] == "datetime(no declared precision)" &&
@@ -104,8 +104,8 @@ func parityAllowlist() []parityRule {
 				"so a width there would be documentation the engine ignores. The other three " +
 				"enforce theirs, which is why this is recorded as a difference rather than " +
 				"folded onto unbounded: SQLite really does store a value SQL Server would refuse.",
-			Count:  139,
-			Digest: "7289ef461cf5700d",
+			Count:  141,
+			Digest: "343b97605ff12215",
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisType && oddOneOut(d, data.SQLite) &&
 					d.Says[data.SQLite] == "string(no declared length)" &&
@@ -119,8 +119,8 @@ func parityAllowlist() []parityRule {
 				"column accepts, and it is one-directional: every value the signed three can " +
 				"hold fits here. Changing it would rebuild all 25 tables and their foreign keys " +
 				"to buy nothing an installation can observe.",
-			Count:  82,
-			Digest: "288f7962b088a923",
+			Count:  95,
+			Digest: "fcebec30fb379cab",
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisType && oddOneOut(d, data.MySQL) &&
 					d.Says[data.MySQL] == "uint64" && d.Says[data.SQLite] == "int64"
@@ -170,8 +170,8 @@ func parityAllowlist() []parityRule {
 				"reports no index at all where the other three report one per primary key. The " +
 				"uniqueness is enforced identically; only the object is absent. A composite " +
 				"primary key would produce an index here, and the schema has none.",
-			Count:  37,
-			Digest: "77e1dba2541fdf3a",
+			Count:  42,
+			Digest: "90b9c54fee456eb2",
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisIndex && oddOneOut(d, data.SQLite) &&
 					d.Object == "unique index(id)" && d.Says[data.SQLite] == "absent"
@@ -204,8 +204,8 @@ func parityAllowlist() []parityRule {
 				"substitutes a generated rowid for a NULL rather than refusing it. No NULL is " +
 				"ever stored, so the column behaves exactly like the NOT NULL the other three " +
 				"declare; the catalog is describing how the value arrives, not what it accepts.",
-			Count:  37,
-			Digest: "eeb79f76db9ac9b7",
+			Count:  42,
+			Digest: "ba601b65a42428ce",
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisNullable && oddOneOut(d, data.SQLite) &&
 					d.Object == "id" && d.Says[data.SQLite] == "nullable"
@@ -218,8 +218,8 @@ func parityAllowlist() []parityRule {
 				"SQL Server uses IDENTITY and SQLite uses AUTOINCREMENT. The property that " +
 				"matters, that the engine numbers the column, is compared on its own axis and " +
 				"agrees on all four; what is left here is where each engine keeps it.",
-			Count:  37,
-			Digest: "f5cb25e6eaf04950",
+			Count:  42,
+			Digest: "7e15bb9487ebf532",
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisDefault && oddOneOut(d, data.Postgres) &&
 					strings.HasPrefix(d.Says[data.Postgres], `default "nextval(`) &&

@@ -25,7 +25,6 @@ const (
 	middle000055   = "'2026-02-01 00:00:00'"
 	later000055    = "'2026-03-01 00:00:00'"
 	latest000055   = "'2026-04-01 00:00:00'"
-	afterGap000055 = "'2026-05-01 00:00:00'"
 )
 
 // Migration 000055 (#249, #115, #437) gives user_consents one row per (user_id, client_id) and
@@ -43,9 +42,7 @@ const (
 //   - a session association pair keeps the lowest id;
 //   - a pair nothing duplicated is untouched, and the same client in two sessions is two pairs;
 //   - the indexes are unique over the pair in that order, so a second row for one pair is refused
-//     as data.ErrUniqueViolation, where another pair is accepted;
-//   - the down migration drops both indexes and cannot restore a swept row, and applying the
-//     migration again sweeps what the gap let in.
+//     as data.ErrUniqueViolation, where another pair is accepted.
 //
 // The rows are seeded as SQL at version 000054, which has no unique key over either pair, and
 // each consent's updated_at is then set with a literal so a case can say "equal" or NULL.
@@ -68,32 +65,9 @@ func TestMigration000055_OneRowPerConsentAndSessionClient(t *testing.T) {
 	seed := seedDuplicates000055(t, h)
 
 	require.NoError(t, h.Migrator.Migrate(ctx, 55), "apply 000055")
-	assertPairIndexes000055(t, h, "after apply")
-	seed.assertSwept(t, h, "after apply")
-	seed.assertTheKeysRefuseADuplicate(t, h, "after apply")
-
-	// Down: the indexes go, and no swept row comes back. A duplicate is accepted again, which is
-	// what says the index, and not something else, was what refused it.
-	require.NoError(t, h.Migrator.Migrate(ctx, 54), "roll back to 54")
-	for _, tc := range pairIndexes000055() {
-		assert.Falsef(t, describeIndex(t, h, tc.table, tc.name).Exists, "%s is gone after the down migration", tc.name)
-	}
-	seed.assertSwept(t, h, "after the down migration, where nothing swept comes back")
-
-	readmittedConsent := seedConsent000055(t, h, seed.userA, seed.client1, "openid profile", afterGap000055)
-	seedSessionClient000055(t, h, seed.session1, seed.client1)
-	seedSessionClient000055(t, h, seed.session2, seed.client2)
-	seedSessionClient000055(t, h, seed.session2, seed.client2)
-
-	// Up again: what the gap let in is swept by the same rules.
-	require.NoError(t, h.Migrator.Migrate(ctx, 55), "apply 000055 again")
-	assertPairIndexes000055(t, h, "after down then up")
-	assert.Equal(t, []consentRow000055{{readmittedConsent, "openid profile"}}, consentRows000055(t, h, seed.userA, seed.client1),
-		"the consent saved while the key was gone is the latest, so it is the one kept, whatever its id")
-	assert.Equal(t, []int64{seed.session1Client1Kept}, sessionClientIDs000055(t, h, seed.session1, seed.client1),
-		"the association inserted while the key was gone is swept, and the lowest id stays")
-	assert.Len(t, sessionClientIDs000055(t, h, seed.session2, seed.client2), 1,
-		"two rows for a pair the first run never saw are swept to one")
+	assertPairIndexes000055(t, h)
+	seed.assertSwept(t, h)
+	seed.assertTheKeysRefuseADuplicate(t, h)
 }
 
 type pairIndex000055 struct {
@@ -110,14 +84,14 @@ func pairIndexes000055() []pairIndex000055 {
 
 // assertPairIndexes000055 checks the shape and not the name alone: an index over the wrong columns,
 // or in the other order, would pass a name check while refusing nothing the writers need refused.
-func assertPairIndexes000055(t *testing.T, h *isolatedDB, when string) {
+func assertPairIndexes000055(t *testing.T, h *isolatedDB) {
 	t.Helper()
 
 	for _, tc := range pairIndexes000055() {
 		shape := describeIndex(t, h, tc.table, tc.name)
-		require.Truef(t, shape.Exists, "%s is missing on %s %s", tc.name, dbType(), when)
-		assert.Truef(t, shape.Unique, "%s is UNIQUE %s: it is the key the writers lose a race on", tc.name, when)
-		assert.Equalf(t, tc.columns, shape.Columns, "%s covers the pair, in that order %s", tc.name, when)
+		require.Truef(t, shape.Exists, "%s is missing on %s after apply", tc.name, dbType())
+		assert.Truef(t, shape.Unique, "%s is UNIQUE: it is the key the writers lose a race on", tc.name)
+		assert.Equalf(t, tc.columns, shape.Columns, "%s covers the pair, in that order", tc.name)
 	}
 }
 
@@ -295,7 +269,7 @@ func sessionClientIDs000055(t *testing.T, h *isolatedDB, sessionID, clientID int
 }
 
 // assertSwept holds each pair to the one row it keeps, by id and by scope.
-func (s *seeded000055) assertSwept(t *testing.T, h *isolatedDB, when string) {
+func (s *seeded000055) assertSwept(t *testing.T, h *isolatedDB) {
 	t.Helper()
 
 	for _, tc := range []struct {
@@ -318,7 +292,7 @@ func (s *seeded000055) assertSwept(t *testing.T, h *isolatedDB, when string) {
 			"a pair with one row is not touched"},
 	} {
 		got := consentRows000055(t, h, tc.user, tc.client)
-		assert.Equalf(t, []consentRow000055{tc.want}, got, "%s: %s %s", tc.name, tc.whatItPinsDown, when)
+		assert.Equalf(t, []consentRow000055{tc.want}, got, "%s: %s", tc.name, tc.whatItPinsDown)
 	}
 
 	// The scope a user removed stays removed: the surviving row is the narrower one, which is what
@@ -326,49 +300,44 @@ func (s *seeded000055) assertSwept(t *testing.T, h *isolatedDB, when string) {
 	narrowedRows := consentRows000055(t, h, s.userA, s.client1)
 	require.Len(t, narrowedRows, 1)
 	narrowed := &record.UserConsent{Scope: narrowedRows[0].scope}
-	assert.Truef(t, narrowed.HasScope("openid"), "the scope the user kept is still consented %s", when)
-	assert.Falsef(t, narrowed.HasScope("profile"), "the scope the user removed is not handed back %s", when)
-	assert.Falsef(t, narrowed.HasScope("email"), "nor the other one %s", when)
+	assert.True(t, narrowed.HasScope("openid"), "the scope the user kept is still consented")
+	assert.False(t, narrowed.HasScope("profile"), "the scope the user removed is not handed back")
+	assert.False(t, narrowed.HasScope("email"), "nor the other one")
 
-	assertUntouchedGrantedAt000055(t, h, s, "an untouched consent keeps its granted_at "+when)
+	assertUntouchedGrantedAt000055(t, h, s, "an untouched consent keeps its granted_at after apply")
 
-	assert.Equalf(t, []int64{s.session1Client1Kept}, sessionClientIDs000055(t, h, s.session1, s.client1),
-		"three associations for a pair keep the lowest id %s", when)
-	assert.Equalf(t, []int64{s.session1Client2Only}, sessionClientIDs000055(t, h, s.session1, s.client2),
-		"an association nothing duplicated is not touched %s", when)
-	assert.Equalf(t, []int64{s.session2Client1Kept}, sessionClientIDs000055(t, h, s.session2, s.client1),
-		"the same client in another session is another pair, with its own lowest id %s", when)
+	assert.Equal(t, []int64{s.session1Client1Kept}, sessionClientIDs000055(t, h, s.session1, s.client1),
+		"three associations for a pair keep the lowest id")
+	assert.Equal(t, []int64{s.session1Client2Only}, sessionClientIDs000055(t, h, s.session1, s.client2),
+		"an association nothing duplicated is not touched")
+	assert.Equal(t, []int64{s.session2Client1Kept}, sessionClientIDs000055(t, h, s.session2, s.client1),
+		"the same client in another session is another pair, with its own lowest id")
 }
 
 // assertTheKeysRefuseADuplicate holds the indexes to what they do: a second row for a pair is
 // refused with the sentinel a writer reruns on, where the same statement for another pair is
 // accepted, so each refusal is the key's and not a mistake in the statement.
-func (s *seeded000055) assertTheKeysRefuseADuplicate(t *testing.T, h *isolatedDB, when string) {
+func (s *seeded000055) assertTheKeysRefuseADuplicate(t *testing.T, h *isolatedDB) {
 	t.Helper()
 	ctx := context.Background()
 
 	err := h.DB.CreateUserConsent(ctx, nil, &record.UserConsent{UserID: s.userA, ClientID: s.client1, Scope: "openid"})
-	require.ErrorIsf(t, err, data.ErrUniqueViolation, "a second consent for a pair is refused by the key %s", when)
-	assert.Lenf(t, consentRows000055(t, h, s.userA, s.client1), 1, "and writes nothing %s", when)
+	require.ErrorIs(t, err, data.ErrUniqueViolation, "a second consent for a pair is refused by the key")
+	assert.Len(t, consentRows000055(t, h, s.userA, s.client1), 1, "and writes nothing")
 
 	other := seedClient000055(t, h)
-	require.NoErrorf(t, h.DB.CreateUserConsent(ctx, nil, &record.UserConsent{UserID: s.userA, ClientID: other, Scope: "openid"}),
-		"a consent for another pair is accepted %s", when)
+	require.NoError(t, h.DB.CreateUserConsent(ctx, nil, &record.UserConsent{UserID: s.userA, ClientID: other, Scope: "openid"}),
+		"a consent for another pair is accepted")
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	err = h.DB.CreateUserSessionClient(ctx, nil, &record.UserSessionClient{UserSessionID: s.session1, ClientID: s.client1, Started: now, LastAccessed: now})
-	require.ErrorIsf(t, err, data.ErrUniqueViolation, "a second association for a pair is refused by the key %s", when)
-	assert.Lenf(t, sessionClientIDs000055(t, h, s.session1, s.client1), 1, "and writes nothing %s", when)
+	require.ErrorIs(t, err, data.ErrUniqueViolation, "a second association for a pair is refused by the key")
+	assert.Len(t, sessionClientIDs000055(t, h, s.session1, s.client1), 1, "and writes nothing")
 
-	assert.NoErrorf(t, h.DB.CreateUserSessionClient(ctx, nil, &record.UserSessionClient{UserSessionID: s.session1, ClientID: s.client3, Started: now, LastAccessed: now}),
-		"an association for another client is accepted %s", when)
-	assert.NoErrorf(t, h.DB.CreateUserSessionClient(ctx, nil, &record.UserSessionClient{UserSessionID: s.session2, ClientID: s.client2, Started: now, LastAccessed: now}),
-		"and so is the same client in another session %s", when)
-	// Clear what the two controls added, so the down and up that follow start from the seed.
-	_, err = h.SQL.ExecContext(ctx, fmt.Sprintf(
-		"DELETE FROM user_session_clients WHERE (user_session_id = %d AND client_id = %d) OR (user_session_id = %d AND client_id = %d)",
-		s.session1, s.client3, s.session2, s.client2))
-	require.NoError(t, err)
+	assert.NoError(t, h.DB.CreateUserSessionClient(ctx, nil, &record.UserSessionClient{UserSessionID: s.session1, ClientID: s.client3, Started: now, LastAccessed: now}),
+		"an association for another client is accepted")
+	assert.NoError(t, h.DB.CreateUserSessionClient(ctx, nil, &record.UserSessionClient{UserSessionID: s.session2, ClientID: s.client2, Started: now, LastAccessed: now}),
+		"and so is the same client in another session")
 }
 
 // seedSession000055 inserts a session with raw SQL and answers its id: the ORM writes every column

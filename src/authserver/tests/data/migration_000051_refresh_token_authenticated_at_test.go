@@ -24,10 +24,6 @@ import (
 //  3. An ROPC refresh token seeded BEFORE the migration reads NULL, which is the refusal's premise
 //     proved on the engine: nothing backfills it, because the family's first row, whose issued_at
 //     was the instant, is reaped 30 days after issue by default while the family lives on.
-//  4. The seeded token survives a down-then-up round trip (51 -> 50 -> 51) and still reads NULL.
-//
-// That the down migration drops the column and 000051 applies again is held by
-// TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -50,12 +46,7 @@ func TestMigration000051_RefreshTokenAuthenticatedAt(t *testing.T) {
 
 	// 2 and 3.
 	assertAuthenticatedAtShape000051(t, h)
-	assertSeededTokenHasNoInstant000051(t, h, jti, "after apply")
-
-	// 4. Seeded row survives rollback and re-apply.
-	require.NoError(t, h.Migrator.Migrate(ctx, 50), "roll back 000051")
-	require.NoError(t, h.Migrator.Migrate(ctx, 51), "re-apply 000051")
-	assertSeededTokenHasNoInstant000051(t, h, jti, "after down/up round trip")
+	assertSeededTokenHasNoInstant000051(t, h, jti)
 }
 
 // seedPreMigration000051ROPCRefreshToken inserts an ROPC refresh token as a release before 000051
@@ -96,7 +87,7 @@ func assertAuthenticatedAtShape000051(t *testing.T, h *isolatedDB) {
 // an invalid sql.NullTime, which is what the refusal tests, and the rest of the row as it was
 // written. Not through the data layer, whose statements follow the head schema and name columns a
 // later migration adds, refresh_tokens.dpop_jkt (000086) among them.
-func assertSeededTokenHasNoInstant000051(t *testing.T, h *isolatedDB, jti string, phase string) {
+func assertSeededTokenHasNoInstant000051(t *testing.T, h *isolatedDB, jti string) {
 	t.Helper()
 	var authenticatedAt sql.NullTime
 	var userID sql.NullInt64
@@ -104,9 +95,9 @@ func assertSeededTokenHasNoInstant000051(t *testing.T, h *isolatedDB, jti string
 	err := h.SQL.QueryRowContext(context.Background(), fmt.Sprintf(
 		"SELECT authenticated_at, user_id, refresh_token_type FROM refresh_tokens WHERE refresh_token_jti = '%s'", jti)).
 		Scan(&authenticatedAt, &userID, &tokenType)
-	require.NoErrorf(t, err, "[%s] read the seeded refresh token", phase)
-	assert.Falsef(t, authenticatedAt.Valid, "[%s] a pre-000051 token must read no instant, got %v",
-		phase, authenticatedAt)
-	assert.Truef(t, userID.Valid, "[%s] the rest of the row must survive", phase)
-	assert.Equalf(t, "Offline", tokenType, "[%s] the rest of the row must survive", phase)
+	require.NoError(t, err, "read the seeded refresh token after apply")
+	assert.Falsef(t, authenticatedAt.Valid, "a pre-000051 token must read no instant, got %v",
+		authenticatedAt)
+	assert.True(t, userID.Valid, "the rest of the row must survive")
+	assert.Equal(t, "Offline", tokenType, "the rest of the row must survive")
 }

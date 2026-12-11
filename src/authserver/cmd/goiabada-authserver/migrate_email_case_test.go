@@ -59,7 +59,7 @@ func TestMigrateTo_RefusesAnEmailCaseCollisionAndLeavesTheSchemaAlone(t *testing
 	seedEmail(t, sqlDB, 2, "alice@example.com")
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(datafactory.LowercaseEmailsVersion)}, db, m, migrator.RollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(head(m))}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 1, code, "a collision must refuse: %s", out.String())
 	assert.Contains(t, out.String(), "users.id=1")
@@ -88,7 +88,7 @@ func TestMigrateTo_RefusesAnAddressSQLiteWillNotLowercase(t *testing.T) {
 	seedEmail(t, sqlDB, 1, "Ädmin@example.com")
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(datafactory.LowercaseEmailsVersion)}, db, m, migrator.RollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(head(m))}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 1, code, "an address this engine's LOWER() will not reduce must refuse: %s", out.String())
 	assert.Contains(t, out.String(), "users.id=1")
@@ -113,13 +113,13 @@ func TestMigrateTo_LowercasesAndDoesNotRefuseWhatItCanRepair(t *testing.T) {
 	seedEmail(t, sqlDB, 2, "already@example.com")
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(datafactory.LowercaseEmailsVersion)}, db, m, migrator.RollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(head(m))}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 0, code, "nothing here is a hazard: %s", out.String())
 
 	version, dirty, err := m.Version(context.Background())
 	require.NoError(t, err)
-	assert.Equal(t, datafactory.LowercaseEmailsVersion, version)
+	assert.Equal(t, head(m), version)
 	assert.False(t, dirty)
 
 	assert.Equal(t, "legacy.user@example.com", storedEmail(t, sqlDB, 1),
@@ -129,24 +129,25 @@ func TestMigrateTo_LowercasesAndDoesNotRefuseWhatItCanRepair(t *testing.T) {
 }
 
 // TestMigrateTo_DoesNotCheckAStepThatDoesNotCross000047 pins the skip that keeps this check off
-// every other invocation. The seeded collision would refuse if the pre-flight ran, so the step
-// succeeding is what says it did not.
+// every other invocation. Starting at 000047 (already past the lowercasing migration) and stepping
+// to head does not cross 000047, so the seeded collision would refuse if the pre-flight ran, and
+// the step succeeding is what says it did not.
 func TestMigrateTo_DoesNotCheckAStepThatDoesNotCross000047(t *testing.T) {
 	t.Parallel()
-	db, m, sqlDB := newTestMigratorAt(t, beforeLowercaseEmails-1)
+	db, m, sqlDB := newTestMigratorAt(t, datafactory.LowercaseEmailsVersion)
 
 	seedEmail(t, sqlDB, 1, "Alice@example.com")
 	seedEmail(t, sqlDB, 2, "alice@example.com")
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(beforeLowercaseEmails)}, db, m, migrator.RollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"to", strconv.Itoa(head(m))}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 0, code,
-		"this step stops below 000047, so nothing will lowercase anything and the collision is not this command's business: %s", out.String())
+		"this step starts at 000047 and does not cross it, so nothing will lowercase anything and the collision is not this command's business: %s", out.String())
 
 	version, _, err := m.Version(context.Background())
 	require.NoError(t, err)
-	assert.Equal(t, beforeLowercaseEmails, version)
+	assert.Equal(t, head(m), version)
 }
 
 // TestMigrateVersion_AnswersOverACollision pins that the read-only verb stays readable on exactly

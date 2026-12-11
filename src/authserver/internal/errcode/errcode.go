@@ -32,6 +32,8 @@ const (
 	ListSaveChangedConcurrently = "handler.list_save.changed_concurrently"
 	EmailAlreadyExists          = "handler.email.already_exists"
 	LastAdministrator           = "handler.administrators.last_administrator"
+	RoleHoldersChanged          = "handler.role.holders_changed"
+	RoleReachChanged            = "handler.role.reach_changed"
 	ImageUploadTooLarge         = "handler.image_upload.too_large"
 	ImageUploadNoFile           = "handler.image_upload.no_file"
 	BrandAssetUploadNoFile      = "handler.brand_asset.no_file"

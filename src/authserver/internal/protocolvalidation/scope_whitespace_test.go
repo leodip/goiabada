@@ -2,6 +2,7 @@ package protocolvalidation
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"testing"
 
@@ -135,15 +136,15 @@ func newWhitespaceClientCredentials(t *testing.T, scope string) (*TokenValidator
 	clientSecretEncrypted, err := testDataCipher.Encrypt("valid_secret")
 	require.NoError(t, err)
 	client := &record.Client{
+		ID:                       1,
 		ClientIdentifier:         "cc_client",
 		Enabled:                  true,
 		ClientCredentialsEnabled: true,
 		ClientSecretEncrypted:    clientSecretEncrypted,
-		Permissions:              billingPermissions,
 	}
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "cc_client").Return(client, nil).Once()
-	mockDB.On("ClientLoadPermissions", mock.Anything, mock.Anything, client).Return(nil).Once()
-	mockDB.On("PermissionsLoadResources", mock.Anything, mock.Anything, mock.AnythingOfType("[]record.Permission")).Return(nil).Once()
+	mockDB.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).
+		Return([]string{whitespaceScopeA, whitespaceScopeB}, nil).Once()
 
 	return validator, mockDB, &ValidateTokenRequestInput{
 		GrantType:    "client_credentials",
@@ -158,8 +159,7 @@ func TestValidateTokenRequest_ClientCredentials_ScopeWhitespace(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("one space separates", func(t *testing.T) {
-		validator, mockDB, input := newWhitespaceClientCredentials(t, singleSpaceSpelling)
-		expectBillingResolution(mockDB)
+		validator, _, input := newWhitespaceClientCredentials(t, singleSpaceSpelling)
 
 		result, err := validator.ValidateTokenRequest(ctx, settings, input)
 

@@ -18,6 +18,15 @@ var groupColumns = columnList{
 	mssql:    "id, created_at, updated_at, group_identifier, description, include_in_id_token, include_in_access_token",
 }
 
+// qualifiedGroupColumns is groupColumns named by table, for joins with tables that also carry id,
+// created_at and updated_at, such as groups_roles.
+var qualifiedGroupColumns = columnList{
+	sqlite:   `"groups".id, "groups".created_at, "groups".updated_at, "groups".group_identifier, "groups".description, "groups".include_in_id_token, "groups".include_in_access_token`,
+	mysql:    "`groups`.id, `groups`.created_at, `groups`.updated_at, `groups`.group_identifier, `groups`.description, `groups`.include_in_id_token, `groups`.include_in_access_token",
+	postgres: `"groups".id, "groups".created_at, "groups".updated_at, "groups".group_identifier, "groups".description, "groups".include_in_id_token, "groups".include_in_access_token`,
+	mssql:    `"groups".id, "groups".created_at, "groups".updated_at, "groups".group_identifier, "groups".description, "groups".include_in_id_token, "groups".include_in_access_token`,
+}
+
 // scanGroup reads one row selected with groupColumns.
 func scanGroup(row rowScanner, group *record.Group) error {
 	return row.Scan(

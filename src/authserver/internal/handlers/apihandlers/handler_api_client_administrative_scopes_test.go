@@ -31,9 +31,9 @@ func serveAllowanceSwitch(t *testing.T, database *datamocks.Database, auditLogge
 	return rr
 }
 
-// The switch writes outside any transaction, so once the write succeeds it has committed, and the
-// reads building the answer can no longer undo it. Each of them failing still answers 500, and the
-// switch still leaves its one entry (#499 decision 9).
+// The switch writes inside a transaction taking the administrators' lock first (#1116 decision 15);
+// once the transaction commits, the reads building the answer can no longer undo it. Each of them
+// failing still answers 500, and the switch still leaves its one entry (#499 decision 9).
 func TestClientAdministrativeScopesPut_ACommittedSwitchIsAuditedWhateverTheAnswerReadsDo(t *testing.T) {
 	readFailure := errors.New("the read after the switch failed")
 	stored := func() *record.Client {
@@ -95,7 +95,9 @@ func TestClientAdministrativeScopesPut_ACommittedSwitchIsAuditedWhateverTheAnswe
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
 			records := recordLoggedEvents(auditLogger)
-			database.On("SetClientAdministrativeScopesAllowed", mock.Anything, (*sql.Tx)(nil), targetClientID, true).Return(nil).Once()
+			datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+			expectAdministratorsLock(database, ceilingLockTx)
+			database.On("SetClientAdministrativeScopesAllowed", mock.Anything, ceilingLockTx, targetClientID, true).Return(nil).Once()
 
 			rr := serveAllowanceSwitch(t, database, auditLogger, c.afterWrite)
 
@@ -116,7 +118,9 @@ func TestClientAdministrativeScopesPut_ACommittedSwitchIsAuditedWhateverTheAnswe
 func TestClientAdministrativeScopesPut_AFailedWriteIsNotAudited(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
-	database.On("SetClientAdministrativeScopesAllowed", mock.Anything, (*sql.Tx)(nil), targetClientID, true).
+	datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+	expectAdministratorsLock(database, ceilingLockTx)
+	database.On("SetClientAdministrativeScopesAllowed", mock.Anything, ceilingLockTx, targetClientID, true).
 		Return(errors.New("the write failed")).Once()
 
 	rr := serveAllowanceSwitch(t, database, auditLogger, func(*datamocks.Database) {})

@@ -49,6 +49,11 @@ Server-to-server auth. No user context, client authenticates directly for access
   tokens issued through this flow are also refused by `liveness.AccessToken` while the flow is off
   or the client is public (#968)
 - Auth methods: `client_secret_basic` (Authorization header) or `client_secret_post` (form body)
+- Scope check: `validateClientCredentialsGrant` reads `GetClientPermissionScopes` once per request
+  (direct grants and roles) after checking `ClientCredentialsEnabled` and `!IsPublic`. When `scope`
+  is omitted, every held scope is granted (empty default refused `invalid_scope`). When `scope` is
+  named, scopes in the held set pass with no scope lookup; only a scope outside the held set is
+  resolved via `permissions.ResolveScope` to word its refusal (#906, #1116 decision 8).
 - Implementation: `handler_token_client_credentials.go`,
   `protocolvalidation/token_grant_client_credentials.go`, `issuance/grant_client_credentials.go`
 
@@ -287,12 +292,15 @@ One check decides whether an access token is one under RFC 9068 and still stands
   `browser-sessions`), its client must first still be allowed to request administrative scopes
   (`record.Client.MayRequestAdministrativeScopes`, which always admits the admin console's own
   client and costs no read; refusing with `AdministrativeScopeNotAllowed`), and then the user must
-  still hold every `resource:permission` scope the token carries, directly or through a group
-  (`GetUserPermissionScopes`, one indexed read across `users_permissions`, `users_groups` and
-  `groups_permissions`; refusing with `PermissionNotHeld`). For a client's own token (client
-  credentials), the allowance switch does not apply and the client must still hold every
-  `resource:permission` scope the token carries (`GetClientPermissionScopes`, one indexed read on
-  `clients_permissions`; refusing with `PermissionNotHeld`). A token carrying no
+  still hold every `resource:permission` scope the token carries, directly, through a role, or
+  through a group (the group's own permissions or its roles) (`GetUserPermissionScopes`, one indexed
+  read across `users_permissions`, `users_groups`, `groups_permissions`, `users_roles`,
+  `groups_roles` and `roles_permissions`; refusing with `PermissionNotHeld`). `permissions.Checker`
+  reads the same single query for sign-in, refresh and password-grant checks (#1116 decision 7). For
+  a client's own token (client credentials), the allowance switch does not apply and the client must
+  still hold every `resource:permission` scope the token carries, directly or through a role
+  (`GetClientPermissionScopes`, one indexed read across `clients_permissions`, `clients_roles` and
+  `roles_permissions`; refusing with `PermissionNotHeld`). A token carrying no
   `resource:permission` scope (OpenID Connect scopes or `offline_access` only, or an empty scope)
   pays no extra read. Restoring the authority before the token expires makes it live again if every
   other check still passes. Known limit: the check runs once per request, before any handler or
@@ -991,8 +999,8 @@ When user has valid session (`UserSession` in DB + session cookie):
   the ceremony entered the password: the create arm in `RegenerateSessionAndBind`'s write, the reuse
   arm (`replaceAuthentication`) through `RecordKeepSignedIn` after the bind. At that password entry
   `/auth/completed` reads the user's current permission scopes (`GetUserPermissionScopes`) and checks
-  `permissions.IsAdministrativeScope` (the six administrative permissions on `authserver`, directly
-  or through a group): for an administrator, `user_sessions.keep_signed_in` is recorded as false,
+  `permissions.IsAdministrativeScope` (the six administrative permissions on `authserver`, directly,
+  through a role, or through a group): for an administrator, `user_sessions.keep_signed_in` is recorded as false,
   `sessionkeys.NeverKeepSignedIn` is set to true and `sessionkeys.KeepSignedIn` is deleted, whatever
   the box said; for a non-administrator, `sessionkeys.NeverKeepSignedIn` is deleted and
   `sessionkeys.KeepSignedIn` records the box's answer (a nil answer deletes the key). No permission
@@ -1292,6 +1300,30 @@ have plain names, which section 2.2.2 allows.
 - `/api/v1/admin/*` - Admin API; routes accept `authserver:manage` or their granular administrative
   scopes (read routes also accept `authserver:admin-read`); see
   `src/authserver/internal/server/routes.go`
+  - **Administrative policy** (`apihandlers/administrative_policy.go`): only an `authserver:manage`
+    token creates an administrator, changes one, or changes what reaches one; any other token is
+    refused `403 MANAGE_SCOPE_REQUIRED` with one `administrator_change_refused` audit record
+    (#402, #1116 decisions 11, 12 and 23). An administrator is any holder of one of the six
+    administrative permissions on `authserver` (`permissions.AdministrativePermissions`: `manage`,
+    `admin-read`, `manage-users`, `manage-clients`, `manage-settings`, `browser-sessions`):
+    - a user holding one directly, through any of their roles, or through any of their groups (the
+      groups' own permissions or the groups' roles) (`userIsAdministrator`);
+    - a group holding one directly or through any of its roles (`administrativeGroups`), which
+      also governs moving a user into or out of such a group (`membershipCeilingAllows`,
+      `userGroupsCeilingAllows`) and deleting it (`groupDeletionCeilingAllows`); when a group gives
+      an administrative permission through roles, both `administrator_change_refused` and
+      `administrative_permission_changed` name those roles in `role_ids`;
+    - a client holding one directly or through any of its roles (`clientIsAdministrator`), whether
+      its client credentials flow is on or off and whether it is public, plus the admin console's
+      own client and any client allowed to request the administrative scopes.
+  - **Last-administrator guard** (`apihandlers/last_administrator.go`): every write that can remove
+    a holder of `authserver:manage` opens its transaction with `AcquireManagePermissionRow`, decides
+    under that lock whether it removes a holder via `userHoldsManage` (direct grant, direct roles,
+    or groups' own permissions or roles) or `groupsGiveManage` (groups' own permissions or roles),
+    and counts enabled users holding `authserver:manage` across all routes via
+    `CountEnabledUsersHoldingPermission` before and after the write (clients and disabled users do
+    not count). Bringing the count from above zero to zero rolls back the transaction and answers
+    `409 LAST_ADMINISTRATOR` with nothing audited (#402 decisions 10 to 12, #1116 decision 14).
 - `/api/v1/account/*` - User self-service API (requires `authserver:manage-account` permission)
   - `POST /api/v1/account/deletion` also requires a token issued to `admin-console-client`:
     `RequireAdminConsoleClient` answers any other client 403 `CLIENT_NOT_ALLOWED` with the

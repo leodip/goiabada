@@ -562,11 +562,13 @@ func flowAccessToken(token oauth.JWTToken, settings *record.Settings, grantFamil
 // its client must first still be allowed to request administrative scopes
 // (record.Client.MayRequestAdministrativeScopes, which always admits the admin console's own
 // client and costs no read). Then one query (GetUserPermissionScopes) reads every permission
-// scope the user holds directly or through a group.
+// scope the user holds directly, through a role, or through a group (its own permissions or its
+// roles).
 //
 // For a client's own token (client credentials, verdict.User == nil), the allowance switch does
 // not apply, and one query (GetClientPermissionScopes) reads every permission scope the client
-// holds. In both cases every permission scope the token carries must appear in the held set.
+// holds directly or through a role. In both cases every permission scope the token carries must
+// appear in the held set.
 func permissionAccessToken(ctx context.Context, database Database, token oauth.JWTToken, verdict Verdict) (Verdict, error) {
 	required := permissionScopes(token)
 	if len(required) == 0 {

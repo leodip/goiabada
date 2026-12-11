@@ -662,14 +662,16 @@ type Database interface {
 	GetUserPermissionsByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserPermission, error)
 	GetUserPermissionsByUserIDs(ctx context.Context, tx *sql.Tx, userIDs []int64) ([]record.UserPermission, error)
 	DeleteUserPermission(ctx context.Context, tx *sql.Tx, userPermissionID int64) error
-	// CountEnabledUsersHoldingPermission counts the enabled users holding the permission, directly
-	// or through any of their groups, each once. Read on tx, it counts what the transaction itself
-	// has written. It is what the last-administrator guard counts, under AcquireManagePermissionRow,
-	// before and after a write that can remove a holder of authserver:manage (#402 decision 10).
+	// CountEnabledUsersHoldingPermission counts the enabled users holding the permission, directly,
+	// through any of their roles, or through any of their groups (the groups' own permissions or
+	// the groups' roles), each once. Read on tx, it counts what the transaction itself has written.
+	// It is what the last-administrator guard counts, under AcquireManagePermissionRow, before and
+	// after a write that can remove a holder of authserver:manage (#402 decision 10, #1116 decision 7).
 	CountEnabledUsersHoldingPermission(ctx context.Context, tx *sql.Tx, permissionID int64) (int, error)
 	// GetUserPermissionScopes returns the distinct permission scopes (resource:permission) userID
-	// holds across all resources, directly or through any of their groups, in one indexed read.
-	// Read on tx, it sees what the transaction itself has written (#969 decision 5).
+	// holds across all resources, directly, through any of their roles, or through any of their
+	// groups (the groups' own permissions or the groups' roles), in one indexed read. Read on tx,
+	// it sees what the transaction itself has written (#969 decision 5, #1116 decision 7).
 	GetUserPermissionScopes(ctx context.Context, tx *sql.Tx, userID int64) ([]string, error)
 
 	CreateGroup(ctx context.Context, tx *sql.Tx, group *record.Group) error
@@ -719,8 +721,9 @@ type Database interface {
 	GetClientPermissionsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientPermission, error)
 	DeleteClientPermission(ctx context.Context, tx *sql.Tx, clientPermissionID int64) error
 	// GetClientPermissionScopes returns the distinct permission scopes (resource:permission)
-	// clientID holds across all resources, in one indexed read. Read on tx, it sees what the
-	// transaction itself has written (#969 decision 5).
+	// clientID holds across all resources, directly or through any of its roles, in one indexed
+	// read. Read on tx, it sees what the transaction itself has written (#969 decision 5, #1116
+	// decision 7).
 	GetClientPermissionScopes(ctx context.Context, tx *sql.Tx, clientID int64) ([]string, error)
 
 	// The resources whose tokens a confidential client may introspect, one row per client and
@@ -1032,6 +1035,59 @@ type Database interface {
 	GetGroupPermissionsByGroupIDs(ctx context.Context, tx *sql.Tx, groupIDs []int64) ([]record.GroupPermission, error)
 	GetGroupPermissionsByGroupID(ctx context.Context, tx *sql.Tx, groupID int64) ([]record.GroupPermission, error)
 	DeleteGroupPermission(ctx context.Context, tx *sql.Tx, groupPermissionID int64) error
+
+	// Roles, their permissions, direct holder assignments, holder counts and reach (#1116).
+	CreateRole(ctx context.Context, tx *sql.Tx, role *record.Role) error
+	UpdateRole(ctx context.Context, tx *sql.Tx, role *record.Role) error
+	GetRoleByID(ctx context.Context, tx *sql.Tx, roleID int64) (*record.Role, error)
+	GetRoleByRoleIdentifier(ctx context.Context, tx *sql.Tx, roleIdentifier string) (*record.Role, error)
+	GetRolesByIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.Role, error)
+	GetAllRoles(ctx context.Context, tx *sql.Tx) ([]record.Role, error)
+	DeleteRole(ctx context.Context, tx *sql.Tx, roleID int64) error
+	RoleLoadPermissions(ctx context.Context, tx *sql.Tx, role *record.Role) error
+	RolesLoadPermissions(ctx context.Context, tx *sql.Tx, roles []record.Role) error
+	GetRolesByPermissionIDPaginated(ctx context.Context, tx *sql.Tx, permissionID int64, page int, pageSize int) ([]record.Role, int, error)
+	GetRoleUsersPaginated(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.User, int, error)
+	GetRoleGroupsPaginated(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.Group, int, error)
+	GetRoleClientsPaginated(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.Client, int, error)
+	// CountRoleHolders counts how many users, groups and clients hold roleID directly (#1116
+	// decision 17). Read on tx, it counts what the transaction itself has written.
+	CountRoleHolders(ctx context.Context, tx *sql.Tx, roleID int64) (record.RoleHolderCounts, error)
+	// CountHoldersPerRole answers, by role id, how many users, groups and clients hold each role
+	// directly. A role with no direct holder is absent (#1116 decision 20).
+	CountHoldersPerRole(ctx context.Context, tx *sql.Tx) (map[int64]record.RoleHolderCounts, error)
+	// GetRoleReach answers the deduplicated, id-ordered sets of users (direct or through a group,
+	// disabled users included) and clients (direct) that roleID reaches (#1116 decision 18). Read
+	// on tx, it sees what the transaction itself has written.
+	GetRoleReach(ctx context.Context, tx *sql.Tx, roleID int64) (record.RoleReach, error)
+
+	CreateRolePermission(ctx context.Context, tx *sql.Tx, rolePermission *record.RolePermission) error
+	GetRolePermissionByID(ctx context.Context, tx *sql.Tx, rolePermissionID int64) (*record.RolePermission, error)
+	GetRolePermissionByRoleIDAndPermissionID(ctx context.Context, tx *sql.Tx, roleID, permissionID int64) (*record.RolePermission, error)
+	GetRolePermissionsByRoleID(ctx context.Context, tx *sql.Tx, roleID int64) ([]record.RolePermission, error)
+	GetRolePermissionsByRoleIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RolePermission, error)
+	DeleteRolePermission(ctx context.Context, tx *sql.Tx, rolePermissionID int64) error
+
+	CreateUserRole(ctx context.Context, tx *sql.Tx, userRole *record.UserRole) error
+	GetUserRoleByID(ctx context.Context, tx *sql.Tx, userRoleID int64) (*record.UserRole, error)
+	GetUserRoleByUserIDAndRoleID(ctx context.Context, tx *sql.Tx, userID, roleID int64) (*record.UserRole, error)
+	GetUserRolesByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserRole, error)
+	GetUserRolesByUserIDs(ctx context.Context, tx *sql.Tx, userIDs []int64) ([]record.UserRole, error)
+	DeleteUserRole(ctx context.Context, tx *sql.Tx, userRoleID int64) error
+
+	CreateClientRole(ctx context.Context, tx *sql.Tx, clientRole *record.ClientRole) error
+	GetClientRoleByID(ctx context.Context, tx *sql.Tx, clientRoleID int64) (*record.ClientRole, error)
+	GetClientRoleByClientIDAndRoleID(ctx context.Context, tx *sql.Tx, clientID, roleID int64) (*record.ClientRole, error)
+	GetClientRolesByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientRole, error)
+	GetClientRolesByClientIDs(ctx context.Context, tx *sql.Tx, clientIDs []int64) ([]record.ClientRole, error)
+	DeleteClientRole(ctx context.Context, tx *sql.Tx, clientRoleID int64) error
+
+	CreateGroupRole(ctx context.Context, tx *sql.Tx, groupRole *record.GroupRole) error
+	GetGroupRoleByID(ctx context.Context, tx *sql.Tx, groupRoleID int64) (*record.GroupRole, error)
+	GetGroupRoleByGroupIDAndRoleID(ctx context.Context, tx *sql.Tx, groupID, roleID int64) (*record.GroupRole, error)
+	GetGroupRolesByGroupID(ctx context.Context, tx *sql.Tx, groupID int64) ([]record.GroupRole, error)
+	GetGroupRolesByGroupIDs(ctx context.Context, tx *sql.Tx, groupIDs []int64) ([]record.GroupRole, error)
+	DeleteGroupRole(ctx context.Context, tx *sql.Tx, groupRoleID int64) error
 
 	CreateRefreshToken(ctx context.Context, tx *sql.Tx, refreshToken *record.RefreshToken) error
 	UpdateRefreshToken(ctx context.Context, tx *sql.Tx, refreshToken *record.RefreshToken) error

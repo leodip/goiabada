@@ -154,7 +154,7 @@ func (f *deletionFixture) expectCaller(user *record.User) {
 }
 
 // expectGuardReads answers the reads, on tx, that decide whether the user holds manage: a direct
-// grant when holdsManage, else no grant and no group.
+// grant when holdsManage, else no grant, no role and no group.
 func (f *deletionFixture) expectGuardReads(tx *sql.Tx, holdsManage bool) {
 	if holdsManage {
 		f.database.On("GetUserPermissionByUserIDAndPermissionID", mock.Anything, tx, deletionUserID, permManage).
@@ -163,6 +163,7 @@ func (f *deletionFixture) expectGuardReads(tx *sql.Tx, holdsManage bool) {
 	}
 	f.database.On("GetUserPermissionByUserIDAndPermissionID", mock.Anything, tx, deletionUserID, permManage).
 		Return((*record.UserPermission)(nil), nil).Once()
+	f.database.On("GetUserRolesByUserID", mock.Anything, tx, deletionUserID).Return([]record.UserRole{}, nil).Once()
 	f.database.On("GetUserGroupsByUserID", mock.Anything, tx, deletionUserID).Return([]record.UserGroup{}, nil).Once()
 }
 

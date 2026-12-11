@@ -29,10 +29,7 @@ const (
 //     changes nothing until an administrator turns it on.
 //  3. A settings save the previous release makes during a rolling upgrade, naming none of the three
 //     columns, leaves them as stored.
-//  4. Rolling back 000079 before walking to head keeps the settings row, and the values dropped
-//     with the columns read off and empty once 000079 applies again on the way to head. That the
-//     down restores the catalog shape is held by TestMigrationChain_EveryDownRestoresTheCatalog.
-//  5. At head the three round-trip through the data layer, on and off.
+//  4. At head the three round-trip through the data layer, on and off.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -43,8 +40,7 @@ func TestMigration000079_SettingsTurnstile(t *testing.T) {
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	// 1. Migrate straight to 000078 and seed via SQL rather than walking to head and rolling back
-	// (#510): the roll back for property 4 then steps 000079 -> 000078 before walking to head.
+	// 1. Migrate straight to 000078 and seed via SQL (#510).
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeSettingsTurnstile000079), "migrate to 000078 on %s", dbType())
 	assertColumnsAbsent000079(t, h)
 	settingsID := seedSettings(t, h)
@@ -70,17 +66,8 @@ func TestMigration000079_SettingsTurnstile(t *testing.T) {
 	assert.Equalf(t, "stored-site-key", siteKey, "3. and the site key on %s", dbType())
 	assert.Equalf(t, []byte("sealed-secret-key"), secretKey, "3. and the secret key on %s", dbType())
 
-	// 4. Roll back 000079 -> 000078 before walking to head: the down keeps the settings row, and
-	// the dropped values return as defaults when Up re-applies 000079.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeSettingsTurnstile000079), "roll back 000079 on %s", dbType())
-	assert.Equalf(t, 1, count000062(t, h, "settings"), "4. the down keeps the settings row on %s", dbType())
-
-	// 5. Walk to head once: re-applies 000079 and lets the ORM round-trip all three columns.
+	// 4. Walk to head so the ORM can round-trip all three columns.
 	migrateToHead000063(t, h)
-	enabled, siteKey, secretKey = turnstileOf000079(t, h, settingsID)
-	assert.Falsef(t, enabled, "4. the switch dropped with the column reads off once it is back on %s", dbType())
-	assert.Emptyf(t, siteKey, "4. the site key reads empty once it is back on %s", dbType())
-	assert.Emptyf(t, secretKey, "4. the secret key reads empty once it is back on %s", dbType())
 
 	stored, err := h.DB.GetSettingsByID(ctx, nil, settingsID)
 	require.NoError(t, err)
@@ -93,10 +80,10 @@ func TestMigration000079_SettingsTurnstile(t *testing.T) {
 		read, err := h.DB.GetSettingsByID(ctx, nil, settingsID)
 		require.NoError(t, err)
 		require.NotNil(t, read)
-		assert.Equalf(t, on, read.TurnstileEnabled, "5. the switch round-trips as %v on %s", on, dbType())
-		assert.Equalf(t, fmt.Sprintf("site-key-%v", on), read.TurnstileSiteKey, "5. the site key round-trips on %s", dbType())
+		assert.Equalf(t, on, read.TurnstileEnabled, "4. the switch round-trips as %v on %s", on, dbType())
+		assert.Equalf(t, fmt.Sprintf("site-key-%v", on), read.TurnstileSiteKey, "4. the site key round-trips on %s", dbType())
 		assert.Equalf(t, []byte(fmt.Sprintf("sealed-%v", on)), read.TurnstileSecretKeyEncrypted,
-			"5. the secret key round-trips on %s", dbType())
+			"4. the secret key round-trips on %s", dbType())
 	}
 }
 

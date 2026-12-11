@@ -333,7 +333,7 @@ type GetConnectedClientsResponse struct {
 // UserExportResponse is what the auth server holds about one user, in one document, as GET
 // /api/v1/admin/users/{id}/export answers it: what an operator hands a person who asked for their
 // data (#781). It leaves out every attribute, the user's own or a group's, that no app receives,
-// with both include-in-token flags off (#782 decision 8). Each part is the entry the matching admin API read answers, inside this versioned
+// with both include-in-token flags off (#782 decision 8). Each part is the entry the matching admin API read answers (roles carry only their identifier, description and permissions; #1116 decision 24), inside this versioned
 // wrapper, and every list is in id order, oldest first, so two exports of one person compare line
 // by line (decision 3). FormatVersion goes up only for a change that breaks a reader; a field added
 // to a reused entry appears here too, and is additive.
@@ -348,6 +348,7 @@ type UserExportResponse struct {
 	Attributes               []UserAttributeResponse           `json:"attributes"`
 	Groups                   []UserExportGroupResponse         `json:"groups"`
 	Permissions              []PermissionResponse              `json:"permissions"`
+	Roles                    []UserExportRoleResponse          `json:"roles"`
 	Consents                 []UserConsentResponse             `json:"consents"`
 	Sessions                 []UserSessionDetailResponse       `json:"sessions"`
 	RefreshTokens            []UserExportRefreshTokenResponse  `json:"refreshTokens"`
@@ -380,12 +381,22 @@ type UserExportIdentifiersResponse struct {
 }
 
 // UserExportGroupResponse is one group the user is a member of, as GET /api/v1/admin/users/{id}/groups
-// answers it, with the attributes and permissions the user gets through it, as the group's own
-// attribute and permission reads answer them, each list in id order.
+// answers it, with the attributes, permissions and roles the user gets through it, each list in id
+// order.
 type UserExportGroupResponse struct {
 	GroupResponse
 	Attributes  []GroupAttributeResponse `json:"attributes"`
 	Permissions []PermissionResponse     `json:"permissions"`
+	Roles       []UserExportRoleResponse `json:"roles"`
+}
+
+// UserExportRoleResponse is one role the user holds directly or through a group in the user
+// export: its identifier, description and permissions, in permission id order, and nothing more
+// (no row id, timestamps, holder counts or token switches; #1116 decision 24).
+type UserExportRoleResponse struct {
+	RoleIdentifier string               `json:"roleIdentifier"`
+	Description    string               `json:"description"`
+	Permissions    []PermissionResponse `json:"permissions"`
 }
 
 // UserExportProfilePictureResponse is the user's profile picture: its content type and the image

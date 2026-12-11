@@ -38,11 +38,7 @@ const deviceID000063 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b
 //     new installation (decision 5).
 //  3. A session inserted as the previous release inserts one during a rolling upgrade, naming no
 //     device_id, is stored with an empty identifier rather than refused.
-//  4. Rolling back 000063 before walking to head keeps the sessions and settings rows, and the
-//     values dropped with the columns read the defaults once 000063 applies again on the way to
-//     head. That the down restores the catalog shape is held by
-//     TestMigrationChain_EveryDownRestoresTheCatalog.
-//  5. At head both round-trip through the data layer: a 64-character identifier, and caps of 0
+//  4. At head both round-trip through the data layer: a 64-character identifier, and caps of 0
 //     (no limit) and 1000 (the bound), each stored as written rather than replaced by the default.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
@@ -54,8 +50,7 @@ func TestMigration000063_UserSessionDeviceIDAndSessionCap(t *testing.T) {
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	// 1. Migrate straight to 000062 and seed via SQL rather than walking to head and rolling back
-	// (#510): the roll back for property 4 then steps 000063 -> 000062 before walking to head.
+	// 1. Migrate straight to 000062 and seed via SQL (#510).
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeDeviceIDAndSessionCap000063), "migrate to 000062 on %s", dbType())
 	assertColumnsAbsent000063(t, h)
 
@@ -77,33 +72,15 @@ func TestMigration000063_UserSessionDeviceIDAndSessionCap(t *testing.T) {
 	assert.Emptyf(t, deviceIDOf000063(t, h, previousRelease),
 		"3. a session the previous release inserts is stored with an empty device identifier on %s", dbType())
 
-	// 4. Write non-default values at 000063 and roll back 000063 -> 000062 before walking to head:
-	// the down keeps the rows, and the dropped values return as defaults when Up re-applies 000063.
-	_, err := h.SQL.ExecContext(ctx,
-		fmt.Sprintf("UPDATE user_sessions SET device_id = %s WHERE session_identifier = %s", seedBindAt(1), seedBindAt(2)),
-		deviceID000063, storedIdentifier)
-	require.NoError(t, err)
-	_, err = h.SQL.ExecContext(ctx,
-		fmt.Sprintf("UPDATE settings SET max_user_sessions_per_user = 7 WHERE id = %d", settingsID))
-	require.NoError(t, err)
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeDeviceIDAndSessionCap000063), "roll back 000063 on %s", dbType())
-	assert.Equalf(t, 2, count000062(t, h, "user_sessions"), "4. the down keeps the sessions on %s", dbType())
-	assert.Equalf(t, 1, count000062(t, h, "settings"), "4. and the settings row on %s", dbType())
-
-	// 5. Walk to head once: re-applies 000063 and lets the ORM round-trip both columns.
+	// 4. Walk to head so the ORM can round-trip both columns.
 	migrateToHead000063(t, h)
-	assert.Emptyf(t, deviceIDOf000063(t, h, storedIdentifier),
-		"4. the identifier dropped with the column reads empty once it is back on %s", dbType())
-	assert.Equalf(t, 20, sessionCapOf000063(t, h, settingsID),
-		"4. the cap dropped with the column reads 20 once it is back on %s", dbType())
 
 	written := session000063(userID, deviceID000063)
 	require.NoError(t, h.DB.CreateUserSession(ctx, nil, written))
 	read, err := h.DB.GetUserSessionByID(ctx, nil, written.ID)
 	require.NoError(t, err)
 	require.NotNil(t, read)
-	assert.Equalf(t, deviceID000063, read.DeviceID, "5. the device identifier round-trips on %s", dbType())
+	assert.Equalf(t, deviceID000063, read.DeviceID, "4. the device identifier round-trips on %s", dbType())
 
 	settings, err := h.DB.GetSettingsByID(ctx, nil, settingsID)
 	require.NoError(t, err)
@@ -114,7 +91,7 @@ func TestMigration000063_UserSessionDeviceIDAndSessionCap(t *testing.T) {
 		readSettings, err := h.DB.GetSettingsByID(ctx, nil, settings.ID)
 		require.NoError(t, err)
 		require.NotNil(t, readSettings)
-		assert.Equalf(t, sessionCap, readSettings.MaxUserSessionsPerUser, "5. a cap of %d round-trips on %s", sessionCap, dbType())
+		assert.Equalf(t, sessionCap, readSettings.MaxUserSessionsPerUser, "4. a cap of %d round-trips on %s", sessionCap, dbType())
 	}
 }
 

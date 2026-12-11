@@ -11,8 +11,10 @@ import (
 )
 
 // TestMigrationChain_EveryDownRestoresTheCatalog walks one engine's whole migration chain up to
-// head, back down to the rollback floor (version 44), and up again, holding the catalog at every
-// version from the floor up to what it was the first time that version was reached.
+// head, back down to the rollback floor (version 104), and up again, holding the catalog at every
+// version from the floor up to what it was the first time that version was reached. When the
+// rollback floor is the head, there is no migration above it to roll back and the test skips
+// naming the floor, so it runs again once a later release adds a migration above it.
 //
 // Every up migration stays walked on every engine, from the first migration to head. Down
 // migrations stop at migrator.RollbackFloor because `goiabada-authserver migrate to <version>`
@@ -56,6 +58,13 @@ func TestMigrationChain_EveryDownRestoresTheCatalog(t *testing.T) {
 	}
 	require.GreaterOrEqualf(t, floorIdx, 0,
 		"%s migration plan must carry the rollback floor %06d", dbType(), migrator.RollbackFloor)
+	require.Equalf(t, h.Migrator.Head(), versions[len(versions)-1],
+		"the plan must end at the head this binary carries for %s", dbType())
+
+	if floorIdx == len(versions)-1 {
+		t.Skipf("the rollback floor %06d is the head on %s; there is no migration above it to roll back",
+			migrator.RollbackFloor, dbType())
+	}
 
 	// Up through every migration below the rollback floor, then step one version at a time to
 	// head while recording the catalog from the rollback floor up.

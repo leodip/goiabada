@@ -314,6 +314,7 @@ func TestAdminConsoleClient_OtherChangesAndRepairsStayAccepted(t *testing.T) {
 			Return(&record.Resource{ID: ceilingResourceID, ResourceIdentifier: builtin.AuthServerResourceIdentifier}, nil).Once()
 		expectAuthServerPermissions(database)
 		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectAdministratorsLock(database, clientUpdateTx)
 		database.On("GetClientPermissionsByClientID", mock.Anything, clientUpdateTx, targetClientID).
 			Return([]record.ClientPermission{{ID: 101, ClientID: targetClientID, PermissionID: permBrowserSessions}}, nil).Once()
 		database.On("CreateClientPermission", mock.Anything, clientUpdateTx, &record.ClientPermission{

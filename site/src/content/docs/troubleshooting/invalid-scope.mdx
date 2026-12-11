@@ -37,7 +37,7 @@ A scope is either an OpenID Connect scope, `openid`, `profile`, `email`, `addres
 
 ### The client may not have it
 
-**With the client credentials flow,** a client gets only the permissions granted to the client itself, on its **Permissions** tab. Asking for another answers "Permission to access scope '...' is not granted to the client." Asking for an OpenID Connect scope answers "Id token scopes ... are not supported in the client credentials flow", since there's no user to describe. Leave `scope` out, and the token carries every permission the client holds; a client that holds none gets "The client holds no permissions, so a request without a scope has nothing to grant."
+**With the client credentials flow,** a client gets only the permissions it holds—directly or through a [role](/concepts/glossary/#role). Asking for another answers "Permission to access scope '...' is not granted to the client." Asking for an OpenID Connect scope answers "Id token scopes ... are not supported in the client credentials flow", since there's no user to describe. Leave `scope` out, and the token carries every permission the client holds; a client that holds none gets "The client holds no permissions, so a request without a scope has nothing to grant."
 
 **The administrative scopes,** `authserver:manage` and the other permissions that administer Goiabada, need the client to be allowed to request them: "The client is not allowed to request the administrative scope". See [administrative scopes](/concepts/clients/#administrative-scopes).
 
@@ -45,7 +45,7 @@ A scope is either an OpenID Connect scope, `openid`, `profile`, `email`, `addres
 
 ### The user doesn't hold it
 
-When a client signs a user in, the token carries only the permissions the user holds, directly or through a group. A permission the user lacks is **left out of the token without an error**, and the `scope` in the token response says what was granted. Only when nothing is left, or only `offline_access`, does the auth server refuse with `access_denied` and "The user is not authorized to access any of the requested scopes".
+When a client signs a user in, the token carries only the permissions the user holds—directly, through a [role](/concepts/glossary/#role), or through a group. A permission the user lacks is **left out of the token without an error**, and the `scope` in the token response says what was granted. Only when nothing is left, or only `offline_access`, does the auth server refuse with `access_denied` and "The user is not authorized to access any of the requested scopes".
 
 The [password grant](/legacy-flows/ropc/) is the exception: it refuses a permission the user lacks with `invalid_scope` and "The user does not have permission for scope '...'.", rather than leave it out.
 

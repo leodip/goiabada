@@ -190,6 +190,8 @@ func TestGetPermissionsByIDs(t *testing.T) {
 func TestDeletePermission(t *testing.T) {
 	resource := createTestResource(t)
 	permission := createTestPermission(t, resource)
+	role := createTestRole(t)
+	rolePerm := grantToRole(t, database, role.ID, permission.ID)
 
 	err := database.DeletePermission(context.Background(), nil, permission.ID)
 	if err != nil {
@@ -202,6 +204,22 @@ func TestDeletePermission(t *testing.T) {
 	}
 	if deletedPermission != nil {
 		t.Errorf("Permission still exists after deletion")
+	}
+
+	deletedRolePerm, err := database.GetRolePermissionByID(context.Background(), nil, rolePerm.ID)
+	if err != nil {
+		t.Fatalf("Error while checking for cascaded role_permission: %v", err)
+	}
+	if deletedRolePerm != nil {
+		t.Errorf("roles_permissions row still exists after permission deletion")
+	}
+
+	survivingRole, err := database.GetRoleByID(context.Background(), nil, role.ID)
+	if err != nil {
+		t.Fatalf("Error while checking surviving role: %v", err)
+	}
+	if survivingRole == nil {
+		t.Errorf("Deleting a permission must not delete the role")
 	}
 
 	err = database.DeletePermission(context.Background(), nil, 99999)

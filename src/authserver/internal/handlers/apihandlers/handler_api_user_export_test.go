@@ -37,8 +37,12 @@ type userExportStore struct {
 	groups           []record.Group
 	groupAttributes  map[int64][]record.GroupAttribute
 	groupPermissions map[int64][]record.Permission
+	groupRoles       map[int64][]record.GroupRole
 	memberCounts     map[int64]int
 	permissions      []record.Permission
+	userRoles        []record.UserRole
+	roles            map[int64]record.Role
+	rolePermissions  map[int64][]record.Permission
 	resources        map[int64]record.Resource
 	consents         []record.UserConsent
 	clients          map[int64]record.Client
@@ -120,11 +124,52 @@ func (d *userExportStore) GroupLoadPermissions(_ context.Context, _ *sql.Tx, gro
 	return nil
 }
 
+func (d *userExportStore) GetGroupRolesByGroupIDs(_ context.Context, _ *sql.Tx, groupIDs []int64) ([]record.GroupRole, error) {
+	if err := d.read("GetGroupRolesByGroupIDs", 0); err != nil {
+		return nil, err
+	}
+	var result []record.GroupRole
+	for _, groupID := range groupIDs {
+		result = append(result, d.groupRoles[groupID]...)
+	}
+	return result, nil
+}
+
 func (d *userExportStore) UserLoadPermissions(_ context.Context, _ *sql.Tx, user *record.User) error {
 	if err := d.read("UserLoadPermissions", user.ID); err != nil {
 		return err
 	}
 	user.Permissions = slices.Clone(d.permissions)
+	return nil
+}
+
+func (d *userExportStore) GetUserRolesByUserID(_ context.Context, _ *sql.Tx, userID int64) ([]record.UserRole, error) {
+	if err := d.read("GetUserRolesByUserID", userID); err != nil {
+		return nil, err
+	}
+	return slices.Clone(d.userRoles), nil
+}
+
+func (d *userExportStore) GetRolesByIDs(_ context.Context, _ *sql.Tx, roleIDs []int64) ([]record.Role, error) {
+	if err := d.read("GetRolesByIDs", 0); err != nil {
+		return nil, err
+	}
+	result := make([]record.Role, 0, len(roleIDs))
+	for _, id := range roleIDs {
+		if role, ok := d.roles[id]; ok {
+			result = append(result, role)
+		}
+	}
+	return result, nil
+}
+
+func (d *userExportStore) RolesLoadPermissions(_ context.Context, _ *sql.Tx, roles []record.Role) error {
+	if err := d.read("RolesLoadPermissions", 0); err != nil {
+		return err
+	}
+	for i := range roles {
+		roles[i].Permissions = slices.Clone(d.rolePermissions[roles[i].ID])
+	}
 	return nil
 }
 
@@ -327,6 +372,7 @@ const exportFixtureDocument = `{
 	"attributes": [],
 	"groups": [],
 	"permissions": [],
+	"roles": [],
 	"consents": [],
 	"sessions": [],
 	"refreshTokens": [],
@@ -631,9 +677,33 @@ func exportEverythingDatabase(now time.Time) *userExportStore {
 			{ID: 20, PermissionIdentifier: "orders:read", Description: "Read orders", ResourceID: 3},
 		},
 	}
+	store.groupRoles = map[int64][]record.GroupRole{
+		5: {
+			{ID: 502, GroupID: 5, RoleID: 51},
+			{ID: 501, GroupID: 5, RoleID: 50},
+		},
+	}
 	store.permissions = []record.Permission{
 		{ID: 23, PermissionIdentifier: "manage-users", Description: "Manage users", ResourceID: 4},
 		{ID: 22, PermissionIdentifier: "orders:export", Description: "Export orders", ResourceID: 3},
+	}
+	store.userRoles = []record.UserRole{
+		{ID: 402, UserID: 42, RoleID: 52},
+		{ID: 401, UserID: 42, RoleID: 50},
+	}
+	store.roles = map[int64]record.Role{
+		50: {ID: 50, CreatedAt: at("2025-04-01T00:00:00Z"), RoleIdentifier: "order-approver", Description: "Approves orders", IncludeInIDToken: true, IncludeInAccessToken: true},
+		51: {ID: 51, CreatedAt: at("2025-04-02T00:00:00Z"), RoleIdentifier: "order-auditor", Description: "Audits orders", IncludeInIDToken: true, IncludeInAccessToken: false},
+		52: {ID: 52, CreatedAt: at("2025-04-03T00:00:00Z"), RoleIdentifier: "empty-role", Description: "No permissions yet", IncludeInIDToken: false, IncludeInAccessToken: true},
+	}
+	store.rolePermissions = map[int64][]record.Permission{
+		50: {
+			{ID: 25, PermissionIdentifier: "orders:approve", Description: "Approve orders", ResourceID: 3},
+			{ID: 24, PermissionIdentifier: "orders:review", Description: "Review orders", ResourceID: 3},
+		},
+		51: {
+			{ID: 26, PermissionIdentifier: "orders:audit", Description: "Audit orders", ResourceID: 3},
+		},
 	}
 	store.resources = map[int64]record.Resource{
 		3: {ID: 3, ResourceIdentifier: "orders-api", Description: "Orders API"},
@@ -715,16 +785,37 @@ const exportEverythingParts = `{
 					"resource": {"id": 3, "resourceIdentifier": "orders-api", "description": "Orders API", "isSystemLevelResource": false}},
 				{"id": 21, "permissionIdentifier": "orders:write", "description": "Write orders", "resourceId": 3,
 					"resource": {"id": 3, "resourceIdentifier": "orders-api", "description": "Orders API", "isSystemLevelResource": false}}
+			],
+			"roles": [
+				{"roleIdentifier": "order-approver", "description": "Approves orders", "permissions": [
+					{"id": 24, "permissionIdentifier": "orders:review", "description": "Review orders", "resourceId": 3,
+						"resource": {"id": 3, "resourceIdentifier": "orders-api", "description": "Orders API", "isSystemLevelResource": false}},
+					{"id": 25, "permissionIdentifier": "orders:approve", "description": "Approve orders", "resourceId": 3,
+						"resource": {"id": 3, "resourceIdentifier": "orders-api", "description": "Orders API", "isSystemLevelResource": false}}
+				]},
+				{"roleIdentifier": "order-auditor", "description": "Audits orders", "permissions": [
+					{"id": 26, "permissionIdentifier": "orders:audit", "description": "Audit orders", "resourceId": 3,
+						"resource": {"id": 3, "resourceIdentifier": "orders-api", "description": "Orders API", "isSystemLevelResource": false}}
+				]}
 			]},
 		{"id": 8, "createdAt": null, "updatedAt": null, "groupIdentifier": "auditors",
 			"description": "Auditors", "includeInIdToken": true, "includeInAccessToken": false, "memberCount": 1,
-			"attributes": [], "permissions": []}
+			"attributes": [], "permissions": [], "roles": []}
 	],
 	"permissions": [
 		{"id": 22, "permissionIdentifier": "orders:export", "description": "Export orders", "resourceId": 3,
 			"resource": {"id": 3, "resourceIdentifier": "orders-api", "description": "Orders API", "isSystemLevelResource": false}},
 		{"id": 23, "permissionIdentifier": "manage-users", "description": "Manage users", "resourceId": 4,
 			"resource": {"id": 4, "resourceIdentifier": "authserver", "description": "Authserver", "isSystemLevelResource": true}}
+	],
+	"roles": [
+		{"roleIdentifier": "order-approver", "description": "Approves orders", "permissions": [
+			{"id": 24, "permissionIdentifier": "orders:review", "description": "Review orders", "resourceId": 3,
+				"resource": {"id": 3, "resourceIdentifier": "orders-api", "description": "Orders API", "isSystemLevelResource": false}},
+			{"id": 25, "permissionIdentifier": "orders:approve", "description": "Approve orders", "resourceId": 3,
+				"resource": {"id": 3, "resourceIdentifier": "orders-api", "description": "Orders API", "isSystemLevelResource": false}}
+		]},
+		{"roleIdentifier": "empty-role", "description": "No permissions yet", "permissions": []}
 	],
 	"consents": [
 		{"id": 40, "createdAt": null, "updatedAt": null, "clientId": 100, "userId": 42, "scope": "openid profile",
@@ -767,7 +858,7 @@ func exportedParts(t *testing.T, body []byte) string {
 	var parts map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(body, &parts), "%q", body)
 	picked := map[string]json.RawMessage{}
-	for _, key := range []string{"attributes", "groups", "permissions", "consents", "sessions", "legalDocumentAcceptances", "profilePicture"} {
+	for _, key := range []string{"attributes", "groups", "permissions", "roles", "consents", "sessions", "legalDocumentAcceptances", "profilePicture"} {
 		picked[key] = parts[key]
 	}
 	out, err := json.Marshal(picked)
@@ -796,10 +887,13 @@ func TestHandleUserExportGet_HoldsWhatTheAdminAPIReadsAboutTheUser(t *testing.T)
 		exportedParts(t, rr.Body.Bytes()))
 
 	// Every read about the user named this user.
-	for _, name := range []string{"GetUserAttributesByUserID", "UserLoadGroups", "UserLoadPermissions", "GetConsentsByUserID",
-		"GetUserSessionsByUserID", "GetLegalDocumentAcceptancesByUserID", "GetUserProfilePictureByUserID"} {
+	for _, name := range []string{"GetUserAttributesByUserID", "UserLoadGroups", "UserLoadPermissions", "GetUserRolesByUserID",
+		"GetConsentsByUserID", "GetUserSessionsByUserID", "GetLegalDocumentAcceptancesByUserID", "GetUserProfilePictureByUserID"} {
 		assert.Equal(t, []int64{42}, database.reads[name], name)
 	}
+	assert.Len(t, database.reads["GetGroupRolesByGroupIDs"], 1, "group roles are read in one batched call")
+	assert.Len(t, database.reads["GetRolesByIDs"], 1, "direct and group roles are read in one batched call")
+	assert.Len(t, database.reads["RolesLoadPermissions"], 1, "role permissions are loaded in one batched call")
 	assert.Len(t, database.reads["GetLegalDocumentVersionsByIDs"], 1, "accepted versions are read in one batched call")
 }
 
@@ -820,7 +914,8 @@ func TestHandleUserExportGet_ThePartsHoldNoSecret(t *testing.T) {
 func TestHandleUserExportGet_AFailedReadOfAnyPartIsAFiveHundred(t *testing.T) {
 	for _, read := range []string{
 		"GetUserAttributesByUserID", "UserLoadGroups", "CountGroupMembers", "GetGroupAttributesByGroupID",
-		"GroupLoadPermissions", "UserLoadPermissions", "GetResourceByID", "GetConsentsByUserID",
+		"GroupLoadPermissions", "GetGroupRolesByGroupIDs", "UserLoadPermissions", "GetUserRolesByUserID",
+		"GetRolesByIDs", "RolesLoadPermissions", "GetResourceByID", "GetConsentsByUserID",
 		"UserConsentsLoadClients", "GetUserSessionsByUserID", "UserSessionsLoadClients", "GetClientsByIDs",
 		"GetLegalDocumentAcceptancesByUserID", "GetLegalDocumentVersionsByIDs", "GetAllLegalDocuments",
 		"GetUserProfilePictureByUserID", "GetRefreshTokensByUserID", "GetCodeByID", "IsRefreshTokenFamilyRevoked",
@@ -853,7 +948,7 @@ func TestHandleUserExportGet_AUserWithNothingElseHasEmptyListsAndNoPicture(t *te
 	rr, _ := serveExport(t, exportDatabase(), exportRequest("42"))
 
 	require.Equal(t, http.StatusOK, rr.Code)
-	assert.JSONEq(t, `{"attributes": [], "groups": [], "permissions": [], "consents": [], "sessions": [],
+	assert.JSONEq(t, `{"attributes": [], "groups": [], "permissions": [], "roles": [], "consents": [], "sessions": [],
 		"legalDocumentAcceptances": [], "profilePicture": null}`, exportedParts(t, rr.Body.Bytes()))
 	assert.JSONEq(t, `[]`, exportedPart(t, rr.Body.Bytes(), "refreshTokens"))
 }

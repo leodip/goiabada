@@ -26,9 +26,6 @@ const (
 //  2. Once 000094 has run, brands gains custom_css, not nullable, with a default, and nothing else
 //     of brands moves.
 //  3. Every brand that predates the migration has no custom CSS: the column holds ”.
-//  4. Rolling back 000094 before walking to head (with a brand's CSS set) keeps every brand, and
-//     the brand comes back with none once 000094 re-applies on the way to head. That the down
-//     restores the catalog shape is held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -61,31 +58,17 @@ func TestMigration000094_BrandCustomCSS(t *testing.T) {
 	assertBrandCustomCSSShape000094(t, h, before)
 
 	// 3.
-	assertNoCSSSQL000094 := func(phase string) {
-		t.Helper()
-		for _, p := range predating {
-			var empty int
-			require.NoError(t, h.SQL.QueryRow(fmt.Sprintf(
-				"SELECT COUNT(*) FROM brands WHERE id = %d AND custom_css = ''", p.id)).Scan(&empty))
-			assert.Equalf(t, 1, empty, "[%s] 3. %q has no custom CSS on %s", phase, p.name, dbType())
-		}
+	for _, p := range predating {
+		var empty int
+		require.NoError(t, h.SQL.QueryRow(fmt.Sprintf(
+			"SELECT COUNT(*) FROM brands WHERE id = %d AND custom_css = ''", p.id)).Scan(&empty))
+		assert.Equalf(t, 1, empty, "3. %q has no custom CSS on %s", p.name, dbType())
 	}
-	assertNoCSSSQL000094("after apply")
 
-	// 4. Roll back 000094 -> 000093 before walking to head, with a brand's CSS set so the down
-	// drops a populated column and keeps every brand.
-	night := predating[1].id
-	_, err := h.SQL.Exec(fmt.Sprintf(`UPDATE brands SET custom_css = '.auth-card { border-width: 3px; }' WHERE id = %d`, night))
-	require.NoErrorf(t, err, "set a brand's custom CSS on %s", dbType())
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrandCustomCSS000094), "roll back 000094 on %s", dbType())
-	assert.Equalf(t, len(predating), count000062(t, h, "brands"), "4. the down keeps every brand on %s", dbType())
-
-	// Walk to head once: re-applies 000094 and lets the ORM read every brand back.
+	// Walk to head so the ORM can read every brand back.
 	if upErr := h.Migrator.Up(ctx); upErr != nil && !migrator.IsNoChange(upErr) {
 		require.NoErrorf(t, upErr, "migrate to head on %s", dbType())
 	}
-	assertNoCSSSQL000094("after down/up to head")
 	for _, p := range predating {
 		brand, readErr := h.DB.GetBrandByID(ctx, nil, p.id)
 		require.NoError(t, readErr)

@@ -26,21 +26,32 @@ const FormatVersion = 1
 
 // Parts is what the admin API reads about the user beside the profile, each entry as the matching
 // read answers it: GET /api/v1/admin/users/{id}/attributes, a group as /groups answers it with the
-// group's own attribute and permission reads, /permissions, /consents, the live sessions of
-// /sessions, and /legal-document-acceptances. ProfilePicture is the stored picture, nil when the
-// user has none. RefreshTokens is every refresh token row the auth server holds for the user, with
-// what its entry is read from. AuditEvents is every audit row about the user or made by them, as
-// stored. The reads promise no order; Build gives every list one.
+// group's own attributes, permissions and roles, /permissions, the roles held directly, /consents,
+// the live sessions of /sessions, and /legal-document-acceptances. ProfilePicture is the stored
+// picture, nil when the user has none. RefreshTokens is every refresh token row the auth server
+// holds for the user, with what its entry is read from. AuditEvents is every audit row about the
+// user or made by them, as stored. The reads promise no order; Build gives every list one.
 type Parts struct {
 	Attributes               []api.UserAttributeResponse
-	Groups                   []api.UserExportGroupResponse
+	Groups                   []Group
 	Permissions              []api.PermissionResponse
+	Roles                    []record.Role
 	Consents                 []api.UserConsentResponse
 	Sessions                 []api.UserSessionDetailResponse
 	LegalDocumentAcceptances []api.LegalDocumentAcceptanceResponse
 	ProfilePicture           *record.UserProfilePicture
 	RefreshTokens            []RefreshToken
 	AuditEvents              []record.AuditLog
+}
+
+// Group is one group the user is a member of, with the attributes, permissions and roles the user
+// gets through it. Roles are stored records so Build projects them to the export's narrower shape
+// and orders them by id without carrying the id into the document (#1116 decision 24).
+type Group struct {
+	api.GroupResponse
+	Attributes  []api.GroupAttributeResponse
+	Permissions []api.PermissionResponse
+	Roles       []record.Role
 }
 
 // RefreshToken is one refresh token row of the user's with what its entry is read from: Code is
@@ -63,12 +74,14 @@ type RefreshToken struct {
 // no password hash, two-factor secret or pending code, and no mapping copies the encrypted secret
 // of a client loaded onto a consent or a session. An attribute of the user's or of a group's whose
 // include-in-ID-token and include-in-access-token flags are both off reaches no app: it is an
-// administrators' own note about the person, and is left out (#782 decision 8); groups and
-// permissions are kept in full. Every list is in id order, oldest first, a
-// group's attributes and permissions too, so two exports of one person compare line by line
-// (#781 decision 3). Every list is [] rather than null when it is empty, so a reader never tells
-// "none" from "not read". The audit events name no other person who acted on the user (decision
-// 2); a row that cannot be read well enough to strip them is an error, and no document.
+// administrators' own note about the person, and is left out (#782 decision 8); groups,
+// permissions and roles are kept in full, each role carrying only its identifier, description and
+// permissions (#1116 decision 24). Every list is in id order, oldest first, a
+// group's attributes, permissions and roles and each role's permissions too, so two exports of one
+// person compare line by line (#781 decision 3). Every list is [] rather than null when it is empty,
+// so a reader never tells "none" from "not read". The audit events name no other person who acted on
+// the user (decision 2); a row that cannot be read well enough to strip them is an error, and no
+// document.
 func Build(user *record.User, parts Parts, issuer string, exportedAt time.Time) (api.UserExportResponse, error) {
 	events, err := auditEvents(user.ID, parts.AuditEvents)
 	if err != nil {
@@ -78,12 +91,17 @@ func Build(user *record.User, parts Parts, issuer string, exportedAt time.Time) 
 	// inIDOrder's copy is the one DeleteFunc changes, so the parts are left as they were.
 	attributes := slices.DeleteFunc(inIDOrder(parts.Attributes, func(a api.UserAttributeResponse) int64 { return a.ID }),
 		func(a api.UserAttributeResponse) bool { return !a.IncludeInIDToken && !a.IncludeInAccessToken })
-	groups := inIDOrder(parts.Groups, func(g api.UserExportGroupResponse) int64 { return g.ID })
-	for i := range groups {
-		groups[i].Attributes = slices.DeleteFunc(
-			inIDOrder(groups[i].Attributes, func(a api.GroupAttributeResponse) int64 { return a.ID }),
-			func(a api.GroupAttributeResponse) bool { return !a.IncludeInIDToken && !a.IncludeInAccessToken })
-		groups[i].Permissions = inIDOrder(groups[i].Permissions, permissionID)
+	sortedGroups := inIDOrder(parts.Groups, func(g Group) int64 { return g.ID })
+	groups := make([]api.UserExportGroupResponse, 0, len(sortedGroups))
+	for _, g := range sortedGroups {
+		groups = append(groups, api.UserExportGroupResponse{
+			GroupResponse: g.GroupResponse,
+			Attributes: slices.DeleteFunc(
+				inIDOrder(g.Attributes, func(a api.GroupAttributeResponse) int64 { return a.ID }),
+				func(a api.GroupAttributeResponse) bool { return !a.IncludeInIDToken && !a.IncludeInAccessToken }),
+			Permissions: inIDOrder(g.Permissions, permissionID),
+			Roles:       exportRoles(g.Roles),
+		})
 	}
 
 	var picture *api.UserExportProfilePictureResponse
@@ -110,6 +128,7 @@ func Build(user *record.User, parts Parts, issuer string, exportedAt time.Time) 
 		Attributes:    attributes,
 		Groups:        groups,
 		Permissions:   inIDOrder(parts.Permissions, permissionID),
+		Roles:         exportRoles(parts.Roles),
 		Consents:      inIDOrder(parts.Consents, func(c api.UserConsentResponse) int64 { return c.ID }),
 		Sessions:      inIDOrder(parts.Sessions, func(s api.UserSessionDetailResponse) int64 { return s.ID }),
 		RefreshTokens: refreshTokens(parts.RefreshTokens),
@@ -121,6 +140,22 @@ func Build(user *record.User, parts Parts, issuer string, exportedAt time.Time) 
 }
 
 func permissionID(p api.PermissionResponse) int64 { return p.ID }
+
+// exportRoles is each role's export entry, in role id order, carrying only its identifier,
+// description and permissions in permission id order: not its row id, timestamps, holder counts or
+// token switches (#1116 decision 24).
+func exportRoles(roles []record.Role) []api.UserExportRoleResponse {
+	sorted := inIDOrder(roles, func(r record.Role) int64 { return r.ID })
+	entries := make([]api.UserExportRoleResponse, 0, len(sorted))
+	for _, role := range sorted {
+		entries = append(entries, api.UserExportRoleResponse{
+			RoleIdentifier: role.RoleIdentifier,
+			Description:    role.Description,
+			Permissions:    inIDOrder(apimapping.ToPermissionResponses(role.Permissions), permissionID),
+		})
+	}
+	return entries
+}
 
 // refreshTokens is each token's entry, in the rows' id order (#781 decision 4). A token is revoked
 // when any of the three marks that stop it is set: its own row, its authorization code's, or its

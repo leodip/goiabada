@@ -15,12 +15,11 @@ import (
 )
 
 // The last-administrator guard. An administrator remains while at least one enabled user holds
-// authserver:manage, directly or through a group; clients do not count, because the guard exists so
-// that a person can still sign in to the admin console and repair things. Six writes can end that:
-// revoking manage from a user or from a group, removing a user from a group that gives it (by either
-// membership route), deleting such a group, disabling a user and deleting one. Each is refused, 409
-// LAST_ADMINISTRATOR with nothing written and no audit record, only when it would bring the count to
-// zero (#402 decisions 10 and 12).
+// authserver:manage, directly, through any of their roles, or through any of their groups (the
+// groups' own permissions or the groups' roles); clients do not count, because the guard exists so
+// that a person can still sign in to the admin console and repair things. Each guarded write is
+// refused, 409 LAST_ADMINISTRATOR with nothing written and no audit record, only when it would
+// bring the count to zero (#402 decisions 10 and 12, #1116 decision 14).
 //
 // Each runs in a transaction whose first statement takes the manage permission's row, then decides
 // under that lock, from rows read on the transaction, whether it removes a holder, and only then
@@ -37,19 +36,22 @@ import (
 // reach by an edit outside this server; a write there removes no one and is not refused.
 
 // lastAdministratorDatabase is what the guard reads: the lock, the count, and what the groups
-// involved hold.
+// involved hold, directly or through their roles.
 type lastAdministratorDatabase interface {
 	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	CountEnabledUsersHoldingPermission(ctx context.Context, tx *sql.Tx, permissionID int64) (int, error)
 	GetGroupPermissionsByGroupIDs(ctx context.Context, tx *sql.Tx, groupIDs []int64) ([]record.GroupPermission, error)
+	GetGroupRolesByGroupIDs(ctx context.Context, tx *sql.Tx, groupIDs []int64) ([]record.GroupRole, error)
+	GetRolePermissionsByRoleIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RolePermission, error)
 }
 
 // userRemovalDatabase is what the guard reads to decide whether disabling or deleting a user removes
-// a holder: beside the above, the user's direct grant and their groups.
+// a holder: beside the above, the user's direct grant, their roles and their groups.
 type userRemovalDatabase interface {
 	lastAdministratorDatabase
 	GetUserGroupsByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserGroup, error)
 	GetUserPermissionByUserIDAndPermissionID(ctx context.Context, tx *sql.Tx, userID, permissionID int64) (*record.UserPermission, error)
+	GetUserRolesByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserRole, error)
 }
 
 // errLastAdministrator is what a guarded write's transaction returns when the write would leave no
@@ -119,7 +121,22 @@ func (a *administratorRemoval) leavesAnAdministrator(ctx context.Context) error 
 	return nil
 }
 
-// groupsGiveManage reports whether any of groupIDs holds manage, read on the transaction.
+// rolesGiveManage reports whether any of roleIDs contains manage, read on the transaction.
+func (a *administratorRemoval) rolesGiveManage(ctx context.Context, roleIDs []int64) (bool, error) {
+	if len(roleIDs) == 0 {
+		return false, nil
+	}
+	grants, err := a.database.GetRolePermissionsByRoleIDs(ctx, a.tx, firstOccurrences(roleIDs))
+	if err != nil {
+		return false, errs.Wrap(err, "unable to read the roles' permissions for the last-administrator guard")
+	}
+	return slices.ContainsFunc(grants, func(grant record.RolePermission) bool {
+		return grant.PermissionID == a.manageID
+	}), nil
+}
+
+// groupsGiveManage reports whether any of groupIDs holds manage, directly or through any of its
+// roles, read on the transaction.
 func (a *administratorRemoval) groupsGiveManage(ctx context.Context, groupIDs []int64) (bool, error) {
 	if len(groupIDs) == 0 {
 		return false, nil
@@ -128,19 +145,46 @@ func (a *administratorRemoval) groupsGiveManage(ctx context.Context, groupIDs []
 	if err != nil {
 		return false, errs.Wrap(err, "unable to read the groups' permissions for the last-administrator guard")
 	}
-	return slices.ContainsFunc(grants, func(grant record.GroupPermission) bool {
+	if slices.ContainsFunc(grants, func(grant record.GroupPermission) bool {
 		return grant.PermissionID == a.manageID
-	}), nil
+	}) {
+		return true, nil
+	}
+	groupRoles, err := a.database.GetGroupRolesByGroupIDs(ctx, a.tx, groupIDs)
+	if err != nil {
+		return false, errs.Wrap(err, "unable to read the groups' roles for the last-administrator guard")
+	}
+	roleIDs := make([]int64, 0, len(groupRoles))
+	for _, gr := range groupRoles {
+		roleIDs = append(roleIDs, gr.RoleID)
+	}
+	return a.rolesGiveManage(ctx, roleIDs)
 }
 
-// userHoldsManage reports whether the user holds manage, directly or through any of their groups,
-// read on the transaction.
+// userHoldsManage reports whether the user holds manage, directly, through any of their roles, or
+// through any of their groups (the groups' own permissions or the groups' roles), read on the
+// transaction.
 func (a *administratorRemoval) userHoldsManage(ctx context.Context, database userRemovalDatabase, userID int64) (bool, error) {
 	direct, err := database.GetUserPermissionByUserIDAndPermissionID(ctx, a.tx, userID, a.manageID)
 	if err != nil {
 		return false, errs.Wrap(err, "unable to read the user's grant for the last-administrator guard")
 	}
 	if direct != nil {
+		return true, nil
+	}
+	userRoles, err := database.GetUserRolesByUserID(ctx, a.tx, userID)
+	if err != nil {
+		return false, errs.Wrap(err, "unable to read the user's roles for the last-administrator guard")
+	}
+	roleIDs := make([]int64, 0, len(userRoles))
+	for _, ur := range userRoles {
+		roleIDs = append(roleIDs, ur.RoleID)
+	}
+	holdsByRole, err := a.rolesGiveManage(ctx, roleIDs)
+	if err != nil {
+		return false, err
+	}
+	if holdsByRole {
 		return true, nil
 	}
 	memberships, err := database.GetUserGroupsByUserID(ctx, a.tx, userID)

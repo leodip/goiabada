@@ -149,6 +149,72 @@ func TestPaginatedReads_AnOverflowingPageIsAnEmptyPage(t *testing.T) {
 			})
 	})
 
+	t.Run("GetRolesByPermissionIDPaginated", func(t *testing.T) {
+		resource := createTestResource(t)
+		t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, resource.ID) })
+		permission := createTestPermission(t, resource)
+		t.Cleanup(func() { _ = database.DeletePermission(context.Background(), nil, permission.ID) })
+		for i := 0; i < 3; i++ {
+			role := createTestRole(t)
+			grantToRole(t, database, role.ID, permission.ID)
+			t.Cleanup(func() { _ = database.DeleteRole(context.Background(), nil, role.ID) })
+		}
+
+		assertEmptyPagePastTheEnd(t, "GetRolesByPermissionIDPaginated", 10,
+			func(page, pageSize int) (int, int, error) {
+				roles, total, err := database.GetRolesByPermissionIDPaginated(context.Background(), nil, permission.ID, page, pageSize)
+				return len(roles), total, err
+			})
+	})
+
+	t.Run("GetRoleUsersPaginated", func(t *testing.T) {
+		role := createTestRole(t)
+		t.Cleanup(func() { _ = database.DeleteRole(context.Background(), nil, role.ID) })
+		for i := 0; i < 3; i++ {
+			user := createTestUser(t)
+			giveRoleToUser(t, database, user.ID, role.ID)
+			t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
+		}
+
+		assertEmptyPagePastTheEnd(t, "GetRoleUsersPaginated", 10,
+			func(page, pageSize int) (int, int, error) {
+				users, total, err := database.GetRoleUsersPaginated(context.Background(), nil, role.ID, page, pageSize)
+				return len(users), total, err
+			})
+	})
+
+	t.Run("GetRoleGroupsPaginated", func(t *testing.T) {
+		role := createTestRole(t)
+		t.Cleanup(func() { _ = database.DeleteRole(context.Background(), nil, role.ID) })
+		for i := 0; i < 3; i++ {
+			group := createTestGroup(t)
+			giveRoleToGroup(t, database, group.ID, role.ID)
+			t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, group.ID) })
+		}
+
+		assertEmptyPagePastTheEnd(t, "GetRoleGroupsPaginated", 10,
+			func(page, pageSize int) (int, int, error) {
+				groups, total, err := database.GetRoleGroupsPaginated(context.Background(), nil, role.ID, page, pageSize)
+				return len(groups), total, err
+			})
+	})
+
+	t.Run("GetRoleClientsPaginated", func(t *testing.T) {
+		role := createTestRole(t)
+		t.Cleanup(func() { _ = database.DeleteRole(context.Background(), nil, role.ID) })
+		for i := 0; i < 3; i++ {
+			client := createTestClient(t)
+			giveRoleToClient(t, database, client.ID, role.ID)
+			t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+		}
+
+		assertEmptyPagePastTheEnd(t, "GetRoleClientsPaginated", 10,
+			func(page, pageSize int) (int, int, error) {
+				clients, total, err := database.GetRoleClientsPaginated(context.Background(), nil, role.ID, page, pageSize)
+				return len(clients), total, err
+			})
+	})
+
 	t.Run("GetUserSessionsByClientIDPaginated", func(t *testing.T) {
 		user := createTestUser(t)
 		t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })

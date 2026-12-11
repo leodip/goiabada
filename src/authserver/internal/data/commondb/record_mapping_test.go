@@ -169,6 +169,10 @@ func clientMapping() mappingCase {
 			"GetAllClients": func(ctx context.Context, d *Database) (any, error) {
 				return firstOf(d.GetAllClients(ctx, nil))
 			},
+			"GetRoleClientsPaginated": func(ctx context.Context, d *Database) (any, error) {
+				clients, _, err := d.GetRoleClientsPaginated(ctx, nil, 1, 2, 10)
+				return firstOf(clients, err)
+			},
 		},
 		insert: func(ctx context.Context, d *Database, rec any) error {
 			return d.CreateClient(ctx, nil, rec.(*record.Client))
@@ -460,6 +464,10 @@ func groupMapping() mappingCase {
 				groups, _, err := d.GetAllGroupsPaginated(ctx, nil, 2, 10)
 				return firstOf(groups, err)
 			},
+			"GetRoleGroupsPaginated": func(ctx context.Context, d *Database) (any, error) {
+				groups, _, err := d.GetRoleGroupsPaginated(ctx, nil, 1, 2, 10)
+				return firstOf(groups, err)
+			},
 		},
 		insert: func(ctx context.Context, d *Database, rec any) error {
 			return d.CreateGroup(ctx, nil, rec.(*record.Group))
@@ -613,6 +621,10 @@ func userMapping() mappingCase {
 			},
 			"GetUsersByPermissionIDPaginated": func(ctx context.Context, d *Database) (any, error) {
 				users, _, err := d.GetUsersByPermissionIDPaginated(ctx, nil, 1, 2, 10)
+				return firstOf(users, err)
+			},
+			"GetRoleUsersPaginated": func(ctx context.Context, d *Database) (any, error) {
+				users, _, err := d.GetRoleUsersPaginated(ctx, nil, 1, 2, 10)
 				return firstOf(users, err)
 			},
 		},
@@ -1108,6 +1120,142 @@ func emailTemplateMapping() mappingCase {
 	}
 }
 
+func roleMapping() mappingCase {
+	return mappingCase{
+		name:   "role",
+		table:  "roles",
+		record: reflect.TypeOf(record.Role{}),
+		reads: map[string]func(ctx context.Context, d *Database) (any, error){
+			"GetRoleByID": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetRoleByID(ctx, nil, 1)
+			},
+			"GetRolesByIDs": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetRolesByIDs(ctx, nil, []int64{1, 2}))
+			},
+			"GetRoleByRoleIdentifier": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetRoleByRoleIdentifier(ctx, nil, distinctString("role_identifier"))
+			},
+			"GetAllRoles": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetAllRoles(ctx, nil))
+			},
+			"GetRolesByPermissionIDPaginated": func(ctx context.Context, d *Database) (any, error) {
+				roles, _, err := d.GetRolesByPermissionIDPaginated(ctx, nil, 1, 2, 10)
+				return firstOf(roles, err)
+			},
+		},
+		insert: func(ctx context.Context, d *Database, rec any) error {
+			return d.CreateRole(ctx, nil, rec.(*record.Role))
+		},
+		update: func(ctx context.Context, d *Database, rec any) error {
+			return d.UpdateRole(ctx, nil, rec.(*record.Role))
+		},
+	}
+}
+
+// rolePermissionMapping has no update: a role's permission link is created and deleted, never rewritten.
+func rolePermissionMapping() mappingCase {
+	return mappingCase{
+		name:   "role permission",
+		table:  "roles_permissions",
+		record: reflect.TypeOf(record.RolePermission{}),
+		reads: map[string]func(ctx context.Context, d *Database) (any, error){
+			"GetRolePermissionByID": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetRolePermissionByID(ctx, nil, 1)
+			},
+			"GetRolePermissionByRoleIDAndPermissionID": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetRolePermissionByRoleIDAndPermissionID(ctx, nil, 1, 2)
+			},
+			"GetRolePermissionsByRoleID": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetRolePermissionsByRoleID(ctx, nil, 1))
+			},
+			"GetRolePermissionsByRoleIDs": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetRolePermissionsByRoleIDs(ctx, nil, []int64{1, 2}))
+			},
+		},
+		insert: func(ctx context.Context, d *Database, rec any) error {
+			return d.CreateRolePermission(ctx, nil, rec.(*record.RolePermission))
+		},
+	}
+}
+
+// userRoleMapping has no update: a user's role assignment is created and deleted, never rewritten.
+func userRoleMapping() mappingCase {
+	return mappingCase{
+		name:   "user role",
+		table:  "users_roles",
+		record: reflect.TypeOf(record.UserRole{}),
+		reads: map[string]func(ctx context.Context, d *Database) (any, error){
+			"GetUserRoleByID": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetUserRoleByID(ctx, nil, 1)
+			},
+			"GetUserRoleByUserIDAndRoleID": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetUserRoleByUserIDAndRoleID(ctx, nil, 1, 2)
+			},
+			"GetUserRolesByUserID": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetUserRolesByUserID(ctx, nil, 1))
+			},
+			"GetUserRolesByUserIDs": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetUserRolesByUserIDs(ctx, nil, []int64{1, 2}))
+			},
+		},
+		insert: func(ctx context.Context, d *Database, rec any) error {
+			return d.CreateUserRole(ctx, nil, rec.(*record.UserRole))
+		},
+	}
+}
+
+// clientRoleMapping has no update: a client's role assignment is created and deleted, never rewritten.
+func clientRoleMapping() mappingCase {
+	return mappingCase{
+		name:   "client role",
+		table:  "clients_roles",
+		record: reflect.TypeOf(record.ClientRole{}),
+		reads: map[string]func(ctx context.Context, d *Database) (any, error){
+			"GetClientRoleByID": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetClientRoleByID(ctx, nil, 1)
+			},
+			"GetClientRoleByClientIDAndRoleID": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetClientRoleByClientIDAndRoleID(ctx, nil, 1, 2)
+			},
+			"GetClientRolesByClientID": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetClientRolesByClientID(ctx, nil, 1))
+			},
+			"GetClientRolesByClientIDs": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetClientRolesByClientIDs(ctx, nil, []int64{1, 2}))
+			},
+		},
+		insert: func(ctx context.Context, d *Database, rec any) error {
+			return d.CreateClientRole(ctx, nil, rec.(*record.ClientRole))
+		},
+	}
+}
+
+// groupRoleMapping has no update: a group's role assignment is created and deleted, never rewritten.
+func groupRoleMapping() mappingCase {
+	return mappingCase{
+		name:   "group role",
+		table:  "groups_roles",
+		record: reflect.TypeOf(record.GroupRole{}),
+		reads: map[string]func(ctx context.Context, d *Database) (any, error){
+			"GetGroupRoleByID": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetGroupRoleByID(ctx, nil, 1)
+			},
+			"GetGroupRoleByGroupIDAndRoleID": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetGroupRoleByGroupIDAndRoleID(ctx, nil, 1, 2)
+			},
+			"GetGroupRolesByGroupID": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetGroupRolesByGroupID(ctx, nil, 1))
+			},
+			"GetGroupRolesByGroupIDs": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetGroupRolesByGroupIDs(ctx, nil, []int64{1, 2}))
+			},
+		},
+		insert: func(ctx context.Context, d *Database, rec any) error {
+			return d.CreateGroupRole(ctx, nil, rec.(*record.GroupRole))
+		},
+	}
+}
+
 // TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine holds each record written per engine
 // to its tags. A record joins this list in the slice that writes its SQL per engine.
 func TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine(t *testing.T) {
@@ -1118,6 +1266,7 @@ func TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine(t *testing.T) {
 		legalDocumentMapping(), legalDocumentVersionMapping(), legalDocumentClientMapping(),
 		legalDocumentAcceptanceMapping(),
 		groupMapping(), groupAttributeMapping(), groupPermissionMapping(), userGroupMapping(),
+		roleMapping(), rolePermissionMapping(), userRoleMapping(), clientRoleMapping(), groupRoleMapping(),
 		userMapping(), userAttributeMapping(), userPermissionMapping(), userProfilePictureMapping(),
 		codeMapping(), refreshTokenMapping(), parkedRequestMapping(), adminConsoleSecretRotationMapping(),
 		userSessionMapping(), userSessionClientMapping(), browserSessionMapping(), userConsentMapping(),

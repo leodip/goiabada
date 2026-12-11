@@ -175,15 +175,7 @@ func TestMigration000047_LowercaseEmails(t *testing.T) {
 	}
 
 	// 3. Lowercasing a column under a UNIQUE index is the one thing this migration could break.
-	assertEmailIndex000047(t, h, "after applying 000047")
-
-	// The down migration is a no-op and re-applying is clean: the repaired values stay repaired,
-	// which the file says, because the original casing is recorded nowhere.
-	require.NoError(t, h.Migrator.Migrate(context.Background(), beforeLowercaseEmails000047), "roll back 000047")
-	assert.Equal(t, strings.ToLower(cases[0].raw), storedEmail000047(t, h, ids[0]),
-		"the down migration is a no-op: a repaired address must stay repaired")
-	require.NoError(t, h.Migrator.Migrate(context.Background(), datafactory.LowercaseEmailsVersion), "re-apply 000047")
-	assertEmailIndex000047(t, h, "after a down/up round trip")
+	assertEmailIndex000047(t, h)
 }
 
 // TestMigration000047_ACollisionWouldFailTheMigration is why the pre-flight is a refusal rather
@@ -257,14 +249,13 @@ func storedEmail000047(t *testing.T, h *isolatedDB, id int64) string {
 
 // assertEmailIndex000047 checks that idx_email is still UNIQUE in the catalog and still enforced,
 // because "declared" and "enforced" are different claims and the second is the one that matters.
-func assertEmailIndex000047(t *testing.T, h *isolatedDB, phase string) {
+func assertEmailIndex000047(t *testing.T, h *isolatedDB) {
 	t.Helper()
 
 	shape := describeIndex(t, h, "users", "idx_email")
-	require.Truef(t, shape.Exists, "[%s] idx_email is missing on %s", phase, dbType())
-	assert.Truef(t, shape.Unique,
-		"[%s] idx_email must still be UNIQUE: it is what makes an email case collision impossible to create, and this migration writes to the column it covers",
-		phase)
+	require.Truef(t, shape.Exists, "idx_email is missing on %s after applying 000047", dbType())
+	assert.True(t, shape.Unique,
+		"idx_email must still be UNIQUE: it is what makes an email case collision impossible to create, and this migration writes to the column it covers")
 
 	// The probe is SQL rather than the ORM, and held to its cause: the index is the subject
 	// here and the record is incidental (#510), so the write names only the columns the
@@ -275,7 +266,7 @@ func assertEmailIndex000047(t *testing.T, h *isolatedDB, phase string) {
 			" VALUES (%s, '00000000-0000-0000-0000-000000047099', 'mig47dup', '%s', %s, %s, 'not-a-real-hash', %s)",
 		trueLit, strings.ToLower(lowercaseCases000047()[0].raw), falseLit, falseLit, falseLit))
 	assertUniqueRefusal(t, takenErr, "users.email", "idx_email",
-		fmt.Sprintf("[%s] a second row holding an address already stored must be refused", phase))
+		"a second row holding an address already stored must be refused after applying 000047")
 }
 
 // TestNewDatabase_RefusesAnEmailCaseCollisionAtStartup is the OTHER entry point. The pre-flight

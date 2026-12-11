@@ -50,6 +50,37 @@ func expectUserHoldsManageDirectly(tx *sql.Tx) func(database *datamocks.Database
 	}
 }
 
+func expectUserHoldsManageThroughRole(tx *sql.Tx) func(database *datamocks.Database) {
+	return func(database *datamocks.Database) {
+		database.On("GetUserPermissionByUserIDAndPermissionID", mock.Anything, tx, adminHoldingManageID, permManage).
+			Return((*record.UserPermission)(nil), nil).Once()
+		database.On("GetUserRolesByUserID", mock.Anything, tx, adminHoldingManageID).
+			Return([]record.UserRole{{ID: 78, UserID: adminHoldingManageID, RoleID: adminRoleID}}, nil).Once()
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{adminRoleID}).
+			Return([]record.RolePermission{{RoleID: adminRoleID, PermissionID: permManage}}, nil).Once()
+	}
+}
+
+func expectUserHoldsManageThroughGroupRole(tx *sql.Tx) func(database *datamocks.Database) {
+	return func(database *datamocks.Database) {
+		database.On("GetUserPermissionByUserIDAndPermissionID", mock.Anything, tx, adminHoldingManageID, permManage).
+			Return((*record.UserPermission)(nil), nil).Once()
+		database.On("GetUserRolesByUserID", mock.Anything, tx, adminHoldingManageID).
+			Return([]record.UserRole{}, nil).Once()
+		database.On("GetUserGroupsByUserID", mock.Anything, tx, adminHoldingManageID).
+			Return([]record.UserGroup{{ID: 79, UserID: adminHoldingManageID, GroupID: administrativeRoleGroupID}}, nil).Once()
+		expectGroupPermissionsOn(database, tx, administrativeRoleGroupID)
+	}
+}
+
+func expectDirectManageGroupPermissionsOn(database *datamocks.Database, tx *sql.Tx, groupID int64) {
+	var rows []record.GroupPermission
+	for _, permissionID := range groupPermissionRows[groupID] {
+		rows = append(rows, record.GroupPermission{GroupID: groupID, PermissionID: permissionID})
+	}
+	database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, []int64{groupID}).Return(rows, nil).Once()
+}
+
 var lastAdministratorRemovals = []lastAdministratorRemoval{
 	{
 		name: "PUT /users/{id}/permissions revoking manage",
@@ -95,7 +126,7 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 		},
 		expectDecision: func(database *datamocks.Database) {
 			expectStoredMemberships(database, membershipRow{id: ceilingMembershipRowID, groupID: administrativeGroupID})
-			expectGroupPermissionsOn(database, userGroupsTx, administrativeGroupID)
+			expectDirectManageGroupPermissionsOn(database, userGroupsTx, administrativeGroupID)
 		},
 		expectWrite: func(database *datamocks.Database) {
 			database.On("DeleteUserGroup", mock.Anything, userGroupsTx, ceilingMembershipRowID).Return(nil).Once()
@@ -109,10 +140,11 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 		tx:   guardTx,
 		expectBeforeTheTransaction: func(database *datamocks.Database) {
 			membershipChanges[3].expectReads(database, administrativeGroupID, false)
-			membershipChanges[3].expectAlertReads(database, administrativeGroupID)
 		},
 		expectDecision: func(database *datamocks.Database) {
-			expectGroupPermissionsOn(database, guardTx, administrativeGroupID)
+			database.On("GetUserGroupByUserIDAndGroupID", mock.Anything, guardTx, ceilingMemberID, administrativeGroupID).
+				Return(&record.UserGroup{ID: ceilingMembershipRowID, UserID: ceilingMemberID, GroupID: administrativeGroupID}, nil).Once()
+			expectDirectManageGroupPermissionsOn(database, guardTx, administrativeGroupID)
 		},
 		expectWrite: func(database *datamocks.Database) {
 			database.On("DeleteUserGroup", mock.Anything, guardTx, ceilingMembershipRowID).Return(nil).Once()
@@ -128,7 +160,7 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 			membershipChanges[4].expectReads(database, administrativeGroupID, false)
 		},
 		expectDecision: func(database *datamocks.Database) {
-			expectGroupPermissionsOn(database, guardTx, administrativeGroupID)
+			expectDirectManageGroupPermissionsOn(database, guardTx, administrativeGroupID)
 		},
 		expectWrite: func(database *datamocks.Database) {
 			database.On("DeleteGroup", mock.Anything, guardTx, administrativeGroupID).Return(nil).Once()
@@ -179,6 +211,145 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 			rr := httptest.NewRecorder()
 			HandleUserDelete(database, auditLogger, discardNotices{}, &recordingLogoutTokens{}).ServeHTTP(rr, withSessionSettings(r))
 			return rr
+		},
+	},
+	{
+		name: "PUT /users/{id}/enabled disabling a user holding manage through a role",
+		tx:   apiRevokeTx,
+		expectBeforeTheTransaction: func(database *datamocks.Database) {
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), adminHoldingManageID).
+				Return(&record.User{ID: adminHoldingManageID, Enabled: true}, nil).Once()
+		},
+		expectDecision: func(database *datamocks.Database) {
+			database.On("GetUserByIDForUpdate", mock.Anything, apiRevokeTx, adminHoldingManageID).
+				Return(&record.User{ID: adminHoldingManageID, Enabled: true}, nil).Once()
+			expectUserHoldsManageThroughRole(apiRevokeTx)(database)
+		},
+		expectWrite: func(database *datamocks.Database) {
+			database.On("TrySetUserEnabled", mock.Anything, apiRevokeTx, adminHoldingManageID, true, false).Return(true, nil).Once()
+		},
+		serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
+			r := membershipRequest(http.MethodPut, "/api/v1/admin/users/42/enabled", `{"enabled":false}`, "authserver:manage", map[string]string{"id": "42"})
+			rr := httptest.NewRecorder()
+			HandleUserEnabledPut(database, auditLogger, &recordingLogoutTokens{}).ServeHTTP(rr, withSessionSettings(r))
+			return rr
+		},
+	},
+	{
+		name: "DELETE /users/{id} of a user holding manage through a role",
+		tx:   guardTx,
+		expectBeforeTheTransaction: func(database *datamocks.Database) {
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), adminHoldingManageID).
+				Return(&record.User{ID: adminHoldingManageID, Enabled: true}, nil).Once()
+		},
+		expectDecision: func(database *datamocks.Database) {
+			database.On("GetUserByIDForUpdate", mock.Anything, guardTx, adminHoldingManageID).
+				Return(&record.User{ID: adminHoldingManageID, Enabled: true}, nil).Once()
+			expectUserHoldsManageThroughRole(guardTx)(database)
+		},
+		expectWrite: func(database *datamocks.Database) {
+			database.On("DeleteUser", mock.Anything, guardTx, adminHoldingManageID).Return(nil).Once()
+		},
+		serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
+			r := membershipRequest(http.MethodDelete, "/api/v1/admin/users/42", "", "authserver:manage", map[string]string{"id": "42"})
+			rr := httptest.NewRecorder()
+			HandleUserDelete(database, auditLogger, discardNotices{}, &recordingLogoutTokens{}).ServeHTTP(rr, withSessionSettings(r))
+			return rr
+		},
+	},
+	{
+		name: "PUT /users/{id}/enabled disabling a user holding manage through a group's role",
+		tx:   apiRevokeTx,
+		expectBeforeTheTransaction: func(database *datamocks.Database) {
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), adminHoldingManageID).
+				Return(&record.User{ID: adminHoldingManageID, Enabled: true}, nil).Once()
+		},
+		expectDecision: func(database *datamocks.Database) {
+			database.On("GetUserByIDForUpdate", mock.Anything, apiRevokeTx, adminHoldingManageID).
+				Return(&record.User{ID: adminHoldingManageID, Enabled: true}, nil).Once()
+			expectUserHoldsManageThroughGroupRole(apiRevokeTx)(database)
+		},
+		expectWrite: func(database *datamocks.Database) {
+			database.On("TrySetUserEnabled", mock.Anything, apiRevokeTx, adminHoldingManageID, true, false).Return(true, nil).Once()
+		},
+		serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
+			r := membershipRequest(http.MethodPut, "/api/v1/admin/users/42/enabled", `{"enabled":false}`, "authserver:manage", map[string]string{"id": "42"})
+			rr := httptest.NewRecorder()
+			HandleUserEnabledPut(database, auditLogger, &recordingLogoutTokens{}).ServeHTTP(rr, withSessionSettings(r))
+			return rr
+		},
+	},
+	{
+		name: "DELETE /users/{id} of a user holding manage through a group's role",
+		tx:   guardTx,
+		expectBeforeTheTransaction: func(database *datamocks.Database) {
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), adminHoldingManageID).
+				Return(&record.User{ID: adminHoldingManageID, Enabled: true}, nil).Once()
+		},
+		expectDecision: func(database *datamocks.Database) {
+			database.On("GetUserByIDForUpdate", mock.Anything, guardTx, adminHoldingManageID).
+				Return(&record.User{ID: adminHoldingManageID, Enabled: true}, nil).Once()
+			expectUserHoldsManageThroughGroupRole(guardTx)(database)
+		},
+		expectWrite: func(database *datamocks.Database) {
+			database.On("DeleteUser", mock.Anything, guardTx, adminHoldingManageID).Return(nil).Once()
+		},
+		serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
+			r := membershipRequest(http.MethodDelete, "/api/v1/admin/users/42", "", "authserver:manage", map[string]string{"id": "42"})
+			rr := httptest.NewRecorder()
+			HandleUserDelete(database, auditLogger, discardNotices{}, &recordingLogoutTokens{}).ServeHTTP(rr, withSessionSettings(r))
+			return rr
+		},
+	},
+	{
+		name: "PUT /users/{id}/groups leaving a group holding manage through a role",
+		tx:   userGroupsTx,
+		expectBeforeTheTransaction: func(database *datamocks.Database) {
+			membershipChanges[1].expectReads(database, administrativeRoleGroupID, false)
+		},
+		expectDecision: func(database *datamocks.Database) {
+			expectStoredMemberships(database, membershipRow{id: ceilingMembershipRowID, groupID: administrativeRoleGroupID})
+			expectGroupPermissionsOn(database, userGroupsTx, administrativeRoleGroupID)
+		},
+		expectWrite: func(database *datamocks.Database) {
+			database.On("DeleteUserGroup", mock.Anything, userGroupsTx, ceilingMembershipRowID).Return(nil).Once()
+		},
+		serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
+			return membershipChanges[1].serve(database, auditLogger, administrativeRoleGroupID, "authserver:manage")
+		},
+	},
+	{
+		name: "DELETE /groups/{id}/members/{userId} of a group holding manage through a role",
+		tx:   guardTx,
+		expectBeforeTheTransaction: func(database *datamocks.Database) {
+			membershipChanges[3].expectReads(database, administrativeRoleGroupID, false)
+		},
+		expectDecision: func(database *datamocks.Database) {
+			database.On("GetUserGroupByUserIDAndGroupID", mock.Anything, guardTx, ceilingMemberID, administrativeRoleGroupID).
+				Return(&record.UserGroup{ID: ceilingMembershipRowID, UserID: ceilingMemberID, GroupID: administrativeRoleGroupID}, nil).Once()
+			expectGroupPermissionsOn(database, guardTx, administrativeRoleGroupID)
+		},
+		expectWrite: func(database *datamocks.Database) {
+			database.On("DeleteUserGroup", mock.Anything, guardTx, ceilingMembershipRowID).Return(nil).Once()
+		},
+		serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
+			return membershipChanges[3].serve(database, auditLogger, administrativeRoleGroupID, "authserver:manage")
+		},
+	},
+	{
+		name: "DELETE /groups/{id} of a group holding manage through a role",
+		tx:   guardTx,
+		expectBeforeTheTransaction: func(database *datamocks.Database) {
+			membershipChanges[4].expectReads(database, administrativeRoleGroupID, false)
+		},
+		expectDecision: func(database *datamocks.Database) {
+			expectGroupPermissionsOn(database, guardTx, administrativeRoleGroupID)
+		},
+		expectWrite: func(database *datamocks.Database) {
+			database.On("DeleteGroup", mock.Anything, guardTx, administrativeRoleGroupID).Return(nil).Once()
+		},
+		serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
+			return membershipChanges[4].serve(database, auditLogger, administrativeRoleGroupID, "authserver:manage")
 		},
 	},
 }

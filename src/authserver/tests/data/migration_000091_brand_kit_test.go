@@ -43,10 +43,6 @@ var brandKitSlots000091 = []string{
 //     name shown, every slot empty. Its name, appearance and theme are kept.
 //  4. A fresh installation, migrated with no brand, has no asset.
 //  5. The foreign keys refuse deleting an asset a slot names, and a slot naming no asset.
-//  6. Rolling back 000091 before walking to head (with a slot filled) keeps every brand, and the
-//     predating brands read with the defaults and empty slots through the data layer once 000091
-//     re-applies on the way to head. That the down restores the catalog shape and drops
-//     brand_assets is held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -55,17 +51,23 @@ func TestMigration000091_BrandKit(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
+
+	// 4. Fresh installation: applying 000091 with no pre-existing brand leaves brand_assets empty.
+	t.Run("fresh_installation", func(t *testing.T) {
+		t.Parallel()
+		h := newIsolatedDB(t)
+		require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrandKit000091), "migrate to 000090 on %s", dbType())
+		assertNoBrandKit000091(t, h)
+		require.NoErrorf(t, h.Migrator.Migrate(ctx, brandKit000091), "apply 000091 with no brands on %s", dbType())
+		assert.Equalf(t, 0, count000062(t, h, "brand_assets"), "4. a new installation has no asset on %s", dbType())
+	})
+
 	h := newIsolatedDB(t)
 
-	// 1. Migrate straight to 000090 rather than walking to head and rolling back (#510).
+	// 1. Migrate straight to 000090 and seed predating brands in SQL (#510).
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrandKit000091), "migrate to 000090 on %s", dbType())
 	before := dumpTable(t, h, "brands")
 	assertNoBrandKit000091(t, h)
-
-	// 4. Fresh installation: applying 000091 with no pre-existing brand leaves brand_assets empty.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, brandKit000091), "apply 000091 with no brands on %s", dbType())
-	assert.Equalf(t, 0, count000062(t, h, "brand_assets"), "4. a new installation has no asset on %s", dbType())
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrandKit000091), "step back to 000090 before seeding brands on %s", dbType())
 
 	// Brands that predate the kit, inserted in SQL because the data layer at head names its columns.
 	predating := []struct {
@@ -119,14 +121,7 @@ func TestMigration000091_BrandKit(t *testing.T) {
 		require.Errorf(t, err, "5. the foreign key on %s refuses a slot naming no asset on %s", column, dbType())
 	}
 
-	// 6. Roll back 000091 -> 000090 before walking to head, with a slot filled so the down drops a
-	// populated FK column and keeps every brand.
-	_, err := h.SQL.Exec(fmt.Sprintf("UPDATE brands SET logo_asset_id = %d WHERE id = %d", logo.ID, night))
-	require.NoError(t, err)
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeBrandKit000091), "roll back 000091 on %s", dbType())
-	assert.Equalf(t, len(predating), count000062(t, h, "brands"), "6. the down keeps every brand on %s", dbType())
-
-	// Walk to head once: re-applies 000091 and lets the ORM read every brand's defaults.
+	// Walk to head so the ORM can read every brand's defaults.
 	if upErr := h.Migrator.Up(ctx); upErr != nil && !migrator.IsNoChange(upErr) {
 		require.NoErrorf(t, upErr, "migrate to head on %s", dbType())
 	}

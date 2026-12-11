@@ -86,7 +86,9 @@ func TestClientCredentialsCeiling_AnotherResourcesIntrospectorProceeds(t *testin
 		t.Run(write.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
-			if write.expectFirstWrite != nil {
+			if write.expectFirstGranularWrite != nil {
+				write.expectFirstGranularWrite(database)
+			} else if write.expectFirstWrite != nil {
 				write.expectFirstWrite(database)
 			}
 			expectIntrospectionResources(database, otherIntrospectedResourceID)
@@ -111,7 +113,9 @@ func TestClientCredentialsCeiling_EveryOtherWriteToAnAuthServerIntrospectorProce
 		t.Run(write.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
-			if write.expectFirstWrite != nil {
+			if write.expectFirstGranularWrite != nil {
+				write.expectFirstGranularWrite(database)
+			} else if write.expectFirstWrite != nil {
 				write.expectFirstWrite(database)
 			}
 

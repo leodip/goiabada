@@ -18,11 +18,12 @@ import (
 )
 
 // The last-administrator guard: an administrator remains while at least one enabled user holds
-// authserver:manage, directly or through a group, and each of the writes that can end that is
-// refused 409 LAST_ADMINISTRATOR, with nothing written and no audit record, when it would bring the
-// count to zero (#402 decisions 10 and 12). Revoking manage from a user or from a group, removing a
-// user from a group that gives it by either membership route, deleting such a group, disabling a
-// user and deleting one: each is refused for the last holder and allowed for one of two.
+// authserver:manage, directly, through a role, or through a group (its own permissions or its
+// roles), and each of the writes that can end that is refused 409 LAST_ADMINISTRATOR, with nothing
+// written and no audit record, when it would bring the count to zero (#402 decisions 10 and 12,
+// #1116 decision 14). Revoking manage from a user or from a group, removing a user from a group
+// that gives it by either membership route, deleting such a group, disabling a user and deleting
+// one: each is refused for the last holder and allowed for one of two.
 //
 // The tier's server is seeded with an administrator, and other tests make more, so each case first
 // disables every other enabled holder, directly in the database, and enables them again when it
@@ -33,9 +34,9 @@ import (
 // the code under test.
 const lastAdministratorDescription = "This change would leave no enabled user holding authserver:manage. Grant it to another user first."
 
-// disableOtherAdministrators disables every enabled user holding manage, directly or through a
-// group, and registers their re-enabling, so the user a case makes an administrator next is the
-// only one.
+// disableOtherAdministrators disables every enabled user holding manage, directly, through a role,
+// or through a group (its own permissions or its roles), and registers their re-enabling, so the
+// user a case makes an administrator next is the only one.
 func disableOtherAdministrators(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
@@ -61,6 +62,15 @@ func disableOtherAdministrators(t *testing.T) {
 			holders[member.ID] = true
 		}
 	}
+	roles, _, err := database.GetRolesByPermissionIDPaginated(ctx, nil, manage, 1, 10000)
+	require.NoError(t, err)
+	for _, role := range roles {
+		reach, reachErr := database.GetRoleReach(ctx, nil, role.ID)
+		require.NoError(t, reachErr)
+		for _, userID := range reach.UserIDs {
+			holders[userID] = true
+		}
+	}
 
 	for userID := range holders {
 		flipped, flipErr := database.TrySetUserEnabled(ctx, nil, userID, true, false)
@@ -71,13 +81,18 @@ func disableOtherAdministrators(t *testing.T) {
 			})
 		}
 	}
+
+	remaining, err := database.CountEnabledUsersHoldingPermission(ctx, nil, manage)
+	require.NoError(t, err)
+	require.Zero(t, remaining, "disableOtherAdministrators must disable every enabled holder of manage")
 }
 
-// lastAdministratorFixture is one administrator, and the group that gives them manage where the
-// write is about a group.
+// lastAdministratorFixture is one administrator, and the group or role that gives them manage
+// where the write is about a group or a role.
 type lastAdministratorFixture struct {
 	userID  int64
 	groupID int64
+	roleID  int64
 	manage  int64
 }
 
@@ -104,6 +119,32 @@ func newAdministratorThroughGroup(t *testing.T, manage int64) (userID, groupID i
 	return user.ID, group.ID
 }
 
+// newAdministratorThroughRole creates an enabled user holding manage only through a role.
+func newAdministratorThroughRole(t *testing.T, manage int64) (userID, roleID int64) {
+	t.Helper()
+	user := &record.User{Subject: fake.UUID(), Enabled: true, Email: uniqueEmail("last@administrators.test"), GivenName: "Last"}
+	require.NoError(t, database.CreateUser(context.Background(), nil, user))
+	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
+	role := createTestRoleWithPermissions(t, manage)
+	require.NoError(t, database.CreateUserRole(context.Background(), nil, &record.UserRole{UserID: user.ID, RoleID: role.ID}))
+	return user.ID, role.ID
+}
+
+// newAdministratorThroughGroupRole creates an enabled user holding manage only through a role
+// assigned to a group they belong to.
+func newAdministratorThroughGroupRole(t *testing.T, manage int64) (userID, groupID, roleID int64) {
+	t.Helper()
+	user := &record.User{Subject: fake.UUID(), Enabled: true, Email: uniqueEmail("last@administrators.test"), GivenName: "Last"}
+	require.NoError(t, database.CreateUser(context.Background(), nil, user))
+	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
+	group := createTestGroup(t)
+	t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, group.ID) })
+	role := createTestRoleWithPermissions(t, manage)
+	require.NoError(t, database.CreateGroupRole(context.Background(), nil, &record.GroupRole{GroupID: group.ID, RoleID: role.ID}))
+	require.NoError(t, database.CreateUserGroup(context.Background(), nil, &record.UserGroup{UserID: user.ID, GroupID: group.ID}))
+	return user.ID, group.ID, role.ID
+}
+
 // lastAdministratorWrite is one of the guarded writes.
 type lastAdministratorWrite struct {
 	name string
@@ -123,6 +164,56 @@ func directAdministrator(t *testing.T, manage int64) lastAdministratorFixture {
 func groupAdministrator(t *testing.T, manage int64) lastAdministratorFixture {
 	userID, groupID := newAdministratorThroughGroup(t, manage)
 	return lastAdministratorFixture{userID: userID, groupID: groupID, manage: manage}
+}
+
+func roleAdministrator(t *testing.T, manage int64) lastAdministratorFixture {
+	userID, roleID := newAdministratorThroughRole(t, manage)
+	return lastAdministratorFixture{userID: userID, roleID: roleID, manage: manage}
+}
+
+func groupRoleAdministrator(t *testing.T, manage int64) lastAdministratorFixture {
+	userID, groupID, roleID := newAdministratorThroughGroupRole(t, manage)
+	return lastAdministratorFixture{userID: userID, groupID: groupID, roleID: roleID, manage: manage}
+}
+
+func roleGone(t *testing.T, roleID int64) bool {
+	t.Helper()
+	role, err := database.GetRoleByID(context.Background(), nil, roleID)
+	require.NoError(t, err)
+	return role == nil
+}
+
+func rolePermissionIDs(t *testing.T, roleID int64) []int64 {
+	t.Helper()
+	rows, err := database.GetRolePermissionsByRoleID(context.Background(), nil, roleID)
+	require.NoError(t, err)
+	ids := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.PermissionID)
+	}
+	return ids
+}
+
+func userRoleIDs(t *testing.T, userID int64) []int64 {
+	t.Helper()
+	rows, err := database.GetUserRolesByUserID(context.Background(), nil, userID)
+	require.NoError(t, err)
+	ids := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.RoleID)
+	}
+	return ids
+}
+
+func groupRoleIDs(t *testing.T, groupID int64) []int64 {
+	t.Helper()
+	rows, err := database.GetGroupRolesByGroupID(context.Background(), nil, groupID)
+	require.NoError(t, err)
+	ids := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.RoleID)
+	}
+	return ids
 }
 
 func userGone(t *testing.T, userID int64) bool {
@@ -219,6 +310,190 @@ var lastAdministratorWrites = []lastAdministratorWrite{
 		path:    func(f lastAdministratorFixture) string { return fmt.Sprintf("/api/v1/admin/users/%d", f.userID) },
 		removed: func(t *testing.T, f lastAdministratorFixture) bool {
 			return userGone(t, f.userID)
+		},
+	},
+	{
+		name:    "disabling a user holding manage through a role",
+		prepare: roleAdministrator,
+		method:  http.MethodPut,
+		path: func(f lastAdministratorFixture) string {
+			return fmt.Sprintf("/api/v1/admin/users/%d/enabled", f.userID)
+		},
+		body: func(f lastAdministratorFixture) any { return map[string]any{"enabled": false} },
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return !storedUser(t, f.userID).Enabled
+		},
+	},
+	{
+		name:    "deleting a user holding manage through a role",
+		prepare: roleAdministrator,
+		method:  http.MethodDelete,
+		path:    func(f lastAdministratorFixture) string { return fmt.Sprintf("/api/v1/admin/users/%d", f.userID) },
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return userGone(t, f.userID)
+		},
+	},
+	{
+		name:    "disabling a user holding manage through a group's role",
+		prepare: groupRoleAdministrator,
+		method:  http.MethodPut,
+		path: func(f lastAdministratorFixture) string {
+			return fmt.Sprintf("/api/v1/admin/users/%d/enabled", f.userID)
+		},
+		body: func(f lastAdministratorFixture) any { return map[string]any{"enabled": false} },
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return !storedUser(t, f.userID).Enabled
+		},
+	},
+	{
+		name:    "deleting a user holding manage through a group's role",
+		prepare: groupRoleAdministrator,
+		method:  http.MethodDelete,
+		path:    func(f lastAdministratorFixture) string { return fmt.Sprintf("/api/v1/admin/users/%d", f.userID) },
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return userGone(t, f.userID)
+		},
+	},
+	{
+		name:    "removing a user from a group holding manage through a role via the user's groups",
+		prepare: groupRoleAdministrator,
+		method:  http.MethodPut,
+		path:    func(f lastAdministratorFixture) string { return fmt.Sprintf("/api/v1/admin/users/%d/groups", f.userID) },
+		body: func(f lastAdministratorFixture) any {
+			return map[string]any{"groupIds": []int64{}, "expectedGroupIds": []int64{f.groupID}}
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return len(userGroupIDs(t, f.userID)) == 0
+		},
+	},
+	{
+		name:    "removing a user from a group holding manage through a role via the group's members",
+		prepare: groupRoleAdministrator,
+		method:  http.MethodDelete,
+		path: func(f lastAdministratorFixture) string {
+			return fmt.Sprintf("/api/v1/admin/groups/%d/members/%d", f.groupID, f.userID)
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return len(userGroupIDs(t, f.userID)) == 0
+		},
+	},
+	{
+		name:    "deleting a group holding manage through a role",
+		prepare: groupRoleAdministrator,
+		method:  http.MethodDelete,
+		path:    func(f lastAdministratorFixture) string { return fmt.Sprintf("/api/v1/admin/groups/%d", f.groupID) },
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return groupGone(t, f.groupID)
+		},
+	},
+	{
+		name:    "revoking manage from a role held directly by a user",
+		prepare: roleAdministrator,
+		method:  http.MethodPut,
+		path: func(f lastAdministratorFixture) string {
+			return fmt.Sprintf("/api/v1/admin/roles/%d/permissions", f.roleID)
+		},
+		body: func(f lastAdministratorFixture) any {
+			return map[string]any{
+				"permissionIds":         []int64{},
+				"expectedPermissionIds": []int64{f.manage},
+				"expectedUserCount":     1,
+				"expectedGroupCount":    0,
+				"expectedClientCount":   0,
+			}
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return len(rolePermissionIDs(t, f.roleID)) == 0
+		},
+	},
+	{
+		name:    "deleting a role holding manage held directly by a user",
+		prepare: roleAdministrator,
+		method:  http.MethodDelete,
+		path: func(f lastAdministratorFixture) string {
+			return fmt.Sprintf("/api/v1/admin/roles/%d?expectedUserCount=1&expectedGroupCount=0&expectedClientCount=0", f.roleID)
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return roleGone(t, f.roleID)
+		},
+	},
+	{
+		name:    "revoking manage from a role held by a group",
+		prepare: groupRoleAdministrator,
+		method:  http.MethodPut,
+		path: func(f lastAdministratorFixture) string {
+			return fmt.Sprintf("/api/v1/admin/roles/%d/permissions", f.roleID)
+		},
+		body: func(f lastAdministratorFixture) any {
+			return map[string]any{
+				"permissionIds":         []int64{},
+				"expectedPermissionIds": []int64{f.manage},
+				"expectedUserCount":     0,
+				"expectedGroupCount":    1,
+				"expectedClientCount":   0,
+			}
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return len(rolePermissionIDs(t, f.roleID)) == 0
+		},
+	},
+	{
+		name:    "deleting a role holding manage held by a group",
+		prepare: groupRoleAdministrator,
+		method:  http.MethodDelete,
+		path: func(f lastAdministratorFixture) string {
+			return fmt.Sprintf("/api/v1/admin/roles/%d?expectedUserCount=0&expectedGroupCount=1&expectedClientCount=0", f.roleID)
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return roleGone(t, f.roleID)
+		},
+	},
+	{
+		name:    "taking a role holding manage from a user via the user's roles",
+		prepare: roleAdministrator,
+		method:  http.MethodPut,
+		path:    func(f lastAdministratorFixture) string { return fmt.Sprintf("/api/v1/admin/users/%d/roles", f.userID) },
+		body: func(f lastAdministratorFixture) any {
+			return map[string]any{"roleIds": []int64{}, "expectedRoleIds": []int64{f.roleID}}
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return len(userRoleIDs(t, f.userID)) == 0
+		},
+	},
+	{
+		name:    "taking a role holding manage from a user via the role's users",
+		prepare: roleAdministrator,
+		method:  http.MethodDelete,
+		path: func(f lastAdministratorFixture) string {
+			return fmt.Sprintf("/api/v1/admin/roles/%d/users/%d", f.roleID, f.userID)
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return len(userRoleIDs(t, f.userID)) == 0
+		},
+	},
+	{
+		name:    "taking a role holding manage from a group via the group's roles",
+		prepare: groupRoleAdministrator,
+		method:  http.MethodPut,
+		path: func(f lastAdministratorFixture) string {
+			return fmt.Sprintf("/api/v1/admin/groups/%d/roles", f.groupID)
+		},
+		body: func(f lastAdministratorFixture) any {
+			return map[string]any{"roleIds": []int64{}, "expectedRoleIds": []int64{f.roleID}}
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return len(groupRoleIDs(t, f.groupID)) == 0
+		},
+	},
+	{
+		name:    "taking a role holding manage from a group via the role's groups",
+		prepare: groupRoleAdministrator,
+		method:  http.MethodDelete,
+		path: func(f lastAdministratorFixture) string {
+			return fmt.Sprintf("/api/v1/admin/roles/%d/groups/%d", f.roleID, f.groupID)
+		},
+		removed: func(t *testing.T, f lastAdministratorFixture) bool {
+			return len(groupRoleIDs(t, f.groupID)) == 0
 		},
 	},
 }
@@ -342,5 +617,30 @@ func TestLastAdministrator_ItCountsEnabledHoldersNotGrants(t *testing.T) {
 		_ = resp.Body.Close()
 		assert.Equal(t, http.StatusConflict, resp.StatusCode, "a disabled holder is no administrator")
 		assert.True(t, storedUser(t, last).Enabled)
+	})
+
+	t.Run("revoking the direct grant of a user who keeps manage through a role", func(t *testing.T) {
+		disableOtherAdministrators(t)
+		userID, _ := newAdministratorThroughRole(t, manage)
+		require.NoError(t, database.CreateUserPermission(context.Background(), nil, &record.UserPermission{UserID: userID, PermissionID: manage}))
+
+		resp, _ := sendAdminRequest(t, manageToken, http.MethodPut, fmt.Sprintf("/api/v1/admin/users/%d/permissions", userID),
+			map[string]any{"permissionIDs": []int64{}, "expectedPermissionIds": []int64{manage}})
+		respBody, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusOK, resp.StatusCode, "they remain an administrator through the role: %s", respBody)
+	})
+
+	t.Run("disabling a direct administrator while another holds manage through a role", func(t *testing.T) {
+		disableOtherAdministrators(t)
+		direct := newAdministrator(t, manage)
+		_, _ = newAdministratorThroughRole(t, manage)
+
+		resp, _ := sendAdminRequest(t, manageToken, http.MethodPut, fmt.Sprintf("/api/v1/admin/users/%d/enabled", direct),
+			map[string]any{"enabled": false})
+		respBody, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusOK, resp.StatusCode, "a second administrator remains through a role: %s", respBody)
+		assert.False(t, storedUser(t, direct).Enabled)
 	})
 }

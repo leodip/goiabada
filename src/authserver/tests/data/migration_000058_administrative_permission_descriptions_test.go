@@ -122,14 +122,9 @@ func (f *descriptionsFixture000058) descriptions(t *testing.T, resource *record.
 // TestMigration000058_RewritesTheSeededDescriptions exercises the migration against a REAL engine
 // of the configured dialect, over an installation that still carries every seeded description.
 //
-// The properties, in order:
-//
-//  1. Up rewrites manage, manage-users, manage-clients and manage-settings on the authserver
-//     resource to decision 3's wording, leaves admin-read, manage-account and browser-sessions as
-//     they were, and leaves another resource's permissions of the same identifiers and wording
-//     alone.
-//  2. Down puts the seeded wording back where 000058's wording remains.
-//  3. Up again rewrites them again, which is what an operator who rolled back and retried does.
+// Up rewrites manage, manage-users, manage-clients and manage-settings on the authserver resource
+// to decision 3's wording, leaves admin-read, manage-account and browser-sessions as they were,
+// and leaves another resource's permissions of the same identifiers and wording alone.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -146,23 +141,13 @@ func TestMigration000058_RewritesTheSeededDescriptions(t *testing.T) {
 		"000058 must rewrite the four seeded descriptions it names on the authserver resource, and no other, on %s", dbType())
 	assert.Equalf(t, f.otherDescriptions(), f.descriptions(t, f.other),
 		"000058 must rewrite the authserver resource's permissions only, on %s", dbType())
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, describeAdministrativeBoundary000058-1), "roll back 000058 on %s", dbType())
-	assert.Equalf(t, seededDescriptions000058, f.descriptions(t, f.authserver),
-		"000058's down must restore the seeded wording on %s", dbType())
-	assert.Equalf(t, f.otherDescriptions(), f.descriptions(t, f.other),
-		"000058's down must touch the authserver resource's permissions only, on %s", dbType())
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, describeAdministrativeBoundary000058), "re-apply 000058 on %s", dbType())
-	assert.Equalf(t, boundaryDescriptions000058, f.descriptions(t, f.authserver),
-		"000058 must be re-appliable after a down/up round trip on %s", dbType())
 }
 
 // TestMigration000058_KeepsAnOperatorsOwnWording holds the migration to its predicate: a description
-// an operator has edited is theirs, and neither direction overwrites it. Every one of the seven rows
-// carries an edit, each a near miss of the wording a direction looks for (a different case, a
-// trailing word), so a predicate that matched on the identifier alone, or loosely on the text, is
-// seen on every row it would rewrite.
+// an operator has edited is theirs, and 000058 does not overwrite it. Every one of the seven rows
+// carries an edit, each a near miss of the wording 000058 looks for (a different case, a trailing
+// word), so a predicate that matched on the identifier alone, or loosely on the text, is seen on
+// every row it would rewrite.
 func TestMigration000058_KeepsAnOperatorsOwnWording(t *testing.T) {
 	t.Parallel()
 
@@ -179,29 +164,11 @@ func TestMigration000058_KeepsAnOperatorsOwnWording(t *testing.T) {
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, describeAdministrativeBoundary000058), "apply 000058 on %s", dbType())
 	assert.Equalf(t, edited, f.descriptions(t, f.authserver),
 		"000058 must keep every description an operator has edited on %s", dbType())
-
-	// The down is held the same way: a row an operator edited after 000058 keeps their wording.
-	afterUp := map[string]string{}
-	for identifier, description := range boundaryDescriptions000058 {
-		afterUp[identifier] = description + " (edited)"
-	}
-	for identifier, description := range afterUp {
-		// Written in SQL rather than through UpdatePermission: the write happens at 000058,
-		// the record follows the head schema, and the next column any migration adds to
-		// permissions would break it (#510). The description is all the edit is of.
-		_, err := f.h.SQL.ExecContext(ctx, fmt.Sprintf(
-			"UPDATE permissions SET description = '%s' WHERE permission_identifier = '%s' AND resource_id = %d",
-			description, identifier, f.authserver.ID))
-		require.NoErrorf(t, err, "write the operator's edit of %s", identifier)
-	}
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, describeAdministrativeBoundary000058-1), "roll back 000058 on %s", dbType())
-	assert.Equalf(t, afterUp, f.descriptions(t, f.authserver),
-		"000058's down must keep every description an operator has edited on %s", dbType())
 }
 
-// TestMigration000058_AnEmptyDatabase holds both directions to a database with no authserver
-// resource, which is every fresh installation before the seed runs: neither has a row to rewrite,
-// and neither may fail.
+// TestMigration000058_AnEmptyDatabase holds 000058 to a database with no authserver resource,
+// which is every fresh installation before the seed runs: it has no row to rewrite and must not
+// fail.
 func TestMigration000058_AnEmptyDatabase(t *testing.T) {
 	t.Parallel()
 
@@ -209,5 +176,4 @@ func TestMigration000058_AnEmptyDatabase(t *testing.T) {
 	ctx := context.Background()
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, describeAdministrativeBoundary000058), "migrate an empty database through 000058 on %s", dbType())
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, describeAdministrativeBoundary000058-1), "roll back 000058 on an empty database on %s", dbType())
 }

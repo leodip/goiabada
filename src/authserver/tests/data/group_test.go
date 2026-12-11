@@ -270,6 +270,8 @@ func TestGetAllGroupsPaginated(t *testing.T) {
 
 func TestDeleteGroup(t *testing.T) {
 	group := createTestGroup(t)
+	role := createTestRole(t)
+	groupRole := giveRoleToGroup(t, database, group.ID, role.ID)
 
 	err := database.DeleteGroup(context.Background(), nil, group.ID)
 	if err != nil {
@@ -282,6 +284,22 @@ func TestDeleteGroup(t *testing.T) {
 	}
 	if deletedGroup != nil {
 		t.Errorf("Group still exists after deletion")
+	}
+
+	deletedGroupRole, err := database.GetGroupRoleByID(context.Background(), nil, groupRole.ID)
+	if err != nil {
+		t.Fatalf("Error while checking for cascaded group_role: %v", err)
+	}
+	if deletedGroupRole != nil {
+		t.Errorf("groups_roles row still exists after group deletion")
+	}
+
+	survivingRole, err := database.GetRoleByID(context.Background(), nil, role.ID)
+	if err != nil {
+		t.Fatalf("Error while checking surviving role: %v", err)
+	}
+	if survivingRole == nil {
+		t.Errorf("Deleting a group must not delete the role")
 	}
 
 	err = database.DeleteGroup(context.Background(), nil, 99999)

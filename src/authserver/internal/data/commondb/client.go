@@ -57,6 +57,55 @@ var clientColumns = columnList{
 		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method",
 }
 
+// qualifiedClientColumns is clientColumns named by table, for joins with tables that also carry
+// id, created_at and updated_at, such as clients_roles.
+var qualifiedClientColumns = columnList{
+	sqlite: "clients.id, clients.created_at, clients.updated_at, clients.client_identifier, clients.client_secret_encrypted, clients.description, " +
+		"clients.website_url, clients.privacy_policy_url, clients.terms_of_service_url, clients.display_name, clients.enabled, " +
+		"clients.consent_required, clients.remember_consent, clients.backchannel_logout_uri, " +
+		"clients.backchannel_logout_session_required, clients.dpop_bound_access_tokens, clients.created_via_dcr, " +
+		"clients.administrative_scopes_allowed, clients.show_logo, clients.show_display_name, clients.show_description, " +
+		"clients.show_website_url, clients.is_public, clients.authorization_code_enabled, clients.client_credentials_enabled, " +
+		"clients.pkce_required, clients.implicit_grant_enabled, clients.resource_owner_password_credentials_enabled, " +
+		"clients.token_expiration_in_seconds, clients.refresh_token_offline_idle_timeout_in_seconds, " +
+		"clients.refresh_token_offline_max_lifetime_in_seconds, " +
+		"clients.include_open_id_connect_claims_in_access_token, " +
+		"clients.include_open_id_connect_claims_in_id_token, clients.default_acr_level, clients.brand_id, clients.token_endpoint_auth_method",
+	mysql: "clients.id, clients.created_at, clients.updated_at, clients.client_identifier, clients.client_secret_encrypted, clients.description, " +
+		"clients.website_url, clients.privacy_policy_url, clients.terms_of_service_url, clients.display_name, clients.enabled, " +
+		"clients.consent_required, clients.remember_consent, clients.backchannel_logout_uri, " +
+		"clients.backchannel_logout_session_required, clients.dpop_bound_access_tokens, clients.created_via_dcr, " +
+		"clients.administrative_scopes_allowed, clients.show_logo, clients.show_display_name, clients.show_description, " +
+		"clients.show_website_url, clients.is_public, clients.authorization_code_enabled, clients.client_credentials_enabled, " +
+		"clients.pkce_required, clients.implicit_grant_enabled, clients.resource_owner_password_credentials_enabled, " +
+		"clients.token_expiration_in_seconds, clients.refresh_token_offline_idle_timeout_in_seconds, " +
+		"clients.refresh_token_offline_max_lifetime_in_seconds, " +
+		"clients.include_open_id_connect_claims_in_access_token, " +
+		"clients.include_open_id_connect_claims_in_id_token, clients.default_acr_level, clients.brand_id, clients.token_endpoint_auth_method",
+	postgres: "clients.id, clients.created_at, clients.updated_at, clients.client_identifier, clients.client_secret_encrypted, clients.description, " +
+		"clients.website_url, clients.privacy_policy_url, clients.terms_of_service_url, clients.display_name, clients.enabled, " +
+		"clients.consent_required, clients.remember_consent, clients.backchannel_logout_uri, " +
+		"clients.backchannel_logout_session_required, clients.dpop_bound_access_tokens, clients.created_via_dcr, " +
+		"clients.administrative_scopes_allowed, clients.show_logo, clients.show_display_name, clients.show_description, " +
+		"clients.show_website_url, clients.is_public, clients.authorization_code_enabled, clients.client_credentials_enabled, " +
+		"clients.pkce_required, clients.implicit_grant_enabled, clients.resource_owner_password_credentials_enabled, " +
+		"clients.token_expiration_in_seconds, clients.refresh_token_offline_idle_timeout_in_seconds, " +
+		"clients.refresh_token_offline_max_lifetime_in_seconds, " +
+		"clients.include_open_id_connect_claims_in_access_token, " +
+		"clients.include_open_id_connect_claims_in_id_token, clients.default_acr_level, clients.brand_id, clients.token_endpoint_auth_method",
+	mssql: "clients.id, clients.created_at, clients.updated_at, clients.client_identifier, clients.client_secret_encrypted, clients.description, " +
+		"clients.website_url, clients.privacy_policy_url, clients.terms_of_service_url, clients.display_name, clients.enabled, " +
+		"clients.consent_required, clients.remember_consent, clients.backchannel_logout_uri, " +
+		"clients.backchannel_logout_session_required, clients.dpop_bound_access_tokens, clients.created_via_dcr, " +
+		"clients.administrative_scopes_allowed, clients.show_logo, clients.show_display_name, clients.show_description, " +
+		"clients.show_website_url, clients.is_public, clients.authorization_code_enabled, clients.client_credentials_enabled, " +
+		"clients.pkce_required, clients.implicit_grant_enabled, clients.resource_owner_password_credentials_enabled, " +
+		"clients.token_expiration_in_seconds, clients.refresh_token_offline_idle_timeout_in_seconds, " +
+		"clients.refresh_token_offline_max_lifetime_in_seconds, " +
+		"clients.include_open_id_connect_claims_in_access_token, " +
+		"clients.include_open_id_connect_claims_in_id_token, clients.default_acr_level, clients.brand_id, clients.token_endpoint_auth_method",
+}
+
 // scanClient reads one row selected with clientColumns.
 func scanClient(row rowScanner, client *record.Client) error {
 	return row.Scan(

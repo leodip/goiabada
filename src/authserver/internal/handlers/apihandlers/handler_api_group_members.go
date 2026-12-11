@@ -94,6 +94,14 @@ func HandleGroupMembersGet(
 	}
 }
 
+// errGroupMemberAlreadyMember is returned inside HandleGroupMemberAddPost's transaction when the
+// user is already in the group as read under the administrators' lock: a concurrent add committed
+// first, so this request writes nothing and answers the same 400 as the check before it (#1116).
+var (
+	errGroupMemberAlreadyMember = errors.New("the user is already a member of the group")
+	errGroupMemberNotMember     = errors.New("the user is not a member of the group")
+)
+
 func HandleGroupMemberAddPost(
 	database groupMembersDatabase,
 	auditLogger AuditLogger,
@@ -153,11 +161,10 @@ func HandleGroupMemberAddPost(
 			return
 		}
 
-		// The grant ceiling, after the request's 400 and 404 answers and before the write: only
-		// authserver:manage moves a user into a group holding an administrative permission.
-		// What it read is what the administrative_permission_changed record is written from (#402).
-		administrative, allowed := membershipCeilingAllows(w, r, database, auditLogger, user.ID, []int64{group.ID})
-		if !allowed {
+		// The grant ceiling, after the request's 400 and 404 answers and before the transaction:
+		// only authserver:manage moves a user into a group holding an administrative permission
+		// (#402). Re-checked inside the transaction under the administrators' lock (#1116 decision 15).
+		if !membershipCeilingAllows(w, r, database, auditLogger, user.ID, []int64{group.ID}) {
 			return
 		}
 
@@ -165,14 +172,58 @@ func HandleGroupMemberAddPost(
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
-		// Add user to group
-		err = database.CreateUserGroup(r.Context(), nil, &record.UserGroup{
-			UserID:  user.ID,
-			GroupID: group.ID,
+		// Check existing membership, re-check both ceilings for callers below authserver:manage,
+		// and insert in one transaction under the administrators' lock: two overlapping adds
+		// serialize so the second sees the first's committed row, and a concurrent grant or role
+		// change making the group or user administrative refuses the add before anything is
+		// written (#1116 decision 15).
+		var administrative []administrativeGroup
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			administrative = nil
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			existing, checkErr := database.GetUserGroupByUserIDAndGroupID(r.Context(), tx, user.ID, group.ID)
+			if checkErr != nil {
+				return errs.Wrap(checkErr, "database error checking existing group membership")
+			}
+			if existing != nil {
+				return errGroupMemberAlreadyMember
+			}
+			if !holdsManage {
+				if ceilingErr := checkMembershipCeilingTx(r.Context(), database, tx, user.ID, []int64{group.ID}); ceilingErr != nil {
+					return ceilingErr
+				}
+				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
+			if createErr := database.CreateUserGroup(r.Context(), tx, &record.UserGroup{
+				UserID:  user.ID,
+				GroupID: group.ID,
+			}); createErr != nil {
+				return errs.Wrap(createErr, "database error creating user group membership")
+			}
+			if holdsManage {
+				groups, readErr := administrativeGroups(r.Context(), database, tx, []int64{group.ID})
+				if readErr != nil {
+					return readErr
+				}
+				administrative = groups
+			}
+			return nil
 		})
+		if errors.Is(err, errGroupMemberAlreadyMember) {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeGroupMemberAlreadyMember, nil))
+			return
+		}
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		if err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error creating user group membership"), "user_id", user.ID, "group_id", group.ID)
+			writeInternalServerError(w, r, err, "user_id", user.ID, "group_id", group.ID)
 			return
 		}
 
@@ -257,11 +308,10 @@ func HandleGroupMemberDelete(
 			return
 		}
 
-		// The grant ceiling, after the request's 400 and 404 answers and before the write: only
-		// authserver:manage moves a user out of a group holding an administrative permission.
-		// What it read is what the administrative_permission_changed record is written from (#402).
-		administrative, allowed := membershipCeilingAllows(w, r, database, auditLogger, user.ID, []int64{group.ID})
-		if !allowed {
+		// The grant ceiling, after the request's 400 and 404 answers and before the transaction:
+		// only authserver:manage moves a user out of a group holding an administrative permission
+		// (#402). Re-checked inside the transaction under the administrators' lock (#1116 decision 15).
+		if !membershipCeilingAllows(w, r, database, auditLogger, user.ID, []int64{group.ID}) {
 			return
 		}
 
@@ -269,28 +319,65 @@ func HandleGroupMemberDelete(
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		// Remove user from group. Leaving a group that gives manage can remove the last
 		// administrator, so the removal runs in a transaction that takes the administrators' lock
-		// first, decides from what the group holds as read under it, and is rolled back when it
-		// would leave no enabled user holding manage (#402 decisions 10 and 11).
+		// first, re-checks both ceilings for callers below authserver:manage, decides from what the
+		// group holds as read under it, and is rolled back when it would leave no enabled user
+		// holding manage (#402 decisions 10 and 11, #1116 decision 15).
+		var administrative []administrativeGroup
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			administrative = nil
 			administrators, lockErr := lockAdministrators(r.Context(), database, tx)
 			if lockErr != nil {
 				return lockErr
 			}
-			givesManage, readErr := administrators.groupsGiveManage(r.Context(), []int64{group.ID})
-			if readErr != nil {
-				return readErr
+			currentUserGroup, checkErr := database.GetUserGroupByUserIDAndGroupID(r.Context(), tx, user.ID, group.ID)
+			if checkErr != nil {
+				return errs.Wrap(checkErr, "database error reloading group membership under lock")
 			}
-			if decideErr := administrators.decide(r.Context(), givesManage); decideErr != nil {
-				return decideErr
+			if currentUserGroup == nil {
+				return errGroupMemberNotMember
 			}
-			if deleteErr := database.DeleteUserGroup(r.Context(), tx, userGroup.ID); deleteErr != nil {
+			if !holdsManage {
+				if ceilingErr := checkMembershipCeilingTx(r.Context(), database, tx, user.ID, []int64{group.ID}); ceilingErr != nil {
+					return ceilingErr
+				}
+				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
+					return ceilingErr
+				}
+			} else {
+				givesManage, readErr := administrators.groupsGiveManage(r.Context(), []int64{group.ID})
+				if readErr != nil {
+					return readErr
+				}
+				if decideErr := administrators.decide(r.Context(), givesManage); decideErr != nil {
+					return decideErr
+				}
+			}
+			if deleteErr := database.DeleteUserGroup(r.Context(), tx, currentUserGroup.ID); deleteErr != nil {
 				return errs.Wrap(deleteErr, "database error deleting user group membership")
 			}
-			return administrators.leavesAnAdministrator(r.Context())
+			if holdsManage {
+				if guardErr := administrators.leavesAnAdministrator(r.Context()); guardErr != nil {
+					return guardErr
+				}
+				groups, readErr := administrativeGroups(r.Context(), database, tx, []int64{group.ID})
+				if readErr != nil {
+					return readErr
+				}
+				administrative = groups
+			}
+			return nil
 		})
+		if errors.Is(err, errGroupMemberNotMember) {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeGroupMemberNotMember, nil))
+			return
+		}
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		if errors.Is(err, errLastAdministrator) {
 			writeLastAdministrator(w, r)
 			return

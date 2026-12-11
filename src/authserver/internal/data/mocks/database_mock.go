@@ -1530,6 +1530,146 @@ func (_c *Database_CountGroupMembers_Call) RunAndReturn(run func(ctx context.Con
 	return _c
 }
 
+// CountHoldersPerRole provides a mock function for the type Database
+func (_mock *Database) CountHoldersPerRole(ctx context.Context, tx *sql.Tx) (map[int64]record.RoleHolderCounts, error) {
+	ret := _mock.Called(ctx, tx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CountHoldersPerRole")
+	}
+
+	var r0 map[int64]record.RoleHolderCounts
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx) (map[int64]record.RoleHolderCounts, error)); ok {
+		return returnFunc(ctx, tx)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx) map[int64]record.RoleHolderCounts); ok {
+		r0 = returnFunc(ctx, tx)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]record.RoleHolderCounts)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx) error); ok {
+		r1 = returnFunc(ctx, tx)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_CountHoldersPerRole_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CountHoldersPerRole'
+type Database_CountHoldersPerRole_Call struct {
+	*mock.Call
+}
+
+// CountHoldersPerRole is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+func (_e *Database_Expecter) CountHoldersPerRole(ctx any, tx any) *Database_CountHoldersPerRole_Call {
+	return &Database_CountHoldersPerRole_Call{Call: _e.mock.On("CountHoldersPerRole", ctx, tx)}
+}
+
+func (_c *Database_CountHoldersPerRole_Call) Run(run func(ctx context.Context, tx *sql.Tx)) *Database_CountHoldersPerRole_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_CountHoldersPerRole_Call) Return(int64ToRoleHolderCounts map[int64]record.RoleHolderCounts, err error) *Database_CountHoldersPerRole_Call {
+	_c.Call.Return(int64ToRoleHolderCounts, err)
+	return _c
+}
+
+func (_c *Database_CountHoldersPerRole_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx) (map[int64]record.RoleHolderCounts, error)) *Database_CountHoldersPerRole_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CountRoleHolders provides a mock function for the type Database
+func (_mock *Database) CountRoleHolders(ctx context.Context, tx *sql.Tx, roleID int64) (record.RoleHolderCounts, error) {
+	ret := _mock.Called(ctx, tx, roleID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CountRoleHolders")
+	}
+
+	var r0 record.RoleHolderCounts
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (record.RoleHolderCounts, error)); ok {
+		return returnFunc(ctx, tx, roleID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) record.RoleHolderCounts); ok {
+		r0 = returnFunc(ctx, tx, roleID)
+	} else {
+		r0 = ret.Get(0).(record.RoleHolderCounts)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, roleID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_CountRoleHolders_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CountRoleHolders'
+type Database_CountRoleHolders_Call struct {
+	*mock.Call
+}
+
+// CountRoleHolders is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleID int64
+func (_e *Database_Expecter) CountRoleHolders(ctx any, tx any, roleID any) *Database_CountRoleHolders_Call {
+	return &Database_CountRoleHolders_Call{Call: _e.mock.On("CountRoleHolders", ctx, tx, roleID)}
+}
+
+func (_c *Database_CountRoleHolders_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleID int64)) *Database_CountRoleHolders_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_CountRoleHolders_Call) Return(roleHolderCounts record.RoleHolderCounts, err error) *Database_CountRoleHolders_Call {
+	_c.Call.Return(roleHolderCounts, err)
+	return _c
+}
+
+func (_c *Database_CountRoleHolders_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleID int64) (record.RoleHolderCounts, error)) *Database_CountRoleHolders_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // CountUnusedUserRecoveryCodes provides a mock function for the type Database
 func (_mock *Database) CountUnusedUserRecoveryCodes(ctx context.Context, tx *sql.Tx, userID int64) (int, error) {
 	ret := _mock.Called(ctx, tx, userID)
@@ -2169,6 +2309,69 @@ func (_c *Database_CreateClientPermission_Call) RunAndReturn(run func(ctx contex
 	return _c
 }
 
+// CreateClientRole provides a mock function for the type Database
+func (_mock *Database) CreateClientRole(ctx context.Context, tx *sql.Tx, clientRole *record.ClientRole) error {
+	ret := _mock.Called(ctx, tx, clientRole)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateClientRole")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *record.ClientRole) error); ok {
+		r0 = returnFunc(ctx, tx, clientRole)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_CreateClientRole_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateClientRole'
+type Database_CreateClientRole_Call struct {
+	*mock.Call
+}
+
+// CreateClientRole is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientRole *record.ClientRole
+func (_e *Database_Expecter) CreateClientRole(ctx any, tx any, clientRole any) *Database_CreateClientRole_Call {
+	return &Database_CreateClientRole_Call{Call: _e.mock.On("CreateClientRole", ctx, tx, clientRole)}
+}
+
+func (_c *Database_CreateClientRole_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientRole *record.ClientRole)) *Database_CreateClientRole_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 *record.ClientRole
+		if args[2] != nil {
+			arg2 = args[2].(*record.ClientRole)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_CreateClientRole_Call) Return(err error) *Database_CreateClientRole_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_CreateClientRole_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientRole *record.ClientRole) error) *Database_CreateClientRole_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // CreateCode provides a mock function for the type Database
 func (_mock *Database) CreateCode(ctx context.Context, tx *sql.Tx, code *record.Code) error {
 	ret := _mock.Called(ctx, tx, code)
@@ -2417,6 +2620,69 @@ func (_c *Database_CreateGroupPermission_Call) Return(err error) *Database_Creat
 }
 
 func (_c *Database_CreateGroupPermission_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, groupPermission *record.GroupPermission) error) *Database_CreateGroupPermission_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CreateGroupRole provides a mock function for the type Database
+func (_mock *Database) CreateGroupRole(ctx context.Context, tx *sql.Tx, groupRole *record.GroupRole) error {
+	ret := _mock.Called(ctx, tx, groupRole)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateGroupRole")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *record.GroupRole) error); ok {
+		r0 = returnFunc(ctx, tx, groupRole)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_CreateGroupRole_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateGroupRole'
+type Database_CreateGroupRole_Call struct {
+	*mock.Call
+}
+
+// CreateGroupRole is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - groupRole *record.GroupRole
+func (_e *Database_Expecter) CreateGroupRole(ctx any, tx any, groupRole any) *Database_CreateGroupRole_Call {
+	return &Database_CreateGroupRole_Call{Call: _e.mock.On("CreateGroupRole", ctx, tx, groupRole)}
+}
+
+func (_c *Database_CreateGroupRole_Call) Run(run func(ctx context.Context, tx *sql.Tx, groupRole *record.GroupRole)) *Database_CreateGroupRole_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 *record.GroupRole
+		if args[2] != nil {
+			arg2 = args[2].(*record.GroupRole)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_CreateGroupRole_Call) Return(err error) *Database_CreateGroupRole_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_CreateGroupRole_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, groupRole *record.GroupRole) error) *Database_CreateGroupRole_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -3240,6 +3506,132 @@ func (_c *Database_CreateResource_Call) RunAndReturn(run func(ctx context.Contex
 	return _c
 }
 
+// CreateRole provides a mock function for the type Database
+func (_mock *Database) CreateRole(ctx context.Context, tx *sql.Tx, role *record.Role) error {
+	ret := _mock.Called(ctx, tx, role)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateRole")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *record.Role) error); ok {
+		r0 = returnFunc(ctx, tx, role)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_CreateRole_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateRole'
+type Database_CreateRole_Call struct {
+	*mock.Call
+}
+
+// CreateRole is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - role *record.Role
+func (_e *Database_Expecter) CreateRole(ctx any, tx any, role any) *Database_CreateRole_Call {
+	return &Database_CreateRole_Call{Call: _e.mock.On("CreateRole", ctx, tx, role)}
+}
+
+func (_c *Database_CreateRole_Call) Run(run func(ctx context.Context, tx *sql.Tx, role *record.Role)) *Database_CreateRole_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 *record.Role
+		if args[2] != nil {
+			arg2 = args[2].(*record.Role)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_CreateRole_Call) Return(err error) *Database_CreateRole_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_CreateRole_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, role *record.Role) error) *Database_CreateRole_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CreateRolePermission provides a mock function for the type Database
+func (_mock *Database) CreateRolePermission(ctx context.Context, tx *sql.Tx, rolePermission *record.RolePermission) error {
+	ret := _mock.Called(ctx, tx, rolePermission)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateRolePermission")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *record.RolePermission) error); ok {
+		r0 = returnFunc(ctx, tx, rolePermission)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_CreateRolePermission_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateRolePermission'
+type Database_CreateRolePermission_Call struct {
+	*mock.Call
+}
+
+// CreateRolePermission is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - rolePermission *record.RolePermission
+func (_e *Database_Expecter) CreateRolePermission(ctx any, tx any, rolePermission any) *Database_CreateRolePermission_Call {
+	return &Database_CreateRolePermission_Call{Call: _e.mock.On("CreateRolePermission", ctx, tx, rolePermission)}
+}
+
+func (_c *Database_CreateRolePermission_Call) Run(run func(ctx context.Context, tx *sql.Tx, rolePermission *record.RolePermission)) *Database_CreateRolePermission_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 *record.RolePermission
+		if args[2] != nil {
+			arg2 = args[2].(*record.RolePermission)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_CreateRolePermission_Call) Return(err error) *Database_CreateRolePermission_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_CreateRolePermission_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, rolePermission *record.RolePermission) error) *Database_CreateRolePermission_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // CreateSettings provides a mock function for the type Database
 func (_mock *Database) CreateSettings(ctx context.Context, tx *sql.Tx, settings *record.Settings) error {
 	ret := _mock.Called(ctx, tx, settings)
@@ -3677,6 +4069,69 @@ func (_c *Database_CreateUserProfilePicture_Call) Return(err error) *Database_Cr
 }
 
 func (_c *Database_CreateUserProfilePicture_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, profilePicture *record.UserProfilePicture) error) *Database_CreateUserProfilePicture_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CreateUserRole provides a mock function for the type Database
+func (_mock *Database) CreateUserRole(ctx context.Context, tx *sql.Tx, userRole *record.UserRole) error {
+	ret := _mock.Called(ctx, tx, userRole)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateUserRole")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *record.UserRole) error); ok {
+		r0 = returnFunc(ctx, tx, userRole)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_CreateUserRole_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateUserRole'
+type Database_CreateUserRole_Call struct {
+	*mock.Call
+}
+
+// CreateUserRole is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userRole *record.UserRole
+func (_e *Database_Expecter) CreateUserRole(ctx any, tx any, userRole any) *Database_CreateUserRole_Call {
+	return &Database_CreateUserRole_Call{Call: _e.mock.On("CreateUserRole", ctx, tx, userRole)}
+}
+
+func (_c *Database_CreateUserRole_Call) Run(run func(ctx context.Context, tx *sql.Tx, userRole *record.UserRole)) *Database_CreateUserRole_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 *record.UserRole
+		if args[2] != nil {
+			arg2 = args[2].(*record.UserRole)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_CreateUserRole_Call) Return(err error) *Database_CreateUserRole_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_CreateUserRole_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userRole *record.UserRole) error) *Database_CreateUserRole_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -4532,6 +4987,69 @@ func (_c *Database_DeleteClientPermission_Call) Return(err error) *Database_Dele
 }
 
 func (_c *Database_DeleteClientPermission_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientPermissionID int64) error) *Database_DeleteClientPermission_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DeleteClientRole provides a mock function for the type Database
+func (_mock *Database) DeleteClientRole(ctx context.Context, tx *sql.Tx, clientRoleID int64) error {
+	ret := _mock.Called(ctx, tx, clientRoleID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteClientRole")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) error); ok {
+		r0 = returnFunc(ctx, tx, clientRoleID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_DeleteClientRole_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteClientRole'
+type Database_DeleteClientRole_Call struct {
+	*mock.Call
+}
+
+// DeleteClientRole is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientRoleID int64
+func (_e *Database_Expecter) DeleteClientRole(ctx any, tx any, clientRoleID any) *Database_DeleteClientRole_Call {
+	return &Database_DeleteClientRole_Call{Call: _e.mock.On("DeleteClientRole", ctx, tx, clientRoleID)}
+}
+
+func (_c *Database_DeleteClientRole_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientRoleID int64)) *Database_DeleteClientRole_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_DeleteClientRole_Call) Return(err error) *Database_DeleteClientRole_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_DeleteClientRole_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientRoleID int64) error) *Database_DeleteClientRole_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -5433,6 +5951,69 @@ func (_c *Database_DeleteGroupPermission_Call) RunAndReturn(run func(ctx context
 	return _c
 }
 
+// DeleteGroupRole provides a mock function for the type Database
+func (_mock *Database) DeleteGroupRole(ctx context.Context, tx *sql.Tx, groupRoleID int64) error {
+	ret := _mock.Called(ctx, tx, groupRoleID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteGroupRole")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) error); ok {
+		r0 = returnFunc(ctx, tx, groupRoleID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_DeleteGroupRole_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteGroupRole'
+type Database_DeleteGroupRole_Call struct {
+	*mock.Call
+}
+
+// DeleteGroupRole is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - groupRoleID int64
+func (_e *Database_Expecter) DeleteGroupRole(ctx any, tx any, groupRoleID any) *Database_DeleteGroupRole_Call {
+	return &Database_DeleteGroupRole_Call{Call: _e.mock.On("DeleteGroupRole", ctx, tx, groupRoleID)}
+}
+
+func (_c *Database_DeleteGroupRole_Call) Run(run func(ctx context.Context, tx *sql.Tx, groupRoleID int64)) *Database_DeleteGroupRole_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_DeleteGroupRole_Call) Return(err error) *Database_DeleteGroupRole_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_DeleteGroupRole_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, groupRoleID int64) error) *Database_DeleteGroupRole_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // DeleteIdleSessions provides a mock function for the type Database
 func (_mock *Database) DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeout time.Duration, keptIdleTimeout time.Duration) error {
 	ret := _mock.Called(ctx, tx, idleTimeout, keptIdleTimeout)
@@ -6282,6 +6863,132 @@ func (_c *Database_DeleteResource_Call) RunAndReturn(run func(ctx context.Contex
 	return _c
 }
 
+// DeleteRole provides a mock function for the type Database
+func (_mock *Database) DeleteRole(ctx context.Context, tx *sql.Tx, roleID int64) error {
+	ret := _mock.Called(ctx, tx, roleID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteRole")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) error); ok {
+		r0 = returnFunc(ctx, tx, roleID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_DeleteRole_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteRole'
+type Database_DeleteRole_Call struct {
+	*mock.Call
+}
+
+// DeleteRole is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleID int64
+func (_e *Database_Expecter) DeleteRole(ctx any, tx any, roleID any) *Database_DeleteRole_Call {
+	return &Database_DeleteRole_Call{Call: _e.mock.On("DeleteRole", ctx, tx, roleID)}
+}
+
+func (_c *Database_DeleteRole_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleID int64)) *Database_DeleteRole_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_DeleteRole_Call) Return(err error) *Database_DeleteRole_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_DeleteRole_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleID int64) error) *Database_DeleteRole_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DeleteRolePermission provides a mock function for the type Database
+func (_mock *Database) DeleteRolePermission(ctx context.Context, tx *sql.Tx, rolePermissionID int64) error {
+	ret := _mock.Called(ctx, tx, rolePermissionID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteRolePermission")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) error); ok {
+		r0 = returnFunc(ctx, tx, rolePermissionID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_DeleteRolePermission_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteRolePermission'
+type Database_DeleteRolePermission_Call struct {
+	*mock.Call
+}
+
+// DeleteRolePermission is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - rolePermissionID int64
+func (_e *Database_Expecter) DeleteRolePermission(ctx any, tx any, rolePermissionID any) *Database_DeleteRolePermission_Call {
+	return &Database_DeleteRolePermission_Call{Call: _e.mock.On("DeleteRolePermission", ctx, tx, rolePermissionID)}
+}
+
+func (_c *Database_DeleteRolePermission_Call) Run(run func(ctx context.Context, tx *sql.Tx, rolePermissionID int64)) *Database_DeleteRolePermission_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_DeleteRolePermission_Call) Return(err error) *Database_DeleteRolePermission_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_DeleteRolePermission_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, rolePermissionID int64) error) *Database_DeleteRolePermission_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // DeleteUnattachedBrandAssets provides a mock function for the type Database
 func (_mock *Database) DeleteUnattachedBrandAssets(ctx context.Context, tx *sql.Tx, createdBefore time.Time) (int, error) {
 	ret := _mock.Called(ctx, tx, createdBefore)
@@ -6800,6 +7507,69 @@ func (_c *Database_DeleteUserRecoveryCodes_Call) Return(err error) *Database_Del
 }
 
 func (_c *Database_DeleteUserRecoveryCodes_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64) error) *Database_DeleteUserRecoveryCodes_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DeleteUserRole provides a mock function for the type Database
+func (_mock *Database) DeleteUserRole(ctx context.Context, tx *sql.Tx, userRoleID int64) error {
+	ret := _mock.Called(ctx, tx, userRoleID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteUserRole")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) error); ok {
+		r0 = returnFunc(ctx, tx, userRoleID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_DeleteUserRole_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteUserRole'
+type Database_DeleteUserRole_Call struct {
+	*mock.Call
+}
+
+// DeleteUserRole is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userRoleID int64
+func (_e *Database_Expecter) DeleteUserRole(ctx any, tx any, userRoleID any) *Database_DeleteUserRole_Call {
+	return &Database_DeleteUserRole_Call{Call: _e.mock.On("DeleteUserRole", ctx, tx, userRoleID)}
+}
+
+func (_c *Database_DeleteUserRole_Call) Run(run func(ctx context.Context, tx *sql.Tx, userRoleID int64)) *Database_DeleteUserRole_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_DeleteUserRole_Call) Return(err error) *Database_DeleteUserRole_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_DeleteUserRole_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userRoleID int64) error) *Database_DeleteUserRole_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -7631,6 +8401,74 @@ func (_c *Database_GetAllResources_Call) Return(resources []record.Resource, err
 }
 
 func (_c *Database_GetAllResources_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx) ([]record.Resource, error)) *Database_GetAllResources_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetAllRoles provides a mock function for the type Database
+func (_mock *Database) GetAllRoles(ctx context.Context, tx *sql.Tx) ([]record.Role, error) {
+	ret := _mock.Called(ctx, tx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetAllRoles")
+	}
+
+	var r0 []record.Role
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx) ([]record.Role, error)); ok {
+		return returnFunc(ctx, tx)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx) []record.Role); ok {
+		r0 = returnFunc(ctx, tx)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.Role)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx) error); ok {
+		r1 = returnFunc(ctx, tx)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetAllRoles_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetAllRoles'
+type Database_GetAllRoles_Call struct {
+	*mock.Call
+}
+
+// GetAllRoles is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+func (_e *Database_Expecter) GetAllRoles(ctx any, tx any) *Database_GetAllRoles_Call {
+	return &Database_GetAllRoles_Call{Call: _e.mock.On("GetAllRoles", ctx, tx)}
+}
+
+func (_c *Database_GetAllRoles_Call) Run(run func(ctx context.Context, tx *sql.Tx)) *Database_GetAllRoles_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetAllRoles_Call) Return(roles []record.Role, err error) *Database_GetAllRoles_Call {
+	_c.Call.Return(roles, err)
+	return _c
+}
+
+func (_c *Database_GetAllRoles_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx) ([]record.Role, error)) *Database_GetAllRoles_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -9135,6 +9973,308 @@ func (_c *Database_GetClientPermissionsByClientID_Call) Return(clientPermissions
 }
 
 func (_c *Database_GetClientPermissionsByClientID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientPermission, error)) *Database_GetClientPermissionsByClientID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetClientRoleByClientIDAndRoleID provides a mock function for the type Database
+func (_mock *Database) GetClientRoleByClientIDAndRoleID(ctx context.Context, tx *sql.Tx, clientID int64, roleID int64) (*record.ClientRole, error) {
+	ret := _mock.Called(ctx, tx, clientID, roleID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetClientRoleByClientIDAndRoleID")
+	}
+
+	var r0 *record.ClientRole
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int64) (*record.ClientRole, error)); ok {
+		return returnFunc(ctx, tx, clientID, roleID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int64) *record.ClientRole); ok {
+		r0 = returnFunc(ctx, tx, clientID, roleID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.ClientRole)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, int64) error); ok {
+		r1 = returnFunc(ctx, tx, clientID, roleID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetClientRoleByClientIDAndRoleID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetClientRoleByClientIDAndRoleID'
+type Database_GetClientRoleByClientIDAndRoleID_Call struct {
+	*mock.Call
+}
+
+// GetClientRoleByClientIDAndRoleID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientID int64
+//   - roleID int64
+func (_e *Database_Expecter) GetClientRoleByClientIDAndRoleID(ctx any, tx any, clientID any, roleID any) *Database_GetClientRoleByClientIDAndRoleID_Call {
+	return &Database_GetClientRoleByClientIDAndRoleID_Call{Call: _e.mock.On("GetClientRoleByClientIDAndRoleID", ctx, tx, clientID, roleID)}
+}
+
+func (_c *Database_GetClientRoleByClientIDAndRoleID_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientID int64, roleID int64)) *Database_GetClientRoleByClientIDAndRoleID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int64
+		if args[3] != nil {
+			arg3 = args[3].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetClientRoleByClientIDAndRoleID_Call) Return(clientRole *record.ClientRole, err error) *Database_GetClientRoleByClientIDAndRoleID_Call {
+	_c.Call.Return(clientRole, err)
+	return _c
+}
+
+func (_c *Database_GetClientRoleByClientIDAndRoleID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientID int64, roleID int64) (*record.ClientRole, error)) *Database_GetClientRoleByClientIDAndRoleID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetClientRoleByID provides a mock function for the type Database
+func (_mock *Database) GetClientRoleByID(ctx context.Context, tx *sql.Tx, clientRoleID int64) (*record.ClientRole, error) {
+	ret := _mock.Called(ctx, tx, clientRoleID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetClientRoleByID")
+	}
+
+	var r0 *record.ClientRole
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (*record.ClientRole, error)); ok {
+		return returnFunc(ctx, tx, clientRoleID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) *record.ClientRole); ok {
+		r0 = returnFunc(ctx, tx, clientRoleID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.ClientRole)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, clientRoleID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetClientRoleByID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetClientRoleByID'
+type Database_GetClientRoleByID_Call struct {
+	*mock.Call
+}
+
+// GetClientRoleByID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientRoleID int64
+func (_e *Database_Expecter) GetClientRoleByID(ctx any, tx any, clientRoleID any) *Database_GetClientRoleByID_Call {
+	return &Database_GetClientRoleByID_Call{Call: _e.mock.On("GetClientRoleByID", ctx, tx, clientRoleID)}
+}
+
+func (_c *Database_GetClientRoleByID_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientRoleID int64)) *Database_GetClientRoleByID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetClientRoleByID_Call) Return(clientRole *record.ClientRole, err error) *Database_GetClientRoleByID_Call {
+	_c.Call.Return(clientRole, err)
+	return _c
+}
+
+func (_c *Database_GetClientRoleByID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientRoleID int64) (*record.ClientRole, error)) *Database_GetClientRoleByID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetClientRolesByClientID provides a mock function for the type Database
+func (_mock *Database) GetClientRolesByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientRole, error) {
+	ret := _mock.Called(ctx, tx, clientID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetClientRolesByClientID")
+	}
+
+	var r0 []record.ClientRole
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) ([]record.ClientRole, error)); ok {
+		return returnFunc(ctx, tx, clientID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) []record.ClientRole); ok {
+		r0 = returnFunc(ctx, tx, clientID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.ClientRole)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, clientID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetClientRolesByClientID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetClientRolesByClientID'
+type Database_GetClientRolesByClientID_Call struct {
+	*mock.Call
+}
+
+// GetClientRolesByClientID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientID int64
+func (_e *Database_Expecter) GetClientRolesByClientID(ctx any, tx any, clientID any) *Database_GetClientRolesByClientID_Call {
+	return &Database_GetClientRolesByClientID_Call{Call: _e.mock.On("GetClientRolesByClientID", ctx, tx, clientID)}
+}
+
+func (_c *Database_GetClientRolesByClientID_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientID int64)) *Database_GetClientRolesByClientID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetClientRolesByClientID_Call) Return(clientRoles []record.ClientRole, err error) *Database_GetClientRolesByClientID_Call {
+	_c.Call.Return(clientRoles, err)
+	return _c
+}
+
+func (_c *Database_GetClientRolesByClientID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientRole, error)) *Database_GetClientRolesByClientID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetClientRolesByClientIDs provides a mock function for the type Database
+func (_mock *Database) GetClientRolesByClientIDs(ctx context.Context, tx *sql.Tx, clientIDs []int64) ([]record.ClientRole, error) {
+	ret := _mock.Called(ctx, tx, clientIDs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetClientRolesByClientIDs")
+	}
+
+	var r0 []record.ClientRole
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) ([]record.ClientRole, error)); ok {
+		return returnFunc(ctx, tx, clientIDs)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) []record.ClientRole); ok {
+		r0 = returnFunc(ctx, tx, clientIDs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.ClientRole)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, []int64) error); ok {
+		r1 = returnFunc(ctx, tx, clientIDs)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetClientRolesByClientIDs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetClientRolesByClientIDs'
+type Database_GetClientRolesByClientIDs_Call struct {
+	*mock.Call
+}
+
+// GetClientRolesByClientIDs is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientIDs []int64
+func (_e *Database_Expecter) GetClientRolesByClientIDs(ctx any, tx any, clientIDs any) *Database_GetClientRolesByClientIDs_Call {
+	return &Database_GetClientRolesByClientIDs_Call{Call: _e.mock.On("GetClientRolesByClientIDs", ctx, tx, clientIDs)}
+}
+
+func (_c *Database_GetClientRolesByClientIDs_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientIDs []int64)) *Database_GetClientRolesByClientIDs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 []int64
+		if args[2] != nil {
+			arg2 = args[2].([]int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetClientRolesByClientIDs_Call) Return(clientRoles []record.ClientRole, err error) *Database_GetClientRolesByClientIDs_Call {
+	_c.Call.Return(clientRoles, err)
+	return _c
+}
+
+func (_c *Database_GetClientRolesByClientIDs_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientIDs []int64) ([]record.ClientRole, error)) *Database_GetClientRolesByClientIDs_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -10873,6 +12013,308 @@ func (_c *Database_GetGroupPermissionsByGroupIDs_Call) Return(groupPermissions [
 }
 
 func (_c *Database_GetGroupPermissionsByGroupIDs_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, groupIDs []int64) ([]record.GroupPermission, error)) *Database_GetGroupPermissionsByGroupIDs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetGroupRoleByGroupIDAndRoleID provides a mock function for the type Database
+func (_mock *Database) GetGroupRoleByGroupIDAndRoleID(ctx context.Context, tx *sql.Tx, groupID int64, roleID int64) (*record.GroupRole, error) {
+	ret := _mock.Called(ctx, tx, groupID, roleID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetGroupRoleByGroupIDAndRoleID")
+	}
+
+	var r0 *record.GroupRole
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int64) (*record.GroupRole, error)); ok {
+		return returnFunc(ctx, tx, groupID, roleID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int64) *record.GroupRole); ok {
+		r0 = returnFunc(ctx, tx, groupID, roleID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.GroupRole)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, int64) error); ok {
+		r1 = returnFunc(ctx, tx, groupID, roleID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetGroupRoleByGroupIDAndRoleID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetGroupRoleByGroupIDAndRoleID'
+type Database_GetGroupRoleByGroupIDAndRoleID_Call struct {
+	*mock.Call
+}
+
+// GetGroupRoleByGroupIDAndRoleID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - groupID int64
+//   - roleID int64
+func (_e *Database_Expecter) GetGroupRoleByGroupIDAndRoleID(ctx any, tx any, groupID any, roleID any) *Database_GetGroupRoleByGroupIDAndRoleID_Call {
+	return &Database_GetGroupRoleByGroupIDAndRoleID_Call{Call: _e.mock.On("GetGroupRoleByGroupIDAndRoleID", ctx, tx, groupID, roleID)}
+}
+
+func (_c *Database_GetGroupRoleByGroupIDAndRoleID_Call) Run(run func(ctx context.Context, tx *sql.Tx, groupID int64, roleID int64)) *Database_GetGroupRoleByGroupIDAndRoleID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int64
+		if args[3] != nil {
+			arg3 = args[3].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetGroupRoleByGroupIDAndRoleID_Call) Return(groupRole *record.GroupRole, err error) *Database_GetGroupRoleByGroupIDAndRoleID_Call {
+	_c.Call.Return(groupRole, err)
+	return _c
+}
+
+func (_c *Database_GetGroupRoleByGroupIDAndRoleID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, groupID int64, roleID int64) (*record.GroupRole, error)) *Database_GetGroupRoleByGroupIDAndRoleID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetGroupRoleByID provides a mock function for the type Database
+func (_mock *Database) GetGroupRoleByID(ctx context.Context, tx *sql.Tx, groupRoleID int64) (*record.GroupRole, error) {
+	ret := _mock.Called(ctx, tx, groupRoleID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetGroupRoleByID")
+	}
+
+	var r0 *record.GroupRole
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (*record.GroupRole, error)); ok {
+		return returnFunc(ctx, tx, groupRoleID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) *record.GroupRole); ok {
+		r0 = returnFunc(ctx, tx, groupRoleID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.GroupRole)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, groupRoleID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetGroupRoleByID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetGroupRoleByID'
+type Database_GetGroupRoleByID_Call struct {
+	*mock.Call
+}
+
+// GetGroupRoleByID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - groupRoleID int64
+func (_e *Database_Expecter) GetGroupRoleByID(ctx any, tx any, groupRoleID any) *Database_GetGroupRoleByID_Call {
+	return &Database_GetGroupRoleByID_Call{Call: _e.mock.On("GetGroupRoleByID", ctx, tx, groupRoleID)}
+}
+
+func (_c *Database_GetGroupRoleByID_Call) Run(run func(ctx context.Context, tx *sql.Tx, groupRoleID int64)) *Database_GetGroupRoleByID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetGroupRoleByID_Call) Return(groupRole *record.GroupRole, err error) *Database_GetGroupRoleByID_Call {
+	_c.Call.Return(groupRole, err)
+	return _c
+}
+
+func (_c *Database_GetGroupRoleByID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, groupRoleID int64) (*record.GroupRole, error)) *Database_GetGroupRoleByID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetGroupRolesByGroupID provides a mock function for the type Database
+func (_mock *Database) GetGroupRolesByGroupID(ctx context.Context, tx *sql.Tx, groupID int64) ([]record.GroupRole, error) {
+	ret := _mock.Called(ctx, tx, groupID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetGroupRolesByGroupID")
+	}
+
+	var r0 []record.GroupRole
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) ([]record.GroupRole, error)); ok {
+		return returnFunc(ctx, tx, groupID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) []record.GroupRole); ok {
+		r0 = returnFunc(ctx, tx, groupID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.GroupRole)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, groupID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetGroupRolesByGroupID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetGroupRolesByGroupID'
+type Database_GetGroupRolesByGroupID_Call struct {
+	*mock.Call
+}
+
+// GetGroupRolesByGroupID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - groupID int64
+func (_e *Database_Expecter) GetGroupRolesByGroupID(ctx any, tx any, groupID any) *Database_GetGroupRolesByGroupID_Call {
+	return &Database_GetGroupRolesByGroupID_Call{Call: _e.mock.On("GetGroupRolesByGroupID", ctx, tx, groupID)}
+}
+
+func (_c *Database_GetGroupRolesByGroupID_Call) Run(run func(ctx context.Context, tx *sql.Tx, groupID int64)) *Database_GetGroupRolesByGroupID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetGroupRolesByGroupID_Call) Return(groupRoles []record.GroupRole, err error) *Database_GetGroupRolesByGroupID_Call {
+	_c.Call.Return(groupRoles, err)
+	return _c
+}
+
+func (_c *Database_GetGroupRolesByGroupID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, groupID int64) ([]record.GroupRole, error)) *Database_GetGroupRolesByGroupID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetGroupRolesByGroupIDs provides a mock function for the type Database
+func (_mock *Database) GetGroupRolesByGroupIDs(ctx context.Context, tx *sql.Tx, groupIDs []int64) ([]record.GroupRole, error) {
+	ret := _mock.Called(ctx, tx, groupIDs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetGroupRolesByGroupIDs")
+	}
+
+	var r0 []record.GroupRole
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) ([]record.GroupRole, error)); ok {
+		return returnFunc(ctx, tx, groupIDs)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) []record.GroupRole); ok {
+		r0 = returnFunc(ctx, tx, groupIDs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.GroupRole)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, []int64) error); ok {
+		r1 = returnFunc(ctx, tx, groupIDs)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetGroupRolesByGroupIDs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetGroupRolesByGroupIDs'
+type Database_GetGroupRolesByGroupIDs_Call struct {
+	*mock.Call
+}
+
+// GetGroupRolesByGroupIDs is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - groupIDs []int64
+func (_e *Database_Expecter) GetGroupRolesByGroupIDs(ctx any, tx any, groupIDs any) *Database_GetGroupRolesByGroupIDs_Call {
+	return &Database_GetGroupRolesByGroupIDs_Call{Call: _e.mock.On("GetGroupRolesByGroupIDs", ctx, tx, groupIDs)}
+}
+
+func (_c *Database_GetGroupRolesByGroupIDs_Call) Run(run func(ctx context.Context, tx *sql.Tx, groupIDs []int64)) *Database_GetGroupRolesByGroupIDs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 []int64
+		if args[2] != nil {
+			arg2 = args[2].([]int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetGroupRolesByGroupIDs_Call) Return(groupRoles []record.GroupRole, err error) *Database_GetGroupRolesByGroupIDs_Call {
+	_c.Call.Return(groupRoles, err)
+	return _c
+}
+
+func (_c *Database_GetGroupRolesByGroupIDs_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, groupIDs []int64) ([]record.GroupRole, error)) *Database_GetGroupRolesByGroupIDs_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -13731,6 +15173,970 @@ func (_c *Database_GetResourcesByIDs_Call) RunAndReturn(run func(ctx context.Con
 	return _c
 }
 
+// GetRoleByID provides a mock function for the type Database
+func (_mock *Database) GetRoleByID(ctx context.Context, tx *sql.Tx, roleID int64) (*record.Role, error) {
+	ret := _mock.Called(ctx, tx, roleID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRoleByID")
+	}
+
+	var r0 *record.Role
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (*record.Role, error)); ok {
+		return returnFunc(ctx, tx, roleID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) *record.Role); ok {
+		r0 = returnFunc(ctx, tx, roleID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.Role)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, roleID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetRoleByID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRoleByID'
+type Database_GetRoleByID_Call struct {
+	*mock.Call
+}
+
+// GetRoleByID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleID int64
+func (_e *Database_Expecter) GetRoleByID(ctx any, tx any, roleID any) *Database_GetRoleByID_Call {
+	return &Database_GetRoleByID_Call{Call: _e.mock.On("GetRoleByID", ctx, tx, roleID)}
+}
+
+func (_c *Database_GetRoleByID_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleID int64)) *Database_GetRoleByID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRoleByID_Call) Return(role *record.Role, err error) *Database_GetRoleByID_Call {
+	_c.Call.Return(role, err)
+	return _c
+}
+
+func (_c *Database_GetRoleByID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleID int64) (*record.Role, error)) *Database_GetRoleByID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRoleByRoleIdentifier provides a mock function for the type Database
+func (_mock *Database) GetRoleByRoleIdentifier(ctx context.Context, tx *sql.Tx, roleIdentifier string) (*record.Role, error) {
+	ret := _mock.Called(ctx, tx, roleIdentifier)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRoleByRoleIdentifier")
+	}
+
+	var r0 *record.Role
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string) (*record.Role, error)); ok {
+		return returnFunc(ctx, tx, roleIdentifier)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, string) *record.Role); ok {
+		r0 = returnFunc(ctx, tx, roleIdentifier)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.Role)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, string) error); ok {
+		r1 = returnFunc(ctx, tx, roleIdentifier)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetRoleByRoleIdentifier_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRoleByRoleIdentifier'
+type Database_GetRoleByRoleIdentifier_Call struct {
+	*mock.Call
+}
+
+// GetRoleByRoleIdentifier is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleIdentifier string
+func (_e *Database_Expecter) GetRoleByRoleIdentifier(ctx any, tx any, roleIdentifier any) *Database_GetRoleByRoleIdentifier_Call {
+	return &Database_GetRoleByRoleIdentifier_Call{Call: _e.mock.On("GetRoleByRoleIdentifier", ctx, tx, roleIdentifier)}
+}
+
+func (_c *Database_GetRoleByRoleIdentifier_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleIdentifier string)) *Database_GetRoleByRoleIdentifier_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRoleByRoleIdentifier_Call) Return(role *record.Role, err error) *Database_GetRoleByRoleIdentifier_Call {
+	_c.Call.Return(role, err)
+	return _c
+}
+
+func (_c *Database_GetRoleByRoleIdentifier_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleIdentifier string) (*record.Role, error)) *Database_GetRoleByRoleIdentifier_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRoleClientsPaginated provides a mock function for the type Database
+func (_mock *Database) GetRoleClientsPaginated(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.Client, int, error) {
+	ret := _mock.Called(ctx, tx, roleID, page, pageSize)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRoleClientsPaginated")
+	}
+
+	var r0 []record.Client
+	var r1 int
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) ([]record.Client, int, error)); ok {
+		return returnFunc(ctx, tx, roleID, page, pageSize)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) []record.Client); ok {
+		r0 = returnFunc(ctx, tx, roleID, page, pageSize)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.Client)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, int, int) int); ok {
+		r1 = returnFunc(ctx, tx, roleID, page, pageSize)
+	} else {
+		r1 = ret.Get(1).(int)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *sql.Tx, int64, int, int) error); ok {
+		r2 = returnFunc(ctx, tx, roleID, page, pageSize)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// Database_GetRoleClientsPaginated_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRoleClientsPaginated'
+type Database_GetRoleClientsPaginated_Call struct {
+	*mock.Call
+}
+
+// GetRoleClientsPaginated is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleID int64
+//   - page int
+//   - pageSize int
+func (_e *Database_Expecter) GetRoleClientsPaginated(ctx any, tx any, roleID any, page any, pageSize any) *Database_GetRoleClientsPaginated_Call {
+	return &Database_GetRoleClientsPaginated_Call{Call: _e.mock.On("GetRoleClientsPaginated", ctx, tx, roleID, page, pageSize)}
+}
+
+func (_c *Database_GetRoleClientsPaginated_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int)) *Database_GetRoleClientsPaginated_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRoleClientsPaginated_Call) Return(clients []record.Client, n int, err error) *Database_GetRoleClientsPaginated_Call {
+	_c.Call.Return(clients, n, err)
+	return _c
+}
+
+func (_c *Database_GetRoleClientsPaginated_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.Client, int, error)) *Database_GetRoleClientsPaginated_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRoleGroupsPaginated provides a mock function for the type Database
+func (_mock *Database) GetRoleGroupsPaginated(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.Group, int, error) {
+	ret := _mock.Called(ctx, tx, roleID, page, pageSize)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRoleGroupsPaginated")
+	}
+
+	var r0 []record.Group
+	var r1 int
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) ([]record.Group, int, error)); ok {
+		return returnFunc(ctx, tx, roleID, page, pageSize)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) []record.Group); ok {
+		r0 = returnFunc(ctx, tx, roleID, page, pageSize)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.Group)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, int, int) int); ok {
+		r1 = returnFunc(ctx, tx, roleID, page, pageSize)
+	} else {
+		r1 = ret.Get(1).(int)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *sql.Tx, int64, int, int) error); ok {
+		r2 = returnFunc(ctx, tx, roleID, page, pageSize)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// Database_GetRoleGroupsPaginated_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRoleGroupsPaginated'
+type Database_GetRoleGroupsPaginated_Call struct {
+	*mock.Call
+}
+
+// GetRoleGroupsPaginated is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleID int64
+//   - page int
+//   - pageSize int
+func (_e *Database_Expecter) GetRoleGroupsPaginated(ctx any, tx any, roleID any, page any, pageSize any) *Database_GetRoleGroupsPaginated_Call {
+	return &Database_GetRoleGroupsPaginated_Call{Call: _e.mock.On("GetRoleGroupsPaginated", ctx, tx, roleID, page, pageSize)}
+}
+
+func (_c *Database_GetRoleGroupsPaginated_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int)) *Database_GetRoleGroupsPaginated_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRoleGroupsPaginated_Call) Return(groups []record.Group, n int, err error) *Database_GetRoleGroupsPaginated_Call {
+	_c.Call.Return(groups, n, err)
+	return _c
+}
+
+func (_c *Database_GetRoleGroupsPaginated_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.Group, int, error)) *Database_GetRoleGroupsPaginated_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRolePermissionByID provides a mock function for the type Database
+func (_mock *Database) GetRolePermissionByID(ctx context.Context, tx *sql.Tx, rolePermissionID int64) (*record.RolePermission, error) {
+	ret := _mock.Called(ctx, tx, rolePermissionID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRolePermissionByID")
+	}
+
+	var r0 *record.RolePermission
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (*record.RolePermission, error)); ok {
+		return returnFunc(ctx, tx, rolePermissionID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) *record.RolePermission); ok {
+		r0 = returnFunc(ctx, tx, rolePermissionID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.RolePermission)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, rolePermissionID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetRolePermissionByID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRolePermissionByID'
+type Database_GetRolePermissionByID_Call struct {
+	*mock.Call
+}
+
+// GetRolePermissionByID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - rolePermissionID int64
+func (_e *Database_Expecter) GetRolePermissionByID(ctx any, tx any, rolePermissionID any) *Database_GetRolePermissionByID_Call {
+	return &Database_GetRolePermissionByID_Call{Call: _e.mock.On("GetRolePermissionByID", ctx, tx, rolePermissionID)}
+}
+
+func (_c *Database_GetRolePermissionByID_Call) Run(run func(ctx context.Context, tx *sql.Tx, rolePermissionID int64)) *Database_GetRolePermissionByID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRolePermissionByID_Call) Return(rolePermission *record.RolePermission, err error) *Database_GetRolePermissionByID_Call {
+	_c.Call.Return(rolePermission, err)
+	return _c
+}
+
+func (_c *Database_GetRolePermissionByID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, rolePermissionID int64) (*record.RolePermission, error)) *Database_GetRolePermissionByID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRolePermissionByRoleIDAndPermissionID provides a mock function for the type Database
+func (_mock *Database) GetRolePermissionByRoleIDAndPermissionID(ctx context.Context, tx *sql.Tx, roleID int64, permissionID int64) (*record.RolePermission, error) {
+	ret := _mock.Called(ctx, tx, roleID, permissionID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRolePermissionByRoleIDAndPermissionID")
+	}
+
+	var r0 *record.RolePermission
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int64) (*record.RolePermission, error)); ok {
+		return returnFunc(ctx, tx, roleID, permissionID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int64) *record.RolePermission); ok {
+		r0 = returnFunc(ctx, tx, roleID, permissionID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.RolePermission)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, int64) error); ok {
+		r1 = returnFunc(ctx, tx, roleID, permissionID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetRolePermissionByRoleIDAndPermissionID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRolePermissionByRoleIDAndPermissionID'
+type Database_GetRolePermissionByRoleIDAndPermissionID_Call struct {
+	*mock.Call
+}
+
+// GetRolePermissionByRoleIDAndPermissionID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleID int64
+//   - permissionID int64
+func (_e *Database_Expecter) GetRolePermissionByRoleIDAndPermissionID(ctx any, tx any, roleID any, permissionID any) *Database_GetRolePermissionByRoleIDAndPermissionID_Call {
+	return &Database_GetRolePermissionByRoleIDAndPermissionID_Call{Call: _e.mock.On("GetRolePermissionByRoleIDAndPermissionID", ctx, tx, roleID, permissionID)}
+}
+
+func (_c *Database_GetRolePermissionByRoleIDAndPermissionID_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleID int64, permissionID int64)) *Database_GetRolePermissionByRoleIDAndPermissionID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int64
+		if args[3] != nil {
+			arg3 = args[3].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRolePermissionByRoleIDAndPermissionID_Call) Return(rolePermission *record.RolePermission, err error) *Database_GetRolePermissionByRoleIDAndPermissionID_Call {
+	_c.Call.Return(rolePermission, err)
+	return _c
+}
+
+func (_c *Database_GetRolePermissionByRoleIDAndPermissionID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleID int64, permissionID int64) (*record.RolePermission, error)) *Database_GetRolePermissionByRoleIDAndPermissionID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRolePermissionsByRoleID provides a mock function for the type Database
+func (_mock *Database) GetRolePermissionsByRoleID(ctx context.Context, tx *sql.Tx, roleID int64) ([]record.RolePermission, error) {
+	ret := _mock.Called(ctx, tx, roleID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRolePermissionsByRoleID")
+	}
+
+	var r0 []record.RolePermission
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) ([]record.RolePermission, error)); ok {
+		return returnFunc(ctx, tx, roleID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) []record.RolePermission); ok {
+		r0 = returnFunc(ctx, tx, roleID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.RolePermission)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, roleID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetRolePermissionsByRoleID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRolePermissionsByRoleID'
+type Database_GetRolePermissionsByRoleID_Call struct {
+	*mock.Call
+}
+
+// GetRolePermissionsByRoleID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleID int64
+func (_e *Database_Expecter) GetRolePermissionsByRoleID(ctx any, tx any, roleID any) *Database_GetRolePermissionsByRoleID_Call {
+	return &Database_GetRolePermissionsByRoleID_Call{Call: _e.mock.On("GetRolePermissionsByRoleID", ctx, tx, roleID)}
+}
+
+func (_c *Database_GetRolePermissionsByRoleID_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleID int64)) *Database_GetRolePermissionsByRoleID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRolePermissionsByRoleID_Call) Return(rolePermissions []record.RolePermission, err error) *Database_GetRolePermissionsByRoleID_Call {
+	_c.Call.Return(rolePermissions, err)
+	return _c
+}
+
+func (_c *Database_GetRolePermissionsByRoleID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleID int64) ([]record.RolePermission, error)) *Database_GetRolePermissionsByRoleID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRolePermissionsByRoleIDs provides a mock function for the type Database
+func (_mock *Database) GetRolePermissionsByRoleIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RolePermission, error) {
+	ret := _mock.Called(ctx, tx, roleIDs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRolePermissionsByRoleIDs")
+	}
+
+	var r0 []record.RolePermission
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) ([]record.RolePermission, error)); ok {
+		return returnFunc(ctx, tx, roleIDs)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) []record.RolePermission); ok {
+		r0 = returnFunc(ctx, tx, roleIDs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.RolePermission)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, []int64) error); ok {
+		r1 = returnFunc(ctx, tx, roleIDs)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetRolePermissionsByRoleIDs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRolePermissionsByRoleIDs'
+type Database_GetRolePermissionsByRoleIDs_Call struct {
+	*mock.Call
+}
+
+// GetRolePermissionsByRoleIDs is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleIDs []int64
+func (_e *Database_Expecter) GetRolePermissionsByRoleIDs(ctx any, tx any, roleIDs any) *Database_GetRolePermissionsByRoleIDs_Call {
+	return &Database_GetRolePermissionsByRoleIDs_Call{Call: _e.mock.On("GetRolePermissionsByRoleIDs", ctx, tx, roleIDs)}
+}
+
+func (_c *Database_GetRolePermissionsByRoleIDs_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleIDs []int64)) *Database_GetRolePermissionsByRoleIDs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 []int64
+		if args[2] != nil {
+			arg2 = args[2].([]int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRolePermissionsByRoleIDs_Call) Return(rolePermissions []record.RolePermission, err error) *Database_GetRolePermissionsByRoleIDs_Call {
+	_c.Call.Return(rolePermissions, err)
+	return _c
+}
+
+func (_c *Database_GetRolePermissionsByRoleIDs_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RolePermission, error)) *Database_GetRolePermissionsByRoleIDs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRoleReach provides a mock function for the type Database
+func (_mock *Database) GetRoleReach(ctx context.Context, tx *sql.Tx, roleID int64) (record.RoleReach, error) {
+	ret := _mock.Called(ctx, tx, roleID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRoleReach")
+	}
+
+	var r0 record.RoleReach
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (record.RoleReach, error)); ok {
+		return returnFunc(ctx, tx, roleID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) record.RoleReach); ok {
+		r0 = returnFunc(ctx, tx, roleID)
+	} else {
+		r0 = ret.Get(0).(record.RoleReach)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, roleID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetRoleReach_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRoleReach'
+type Database_GetRoleReach_Call struct {
+	*mock.Call
+}
+
+// GetRoleReach is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleID int64
+func (_e *Database_Expecter) GetRoleReach(ctx any, tx any, roleID any) *Database_GetRoleReach_Call {
+	return &Database_GetRoleReach_Call{Call: _e.mock.On("GetRoleReach", ctx, tx, roleID)}
+}
+
+func (_c *Database_GetRoleReach_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleID int64)) *Database_GetRoleReach_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRoleReach_Call) Return(roleReach record.RoleReach, err error) *Database_GetRoleReach_Call {
+	_c.Call.Return(roleReach, err)
+	return _c
+}
+
+func (_c *Database_GetRoleReach_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleID int64) (record.RoleReach, error)) *Database_GetRoleReach_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRoleUsersPaginated provides a mock function for the type Database
+func (_mock *Database) GetRoleUsersPaginated(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.User, int, error) {
+	ret := _mock.Called(ctx, tx, roleID, page, pageSize)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRoleUsersPaginated")
+	}
+
+	var r0 []record.User
+	var r1 int
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) ([]record.User, int, error)); ok {
+		return returnFunc(ctx, tx, roleID, page, pageSize)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) []record.User); ok {
+		r0 = returnFunc(ctx, tx, roleID, page, pageSize)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.User)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, int, int) int); ok {
+		r1 = returnFunc(ctx, tx, roleID, page, pageSize)
+	} else {
+		r1 = ret.Get(1).(int)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *sql.Tx, int64, int, int) error); ok {
+		r2 = returnFunc(ctx, tx, roleID, page, pageSize)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// Database_GetRoleUsersPaginated_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRoleUsersPaginated'
+type Database_GetRoleUsersPaginated_Call struct {
+	*mock.Call
+}
+
+// GetRoleUsersPaginated is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleID int64
+//   - page int
+//   - pageSize int
+func (_e *Database_Expecter) GetRoleUsersPaginated(ctx any, tx any, roleID any, page any, pageSize any) *Database_GetRoleUsersPaginated_Call {
+	return &Database_GetRoleUsersPaginated_Call{Call: _e.mock.On("GetRoleUsersPaginated", ctx, tx, roleID, page, pageSize)}
+}
+
+func (_c *Database_GetRoleUsersPaginated_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int)) *Database_GetRoleUsersPaginated_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRoleUsersPaginated_Call) Return(users []record.User, n int, err error) *Database_GetRoleUsersPaginated_Call {
+	_c.Call.Return(users, n, err)
+	return _c
+}
+
+func (_c *Database_GetRoleUsersPaginated_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.User, int, error)) *Database_GetRoleUsersPaginated_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRolesByIDs provides a mock function for the type Database
+func (_mock *Database) GetRolesByIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.Role, error) {
+	ret := _mock.Called(ctx, tx, roleIDs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRolesByIDs")
+	}
+
+	var r0 []record.Role
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) ([]record.Role, error)); ok {
+		return returnFunc(ctx, tx, roleIDs)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) []record.Role); ok {
+		r0 = returnFunc(ctx, tx, roleIDs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.Role)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, []int64) error); ok {
+		r1 = returnFunc(ctx, tx, roleIDs)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetRolesByIDs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRolesByIDs'
+type Database_GetRolesByIDs_Call struct {
+	*mock.Call
+}
+
+// GetRolesByIDs is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleIDs []int64
+func (_e *Database_Expecter) GetRolesByIDs(ctx any, tx any, roleIDs any) *Database_GetRolesByIDs_Call {
+	return &Database_GetRolesByIDs_Call{Call: _e.mock.On("GetRolesByIDs", ctx, tx, roleIDs)}
+}
+
+func (_c *Database_GetRolesByIDs_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleIDs []int64)) *Database_GetRolesByIDs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 []int64
+		if args[2] != nil {
+			arg2 = args[2].([]int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRolesByIDs_Call) Return(roles []record.Role, err error) *Database_GetRolesByIDs_Call {
+	_c.Call.Return(roles, err)
+	return _c
+}
+
+func (_c *Database_GetRolesByIDs_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.Role, error)) *Database_GetRolesByIDs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRolesByPermissionIDPaginated provides a mock function for the type Database
+func (_mock *Database) GetRolesByPermissionIDPaginated(ctx context.Context, tx *sql.Tx, permissionID int64, page int, pageSize int) ([]record.Role, int, error) {
+	ret := _mock.Called(ctx, tx, permissionID, page, pageSize)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRolesByPermissionIDPaginated")
+	}
+
+	var r0 []record.Role
+	var r1 int
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) ([]record.Role, int, error)); ok {
+		return returnFunc(ctx, tx, permissionID, page, pageSize)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) []record.Role); ok {
+		r0 = returnFunc(ctx, tx, permissionID, page, pageSize)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.Role)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, int, int) int); ok {
+		r1 = returnFunc(ctx, tx, permissionID, page, pageSize)
+	} else {
+		r1 = ret.Get(1).(int)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *sql.Tx, int64, int, int) error); ok {
+		r2 = returnFunc(ctx, tx, permissionID, page, pageSize)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// Database_GetRolesByPermissionIDPaginated_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRolesByPermissionIDPaginated'
+type Database_GetRolesByPermissionIDPaginated_Call struct {
+	*mock.Call
+}
+
+// GetRolesByPermissionIDPaginated is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - permissionID int64
+//   - page int
+//   - pageSize int
+func (_e *Database_Expecter) GetRolesByPermissionIDPaginated(ctx any, tx any, permissionID any, page any, pageSize any) *Database_GetRolesByPermissionIDPaginated_Call {
+	return &Database_GetRolesByPermissionIDPaginated_Call{Call: _e.mock.On("GetRolesByPermissionIDPaginated", ctx, tx, permissionID, page, pageSize)}
+}
+
+func (_c *Database_GetRolesByPermissionIDPaginated_Call) Run(run func(ctx context.Context, tx *sql.Tx, permissionID int64, page int, pageSize int)) *Database_GetRolesByPermissionIDPaginated_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRolesByPermissionIDPaginated_Call) Return(roles []record.Role, n int, err error) *Database_GetRolesByPermissionIDPaginated_Call {
+	_c.Call.Return(roles, n, err)
+	return _c
+}
+
+func (_c *Database_GetRolesByPermissionIDPaginated_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, permissionID int64, page int, pageSize int) ([]record.Role, int, error)) *Database_GetRolesByPermissionIDPaginated_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetSessionBoundRefreshTokensBySessionIdentifierAndClientID provides a mock function for the type Database
 func (_mock *Database) GetSessionBoundRefreshTokensBySessionIdentifierAndClientID(ctx context.Context, tx *sql.Tx, sessionIdentifier string, clientID int64) ([]*record.RefreshToken, error) {
 	ret := _mock.Called(ctx, tx, sessionIdentifier, clientID)
@@ -15379,6 +17785,308 @@ func (_c *Database_GetUserProfilePictureByUserID_Call) Return(userProfilePicture
 }
 
 func (_c *Database_GetUserProfilePictureByUserID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64) (*record.UserProfilePicture, error)) *Database_GetUserProfilePictureByUserID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetUserRoleByID provides a mock function for the type Database
+func (_mock *Database) GetUserRoleByID(ctx context.Context, tx *sql.Tx, userRoleID int64) (*record.UserRole, error) {
+	ret := _mock.Called(ctx, tx, userRoleID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetUserRoleByID")
+	}
+
+	var r0 *record.UserRole
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (*record.UserRole, error)); ok {
+		return returnFunc(ctx, tx, userRoleID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) *record.UserRole); ok {
+		r0 = returnFunc(ctx, tx, userRoleID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.UserRole)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, userRoleID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetUserRoleByID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetUserRoleByID'
+type Database_GetUserRoleByID_Call struct {
+	*mock.Call
+}
+
+// GetUserRoleByID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userRoleID int64
+func (_e *Database_Expecter) GetUserRoleByID(ctx any, tx any, userRoleID any) *Database_GetUserRoleByID_Call {
+	return &Database_GetUserRoleByID_Call{Call: _e.mock.On("GetUserRoleByID", ctx, tx, userRoleID)}
+}
+
+func (_c *Database_GetUserRoleByID_Call) Run(run func(ctx context.Context, tx *sql.Tx, userRoleID int64)) *Database_GetUserRoleByID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetUserRoleByID_Call) Return(userRole *record.UserRole, err error) *Database_GetUserRoleByID_Call {
+	_c.Call.Return(userRole, err)
+	return _c
+}
+
+func (_c *Database_GetUserRoleByID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userRoleID int64) (*record.UserRole, error)) *Database_GetUserRoleByID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetUserRoleByUserIDAndRoleID provides a mock function for the type Database
+func (_mock *Database) GetUserRoleByUserIDAndRoleID(ctx context.Context, tx *sql.Tx, userID int64, roleID int64) (*record.UserRole, error) {
+	ret := _mock.Called(ctx, tx, userID, roleID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetUserRoleByUserIDAndRoleID")
+	}
+
+	var r0 *record.UserRole
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int64) (*record.UserRole, error)); ok {
+		return returnFunc(ctx, tx, userID, roleID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int64) *record.UserRole); ok {
+		r0 = returnFunc(ctx, tx, userID, roleID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.UserRole)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, int64) error); ok {
+		r1 = returnFunc(ctx, tx, userID, roleID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetUserRoleByUserIDAndRoleID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetUserRoleByUserIDAndRoleID'
+type Database_GetUserRoleByUserIDAndRoleID_Call struct {
+	*mock.Call
+}
+
+// GetUserRoleByUserIDAndRoleID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+//   - roleID int64
+func (_e *Database_Expecter) GetUserRoleByUserIDAndRoleID(ctx any, tx any, userID any, roleID any) *Database_GetUserRoleByUserIDAndRoleID_Call {
+	return &Database_GetUserRoleByUserIDAndRoleID_Call{Call: _e.mock.On("GetUserRoleByUserIDAndRoleID", ctx, tx, userID, roleID)}
+}
+
+func (_c *Database_GetUserRoleByUserIDAndRoleID_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64, roleID int64)) *Database_GetUserRoleByUserIDAndRoleID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int64
+		if args[3] != nil {
+			arg3 = args[3].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetUserRoleByUserIDAndRoleID_Call) Return(userRole *record.UserRole, err error) *Database_GetUserRoleByUserIDAndRoleID_Call {
+	_c.Call.Return(userRole, err)
+	return _c
+}
+
+func (_c *Database_GetUserRoleByUserIDAndRoleID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, roleID int64) (*record.UserRole, error)) *Database_GetUserRoleByUserIDAndRoleID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetUserRolesByUserID provides a mock function for the type Database
+func (_mock *Database) GetUserRolesByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserRole, error) {
+	ret := _mock.Called(ctx, tx, userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetUserRolesByUserID")
+	}
+
+	var r0 []record.UserRole
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) ([]record.UserRole, error)); ok {
+		return returnFunc(ctx, tx, userID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) []record.UserRole); ok {
+		r0 = returnFunc(ctx, tx, userID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.UserRole)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, userID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetUserRolesByUserID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetUserRolesByUserID'
+type Database_GetUserRolesByUserID_Call struct {
+	*mock.Call
+}
+
+// GetUserRolesByUserID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+func (_e *Database_Expecter) GetUserRolesByUserID(ctx any, tx any, userID any) *Database_GetUserRolesByUserID_Call {
+	return &Database_GetUserRolesByUserID_Call{Call: _e.mock.On("GetUserRolesByUserID", ctx, tx, userID)}
+}
+
+func (_c *Database_GetUserRolesByUserID_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64)) *Database_GetUserRolesByUserID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetUserRolesByUserID_Call) Return(userRoles []record.UserRole, err error) *Database_GetUserRolesByUserID_Call {
+	_c.Call.Return(userRoles, err)
+	return _c
+}
+
+func (_c *Database_GetUserRolesByUserID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserRole, error)) *Database_GetUserRolesByUserID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetUserRolesByUserIDs provides a mock function for the type Database
+func (_mock *Database) GetUserRolesByUserIDs(ctx context.Context, tx *sql.Tx, userIDs []int64) ([]record.UserRole, error) {
+	ret := _mock.Called(ctx, tx, userIDs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetUserRolesByUserIDs")
+	}
+
+	var r0 []record.UserRole
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) ([]record.UserRole, error)); ok {
+		return returnFunc(ctx, tx, userIDs)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) []record.UserRole); ok {
+		r0 = returnFunc(ctx, tx, userIDs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.UserRole)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, []int64) error); ok {
+		r1 = returnFunc(ctx, tx, userIDs)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetUserRolesByUserIDs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetUserRolesByUserIDs'
+type Database_GetUserRolesByUserIDs_Call struct {
+	*mock.Call
+}
+
+// GetUserRolesByUserIDs is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userIDs []int64
+func (_e *Database_Expecter) GetUserRolesByUserIDs(ctx any, tx any, userIDs any) *Database_GetUserRolesByUserIDs_Call {
+	return &Database_GetUserRolesByUserIDs_Call{Call: _e.mock.On("GetUserRolesByUserIDs", ctx, tx, userIDs)}
+}
+
+func (_c *Database_GetUserRolesByUserIDs_Call) Run(run func(ctx context.Context, tx *sql.Tx, userIDs []int64)) *Database_GetUserRolesByUserIDs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 []int64
+		if args[2] != nil {
+			arg2 = args[2].([]int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetUserRolesByUserIDs_Call) Return(userRoles []record.UserRole, err error) *Database_GetUserRolesByUserIDs_Call {
+	_c.Call.Return(userRoles, err)
+	return _c
+}
+
+func (_c *Database_GetUserRolesByUserIDs_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userIDs []int64) ([]record.UserRole, error)) *Database_GetUserRolesByUserIDs_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -18771,6 +21479,132 @@ func (_c *Database_RevokeUnusedCodesByUserIDAndClientID_Call) Return(n int64, er
 }
 
 func (_c *Database_RevokeUnusedCodesByUserIDAndClientID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, clientID int64) (int64, error)) *Database_RevokeUnusedCodesByUserIDAndClientID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// RoleLoadPermissions provides a mock function for the type Database
+func (_mock *Database) RoleLoadPermissions(ctx context.Context, tx *sql.Tx, role *record.Role) error {
+	ret := _mock.Called(ctx, tx, role)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RoleLoadPermissions")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *record.Role) error); ok {
+		r0 = returnFunc(ctx, tx, role)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_RoleLoadPermissions_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RoleLoadPermissions'
+type Database_RoleLoadPermissions_Call struct {
+	*mock.Call
+}
+
+// RoleLoadPermissions is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - role *record.Role
+func (_e *Database_Expecter) RoleLoadPermissions(ctx any, tx any, role any) *Database_RoleLoadPermissions_Call {
+	return &Database_RoleLoadPermissions_Call{Call: _e.mock.On("RoleLoadPermissions", ctx, tx, role)}
+}
+
+func (_c *Database_RoleLoadPermissions_Call) Run(run func(ctx context.Context, tx *sql.Tx, role *record.Role)) *Database_RoleLoadPermissions_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 *record.Role
+		if args[2] != nil {
+			arg2 = args[2].(*record.Role)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_RoleLoadPermissions_Call) Return(err error) *Database_RoleLoadPermissions_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_RoleLoadPermissions_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, role *record.Role) error) *Database_RoleLoadPermissions_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// RolesLoadPermissions provides a mock function for the type Database
+func (_mock *Database) RolesLoadPermissions(ctx context.Context, tx *sql.Tx, roles []record.Role) error {
+	ret := _mock.Called(ctx, tx, roles)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RolesLoadPermissions")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []record.Role) error); ok {
+		r0 = returnFunc(ctx, tx, roles)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_RolesLoadPermissions_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RolesLoadPermissions'
+type Database_RolesLoadPermissions_Call struct {
+	*mock.Call
+}
+
+// RolesLoadPermissions is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roles []record.Role
+func (_e *Database_Expecter) RolesLoadPermissions(ctx any, tx any, roles any) *Database_RolesLoadPermissions_Call {
+	return &Database_RolesLoadPermissions_Call{Call: _e.mock.On("RolesLoadPermissions", ctx, tx, roles)}
+}
+
+func (_c *Database_RolesLoadPermissions_Call) Run(run func(ctx context.Context, tx *sql.Tx, roles []record.Role)) *Database_RolesLoadPermissions_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 []record.Role
+		if args[2] != nil {
+			arg2 = args[2].([]record.Role)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_RolesLoadPermissions_Call) Return(err error) *Database_RolesLoadPermissions_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_RolesLoadPermissions_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roles []record.Role) error) *Database_RolesLoadPermissions_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -22984,6 +25818,69 @@ func (_c *Database_UpdateResource_Call) Return(err error) *Database_UpdateResour
 }
 
 func (_c *Database_UpdateResource_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, resource *record.Resource) error) *Database_UpdateResource_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// UpdateRole provides a mock function for the type Database
+func (_mock *Database) UpdateRole(ctx context.Context, tx *sql.Tx, role *record.Role) error {
+	ret := _mock.Called(ctx, tx, role)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UpdateRole")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *record.Role) error); ok {
+		r0 = returnFunc(ctx, tx, role)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_UpdateRole_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpdateRole'
+type Database_UpdateRole_Call struct {
+	*mock.Call
+}
+
+// UpdateRole is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - role *record.Role
+func (_e *Database_Expecter) UpdateRole(ctx any, tx any, role any) *Database_UpdateRole_Call {
+	return &Database_UpdateRole_Call{Call: _e.mock.On("UpdateRole", ctx, tx, role)}
+}
+
+func (_c *Database_UpdateRole_Call) Run(run func(ctx context.Context, tx *sql.Tx, role *record.Role)) *Database_UpdateRole_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 *record.Role
+		if args[2] != nil {
+			arg2 = args[2].(*record.Role)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_UpdateRole_Call) Return(err error) *Database_UpdateRole_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_UpdateRole_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, role *record.Role) error) *Database_UpdateRole_Call {
 	_c.Call.Return(run)
 	return _c
 }

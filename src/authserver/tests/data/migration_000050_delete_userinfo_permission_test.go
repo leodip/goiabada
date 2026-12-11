@@ -25,8 +25,7 @@ func beforeDeleteUserinfoPermission000050() int {
 	return 49
 }
 
-// userinfoDescription000050 is the description the seed gave the row until #449, which is what
-// 000050's down restores it with.
+// userinfoDescription000050 is the description the seed gave the row until #449.
 const userinfoDescription000050 = "Access to the OpenID Connect user info endpoint"
 
 // userinfoFixture000050 is a database at the version below 000050 holding the authserver resource,
@@ -161,13 +160,8 @@ func (f *userinfoFixture000050) identifiers(t *testing.T) map[string]string {
 // a grant with its permission even if the migration's own DELETE of it were missing. What holds
 // those deletes is TestMigration000050_SQLiteWithForeignKeysOff.
 //
-// The properties, in order:
-//
-//  1. Up deletes the row and its three grants, and nothing else: a control permission on the
-//     same resource, held by the same user, group and client, is untouched.
-//  2. Down restores the row, with the seed's description, and none of its grants, which are
-//     recorded nowhere else.
-//  3. Up again deletes it again, which is what an operator who rolled back and retried does.
+// Up deletes the row and its three grants, and nothing else: a control permission on the same
+// resource, held by the same user, group and client, is untouched.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -177,32 +171,17 @@ func TestMigration000050_DeletesTheUserinfoPermissionAndItsGrants(t *testing.T) 
 
 	h := newIsolatedDB(t)
 	ctx := context.Background()
-	before := beforeDeleteUserinfoPermission000050()
 	f := seedUserinfoFixture000050(t, h)
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, deleteUserinfoPermission000050), "apply 000050 on %s", dbType())
 
-	// 1. The row and its three grants are gone; the control and its three are not.
+	// The row and its three grants are gone; the control and its three are not.
 	assert.Equalf(t, map[string]string{"mig50-control": "Control"}, f.identifiers(t),
 		"000050 must delete the userinfo permission and nothing else on the authserver resource on %s", dbType())
 	userHolds, groupHolds, clientHolds := f.held(t)
 	assert.Equalf(t, []int64{f.control.ID}, userHolds, "000050 must delete the user's userinfo grant, and only it, on %s", dbType())
 	assert.Equalf(t, []int64{f.control.ID}, groupHolds, "000050 must delete the group's userinfo grant, and only it, on %s", dbType())
 	assert.Equalf(t, []int64{f.control.ID}, clientHolds, "000050 must delete the client's userinfo grant, and only it, on %s", dbType())
-
-	// 2. Down restores the row with the seed's description, and no grant of it.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, before), "roll back 000050 on %s", dbType())
-	assert.Equalf(t, map[string]string{"mig50-control": "Control", "userinfo": userinfoDescription000050}, f.identifiers(t),
-		"000050's down must restore the userinfo row on the authserver resource on %s", dbType())
-	userHolds, groupHolds, clientHolds = f.held(t)
-	assert.Equal(t, []int64{f.control.ID}, userHolds, "the down restores no grant: they are recorded nowhere else")
-	assert.Equal(t, []int64{f.control.ID}, groupHolds, "the down restores no grant: they are recorded nowhere else")
-	assert.Equal(t, []int64{f.control.ID}, clientHolds, "the down restores no grant: they are recorded nowhere else")
-
-	// 3. And forward again.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, deleteUserinfoPermission000050), "re-apply 000050 on %s", dbType())
-	assert.Equalf(t, map[string]string{"mig50-control": "Control"}, f.identifiers(t),
-		"000050 must be re-appliable after a down/up round trip on %s", dbType())
 }
 
 // TestMigration000050_SQLiteWithForeignKeysOff holds the migration's own grant deletes, which the
@@ -265,9 +244,9 @@ func TestMigration000050_SQLiteWithForeignKeysOff(t *testing.T) {
 	assert.Empty(t, orphans, "000050 must leave no row referencing a deleted permission")
 }
 
-// TestMigration000050_AnEmptyDatabase holds both directions to a database with no authserver
-// resource, which is every fresh installation before the seed runs: up has nothing to delete and
-// down has nowhere to insert the row, and neither may fail or invent one.
+// TestMigration000050_AnEmptyDatabase holds 000050 to a database with no authserver resource,
+// which is every fresh installation before the seed runs: up has nothing to delete and must not
+// fail or invent a row.
 func TestMigration000050_AnEmptyDatabase(t *testing.T) {
 	t.Parallel()
 
@@ -282,15 +261,7 @@ func TestMigration000050_AnEmptyDatabase(t *testing.T) {
 		"SELECT COUNT(*) FROM resources WHERE resource_identifier = '%s'", builtin.AuthServerResourceIdentifier)).Scan(&resources))
 	require.Zero(t, resources, "the chain creates no authserver resource; the seed does")
 
-	countPermissions := func() int {
-		t.Helper()
-		var n int
-		require.NoError(t, h.SQL.QueryRow("SELECT COUNT(*) FROM permissions").Scan(&n))
-		return n
-	}
-	atHead := countPermissions()
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeDeleteUserinfoPermission000050()), "roll back 000050 on an empty database on %s", dbType())
-	assert.Equalf(t, atHead, countPermissions(),
-		"000050's down must insert nothing when there is no authserver resource to hold the row on %s", dbType())
+	var permissions int
+	require.NoError(t, h.SQL.QueryRow("SELECT COUNT(*) FROM permissions").Scan(&permissions))
+	assert.Zero(t, permissions, "000050 must insert no permission on an empty database")
 }

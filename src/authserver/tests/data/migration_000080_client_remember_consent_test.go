@@ -30,12 +30,8 @@ const (
 //     the same engine. A default of on would let a public row inserted without the column skip the
 //     consent screen.
 //  2. The backfill, against rows that predate the column: every confidential client is on and every
-//     public client is off, both on initial apply and after a 000080 -> 000079 -> 000080 round trip
-//     with inverted values.
+//     public client is off.
 //  3. A row inserted without the column reads off.
-//
-// That the down migration restores clients to the shape 000079 built and 000080 applies again is
-// held by TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -89,25 +85,6 @@ func TestMigration000080_ClientRememberConsent(t *testing.T) {
 	for i, c := range cases {
 		assert.Equalf(t, c.want, readClientRememberConsent000080(t, h, ids[i]),
 			"%s: remember_consent on %s, because %s", c.identifier, dbType(), c.why)
-	}
-
-	// Flip stored values (except public_off_, kept off) before rolling back 000080 -> 000079 and
-	// re-applying 000080, verifying every client survives rollback and receives the backfill again.
-	for i, c := range cases {
-		storedBeforeDown := !c.want
-		if i == len(cases)-1 {
-			storedBeforeDown = false
-		}
-		_, err := h.SQL.Exec(fmt.Sprintf("UPDATE clients SET remember_consent = %s WHERE id = %d",
-			sqlBool000080(storedBeforeDown), ids[i]))
-		require.NoErrorf(t, err, "set remember_consent before rollback for %s on %s", c.identifier, dbType())
-	}
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeClientRememberConsent000080), "roll back 000080 on %s", dbType())
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, clientRememberConsent000080), "re-apply 000080 on %s", dbType())
-
-	for i, c := range cases {
-		assert.Equalf(t, c.want, readClientRememberConsent000080(t, h, ids[i]),
-			"[after down/up] %s: remember_consent on %s, because %s", c.identifier, dbType(), c.why)
 	}
 
 	// A row inserted without the column fails closed for a public client: it reads off.

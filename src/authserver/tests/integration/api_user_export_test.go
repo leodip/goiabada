@@ -183,6 +183,7 @@ func expectedExport(user *record.User, issuer string) string {
 		"attributes": [],
 		"groups": [],
 		"permissions": [],
+		"roles": [],
 		"consents": [],
 		"sessions": [],
 		"refreshTokens": [],
@@ -452,24 +453,31 @@ func TestAPIUserExport_ARefusedExportRecordsNothing(t *testing.T) {
 // exportedUserParts is what newExportedUserParts seeds about a user beside the profile, read back
 // from the database, since each engine keeps its own time precision.
 type exportedUserParts struct {
-	attributes   [2]*record.UserAttribute
-	group        *record.Group
-	groupAttr    *record.GroupAttribute
-	resource     *record.Resource
-	groupPerm    *record.Permission
-	directPerm   *record.Permission
-	client       *record.Client
-	clientSecret string
-	consent      *record.UserConsent
-	liveSession  *record.UserSession
-	acceptances  *acceptancesFixture
-	picture      []byte
+	attributes      [2]*record.UserAttribute
+	group           *record.Group
+	groupAttr       *record.GroupAttribute
+	resource        *record.Resource
+	groupPerm       *record.Permission
+	directPerm      *record.Permission
+	directRolePerm  *record.Permission
+	groupRolePerm   *record.Permission
+	directRole      *record.Role
+	emptyDirectRole *record.Role
+	groupRole       *record.Role
+	client          *record.Client
+	clientSecret    string
+	consent         *record.UserConsent
+	liveSession     *record.UserSession
+	acceptances     *acceptancesFixture
+	picture         []byte
 }
 
 // newExportedUserParts gives the user one or more of each part the admin API reads about a user:
 // two attributes an app receives and one no app receives, a group with an attribute an app
-// receives, one no app receives and a permission of its own, a permission granted directly, a consent, a live session with the app it served and one past its idle timeout, three
-// legal document acceptances (one of a retired document), and a profile picture.
+// receives, one no app receives, a permission of its own and a role, a permission granted directly,
+// two direct roles (one with a permission and one empty), a consent, a live session with the app
+// it served and one past its idle timeout, three legal document acceptances (one of a retired
+// document), and a profile picture.
 func newExportedUserParts(t *testing.T, user *record.User) exportedUserParts {
 	t.Helper()
 	ctx := context.Background()
@@ -494,6 +502,39 @@ func newExportedUserParts(t *testing.T, user *record.User) exportedUserParts {
 	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, p.resource.ID) })
 	p.groupPerm = createTestPermission(t, p.resource.ID, "orders-read-"+suffix, "Read orders")
 	p.directPerm = createTestPermission(t, p.resource.ID, "orders-export-"+suffix, "Export orders")
+	p.directRolePerm = createTestPermission(t, p.resource.ID, "orders-approve-"+suffix, "Approve orders")
+	p.groupRolePerm = createTestPermission(t, p.resource.ID, "orders-audit-"+suffix, "Audit orders")
+
+	p.directRole = &record.Role{
+		RoleIdentifier:       "export-approver-" + suffix,
+		Description:          "Approves orders",
+		IncludeInIDToken:     true,
+		IncludeInAccessToken: true,
+	}
+	require.NoError(t, database.CreateRole(ctx, nil, p.directRole))
+	t.Cleanup(func() { _ = database.DeleteRole(context.Background(), nil, p.directRole.ID) })
+	require.NoError(t, database.CreateRolePermission(ctx, nil, &record.RolePermission{
+		RoleID: p.directRole.ID, PermissionID: p.directRolePerm.ID,
+	}))
+	p.emptyDirectRole = &record.Role{
+		RoleIdentifier:       "export-viewer-" + suffix,
+		Description:          "No permissions yet",
+		IncludeInIDToken:     true,
+		IncludeInAccessToken: true,
+	}
+	require.NoError(t, database.CreateRole(ctx, nil, p.emptyDirectRole))
+	t.Cleanup(func() { _ = database.DeleteRole(context.Background(), nil, p.emptyDirectRole.ID) })
+	p.groupRole = &record.Role{
+		RoleIdentifier:       "export-auditor-" + suffix,
+		Description:          "Audits orders",
+		IncludeInIDToken:     true,
+		IncludeInAccessToken: true,
+	}
+	require.NoError(t, database.CreateRole(ctx, nil, p.groupRole))
+	t.Cleanup(func() { _ = database.DeleteRole(context.Background(), nil, p.groupRole.ID) })
+	require.NoError(t, database.CreateRolePermission(ctx, nil, &record.RolePermission{
+		RoleID: p.groupRole.ID, PermissionID: p.groupRolePerm.ID,
+	}))
 
 	group := createTestGroup(t)
 	t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, group.ID) })
@@ -501,8 +542,11 @@ func newExportedUserParts(t *testing.T, user *record.User) exportedUserParts {
 	require.NoError(t, database.CreateGroupAttribute(ctx, nil, &record.GroupAttribute{
 		Key: "group_note", Value: exportedGroupNote, GroupID: group.ID}))
 	createTestGroupPermission(t, group.ID, p.groupPerm.ID)
+	require.NoError(t, database.CreateGroupRole(ctx, nil, &record.GroupRole{GroupID: group.ID, RoleID: p.groupRole.ID}))
 	require.NoError(t, database.CreateUserGroup(ctx, nil, &record.UserGroup{UserID: user.ID, GroupID: group.ID}))
 	require.NoError(t, database.CreateUserPermission(ctx, nil, &record.UserPermission{UserID: user.ID, PermissionID: p.directPerm.ID}))
+	require.NoError(t, database.CreateUserRole(ctx, nil, &record.UserRole{UserID: user.ID, RoleID: p.directRole.ID}))
+	require.NoError(t, database.CreateUserRole(ctx, nil, &record.UserRole{UserID: user.ID, RoleID: p.emptyDirectRole.ID}))
 	var err error
 	p.group, err = database.GetGroupByID(ctx, nil, group.ID)
 	require.NoError(t, err)
@@ -570,10 +614,11 @@ func jsonInstant(stored time.Time) string {
 	return `"` + stored.Format(time.RFC3339Nano) + `"`
 }
 
-// expectedExportParts is the document's attributes, groups, permissions, consents, sessions and
-// profile picture for the seeded parts, written out by hand: each entry as the matching admin API
-// read answers it, every list in id order, the attributes no app receives left out (#782 decision
-// 8), the expired session left out and no session current.
+// expectedExportParts is the document's attributes, groups, permissions, roles, consents, sessions
+// and profile picture for the seeded parts, written out by hand: each entry as the matching admin
+// API read answers it (roles with identifier, description and permissions only), every list in id
+// order, the attributes no app receives left out (#782 decision 8), the expired session left out
+// and no session current.
 func expectedExportParts(user *record.User, p exportedUserParts) string {
 	resource := fmt.Sprintf(`{"id": %d, "resourceIdentifier": %q, "description": "Export resource", "isSystemLevelResource": false}`,
 		p.resource.ID, p.resource.ResourceIdentifier)
@@ -594,10 +639,21 @@ func expectedExportParts(user *record.User, p exportedUserParts) string {
 				],
 				"permissions": [
 					{"id": %d, "permissionIdentifier": %q, "description": "Read orders", "resourceId": %d, "resource": %s}
+				],
+				"roles": [
+					{"roleIdentifier": %q, "description": "Audits orders", "permissions": [
+						{"id": %d, "permissionIdentifier": %q, "description": "Audit orders", "resourceId": %d, "resource": %s}
+					]}
 				]}
 		],
 		"permissions": [
 			{"id": %d, "permissionIdentifier": %q, "description": "Export orders", "resourceId": %d, "resource": %s}
+		],
+		"roles": [
+			{"roleIdentifier": %q, "description": "Approves orders", "permissions": [
+				{"id": %d, "permissionIdentifier": %q, "description": "Approve orders", "resourceId": %d, "resource": %s}
+			]},
+			{"roleIdentifier": %q, "description": "No permissions yet", "permissions": []}
 		],
 		"consents": [
 			{"id": %d, "createdAt": %s, "updatedAt": %s, "clientId": %d, "userId": %d, "scope": "openid profile",
@@ -618,7 +674,10 @@ func expectedExportParts(user *record.User, p exportedUserParts) string {
 		p.group.ID, jsonTime(p.group.CreatedAt), jsonTime(p.group.UpdatedAt), p.group.GroupIdentifier,
 		p.groupAttr.ID, jsonTime(p.groupAttr.CreatedAt), jsonTime(p.groupAttr.UpdatedAt), p.group.ID,
 		p.groupPerm.ID, p.groupPerm.PermissionIdentifier, p.resource.ID, resource,
+		p.groupRole.RoleIdentifier, p.groupRolePerm.ID, p.groupRolePerm.PermissionIdentifier, p.resource.ID, resource,
 		p.directPerm.ID, p.directPerm.PermissionIdentifier, p.resource.ID, resource,
+		p.directRole.RoleIdentifier, p.directRolePerm.ID, p.directRolePerm.PermissionIdentifier, p.resource.ID, resource,
+		p.emptyDirectRole.RoleIdentifier,
 		p.consent.ID, jsonTime(p.consent.CreatedAt), jsonTime(p.consent.UpdatedAt), p.client.ID, user.ID,
 		jsonTime(p.consent.GrantedAt), p.client.ClientIdentifier, p.client.ClientIdentifier,
 		s.ID, jsonTime(s.CreatedAt), jsonTime(s.UpdatedAt), s.SessionIdentifier, jsonInstant(s.Started), jsonInstant(s.LastAccessed),
@@ -628,11 +687,12 @@ func expectedExportParts(user *record.User, p exportedUserParts) string {
 }
 
 // The document holds what the admin API reads about the user: attributes, groups with the
-// attributes and permissions the user gets through them, the permissions granted directly,
-// consents, live sessions with the apps they served, legal document acceptances and the profile
-// picture, each entry as the matching read answers it and every list in id order (#781 decision
-// 3). It leaves out the user's and the group's attributes no app receives (#782 decision 8).
-// Nothing secret comes with them.
+// attributes, permissions and roles the user gets through them, the permissions and roles granted
+// directly, consents, live sessions with the apps they served, legal document acceptances and the
+// profile picture, each entry as the matching read answers it (roles with identifier, description
+// and permissions only) and every list in id order (#781 decision 3, #1116 decision 24). It leaves
+// out the user's and the group's attributes no app receives (#782 decision 8). Nothing secret comes
+// with them.
 func TestAPIUserExport_HoldsWhatTheAdminAPIReadsAboutTheUser(t *testing.T) {
 	adminToken, _ := createAdminClientWithToken(t)
 	user, secrets := newExportedUser(t)
@@ -644,7 +704,7 @@ func TestAPIUserExport_HoldsWhatTheAdminAPIReadsAboutTheUser(t *testing.T) {
 	var document map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(answer.document(t), &document))
 	picked := map[string]json.RawMessage{}
-	for _, key := range []string{"attributes", "groups", "permissions", "consents", "sessions", "profilePicture"} {
+	for _, key := range []string{"attributes", "groups", "permissions", "roles", "consents", "sessions", "profilePicture"} {
 		picked[key] = document[key]
 	}
 	got, err := json.Marshal(picked)

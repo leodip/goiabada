@@ -94,14 +94,12 @@ func signInShapes000097() []signInShape000097 {
 //     column of every row is as it was.
 //  2. The release-note query, run before migrating, lists exactly the rows the migration then
 //     lowers among those naming only methods some release has written.
-//  3. The down migration leaves every row as the up left it, and 000097 applies again after it,
-//     changing nothing more.
-//  4. The grant lives on and nobody is signed out (#199 decision 1): a live offline refresh token
+//  3. The grant lives on and nobody is signed out (#199 decision 1): a live offline refresh token
 //     of a lowered sign-in, and a live browser session stored at the level the migration lowers in
-//     codes, are byte for byte as they were across the up, the down and the re-applied up.
+//     codes, are byte for byte as they were after the migration.
 //
-// Every baseline is read at 000096, straight after seeding, so nothing a migration writes, the
-// down's included, is part of what the rows are compared against.
+// Every baseline is read at 000096, straight after seeding, so nothing a migration writes is part
+// of what the rows are compared against.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -167,8 +165,8 @@ func TestMigration000097_LowerUnearnedACRLevel(t *testing.T) {
 		}
 	}
 
-	// 4.
-	assertGrantAndSessionKept000097(t, h, "the up", refreshTokenID, refreshTokenBefore, sessionID, sessionBefore)
+	// 3.
+	assertGrantAndSessionKept000097(t, h, refreshTokenID, refreshTokenBefore, sessionID, sessionBefore)
 
 	// 2, second half: among the rows naming only real methods, the query listed exactly the ones
 	// the migration lowered.
@@ -181,34 +179,20 @@ func TestMigration000097_LowerUnearnedACRLevel(t *testing.T) {
 			"2. on %s the release-note query must list the sign-in at %s with methods %q exactly when 000097 lowers it (lowered: %v)",
 			dbType(), s.level, s.methods, lowered)
 	}
-
-	// 3.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeLowerUnearnedLevel000097), "roll back 000097 on %s", dbType())
-	for i, s := range shapes {
-		assert.Equalf(t, after[i], codeRow000097(t, h, ids[i]),
-			"3. on %s the down migration is a no-op: the sign-in with methods %q stays as the up left it", dbType(), s.methods)
-	}
-	assertGrantAndSessionKept000097(t, h, "the down", refreshTokenID, refreshTokenBefore, sessionID, sessionBefore)
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, lowerUnearnedLevel000097), "re-apply 000097 on %s", dbType())
-	for i, s := range shapes {
-		assert.Equalf(t, after[i], codeRow000097(t, h, ids[i]),
-			"3. on %s the re-applied up changes nothing more on the sign-in with methods %q", dbType(), s.methods)
-	}
-	assertGrantAndSessionKept000097(t, h, "the re-applied up", refreshTokenID, refreshTokenBefore, sessionID, sessionBefore)
 }
 
-// assertGrantAndSessionKept000097 checks property 4 after the migration step named by step: the
-// refresh token and the browser session are each the row they were at seeding, every column.
-func assertGrantAndSessionKept000097(t *testing.T, h *isolatedDB, step string,
+// assertGrantAndSessionKept000097 checks property 3 after applying 000097: the refresh token and
+// the browser session are each the row they were at seeding, every column.
+func assertGrantAndSessionKept000097(t *testing.T, h *isolatedDB,
 	refreshTokenID int64, refreshTokenBefore map[string]string, sessionID int64, sessionBefore map[string]string) {
 	t.Helper()
 	refreshToken := row000097(t, h, "refresh_tokens", refreshTokenID)
 	assert.Equalf(t, refreshTokenBefore, refreshToken,
-		"4. on %s %s leaves the lowered sign-in's offline refresh token as it was: the grant lives on", dbType(), step)
+		"3. on %s 000097 leaves the lowered sign-in's offline refresh token as it was: the grant lives on", dbType())
 	assert.Equalf(t, "false", boolText000097(refreshToken["revoked"]),
-		"4. on %s the refresh token is still live after %s", dbType(), step)
+		"3. on %s the refresh token is still live after 000097", dbType())
 	assert.Equalf(t, sessionBefore, row000097(t, h, "user_sessions", sessionID),
-		"4. on %s %s leaves the browser session as it was: nobody is signed out", dbType(), step)
+		"3. on %s 000097 leaves the browser session as it was: nobody is signed out", dbType())
 }
 
 // createOfflineRefreshToken000097 stores a live offline refresh token of the sign-in codeID in the

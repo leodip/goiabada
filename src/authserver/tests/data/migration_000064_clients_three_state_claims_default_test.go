@@ -28,7 +28,6 @@ const (
 //  1. A value other than on, off or default, in either column, ends as default: the empty string
 //     both creation paths wrote, a different case, a value with a space beside it, anything else.
 //  2. On, off and default are kept, in either column.
-//  3. The down migration changes nothing, and 000064 applies again after it.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -39,10 +38,8 @@ func TestMigration000064_ClientsThreeStateClaimsDefault(t *testing.T) {
 	ctx := context.Background()
 	h := newIsolatedDB(t)
 
-	// Migrate straight to 000064 and seed via SQL rather than walking to head and rolling back:
-	// 000064's down is a no-op, so stepping down to 000063 keeps what the seed wrote until the up
-	// runs again.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, threeStateClaimsDefault000064), "migrate to 000064 on %s", dbType())
+	// Migrate straight to 000063 and seed via SQL (#510).
+	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeThreeStateClaimsDefault000064), "migrate to 000063 on %s", dbType())
 
 	random := fake.LetterN(6)
 	cases := []struct {
@@ -88,14 +85,6 @@ func TestMigration000064_ClientsThreeStateClaimsDefault(t *testing.T) {
 				seedBindAt(1), seedBindAt(2), seedBindAt(3)),
 			c.accessToken, c.idToken, ids[i])
 		require.NoErrorf(t, err, "set three-state claim columns for %s on %s", c.identifier, dbType())
-	}
-
-	// 3. Down to 000063 changes nothing: the seeded values are still what the seed wrote.
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeThreeStateClaimsDefault000064), "roll back to 000063 on %s", dbType())
-	for i, c := range cases {
-		accessToken, idToken := readThreeStateClaims000064(t, h, ids[i])
-		assert.Equalf(t, c.accessToken, accessToken, "%s: access token column after the no-op down on %s", c.identifier, dbType())
-		assert.Equalf(t, c.idToken, idToken, "%s: ID token column after the no-op down on %s", c.identifier, dbType())
 	}
 
 	// 1 and 2. The up's backfill.

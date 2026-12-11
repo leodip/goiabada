@@ -109,31 +109,52 @@ var deleteUserPermission = statement{
 }
 
 // countEnabledUsersHoldingPermission binds whether the user is enabled, then the permission id
-// once for each route: held directly, then held through a group.
+// once for each route: held directly, held through a group's own permission, held through a
+// direct role, and held through a group's role (#402 decision 10, #1116 decision 7).
 var countEnabledUsersHoldingPermission = statement{
 	sqlite: "SELECT count(*) FROM users WHERE users.enabled = ? AND (" +
 		"EXISTS (SELECT 1 FROM users_permissions WHERE users_permissions.user_id = users.id AND users_permissions.permission_id = ?) OR " +
 		"EXISTS (SELECT 1 FROM users_groups INNER JOIN groups_permissions ON groups_permissions.group_id = users_groups.group_id " +
-		"WHERE users_groups.user_id = users.id AND groups_permissions.permission_id = ?))",
+		"WHERE users_groups.user_id = users.id AND groups_permissions.permission_id = ?) OR " +
+		"EXISTS (SELECT 1 FROM users_roles INNER JOIN roles_permissions ON roles_permissions.role_id = users_roles.role_id " +
+		"WHERE users_roles.user_id = users.id AND roles_permissions.permission_id = ?) OR " +
+		"EXISTS (SELECT 1 FROM users_groups INNER JOIN groups_roles ON groups_roles.group_id = users_groups.group_id " +
+		"INNER JOIN roles_permissions ON roles_permissions.role_id = groups_roles.role_id " +
+		"WHERE users_groups.user_id = users.id AND roles_permissions.permission_id = ?))",
 	mysql: "SELECT count(*) FROM users WHERE users.enabled = ? AND (" +
 		"EXISTS (SELECT 1 FROM users_permissions WHERE users_permissions.user_id = users.id AND users_permissions.permission_id = ?) OR " +
 		"EXISTS (SELECT 1 FROM users_groups INNER JOIN groups_permissions ON groups_permissions.group_id = users_groups.group_id " +
-		"WHERE users_groups.user_id = users.id AND groups_permissions.permission_id = ?))",
+		"WHERE users_groups.user_id = users.id AND groups_permissions.permission_id = ?) OR " +
+		"EXISTS (SELECT 1 FROM users_roles INNER JOIN roles_permissions ON roles_permissions.role_id = users_roles.role_id " +
+		"WHERE users_roles.user_id = users.id AND roles_permissions.permission_id = ?) OR " +
+		"EXISTS (SELECT 1 FROM users_groups INNER JOIN groups_roles ON groups_roles.group_id = users_groups.group_id " +
+		"INNER JOIN roles_permissions ON roles_permissions.role_id = groups_roles.role_id " +
+		"WHERE users_groups.user_id = users.id AND roles_permissions.permission_id = ?))",
 	postgres: "SELECT count(*) FROM users WHERE users.enabled = $1 AND (" +
 		"EXISTS (SELECT 1 FROM users_permissions WHERE users_permissions.user_id = users.id AND users_permissions.permission_id = $2) OR " +
 		"EXISTS (SELECT 1 FROM users_groups INNER JOIN groups_permissions ON groups_permissions.group_id = users_groups.group_id " +
-		"WHERE users_groups.user_id = users.id AND groups_permissions.permission_id = $3))",
+		"WHERE users_groups.user_id = users.id AND groups_permissions.permission_id = $3) OR " +
+		"EXISTS (SELECT 1 FROM users_roles INNER JOIN roles_permissions ON roles_permissions.role_id = users_roles.role_id " +
+		"WHERE users_roles.user_id = users.id AND roles_permissions.permission_id = $4) OR " +
+		"EXISTS (SELECT 1 FROM users_groups INNER JOIN groups_roles ON groups_roles.group_id = users_groups.group_id " +
+		"INNER JOIN roles_permissions ON roles_permissions.role_id = groups_roles.role_id " +
+		"WHERE users_groups.user_id = users.id AND roles_permissions.permission_id = $5))",
 	mssql: "SELECT count(*) FROM users WHERE users.enabled = @p1 AND (" +
 		"EXISTS (SELECT 1 FROM users_permissions WHERE users_permissions.user_id = users.id AND users_permissions.permission_id = @p2) OR " +
 		"EXISTS (SELECT 1 FROM users_groups INNER JOIN groups_permissions ON groups_permissions.group_id = users_groups.group_id " +
-		"WHERE users_groups.user_id = users.id AND groups_permissions.permission_id = @p3))",
+		"WHERE users_groups.user_id = users.id AND groups_permissions.permission_id = @p3) OR " +
+		"EXISTS (SELECT 1 FROM users_roles INNER JOIN roles_permissions ON roles_permissions.role_id = users_roles.role_id " +
+		"WHERE users_roles.user_id = users.id AND roles_permissions.permission_id = @p4) OR " +
+		"EXISTS (SELECT 1 FROM users_groups INNER JOIN groups_roles ON groups_roles.group_id = users_groups.group_id " +
+		"INNER JOIN roles_permissions ON roles_permissions.role_id = groups_roles.role_id " +
+		"WHERE users_groups.user_id = users.id AND roles_permissions.permission_id = @p5))",
 }
 
 // selectUserPermissionScopes reads the distinct (resource_identifier, permission_identifier) pairs
-// a user holds across all resources, directly or through any of their groups (#969 decision 5).
-// Each UNION branch starts at user_id so it seeks idx_users_permissions_user_id and
-// idx_users_groups_user_id + idx_groups_permissions_group_id rather than scanning other users'
-// grants.
+// a user holds across all resources, directly, through any of their roles, or through any of their
+// groups (the groups' own permissions or the groups' roles) (#969 decision 5, #1116 decision 7).
+// Each UNION branch starts at user_id so it seeks idx_users_permissions_user_id,
+// idx_users_groups_user_id and idx_users_roles_user_id rather than scanning other users' grants.
 var selectUserPermissionScopes = statement{
 	sqlite: "SELECT resources.resource_identifier, permissions.permission_identifier " +
 		"FROM users_permissions " +
@@ -145,6 +166,21 @@ var selectUserPermissionScopes = statement{
 		"FROM users_groups " +
 		"INNER JOIN groups_permissions ON groups_permissions.group_id = users_groups.group_id " +
 		"INNER JOIN permissions ON permissions.id = groups_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE users_groups.user_id = ? " +
+		"UNION " +
+		"SELECT resources.resource_identifier, permissions.permission_identifier " +
+		"FROM users_roles " +
+		"INNER JOIN roles_permissions ON roles_permissions.role_id = users_roles.role_id " +
+		"INNER JOIN permissions ON permissions.id = roles_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE users_roles.user_id = ? " +
+		"UNION " +
+		"SELECT resources.resource_identifier, permissions.permission_identifier " +
+		"FROM users_groups " +
+		"INNER JOIN groups_roles ON groups_roles.group_id = users_groups.group_id " +
+		"INNER JOIN roles_permissions ON roles_permissions.role_id = groups_roles.role_id " +
+		"INNER JOIN permissions ON permissions.id = roles_permissions.permission_id " +
 		"INNER JOIN resources ON resources.id = permissions.resource_id " +
 		"WHERE users_groups.user_id = ?",
 	mysql: "SELECT resources.resource_identifier, permissions.permission_identifier " +
@@ -158,6 +194,21 @@ var selectUserPermissionScopes = statement{
 		"INNER JOIN groups_permissions ON groups_permissions.group_id = users_groups.group_id " +
 		"INNER JOIN permissions ON permissions.id = groups_permissions.permission_id " +
 		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE users_groups.user_id = ? " +
+		"UNION " +
+		"SELECT resources.resource_identifier, permissions.permission_identifier " +
+		"FROM users_roles " +
+		"INNER JOIN roles_permissions ON roles_permissions.role_id = users_roles.role_id " +
+		"INNER JOIN permissions ON permissions.id = roles_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE users_roles.user_id = ? " +
+		"UNION " +
+		"SELECT resources.resource_identifier, permissions.permission_identifier " +
+		"FROM users_groups " +
+		"INNER JOIN groups_roles ON groups_roles.group_id = users_groups.group_id " +
+		"INNER JOIN roles_permissions ON roles_permissions.role_id = groups_roles.role_id " +
+		"INNER JOIN permissions ON permissions.id = roles_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
 		"WHERE users_groups.user_id = ?",
 	postgres: "SELECT resources.resource_identifier, permissions.permission_identifier " +
 		"FROM users_permissions " +
@@ -170,7 +221,22 @@ var selectUserPermissionScopes = statement{
 		"INNER JOIN groups_permissions ON groups_permissions.group_id = users_groups.group_id " +
 		"INNER JOIN permissions ON permissions.id = groups_permissions.permission_id " +
 		"INNER JOIN resources ON resources.id = permissions.resource_id " +
-		"WHERE users_groups.user_id = $2",
+		"WHERE users_groups.user_id = $2 " +
+		"UNION " +
+		"SELECT resources.resource_identifier, permissions.permission_identifier " +
+		"FROM users_roles " +
+		"INNER JOIN roles_permissions ON roles_permissions.role_id = users_roles.role_id " +
+		"INNER JOIN permissions ON permissions.id = roles_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE users_roles.user_id = $3 " +
+		"UNION " +
+		"SELECT resources.resource_identifier, permissions.permission_identifier " +
+		"FROM users_groups " +
+		"INNER JOIN groups_roles ON groups_roles.group_id = users_groups.group_id " +
+		"INNER JOIN roles_permissions ON roles_permissions.role_id = groups_roles.role_id " +
+		"INNER JOIN permissions ON permissions.id = roles_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE users_groups.user_id = $4",
 	mssql: "SELECT resources.resource_identifier, permissions.permission_identifier " +
 		"FROM users_permissions " +
 		"INNER JOIN permissions ON permissions.id = users_permissions.permission_id " +
@@ -182,7 +248,22 @@ var selectUserPermissionScopes = statement{
 		"INNER JOIN groups_permissions ON groups_permissions.group_id = users_groups.group_id " +
 		"INNER JOIN permissions ON permissions.id = groups_permissions.permission_id " +
 		"INNER JOIN resources ON resources.id = permissions.resource_id " +
-		"WHERE users_groups.user_id = @p2",
+		"WHERE users_groups.user_id = @p2 " +
+		"UNION " +
+		"SELECT resources.resource_identifier, permissions.permission_identifier " +
+		"FROM users_roles " +
+		"INNER JOIN roles_permissions ON roles_permissions.role_id = users_roles.role_id " +
+		"INNER JOIN permissions ON permissions.id = roles_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE users_roles.user_id = @p3 " +
+		"UNION " +
+		"SELECT resources.resource_identifier, permissions.permission_identifier " +
+		"FROM users_groups " +
+		"INNER JOIN groups_roles ON groups_roles.group_id = users_groups.group_id " +
+		"INNER JOIN roles_permissions ON roles_permissions.role_id = groups_roles.role_id " +
+		"INNER JOIN permissions ON permissions.id = roles_permissions.permission_id " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE users_groups.user_id = @p4",
 }
 
 func (d *Database) CreateUserPermission(ctx context.Context, tx *sql.Tx, userPermission *record.UserPermission) error {
@@ -321,17 +402,18 @@ func (d *Database) DeleteUserPermission(ctx context.Context, tx *sql.Tx, userPer
 	return nil
 }
 
-// CountEnabledUsersHoldingPermission counts the enabled users holding the permission, directly or
-// through any of their groups. Each is counted once however many ways they hold it, since the two
-// routes are EXISTS tests on the user rather than joins that would repeat a user per grant. It is
-// what the last-administrator guard counts (#402 decision 10).
+// CountEnabledUsersHoldingPermission counts the enabled users holding the permission, directly,
+// through any of their roles, or through any of their groups (the groups' own permissions or the
+// groups' roles). Each is counted once however many ways they hold it, since the four routes are
+// EXISTS tests on the user rather than joins that would repeat a user per grant. It is what the
+// last-administrator guard counts (#402 decision 10, #1116 decision 7).
 func (d *Database) CountEnabledUsersHoldingPermission(ctx context.Context, tx *sql.Tx, permissionID int64) (int, error) {
 	if permissionID <= 0 {
 		return 0, errs.New("permission id must be greater than 0")
 	}
 
 	rows, err := d.QuerySQL(ctx, tx, countEnabledUsersHoldingPermission.text(d.Dialect),
-		true, permissionID, permissionID)
+		true, permissionID, permissionID, permissionID, permissionID)
 	if err != nil {
 		return 0, errs.Wrap(err, "unable to count the enabled users holding the permission")
 	}
@@ -351,13 +433,14 @@ func (d *Database) CountEnabledUsersHoldingPermission(ctx context.Context, tx *s
 }
 
 // GetUserPermissionScopes returns the distinct permission scopes (resource:permission) userID holds
-// across all resources, directly or through any of their groups, in one indexed read (#969
-// decision 5).
+// across all resources, directly, through any of their roles, or through any of their groups (the
+// groups' own permissions or the groups' roles), in one indexed read (#969 decision 5, #1116
+// decision 7).
 func (d *Database) GetUserPermissionScopes(ctx context.Context, tx *sql.Tx, userID int64) ([]string, error) {
 	if userID <= 0 {
 		return nil, errs.New("user id must be greater than 0")
 	}
 
 	return queryAll(ctx, d, tx, nil, selectUserPermissionScopes.text(d.Dialect),
-		[]any{userID, userID}, scanPermissionScope, "user permission scope")
+		[]any{userID, userID, userID, userID}, scanPermissionScope, "user permission scope")
 }

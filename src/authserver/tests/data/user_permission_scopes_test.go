@@ -12,9 +12,10 @@ import (
 )
 
 // GetUserPermissionScopes reads the distinct permission scopes (resource:permission) a user holds
-// across all resources, directly or through any of their groups, in one indexed read (#969
-// decision 5). Tested on all four engines with resources and users of the test's own so shared
-// rows cannot reach the result.
+// across all resources, directly, through any of their roles, or through any of their groups (the
+// groups' own permissions or the groups' roles), in one indexed read (#969 decision 5, #1116
+// decision 7). Tested on all four engines with resources and users of the test's own so shared rows
+// cannot reach the result.
 func TestGetUserPermissionScopes(t *testing.T) {
 	ctx := context.Background()
 	resourceA := createTestResource(t)
@@ -22,7 +23,9 @@ func TestGetUserPermissionScopes(t *testing.T) {
 
 	directPerm := createTestPermission(t, resourceA)
 	groupPerm := createTestPermission(t, resourceA)
-	bothPerm := createTestPermission(t, resourceA)
+	rolePerm := createTestPermission(t, resourceA)
+	groupRolePerm := createTestPermission(t, resourceA)
+	allRoutesPerm := createTestPermission(t, resourceA)
 	otherGroupPerm := createTestPermission(t, resourceA)
 	unheldPerm := createTestPermission(t, resourceA)
 
@@ -31,28 +34,48 @@ func TestGetUserPermissionScopes(t *testing.T) {
 	sameNameOnB.PermissionIdentifier = directPerm.PermissionIdentifier
 	require.NoError(t, database.UpdatePermission(ctx, nil, sameNameOnB))
 	groupPermOnB := createTestPermission(t, resourceB)
+	rolePermOnB := createTestPermission(t, resourceB)
+
+	directRole := createTestRole(t)
+	grantToRole(t, database, directRole.ID, rolePerm.ID)
+	grantToRole(t, database, directRole.ID, allRoutesPerm.ID)
+	grantToRole(t, database, directRole.ID, rolePermOnB.ID)
+
+	secondDirectRole := createTestRole(t)
+	grantToRole(t, database, secondDirectRole.ID, allRoutesPerm.ID)
+
+	groupRole := createTestRole(t)
+	grantToRole(t, database, groupRole.ID, groupRolePerm.ID)
+	grantToRole(t, database, groupRole.ID, allRoutesPerm.ID)
 
 	groupA := createTestGroup(t)
 	grantToGroup(t, database, groupA.ID, groupPerm.ID)
-	grantToGroup(t, database, groupA.ID, bothPerm.ID)
+	grantToGroup(t, database, groupA.ID, allRoutesPerm.ID)
 	grantToGroup(t, database, groupA.ID, groupPermOnB.ID)
+	giveRoleToGroup(t, database, groupA.ID, groupRole.ID)
 
 	groupB := createTestGroup(t)
-	grantToGroup(t, database, groupB.ID, bothPerm.ID)
+	grantToGroup(t, database, groupB.ID, allRoutesPerm.ID)
 	grantToGroup(t, database, groupB.ID, otherGroupPerm.ID)
 
 	user := newHolder(t, database, true)
 	grantToUser(t, database, user.ID, directPerm.ID)
-	grantToUser(t, database, user.ID, bothPerm.ID)
+	grantToUser(t, database, user.ID, allRoutesPerm.ID)
 	grantToUser(t, database, user.ID, sameNameOnB.ID)
+	giveRoleToUser(t, database, user.ID, directRole.ID)
+	giveRoleToUser(t, database, user.ID, secondDirectRole.ID)
 	joinGroup(t, database, user.ID, groupA.ID)
 	joinGroup(t, database, user.ID, groupB.ID)
 
-	// Another user's direct and group permissions must never appear.
+	// Another user's direct, group, direct-role and group-role permissions must never appear.
+	otherRole := createTestRole(t)
+	grantToRole(t, database, otherRole.ID, unheldPerm.ID)
 	otherGroup := createTestGroup(t)
 	grantToGroup(t, database, otherGroup.ID, unheldPerm.ID)
+	giveRoleToGroup(t, database, otherGroup.ID, otherRole.ID)
 	otherUser := newHolder(t, database, true)
 	grantToUser(t, database, otherUser.ID, unheldPerm.ID)
+	giveRoleToUser(t, database, otherUser.ID, otherRole.ID)
 	joinGroup(t, database, otherUser.ID, otherGroup.ID)
 
 	got, err := database.GetUserPermissionScopes(ctx, nil, user.ID)
@@ -60,11 +83,14 @@ func TestGetUserPermissionScopes(t *testing.T) {
 	assert.ElementsMatch(t, []string{
 		resourceA.ResourceIdentifier + ":" + directPerm.PermissionIdentifier,
 		resourceA.ResourceIdentifier + ":" + groupPerm.PermissionIdentifier,
-		resourceA.ResourceIdentifier + ":" + bothPerm.PermissionIdentifier,
+		resourceA.ResourceIdentifier + ":" + rolePerm.PermissionIdentifier,
+		resourceA.ResourceIdentifier + ":" + groupRolePerm.PermissionIdentifier,
+		resourceA.ResourceIdentifier + ":" + allRoutesPerm.PermissionIdentifier,
 		resourceA.ResourceIdentifier + ":" + otherGroupPerm.PermissionIdentifier,
 		resourceB.ResourceIdentifier + ":" + sameNameOnB.PermissionIdentifier,
 		resourceB.ResourceIdentifier + ":" + groupPermOnB.PermissionIdentifier,
-	}, got, "direct and group permissions across all resources, each once; other users excluded")
+		resourceB.ResourceIdentifier + ":" + rolePermOnB.PermissionIdentifier,
+	}, got, "direct, group, direct-role and group-role permissions across all resources, each once; other users excluded")
 
 	t.Run("a user with no permissions gets an empty list", func(t *testing.T) {
 		bare := newHolder(t, database, true)
@@ -90,13 +116,22 @@ func TestGetUserPermissionScopes(t *testing.T) {
 		require.NoError(t, database.CreatePermission(ctx, nil, lowerResUpperPerm))
 		upperResLowerPerm := &record.Permission{ResourceID: upperRes.ID, PermissionIdentifier: lowerPermName, Description: "upper/lower"}
 		require.NoError(t, database.CreatePermission(ctx, nil, upperResLowerPerm))
+		upperResUpperPerm := &record.Permission{ResourceID: upperRes.ID, PermissionIdentifier: upperPermName, Description: "upper/upper"}
+		require.NoError(t, database.CreatePermission(ctx, nil, upperResUpperPerm))
+
+		caseRole := createTestRole(t)
+		grantToRole(t, database, caseRole.ID, upperResLowerPerm.ID)
+
+		caseGroupRole := createTestRole(t)
+		grantToRole(t, database, caseGroupRole.ID, upperResUpperPerm.ID)
 
 		caseGroup := createTestGroup(t)
 		grantToGroup(t, database, caseGroup.ID, lowerResUpperPerm.ID)
-		grantToGroup(t, database, caseGroup.ID, upperResLowerPerm.ID)
+		giveRoleToGroup(t, database, caseGroup.ID, caseGroupRole.ID)
 
 		caseUser := newHolder(t, database, true)
 		grantToUser(t, database, caseUser.ID, lowerResLowerPerm.ID)
+		giveRoleToUser(t, database, caseUser.ID, caseRole.ID)
 		joinGroup(t, database, caseUser.ID, caseGroup.ID)
 
 		got, err := database.GetUserPermissionScopes(ctx, nil, caseUser.ID)
@@ -105,6 +140,7 @@ func TestGetUserPermissionScopes(t *testing.T) {
 			lowerResName + ":" + lowerPermName,
 			lowerResName + ":" + upperPermName,
 			upperResName + ":" + lowerPermName,
+			upperResName + ":" + upperPermName,
 		}, got, "UNION must not fold identifiers that differ only in case")
 	})
 
@@ -119,11 +155,23 @@ func TestGetUserPermissionScopes(t *testing.T) {
 			require.NoError(t, database.DeleteUserPermission(ctx, tx, row.ID))
 		}
 
-		// Remove the direct copy of bothPerm: still held via groupA and groupB.
-		bothDirectRow, err := database.GetUserPermissionByUserIDAndPermissionID(ctx, tx, user.ID, bothPerm.ID)
+		// Remove the direct copy of allRoutesPerm: still held via roles and groups.
+		allDirectRow, err := database.GetUserPermissionByUserIDAndPermissionID(ctx, tx, user.ID, allRoutesPerm.ID)
 		require.NoError(t, err)
-		require.NotNil(t, bothDirectRow)
-		require.NoError(t, database.DeleteUserPermission(ctx, tx, bothDirectRow.ID))
+		require.NotNil(t, allDirectRow)
+		require.NoError(t, database.DeleteUserPermission(ctx, tx, allDirectRow.ID))
+
+		// Remove directRole from user: rolePerm and rolePermOnB are gone.
+		urRow, err := database.GetUserRoleByUserIDAndRoleID(ctx, tx, user.ID, directRole.ID)
+		require.NoError(t, err)
+		require.NotNil(t, urRow)
+		require.NoError(t, database.DeleteUserRole(ctx, tx, urRow.ID))
+
+		// Remove allRoutesPerm from secondDirectRole.
+		rpRow, err := database.GetRolePermissionByRoleIDAndPermissionID(ctx, tx, secondDirectRole.ID, allRoutesPerm.ID)
+		require.NoError(t, err)
+		require.NotNil(t, rpRow)
+		require.NoError(t, database.DeleteRolePermission(ctx, tx, rpRow.ID))
 
 		// Remove groupPerm and groupPermOnB from groupA.
 		for _, permID := range []int64{groupPerm.ID, groupPermOnB.ID} {
@@ -133,7 +181,7 @@ func TestGetUserPermissionScopes(t *testing.T) {
 			require.NoError(t, database.DeleteGroupPermission(ctx, tx, gpRow.ID))
 		}
 
-		// Remove user from groupB: otherGroupPerm is gone, bothPerm still held via groupA.
+		// Remove user from groupB: otherGroupPerm is gone, allRoutesPerm still held via groupA and groupRole.
 		ugRow, err := database.GetUserGroupByUserIDAndGroupID(ctx, tx, user.ID, groupB.ID)
 		require.NoError(t, err)
 		require.NotNil(t, ugRow)
@@ -142,10 +190,23 @@ func TestGetUserPermissionScopes(t *testing.T) {
 		got, err := database.GetUserPermissionScopes(ctx, tx, user.ID)
 		require.NoError(t, err)
 		assert.ElementsMatch(t, []string{
-			resourceA.ResourceIdentifier + ":" + bothPerm.PermissionIdentifier,
+			resourceA.ResourceIdentifier + ":" + groupRolePerm.PermissionIdentifier,
+			resourceA.ResourceIdentifier + ":" + allRoutesPerm.PermissionIdentifier,
 		}, got)
 
-		// Deleting the last group holding bothPerm removes it completely.
+		// Remove groupRole from groupA: groupRolePerm is gone, allRoutesPerm still held via groupA's own grant.
+		grRow, err := database.GetGroupRoleByGroupIDAndRoleID(ctx, tx, groupA.ID, groupRole.ID)
+		require.NoError(t, err)
+		require.NotNil(t, grRow)
+		require.NoError(t, database.DeleteGroupRole(ctx, tx, grRow.ID))
+
+		got, err = database.GetUserPermissionScopes(ctx, tx, user.ID)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []string{
+			resourceA.ResourceIdentifier + ":" + allRoutesPerm.PermissionIdentifier,
+		}, got)
+
+		// Deleting the last group holding allRoutesPerm removes it completely.
 		require.NoError(t, database.DeleteGroup(ctx, tx, groupA.ID))
 		got, err = database.GetUserPermissionScopes(ctx, tx, user.ID)
 		require.NoError(t, err)

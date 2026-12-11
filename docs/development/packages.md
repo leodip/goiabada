@@ -526,10 +526,12 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   account and admin APIs read back the versions a user accepted (#622)
 - `internal/userexport/` - The document holding what the auth server holds about one user, but
   for the attributes no app receives, which an operator hands a person asking for their data: `Build` assembles it from the user and
-  the `Parts` the admin API reads about them, every list in id order, whoever asks, deciding each
-  refresh token's entry from its row, code and family, and `FileName` is the name it is saved as. The admin API's export route reads the parts through
-  `buildUserExport` in `apihandlers`, beside the session and group reads it reuses, and answers it
-  (#781)
+  the `Parts` the admin API reads about them, every list in id order, whoever asks, projecting
+  each direct and group role to its identifier, description and permissions only (#1116 decision
+  24), deciding each refresh token's entry from its row, code and family, and `FileName` is the
+  name it is saved as. The admin API's export route reads the parts (including direct and group
+  roles, their permissions and resources in batched reads) through `buildUserExport` in
+  `apihandlers`, beside the session and group reads it reuses, and answers it (#781)
 - `internal/legalmarkdown/` - A legal document's Markdown rendered to HTML through goldmark, for the
   admin API's preview and the public pages alike: CommonMark and tables, raw HTML left out,
   dangerous addresses dropped, images drawn as links. Its output is one of the auth server's two
@@ -555,7 +557,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   holds the grant type list every grant-type reader consults and the `amr` values (#437); the encrypted id_token_hint's JWE, keyed from a client
   secret and sharing nothing with the data cipher, left `encryption` for `internal/idtokenhint`
   (#434)
-- `internal/record/` - The persistence records (Client, User, Permission, Group, etc.), one struct
+- `internal/record/` - The persistence records (Client, User, Permission, Group, Role, etc.), one struct
   per table: no cryptography, no claim construction, and nothing imported in production files but
   the standard library, `core/builtin` and `core/errs`, held there by `depguard` in `.golangci.yml`
   (list `record`) (#359, #387, #442)

@@ -59,8 +59,8 @@ func expectAuthServerPermissionsOn(database *datamocks.Database, tx *sql.Tx) {
 }
 
 // expectOrdinaryOwner registers the target ceiling's reads of a save's owner for a caller without
-// authserver:manage, as an owner holding nothing: a user directly or through a group, a group, or a
-// client.
+// authserver:manage, as an owner holding nothing: a user directly, through a role, or through a
+// group; a group; or a client.
 func expectOrdinaryOwner(database *datamocks.Database, save grantSave) {
 	switch save.kind {
 	case targetKindUser:
@@ -68,9 +68,13 @@ func expectOrdinaryOwner(database *datamocks.Database, save grantSave) {
 	case targetKindGroup:
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{grantOwnerID}).
 			Return([]record.GroupPermission{}, nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{grantOwnerID}).
+			Return([]record.GroupRole{}, nil).Once()
 	case targetKindClient:
 		database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), grantOwnerID).
 			Return([]record.ClientPermission{}, nil).Once()
+		database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), grantOwnerID).
+			Return([]record.ClientRole{}, nil).Once()
 	}
 }
 

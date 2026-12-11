@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/errs"
 )
 
 // usersEmailDatabase is what the administrator's user email endpoint needs: the user row, and
@@ -20,7 +22,10 @@ import (
 // It embeds what the administrative policy reads to judge whether the user is an administrator.
 type usersEmailDatabase interface {
 	userTargetPolicyDatabase
+	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
+	GetUserByIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
+	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 	SetUserEmail(ctx context.Context, tx *sql.Tx, user *record.User) error
 }
 
@@ -80,10 +85,12 @@ func HandleUserEmailPut(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator (#402 decision 1).
+		// Only authserver:manage writes to an administrator (#402 decision 1). Re-checked inside
+		// the transaction under the administrators' lock (#1116 decision 15).
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		// The address group alone, never the row as read: writing that back would undo a disable, a
 		// password change or an OTP change made while this request was in flight (#471). The write
@@ -98,7 +105,33 @@ func HandleUserEmailPut(
 		user.ForgotPasswordCodeIssuedAt = sql.NullTime{Valid: false}
 		user.ForgotPasswordCodeHash = ""
 
-		err = database.SetUserEmail(r.Context(), nil, user)
+		if holdsManage {
+			err = database.SetUserEmail(r.Context(), nil, user)
+		} else {
+			err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+				if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+					return errs.Wrap(lockErr, "unable to take the administrators' lock")
+				}
+				locked, lockedErr := database.GetUserByIDForUpdate(r.Context(), tx, user.ID)
+				if lockedErr != nil {
+					return errs.Wrap(lockedErr, "unable to read the user under its lock")
+				}
+				if locked == nil {
+					return errAccountGone
+				}
+				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
+					return ceilingErr
+				}
+				return database.SetUserEmail(r.Context(), tx, user)
+			})
+		}
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
+		if errors.Is(err, errAccountGone) {
+			writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
 		if err != nil {
 			writeEmailTakenOrInternalServerError(w, r, err)
 			return

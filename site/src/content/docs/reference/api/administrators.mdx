@@ -19,9 +19,9 @@ A service that only manages ordinary users and clients should keep its granular 
 
 An administrator is a user, group or client holding any of the six administrative permissions on the `authserver` resource: `manage`, `admin-read`, `manage-users`, `manage-clients`, `manage-settings` and `browser-sessions`.
 
-- A **user** is one when they hold one of them directly or through any of their groups.
-- A **group** is one when it holds one of them.
-- A **client** is one when it holds one of them, when it's the admin console's own client, whatever it holds, or when it's [allowed to request the administrative scopes](/reference/api/scopes/#administrative-scopes-on-a-users-behalf).
+- A **user** is one when they hold one of them directly, through any of their roles, or through any of their groups (the group's own permissions or its roles).
+- A **group** is one when it holds one of them directly or through any of its roles.
+- A **client** is one when it holds one of them directly or through any of its roles (whether its client credentials flow is on or off and whether it's public), when it's the admin console's own client, whatever it holds, or when it's [allowed to request the administrative scopes](/reference/api/scopes/#administrative-scopes-on-a-users-behalf).
 
 `manage-account` and the permissions you add to the `authserver` resource yourself aren't administrative. [Resources and permissions](/concepts/resources-and-permissions/#the-authserver-resource) lists the built-in permissions.
 
@@ -29,8 +29,8 @@ An administrator is a user, group or client holding any of the six administrativ
 
 A granular scope reaching an operation is still refused when the request would:
 
-- **Grant or revoke an administrative permission**, to a user, a group or a client, or move a user into or out of a group holding one, through `POST` or `DELETE` on a group's members or `PUT` on a user's groups, or delete such a group.
-- **Write to an administrator**: any change to an administrator user (enabled, profile, address, email, verification code, phone, password, two-factor authentication, picture, attributes, sessions, consents, connected clients, groups, permissions, deletion), to an administrative group (settings, attributes, members, permissions, deletion), or to an administrator client (settings, authentication, flows, redirect URIs, sign-out redirect URIs, back-channel logout, DPoP, brand, web origins, token settings, permissions, introspection resources, logo, deletion).
+- **Grant or revoke an administrative permission**, to a user, a group, a client or a role, create a role containing one, delete a role containing one, give or take a role containing one (on a user, a group or a client), move a user into or out of a group holding one (directly or through a role), through `POST` or `DELETE` on a group's members or `PUT` on a user's groups, or delete such a group.
+- **Write to an administrator**: any change to an administrator user (enabled, profile, address, email, verification code, phone, password, two-factor authentication, picture, attributes, sessions, consents, connected clients, groups, permissions, roles, deletion), to an administrative group (settings, attributes, members, permissions, roles, deletion), to an administrative role (identifier, description, permissions, deletion), or to an administrator client (settings, authentication, flows, redirect URIs, sign-out redirect URIs, back-channel logout, DPoP, brand, web origins, token settings, permissions, roles, introspection resources, logo, deletion).
 - **Switch whether a client may request the administrative scopes**, on or off, on any client.
 - **Add the `authserver` resource to a client's [introspection resources](/concepts/clients/#introspection-resources).** A client listed for it can introspect the access tokens of every app. `authserver:manage-clients` still edits the rest of the list, and removes `authserver` from it.
 - **Read or set the secret of an administrator client**, the admin console's own included, **or of a client listed for the `authserver` resource.** Whoever holds that secret signs in as the client. `authserver:manage-clients` can still make a client listed for `authserver` public, which clears its list.
@@ -40,7 +40,7 @@ A granular scope reaching an operation is still refused when the request would:
 - **Set, change or clear a brand's footer links, support contact or custom CSS.** A brand's footer links and support contact appear in emails such as the password reset email and on pages such as the sign-in page, and its custom CSS can rewrite or hide text on the sign-in and consent pages. `authserver:manage-settings` still creates brands without them, changes how a brand looks while carrying the stored values back unchanged, makes a brand the default and deletes a brand.
 - **Change the description of an administrative permission.** The admin console shows that description to an operator choosing what to grant, so rewriting it could pass `authserver:manage` off as something harmless. `authserver:manage-settings` still changes the description of `manage-account` and of your own permissions.
 
-These rules judge the object a request writes. A change to an ordinary group or resource isn't a write to an administrator, even when an administrator is a member of the group or holds one of the resource's permissions. So `authserver:manage-users` can still rename an ordinary group with an administrator in it, change its permissions or delete it. That changes the administrator's groups and the claims in their tokens, but it can't make or unmake an administrator, because an ordinary group holds no administrative permission.
+These rules judge the object a request writes. A change to an ordinary group, role or resource isn't a write to an administrator, even when an administrator holds it or is a member of it. So a granular token with the route's scopes can still rename an ordinary group or role that an administrator belongs to or holds, change its ordinary permissions or delete it. That changes the administrator's ordinary scopes, but it can't make or unmake an administrator, because an ordinary group or role holds no administrative permission.
 
 Creating a user, group or client isn't restricted. None of the three requests carries a permission or a group, and a new user is granted only `manage-account`, so nothing new starts as an administrator.
 
@@ -56,18 +56,18 @@ Don't confuse it with `INSUFFICIENT_SCOPE`. That one means the token lacks the s
 
 ## The last administrator
 
-A token with `authserver:manage` passes every rule above, but meets one more. A change that would leave no enabled user holding `authserver:manage`, directly or through a group, is answered `409` with the error code `LAST_ADMINISTRATOR`, and nothing changes. A client holding the permission doesn't count, and neither does a disabled user.
+A token with `authserver:manage` passes every rule above, but meets one more. A change that would leave no enabled user holding `authserver:manage`, directly, through a role, or through a group (its own permissions or its roles), is answered `409` with the error code `LAST_ADMINISTRATOR`, and nothing changes. A client holding the permission doesn't count, and neither does a disabled user.
 
-Eight operations can meet it: setting a user's permissions, setting a group's permissions, removing a group member, setting a user's groups, deleting a group, disabling a user, deleting a user, and a user deleting their own account. In the admin console, that's revoking `manage` from a user or a group, removing a user from a group that gives it, deleting such a group, disabling or deleting a user, and deleting your own account. The console shows the refusal's sentence on the page you made the change from: "This change would leave no enabled user holding authserver:manage. Grant it to another user first." Grant `authserver:manage` to another user first, then repeat the request.
+Fourteen operations can meet it: setting a user's permissions, setting a group's permissions, setting a role's permissions, setting a user's roles, setting a group's roles, removing a user from a role, removing a group from a role, removing a group member, setting a user's groups, deleting a group, deleting a role, disabling a user, deleting a user, and a user deleting their own account. In the admin console, that's revoking `manage` from a user or a group, removing a user from a group that gives it, deleting such a group, disabling or deleting a user, and deleting your own account. The console shows the refusal's sentence on the page you made the change from: "This change would leave no enabled user holding authserver:manage. Grant it to another user first." Grant `authserver:manage` to another user first, then repeat the request.
 
 What has to survive is a person who can sign in to the admin console and repair things, which is why a client doesn't count. The check reads permissions, not whether that person can still sign in: a sole administrator who has forgotten their password or lost their authenticator still counts. Keep `manage` on at least two people you trust, so one can always let the other back in. When nobody who holds it can sign in, the auth server's `recover` command restores one named user: [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/#the-last-administrator-cant-sign-in) has the command in each deployment shape.
 
 ## What the audit log records
 
 - A refused request leaves an `administrator_change_refused` entry, naming the caller, the route, the target and the rule that refused it.
-- An administrative permission granted or revoked, on a user, a group or a client, or a user joining or leaving a group that holds one, leaves an `administrative_permission_changed` entry beside the change's own entry.
+- An administrative permission granted or revoked, on a user, a group, a client or a role, a role containing one given to or taken from a user, a group or a client, a user joining or leaving a group that holds one (directly or through a role), or deleting a role that contains one, leaves an `administrative_permission_changed` entry beside the change's own entry.
 - Switching whether a client may request the administrative scopes, on or off, leaves an `updated_client_administrative_scopes` entry, on every save.
-- Deleting an administrator or an administrative group leaves its own deletion entry, `deleted_user`, `deleted_own_account`, `deleted_client` or `deleted_group`, and no `administrative_permission_changed`.
+- Deleting an administrator user, an administrator client or an administrative group leaves its own deletion entry, `deleted_user`, `deleted_own_account`, `deleted_client` or `deleted_group`, and no `administrative_permission_changed`.
 
 An alert on who is an administrator watches all of these. [Audit log](/concepts/audit-log/#events-to-alert-on) lists the events to alert on.
 

@@ -27,10 +27,6 @@ import (
 //     authenticator at the deployment.
 //  3. A users row that predates the column reads 0 afterwards, which is property 2 proved
 //     on the engine rather than in the DDL.
-//  4. The seeded user survives a down-then-up round trip (66 -> 65 -> 66) and reads 0 again.
-//
-// That the down migration drops the column and 000066 applies again is held by
-// TestMigrationChain_EveryDownRestoresTheCatalog.
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 //
@@ -59,14 +55,6 @@ func TestMigration000066_OTPConsecutiveFailures(t *testing.T) {
 	// 3. A row that predates the column lands at 0, meaning no failed attempt counted.
 	assert.EqualValues(t, 0, readUserOTPConsecutiveFailures000066(t, h, userID),
 		"a users row that predates the column must land at 0")
-
-	// 4. Down, then up again: the seeded user survives rollback and resets to 0.
-	_, err := h.SQL.Exec(fmt.Sprintf("UPDATE users SET otp_consecutive_failures = 3 WHERE id = %d", userID))
-	require.NoError(t, err, "populate otp_consecutive_failures before rollback")
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 65), "roll back 000066")
-	require.NoError(t, h.Migrator.Migrate(context.Background(), 66), "re-apply 000066")
-	assert.EqualValues(t, 0, readUserOTPConsecutiveFailures000066(t, h, userID),
-		"count after the down/up round trip")
 }
 
 // seedPreMigration000066User inserts a minimal users row with literal SQL, covering

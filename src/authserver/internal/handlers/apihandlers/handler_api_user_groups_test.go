@@ -145,20 +145,24 @@ func expectStoredMemberships(database *datamocks.Database, rows ...membershipRow
 	database.On("GetUserGroupsByUserID", mock.Anything, userGroupsTx, userGroupsOwnerID).Return(stored, nil).Once()
 }
 
-// expectChangedGroupsHoldNothing registers the save's read, on its transaction, of what the groups
+// expectChangedGroupsHoldNothing registers the save's reads, on its transaction, of what the groups
 // it adds and then those it removes hold, for the administrative_permission_changed records it
-// owes (#402). The groups hold no grant at all, so the administrative set is not read.
+// owes (#402). The groups hold no grant or role at all, so the administrative set is not read.
 func expectChangedGroupsHoldNothing(database *datamocks.Database, groupIDs ...int64) {
 	database.On("GetGroupPermissionsByGroupIDs", mock.Anything, userGroupsTx, groupIDs).
 		Return([]record.GroupPermission{}, nil).Once()
+	database.On("GetGroupRolesByGroupIDs", mock.Anything, userGroupsTx, groupIDs).
+		Return([]record.GroupRole{}, nil).Once()
 }
 
-// expectRemovedGroupsGiveNoOneManage registers the last-administrator guard's read, on the save's
+// expectRemovedGroupsGiveNoOneManage registers the last-administrator guard's reads, on the save's
 // transaction, of what the groups it removes hold: none of them gives manage, so the guard counts
 // nothing (#402 decision 11).
 func expectRemovedGroupsGiveNoOneManage(database *datamocks.Database, groupIDs ...int64) {
 	database.On("GetGroupPermissionsByGroupIDs", mock.Anything, userGroupsTx, groupIDs).
 		Return([]record.GroupPermission{}, nil).Once()
+	database.On("GetGroupRolesByGroupIDs", mock.Anything, userGroupsTx, groupIDs).
+		Return([]record.GroupRole{}, nil).Once()
 }
 
 // expectReload registers the reload the answer is built from, after the commit. It finds no groups,
@@ -361,6 +365,8 @@ func TestHandleUserGroupsPut_ARerunAttemptAnswersAndAuditsOnce(t *testing.T) {
 		Return([]record.UserGroup{{ID: 21, UserID: userGroupsOwnerID, GroupID: 3}}, nil).Twice()
 	database.On("GetGroupPermissionsByGroupIDs", mock.Anything, userGroupsTx, []int64{3}).
 		Return([]record.GroupPermission{}, nil).Twice()
+	database.On("GetGroupRolesByGroupIDs", mock.Anything, userGroupsTx, []int64{3}).
+		Return([]record.GroupRole{}, nil).Twice()
 	database.On("DeleteUserGroup", mock.Anything, userGroupsTx, int64(21)).Return(nil).Twice()
 	// The first insert is the deadlock victim; the second lands.
 	database.On("CreateUserGroup", mock.Anything, userGroupsTx, mock.Anything).Return(deadlock).Once()

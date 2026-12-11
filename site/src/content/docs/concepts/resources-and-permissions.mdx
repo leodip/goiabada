@@ -49,15 +49,15 @@ So reusing short names like `read`, `write` and `delete` on every resource is no
 
 ## Who holds a permission
 
-A **user** holds the permissions given to them and those of every group they're in. When your app signs a user in, the token carries only the permissions the user holds out of those it asked for. The others are left out without an error, unless no scope is left other than `offline_access`: then the request is refused with `access_denied`, as [invalid_scope](/troubleshooting/invalid-scope/#the-user-doesnt-hold-it) explains.
+A **user** holds the permissions given to them, those of their [roles](/concepts/glossary/#role), and those of every group they're in (the group's own permissions and its roles). When your app signs a user in, the token carries only the permissions the user holds out of those it asked for. The others are left out without an error, unless no scope is left other than `offline_access`: then the request is refused with `access_denied`, as [invalid_scope](/troubleshooting/invalid-scope/#the-user-doesnt-hold-it) explains.
 
-A **client's** own permissions are for the client credentials flow alone, when the client gets a token for itself. A token a client gets for a user carries the user's permissions, never the client's.
+A **client's** own permissions—those given to it directly or through its roles—are for the client credentials flow alone, when the client gets a token for itself. A token a client gets for a user carries the user's permissions, never the client's.
 
 ## Renaming and deleting
 
 Renaming a resource or a permission changes its scope, so every app asking for the old one starts getting refused. The admin console asks you to confirm a renamed resource identifier.
 
-Deleting a permission takes it away from every user, group and client that held it. Deleting a resource deletes all its permissions too, with the same effect, and removes it from every client's [introspection resources](/concepts/clients/#introspection-resources).
+Deleting a permission takes it away from every user, group, client and role that held it. Deleting a resource deletes all its permissions too, with the same effect, and removes it from every client's [introspection resources](/concepts/clients/#introspection-resources).
 
 Either way, access tokens already issued that carry the old scope stop working at the auth server's own endpoints and are answered `{"active": false}` by introspection. See [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
 

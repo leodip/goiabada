@@ -20,45 +20,61 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The target ceiling on users and groups: a user holding an administrative permission, directly or
-// through any of its groups, and a group holding one, are administrators, and only an
-// authserver:manage token writes to one in any way. A granular token is refused 403
-// MANAGE_SCOPE_REQUIRED after the write's own 400 and 404 answers and before any write, with one
-// administrator_change_refused record under ceiling "target" naming the target, and keeps full
-// control of every user and group that is not an administrator (#402 decisions 1, 2, 4 and 5).
+// The target ceiling on users and groups: a user holding an administrative permission, directly,
+// through any of their roles, or through any of their groups (the groups' own permissions or the
+// groups' roles), and a group holding one (directly or through any of its roles), are
+// administrators, and only an authserver:manage token writes to one in any way. A granular token
+// is refused 403 MANAGE_SCOPE_REQUIRED after the write's own 400 and 404 answers and before any
+// write, with one administrator_change_refused record under ceiling "target" naming the target,
+// and keeps full control of every user and group that is not an administrator (#402 decisions 1,
+// 2, 4 and 5, #1116 decision 11).
 //
 // Deleting a group and changing its members are the grant ceiling's, which refuses exactly the
 // administrative groups (membership_ceiling_test.go); a change of membership is here for its user.
 
 // The targets the cases write to, and the rows that point at them.
 const (
-	targetUserID        = int64(52)
-	targetGroupID       = int64(57)
-	targetAttributeID   = int64(90)
-	targetSessionID     = int64(91)
-	targetConsentID     = int64(92)
-	targetMembershipID  = int64(93)
-	heldAdminGroupID    = int64(70)
-	heldOrdinaryGroupID = int64(71)
+	targetUserID         = int64(52)
+	targetGroupID        = int64(57)
+	targetAttributeID    = int64(90)
+	targetSessionID      = int64(91)
+	targetConsentID      = int64(92)
+	targetMembershipID   = int64(93)
+	heldAdminGroupID     = int64(70)
+	heldOrdinaryGroupID  = int64(71)
+	heldAdminRoleGroupID = int64(72)
+	heldAdminRoleID      = int64(80)
+	heldOrdinaryRoleID   = int64(81)
+	heldGroupAdminRoleID = int64(82)
 )
 
-// targetHolding is what a target holds, as the policy reads it: for a user, its direct grants and
-// its groups with what each holds; for a group, its grants.
+// targetHolding is what a target holds, as the policy reads it: for a user, its direct grants, its
+// roles, and its groups with what each holds directly and through its roles; for a group, its
+// direct grants and its roles.
 type targetHolding struct {
-	name   string
-	direct []int64
-	groups []heldGroup
+	name        string
+	direct      []int64
+	roles       []heldRole
+	groups      []heldGroup
+	wantRoleIDs []int64
 	// administrator is what the holding makes the target, written out rather than derived.
 	administrator bool
+}
+
+type heldRole struct {
+	id            int64
+	permissionIDs []int64
 }
 
 type heldGroup struct {
 	id            int64
 	permissionIDs []int64
+	roles         []heldRole
 }
 
-// The users the cases write to: an administrator directly, one through a group, and an ordinary
-// user who holds manage-account and belongs to a group holding a custom authserver permission.
+// The users the cases write to: an administrator directly, through a group, through a role, and
+// through a group's role, plus an ordinary user who holds manage-account, an ordinary role, and a
+// group holding a custom authserver permission and an ordinary role.
 var (
 	userAdministratorDirectly = targetHolding{
 		name:          "an administrator directly",
@@ -74,22 +90,61 @@ var (
 		},
 		administrator: true,
 	}
+	userAdministratorThroughARole = targetHolding{
+		name:   "an administrator through a role",
+		direct: []int64{permManageAccount},
+		roles: []heldRole{
+			{id: heldOrdinaryRoleID, permissionIDs: []int64{permCustomOnAuthServer}},
+			{id: heldAdminRoleID, permissionIDs: []int64{6, permManageUsers}},
+		},
+		wantRoleIDs:   []int64{heldAdminRoleID},
+		administrator: true,
+	}
+	userAdministratorThroughAGroupsRole = targetHolding{
+		name:   "an administrator through a group's role",
+		direct: []int64{permManageAccount},
+		groups: []heldGroup{
+			{
+				id:            heldAdminRoleGroupID,
+				permissionIDs: []int64{permCustomOnAuthServer},
+				roles:         []heldRole{{id: heldGroupAdminRoleID, permissionIDs: []int64{6, permBrowserSessions}}},
+			},
+		},
+		wantRoleIDs:   []int64{heldGroupAdminRoleID},
+		administrator: true,
+	}
 	ordinaryUser = targetHolding{
 		name:   "an ordinary user",
 		direct: []int64{permManageAccount},
-		groups: []heldGroup{{id: heldOrdinaryGroupID, permissionIDs: []int64{permCustomOnAuthServer}}},
+		roles:  []heldRole{{id: heldOrdinaryRoleID, permissionIDs: []int64{permCustomOnAuthServer}}},
+		groups: []heldGroup{{
+			id:            heldOrdinaryGroupID,
+			permissionIDs: []int64{permCustomOnAuthServer},
+			roles:         []heldRole{{id: heldOrdinaryRoleID, permissionIDs: []int64{permCustomOnAuthServer}}},
+		}},
 	}
 )
 
-// The groups the cases write to: one holding manage-settings beside a permission of another
-// resource, and one holding manage-account and a custom authserver permission.
+// The groups the cases write to: one holding manage-settings directly, one holding manage-settings
+// through a role, and one holding only ordinary permissions directly and through a role.
 var (
-	administrativeTargetGroup = targetHolding{name: "an administrative group", direct: []int64{6, permManageSettings}, administrator: true}
-	ordinaryTargetGroup       = targetHolding{name: "an ordinary group", direct: []int64{permManageAccount, permCustomOnAuthServer}}
+	administrativeTargetGroup             = targetHolding{name: "an administrative group", direct: []int64{6, permManageSettings}, administrator: true}
+	administrativeTargetGroupThroughARole = targetHolding{
+		name:          "an administrative group through a role",
+		direct:        []int64{permManageAccount},
+		roles:         []heldRole{{id: heldAdminRoleID, permissionIDs: []int64{6, permManageSettings}}},
+		wantRoleIDs:   []int64{heldAdminRoleID},
+		administrator: true,
+	}
+	ordinaryTargetGroup = targetHolding{
+		name:   "an ordinary group",
+		direct: []int64{permManageAccount, permCustomOnAuthServer},
+		roles:  []heldRole{{id: heldOrdinaryRoleID, permissionIDs: []int64{6, permManageAccount}}},
+	}
 )
 
 // expectUserHolding registers the policy's reads of what targetUserID holds, outside any
-// transaction: its grants, its groups, what those hold, and the administrative set.
+// transaction: its grants, its roles, its groups, what those hold, and the administrative set.
 func expectUserHolding(database *datamocks.Database, holding targetHolding) {
 	var grants []record.UserPermission
 	for _, permissionID := range holding.direct {
@@ -97,21 +152,50 @@ func expectUserHolding(database *datamocks.Database, holding targetHolding) {
 	}
 	database.On("GetUserPermissionsByUserID", mock.Anything, (*sql.Tx)(nil), targetUserID).Return(grants, nil).Once()
 
+	var userRoles []record.UserRole
+	var roleIDs []int64
+	rolePermMap := make(map[int64][]int64)
+	for _, role := range holding.roles {
+		userRoles = append(userRoles, record.UserRole{UserID: targetUserID, RoleID: role.id})
+		roleIDs = append(roleIDs, role.id)
+		rolePermMap[role.id] = role.permissionIDs
+	}
+	database.On("GetUserRolesByUserID", mock.Anything, (*sql.Tx)(nil), targetUserID).Return(userRoles, nil).Once()
+
 	var memberships []record.UserGroup
 	var groupIDs []int64
 	var groupGrants []record.GroupPermission
+	var groupRoles []record.GroupRole
 	for _, group := range holding.groups {
 		memberships = append(memberships, record.UserGroup{UserID: targetUserID, GroupID: group.id})
 		groupIDs = append(groupIDs, group.id)
 		for _, permissionID := range group.permissionIDs {
 			groupGrants = append(groupGrants, record.GroupPermission{GroupID: group.id, PermissionID: permissionID})
 		}
+		for _, role := range group.roles {
+			groupRoles = append(groupRoles, record.GroupRole{GroupID: group.id, RoleID: role.id})
+			roleIDs = append(roleIDs, role.id)
+			rolePermMap[role.id] = role.permissionIDs
+		}
 	}
 	database.On("GetUserGroupsByUserID", mock.Anything, (*sql.Tx)(nil), targetUserID).Return(memberships, nil).Once()
 	if len(groupIDs) > 0 {
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), groupIDs).Return(groupGrants, nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), groupIDs).Return(groupRoles, nil).Once()
 	}
-	expectAuthServerPermissions(database)
+	uniqueRoleIDs := firstOccurrences(roleIDs)
+	var roleGrants []record.RolePermission
+	if len(uniqueRoleIDs) > 0 {
+		for _, roleID := range uniqueRoleIDs {
+			for _, permissionID := range rolePermMap[roleID] {
+				roleGrants = append(roleGrants, record.RolePermission{RoleID: roleID, PermissionID: permissionID})
+			}
+		}
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), uniqueRoleIDs).Return(roleGrants, nil).Once()
+	}
+	if len(grants) > 0 || len(groupGrants) > 0 || len(roleGrants) > 0 {
+		expectAuthServerPermissions(database)
+	}
 }
 
 // expectGroupHolding registers the policy's reads of what targetGroupID holds, outside any
@@ -122,7 +206,24 @@ func expectGroupHolding(database *datamocks.Database, holding targetHolding) {
 		grants = append(grants, record.GroupPermission{GroupID: targetGroupID, PermissionID: permissionID})
 	}
 	database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).Return(grants, nil).Once()
-	expectAuthServerPermissions(database)
+
+	var groupRoles []record.GroupRole
+	var roleIDs []int64
+	var roleGrants []record.RolePermission
+	for _, role := range holding.roles {
+		groupRoles = append(groupRoles, record.GroupRole{GroupID: targetGroupID, RoleID: role.id})
+		roleIDs = append(roleIDs, role.id)
+		for _, permissionID := range role.permissionIDs {
+			roleGrants = append(roleGrants, record.RolePermission{RoleID: role.id, PermissionID: permissionID})
+		}
+	}
+	database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).Return(groupRoles, nil).Once()
+	if len(roleIDs) > 0 {
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), firstOccurrences(roleIDs)).Return(roleGrants, nil).Once()
+	}
+	if len(grants) > 0 || len(roleGrants) > 0 {
+		expectAuthServerPermissions(database)
+	}
 }
 
 // targetWrite is one of the writes the target ceiling guards.
@@ -142,6 +243,9 @@ type targetWrite struct {
 	// expectFirstWrite registers the write's first write past the ceiling, failing, so a write the
 	// ceiling lets through ends in one 500 there.
 	expectFirstWrite func(database *datamocks.Database)
+	// expectFirstGranularWrite overrides expectFirstWrite for a granular caller when only granular
+	// callers open a transaction to re-check the ceiling under the administrators' lock.
+	expectFirstGranularWrite func(database *datamocks.Database)
 }
 
 var errFirstWriteFails = errors.New("the first write past the ceiling fails")
@@ -243,8 +347,9 @@ var userTargetWrites = []targetWrite{
 				Return(&record.User{ID: targetUserID, Subject: "sub-52"}, nil).Once()
 			database.On("GetUserByEmail", mock.Anything, mock.Anything, "taken-over@example.com").Return(nil, nil).Once()
 		},
-		writes:           []string{"SetUserEmail"},
-		expectFirstWrite: failingWrite("SetUserEmail", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		writes:                   []string{"RunInTransaction", "SetUserEmail"},
+		expectFirstWrite:         failingWrite("SetUserEmail", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		expectFirstGranularWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "POST /users/{id}/email/verification-code",
@@ -513,18 +618,18 @@ var userTargetWrites = []targetWrite{
 			HandleGroupMemberAddPost(database, auditLogger).ServeHTTP(rr, r)
 			return rr
 		},
-		expectReads: func(database *datamocks.Database, _ bool) {
+		expectReads: func(database *datamocks.Database, granular bool) {
 			expectGroup(database, ordinaryGroupID)
 			expectTargetUser(database, nil)
 			database.On("GetUserGroupByUserIDAndGroupID", mock.Anything, (*sql.Tx)(nil), targetUserID, ordinaryGroupID).
 				Return((*record.UserGroup)(nil), nil).Once()
-			// The grant ceiling's read of what the group holds, which an authserver:manage caller
-			// makes too, for the change's records.
-			expectGroupPermissions(database, ordinaryGroupID)
-			expectAuthServerPermissions(database)
+			if granular {
+				expectGroupPermissions(database, ordinaryGroupID)
+				expectAuthServerPermissions(database)
+			}
 		},
-		writes:           []string{"CreateUserGroup"},
-		expectFirstWrite: failingWrite("CreateUserGroup", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		writes:           []string{"RunInTransaction", "CreateUserGroup"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "DELETE /groups/{id}/members/{userId} of an ordinary group",
@@ -535,13 +640,15 @@ var userTargetWrites = []targetWrite{
 			HandleGroupMemberDelete(database, auditLogger).ServeHTTP(rr, r)
 			return rr
 		},
-		expectReads: func(database *datamocks.Database, _ bool) {
+		expectReads: func(database *datamocks.Database, granular bool) {
 			expectGroup(database, ordinaryGroupID)
 			expectTargetUser(database, nil)
 			database.On("GetUserGroupByUserIDAndGroupID", mock.Anything, (*sql.Tx)(nil), targetUserID, ordinaryGroupID).
 				Return(&record.UserGroup{ID: targetMembershipID, UserID: targetUserID, GroupID: ordinaryGroupID}, nil).Once()
-			expectGroupPermissions(database, ordinaryGroupID)
-			expectAuthServerPermissions(database)
+			if granular {
+				expectGroupPermissions(database, ordinaryGroupID)
+				expectAuthServerPermissions(database)
+			}
 		},
 		writes:           []string{"RunInTransaction", "DeleteUserGroup"},
 		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
@@ -680,10 +787,18 @@ func (c targetCase) expectHolding(database *datamocks.Database) {
 func administratorTargets() []targetCase {
 	var cases []targetCase
 	for _, write := range userTargetWrites {
-		cases = append(cases, targetCase{write, userAdministratorDirectly}, targetCase{write, userAdministratorThroughAGroup})
+		cases = append(cases,
+			targetCase{write, userAdministratorDirectly},
+			targetCase{write, userAdministratorThroughAGroup},
+			targetCase{write, userAdministratorThroughARole},
+			targetCase{write, userAdministratorThroughAGroupsRole},
+		)
 	}
 	for _, write := range groupTargetWrites {
-		cases = append(cases, targetCase{write, administrativeTargetGroup})
+		cases = append(cases,
+			targetCase{write, administrativeTargetGroup},
+			targetCase{write, administrativeTargetGroupThroughARole},
+		)
 	}
 	return cases
 }
@@ -734,6 +849,11 @@ func TestTargetCeiling_AGranularTokenWritingToAnAdministratorIsRefused(t *testin
 			assertUserIDOfAUserTarget(t, refusal.details, c.write.kind, c.targetID())
 			assert.NotContains(t, refusal.details, "permission_ids", "a target refusal names the target, not permissions")
 			assert.NotContains(t, refusal.details, "group_ids")
+			if len(c.holding.wantRoleIDs) > 0 {
+				assert.Equal(t, c.holding.wantRoleIDs, refusal.details["role_ids"])
+			} else {
+				assert.NotContains(t, refusal.details, "role_ids")
+			}
 		})
 	}
 }
@@ -787,7 +907,11 @@ func TestTargetCeiling_AGranularTokenWritingToAnOrdinaryTargetProceeds(t *testin
 
 			c.write.expectReads(database, true)
 			c.expectHolding(database)
-			c.write.expectFirstWrite(database)
+			if c.write.expectFirstGranularWrite != nil {
+				c.write.expectFirstGranularWrite(database)
+			} else {
+				c.write.expectFirstWrite(database)
+			}
 
 			rr := c.write.serve(t, database, auditLogger, granularScopeOfTarget)
 
@@ -819,11 +943,11 @@ func TestTargetCeiling_AManageTokenWritesToAdministratorsAndReadsNothingForIt(t 
 					continue
 				}
 				switch call.Method {
-				case "GetUserPermissionsByUserID", "GetUserGroupsByUserID":
+				case "GetUserPermissionsByUserID", "GetUserRolesByUserID", "GetUserGroupsByUserID":
 					t.Errorf("%s was read for the target ceiling", call.Method)
-				case "GetGroupPermissionsByGroupIDs":
+				case "GetGroupPermissionsByGroupIDs", "GetGroupRolesByGroupIDs":
 					if ids, ok := call.Arguments.Get(2).([]int64); ok && len(ids) == 1 && ids[0] == targetGroupID {
-						t.Errorf("the target group's permissions were read for the target ceiling")
+						t.Errorf("the target group's %s were read for the target ceiling", call.Method)
 					}
 				}
 			}
@@ -866,8 +990,9 @@ func TestTargetCeiling_AFailedPolicyReadIsOneFiveHundred(t *testing.T) {
 func TestTargetCeiling_TheWritesAnswerTheirOwnFourHundredsFirst(t *testing.T) {
 	assertNoTargetPolicyRead := func(t *testing.T, database *datamocks.Database) {
 		t.Helper()
-		assertNotAttemptedOnClientDatabase(t, database, "GetUserPermissionsByUserID", "GetUserGroupsByUserID",
-			"GetGroupPermissionsByGroupIDs", "GetResourceByResourceIdentifier", "GetPermissionsByResourceID")
+		assertNotAttemptedOnClientDatabase(t, database, "GetUserPermissionsByUserID", "GetUserRolesByUserID",
+			"GetUserGroupsByUserID", "GetGroupPermissionsByGroupIDs", "GetGroupRolesByGroupIDs",
+			"GetRolePermissionsByRoleIDs", "GetResourceByResourceIdentifier", "GetPermissionsByResourceID")
 	}
 
 	t.Run("a user that does not exist", func(t *testing.T) {
@@ -930,9 +1055,11 @@ func TestTargetCeiling_TheWritesAnswerTheirOwnFourHundredsFirst(t *testing.T) {
 	})
 }
 
-// expectHoldsNothing registers the target ceiling's reads of a user who holds no grant, directly or
-// through a group, for a caller without authserver:manage: an ordinary user, whose write goes on.
+// expectHoldsNothing registers the target ceiling's reads of a user who holds no grant, directly,
+// through a role, or through a group, for a caller without authserver:manage: an ordinary user,
+// whose write goes on.
 func expectHoldsNothing(database *datamocks.Database, userID int64) {
 	database.On("GetUserPermissionsByUserID", mock.Anything, (*sql.Tx)(nil), userID).Return([]record.UserPermission{}, nil).Once()
+	database.On("GetUserRolesByUserID", mock.Anything, (*sql.Tx)(nil), userID).Return([]record.UserRole{}, nil).Once()
 	database.On("GetUserGroupsByUserID", mock.Anything, (*sql.Tx)(nil), userID).Return([]record.UserGroup{}, nil).Once()
 }

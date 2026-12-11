@@ -352,6 +352,102 @@ func TestIDListLookups_MoreIDsThanOneStatementCanCarry(t *testing.T) {
 				return found
 			},
 		},
+		{
+			name: "GetRolesByIDs",
+			rows: func(t *testing.T) []int64 {
+				return idsOfThree(func() int64 { return createTestRole(t).ID })
+			},
+			answered: func(t *testing.T, ids []int64) []int64 {
+				roles, err := database.GetRolesByIDs(context.Background(), nil, ids)
+				requireNoLookupError(t, err)
+				found := make([]int64, 0, len(roles))
+				for _, role := range roles {
+					found = append(found, role.ID)
+				}
+				return found
+			},
+		},
+		{
+			name: "GetRolePermissionsByRoleIDs",
+			rows: func(t *testing.T) []int64 {
+				resource := createTestResource(t)
+				permission := createTestPermission(t, resource)
+				return idsOfThree(func() int64 {
+					role := createTestRole(t)
+					grantToRole(t, database, role.ID, permission.ID)
+					return role.ID
+				})
+			},
+			answered: func(t *testing.T, ids []int64) []int64 {
+				rps, err := database.GetRolePermissionsByRoleIDs(context.Background(), nil, ids)
+				requireNoLookupError(t, err)
+				found := make([]int64, 0, len(rps))
+				for _, rp := range rps {
+					found = append(found, rp.RoleID)
+				}
+				return found
+			},
+		},
+		{
+			name: "GetUserRolesByUserIDs",
+			rows: func(t *testing.T) []int64 {
+				role := createTestRole(t)
+				return idsOfThree(func() int64 {
+					user := createTestUser(t)
+					giveRoleToUser(t, database, user.ID, role.ID)
+					return user.ID
+				})
+			},
+			answered: func(t *testing.T, ids []int64) []int64 {
+				urs, err := database.GetUserRolesByUserIDs(context.Background(), nil, ids)
+				requireNoLookupError(t, err)
+				found := make([]int64, 0, len(urs))
+				for _, ur := range urs {
+					found = append(found, ur.UserID)
+				}
+				return found
+			},
+		},
+		{
+			name: "GetClientRolesByClientIDs",
+			rows: func(t *testing.T) []int64 {
+				role := createTestRole(t)
+				return idsOfThree(func() int64 {
+					client := createTestClient(t)
+					giveRoleToClient(t, database, client.ID, role.ID)
+					return client.ID
+				})
+			},
+			answered: func(t *testing.T, ids []int64) []int64 {
+				crs, err := database.GetClientRolesByClientIDs(context.Background(), nil, ids)
+				requireNoLookupError(t, err)
+				found := make([]int64, 0, len(crs))
+				for _, cr := range crs {
+					found = append(found, cr.ClientID)
+				}
+				return found
+			},
+		},
+		{
+			name: "GetGroupRolesByGroupIDs",
+			rows: func(t *testing.T) []int64 {
+				role := createTestRole(t)
+				return idsOfThree(func() int64 {
+					group := createTestGroup(t)
+					giveRoleToGroup(t, database, group.ID, role.ID)
+					return group.ID
+				})
+			},
+			answered: func(t *testing.T, ids []int64) []int64 {
+				grs, err := database.GetGroupRolesByGroupIDs(context.Background(), nil, ids)
+				requireNoLookupError(t, err)
+				found := make([]int64, 0, len(grs))
+				for _, gr := range grs {
+					found = append(found, gr.GroupID)
+				}
+				return found
+			},
+		},
 	}
 
 	for _, testCase := range testCases {

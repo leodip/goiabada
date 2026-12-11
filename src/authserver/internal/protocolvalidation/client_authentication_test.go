@@ -231,8 +231,7 @@ func TestValidateTokenRequest_ClientAuthentication(t *testing.T) {
 					mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil).Once()
 				}
 				if want == nil && f.grant == oidc.GrantTypeClientCredentials {
-					mockDB.On("ClientLoadPermissions", mock.Anything, mock.Anything, client).Return(nil).Once()
-					mockDB.On("PermissionsLoadResources", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+					mockDB.On("GetClientPermissionScopes", mock.Anything, mock.Anything, client.ID).Return(nil, nil).Once()
 				}
 				if want == nil && f.grant == oidc.GrantTypePassword {
 					mockDB.On("GetUserByEmail", mock.Anything, mock.Anything, "someone@example.com").Return(nil, nil).Once()

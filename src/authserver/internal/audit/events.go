@@ -247,17 +247,29 @@ const (
 	EventUpdatedGroupAttribute     = "updated_group_attribute"
 	EventAddedGroupPermission      = "added_group_permission"
 	EventDeletedGroupPermission    = "deleted_group_permission"
-	EventAddedUserPermission       = "added_user_permission"
-	EventDeletedUserPermission     = "deleted_user_permission"
-	EventDeleteUserAttribute       = "deleted_user_attribute"
-	EventAddedUserAttribute        = "added_user_attribute"
-	EventUpdatedUserAttribute      = "updated_user_attribute"
-	EventDeletedUser               = "deleted_user"
-	EventUpdatedSMTPSettings       = "updated_smtp_settings"
-	EventUpdatedGeneralSettings    = "updated_general_settings"
-	EventUpdatedSessionsSettings   = "updated_sessions_settings"
-	EventUpdatedTokensSettings     = "updated_tokens_settings"
-	EventUpdatedTurnstileSettings  = "updated_turnstile_settings"
+	// Roles, their permissions, and their holder assignments (#1116 decision 22).
+	EventCreatedRole              = "created_role"
+	EventUpdatedRole              = "updated_role"
+	EventDeletedRole              = "deleted_role"
+	EventAddedRolePermission      = "added_role_permission"
+	EventDeletedRolePermission    = "deleted_role_permission"
+	EventAddedUserRole            = "added_user_role"
+	EventDeletedUserRole          = "deleted_user_role"
+	EventAddedGroupRole           = "added_group_role"
+	EventDeletedGroupRole         = "deleted_group_role"
+	EventAddedClientRole          = "added_client_role"
+	EventDeletedClientRole        = "deleted_client_role"
+	EventAddedUserPermission      = "added_user_permission"
+	EventDeletedUserPermission    = "deleted_user_permission"
+	EventDeleteUserAttribute      = "deleted_user_attribute"
+	EventAddedUserAttribute       = "added_user_attribute"
+	EventUpdatedUserAttribute     = "updated_user_attribute"
+	EventDeletedUser              = "deleted_user"
+	EventUpdatedSMTPSettings      = "updated_smtp_settings"
+	EventUpdatedGeneralSettings   = "updated_general_settings"
+	EventUpdatedSessionsSettings  = "updated_sessions_settings"
+	EventUpdatedTokensSettings    = "updated_tokens_settings"
+	EventUpdatedTurnstileSettings = "updated_turnstile_settings"
 	// The brands (#810 decision 5), written by the admin API after each committed change, every
 	// row with brand_id, brand_name and logged_in_user. updated_brand adds the appearance and the
 	// theme it saved. updated_default_brand names the new default as brand_id and brand_name and
@@ -824,10 +836,14 @@ func EventTypes() []string {
 var auditEventTypes = []string{
 	EventAcceptedLegalDocument,
 	EventActivatedAccount,
+	EventAddedClientRole,
 	EventAddedGroupAttribute,
 	EventAddedGroupPermission,
+	EventAddedGroupRole,
+	EventAddedRolePermission,
 	EventAddedUserAttribute,
 	EventAddedUserPermission,
+	EventAddedUserRole,
 	EventAdministrativePermissionChanged,
 	EventAdministrativeScopeRefused,
 	EventAdministratorChangeRefused,
@@ -850,25 +866,31 @@ var auditEventTypes = []string{
 	EventCreatedGroup,
 	EventCreatedLegalDocument,
 	EventCreatedResource,
+	EventCreatedRole,
 	EventCreatedUser,
 	EventCrossUserSessionReplaced,
 	EventDeclinedLegalDocuments,
 	EventDeletedBrand,
 	EventDeletedClient,
 	EventDeletedClientLogo,
+	EventDeletedClientRole,
 	EventDeletedGroup,
 	EventDeleteGroupAttribute,
 	EventDeletedGroupPermission,
+	EventDeletedGroupRole,
 	EventDeletedLegalDocument,
 	EventDeletedOwnAccount,
 	EventDeletedOwnProfilePicture,
 	EventDeletedOwnUserConsent,
 	EventDeletedResource,
+	EventDeletedRole,
+	EventDeletedRolePermission,
 	EventDeletedUser,
 	EventDeleteUserAttribute,
 	EventDeletedUserConsent,
 	EventDeletedUserPermission,
 	EventDeletedUserProfilePicture,
+	EventDeletedUserRole,
 	EventDeletedUserSession,
 	EventDeletedUserSessionClient,
 	EventDisabledOTP,
@@ -952,6 +974,7 @@ var auditEventTypes = []string{
 	EventUpdatedRedirectURIs,
 	EventUpdatedResource,
 	EventUpdatedResourcePermissions,
+	EventUpdatedRole,
 	EventUpdatedSessionsSettings,
 	EventUpdatedSMTPSettings,
 	EventUpdatedTokensSettings,

@@ -125,6 +125,7 @@ const exportedUserDocument = `{
 	"attributes": [],
 	"groups": [],
 	"permissions": [],
+	"roles": [],
 	"consents": [],
 	"sessions": [],
 	"refreshTokens": [],
@@ -219,7 +220,7 @@ func TestBuild_AnEmptyListIsNeverNull(t *testing.T) {
 	require.NoError(t, err)
 	var parts map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(encoded, &parts))
-	for _, list := range []string{"attributes", "groups", "permissions", "consents", "sessions",
+	for _, list := range []string{"attributes", "groups", "permissions", "roles", "consents", "sessions",
 		"refreshTokens", "legalDocumentAcceptances", "auditEvents"} {
 		assert.JSONEq(t, `[]`, string(parts[list]), list)
 	}
@@ -281,7 +282,7 @@ func releasedAttributesParts() Parts {
 			{ID: 11, Key: "id_token_only", Value: "i", IncludeInIDToken: true, UserID: 42},
 			{ID: 10, Key: "administrators_note", Value: "slow to answer email", UserID: 42},
 		},
-		Groups: []api.UserExportGroupResponse{
+		Groups: []Group{
 			{
 				GroupResponse: api.GroupResponse{ID: 5, GroupIdentifier: "sales", Description: "Sales team"},
 				Attributes: []api.GroupAttributeResponse{
@@ -336,15 +337,17 @@ const releasedAttributesDocument = `{
 			"permissions": [
 				{"id": 20, "permissionIdentifier": "orders:read", "description": "Read orders", "resourceId": 3,
 					"resource": {"id": 3, "resourceIdentifier": "orders-api", "description": "Orders API", "isSystemLevelResource": false}}
-			]},
+			],
+			"roles": []},
 		{"id": 8, "createdAt": null, "updatedAt": null, "groupIdentifier": "auditors", "description": "Auditors",
 			"includeInIdToken": false, "includeInAccessToken": false, "memberCount": 0,
-			"attributes": [], "permissions": []}
+			"attributes": [], "permissions": [], "roles": []}
 	],
 	"permissions": [
 		{"id": 22, "permissionIdentifier": "orders:export", "description": "Export orders", "resourceId": 3,
 			"resource": {"id": 3, "resourceIdentifier": "orders-api", "description": "Orders API", "isSystemLevelResource": false}}
-	]
+	],
+	"roles": []
 }`
 
 // Neither download holds an attribute no app receives (#782 decision 8): the user's own attributes
@@ -361,7 +364,7 @@ func TestBuild_LeavesOutTheAttributesNoAppReceives(t *testing.T) {
 	var parts map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(encoded, &parts))
 	picked := map[string]json.RawMessage{}
-	for _, key := range []string{"attributes", "groups", "permissions"} {
+	for _, key := range []string{"attributes", "groups", "permissions", "roles"} {
 		picked[key] = parts[key]
 	}
 	got, err := json.Marshal(picked)
@@ -374,4 +377,129 @@ func TestBuild_LeavesOutTheAttributesNoAppReceives(t *testing.T) {
 		"auditors_note", "temporary"} {
 		assert.NotContains(t, body, left)
 	}
+}
+
+// The export carries the user's direct roles at top level beside direct permissions and each
+// group's roles beside the group's own permissions, in role id order with each role's permissions
+// in permission id order (#1116 decision 24). Each role carries only its identifier, description
+// and permissions: not its row id, timestamps, holder counts or token switches. Empty role lists
+// and empty role permission lists are [], never null, and the format version stays 1.
+func TestBuild_IncludesDirectAndGroupRolesWithIdentifierDescriptionAndPermissionsOnly(t *testing.T) {
+	at := func(s string) sql.NullTime {
+		parsed, err := time.Parse(time.RFC3339, s)
+		require.NoError(t, err)
+		return sql.NullTime{Time: parsed, Valid: true}
+	}
+	ordersAPI := record.Resource{ID: 3, ResourceIdentifier: "orders-api", Description: "Orders API"}
+	permRead := record.Permission{ID: 20, PermissionIdentifier: "orders:read", Description: "Read orders", ResourceID: 3, Resource: ordersAPI}
+	permApprove := record.Permission{ID: 21, PermissionIdentifier: "orders:approve", Description: "Approve orders", ResourceID: 3, Resource: ordersAPI}
+	permAudit := record.Permission{ID: 22, PermissionIdentifier: "orders:audit", Description: "Audit orders", ResourceID: 3, Resource: ordersAPI}
+
+	approver := record.Role{
+		ID:                   50,
+		CreatedAt:            at("2025-04-01T00:00:00Z"),
+		UpdatedAt:            at("2025-05-01T00:00:00Z"),
+		RoleIdentifier:       "order-approver",
+		Description:          "Approves orders",
+		IncludeInIDToken:     true,
+		IncludeInAccessToken: true,
+		Permissions:          []record.Permission{permApprove, permRead},
+	}
+	emptyRole := record.Role{
+		ID:                   55,
+		CreatedAt:            at("2025-04-02T00:00:00Z"),
+		RoleIdentifier:       "empty-role",
+		Description:          "Has no permissions",
+		IncludeInIDToken:     true,
+		IncludeInAccessToken: false,
+	}
+	auditor := record.Role{
+		ID:                   40,
+		CreatedAt:            at("2025-03-01T00:00:00Z"),
+		RoleIdentifier:       "order-auditor",
+		Description:          "Audits orders",
+		IncludeInIDToken:     false,
+		IncludeInAccessToken: true,
+		Permissions:          []record.Permission{permAudit},
+	}
+
+	inputDirectRoles := []record.Role{emptyRole, approver}
+	inputGroupRoles := []record.Role{approver, auditor}
+	parts := Parts{
+		Roles: inputDirectRoles,
+		Groups: []Group{
+			{
+				GroupResponse: api.GroupResponse{ID: 8, GroupIdentifier: "reviewers", Description: "Reviewers"},
+			},
+			{
+				GroupResponse: api.GroupResponse{ID: 5, GroupIdentifier: "sales", Description: "Sales team"},
+				Roles:         inputGroupRoles,
+			},
+		},
+	}
+
+	document, err := Build(exportedUser(), parts, "https://auth.example.com", time.Date(2026, 11, 5, 9, 30, 0, 0, time.UTC))
+	require.NoError(t, err)
+
+	encoded, err := json.Marshal(document)
+	require.NoError(t, err)
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(encoded, &fields))
+
+	assert.JSONEq(t, `1`, string(fields["formatVersion"]))
+	assert.JSONEq(t, `[
+		{
+			"roleIdentifier": "order-approver",
+			"description": "Approves orders",
+			"permissions": [
+				{"id": 20, "permissionIdentifier": "orders:read", "description": "Read orders", "resourceId": 3,
+					"resource": {"id": 3, "resourceIdentifier": "orders-api", "description": "Orders API", "isSystemLevelResource": false}},
+				{"id": 21, "permissionIdentifier": "orders:approve", "description": "Approve orders", "resourceId": 3,
+					"resource": {"id": 3, "resourceIdentifier": "orders-api", "description": "Orders API", "isSystemLevelResource": false}}
+			]
+		},
+		{
+			"roleIdentifier": "empty-role",
+			"description": "Has no permissions",
+			"permissions": []
+		}
+	]`, string(fields["roles"]))
+
+	assert.JSONEq(t, `[
+		{
+			"id": 5, "createdAt": null, "updatedAt": null, "groupIdentifier": "sales", "description": "Sales team",
+			"includeInIdToken": false, "includeInAccessToken": false, "memberCount": 0,
+			"attributes": [], "permissions": [],
+			"roles": [
+				{
+					"roleIdentifier": "order-auditor",
+					"description": "Audits orders",
+					"permissions": [
+						{"id": 22, "permissionIdentifier": "orders:audit", "description": "Audit orders", "resourceId": 3,
+							"resource": {"id": 3, "resourceIdentifier": "orders-api", "description": "Orders API", "isSystemLevelResource": false}}
+					]
+				},
+				{
+					"roleIdentifier": "order-approver",
+					"description": "Approves orders",
+					"permissions": [
+						{"id": 20, "permissionIdentifier": "orders:read", "description": "Read orders", "resourceId": 3,
+							"resource": {"id": 3, "resourceIdentifier": "orders-api", "description": "Orders API", "isSystemLevelResource": false}},
+						{"id": 21, "permissionIdentifier": "orders:approve", "description": "Approve orders", "resourceId": 3,
+							"resource": {"id": 3, "resourceIdentifier": "orders-api", "description": "Orders API", "isSystemLevelResource": false}}
+					]
+				}
+			]
+		},
+		{
+			"id": 8, "createdAt": null, "updatedAt": null, "groupIdentifier": "reviewers", "description": "Reviewers",
+			"includeInIdToken": false, "includeInAccessToken": false, "memberCount": 0,
+			"attributes": [], "permissions": [], "roles": []
+		}
+	]`, string(fields["groups"]))
+
+	// Input slices keep their original order: Build sorts copies.
+	assert.Equal(t, int64(55), inputDirectRoles[0].ID)
+	assert.Equal(t, int64(50), inputGroupRoles[0].ID)
+	assert.Equal(t, int64(21), approver.Permissions[0].ID)
 }

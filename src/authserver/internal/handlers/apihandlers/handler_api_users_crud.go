@@ -162,12 +162,14 @@ func HandleUserPasswordPut(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator (#402 decision 1).
+		// Only authserver:manage writes to an administrator (#402 decision 1). Re-checked inside
+		// the transaction under the administrators' lock (#1116 decision 15).
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
-		// Hash password
+		// Hash password (outside the transaction, #1116 decision 15)
 		passwordHash, err := passwordhash.Hash(req.NewPassword)
 		if err != nil {
 			writeInternalServerError(w, r, err)
@@ -182,6 +184,11 @@ func HandleUserPasswordPut(
 		// Narrow write, not a full-row UpdateUser: the model was loaded before validation, so
 		// writing every column back would undo a concurrent disable (decision 14).
 		//
+		// For callers below authserver:manage, the transaction opens with AcquireManagePermissionRow
+		// before taking the user's row with GetUserByIDForUpdate (the lock order the deletions and
+		// disable share, preserving MySQL's snapshot for the revocation sweep) and re-checks the
+		// target ceiling under both locks (#1116 decision 15).
+		//
 		// The row the write replaces is read first, under its lock, for the notice below: whether
 		// the account had a password is decided from it, so a setup link completed while this
 		// request waited can't leave the answer stale (#724 decision 6). Assigned on every
@@ -193,6 +200,11 @@ func HandleUserPasswordPut(
 		var replaced *record.User
 		notice := userWideNotice(settings, user)
 		result, err := revocation.RevokeUserAuthStateTx(r.Context(), database, user.ID, "", notice, func(tx *sql.Tx) error {
+			if !holdsManage {
+				if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+					return errs.Wrap(lockErr, "unable to take the administrators' lock")
+				}
+			}
 			current, readErr := database.GetUserByIDForUpdate(r.Context(), tx, user.ID)
 			if readErr != nil {
 				return readErr
@@ -201,8 +213,16 @@ func HandleUserPasswordPut(
 			if current == nil {
 				return errAccountGone
 			}
+			if !holdsManage {
+				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
 			return database.SetUserPasswordHash(r.Context(), tx, user.ID, passwordHash)
 		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		if errors.Is(err, errAccountGone) {
 			// Another request deleted the user after this one read them: this one wrote nothing.
 			writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
@@ -314,15 +334,52 @@ func HandleUserOTPPut(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator (#402 decision 1).
+		// Only authserver:manage writes to an administrator (#402 decision 1). Re-checked inside
+		// the transaction under the administrators' lock (#1116 decision 15).
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		// Disable OTP. Clearing the secret, turning otp_enabled off and resetting the
 		// consumed-step marker are one atomic operation, shared with the account API's disable
 		// branch (#111 decisions 4 and 13); otpcredential.Remove carries the reasoning.
-		current, removed, err := otpcredential.Remove(r.Context(), database, user)
+		// For callers below authserver:manage, the removal runs in a transaction taking
+		// AcquireManagePermissionRow first, then GetUserByIDForUpdate, and re-checking the target
+		// ceiling before RemoveTx writes (#1116 decision 15).
+		var current *record.User
+		var removed bool
+		if holdsManage {
+			current, removed, err = otpcredential.Remove(r.Context(), database, user)
+		} else {
+			err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+				current = nil
+				removed = false
+				if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+					return errs.Wrap(lockErr, "unable to take the administrators' lock")
+				}
+				locked, lockedErr := database.GetUserByIDForUpdate(r.Context(), tx, user.ID)
+				if lockedErr != nil {
+					return errs.Wrap(lockedErr, "unable to read the user under its lock")
+				}
+				if locked == nil {
+					return nil
+				}
+				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
+					return ceilingErr
+				}
+				var writeErr error
+				removed, writeErr = otpcredential.RemoveTx(r.Context(), database, tx, user)
+				if writeErr != nil || !removed {
+					return writeErr
+				}
+				current = locked
+				return nil
+			})
+		}
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
@@ -692,10 +749,12 @@ func HandleUserEnabledPut(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator (#402 decision 1).
+		// Only authserver:manage writes to an administrator (#402 decision 1). Re-checked inside
+		// the transaction under the administrators' lock (#1116 decision 15).
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		settings, ok := reqctx.SettingsFrom(r.Context())
 		if !ok {
@@ -753,12 +812,18 @@ func HandleUserEnabledPut(
 				if locked == nil {
 					return errAccountGone
 				}
-				holdsManage, readErr := administrators.userHoldsManage(r.Context(), database, userID)
-				if readErr != nil {
-					return readErr
-				}
-				if decideErr := administrators.decide(r.Context(), holdsManage); decideErr != nil {
-					return decideErr
+				if !holdsManage {
+					if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, userID); ceilingErr != nil {
+						return ceilingErr
+					}
+				} else {
+					holdsManagePerm, readErr := administrators.userHoldsManage(r.Context(), database, userID)
+					if readErr != nil {
+						return readErr
+					}
+					if decideErr := administrators.decide(r.Context(), holdsManagePerm); decideErr != nil {
+						return decideErr
+					}
 				}
 				flipped, setErr := database.TrySetUserEnabled(r.Context(), tx, userID, true, false)
 				if setErr != nil {
@@ -770,7 +835,10 @@ func HandleUserEnabledPut(
 					// the empty attempt back once and hands it straight back.
 					return errUserAlreadyDisabled
 				}
-				return administrators.leavesAnAdministrator(r.Context())
+				if holdsManage {
+					return administrators.leavesAnAdministrator(r.Context())
+				}
+				return nil
 			})
 			if errors.Is(txErr, errUserAlreadyDisabled) {
 				return revocation.UserAuthStateResult{}, false, nil
@@ -787,10 +855,16 @@ func HandleUserEnabledPut(
 		if req.Enabled {
 			// Enabling. Narrow write, no revocation, no new event. Uses the same
 			// compare-and-set so this direction does not stay on the full-row UpdateUser. It runs
-			// under the user's row, so a user deleted before the write is told from one already
-			// enabled, whose request keeps its answer and event (#796 decision 3). Safe to rerun:
-			// the compare-and-set asks the row again.
+			// under the user's row (after the administrators' lock for callers below
+			// authserver:manage, #1116 decision 15), so a user deleted before the write is told
+			// from one already enabled, whose request keeps its answer and event (#796 decision 3).
+			// Safe to rerun: the compare-and-set asks the row again.
 			err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+				if !holdsManage {
+					if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+						return errs.Wrap(lockErr, "unable to take the administrators' lock")
+					}
+				}
 				locked, lockedErr := database.GetUserByIDForUpdate(r.Context(), tx, userID)
 				if lockedErr != nil {
 					return errs.Wrap(lockedErr, "unable to read the user under its lock")
@@ -798,11 +872,19 @@ func HandleUserEnabledPut(
 				if locked == nil {
 					return errAccountGone
 				}
+				if !holdsManage {
+					if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, userID); ceilingErr != nil {
+						return ceilingErr
+					}
+				}
 				_, setErr := database.TrySetUserEnabled(r.Context(), tx, userID, false, true)
 				return setErr
 			})
 		} else {
 			result, transitioned, err = disableWithRevocation()
+		}
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
 		}
 		if errors.Is(err, errLastAdministrator) {
 			writeLastAdministrator(w, r)
@@ -891,10 +973,12 @@ func HandleUserDelete(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator (#402 decision 1).
+		// Only authserver:manage writes to an administrator (#402 decision 1). Re-checked inside
+		// the transaction under the administrators' lock (#1116 decision 15).
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		settings, ok := reqctx.SettingsFrom(r.Context())
 		if !ok {
@@ -930,12 +1014,18 @@ func HandleUserDelete(
 			if locked == nil {
 				return errAccountGone
 			}
-			holdsManage, readErr := administrators.userHoldsManage(r.Context(), database, userID)
-			if readErr != nil {
-				return readErr
-			}
-			if decideErr := administrators.decide(r.Context(), holdsManage); decideErr != nil {
-				return decideErr
+			if !holdsManage {
+				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, userID); ceilingErr != nil {
+					return ceilingErr
+				}
+			} else {
+				holdsManagePerm, readErr := administrators.userHoldsManage(r.Context(), database, userID)
+				if readErr != nil {
+					return readErr
+				}
+				if decideErr := administrators.decide(r.Context(), holdsManagePerm); decideErr != nil {
+					return decideErr
+				}
 			}
 			told, collectErr := revocation.UserWideDeliveries(r.Context(), database, tx, userID, locked.Subject,
 				sessionLive(settings))
@@ -945,13 +1035,18 @@ func HandleUserDelete(
 			if deleteErr := database.DeleteUser(r.Context(), tx, userID); deleteErr != nil {
 				return errs.Wrap(deleteErr, "unable to delete the user")
 			}
-			if leaveErr := administrators.leavesAnAdministrator(r.Context()); leaveErr != nil {
-				return leaveErr
+			if holdsManage {
+				if leaveErr := administrators.leavesAnAdministrator(r.Context()); leaveErr != nil {
+					return leaveErr
+				}
 			}
 			deleted = locked
 			deliveries = told
 			return nil
 		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		if errors.Is(err, errLastAdministrator) {
 			writeLastAdministrator(w, r)
 			return
