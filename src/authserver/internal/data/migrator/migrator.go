@@ -30,22 +30,25 @@ import (
 )
 
 // RollbackFloor is the lowest schema version `migrate to` will step down to. It started at 44 when
-// `migrate to` was added (#268), and moved to 104 when roles were added (#1116 decision 5). The
-// floor does not move with the head, and no release is named beside it, because the binary printing
-// a refusal is not the release that set the floor.
+// `migrate to` was added (#268), moved to 104 when roles were added (#1116 decision 5), and moved
+// to 106 when the finer administrative permissions and standard administrator roles upgrade was
+// added (#1126 decision 18). The floor does not move with the head, and no release is named beside
+// it, because the binary printing a refusal is not the release that set the floor.
 //
-// Rolling back past 104 would drop the roles tables, locking out administrators who hold
-// authserver:manage through a role or turning roles into loose grants a re-upgrade cannot turn
-// back. Earlier releases below 44 also changed stored data outside SQL migrations (encrypted TOTP
-// secrets and the environment-held data encryption key in v1.6.0). Rollback is therefore supported
-// only between releases carrying this schema or a later one, and the floor is what enforces it.
+// Rolling back past 106 would reverse a one-way upgrade that renames colliding operator
+// permissions on authserver, clears grants carrying their old scopes and adds the standard
+// administrator roles; rolling back past 104 would drop the roles tables, locking out
+// administrators who hold authserver:manage through a role. Earlier releases below 44 also changed
+// stored data outside SQL migrations (encrypted TOTP secrets and the environment-held data
+// encryption key in v1.6.0). Rollback is therefore supported only between releases carrying this
+// schema or a later one, and the floor is what enforces it.
 //
 // It moves only when a later release introduces another one-way change, and that release says so in
 // its notes. No .down.sql file is kept at or below this version; the runner itself does not read
 // this constant, but refuses any step down whose path crosses a version with no down file, while
 // `migrate to`, the migration source rules and the data tier's chain test all read it (#268,
-// #1069, #1116).
-const RollbackFloor = 104
+// #1069, #1116, #1126).
+const RollbackFloor = 106
 
 // Migrator applies one engine's migration set to one database.
 type Migrator struct {
@@ -113,7 +116,7 @@ func (m *Migrator) Up(ctx context.Context) error {
 // head. beforeMigrating, when there is one, runs once there is something to migrate, under the
 // lock and before the first file; its refusal is up's answer, with nothing written.
 func (m *Migrator) up(ctx context.Context, progress Progress, beforeMigrating BeforeMigrating) error {
-	return m.run(ctx, progress, func(ctx context.Context, conn *sql.Conn) error {
+	return m.run(ctx, progress, func(ctx context.Context, conn *sql.Conn, discard func()) error {
 		current, err := m.currentVersion(ctx, conn)
 		if err != nil {
 			return err
@@ -130,7 +133,7 @@ func (m *Migrator) up(ctx context.Context, progress Progress, beforeMigrating Be
 		}
 		progress.Migrating(current, head, len(steps))
 		started := time.Now()
-		if err := m.apply(ctx, conn, current, steps); err != nil {
+		if err := m.apply(ctx, conn, discard, current, steps); err != nil {
 			return err
 		}
 		progress.Migrated(current, head, len(steps), time.Since(started))
@@ -145,7 +148,7 @@ func (m *Migrator) up(ctx context.Context, progress Progress, beforeMigrating Be
 // answers errNoChange (tested by callers with IsNoChange) when the database is already there, and
 // StoppedError when ctx ends between two files.
 func (m *Migrator) Migrate(ctx context.Context, target int) error {
-	return m.run(ctx, noProgress{}, func(ctx context.Context, conn *sql.Conn) error {
+	return m.run(ctx, noProgress{}, func(ctx context.Context, conn *sql.Conn, discard func()) error {
 		current, err := m.currentVersion(ctx, conn)
 		if err != nil {
 			return err
@@ -157,7 +160,7 @@ func (m *Migrator) Migrate(ctx context.Context, target int) error {
 		if err != nil {
 			return err
 		}
-		return m.apply(ctx, conn, current, steps)
+		return m.apply(ctx, conn, discard, current, steps)
 	})
 }
 
@@ -165,7 +168,7 @@ func (m *Migrator) Migrate(ctx context.Context, target int) error {
 // repair after an interrupted migration, and the tests use it to place a database at a version so
 // one migration can be exercised on its own.
 func (m *Migrator) Force(ctx context.Context, version int) error {
-	return m.run(ctx, noProgress{}, func(ctx context.Context, conn *sql.Conn) error {
+	return m.run(ctx, noProgress{}, func(ctx context.Context, conn *sql.Conn, _ func()) error {
 		return m.setVersion(ctx, conn, version, false)
 	})
 }
@@ -219,7 +222,8 @@ func (m *Migrator) withConn(ctx context.Context, fn func(ctx context.Context, co
 	}
 	defer func() {
 		// ErrConnDone is what Close answers for a connection already disposed of by run's
-		// deferred unlock, which is a deliberate outcome rather than a failure.
+		// discard (after a failed unwrapped migration file or a failed unlock), which is a
+		// deliberate outcome rather than a failure.
 		if cerr := conn.Close(); cerr != nil && !errors.Is(cerr, sql.ErrConnDone) {
 			err = errs.Join(err, cerr)
 		}
@@ -242,8 +246,16 @@ func (m *Migrator) withConn(ctx context.Context, fn func(ctx context.Context, co
 //
 // progress is told when the lock is held by another session and the operation is about to wait
 // for it; see Engine.LockReporting.
-func (m *Migrator) run(ctx context.Context, progress Progress, fn func(ctx context.Context, conn *sql.Conn) error) error {
+func (m *Migrator) run(ctx context.Context, progress Progress, fn func(ctx context.Context, conn *sql.Conn, discard func()) error) error {
 	return m.withConn(ctx, func(ctx context.Context, conn *sql.Conn) (err error) {
+		discarded := false
+		discard := func() {
+			if discarded {
+				return
+			}
+			discarded = true
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		}
 		if m.eng.lock == nil {
 			// SQLite: no session-scoped lock statement exists, so the exclusion is in-process.
 			sqliteMigrationMu.Lock()
@@ -253,15 +265,20 @@ func (m *Migrator) run(ctx context.Context, progress Progress, fn func(ctx conte
 				return lockErr
 			}
 			defer func() {
+				if discarded {
+					// Closing the discarded connection ends the session on the server, rolling
+					// back any open transaction and releasing the session-scoped migration lock.
+					return
+				}
 				// The release runs whatever became of ctx: an operation stopped between two files
 				// still gives the lock back, rather than leaving it to the connection's close.
 				if unlockErr := m.eng.unlock(context.WithoutCancel(ctx), conn); unlockErr != nil {
 					err = errs.Join(err, unlockErr)
-					_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+					discard()
 				}
 			}()
 		}
-		return fn(ctx, conn)
+		return fn(ctx, conn, discard)
 	})
 }
 
@@ -467,14 +484,14 @@ func (m *Migrator) stepsFrom(current, target int) ([]step, error) {
 // and SQL Server, which run a file bare, partly applied; the next start then refuses until an
 // operator repairs it. A file longer than the time the platform allows a stop is still ended by its
 // kill, which nothing here can prevent.
-func (m *Migrator) apply(ctx context.Context, conn *sql.Conn, from int, steps []step) error {
+func (m *Migrator) apply(ctx context.Context, conn *sql.Conn, discard func(), from int, steps []step) error {
 	unstoppable := context.WithoutCancel(ctx)
 	reached := from
 	for i, s := range steps {
 		if stopErr := ctx.Err(); stopErr != nil {
 			return StoppedError{From: from, Reached: reached, Applied: i, Remaining: len(steps) - i, Cause: stopErr}
 		}
-		if err := m.applyStep(unstoppable, conn, s); err != nil {
+		if err := m.applyStep(unstoppable, conn, discard, s); err != nil {
 			return err
 		}
 		reached = s.marker
@@ -483,7 +500,7 @@ func (m *Migrator) apply(ctx context.Context, conn *sql.Conn, from int, steps []
 }
 
 // applyStep is one step of apply: the dirty marker, the file and the clean marker.
-func (m *Migrator) applyStep(ctx context.Context, conn *sql.Conn, s step) error {
+func (m *Migrator) applyStep(ctx context.Context, conn *sql.Conn, discard func(), s step) error {
 	if err := m.setVersion(ctx, conn, s.marker, true); err != nil {
 		return err
 	}
@@ -493,7 +510,7 @@ func (m *Migrator) applyStep(ctx context.Context, conn *sql.Conn, s step) error 
 		return err
 	}
 	if present {
-		if err := m.runFile(ctx, conn, body); err != nil {
+		if err := m.runFile(ctx, conn, discard, body); err != nil {
 			return errs.Errorf("migration %s failed: %w; %w", name, err,
 				// Below is the source's own predecessor of the marker, never marker minus
 				// one: the sets have gaps, and beneath the first migration there is no
@@ -525,11 +542,18 @@ func (m *Migrator) readFile(s step) ([]byte, string, bool, error) {
 //
 // The transaction wrap is SQLite's alone. The other three engines run the file bare, and their
 // migrations are written around that: SQL Server's 000040 opens its own BEGIN TRANSACTION with
-// SET XACT_ABORT ON, which an outer transaction would break.
-func (m *Migrator) runFile(ctx context.Context, conn *sql.Conn, body []byte) error {
+// SET XACT_ABORT ON, which an outer transaction would break. When an unwrapped file fails, the
+// connection is discarded rather than returned to the pool: a MySQL file that opened its own
+// transaction and failed before COMMIT would otherwise leave that transaction open on the pooled
+// connection, exposing half-done writes to the next borrower and letting the next transaction on
+// it commit them (#1126 decision 26).
+func (m *Migrator) runFile(ctx context.Context, conn *sql.Conn, discard func(), body []byte) error {
 	if !m.eng.txWrap {
-		_, err := conn.ExecContext(ctx, string(body))
-		return err
+		if _, err := conn.ExecContext(ctx, string(body)); err != nil {
+			discard()
+			return err
+		}
+		return nil
 	}
 
 	tx, err := conn.BeginTx(ctx, nil)

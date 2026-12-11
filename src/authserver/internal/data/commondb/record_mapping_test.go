@@ -88,6 +88,24 @@ func firstOf[T any](list []T, err error) (any, error) {
 	return &list[0], nil
 }
 
+// permissionRenameMapping has no writes in the data layer: rows are written by upgrade migrations
+// and read back by the liveness check, startup logger and Admin API.
+func permissionRenameMapping() mappingCase {
+	return mappingCase{
+		name:   "permission rename",
+		table:  "permission_renames",
+		record: reflect.TypeOf(record.PermissionRename{}),
+		reads: map[string]func(ctx context.Context, d *Database) (any, error){
+			"GetAllPermissionRenames": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetAllPermissionRenames(ctx, nil))
+			},
+			"GetPermissionRenamesByOldIdentifiers": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetPermissionRenamesByOldIdentifiers(ctx, nil, []string{distinctString("old_permission_identifier")}))
+			},
+		},
+	}
+}
+
 func permissionMapping() mappingCase {
 	return mappingCase{
 		name:   "permission",
@@ -1260,7 +1278,7 @@ func groupRoleMapping() mappingCase {
 // to its tags. A record joins this list in the slice that writes its SQL per engine.
 func TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine(t *testing.T) {
 	for _, c := range []mappingCase{
-		permissionMapping(), resourceMapping(),
+		permissionMapping(), permissionRenameMapping(), resourceMapping(),
 		clientMapping(), clientLogoMapping(), clientPermissionMapping(), clientIntrospectionResourceMapping(),
 		redirectURIMapping(), postLogoutRedirectURIMapping(), webOriginMapping(),
 		legalDocumentMapping(), legalDocumentVersionMapping(), legalDocumentClientMapping(),
@@ -1639,7 +1657,7 @@ func checkMapping(t *testing.T, dialect data.Dialect, c mappingCase) []string {
 		}
 		if c.upsert != nil {
 			found = append(found, checkUpsert(t, dialect, c, fields, byColumn, pass)...)
-		} else {
+		} else if c.insert != nil {
 			found = append(found, checkInsert(t, dialect, c, fields, byColumn, pass)...)
 		}
 		if c.update != nil {

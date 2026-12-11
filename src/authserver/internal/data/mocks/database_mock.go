@@ -8337,6 +8337,74 @@ func (_c *Database_GetAllLegalDocuments_Call) RunAndReturn(run func(ctx context.
 	return _c
 }
 
+// GetAllPermissionRenames provides a mock function for the type Database
+func (_mock *Database) GetAllPermissionRenames(ctx context.Context, tx *sql.Tx) ([]record.PermissionRename, error) {
+	ret := _mock.Called(ctx, tx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetAllPermissionRenames")
+	}
+
+	var r0 []record.PermissionRename
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx) ([]record.PermissionRename, error)); ok {
+		return returnFunc(ctx, tx)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx) []record.PermissionRename); ok {
+		r0 = returnFunc(ctx, tx)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.PermissionRename)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx) error); ok {
+		r1 = returnFunc(ctx, tx)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetAllPermissionRenames_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetAllPermissionRenames'
+type Database_GetAllPermissionRenames_Call struct {
+	*mock.Call
+}
+
+// GetAllPermissionRenames is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+func (_e *Database_Expecter) GetAllPermissionRenames(ctx any, tx any) *Database_GetAllPermissionRenames_Call {
+	return &Database_GetAllPermissionRenames_Call{Call: _e.mock.On("GetAllPermissionRenames", ctx, tx)}
+}
+
+func (_c *Database_GetAllPermissionRenames_Call) Run(run func(ctx context.Context, tx *sql.Tx)) *Database_GetAllPermissionRenames_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetAllPermissionRenames_Call) Return(permissionRenames []record.PermissionRename, err error) *Database_GetAllPermissionRenames_Call {
+	_c.Call.Return(permissionRenames, err)
+	return _c
+}
+
+func (_c *Database_GetAllPermissionRenames_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx) ([]record.PermissionRename, error)) *Database_GetAllPermissionRenames_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetAllResources provides a mock function for the type Database
 func (_mock *Database) GetAllResources(ctx context.Context, tx *sql.Tx) ([]record.Resource, error) {
 	ret := _mock.Called(ctx, tx)
@@ -13517,6 +13585,80 @@ func (_c *Database_GetPermissionByID_Call) Return(permission *record.Permission,
 }
 
 func (_c *Database_GetPermissionByID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, permissionID int64) (*record.Permission, error)) *Database_GetPermissionByID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetPermissionRenamesByOldIdentifiers provides a mock function for the type Database
+func (_mock *Database) GetPermissionRenamesByOldIdentifiers(ctx context.Context, tx *sql.Tx, oldIdentifiers []string) ([]record.PermissionRename, error) {
+	ret := _mock.Called(ctx, tx, oldIdentifiers)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetPermissionRenamesByOldIdentifiers")
+	}
+
+	var r0 []record.PermissionRename
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []string) ([]record.PermissionRename, error)); ok {
+		return returnFunc(ctx, tx, oldIdentifiers)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []string) []record.PermissionRename); ok {
+		r0 = returnFunc(ctx, tx, oldIdentifiers)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.PermissionRename)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, []string) error); ok {
+		r1 = returnFunc(ctx, tx, oldIdentifiers)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetPermissionRenamesByOldIdentifiers_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetPermissionRenamesByOldIdentifiers'
+type Database_GetPermissionRenamesByOldIdentifiers_Call struct {
+	*mock.Call
+}
+
+// GetPermissionRenamesByOldIdentifiers is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - oldIdentifiers []string
+func (_e *Database_Expecter) GetPermissionRenamesByOldIdentifiers(ctx any, tx any, oldIdentifiers any) *Database_GetPermissionRenamesByOldIdentifiers_Call {
+	return &Database_GetPermissionRenamesByOldIdentifiers_Call{Call: _e.mock.On("GetPermissionRenamesByOldIdentifiers", ctx, tx, oldIdentifiers)}
+}
+
+func (_c *Database_GetPermissionRenamesByOldIdentifiers_Call) Run(run func(ctx context.Context, tx *sql.Tx, oldIdentifiers []string)) *Database_GetPermissionRenamesByOldIdentifiers_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 []string
+		if args[2] != nil {
+			arg2 = args[2].([]string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetPermissionRenamesByOldIdentifiers_Call) Return(permissionRenames []record.PermissionRename, err error) *Database_GetPermissionRenamesByOldIdentifiers_Call {
+	_c.Call.Return(permissionRenames, err)
+	return _c
+}
+
+func (_c *Database_GetPermissionRenamesByOldIdentifiers_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, oldIdentifiers []string) ([]record.PermissionRename, error)) *Database_GetPermissionRenamesByOldIdentifiers_Call {
 	_c.Call.Return(run)
 	return _c
 }
