@@ -542,6 +542,7 @@
 "adminconsole.resource_tabs.permissions" = "Berechtigungen"
 "adminconsole.resource_tabs.groups_with_permission" = "Berechtigte Gruppen"
 "adminconsole.resource_tabs.users_with_permission" = "Berechtigte Konten"
+"adminconsole.resource_tabs.roles_with_permission" = "Rollen mit Berechtigung"
 
 "adminconsole.user_tabs.details" = "Details"
 "adminconsole.user_tabs.profile" = "Profil"
@@ -1878,7 +1879,7 @@
 "adminconsole.admin_resources.new.create_button" = "Ressource erstellen"
 
 "adminconsole.admin_resources.delete.page_title_prefix" = "Ressource löschen"
-"adminconsole.admin_resources.delete.lead" = "Beim Löschen dieser Ressource werden auch ihre Berechtigungen gelöscht und allen Clients, Gruppen und Konten entzogen, denen sie erteilt wurden."
+"adminconsole.admin_resources.delete.lead" = "Beim Löschen dieser Ressource werden auch ihre Berechtigungen gelöscht und allen Rollen, Clients, Gruppen und Konten entzogen."
 "adminconsole.admin_resources.delete.system_level_warning" = "Dies ist die eigene Ressource des Authentifizierungsservers. Sie kann nicht gelöscht werden."
 "adminconsole.admin_resources.delete.field.identifier" = "Ressourcenkennung"
 "adminconsole.admin_resources.delete.field.description" = "Beschreibung"
@@ -1898,7 +1899,7 @@
 
 "adminconsole.admin_resources.permissions.error_already_in_list" = "Die Ressource hat bereits eine Berechtigung mit dieser Kennung."
 "adminconsole.admin_resources.permissions.empty" = "Noch keine Berechtigungen vorhanden."
-"adminconsole.admin_resources.permissions.lead" = "Jede Berechtigung ist ein Scope im Format resource:permission, der Clients, Gruppen und Konten erteilt werden kann."
+"adminconsole.admin_resources.permissions.lead" = "Jede Berechtigung ist ein Scope im Format resource:permission, den Rollen enthalten können und der Clients, Gruppen und Konten erteilt werden kann."
 "adminconsole.admin_resources.permissions.field.permission_identifier" = "Berechtigungskennung"
 "adminconsole.admin_resources.permissions.permission_identifier_tooltip" = "Der zweite Teil des Scopes, wie in resource:permission. Er beginnt mit einem Buchstaben und enthält Buchstaben, Ziffern, Bindestriche und Unterstriche."
 "adminconsole.admin_resources.permissions.field.permission_description" = "Beschreibung der Berechtigung"
@@ -1942,7 +1943,7 @@
 "adminconsole.admin_resources.users_with_permission.col_subject" = "Subject"
 "adminconsole.admin_resources.users_with_permission.col_user" = "Konto"
 "adminconsole.admin_resources.users_with_permission.remove_button" = "Entfernen"
-"adminconsole.admin_resources.users_with_permission.remove_confirm" = "Möchten Sie {{.scope}} dem Konto {{.user}} entziehen? Es verliert diese Berechtigung, sofern es sie nicht über eine Gruppe erhält."
+"adminconsole.admin_resources.users_with_permission.remove_confirm" = "Möchten Sie {{.scope}} dem Konto {{.user}} entziehen? Es verliert diese Berechtigung, sofern es sie nicht über eine Gruppe oder eine Rolle erhält."
 "adminconsole.admin_resources.users_with_permission.remove_dialog_button" = "Berechtigung entfernen"
 "adminconsole.admin_resources.users_with_permission.empty" = "Keinem Konto ist diese Berechtigung direkt erteilt."
 "adminconsole.admin_resources.users_with_permission.no_permissions" = "Diese Ressource hat noch keine Berechtigungen. Fügen Sie welche im Tab „Berechtigungen“ hinzu."
@@ -1960,6 +1961,12 @@
 "adminconsole.admin_resources.users_with_permission_add.results_truncated" = "Die ersten {{.max}} Treffer werden angezeigt. Grenzen Sie die Suche ein, um weitere zu finden."
 "adminconsole.admin_resources.users_with_permission_add.enter_search_term" = "Geben Sie einen Suchbegriff ein, um Konten zu finden, denen Sie die Berechtigung erteilen möchten."
 "adminconsole.admin_resources.users_with_permission_add.back_to_list" = "Zurück zu berechtigten Konten"
+
+"adminconsole.admin_resources.roles_with_permission.field.permission" = "Berechtigung"
+"adminconsole.admin_resources.roles_with_permission.show_button" = "Anzeigen"
+"adminconsole.admin_resources.roles_with_permission.col_role" = "Rolle"
+"adminconsole.admin_resources.roles_with_permission.empty" = "Keine Rolle enthält diese Berechtigung."
+"adminconsole.admin_resources.roles_with_permission.no_permissions" = "Diese Ressource hat noch keine Berechtigungen. Fügen Sie welche im Tab „Berechtigungen“ hinzu."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

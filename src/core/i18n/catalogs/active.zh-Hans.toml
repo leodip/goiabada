@@ -560,6 +560,7 @@
 "adminconsole.resource_tabs.permissions" = "权限"
 "adminconsole.resource_tabs.groups_with_permission" = "拥有权限的群组"
 "adminconsole.resource_tabs.users_with_permission" = "拥有权限的用户"
+"adminconsole.resource_tabs.roles_with_permission" = "包含权限的角色"
 
 "adminconsole.user_tabs.details" = "详细信息"
 "adminconsole.user_tabs.profile" = "个人资料"
@@ -1894,7 +1895,7 @@
 "adminconsole.admin_resources.new.create_button" = "创建资源"
 
 "adminconsole.admin_resources.delete.page_title_prefix" = "删除资源"
-"adminconsole.admin_resources.delete.lead" = "删除此资源将同时删除它的权限，并从所有被授予这些权限的客户端、群组和用户处收回它们。"
+"adminconsole.admin_resources.delete.lead" = "删除此资源将同时删除它的权限，并从所有包含或持有这些权限的角色、客户端、群组和用户处收回它们。"
 "adminconsole.admin_resources.delete.system_level_warning" = "这是认证服务器自身的资源，因此不能删除。"
 "adminconsole.admin_resources.delete.field.identifier" = "资源标识符"
 "adminconsole.admin_resources.delete.field.description" = "描述"
@@ -1914,7 +1915,7 @@
 
 "adminconsole.admin_resources.permissions.error_already_in_list" = "该资源已有使用此标识符的权限。"
 "adminconsole.admin_resources.permissions.empty" = "还没有权限。"
-"adminconsole.admin_resources.permissions.lead" = "每个权限都是一个 scope，即 resource:permission，可以授予客户端、群组和用户。"
+"adminconsole.admin_resources.permissions.lead" = "每个权限都是一个 scope，即 resource:permission，可包含在角色中，也可授予客户端、群组和用户。"
 "adminconsole.admin_resources.permissions.field.permission_identifier" = "权限标识符"
 "adminconsole.admin_resources.permissions.permission_identifier_tooltip" = "其 scope 的第二部分，如 resource:permission 中所示。以字母开头，可包含字母、数字、连字符和下划线。"
 "adminconsole.admin_resources.permissions.field.permission_description" = "权限描述"
@@ -1958,7 +1959,7 @@
 "adminconsole.admin_resources.users_with_permission.col_subject" = "Subject"
 "adminconsole.admin_resources.users_with_permission.col_user" = "用户"
 "adminconsole.admin_resources.users_with_permission.remove_button" = "移除"
-"adminconsole.admin_resources.users_with_permission.remove_confirm" = "要从 {{.user}} 移除 {{.scope}} 吗？该用户将失去此权限，除非某个群组授予了它。"
+"adminconsole.admin_resources.users_with_permission.remove_confirm" = "要从 {{.user}} 移除 {{.scope}} 吗？该用户将失去此权限，除非某个群组或角色授予了它。"
 "adminconsole.admin_resources.users_with_permission.remove_dialog_button" = "移除权限"
 "adminconsole.admin_resources.users_with_permission.empty" = "没有用户直接拥有此权限。"
 "adminconsole.admin_resources.users_with_permission.no_permissions" = "此资源还没有权限。请在“权限”标签页中添加。"
@@ -1976,6 +1977,12 @@
 "adminconsole.admin_resources.users_with_permission_add.results_truncated" = "显示前{{.max}}个匹配项。请缩小搜索范围以查找其他用户。"
 "adminconsole.admin_resources.users_with_permission_add.enter_search_term" = "输入内容以搜索要授予此权限的用户。"
 "adminconsole.admin_resources.users_with_permission_add.back_to_list" = "返回拥有此权限的用户"
+
+"adminconsole.admin_resources.roles_with_permission.field.permission" = "权限"
+"adminconsole.admin_resources.roles_with_permission.show_button" = "显示"
+"adminconsole.admin_resources.roles_with_permission.col_role" = "角色"
+"adminconsole.admin_resources.roles_with_permission.empty" = "没有角色包含此权限。"
+"adminconsole.admin_resources.roles_with_permission.no_permissions" = "此资源还没有权限。请在“权限”标签页中添加。"
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

@@ -582,6 +582,7 @@
 "adminconsole.resource_tabs.permissions" = "Разрешения"
 "adminconsole.resource_tabs.groups_with_permission" = "Группы с разрешением"
 "adminconsole.resource_tabs.users_with_permission" = "Пользователи с разрешением"
+"adminconsole.resource_tabs.roles_with_permission" = "Роли с разрешением"
 
 "adminconsole.user_tabs.details" = "Сведения"
 "adminconsole.user_tabs.profile" = "Профиль"
@@ -1920,7 +1921,7 @@
 "adminconsole.admin_resources.new.create_button" = "Создать ресурс"
 
 "adminconsole.admin_resources.delete.page_title_prefix" = "Удаление ресурса"
-"adminconsole.admin_resources.delete.lead" = "Вместе с ресурсом будут удалены его разрешения, и они будут отозваны у каждого клиента, группы и пользователя, которым были предоставлены."
+"adminconsole.admin_resources.delete.lead" = "Вместе с ресурсом будут удалены его разрешения, и они будут отозваны у каждой роли, клиента, группы и пользователя, у которых они есть."
 "adminconsole.admin_resources.delete.system_level_warning" = "Это собственный ресурс сервера аутентификации, поэтому его нельзя удалить."
 "adminconsole.admin_resources.delete.field.identifier" = "Идентификатор ресурса"
 "adminconsole.admin_resources.delete.field.description" = "Описание"
@@ -1940,7 +1941,7 @@
 
 "adminconsole.admin_resources.permissions.error_already_in_list" = "У ресурса уже есть разрешение с таким идентификатором."
 "adminconsole.admin_resources.permissions.empty" = "Разрешений пока нет."
-"adminconsole.admin_resources.permissions.lead" = "Каждое разрешение — это scope вида resource:permission, который можно предоставить клиентам, группам и пользователям."
+"adminconsole.admin_resources.permissions.lead" = "Каждое разрешение — это scope вида resource:permission, который можно включить в роли и предоставить клиентам, группам и пользователям."
 "adminconsole.admin_resources.permissions.field.permission_identifier" = "Идентификатор разрешения"
 "adminconsole.admin_resources.permissions.permission_identifier_tooltip" = "Вторая часть его scope, как в resource:permission. Начинается с буквы и содержит буквы, цифры, дефисы и знаки подчеркивания."
 "adminconsole.admin_resources.permissions.field.permission_description" = "Описание разрешения"
@@ -1984,7 +1985,7 @@
 "adminconsole.admin_resources.users_with_permission.col_subject" = "Subject"
 "adminconsole.admin_resources.users_with_permission.col_user" = "Пользователь"
 "adminconsole.admin_resources.users_with_permission.remove_button" = "Отозвать"
-"adminconsole.admin_resources.users_with_permission.remove_confirm" = "Отозвать {{.scope}} у пользователя {{.user}}? Он потеряет это разрешение, если не получает его через группу."
+"adminconsole.admin_resources.users_with_permission.remove_confirm" = "Отозвать {{.scope}} у пользователя {{.user}}? Он потеряет это разрешение, если не получает его через группу или роль."
 "adminconsole.admin_resources.users_with_permission.remove_dialog_button" = "Отозвать разрешение"
 "adminconsole.admin_resources.users_with_permission.empty" = "Ни у одного пользователя нет этого разрешения напрямую."
 "adminconsole.admin_resources.users_with_permission.no_permissions" = "У этого ресурса пока нет разрешений. Добавьте их на вкладке «Разрешения»."
@@ -2002,6 +2003,12 @@
 "adminconsole.admin_resources.users_with_permission_add.results_truncated" = "Показаны только первые результаты, не больше {{.max}}. Уточните запрос, чтобы найти остальные."
 "adminconsole.admin_resources.users_with_permission_add.enter_search_term" = "Начните вводить, чтобы найти пользователей, которым нужно предоставить разрешение."
 "adminconsole.admin_resources.users_with_permission_add.back_to_list" = "Назад к пользователям с разрешением"
+
+"adminconsole.admin_resources.roles_with_permission.field.permission" = "Разрешение"
+"adminconsole.admin_resources.roles_with_permission.show_button" = "Показать"
+"adminconsole.admin_resources.roles_with_permission.col_role" = "Роль"
+"adminconsole.admin_resources.roles_with_permission.empty" = "Ни одна роль не содержит этого разрешения."
+"adminconsole.admin_resources.roles_with_permission.no_permissions" = "У этого ресурса пока нет разрешений. Добавьте их на вкладке «Разрешения»."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

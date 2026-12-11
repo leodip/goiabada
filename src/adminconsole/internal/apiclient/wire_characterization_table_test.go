@@ -2170,5 +2170,18 @@ func wireCharacterization() []wireCase {
 			verb: "DELETE", path: "/api/v1/admin/roles/9/clients/21",
 			successStatus: 200, reply: `{"success":true}`,
 		},
+		{
+			name: "GetRolesByPermission",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				roles, total, err := c.GetRolesByPermission(ctx, charAccessToken, 8, 2, 10)
+				if err != nil {
+					return nil, err
+				}
+				return []any{roles[0].ID, total}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/permissions/8/roles", query: "page=2&size=10",
+			successStatus: 200, reply: `{"roles":[{"id":9}],"total":11,"page":2,"size":10}`,
+			want: []any{int64(9), 11},
+		},
 	}
 }

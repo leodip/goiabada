@@ -75,3 +75,13 @@ func TestHandleGroupsWithPermissionGet_TheSystemResourceListsWhatTheAPIReturned(
 	assert.Equal(t, systemResourcePermissions(), bind["permissions"])
 	assert.Equal(t, int64(41), bind["selectedPermission"])
 }
+
+func TestHandleRolesWithPermissionGet_TheSystemResourceListsWhatTheAPIReturned(t *testing.T) {
+	apiClient := &systemResourceAPIClient{resourcePagingAPIClient{permissions: systemResourcePermissions()}}
+
+	httpHelper := newHelper(t)
+	bind := renderPermissionPage(t, HandleRolesWithPermissionGet(httpHelper, apiClient), "roles-with-permission", "", httpHelper)
+
+	assert.Equal(t, systemResourcePermissions(), bind["permissions"])
+	assert.Equal(t, int64(41), bind["selectedPermission"])
+}

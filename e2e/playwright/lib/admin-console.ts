@@ -301,7 +301,7 @@ export async function idInRowLink(link: Locator, what: string): Promise<number> 
   return Number(match[1]);
 }
 
-export type ResourceTab = "settings" | "permissions" | "users-with-permission" | "groups-with-permission" | "delete";
+export type ResourceTab = "settings" | "permissions" | "users-with-permission" | "groups-with-permission" | "roles-with-permission" | "delete";
 
 export function resourceUrl(id: number, tab: ResourceTab): string {
   return `${env.adminUrl}/admin/resources/${id}/${tab}`;

@@ -573,6 +573,7 @@
 "adminconsole.resource_tabs.permissions" = "권한"
 "adminconsole.resource_tabs.groups_with_permission" = "권한이 있는 그룹"
 "adminconsole.resource_tabs.users_with_permission" = "권한이 있는 사용자"
+"adminconsole.resource_tabs.roles_with_permission" = "권한이 있는 역할"
 
 "adminconsole.user_tabs.details" = "세부 정보"
 "adminconsole.user_tabs.profile" = "프로필"
@@ -1908,7 +1909,7 @@
 "adminconsole.admin_resources.new.create_button" = "리소스 만들기"
 
 "adminconsole.admin_resources.delete.page_title_prefix" = "리소스 삭제"
-"adminconsole.admin_resources.delete.lead" = "이 리소스를 삭제하면 리소스의 권한도 삭제되며, 권한이 할당된 모든 클라이언트, 그룹, 사용자에게서 해당 권한이 제거됩니다."
+"adminconsole.admin_resources.delete.lead" = "이 리소스를 삭제하면 리소스의 권한도 삭제되며, 해당 권한을 보유한 모든 역할, 클라이언트, 그룹, 사용자에게서 제거됩니다."
 "adminconsole.admin_resources.delete.system_level_warning" = "인증 서버의 자체 리소스이므로 삭제할 수 없습니다."
 "adminconsole.admin_resources.delete.field.identifier" = "리소스 식별자"
 "adminconsole.admin_resources.delete.field.description" = "설명"
@@ -1928,7 +1929,7 @@
 
 "adminconsole.admin_resources.permissions.error_already_in_list" = "리소스에 이미 해당 식별자의 권한이 있습니다."
 "adminconsole.admin_resources.permissions.empty" = "아직 권한이 없습니다."
-"adminconsole.admin_resources.permissions.lead" = "각 권한은 resource:permission 형식의 scope이며, 클라이언트, 그룹, 사용자에게 할당할 수 있습니다."
+"adminconsole.admin_resources.permissions.lead" = "각 권한은 resource:permission 형식의 scope이며, 역할에 포함하거나 클라이언트, 그룹, 사용자에게 할당할 수 있습니다."
 "adminconsole.admin_resources.permissions.field.permission_identifier" = "권한 식별자"
 "adminconsole.admin_resources.permissions.permission_identifier_tooltip" = "resource:permission에서처럼 권한 scope의 두 번째 부분입니다. 문자로 시작하며 문자, 숫자, 하이픈, 밑줄만 사용할 수 있습니다."
 "adminconsole.admin_resources.permissions.field.permission_description" = "권한 설명"
@@ -1972,7 +1973,7 @@
 "adminconsole.admin_resources.users_with_permission.col_subject" = "Subject"
 "adminconsole.admin_resources.users_with_permission.col_user" = "사용자"
 "adminconsole.admin_resources.users_with_permission.remove_button" = "제거"
-"adminconsole.admin_resources.users_with_permission.remove_confirm" = "{{.user}} 님에게서 {{.scope}} 권한을 제거하시겠습니까? 그룹을 통해 받지 않는 한 이 권한을 잃게 됩니다."
+"adminconsole.admin_resources.users_with_permission.remove_confirm" = "{{.user}} 님에게서 {{.scope}} 권한을 제거하시겠습니까? 그룹이나 역할을 통해 받지 않는 한 이 권한을 잃게 됩니다."
 "adminconsole.admin_resources.users_with_permission.remove_dialog_button" = "권한 제거"
 "adminconsole.admin_resources.users_with_permission.empty" = "이 권한을 직접 보유한 사용자가 없습니다."
 "adminconsole.admin_resources.users_with_permission.no_permissions" = "이 리소스에는 아직 권한이 없습니다. 권한 탭에서 추가하세요."
@@ -1990,6 +1991,12 @@
 "adminconsole.admin_resources.users_with_permission_add.results_truncated" = "처음 {{.max}}개 결과를 표시합니다. 나머지를 찾으려면 검색 범위를 좁히세요."
 "adminconsole.admin_resources.users_with_permission_add.enter_search_term" = "권한을 할당할 사용자를 검색하려면 입력하세요."
 "adminconsole.admin_resources.users_with_permission_add.back_to_list" = "권한을 보유한 사용자 목록으로 돌아가기"
+
+"adminconsole.admin_resources.roles_with_permission.field.permission" = "권한"
+"adminconsole.admin_resources.roles_with_permission.show_button" = "표시"
+"adminconsole.admin_resources.roles_with_permission.col_role" = "역할"
+"adminconsole.admin_resources.roles_with_permission.empty" = "이 권한을 포함하는 역할이 없습니다."
+"adminconsole.admin_resources.roles_with_permission.no_permissions" = "이 리소스에는 아직 권한이 없습니다. 권한 탭에서 추가하세요."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

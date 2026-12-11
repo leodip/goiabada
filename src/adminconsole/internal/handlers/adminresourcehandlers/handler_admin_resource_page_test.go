@@ -99,6 +99,22 @@ func (c *resourcePagingAPIClient) GetUsersByPermission(_ context.Context, access
 	return users, c.total, nil
 }
 
+func (c *resourcePagingAPIClient) GetRolesByPermission(_ context.Context, accessToken string,
+	permissionID int64, page, size int) ([]api.RoleResponse, int, error) {
+
+	c.asked = append(c.asked, page)
+
+	start, end, ok := window(c.total, page, size)
+	if !ok {
+		return nil, c.total, nil
+	}
+	roles := make([]api.RoleResponse, 0, end-start)
+	for i := start; i < end; i++ {
+		roles = append(roles, api.RoleResponse{ID: int64(i + 1), RoleIdentifier: "r" + strconv.Itoa(i+1)})
+	}
+	return roles, c.total, nil
+}
+
 // The rest of the ports resourcePagingAPIClient is passed to, which no test here reaches.
 
 func (*resourcePagingAPIClient) GetGroupPermissions(context.Context, string, int64) (*api.GroupResponse, []api.PermissionResponse, error) {

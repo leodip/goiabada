@@ -247,6 +247,7 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		r.Get("/resources/{resourceId}/groups-with-permission", adminresourcehandlers.HandleGroupsWithPermissionGet(httpHelper, apiClient))
 		r.Post("/resources/{resourceId}/groups-with-permission/add/{groupId}/{permissionId}", adminresourcehandlers.HandleGroupsWithPermissionAddPermissionPost(httpHelper, apiClient))
 		r.Post("/resources/{resourceId}/groups-with-permission/remove/{groupId}/{permissionId}", adminresourcehandlers.HandleGroupsWithPermissionRemovePermissionPost(httpHelper, apiClient))
+		r.Get("/resources/{resourceId}/roles-with-permission", adminresourcehandlers.HandleRolesWithPermissionGet(httpHelper, apiClient))
 		r.Get("/resources/{resourceId}/delete", adminresourcehandlers.HandleDeleteGet(httpHelper, apiClient))
 		r.Post("/resources/{resourceId}/delete", adminresourcehandlers.HandleDeletePost(httpHelper, apiClient, baseURL))
 		r.Get("/resources/new", adminresourcehandlers.HandleNewGet(httpHelper))

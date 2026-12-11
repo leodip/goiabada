@@ -234,3 +234,15 @@ func (c *AuthServerClient) RemoveRoleClient(ctx context.Context, accessToken str
 	})
 	return err
 }
+
+func (c *AuthServerClient) GetRolesByPermission(ctx context.Context, accessToken string, permissionID int64, page, size int) ([]api.RoleResponse, int, error) {
+	response, err := execute[api.GetRolesByPermissionResponse](ctx, c, accessToken, apiRequest{
+		method:        "GET",
+		url:           fmt.Sprintf("%s/api/v1/admin/permissions/%d/roles?page=%d&size=%d", c.baseURL, permissionID, page, size),
+		successStatus: http.StatusOK,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return response.Roles, response.Total, nil
+}

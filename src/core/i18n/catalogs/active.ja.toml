@@ -555,6 +555,7 @@
 "adminconsole.resource_tabs.permissions" = "権限"
 "adminconsole.resource_tabs.groups_with_permission" = "権限を持つグループ"
 "adminconsole.resource_tabs.users_with_permission" = "権限を持つユーザー"
+"adminconsole.resource_tabs.roles_with_permission" = "権限を持つロール"
 
 "adminconsole.user_tabs.details" = "詳細"
 "adminconsole.user_tabs.profile" = "プロフィール"
@@ -1888,7 +1889,7 @@
 "adminconsole.admin_resources.new.create_button" = "リソースを作成"
 
 "adminconsole.admin_resources.delete.page_title_prefix" = "リソースを削除"
-"adminconsole.admin_resources.delete.lead" = "このリソースを削除すると、その権限も削除され、権限が付与されていたすべてのクライアント、グループ、ユーザーから取り除かれます。"
+"adminconsole.admin_resources.delete.lead" = "このリソースを削除すると、その権限も削除され、すべてのロール、クライアント、グループ、ユーザーから取り除かれます。"
 "adminconsole.admin_resources.delete.system_level_warning" = "これは認証サーバー自身のリソースのため、削除できません。"
 "adminconsole.admin_resources.delete.field.identifier" = "リソース識別子"
 "adminconsole.admin_resources.delete.field.description" = "説明"
@@ -1908,7 +1909,7 @@
 
 "adminconsole.admin_resources.permissions.error_already_in_list" = "このリソースには、同じ識別子の権限がすでにあります。"
 "adminconsole.admin_resources.permissions.empty" = "権限はまだありません。"
-"adminconsole.admin_resources.permissions.lead" = "各権限は resource:permission という scope で、クライアント、グループ、ユーザーに付与できます。"
+"adminconsole.admin_resources.permissions.lead" = "各権限は resource:permission という scope で、ロールに含めたり、クライアント、グループ、ユーザーに付与したりできます。"
 "adminconsole.admin_resources.permissions.field.permission_identifier" = "権限識別子"
 "adminconsole.admin_resources.permissions.permission_identifier_tooltip" = "resource:permission のように、scope の後半部分になります。先頭は英字で、英字、数字、ハイフン、アンダースコアを使用できます。"
 "adminconsole.admin_resources.permissions.field.permission_description" = "権限の説明"
@@ -1952,7 +1953,7 @@
 "adminconsole.admin_resources.users_with_permission.col_subject" = "Subject"
 "adminconsole.admin_resources.users_with_permission.col_user" = "ユーザー"
 "adminconsole.admin_resources.users_with_permission.remove_button" = "削除"
-"adminconsole.admin_resources.users_with_permission.remove_confirm" = "{{.user}} から {{.scope}} を削除しますか？グループから付与されていない限り、このユーザーは権限を失います。"
+"adminconsole.admin_resources.users_with_permission.remove_confirm" = "{{.user}} から {{.scope}} を削除しますか？グループやロールから付与されていない限り、このユーザーは権限を失います。"
 "adminconsole.admin_resources.users_with_permission.remove_dialog_button" = "権限を削除"
 "adminconsole.admin_resources.users_with_permission.empty" = "この権限を直接持っているユーザーはいません。"
 "adminconsole.admin_resources.users_with_permission.no_permissions" = "このリソースにはまだ権限がありません。「権限」タブで追加してください。"
@@ -1970,6 +1971,12 @@
 "adminconsole.admin_resources.users_with_permission_add.results_truncated" = "最初の {{.max}} 件を表示しています。他の結果を見つけるには、検索条件を絞り込んでください。"
 "adminconsole.admin_resources.users_with_permission_add.enter_search_term" = "権限を付与するユーザーを検索するには、入力してください。"
 "adminconsole.admin_resources.users_with_permission_add.back_to_list" = "権限を持つユーザーに戻る"
+
+"adminconsole.admin_resources.roles_with_permission.field.permission" = "権限"
+"adminconsole.admin_resources.roles_with_permission.show_button" = "表示"
+"adminconsole.admin_resources.roles_with_permission.col_role" = "ロール"
+"adminconsole.admin_resources.roles_with_permission.empty" = "この権限を含むロールはありません。"
+"adminconsole.admin_resources.roles_with_permission.no_permissions" = "このリソースにはまだ権限がありません。「権限」タブで追加してください。"
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 
 "adminconsole.admin_settings.common.page_title_root" = "設定"

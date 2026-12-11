@@ -636,6 +636,7 @@
 "adminconsole.resource_tabs.permissions" = "الأذونات"
 "adminconsole.resource_tabs.groups_with_permission" = "المجموعات ذات الإذن"
 "adminconsole.resource_tabs.users_with_permission" = "المستخدمون ذوو الإذن"
+"adminconsole.resource_tabs.roles_with_permission" = "الأدوار ذات الإذن"
 
 "adminconsole.user_tabs.details" = "التفاصيل"
 "adminconsole.user_tabs.profile" = "الملف الشخصي"
@@ -1976,7 +1977,7 @@
 "adminconsole.admin_resources.new.create_button" = "إنشاء مورد"
 
 "adminconsole.admin_resources.delete.page_title_prefix" = "حذف المورد"
-"adminconsole.admin_resources.delete.lead" = "سيؤدي حذف هذا المورد أيضًا إلى حذف أذوناته، وسحبها من كل عميل ومجموعة ومستخدم منحت له."
+"adminconsole.admin_resources.delete.lead" = "سيؤدي حذف هذا المورد أيضًا إلى حذف أذوناته، وسحبها من كل دور وعميل ومجموعة ومستخدم يحملها."
 "adminconsole.admin_resources.delete.system_level_warning" = "هذا هو المورد الخاص بخادم المصادقة، لذا لا يمكن حذفه."
 "adminconsole.admin_resources.delete.field.identifier" = "معرف المورد"
 "adminconsole.admin_resources.delete.field.description" = "الوصف"
@@ -1996,7 +1997,7 @@
 
 "adminconsole.admin_resources.permissions.error_already_in_list" = "لدى المورد بالفعل إذن بهذا المعرف."
 "adminconsole.admin_resources.permissions.empty" = "لا توجد أذونات بعد."
-"adminconsole.admin_resources.permissions.lead" = "كل إذن هو scope بالصيغة resource:permission، ويمكن منحه لأي عميل أو مجموعة أو مستخدم."
+"adminconsole.admin_resources.permissions.lead" = "كل إذن هو scope بالصيغة resource:permission، ويمكن تضمينه في الأدوار ومنحه لأي عميل أو مجموعة أو مستخدم."
 "adminconsole.admin_resources.permissions.field.permission_identifier" = "معرف الإذن"
 "adminconsole.admin_resources.permissions.permission_identifier_tooltip" = "الجزء الثاني من الـ scope الخاص به، كما في resource:permission. يبدأ بحرف ويتكون من أحرف وأرقام وشرطات وشرطات سفلية."
 "adminconsole.admin_resources.permissions.field.permission_description" = "وصف الإذن"
@@ -2040,7 +2041,7 @@
 "adminconsole.admin_resources.users_with_permission.col_subject" = "Subject"
 "adminconsole.admin_resources.users_with_permission.col_user" = "المستخدم"
 "adminconsole.admin_resources.users_with_permission.remove_button" = "إزالة"
-"adminconsole.admin_resources.users_with_permission.remove_confirm" = "إزالة {{.scope}} من {{.user}}؟ سيفقده، ما لم تمنحه إياه مجموعة."
+"adminconsole.admin_resources.users_with_permission.remove_confirm" = "إزالة {{.scope}} من {{.user}}؟ سيفقده، ما لم تمنحه إياه مجموعة أو دور."
 "adminconsole.admin_resources.users_with_permission.remove_dialog_button" = "إزالة الإذن"
 "adminconsole.admin_resources.users_with_permission.empty" = "لا يملك أي مستخدم هذا الإذن مباشرة."
 "adminconsole.admin_resources.users_with_permission.no_permissions" = "لا توجد أذونات لهذا المورد بعد. يمكن إضافتها في علامة تبويب الأذونات."
@@ -2058,6 +2059,12 @@
 "adminconsole.admin_resources.users_with_permission_add.results_truncated" = "يتم عرض أول {{.max}} نتيجة. يرجى تضييق البحث للعثور على البقية."
 "adminconsole.admin_resources.users_with_permission_add.enter_search_term" = "يرجى الكتابة للبحث عن مستخدمين لمنحهم الإذن."
 "adminconsole.admin_resources.users_with_permission_add.back_to_list" = "العودة إلى المستخدمين الذين لديهم الإذن"
+
+"adminconsole.admin_resources.roles_with_permission.field.permission" = "الإذن"
+"adminconsole.admin_resources.roles_with_permission.show_button" = "عرض"
+"adminconsole.admin_resources.roles_with_permission.col_role" = "الدور"
+"adminconsole.admin_resources.roles_with_permission.empty" = "لا يحتوي أي دور على هذا الإذن."
+"adminconsole.admin_resources.roles_with_permission.no_permissions" = "لا توجد أذونات لهذا المورد بعد. يمكن إضافتها في علامة تبويب الأذونات."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

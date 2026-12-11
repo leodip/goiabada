@@ -542,6 +542,7 @@
 "adminconsole.resource_tabs.permissions" = "Permisos"
 "adminconsole.resource_tabs.groups_with_permission" = "Grupos con permiso"
 "adminconsole.resource_tabs.users_with_permission" = "Usuarios con permiso"
+"adminconsole.resource_tabs.roles_with_permission" = "Roles con permiso"
 
 "adminconsole.user_tabs.details" = "Detalles"
 "adminconsole.user_tabs.profile" = "Perfil"
@@ -1878,7 +1879,7 @@
 "adminconsole.admin_resources.new.create_button" = "Crear recurso"
 
 "adminconsole.admin_resources.delete.page_title_prefix" = "Eliminar recurso"
-"adminconsole.admin_resources.delete.lead" = "Al eliminar este recurso también se eliminarán sus permisos y los perderán todos los clientes, grupos y usuarios que los tuvieran."
+"adminconsole.admin_resources.delete.lead" = "Al eliminar este recurso también se eliminarán sus permisos y los perderán todos los roles, clientes, grupos y usuarios que los tuvieran."
 "adminconsole.admin_resources.delete.system_level_warning" = "Este es el recurso del propio servidor de autenticación y no se puede eliminar."
 "adminconsole.admin_resources.delete.field.identifier" = "Identificador del recurso"
 "adminconsole.admin_resources.delete.field.description" = "Descripción"
@@ -1898,7 +1899,7 @@
 
 "adminconsole.admin_resources.permissions.error_already_in_list" = "El recurso ya tiene un permiso con ese identificador."
 "adminconsole.admin_resources.permissions.empty" = "Todavía no hay permisos."
-"adminconsole.admin_resources.permissions.lead" = "Cada permiso es un scope, resource:permission, que se puede conceder a clientes, grupos y usuarios."
+"adminconsole.admin_resources.permissions.lead" = "Cada permiso es un scope, resource:permission, que puede incluirse en roles y concederse a clientes, grupos y usuarios."
 "adminconsole.admin_resources.permissions.field.permission_identifier" = "Identificador del permiso"
 "adminconsole.admin_resources.permissions.permission_identifier_tooltip" = "La segunda parte de su scope, como en resource:permission. Empieza por una letra y admite letras, dígitos, guiones y guiones bajos."
 "adminconsole.admin_resources.permissions.field.permission_description" = "Descripción del permiso"
@@ -1942,7 +1943,7 @@
 "adminconsole.admin_resources.users_with_permission.col_subject" = "Subject"
 "adminconsole.admin_resources.users_with_permission.col_user" = "Usuario"
 "adminconsole.admin_resources.users_with_permission.remove_button" = "Quitar"
-"adminconsole.admin_resources.users_with_permission.remove_confirm" = "¿Quieres quitar {{.scope}} de {{.user}}? Lo perderá, salvo que lo reciba de un grupo."
+"adminconsole.admin_resources.users_with_permission.remove_confirm" = "¿Quieres quitar {{.scope}} de {{.user}}? Lo perderá, salvo que lo reciba de un grupo o un rol."
 "adminconsole.admin_resources.users_with_permission.remove_dialog_button" = "Quitar permiso"
 "adminconsole.admin_resources.users_with_permission.empty" = "Ningún usuario tiene este permiso concedido directamente."
 "adminconsole.admin_resources.users_with_permission.no_permissions" = "Este recurso todavía no tiene permisos. Añádelos en la pestaña Permisos."
@@ -1960,6 +1961,12 @@
 "adminconsole.admin_resources.users_with_permission_add.results_truncated" = "Se muestran los primeros {{.max}} resultados. Acota la búsqueda para encontrar los demás."
 "adminconsole.admin_resources.users_with_permission_add.enter_search_term" = "Escribe para buscar usuarios a los que conceder el permiso."
 "adminconsole.admin_resources.users_with_permission_add.back_to_list" = "Volver a usuarios con permiso"
+
+"adminconsole.admin_resources.roles_with_permission.field.permission" = "Permiso"
+"adminconsole.admin_resources.roles_with_permission.show_button" = "Mostrar"
+"adminconsole.admin_resources.roles_with_permission.col_role" = "Rol"
+"adminconsole.admin_resources.roles_with_permission.empty" = "Ningún rol contiene este permiso."
+"adminconsole.admin_resources.roles_with_permission.no_permissions" = "Este recurso todavía no tiene permisos. Añádelos en la pestaña Permisos."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

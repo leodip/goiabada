@@ -546,6 +546,7 @@
 "adminconsole.resource_tabs.permissions" = "Permessi"
 "adminconsole.resource_tabs.groups_with_permission" = "Gruppi con permesso"
 "adminconsole.resource_tabs.users_with_permission" = "Utenti con permesso"
+"adminconsole.resource_tabs.roles_with_permission" = "Ruoli con permesso"
 
 "adminconsole.user_tabs.details" = "Dettagli"
 "adminconsole.user_tabs.profile" = "Profilo"
@@ -1882,7 +1883,7 @@
 "adminconsole.admin_resources.new.create_button" = "Crea risorsa"
 
 "adminconsole.admin_resources.delete.page_title_prefix" = "Elimina risorsa"
-"adminconsole.admin_resources.delete.lead" = "Eliminando questa risorsa verranno eliminati anche i suoi permessi, che verranno rimossi da tutti i client, gruppi e utenti a cui erano stati assegnati."
+"adminconsole.admin_resources.delete.lead" = "Eliminando questa risorsa verranno eliminati anche i suoi permessi, che verranno rimossi da tutti i ruoli, client, gruppi e utenti che li detengono."
 "adminconsole.admin_resources.delete.system_level_warning" = "Questa è la risorsa del server di autenticazione e non può essere eliminata."
 "adminconsole.admin_resources.delete.field.identifier" = "Identificatore risorsa"
 "adminconsole.admin_resources.delete.field.description" = "Descrizione"
@@ -1902,7 +1903,7 @@
 
 "adminconsole.admin_resources.permissions.error_already_in_list" = "La risorsa ha già un permesso con questo identificatore."
 "adminconsole.admin_resources.permissions.empty" = "Non ci sono ancora permessi."
-"adminconsole.admin_resources.permissions.lead" = "Ogni permesso è uno scope, resource:permission, che può essere assegnato a client, gruppi e utenti."
+"adminconsole.admin_resources.permissions.lead" = "Ogni permesso è uno scope, resource:permission, che può essere contenuto nei ruoli e assegnato a client, gruppi e utenti."
 "adminconsole.admin_resources.permissions.field.permission_identifier" = "Identificatore permesso"
 "adminconsole.admin_resources.permissions.permission_identifier_tooltip" = "La seconda parte dello scope, come in resource:permission. Inizia con una lettera e contiene lettere, cifre, trattini e trattini bassi."
 "adminconsole.admin_resources.permissions.field.permission_description" = "Descrizione permesso"
@@ -1946,7 +1947,7 @@
 "adminconsole.admin_resources.users_with_permission.col_subject" = "Subject"
 "adminconsole.admin_resources.users_with_permission.col_user" = "Utente"
 "adminconsole.admin_resources.users_with_permission.remove_button" = "Rimuovi"
-"adminconsole.admin_resources.users_with_permission.remove_confirm" = "Vuoi rimuovere {{.scope}} da {{.user}}? Perderà il permesso, a meno che non gli sia concesso da un gruppo."
+"adminconsole.admin_resources.users_with_permission.remove_confirm" = "Vuoi rimuovere {{.scope}} da {{.user}}? Perderà il permesso, a meno che non gli sia concesso da un gruppo o da un ruolo."
 "adminconsole.admin_resources.users_with_permission.remove_dialog_button" = "Rimuovi permesso"
 "adminconsole.admin_resources.users_with_permission.empty" = "Nessun utente ha questo permesso direttamente."
 "adminconsole.admin_resources.users_with_permission.no_permissions" = "Questa risorsa non ha ancora permessi. Aggiungili nella scheda Permessi."
@@ -1964,6 +1965,12 @@
 "adminconsole.admin_resources.users_with_permission_add.results_truncated" = "Sono mostrati i primi {{.max}} risultati. Restringi la ricerca per trovare gli altri."
 "adminconsole.admin_resources.users_with_permission_add.enter_search_term" = "Digita per cercare utenti a cui assegnare il permesso."
 "adminconsole.admin_resources.users_with_permission_add.back_to_list" = "Torna agli utenti con permesso"
+
+"adminconsole.admin_resources.roles_with_permission.field.permission" = "Permesso"
+"adminconsole.admin_resources.roles_with_permission.show_button" = "Mostra"
+"adminconsole.admin_resources.roles_with_permission.col_role" = "Ruolo"
+"adminconsole.admin_resources.roles_with_permission.empty" = "Nessun ruolo contiene questo permesso."
+"adminconsole.admin_resources.roles_with_permission.no_permissions" = "Questa risorsa non ha ancora permessi. Aggiungili nella scheda Permessi."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

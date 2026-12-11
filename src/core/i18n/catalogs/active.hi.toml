@@ -590,6 +590,7 @@
 "adminconsole.resource_tabs.permissions" = "अनुमतियां"
 "adminconsole.resource_tabs.groups_with_permission" = "अनुमति वाले ग्रुप"
 "adminconsole.resource_tabs.users_with_permission" = "अनुमति वाले उपयोगकर्ता"
+"adminconsole.resource_tabs.roles_with_permission" = "अनुमति वाले रोल"
 
 "adminconsole.user_tabs.details" = "विवरण"
 "adminconsole.user_tabs.profile" = "प्रोफ़ाइल"
@@ -1926,7 +1927,7 @@
 "adminconsole.admin_resources.new.create_button" = "संसाधन बनाएं"
 
 "adminconsole.admin_resources.delete.page_title_prefix" = "संसाधन मिटाएं"
-"adminconsole.admin_resources.delete.lead" = "इस संसाधन को मिटाने से इसकी अनुमतियां भी मिट जाएंगी, और वे हर उस क्लाइंट, ग्रुप और उपयोगकर्ता से हट जाएंगी जिसे वे दी गई थीं।"
+"adminconsole.admin_resources.delete.lead" = "इस संसाधन को मिटाने से इसकी अनुमतियां भी मिट जाएंगी, और वे हर उस रोल, क्लाइंट, ग्रुप और उपयोगकर्ता से हट जाएंगी जिसके पास वे हैं।"
 "adminconsole.admin_resources.delete.system_level_warning" = "यह ऑथ सर्वर का अपना संसाधन है, इसलिए इसे मिटाया नहीं जा सकता।"
 "adminconsole.admin_resources.delete.field.identifier" = "संसाधन आइडेंटिफ़ायर"
 "adminconsole.admin_resources.delete.field.description" = "विवरण"
@@ -1946,7 +1947,7 @@
 
 "adminconsole.admin_resources.permissions.error_already_in_list" = "इस संसाधन में इस आइडेंटिफ़ायर वाली अनुमति पहले से है।"
 "adminconsole.admin_resources.permissions.empty" = "अभी कोई अनुमति नहीं है।"
-"adminconsole.admin_resources.permissions.lead" = "हर अनुमति एक scope है, resource:permission, जो क्लाइंट, ग्रुप और उपयोगकर्ताओं को दिया जा सकता है।"
+"adminconsole.admin_resources.permissions.lead" = "हर अनुमति एक scope है, resource:permission, जिसे रोल में शामिल किया जा सकता है और क्लाइंट, ग्रुप और उपयोगकर्ताओं को दिया जा सकता है।"
 "adminconsole.admin_resources.permissions.field.permission_identifier" = "अनुमति आइडेंटिफ़ायर"
 "adminconsole.admin_resources.permissions.permission_identifier_tooltip" = "इसके scope का दूसरा हिस्सा, जैसे resource:permission में। यह किसी अक्षर से शुरू होता है और इसमें अक्षर, अंक, हाइफ़न और अंडरस्कोर होते हैं।"
 "adminconsole.admin_resources.permissions.field.permission_description" = "अनुमति का विवरण"
@@ -1990,7 +1991,7 @@
 "adminconsole.admin_resources.users_with_permission.col_subject" = "Subject"
 "adminconsole.admin_resources.users_with_permission.col_user" = "उपयोगकर्ता"
 "adminconsole.admin_resources.users_with_permission.remove_button" = "हटाएं"
-"adminconsole.admin_resources.users_with_permission.remove_confirm" = "क्या {{.user}} से {{.scope}} हटाना है? उनसे यह हट जाएगी, जब तक कोई ग्रुप इसे उन्हें न देता हो।"
+"adminconsole.admin_resources.users_with_permission.remove_confirm" = "क्या {{.user}} से {{.scope}} हटाना है? उनसे यह हट जाएगी, जब तक कोई ग्रुप या रोल इसे उन्हें न देता हो।"
 "adminconsole.admin_resources.users_with_permission.remove_dialog_button" = "अनुमति हटाएं"
 "adminconsole.admin_resources.users_with_permission.empty" = "किसी उपयोगकर्ता के पास यह अनुमति सीधे नहीं है।"
 "adminconsole.admin_resources.users_with_permission.no_permissions" = "इस संसाधन की अभी कोई अनुमति नहीं है। अनुमतियां टैब पर उन्हें जोड़ें।"
@@ -2008,6 +2009,12 @@
 "adminconsole.admin_resources.users_with_permission_add.results_truncated" = "पहले {{.max}} नतीजे दिखाए जा रहे हैं। बाकी ढूंढने के लिए खोज को सीमित करें।"
 "adminconsole.admin_resources.users_with_permission_add.enter_search_term" = "जिन्हें अनुमति देनी है, उन उपयोगकर्ताओं को खोजने के लिए टाइप करें।"
 "adminconsole.admin_resources.users_with_permission_add.back_to_list" = "अनुमति वाले उपयोगकर्ताओं पर वापस जाएं"
+
+"adminconsole.admin_resources.roles_with_permission.field.permission" = "अनुमति"
+"adminconsole.admin_resources.roles_with_permission.show_button" = "दिखाएं"
+"adminconsole.admin_resources.roles_with_permission.col_role" = "रोल"
+"adminconsole.admin_resources.roles_with_permission.empty" = "किसी रोल में यह अनुमति शामिल नहीं है।"
+"adminconsole.admin_resources.roles_with_permission.no_permissions" = "इस संसाधन की अभी कोई अनुमति नहीं है। अनुमतियां टैब पर उन्हें जोड़ें।"
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

@@ -540,6 +540,7 @@
 "adminconsole.resource_tabs.permissions" = "Permissions"
 "adminconsole.resource_tabs.groups_with_permission" = "Groups with permission"
 "adminconsole.resource_tabs.users_with_permission" = "Users with permission"
+"adminconsole.resource_tabs.roles_with_permission" = "Roles with permission"
 
 "adminconsole.user_tabs.details" = "Details"
 "adminconsole.user_tabs.profile" = "Profile"
@@ -1876,7 +1877,7 @@
 "adminconsole.admin_resources.new.create_button" = "Create resource"
 
 "adminconsole.admin_resources.delete.page_title_prefix" = "Delete resource"
-"adminconsole.admin_resources.delete.lead" = "Deleting this resource will also delete its permissions, and take them from every client, group and user they were granted to."
+"adminconsole.admin_resources.delete.lead" = "Deleting this resource will also delete its permissions, and take them from every role, client, group and user that holds them."
 "adminconsole.admin_resources.delete.system_level_warning" = "This is the auth server's own resource, so it can't be deleted."
 "adminconsole.admin_resources.delete.field.identifier" = "Resource identifier"
 "adminconsole.admin_resources.delete.field.description" = "Description"
@@ -1896,7 +1897,7 @@
 
 "adminconsole.admin_resources.permissions.error_already_in_list" = "The resource already has a permission with that identifier."
 "adminconsole.admin_resources.permissions.empty" = "No permissions yet."
-"adminconsole.admin_resources.permissions.lead" = "Each permission is a scope, resource:permission, which clients, groups and users can be granted."
+"adminconsole.admin_resources.permissions.lead" = "Each permission is a scope, resource:permission, which roles can contain and clients, groups and users can be granted."
 "adminconsole.admin_resources.permissions.field.permission_identifier" = "Permission identifier"
 "adminconsole.admin_resources.permissions.permission_identifier_tooltip" = "The second part of its scope, as in resource:permission. It starts with a letter and holds letters, digits, hyphens and underscores."
 "adminconsole.admin_resources.permissions.field.permission_description" = "Permission description"
@@ -1940,7 +1941,7 @@
 "adminconsole.admin_resources.users_with_permission.col_subject" = "Subject"
 "adminconsole.admin_resources.users_with_permission.col_user" = "User"
 "adminconsole.admin_resources.users_with_permission.remove_button" = "Remove"
-"adminconsole.admin_resources.users_with_permission.remove_confirm" = "Remove {{.scope}} from {{.user}}? They'll lose it, unless a group gives it to them."
+"adminconsole.admin_resources.users_with_permission.remove_confirm" = "Remove {{.scope}} from {{.user}}? They'll lose it, unless a group or role gives it to them."
 "adminconsole.admin_resources.users_with_permission.remove_dialog_button" = "Remove permission"
 "adminconsole.admin_resources.users_with_permission.empty" = "No user holds this permission directly."
 "adminconsole.admin_resources.users_with_permission.no_permissions" = "This resource has no permissions yet. Add them on the Permissions tab."
@@ -1958,6 +1959,12 @@
 "adminconsole.admin_resources.users_with_permission_add.results_truncated" = "Showing the first {{.max}} matches. Narrow the search to find the others."
 "adminconsole.admin_resources.users_with_permission_add.enter_search_term" = "Type to search for users to grant the permission to."
 "adminconsole.admin_resources.users_with_permission_add.back_to_list" = "Back to users with permission"
+
+"adminconsole.admin_resources.roles_with_permission.field.permission" = "Permission"
+"adminconsole.admin_resources.roles_with_permission.show_button" = "Show"
+"adminconsole.admin_resources.roles_with_permission.col_role" = "Role"
+"adminconsole.admin_resources.roles_with_permission.empty" = "No role contains this permission."
+"adminconsole.admin_resources.roles_with_permission.no_permissions" = "This resource has no permissions yet. Add them on the Permissions tab."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

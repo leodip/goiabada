@@ -26,6 +26,13 @@ type UsersWithPermissionPageResult struct {
 	Users    []api.UserResponse
 }
 
+type RolesWithPermissionPageResult struct {
+	Page     int
+	PageSize int
+	Total    int
+	Roles    []api.RoleResponse
+}
+
 type Permission struct {
 	ID          int64  `json:"id"`
 	Identifier  string `json:"permissionIdentifier"`

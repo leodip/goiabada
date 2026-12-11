@@ -540,6 +540,7 @@
 "adminconsole.resource_tabs.permissions" = "Izin"
 "adminconsole.resource_tabs.groups_with_permission" = "Grup dengan izin"
 "adminconsole.resource_tabs.users_with_permission" = "Pengguna dengan izin"
+"adminconsole.resource_tabs.roles_with_permission" = "Peran dengan izin"
 
 "adminconsole.user_tabs.details" = "Detail"
 "adminconsole.user_tabs.profile" = "Profil"
@@ -1875,7 +1876,7 @@
 "adminconsole.admin_resources.new.create_button" = "Buat sumber daya"
 
 "adminconsole.admin_resources.delete.page_title_prefix" = "Hapus sumber daya"
-"adminconsole.admin_resources.delete.lead" = "Menghapus sumber daya ini juga akan menghapus izinnya, dan mencabutnya dari setiap client, grup, dan pengguna yang telah diberi izin itu."
+"adminconsole.admin_resources.delete.lead" = "Menghapus sumber daya ini juga akan menghapus izinnya, dan mencabutnya dari setiap peran, client, grup, dan pengguna yang memegangnya."
 "adminconsole.admin_resources.delete.system_level_warning" = "Ini adalah sumber daya milik server autentikasi sendiri, jadi tidak dapat dihapus."
 "adminconsole.admin_resources.delete.field.identifier" = "Pengenal sumber daya"
 "adminconsole.admin_resources.delete.field.description" = "Deskripsi"
@@ -1895,7 +1896,7 @@
 
 "adminconsole.admin_resources.permissions.error_already_in_list" = "Sumber daya ini sudah memiliki izin dengan pengenal tersebut."
 "adminconsole.admin_resources.permissions.empty" = "Belum ada izin."
-"adminconsole.admin_resources.permissions.lead" = "Setiap izin adalah sebuah scope, resource:permission, yang dapat diberikan kepada client, grup, dan pengguna."
+"adminconsole.admin_resources.permissions.lead" = "Setiap izin adalah sebuah scope, resource:permission, yang dapat dimuat dalam peran dan diberikan kepada client, grup, dan pengguna."
 "adminconsole.admin_resources.permissions.field.permission_identifier" = "Pengenal izin"
 "adminconsole.admin_resources.permissions.permission_identifier_tooltip" = "Bagian kedua dari scope-nya, seperti dalam resource:permission. Diawali huruf dan berisi huruf, angka, tanda hubung, dan garis bawah."
 "adminconsole.admin_resources.permissions.field.permission_description" = "Deskripsi izin"
@@ -1939,7 +1940,7 @@
 "adminconsole.admin_resources.users_with_permission.col_subject" = "Subject"
 "adminconsole.admin_resources.users_with_permission.col_user" = "Pengguna"
 "adminconsole.admin_resources.users_with_permission.remove_button" = "Cabut"
-"adminconsole.admin_resources.users_with_permission.remove_confirm" = "Cabut {{.scope}} dari {{.user}}? Pengguna ini akan kehilangan izin itu, kecuali sebuah grup memberikannya."
+"adminconsole.admin_resources.users_with_permission.remove_confirm" = "Cabut {{.scope}} dari {{.user}}? Pengguna ini akan kehilangan izin itu, kecuali sebuah grup atau peran memberikannya."
 "adminconsole.admin_resources.users_with_permission.remove_dialog_button" = "Cabut izin"
 "adminconsole.admin_resources.users_with_permission.empty" = "Tidak ada pengguna yang memiliki izin ini secara langsung."
 "adminconsole.admin_resources.users_with_permission.no_permissions" = "Sumber daya ini belum memiliki izin. Tambahkan di tab Izin."
@@ -1957,6 +1958,12 @@
 "adminconsole.admin_resources.users_with_permission_add.results_truncated" = "Menampilkan {{.max}} hasil pertama. Persempit pencarian untuk menemukan yang lain."
 "adminconsole.admin_resources.users_with_permission_add.enter_search_term" = "Ketik untuk mencari pengguna yang akan diberi izin."
 "adminconsole.admin_resources.users_with_permission_add.back_to_list" = "Kembali ke pengguna dengan izin"
+
+"adminconsole.admin_resources.roles_with_permission.field.permission" = "Izin"
+"adminconsole.admin_resources.roles_with_permission.show_button" = "Tampilkan"
+"adminconsole.admin_resources.roles_with_permission.col_role" = "Peran"
+"adminconsole.admin_resources.roles_with_permission.empty" = "Tidak ada peran yang memuat izin ini."
+"adminconsole.admin_resources.roles_with_permission.no_permissions" = "Sumber daya ini belum memiliki izin. Tambahkan di tab Izin."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

@@ -574,6 +574,7 @@
 "adminconsole.resource_tabs.permissions" = "Uprawnienia"
 "adminconsole.resource_tabs.groups_with_permission" = "Grupy z uprawnieniem"
 "adminconsole.resource_tabs.users_with_permission" = "Użytkownicy z uprawnieniem"
+"adminconsole.resource_tabs.roles_with_permission" = "Role z uprawnieniem"
 
 "adminconsole.user_tabs.details" = "Szczegóły"
 "adminconsole.user_tabs.profile" = "Profil"
@@ -1912,7 +1913,7 @@
 "adminconsole.admin_resources.new.create_button" = "Utwórz zasób"
 
 "adminconsole.admin_resources.delete.page_title_prefix" = "Usuń zasób"
-"adminconsole.admin_resources.delete.lead" = "Usunięcie tego zasobu usunie też jego uprawnienia i odbierze je wszystkim klientom, grupom i użytkownikom, którym zostały przyznane."
+"adminconsole.admin_resources.delete.lead" = "Usunięcie tego zasobu usunie też jego uprawnienia i odbierze je wszystkim rolom, klientom, grupom i użytkownikom, którzy je mają."
 "adminconsole.admin_resources.delete.system_level_warning" = "To własny zasób serwera uwierzytelniania, więc nie można go usunąć."
 "adminconsole.admin_resources.delete.field.identifier" = "Identyfikator zasobu"
 "adminconsole.admin_resources.delete.field.description" = "Opis"
@@ -1932,7 +1933,7 @@
 
 "adminconsole.admin_resources.permissions.error_already_in_list" = "Zasób ma już uprawnienie o tym identyfikatorze."
 "adminconsole.admin_resources.permissions.empty" = "Nie ma jeszcze uprawnień."
-"adminconsole.admin_resources.permissions.lead" = "Każde uprawnienie to scope resource:permission, który można przyznać klientom, grupom i użytkownikom."
+"adminconsole.admin_resources.permissions.lead" = "Każde uprawnienie to scope resource:permission, który może wchodzić w skład ról oraz być przyznawany klientom, grupom i użytkownikom."
 "adminconsole.admin_resources.permissions.field.permission_identifier" = "Identyfikator uprawnienia"
 "adminconsole.admin_resources.permissions.permission_identifier_tooltip" = "Druga część jego scope'u, jak w resource:permission. Zaczyna się od litery i zawiera litery, cyfry, łączniki i podkreślenia."
 "adminconsole.admin_resources.permissions.field.permission_description" = "Opis uprawnienia"
@@ -1976,7 +1977,7 @@
 "adminconsole.admin_resources.users_with_permission.col_subject" = "Subject"
 "adminconsole.admin_resources.users_with_permission.col_user" = "Użytkownik"
 "adminconsole.admin_resources.users_with_permission.remove_button" = "Odbierz"
-"adminconsole.admin_resources.users_with_permission.remove_confirm" = "Odebrać {{.scope}} użytkownikowi {{.user}}? Utraci je, chyba że daje mu je grupa."
+"adminconsole.admin_resources.users_with_permission.remove_confirm" = "Odebrać {{.scope}} użytkownikowi {{.user}}? Utraci je, chyba że daje mu je grupa lub rola."
 "adminconsole.admin_resources.users_with_permission.remove_dialog_button" = "Odbierz uprawnienie"
 "adminconsole.admin_resources.users_with_permission.empty" = "Żaden użytkownik nie ma tego uprawnienia bezpośrednio."
 "adminconsole.admin_resources.users_with_permission.no_permissions" = "Ten zasób nie ma jeszcze uprawnień. Dodaj je na karcie „Uprawnienia”."
@@ -1994,6 +1995,12 @@
 "adminconsole.admin_resources.users_with_permission_add.results_truncated" = "Wyświetlono tylko pierwsze wyniki, najwyżej {{.max}}. Zawęź wyszukiwanie, aby znaleźć pozostałe."
 "adminconsole.admin_resources.users_with_permission_add.enter_search_term" = "Zacznij pisać, aby wyszukać użytkowników, którym chcesz przyznać uprawnienie."
 "adminconsole.admin_resources.users_with_permission_add.back_to_list" = "Wróć do użytkowników z uprawnieniem"
+
+"adminconsole.admin_resources.roles_with_permission.field.permission" = "Uprawnienie"
+"adminconsole.admin_resources.roles_with_permission.show_button" = "Pokaż"
+"adminconsole.admin_resources.roles_with_permission.col_role" = "Rola"
+"adminconsole.admin_resources.roles_with_permission.empty" = "Żadna rola nie zawiera tego uprawnienia."
+"adminconsole.admin_resources.roles_with_permission.no_permissions" = "Ten zasób nie ma jeszcze uprawnień. Dodaj je na karcie „Uprawnienia”."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

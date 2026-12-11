@@ -543,6 +543,7 @@
 "adminconsole.resource_tabs.permissions" = "Permissions"
 "adminconsole.resource_tabs.groups_with_permission" = "Groupes autorisés"
 "adminconsole.resource_tabs.users_with_permission" = "Utilisateurs autorisés"
+"adminconsole.resource_tabs.roles_with_permission" = "Rôles avec permission"
 
 "adminconsole.user_tabs.details" = "Détails"
 "adminconsole.user_tabs.profile" = "Profil"
@@ -1879,7 +1880,7 @@
 "adminconsole.admin_resources.new.create_button" = "Créer la ressource"
 
 "adminconsole.admin_resources.delete.page_title_prefix" = "Supprimer la ressource"
-"adminconsole.admin_resources.delete.lead" = "La suppression de cette ressource supprimera aussi ses permissions et les retirera à tous les clients, groupes et utilisateurs auxquels elles étaient accordées."
+"adminconsole.admin_resources.delete.lead" = "La suppression de cette ressource supprimera aussi ses permissions et les retirera à tous les rôles, clients, groupes et utilisateurs qui les détiennent."
 "adminconsole.admin_resources.delete.system_level_warning" = "Cette ressource appartient au serveur d’authentification. Elle ne peut pas être supprimée."
 "adminconsole.admin_resources.delete.field.identifier" = "Identifiant de la ressource"
 "adminconsole.admin_resources.delete.field.description" = "Description"
@@ -1899,7 +1900,7 @@
 
 "adminconsole.admin_resources.permissions.error_already_in_list" = "La ressource possède déjà une permission avec cet identifiant."
 "adminconsole.admin_resources.permissions.empty" = "Aucune permission pour le moment."
-"adminconsole.admin_resources.permissions.lead" = "Chaque permission est un scope, resource:permission, qui peut être accordé aux clients, aux groupes et aux utilisateurs."
+"adminconsole.admin_resources.permissions.lead" = "Chaque permission est un scope, resource:permission, que des rôles peuvent contenir et qui peut être accordé aux clients, aux groupes et aux utilisateurs."
 "adminconsole.admin_resources.permissions.field.permission_identifier" = "Identifiant de la permission"
 "adminconsole.admin_resources.permissions.permission_identifier_tooltip" = "La seconde partie du scope, sous la forme resource:permission. Elle commence par une lettre et contient des lettres, des chiffres, des traits d’union et des traits de soulignement."
 "adminconsole.admin_resources.permissions.field.permission_description" = "Description de la permission"
@@ -1943,7 +1944,7 @@
 "adminconsole.admin_resources.users_with_permission.col_subject" = "Subject"
 "adminconsole.admin_resources.users_with_permission.col_user" = "Utilisateur"
 "adminconsole.admin_resources.users_with_permission.remove_button" = "Retirer"
-"adminconsole.admin_resources.users_with_permission.remove_confirm" = "Retirer {{.scope}} à {{.user}} ? Cet utilisateur la perdra, sauf si un groupe la lui accorde."
+"adminconsole.admin_resources.users_with_permission.remove_confirm" = "Retirer {{.scope}} à {{.user}} ? Cet utilisateur la perdra, sauf si un groupe ou un rôle la lui accorde."
 "adminconsole.admin_resources.users_with_permission.remove_dialog_button" = "Retirer la permission"
 "adminconsole.admin_resources.users_with_permission.empty" = "Aucun utilisateur ne détient directement cette permission."
 "adminconsole.admin_resources.users_with_permission.no_permissions" = "Cette ressource n’a aucune permission pour le moment. Ajoutez-en dans l’onglet Permissions."
@@ -1961,6 +1962,12 @@
 "adminconsole.admin_resources.users_with_permission_add.results_truncated" = "Les {{.max}} premiers résultats sont affichés. Précisez la recherche pour trouver les autres."
 "adminconsole.admin_resources.users_with_permission_add.enter_search_term" = "Saisissez une recherche pour trouver les utilisateurs auxquels accorder la permission."
 "adminconsole.admin_resources.users_with_permission_add.back_to_list" = "Retour aux utilisateurs autorisés"
+
+"adminconsole.admin_resources.roles_with_permission.field.permission" = "Permission"
+"adminconsole.admin_resources.roles_with_permission.show_button" = "Afficher"
+"adminconsole.admin_resources.roles_with_permission.col_role" = "Rôle"
+"adminconsole.admin_resources.roles_with_permission.empty" = "Aucun rôle ne contient cette permission."
+"adminconsole.admin_resources.roles_with_permission.no_permissions" = "Cette ressource n’a aucune permission pour le moment. Ajoutez-en dans l’onglet Permissions."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

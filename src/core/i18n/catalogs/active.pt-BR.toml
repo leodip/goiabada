@@ -527,6 +527,7 @@
 "adminconsole.resource_tabs.permissions" = "Permissões"
 "adminconsole.resource_tabs.groups_with_permission" = "Grupos com permissão"
 "adminconsole.resource_tabs.users_with_permission" = "Usuários com permissão"
+"adminconsole.resource_tabs.roles_with_permission" = "Funções com permissão"
 
 "adminconsole.user_tabs.details" = "Detalhes"
 "adminconsole.user_tabs.profile" = "Perfil"
@@ -1818,7 +1819,7 @@
 "adminconsole.admin_resources.new.create_button" = "Criar recurso"
 
 "adminconsole.admin_resources.delete.page_title_prefix" = "Excluir recurso"
-"adminconsole.admin_resources.delete.lead" = "Excluir este recurso excluirá também as permissões dele e as retirará de todos os clientes, grupos e usuários a quem foram concedidas."
+"adminconsole.admin_resources.delete.lead" = "Excluir este recurso excluirá também as permissões dele e as retirará de todas as funções, clientes, grupos e usuários que as tenham."
 "adminconsole.admin_resources.delete.system_level_warning" = "Este é o recurso do próprio servidor de autenticação, então não pode ser excluído."
 "adminconsole.admin_resources.delete.field.identifier" = "Identificador do recurso"
 "adminconsole.admin_resources.delete.field.description" = "Descrição"
@@ -1836,7 +1837,7 @@
 
 "adminconsole.admin_resources.permissions.error_already_in_list" = "O recurso já tem uma permissão com esse identificador."
 "adminconsole.admin_resources.permissions.empty" = "Nenhuma permissão ainda."
-"adminconsole.admin_resources.permissions.lead" = "Cada permissão é um scope, recurso:permissão, que pode ser concedido a clientes, grupos e usuários."
+"adminconsole.admin_resources.permissions.lead" = "Cada permissão é um scope, recurso:permissão, que pode fazer parte de funções e ser concedido a clientes, grupos e usuários."
 "adminconsole.admin_resources.permissions.field.permission_identifier" = "Identificador da permissão"
 "adminconsole.admin_resources.permissions.permission_identifier_tooltip" = "A segunda parte do seu scope, como em recurso:permissão. Começa com uma letra e contém letras, dígitos, hífens e sublinhados."
 "adminconsole.admin_resources.permissions.field.permission_description" = "Descrição da permissão"
@@ -1880,7 +1881,7 @@
 "adminconsole.admin_resources.users_with_permission.col_subject" = "Subject"
 "adminconsole.admin_resources.users_with_permission.col_user" = "Usuário"
 "adminconsole.admin_resources.users_with_permission.remove_button" = "Remover"
-"adminconsole.admin_resources.users_with_permission.remove_confirm" = "Remover {{.scope}} de {{.user}}? A pessoa perderá a permissão, a menos que um grupo a dê a ela."
+"adminconsole.admin_resources.users_with_permission.remove_confirm" = "Remover {{.scope}} de {{.user}}? A pessoa perderá a permissão, a menos que um grupo ou uma função a dê a ela."
 "adminconsole.admin_resources.users_with_permission.remove_dialog_button" = "Remover permissão"
 "adminconsole.admin_resources.users_with_permission.empty" = "Nenhum usuário tem esta permissão diretamente."
 "adminconsole.admin_resources.users_with_permission.no_permissions" = "Este recurso ainda não tem permissões. Adicione-as na aba Permissões."
@@ -1898,6 +1899,12 @@
 "adminconsole.admin_resources.users_with_permission_add.results_truncated" = "Mostrando as primeiras {{.max}} correspondências. Refine a busca para encontrar as outras."
 "adminconsole.admin_resources.users_with_permission_add.enter_search_term" = "Digite para buscar usuários a quem conceder a permissão."
 "adminconsole.admin_resources.users_with_permission_add.back_to_list" = "Voltar aos usuários com a permissão"
+
+"adminconsole.admin_resources.roles_with_permission.field.permission" = "Permissão"
+"adminconsole.admin_resources.roles_with_permission.show_button" = "Mostrar"
+"adminconsole.admin_resources.roles_with_permission.col_role" = "Função"
+"adminconsole.admin_resources.roles_with_permission.empty" = "Nenhuma função contém esta permissão."
+"adminconsole.admin_resources.roles_with_permission.no_permissions" = "Este recurso ainda não tem permissões. Adicione-as na aba Permissões."
 
 # === Adminconsole — configurações admin ======================================
 
