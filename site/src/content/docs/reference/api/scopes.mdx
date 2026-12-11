@@ -9,33 +9,82 @@ This page helps you pick the scope a token needs for the operations you call.
 
 A scope is what a client asks for when it requests a token. For the APIs, each scope is a permission on the `authserver` resource, written `authserver:` and the permission, and a token carries only the scopes its client or user holds.
 
-Give each integration the smallest scope that does its job. A service that creates and disables users needs `authserver:manage-users`, not `authserver:manage`: it can then manage every user who isn't an administrator, and nothing else.
+Give each integration the smallest scope that does its job. A service that resets passwords and ends sessions needs `authserver:support-users`, not `authserver:manage-users` or `authserver:manage`: it can then support ordinary users and nothing else.
 
 ## The Admin API scopes
 
+Sixteen administrative permissions on `authserver` open the Admin API: five wide ones and eleven narrower ones. Every narrow permission opens part of what one of the wide ones opens, and any wide permission is accepted where its narrower ones are. Any of the sixteen reads the phone countries (`GET /api/v1/admin/phone-countries`).
+
+### Wide scopes
+
 | Scope | Reads | Writes |
 |---|---|---|
-| `authserver:admin-read` | Every Admin API operation that reads, administrators included, except a client's secret and a role's reach | Nothing |
-| `authserver:manage-users` | Users and groups (with their attributes, sessions, consents, connected clients, memberships, permissions and roles), plus roles, their permissions, and their direct users and groups | Users and groups (including giving and taking roles on them), except administrators, administrative permissions and administrative roles; role creation, edits, permissions and deletion only together with `authserver:manage-clients` |
-| `authserver:manage-clients` | Clients (their secrets included, except an administrator client's or one listed for the `authserver` resource, plus their roles), plus roles, their permissions, and their direct clients | Clients (including giving and taking roles on them, except administrator clients, administrative roles, adding the `authserver` resource to a client's [introspection resources](/concepts/clients/#introspection-resources), and setting the secret of a client listed for it); role creation, edits, permissions and deletion only together with `authserver:manage-users` |
-| `authserver:manage-settings` | Settings, email templates, brands and their uploaded files, resources and their permissions, legal documents, signing keys, and the audit log | Settings except email and audit logging, brands and their uploaded files (except a brand's footer links, support contact and custom CSS), resources and their permissions, legal documents, signing keys. Not email templates |
 | `authserver:manage` | Everything | Everything, administrators included |
+| `authserver:admin-read` | Every Admin API read, administrators included, except a client's secret and a role's reach | Nothing |
+| `authserver:manage-users` | Users (with their sessions, attributes, consents, connected clients, accepted legal documents, groups, permissions and roles), groups (with their members, attributes, permissions and roles), and roles (with their permissions, direct users and direct groups); user export only together with `authserver:manage-settings` or `authserver:read-audit-log` | Users and groups (including giving and taking permissions and roles on them), except administrators, administrative permissions and administrative roles; role creation, edits, permissions and deletion only together with `authserver:manage-clients` |
+| `authserver:manage-clients` | Clients (their secrets included, except an administrator client's or one listed for the `authserver` resource, plus their sessions, permissions, introspection resources, legal documents, logos and roles), plus roles, their permissions, and their direct clients | Clients (including giving and taking permissions and roles on them, except administrator clients, administrative roles, adding the `authserver` resource to a client's [introspection resources](/concepts/clients/#introspection-resources), setting or changing a back-channel logout URI, and setting the secret of a client listed for `authserver`); role creation, edits, permissions and deletion only together with `authserver:manage-users` |
+| `authserver:manage-settings` | Settings, email templates (and previews), brands, built-in themes and brand assets, resources and their permissions, legal documents, signing keys, and the audit log and its event types; user export only together with `authserver:manage-users` or `authserver:read-users` | Settings except email and audit logging (sending a test email through stored SMTP settings is allowed), brands and their assets (except footer links, support contact and custom CSS), resources and their permissions (except protected `authserver` rules and administrative permission descriptions), legal documents, and signing keys. Not email templates |
 
-Most operations that read accept `authserver:admin-read`, the scope of their domain, or `authserver:manage`. Most operations that write accept the scope of their domain or `authserver:manage`. The phone countries (`GET /api/v1/admin/phone-countries`) belong to no domain, so any of the five scopes above reads them.
+### Narrow scopes
 
-**Roles** span the users and clients domains. Listing roles, reading a role, reading a role's permissions and listing the roles that contain a permission (`GET /api/v1/admin/permissions/{id}/roles`) accept `authserver:admin-read`, `authserver:manage-users`, `authserver:manage-clients` or `authserver:manage`. Creating, updating or deleting a role, or saving its permissions, requires `authserver:manage`, or `authserver:manage-users` together with `authserver:manage-clients`; either granular scope alone is refused. Reading a user's or group's roles and a role's users or groups accepts the users read scopes, and giving or taking a role on a user or group accepts `authserver:manage-users` or `authserver:manage`. Reading a client's roles and a role's clients accepts the clients read scopes, and giving or taking a role on a client accepts `authserver:manage-clients` or `authserver:manage`. Only `authserver:manage` creates, changes or deletes a role containing an administrative permission, or gives or takes one.
+| Scope | Reads | Writes |
+|---|---|---|
+| `authserver:read-users` | Users (with their sessions, attributes, consents, connected clients, accepted legal documents, groups, permissions and roles), user search with annotations, groups (with their members, attributes, permissions and roles), and roles (with their permissions, direct users and direct groups); user export only together with `authserver:manage-settings` or `authserver:read-audit-log` | Nothing |
+| `authserver:read-clients` | Clients (without their secrets) and roles (with their permissions and direct clients) | Nothing |
+| `authserver:read-settings` | Settings (including email and audit-log settings), email templates (and previews), brands, built-in themes and brand assets, resources and their permissions, legal documents, and signing keys. Not the audit log itself | Nothing |
+| `authserver:read-audit-log` | The audit log, its event types, and the audit-log settings; user export only together with `authserver:manage-users` or `authserver:read-users` | Nothing |
+| `authserver:support-users` | Finding users (`GET /api/v1/admin/users/search` without annotations, `GET /api/v1/admin/users/{id}`, and profile pictures) and user sessions | Enabling or disabling a user, setting a password, turning off two-factor authentication, and ending a session (except on an administrator) |
+| `authserver:grant-permissions` | Finding users, user search with annotations, a user's permissions, groups and roles (and users with a permission or role), groups with their members, permissions and roles (and groups with a role), and roles with their permissions | Changing a user's permissions, groups and roles, and a group's members, permissions and roles (except administrators, administrative permissions and administrative roles) |
+| `authserver:manage-branding` | Brands, built-in themes and brand assets | Creating, updating, deleting and making default a brand, and uploading brand assets (except setting, changing or clearing footer links, support contact or custom CSS) |
+| `authserver:manage-legal-documents` | Legal documents and their versions | Creating, previewing, editing drafts, publishing, retiring, restoring, deleting and assigning apps to legal documents |
+| `authserver:manage-resources` | Resources and their permissions | Creating, updating and deleting resources and saving their permissions (except protected `authserver` rules and administrative permission descriptions) |
+| `authserver:manage-keys` | Signing keys | Rotating signing keys and deleting a previous signing key |
+| `authserver:manage-roles` | Roles, their permissions, and roles containing a permission | Creating, updating and deleting roles and saving their permissions (except roles containing an administrative permission) |
 
-Three reads have narrower rules:
+### Reads with narrower rules
 
-- **A client's secret** (`GET /api/v1/admin/clients/{id}/secret`) is a credential, so `authserver:admin-read` doesn't reach it. It takes `authserver:manage-clients` or `authserver:manage`, and `authserver:manage` alone for an administrator client or a client listed for the `authserver` resource.
-- **A user's export** (`GET /api/v1/admin/users/{id}/export`) holds the user's audit events, which belong to the settings domain, so it needs a token that reads both users and the audit log. It takes `authserver:admin-read`, `authserver:manage`, or `authserver:manage-users` together with `authserver:manage-settings`. A token with `authserver:manage-users` alone is refused.
+Four reads don't follow the ordinary area read rules:
+
+- **A user search with annotations** (`GET /api/v1/admin/users/search`): searching alone accepts `authserver:admin-read`, `authserver:manage-users`, `authserver:manage`, `authserver:read-users`, `authserver:support-users` or `authserver:grant-permissions`. Asking to mark group membership (`annotateGroupMembership`) or permission holdings (`annotatePermissionId`) also requires `authserver:admin-read`, `authserver:manage-users`, `authserver:manage`, `authserver:read-users` or `authserver:grant-permissions`: a token with `authserver:support-users` alone is refused `403 INSUFFICIENT_SCOPE`, ahead of the `400` for sending both parameters.
+- **A client's secret** (`GET /api/v1/admin/clients/{id}/secret`) is a credential, so `authserver:admin-read` and `authserver:read-clients` don't reach it. It takes `authserver:manage-clients` or `authserver:manage`, and `authserver:manage` alone for an administrator client or a client listed for the `authserver` resource.
+- **A user's export** (`GET /api/v1/admin/users/{id}/export`) holds the user's audit events, so it needs a token that reads both users and the audit log. It takes `authserver:admin-read`, `authserver:manage`, or one of four pairs:
+  - `authserver:manage-users` + `authserver:manage-settings`
+  - `authserver:manage-users` + `authserver:read-audit-log`
+  - `authserver:read-users` + `authserver:manage-settings`
+  - `authserver:read-users` + `authserver:read-audit-log`
+
+  Holding only one scope of a pair is refused `403 INSUFFICIENT_SCOPE`.
 - **A role's reach** (`GET /api/v1/admin/roles/{id}/reach`) lists both users and clients and marks which are administrators, so it takes `authserver:manage` alone.
 
-A token with none of the scopes an operation accepts is answered `403` with the error code `INSUFFICIENT_SCOPE`.
+### By area
 
-The four granular scopes stop short of administrators: they read them, but they can't create, change or delete one. Only `authserver:manage` does that, as [Administrators](/reference/api/administrators/) explains.
+| Area | Reads | Writes |
+|---|---|---|
+| Finding users (`GET /users/search`, `/users/{id}`, `/users/{id}/profile-picture`) | `admin-read`, `manage-users`, `manage`, `read-users`, `support-users`, `grant-permissions` | — |
+| User sessions | `admin-read`, `manage-users`, `manage`, `read-users`, `support-users` | End a session: `manage-users`, `manage`, `support-users` |
+| User support (enabled, password, two-factor authentication) | — | `manage-users`, `manage`, `support-users` |
+| User attributes, consents, connected clients, accepted legal documents | `admin-read`, `manage-users`, `manage`, `read-users` | Profile, address, email, verification code, phone, profile picture, create/delete user, attributes, consents, disconnect client: `manage-users`, `manage` |
+| User permissions, groups and roles (and users with a permission or role) | `admin-read`, `manage-users`, `manage`, `read-users`, `grant-permissions` | `manage-users`, `manage`, `grant-permissions` |
+| User export | `admin-read`, `manage`, or a pair of (`manage-users` or `read-users`) + (`manage-settings` or `read-audit-log`) | — |
+| Groups, members, permissions and roles (and groups with a role) | `admin-read`, `manage-users`, `manage`, `read-users`, `grant-permissions` | Members, permissions and roles: `manage-users`, `manage`, `grant-permissions`. Create, rename or delete a group: `manage-users`, `manage` |
+| Group attributes | `admin-read`, `manage-users`, `manage`, `read-users` | `manage-users`, `manage` |
+| Roles and their permissions (and roles with a permission) | `admin-read`, `manage-users`, `manage-clients`, `manage`, `read-users`, `read-clients`, `grant-permissions`, `manage-roles` | `manage`, `manage-users` + `manage-clients`, `manage-roles` |
+| Role reach | `manage` | — |
+| Clients (and a role's direct clients) | `admin-read`, `manage-clients`, `manage`, `read-clients` (secret: `manage-clients`, `manage`) | `manage-clients`, `manage` |
+| Resources and permissions | `admin-read`, `manage-settings`, `manage`, `read-settings`, `manage-resources` | `manage-settings`, `manage`, `manage-resources` |
+| Legal documents | `admin-read`, `manage-settings`, `manage`, `read-settings`, `manage-legal-documents` | `manage-settings`, `manage`, `manage-legal-documents` |
+| Brands, built-in themes and brand assets | `admin-read`, `manage-settings`, `manage`, `read-settings`, `manage-branding` | `manage-settings`, `manage`, `manage-branding` |
+| Signing keys | `admin-read`, `manage-settings`, `manage`, `read-settings`, `manage-keys` | `manage-settings`, `manage`, `manage-keys` |
+| Settings and email templates (including template preview) | `admin-read`, `manage-settings`, `manage`, `read-settings` | `manage-settings`, `manage` (email settings, audit-log settings, and email template save, reset and test send require `manage`) |
+| Audit-log settings | `admin-read`, `manage-settings`, `manage`, `read-settings`, `read-audit-log` | `manage-settings`, `manage` (handler requires `manage`) |
+| Audit log and event types | `admin-read`, `manage-settings`, `manage`, `read-audit-log` | — |
+| Phone countries | Any of the sixteen | — |
 
-The eleven narrower [administrative permissions](/concepts/resources-and-permissions/#the-authserver-resource) on `authserver` (`read-users`, `read-clients`, `read-settings`, `read-audit-log`, `support-users`, `grant-permissions`, `manage-branding`, `manage-legal-documents`, `manage-resources`, `manage-keys` and `manage-roles`) count as administrative and can be granted by `authserver:manage`, but open no Admin API route.
+Every scope in the table above is prefixed with `authserver:`. Every Admin API operation page in the [Admin API reference](/reference/api/admin/) also ends with the exact scopes it accepts.
+
+A token that holds no complete alternative of the scopes an operation accepts, or that lacks a scope the request itself needs, is answered `403` with the error code `INSUFFICIENT_SCOPE`.
+
+Every administrative scope other than `authserver:manage` stops short of administrators: it reads them where its routes allow, but can't create, change or delete one. Only `authserver:manage` does that, as [Administrators](/reference/api/administrators/) explains.
 
 ## The Account API scope
 
@@ -44,16 +93,6 @@ Every Account API operation takes `authserver:manage-account`, on a token issued
 Any client that signs users in, with the authorization code or the implicit flow, can ask for it, and gets it once the user has approved it on the consent screen. Whatever the client's **Ask users for consent** says, the user is asked the first time. Their answer is kept, so refreshes go through without asking, and so do later sign-ins, `prompt=none` included, unless the client is public with **Remember consent** off. A user who unticks it, or disconnects the client under **Account**, **Applications**, is asked again. Until they've approved it, `prompt=none` is answered `consent_required` and a refresh renewing it `invalid_grant`. [Consent required](/concepts/clients/#consent-required) has the whole rule.
 
 The admin console's own client is the one exception: it gets `authserver:manage-account` with no screen, since that's how users reach their own **Account** pages. A few Account API operations — deleting the account, downloading its data and setting up an authenticator — also accept only its token: see [Which tokens each API accepts](/reference/api/authentication/#which-tokens-each-api-accepts). A client allowed to [request the administrative scopes](#administrative-scopes-on-a-users-behalf) is asked like any other. The [password grant](/legacy-flows/ropc/) shows no screen at all, so a client using it gets `authserver:manage-account` as it gets any scope the user holds: the user has typed their password into it.
-
-## The domains
-
-Domain-specific Admin API operations fall into three domains, and each domain decides which granular scope reaches them. Operations that span domains (roles, their permissions and reach, and user exports) and the domainless phone-countries read follow the rules under [The Admin API scopes](#the-admin-api-scopes):
-
-| Domain | Operations |
-|---|---|
-| Users | Users, user attributes, user sessions, user consents, user connected clients, the legal documents each user accepted, read only, groups, group members, group attributes, the permissions and roles of users and groups, and a role's direct users and groups |
-| Clients | Clients, with their authentication, flows, redirect URIs, sign-out redirect URIs, back-channel logout, DPoP, brand, web origins, tokens, permissions, roles, introspection resources, sessions, logo and secret, a role's direct clients, and the legal documents that apply to each, read only |
-| Settings | General, email, session, token and audit log settings, email templates, brands and their uploaded files, the built-in themes, signing keys, resources and their permissions, legal documents and the clients each applies to, and the audit log |
 
 ## Administrative scopes on a user's behalf
 

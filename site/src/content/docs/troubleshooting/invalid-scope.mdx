@@ -61,7 +61,7 @@ A refresh can ask for the same scope as the original grant or less, never more: 
 
 These answer with an error code rather than an OAuth error:
 
-- `403 INSUFFICIENT_SCOPE`: the token carries none of the scopes the operation accepts.
+- `403 INSUFFICIENT_SCOPE`: the token holds no complete alternative of the scopes the operation accepts, or lacks a scope the request itself needs.
 - `403 USER_CONTEXT_REQUIRED`: the Account API needs a token issued for a user, not one from the client credentials flow.
 - `403 MANAGE_SCOPE_REQUIRED`: the request attempts an operation reserved to `authserver:manage`.
 

@@ -37,7 +37,7 @@ The default brand can't be deleted, so make another one the default first.
 
 The Admin API manages the same brands, from [`GET /api/v1/admin/brands`](/reference/api/admin/operations/getbrands/), and [`GET /api/v1/admin/brand-themes`](/reference/api/admin/operations/getbrandthemes/) lists each built-in theme's colors. [`PUT /api/v1/admin/brands/{id}`](/reference/api/admin/operations/updatebrand/) replaces the whole brand, so a member you leave out is emptied. To change one thing, send back the `brand` that [`GET /api/v1/admin/brands/{id}`](/reference/api/admin/operations/getbrand/) answers, with that change.
 
-Setting, changing or clearing `footerLinks`, `supportEmail`, `supportUrl`, `supportPhone` or `customCss` needs `authserver:manage` (see [Administrators](/reference/api/administrators/)). With `authserver:manage-settings` alone, you can still update the rest of a brand by keeping those five members as `GET` returned them; leaving a populated one out tries to clear it and is refused with `403` `MANAGE_SCOPE_REQUIRED`.
+Setting, changing or clearing `footerLinks`, `supportEmail`, `supportUrl`, `supportPhone` or `customCss` needs `authserver:manage` (see [Administrators](/reference/api/administrators/)). With `authserver:manage-settings` or `authserver:manage-branding`, you can still update the rest of a brand by keeping those five members as `GET` returned them; leaving a populated one out tries to clear it and is refused with `403` `MANAGE_SCOPE_REQUIRED`.
 
 ### Custom palettes
 
@@ -499,11 +499,11 @@ A placeholder is a name between double braces, such as `{{name}}`, and the email
 
 | Operation | Route | Scope |
 |---|---|---|
-| List every email, with each language's status | [`GET /api/v1/admin/email-templates`](/reference/api/admin/operations/getemailtemplates/) | `authserver:admin-read`, `authserver:manage-settings` or `authserver:manage` |
-| Read one email: its placeholders and, for each language, its built-in text, the editor's text and its status | [`GET /api/v1/admin/email-templates/{email}`](/reference/api/admin/operations/getemailtemplate/) | `authserver:admin-read`, `authserver:manage-settings` or `authserver:manage` |
+| List every email, with each language's status | [`GET /api/v1/admin/email-templates`](/reference/api/admin/operations/getemailtemplates/) | `authserver:admin-read`, `authserver:manage-settings`, `authserver:manage` or `authserver:read-settings` |
+| Read one email: its placeholders and, for each language, its built-in text, the editor's text and its status | [`GET /api/v1/admin/email-templates/{email}`](/reference/api/admin/operations/getemailtemplate/) | `authserver:admin-read`, `authserver:manage-settings`, `authserver:manage` or `authserver:read-settings` |
 | Save one language | [`PUT /api/v1/admin/email-templates/{email}/{language}`](/reference/api/admin/operations/saveemailtemplate/) | `authserver:manage` |
 | Reset one language | [`DELETE /api/v1/admin/email-templates/{email}/{language}`](/reference/api/admin/operations/resetemailtemplate/) | `authserver:manage` |
-| Preview a text, saved or not, with sample values | [`POST /api/v1/admin/email-templates/{email}/{language}/preview`](/reference/api/admin/operations/previewemailtemplate/) | `authserver:admin-read`, `authserver:manage-settings` or `authserver:manage` |
+| Preview a text, saved or not, with sample values | [`POST /api/v1/admin/email-templates/{email}/{language}/preview`](/reference/api/admin/operations/previewemailtemplate/) | `authserver:admin-read`, `authserver:manage-settings`, `authserver:manage` or `authserver:read-settings` |
 | Send a test of a text, saved or not | [`POST /api/v1/admin/email-templates/{email}/{language}/send-test`](/reference/api/admin/operations/sendemailtemplatetest/) | `authserver:manage` |
 
 `{email}` is the email's [identifier](#each-emails-placeholders), and `{language}` one of `en`, `ar`, `de`, `es`, `fr`, `hi`, `id`, `it`, `ja`, `ko`, `pl`, `pt-BR`, `ru` and `zh-Hans`.
