@@ -175,3 +175,78 @@ func TestAuthServerClient_RoleHoldersChangedKeepsZeroDistinctFromAbsent(t *testi
 		assert.Nil(t, apiErr.ClientCount)
 	})
 }
+
+func TestAuthServerClient_RoleUserEndpointsAndRefusals(t *testing.T) {
+	t.Run("GetRoleUsers decodes users and total", func(t *testing.T) {
+		client, recorded := serves(t, `{"users":[{"id":7,"email":"ana@example.com","subject":"sub-7"}],"total":12,"page":2,"size":10}`)
+
+		users, total, err := client.GetRoleUsers(context.Background(), "an-access-token", 9, 2, 10)
+		require.NoError(t, err)
+
+		gotPath, gotAuthorization := recorded()
+		assert.Equal(t, "/api/v1/admin/roles/9/users", gotPath)
+		assert.Equal(t, "Bearer an-access-token", gotAuthorization)
+		assert.Equal(t, 12, total)
+		require.Len(t, users, 1)
+		assert.Equal(t, int64(7), users[0].ID)
+		assert.Equal(t, "ana@example.com", users[0].Email)
+		assert.Equal(t, "sub-7", users[0].Subject)
+	})
+
+	t.Run("GetUserRoles decodes user and direct roles", func(t *testing.T) {
+		client, recorded := serves(t, `{"user":{"id":7,"email":"ana@example.com"},"roles":[{`+roleBodyFields+`}]}`)
+
+		user, roles, err := client.GetUserRoles(context.Background(), "an-access-token", 7)
+		require.NoError(t, err)
+
+		gotPath, _ := recorded()
+		assert.Equal(t, "/api/v1/admin/users/7/roles", gotPath)
+		require.NotNil(t, user)
+		assert.Equal(t, int64(7), user.ID)
+		require.Len(t, roles, 1)
+		assert.Equal(t, int64(9), roles[0].ID)
+		assert.Equal(t, "order-managers", roles[0].RoleIdentifier)
+	})
+
+	t.Run("AddRoleUser forwards already-holds refusal", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, http.MethodPost, r.Method)
+			assert.Equal(t, "/api/v1/admin/roles/9/users", r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error_code":"handler.role_user.already_holds","error_description":"User already holds this role."}`))
+		}))
+		t.Cleanup(server.Close)
+
+		client := NewAuthServerClient(server.URL, nil, nil)
+		err := client.AddRoleUser(context.Background(), "an-access-token", 9, 7)
+		require.Error(t, err)
+
+		var apiErr *APIError
+		require.ErrorAs(t, err, &apiErr)
+		assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+		assert.Equal(t, "handler.role_user.already_holds", apiErr.Code)
+		assert.Equal(t, "User already holds this role.", apiErr.Message)
+	})
+
+	t.Run("RemoveRoleUser forwards not-holder refusal", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, http.MethodDelete, r.Method)
+			assert.Equal(t, "/api/v1/admin/roles/9/users/7", r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error_code":"handler.role_user.not_holder","error_description":"User does not hold this role."}`))
+		}))
+		t.Cleanup(server.Close)
+
+		client := NewAuthServerClient(server.URL, nil, nil)
+		err := client.RemoveRoleUser(context.Background(), "an-access-token", 9, 7)
+		require.Error(t, err)
+
+		var apiErr *APIError
+		require.ErrorAs(t, err, &apiErr)
+		assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+		assert.Equal(t, "handler.role_user.not_holder", apiErr.Code)
+		assert.Equal(t, "User does not hold this role.", apiErr.Message)
+	})
+}

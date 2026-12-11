@@ -246,3 +246,74 @@ func TestRender_AdminRoleDelete_DrawsCountsHiddenInputsAndRedrawsOnHoldersChange
 		assert.Contains(t, out, `value="editors"`)
 	})
 }
+
+func TestRender_AdminRoleUsers_TabListsDirectHoldersAndEmptyState(t *testing.T) {
+	t.Run("lists direct holders with remove confirmation and paginator", func(t *testing.T) {
+		out := renderPageAt(t, "/admin/roles/4/users", "/layouts/menu_layout.html", "/admin_roles_users.html", map[string]interface{}{
+			"roleId":         int64(4),
+			"roleIdentifier": "order-managers",
+			"pageResult": adminrolehandlers.UsersPageResult{
+				Page:     1,
+				PageSize: 10,
+				Total:    12,
+				Users: []api.UserResponse{
+					{
+						ID:         7,
+						Email:      "ana@example.com",
+						Username:   "ana",
+						GivenName:  "Ana",
+						FamilyName: "Silva",
+						Subject:    "5e0b1c9a-sub",
+					},
+				},
+			},
+			"paginator": pagination.New(12, 10, 1, 5),
+		}, nil, "en", true)
+
+		assert.Contains(t, out, `href="/admin/roles" aria-current="page"`)
+		assert.Contains(t, out, `href="/admin/roles/4/details"`)
+		assert.Contains(t, out, `href="/admin/roles/4/users" aria-current="page"`)
+		assert.Contains(t, out, `href="/admin/roles/4/users/add"`)
+		assert.Contains(t, out, "hold this role directly")
+		assert.Contains(t, out, `<a class="text-link" href="/admin/users/7/details"><bdi dir="ltr">ana@example.com</bdi></a>`)
+		assert.Contains(t, out, `<bdi>Ana Silva</bdi>`)
+		assert.Contains(t, out, `<bdi dir="ltr">ana</bdi>`)
+		assert.Contains(t, out, `<bdi dir="ltr">5e0b1c9a-sub</bdi>`)
+		assert.Contains(t, out, `data-action-url="/admin/roles/4/users/remove/7"`)
+		assert.Contains(t, out, `data-dialog="removeRoleUser"`)
+		assert.Contains(t, out, `id="removeRoleUser_modalDialog"`)
+		assert.Contains(t, out, `href="/admin/roles/4/users?page=2"`)
+	})
+
+	t.Run("empty state says no users hold this role directly yet", func(t *testing.T) {
+		out := renderPageAt(t, "/admin/roles/4/users", "/layouts/menu_layout.html", "/admin_roles_users.html", map[string]interface{}{
+			"roleId":         int64(4),
+			"roleIdentifier": "order-managers",
+			"pageResult":     adminrolehandlers.UsersPageResult{Page: 1, PageSize: 10, Total: 0},
+			"paginator":      pagination.New(0, 10, 1, 5),
+		}, nil, "en", true)
+
+		assert.Contains(t, out, "No users hold this role directly yet.")
+		assert.NotContains(t, out, `id="usersTable"`)
+	})
+}
+
+func TestRender_AdminRoleUsersAdd_DrawsUserSearchFormAndBackLink(t *testing.T) {
+	out := renderPageAt(t, "/admin/roles/4/users/add", "/layouts/menu_layout.html", "/admin_roles_users_add.html", map[string]interface{}{
+		"roleId":         int64(4),
+		"roleIdentifier": "order-managers",
+		"description":    "Manage orders",
+	}, nil, "en", true)
+
+	assert.Contains(t, out, `href="/admin/roles" aria-current="page"`)
+	assert.Contains(t, out, `href="/admin/roles/4/users" aria-current="page"`)
+	assert.Contains(t, out, `/static/pages/row-actions.js`)
+	assert.Contains(t, out, `/static/pages/user-search.js`)
+	assert.Contains(t, out, `id="userSearchForm"`)
+	assert.Contains(t, out, `data-script-submit`)
+	assert.Contains(t, out, `data-search-url="/admin/roles/4/users/search"`)
+	assert.Contains(t, out, `data-add-url="/admin/roles/4/users/add?userId={userId}"`)
+	assert.Contains(t, out, `data-member-key="HoldsRole"`)
+	assert.Contains(t, out, `data-max-rows="10"`)
+	assert.Contains(t, out, `href="/admin/roles/4/users"`)
+}

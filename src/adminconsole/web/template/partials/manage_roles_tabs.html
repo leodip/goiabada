@@ -4,5 +4,6 @@
 {{- $ctx := index . 2 }}
 <nav class="tab-bar" aria-label="{{ T $ctx "adminconsole.tabs.label" }}">
   <a class="tab-item" href="/admin/roles/{{$id}}/details"{{ if eq $type "details" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.role_tabs.details" }}</a>
+  <a class="tab-item" href="/admin/roles/{{$id}}/users"{{ if eq $type "users" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.role_tabs.users" }}</a>
 </nav>
 {{end}}

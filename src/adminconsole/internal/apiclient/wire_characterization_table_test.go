@@ -2011,5 +2011,48 @@ func wireCharacterization() []wireCase {
 			query:         "expectedUserCount=2&expectedGroupCount=1&expectedClientCount=0",
 			successStatus: 200, reply: `{"success":true}`,
 		},
+		{
+			name: "GetRoleUsers",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				users, total, err := c.GetRoleUsers(ctx, charAccessToken, 9, 2, 10)
+				if err != nil {
+					return nil, err
+				}
+				return []any{users[0].ID, total}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/roles/9/users", query: "page=2&size=10",
+			successStatus: 200, reply: `{"users":[{"id":42}],"total":11,"page":2,"size":10}`,
+			want: []any{int64(42), 11},
+		},
+		{
+			name: "AddRoleUser",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.AddRoleUser(ctx, charAccessToken, 9, 42)
+			},
+			verb: "POST", path: "/api/v1/admin/roles/9/users", contentType: charJSON,
+			body:          `{"userId":42}`,
+			successStatus: 201, reply: `{"success":true}`,
+		},
+		{
+			name: "RemoveRoleUser",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.RemoveRoleUser(ctx, charAccessToken, 9, 42)
+			},
+			verb: "DELETE", path: "/api/v1/admin/roles/9/users/42",
+			successStatus: 200, reply: `{"success":true}`,
+		},
+		{
+			name: "GetUserRoles",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				user, roles, err := c.GetUserRoles(ctx, charAccessToken, 42)
+				if err != nil {
+					return nil, err
+				}
+				return []any{user.ID, roles[0].ID}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/users/42/roles",
+			successStatus: 200, reply: `{"user":{"id":42},"roles":[{"id":9}]}`,
+			want: []any{int64(42), int64(9)},
+		},
 	}
 }

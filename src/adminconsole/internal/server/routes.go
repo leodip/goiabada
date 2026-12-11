@@ -278,6 +278,11 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		r.Post("/roles/new", adminrolehandlers.HandleNewPost(httpHelper, s.sessionStore, apiClient, baseURL))
 		r.Get("/roles/{roleId}/details", adminrolehandlers.HandleDetailsGet(httpHelper, s.sessionStore, apiClient))
 		r.Post("/roles/{roleId}/details", adminrolehandlers.HandleDetailsPost(httpHelper, s.sessionStore, apiClient, baseURL))
+		r.Get("/roles/{roleId}/users", adminrolehandlers.HandleUsersGet(httpHelper, apiClient))
+		r.Get("/roles/{roleId}/users/add", adminrolehandlers.HandleUsersAddGet(httpHelper, apiClient))
+		r.Post("/roles/{roleId}/users/add", adminrolehandlers.HandleUsersAddPost(httpHelper, apiClient))
+		r.Post("/roles/{roleId}/users/remove/{userId}", adminrolehandlers.HandleUsersRemovePost(httpHelper, apiClient))
+		r.Get("/roles/{roleId}/users/search", adminrolehandlers.HandleUsersSearchGet(httpHelper, apiClient))
 		r.Get("/roles/{roleId}/delete", adminrolehandlers.HandleDeleteGet(httpHelper, apiClient))
 		r.Post("/roles/{roleId}/delete", adminrolehandlers.HandleDeletePost(httpHelper, apiClient, baseURL))
 
