@@ -17,6 +17,7 @@
   <a class="tab-item" href="/admin/users/{{$id}}/sessions?page={{$page}}&query={{$query}}"{{ if eq $type "sessions" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.sessions" }}</a>
   <a class="tab-item" href="/admin/users/{{$id}}/attributes?page={{$page}}&query={{$query}}"{{ if eq $type "attributes" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.attributes" }}</a>
   <a class="tab-item" href="/admin/users/{{$id}}/permissions?page={{$page}}&query={{$query}}"{{ if eq $type "permissions" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.permissions" }}</a>
+  <a class="tab-item" href="/admin/users/{{$id}}/roles?page={{$page}}&query={{$query}}"{{ if eq $type "roles" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.roles" }}</a>
   <a class="tab-item" href="/admin/users/{{$id}}/groups?page={{$page}}&query={{$query}}"{{ if eq $type "groups" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.groups" }}</a>
 </nav>
 {{end}}

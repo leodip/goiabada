@@ -67,3 +67,12 @@ func PermissionChoices(permissions []api.PermissionResponse) []Choice {
 	}
 	return choices
 }
+
+// RoleChoices maps roles to the choices a list shows, in their order.
+func RoleChoices(roles []api.RoleResponse) []Choice {
+	choices := make([]Choice, 0, len(roles))
+	for _, r := range roles {
+		choices = append(choices, choiceOf(r.ID, r.RoleIdentifier, r.Description))
+	}
+	return choices
+}

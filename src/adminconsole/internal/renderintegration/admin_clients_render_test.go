@@ -410,6 +410,34 @@ func TestRender_ListRemoveButtonsAreNamedForTheirRow(t *testing.T) {
 			"granted":   []permission{{3, "some-resource:read"}},
 			"resources": []render.Choice{}},
 			"some-resource:read", "pages/permission-list.js"},
+		{"/admin_users_roles.html", map[string]interface{}{
+			"user": &api.UserResponse{ID: 5, Email: "someone@example.com"},
+			"roles": []struct {
+				ID             int64
+				RoleIdentifier string
+			}{{9, "order-manager"}},
+			"roleChoices": []render.Choice{}},
+			"order-manager", "pages/holder-roles.js"},
+		{"/admin_groups_roles.html", map[string]interface{}{
+			"group": struct {
+				GroupID         int64
+				GroupIdentifier string
+			}{GroupID: 5, GroupIdentifier: "admins"},
+			"roles": []struct {
+				ID             int64
+				RoleIdentifier string
+			}{{9, "order-manager"}},
+			"roleChoices": []render.Choice{}},
+			"order-manager", "pages/holder-roles.js"},
+		{"/admin_clients_roles.html", map[string]interface{}{
+			"client": adminclienthandlers.ClientRoles{
+				ClientID:                 7,
+				ClientIdentifier:         "a-service",
+				ClientCredentialsEnabled: true,
+				Roles:                    []adminclienthandlers.AssignedRole{{ID: 9, RoleIdentifier: "order-manager"}},
+			},
+			"roleChoices": []render.Choice{}},
+			"order-manager", "pages/holder-roles.js"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.page, func(t *testing.T) {

@@ -78,6 +78,30 @@ type PermissionsPostInput struct {
 	ExpectedPermissionIDs []int64 `json:"expectedPermissionIds"`
 }
 
+// AssignedRole is a role a client holds directly, as its Roles tab lists it.
+type AssignedRole struct {
+	ID             int64
+	RoleIdentifier string
+}
+
+// ClientRoles is what the client Roles tab is drawn from.
+type ClientRoles struct {
+	ClientID                 int64
+	ClientIdentifier         string
+	ClientCredentialsEnabled bool
+	IsSystemLevelClient      bool
+	IsPublic                 bool
+	Roles                    []AssignedRole
+}
+
+// RolesPostInput is the client Roles tab's save: the role IDs wanted, the role IDs as the page
+// loaded them, and each chosen row's identifier so a refusal can name a role deleted meanwhile.
+type RolesPostInput struct {
+	RoleIDs         []int64           `json:"roleIds"`
+	ExpectedRoleIDs []int64           `json:"expectedRoleIds"`
+	RoleIdentifiers map[string]string `json:"roleIdentifiers"`
+}
+
 // listedResource is a resource on a client's introspection list, as its Introspection tab lists
 // it: the resource's id, which the save sends, and its identifier, which the row shows.
 type listedResource struct {

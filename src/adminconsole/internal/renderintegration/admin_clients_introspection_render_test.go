@@ -26,6 +26,8 @@ type clientPagesAPI struct {
 	client        *api.ClientResponse
 	listed        []api.ResourceResponse
 	permissions   []api.PermissionResponse
+	roles         []api.RoleResponse
+	allRoles      []api.RoleResponse
 	resourcesRead int
 }
 
@@ -39,6 +41,20 @@ func (s *clientPagesAPI) GetClientIntrospectionResources(context.Context, string
 
 func (s *clientPagesAPI) GetClientPermissions(context.Context, string, int64) (*api.ClientResponse, []api.PermissionResponse, error) {
 	return s.client, s.permissions, nil
+}
+
+func (s *clientPagesAPI) GetClientRoles(context.Context, string, int64) (*api.ClientResponse, []api.RoleResponse, error) {
+	return s.client, s.roles, nil
+}
+
+func (s *clientPagesAPI) GetAllRoles(context.Context, string) ([]api.RoleResponse, error) {
+	if s.allRoles != nil {
+		return s.allRoles, nil
+	}
+	return []api.RoleResponse{
+		{ID: 4, RoleIdentifier: "billing-viewer", Description: "View invoices"},
+		{ID: 9, RoleIdentifier: "order-manager", Description: "Manage orders"},
+	}, nil
 }
 
 // GetAllResources answers three resources, out of order: the auth server's own and two APIs.
@@ -129,6 +145,10 @@ func (*clientPagesAPI) UpdateClientPermissions(context.Context, string, int64, *
 	panic("unexpected call to UpdateClientPermissions")
 }
 
+func (*clientPagesAPI) UpdateClientRoles(context.Context, string, int64, *api.UpdateClientRolesRequest) error {
+	panic("unexpected call to UpdateClientRoles")
+}
+
 func (*clientPagesAPI) UpdateClientIntrospectionResources(context.Context, string, int64, *api.UpdateClientIntrospectionResourcesRequest) error {
 	panic("unexpected call to UpdateClientIntrospectionResources")
 }
@@ -176,6 +196,7 @@ func clientTabs(t *testing.T, pages *clientPagesAPI) map[string]http.HandlerFunc
 		"web-origins":            adminclienthandlers.HandleWebOriginsGet(h, newRenderSessionStore(t), pages),
 		"user-sessions":          adminclienthandlers.HandleUserSessionsGet(h, pages),
 		"permissions":            adminclienthandlers.HandlePermissionsGet(h, newRenderSessionStore(t), pages),
+		"roles":                  adminclienthandlers.HandleRolesGet(h, newRenderSessionStore(t), pages),
 		"introspection":          adminclienthandlers.HandleIntrospectionGet(h, newRenderSessionStore(t), pages),
 	}
 }

@@ -6,6 +6,7 @@
   <a class="tab-item" href="/admin/groups/{{$id}}/settings"{{ if eq $type "settings" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.group_tabs.settings" }}</a>
   <a class="tab-item" href="/admin/groups/{{$id}}/attributes"{{ if eq $type "attributes" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.group_tabs.attributes" }}</a>
   <a class="tab-item" href="/admin/groups/{{$id}}/permissions"{{ if eq $type "permissions" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.group_tabs.permissions" }}</a>
+  <a class="tab-item" href="/admin/groups/{{$id}}/roles"{{ if eq $type "roles" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.group_tabs.roles" }}</a>
   <a class="tab-item" href="/admin/groups/{{$id}}/members"{{ if eq $type "members" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.group_tabs.members" }}</a>
 </nav>
 {{end}}

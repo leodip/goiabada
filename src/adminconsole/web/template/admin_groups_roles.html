@@ -1,0 +1,67 @@
+{{define "title"}}{{ T $.ctx "adminconsole.group_tabs.roles" }} – {{ Isolate $.ctx .group.GroupIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "menu"}}{{ template "admin_menu" . }}{{end}}
+{{define "head"}}
+<script src="{{ asset "/static/pages/holder-roles.js" }}" defer></script>
+{{end}}
+
+{{define "page"}}
+{{ template "group_header" (args "roles" .group.GroupID .group.GroupIdentifier $.ctx) }}
+
+{{/* The direct roles are drawn as stored; holder-roles.js edits them in the page and saves the set
+     whole, with the set as drawn, so the server refuses a save from an outdated page (#428). */}}
+<form class="panel" id="roleListForm" novalidate data-script-submit data-save-url="/admin/groups/{{ .group.GroupID }}/roles" data-list-key="roleIds" data-expected-key="expectedRoleIds"
+  data-unchosen="{{ T $.ctx "adminconsole.admin_groups.roles.error_select_role" }}" data-duplicate="{{ T $.ctx "adminconsole.admin_groups.roles.error_already_in_list" }}"
+  data-added="{{ T $.ctx "adminconsole.admin_groups.roles.added" }}" data-removed="{{ T $.ctx "adminconsole.admin_groups.roles.removed" }}" data-remove-label="{{ T $.ctx "adminconsole.admin_groups.roles.remove_label" }}">
+  <div class="panel-body stacked">
+    {{ if .savedSuccessfully }}
+    <div class="notice notice-positive" role="status">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_groups.roles.saved_successfully" }}</p>
+    </div>
+    {{ end }}
+    <div class="not-empty:block hidden" id="roleListStatus" role="status"></div>
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_groups.roles.lead" }}</p>
+
+    <div class="field max-w-2xl">
+      <label class="field-label" for="rolesSelect">{{ T $.ctx "adminconsole.admin_groups.roles.field.role" }}</label>
+      <div class="input-row">
+        <select class="control" id="rolesSelect" data-role-select aria-describedby="rolesSelect-error rolesSelect-description">
+          <option value="">{{ T $.ctx "adminconsole.admin_groups.roles.select_role" }}</option>
+          {{ range .roleChoices }}
+          <option value="{{ .ID }}" data-role-identifier="{{ .Identifier }}" data-description="{{ .Description }}">{{ Isolate $.ctx .Label }}</option>
+          {{ end }}
+        </select>
+        <button class="button" type="button" id="addRoleBtn" data-role-add>{{ T $.ctx "adminconsole.admin_groups.roles.add_button" }}</button>
+      </div>
+      <p class="field-error" id="rolesSelect-error" data-role-error hidden></p>
+      <p class="field-hint" id="rolesSelect-description" data-role-description aria-live="polite"></p>
+    </div>
+
+    <div>
+      <div class="table-scroll" role="region" aria-labelledby="roleListTitle" tabindex="0"{{ if not .roles }} hidden{{ end }} data-list-region>
+        <table class="data-table" id="rolesTable">
+          <thead>
+            <tr>
+              <th scope="col" id="roleListTitle">{{ T $.ctx "adminconsole.admin_groups.roles.col_roles" }}</th>
+              <th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_groups.attributes.col_actions" }}</span></th>
+            </tr>
+          </thead>
+          <tbody data-list-rows>
+            {{ range .roles }}
+            <tr data-id="{{ .ID }}" data-identifier="{{ .RoleIdentifier }}">
+              <td class="cell-mono cell-wrap"><a class="text-link" href="/admin/roles/{{ .ID }}/details"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></a></td>
+              <td class="cell-actions"><button class="button button-sm" type="button" data-list-remove>{{ T $.ctx "adminconsole.admin_groups.roles.remove_label" }}<span class="sr-only"> {{ .RoleIdentifier }}</span></button></td>
+            </tr>
+            {{ end }}
+          </tbody>
+        </table>
+      </div>
+      <p class="panel empty-state" data-list-empty{{ if .roles }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_groups.roles.none_yet" }}</p>
+    </div>
+    <p class="sr-only" role="status" data-list-announce></p>
+  </div>
+  <div class="panel-footer">
+    <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_groups.save_button" }}</button>
+  </div>
+</form>
+{{end}}

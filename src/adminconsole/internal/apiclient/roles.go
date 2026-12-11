@@ -114,6 +114,63 @@ func (c *AuthServerClient) GetUserRoles(ctx context.Context, accessToken string,
 	return &response.User, response.Roles, nil
 }
 
+func (c *AuthServerClient) UpdateUserRoles(ctx context.Context, accessToken string, userID int64, request *api.UpdateUserRolesRequest) error {
+	_, err := c.do(ctx, accessToken, apiRequest{
+		method:        "PUT",
+		url:           fmt.Sprintf("%s/api/v1/admin/users/%d/roles", c.baseURL, userID),
+		jsonBody:      request,
+		contentType:   contentTypeJSON,
+		successStatus: http.StatusOK,
+	})
+	return err
+}
+
+func (c *AuthServerClient) GetGroupRoles(ctx context.Context, accessToken string, groupID int64) (*api.GroupResponse, []api.RoleResponse, error) {
+	response, err := execute[api.GetGroupRolesResponse](ctx, c, accessToken, apiRequest{
+		method:        "GET",
+		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d/roles", c.baseURL, groupID),
+		successStatus: http.StatusOK,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return &response.Group, response.Roles, nil
+}
+
+func (c *AuthServerClient) UpdateGroupRoles(ctx context.Context, accessToken string, groupID int64, request *api.UpdateGroupRolesRequest) error {
+	_, err := c.do(ctx, accessToken, apiRequest{
+		method:        "PUT",
+		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d/roles", c.baseURL, groupID),
+		jsonBody:      request,
+		contentType:   contentTypeJSON,
+		successStatus: http.StatusOK,
+	})
+	return err
+}
+
+func (c *AuthServerClient) GetClientRoles(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, []api.RoleResponse, error) {
+	response, err := execute[api.GetClientRolesResponse](ctx, c, accessToken, apiRequest{
+		method:        "GET",
+		url:           fmt.Sprintf("%s/api/v1/admin/clients/%d/roles", c.baseURL, clientID),
+		successStatus: http.StatusOK,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return &response.Client, response.Roles, nil
+}
+
+func (c *AuthServerClient) UpdateClientRoles(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientRolesRequest) error {
+	_, err := c.do(ctx, accessToken, apiRequest{
+		method:        "PUT",
+		url:           fmt.Sprintf("%s/api/v1/admin/clients/%d/roles", c.baseURL, clientID),
+		jsonBody:      request,
+		contentType:   contentTypeJSON,
+		successStatus: http.StatusOK,
+	})
+	return err
+}
+
 func (c *AuthServerClient) GetRoleGroups(ctx context.Context, accessToken string, roleID int64, page, size int) ([]api.GroupResponse, int, error) {
 	response, err := execute[api.GetRoleGroupsResponse](ctx, c, accessToken, apiRequest{
 		method:        "GET",
