@@ -31,8 +31,11 @@ type connectedClientsAPIClient struct {
 	disconnected [][2]int64
 }
 
-func (c *connectedClientsAPIClient) GetUserByID(_ context.Context, _ string, userID int64) (*api.UserResponse, error) {
-	return &api.UserResponse{ID: userID, Email: "jdoe@example.com"}, nil
+func (c *connectedClientsAPIClient) GetUser(_ context.Context, _ string, userID int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{
+		User:      api.UserResponse{ID: userID, Email: "jdoe@example.com"},
+		CallerCan: api.UserCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (c *connectedClientsAPIClient) GetUserConnectedClients(_ context.Context, _ string, _ int64) ([]api.ConnectedClientResponse, error) {

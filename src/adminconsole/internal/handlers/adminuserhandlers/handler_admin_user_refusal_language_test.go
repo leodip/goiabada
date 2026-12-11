@@ -19,8 +19,11 @@ import (
 // on every write: each refusal below happens before the console asks the API to change anything.
 type refusingUserAPIClient struct{}
 
-func (*refusingUserAPIClient) GetUserByID(_ context.Context, _ string, userID int64) (*api.UserResponse, error) {
-	return &api.UserResponse{ID: userID}, nil
+func (*refusingUserAPIClient) GetUser(_ context.Context, _ string, userID int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{
+		User:      api.UserResponse{ID: userID},
+		CallerCan: api.UserCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (*refusingUserAPIClient) GetUserAttributeByID(_ context.Context, _ string, attributeID int64) (*api.UserAttributeResponse, error) {

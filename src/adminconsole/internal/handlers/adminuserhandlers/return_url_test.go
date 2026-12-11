@@ -75,8 +75,11 @@ func TestWithListPosition_RendersPlainValuesAsBefore(t *testing.T) {
 // redirect, each as a success for user 7. The rest of their ports panic naming the call.
 type returnURLStubAPIClient struct{}
 
-func (returnURLStubAPIClient) GetUserByID(_ context.Context, _ string, userID int64) (*api.UserResponse, error) {
-	return &api.UserResponse{ID: userID, Email: "someone@example.com"}, nil
+func (returnURLStubAPIClient) GetUser(_ context.Context, _ string, userID int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{
+		User:      api.UserResponse{ID: userID, Email: "someone@example.com"},
+		CallerCan: api.UserCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (returnURLStubAPIClient) UpdateUserAddress(_ context.Context, _ string, userID int64,

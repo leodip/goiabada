@@ -614,6 +614,8 @@
 "adminconsole.refusal.not_found" = "Der gesuchte Eintrag wurde nicht gefunden. Er wurde möglicherweise gelöscht oder die Adresse ist falsch."
 "adminconsole.refusal.insufficient_scope" = "Sie haben nicht die Berechtigung, diese Aktion auszuführen."
 "adminconsole.refusal.manage_scope_required" = "Nur jemand mit authserver:manage kann diese Änderung vornehmen."
+"adminconsole.admin_common.manage_only_change_notice" = "Nur jemand mit authserver:manage kann dies ändern."
+"adminconsole.admin_common.next_sign_in_note" = "Wenn die Person angemeldet ist, erhält sie dies bei der nächsten Anmeldung."
 "adminconsole.refusal.concurrent_update" = "Dieser Eintrag wurde nach dem Laden der Seite geändert. Laden Sie die Seite neu und versuchen Sie es erneut."
 "adminconsole.refusal.invalid_request_body" = "Der Anfrageinhalt ist kein gültiges JSON oder es fehlen Angaben, die dieser Endpoint benötigt."
 "adminconsole.refusal.account_email.confirmation_mismatch" = "Die E-Mail-Adressen stimmen nicht überein."
@@ -1411,6 +1413,7 @@
 "adminconsole.admin_users.picture.deleted" = "Bild gelöscht."
 "adminconsole.admin_users.picture.delete_title" = "Bild dieses Kontos löschen?"
 "adminconsole.admin_users.picture.delete_confirm" = "Clients erhalten es dann nicht mehr im Claim picture."
+"adminconsole.admin_users.picture.none" = "Kein Bild hochgeladen."
 
 "adminconsole.admin_users.authentication.field.set_password" = "Neues Passwort"
 "adminconsole.admin_users.authentication.password_title" = "Passwort"

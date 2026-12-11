@@ -33,11 +33,19 @@ import (
 // so a handler that logged once would look correct against it (#279).
 
 type permissionsByResourceClient struct {
-	permissions []api.LookupPermissionResponse
-	err         error
+	resources     []api.LookupResourceResponse
+	resourcesErr  error
+	resourcesSeen bool
+	permissions   []api.LookupPermissionResponse
+	err           error
 
 	// seen is the context the call carried, for the seam 4 case at the foot of this file.
 	seen context.Context
+}
+
+func (c *permissionsByResourceClient) GetLookupResources(_ context.Context, _ string) ([]api.LookupResourceResponse, error) {
+	c.resourcesSeen = true
+	return c.resources, c.resourcesErr
 }
 
 func (c *permissionsByResourceClient) GetLookupResourcePermissions(ctx context.Context, accessToken string, resourceID int64) ([]api.LookupPermissionResponse, error) {
@@ -49,6 +57,11 @@ func (c *permissionsByResourceClient) GetLookupResourcePermissions(ctx context.C
 // returns the response together with every ERROR line the whole chain wrote.
 func permissionRecords(t *testing.T, client *permissionsByResourceClient, query string) (*httptest.ResponseRecorder, []string) {
 	t.Helper()
+	return permissionRecordsWithScope(t, client, query, "openid authserver:manage")
+}
+
+func permissionRecordsWithScope(t *testing.T, client *permissionsByResourceClient, query, scope string) (*httptest.ResponseRecorder, []string) {
+	t.Helper()
 
 	capture := logtest.CaptureSlog(t)
 
@@ -59,7 +72,7 @@ func permissionRecords(t *testing.T, client *permissionsByResourceClient, query 
 	router.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := reqctx.WithJWTInfo(r.Context(),
-				oauthclient.JWTInfo{TokenResponse: oauth.TokenResponse{AccessToken: "an-access-token"}})
+				oauthclient.JWTInfo{TokenResponse: oauth.TokenResponse{AccessToken: "an-access-token", Scope: scope}})
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	})
@@ -198,4 +211,57 @@ func TestAdminGetPermissions_WithoutATokenSetAnswersTheSentinel(t *testing.T) {
 	logged, isError := records[0].Attrs["error"].(error)
 	require.True(t, isError, "the error attribute carries the error value")
 	assert.ErrorIs(t, logged, reqctx.ErrNoJWTInfo)
+}
+
+// Administrative permissions on the authserver resource are offered only to full-administrator;
+// non-full-administrators still see authserver:manage-account, custom authserver permissions, and
+// permissions of any other resource even when named "manage" (#1127 decision 14).
+func TestAdminGetPermissions_OffersAdministrativePermissionsOnlyToFullAdministrator(t *testing.T) {
+	authServerPerms := []api.LookupPermissionResponse{
+		{ID: 1, PermissionIdentifier: "manage-account", Description: "Account"},
+		{ID: 2, PermissionIdentifier: "manage", Description: "Full admin"},
+		{ID: 3, PermissionIdentifier: "support-users", Description: "Support"},
+		{ID: 4, PermissionIdentifier: "custom-perm", Description: "Custom"},
+	}
+	resources := []api.LookupResourceResponse{
+		{ID: 1, ResourceIdentifier: "authserver"},
+		{ID: 7, ResourceIdentifier: "orders"},
+	}
+
+	t.Run("non-full-administrator sees only non-administrative permissions on authserver", func(t *testing.T) {
+		client := &permissionsByResourceClient{resources: resources, permissions: authServerPerms}
+		rec, errorLines := permissionRecordsWithScope(t, client, "resourceId=1", "openid authserver:grant-permissions")
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Empty(t, errorLines)
+		assert.True(t, client.resourcesSeen)
+		assert.JSONEq(t, `{"Permissions":[
+			{"id":1,"permissionIdentifier":"manage-account","description":"Account"},
+			{"id":4,"permissionIdentifier":"custom-perm","description":"Custom"}
+		]}`, rec.Body.String())
+	})
+
+	t.Run("full-administrator sees every authserver permission", func(t *testing.T) {
+		client := &permissionsByResourceClient{resources: resources, permissions: authServerPerms}
+		rec, errorLines := permissionRecordsWithScope(t, client, "resourceId=1", "openid authserver:manage")
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Empty(t, errorLines)
+		assert.False(t, client.resourcesSeen)
+		assert.JSONEq(t, `{"Permissions":[
+			{"id":1,"permissionIdentifier":"manage-account","description":"Account"},
+			{"id":2,"permissionIdentifier":"manage","description":"Full admin"},
+			{"id":3,"permissionIdentifier":"support-users","description":"Support"},
+			{"id":4,"permissionIdentifier":"custom-perm","description":"Custom"}
+		]}`, rec.Body.String())
+	})
+
+	t.Run("non-full-administrator keeps manage on a non-authserver resource", func(t *testing.T) {
+		client := &permissionsByResourceClient{
+			resources:   resources,
+			permissions: []api.LookupPermissionResponse{{ID: 10, PermissionIdentifier: "manage", Description: "Manage orders"}},
+		}
+		rec, errorLines := permissionRecordsWithScope(t, client, "resourceId=7", "openid authserver:grant-permissions")
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Empty(t, errorLines)
+		assert.JSONEq(t, `{"Permissions":[{"id":10,"permissionIdentifier":"manage","description":"Manage orders"}]}`, rec.Body.String())
+	})
 }

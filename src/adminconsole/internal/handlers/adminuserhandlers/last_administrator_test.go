@@ -36,8 +36,11 @@ type lastAdministratorUserAPIClient struct {
 	groups []api.GroupResponse
 }
 
-func (c *lastAdministratorUserAPIClient) GetUserByID(context.Context, string, int64) (*api.UserResponse, error) {
-	return c.user, nil
+func (c *lastAdministratorUserAPIClient) GetUser(context.Context, string, int64) (*api.GetUserResponse, error) {
+	if c.user == nil {
+		return nil, nil
+	}
+	return &api.GetUserResponse{User: *c.user, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (c *lastAdministratorUserAPIClient) GetUserGroups(context.Context, string, int64) (*api.UserResponse, []api.GroupResponse, error) {

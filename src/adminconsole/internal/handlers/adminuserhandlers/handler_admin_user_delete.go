@@ -12,17 +12,24 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
-// userDeleteAPI is what the user delete page needs: the user, the groups it warns about, and the
-// delete.
-type userDeleteAPI interface {
+// userDeleteGetAPI is what the user delete page GET needs: the user with callerCan, and the groups
+// it warns about.
+type userDeleteGetAPI interface {
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
+	GetUserGroups(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, []api.GroupResponse, error)
+}
+
+// userDeletePostAPI is what the user delete page POST needs: the user with callerCan, the groups
+// it warns about, and the delete.
+type userDeletePostAPI interface {
 	DeleteUser(ctx context.Context, accessToken string, userID int64) error
-	GetUserByID(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, error)
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 	GetUserGroups(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, []api.GroupResponse, error)
 }
 
 func HandleDeleteGet(
 	httpHelper HTTPHelper,
-	apiClient userDeleteAPI,
+	apiClient userDeleteGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -45,15 +52,16 @@ func HandleDeleteGet(
 			return
 		}
 
-		user, err := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
 		// The memberships are loaded rather than read off the user, because GET
 		// /api/v1/admin/users/{id} serves none: the page listed "none" for every user,
@@ -67,6 +75,7 @@ func HandleDeleteGet(
 
 		bind := map[string]interface{}{
 			"user":         user,
+			"callerCan":    userResp.CallerCan,
 			"userFullName": render.UserFullName(user),
 			"groups":       groups,
 			"page":         r.URL.Query().Get("page"),
@@ -83,7 +92,7 @@ func HandleDeleteGet(
 
 func HandleDeletePost(
 	httpHelper HTTPHelper,
-	apiClient userDeleteAPI,
+	apiClient userDeletePostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -107,19 +116,22 @@ func HandleDeletePost(
 			return
 		}
 
+		typed := strings.TrimSpace(r.FormValue("email"))
+
 		// A refusal the administrator can resolve, 409 LAST_ADMINISTRATOR when the user is the last
-		// one holding manage, is shown on the confirmation page again rather than as the 500 page
-		// (#402 decision 12).
-		renderError := func(message string) {
-			user, getErr := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		// one holding manage, or an access refusal (403), is shown on the confirmation page again
+		// rather than as the 500 page (#402 decision 12, #1127 decision 18).
+		renderError := func(message, errorField string) {
+			userResp, getErr := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 			if getErr != nil {
 				render.HandleAPIError(httpHelper, w, r, getErr)
 				return
 			}
-			if user == nil {
+			if userResp == nil {
 				httpHelper.NotFound(w, r)
 				return
 			}
+			user := &userResp.User
 			_, groups, getErr := apiClient.GetUserGroups(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 			if getErr != nil {
 				render.HandleAPIError(httpHelper, w, r, getErr)
@@ -128,11 +140,14 @@ func HandleDeletePost(
 
 			bind := map[string]interface{}{
 				"user":         user,
+				"callerCan":    userResp.CallerCan,
 				"userFullName": render.UserFullName(user),
 				"groups":       groups,
+				"typedEmail":   typed,
 				"page":         r.URL.Query().Get("page"),
 				"query":        r.URL.Query().Get("query"),
 				"error":        message,
+				"errorField":   errorField,
 			}
 			if renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_users_delete.html", bind); renderErr != nil {
 				httpHelper.InternalServerError(w, r, renderErr)
@@ -141,28 +156,34 @@ func HandleDeletePost(
 
 		// The email typed to confirm, compared as the API compares addresses, without regard to
 		// case, with the user as stored now.
-		user, err := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
-		typed := strings.TrimSpace(r.FormValue("email"))
+		user := &userResp.User
 		if typed == "" {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.user_delete.email_required"))
+			renderError(i18n.T(r.Context(), "adminconsole.refusal.user_delete.email_required"), "email")
 			return
 		}
 		if !strings.EqualFold(typed, user.Email) {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.user_delete.email_mismatch"))
+			renderError(i18n.T(r.Context(), "adminconsole.refusal.user_delete.email_mismatch"), "email")
 			return
 		}
 
 		err = apiClient.DeleteUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
-			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, renderError)
+			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
+				errorField := "email"
+				if render.IsAccessRefused(err) {
+					errorField = ""
+				}
+				renderError(message, errorField)
+			})
 			return
 		}
 

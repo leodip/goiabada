@@ -11,9 +11,16 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// userSessionsAPI is what the user sessions page needs: the user, its sessions, and the revoke of
-// one.
-type userSessionsAPI interface {
+// userSessionsGetAPI is what the user sessions page GET needs: the user with callerCan and its
+// sessions.
+type userSessionsGetAPI interface {
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
+	GetUserSessionsByUserID(ctx context.Context, accessToken string, userID int64) ([]api.UserSessionDetailResponse, error)
+}
+
+// userSessionsPostAPI is what the user sessions page POST needs: the user, its sessions, and the
+// revoke of one.
+type userSessionsPostAPI interface {
 	DeleteUserSessionByID(ctx context.Context, accessToken string, sessionID int64) error
 	GetUserByID(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, error)
 	GetUserSessionsByUserID(ctx context.Context, accessToken string, userID int64) ([]api.UserSessionDetailResponse, error)
@@ -21,7 +28,7 @@ type userSessionsAPI interface {
 
 func HandleSessionsGet(
 	httpHelper HTTPHelper,
-	apiClient userSessionsAPI,
+	apiClient userSessionsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -45,15 +52,16 @@ func HandleSessionsGet(
 		}
 
 		// Get user details via API
-		user, err := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
 		// Get the user's sessions via API
 		sessions, err := apiClient.GetUserSessionsByUserID(r.Context(), jwtInfo.TokenResponse.AccessToken, user.ID)
@@ -65,10 +73,11 @@ func HandleSessionsGet(
 		sessionInfoArr := render.SessionInfos(sessions)
 
 		bind := map[string]interface{}{
-			"user":     user,
-			"sessions": sessionInfoArr,
-			"page":     r.URL.Query().Get("page"),
-			"query":    r.URL.Query().Get("query"),
+			"user":      user,
+			"callerCan": userResp.CallerCan,
+			"sessions":  sessionInfoArr,
+			"page":      r.URL.Query().Get("page"),
+			"query":     r.URL.Query().Get("query"),
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_users_sessions.html", bind)
@@ -81,7 +90,7 @@ func HandleSessionsGet(
 
 func HandleSessionsPost(
 	httpHelper HTTPHelper,
-	apiClient userSessionsAPI,
+	apiClient userSessionsPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

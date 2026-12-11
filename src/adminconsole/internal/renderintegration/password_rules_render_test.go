@@ -18,10 +18,12 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/accounthandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/oauth"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -50,8 +52,11 @@ func (passwordPage) CreateUserAdmin(context.Context, string, *api.CreateUserAdmi
 	return nil, tooCommon
 }
 
-func (passwordPage) GetUserByID(context.Context, string, int64) (*api.UserResponse, error) {
-	return &api.UserResponse{ID: 7, Email: "jane.doe@example.com"}, nil
+func (passwordPage) GetUser(context.Context, string, int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{
+		User:      api.UserResponse{ID: 7, Email: "jane.doe@example.com"},
+		CallerCan: api.UserCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (passwordPage) UpdateUserOTP(context.Context, string, int64, *api.UpdateUserOTPRequest) (*api.UserResponse, error) {
@@ -106,9 +111,15 @@ func passwordPageCases() []passwordPageCase {
 // public settings, and returns the page.
 func servePasswordPage(t *testing.T, tc passwordPageCase, rules api.PasswordRulesResponse) string {
 	t.Helper()
-	options := append([]handlertest.Option{handlertest.WithAccessToken(),
-		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", PasswordRules: rules})},
-		tc.options...)
+	options := append([]handlertest.Option{
+		handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{
+				AccessToken: handlertest.AccessToken,
+				Scope:       "openid authserver:manage",
+			},
+		}),
+		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", PasswordRules: rules}),
+	}, tc.options...)
 	req := handlertest.Request(tc.method, tc.target, options...)
 	req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))
 	rec := httptest.NewRecorder()

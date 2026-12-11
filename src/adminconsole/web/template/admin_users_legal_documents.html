@@ -5,8 +5,10 @@
 {{define "page"}}
 {{ template "user_header" (args "legal_documents" .user.ID .user.Email .page .query $.ctx) }}
 
+{{- $canViewLegal := Can $.ctx "legal-documents.read" }}
+
 {{/* Each version the user accepted, the latest first, read only. View text opens the version as it
-     was published, a retired document's included. */}}
+     was published, a retired document's included, when the caller can open legal documents. */}}
 {{ if .acceptances }}
 <p class="mb-4 max-w-prose text-ink-muted">{{ T $.ctx "adminconsole.admin_users.legal_documents.intro" }}</p>
 <div class="table-scroll" role="region" aria-labelledby="page-title" tabindex="0">
@@ -16,7 +18,7 @@
         <th scope="col">{{ T $.ctx "adminconsole.admin_users.legal_documents.col_document" }}</th>
         <th scope="col">{{ T $.ctx "adminconsole.admin_users.legal_documents.col_version" }}</th>
         <th scope="col">{{ T $.ctx "adminconsole.admin_users.legal_documents.col_accepted_at" }}</th>
-        <th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_users.attributes.col_actions" }}</span></th>
+        {{ if $canViewLegal }}<th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_users.attributes.col_actions" }}</span></th>{{ end }}
       </tr>
     </thead>
     <tbody>
@@ -28,9 +30,11 @@
         </td>
         <td data-label="{{ T $.ctx "adminconsole.admin_users.legal_documents.col_version" }}">{{ .Version }}</td>
         <td class="sm:whitespace-nowrap" data-label="{{ T $.ctx "adminconsole.admin_users.legal_documents.col_accepted_at" }}">{{ with DateTime $.ctx .AcceptedAt }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}</td>
+        {{ if $canViewLegal }}
         <td class="cell-actions">
           <a class="button button-sm" href="/admin/legal-documents/{{ .LegalDocumentID }}/versions/{{ .Version }}">{{ T $.ctx "adminconsole.admin_users.legal_documents.view_text" }}<span class="sr-only"> {{ .Title }}{{ T $.ctx "common.list_separator" }}{{ T $.ctx "adminconsole.admin_legal_documents.common.status_version" "version" .Version }}</span></a>
         </td>
+        {{ end }}
       </tr>
       {{ end }}
     </tbody>

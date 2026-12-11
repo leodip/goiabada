@@ -366,8 +366,8 @@ type userAttributeEditAPI struct {
 	stored *api.UserAttributeResponse
 }
 
-func (s *userAttributeEditAPI) GetUserByID(_ context.Context, _ string, _ int64) (*api.UserResponse, error) {
-	return s.user, nil
+func (s *userAttributeEditAPI) GetUser(_ context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{User: *s.user, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (s *userAttributeEditAPI) GetUserAttributeByID(_ context.Context, _ string, _ int64) (*api.UserAttributeResponse, error) {

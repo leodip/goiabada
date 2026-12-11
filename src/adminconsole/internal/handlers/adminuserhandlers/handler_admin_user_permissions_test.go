@@ -28,16 +28,6 @@ func (s *userPermissionsSaveAPIClient) UpdateUserPermissions(_ context.Context, 
 	return s.err
 }
 
-// The rest of the ports userPermissionsSaveAPIClient is passed to, which no test here reaches.
-
-func (*userPermissionsSaveAPIClient) GetAllResources(context.Context, string) ([]api.ResourceResponse, error) {
-	panic("unexpected call to GetAllResources")
-}
-
-func (*userPermissionsSaveAPIClient) GetUserPermissions(context.Context, string, int64) (*api.UserResponse, []api.PermissionResponse, error) {
-	panic("unexpected call to GetUserPermissions")
-}
-
 // The page posts the set as it loaded it beside the set it wants, and the handler hands both to
 // the API unchanged: the auth server compares the loaded set with the stored grants and refuses a
 // save from an outdated page (#428). The empty and absent rows pin the distinction the API reads:

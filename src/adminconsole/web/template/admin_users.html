@@ -5,11 +5,14 @@
 {{define "page"}}
 {{- $page := .pageResult.Page }}
 {{- $query := .pageResult.Query }}
+{{- $canWrite := Can $.ctx "users.write" }}
 <div class="page-header">
   <h1 class="page-title" id="page-title">{{ T $.ctx "adminconsole.admin_users.list.subtitle" }}</h1>
+  {{ if $canWrite }}
   <div class="page-actions">
     <a class="button button-primary" href="/admin/users/new?page={{ $page }}&query={{ $query }}"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/></svg>{{ T $.ctx "adminconsole.admin_users.list.create_new_button" }}</a>
   </div>
+  {{ end }}
 </div>
 
 <form class="mb-5 flex flex-wrap items-end gap-3" method="get" action="/admin/users" role="search">
@@ -33,7 +36,7 @@
         <th scope="col">{{ T $.ctx "adminconsole.admin_users.list.col_email" }}</th>
         <th scope="col">{{ T $.ctx "adminconsole.admin_users.list.col_name" }}</th>
         <th scope="col">{{ T $.ctx "adminconsole.admin_users.list.col_subject" }}</th>
-        <th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_users.list.col_actions" }}</span></th>
+        {{ if $canWrite }}<th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_users.list.col_actions" }}</span></th>{{ end }}
       </tr>
     </thead>
     <tbody>
@@ -52,9 +55,11 @@
           {{ if .Username }}<span class="cell-secondary"><bdi dir="ltr">{{ .Username }}</bdi></span>{{ end }}
         </td>
         <td class="cell-mono" data-label="{{ T $.ctx "adminconsole.admin_users.list.col_subject" }}"><bdi dir="ltr">{{ .Subject }}</bdi></td>
+        {{ if $canWrite }}
         <td class="cell-actions">
           <a class="text-link text-link-danger" href="/admin/users/{{ .ID }}/delete?page={{ $page }}{{ if $query }}&query={{ $query }}{{ end }}">{{ T $.ctx "adminconsole.admin_users.list.action_delete" }}<span class="sr-only"> {{ .Email }}</span></a>
         </td>
+        {{ end }}
       </tr>
       {{ end }}
     </tbody>

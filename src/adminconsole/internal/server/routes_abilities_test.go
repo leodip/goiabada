@@ -37,7 +37,12 @@ func TestInitRoutes_GetPermissionsTracerRouteOpensForLookupPermissions(t *testin
 			mu.Lock()
 			paths = append(paths, r.URL.Path)
 			mu.Unlock()
-			_, _ = w.Write([]byte(`{"permissions":[{"id":3,"permissionIdentifier":"read","description":"Read items"}]}`))
+			switch r.URL.Path {
+			case "/api/v1/admin/lookups/resources":
+				_, _ = w.Write([]byte(`{"resources":[{"id":7,"resourceIdentifier":"orders"}]}`))
+			default:
+				_, _ = w.Write([]byte(`{"permissions":[{"id":3,"permissionIdentifier":"read","description":"Read items"}]}`))
+			}
 		})
 
 		rec := serveRouting(s, http.MethodGet, "/admin/get-permissions?resourceId=7", nil, cookies...)
@@ -47,7 +52,7 @@ func TestInitRoutes_GetPermissionsTracerRouteOpensForLookupPermissions(t *testin
 		mu.Lock()
 		gotPaths := append([]string(nil), paths...)
 		mu.Unlock()
-		assert.Equal(t, []string{"/api/v1/admin/lookups/resources/7/permissions"}, gotPaths)
+		assert.Equal(t, []string{"/api/v1/admin/lookups/resources/7/permissions", "/api/v1/admin/lookups/resources"}, gotPaths)
 	})
 
 	t.Run("holder without lookup.permissions is refused before calling the Admin API", func(t *testing.T) {

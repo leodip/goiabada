@@ -26,9 +26,14 @@ const refusedPhoneDescription = "The phone number is not valid."
 // server refuses as a form error.
 type phoneAPIClient struct{}
 
-func (phoneAPIClient) GetUserByID(_ context.Context, _ string, userID int64) (*api.UserResponse, error) {
-	return &api.UserResponse{ID: userID, Username: "jdoe", PhoneNumberCountryUniqueID: "PRT_0",
-		PhoneNumberCountryCallingCode: "+351", PhoneNumber: "912 345 678"}, nil
+func (phoneAPIClient) GetUser(_ context.Context, _ string, userID int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{
+		User: api.UserResponse{
+			ID: userID, Username: "jdoe", PhoneNumberCountryUniqueID: "PRT_0",
+			PhoneNumberCountryCallingCode: "+351", PhoneNumber: "912 345 678",
+		},
+		CallerCan: api.UserCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (phoneAPIClient) UpdateUserPhone(_ context.Context, _ string, _ int64, _ *api.UpdateUserPhoneRequest) (*api.UserResponse, error) {
@@ -103,7 +108,7 @@ type failingUserPhoneAPIClient struct {
 	updateCalled bool
 }
 
-func (c *failingUserPhoneAPIClient) GetUserByID(_ context.Context, _ string, _ int64) (*api.UserResponse, error) {
+func (c *failingUserPhoneAPIClient) GetUser(_ context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
 	return nil, c.err
 }
 

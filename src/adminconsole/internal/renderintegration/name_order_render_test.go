@@ -12,8 +12,10 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/accounthandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/oauth"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,8 +37,8 @@ func (*nameFormAPI) stored() *api.UserResponse {
 	return &api.UserResponse{ID: 9, Email: "taro@example.com", GivenName: "太郎", MiddleName: "M", FamilyName: "山田"}
 }
 
-func (a *nameFormAPI) GetUserByID(context.Context, string, int64) (*api.UserResponse, error) {
-	return a.stored(), nil
+func (a *nameFormAPI) GetUser(context.Context, string, int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{User: *a.stored(), CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (a *nameFormAPI) UpdateUserProfile(context.Context, string, int64, *api.UpdateUserProfileRequest) (*api.UserResponse, error) {
@@ -104,9 +106,16 @@ func nameForms() []nameForm {
 // serveNameForm serves the request in the language tag names and returns the page it draws.
 func serveNameForm(t *testing.T, handler http.HandlerFunc, method, target, tag string, options ...handlertest.Option) string {
 	t.Helper()
-	options = append([]handlertest.Option{handlertest.WithAccessToken(),
+	options = append([]handlertest.Option{
+		handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{
+				AccessToken: handlertest.AccessToken,
+				Scope:       "openid authserver:manage",
+			},
+		}),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
-		handlertest.WithLocale(tag)}, options...)
+		handlertest.WithLocale(tag),
+	}, options...)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, handlertest.Request(method, target, options...))
 	require.Equal(t, http.StatusOK, rec.Code, "the page is drawn, not redirected: %s", rec.Body.String())

@@ -18,8 +18,11 @@ type namedUserAPIClient struct {
 	user *api.UserResponse
 }
 
-func (c namedUserAPIClient) GetUserByID(context.Context, string, int64) (*api.UserResponse, error) {
-	return c.user, nil
+func (c namedUserAPIClient) GetUser(context.Context, string, int64) (*api.GetUserResponse, error) {
+	if c.user == nil {
+		return nil, nil
+	}
+	return &api.GetUserResponse{User: *c.user, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 // The details page binds the full name core/personname writes: a name in kanji family name first,

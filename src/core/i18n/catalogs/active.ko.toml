@@ -645,6 +645,8 @@
 "adminconsole.refusal.not_found" = "찾으시는 항목을 찾을 수 없습니다. 삭제되었거나 주소가 잘못되었을 수 있습니다."
 "adminconsole.refusal.insufficient_scope" = "이 작업을 수행할 권한이 없습니다."
 "adminconsole.refusal.manage_scope_required" = "authserver:manage 권한이 있는 사용자만 이 변경을 수행할 수 있습니다."
+"adminconsole.admin_common.manage_only_change_notice" = "authserver:manage 권한이 있는 사용자만 이를 변경할 수 있습니다."
+"adminconsole.admin_common.next_sign_in_note" = "로그인된 상태라면 다음에 로그인할 때 적용됩니다."
 "adminconsole.refusal.concurrent_update" = "페이지를 불러온 후에 이 항목이 변경되었습니다. 페이지를 새로 고친 후 다시 시도하세요."
 "adminconsole.refusal.invalid_request_body" = "요청 본문이 올바른 JSON이 아니거나, 이 endpoint에 필요한 정보가 빠져 있습니다."
 "adminconsole.refusal.account_email.confirmation_mismatch" = "이메일 주소가 일치하지 않습니다."
@@ -1441,6 +1443,7 @@
 "adminconsole.admin_users.picture.deleted" = "프로필 사진을 삭제했습니다."
 "adminconsole.admin_users.picture.delete_title" = "이 사용자의 프로필 사진을 삭제하시겠습니까?"
 "adminconsole.admin_users.picture.delete_confirm" = "클라이언트는 더 이상 picture claim으로 프로필 사진을 받지 않습니다."
+"adminconsole.admin_users.picture.none" = "업로드된 사진이 없습니다."
 
 "adminconsole.admin_users.authentication.field.set_password" = "새 비밀번호"
 "adminconsole.admin_users.authentication.password_title" = "비밀번호"

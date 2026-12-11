@@ -589,6 +589,8 @@
 "adminconsole.refusal.not_found" = "Desculpe, não foi possível encontrar o item solicitado. Ele pode ter sido excluído, ou o endereço pode estar incorreto."
 "adminconsole.refusal.insufficient_scope" = "Você não tem permissão para realizar esta ação."
 "adminconsole.refusal.manage_scope_required" = "Somente quem possui authserver:manage pode fazer esta alteração."
+"adminconsole.admin_common.manage_only_change_notice" = "Somente quem possui authserver:manage pode alterar isto."
+"adminconsole.admin_common.next_sign_in_note" = "Se a pessoa estiver conectada, ela receberá isso na próxima vez que entrar."
 "adminconsole.refusal.concurrent_update" = "Este item foi alterado depois que a página foi carregada. Recarregue a página e tente novamente."
 "adminconsole.refusal.invalid_request_body" = "O corpo da requisição não é um JSON válido, ou não contém informações que este endpoint exige."
 "adminconsole.refusal.account_email.confirmation_mismatch" = "Os endereços de e-mail não conferem."
@@ -1355,6 +1357,7 @@
 "adminconsole.admin_users.picture.deleted" = "Foto excluída."
 "adminconsole.admin_users.picture.delete_title" = "Excluir a foto deste usuário?"
 "adminconsole.admin_users.picture.delete_confirm" = "Os clientes deixarão de recebê-la na claim picture."
+"adminconsole.admin_users.picture.none" = "Nenhuma foto enviada."
 
 "adminconsole.admin_users.authentication.field.set_password" = "Nova senha"
 "adminconsole.admin_users.authentication.password_title" = "Senha"

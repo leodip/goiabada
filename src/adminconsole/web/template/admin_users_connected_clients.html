@@ -1,17 +1,29 @@
 {{define "title"}}{{ T $.ctx "adminconsole.user_tabs.connected_clients" }} – {{ Isolate $.ctx .user.Email }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
+{{- if and (Can $.ctx "users.write") .callerCan.Change }}
 <script src="{{ asset "/static/pages/row-actions.js" }}" defer></script>
+{{- end }}
 {{end}}
 
 {{define "page"}}
 {{ template "user_header" (args "connected_clients" .user.ID .user.Email .page .query $.ctx) }}
 
+{{- $hasWrite := Can $.ctx "users.write" }}
+{{- $canEdit := and $hasWrite .callerCan.Change }}
+{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+
+{{ if $blockedByManage }}
+<div class="mb-4">{{ template "manage_only_notice" (args $.ctx) }}</div>
+{{ end }}
+
+{{ if $canEdit }}
 {{/* One row per client the user is connected to (#135 decision 7): the scopes it was given consent
      for and the scopes its live grants hold, each under its own label, since either can hold a
      scope the other lacks; and a Disconnect, except on the console's own row, which is only ever
      current on the administrator's own user (decision 5). */}}
 <div class="not-empty:mb-4" id="row-actions-status" role="status" data-confirm-title="{{ T $.ctx "adminconsole.admin_users.connected_clients.modal_confirm_title" }}"></div>
+{{ end }}
 
 {{ if .clients }}
 <p class="mb-4 max-w-prose text-ink-muted">{{ T $.ctx "adminconsole.admin_users.connected_clients.intro" }}</p>
@@ -22,7 +34,7 @@
         <th scope="col">{{ T $.ctx "adminconsole.admin_users.connected_clients.col_client" }}</th>
         <th scope="col">{{ T $.ctx "adminconsole.admin_users.connected_clients.col_scopes" }}</th>
         <th scope="col">{{ T $.ctx "adminconsole.admin_users.connected_clients.col_consent" }}</th>
-        <th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_users.attributes.col_actions" }}</span></th>
+        {{ if $canEdit }}<th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_users.attributes.col_actions" }}</span></th>{{ end }}
       </tr>
     </thead>
     <tbody>
@@ -38,6 +50,7 @@
           {{ else }}
           <span class="font-mono text-sm"><bdi dir="ltr">{{ .Client }}</bdi></span>
           {{ end }}
+          {{ if and (not $canEdit) .IsCurrent }}<span class="tag tag-note ms-1">{{ T $.ctx "adminconsole.admin_users.connected_clients.current_tag" }}</span>{{ end }}
           {{ if .ClientDescription }}<span class="cell-secondary"><bdi>{{ .ClientDescription }}</bdi></span>{{ end }}
         </td>
         <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_users.connected_clients.col_scopes" }}">
@@ -61,6 +74,7 @@
           </div>
         </td>
         <td class="sm:whitespace-nowrap" data-label="{{ T $.ctx "adminconsole.admin_users.connected_clients.col_consent" }}">{{ if .HasConsent }}{{ with DateTime $.ctx .GrantedAt }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}{{ else }}{{ T $.ctx "adminconsole.admin_users.connected_clients.consent_not_asked" }}{{ end }}</td>
+        {{ if $canEdit }}
         <td class="cell-actions">
           {{ if .IsCurrent }}
           <span class="tag tag-note">{{ T $.ctx "adminconsole.admin_users.connected_clients.current_tag" }}</span>
@@ -69,6 +83,7 @@
             data-confirm="{{ T $.ctx "adminconsole.admin_users.connected_clients.disconnect_confirm" "client" .Client }}" data-done="{{ T $.ctx "adminconsole.admin_users.connected_clients.disconnected" }}" data-done-label="{{ T $.ctx "adminconsole.admin_users.connected_clients.disconnected_label" }}">{{ T $.ctx "adminconsole.admin_users.connected_clients.disconnect_button" }}<span class="sr-only"> {{ .Client }}</span></button>
           {{ end }}
         </td>
+        {{ end }}
       </tr>
       {{ end }}
     </tbody>
@@ -80,5 +95,7 @@
 </div>
 {{ end }}
 
+{{ if $canEdit }}
 {{ template "modal_dialog" (args "disconnectClient" "confirm" $.ctx (T $.ctx "adminconsole.admin_users.connected_clients.disconnect_button") (T $.ctx "adminconsole.admin_users.connected_clients.modal_confirm_title")) }}
+{{ end }}
 {{end}}

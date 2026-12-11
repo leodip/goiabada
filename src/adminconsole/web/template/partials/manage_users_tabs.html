@@ -4,20 +4,25 @@
 {{- $page := index . 2 }}
 {{- $query := index . 3 }}
 {{- $ctx := index . 4 }}
+{{- $canFind := Can $ctx "users.find" }}
+{{- $canRecords := and $canFind (Can $ctx "users.records.read") }}
+{{- $canSessions := and $canFind (Can $ctx "users.sessions.read") }}
+{{- $canAccess := and $canFind (Can $ctx "users.access.read") }}
+{{- $canGroups := and $canAccess (Can $ctx "groups.read") }}
 <nav class="tab-bar" aria-label="{{ T $ctx "adminconsole.tabs.label" }}">
-  <a class="tab-item" href="/admin/users/{{$id}}/details?page={{$page}}&query={{$query}}"{{ if eq $type "details" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.details" }}</a>
-  <a class="tab-item" href="/admin/users/{{$id}}/profile?page={{$page}}&query={{$query}}"{{ if eq $type "profile" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.profile" }}</a>
-  <a class="tab-item" href="/admin/users/{{$id}}/picture?page={{$page}}&query={{$query}}"{{ if eq $type "picture" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.picture" }}</a>
-  <a class="tab-item" href="/admin/users/{{$id}}/email?page={{$page}}&query={{$query}}"{{ if eq $type "email" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.email" }}</a>
-  <a class="tab-item" href="/admin/users/{{$id}}/phone?page={{$page}}&query={{$query}}"{{ if eq $type "phone" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.phone" }}</a>
-  <a class="tab-item" href="/admin/users/{{$id}}/address?page={{$page}}&query={{$query}}"{{ if eq $type "address" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.address" }}</a>
-  <a class="tab-item" href="/admin/users/{{$id}}/authentication?page={{$page}}&query={{$query}}"{{ if eq $type "authentication" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.authentication" }}</a>
-  <a class="tab-item" href="/admin/users/{{$id}}/connected-clients?page={{$page}}&query={{$query}}"{{ if eq $type "connected_clients" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.connected_clients" }}</a>
-  <a class="tab-item" href="/admin/users/{{$id}}/legal-documents?page={{$page}}&query={{$query}}"{{ if eq $type "legal_documents" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.legal_documents" }}</a>
-  <a class="tab-item" href="/admin/users/{{$id}}/sessions?page={{$page}}&query={{$query}}"{{ if eq $type "sessions" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.sessions" }}</a>
-  <a class="tab-item" href="/admin/users/{{$id}}/attributes?page={{$page}}&query={{$query}}"{{ if eq $type "attributes" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.attributes" }}</a>
-  <a class="tab-item" href="/admin/users/{{$id}}/permissions?page={{$page}}&query={{$query}}"{{ if eq $type "permissions" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.permissions" }}</a>
-  <a class="tab-item" href="/admin/users/{{$id}}/roles?page={{$page}}&query={{$query}}"{{ if eq $type "roles" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.roles" }}</a>
-  <a class="tab-item" href="/admin/users/{{$id}}/groups?page={{$page}}&query={{$query}}"{{ if eq $type "groups" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.groups" }}</a>
+  {{ if $canFind }}<a class="tab-item" href="/admin/users/{{$id}}/details?page={{$page}}&query={{$query}}"{{ if eq $type "details" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.details" }}</a>{{ end }}
+  {{ if $canFind }}<a class="tab-item" href="/admin/users/{{$id}}/profile?page={{$page}}&query={{$query}}"{{ if eq $type "profile" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.profile" }}</a>{{ end }}
+  {{ if $canFind }}<a class="tab-item" href="/admin/users/{{$id}}/picture?page={{$page}}&query={{$query}}"{{ if eq $type "picture" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.picture" }}</a>{{ end }}
+  {{ if $canFind }}<a class="tab-item" href="/admin/users/{{$id}}/email?page={{$page}}&query={{$query}}"{{ if eq $type "email" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.email" }}</a>{{ end }}
+  {{ if $canFind }}<a class="tab-item" href="/admin/users/{{$id}}/phone?page={{$page}}&query={{$query}}"{{ if eq $type "phone" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.phone" }}</a>{{ end }}
+  {{ if $canFind }}<a class="tab-item" href="/admin/users/{{$id}}/address?page={{$page}}&query={{$query}}"{{ if eq $type "address" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.address" }}</a>{{ end }}
+  {{ if $canFind }}<a class="tab-item" href="/admin/users/{{$id}}/authentication?page={{$page}}&query={{$query}}"{{ if eq $type "authentication" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.authentication" }}</a>{{ end }}
+  {{ if $canRecords }}<a class="tab-item" href="/admin/users/{{$id}}/connected-clients?page={{$page}}&query={{$query}}"{{ if eq $type "connected_clients" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.connected_clients" }}</a>{{ end }}
+  {{ if $canRecords }}<a class="tab-item" href="/admin/users/{{$id}}/legal-documents?page={{$page}}&query={{$query}}"{{ if eq $type "legal_documents" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.legal_documents" }}</a>{{ end }}
+  {{ if $canSessions }}<a class="tab-item" href="/admin/users/{{$id}}/sessions?page={{$page}}&query={{$query}}"{{ if eq $type "sessions" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.sessions" }}</a>{{ end }}
+  {{ if $canRecords }}<a class="tab-item" href="/admin/users/{{$id}}/attributes?page={{$page}}&query={{$query}}"{{ if eq $type "attributes" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.attributes" }}</a>{{ end }}
+  {{ if $canAccess }}<a class="tab-item" href="/admin/users/{{$id}}/permissions?page={{$page}}&query={{$query}}"{{ if eq $type "permissions" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.permissions" }}</a>{{ end }}
+  {{ if $canAccess }}<a class="tab-item" href="/admin/users/{{$id}}/roles?page={{$page}}&query={{$query}}"{{ if eq $type "roles" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.roles" }}</a>{{ end }}
+  {{ if $canGroups }}<a class="tab-item" href="/admin/users/{{$id}}/groups?page={{$page}}&query={{$query}}"{{ if eq $type "groups" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.user_tabs.groups" }}</a>{{ end }}
 </nav>
 {{end}}

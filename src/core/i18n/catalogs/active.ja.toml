@@ -627,6 +627,8 @@
 "adminconsole.refusal.not_found" = "お探しの項目が見つかりませんでした。削除されたか、アドレスが間違っている可能性があります。"
 "adminconsole.refusal.insufficient_scope" = "この操作を実行する権限がありません。"
 "adminconsole.refusal.manage_scope_required" = "この変更を行えるのは authserver:manage を持つ担当者だけです。"
+"adminconsole.admin_common.manage_only_change_notice" = "これを変更できるのは authserver:manage を持つ担当者だけです。"
+"adminconsole.admin_common.next_sign_in_note" = "ログイン中の場合、次回ログイン時に反映されます。"
 "adminconsole.refusal.concurrent_update" = "ページの読み込み後にこの項目が変更されました。ページを再読み込みして、もう一度お試しください。"
 "adminconsole.refusal.invalid_request_body" = "リクエストボディが有効な JSON ではないか、この endpoint に必要な情報が不足しています。"
 "adminconsole.refusal.account_email.confirmation_mismatch" = "メールアドレスが一致しません。"
@@ -1422,6 +1424,7 @@
 "adminconsole.admin_users.picture.deleted" = "画像を削除しました。"
 "adminconsole.admin_users.picture.delete_title" = "このユーザーの画像を削除しますか？"
 "adminconsole.admin_users.picture.delete_confirm" = "クライアントは picture claim でこの画像を受け取らなくなります。"
+"adminconsole.admin_users.picture.none" = "画像はアップロードされていません。"
 
 "adminconsole.admin_users.authentication.field.set_password" = "新しいパスワード"
 "adminconsole.admin_users.authentication.password_title" = "パスワード"

@@ -32,8 +32,11 @@ import (
 type flashStubAPIClient struct {
 }
 
-func (flashStubAPIClient) GetUserByID(_ context.Context, accessToken string, id int64) (*api.UserResponse, error) {
-	return &api.UserResponse{ID: id, Email: "someone@example.com"}, nil
+func (flashStubAPIClient) GetUser(_ context.Context, accessToken string, id int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{
+		User:      api.UserResponse{ID: id, Email: "someone@example.com"},
+		CallerCan: api.UserCallerCanResponse{Change: true},
+	}, nil
 }
 
 // The rest of the ports flashStubAPIClient is passed to, which no test here reaches.

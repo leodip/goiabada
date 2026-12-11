@@ -79,11 +79,15 @@ function roleRow(id, identifier) {
   row.dataset.identifier = identifier;
   const cell = document.createElement("td");
   cell.className = "cell-mono cell-wrap";
-  const link = document.createElement("a");
-  link.className = "text-link";
-  link.href = "/admin/roles/" + id + "/details";
-  link.appendChild(isolatedText(identifier, "ltr"));
-  cell.appendChild(link);
+  if (rolesForm.dataset.canLinkRoles === "false") {
+    cell.appendChild(isolatedText(identifier, "ltr"));
+  } else {
+    const link = document.createElement("a");
+    link.className = "text-link";
+    link.href = "/admin/roles/" + id + "/details";
+    link.appendChild(isolatedText(identifier, "ltr"));
+    cell.appendChild(link);
+  }
   const actions = document.createElement("td");
   actions.className = "cell-actions";
   const remove = document.createElement("button");

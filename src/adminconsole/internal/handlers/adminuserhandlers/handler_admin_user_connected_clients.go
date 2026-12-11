@@ -11,19 +11,23 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// userConnectedClientsAPI is what the user's Connected clients tab needs: the user, the clients it
-// is connected to, and the disconnect of one (#135 decisions 2 and 7).
-type userConnectedClientsAPI interface {
-	DisconnectUserClient(ctx context.Context, accessToken string, userID, clientID int64) error
-	GetUserByID(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, error)
+// userConnectedClientsGetAPI is what the user's Connected clients tab GET needs: the user with
+// callerCan and the clients it is connected to (#135 decisions 2 and 7).
+type userConnectedClientsGetAPI interface {
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 	GetUserConnectedClients(ctx context.Context, accessToken string, userID int64) ([]api.ConnectedClientResponse, error)
+}
+
+// userConnectedClientsPostAPI is what the Connected clients disconnect POST needs.
+type userConnectedClientsPostAPI interface {
+	DisconnectUserClient(ctx context.Context, accessToken string, userID, clientID int64) error
 }
 
 // HandleConnectedClientsGet draws the user's Connected clients tab: every client the user is
 // connected to, in the API's order.
 func HandleConnectedClientsGet(
 	httpHelper HTTPHelper,
-	apiClient userConnectedClientsAPI,
+	apiClient userConnectedClientsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -46,15 +50,16 @@ func HandleConnectedClientsGet(
 			return
 		}
 
-		user, err := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
 		clients, err := apiClient.GetUserConnectedClients(r.Context(), jwtInfo.TokenResponse.AccessToken, user.ID)
 		if err != nil {
@@ -63,10 +68,11 @@ func HandleConnectedClientsGet(
 		}
 
 		bind := map[string]interface{}{
-			"user":    user,
-			"clients": render.ConnectedClientInfos(clients),
-			"page":    r.URL.Query().Get("page"),
-			"query":   r.URL.Query().Get("query"),
+			"user":      user,
+			"callerCan": userResp.CallerCan,
+			"clients":   render.ConnectedClientInfos(clients),
+			"page":      r.URL.Query().Get("page"),
+			"query":     r.URL.Query().Get("query"),
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_users_connected_clients.html", bind)
@@ -83,7 +89,7 @@ func HandleConnectedClientsGet(
 // anything with, which is a stale page and is answered as one (#135 decision 2).
 func HandleConnectedClientsDisconnectPost(
 	httpHelper HTTPHelper,
-	apiClient userConnectedClientsAPI,
+	apiClient userConnectedClientsPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

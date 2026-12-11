@@ -615,6 +615,8 @@
 "adminconsole.refusal.not_found" = "L’élément recherché est introuvable. Il a peut-être été supprimé, ou l’adresse est incorrecte."
 "adminconsole.refusal.insufficient_scope" = "Vous n’avez pas la permission d’effectuer cette action."
 "adminconsole.refusal.manage_scope_required" = "Seule une personne disposant de authserver:manage peut effectuer cette modification."
+"adminconsole.admin_common.manage_only_change_notice" = "Seule une personne disposant de authserver:manage peut modifier ceci."
+"adminconsole.admin_common.next_sign_in_note" = "Si la personne est connectée, elle le recevra lors de sa prochaine connexion."
 "adminconsole.refusal.concurrent_update" = "Cet élément a été modifié depuis le chargement de la page. Rechargez la page et réessayez."
 "adminconsole.refusal.invalid_request_body" = "Le corps de la requête n’est pas un document JSON valide, ou il manque des informations requises par cet endpoint."
 "adminconsole.refusal.account_email.confirmation_mismatch" = "Les adresses e-mail ne correspondent pas."
@@ -1412,6 +1414,7 @@
 "adminconsole.admin_users.picture.deleted" = "Photo supprimée."
 "adminconsole.admin_users.picture.delete_title" = "Supprimer la photo de cet utilisateur ?"
 "adminconsole.admin_users.picture.delete_confirm" = "Les clients ne la recevront plus dans le claim picture."
+"adminconsole.admin_users.picture.none" = "Aucune image téléversée."
 
 "adminconsole.admin_users.authentication.field.set_password" = "Nouveau mot de passe"
 "adminconsole.admin_users.authentication.password_title" = "Mot de passe"

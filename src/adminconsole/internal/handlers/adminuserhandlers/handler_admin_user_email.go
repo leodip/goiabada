@@ -14,16 +14,22 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// userEmailAPI is what the user email page needs: the user, and the email write.
-type userEmailAPI interface {
-	GetUserByID(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, error)
+// userEmailGetAPI is what the user email page GET needs: the user with callerCan.
+type userEmailGetAPI interface {
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
+}
+
+// userEmailPostAPI is what the user email page POST needs: the user with callerCan, and the email
+// write.
+type userEmailPostAPI interface {
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 	UpdateUserEmail(ctx context.Context, accessToken string, userID int64, request *api.UpdateUserEmailRequest) (*api.UserResponse, error)
 }
 
 func HandleEmailGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userEmailAPI,
+	apiClient userEmailGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -47,15 +53,16 @@ func HandleEmailGet(
 			return
 		}
 
-		user, err := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -74,6 +81,7 @@ func HandleEmailGet(
 
 		bind := map[string]interface{}{
 			"user":              user,
+			"callerCan":         userResp.CallerCan,
 			"email":             user.Email,
 			"emailVerified":     user.EmailVerified,
 			"pendingEmail":      user.PendingEmail,
@@ -93,7 +101,7 @@ func HandleEmailGet(
 func HandleEmailPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userEmailAPI,
+	apiClient userEmailPostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -119,15 +127,16 @@ func HandleEmailPost(
 		}
 
 		// Get user first for error handling template
-		user, err := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
 		// Create update request
 		updateReq := &api.UpdateUserEmailRequest{
@@ -139,17 +148,23 @@ func HandleEmailPost(
 		updatedUser, err := apiClient.UpdateUserEmail(r.Context(), jwtInfo.TokenResponse.AccessToken, id, updateReq)
 		if err != nil {
 			// The classifier decides which failures the form can show: a 400 the API's validation
-			// refused, and a 409 for an address another account took after that validation passed
-			// (#425).
+			// refused, a 409 for an address another account took after that validation passed (#425),
+			// and a 403 access refusal (#1127 decision 18).
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(errorMessage string) {
+				errorField := "email"
+				if render.IsAccessRefused(err) {
+					errorField = ""
+				}
 				bind := map[string]interface{}{
 					"user":          user,
+					"callerCan":     userResp.CallerCan,
 					"email":         updateReq.Email,
 					"emailVerified": updateReq.EmailVerified,
 					"pendingEmail":  user.PendingEmail,
 					"page":          r.URL.Query().Get("page"),
 					"query":         r.URL.Query().Get("query"),
 					"error":         errorMessage,
+					"errorField":    errorField,
 				}
 
 				renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_users_email.html", bind)

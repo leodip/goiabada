@@ -188,8 +188,11 @@ type userAttributeEditAPIClient struct {
 	updates   int
 }
 
-func (c *userAttributeEditAPIClient) GetUserByID(context.Context, string, int64) (*api.UserResponse, error) {
-	return c.user, nil
+func (c *userAttributeEditAPIClient) GetUser(context.Context, string, int64) (*api.GetUserResponse, error) {
+	if c.user == nil {
+		return nil, nil
+	}
+	return &api.GetUserResponse{User: *c.user, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (c *userAttributeEditAPIClient) GetUserAttributeByID(context.Context, string, int64) (*api.UserAttributeResponse, error) {

@@ -17,6 +17,7 @@ func TestRender_AdminUsersEmail_PendingChange(t *testing.T) {
 	baseBind := func(pendingEmail string) map[string]interface{} {
 		return map[string]interface{}{
 			"user":          &api.UserResponse{ID: 42, Email: "current@example.com", EmailVerified: true, PendingEmail: pendingEmail},
+			"callerCan":     api.UserCallerCanResponse{Change: true},
 			"email":         "current@example.com",
 			"emailVerified": true,
 			"pendingEmail":  pendingEmail,

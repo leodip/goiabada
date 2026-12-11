@@ -17,16 +17,22 @@ import (
 	"github.com/leodip/goiabada/core/timezones"
 )
 
-// userProfileAPI is what the user profile page needs: the user, and the profile write.
-type userProfileAPI interface {
-	GetUserByID(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, error)
+// userProfileGetAPI is what the user profile page GET needs: the user with callerCan.
+type userProfileGetAPI interface {
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
+}
+
+// userProfilePostAPI is what the user profile page POST needs: the user with callerCan, and the
+// profile write.
+type userProfilePostAPI interface {
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 	UpdateUserProfile(ctx context.Context, accessToken string, userID int64, request *api.UpdateUserProfileRequest) (*api.UserResponse, error)
 }
 
 func HandleProfileGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userProfileAPI,
+	apiClient userProfileGetAPI,
 ) http.HandlerFunc {
 
 	timezones := timezones.All()
@@ -52,15 +58,16 @@ func HandleProfileGet(
 			return
 		}
 
-		user, err := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -79,6 +86,7 @@ func HandleProfileGet(
 
 		bind := map[string]interface{}{
 			"user":              user,
+			"callerCan":         userResp.CallerCan,
 			"timezones":         timezones,
 			"locales":           locales,
 			"pageLanguages":     render.PageLanguageOptions(),
@@ -99,7 +107,7 @@ func HandleProfileGet(
 func HandleProfilePost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userProfileAPI,
+	apiClient userProfilePostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -139,17 +147,23 @@ func HandleProfilePost(
 			// Handle validation errors by showing them in the form
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(errorMessage string) {
 				// Get formUser data for form display
-				formUser, userErr := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+				userResp, userErr := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 				if userErr != nil {
 					render.HandleAPIError(httpHelper, w, r, userErr)
 					return
 				}
+				if userResp == nil {
+					httpHelper.NotFound(w, r)
+					return
+				}
+				formUser := &userResp.User
 
 				// Update user fields with form values for display
 				render.EchoProfileForm(formUser, request)
 
 				bind := map[string]interface{}{
 					"user":                 formUser,
+					"callerCan":            userResp.CallerCan,
 					"submittedDateOfBirth": render.SubmittedDateOfBirth(r),
 					"timezones":            timezones,
 					"locales":              locales,

@@ -612,6 +612,8 @@
 "adminconsole.refusal.not_found" = "Sorry, the item you are looking for could not be found. It may have been deleted, or the address may be incorrect."
 "adminconsole.refusal.insufficient_scope" = "You don't have permission to perform this action."
 "adminconsole.refusal.manage_scope_required" = "Only a person who holds authserver:manage can make this change."
+"adminconsole.admin_common.manage_only_change_notice" = "Only a person who holds authserver:manage can change this."
+"adminconsole.admin_common.next_sign_in_note" = "If they are signed in, they get this the next time they sign in."
 "adminconsole.refusal.concurrent_update" = "This item was changed after the page was loaded. Reload the page and try again."
 "adminconsole.refusal.invalid_request_body" = "The request body is not valid JSON, or is missing information this endpoint requires."
 "adminconsole.refusal.account_email.confirmation_mismatch" = "The email addresses don't match."
@@ -1409,6 +1411,7 @@
 "adminconsole.admin_users.picture.deleted" = "Picture deleted."
 "adminconsole.admin_users.picture.delete_title" = "Delete this user's picture?"
 "adminconsole.admin_users.picture.delete_confirm" = "Clients will stop receiving it in the picture claim."
+"adminconsole.admin_users.picture.none" = "No picture uploaded."
 
 "adminconsole.admin_users.authentication.field.set_password" = "New password"
 "adminconsole.admin_users.authentication.password_title" = "Password"

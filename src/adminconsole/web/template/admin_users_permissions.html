@@ -1,12 +1,21 @@
 {{define "title"}}{{ T $.ctx "adminconsole.user_tabs.permissions" }} – {{ Isolate $.ctx .user.Email }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
+{{- if and (Can $.ctx "users.access.write") .callerCan.Change }}
 <script src="{{ asset "/static/pages/permission-list.js" }}" defer></script>
+{{- end }}
 {{end}}
 
 {{define "page"}}
 {{ template "user_header" (args "permissions" .user.ID .user.Email .page .query $.ctx) }}
 
+{{- $hasWrite := Can $.ctx "users.access.write" }}
+{{- $canChoose := Can $.ctx "lookup.permissions" }}
+{{- $canEdit := and $hasWrite .callerCan.Change }}
+{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+{{- $fullAdmin := Can $.ctx "full-administrator" }}
+
+{{ if $canEdit }}
 {{/* The permissions are drawn as stored; permission-list.js edits them in the page and saves the
      set whole, with the set as drawn, so the server refuses a save from an outdated page (#428). */}}
 <form class="panel" id="permissionListForm" novalidate data-script-submit data-save-url="/admin/users/{{ .user.ID }}/permissions" data-reload-url="/admin/users/{{ .user.ID }}/permissions?page={{ .page }}{{ if .query }}&query={{ .query }}{{ end }}" data-list-key="assignedPermissionsIds" data-expected-key="expectedPermissionIds"
@@ -20,8 +29,9 @@
     </div>
     {{ end }}
     <div class="not-empty:block hidden" id="permissionListStatus" role="status"></div>
-    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.permissions.lead" }}</p>
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.permissions.lead" }}{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.admin_common.next_sign_in_note" }}</p>
 
+    {{ if $canChoose }}
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="resourcesSelect">{{ T $.ctx "adminconsole.admin_users.permissions.field.resource" }}</label>
@@ -45,6 +55,7 @@
         <p class="field-hint" id="permissionsSelect-description" data-choice-description-for="permissionsSelect" aria-live="polite"></p>
       </div>
     </div>
+    {{ end }}
 
     <div>
       <div class="table-scroll" role="region" aria-labelledby="permissionListTitle" tabindex="0"{{ if not .granted }} hidden{{ end }} data-list-region>
@@ -59,7 +70,7 @@
             {{ range .granted }}
             <tr data-id="{{ .ID }}">
               <td class="cell-mono cell-wrap"><bdi dir="ltr">{{ .Scope }}</bdi></td>
-              <td class="cell-actions"><button class="button button-sm" type="button" data-list-remove>{{ T $.ctx "adminconsole.admin_users.permissions.remove_label" }}<span class="sr-only"> {{ .Scope }}</span></button></td>
+              <td class="cell-actions">{{ if or (not .IsAdministrative) $fullAdmin }}<button class="button button-sm" type="button" data-list-remove>{{ T $.ctx "adminconsole.admin_users.permissions.remove_label" }}<span class="sr-only"> {{ .Scope }}</span></button>{{ end }}</td>
             </tr>
             {{ end }}
           </tbody>
@@ -73,4 +84,32 @@
     <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_users.save_button" }}</button>
   </div>
 </form>
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.permissions.lead" }}{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.admin_common.next_sign_in_note" }}</p>
+    {{ if .granted }}
+    <div class="table-scroll" role="region" aria-labelledby="permissionListTitle" tabindex="0">
+      <table class="data-table" id="permissionsTable">
+        <thead>
+          <tr>
+            <th scope="col" id="permissionListTitle">{{ T $.ctx "adminconsole.admin_users.permissions.col_granted" }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{ range .granted }}
+          <tr data-id="{{ .ID }}">
+            <td class="cell-mono cell-wrap"><bdi dir="ltr">{{ .Scope }}</bdi></td>
+          </tr>
+          {{ end }}
+        </tbody>
+      </table>
+    </div>
+    {{ else }}
+    <p class="panel empty-state">{{ T $.ctx "adminconsole.admin_users.permissions.none_yet" }}</p>
+    {{ end }}
+  </div>
+</div>
+{{ end }}
 {{end}}

@@ -23,8 +23,11 @@ type deleteUserAPIClient struct {
 	askedGroup []int64
 }
 
-func (c *deleteUserAPIClient) GetUserByID(_ context.Context, accessToken string, userID int64) (*api.UserResponse, error) {
-	return c.user, nil
+func (c *deleteUserAPIClient) GetUser(_ context.Context, accessToken string, userID int64) (*api.GetUserResponse, error) {
+	if c.user == nil {
+		return nil, nil
+	}
+	return &api.GetUserResponse{User: *c.user, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (c *deleteUserAPIClient) GetUserGroups(_ context.Context, accessToken string,

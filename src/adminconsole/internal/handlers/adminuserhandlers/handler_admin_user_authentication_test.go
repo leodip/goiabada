@@ -20,12 +20,18 @@ import (
 // when refusePassword is set.
 type authenticationAPIClient struct {
 	refusePassword bool
+	otpErr         error
 	writes         []string
 }
 
-func (*authenticationAPIClient) GetUserByID(_ context.Context, _ string, userID int64) (*api.UserResponse, error) {
-	return &api.UserResponse{ID: userID, Email: "someone@example.com", OTPEnabled: true,
-		OTPAuthenticatorDisabled: true}, nil
+func (*authenticationAPIClient) GetUser(_ context.Context, _ string, userID int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{
+		User: api.UserResponse{
+			ID: userID, Email: "someone@example.com", OTPEnabled: true,
+			OTPAuthenticatorDisabled: true,
+		},
+		CallerCan: api.UserCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (c *authenticationAPIClient) UpdateUserPassword(_ context.Context, _ string, userID int64,
@@ -41,6 +47,9 @@ func (c *authenticationAPIClient) UpdateUserPassword(_ context.Context, _ string
 func (c *authenticationAPIClient) UpdateUserOTP(_ context.Context, _ string, userID int64,
 	_ *api.UpdateUserOTPRequest) (*api.UserResponse, error) {
 	c.writes = append(c.writes, "otp")
+	if c.otpErr != nil {
+		return nil, c.otpErr
+	}
 	return &api.UserResponse{ID: userID}, nil
 }
 
@@ -80,4 +89,30 @@ func TestHandleAuthenticationPost_ARefusedPasswordLeavesTwoFactorOn(t *testing.T
 
 	assert.Equal(t, []string{"password"}, apiClient.writes)
 	assert.Equal(t, "The password is too short.", handlertest.Bind(t, httpHelper)["error"])
+}
+
+// A refused two-factor removal (such as 403 MANAGE_SCOPE_REQUIRED on an administrator) stays on
+// the Authentication tab with the refusal message instead of redirecting or rendering a 500 page
+// (#1127 decision 18).
+func TestHandleAuthenticationPost_RefusedOTPRemovalStaysOnAuthenticationTab(t *testing.T) {
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_users_authentication.html").Once()
+	apiClient := &authenticationAPIClient{
+		otpErr: &apiclient.APIError{
+			Code:       "MANAGE_SCOPE_REQUIRED",
+			Message:    "Only a full administrator can change this user.",
+			StatusCode: http.StatusForbidden,
+		},
+	}
+
+	recorder := httptest.NewRecorder()
+	HandleAuthenticationPost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(recorder,
+		handlertest.Request(http.MethodPost, "/admin/users/42/authentication",
+			handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "42"),
+			handlertest.WithForm(url.Values{})))
+
+	assert.Empty(t, recorder.Header().Get("Location"), "refused OTP removal must stay on the Authentication tab")
+	bind := handlertest.Bind(t, httpHelper)
+	assert.Contains(t, bind["error"], "authserver:manage")
 }

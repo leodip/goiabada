@@ -33,6 +33,13 @@ type userSessionsAPIClient struct {
 	deleted []int64
 }
 
+func (c *userSessionsAPIClient) GetUser(_ context.Context, accessToken string, userID int64) (*api.GetUserResponse, error) {
+	if c.user == nil {
+		return nil, nil
+	}
+	return &api.GetUserResponse{User: *c.user, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
+}
+
 func (c *userSessionsAPIClient) GetUserByID(_ context.Context, accessToken string, userID int64) (*api.UserResponse, error) {
 	return c.user, nil
 }

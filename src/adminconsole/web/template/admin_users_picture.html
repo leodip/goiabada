@@ -1,13 +1,20 @@
 {{define "title"}}{{ T $.ctx "adminconsole.user_tabs.picture" }} – {{ Isolate $.ctx .user.Email }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
+{{- if and (Can $.ctx "users.write") .callerCan.Change }}
 <script src="{{ asset "/static/vendor/cropperjs/cropper.min.js" }}" defer></script>
 <script src="{{ asset "/static/image-upload.js" }}" defer></script>
+{{- end }}
 {{end}}
 
 {{define "page"}}
 {{ template "user_header" (args "picture" .user.ID .user.Email .page .query $.ctx) }}
 
+{{- $hasWrite := Can $.ctx "users.write" }}
+{{- $canEdit := and $hasWrite .callerCan.Change }}
+{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+
+{{ if $canEdit }}
 <div class="panel">
   <div class="panel-body">
     <div class="image-upload" id="imageUploadContainer"
@@ -36,4 +43,18 @@
 {{ template "crop_dialog" (args $.ctx (T $.ctx "adminconsole.admin_users.picture.crop_modal_title") (T $.ctx "adminconsole.admin_users.picture.cancel_button") (T $.ctx "adminconsole.admin_users.picture.confirm_button") false) }}
 
 {{ template "modal_dialog" (args "deleteImage" "confirm" $.ctx (T $.ctx "adminconsole.admin_users.picture.delete_button") (T $.ctx "adminconsole.admin_users.picture.delete_title")) }}
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+    <div class="image-upload">
+      <div class="image-preview" id="imagePreview">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3.465 14.493a1.23 1.23 0 0 0 .41 1.412A9.957 9.957 0 0 0 10 18c2.31 0 4.438-.784 6.131-2.1.43-.333.604-.903.408-1.41a7.002 7.002 0 0 0-13.074.003Z"/></svg>
+        {{ with .profilePictureUrl }}<img src="{{ . }}" alt="{{ T $.ctx "adminconsole.admin_users.picture.alt_text" }}">{{ end }}
+      </div>
+      {{ if not .profilePictureUrl }}<p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.picture.none" }}</p>{{ end }}
+    </div>
+  </div>
+</div>
+{{ end }}
 {{end}}

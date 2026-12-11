@@ -612,6 +612,8 @@
 "adminconsole.refusal.not_found" = "Maaf, item yang Anda cari tidak ditemukan. Item itu mungkin sudah dihapus, atau alamatnya salah."
 "adminconsole.refusal.insufficient_scope" = "Anda tidak memiliki izin untuk melakukan tindakan ini."
 "adminconsole.refusal.manage_scope_required" = "Hanya orang yang memiliki authserver:manage yang dapat melakukan perubahan ini."
+"adminconsole.admin_common.manage_only_change_notice" = "Hanya orang yang memiliki authserver:manage yang dapat mengubah ini."
+"adminconsole.admin_common.next_sign_in_note" = "Jika sudah masuk, mereka akan mendapatkannya saat masuk berikutnya."
 "adminconsole.refusal.concurrent_update" = "Item ini diubah setelah halaman dimuat. Muat ulang halaman dan coba lagi."
 "adminconsole.refusal.invalid_request_body" = "Isi permintaan bukan JSON yang valid, atau tidak memuat informasi yang diperlukan endpoint ini."
 "adminconsole.refusal.account_email.confirmation_mismatch" = "Alamat email tidak cocok."
@@ -1408,6 +1410,7 @@
 "adminconsole.admin_users.picture.deleted" = "Foto dihapus."
 "adminconsole.admin_users.picture.delete_title" = "Hapus foto pengguna ini?"
 "adminconsole.admin_users.picture.delete_confirm" = "Client tidak akan menerimanya lagi dalam claim picture."
+"adminconsole.admin_users.picture.none" = "Belum ada foto yang diunggah."
 
 "adminconsole.admin_users.authentication.field.set_password" = "Kata sandi baru"
 "adminconsole.admin_users.authentication.password_title" = "Kata sandi"

@@ -646,6 +646,8 @@
 "adminconsole.refusal.not_found" = "Nie znaleziono szukanego elementu. Mógł zostać usunięty albo adres jest nieprawidłowy."
 "adminconsole.refusal.insufficient_scope" = "Nie masz uprawnień do wykonania tej akcji."
 "adminconsole.refusal.manage_scope_required" = "Tylko osoba z uprawnieniem authserver:manage może wprowadzić tę zmianę."
+"adminconsole.admin_common.manage_only_change_notice" = "Tylko osoba z uprawnieniem authserver:manage może to zmienić."
+"adminconsole.admin_common.next_sign_in_note" = "Jeśli jest zalogowana, otrzyma to przy następnym logowaniu."
 "adminconsole.refusal.concurrent_update" = "Ten element zmieniono po wczytaniu strony. Wczytaj stronę ponownie i spróbuj jeszcze raz."
 "adminconsole.refusal.invalid_request_body" = "Treść żądania nie jest prawidłowym JSON-em albo brakuje w niej informacji wymaganych przez ten endpoint."
 "adminconsole.refusal.account_email.confirmation_mismatch" = "Adresy e-mail nie są takie same."
@@ -1445,6 +1447,7 @@
 "adminconsole.admin_users.picture.deleted" = "Usunięto zdjęcie."
 "adminconsole.admin_users.picture.delete_title" = "Usunąć zdjęcie tego użytkownika?"
 "adminconsole.admin_users.picture.delete_confirm" = "Klienci przestaną je otrzymywać w claimie picture."
+"adminconsole.admin_users.picture.none" = "Nie przesłano żadnego zdjęcia."
 
 "adminconsole.admin_users.authentication.field.set_password" = "Nowe hasło"
 "adminconsole.admin_users.authentication.password_title" = "Hasło"

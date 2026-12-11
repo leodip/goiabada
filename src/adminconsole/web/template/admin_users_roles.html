@@ -1,15 +1,23 @@
 {{define "title"}}{{ T $.ctx "adminconsole.user_tabs.roles" }} – {{ Isolate $.ctx .user.Email }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
+{{- if and (Can $.ctx "users.access.write") .callerCan.Change }}
 <script src="{{ asset "/static/pages/holder-roles.js" }}" defer></script>
+{{- end }}
 {{end}}
 
 {{define "page"}}
 {{ template "user_header" (args "roles" .user.ID .user.Email .page .query $.ctx) }}
 
+{{- $hasWrite := Can $.ctx "users.access.write" }}
+{{- $canChoose := Can $.ctx "roles.read" }}
+{{- $canEdit := and $hasWrite .callerCan.Change }}
+{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+
+{{ if $canEdit }}
 {{/* The direct roles are drawn as stored; holder-roles.js edits them in the page and saves the set
      whole, with the set as drawn, so the server refuses a save from an outdated page (#428). */}}
-<form class="panel" id="roleListForm" novalidate data-script-submit data-save-url="/admin/users/{{ .user.ID }}/roles" data-reload-url="/admin/users/{{ .user.ID }}/roles?page={{ .page }}{{ if .query }}&query={{ .query }}{{ end }}" data-list-key="roleIds" data-expected-key="expectedRoleIds"
+<form class="panel" id="roleListForm" novalidate data-script-submit data-save-url="/admin/users/{{ .user.ID }}/roles" data-reload-url="/admin/users/{{ .user.ID }}/roles?page={{ .page }}{{ if .query }}&query={{ .query }}{{ end }}" data-list-key="roleIds" data-expected-key="expectedRoleIds" data-can-link-roles="{{ $canChoose }}"
   data-unchosen="{{ T $.ctx "adminconsole.admin_users.roles.error_select_role" }}" data-duplicate="{{ T $.ctx "adminconsole.admin_users.roles.error_already_in_list" }}"
   data-added="{{ T $.ctx "adminconsole.admin_users.roles.added" }}" data-removed="{{ T $.ctx "adminconsole.admin_users.roles.removed" }}" data-remove-label="{{ T $.ctx "adminconsole.admin_users.roles.remove_label" }}">
   <div class="panel-body stacked">
@@ -20,8 +28,9 @@
     </div>
     {{ end }}
     <div class="not-empty:block hidden" id="roleListStatus" role="status"></div>
-    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.roles.lead" }}</p>
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.roles.lead" }}{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.admin_common.next_sign_in_note" }}</p>
 
+    {{ if $canChoose }}
     <div class="field max-w-2xl">
       <label class="field-label" for="rolesSelect">{{ T $.ctx "adminconsole.admin_users.roles.field.role" }}</label>
       <div class="input-row">
@@ -36,6 +45,7 @@
       <p class="field-error" id="rolesSelect-error" data-role-error hidden></p>
       <p class="field-hint" id="rolesSelect-description" data-role-description aria-live="polite"></p>
     </div>
+    {{ end }}
 
     <div>
       <div class="table-scroll" role="region" aria-labelledby="roleListTitle" tabindex="0"{{ if not .roles }} hidden{{ end }} data-list-region>
@@ -49,7 +59,7 @@
           <tbody data-list-rows>
             {{ range .roles }}
             <tr data-id="{{ .ID }}" data-identifier="{{ .RoleIdentifier }}">
-              <td class="cell-mono cell-wrap"><a class="text-link" href="/admin/roles/{{ .ID }}/details"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></a></td>
+              <td class="cell-mono cell-wrap">{{ if $canChoose }}<a class="text-link" href="/admin/roles/{{ .ID }}/details"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></a>{{ else }}<bdi dir="ltr">{{ .RoleIdentifier }}</bdi>{{ end }}</td>
               <td class="cell-actions"><button class="button button-sm" type="button" data-list-remove>{{ T $.ctx "adminconsole.admin_users.roles.remove_label" }}<span class="sr-only"> {{ .RoleIdentifier }}</span></button></td>
             </tr>
             {{ end }}
@@ -64,4 +74,32 @@
     <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_users.save_button" }}</button>
   </div>
 </form>
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.roles.lead" }}{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.admin_common.next_sign_in_note" }}</p>
+    {{ if .roles }}
+    <div class="table-scroll" role="region" aria-labelledby="roleListTitle" tabindex="0">
+      <table class="data-table" id="rolesTable">
+        <thead>
+          <tr>
+            <th scope="col" id="roleListTitle">{{ T $.ctx "adminconsole.admin_users.roles.col_roles" }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{ range .roles }}
+          <tr data-id="{{ .ID }}" data-identifier="{{ .RoleIdentifier }}">
+            <td class="cell-mono cell-wrap">{{ if $canChoose }}<a class="text-link" href="/admin/roles/{{ .ID }}/details"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></a>{{ else }}<bdi dir="ltr">{{ .RoleIdentifier }}</bdi>{{ end }}</td>
+          </tr>
+          {{ end }}
+        </tbody>
+      </table>
+    </div>
+    {{ else }}
+    <p class="panel empty-state">{{ T $.ctx "adminconsole.admin_users.roles.none_yet" }}</p>
+    {{ end }}
+  </div>
+</div>
+{{ end }}
 {{end}}

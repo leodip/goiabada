@@ -58,6 +58,7 @@ func TestRender_PhonePagesHintHowToTypeTheNumber(t *testing.T) {
 			t.Run(page+" "+locale, func(t *testing.T) {
 				out := renderMenuPageIn(t, page, map[string]interface{}{
 					"user":                         &api.UserResponse{ID: 7, Email: "someone@example.com"},
+					"callerCan":                    api.UserCallerCanResponse{Change: true},
 					"selectedPhoneCountryUniqueId": "PRT_0",
 					"phoneNumber":                  "912 345 678",
 					"phoneNumberVerified":          false,
@@ -134,6 +135,7 @@ func TestRender_ProfilePagesLabelLocalesByName(t *testing.T) {
 		t.Run(page, func(t *testing.T) {
 			out := renderMenuPage(t, page, map[string]interface{}{
 				"user":              &api.UserResponse{ID: 7},
+				"callerCan":         api.UserCallerCanResponse{Change: true},
 				"timezones":         timezones.All(),
 				"locales":           locales.All(),
 				"page":              "1",
@@ -161,6 +163,7 @@ func TestRender_ProfilePagesSelectTheStoredZoneRow(t *testing.T) {
 		t.Run(page, func(t *testing.T) {
 			out := renderMenuPage(t, page, map[string]interface{}{
 				"user":              user,
+				"callerCan":         api.UserCallerCanResponse{Change: true},
 				"timezones":         timezones.All(),
 				"locales":           locales.All(),
 				"page":              "1",
@@ -503,7 +506,8 @@ func TestRender_SessionListsAskWithTheirOwnSentence(t *testing.T) {
 			name: "admin user",
 			page: "/admin_users_sessions.html",
 			bind: map[string]interface{}{
-				"user": &api.UserResponse{ID: 7, Email: "admin@example.com"},
+				"user":      &api.UserResponse{ID: 7, Email: "admin@example.com"},
+				"callerCan": api.UserCallerCanResponse{Change: true},
 				"sessions": []render.SessionInfo{
 					{UserSessionID: 1, DeviceName: markup, DeviceType: "Desktop", DeviceOS: "Linux", UserAgent: "curl/8.5.0", IsCurrent: true},
 					{UserSessionID: 2, DeviceName: "Firefox 128", DeviceType: "Desktop", DeviceOS: "Windows", UserAgent: "curl/8.5.0"},
@@ -646,10 +650,11 @@ func TestRender_ConnectedClientPagesAskWithTheirOwnSentence(t *testing.T) {
 			name: "admin user",
 			page: "/admin_users_connected_clients.html",
 			bind: map[string]interface{}{
-				"user":    &api.UserResponse{ID: 7, Email: "someone@example.com"},
-				"clients": []render.ConnectedClientInfo{{ClientID: 4, Client: markup, GrantScope: "openid"}},
-				"page":    "1",
-				"query":   "",
+				"user":      &api.UserResponse{ID: 7, Email: "someone@example.com"},
+				"callerCan": api.UserCallerCanResponse{Change: true},
+				"clients":   []render.ConnectedClientInfo{{ClientID: 4, Client: markup, GrantScope: "openid"}},
+				"page":      "1",
+				"query":     "",
 			},
 			action: `data-action-url="/admin/users/7/connected-clients" data-action-body="{&#34;clientId&#34;:4}"`,
 			dialog: "disconnectClient",
@@ -801,6 +806,7 @@ func TestRender_ProfilePagesKeepTheDateOfBirthMachineFormat(t *testing.T) {
 			page: "/admin_users_profile.html",
 			bind: map[string]interface{}{
 				"user":              user,
+				"callerCan":         api.UserCallerCanResponse{Change: true},
 				"timezones":         timezones.All(),
 				"locales":           locales.All(),
 				"page":              "1",

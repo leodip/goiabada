@@ -45,6 +45,7 @@ var callingCodeAttrRe = regexp.MustCompile(`\sdata-calling-code="([^"]*)"`)
 func profileBind() map[string]interface{} {
 	return map[string]interface{}{
 		"user":              &api.UserResponse{ID: 7},
+		"callerCan":         api.UserCallerCanResponse{Change: true},
 		"timezones":         timezones.All(),
 		"locales":           locales.All(),
 		"page":              "1",
@@ -56,6 +57,7 @@ func profileBind() map[string]interface{} {
 func addressBind() map[string]interface{} {
 	return map[string]interface{}{
 		"user":              &api.UserResponse{ID: 7},
+		"callerCan":         api.UserCallerCanResponse{Change: true},
 		"address":           map[string]interface{}{"AddressCountry": "BR"},
 		"countries":         countries.All(),
 		"page":              "1",
@@ -67,6 +69,7 @@ func addressBind() map[string]interface{} {
 func phoneBind() map[string]interface{} {
 	return map[string]interface{}{
 		"user":                         &api.UserResponse{ID: 7},
+		"callerCan":                    api.UserCallerCanResponse{Change: true},
 		"selectedPhoneCountryUniqueId": "PRT_0",
 		"phoneNumber":                  "912 345 678",
 		"phoneCountries":               phonecountries.All(),

@@ -631,6 +631,8 @@
 "adminconsole.refusal.not_found" = "抱歉，找不到您要查找的项目。它可能已被删除，或地址有误。"
 "adminconsole.refusal.insufficient_scope" = "您没有执行此操作的权限。"
 "adminconsole.refusal.manage_scope_required" = "只有拥有 authserver:manage 的人员才能进行此更改。"
+"adminconsole.admin_common.manage_only_change_notice" = "只有拥有 authserver:manage 的人员才能更改此项。"
+"adminconsole.admin_common.next_sign_in_note" = "如果对方已登录，将在下次登录时生效。"
 "adminconsole.refusal.concurrent_update" = "此项目在页面加载后已被更改。请重新加载页面后重试。"
 "adminconsole.refusal.invalid_request_body" = "请求正文不是有效的 JSON，或缺少此 endpoint 所需的信息。"
 "adminconsole.refusal.account_email.confirmation_mismatch" = "两次输入的电子邮件地址不一致。"
@@ -1427,6 +1429,7 @@
 "adminconsole.admin_users.picture.deleted" = "头像已删除。"
 "adminconsole.admin_users.picture.delete_title" = "删除此用户的头像？"
 "adminconsole.admin_users.picture.delete_confirm" = "客户端将不再通过 picture claim 获取它。"
+"adminconsole.admin_users.picture.none" = "尚未上传头像。"
 
 "adminconsole.admin_users.authentication.field.set_password" = "新密码"
 "adminconsole.admin_users.authentication.password_title" = "密码"

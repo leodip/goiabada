@@ -13,16 +13,21 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
-// userAttributesAddAPI is what the add user attribute page needs: the user it belongs to, and the
-// create.
-type userAttributesAddAPI interface {
+// userAttributesAddGetAPI is what the add user attribute page GET needs: the user with callerCan.
+type userAttributesAddGetAPI interface {
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
+}
+
+// userAttributesAddPostAPI is what the add user attribute page POST needs: the user with callerCan,
+// and the create.
+type userAttributesAddPostAPI interface {
 	CreateUserAttribute(ctx context.Context, accessToken string, request *api.CreateUserAttributeRequest) (*api.UserAttributeResponse, error)
-	GetUserByID(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, error)
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 }
 
 func HandleAttributesAddGet(
 	httpHelper HTTPHelper,
-	apiClient userAttributesAddAPI,
+	apiClient userAttributesAddGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -46,18 +51,20 @@ func HandleAttributesAddGet(
 			return
 		}
 
-		user, err := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
 		bind := map[string]interface{}{
 			"user":                 user,
+			"callerCan":            userResp.CallerCan,
 			"includeInAccessToken": true,
 			"includeInIdToken":     true,
 			"page":                 r.URL.Query().Get("page"),
@@ -74,7 +81,7 @@ func HandleAttributesAddGet(
 
 func HandleAttributesAddPost(
 	httpHelper HTTPHelper,
-	apiClient userAttributesAddAPI,
+	apiClient userAttributesAddPostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -99,19 +106,21 @@ func HandleAttributesAddPost(
 			return
 		}
 
-		user, err := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
 		renderError := func(message, errorField string) {
 			bind := map[string]interface{}{
 				"user":                 user,
+				"callerCan":            userResp.CallerCan,
 				"attributeKey":         r.FormValue("attributeKey"),
 				"attributeValue":       r.FormValue("attributeValue"),
 				"includeInAccessToken": r.FormValue("includeInAccessToken") == "on",

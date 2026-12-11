@@ -654,6 +654,8 @@
 "adminconsole.refusal.not_found" = "К сожалению, запрашиваемый элемент не найден. Возможно, он удален или адрес указан неверно."
 "adminconsole.refusal.insufficient_scope" = "У вас нет разрешения на выполнение этого действия."
 "adminconsole.refusal.manage_scope_required" = "Внести это изменение может только пользователь с authserver:manage."
+"adminconsole.admin_common.manage_only_change_notice" = "Изменить это может только пользователь с authserver:manage."
+"adminconsole.admin_common.next_sign_in_note" = "Если пользователь уже вошел в систему, он получит это при следующем входе."
 "adminconsole.refusal.concurrent_update" = "Этот элемент изменился после загрузки страницы. Обновите страницу и повторите попытку."
 "adminconsole.refusal.invalid_request_body" = "Тело запроса не является допустимым JSON или в нем нет сведений, которые требует этот endpoint."
 "adminconsole.refusal.account_email.confirmation_mismatch" = "Адреса электронной почты не совпадают."
@@ -1453,6 +1455,7 @@
 "adminconsole.admin_users.picture.deleted" = "Фото удалено."
 "adminconsole.admin_users.picture.delete_title" = "Удалить фото этого пользователя?"
 "adminconsole.admin_users.picture.delete_confirm" = "Клиенты перестанут получать его в claim picture."
+"adminconsole.admin_users.picture.none" = "Изображение не загружено."
 
 "adminconsole.admin_users.authentication.field.set_password" = "Новый пароль"
 "adminconsole.admin_users.authentication.password_title" = "Пароль"

@@ -12,10 +12,12 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/admingrouphandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/oauth"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,6 +27,13 @@ type renderUserRolesAPI struct {
 	user     *api.UserResponse
 	roles    []api.RoleResponse
 	allRoles []api.RoleResponse
+}
+
+func (a *renderUserRolesAPI) GetUser(context.Context, string, int64) (*api.GetUserResponse, error) {
+	if a.user == nil {
+		return nil, nil
+	}
+	return &api.GetUserResponse{User: *a.user, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (a *renderUserRolesAPI) GetUserRoles(context.Context, string, int64) (*api.UserResponse, []api.RoleResponse, error) {
@@ -67,7 +76,12 @@ func TestRender_UserRolesTab_FollowsPermissionsAndDrawsDirectRoles(t *testing.T)
 		},
 	}
 	req := handlertest.Request(http.MethodGet, "/admin/users/5/roles?page=2&query=ana",
-		handlertest.WithAccessToken(),
+		handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{
+				AccessToken: handlertest.AccessToken,
+				Scope:       "openid authserver:manage",
+			},
+		}),
 		handlertest.WithPathValue("userId", "5"),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}))
 	req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))

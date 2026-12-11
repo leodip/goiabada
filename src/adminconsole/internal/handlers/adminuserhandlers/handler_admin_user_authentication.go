@@ -13,10 +13,15 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// userAuthenticationAPI is what the user authentication page needs: the user, and the password
-// and OTP writes.
-type userAuthenticationAPI interface {
-	GetUserByID(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, error)
+// userAuthenticationGetAPI is what the user authentication page GET needs: the user with callerCan.
+type userAuthenticationGetAPI interface {
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
+}
+
+// userAuthenticationPostAPI is what the user authentication page POST needs: the user with
+// callerCan, and the password and OTP writes.
+type userAuthenticationPostAPI interface {
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 	UpdateUserOTP(ctx context.Context, accessToken string, userID int64, request *api.UpdateUserOTPRequest) (*api.UserResponse, error)
 	UpdateUserPassword(ctx context.Context, accessToken string, userID int64, request *api.UpdateUserPasswordRequest) (*api.UserResponse, error)
 }
@@ -24,7 +29,7 @@ type userAuthenticationAPI interface {
 func HandleAuthenticationGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userAuthenticationAPI,
+	apiClient userAuthenticationGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -49,15 +54,16 @@ func HandleAuthenticationGet(
 		}
 		accessToken := jwtInfo.TokenResponse.AccessToken
 
-		user, err := apiClient.GetUserByID(r.Context(), accessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), accessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -76,6 +82,7 @@ func HandleAuthenticationGet(
 
 		bind := map[string]interface{}{
 			"user":              user,
+			"callerCan":         userResp.CallerCan,
 			"otpEnabled":        user.OTPEnabled,
 			"page":              r.URL.Query().Get("page"),
 			"query":             r.URL.Query().Get("query"),
@@ -94,7 +101,7 @@ func HandleAuthenticationGet(
 func HandleAuthenticationPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userAuthenticationAPI,
+	apiClient userAuthenticationPostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -120,23 +127,26 @@ func HandleAuthenticationPost(
 		}
 		accessToken := jwtInfo.TokenResponse.AccessToken
 
-		user, err := apiClient.GetUserByID(r.Context(), accessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), accessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
-		renderError := func(message string) {
+		renderError := func(message, errorField string) {
 			bind := map[string]interface{}{
 				"user":          user,
+				"callerCan":     userResp.CallerCan,
 				"otpEnabled":    r.FormValue("otpEnabled") == "on",
 				"page":          r.URL.Query().Get("page"),
 				"query":         r.URL.Query().Get("query"),
 				"error":         message,
+				"errorField":    errorField,
 				"passwordRules": render.PasswordRulesHint(r),
 			}
 
@@ -161,7 +171,13 @@ func HandleAuthenticationPost(
 			}
 			_, updateUserPasswordErr := apiClient.UpdateUserPassword(r.Context(), accessToken, id, passwordReq)
 			if updateUserPasswordErr != nil {
-				render.HandleAPIErrorWithCallback(httpHelper, w, r, updateUserPasswordErr, renderError)
+				render.HandleAPIErrorWithCallback(httpHelper, w, r, updateUserPasswordErr, func(message string) {
+					errorField := "newPassword"
+					if render.IsAccessRefused(updateUserPasswordErr) {
+						errorField = ""
+					}
+					renderError(message, errorField)
+				})
 				return
 			}
 		}
@@ -175,7 +191,9 @@ func HandleAuthenticationPost(
 				}
 				_, updateUserOTPErr := apiClient.UpdateUserOTP(r.Context(), accessToken, id, otpReq)
 				if updateUserOTPErr != nil {
-					render.HandleAPIError(httpHelper, w, r, updateUserOTPErr)
+					render.HandleAPIErrorWithCallback(httpHelper, w, r, updateUserOTPErr, func(message string) {
+						renderError(message, "")
+					})
 					return
 				}
 			}

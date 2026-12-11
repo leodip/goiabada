@@ -708,6 +708,8 @@
 "adminconsole.refusal.not_found" = "عذرًا، تعذر العثور على العنصر المطلوب. ربما تم حذفه، أو قد يكون العنوان غير صحيح."
 "adminconsole.refusal.insufficient_scope" = "ليس لديك إذن لتنفيذ هذا الإجراء."
 "adminconsole.refusal.manage_scope_required" = "لا يمكن إجراء هذا التغيير إلا لمن لديه authserver:manage."
+"adminconsole.admin_common.manage_only_change_notice" = "لا يمكن تغيير هذا إلا لمن لديه authserver:manage."
+"adminconsole.admin_common.next_sign_in_note" = "إذا كانوا مسجلين للدخول، فسيحصلون على هذا في المرة القادمة التي يسجلون فيها الدخول."
 "adminconsole.refusal.concurrent_update" = "تم تغيير هذا العنصر بعد تحميل الصفحة. يرجى إعادة تحميل الصفحة والمحاولة مرة أخرى."
 "adminconsole.refusal.invalid_request_body" = "نص الطلب ليس JSON صالحًا، أو تنقصه معلومات يتطلبها هذا الـ endpoint."
 "adminconsole.refusal.account_email.confirmation_mismatch" = "عناوين البريد الإلكتروني غير متطابقة."
@@ -1509,6 +1511,7 @@
 "adminconsole.admin_users.picture.deleted" = "تم حذف الصورة."
 "adminconsole.admin_users.picture.delete_title" = "حذف صورة هذا المستخدم؟"
 "adminconsole.admin_users.picture.delete_confirm" = "سيتوقف العملاء عن تلقيها في الـ claim picture."
+"adminconsole.admin_users.picture.none" = "لم يتم تحميل أي صورة."
 
 "adminconsole.admin_users.authentication.field.set_password" = "كلمة المرور الجديدة"
 "adminconsole.admin_users.authentication.password_title" = "كلمة المرور"

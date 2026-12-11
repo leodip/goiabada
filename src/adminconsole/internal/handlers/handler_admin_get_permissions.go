@@ -7,12 +7,16 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 )
 
-// permissionsAPI is what the permissions lookup needs: the one lookup read it answers with.
+// permissionsAPI is what the permissions lookup needs: the lookup reads it answers and filters
+// administrative permissions with (#1127 decision 14).
 type permissionsAPI interface {
+	GetLookupResources(ctx context.Context, accessToken string) ([]api.LookupResourceResponse, error)
 	GetLookupResourcePermissions(ctx context.Context, accessToken string, resourceID int64) ([]api.LookupPermissionResponse, error)
 }
 
@@ -55,6 +59,32 @@ func HandleAdminGetPermissionsGet(
 		}
 
 		if permissions != nil {
+			// Administrative permissions on the authserver resource are offered as choices only to
+			// full-administrator; anyone else's change to them is refused by the Admin API (#1127
+			// decision 14).
+			if len(permissions) > 0 && !jwtInfo.HasAbility(abilities.FullAdministrator) {
+				resources, resErr := apiClient.GetLookupResources(r.Context(), accessToken)
+				if resErr != nil {
+					render.HandleAPIErrorJSON(httpHelper, w, r, resErr)
+					return
+				}
+				isAuthServer := false
+				for _, res := range resources {
+					if res.ID == resourceID {
+						isAuthServer = res.ResourceIdentifier == builtin.AuthServerResourceIdentifier
+						break
+					}
+				}
+				if isAuthServer {
+					filtered := make([]api.LookupPermissionResponse, 0, len(permissions))
+					for _, p := range permissions {
+						if !builtin.IsAdministrativePermission(builtin.AuthServerResourceIdentifier, p.PermissionIdentifier) {
+							filtered = append(filtered, p)
+						}
+					}
+					permissions = filtered
+				}
+			}
 			result.Permissions = permissions
 		}
 		httpHelper.EncodeJSON(w, r, result)

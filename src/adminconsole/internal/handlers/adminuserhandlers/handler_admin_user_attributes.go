@@ -10,9 +10,16 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// userAttributesAPI is what the user attributes page needs: the user, its attributes, and the
-// delete of one.
-type userAttributesAPI interface {
+// userAttributesGetAPI is what the user attributes page GET needs: the user with callerCan and its
+// attributes.
+type userAttributesGetAPI interface {
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
+	GetUserAttributesByUserID(ctx context.Context, accessToken string, userID int64) ([]api.UserAttributeResponse, error)
+}
+
+// userAttributesRemoveAPI is what the user attributes remove POST needs: the user, its attributes,
+// and the delete of one.
+type userAttributesRemoveAPI interface {
 	DeleteUserAttribute(ctx context.Context, accessToken string, attributeID int64) error
 	GetUserAttributesByUserID(ctx context.Context, accessToken string, userID int64) ([]api.UserAttributeResponse, error)
 	GetUserByID(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, error)
@@ -20,7 +27,7 @@ type userAttributesAPI interface {
 
 func HandleAttributesGet(
 	httpHelper HTTPHelper,
-	apiClient userAttributesAPI,
+	apiClient userAttributesGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -44,15 +51,16 @@ func HandleAttributesGet(
 			return
 		}
 
-		user, err := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
 		attributes, err := apiClient.GetUserAttributesByUserID(r.Context(), jwtInfo.TokenResponse.AccessToken, user.ID)
 		if err != nil {
@@ -62,6 +70,7 @@ func HandleAttributesGet(
 
 		bind := map[string]interface{}{
 			"user":       user,
+			"callerCan":  userResp.CallerCan,
 			"attributes": attributes,
 			"page":       r.URL.Query().Get("page"),
 			"query":      r.URL.Query().Get("query"),
@@ -77,7 +86,7 @@ func HandleAttributesGet(
 
 func HandleAttributesRemovePost(
 	httpHelper HTTPHelper,
-	apiClient userAttributesAPI,
+	apiClient userAttributesRemoveAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

@@ -339,8 +339,9 @@ func TestRender_AdminClientsPermissions_ErrorDirectlyUnderControlBeforeHint(t *t
 // in the page, from the form's data-remove-label.
 func TestRender_ListRemoveButtonsAreNamedForTheirRow(t *testing.T) {
 	type permission struct {
-		ID    int64
-		Scope string
+		ID               int64
+		Scope            string
+		IsAdministrative bool
 	}
 	cases := []struct {
 		page   string
@@ -391,11 +392,13 @@ func TestRender_ListRemoveButtonsAreNamedForTheirRow(t *testing.T) {
 			"orders-api", "pages/introspection-resources.js"},
 		{"/admin_users_permissions.html", map[string]interface{}{
 			"user":      &api.UserResponse{ID: 5, Email: "someone@example.com"},
-			"granted":   []permission{{3, "some-resource:read"}},
+			"callerCan": api.UserCallerCanResponse{Change: true},
+			"granted":   []permission{{ID: 3, Scope: "some-resource:read"}},
 			"resources": []render.Choice{}},
 			"some-resource:read", "pages/permission-list.js"},
 		{"/admin_users_groups.html", map[string]interface{}{
-			"user": &api.UserResponse{ID: 5, Email: "someone@example.com"},
+			"user":      &api.UserResponse{ID: 5, Email: "someone@example.com"},
+			"callerCan": api.UserCallerCanResponse{Change: true},
 			"memberships": []struct {
 				ID              int64
 				GroupIdentifier string
@@ -407,11 +410,12 @@ func TestRender_ListRemoveButtonsAreNamedForTheirRow(t *testing.T) {
 				GroupID         int64
 				GroupIdentifier string
 			}{GroupID: 5, GroupIdentifier: "admins"},
-			"granted":   []permission{{3, "some-resource:read"}},
+			"granted":   []permission{{ID: 3, Scope: "some-resource:read"}},
 			"resources": []render.Choice{}},
 			"some-resource:read", "pages/permission-list.js"},
 		{"/admin_users_roles.html", map[string]interface{}{
-			"user": &api.UserResponse{ID: 5, Email: "someone@example.com"},
+			"user":      &api.UserResponse{ID: 5, Email: "someone@example.com"},
+			"callerCan": api.UserCallerCanResponse{Change: true},
 			"roles": []struct {
 				ID             int64
 				RoleIdentifier string

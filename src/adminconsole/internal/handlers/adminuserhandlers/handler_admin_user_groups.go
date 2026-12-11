@@ -10,23 +10,29 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// userGroupsAPI is what the user groups page needs: the groups to choose from, and the user's own
-// set.
-type userGroupsAPI interface {
+// userGroupsGetAPI is what the user groups page GET needs: the user with callerCan, their
+// memberships, and the groups to choose from (#1127 decision 13).
+type userGroupsGetAPI interface {
 	GetAllGroups(ctx context.Context, accessToken string) ([]api.GroupResponse, error)
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 	GetUserGroups(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, []api.GroupResponse, error)
+}
+
+// userGroupsPostAPI is what the user groups save POST needs.
+type userGroupsPostAPI interface {
 	UpdateUserGroups(ctx context.Context, accessToken string, userID int64, request *api.UpdateUserGroupsRequest) (*api.UserResponse, []api.GroupResponse, error)
 }
 
 func HandleGroupsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userGroupsAPI,
+	apiClient userGroupsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +56,17 @@ func HandleGroupsGet(
 			return
 		}
 
+		// Read the user's own envelope for callerCan beside the memberships read (#1127 decision 13).
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		if err != nil {
+			render.HandleAPIError(httpHelper, w, r, err)
+			return
+		}
+		if userResp == nil {
+			httpHelper.NotFound(w, r)
+			return
+		}
+
 		// Get user and their groups
 		user, userGroups, err := apiClient.GetUserGroups(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
@@ -66,11 +83,15 @@ func HandleGroupsGet(
 			return memberships[i].GroupIdentifier < memberships[j].GroupIdentifier
 		})
 
-		// Get all available groups
-		allGroups, err := apiClient.GetAllGroups(r.Context(), jwtInfo.TokenResponse.AccessToken)
-		if err != nil {
-			render.HandleAPIError(httpHelper, w, r, err)
-			return
+		// Load group choices only when the picker will be drawn.
+		groupChoices := []render.Choice{}
+		if jwtInfo.HasAbility(abilities.UsersAccessWrite) && userResp.CallerCan.Change {
+			allGroups, allGroupsErr := apiClient.GetAllGroups(r.Context(), jwtInfo.TokenResponse.AccessToken)
+			if allGroupsErr != nil {
+				render.HandleAPIError(httpHelper, w, r, allGroupsErr)
+				return
+			}
+			groupChoices = render.GroupChoices(allGroups)
 		}
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
@@ -90,8 +111,9 @@ func HandleGroupsGet(
 
 		bind := map[string]interface{}{
 			"user":              user,
+			"callerCan":         userResp.CallerCan,
 			"memberships":       memberships,
-			"groupChoices":      render.GroupChoices(allGroups),
+			"groupChoices":      groupChoices,
 			"page":              r.URL.Query().Get("page"),
 			"query":             r.URL.Query().Get("query"),
 			"savedSuccessfully": savedSuccessfully,
@@ -108,7 +130,7 @@ func HandleGroupsGet(
 func HandleGroupsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userGroupsAPI,
+	apiClient userGroupsPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

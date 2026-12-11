@@ -662,6 +662,8 @@
 "adminconsole.refusal.not_found" = "माफ़ करें, खोजा गया आइटम नहीं मिला। हो सकता है कि इसे मिटा दिया गया हो, या पता गलत हो।"
 "adminconsole.refusal.insufficient_scope" = "आपके पास यह क्रिया करने की अनुमति नहीं है।"
 "adminconsole.refusal.manage_scope_required" = "यह बदलाव केवल वही व्यक्ति कर सकता है जिसके पास authserver:manage है।"
+"adminconsole.admin_common.manage_only_change_notice" = "इसे केवल वही व्यक्ति बदल सकता है जिसके पास authserver:manage है।"
+"adminconsole.admin_common.next_sign_in_note" = "यदि वे लॉग इन हैं, तो अगली बार लॉग इन करने पर उन्हें यह मिल जाएगा।"
 "adminconsole.refusal.concurrent_update" = "पेज लोड होने के बाद यह आइटम बदला गया। पेज दोबारा लोड करें और फिर से कोशिश करें।"
 "adminconsole.refusal.invalid_request_body" = "अनुरोध का मुख्य भाग मान्य JSON नहीं है, या उसमें वह जानकारी नहीं है जो इस endpoint के लिए ज़रूरी है।"
 "adminconsole.refusal.account_email.confirmation_mismatch" = "ईमेल पते मेल नहीं खाते।"
@@ -1459,6 +1461,7 @@
 "adminconsole.admin_users.picture.deleted" = "फ़ोटो मिटा दी गई है।"
 "adminconsole.admin_users.picture.delete_title" = "क्या इस उपयोगकर्ता की फ़ोटो मिटानी है?"
 "adminconsole.admin_users.picture.delete_confirm" = "क्लाइंट को यह picture claim में मिलना बंद हो जाएगी।"
+"adminconsole.admin_users.picture.none" = "कोई तस्वीर अपलोड नहीं की गई है।"
 
 "adminconsole.admin_users.authentication.field.set_password" = "नया पासवर्ड"
 "adminconsole.admin_users.authentication.password_title" = "पासवर्ड"

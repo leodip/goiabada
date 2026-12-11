@@ -5,57 +5,33 @@
 {{define "page"}}
 {{ template "user_header" (args "details" .user.ID .user.Email .page .query $.ctx) }}
 
+{{- $hasSupport := Can $.ctx "users.support" }}
+{{- $canEdit := and $hasSupport .callerCan.Change }}
+{{- $blockedByManage := and $hasSupport (not .callerCan.Change) }}
+
+{{ if $canEdit }}
 {{/* Disabling the user asks first, in one dialog, against the user as stored. A refusal is the
      enabled switch's, the only field, drawn as stored with its field-error directly under its
-     label, before the help (#562 decision 10, #845). */}}
+     label, before the help (#562 decision 10, #845). An access refusal with no field stays in
+     #details-error at the top. */}}
 <form class="panel" method="post" novalidate data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_users.modal.save_title" }}">
   <div class="panel-body stacked">
-    {{ if .userCreated }}
-    <div class="notice notice-positive" role="status">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
-      <p>{{ T $.ctx "adminconsole.admin_users.details.user_created_message" }}</p>
+    {{ if .error }}{{ if eq .errorField "" }}
+    <div class="notice notice-danger" role="alert" id="details-error">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
     </div>
-    {{ end }}
-    {{/* The new user's setup email could not be sent (#725). The forgot-password link goes only to a
-         verified address, so it is offered only for one. */}}
-    {{ if .setupEmailNotSent }}
-    <div class="notice notice-caution" role="status" id="setupEmailNotSent">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
-      <p>{{ T $.ctx "adminconsole.admin_users.details.setup_email_not_sent" }}{{ if .user.EmailVerified }}{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.admin_users.details.setup_email_forgot_password" }}{{ end }}</p>
-    </div>
-    {{ end }}
-    {{ if .savedSuccessfully }}
-    <div class="notice notice-positive" role="status">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
-      <p>{{ T $.ctx "adminconsole.admin_users.common.saved_successfully" }}</p>
-    </div>
-    {{ end }}
-
-    {{/* The user's row id, the number the audit log and the admin API name users by (#780). */}}
-    <dl class="detail-list">
-      <dt>{{ T $.ctx "adminconsole.admin_users.details.field.user_id" }}</dt>
-      <dd class="font-mono text-sm"><bdi dir="ltr">{{ .user.ID }}</bdi></dd>
-      <dt>{{ T $.ctx "adminconsole.admin_users.details.field.subject" }}</dt>
-      <dd class="font-mono text-sm"><bdi dir="ltr">{{ .user.Subject }}</bdi></dd>
-      <dt>{{ T $.ctx "adminconsole.admin_users.details.field.full_name" }}</dt>
-      <dd>{{ if .userFullName }}<bdi>{{ .userFullName }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
-      <dt>{{ T $.ctx "adminconsole.admin_users.details.field.email" }}</dt>
-      <dd class="break-words"><bdi dir="ltr">{{ .user.Email }}</bdi></dd>
-      <dt>{{ T $.ctx "adminconsole.admin_users.details.field.username" }}</dt>
-      <dd>{{ if .user.Username }}<bdi dir="ltr">{{ .user.Username }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
-      <dt>{{ T $.ctx "adminconsole.admin_users.details.field.created_at" }}</dt>
-      <dd>{{ with DateTime $.ctx .user.CreatedAt }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}</dd>
-      <dt>{{ T $.ctx "adminconsole.admin_users.details.field.last_updated_at" }}</dt>
-      <dd>{{ with DateTime $.ctx .user.UpdatedAt }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}</dd>
-    </dl>
+    {{ end }}{{ end }}
+    {{ template "user_details_notices" . }}
+    {{ template "user_details_facts" . }}
 
     <div class="check-list">
       <label class="check-row" for="enabledDisabled">
-        <input type="checkbox" id="enabledDisabled" name="enabled" aria-labelledby="enabledDisabledLabel" aria-describedby="{{ if .error }}enabledDisabled-error {{ end }}enabledHint"{{ if .error }} aria-invalid="true" autofocus{{ end }}{{ if .user.Enabled }} checked{{ end }}
+        <input type="checkbox" id="enabledDisabled" name="enabled" aria-labelledby="enabledDisabledLabel" aria-describedby="{{ if and .error (ne .errorField "") }}enabledDisabled-error {{ end }}enabledHint"{{ if and .error (ne .errorField "") }} aria-invalid="true" autofocus{{ end }}{{ if .user.Enabled }} checked{{ end }}
           data-confirm="{{ T $.ctx "adminconsole.admin_users.details.disable_warning" }}" data-confirm-when="unchecked" data-stored-checked="{{ .user.Enabled }}">
         <span class="grid min-w-0 flex-1 gap-0.5">
           <span class="choice-label" id="enabledDisabledLabel">{{ T $.ctx "adminconsole.admin_users.details.field.enabled" }}</span>
-          {{ if .error }}<span class="field-error" id="enabledDisabled-error">{{ .error }}</span>{{ end }}
+          {{ if and .error (ne .errorField "") }}<span class="field-error" id="enabledDisabled-error">{{ .error }}</span>{{ end }}
           <span class="field-hint" id="enabledHint">{{ T $.ctx "adminconsole.admin_users.details.field.enabled_hint" }}</span>
         </span>
       </label>
@@ -67,4 +43,83 @@
 </form>
 
 {{ template "modal_dialog" (args "confirmSave" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_users.save_button") (T $.ctx "adminconsole.admin_users.modal.save_title")) }}
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if .error }}
+    <div class="notice notice-danger" role="alert" id="details-error">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}
+    {{ template "user_details_notices" . }}
+    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+    {{ template "user_details_facts_readonly" . }}
+  </div>
+</div>
+{{ end }}
+{{end}}
+
+{{define "user_details_notices"}}
+{{ if .userCreated }}
+<div class="notice notice-positive" role="status">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+  <p>{{ T $.ctx "adminconsole.admin_users.details.user_created_message" }}</p>
+</div>
+{{ end }}
+{{/* The new user's setup email could not be sent (#725). The forgot-password link goes only to a
+     verified address, so it is offered only for one. */}}
+{{ if .setupEmailNotSent }}
+<div class="notice notice-caution" role="status" id="setupEmailNotSent">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+  <p>{{ T $.ctx "adminconsole.admin_users.details.setup_email_not_sent" }}{{ if .user.EmailVerified }}{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.admin_users.details.setup_email_forgot_password" }}{{ end }}</p>
+</div>
+{{ end }}
+{{ if .savedSuccessfully }}
+<div class="notice notice-positive" role="status">
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+  <p>{{ T $.ctx "adminconsole.admin_users.common.saved_successfully" }}</p>
+</div>
+{{ end }}
+{{end}}
+
+{{define "user_details_facts"}}
+{{/* The user's row id, the number the audit log and the admin API name users by (#780). */}}
+<dl class="detail-list">
+  <dt>{{ T $.ctx "adminconsole.admin_users.details.field.user_id" }}</dt>
+  <dd class="font-mono text-sm"><bdi dir="ltr">{{ .user.ID }}</bdi></dd>
+  <dt>{{ T $.ctx "adminconsole.admin_users.details.field.subject" }}</dt>
+  <dd class="font-mono text-sm"><bdi dir="ltr">{{ .user.Subject }}</bdi></dd>
+  <dt>{{ T $.ctx "adminconsole.admin_users.details.field.full_name" }}</dt>
+  <dd>{{ if .userFullName }}<bdi>{{ .userFullName }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+  <dt>{{ T $.ctx "adminconsole.admin_users.details.field.email" }}</dt>
+  <dd class="break-words"><bdi dir="ltr">{{ .user.Email }}</bdi></dd>
+  <dt>{{ T $.ctx "adminconsole.admin_users.details.field.username" }}</dt>
+  <dd>{{ if .user.Username }}<bdi dir="ltr">{{ .user.Username }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+  <dt>{{ T $.ctx "adminconsole.admin_users.details.field.created_at" }}</dt>
+  <dd>{{ with DateTime $.ctx .user.CreatedAt }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}</dd>
+  <dt>{{ T $.ctx "adminconsole.admin_users.details.field.last_updated_at" }}</dt>
+  <dd>{{ with DateTime $.ctx .user.UpdatedAt }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}</dd>
+</dl>
+{{end}}
+
+{{define "user_details_facts_readonly"}}
+<dl class="detail-list">
+  <dt>{{ T $.ctx "adminconsole.admin_users.details.field.user_id" }}</dt>
+  <dd class="font-mono text-sm"><bdi dir="ltr">{{ .user.ID }}</bdi></dd>
+  <dt>{{ T $.ctx "adminconsole.admin_users.details.field.subject" }}</dt>
+  <dd class="font-mono text-sm"><bdi dir="ltr">{{ .user.Subject }}</bdi></dd>
+  <dt>{{ T $.ctx "adminconsole.admin_users.details.field.full_name" }}</dt>
+  <dd>{{ if .userFullName }}<bdi>{{ .userFullName }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+  <dt>{{ T $.ctx "adminconsole.admin_users.details.field.email" }}</dt>
+  <dd class="break-words"><bdi dir="ltr">{{ .user.Email }}</bdi></dd>
+  <dt>{{ T $.ctx "adminconsole.admin_users.details.field.username" }}</dt>
+  <dd>{{ if .user.Username }}<bdi dir="ltr">{{ .user.Username }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+  <dt>{{ T $.ctx "adminconsole.admin_users.details.field.created_at" }}</dt>
+  <dd>{{ with DateTime $.ctx .user.CreatedAt }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}</dd>
+  <dt>{{ T $.ctx "adminconsole.admin_users.details.field.last_updated_at" }}</dt>
+  <dd>{{ with DateTime $.ctx .user.UpdatedAt }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}</dd>
+  <dt>{{ T $.ctx "adminconsole.admin_users.details.field.enabled" }}</dt>
+  <dd>{{ if .user.Enabled }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+</dl>
 {{end}}
