@@ -197,3 +197,173 @@ func TestRoleHolderSearchJS_MarksHoldersAndTruncatesAtMaxRows(t *testing.T) {
 		assert.Equal(t, "No groups found.", got.NoteText)
 	})
 }
+
+const roleHolderSearchFailureRun = `"use strict";
+const vm = require("vm");
+let input = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", function (chunk) { input += chunk; });
+process.stdin.on("end", function () {
+  const request = JSON.parse(input);
+  function element(props) {
+    const map = {};
+    const el = Object.assign({ dataset: {}, value: "", hidden: false, className: "", href: "", children: [], ownText: "",
+      addEventListener: function (type, fn) { (map[type] = map[type] || []).push(fn); },
+      fire: function (type, event) { (map[type] || []).forEach(function (fn) { fn(event); }); },
+      appendChild: function (child) { el.children.push(child); return child; },
+      append: function () { el.children.push.apply(el.children, arguments); },
+      setAttribute: function () {},
+      replaceChildren: function () { el.children = Array.prototype.slice.call(arguments); } }, props);
+    Object.defineProperty(el, "textContent", {
+      get: function () {
+        return el.children.length ? el.children.map(function (c) { return typeof c === "string" ? c : c.textContent; }).join("") : el.ownText;
+      },
+      set: function (value) { el.ownText = ""; el.children = String(value) === "" ? [] : [String(value)]; }
+    });
+    return el;
+  }
+
+  const searchInput = element({ value: "ops" });
+  const searchForm = element({ dataset: {
+    searchUrl: "/admin/roles/4/clients/search",
+    detailUrl: "/admin/clients/{id}/settings",
+    addUrl: "/admin/roles/4/clients/add?clientId={id}",
+    memberKey: "HoldsRole",
+    maxRows: "10",
+    addLabel: "Give role",
+    memberLabel: "Holds role",
+    added: "Role given.",
+    prompt: "Type to search.",
+    none: "No clients found.",
+    truncated: "Showing the first 10 matches.",
+  } });
+  searchForm.querySelector = function () { return searchInput; };
+  const statusRegion = element({});
+  const resultsRegion = element({ hidden: true });
+  const resultsRows = element({});
+  const resultsNote = element({ ownText: "Type to search." });
+  const byId = {
+    holderSearchForm: searchForm,
+    "row-actions-status": statusRegion,
+    "js-i18n": { textContent: JSON.stringify({ "js.error.server_error_title": "Server error", "js.error.unexpected_text": "Unexpected: {{detail}}" }) }
+  };
+  const bySelector = {
+    "[data-results-region]": resultsRegion,
+    "[data-results-rows]": resultsRows,
+    "[data-results-note]": resultsNote,
+  };
+
+  let fetchCall = 0;
+  let scheduled = null;
+  const context = {
+    Number, String, Array, Object, JSON, URL, URLSearchParams, Promise,
+    setTimeout: function (fn) { scheduled = fn; return 1; },
+    clearTimeout: function () { scheduled = null; },
+    fetch: function () {
+      fetchCall++;
+      if (fetchCall === 1) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: function () {
+            return Promise.resolve({ Holders: [{ Id: 12, Identifier: "ops-cli", HoldsRole: false }] });
+          }
+        });
+      }
+      return Promise.resolve({
+        ok: false,
+        status: 503,
+        text: function () { return Promise.resolve(JSON.stringify({ error: "server_error", error_description: "Service unavailable." })); }
+      });
+    },
+    document: {
+      documentElement: { lang: "en", dir: "ltr", dataset: { catalogLang: "en" } },
+      getElementById: function (id) { return byId[id] || null; },
+      querySelector: function (selector) { return bySelector[selector] || null; },
+      createElement: function (tag) { return element({ tagName: tag }); },
+      createElementNS: function (_, tag) { return element({ tagName: tag }); },
+    },
+    window: { addEventListener: function () {}, location: { href: "https://console.example.com/admin/roles/4/clients/add", origin: "https://console.example.com" } },
+  };
+  vm.createContext(context);
+  vm.runInContext(request.utils, context, { filename: "utils.js" });
+  vm.runInContext(request.script, context, { filename: "role-holder-search.js" });
+
+  function flush() { return new Promise(function (resolve) { setImmediate(resolve); }); }
+
+  (async function () {
+    // 1. First search succeeds and renders a Give role button.
+    searchForm.fire("submit", { preventDefault: function () {} });
+    await flush();
+    await flush();
+    const afterFirstCount = resultsRows.children.length;
+    const afterFirstHidden = resultsRegion.hidden;
+
+    // 2. User changes the query to another non-empty name; input clears previous rows immediately.
+    searchInput.value = "billing";
+    searchInput.fire("input", {});
+    const afterInputCount = resultsRows.children.length;
+    const afterInputHidden = resultsRegion.hidden;
+    const afterInputNote = resultsNote.textContent;
+
+    // 3. Debounced second search runs and fails with 503.
+    if (scheduled) { scheduled(); }
+    await flush();
+    await flush();
+
+    process.stdout.write(JSON.stringify({
+      afterFirstCount,
+      afterFirstHidden,
+      afterInputCount,
+      afterInputHidden,
+      afterInputNote,
+      afterFailCount: resultsRows.children.length,
+      afterFailHidden: resultsRegion.hidden,
+      statusText: statusRegion.textContent,
+    }));
+  })().catch(function (err) {
+    process.stderr.write(String(err && err.stack || err));
+    process.exit(1);
+  });
+});
+`
+
+func TestRoleHolderSearchJS_ClearsSupersededRowsOnQueryChangeAndFailedSearch(t *testing.T) {
+	node, err := exec.LookPath("node")
+	require.NoError(t, err, "node is not on PATH")
+	script, err := fs.ReadFile(StaticFS(), "pages/role-holder-search.js")
+	require.NoError(t, err)
+	utils, err := fs.ReadFile(StaticFS(), "utils.js")
+	require.NoError(t, err)
+	program := filepath.Join(t.TempDir(), "role-holder-search-fail.js")
+	require.NoError(t, os.WriteFile(program, []byte(roleHolderSearchFailureRun), 0o600))
+	input, err := json.Marshal(map[string]any{"utils": string(utils), "script": string(script)})
+	require.NoError(t, err)
+
+	cmd := exec.CommandContext(t.Context(), node, program)
+	cmd.Stdin = bytes.NewReader(input)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	require.NoError(t, cmd.Run(), "running role-holder-search.js failure test under Node: %s", strings.TrimSpace(stderr.String()))
+
+	var got struct {
+		AfterFirstCount  int    `json:"afterFirstCount"`
+		AfterFirstHidden bool   `json:"afterFirstHidden"`
+		AfterInputCount  int    `json:"afterInputCount"`
+		AfterInputHidden bool   `json:"afterInputHidden"`
+		AfterInputNote   string `json:"afterInputNote"`
+		AfterFailCount   int    `json:"afterFailCount"`
+		AfterFailHidden  bool   `json:"afterFailHidden"`
+		StatusText       string `json:"statusText"`
+	}
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &got), stdout.String())
+
+	assert.Equal(t, 1, got.AfterFirstCount)
+	assert.False(t, got.AfterFirstHidden)
+	assert.Equal(t, 0, got.AfterInputCount, "changing the search text must clear superseded rows before the next search completes")
+	assert.True(t, got.AfterInputHidden)
+	assert.Empty(t, got.AfterInputNote, "typing a non-empty query must not flash the no-results note before the search completes")
+	assert.Equal(t, 0, got.AfterFailCount, "a failed second search must leave no Give role buttons from the first search")
+	assert.True(t, got.AfterFailHidden)
+	assert.Contains(t, got.StatusText, "Service unavailable.")
+}

@@ -1689,6 +1689,7 @@
 "adminconsole.admin_roles.permissions.created_successfully" = "Ruolo creato."
 "adminconsole.admin_roles.permissions.saved_successfully" = "Permessi salvati."
 "adminconsole.admin_roles.permissions.draft_expired" = "Questa conferma è scaduta o non è più disponibile. Apporta di nuovo le modifiche ai permessi e salva."
+"adminconsole.admin_roles.permissions.draft_too_large" = "Questo elenco di permessi è troppo grande per essere mantenuto per la conferma nella console. Modifica invece i permessi di questo ruolo tramite l'Admin API."
 "adminconsole.admin_roles.permissions.lead" = "I permessi di questo ruolo sono posseduti da ogni utente, gruppo e Client che detiene il ruolo, compreso ogni membro di quei gruppi. Salva apre una pagina di conferma prima di modificare qualsiasi cosa."
 "adminconsole.admin_roles.permissions.field.resource" = "Risorsa"
 "adminconsole.admin_roles.permissions.field.permission" = "Permesso"

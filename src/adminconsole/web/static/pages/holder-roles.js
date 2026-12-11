@@ -42,6 +42,7 @@ function assignedRoleIdentifiers() {
 }
 
 const loadedRoleIds = assignedRoleIds();
+const confirmedMissingRoleIds = new Set();
 
 function showRolesEmpty() {
   const empty = roleRows.querySelector("tr") === null;
@@ -136,13 +137,22 @@ function removeRole(row) {
 function saveRoles() {
   const body = {};
   body[rolesForm.dataset.listKey] = assignedRoleIds();
-  body[rolesForm.dataset.expectedKey] = loadedRoleIds;
+  body[rolesForm.dataset.expectedKey] = loadedRoleIds.filter(function (id) {
+    return !confirmedMissingRoleIds.has(id);
+  });
   body.roleIdentifiers = assignedRoleIdentifiers();
   sendAjaxRequest({
     url: rolesForm.dataset.saveUrl,
     method: "POST",
     bodyData: JSON.stringify(body),
     statusRegion: roleStatus,
+    onError: function (err) {
+      if (err && err.error === "role_not_found" && Array.isArray(err.missingRoleIds)) {
+        err.missingRoleIds.forEach(function (id) {
+          confirmedMissingRoleIds.add(Number(id));
+        });
+      }
+    },
     callback: function (result) {
       if (result.Success) {
         window.location.href = rolesForm.dataset.reloadUrl || rolesForm.dataset.saveUrl;

@@ -215,15 +215,20 @@ func TestHandleRolesPost_ChosenRoleDeletedMeanwhileIsNamedWhileGoneUserIsNotFoun
 			updateErr: notFoundAPI,
 		}
 		rec := httptest.NewRecorder()
-		body := `{"roleIds":[4,9],"expectedRoleIds":[4],"roleIdentifiers":{"4":"billing-viewer","9":"order-manager"}}`
+		body := `{"roleIds":[4,9],"expectedRoleIds":[4,9],"roleIdentifiers":{"4":"billing-viewer","9":"order-manager"}}`
 
 		HandleRolesPost(render.New(nil, nil), nil, stub).ServeHTTP(rec, postUserRoles("5", body))
 
 		assert.Equal(t, http.StatusConflict, rec.Code)
-		var response map[string]string
+		var response struct {
+			Error            string  `json:"error"`
+			ErrorDescription string  `json:"error_description"`
+			MissingRoleIDs   []int64 `json:"missingRoleIds"`
+		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-		assert.Equal(t, "role_not_found", response["error"])
-		assert.Contains(t, response["error_description"], "order-manager")
+		assert.Equal(t, "role_not_found", response.Error)
+		assert.Contains(t, response.ErrorDescription, "order-manager")
+		assert.Equal(t, []int64{9}, response.MissingRoleIDs)
 	})
 
 	t.Run("multiple chosen roles deleted meanwhile name all of them", func(t *testing.T) {
@@ -238,11 +243,16 @@ func TestHandleRolesPost_ChosenRoleDeletedMeanwhileIsNamedWhileGoneUserIsNotFoun
 		HandleRolesPost(render.New(nil, nil), nil, stub).ServeHTTP(rec, postUserRoles("5", body))
 
 		assert.Equal(t, http.StatusConflict, rec.Code)
-		var response map[string]string
+		var response struct {
+			Error            string  `json:"error"`
+			ErrorDescription string  `json:"error_description"`
+			MissingRoleIDs   []int64 `json:"missingRoleIds"`
+		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-		assert.Equal(t, "role_not_found", response["error"])
-		assert.Contains(t, response["error_description"], "order-manager")
-		assert.Contains(t, response["error_description"], "support-agent")
+		assert.Equal(t, "role_not_found", response.Error)
+		assert.Contains(t, response.ErrorDescription, "order-manager")
+		assert.Contains(t, response.ErrorDescription, "support-agent")
+		assert.Equal(t, []int64{9, 12}, response.MissingRoleIDs)
 	})
 
 	t.Run("deleted role without submitted identifier still refuses as role_not_found", func(t *testing.T) {
@@ -257,10 +267,15 @@ func TestHandleRolesPost_ChosenRoleDeletedMeanwhileIsNamedWhileGoneUserIsNotFoun
 		HandleRolesPost(render.New(nil, nil), nil, stub).ServeHTTP(rec, postUserRoles("5", body))
 
 		assert.Equal(t, http.StatusConflict, rec.Code)
-		var response map[string]string
+		var response struct {
+			Error            string  `json:"error"`
+			ErrorDescription string  `json:"error_description"`
+			MissingRoleIDs   []int64 `json:"missingRoleIds"`
+		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-		assert.Equal(t, "role_not_found", response["error"])
-		assert.NotEmpty(t, response["error_description"])
+		assert.Equal(t, "role_not_found", response.Error)
+		assert.NotEmpty(t, response.ErrorDescription)
+		assert.Equal(t, []int64{9}, response.MissingRoleIDs)
 	})
 
 	t.Run("holder gone answers not found", func(t *testing.T) {

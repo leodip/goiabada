@@ -1682,6 +1682,7 @@
 "adminconsole.admin_roles.permissions.created_successfully" = "Peran dibuat."
 "adminconsole.admin_roles.permissions.saved_successfully" = "Izin disimpan."
 "adminconsole.admin_roles.permissions.draft_expired" = "Konfirmasi itu telah kedaluwarsa atau tidak lagi tersedia. Buat perubahan izin dan simpan lagi."
+"adminconsole.admin_roles.permissions.draft_too_large" = "Daftar izin ini terlalu besar untuk disimpan guna konfirmasi di konsol. Ubah izin peran ini melalui Admin API sebagai gantinya."
 "adminconsole.admin_roles.permissions.lead" = "Izin dalam peran ini dimiliki oleh setiap pengguna, grup, dan Client yang memegang peran ini, termasuk setiap anggota grup tersebut. Simpan membuka halaman konfirmasi sebelum mengubah apa pun."
 "adminconsole.admin_roles.permissions.field.resource" = "Sumber daya"
 "adminconsole.admin_roles.permissions.field.permission" = "Izin"

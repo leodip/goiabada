@@ -213,10 +213,15 @@ func TestHandleRolesPost_ChosenRoleDeletedMeanwhileIsNamedWhileGoneGroupIsNotFou
 		HandleRolesPost(render.New(nil, nil), nil, stub).ServeHTTP(rec, postGroupRoles("11", body))
 
 		assert.Equal(t, http.StatusConflict, rec.Code)
-		var response map[string]string
+		var response struct {
+			Error            string  `json:"error"`
+			ErrorDescription string  `json:"error_description"`
+			MissingRoleIDs   []int64 `json:"missingRoleIds"`
+		}
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &response))
-		assert.Equal(t, "role_not_found", response["error"])
-		assert.Contains(t, response["error_description"], "order-manager")
+		assert.Equal(t, "role_not_found", response.Error)
+		assert.Contains(t, response.ErrorDescription, "order-manager")
+		assert.Equal(t, []int64{9}, response.MissingRoleIDs)
 	})
 
 	t.Run("group gone answers not found", func(t *testing.T) {

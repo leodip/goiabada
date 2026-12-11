@@ -1686,6 +1686,7 @@
 "adminconsole.admin_roles.permissions.created_successfully" = "Rôle créé."
 "adminconsole.admin_roles.permissions.saved_successfully" = "Permissions enregistrées."
 "adminconsole.admin_roles.permissions.draft_expired" = "Cette confirmation a expiré ou n’est plus disponible. Modifiez de nouveau les permissions et enregistrez."
+"adminconsole.admin_roles.permissions.draft_too_large" = "Cette liste de permissions est trop volumineuse pour être conservée pour confirmation dans la console. Modifiez plutôt les permissions de ce rôle via l’Admin API."
 "adminconsole.admin_roles.permissions.lead" = "Les permissions de ce rôle sont détenues par chaque utilisateur, groupe et client qui détient ce rôle, y compris chaque membre de ces groupes. Enregistrer ouvre une page de confirmation avant tout changement."
 "adminconsole.admin_roles.permissions.field.resource" = "Ressource"
 "adminconsole.admin_roles.permissions.field.permission" = "Permission"

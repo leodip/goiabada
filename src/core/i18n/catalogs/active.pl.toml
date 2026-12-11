@@ -1719,6 +1719,7 @@
 "adminconsole.admin_roles.permissions.created_successfully" = "Utworzono rolę."
 "adminconsole.admin_roles.permissions.saved_successfully" = "Zapisano uprawnienia."
 "adminconsole.admin_roles.permissions.draft_expired" = "To potwierdzenie wygasło lub nie jest już dostępne. Wprowadź zmiany uprawnień i zapisz ponownie."
+"adminconsole.admin_roles.permissions.draft_too_large" = "Ta lista uprawnień jest zbyt duża, aby przechować ją do potwierdzenia w konsoli. Zamiast tego edytuj uprawnienia tej roli przez Admin API."
 "adminconsole.admin_roles.permissions.lead" = "Uprawnienia w tej roli posiada każdy użytkownik, grupa i klient mający tę rolę, w tym każdy członek tych grup. Zapisz otwiera stronę potwierdzenia przed wprowadzeniem zmian."
 "adminconsole.admin_roles.permissions.field.resource" = "Zasób"
 "adminconsole.admin_roles.permissions.field.permission" = "Uprawnienie"

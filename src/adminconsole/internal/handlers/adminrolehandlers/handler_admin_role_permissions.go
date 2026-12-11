@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,7 @@ import (
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
@@ -39,12 +41,25 @@ const (
 var errRolePermissionsDraftTooLarge = errors.New("role permissions confirmation draft exceeds session budget")
 
 type rolePermissionsDraft struct {
-	ID                    string            `json:"id"`
-	RoleID                int64             `json:"roleId"`
-	PermissionIDs         []int64           `json:"permissionIds"`
-	ExpectedPermissionIDs []int64           `json:"expectedPermissionIds"`
-	PermissionScopes      map[string]string `json:"permissionScopes,omitempty"`
-	ExpiresAt             int64             `json:"expiresAt"`
+	ID                    string
+	RoleID                int64
+	PermissionIDs         []int64
+	ExpectedPermissionIDs []int64
+	PermissionScopes      map[string]string
+	ExpiresAt             int64
+}
+
+// storedRolePermissionsDraft is the compact session encoding of rolePermissionsDraft: permission
+// ID lists are delta-varint encoded in base64, and scope strings deduplicate their resource
+// identifier prefix so large valid roles stay well inside maxRolePermissionsDraftsBytes.
+type storedRolePermissionsDraft struct {
+	ID        string            `json:"id"`
+	RoleID    int64             `json:"roleId"`
+	PermIDs   string            `json:"p,omitempty"`
+	ExpIDs    string            `json:"e,omitempty"`
+	Resources []string          `json:"r,omitempty"`
+	Scopes    map[string]string `json:"s,omitempty"`
+	ExpiresAt int64             `json:"expiresAt"`
 }
 
 // rolePermissionsAPI is what the role Permissions tab needs: the role's current permissions and
@@ -221,7 +236,11 @@ func HandlePermissionsPost(
 
 		if err = upsertRolePermissionsDraft(sess, draft, now); err != nil {
 			if errors.Is(err, errRolePermissionsDraftTooLarge) {
-				render.JSONBadRequestBody(httpHelper, w, r)
+				httpHelper.JSONError(w, r, oauth.NewErrorDetailWithHTTPStatus(
+					"role_permissions_draft_too_large",
+					i18n.T(r.Context(), "adminconsole.admin_roles.permissions.draft_too_large"),
+					http.StatusRequestEntityTooLarge,
+				))
 				return
 			}
 			httpHelper.JSONError(w, r, err)
@@ -456,9 +475,19 @@ func handleConfirmNotFound(
 		return
 	}
 
+	goneMessage := deletedPermissionsMessage(r.Context(), missingIDs, draft.PermissionScopes)
+
+	revisedID, err := newDraftID()
+	if err != nil {
+		httpHelper.InternalServerError(w, r, err)
+		return
+	}
+	oldDraftID := draft.ID
+	draft.ID = revisedID
 	draft.PermissionIDs = remainingChosen
 	draft.ExpectedPermissionIDs = permissionIDsOf(storedPerms)
-	if err = upsertRolePermissionsDraft(sess, draft, now); err != nil {
+	draft.PermissionScopes = filterScopesForDraft(draft.PermissionScopes, draft.PermissionIDs, draft.ExpectedPermissionIDs)
+	if err = replaceRolePermissionsDraft(sess, oldDraftID, draft, now); err != nil {
 		httpHelper.InternalServerError(w, r, err)
 		return
 	}
@@ -467,7 +496,6 @@ func handleConfirmNotFound(
 		return
 	}
 
-	goneMessage := deletedPermissionsMessage(r.Context(), missingIDs, draft.PermissionScopes)
 	renderResolvedConfirmationPage(
 		httpHelper, apiClient, w, r, accessToken,
 		role, permsByID, draft, 1, goneMessage, nil,
@@ -507,9 +535,18 @@ func renderConfirmationPage(
 	}
 
 	if dropMissingChosen && len(missingIDs) > 0 {
+		errorMsg = deletedPermissionsMessage(r.Context(), missingIDs, draft.PermissionScopes)
+		revisedID, err := newDraftID()
+		if err != nil {
+			httpHelper.InternalServerError(w, r, err)
+			return
+		}
+		oldDraftID := draft.ID
+		draft.ID = revisedID
 		draft.PermissionIDs = remainingChosen
 		draft.ExpectedPermissionIDs = permissionIDsOf(storedPerms)
-		if err = upsertRolePermissionsDraft(sess, draft, now); err != nil {
+		draft.PermissionScopes = filterScopesForDraft(draft.PermissionScopes, draft.PermissionIDs, draft.ExpectedPermissionIDs)
+		if err = replaceRolePermissionsDraft(sess, oldDraftID, draft, now); err != nil {
 			httpHelper.InternalServerError(w, r, err)
 			return
 		}
@@ -517,7 +554,6 @@ func renderConfirmationPage(
 			httpHelper.InternalServerError(w, r, err)
 			return
 		}
-		errorMsg = deletedPermissionsMessage(r.Context(), missingIDs, draft.PermissionScopes)
 	}
 
 	renderResolvedConfirmationPage(
@@ -936,6 +972,165 @@ func filterScopesForDraft(scopes map[string]string, chosen, expected []int64) ma
 	return out
 }
 
+func changedScopesForDraft(draft rolePermissionsDraft) map[string]string {
+	if len(draft.PermissionScopes) == 0 {
+		return nil
+	}
+	chosenSet := make(map[int64]struct{}, len(draft.PermissionIDs))
+	for _, id := range draft.PermissionIDs {
+		chosenSet[id] = struct{}{}
+	}
+	expectedSet := make(map[int64]struct{}, len(draft.ExpectedPermissionIDs))
+	for _, id := range draft.ExpectedPermissionIDs {
+		expectedSet[id] = struct{}{}
+	}
+	out := make(map[string]string)
+	for _, id := range draft.PermissionIDs {
+		if _, ok := expectedSet[id]; !ok {
+			key := strconv.FormatInt(id, 10)
+			if scope := draft.PermissionScopes[key]; scope != "" {
+				out[key] = scope
+			}
+		}
+	}
+	for _, id := range draft.ExpectedPermissionIDs {
+		if _, ok := chosenSet[id]; !ok {
+			key := strconv.FormatInt(id, 10)
+			if scope := draft.PermissionScopes[key]; scope != "" {
+				out[key] = scope
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func encodeCompactInt64s(ids []int64) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	buf := make([]byte, 0, len(ids)*2)
+	var prev int64
+	for _, id := range ids {
+		buf = binary.AppendVarint(buf, id-prev)
+		prev = id
+	}
+	return base64.RawStdEncoding.EncodeToString(buf)
+}
+
+func decodeCompactInt64s(encoded string) ([]int64, error) {
+	if encoded == "" {
+		return nil, nil
+	}
+	raw, err := base64.RawStdEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, errs.Wrap(err, "unable to decode compact permission IDs")
+	}
+	var ids []int64
+	var prev int64
+	for len(raw) > 0 {
+		delta, n := binary.Varint(raw)
+		if n <= 0 {
+			return nil, errs.New("invalid varint in compact permission IDs")
+		}
+		prev += delta
+		ids = append(ids, prev)
+		raw = raw[n:]
+	}
+	return ids, nil
+}
+
+func packStoredDraft(d rolePermissionsDraft) storedRolePermissionsDraft {
+	out := storedRolePermissionsDraft{
+		ID:        d.ID,
+		RoleID:    d.RoleID,
+		PermIDs:   encodeCompactInt64s(d.PermissionIDs),
+		ExpIDs:    encodeCompactInt64s(d.ExpectedPermissionIDs),
+		ExpiresAt: d.ExpiresAt,
+	}
+	if len(d.PermissionScopes) == 0 {
+		return out
+	}
+
+	keys := make([]string, 0, len(d.PermissionScopes))
+	for k := range d.PermissionScopes {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	resIndex := make(map[string]int)
+	out.Scopes = make(map[string]string, len(d.PermissionScopes))
+	for _, k := range keys {
+		scope := d.PermissionScopes[k]
+		res, perm, hasColon := strings.Cut(scope, ":")
+		if !hasColon {
+			out.Scopes[k] = ":" + scope
+			continue
+		}
+		idx, ok := resIndex[res]
+		if !ok {
+			idx = len(out.Resources)
+			out.Resources = append(out.Resources, res)
+			resIndex[res] = idx
+		}
+		out.Scopes[k] = strconv.Itoa(idx) + ":" + perm
+	}
+	return out
+}
+
+func unpackStoredDraft(s storedRolePermissionsDraft) (rolePermissionsDraft, error) {
+	permIDs, err := decodeCompactInt64s(s.PermIDs)
+	if err != nil {
+		return rolePermissionsDraft{}, err
+	}
+	expIDs, err := decodeCompactInt64s(s.ExpIDs)
+	if err != nil {
+		return rolePermissionsDraft{}, err
+	}
+	var scopes map[string]string
+	if len(s.Scopes) > 0 {
+		scopes = make(map[string]string, len(s.Scopes))
+		for k, v := range s.Scopes {
+			idxStr, perm, hasColon := strings.Cut(v, ":")
+			if !hasColon {
+				scopes[k] = v
+				continue
+			}
+			if idxStr == "" {
+				scopes[k] = perm
+				continue
+			}
+			idx, parseErr := strconv.Atoi(idxStr)
+			if parseErr != nil || idx < 0 || idx >= len(s.Resources) {
+				return rolePermissionsDraft{}, errs.New("invalid resource index in stored draft")
+			}
+			scopes[k] = s.Resources[idx] + ":" + perm
+		}
+	}
+	return rolePermissionsDraft{
+		ID:                    s.ID,
+		RoleID:                s.RoleID,
+		PermissionIDs:         permIDs,
+		ExpectedPermissionIDs: expIDs,
+		PermissionScopes:      scopes,
+		ExpiresAt:             s.ExpiresAt,
+	}, nil
+}
+
+func marshalRolePermissionsDrafts(drafts []rolePermissionsDraft) ([]byte, error) {
+	packed := make([]storedRolePermissionsDraft, len(drafts))
+	for i, d := range drafts {
+		packed[i] = packStoredDraft(d)
+	}
+	encoded, err := json.Marshal(packed)
+	if err != nil {
+		return nil, errs.Wrap(err, "unable to encode role permissions drafts")
+	}
+	return encoded, nil
+}
+
 func newDraftID() (string, error) {
 	buf := make([]byte, 16)
 	if _, err := rand.Read(buf); err != nil {
@@ -950,7 +1145,7 @@ func loadRolePermissionsDrafts(sess *sessionstore.Session, now time.Time) ([]rol
 		return nil, false
 	}
 
-	var stored []rolePermissionsDraft
+	var stored []storedRolePermissionsDraft
 	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
 		return nil, true
 	}
@@ -958,8 +1153,13 @@ func loadRolePermissionsDrafts(sess *sessionstore.Session, now time.Time) ([]rol
 	nowUnix := now.Unix()
 	live := make([]rolePermissionsDraft, 0, len(stored))
 	pruned := false
-	for _, d := range stored {
-		if d.ID == "" || d.ExpiresAt <= nowUnix {
+	for _, s := range stored {
+		if s.ID == "" || s.ExpiresAt <= nowUnix {
+			pruned = true
+			continue
+		}
+		d, err := unpackStoredDraft(s)
+		if err != nil {
 			pruned = true
 			continue
 		}
@@ -977,15 +1177,31 @@ func saveRolePermissionsDrafts(sess *sessionstore.Session, drafts []rolePermissi
 		drafts = drafts[len(drafts)-maxRolePermissionsDrafts:]
 	}
 
-	encoded, err := json.Marshal(drafts)
+	encoded, err := marshalRolePermissionsDrafts(drafts)
 	if err != nil {
-		return errs.Wrap(err, "unable to encode role permissions drafts")
+		return err
 	}
 	for len(encoded) > maxRolePermissionsDraftsBytes && len(drafts) > 1 {
 		drafts = drafts[1:]
-		encoded, err = json.Marshal(drafts)
+		encoded, err = marshalRolePermissionsDrafts(drafts)
 		if err != nil {
-			return errs.Wrap(err, "unable to encode role permissions drafts")
+			return err
+		}
+	}
+	if len(encoded) > maxRolePermissionsDraftsBytes && len(drafts) == 1 && len(drafts[0].PermissionScopes) > 0 {
+		// Scope names are fallback labels for permissions deleted mid-confirmation; drop unchanged
+		// entries first, then all scope hints if needed, so large valid permission sets fit.
+		drafts[0].PermissionScopes = changedScopesForDraft(drafts[0])
+		encoded, err = marshalRolePermissionsDrafts(drafts)
+		if err != nil {
+			return err
+		}
+		if len(encoded) > maxRolePermissionsDraftsBytes && len(drafts[0].PermissionScopes) > 0 {
+			drafts[0].PermissionScopes = nil
+			encoded, err = marshalRolePermissionsDrafts(drafts)
+			if err != nil {
+				return err
+			}
 		}
 	}
 	if len(encoded) > maxRolePermissionsDraftsBytes {
@@ -1013,10 +1229,14 @@ func findRolePermissionsDraft(sess *sessionstore.Session, draftID string, roleID
 }
 
 func upsertRolePermissionsDraft(sess *sessionstore.Session, draft rolePermissionsDraft, now time.Time) error {
+	return replaceRolePermissionsDraft(sess, draft.ID, draft, now)
+}
+
+func replaceRolePermissionsDraft(sess *sessionstore.Session, oldDraftID string, draft rolePermissionsDraft, now time.Time) error {
 	live, _ := loadRolePermissionsDrafts(sess, now)
 	updated := make([]rolePermissionsDraft, 0, len(live)+1)
 	for _, d := range live {
-		if d.ID == draft.ID {
+		if d.ID == oldDraftID || d.ID == draft.ID {
 			continue
 		}
 		updated = append(updated, d)

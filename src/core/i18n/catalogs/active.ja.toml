@@ -1696,6 +1696,7 @@
 "adminconsole.admin_roles.permissions.created_successfully" = "ロールを作成しました。"
 "adminconsole.admin_roles.permissions.saved_successfully" = "権限を保存しました。"
 "adminconsole.admin_roles.permissions.draft_expired" = "確認の有効期限が切れたか、利用できなくなりました。権限の変更をもう一度行って保存してください。"
+"adminconsole.admin_roles.permissions.draft_too_large" = "この権限一覧は大きすぎるため、コンソールで確認用に保持できません。代わりに Admin API からこのロールの権限を編集してください。"
 "adminconsole.admin_roles.permissions.lead" = "このロールの権限は、ロールを持つすべてのユーザー、グループ、クライアント、およびそれらのグループのすべてのメンバーに付与されます。保存すると、変更を適用する前に確認ページが開きます。"
 "adminconsole.admin_roles.permissions.field.resource" = "リソース"
 "adminconsole.admin_roles.permissions.field.permission" = "権限"

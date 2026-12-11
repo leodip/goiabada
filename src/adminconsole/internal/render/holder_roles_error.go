@@ -1,6 +1,7 @@
 package render
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -96,5 +97,27 @@ func HandleHolderRolesSaveError(
 		message = i18n.T(r.Context(), "adminconsole.refusal.holder_roles.chosen_role_not_found")
 	}
 
-	httpHelper.JSONError(w, r, oauth.NewErrorDetailWithHTTPStatus("role_not_found", message, http.StatusConflict))
+	if len(missingIDs) == 0 {
+		httpHelper.JSONError(w, r, oauth.NewErrorDetailWithHTTPStatus("role_not_found", message, http.StatusConflict))
+		return
+	}
+
+	// Carry the confirmed deleted role IDs back so holder-roles.js can drop only those IDs from
+	// its expectedRoleIds on retry, allowing a reviewed save to succeed when a previously assigned
+	// role was deleted while still catching any unrelated concurrent edit.
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	w.WriteHeader(http.StatusConflict)
+	if encErr := json.NewEncoder(w).Encode(struct {
+		Error            string  `json:"error"`
+		ErrorDescription string  `json:"error_description"`
+		MissingRoleIDs   []int64 `json:"missingRoleIds"`
+	}{
+		Error:            "role_not_found",
+		ErrorDescription: message,
+		MissingRoleIDs:   missingIDs,
+	}); encErr != nil {
+		httpHelper.InternalServerError(w, r, encErr)
+	}
 }

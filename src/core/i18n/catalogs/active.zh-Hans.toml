@@ -1701,6 +1701,7 @@
 "adminconsole.admin_roles.permissions.created_successfully" = "角色已创建。"
 "adminconsole.admin_roles.permissions.saved_successfully" = "权限已保存。"
 "adminconsole.admin_roles.permissions.draft_expired" = "该确认已过期或不再可用。请重新修改权限并再次保存。"
+"adminconsole.admin_roles.permissions.draft_too_large" = "此权限列表过大，无法在控制台中暂存以供确认。请改为通过 Admin API 编辑此角色的权限。"
 "adminconsole.admin_roles.permissions.lead" = "此角色中的权限会授予每个持有该角色的用户、群组和客户端，包括这些群组中的每位成员。点击保存会在更改任何内容前打开确认页面。"
 "adminconsole.admin_roles.permissions.field.resource" = "资源"
 "adminconsole.admin_roles.permissions.field.permission" = "权限"

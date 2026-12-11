@@ -245,7 +245,7 @@ func TestHandlePermissionsPost_StoresDraftWithinBoundedSessionBudget(t *testing.
 
 	raw, ok := sess.Values[sessionkeys.RolePermissionsDrafts].(string)
 	require.True(t, ok, "drafts must be stored as a plain string in session.Values")
-	var stored []rolePermissionsDraft
+	var stored []storedRolePermissionsDraft
 	require.NoError(t, json.Unmarshal([]byte(raw), &stored))
 	assert.LessOrEqual(t, len(stored), maxRolePermissionsDrafts)
 
@@ -614,15 +614,13 @@ func TestHandlePermissionsConfirmGet_UnknownExpiredWrongSessionOrWrongRoleDraftR
 	})
 
 	expiredSess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
-	expiredPayload, err := json.Marshal([]rolePermissionsDraft{{
+	require.NoError(t, saveRolePermissionsDrafts(expiredSess, []rolePermissionsDraft{{
 		ID:                    "expired-id",
 		RoleID:                7,
 		PermissionIDs:         []int64{202},
 		ExpectedPermissionIDs: []int64{201},
 		ExpiresAt:             time.Now().Add(-time.Minute).Unix(),
-	}})
-	require.NoError(t, err)
-	expiredSess.Values[sessionkeys.RolePermissionsDrafts] = string(expiredPayload)
+	}}))
 
 	cases := []struct {
 		name    string
@@ -777,7 +775,7 @@ func TestHandlePermissionsConfirmPost_SendsExpectedSetCountsAndFingerprintAndCle
 	// Draft must be removed after a successful save.
 	raw, _ := sess.Values[sessionkeys.RolePermissionsDrafts].(string)
 	if raw != "" {
-		var remaining []rolePermissionsDraft
+		var remaining []storedRolePermissionsDraft
 		require.NoError(t, json.Unmarshal([]byte(raw), &remaining))
 		assert.Empty(t, remaining)
 	}
@@ -1048,8 +1046,11 @@ func TestHandlePermissionsConfirmPost_DeletedChosenPermissionRedrawsFromFreshRea
 	bind1 := handlertest.Bind(t, httpHelper1)
 	assert.Contains(t, bind1["error"], "orders-api:gone")
 	assert.Equal(t, []GrantedPermission{{ID: 202, Scope: "orders-api:write"}}, bind1["addedPermissions"])
+	revisedDraftID, _ := bind1["draftId"].(string)
+	require.NotEmpty(t, revisedDraftID)
+	assert.NotEqual(t, draftID, revisedDraftID)
 
-	// Second Confirm sends only the remaining permissions [201, 202] against fresh expected [201] and succeeds.
+	// Second Confirm sends the revised draft ID and only the remaining permissions [201, 202] against fresh expected [201] and succeeds.
 	httpHelper2 := handlersmocks.NewHTTPHelper(t)
 	handlertest.RefuseInternalServerError(t, httpHelper2)
 	sessStore2 := sessionstoremocks.NewStore(t)
@@ -1060,7 +1061,7 @@ func TestHandlePermissionsConfirmPost_DeletedChosenPermissionRedrawsFromFreshRea
 		handlertest.WithAccessToken(),
 		handlertest.WithPathValue("roleId", "7"),
 		handlertest.WithForm(url.Values{
-			"draft":                    {draftID},
+			"draft":                    {revisedDraftID},
 			"expectedUserCount":        {"2"},
 			"expectedGroupCount":       {"1"},
 			"expectedClientCount":      {"3"},
@@ -1109,4 +1110,318 @@ func TestHandlePermissionsConfirmPost_GoneRoleShowsNotFound(t *testing.T) {
 		}),
 	)
 	HandlePermissionsConfirmPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+}
+
+func TestHandlePermissionsConfirmPost_OlderConfirmationCannotSubmitRevisedDraft(t *testing.T) {
+	t.Run("GET missing-permission redraw invalidates older confirmation draft id", func(t *testing.T) {
+		role, resources, permsByRes := testRolePermissionsFixtures()
+		// Initially role holds [201] and orders-api has [201, 202, 203].
+		// Tab 1 opens confirmation for adding 202 (orders-api:write).
+		sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+		originalDraftID := postDraftHelper(t, sess, 7, PermissionsPostInput{
+			PermissionIDs:         []int64{201, 202},
+			ExpectedPermissionIDs: []int64{201},
+			PermissionScopes:      map[string]string{"201": "orders-api:read", "202": "orders-api:write"},
+		})
+
+		apiClient := &rolePermissionsFakeAPI{
+			role:            role,
+			rolePerms:       []api.PermissionResponse{permsByRes[2][0]},
+			resources:       resources,
+			permsByResource: permsByRes,
+		}
+
+		// Tab 1 renders original confirmation: only adds orders-api:write.
+		httpHelper1 := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper1)
+		handlertest.ExpectRender(httpHelper1, "/layouts/menu_layout.html", "/admin_roles_permissions_confirm.html").Once()
+		sessStore1 := sessionstoremocks.NewStore(t)
+		sessStore1.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+
+		req1 := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+originalDraftID,
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("roleId", "7"),
+		)
+		HandlePermissionsConfirmGet(httpHelper1, sessStore1, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req1)
+		bind1 := handlertest.Bind(t, httpHelper1)
+		assert.Equal(t, originalDraftID, bind1["draftId"])
+		assert.Empty(t, bind1["removedPermissions"])
+
+		// Meanwhile, orders-api:delete (203) is added to the role and orders-api:write (202) is deleted.
+		apiClient.rolePerms = []api.PermissionResponse{permsByRes[2][0], permsByRes[2][2]}
+		apiClient.permsByResource = map[int64][]api.PermissionResponse{
+			1: permsByRes[1],
+			2: {permsByRes[2][0], permsByRes[2][2]},
+		}
+
+		// Tab 2 reloads the draft -> redraws without 202 and with removal of 203 under a new draft ID.
+		httpHelper2 := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper2)
+		handlertest.ExpectRender(httpHelper2, "/layouts/menu_layout.html", "/admin_roles_permissions_confirm.html").Once()
+		sessStore2 := sessionstoremocks.NewStore(t)
+		sessStore2.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+		sessStore2.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
+
+		req2 := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+originalDraftID,
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("roleId", "7"),
+		)
+		HandlePermissionsConfirmGet(httpHelper2, sessStore2, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req2)
+		bind2 := handlertest.Bind(t, httpHelper2)
+		revisedDraftID, _ := bind2["draftId"].(string)
+		require.NotEmpty(t, revisedDraftID)
+		assert.NotEqual(t, originalDraftID, revisedDraftID, "a revised draft must get a new draft identifier")
+
+		// Tab 1 now tries to confirm using the original draft ID -> MUST NOT write the revised selection!
+		httpHelperOld := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelperOld)
+		sessStoreOld := sessionstoremocks.NewStore(t)
+		sessStoreOld.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+		sessStoreOld.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Maybe()
+
+		reqOld := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"draft":                    {originalDraftID},
+				"expectedUserCount":        {"2"},
+				"expectedGroupCount":       {"1"},
+				"expectedClientCount":      {"3"},
+				"expectedReachFingerprint": {""},
+			}),
+		)
+		recOld := httptest.NewRecorder()
+		HandlePermissionsConfirmPost(httpHelperOld, sessStoreOld, apiClient, "https://console.example.com").ServeHTTP(recOld, reqOld)
+
+		assert.Empty(t, apiClient.updateCalls, "confirming an older form must not submit a revised permission list")
+		assert.Equal(t, http.StatusFound, recOld.Code)
+		assert.Equal(t, "https://console.example.com/admin/roles/7/permissions", recOld.Header().Get("Location"))
+		val, ok := sess.TakeFlash("/admin/roles/7/permissions", "draftExpired")
+		assert.True(t, ok)
+		assert.Equal(t, "true", val)
+
+		// Tab 2 confirms with the revised draft ID -> succeeds with the selection it actually displayed.
+		httpHelperNew := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelperNew)
+		sessStoreNew := sessionstoremocks.NewStore(t)
+		sessStoreNew.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+		sessStoreNew.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
+
+		reqNew := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"draft":                    {revisedDraftID},
+				"expectedUserCount":        {"2"},
+				"expectedGroupCount":       {"1"},
+				"expectedClientCount":      {"3"},
+				"expectedReachFingerprint": {""},
+			}),
+		)
+		recNew := httptest.NewRecorder()
+		HandlePermissionsConfirmPost(httpHelperNew, sessStoreNew, apiClient, "https://console.example.com").ServeHTTP(recNew, reqNew)
+		require.Len(t, apiClient.updateCalls, 1)
+		assert.Equal(t, []int64{201}, apiClient.updateCalls[0].Req.PermissionIDs)
+		assert.Equal(t, []int64{201, 203}, apiClient.updateCalls[0].Req.ExpectedPermissionIDs)
+		assert.Equal(t, http.StatusFound, recNew.Code)
+	})
+
+	t.Run("POST 404 missing-permission redraw invalidates older confirmation draft id", func(t *testing.T) {
+		role, resources, permsByRes := testRolePermissionsFixtures()
+		sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+		originalDraftID := postDraftHelper(t, sess, 7, PermissionsPostInput{
+			PermissionIDs:         []int64{201, 202},
+			ExpectedPermissionIDs: []int64{201},
+			PermissionScopes:      map[string]string{"201": "orders-api:read", "202": "orders-api:write"},
+		})
+
+		apiClient := &rolePermissionsFakeAPI{
+			role:      role,
+			rolePerms: []api.PermissionResponse{permsByRes[2][0], permsByRes[2][2]}, // 203 added to role
+			resources: resources,
+			permsByResource: map[int64][]api.PermissionResponse{
+				1: permsByRes[1],
+				2: {permsByRes[2][0], permsByRes[2][2]}, // 202 deleted
+			},
+			updateErrs: []error{
+				&apiclient.APIError{Code: "NOT_FOUND", Message: "Permission not found", StatusCode: http.StatusNotFound},
+				nil,
+			},
+		}
+
+		// Tab 2 confirms originalDraftID -> 404 -> handleConfirmNotFound redraws under a new draft ID.
+		httpHelper1 := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper1)
+		handlertest.ExpectRender(httpHelper1, "/layouts/menu_layout.html", "/admin_roles_permissions_confirm.html").Once()
+		sessStore1 := sessionstoremocks.NewStore(t)
+		sessStore1.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+		sessStore1.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
+
+		req1 := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"draft":                    {originalDraftID},
+				"expectedUserCount":        {"2"},
+				"expectedGroupCount":       {"1"},
+				"expectedClientCount":      {"3"},
+				"expectedReachFingerprint": {""},
+			}),
+		)
+		HandlePermissionsConfirmPost(httpHelper1, sessStore1, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req1)
+		bind1 := handlertest.Bind(t, httpHelper1)
+		revisedDraftID, _ := bind1["draftId"].(string)
+		require.NotEmpty(t, revisedDraftID)
+		assert.NotEqual(t, originalDraftID, revisedDraftID)
+		require.Len(t, apiClient.updateCalls, 1)
+
+		// Tab 1 submits the older originalDraftID -> MUST NOT call UpdateRolePermissions again.
+		httpHelperOld := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelperOld)
+		sessStoreOld := sessionstoremocks.NewStore(t)
+		sessStoreOld.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+		sessStoreOld.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Maybe()
+
+		reqOld := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"draft":                    {originalDraftID},
+				"expectedUserCount":        {"2"},
+				"expectedGroupCount":       {"1"},
+				"expectedClientCount":      {"3"},
+				"expectedReachFingerprint": {""},
+			}),
+		)
+		recOld := httptest.NewRecorder()
+		HandlePermissionsConfirmPost(httpHelperOld, sessStoreOld, apiClient, "https://console.example.com").ServeHTTP(recOld, reqOld)
+
+		require.Len(t, apiClient.updateCalls, 1, "confirming an older form after a POST 404 redraw must not submit the revised draft")
+		assert.Equal(t, http.StatusFound, recOld.Code)
+		assert.Equal(t, "https://console.example.com/admin/roles/7/permissions", recOld.Header().Get("Location"))
+	})
+}
+
+func TestHandlePermissionsPost_LargeValidRoleFitsInSessionBudgetAndOversizedGivesSpecificRefusal(t *testing.T) {
+	t.Run("799 existing permissions plus 1 added with 38-char identifiers opens confirmation and saves", func(t *testing.T) {
+		const existingCount = 799
+		expectedIDs := make([]int64, existingCount)
+		chosenIDs := make([]int64, existingCount+1)
+		scopes := make(map[string]string, existingCount+1)
+		storedPerms := make([]api.PermissionResponse, existingCount)
+		resources := make([]api.ResourceResponse, 0, existingCount+1)
+		permsByRes := make(map[int64][]api.PermissionResponse, existingCount+1)
+
+		for i := 0; i < existingCount+1; i++ {
+			id := int64(i + 1)
+			resID := int64(i + 1)
+			resIdent := fmt.Sprintf("resource-%029d", i+1)    // 38 chars
+			permIdent := fmt.Sprintf("permission-%027d", i+1) // 38 chars
+			res := api.ResourceResponse{ID: resID, ResourceIdentifier: resIdent}
+			perm := api.PermissionResponse{ID: id, PermissionIdentifier: permIdent, ResourceID: resID, Resource: res}
+			resources = append(resources, res)
+			permsByRes[resID] = []api.PermissionResponse{perm}
+			chosenIDs[i] = id
+			scopes[fmt.Sprintf("%d", id)] = resIdent + ":" + permIdent
+			if i < existingCount {
+				expectedIDs[i] = id
+				storedPerms[i] = perm
+			}
+		}
+
+		sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+		draftID := postDraftHelper(t, sess, 7, PermissionsPostInput{
+			PermissionIDs:         chosenIDs,
+			ExpectedPermissionIDs: expectedIDs,
+			PermissionScopes:      scopes,
+		})
+
+		raw, ok := sess.Values[sessionkeys.RolePermissionsDrafts].(string)
+		require.True(t, ok)
+		assert.LessOrEqual(t, len(raw), maxRolePermissionsDraftsBytes)
+
+		// Opening confirmation succeeds and lists only the 1 added permission.
+		role := &api.RoleResponse{ID: 7, RoleIdentifier: "large-role", UserCount: 1}
+		apiClient := &rolePermissionsFakeAPI{
+			role:            role,
+			rolePerms:       storedPerms,
+			resources:       resources,
+			permsByResource: permsByRes,
+		}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_permissions_confirm.html").Once()
+		sessStore := sessionstoremocks.NewStore(t)
+		sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+
+		reqGet := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+draftID,
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("roleId", "7"),
+		)
+		HandlePermissionsConfirmGet(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), reqGet)
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, []GrantedPermission{{
+			ID:    800,
+			Scope: fmt.Sprintf("resource-%029d:permission-%027d", 800, 800),
+		}}, bind["addedPermissions"])
+		assert.Empty(t, bind["removedPermissions"])
+
+		// Confirming sends all 800 chosen and 799 expected IDs.
+		httpHelperPost := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelperPost)
+		sessStorePost := sessionstoremocks.NewStore(t)
+		sessStorePost.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+		sessStorePost.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
+
+		reqPost := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"draft":                    {draftID},
+				"expectedUserCount":        {"1"},
+				"expectedGroupCount":       {"0"},
+				"expectedClientCount":      {"0"},
+				"expectedReachFingerprint": {""},
+			}),
+		)
+		recPost := httptest.NewRecorder()
+		HandlePermissionsConfirmPost(httpHelperPost, sessStorePost, apiClient, "https://console.example.com").ServeHTTP(recPost, reqPost)
+		assert.Equal(t, http.StatusFound, recPost.Code)
+		require.Len(t, apiClient.updateCalls, 1)
+		assert.Equal(t, chosenIDs, apiClient.updateCalls[0].Req.PermissionIDs)
+		assert.Equal(t, expectedIDs, apiClient.updateCalls[0].Req.ExpectedPermissionIDs)
+	})
+
+	t.Run("a draft that genuinely exceeds the session budget gets a specific refusal", func(t *testing.T) {
+		// 20,000 widely-spaced IDs cannot fit even in compact delta encoding within 64 KiB.
+		const n = 20000
+		chosenIDs := make([]int64, n)
+		for i := 0; i < n; i++ {
+			chosenIDs[i] = int64(i+1) * 1000000
+		}
+		bodyBytes, err := json.Marshal(PermissionsPostInput{
+			PermissionIDs:         chosenIDs,
+			ExpectedPermissionIDs: chosenIDs,
+		})
+		require.NoError(t, err)
+
+		sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+		sessStore := sessionstoremocks.NewStore(t)
+		sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+
+		rec := httptest.NewRecorder()
+		req := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions",
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithBody(bytes.NewReader(bodyBytes)),
+		)
+		HandlePermissionsPost(render.New(nil, nil), sessStore).ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+		var resp map[string]string
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, "role_permissions_draft_too_large", resp["error"])
+		assert.NotContains(t, resp["error_description"], "valid JSON")
+		assert.NotEmpty(t, resp["error_description"])
+	})
 }

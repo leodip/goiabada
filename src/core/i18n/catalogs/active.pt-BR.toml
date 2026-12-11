@@ -1625,6 +1625,7 @@
 "adminconsole.admin_roles.permissions.created_successfully" = "Função criada."
 "adminconsole.admin_roles.permissions.saved_successfully" = "Permissões salvas."
 "adminconsole.admin_roles.permissions.draft_expired" = "Essa confirmação expirou ou não está mais disponível. Faça suas alterações de permissões e salve novamente."
+"adminconsole.admin_roles.permissions.draft_too_large" = "Esta lista de permissões é grande demais para ser mantida para confirmação no console. Em vez disso, edite as permissões desta função pela Admin API."
 "adminconsole.admin_roles.permissions.lead" = "As permissões desta função pertencem a cada usuário, grupo e cliente que possui a função, incluindo cada membro desses grupos. Salvar abre uma página de confirmação antes de alterar qualquer coisa."
 "adminconsole.admin_roles.permissions.field.resource" = "Recurso"
 "adminconsole.admin_roles.permissions.field.permission" = "Permissão"

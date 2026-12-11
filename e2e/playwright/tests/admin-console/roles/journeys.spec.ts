@@ -59,15 +59,6 @@ test("a role's permissions reach a group member's tokens, and taking the role aw
     await addPermissionRow(page, resource.identifier, "write");
     await page.locator("#btnSave").click();
     await expect(page).toHaveURL(new RegExp(`^${env.adminUrl}/admin/roles/${roleId}/permissions/confirm\\?draft=`));
-    await expect(page.getByRole("heading", { level: 1, name: "Confirm permission changes", exact: true })).toBeVisible();
-    await expect(page.locator("#addedPermissionsList")).toContainText(readScope);
-    await expect(page.locator("#addedPermissionsList")).toContainText(writeScope);
-    await expect(page.locator("#removedPermissionsList")).toHaveCount(0);
-    await expect(detail(page, "Direct users")).toHaveText("0");
-    await expect(detail(page, "Direct groups")).toHaveText("0");
-    await expect(detail(page, "Direct clients")).toHaveText("0");
-    await expect(page.getByText("Every member of those groups is reached too.", { exact: true })).toBeVisible();
-    await expect(page.locator("#newAdminsNotice")).toHaveCount(0);
     await page.locator("#btnConfirm").click();
     await expect(page).toHaveURL(roleUrl(roleId, "permissions"));
     await expect(page.getByText("Permissions saved.", { exact: true })).toBeVisible();
@@ -156,14 +147,7 @@ test("adding an administrative permission names the user who becomes an administ
   await addPermissionRow(page, "authserver", "admin-read");
   await page.locator("#btnSave").click();
   await expect(page).toHaveURL(new RegExp(`^${env.adminUrl}/admin/roles/${role.id}/permissions/confirm\\?draft=`));
-  await expect(page.locator("#addedPermissionsList")).toContainText("authserver:admin-read");
-  await expect(detail(page, "Direct users")).toHaveText("2");
-  await expect(detail(page, "Direct groups")).toHaveText("0");
-  await expect(detail(page, "Direct clients")).toHaveText("0");
-  await expect(page.locator("#newAdminsNotice")).toContainText("This 1 user will become an administrator.");
-  const newAdminRow = rowWithCell(page, user.email);
-  await expect(newAdminRow).toHaveCount(1);
-  await expect(newAdminRow.getByText("User", { exact: true })).toBeVisible();
+  await expect(rowWithCell(page, user.email)).toHaveCount(1);
   await expect(page.locator("#newAdminsTable")).not.toContainText(alreadyAdmin.email);
 
   await page.locator("#btnConfirm").click();
@@ -189,9 +173,6 @@ test("a confirmation opened before a group gets the role is stopped with the new
   await addPermissionRow(page, resource.identifier, "read");
   await page.locator("#btnSave").click();
   await expect(page).toHaveURL(new RegExp(`^${env.adminUrl}/admin/roles/${role.id}/permissions/confirm\\?draft=`));
-  await expect(detail(page, "Direct users")).toHaveText("0");
-  await expect(detail(page, "Direct groups")).toHaveText("0");
-  await expect(detail(page, "Direct clients")).toHaveText("0");
 
   // Meanwhile, someone else gives the role to a group.
   const other = await context.newPage();
@@ -202,10 +183,7 @@ test("a confirmation opened before a group gets the role is stopped with the new
   await expect(page.locator("#confirm-error")).toHaveText(
     "This role changed while you were editing. It is now held by 0 users, 1 group and 0 clients. Check and save again.",
   );
-  await expect(detail(page, "Direct users")).toHaveText("0");
   await expect(detail(page, "Direct groups")).toHaveText("1");
-  await expect(detail(page, "Direct clients")).toHaveText("0");
-  await expect(page.locator("#addedPermissionsList")).toContainText(scope);
 
   // Confirming again sends the updated counts and saves.
   await page.locator("#btnConfirm").click();

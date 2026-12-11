@@ -239,7 +239,7 @@ Each switch leaves an `updated_client_administrative_scopes` event in the [audit
 
 The **Permissions** tab shows and changes the permissions granted directly to the client, and the **Roles** tab shows and changes the [roles](/concepts/roles/) it holds directly, whatever the **Client credentials** switch says. A token the client gets for itself through the client credentials flow can carry those permissions and the permissions of the client's roles. They have no effect on tokens a client gets for a user, which carry the user's permissions. See [Resources and permissions](/concepts/resources-and-permissions/).
 
-While **Client credentials** is off, the client gets no new token carrying these permissions or roles. Turning the flow off keeps them on the client, and once the flow is on again, the client can get tokens carrying the permissions it holds then. For tokens already issued, see [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
+While **Client credentials** is off, the client gets no new token carrying these permissions or the permissions of its roles. Turning the flow off keeps both on the client, and once the flow is on again, the client can get tokens carrying the permissions it holds then. For tokens already issued, see [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
 
 A public client can't use the client credentials flow, so its permissions and roles add no scopes to its own tokens.
 

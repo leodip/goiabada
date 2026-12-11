@@ -92,7 +92,6 @@ func TestRender_UserRolesTab_FollowsPermissionsAndDrawsDirectRoles(t *testing.T)
 	assert.Contains(t, out, `href="/admin/roles/9/details"`)
 	assert.Contains(t, out, `<bdi dir="ltr">order-manager</bdi>`)
 	assert.Contains(t, out, `src="/static/pages/holder-roles.js`)
-	assertListScriptSendsTheLoadedList(t, "pages/holder-roles.js", "loadedRoleIds", "assignedRoleIds()")
 }
 
 func TestRender_GroupRolesTab_FollowsPermissionsAndDrawsDirectRoles(t *testing.T) {
