@@ -47,7 +47,7 @@ function resultRow(holder) {
     tag.className = "tag tag-positive";
     tag.textContent = searchForm.dataset.memberLabel;
     action.appendChild(tag);
-  } else {
+  } else if (holder.CanChange !== false) {
     const add = document.createElement("button");
     add.type = "button";
     add.className = "button button-sm";

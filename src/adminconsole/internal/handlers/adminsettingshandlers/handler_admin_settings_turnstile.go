@@ -13,9 +13,13 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// settingsTurnstileAPI is what the Turnstile settings page needs: the settings and the write.
-type settingsTurnstileAPI interface {
+// settingsTurnstileReadAPI is what the Turnstile settings page needs to read.
+type settingsTurnstileReadAPI interface {
 	GetSettingsTurnstile(ctx context.Context, accessToken string) (*api.SettingsTurnstileResponse, error)
+}
+
+// settingsTurnstileWriteAPI is what the Turnstile settings save needs.
+type settingsTurnstileWriteAPI interface {
 	UpdateSettingsTurnstile(ctx context.Context, accessToken string, request *api.UpdateSettingsTurnstileRequest) (*api.SettingsTurnstileResponse, error)
 }
 
@@ -37,7 +41,7 @@ func authServerHostname(authServerBaseURL string) string {
 func HandleTurnstileGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient settingsTurnstileAPI,
+	apiClient settingsTurnstileReadAPI,
 	authServerBaseURL string,
 ) http.HandlerFunc {
 
@@ -97,7 +101,7 @@ func HandleTurnstileGet(
 func HandleTurnstilePost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient settingsTurnstileAPI,
+	apiClient settingsTurnstileWriteAPI,
 	baseURL string,
 	authServerBaseURL string,
 ) http.HandlerFunc {

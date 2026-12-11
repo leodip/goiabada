@@ -10,14 +10,23 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// userRolesAPI is what the user Roles tab needs: the roles to choose from, and the user's own
-// direct role set.
-type userRolesAPI interface {
+// userRolesGetAPI is what the user Roles tab GET needs: the user with callerCan, their direct
+// roles, and all roles with each candidate's callerCan for the choice when roles.read is held
+// (#1127 decision 13, D1).
+type userRolesGetAPI interface {
+	GetRoles(ctx context.Context, accessToken string) ([]api.RoleListItemResponse, error)
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
+	GetUserRoles(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, []api.RoleResponse, error)
+}
+
+// userRolesPostAPI is what the user Roles tab save POST needs.
+type userRolesPostAPI interface {
 	GetAllRoles(ctx context.Context, accessToken string) ([]api.RoleResponse, error)
 	GetUserRoles(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, []api.RoleResponse, error)
 	UpdateUserRoles(ctx context.Context, accessToken string, userID int64, request *api.UpdateUserRolesRequest) error
@@ -26,7 +35,7 @@ type userRolesAPI interface {
 func HandleRolesGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userRolesAPI,
+	apiClient userRolesGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -49,6 +58,17 @@ func HandleRolesGet(
 		}
 		accessToken := jwtInfo.TokenResponse.AccessToken
 
+		// Read the user's own envelope for callerCan beside the direct roles read (#1127 decision 13).
+		userResp, err := apiClient.GetUser(r.Context(), accessToken, id)
+		if err != nil {
+			render.HandleAPIError(httpHelper, w, r, err)
+			return
+		}
+		if userResp == nil {
+			httpHelper.NotFound(w, r)
+			return
+		}
+
 		user, userRoles, err := apiClient.GetUserRoles(r.Context(), accessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
@@ -70,14 +90,25 @@ func HandleRolesGet(
 			return assigned[i].RoleIdentifier < assigned[j].RoleIdentifier
 		})
 
-		allRoles, err := apiClient.GetAllRoles(r.Context(), accessToken)
-		if err != nil {
-			render.HandleAPIError(httpHelper, w, r, err)
-			return
+		// Read the role choices only when roles.read is held and the picker will be drawn.
+		roleChoices := []render.Choice{}
+		if jwtInfo.HasAbility(abilities.RolesRead) && jwtInfo.HasAbility(abilities.UsersAccessWrite) && userResp.CallerCan.Change {
+			allRoles, allRolesErr := apiClient.GetRoles(r.Context(), accessToken)
+			if allRolesErr != nil {
+				render.HandleAPIError(httpHelper, w, r, allRolesErr)
+				return
+			}
+			eligible := make([]api.RoleResponse, 0, len(allRoles))
+			for _, role := range allRoles {
+				if role.CallerCan.Change {
+					eligible = append(eligible, role.RoleResponse)
+				}
+			}
+			sort.Slice(eligible, func(i, j int) bool {
+				return eligible[i].RoleIdentifier < eligible[j].RoleIdentifier
+			})
+			roleChoices = render.RoleChoices(eligible)
 		}
-		sort.Slice(allRoles, func(i, j int) bool {
-			return allRoles[i].RoleIdentifier < allRoles[j].RoleIdentifier
-		})
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -96,8 +127,9 @@ func HandleRolesGet(
 
 		bind := map[string]interface{}{
 			"user":              user,
+			"callerCan":         userResp.CallerCan,
 			"roles":             assigned,
-			"roleChoices":       render.RoleChoices(allRoles),
+			"roleChoices":       roleChoices,
 			"page":              r.URL.Query().Get("page"),
 			"query":             r.URL.Query().Get("query"),
 			"savedSuccessfully": savedSuccessfully,
@@ -114,7 +146,7 @@ func HandleRolesGet(
 func HandleRolesPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userRolesAPI,
+	apiClient userRolesPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

@@ -1,11 +1,12 @@
 {{define "title"}}{{ if .known }}{{ T $.ctx (printf "adminconsole.email_templates.email.%s.name" .email) }}{{ else }}{{ Isolate $.ctx .email }}{{ end }} – {{ T $.ctx "adminconsole.email_tabs.templates" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
-{{define "head"}}
-<script src="{{ asset "/static/pages/email-template-editor.js" }}" defer></script>
+{{define "head"}}{{ if Can $.ctx "full-administrator" }}
+<script src="{{ asset "/static/pages/email-template-editor.js" }}" defer></script>{{ end }}
 <script src="{{ asset "/static/pages/email-template-preview.js" }}" defer></script>
 {{end}}
 
 {{define "page"}}
+{{- $canEdit := Can $.ctx "full-administrator" }}
 <div class="page-header">
   <div>
     <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/settings/email/templates"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 flip-in-rtl" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.email_tabs.templates" }}</a></p>
@@ -14,7 +15,7 @@
   </div>
   {{/* Reset removes this language's edit, so the email is sent with the built-in text; it is a
        removal, asked first in a confirm dialog, and shown only while there is an edit. */}}
-  {{ if .edited }}
+  {{ if and .edited $canEdit }}
   <form class="page-actions" id="resetForm" method="post" action="{{ .pagePath }}/reset" data-confirm-dialog="confirmReset" data-confirm-title="{{ T $.ctx "adminconsole.email_templates.editor.reset_title" }}" data-confirm-always="{{ T $.ctx "adminconsole.email_templates.editor.reset_body" }}">
     <button class="button" id="btnReset" type="submit">{{ T $.ctx "adminconsole.email_templates.editor.reset_button" }}</button>
   </form>
@@ -41,6 +42,7 @@
      warning (#845 decision 11). */}}
 {{/* The form and, beside it on a wide screen, its preview and Send test email. */}}
 <div class="grid items-start gap-6 xl:grid-cols-2">
+{{ if $canEdit }}
 <form class="panel" id="emailTemplateForm" method="post" action="{{ .pagePath }}" novalidate>
   <div class="panel-body stacked">
     {{ if .error }}{{ if not .errorField }}
@@ -125,6 +127,37 @@
     <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.email_templates.editor.save_button" }}</button>
   </div>
 </form>
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if .invalid }}
+    <div class="notice notice-caution" id="emailTemplateProblems">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <div class="stacked">
+        <p>{{ T $.ctx "adminconsole.email_templates.editor.invalid_notice_readonly" }}</p>
+        <ul class="list-disc ps-5">
+          {{- range .problems }}
+          <li>{{ .Message }}</li>
+          {{- end }}
+        </ul>
+      </div>
+    </div>
+    {{ end }}
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.email_templates.editor.field_subject" }}</dt>
+      <dd><span lang="{{ .language }}" dir="{{ DirectionOf .language }}">{{ .form.Subject }}</span></dd>
+      {{ if .hasButton }}
+      <dt>{{ T $.ctx "adminconsole.email_templates.editor.field_button_label" }}</dt>
+      <dd><span lang="{{ .language }}" dir="{{ DirectionOf .language }}">{{ .form.ButtonLabel }}</span></dd>
+      {{ end }}
+    </dl>
+    <div class="field">
+      <p class="field-label">{{ T $.ctx "adminconsole.email_templates.editor.field_body" }}</p>
+      <pre class="template-text max-h-[50vh] overflow-auto rounded-md border border-line bg-subtle p-3 text-sm whitespace-pre-wrap break-words" lang="{{ .language }}" dir="{{ DirectionOf .language }}">{{ .form.Body }}</pre>
+    </div>
+  </div>
+</div>
+{{ end }}
 
 <div class="stacked">
   {{/* The email the text in the form draws, saved or not, with the sample values, in the brand
@@ -136,7 +169,7 @@
     <div class="panel-body stacked">
       <div>
         <h2 class="panel-title" id="previewTitle">{{ T $.ctx "adminconsole.email_templates.editor.preview_title" }}</h2>
-        <p class="field-hint">{{ T $.ctx "adminconsole.email_templates.editor.preview_hint" }}</p>
+        <p class="field-hint">{{ if $canEdit }}{{ T $.ctx "adminconsole.email_templates.editor.preview_hint" }}{{ else }}{{ T $.ctx "adminconsole.email_templates.editor.preview_hint_readonly" }}{{ end }}</p>
       </div>
       <div class="field">
         <label class="field-label" for="previewBrand">{{ T $.ctx "adminconsole.email_templates.editor.preview_brand" }}</label>
@@ -146,7 +179,7 @@
           <option value="{{ .ID }}">{{ Isolate $.ctx .Name }}</option>
           {{- end }}
         </select>
-        <p class="field-hint" id="previewBrandHint">{{ T $.ctx "adminconsole.email_templates.editor.preview_brand_hint" }}</p>
+        <p class="field-hint" id="previewBrandHint">{{ if $canEdit }}{{ T $.ctx "adminconsole.email_templates.editor.preview_brand_hint" }}{{ else }}{{ T $.ctx "adminconsole.email_templates.editor.preview_brand_hint_readonly" }}{{ end }}</p>
       </div>
       <div class="not-empty:block hidden" id="previewStatus" role="status"></div>
       <div>
@@ -161,6 +194,7 @@
     </div>
   </section>
 
+  {{ if $canEdit }}
   {{/* Send test email sends the text in the form, saved or not, to the address typed, the
        administrator's own to start with, in this language and the brand chosen for the preview;
        email-template-preview.js sends it and says the answer in sendTestStatus. With SMTP off it is
@@ -186,6 +220,7 @@
       {{ end }}
     </div>
   </form>
+  {{ end }}
 </div>
 </div>
 
@@ -199,8 +234,10 @@
   <input type="hidden" name="brandId">
 </form>
 <script type="application/json" id="emailTemplateSaved">{{ .saved }}</script>
+{{ if $canEdit }}
 {{ if .edited }}
 {{ template "modal_dialog" (args "confirmReset" "confirm" $.ctx (T $.ctx "adminconsole.email_templates.editor.reset_button") (T $.ctx "adminconsole.email_templates.editor.reset_title")) }}
 {{ end }}
 {{ template "modal_dialog" (args "discardChanges" "confirm" $.ctx (T $.ctx "adminconsole.email_templates.editor.discard_button") (T $.ctx "adminconsole.email_templates.editor.discard_title")) }}
+{{ end }}
 {{end}}

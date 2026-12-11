@@ -1,16 +1,28 @@
 {{define "title"}}{{ T $.ctx "adminconsole.user_tabs.sessions" }} – {{ Isolate $.ctx .user.Email }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
+{{- if and (Can $.ctx "users.support") .callerCan.Change }}
 <script src="{{ asset "/static/pages/user-sessions.js" }}" defer></script>
+{{- end }}
 {{end}}
 
 {{define "page"}}
 {{ template "user_header" (args "sessions" .user.ID .user.Email .page .query $.ctx) }}
 
+{{- $hasSupport := Can $.ctx "users.support" }}
+{{- $canEdit := and $hasSupport .callerCan.Change }}
+{{- $blockedByManage := and $hasSupport (not .callerCan.Change) }}
+
+{{ if $blockedByManage }}
+<div class="mb-4">{{ template "manage_only_notice" (args $.ctx) }}</div>
+{{ end }}
+
+{{ if $canEdit }}
 {{/* A device label is attacker-chosen text: it is derived from Sec-CH-UA and Sec-CH-UA-Platform,
      which UA-CH requires a server to accept with arbitrary values (#281). It reaches the dialog in
      the server-rendered data-confirm, which the script shows as text (#120). */}}
 <div class="not-empty:mb-4" id="sessions-status" role="status" data-end-url="/admin/users/{{ .user.ID }}/sessions" data-confirm-title="{{ T $.ctx "adminconsole.admin_users.sessions.modal_confirm_title" }}" data-ended="{{ T $.ctx "adminconsole.admin_users.sessions.ended" }}" data-ended-label="{{ T $.ctx "adminconsole.admin_users.sessions.ended_label" }}"></div>
+{{ end }}
 
 {{ if .sessions }}
 <p class="mb-4 max-w-prose text-ink-muted">{{ T $.ctx "adminconsole.admin_users.sessions.lead" }}</p>
@@ -23,7 +35,7 @@
         <th scope="col">{{ T $.ctx "adminconsole.admin_users.sessions.col_ip" }}</th>
         <th scope="col">{{ T $.ctx "adminconsole.admin_users.sessions.col_started_at" }}</th>
         <th scope="col">{{ T $.ctx "adminconsole.admin_users.sessions.col_last_accessed_at" }}</th>
-        <th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_users.attributes.col_actions" }}</span></th>
+        {{ if $canEdit }}<th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_users.attributes.col_actions" }}</span></th>{{ end }}
       </tr>
     </thead>
     <tbody>
@@ -43,6 +55,7 @@
         <td class="cell-mono" data-label="{{ T $.ctx "adminconsole.admin_users.sessions.col_ip" }}"><bdi dir="ltr">{{ .IPAddress }}</bdi></td>
         <td class="sm:whitespace-nowrap" data-label="{{ T $.ctx "adminconsole.admin_users.sessions.col_started_at" }}">{{ with DateTime $.ctx .Started }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}<span class="cell-secondary cell-since">{{ Since $.ctx .Started }}</span></td>
         <td class="sm:whitespace-nowrap" data-label="{{ T $.ctx "adminconsole.admin_users.sessions.col_last_accessed_at" }}">{{ with DateTime $.ctx .LastAccessed }}<bdi dir="ltr">{{ . }}</bdi>{{ end }}<span class="cell-secondary cell-since">{{ Since $.ctx .LastAccessed }}</span></td>
+        {{ if $canEdit }}
         <td class="cell-actions">
           {{ if .IsCurrent }}
           <button class="button button-sm" type="button" data-end-session="{{ .UserSessionID }}" data-dialog="endCurrentSession" data-confirm="{{ T $.ctx "adminconsole.admin_users.sessions.end_current_confirm" "device" $device }}">{{ T $.ctx "adminconsole.admin_users.sessions.end_button" }}<span class="sr-only"> {{ $device }}</span></button>
@@ -50,6 +63,7 @@
           <button class="button button-sm" type="button" data-end-session="{{ .UserSessionID }}" data-dialog="endSession" data-confirm="{{ T $.ctx "adminconsole.admin_users.sessions.end_confirm" "device" $device }}">{{ T $.ctx "adminconsole.admin_users.sessions.end_button" }}<span class="sr-only"> {{ $device }}</span></button>
           {{ end }}
         </td>
+        {{ end }}
       </tr>
       {{ end }}
     </tbody>
@@ -61,6 +75,8 @@
 </div>
 {{ end }}
 
+{{ if $canEdit }}
 {{ template "modal_dialog" (args "endSession" "confirm" $.ctx (T $.ctx "adminconsole.admin_users.sessions.end_button") (T $.ctx "adminconsole.admin_users.sessions.modal_confirm_title")) }}
 {{ template "modal_dialog" (args "endCurrentSession" "confirm" $.ctx (T $.ctx "adminconsole.admin_users.sessions.end_current_button") (T $.ctx "adminconsole.admin_users.sessions.modal_confirm_title")) }}
+{{ end }}
 {{end}}

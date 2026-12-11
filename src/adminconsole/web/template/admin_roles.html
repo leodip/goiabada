@@ -4,11 +4,14 @@
 
 {{define "page"}}
 {{- $query := .pageResult.Query }}
+{{- $canWrite := Can $.ctx "roles.write" }}
 <div class="page-header">
   <h1 class="page-title" id="page-title">{{ T $.ctx "adminconsole.admin_roles.list.subtitle" }}</h1>
+  {{ if $canWrite }}
   <div class="page-actions">
     <a class="button button-primary" href="/admin/roles/new"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/></svg>{{ T $.ctx "adminconsole.admin_roles.list.create_new_button" }}</a>
   </div>
+  {{ end }}
 </div>
 
 <form class="mb-5 flex flex-wrap items-end gap-3" method="get" action="/admin/roles" role="search">
@@ -30,7 +33,7 @@
     <thead>
       <tr>
         <th scope="col">{{ T $.ctx "adminconsole.admin_roles.list.col_identifier" }}</th>
-        <th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_roles.list.col_actions" }}</span></th>
+        {{ if $canWrite }}<th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_roles.list.col_actions" }}</span></th>{{ end }}
       </tr>
     </thead>
     <tbody>
@@ -40,9 +43,11 @@
           <a class="text-link font-mono text-sm" href="/admin/roles/{{ .ID }}/details"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></a>
           {{ if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
         </td>
+        {{ if $canWrite }}
         <td class="cell-actions">
           <a class="text-link text-link-danger" href="/admin/roles/{{ .ID }}/delete">{{ T $.ctx "adminconsole.admin_roles.list.action_delete" }}<span class="sr-only"> {{ .RoleIdentifier }}</span></a>
         </td>
+        {{ end }}
       </tr>
       {{ end }}
     </tbody>

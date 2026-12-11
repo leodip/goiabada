@@ -37,12 +37,12 @@ func (c *permissionsAPIClient) UpdateClientPermissions(_ context.Context, access
 
 // The rest of the ports permissionsAPIClient is passed to, which no test here reaches.
 
-func (*permissionsAPIClient) GetAllResources(context.Context, string) ([]api.ResourceResponse, error) {
-	panic("unexpected call to GetAllResources")
+func (*permissionsAPIClient) GetLookupResources(context.Context, string) ([]api.LookupResourceResponse, error) {
+	panic("unexpected call to GetLookupResources")
 }
 
-func (*permissionsAPIClient) GetPermissionsByResource(context.Context, string, int64) ([]api.ResourcePermissionResponse, error) {
-	panic("unexpected call to GetPermissionsByResource")
+func (*permissionsAPIClient) GetLookupResourcePermissions(context.Context, string, int64) ([]api.LookupPermissionResponse, error) {
+	panic("unexpected call to GetLookupResourcePermissions")
 }
 
 func (*permissionsAPIClient) GetClientPermissions(context.Context, string, int64) (*api.ClientResponse, []api.PermissionResponse, error) {

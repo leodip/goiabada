@@ -16,13 +16,21 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 )
 
-// clientLogoAPI is what the client logo page needs: the client, and the logo it reads, uploads
-// and deletes.
-type clientLogoAPI interface {
-	DeleteClientLogo(ctx context.Context, accessToken string, clientID int64) error
-	GetClientByID(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, error)
+// clientLogoGetAPI is what the client logo page GET needs: the client envelope with callerCan and
+// the current logo info.
+type clientLogoGetAPI interface {
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
 	GetClientLogo(ctx context.Context, accessToken string, clientID int64) (*api.ClientLogoInfoResponse, error)
+}
+
+// clientLogoPostAPI is what uploading a client logo POST needs.
+type clientLogoPostAPI interface {
 	UploadClientLogo(ctx context.Context, accessToken string, clientID int64, logoData []byte, filename string) (*api.ClientLogoUploadResponse, error)
+}
+
+// clientLogoDeleteAPI is what deleting a client logo DELETE needs.
+type clientLogoDeleteAPI interface {
+	DeleteClientLogo(ctx context.Context, accessToken string, clientID int64) error
 }
 
 // The error surface here answers through the console's shared JSON writers rather than the
@@ -32,7 +40,7 @@ type clientLogoAPI interface {
 // was about to call response.json(). The success bodies are unchanged.
 func HandleLogoGet(
 	httpHelper HTTPHelper,
-	apiClient clientLogoAPI,
+	apiClient clientLogoGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -55,15 +63,16 @@ func HandleLogoGet(
 			return
 		}
 
-		clientResp, err := apiClient.GetClientByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if clientResp == nil {
+		if clientEnvelope == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		clientResp := &clientEnvelope.Client
 
 		var logoURL string
 		logoInfo, err := apiClient.GetClientLogo(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
@@ -81,8 +90,9 @@ func HandleLogoGet(
 		}
 
 		bind := map[string]interface{}{
-			"client":  clientResp,
-			"logoUrl": logoURL,
+			"client":    clientResp,
+			"callerCan": clientEnvelope.CallerCan,
+			"logoUrl":   logoURL,
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_clients_logo.html", bind)
@@ -95,7 +105,7 @@ func HandleLogoGet(
 
 func HandleLogoPost(
 	httpHelper HTTPHelper,
-	apiClient clientLogoAPI,
+	apiClient clientLogoPostAPI,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
@@ -148,7 +158,7 @@ func HandleLogoPost(
 
 func HandleLogoDelete(
 	httpHelper HTTPHelper,
-	apiClient clientLogoAPI,
+	apiClient clientLogoDeleteAPI,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())

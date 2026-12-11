@@ -41,7 +41,7 @@ func TestHandleBrandGet_DrawsTheStoredFooterInItsRows(t *testing.T) {
 	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_settings_branding_brand.html").Once()
 
 	HandleBrandGet(httpHelper, newSettingsTestStore(), newBrandingAPI()).ServeHTTP(httptest.NewRecorder(),
-		handlertest.Request(http.MethodGet, "/admin/settings/branding/4/edit", handlertest.WithAccessToken(),
+		handlertest.Request(http.MethodGet, "/admin/settings/branding/4/edit", withScopeJWT("openid authserver:manage"),
 			handlertest.WithPathValue("brandId", "4")))
 
 	bind := handlertest.Bind(t, httpHelper)
@@ -96,7 +96,7 @@ func TestHandleBrandNewGet_StartsWithNoFooter(t *testing.T) {
 	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_settings_branding_brand.html").Once()
 
 	HandleBrandNewGet(httpHelper, newBrandingAPI()).ServeHTTP(httptest.NewRecorder(),
-		handlertest.Request(http.MethodGet, "/admin/settings/branding/new", handlertest.WithAccessToken()))
+		handlertest.Request(http.MethodGet, "/admin/settings/branding/new", withScopeJWT("openid authserver:manage")))
 
 	bind := handlertest.Bind(t, httpHelper)
 	form := bind["brand"].(BrandForm)
@@ -129,7 +129,7 @@ func TestHandleBrandNewPost_SendsTheRowsInOrderSkippingEmptyOnes(t *testing.T) {
 	apiClient := newBrandingAPI()
 
 	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
-		handlertest.Request(http.MethodPost, "/admin/settings/branding/new", handlertest.WithAccessToken(),
+		handlertest.Request(http.MethodPost, "/admin/settings/branding/new", withScopeJWT("openid authserver:manage"),
 			handlertest.WithForm(footerForm(url.Values{
 				"footerLinks-0-label": {"  "}, "footerLinks-0-url": {""}, "footerLinks-0-labels-de": {" "},
 				"footerLinks-1-label": {" Privacy "}, "footerLinks-1-url": {" https://spring.example/privacy "},
@@ -156,7 +156,7 @@ func TestHandleBrandNewPost_ARowWithOnlyALanguageLabelIsALink(t *testing.T) {
 	apiClient := newBrandingAPI()
 
 	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
-		handlertest.Request(http.MethodPost, "/admin/settings/branding/new", handlertest.WithAccessToken(),
+		handlertest.Request(http.MethodPost, "/admin/settings/branding/new", withScopeJWT("openid authserver:manage"),
 			handlertest.WithForm(footerForm(url.Values{"footerLinks-2-labels-pt-BR": {"Ajuda"}}))))
 
 	require.NotNil(t, apiClient.created)
@@ -172,7 +172,7 @@ func TestHandleBrandPost_SendsTheFooterTheFormHolds(t *testing.T) {
 
 	HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
 		httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
-			handlertest.WithAccessToken(), handlertest.WithPathValue("brandId", "4"),
+			withScopeJWT("openid authserver:manage"), handlertest.WithPathValue("brandId", "4"),
 			handlertest.WithForm(footerForm(url.Values{
 				"footerLinks-0-label": {""}, "footerLinks-0-url": {""},
 				"footerLinks-2-label": {"Status"}, "footerLinks-2-url": {"https://status.autumn.example"},
@@ -188,7 +188,7 @@ func TestHandleBrandPost_SendsTheFooterTheFormHolds(t *testing.T) {
 	apiClient = newBrandingAPI()
 	HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
 		httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
-			handlertest.WithAccessToken(), handlertest.WithPathValue("brandId", "4"), handlertest.WithForm(footerForm(nil))))
+			withScopeJWT("openid authserver:manage"), handlertest.WithPathValue("brandId", "4"), handlertest.WithForm(footerForm(nil))))
 	require.NotNil(t, apiClient.updated)
 	assert.Nil(t, apiClient.updated.FooterLinks, "no links, sent as null")
 }
@@ -204,7 +204,7 @@ func TestHandleBrandWrite_ARefusedFormDrawsItsLinksInTheOrderSent(t *testing.T) 
 
 	HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
 		httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
-			handlertest.WithAccessToken(), handlertest.WithPathValue("brandId", "4"),
+			withScopeJWT("openid authserver:manage"), handlertest.WithPathValue("brandId", "4"),
 			handlertest.WithForm(footerForm(url.Values{
 				"footerLinks-1-label": {"Help"}, "footerLinks-1-labels-it": {"Aiuto"},
 				"supportEmail": {"not an address"}, "supportPhone": {"555 0100"},
@@ -256,13 +256,13 @@ func TestHandleBrandWrite_EachFooterRefusalIsShownOnItsInput(t *testing.T) {
 			for name, post := range map[string]func(httpHelper *handlersmocks.HTTPHelper, apiClient *brandingAPI){
 				"new form": func(httpHelper *handlersmocks.HTTPHelper, apiClient *brandingAPI) {
 					HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
-						handlertest.Request(http.MethodPost, "/admin/settings/branding/new", handlertest.WithAccessToken(),
+						handlertest.Request(http.MethodPost, "/admin/settings/branding/new", withScopeJWT("openid authserver:manage"),
 							handlertest.WithForm(footerForm(nil))))
 				},
 				"brand's form": func(httpHelper *handlersmocks.HTTPHelper, apiClient *brandingAPI) {
 					HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
 						httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
-							handlertest.WithAccessToken(), handlertest.WithPathValue("brandId", "4"), handlertest.WithForm(footerForm(nil))))
+							withScopeJWT("openid authserver:manage"), handlertest.WithPathValue("brandId", "4"), handlertest.WithForm(footerForm(nil))))
 				},
 			} {
 				t.Run(name, func(t *testing.T) {
@@ -292,7 +292,7 @@ func TestHandleBrandWrite_ARefusedLanguageRowIsShownAndAbsentFromThePicker(t *te
 
 	HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
 		httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
-			handlertest.WithAccessToken(), handlertest.WithPathValue("brandId", "4"),
+			withScopeJWT("openid authserver:manage"), handlertest.WithPathValue("brandId", "4"),
 			handlertest.WithForm(footerForm(url.Values{
 				"footerLinks-0-label": {"Help"}, "footerLinks-0-url": {"https://help.example"}, "footerLinks-0-labels-it": {"Aiuto"},
 				"footerLinks-1-label": {"Privacy"}, "footerLinks-1-url": {"https://privacy.example"},

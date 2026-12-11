@@ -16,16 +16,16 @@ test("a user without authserver:manage reaches their account, and is refused eve
   await expect(page.locator("#givenName")).toHaveValue("Playwright");
   // The admin link is not offered, in the menu or on the home page, which shows Administration only
   // to an administrator or to someone not signed in yet.
-  await expect(page.locator('a[href="/admin/clients"]')).toHaveCount(0);
+  await expect(page.locator('a[href="/admin"]')).toHaveCount(0);
   await page.goto(`${env.adminUrl}/`);
   await expect(page.getByRole("link", { name: /^Your account/ })).toBeVisible();
-  await expect(page.locator('a[href="/admin/clients"]')).toHaveCount(0);
+  await expect(page.locator('a[href="/admin"]')).toHaveCount(0);
 
   for (const path of adminPages) {
     await page.goto(`${env.adminUrl}${path}`);
-    await expect(page).toHaveURL(`${env.adminUrl}/unauthorized`);
-    await expect(page.getByRole("heading", { name: "Administrators only" })).toBeVisible();
-    await expect(page.getByText("This page is for administrators, and your account doesn't have administrator access.")).toBeVisible();
+    await expect(page).toHaveURL(`${env.adminUrl}/unauthorized?return_to=${encodeURIComponent(path)}`);
+    await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible();
+    await expect(page.getByText("You don't have access to this page. If you were given access after you signed in, sign in again.")).toBeVisible();
   }
   // A write is refused too, not only the pages.
   const response = await page.request.post(`${env.adminUrl}/admin/settings/general`, { form: { appName: "pwned" }, maxRedirects: 0 });
@@ -43,7 +43,7 @@ test("a user granted authserver:manage reaches the admin pages", async ({ page, 
   await expect(clientRow(session.page, "admin-console-client")).toBeVisible();
   // The home page offers them Administration.
   await session.page.goto(`${env.adminUrl}/`);
-  await expect(session.page.getByRole("link", { name: /^Administration/ })).toHaveAttribute("href", "/admin/clients");
+  await expect(session.page.getByRole("link", { name: /^Administration/ })).toHaveAttribute("href", "/admin");
   await session.context.close();
 });
 

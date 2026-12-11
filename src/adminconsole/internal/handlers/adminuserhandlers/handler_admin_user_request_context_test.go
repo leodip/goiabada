@@ -50,6 +50,10 @@ func (s *ctxRecordingAPIClient) SearchUsersPaginated(ctx context.Context, _, _ s
 	return nil, 0, s.record(ctx)
 }
 
+func (s *ctxRecordingAPIClient) GetUser(ctx context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
+	return nil, s.record(ctx)
+}
+
 func (s *ctxRecordingAPIClient) GetUserByID(ctx context.Context, _ string, _ int64) (*api.UserResponse, error) {
 	return nil, s.record(ctx)
 }
@@ -95,6 +99,10 @@ func (s *ctxRecordingAPIClient) GetUserGroups(ctx context.Context, _ string, _ i
 	return nil, nil, s.record(ctx)
 }
 
+func (s *ctxRecordingAPIClient) GetGroups(ctx context.Context, _ string) ([]api.GroupListItemResponse, error) {
+	return nil, s.record(ctx)
+}
+
 func (s *ctxRecordingAPIClient) CreateUserAttribute(ctx context.Context, _ string, _ *api.CreateUserAttributeRequest) (*api.UserAttributeResponse, error) {
 	return nil, s.record(ctx)
 }
@@ -111,7 +119,7 @@ func (s *ctxRecordingAPIClient) GetAllGroups(ctx context.Context, _ string) ([]a
 	return nil, s.record(ctx)
 }
 
-func (s *ctxRecordingAPIClient) GetAllResources(ctx context.Context, _ string) ([]api.ResourceResponse, error) {
+func (s *ctxRecordingAPIClient) GetLookupResources(ctx context.Context, _ string) ([]api.LookupResourceResponse, error) {
 	return nil, s.record(ctx)
 }
 
@@ -457,16 +465,19 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 	}
 }
 
-// phoneWriteCtxAPIClient answers GetUserByID so HandlePhonePost proceeds to UpdateUserPhone,
+// phoneWriteCtxAPIClient answers GetUser so HandlePhonePost proceeds to UpdateUserPhone,
 // recording the context passed to each call separately.
 type phoneWriteCtxAPIClient struct {
 	readCtx  context.Context
 	writeCtx context.Context
 }
 
-func (c *phoneWriteCtxAPIClient) GetUserByID(ctx context.Context, _ string, userID int64) (*api.UserResponse, error) {
+func (c *phoneWriteCtxAPIClient) GetUser(ctx context.Context, _ string, userID int64) (*api.GetUserResponse, error) {
 	c.readCtx = ctx
-	return &api.UserResponse{ID: userID}, nil
+	return &api.GetUserResponse{
+		User:      api.UserResponse{ID: userID},
+		CallerCan: api.UserCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (c *phoneWriteCtxAPIClient) UpdateUserPhone(ctx context.Context, _ string, _ int64, _ *api.UpdateUserPhoneRequest) (*api.UserResponse, error) {

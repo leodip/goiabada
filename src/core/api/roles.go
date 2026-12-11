@@ -13,8 +13,16 @@ type RoleResponse struct {
 	ClientCount    int        `json:"clientCount"`
 }
 
+// RoleListItemResponse is one role in GET /api/v1/admin/roles, carrying callerCan beside the role
+// fields so list and assignment-picker callers can judge administrative roles without a detail call
+// per row (#1127 D1).
+type RoleListItemResponse struct {
+	RoleResponse
+	CallerCan RoleCallerCanResponse `json:"callerCan"`
+}
+
 type GetRolesResponse struct {
-	Roles []RoleResponse `json:"roles"`
+	Roles []RoleListItemResponse `json:"roles"`
 }
 
 type CreateRoleRequest struct {
@@ -28,7 +36,7 @@ type CreateRoleResponse struct {
 }
 
 // RoleCallerCanResponse reports which guarded actions on a role the administrative policy lets the
-// caller take, returned beside role on GET /api/v1/admin/roles/{id} (#1131).
+// caller take, returned on GET /api/v1/admin/roles and GET /api/v1/admin/roles/{id} (#1131, #1127 D1).
 type RoleCallerCanResponse struct {
 	Change bool `json:"change"`
 }

@@ -37,12 +37,21 @@ func (s *stubSignOutListAPI) UpdateClientPostLogoutRedirectURIs(_ context.Contex
 	return nil, s.updateErr
 }
 
-func (s *stubSignOutListAPI) GetClientByID(_ context.Context, _ string, _ int64) (*api.ClientResponse, error) {
-	return s.client, nil
-}
-
-func (s *stubSignOutListAPI) GetSettingsGeneral(_ context.Context, _ string) (*api.SettingsGeneralResponse, error) {
-	return s.settings, nil
+func (s *stubSignOutListAPI) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
+	if s.client == nil {
+		return nil, nil
+	}
+	var global api.ClientGlobalSettingsResponse
+	if s.settings != nil {
+		global.ImplicitFlowEnabled = s.settings.ImplicitFlowEnabled
+		global.PKCERequired = s.settings.PKCERequired
+		global.ResourceOwnerPasswordCredentialsEnabled = s.settings.ResourceOwnerPasswordCredentialsEnabled
+	}
+	return &api.GetClientResponse{
+		Client:         *s.client,
+		GlobalSettings: global,
+		CallerCan:      api.ClientCallerCanResponse{Change: true},
+	}, nil
 }
 
 // signOutListBind serves the tab for client 7 and returns the "client" value it bound.

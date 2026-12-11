@@ -48,6 +48,11 @@ func HandleHolderRolesSaveError(
 		JSONNotFound(httpHelper, w, r)
 		return
 	}
+	if getAllRoles == nil {
+		message := i18n.T(r.Context(), "adminconsole.refusal.holder_roles.chosen_role_not_found")
+		httpHelper.JSONError(w, r, oauth.NewErrorDetailWithHTTPStatus("role_not_found", message, http.StatusConflict))
+		return
+	}
 
 	allRoles, rolesErr := getAllRoles()
 	if rolesErr != nil {

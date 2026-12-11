@@ -47,6 +47,20 @@ func (s *ctxRecordingAPIClient) recordWrite(ctx context.Context, name string) er
 	return s.record(ctx)
 }
 
+func (s *ctxRecordingAPIClient) GetClient(ctx context.Context, _ string, clientID int64) (*api.GetClientResponse, error) {
+	s.seen = append(s.seen, ctx)
+	return &api.GetClientResponse{
+		Client: api.ClientResponse{ID: clientID, ClientIdentifier: "a-client"},
+		CallerCan: api.ClientCallerCanResponse{
+			Change:                       true,
+			ReadOrReplaceSecret:          true,
+			SwitchAdministrativeScopes:   true,
+			SetBackchannelLogoutURI:      true,
+			AddAuthServerToIntrospection: true,
+		},
+	}, nil
+}
+
 // GetClientByID records and then succeeds rather than refusing, because nearly every page here
 // reads it first and everything below it would otherwise be unreachable.
 func (s *ctxRecordingAPIClient) GetClientByID(ctx context.Context, _ string, clientID int64) (*api.ClientResponse, error) {
@@ -65,7 +79,7 @@ func (s *ctxRecordingAPIClient) GetClientPermissions(ctx context.Context, _ stri
 	return &api.ClientResponse{ID: clientID, ClientIdentifier: "a-client"}, nil, nil
 }
 
-func (s *ctxRecordingAPIClient) GetPermissionsByResource(ctx context.Context, _ string, _ int64) ([]api.ResourcePermissionResponse, error) {
+func (s *ctxRecordingAPIClient) GetLookupResourcePermissions(ctx context.Context, _ string, _ int64) ([]api.LookupPermissionResponse, error) {
 	return nil, s.record(ctx)
 }
 
@@ -117,7 +131,7 @@ func (s *ctxRecordingAPIClient) DeleteClientLogo(ctx context.Context, _ string, 
 	return s.recordWrite(ctx, "DeleteClientLogo")
 }
 
-func (s *ctxRecordingAPIClient) GetAllResources(ctx context.Context, _ string) ([]api.ResourceResponse, error) {
+func (s *ctxRecordingAPIClient) GetLookupResources(ctx context.Context, _ string) ([]api.LookupResourceResponse, error) {
 	return nil, s.record(ctx)
 }
 
@@ -125,7 +139,7 @@ func (s *ctxRecordingAPIClient) UpdateClient(ctx context.Context, _ string, _ in
 	return nil, s.recordWrite(ctx, "UpdateClient")
 }
 
-func (s *ctxRecordingAPIClient) GetAllBrands(ctx context.Context, _ string) ([]api.BrandResponse, error) {
+func (s *ctxRecordingAPIClient) GetLookupBrands(ctx context.Context, _ string) ([]api.LookupBrandResponse, error) {
 	return nil, s.record(ctx)
 }
 
@@ -247,7 +261,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleOAuth2FlowsGet",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleOAuth2FlowsGet(h, nil, c)
+				return HandleOAuth2FlowsGet(h, newTestSessionStore(), c)
 			},
 			request: handlertest.Request(http.MethodGet, "/admin/clients/3/oauth2-flows",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "3")),
@@ -255,7 +269,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleRedirectURIsGet",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleRedirectURIsGet(h, nil, c)
+				return HandleRedirectURIsGet(h, newTestSessionStore(), c)
 			},
 			request: handlertest.Request(http.MethodGet, "/admin/clients/3/redirect-uris",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "3")),
@@ -263,7 +277,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleSignOutRedirectURIsGet",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleSignOutRedirectURIsGet(h, nil, c)
+				return HandleSignOutRedirectURIsGet(h, newTestSessionStore(), c)
 			},
 			request: handlertest.Request(http.MethodGet, "/admin/clients/3/sign-out-redirect-uris",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "3")),
@@ -271,7 +285,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleBackchannelLogoutGet",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleBackchannelLogoutGet(h, nil, c)
+				return HandleBackchannelLogoutGet(h, newTestSessionStore(), c)
 			},
 			request: handlertest.Request(http.MethodGet, "/admin/clients/3/backchannel-logout",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "3")),
@@ -322,7 +336,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 			},
 			write: "UpdateClientAuthentication",
 			request: handlertest.Request(http.MethodPost, "/admin/clients/3/authentication",
-				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "3"),
+				withTestScope("openid authserver:manage"), handlertest.WithPathValue("clientId", "3"),
 				handlertest.WithForm(url.Values{"publicConfidential": {"confidential"}, "clientSecret": {"a-secret"}})),
 		},
 		{

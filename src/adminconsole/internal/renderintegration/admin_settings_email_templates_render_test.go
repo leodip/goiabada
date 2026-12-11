@@ -115,7 +115,7 @@ func rowOf(t *testing.T, out, email string) string {
 // saying when it is sent, a tag for each edited language and "Needs attention" for an invalid one,
 // and the link to Branding for how they look.
 func TestRender_AdminSettingsEmailTemplates(t *testing.T) {
-	out := servePage(t, adminsettingshandlers.HandleEmailTemplatesGet(render.New(web.TemplateFS(), web.StaticFS()),
+	out := servePage(t, adminsettingshandlers.HandleEmailTemplatesGet(sharedRenderer,
 		&emailTemplatesAPI{list: allEmailSummaries()}), http.MethodGet, "/admin/settings/email/templates")
 
 	assert.Contains(t, out, `<a class="tab-item" href="/admin/settings/email">Configuração</a>`)
@@ -186,7 +186,7 @@ func serveEditor(t *testing.T, apiClient *emailTemplatesAPI, language string, op
 	t.Helper()
 	options = append([]handlertest.Option{handlertest.WithPathValue("email", apiClient.email.ID),
 		handlertest.WithPathValue("language", language)}, options...)
-	return servePage(t, adminsettingshandlers.HandleEmailTemplateGet(render.New(web.TemplateFS(), web.StaticFS()),
+	return servePage(t, adminsettingshandlers.HandleEmailTemplateGet(sharedRenderer,
 		emailTemplatesStore(t), apiClient), http.MethodGet, "/admin/settings/email/templates/"+apiClient.email.ID+"/"+language,
 		options...)
 }
@@ -196,8 +196,11 @@ func serveEditor(t *testing.T, apiClient *emailTemplatesAPI, language string, op
 func signedInWithSMTP() []handlertest.Option {
 	return []handlertest.Option{
 		handlertest.WithJWTInfo(oauthclient.JWTInfo{
-			TokenResponse: oauth.TokenResponse{AccessToken: handlertest.AccessToken},
-			IDToken:       &oauth.JWTToken{Claims: jwt.MapClaims{"email": "admin@example.com"}},
+			TokenResponse: oauth.TokenResponse{
+				AccessToken: handlertest.AccessToken,
+				Scope:       "openid authserver:manage",
+			},
+			IDToken: &oauth.JWTToken{Claims: jwt.MapClaims{"email": "admin@example.com"}},
 		}),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}),
 	}

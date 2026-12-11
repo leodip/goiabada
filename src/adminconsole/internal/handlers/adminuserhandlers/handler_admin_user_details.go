@@ -13,16 +13,22 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// userDetailsAPI is what the user details page needs: the user, and the enabled write.
-type userDetailsAPI interface {
-	GetUserByID(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, error)
+// userDetailsGetAPI is what the user details page GET needs: the user with callerCan.
+type userDetailsGetAPI interface {
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
+}
+
+// userDetailsPostAPI is what the user details page POST needs: the user with callerCan (for
+// redrawing after a refusal) and the enabled write.
+type userDetailsPostAPI interface {
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 	UpdateUserEnabled(ctx context.Context, accessToken string, userID int64, enabled bool) (*api.UserResponse, error)
 }
 
 func HandleDetailsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userDetailsAPI,
+	apiClient userDetailsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -46,15 +52,16 @@ func HandleDetailsGet(
 			return
 		}
 
-		user, err := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -75,6 +82,7 @@ func HandleDetailsGet(
 
 		bind := map[string]interface{}{
 			"user":              user,
+			"callerCan":         userResp.CallerCan,
 			"userFullName":      render.UserFullName(user),
 			"page":              r.URL.Query().Get("page"),
 			"query":             r.URL.Query().Get("query"),
@@ -94,7 +102,7 @@ func HandleDetailsGet(
 func HandleDetailsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userDetailsAPI,
+	apiClient userDetailsPostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -120,28 +128,30 @@ func HandleDetailsPost(
 		}
 
 		// A refusal the administrator can resolve, 409 LAST_ADMINISTRATOR when disabling the last
-		// user holding manage, is shown on the details page again, with the user as stored, rather
-		// than as the 500 page (#402 decision 12). The Enabled switch is drawn as stored too, the one
-		// exception to the rule that a refused save keeps its inputs as submitted (#562 decision 10):
-		// its only refusal comes from the disable path, so the submitted "off" is exactly what cannot
-		// be saved.
-		renderError := func(message string) {
-			user, getErr := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		// user holding manage, or an access refusal (403 INSUFFICIENT_SCOPE / MANAGE_SCOPE_REQUIRED),
+		// is shown on the details page again, with the user as stored, rather than as the 500 page
+		// (#402 decision 12, #1127 decision 18). The Enabled switch is drawn as stored too, the one
+		// exception to the rule that a refused save keeps its inputs as submitted (#562 decision 10).
+		renderError := func(message, errorField string) {
+			userResp, getErr := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 			if getErr != nil {
 				render.HandleAPIError(httpHelper, w, r, getErr)
 				return
 			}
-			if user == nil {
+			if userResp == nil {
 				httpHelper.NotFound(w, r)
 				return
 			}
+			user := &userResp.User
 
 			bind := map[string]interface{}{
 				"user":         user,
+				"callerCan":    userResp.CallerCan,
 				"userFullName": render.UserFullName(user),
 				"page":         r.URL.Query().Get("page"),
 				"query":        r.URL.Query().Get("query"),
 				"error":        message,
+				"errorField":   errorField,
 			}
 			if renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_users_details.html", bind); renderErr != nil {
 				httpHelper.InternalServerError(w, r, renderErr)
@@ -151,7 +161,13 @@ func HandleDetailsPost(
 		enabled := r.FormValue("enabled") == "on"
 		_, err = apiClient.UpdateUserEnabled(r.Context(), jwtInfo.TokenResponse.AccessToken, id, enabled)
 		if err != nil {
-			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, renderError)
+			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
+				errorField := "enabled"
+				if render.IsAccessRefused(err) {
+					errorField = ""
+				}
+				renderError(message, errorField)
+			})
 			return
 		}
 

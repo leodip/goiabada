@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/brandkit"
 	"github.com/leodip/goiabada/core/builtin"
@@ -585,6 +586,72 @@ func accessTokenFrom(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Reque
 	return jwtInfo.TokenResponse.AccessToken, true
 }
 
+// BrandPreviewFooterLink is one footer link handed to brand-preview.js when the footer inputs are
+// not drawn (read-only view or a writer without changeContent).
+type BrandPreviewFooterLink struct {
+	Label  string            `json:"label"`
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+// BrandPreviewFooter is the stored footer handed to brand-preview.js when the footer inputs are
+// not drawn.
+type BrandPreviewFooter struct {
+	Links []BrandPreviewFooterLink `json:"links,omitempty"`
+	Email string                   `json:"email,omitempty"`
+	Phone string                   `json:"phone,omitempty"`
+	URL   string                   `json:"url,omitempty"`
+}
+
+// BrandPreviewState is the brand's appearance, kit, palette and footer handed to brand-preview.js
+// in a JSON data block so the preview still draws accurately when the page omits editable inputs
+// (read-only viewers and writers without callerCan.changeContent).
+type BrandPreviewState struct {
+	Theme         string             `json:"theme"`
+	Appearance    string             `json:"appearance"`
+	Corners       string             `json:"corners"`
+	Font          string             `json:"font"`
+	BackgroundFit string             `json:"backgroundFit"`
+	HideAppName   bool               `json:"hideAppName"`
+	Slots         map[string]string  `json:"slots,omitempty"`
+	Custom        *api.BrandColors   `json:"custom,omitempty"`
+	Footer        BrandPreviewFooter `json:"footer"`
+}
+
+func brandPreviewStateFrom(form BrandForm, palette BrandPaletteForm) BrandPreviewState {
+	slots := map[string]string{}
+	for _, name := range brandSlots {
+		if asset := *form.slot(name); asset != nil && asset.URL != "" {
+			slots[name] = asset.URL
+		}
+	}
+	var links []BrandPreviewFooterLink
+	for _, row := range form.FooterLinks {
+		if row.empty() {
+			continue
+		}
+		links = append(links, BrandPreviewFooterLink{Label: row.Label, Labels: row.Labels})
+	}
+	state := BrandPreviewState{
+		Theme:         form.Theme,
+		Appearance:    form.Appearance,
+		Corners:       form.Corners,
+		Font:          form.Font,
+		BackgroundFit: form.BackgroundFit,
+		HideAppName:   form.HideAppName,
+		Slots:         slots,
+		Footer: BrandPreviewFooter{
+			Links: links,
+			Email: form.SupportEmail,
+			Phone: form.SupportPhone,
+			URL:   form.SupportURL,
+		},
+	}
+	if form.Theme == customTheme {
+		state.Custom = &api.BrandColors{Light: palette.Light, Dark: palette.Dark}
+	}
+	return state
+}
+
 // renderBrandForm draws the brand form, new or of a stored brand, with the theme cards and the kit's
 // upload fields, and hands the preview what each theme, corner shape, font family and fit draws.
 func renderBrandForm(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request, form BrandForm,
@@ -593,10 +660,11 @@ func renderBrandForm(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Reque
 	options := brandThemeOptions(r.Context(), themes)
 	refusedField, _ := extra["errorField"].(string)
 	bind := map[string]interface{}{
-		"brand":           form,
-		"brandThemes":     options,
-		"appearanceTheme": appearanceTheme(options, form.Theme),
-		"brandKitStyles":  brandKitStyles(),
+		"brand":             form,
+		"brandThemes":       options,
+		"appearanceTheme":   appearanceTheme(options, form.Theme),
+		"brandKitStyles":    brandKitStyles(),
+		"brandPreviewState": brandPreviewStateFrom(form, palette),
 		// The upload field of each kind (#813 decision 1).
 		"brandAssetUploads": brandAssetUploads(r.Context()),
 		// Each link's per-language label rows and the languages left for its picker (#814 decision 11, #956).
@@ -696,10 +764,12 @@ func HandleBrandNewPost(
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
-		token, ok := accessTokenFrom(httpHelper, w, r)
+		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
 		if !ok {
+			httpHelper.InternalServerError(w, r, reqctx.ErrNoJWTInfo)
 			return
 		}
+		token := jwtInfo.TokenResponse.AccessToken
 
 		themes, err := apiClient.GetBrandThemes(r.Context(), token)
 		if err != nil {
@@ -708,7 +778,16 @@ func HandleBrandNewPost(
 		}
 
 		// The slots name the files uploaded in this form, which Create attaches (#813 decision 1).
+		// Footer links, support contact and custom CSS are drawn only for full-administrator and
+		// are sent empty for anyone else (#1127 decision 12, assumption 5).
 		form := brandFormFrom(r)
+		if !jwtInfo.HasAbility(abilities.FullAdministrator) {
+			form.FooterLinks = [brandFooterRows]BrandFooterLinkRow{}
+			form.SupportEmail = ""
+			form.SupportURL = ""
+			form.SupportPhone = ""
+			form.CustomCSS = ""
+		}
 		palette := brandPaletteFormFrom(r, nil)
 		ids := brandSlotIDsFrom(r)
 		_, err = apiClient.CreateBrand(r.Context(), token, &api.CreateBrandRequest{
@@ -751,10 +830,10 @@ func HandleBrandNewPost(
 	}
 }
 
-// brandEditReadAPI is what a brand's page needs to be drawn: the brand and the themes.
+// brandEditReadAPI is what a brand's page needs to be drawn: the brand with callerCan, and the themes.
 type brandEditReadAPI interface {
 	brandThemesAPI
-	GetBrandByID(ctx context.Context, accessToken string, brandID int64) (*api.BrandResponse, error)
+	GetBrand(ctx context.Context, accessToken string, brandID int64) (*api.GetBrandResponse, error)
 }
 
 // brandEditAPI is what a brand's page needs to be saved: what it is drawn with, the uploaded files a
@@ -768,9 +847,9 @@ type brandEditAPI interface {
 // readBrandPage reads what a brand's page is drawn with, answering the page that says why when it
 // cannot.
 func readBrandPage(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request, apiClient brandEditReadAPI,
-	token string, id int64) (*api.BrandResponse, []api.BrandThemeResponse, bool) {
+	token string, id int64) (*api.GetBrandResponse, []api.BrandThemeResponse, bool) {
 
-	brand, err := apiClient.GetBrandByID(r.Context(), token, id)
+	brandResp, err := apiClient.GetBrand(r.Context(), token, id)
 	if err != nil {
 		render.HandleAPIError(httpHelper, w, r, err)
 		return nil, nil, false
@@ -780,7 +859,7 @@ func readBrandPage(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request
 		render.HandleAPIError(httpHelper, w, r, err)
 		return nil, nil, false
 	}
-	return brand, themes, true
+	return brandResp, themes, true
 }
 
 // HandleBrandGet draws a brand's page: the form with what is stored, and Make default for a
@@ -802,10 +881,11 @@ func HandleBrandGet(
 		if !ok {
 			return
 		}
-		brand, themes, ok := readBrandPage(httpHelper, w, r, apiClient, token, id)
+		brandResp, themes, ok := readBrandPage(httpHelper, w, r, apiClient, token, id)
 		if !ok {
 			return
 		}
+		brand := &brandResp.Brand
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -830,6 +910,8 @@ func HandleBrandGet(
 		renderBrandForm(httpHelper, w, r, form, brandPaletteFormOf(brand, themes, brand.Theme), themes, map[string]interface{}{
 			"isNew":             false,
 			"storedBrand":       *brand,
+			"brandRow":          brandRow(r.Context(), *brand),
+			"callerCan":         brandResp.CallerCan,
 			"clientsNote":       brandClientsNote(r.Context(), brand.ClientCount),
 			"savedSuccessfully": savedSuccessfully,
 			"madeDefault":       madeDefault,
@@ -851,20 +933,32 @@ func HandleBrandPost(
 		if !ok {
 			return
 		}
-		token, ok := accessTokenFrom(httpHelper, w, r)
+		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
+		if !ok {
+			httpHelper.InternalServerError(w, r, reqctx.ErrNoJWTInfo)
+			return
+		}
+		token := jwtInfo.TokenResponse.AccessToken
+		brandResp, themes, ok := readBrandPage(httpHelper, w, r, apiClient, token, id)
 		if !ok {
 			return
 		}
-		brand, themes, ok := readBrandPage(httpHelper, w, r, apiClient, token, id)
-		if !ok {
-			return
-		}
+		brand := &brandResp.Brand
 
 		// An update replaces every field (#813 decision 10): each slot is sent as the form holds it,
-		// the stored asset, a file uploaded in place of it, or none once removed, which Save attaches,
-		// and the footer links, the support contact (#814 decision 11) and the custom CSS (#816) as the
-		// form holds them.
+		// the stored asset, a file uploaded in place of it, or none once removed, which Save attaches.
+		// When the caller cannot change reserved content fields (footer links, support contact,
+		// custom CSS), the form did not draw them, so the console sends back what the Admin API
+		// answered when read (#1127 decisions 12 and 13).
 		form := brandFormFrom(r)
+		canChangeContent := jwtInfo.HasAbility(abilities.FullAdministrator) && brandResp.CallerCan.ChangeContent
+		if !canChangeContent {
+			form.FooterLinks = footerRowsOf(brand.FooterLinks)
+			form.SupportEmail = brand.SupportEmail
+			form.SupportURL = brand.SupportURL
+			form.SupportPhone = brand.SupportPhone
+			form.CustomCSS = brand.CustomCSS
+		}
 		palette := brandPaletteFormFrom(r, brand)
 		ids := brandSlotIDsFrom(r)
 		_, err := apiClient.UpdateBrand(r.Context(), token, id, &api.UpdateBrandRequest{
@@ -896,6 +990,8 @@ func HandleBrandPost(
 				renderBrandForm(httpHelper, w, r, form, palette, themes, map[string]interface{}{
 					"isNew":       false,
 					"storedBrand": *brand,
+					"brandRow":    brandRow(r.Context(), *brand),
+					"callerCan":   brandResp.CallerCan,
 					"clientsNote": brandClientsNote(r.Context(), brand.ClientCount),
 					"error":       message,
 					"errorField":  brandRefusedField(err),
@@ -963,19 +1059,25 @@ func HandleBrandMakeDefaultPost(
 	}
 }
 
-// brandDeleteAPI is what the delete page needs: the brand, the brands it finds the default among,
-// and the deletion.
-type brandDeleteAPI interface {
+// brandDeleteReadAPI is what the delete confirmation page needs to draw: the brand and the brands
+// it finds the default among.
+type brandDeleteReadAPI interface {
 	GetAllBrands(ctx context.Context, accessToken string) ([]api.BrandResponse, error)
 	GetBrandByID(ctx context.Context, accessToken string, brandID int64) (*api.BrandResponse, error)
+}
+
+// brandDeleteAPI is what the delete submission needs: the reads to redraw on refusal, and the
+// deletion.
+type brandDeleteAPI interface {
+	brandDeleteReadAPI
 	DeleteBrand(ctx context.Context, accessToken string, brandID int64) error
 }
 
 // renderBrandDelete draws the delete confirmation. For a brand that is not the default it says how
 // many clients use it and, when any does, names the default brand they will move to, read from the
 // brands the auth server marks it among.
-func renderBrandDelete(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request, apiClient brandDeleteAPI,
-	token string, brand api.BrandResponse, message string) {
+func renderBrandDelete(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request, apiClient brandDeleteReadAPI,
+	token string, brand api.BrandResponse, extra map[string]interface{}) {
 
 	bind := map[string]interface{}{
 		"brand": brandRow(r.Context(), brand),
@@ -996,8 +1098,8 @@ func renderBrandDelete(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Req
 		}
 		bind["clientsNote"] = deleteClientsNote(r.Context(), brand.ClientCount, defaultBrand)
 	}
-	if message != "" {
-		bind["error"] = message
+	for k, v := range extra {
+		bind[k] = v
 	}
 	if err := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_settings_branding_delete.html", bind); err != nil {
 		httpHelper.InternalServerError(w, r, err)
@@ -1008,7 +1110,7 @@ func renderBrandDelete(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Req
 // be deleted.
 func HandleBrandDeleteGet(
 	httpHelper HTTPHelper,
-	apiClient brandDeleteAPI,
+	apiClient brandDeleteReadAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -1026,7 +1128,7 @@ func HandleBrandDeleteGet(
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		renderBrandDelete(httpHelper, w, r, apiClient, token, *brand, "")
+		renderBrandDelete(httpHelper, w, r, apiClient, token, *brand, nil)
 	}
 }
 
@@ -1058,18 +1160,29 @@ func HandleBrandDeletePost(
 		}
 
 		typed := r.PostFormValue("name")
+		renderError := func(message, errorField string) {
+			renderBrandDelete(httpHelper, w, r, apiClient, token, *brand, map[string]interface{}{
+				"error":      message,
+				"errorField": errorField,
+				"typedName":  typed,
+			})
+		}
 		if typed == "" {
-			renderBrandDelete(httpHelper, w, r, apiClient, token, *brand, i18n.T(r.Context(), "adminconsole.refusal.brand_delete.name_required"))
+			renderError(i18n.T(r.Context(), "adminconsole.refusal.brand_delete.name_required"), "name")
 			return
 		}
 		if typed != brand.Name {
-			renderBrandDelete(httpHelper, w, r, apiClient, token, *brand, i18n.T(r.Context(), "adminconsole.refusal.brand_delete.name_mismatch"))
+			renderError(i18n.T(r.Context(), "adminconsole.refusal.brand_delete.name_mismatch"), "name")
 			return
 		}
 
 		if err := apiClient.DeleteBrand(r.Context(), token, id); err != nil {
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
-				renderBrandDelete(httpHelper, w, r, apiClient, token, *brand, message)
+				errorField := "name"
+				if render.IsAccessRefused(err) {
+					errorField = "form"
+				}
+				renderError(message, errorField)
 			})
 			return
 		}

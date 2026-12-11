@@ -12,17 +12,24 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
-// userAttributesEditAPI is what the edit user attribute page needs: the user, the attribute, and
-// the write.
-type userAttributesEditAPI interface {
+// userAttributesEditGetAPI is what the edit user attribute page GET needs: the user with callerCan
+// and the attribute.
+type userAttributesEditGetAPI interface {
 	GetUserAttributeByID(ctx context.Context, accessToken string, attributeID int64) (*api.UserAttributeResponse, error)
-	GetUserByID(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, error)
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
+}
+
+// userAttributesEditPostAPI is what the edit user attribute page POST needs: the user with
+// callerCan, the attribute, and the write.
+type userAttributesEditPostAPI interface {
+	GetUserAttributeByID(ctx context.Context, accessToken string, attributeID int64) (*api.UserAttributeResponse, error)
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 	UpdateUserAttribute(ctx context.Context, accessToken string, attributeID int64, request *api.UpdateUserAttributeRequest) (*api.UserAttributeResponse, error)
 }
 
 func HandleAttributesEditGet(
 	httpHelper HTTPHelper,
-	apiClient userAttributesEditAPI,
+	apiClient userAttributesEditGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -46,15 +53,16 @@ func HandleAttributesEditGet(
 			return
 		}
 
-		user, err := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
 		idStr = r.PathValue("attributeId")
 		if len(idStr) == 0 {
@@ -80,6 +88,7 @@ func HandleAttributesEditGet(
 
 		bind := map[string]interface{}{
 			"user":            user,
+			"callerCan":       userResp.CallerCan,
 			"attribute":       attribute,
 			"storedAttribute": attribute,
 			"page":            r.URL.Query().Get("page"),
@@ -96,7 +105,7 @@ func HandleAttributesEditGet(
 
 func HandleAttributesEditPost(
 	httpHelper HTTPHelper,
-	apiClient userAttributesEditAPI,
+	apiClient userAttributesEditPostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -121,15 +130,16 @@ func HandleAttributesEditPost(
 			return
 		}
 
-		user, err := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
 		idStr = r.PathValue("attributeId")
 		if len(idStr) == 0 {
@@ -166,6 +176,7 @@ func HandleAttributesEditPost(
 		renderError := func(message, errorField string) {
 			bind := map[string]interface{}{
 				"user":            user,
+				"callerCan":       userResp.CallerCan,
 				"attribute":       attribute,
 				"storedAttribute": &storedAttribute,
 				"error":           message,

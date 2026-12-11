@@ -29,8 +29,11 @@ type membersPagingAPIClient struct {
 	asked []int
 }
 
-func (c *membersPagingAPIClient) GetGroupByID(_ context.Context, accessToken string, groupID int64) (*api.GroupResponse, error) {
-	return &api.GroupResponse{ID: groupID, GroupIdentifier: "some-group"}, nil
+func (c *membersPagingAPIClient) GetGroup(_ context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error) {
+	return &api.GetGroupResponse{
+		Group:     api.GroupResponse{ID: groupID, GroupIdentifier: "some-group"},
+		CallerCan: api.GroupCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (c *membersPagingAPIClient) GetGroupMembers(_ context.Context, accessToken string, groupID int64,
@@ -38,6 +41,13 @@ func (c *membersPagingAPIClient) GetGroupMembers(_ context.Context, accessToken 
 
 	c.asked = append(c.asked, page)
 	return membersOnPage(c.total, page, size), c.total, nil
+}
+
+func (c *membersPagingAPIClient) GetUser(_ context.Context, _ string, userID int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{
+		User:      api.UserResponse{ID: userID},
+		CallerCan: api.UserCallerCanResponse{Change: true},
+	}, nil
 }
 
 // membersOnPage is the slice of a list of total members that page holds, each

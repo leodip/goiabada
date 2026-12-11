@@ -30,9 +30,11 @@ func TestRender_AdminGroupsPermissions_SendsTheLoadedList(t *testing.T) {
 			GroupID         int64
 			GroupIdentifier string
 		}{GroupID: 5, GroupIdentifier: "admins"},
+		"callerCan": api.GroupCallerCanResponse{Change: true},
 		"granted": []struct {
-			ID    int64
-			Scope string
+			ID               int64
+			Scope            string
+			IsAdministrative bool
 		}{{ID: 3, Scope: "some-resource:read"}, {ID: 4, Scope: "some-resource:write"}},
 		"resources":         []render.Choice{},
 		"savedSuccessfully": false,
@@ -80,6 +82,7 @@ func TestRender_AdminGroups(t *testing.T) {
 func TestRender_AdminGroupDelete(t *testing.T) {
 	out := renderMenuPage(t, "/admin_groups_delete.html", map[string]interface{}{
 		"group":        &api.GroupResponse{ID: 2, GroupIdentifier: "admins", Description: "Administradores"},
+		"callerCan":    api.GroupCallerCanResponse{Change: true},
 		"countOfUsers": 17,
 	})
 
@@ -243,7 +246,7 @@ func TestRender_AdminResourcePermissions_AuthServerAndCustom(t *testing.T) {
 			apiClient,
 		)
 		req := handlertest.Request(http.MethodGet, "/admin/resources/"+resourceID+"/permissions",
-			handlertest.WithAccessToken(),
+			withFullAdminJWT(),
 			handlertest.WithPathValue("resourceId", resourceID),
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
 			handlertest.WithLocale(locale))
@@ -424,6 +427,10 @@ func (a *resourceGroupsWithPermissionRenderAPI) GetResourceByID(_ context.Contex
 	return a.resource, nil
 }
 
+func (a *resourceGroupsWithPermissionRenderAPI) GetGroup(_ context.Context, _ string, groupID int64) (*api.GetGroupResponse, error) {
+	return &api.GetGroupResponse{Group: api.GroupResponse{ID: groupID}, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
+}
+
 func (a *resourceGroupsWithPermissionRenderAPI) SearchGroupsWithPermissionAnnotation(_ context.Context, _ string, _ int64, _, _ int) ([]api.GroupWithPermissionResponse, int, error) {
 	return a.annotatedGroups, len(a.annotatedGroups), nil
 }
@@ -443,7 +450,7 @@ func TestRender_AdminResourceGroupsWithPermission(t *testing.T) {
 			apiClient,
 		)
 		req := handlertest.Request(http.MethodGet, target,
-			handlertest.WithAccessToken(),
+			withFullAdminJWT(),
 			handlertest.WithPathValue("resourceId", "2"),
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
 			handlertest.WithLocale("en"))
@@ -543,7 +550,7 @@ func TestRender_AdminResourceRolesWithPermission(t *testing.T) {
 			apiClient,
 		)
 		req := handlertest.Request(http.MethodGet, target,
-			handlertest.WithAccessToken(),
+			withFullAdminJWT(),
 			handlertest.WithPathValue("resourceId", "2"),
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
 			handlertest.WithLocale("en"))
@@ -637,6 +644,7 @@ func TestRender_AdminResourcesFoldedSentencesNameRoles(t *testing.T) {
 			"permissionChoices":            []render.Choice{{ID: 10, Label: "read"}},
 			"selectedPermission":           int64(10),
 			"selectedPermissionIdentifier": "read",
+			"holderCanChange":              map[int64]bool{3: true},
 			"pageResult": adminresourcehandlers.UsersWithPermissionPageResult{
 				Page:     1,
 				PageSize: 10,

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
 )
@@ -28,6 +29,7 @@ type resourcePermissions struct {
 	resource    *api.ResourceResponse
 	permissions []api.ResourcePermissionResponse
 	accessToken string
+	jwtInfo     oauthclient.JWTInfo
 }
 
 // loadResourcePermissions is the preamble the nine handlers in the users-with-permission,
@@ -59,5 +61,5 @@ func loadResourcePermissions(r *http.Request, apiClient resourceAndPermissionsRe
 		return resourcePermissions{}, err
 	}
 
-	return resourcePermissions{resource: resource, permissions: permissions, accessToken: accessToken}, nil
+	return resourcePermissions{resource: resource, permissions: permissions, accessToken: accessToken, jwtInfo: jwtInfo}, nil
 }

@@ -29,8 +29,11 @@ type storedUserAPI struct {
 	refusal      error
 }
 
-func (a *storedUserAPI) GetUserByID(_ context.Context, _ string, userID int64) (*api.UserResponse, error) {
-	return &api.UserResponse{ID: userID, Email: "ana@example.com", Locale: "de", PageLanguage: a.pageLanguage}, nil
+func (a *storedUserAPI) GetUser(_ context.Context, _ string, userID int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{
+		User:      api.UserResponse{ID: userID, Email: "ana@example.com", Locale: "de", PageLanguage: a.pageLanguage},
+		CallerCan: api.UserCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (a *storedUserAPI) UpdateUserProfile(context.Context, string, int64, *api.UpdateUserProfileRequest) (*api.UserResponse, error) {

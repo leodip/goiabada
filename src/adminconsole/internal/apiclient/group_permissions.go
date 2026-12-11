@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -15,6 +16,7 @@ func (c *AuthServerClient) GetGroupPermissions(ctx context.Context, accessToken 
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d/permissions", c.baseURL, groupID),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsRead},
 	})
 	if err != nil {
 		return nil, nil, err
@@ -29,6 +31,7 @@ func (c *AuthServerClient) UpdateGroupPermissions(ctx context.Context, accessTok
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsAccessWrite},
 	})
 	return err
 }

@@ -3,7 +3,9 @@ package handlers
 import (
 	"log/slog"
 	"net/http"
+	"net/url"
 
+	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
@@ -81,6 +83,8 @@ func HandleSessionEndedGet(
 			return
 		}
 
+		returnTo := render.SafeReturnPath(r.URL.Query().Get(render.ReturnToParam))
+
 		if sess.ID == "" {
 			// No row stands behind the request, so the store returned a fresh session. Saving
 			// it would insert a row no browser can read back, one per request at no limit
@@ -89,6 +93,9 @@ func HandleSessionEndedGet(
 			home := "/"
 			if _, cookieErr := r.Cookie(httpSession.CookieName(builtin.AdminConsoleSessionName)); cookieErr == nil {
 				home = "/?" + sessionEndedQuery
+				if returnTo != "" {
+					home += "&" + url.Values{render.ReturnToParam: {returnTo}}.Encode()
+				}
 			}
 			http.Redirect(w, r, home, http.StatusFound)
 			return
@@ -97,8 +104,14 @@ func HandleSessionEndedGet(
 		_, hadTokens := sess.Values[sessionkeys.JWT]
 		delete(sess.Values, sessionkeys.JWT)
 		delete(sess.Values, sessionkeys.JWTExpiresAt)
-		// For the home page this redirects to.
+		// For the home page this redirects to. The notice displays once; the bounded return path
+		// stays on the session across home-page reloads until a sign-in completes (#1127 decision 20).
 		sess.SetFlash("/", flashSessionEnded, "true")
+		if returnTo != "" {
+			sess.Values[sessionkeys.SessionEndedReturnTo] = returnTo
+		} else {
+			delete(sess.Values, sessionkeys.SessionEndedReturnTo)
+		}
 		if err = httpSession.Save(r, w, sess); err != nil {
 			httpHelper.InternalServerError(w, r, errs.Wrap(err, "unable to save the session"))
 			return

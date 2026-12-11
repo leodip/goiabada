@@ -208,12 +208,12 @@ type oauth2FlowsRefusalAPI struct {
 	code    string
 }
 
-func (s *oauth2FlowsRefusalAPI) GetClientByID(context.Context, string, int64) (*api.ClientResponse, error) {
-	return s.stored, nil
-}
-
-func (s *oauth2FlowsRefusalAPI) GetSettingsGeneral(context.Context, string) (*api.SettingsGeneralResponse, error) {
-	return &api.SettingsGeneralResponse{PKCERequired: true}, nil
+func (s *oauth2FlowsRefusalAPI) GetClient(context.Context, string, int64) (*api.GetClientResponse, error) {
+	return &api.GetClientResponse{
+		Client:         *s.stored,
+		GlobalSettings: api.ClientGlobalSettingsResponse{PKCERequired: true},
+		CallerCan:      api.ClientCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (s *oauth2FlowsRefusalAPI) UpdateClientOAuth2Flows(context.Context, string, int64, *api.UpdateClientOAuth2FlowsRequest) (*api.ClientResponse, error) {
@@ -228,7 +228,7 @@ func TestRender_AdminConsoleGuard_OAuth2FlowsRefusalNotice(t *testing.T) {
 	const refusal = "The admin console's client requires the authorization code flow."
 
 	req := handlertest.Request(http.MethodPost, "/admin/clients/7/oauth2-flows",
-		handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+		withFullAdminJWT(), handlertest.WithPathValue("clientId", "7"),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
 		handlertest.WithForm(url.Values{"implicitGrantEnabled": {"off"}, "ropcEnabled": {"off"}}))
 	req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))

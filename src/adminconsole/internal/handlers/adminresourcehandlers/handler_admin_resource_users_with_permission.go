@@ -7,26 +7,46 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/personname"
 )
 
-// resourceUsersWithPermissionAPI is what the users-with-permission page needs: the resource and
-// its permissions, the users holding one, and each user's own set.
-type resourceUsersWithPermissionAPI interface {
+// resourceUsersWithPermissionGetAPI is what the users-with-permission page GET needs: the resource,
+// its permissions, the users holding the chosen permission, and each user's callerCan when the
+// caller may revoke grants.
+type resourceUsersWithPermissionGetAPI interface {
+	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
+	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
+	GetUsersByPermission(ctx context.Context, accessToken string, permissionID int64, page, size int) ([]api.UserResponse, int, error)
+}
+
+// resourceUsersWithPermissionSearchAPI is what the users-with-permission search route needs: the
+// resource, its permissions, annotated user search, and each candidate user's callerCan.
+type resourceUsersWithPermissionSearchAPI interface {
+	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
+	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
+	SearchUsersWithPermissionAnnotation(ctx context.Context, accessToken string, permissionID int64, query string, page, size int) ([]api.UserWithPermissionResponse, int, error)
+}
+
+// resourceUsersWithPermissionMutateAPI is what adding or removing a user's permission needs: the
+// resource, its permissions, the user's current permissions, and the write.
+type resourceUsersWithPermissionMutateAPI interface {
 	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
 	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
 	GetUserPermissions(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, []api.PermissionResponse, error)
-	GetUsersByPermission(ctx context.Context, accessToken string, permissionID int64, page, size int) ([]api.UserResponse, int, error)
-	SearchUsersWithPermissionAnnotation(ctx context.Context, accessToken string, permissionID int64, query string, page, size int) ([]api.UserWithPermissionResponse, int, error)
 	UpdateUserPermissions(ctx context.Context, accessToken string, userID int64, request *api.UpdateUserPermissionsRequest) error
 }
 
 func HandleUsersWithPermissionGet(
 	httpHelper HTTPHelper,
-	apiClient resourceUsersWithPermissionAPI,
+	apiClient resourceUsersWithPermissionGetAPI,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		loaded, err := loadResourcePermissions(r, apiClient)
@@ -99,6 +119,31 @@ func HandleUsersWithPermissionGet(
 			pageInt = 1
 		}
 
+		isAdminPerm := builtin.IsAdministrativePermission(resource.ResourceIdentifier, selectedPermissionIdentifier)
+		holderCanChange := make(map[int64]bool, len(usersWithPermission))
+		if selectedPermission > 0 && loaded.jwtInfo.HasAbility(abilities.UsersAccessWrite) && (!isAdminPerm || loaded.jwtInfo.HasAbility(abilities.FullAdministrator)) {
+			if loaded.jwtInfo.HasAbility(abilities.FullAdministrator) {
+				for _, u := range usersWithPermission {
+					holderCanChange[u.ID] = true
+				}
+			} else {
+				for _, u := range usersWithPermission {
+					userResp, userErr := apiClient.GetUser(r.Context(), accessToken, u.ID)
+					if userErr != nil {
+						var apiErr *apiclient.APIError
+						if errors.As(userErr, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+							continue
+						}
+						render.HandleAPIError(httpHelper, w, r, userErr)
+						return
+					}
+					if userResp != nil && userResp.CallerCan.Change {
+						holderCanChange[u.ID] = true
+					}
+				}
+			}
+		}
+
 		pageResult := UsersWithPermissionPageResult{
 			Page:     pageInt,
 			PageSize: pageSize,
@@ -109,16 +154,18 @@ func HandleUsersWithPermissionGet(
 		p := pagination.New(total, pageSize, pageInt, 5)
 
 		bind := map[string]interface{}{
-			"resourceId":                   resource.ID,
-			"resourceIdentifier":           resource.ResourceIdentifier,
-			"description":                  resource.Description,
-			"isSystemLevelResource":        resource.IsSystemLevelResource,
-			"permissions":                  permissions,
-			"permissionChoices":            render.PermissionChoices(permissions),
-			"selectedPermission":           selectedPermission,
-			"selectedPermissionIdentifier": selectedPermissionIdentifier,
-			"pageResult":                   pageResult,
-			"paginator":                    p,
+			"resourceId":                         resource.ID,
+			"resourceIdentifier":                 resource.ResourceIdentifier,
+			"description":                        resource.Description,
+			"isSystemLevelResource":              resource.IsSystemLevelResource,
+			"permissions":                        permissions,
+			"permissionChoices":                  render.PermissionChoices(permissions),
+			"selectedPermission":                 selectedPermission,
+			"selectedPermissionIdentifier":       selectedPermissionIdentifier,
+			"selectedPermissionIsAdministrative": isAdminPerm,
+			"holderCanChange":                    holderCanChange,
+			"pageResult":                         pageResult,
+			"paginator":                          p,
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_resources_users_with_permission.html", bind)
@@ -131,7 +178,7 @@ func HandleUsersWithPermissionGet(
 
 func HandleUsersWithPermissionRemovePermissionPost(
 	httpHelper HTTPHelper,
-	apiClient resourceUsersWithPermissionAPI,
+	apiClient resourceUsersWithPermissionMutateAPI,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		loaded, err := loadResourcePermissions(r, apiClient)
@@ -220,7 +267,7 @@ func HandleUsersWithPermissionRemovePermissionPost(
 
 func HandleUsersWithPermissionAddGet(
 	httpHelper HTTPHelper,
-	apiClient resourceUsersWithPermissionAPI,
+	apiClient resourceAndPermissionsReader,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		loaded, err := loadResourcePermissions(r, apiClient)
@@ -268,15 +315,16 @@ func HandleUsersWithPermissionAddGet(
 		pageInt := pagination.ParsePage(r.URL.Query().Get("page"))
 
 		bind := map[string]interface{}{
-			"resourceId":                   resource.ID,
-			"resourceIdentifier":           resource.ResourceIdentifier,
-			"description":                  resource.Description,
-			"isSystemLevelResource":        resource.IsSystemLevelResource,
-			"permissions":                  permissions,
-			"permissionChoices":            render.PermissionChoices(permissions),
-			"selectedPermission":           selectedPermission,
-			"selectedPermissionIdentifier": selectedPermissionIdentifier,
-			"page":                         pageInt,
+			"resourceId":                         resource.ID,
+			"resourceIdentifier":                 resource.ResourceIdentifier,
+			"description":                        resource.Description,
+			"isSystemLevelResource":              resource.IsSystemLevelResource,
+			"permissions":                        permissions,
+			"permissionChoices":                  render.PermissionChoices(permissions),
+			"selectedPermission":                 selectedPermission,
+			"selectedPermissionIdentifier":       selectedPermissionIdentifier,
+			"selectedPermissionIsAdministrative": builtin.IsAdministrativePermission(resource.ResourceIdentifier, selectedPermissionIdentifier),
+			"page":                               pageInt,
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_resources_users_with_permission_add.html", bind)
@@ -289,7 +337,7 @@ func HandleUsersWithPermissionAddGet(
 
 func HandleUsersWithPermissionSearchGet(
 	httpHelper HTTPHelper,
-	apiClient resourceUsersWithPermissionAPI,
+	apiClient resourceUsersWithPermissionSearchAPI,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		result := SearchResult{}
@@ -319,9 +367,11 @@ func HandleUsersWithPermissionSearchGet(
 		}
 		// check if permission belongs to resource
 		var found bool
+		selectedPermissionIdentifier := ""
 		for _, permission := range permissions {
 			if permission.ID == selectedPermission {
 				found = true
+				selectedPermissionIdentifier = permission.PermissionIdentifier
 				break
 			}
 		}
@@ -341,8 +391,27 @@ func HandleUsersWithPermissionSearchGet(
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}
+		isAdminPerm := builtin.IsAdministrativePermission(loaded.resource.ResourceIdentifier, selectedPermissionIdentifier)
+		fullAdmin := loaded.jwtInfo.HasAbility(abilities.FullAdministrator)
 		usersResult := make([]UserResult, 0, len(annotatedUsers))
 		for _, u := range annotatedUsers {
+			canChange := false
+			if !u.HasPermission && (!isAdminPerm || fullAdmin) {
+				if fullAdmin {
+					canChange = true
+				} else {
+					userResp, userErr := apiClient.GetUser(r.Context(), accessToken, u.ID)
+					if userErr != nil {
+						var apiErr *apiclient.APIError
+						if !errors.As(userErr, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
+							render.HandleAPIErrorJSON(httpHelper, w, r, userErr)
+							return
+						}
+					} else if userResp != nil && userResp.CallerCan.Change {
+						canChange = true
+					}
+				}
+			}
 			usersResult = append(usersResult, UserResult{
 				ID:            u.ID,
 				Subject:       u.Subject,
@@ -353,6 +422,7 @@ func HandleUsersWithPermissionSearchGet(
 				FamilyName:    u.FamilyName,
 				FullName:      personname.FullName(u.GivenName, u.MiddleName, u.FamilyName),
 				HasPermission: u.HasPermission,
+				CanChange:     canChange,
 			})
 		}
 		result.Users = usersResult
@@ -362,7 +432,7 @@ func HandleUsersWithPermissionSearchGet(
 
 func HandleUsersWithPermissionAddPermissionPost(
 	httpHelper HTTPHelper,
-	apiClient resourceUsersWithPermissionAPI,
+	apiClient resourceUsersWithPermissionMutateAPI,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		loaded, err := loadResourcePermissions(r, apiClient)

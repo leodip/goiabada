@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -15,6 +16,7 @@ func (c *AuthServerClient) GetAllResources(ctx context.Context, accessToken stri
 		url:           fmt.Sprintf("%s/api/v1/admin/resources", c.baseURL),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ResourcesRead},
 	})
 	if err != nil {
 		return nil, err
@@ -30,6 +32,7 @@ func (c *AuthServerClient) CreateResource(ctx context.Context, accessToken strin
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusCreated,
+		abilities:     []abilities.Ability{abilities.ResourcesWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -44,6 +47,7 @@ func (c *AuthServerClient) GetResourceByID(ctx context.Context, accessToken stri
 		url:           fmt.Sprintf("%s/api/v1/admin/resources/%d", c.baseURL, resourceID),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ResourcesRead},
 	})
 	if err != nil {
 		return nil, err
@@ -59,6 +63,7 @@ func (c *AuthServerClient) UpdateResource(ctx context.Context, accessToken strin
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ResourcesWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -73,6 +78,7 @@ func (c *AuthServerClient) DeleteResource(ctx context.Context, accessToken strin
 		url:           fmt.Sprintf("%s/api/v1/admin/resources/%d", c.baseURL, resourceID),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ResourcesWrite},
 	})
 	return err
 }

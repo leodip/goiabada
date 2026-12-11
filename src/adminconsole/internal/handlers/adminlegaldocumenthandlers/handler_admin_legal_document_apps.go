@@ -18,11 +18,16 @@ import (
 // so the auth server refuses a save from a page another save has outdated. A document set to
 // selected apps with none ticked applies to nobody, which the tab says.
 
-// legalDocumentAppsAPI is what the Applies to tab needs: the document, the apps to choose from,
-// and the save.
-type legalDocumentAppsAPI interface {
+// legalDocumentAppsReader is what reading the Applies to tab needs: the document and the
+// names-only client lookup (#1127 decision 14).
+type legalDocumentAppsReader interface {
 	legalDocumentReader
-	GetAllClients(ctx context.Context, accessToken string) ([]api.ClientResponse, error)
+	GetLookupClients(ctx context.Context, accessToken string) ([]api.LookupClientResponse, error)
+}
+
+// legalDocumentAppsAPI is what saving the Applies to tab needs: the read port and the save.
+type legalDocumentAppsAPI interface {
+	legalDocumentAppsReader
 	UpdateLegalDocumentApps(ctx context.Context, accessToken string, legalDocumentID int64, request *api.UpdateLegalDocumentAppsRequest) (*api.LegalDocumentDetailResponse, error)
 }
 
@@ -43,9 +48,9 @@ func storedApps(doc api.LegalDocumentResponse) appsForm {
 
 // renderApps draws the tab with form in its fields and extra beside them, the flash or the
 // refusal. It reads the apps to offer, answering the request when it cannot.
-func renderApps(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request, apiClient legalDocumentAppsAPI, token string,
+func renderApps(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request, apiClient legalDocumentAppsReader, token string,
 	detail *api.LegalDocumentDetailResponse, form appsForm, extra map[string]interface{}) {
-	clients, err := apiClient.GetAllClients(r.Context(), token)
+	clients, err := apiClient.GetLookupClients(r.Context(), token)
 	if err != nil {
 		render.HandleAPIError(httpHelper, w, r, err)
 		return
@@ -84,7 +89,7 @@ func renderApps(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request, a
 func HandleAppsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient legalDocumentAppsAPI,
+	apiClient legalDocumentAppsReader,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

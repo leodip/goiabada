@@ -13,9 +13,11 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/oauth"
 )
 
 type userRolesFakeAPI struct {
@@ -30,6 +32,16 @@ type userRolesFakeAPI struct {
 	getAllCalls int
 }
 
+func (f *userRolesFakeAPI) GetUser(_ context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
+	if f.getUserErr != nil {
+		return nil, f.getUserErr
+	}
+	if f.user == nil {
+		return nil, nil
+	}
+	return &api.GetUserResponse{User: *f.user, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
+}
+
 func (f *userRolesFakeAPI) GetUserRoles(_ context.Context, _ string, _ int64) (*api.UserResponse, []api.RoleResponse, error) {
 	return f.user, f.userRoles, f.getUserErr
 }
@@ -37,6 +49,21 @@ func (f *userRolesFakeAPI) GetUserRoles(_ context.Context, _ string, _ int64) (*
 func (f *userRolesFakeAPI) GetAllRoles(_ context.Context, _ string) ([]api.RoleResponse, error) {
 	f.getAllCalls++
 	return f.allRoles, f.getAllErr
+}
+
+func (f *userRolesFakeAPI) GetRoles(_ context.Context, _ string) ([]api.RoleListItemResponse, error) {
+	f.getAllCalls++
+	if f.getAllErr != nil {
+		return nil, f.getAllErr
+	}
+	items := make([]api.RoleListItemResponse, len(f.allRoles))
+	for i, r := range f.allRoles {
+		items[i] = api.RoleListItemResponse{
+			RoleResponse: r,
+			CallerCan:    api.RoleCallerCanResponse{Change: true},
+		}
+	}
+	return items, nil
 }
 
 func (f *userRolesFakeAPI) UpdateUserRoles(_ context.Context, _ string, userID int64, request *api.UpdateUserRolesRequest) error {
@@ -75,7 +102,12 @@ func TestHandleRolesGet_BindsSortedDirectRolesAndAllRoleChoices(t *testing.T) {
 		},
 	}
 	req := handlertest.Request(http.MethodGet, "/admin/users/5/roles?page=2&query=ana",
-		handlertest.WithAccessToken(),
+		handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{
+				AccessToken: handlertest.AccessToken,
+				Scope:       "openid authserver:manage",
+			},
+		}),
 		handlertest.WithPathValue("userId", "5"),
 	)
 	rec := httptest.NewRecorder()

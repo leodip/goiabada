@@ -17,6 +17,8 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
+	"github.com/leodip/goiabada/core/abilities"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -27,8 +29,9 @@ import (
 
 const accountDataPath = "/account/data"
 
-// dataSignInScope is the scope the routes hand the page for its sign-in, the account pages' own.
-const dataSignInScope = "authserver:manage-account email openid profile"
+// legacySignInScope is what the step-up asks for when /api/public/settings lists no console scopes
+// (an older auth server, #1127 decision 4).
+const legacySignInScope = "authserver:manage authserver:manage-account email openid profile"
 
 // accountExportAPI answers the page's port with export or err, and records the token it was
 // called with and how many times.
@@ -90,7 +93,7 @@ func serveDataPost(httpHelper *handlersmocks.HTTPHelper, client *accountExportAP
 	req *http.Request) *httptest.ResponseRecorder {
 
 	rec := httptest.NewRecorder()
-	HandleDataPost(httpHelper, client, signIn, dataSignInScope, consoleBaseURL).ServeHTTP(rec, req)
+	HandleDataPost(httpHelper, client, signIn, consoleBaseURL).ServeHTTP(rec, req)
 	return rec
 }
 
@@ -177,7 +180,7 @@ func TestHandleDataPost_LiftsTheWriteDeadlineToFiveMinutes(t *testing.T) {
 
 	rec := &dataDeadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
 	before := time.Now()
-	HandleDataPost(httpHelper, client, &signInRecorder{}, dataSignInScope, consoleBaseURL).ServeHTTP(rec, dataPostRequest())
+	HandleDataPost(httpHelper, client, &signInRecorder{}, consoleBaseURL).ServeHTTP(rec, dataPostRequest())
 	after := time.Now()
 
 	assert.Equal(t, http.StatusOK, rec.Code)
@@ -193,28 +196,57 @@ var stepUpRefusal = &apiclient.APIError{Code: "INSUFFICIENT_USER_AUTHENTICATION"
 	StatusCode: http.StatusUnauthorized}
 
 // The step-up 401 is not a session that ended: the browser goes through the console's own sign-in
-// for the account pages' scope, asking for a fresh sign-in (prompt=login) at
-// urn:goiabada:level2_optional, with no max_age, and comes back to the page with its notice
-// (decision 1). Nothing else is written, and the session-ended page is not where it goes.
+// asking for the same scopes as the ordinary sign-in worked out from the request's public settings
+// (#1127 decisions 3 and 4), with prompt=login at urn:goiabada:level2_optional and no max_age, and
+// comes back to the page with its notice (#782 decision 1). Nothing else is written, and the
+// session-ended page is not where it goes.
 func TestHandleDataPost_TheStepUpRefusalSendsTheBrowserToSignInAgain(t *testing.T) {
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	handlertest.RefuseInternalServerError(t, httpHelper)
-	client := &accountExportAPI{err: stepUpRefusal}
-	signIn := &signInRecorder{}
+	wantWithSixteen := "authserver:admin-read authserver:grant-permissions authserver:manage authserver:manage-account " +
+		"authserver:manage-branding authserver:manage-clients authserver:manage-keys " +
+		"authserver:manage-legal-documents authserver:manage-resources authserver:manage-roles " +
+		"authserver:manage-settings authserver:manage-users authserver:read-audit-log " +
+		"authserver:read-clients authserver:read-settings authserver:read-users " +
+		"authserver:support-users email openid profile"
 
-	rec := serveDataPost(httpHelper, client, signIn, dataPostRequest())
+	testCases := []struct {
+		name      string
+		settings  *api.PublicSettingsResponse
+		wantScope string
+	}{
+		{
+			name:      "auth server lists sixteen console scopes",
+			settings:  &api.PublicSettingsResponse{AdminConsoleScopes: abilities.AdminAPIScopes()},
+			wantScope: wantWithSixteen,
+		},
+		{
+			name:      "older auth server lists no console scopes",
+			settings:  &api.PublicSettingsResponse{},
+			wantScope: legacySignInScope,
+		},
+	}
 
-	require.Equal(t, 1, signIn.calls, "one sign-in")
-	assert.Equal(t, "admin-console-client", signIn.client)
-	assert.Equal(t, dataSignInScope, signIn.scope)
-	assert.Equal(t, oauthclient.SignInOptions{Prompt: "login", ACRValues: "urn:goiabada:level2_optional"}, signIn.options)
-	assert.Equal(t, consoleBaseURL+"/account/data?signed_in_again=1", signIn.redirectBack,
-		"back to the page, with its notice")
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			client := &accountExportAPI{err: stepUpRefusal}
+			signIn := &signInRecorder{}
 
-	assert.Equal(t, http.StatusFound, rec.Code)
-	assert.Equal(t, "https://auth.example.test/auth/authorize?from=the-helper", rec.Header().Get("Location"),
-		"the sign-in's redirect, not the session-ended page")
-	assert.Empty(t, rec.Header().Get("Content-Disposition"), "no file is offered")
+			rec := serveDataPost(httpHelper, client, signIn, dataPostRequest(handlertest.WithSettings(tc.settings)))
+
+			require.Equal(t, 1, signIn.calls, "one sign-in")
+			assert.Equal(t, "admin-console-client", signIn.client)
+			assert.Equal(t, tc.wantScope, signIn.scope)
+			assert.Equal(t, oauthclient.SignInOptions{Prompt: "login", ACRValues: "urn:goiabada:level2_optional"}, signIn.options)
+			assert.Equal(t, consoleBaseURL+"/account/data?signed_in_again=1", signIn.redirectBack,
+				"back to the page, with its notice")
+
+			assert.Equal(t, http.StatusFound, rec.Code)
+			assert.Equal(t, "https://auth.example.test/auth/authorize?from=the-helper", rec.Header().Get("Location"),
+				"the sign-in's redirect, not the session-ended page")
+			assert.Empty(t, rec.Header().Get("Content-Disposition"), "no file is offered")
+		})
+	}
 }
 
 // A sign-in redirect that cannot be made, as when the handshake cannot be sealed, is the error
@@ -265,7 +297,7 @@ func TestHandleDataPost_AnyOther401StillEndsTheSession(t *testing.T) {
 	rec := serveDataPost(httpHelper, client, signIn, dataPostRequest())
 
 	assert.Equal(t, http.StatusFound, rec.Code)
-	assert.Equal(t, "/auth/session-ended", rec.Header().Get("Location"))
+	assert.Equal(t, "/auth/session-ended?return_to=%2Faccount%2Fdata", rec.Header().Get("Location"))
 	assert.Zero(t, signIn.calls, "no step-up sign-in for an ended session")
 }
 

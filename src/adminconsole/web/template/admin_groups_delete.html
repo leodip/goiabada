@@ -11,23 +11,25 @@
   </div>
 </div>
 
+{{- $hasWrite := Can $.ctx "groups.write" }}
+{{- $canDelete := and $hasWrite .callerCan.Change }}
+{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+
+{{ if $canDelete }}
 <form class="panel" method="post" novalidate>
   <div class="panel-body stacked">
-    <dl class="detail-list">
-      <dt>{{ T $.ctx "adminconsole.admin_groups.delete.field.identifier" }}</dt>
-      <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .group.GroupIdentifier }}</bdi></dd>
-      {{ if .group.Description }}
-      <dt>{{ T $.ctx "adminconsole.admin_groups.delete.field.description" }}</dt>
-      <dd><bdi>{{ .group.Description }}</bdi></dd>
-      {{ end }}
-      <dt>{{ T $.ctx "adminconsole.admin_groups.delete.field.member_count" }}</dt>
-      <dd>{{ .countOfUsers }} <a class="text-link ms-2" href="/admin/groups/{{ .group.ID }}/members">{{ T $.ctx "adminconsole.admin_groups.delete.view_users_link" }}</a></dd>
-    </dl>
+    {{ if .error }}{{ if eq .errorField "" }}
+    <div class="notice notice-danger" role="alert" id="delete-error">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}{{ end }}
+    {{ template "group_delete_facts" . }}
 
     <div class="field max-w-md">
       <label class="field-label" for="groupIdentifier">{{ T $.ctx "adminconsole.admin_groups.delete.confirm_field_label" }}</label>
-      <input class="control control-mono" id="groupIdentifier" type="text" dir="ltr" name="groupIdentifier" value="" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="groupIdentifier-error"{{ end }}>
-      {{- if .error }}
+      <input class="control control-mono" id="groupIdentifier" type="text" dir="ltr" name="groupIdentifier" value="{{ .typedGroupIdentifier }}" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if and .error (ne .errorField "") }} aria-invalid="true" aria-describedby="groupIdentifier-error"{{ end }}>
+      {{- if and .error (ne .errorField "") }}
       <p class="field-error" id="groupIdentifier-error">{{ .error }}</p>{{ end }}
     </div>
   </div>
@@ -36,4 +38,34 @@
     <button id="btnDelete" class="button button-danger" type="submit">{{ T $.ctx "adminconsole.admin_groups.delete.delete_button" }}</button>
   </div>
 </form>
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if .error }}
+    <div class="notice notice-danger" role="alert" id="delete-error">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}
+    {{ template "group_delete_facts" . }}
+    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+  </div>
+  <div class="panel-footer">
+    <a class="button button-quiet" href="/admin/groups">{{ T $.ctx "common.button.cancel" }}</a>
+  </div>
+</div>
+{{ end }}
+{{end}}
+
+{{define "group_delete_facts"}}
+<dl class="detail-list">
+  <dt>{{ T $.ctx "adminconsole.admin_groups.delete.field.identifier" }}</dt>
+  <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .group.GroupIdentifier }}</bdi></dd>
+  {{ if .group.Description }}
+  <dt>{{ T $.ctx "adminconsole.admin_groups.delete.field.description" }}</dt>
+  <dd><bdi>{{ .group.Description }}</bdi></dd>
+  {{ end }}
+  <dt>{{ T $.ctx "adminconsole.admin_groups.delete.field.member_count" }}</dt>
+  <dd>{{ .countOfUsers }}{{ if Can $.ctx "groups.read" }} <a class="text-link ms-2" href="/admin/groups/{{ .group.ID }}/members">{{ T $.ctx "adminconsole.admin_groups.delete.view_users_link" }}</a>{{ end }}</dd>
+</dl>
 {{end}}

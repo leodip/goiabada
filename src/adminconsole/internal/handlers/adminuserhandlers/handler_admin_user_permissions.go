@@ -10,23 +10,29 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// userPermissionsAPI is what the user permissions page needs: the resources to choose from, and
-// the user's own set.
-type userPermissionsAPI interface {
-	GetAllResources(ctx context.Context, accessToken string) ([]api.ResourceResponse, error)
+// userPermissionsGetAPI is what the user permissions page GET needs: the user with callerCan,
+// their granted permissions, and the names-only resource lookup when held (#1127 decisions 13, 14).
+type userPermissionsGetAPI interface {
+	GetLookupResources(ctx context.Context, accessToken string) ([]api.LookupResourceResponse, error)
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 	GetUserPermissions(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, []api.PermissionResponse, error)
+}
+
+// userPermissionsPostAPI is what the user permissions save POST needs.
+type userPermissionsPostAPI interface {
 	UpdateUserPermissions(ctx context.Context, accessToken string, userID int64, request *api.UpdateUserPermissionsRequest) error
 }
 
 func HandlePermissionsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userPermissionsAPI,
+	apiClient userPermissionsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -50,6 +56,17 @@ func HandlePermissionsGet(
 			return
 		}
 
+		// Read the user's own envelope for callerCan beside the permissions read (#1127 decision 13).
+		userResp, err := apiClient.GetUser(r.Context(), accessToken, id)
+		if err != nil {
+			render.HandleAPIError(httpHelper, w, r, err)
+			return
+		}
+		if userResp == nil {
+			httpHelper.NotFound(w, r)
+			return
+		}
+
 		// Get user permissions via API
 		user, userPermissions, err := apiClient.GetUserPermissions(r.Context(), accessToken, id)
 		if err != nil {
@@ -65,22 +82,25 @@ func HandlePermissionsGet(
 		granted := make([]grantedPermission, 0, len(userPermissions))
 		for _, permission := range userPermissions {
 			granted = append(granted, grantedPermission{
-				ID:    permission.ID,
-				Scope: permission.Resource.ResourceIdentifier + ":" + permission.PermissionIdentifier,
+				ID:               permission.ID,
+				Scope:            permission.Resource.ResourceIdentifier + ":" + permission.PermissionIdentifier,
+				IsAdministrative: builtin.IsAdministrativePermission(permission.Resource.ResourceIdentifier, permission.PermissionIdentifier),
 			})
 		}
 		sort.Slice(granted, func(i, j int) bool {
 			return granted[i].Scope < granted[j].Scope
 		})
 
-		// Get all resources via API
-		resources, err := apiClient.GetAllResources(r.Context(), accessToken)
-		if err != nil {
-			render.HandleAPIError(httpHelper, w, r, err)
-			return
+		// Read the names-only resource lookup only when lookup.permissions is held (#1127 decision 14).
+		resourceChoices := []render.Choice{}
+		if jwtInfo.HasAbility(abilities.LookupPermissions) && jwtInfo.HasAbility(abilities.UsersAccessWrite) && userResp.CallerCan.Change {
+			resources, resourcesErr := apiClient.GetLookupResources(r.Context(), accessToken)
+			if resourcesErr != nil {
+				render.HandleAPIError(httpHelper, w, r, resourcesErr)
+				return
+			}
+			resourceChoices = render.LookupResourceChoices(resources)
 		}
-
-		// Resources are already sorted in the API response
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -99,8 +119,9 @@ func HandlePermissionsGet(
 
 		bind := map[string]interface{}{
 			"user":              user,
+			"callerCan":         userResp.CallerCan,
 			"granted":           granted,
-			"resources":         render.ResourceChoices(resources),
+			"resources":         resourceChoices,
 			"page":              r.URL.Query().Get("page"),
 			"query":             r.URL.Query().Get("query"),
 			"savedSuccessfully": savedSuccessfully,
@@ -117,7 +138,7 @@ func HandlePermissionsGet(
 func HandlePermissionsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userPermissionsAPI,
+	apiClient userPermissionsPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

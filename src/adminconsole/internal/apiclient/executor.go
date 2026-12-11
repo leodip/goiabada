@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/boundedread"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
@@ -103,6 +104,11 @@ type apiRequest struct {
 	// CreateUserAdmin when the new user is sent a setup email, and on nothing else (#718 decision
 	// 8, #947 decision 7).
 	sendsMail bool
+
+	// abilities names the core/abilities capability (or capabilities, when the endpoint requires
+	// more than one together, as annotated user search requires users.find and users.access.read)
+	// behind an Admin API call (#1127 decision 6). Account API calls leave this empty.
+	abilities []abilities.Ability
 }
 
 // deadline is how long the call may take, its answer read included.
@@ -130,6 +136,9 @@ func execute[T any](ctx context.Context, c *AuthServerClient, accessToken string
 // do performs r and returns the success body without decoding it, for the methods that return
 // nothing and for the two that take the body apart themselves.
 func (c *AuthServerClient) do(ctx context.Context, accessToken string, r apiRequest) ([]byte, error) {
+	if c.onRequest != nil {
+		c.onRequest(r)
+	}
 	// The deadline is the call's, not the client's, because the three calls that send mail wait
 	// longer than the rest. It covers the answer's read, which happens before do returns.
 	ctx, cancel := context.WithTimeout(ctx, r.deadline())
@@ -175,6 +184,9 @@ const passThroughAPITimeout = 5 * time.Minute
 // success's body and closes it, which ends the call's deadline. A status r does not accept is
 // read under the ceiling and answered as an APIError, as do answers one.
 func (c *AuthServerClient) passThrough(ctx context.Context, accessToken string, r apiRequest) (*http.Response, error) {
+	if c.onRequest != nil {
+		c.onRequest(r)
+	}
 	ctx, cancel := context.WithTimeout(ctx, passThroughAPITimeout)
 
 	req, err := newAPIRequest(ctx, accessToken, r)

@@ -15,19 +15,23 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// clientRedirectURIsAPI is what the redirect URIs page needs: the client, the global switches it
-// reads against, and the write.
-type clientRedirectURIsAPI interface {
-	GetClientByID(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, error)
-	GetSettingsGeneral(ctx context.Context, accessToken string) (*api.SettingsGeneralResponse, error)
+// clientRedirectURIsGetAPI is what the redirect URIs page GET needs: the client envelope, which
+// carries globalSettings and callerCan beside the client (#1127 decisions 13 and 14).
+type clientRedirectURIsGetAPI interface {
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
+}
+
+// clientRedirectURIsPostAPI is what the redirect URIs save POST needs.
+type clientRedirectURIsPostAPI interface {
 	UpdateClientRedirectURIs(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientRedirectURIsRequest) (*api.ClientResponse, error)
 }
 
 // usesARedirectFlow says whether the client signs users in through a redirect: the authorization
-// code flow, or the implicit flow, a per-client override over the global default. The Redirect URIs
-// and Sign-out redirect URIs tabs are gated on it, as the auth server's saves of both lists are.
-func usesARedirectFlow(client *api.ClientResponse, settings *api.SettingsGeneralResponse) bool {
-	implicitEnabled := settings.ImplicitFlowEnabled
+// code flow, or the implicit flow, a per-client override over the global default. The Redirect URIs,
+// Sign-out redirect URIs and Back-channel logout tabs are gated on it, as the auth server's saves
+// are.
+func usesARedirectFlow(client *api.ClientResponse, global api.ClientGlobalSettingsResponse) bool {
+	implicitEnabled := global.ImplicitFlowEnabled
 	if client.ImplicitGrantEnabled != nil {
 		implicitEnabled = *client.ImplicitGrantEnabled
 	}
@@ -37,7 +41,7 @@ func usesARedirectFlow(client *api.ClientResponse, settings *api.SettingsGeneral
 func HandleRedirectURIsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientRedirectURIsAPI,
+	apiClient clientRedirectURIsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -60,28 +64,21 @@ func HandleRedirectURIsGet(
 			return
 		}
 
-		clientResp, err := apiClient.GetClientByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if clientResp == nil {
+		if clientEnvelope == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		clientResp := &clientEnvelope.Client
 
 		// The page is gated on whether the client redirects at all, not on the authorization
 		// code flow alone, so an implicit-only client can manage the one setting that makes it
-		// work (#250). Implicit is a three-state setting, per-client over a global default, and
-		// resolving it here rather than in the template keeps the template to one condition and
-		// keeps the inheritance rule in one place. The auth server's own gate on
-		// PUT /api/v1/admin/clients/{id}/redirect-uris asks the same question.
-		settingsResp, err := apiClient.GetSettingsGeneral(r.Context(), jwtInfo.TokenResponse.AccessToken)
-		if err != nil {
-			render.HandleAPIError(httpHelper, w, r, err)
-			return
-		}
-
+		// work (#250). Implicit is a three-state setting, per-client over the installation's
+		// globalSettings answered beside the client (#1127 decision 14).
 		adminClientRedirectURIs := struct {
 			ClientID              int64
 			ClientIdentifier      string
@@ -92,7 +89,7 @@ func HandleRedirectURIsGet(
 		}{
 			ClientID:              clientResp.ID,
 			ClientIdentifier:      clientResp.ClientIdentifier,
-			CanManageRedirectURIs: usesARedirectFlow(clientResp, settingsResp),
+			CanManageRedirectURIs: usesARedirectFlow(clientResp, clientEnvelope.GlobalSettings),
 			IsSystemLevelClient:   clientResp.IsSystemLevelClient,
 			IsPublic:              clientResp.IsPublic,
 		}
@@ -128,6 +125,7 @@ func HandleRedirectURIsGet(
 
 		bind := map[string]interface{}{
 			"client":            adminClientRedirectURIs,
+			"callerCan":         clientEnvelope.CallerCan,
 			"savedSuccessfully": savedSuccessfully,
 		}
 
@@ -142,7 +140,7 @@ func HandleRedirectURIsGet(
 func HandleRedirectURIsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientRedirectURIsAPI,
+	apiClient clientRedirectURIsPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

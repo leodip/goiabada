@@ -14,9 +14,14 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// settingsGeneralAPI is what the general settings page needs: the settings, and the write.
-type settingsGeneralAPI interface {
+// settingsGeneralReadAPI is what the general settings page needs to read.
+type settingsGeneralReadAPI interface {
 	GetSettingsGeneral(ctx context.Context, accessToken string) (*api.SettingsGeneralResponse, error)
+}
+
+// settingsGeneralAPI is what the general settings save needs: the current settings and the write.
+type settingsGeneralAPI interface {
+	settingsGeneralReadAPI
 	UpdateSettingsGeneral(ctx context.Context, accessToken string, request *api.UpdateSettingsGeneralRequest) (*api.SettingsGeneralResponse, error)
 }
 
@@ -44,7 +49,7 @@ func settingsGeneralFrom(s *api.SettingsGeneralResponse) SettingsGeneral {
 func HandleGeneralGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient settingsGeneralAPI,
+	apiClient settingsGeneralReadAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

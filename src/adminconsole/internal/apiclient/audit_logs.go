@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -15,6 +16,7 @@ func (c *AuthServerClient) GetSettingsAuditLogs(ctx context.Context, accessToken
 		url:           c.baseURL + "/api/v1/admin/settings/audit-logs",
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.AuditLogSettingsRead},
 	})
 }
 
@@ -25,6 +27,7 @@ func (c *AuthServerClient) UpdateSettingsAuditLogs(ctx context.Context, accessTo
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.FullAdministrator},
 	})
 }
 
@@ -51,6 +54,7 @@ func (c *AuthServerClient) GetAuditLogsPaginated(ctx context.Context, accessToke
 		url:           fullURL,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.AuditLogRead},
 	})
 }
 
@@ -64,5 +68,6 @@ func (c *AuthServerClient) GetAuditEventTypes(ctx context.Context, accessToken s
 		url:           c.baseURL + "/api/v1/admin/audit-logs/event-types",
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.AuditLogRead},
 	})
 }

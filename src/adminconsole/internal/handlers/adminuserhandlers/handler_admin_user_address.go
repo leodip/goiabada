@@ -16,16 +16,22 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// userAddressAPI is what the user address page needs: the user, and the address write.
-type userAddressAPI interface {
-	GetUserByID(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, error)
+// userAddressGetAPI is what the user address page GET needs: the user with callerCan.
+type userAddressGetAPI interface {
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
+}
+
+// userAddressPostAPI is what the user address page POST needs: the user with callerCan, and the
+// address write.
+type userAddressPostAPI interface {
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 	UpdateUserAddress(ctx context.Context, accessToken string, userID int64, request *api.UpdateUserAddressRequest) (*api.UserResponse, error)
 }
 
 func HandleAddressGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userAddressAPI,
+	apiClient userAddressGetAPI,
 ) http.HandlerFunc {
 
 	countries := countries.All()
@@ -53,15 +59,16 @@ func HandleAddressGet(
 			return
 		}
 
-		user, err := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -89,6 +96,7 @@ func HandleAddressGet(
 
 		bind := map[string]interface{}{
 			"user":              user,
+			"callerCan":         userResp.CallerCan,
 			"address":           address,
 			"countries":         countries,
 			"page":              r.URL.Query().Get("page"),
@@ -107,7 +115,7 @@ func HandleAddressGet(
 func HandleAddressPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userAddressAPI,
+	apiClient userAddressPostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -151,11 +159,16 @@ func HandleAddressPost(
 			// Handle validation errors by showing them in the form
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(errorMessage string) {
 				// Get user data for form display
-				userForDisplay, userErr := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+				userResp, userErr := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 				if userErr != nil {
 					render.HandleAPIError(httpHelper, w, r, userErr)
 					return
 				}
+				if userResp == nil {
+					httpHelper.NotFound(w, r)
+					return
+				}
+				userForDisplay := &userResp.User
 
 				// Create address struct for display with the form values
 				address := Address{
@@ -169,6 +182,7 @@ func HandleAddressPost(
 
 				bind := map[string]interface{}{
 					"user":       userForDisplay,
+					"callerCan":  userResp.CallerCan,
 					"address":    address,
 					"countries":  countries,
 					"page":       r.URL.Query().Get("page"),

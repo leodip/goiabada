@@ -52,15 +52,30 @@ func HandleGroupsGet(
 			return
 		}
 
-		groupResponses := apimapping.ToGroupResponses(groups, memberCounts)
+		var callerCans map[int64]api.GroupCallerCanResponse
+		if len(groups) > 0 {
+			groupIDs := make([]int64, len(groups))
+			for i := range groups {
+				groupIDs[i] = groups[i].ID
+			}
+			callerCans, err = groupsCallerCan(r, database, groupIDs)
+			if err != nil {
+				writeInternalServerError(w, r, err)
+				return
+			}
+		}
 
-		// Ensure we never return a nil slice - always return at least an empty slice
-		if groupResponses == nil {
-			groupResponses = []api.GroupResponse{}
+		groupResponses := apimapping.ToGroupResponses(groups, memberCounts)
+		items := make([]api.GroupListItemResponse, len(groupResponses))
+		for i, grpResp := range groupResponses {
+			items[i] = api.GroupListItemResponse{
+				GroupResponse: grpResp,
+				CallerCan:     callerCans[grpResp.ID],
+			}
 		}
 
 		response := api.GetGroupsResponse{
-			Groups: groupResponses,
+			Groups: items,
 		}
 
 		writeJSON(w, r, http.StatusOK, response)

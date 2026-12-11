@@ -11,13 +11,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/buildinfo"
+	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/personname"
 )
 
 // This file is one of two. The auth server's copy declares the seven entries its templates call --
-// T, Lang, Dir, Isolate, SentenceSeparator, args and versionComment -- and the thirty-three below include those seven. The one map
+// T, Lang, Dir, Isolate, SentenceSeparator, args and versionComment -- and the thirty-four below include those seven. The one map
 // both binaries parsed with lived in core until #385, so every page this server renders parsed
 // eighteen functions it could not reach, five of them predicates over this console's own URL
 // paths (#385).
@@ -119,6 +122,21 @@ func instantOf(v any) *time.Time {
 }
 
 var templateFuncMap = template.FuncMap{
+	// Can reports whether the signed-in session on ctx holds the named core/abilities ability.
+	// An unknown ability name returns an error so a template typo fails rendering instead of
+	// silently hiding a control.
+	"Can": func(ctx context.Context, abilityName string) (bool, error) {
+		ability := abilities.Ability(abilityName)
+		if !abilities.IsValid(ability) {
+			return false, errs.Errorf("unknown ability %q", abilityName)
+		}
+		jwtInfo, ok := reqctx.JWTInfoFrom(ctx)
+		if !ok {
+			return false, nil
+		}
+		return jwtInfo.HasAbility(ability), nil
+	},
+
 	// T translates key against the localizer carried on ctx. ctx is the
 	// request context, injected into bind maps by renderToBuffer
 	// (see http_helper.go), so templates write {{ T $.ctx "auth.pwd.title" }}.

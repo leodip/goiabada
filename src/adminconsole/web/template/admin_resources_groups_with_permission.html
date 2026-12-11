@@ -1,11 +1,20 @@
 {{define "title"}}{{ T $.ctx "adminconsole.resource_tabs.groups_with_permission" }} – {{ Isolate $.ctx .resourceIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
+{{- if and (Can $.ctx "groups.access.write") (or (not .selectedPermissionIsAdministrative) (Can $.ctx "full-administrator")) }}
 <script src="{{ asset "/static/pages/row-actions.js" }}" defer></script>
+{{- end }}
 {{end}}
 
 {{define "page"}}
 {{ template "resource_header" (args "groups-with-permission" .resourceId .resourceIdentifier .isSystemLevelResource $.ctx) }}
+
+{{- $hasWrite := Can $.ctx "groups.access.write" }}
+{{- $canModify := and $hasWrite (or (not .selectedPermissionIsAdministrative) (Can $.ctx "full-administrator")) }}
+{{- $blockedByManage := and $hasWrite .selectedPermissionIsAdministrative (not (Can $.ctx "full-administrator")) }}
+{{- $canViewGroup := Can $.ctx "groups.read" }}
+
+<p class="mb-4 max-w-prose text-ink-muted">{{ T $.ctx "adminconsole.admin_common.next_sign_in_note" }}</p>
 
 {{ if .permissions }}
 <form class="mb-5 flex flex-wrap items-end gap-3" method="get" action="/admin/resources/{{ .resourceId }}/groups-with-permission">
@@ -22,9 +31,15 @@
   </div>
 </form>
 
+{{ if $blockedByManage }}
+<div class="mb-4">{{ template "manage_only_notice" (args $.ctx) }}</div>
+{{ end }}
+
+{{ if $canModify }}
 {{/* Grant acts at once and Remove asks first; each gives way, in its row, to the other, and the
      row's Granted tag follows. */}}
 <div class="not-empty:mb-4" id="row-actions-status" role="status" data-confirm-title="{{ T $.ctx "adminconsole.admin_resources.groups_with_permission.modal_remove_title" }}"></div>
+{{ end }}
 
 {{ if .pageResult.Groups }}
 <div class="table-scroll" role="region" aria-labelledby="page-title" tabindex="0">
@@ -33,7 +48,7 @@
       <tr>
         <th scope="col">{{ T $.ctx "adminconsole.admin_resources.groups_with_permission.col_identifier" }}</th>
         <th scope="col">{{ T $.ctx "adminconsole.admin_resources.groups_with_permission.col_has_permission" }}</th>
-        <th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_resources.permissions.col_actions" }}</span></th>
+        {{ if $canModify }}<th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_resources.permissions.col_actions" }}</span></th>{{ end }}
       </tr>
     </thead>
     <tbody>
@@ -41,16 +56,20 @@
       {{ $confirm := T $.ctx "adminconsole.admin_resources.groups_with_permission.remove_confirm" "scope" (print $.resourceIdentifier ":" $.selectedPermissionIdentifier) "group" .GroupIdentifier }}
       <tr>
         <td class="cell-wrap">
-          <a class="text-link font-mono text-sm" href="/admin/groups/{{ .ID }}/settings"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></a>
+          {{ if $canViewGroup }}<a class="text-link font-mono text-sm" href="/admin/groups/{{ .ID }}/settings"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></a>{{ else }}<span class="font-mono text-sm"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></span>{{ end }}
           {{ if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
         </td>
         <td data-label="{{ T $.ctx "adminconsole.admin_resources.groups_with_permission.col_has_permission" }}"><span class="tag tag-positive" data-row-state{{ if not .HasPermission }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_resources.groups_with_permission.yes" }}</span></td>
+        {{ if $canModify }}
         <td class="cell-actions">
+          {{- if $.holderCanChange }}{{- if index $.holderCanChange .ID }}
           <button class="button button-sm" type="button" id="grant-{{ .ID }}" data-action-url="/admin/resources/{{ $.resourceId }}/groups-with-permission/add/{{ .ID }}/{{ $.selectedPermission }}" data-swap="remove-{{ .ID }}"
             data-done="{{ T $.ctx "adminconsole.admin_resources.groups_with_permission.granted" }}"{{ if .HasPermission }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_resources.groups_with_permission.grant_button" }}<span class="sr-only"> {{ .GroupIdentifier }}</span></button>
           <button class="button button-sm" type="button" id="remove-{{ .ID }}" data-action-url="/admin/resources/{{ $.resourceId }}/groups-with-permission/remove/{{ .ID }}/{{ $.selectedPermission }}" data-swap="grant-{{ .ID }}" data-row-state-shown data-dialog="removeGroupPermission"
             data-confirm="{{ $confirm }}" data-done="{{ T $.ctx "adminconsole.admin_resources.groups_with_permission.removed" }}"{{ if not .HasPermission }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_resources.groups_with_permission.remove_button" }}<span class="sr-only"> {{ .GroupIdentifier }}</span></button>
+          {{- end }}{{- end }}
         </td>
+        {{ end }}
       </tr>
       {{ end }}
     </tbody>
@@ -67,13 +86,15 @@
 </div>
 {{ end }}
 
+{{ if $canModify }}
 {{ template "modal_dialog" (args "removeGroupPermission" "confirm" $.ctx (T $.ctx "adminconsole.admin_resources.groups_with_permission.remove_dialog_button") (T $.ctx "adminconsole.admin_resources.groups_with_permission.modal_remove_title")) }}
+{{ end }}
 {{ else }}
 <div class="panel">
   <div class="panel-body">
     <div class="notice notice-note">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
-      <p>{{ T $.ctx "adminconsole.admin_resources.groups_with_permission.no_permissions" }}</p>
+      <p>{{ if Can $.ctx "resources.write" }}{{ T $.ctx "adminconsole.admin_resources.groups_with_permission.no_permissions" }}{{ else }}{{ T $.ctx "adminconsole.admin_resources.common.no_permissions_readonly" }}{{ end }}</p>
     </div>
   </div>
 </div>

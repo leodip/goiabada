@@ -55,7 +55,7 @@ Goiabada sends email to verify addresses, to reset passwords, and to tell users 
 
 The admin console is a client of the auth server, like the apps you'll connect later. Clicking **Administration** starts a standard OpenID Connect sign-in: the browser goes to the auth server, you sign in there, and the auth server sends you back to the admin console with an authorization code.
 
-To open the **Admin** pages, a user needs the `authserver:manage` permission. The first administrator has it, along with `authserver:manage-account`, which opens a user's own **Account** pages and which every new user gets.
+To open the **Admin** pages, a user needs any of the sixteen administrative permissions that open the [Admin API](/reference/api/scopes/#the-admin-api-scopes). Each administrator sees only the pages and controls their permissions open. The first administrator holds `authserver:manage`, which opens everything, along with `authserver:manage-account`, which opens a user's own **Account** pages and which every new user gets.
 
 The admin console's client asks for a second factor only from users who have one set up. That's why your first sign-in needs only a password, and why signing in needs a code too once you turn on two-factor authentication.
 

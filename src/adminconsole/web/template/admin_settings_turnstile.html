@@ -1,10 +1,11 @@
 {{define "title"}}{{ T $.ctx "adminconsole.admin_settings.turnstile.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
-{{define "head"}}
+{{define "head"}}{{ if Can $.ctx "settings.write" }}
 <script src="{{ asset "/static/pages/admin-settings-turnstile.js" }}" defer></script>
-{{end}}
+{{ end }}{{end}}
 
 {{define "page"}}
+{{- $canWrite := Can $.ctx "settings.write" }}
 <div class="page-header">
   <div>
     <p class="page-eyebrow">{{ T $.ctx "adminconsole.admin_settings.common.page_title_root" }}</p>
@@ -13,6 +14,7 @@
   </div>
 </div>
 
+{{ if $canWrite }}
 {{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
      field-error directly under that field and named first in its aria-describedby, with the field
      marked invalid and focused (#845). A refusal naming no field stays in #turnstile-error at the
@@ -102,4 +104,18 @@
 </form>
 
 {{ template "modal_dialog" (args "confirmSave" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_settings.common.save_button") (T $.ctx "adminconsole.admin_settings.modal.save_title")) }}
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_settings.turnstile.field.enabled" }}</dt>
+      <dd>{{ if .settings.TurnstileEnabled }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.turnstile.field.site_key" }}</dt>
+      <dd>{{ if .settings.TurnstileSiteKey }}<span class="font-mono text-sm break-all"><bdi dir="ltr">{{ .settings.TurnstileSiteKey }}</bdi></span>{{ else }}<span class="tag">{{ T $.ctx "adminconsole.admin_settings.turnstile.secret_key_not_set" }}</span>{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.turnstile.field.secret_key" }}</dt>
+      <dd>{{ if .settings.HasTurnstileSecretKey }}<span class="tag tag-positive">{{ T $.ctx "adminconsole.admin_settings.turnstile.secret_key_saved" }}</span>{{ else }}<span class="tag">{{ T $.ctx "adminconsole.admin_settings.turnstile.secret_key_not_set" }}</span>{{ end }}</dd>
+    </dl>
+  </div>
+</div>
+{{ end }}
 {{end}}

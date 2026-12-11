@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -13,6 +14,7 @@ func (c *AuthServerClient) GetSettingsEmail(ctx context.Context, accessToken str
 		url:           c.baseURL + "/api/v1/admin/settings/email",
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.SettingsRead},
 	})
 }
 
@@ -23,6 +25,7 @@ func (c *AuthServerClient) UpdateSettingsEmail(ctx context.Context, accessToken 
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.FullAdministrator},
 	})
 }
 
@@ -35,5 +38,6 @@ func (c *AuthServerClient) SendTestEmail(ctx context.Context, accessToken string
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
 		sendsMail:     true,
+		abilities:     []abilities.Ability{abilities.SettingsWrite},
 	})
 }

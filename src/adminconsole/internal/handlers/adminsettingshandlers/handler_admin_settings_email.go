@@ -14,18 +14,25 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// settingsEmailAPI is what the email settings page needs: the settings, the write, and the test
-// send.
-type settingsEmailAPI interface {
+// settingsEmailReadAPI is what the email settings and test-send pages need to read.
+type settingsEmailReadAPI interface {
 	GetSettingsEmail(ctx context.Context, accessToken string) (*api.SettingsEmailResponse, error)
-	SendTestEmail(ctx context.Context, accessToken string, request *api.SendTestEmailRequest) (*api.SendTestEmailResponse, error)
+}
+
+// settingsEmailWriteAPI is what the email settings save needs.
+type settingsEmailWriteAPI interface {
 	UpdateSettingsEmail(ctx context.Context, accessToken string, request *api.UpdateSettingsEmailRequest) (*api.SettingsEmailResponse, error)
+}
+
+// settingsEmailSendTestAPI is what sending a test email needs.
+type settingsEmailSendTestAPI interface {
+	SendTestEmail(ctx context.Context, accessToken string, request *api.SendTestEmailRequest) (*api.SendTestEmailResponse, error)
 }
 
 func HandleEmailGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient settingsEmailAPI,
+	apiClient settingsEmailReadAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -104,7 +111,7 @@ func HandleEmailGet(
 func HandleEmailPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient settingsEmailAPI,
+	apiClient settingsEmailWriteAPI,
 	settingsCache SettingsInvalidator,
 	baseURL string,
 ) http.HandlerFunc {
@@ -213,7 +220,7 @@ func HandleEmailPost(
 func HandleEmailSendTestGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient settingsEmailAPI,
+	apiClient settingsEmailReadAPI,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 
@@ -266,7 +273,7 @@ func HandleEmailSendTestGet(
 func HandleEmailSendTestPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient settingsEmailAPI,
+	apiClient settingsEmailSendTestAPI,
 	baseURL string,
 ) http.HandlerFunc {
 

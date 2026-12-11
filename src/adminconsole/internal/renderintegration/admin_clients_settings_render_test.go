@@ -36,13 +36,26 @@ var buttonRe = regexp.MustCompile(`<button[^>]*>`)
 
 func renderClientSettings(t *testing.T, client adminclienthandlers.ClientSettings, extra map[string]interface{}) string {
 	t.Helper()
-	// isAdmin as the renderer binds it for an administrator holding authserver:manage; a case
-	// rendering for anyone else overrides it.
-	bind := map[string]interface{}{"client": client, "storedClient": client, "savedSuccessfully": false, "isAdmin": true}
+	return renderClientSettingsWithScope(t, client, extra, "openid authserver:manage")
+}
+
+func renderClientSettingsWithScope(t *testing.T, client adminclienthandlers.ClientSettings, extra map[string]interface{}, scope string) string {
+	t.Helper()
+	isManage := strings.Contains(scope, "authserver:manage ") || strings.HasSuffix(scope, "authserver:manage")
+	bind := map[string]interface{}{
+		"client":            client,
+		"storedClient":      client,
+		"savedSuccessfully": false,
+		"callerCan": api.ClientCallerCanResponse{
+			Change:                     true,
+			SwitchAdministrativeScopes: isManage,
+		},
+	}
 	for k, v := range extra {
 		bind[k] = v
 	}
-	return renderMenuPage(t, "/admin_clients_settings.html", bind)
+	return renderPageWithScope(t, sharedRenderer, "/admin/clients/7/settings", "/layouts/menu_layout.html", "/admin_clients_settings.html",
+		bind, nil, scope, "pt-BR", &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true})
 }
 
 // The allowance is a field of the settings form, under Consent required, saved by the tab's one Save
@@ -155,6 +168,7 @@ func TestRender_AdminClientSettings_TheSwitchingOnQuestionComparesWithTheStoredA
 
 	out := renderMenuPage(t, "/admin_clients_settings.html", map[string]interface{}{
 		"client": typed, "storedClient": stored, "savedSuccessfully": false,
+		"callerCan": api.ClientCallerCanResponse{Change: true, SwitchAdministrativeScopes: true},
 	})
 
 	toggle := allowanceSwitchRe.FindString(out)
@@ -220,8 +234,14 @@ type settingsTabAPI struct {
 	code string
 }
 
-func (s *settingsTabAPI) GetClientByID(_ context.Context, _ string, _ int64) (*api.ClientResponse, error) {
-	return s.stored, nil
+func (s *settingsTabAPI) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
+	return &api.GetClientResponse{
+		Client: *s.stored,
+		CallerCan: api.ClientCallerCanResponse{
+			Change:                     true,
+			SwitchAdministrativeScopes: true,
+		},
+	}, nil
 }
 
 func (s *settingsTabAPI) UpdateClient(_ context.Context, _ string, _ int64,
@@ -233,9 +253,9 @@ func (s *settingsTabAPI) UpdateClient(_ context.Context, _ string, _ int64,
 	return nil, &apiclient.APIError{Code: code, Message: s.refusal, StatusCode: http.StatusBadRequest}
 }
 
-// GetAllBrands answers the brands the Brand select offers when the refused tab is drawn again.
-func (s *settingsTabAPI) GetAllBrands(context.Context, string) ([]api.BrandResponse, error) {
-	return []api.BrandResponse{{ID: 5, Name: "Default", IsDefault: true}}, nil
+// GetLookupBrands answers the brands the Brand select offers when the refused tab is drawn again.
+func (s *settingsTabAPI) GetLookupBrands(context.Context, string) ([]api.LookupBrandResponse, error) {
+	return []api.LookupBrandResponse{{ID: 5, Name: "Default", IsDefault: true}}, nil
 }
 
 // UpdateClientBrand is never reached: the settings' write before it is refused.
@@ -255,7 +275,7 @@ func (s *settingsTabAPI) UpdateClientAdministrativeScopes(_ context.Context, _ s
 func postClientSettings(t *testing.T, apiClient *settingsTabAPI, form url.Values) string {
 	t.Helper()
 	req := handlertest.Request(http.MethodPost, "/admin/clients/7/settings",
-		handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+		withFullAdminJWT(), handlertest.WithPathValue("clientId", "7"),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
 		handlertest.WithForm(form))
 	req = req.WithContext(i18n.WithLocale(req.Context(), true, "pt-BR"))
@@ -329,7 +349,7 @@ func TestRender_AdminClientSettings_WithoutManageTheSwitchIsDisabled(t *testing.
 	const manageOnly = "Somente um administrador com authserver:manage pode alterar isto."
 	client := adminclienthandlers.ClientSettings{ClientID: 7, ClientIdentifier: "ops-tool", AdministrativeScopesAllowed: true}
 
-	out := renderClientSettings(t, client, map[string]interface{}{"isAdmin": false})
+	out := renderClientSettingsWithScope(t, client, nil, "openid authserver:manage-clients")
 	toggle := allowanceSwitchRe.FindString(out)
 	require.NotEmpty(t, toggle)
 	assert.True(t, hasAttr(toggle, "disabled"))

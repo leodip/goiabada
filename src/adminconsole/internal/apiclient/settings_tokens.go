@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -13,6 +14,7 @@ func (c *AuthServerClient) GetSettingsTokens(ctx context.Context, accessToken st
 		url:           c.baseURL + "/api/v1/admin/settings/tokens",
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.SettingsRead},
 	})
 }
 
@@ -23,5 +25,6 @@ func (c *AuthServerClient) UpdateSettingsTokens(ctx context.Context, accessToken
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.SettingsWrite},
 	})
 }

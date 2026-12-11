@@ -23,11 +23,25 @@ type clientRolesFakeAPI struct {
 	clientRoles  []api.RoleResponse
 	getClientErr error
 	allRoles     []api.RoleResponse
+	roleCan      map[int64]bool
 	getAllErr    error
 	updateErr    error
 	sentClientID int64
 	sentRequest  *api.UpdateClientRolesRequest
 	getAllCalls  int
+}
+
+func (f *clientRolesFakeAPI) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
+	if f.getClientErr != nil {
+		return nil, f.getClientErr
+	}
+	if f.client == nil {
+		return nil, nil
+	}
+	return &api.GetClientResponse{
+		Client:    *f.client,
+		CallerCan: api.ClientCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (f *clientRolesFakeAPI) GetClientRoles(_ context.Context, _ string, _ int64) (*api.ClientResponse, []api.RoleResponse, error) {
@@ -39,6 +53,25 @@ func (f *clientRolesFakeAPI) GetAllRoles(_ context.Context, _ string) ([]api.Rol
 	return f.allRoles, f.getAllErr
 }
 
+func (f *clientRolesFakeAPI) GetRoles(_ context.Context, _ string) ([]api.RoleListItemResponse, error) {
+	f.getAllCalls++
+	if f.getAllErr != nil {
+		return nil, f.getAllErr
+	}
+	items := make([]api.RoleListItemResponse, len(f.allRoles))
+	for i, r := range f.allRoles {
+		change := true
+		if f.roleCan != nil {
+			change = f.roleCan[r.ID]
+		}
+		items[i] = api.RoleListItemResponse{
+			RoleResponse: r,
+			CallerCan:    api.RoleCallerCanResponse{Change: change},
+		}
+	}
+	return items, nil
+}
+
 func (f *clientRolesFakeAPI) UpdateClientRoles(_ context.Context, _ string, clientID int64, request *api.UpdateClientRolesRequest) error {
 	f.sentClientID = clientID
 	f.sentRequest = request
@@ -47,7 +80,7 @@ func (f *clientRolesFakeAPI) UpdateClientRoles(_ context.Context, _ string, clie
 
 func postClientRoles(clientID, body string) *http.Request {
 	return handlertest.Request(http.MethodPost, "/admin/clients/"+clientID+"/roles",
-		handlertest.WithAccessToken(),
+		withTestScope("openid authserver:manage"),
 		handlertest.WithPathValue("clientId", clientID),
 		handlertest.WithBody(bytes.NewBufferString(body)),
 	)
@@ -80,7 +113,7 @@ func TestHandleRolesGet_BindsSortedDirectRolesClientFlagsAndAllRoleChoices(t *te
 		},
 	}
 	req := handlertest.Request(http.MethodGet, "/admin/clients/7/roles",
-		handlertest.WithAccessToken(),
+		withTestScope("openid authserver:manage"),
 		handlertest.WithPathValue("clientId", "7"),
 	)
 

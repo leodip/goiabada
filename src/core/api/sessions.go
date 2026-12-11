@@ -68,19 +68,20 @@ type GetUserSessionsResponse struct {
 	Sessions []UserSessionDetailResponse `json:"sessions"`
 }
 
-// SessionOwnerResponse is who a listed session belongs to, in the two things a session page
-// shows: the name parts and the email. Deliberately not UserResponse, because this shape is
-// only ever returned by the client-sessions endpoint, which is reached with the clients scopes
-// alone -- admin-read, manage-clients or manage -- and the documented scope split does not put
-// a person's profile inside the clients domain. Widening it back would let a manage-clients
-// token read the subject, birth date, phone number, postal address and otpEnabled of everyone
-// holding a live session on a client it manages (#373).
+// SessionOwnerResponse is who a listed session belongs to: the user ID, name parts, and email a
+// session page shows, plus callerCan.change (whether the administrative policy lets the caller
+// change that user, #1127 decision 28). Deliberately not UserResponse, because this shape is only ever
+// returned by the client-sessions endpoint, which is reached with the clients.read ability alone,
+// and the documented scope split does not put a person's profile inside the clients domain.
+// Widening it back would let a clients.read caller read the subject, birth date, phone number,
+// postal address and otpEnabled of everyone holding a live session on a client it can view (#373).
 type SessionOwnerResponse struct {
-	ID         int64  `json:"id"`
-	Email      string `json:"email"`
-	GivenName  string `json:"givenName"`
-	MiddleName string `json:"middleName"`
-	FamilyName string `json:"familyName"`
+	ID         int64                 `json:"id"`
+	Email      string                `json:"email"`
+	GivenName  string                `json:"givenName"`
+	MiddleName string                `json:"middleName"`
+	FamilyName string                `json:"familyName"`
+	CallerCan  UserCallerCanResponse `json:"callerCan"`
 }
 
 // GetClientSessionsResponse carries the owners of the sessions it lists, because that endpoint

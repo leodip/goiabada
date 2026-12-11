@@ -23,8 +23,10 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient/oauthclienttest"
+	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
@@ -129,6 +131,8 @@ type callbackHarness struct {
 	httpHelper *handlersmocks.HTTPHelper
 	logs       *logtest.SlogCapture
 	profiles   *recordingProfiles
+	pageAccess *render.PageAccess
+	baseURL    string
 }
 
 func newCallbackHarness(t *testing.T) *callbackHarness {
@@ -148,6 +152,13 @@ func newCallbackHarness(t *testing.T) *callbackHarness {
 	parser := oauthclient.NewJWKSTokenParser(jwks.URL, jwks.Client(), nil, oauthclienttest.ClientID,
 		oauthclienttest.StaticIssuer(oauthclienttest.Issuer))
 
+	pageAccess := render.NewPageAccess(map[string][]abilities.Ability{
+		"/admin/clients":                       {abilities.ClientsRead},
+		"/admin/users":                         {abilities.UsersFind},
+		"/admin/users/{userId}/authentication": {abilities.UsersFind},
+		"/admin/settings/keys":                 {abilities.KeysRead},
+	})
+
 	return &callbackHarness{
 		t:          t,
 		backend:    backend,
@@ -156,6 +167,8 @@ func newCallbackHarness(t *testing.T) *callbackHarness {
 		httpHelper: handlersmocks.NewHTTPHelper(t),
 		logs:       logtest.CaptureSlog(t),
 		profiles:   &recordingProfiles{},
+		pageAccess: pageAccess,
+		baseURL:    "https://adminconsole.example",
 	}
 }
 
@@ -248,7 +261,7 @@ func (h *callbackHarness) serve(exchanger codeExchanger, cookies []*http.Cookie,
 		req.AddCookie(c)
 	}
 	w := httptest.NewRecorder()
-	requestid.Middleware(HandleAuthCallbackPost(h.httpHelper, h.store, h.parser, exchanger, h.profiles)).ServeHTTP(w, req)
+	requestid.Middleware(HandleAuthCallbackPost(h.httpHelper, h.store, h.parser, exchanger, h.profiles, h.pageAccess, h.baseURL)).ServeHTTP(w, req)
 	return w
 }
 
@@ -837,4 +850,95 @@ func TestHandleAuthCallbackPost_AFailedProfileReadSignsInOnAutomatic(t *testing.
 	assert.Equal(t, slog.LevelWarn, records[0].Level)
 	assert.Equal(t, "unable to read the page language at sign-in, the session stays on automatic", records[0].Message)
 	assert.NotNil(t, records[0].Attrs["error"])
+}
+
+// #1127 decision 20: after any sign-in, when the sealed return target does not open for the new
+// grant, the person lands on /admin if some admin page opens for them, and on /unauthorized
+// carrying the return path otherwise, never looping.
+func TestHandleAuthCallbackPost_LandingAfterSignInFollowsGrantedScope(t *testing.T) {
+	testCases := []struct {
+		name         string
+		redirectBack string
+		scope        string
+		wantLocation string
+	}{
+		{
+			name:         "target opens for new grant (parameterized admin route)",
+			redirectBack: "https://adminconsole.example/admin/users/7/authentication?tab=1",
+			scope:        "openid authserver:support-users",
+			wantLocation: "https://adminconsole.example/admin/users/7/authentication?tab=1",
+		},
+		{
+			name:         "target does not open, some admin page opens -> lands on /admin",
+			redirectBack: "https://adminconsole.example/admin/settings/keys",
+			scope:        "openid authserver:support-users",
+			wantLocation: "https://adminconsole.example/admin",
+		},
+		{
+			name:         "target does not open, no admin page opens -> lands on /unauthorized carrying target",
+			redirectBack: "https://adminconsole.example/admin/users/7/authentication",
+			scope:        "openid email profile authserver:manage-account",
+			wantLocation: "https://adminconsole.example/unauthorized?return_to=%2Fadmin%2Fusers%2F7%2Fauthentication",
+		},
+		{
+			name:         "target is /admin, some admin page opens -> stays on /admin",
+			redirectBack: "https://adminconsole.example/admin",
+			scope:        "openid authserver:support-users",
+			wantLocation: "https://adminconsole.example/admin",
+		},
+		{
+			name:         "target is /admin, no admin page opens -> lands on /unauthorized",
+			redirectBack: "https://adminconsole.example/admin",
+			scope:        "openid email profile authserver:manage-account",
+			wantLocation: "https://adminconsole.example/unauthorized?return_to=%2Fadmin",
+		},
+		{
+			name:         "target is /account/profile with manage-account -> opens",
+			redirectBack: "https://adminconsole.example/account/profile",
+			scope:        "openid authserver:manage-account",
+			wantLocation: "https://adminconsole.example/account/profile",
+		},
+		{
+			name:         "target is /account/profile without manage-account, admin page opens -> lands on /admin",
+			redirectBack: "https://adminconsole.example/account/profile",
+			scope:        "openid authserver:support-users",
+			wantLocation: "https://adminconsole.example/admin",
+		},
+		{
+			name:         "target is /account/profile without manage-account, no admin page -> lands on /unauthorized",
+			redirectBack: "https://adminconsole.example/account/profile",
+			scope:        "openid",
+			wantLocation: "https://adminconsole.example/unauthorized?return_to=%2Faccount%2Fprofile",
+		},
+		{
+			name:         "target is / (home) -> always opens",
+			redirectBack: "https://adminconsole.example/",
+			scope:        "openid",
+			wantLocation: "https://adminconsole.example/",
+		},
+		{
+			name:         "target is POST-only admin route (no GET), some admin page opens -> lands on /admin",
+			redirectBack: "https://adminconsole.example/admin/users/7/export",
+			scope:        "openid authserver:manage",
+			wantLocation: "https://adminconsole.example/admin",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newCallbackHarness(t)
+			handlertest.RefuseInternalServerError(t, h.httpHelper)
+
+			hs := handshake()
+			hs[sessionkeys.RedirectBack] = tc.redirectBack
+			resp := h.tokenResponse()
+			resp.Scope = tc.scope
+			exchanger := &recordingExchanger{response: resp}
+
+			w := h.serve(exchanger, []*http.Cookie{h.handshakeCookie(hs)}, callbackForm())
+
+			require.Equal(t, http.StatusFound, w.Code)
+			assert.Equal(t, tc.wantLocation, w.Header().Get("Location"))
+		})
+	}
 }

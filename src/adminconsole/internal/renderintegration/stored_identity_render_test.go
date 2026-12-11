@@ -15,10 +15,12 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/oauth"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,8 +50,15 @@ func serveRefusal(t *testing.T, handler http.HandlerFunc, target string, form ur
 // with, failing on anything but a page.
 func servePage(t *testing.T, handler http.HandlerFunc, method, target string, options ...handlertest.Option) string {
 	t.Helper()
-	options = append([]handlertest.Option{handlertest.WithAccessToken(),
-		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"})}, options...)
+	options = append([]handlertest.Option{
+		handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{
+				AccessToken: handlertest.AccessToken,
+				Scope:       "openid authserver:manage",
+			},
+		}),
+		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
+	}, options...)
 	req := handlertest.Request(method, target, options...)
 	req = req.WithContext(i18n.WithLocale(req.Context(), true, "pt-BR"))
 	rec := httptest.NewRecorder()
@@ -75,8 +84,14 @@ type authenticationTabAPI struct {
 	secretReads  int
 }
 
-func (s *authenticationTabAPI) GetClientByID(_ context.Context, _ string, _ int64) (*api.ClientResponse, error) {
-	return s.stored, nil
+func (s *authenticationTabAPI) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
+	return &api.GetClientResponse{
+		Client: *s.stored,
+		CallerCan: api.ClientCallerCanResponse{
+			Change:              true,
+			ReadOrReplaceSecret: true,
+		},
+	}, nil
 }
 
 func (s *authenticationTabAPI) GetClientSecret(_ context.Context, _ string, _ int64) (string, error) {
@@ -184,8 +199,8 @@ type groupSettingsTabAPI struct {
 	stored *api.GroupResponse
 }
 
-func (s *groupSettingsTabAPI) GetGroupByID(_ context.Context, _ string, _ int64) (*api.GroupResponse, error) {
-	return s.stored, nil
+func (s *groupSettingsTabAPI) GetGroup(_ context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
+	return &api.GetGroupResponse{Group: *s.stored, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
 }
 
 func (s *groupSettingsTabAPI) UpdateGroup(_ context.Context, _ string, _ int64,
@@ -309,8 +324,8 @@ type groupAttributeEditAPI struct {
 	stored *api.GroupAttributeResponse
 }
 
-func (s *groupAttributeEditAPI) GetGroupByID(_ context.Context, _ string, _ int64) (*api.GroupResponse, error) {
-	return s.group, nil
+func (s *groupAttributeEditAPI) GetGroup(_ context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
+	return &api.GetGroupResponse{Group: *s.group, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
 }
 
 func (s *groupAttributeEditAPI) GetGroupAttributeByID(_ context.Context, _ string, _ int64) (*api.GroupAttributeResponse, error) {
@@ -357,8 +372,8 @@ type userAttributeEditAPI struct {
 	stored *api.UserAttributeResponse
 }
 
-func (s *userAttributeEditAPI) GetUserByID(_ context.Context, _ string, _ int64) (*api.UserResponse, error) {
-	return s.user, nil
+func (s *userAttributeEditAPI) GetUser(_ context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{User: *s.user, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (s *userAttributeEditAPI) GetUserAttributeByID(_ context.Context, _ string, _ int64) (*api.UserAttributeResponse, error) {

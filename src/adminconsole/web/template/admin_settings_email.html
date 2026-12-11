@@ -1,8 +1,8 @@
 {{define "title"}}{{ T $.ctx "adminconsole.admin_settings.email.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
-{{define "head"}}
+{{define "head"}}{{ if Can $.ctx "full-administrator" }}
 <script src="{{ asset "/static/pages/admin-settings-email.js" }}" defer></script>
-{{end}}
+{{ end }}{{end}}
 
 {{define "page"}}
 <div class="page-header">
@@ -14,6 +14,8 @@
 </div>
 {{ template "email_settings_tabs" (args "configuration" $.ctx) }}
 
+{{- $canWrite := Can $.ctx "full-administrator" }}
+{{ if $canWrite }}
 {{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
      field-error directly under that field and named first in its aria-describedby, with the field
      marked invalid and focused (#845). A refusal naming no field stays in #email-error at the top.
@@ -154,4 +156,57 @@
 </form>
 
 {{ template "modal_dialog" (args "confirmSave" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_settings.common.save_button") (T $.ctx "adminconsole.admin_settings.modal.save_title")) }}
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_settings.email.field.smtp_enabled" }}</dt>
+      <dd>{{ if .settings.SMTPEnabled }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+    </dl>
+  </div>
+  {{ if .settings.SMTPEnabled }}
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.email.section_server" }}</h2>
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_settings.email.field.host_or_ip" }}</dt>
+      <dd class="font-mono text-sm break-all"><bdi dir="ltr">{{ .settings.SMTPHost }}</bdi></dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.email.field.port" }}</dt>
+      <dd>{{ .settings.SMTPPort }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.email.field.encryption" }}</dt>
+      <dd>
+        {{- if eq .settings.SMTPEncryption "ssltls" }}{{ T $.ctx "adminconsole.admin_settings.email.encryption_ssltls" }}
+        {{- else if eq .settings.SMTPEncryption "starttls" }}{{ T $.ctx "adminconsole.admin_settings.email.encryption_starttls" }}
+        {{- else }}{{ T $.ctx "adminconsole.admin_settings.email.encryption_none" }}{{ end -}}
+      </dd>
+    </dl>
+    {{ if eq .settings.SMTPEncryption "none" }}
+    <div class="notice notice-caution" id="encryptionNoneNotice">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_settings.email.encryption_none_notice_readonly" }}</p>
+    </div>
+    {{ end }}
+  </div>
+
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.email.section_sign_in" }}</h2>
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_settings.email.field.username" }}</dt>
+      <dd>{{ if .settings.SMTPUsername }}<bdi dir="ltr">{{ .settings.SMTPUsername }}</bdi>{{ else }}<span class="tag">{{ T $.ctx "adminconsole.admin_settings.email.password_not_set" }}</span>{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.email.field.password" }}</dt>
+      <dd>{{ if .settings.HasSMTPPassword }}<span class="tag tag-positive">{{ T $.ctx "adminconsole.admin_settings.email.password_saved" }}</span>{{ else }}<span class="tag">{{ T $.ctx "adminconsole.admin_settings.email.password_not_set" }}</span>{{ end }}</dd>
+    </dl>
+  </div>
+
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.email.section_sender" }}</h2>
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_settings.email.field.from_name" }}</dt>
+      <dd>{{ if .settings.SMTPFromName }}<bdi>{{ .settings.SMTPFromName }}</bdi>{{ else }}<span class="tag">{{ T $.ctx "adminconsole.admin_settings.email.password_not_set" }}</span>{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.email.field.from_email" }}</dt>
+      <dd><bdi dir="ltr">{{ .settings.SMTPFromEmail }}</bdi></dd>
+    </dl>
+  </div>
+  {{ end }}
+</div>
+{{ end }}
 {{end}}

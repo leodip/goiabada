@@ -1,18 +1,23 @@
 {{define "title"}}{{ T $.ctx "adminconsole.legal_document_tabs.draft" }} – {{ Isolate $.ctx .doc.Title }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
+{{ if and (Can $.ctx "legal-documents.write") (not .doc.Retired) }}
 <script src="{{ asset "/static/pages/legal-document-preview.js" }}" defer></script>
+{{ end }}
 {{end}}
 
 {{define "page"}}
 {{ template "legal_document_header" (args "draft" .doc $.ctx) }}
 
-{{/* The editor and its preview, side by side on a wide screen. legal-document-preview.js renders
-     the text in the preview as it is typed, through the auth server's renderer, the one its public
-     pages use. A retired document is read only until it is restored. errorField names the field a
-     refusal is about: each refusal about a field is drawn as a field-error directly under that
-     field and before its help, named first in its aria-describedby, with the field marked invalid
-     and focused (#845). A refusal naming no field stays in #draft-error at the top. */}}
+{{- $canWrite := Can $.ctx "legal-documents.write" }}
+{{ if $canWrite }}
+{{/* The editor and its preview, side by side on a wide screen. The initial preview comes from the
+     Admin API's read (draft.html, or the current version's html when there is no draft); while
+     editing, legal-document-preview.js renders changes through /admin/legal-documents/preview.
+     A retired document is read only until it is restored. errorField names the field a refusal is
+     about: each refusal about a field is drawn as a field-error directly under that field and
+     before its help, named first in its aria-describedby, with the field marked invalid and
+     focused (#845). A refusal naming no field stays in #draft-error at the top. */}}
 <div class="grid items-start gap-6 xl:grid-cols-2">
   <form class="panel" id="draftForm" method="post" action="/admin/legal-documents/{{ .doc.ID }}/draft" novalidate>
     <div class="panel-body stacked">
@@ -33,7 +38,7 @@
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
         <p>{{ T $.ctx "adminconsole.admin_legal_documents.draft.retired_notice" }}</p>
       </div>
-      {{ else if not .hasDraft }}
+      {{ else if and (not .hasDraft) .doc.CurrentVersion }}
       <div class="notice notice-note">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
         <p>{{ T $.ctx "adminconsole.admin_legal_documents.draft.no_draft_notice" "version" .doc.CurrentVersion }}</p>
@@ -81,7 +86,7 @@
         <p class="field-hint">{{ T $.ctx "adminconsole.admin_legal_documents.common.preview_hint" }}</p>
       </div>
       <div class="not-empty:block hidden" id="previewStatus" role="status"></div>
-      <div class="legal-text" dir="auto" id="legalDocumentPreview" data-preview-url="/admin/legal-documents/preview" data-preview-source="markdown"></div>
+      <div class="legal-text" dir="auto" id="legalDocumentPreview"{{ if not .doc.Retired }} data-preview-url="/admin/legal-documents/preview" data-preview-source="markdown"{{ if .previewStale }} data-preview-initial="fetch"{{ end }}{{ end }}>{{ .renderedHTML }}</div>
     </div>
   </section>
 </div>
@@ -99,5 +104,45 @@
   </div>
 </form>
 {{ template "modal_dialog" (args "confirmPublish" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_legal_documents.draft.publish_button" "version" .nextVersion) (T $.ctx "adminconsole.admin_legal_documents.draft.publish_confirm_title" "version" .nextVersion)) }}
+{{ end }}
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if .doc.Retired }}
+    <div class="notice notice-caution">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_legal_documents.draft.retired_notice_readonly" }}</p>
+    </div>
+    {{ else if and (not .hasDraft) .doc.CurrentVersion }}
+    <div class="notice notice-note">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_legal_documents.draft.no_draft_notice_readonly" "version" .doc.CurrentVersion }}</p>
+    </div>
+    {{ end }}
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_legal_documents.common.field_title" }}</dt>
+      <dd><bdi>{{ .title }}</bdi></dd>
+      <dt>{{ T $.ctx "adminconsole.admin_legal_documents.common.field_short_name" }}</dt>
+      <dd class="font-mono text-sm"><bdi dir="ltr">{{ .shortName }}</bdi></dd>
+    </dl>
+  </div>
+  {{ if .renderedHTML }}
+  <section class="panel-body stacked" aria-labelledby="text-title">
+    <h2 class="panel-title" id="text-title">{{ T $.ctx "adminconsole.admin_legal_documents.version.text_title" }}</h2>
+    <div class="legal-text" dir="auto" id="legalDocumentPreview">{{ .renderedHTML }}</div>
+  </section>
+  {{ end }}
+  {{ if .markdown }}
+  <section class="panel-body stacked" aria-labelledby="markdown-title">
+    <h2 class="panel-title" id="markdown-title">{{ T $.ctx "adminconsole.admin_legal_documents.version.markdown_title" }}</h2>
+    <pre class="legal-source" dir="auto">{{ .markdown }}</pre>
+  </section>
+  {{ end }}
+  {{ if and (not .renderedHTML) (not .markdown) }}
+  <div class="panel-body">
+    <p class="empty-state">{{ T $.ctx "adminconsole.admin_legal_documents.draft.empty_readonly" }}</p>
+  </div>
+  {{ end }}
+</div>
 {{ end }}
 {{end}}

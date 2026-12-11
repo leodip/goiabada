@@ -129,12 +129,21 @@ function escapeHtml(str) {
 // it arrives with, so no other 403 signs anybody out (#427).
 const SESSION_ENDED_CODE = "session_ended";
 const SESSION_ENDED_PATH = "/auth/session-ended";
+const MAX_RETURN_PATH_LEN = 512;
 
 function isSessionEnded(err) {
   return err !== null && typeof err === "object" && err.error === SESSION_ENDED_CODE;
 }
 
+// goToSessionEnded navigates to /auth/session-ended carrying the current console page path and
+// query so the next sign-in from the home page returns to the page the script was on (#1127
+// decision 20). The server validates and bounds return_to again before keeping it.
 function goToSessionEnded() {
+  const returnTo = window.location.pathname + window.location.search;
+  if (returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//") && returnTo.length <= MAX_RETURN_PATH_LEN) {
+    window.location.assign(SESSION_ENDED_PATH + "?return_to=" + encodeURIComponent(returnTo));
+    return;
+  }
   window.location.assign(SESSION_ENDED_PATH);
 }
 

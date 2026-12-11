@@ -19,8 +19,11 @@ import (
 // both refusals below happen before the console asks the API to delete anything.
 type refusingGroupDeleteAPIClient struct{}
 
-func (*refusingGroupDeleteAPIClient) GetGroupByID(_ context.Context, _ string, groupID int64) (*api.GroupResponse, error) {
-	return &api.GroupResponse{ID: groupID, GroupIdentifier: "staff"}, nil
+func (*refusingGroupDeleteAPIClient) GetGroup(_ context.Context, _ string, groupID int64) (*api.GetGroupResponse, error) {
+	return &api.GetGroupResponse{
+		Group:     api.GroupResponse{ID: groupID, GroupIdentifier: "staff"},
+		CallerCan: api.GroupCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (*refusingGroupDeleteAPIClient) DeleteGroup(context.Context, string, int64) error {

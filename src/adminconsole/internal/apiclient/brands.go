@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -16,6 +17,7 @@ func (c *AuthServerClient) GetAllBrands(ctx context.Context, accessToken string)
 		url:           fmt.Sprintf("%s/api/v1/admin/brands", c.baseURL),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.BrandsRead},
 	})
 	if err != nil {
 		return nil, err
@@ -31,6 +33,7 @@ func (c *AuthServerClient) CreateBrand(ctx context.Context, accessToken string, 
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusCreated,
+		abilities:     []abilities.Ability{abilities.BrandsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -38,14 +41,20 @@ func (c *AuthServerClient) CreateBrand(ctx context.Context, accessToken string, 
 	return &response.Brand, nil
 }
 
-// GetBrandByID retrieves one brand.
-func (c *AuthServerClient) GetBrandByID(ctx context.Context, accessToken string, brandID int64) (*api.BrandResponse, error) {
-	response, err := execute[api.GetBrandResponse](ctx, c, accessToken, apiRequest{
+// GetBrand retrieves one brand together with its callerCan permissions (#1127 decision 13).
+func (c *AuthServerClient) GetBrand(ctx context.Context, accessToken string, brandID int64) (*api.GetBrandResponse, error) {
+	return execute[api.GetBrandResponse](ctx, c, accessToken, apiRequest{
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/brands/%d", c.baseURL, brandID),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.BrandsRead},
 	})
+}
+
+// GetBrandByID retrieves one brand.
+func (c *AuthServerClient) GetBrandByID(ctx context.Context, accessToken string, brandID int64) (*api.BrandResponse, error) {
+	response, err := c.GetBrand(ctx, accessToken, brandID)
 	if err != nil {
 		return nil, err
 	}
@@ -60,6 +69,7 @@ func (c *AuthServerClient) UpdateBrand(ctx context.Context, accessToken string, 
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.BrandsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -74,6 +84,7 @@ func (c *AuthServerClient) DeleteBrand(ctx context.Context, accessToken string, 
 		url:           fmt.Sprintf("%s/api/v1/admin/brands/%d", c.baseURL, brandID),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.BrandsWrite},
 	})
 	return err
 }
@@ -85,6 +96,7 @@ func (c *AuthServerClient) MakeBrandDefault(ctx context.Context, accessToken str
 		url:           fmt.Sprintf("%s/api/v1/admin/brands/%d/make-default", c.baseURL, brandID),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.BrandsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -100,6 +112,7 @@ func (c *AuthServerClient) GetBrandThemes(ctx context.Context, accessToken strin
 		url:           fmt.Sprintf("%s/api/v1/admin/brand-themes", c.baseURL),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.BrandsRead},
 	})
 	if err != nil {
 		return nil, err
@@ -121,6 +134,7 @@ func (c *AuthServerClient) UploadBrandAsset(ctx context.Context, accessToken str
 		rawBody:       body,
 		contentType:   contentType,
 		successStatus: http.StatusCreated,
+		abilities:     []abilities.Ability{abilities.BrandsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -136,6 +150,7 @@ func (c *AuthServerClient) GetBrandAssetByID(ctx context.Context, accessToken st
 		url:           fmt.Sprintf("%s/api/v1/admin/brand-assets/%d", c.baseURL, assetID),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.BrandsRead},
 	})
 	if err != nil {
 		return nil, err

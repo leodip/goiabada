@@ -42,10 +42,15 @@ process.stdin.on("end", function () {
     return event;
   }
 
-  const subject = element({ id: "subject", value: request.text.subject });
-  const body = element({ id: "body", value: request.text.body });
-  const buttonLabel = request.text.buttonLabel === undefined ? null
+  const subject = request.readOnly ? null : element({ id: "subject", value: request.text.subject });
+  const body = request.readOnly ? null : element({ id: "body", value: request.text.body });
+  const buttonLabel = (request.readOnly || request.text.buttonLabel === undefined) ? null
     : element({ id: "buttonLabel", value: request.text.buttonLabel });
+  const savedBlock = element({ id: "emailTemplateSaved", textContent: JSON.stringify({
+    subject: request.text.subject,
+    buttonLabel: request.text.buttonLabel || "",
+    body: request.text.body,
+  }) });
   const brand = element({ id: "previewBrand", value: "" });
   const panel = element({ id: "emailTemplatePreviewPanel",
     dataset: { previewUrl: "/admin/settings/email/templates/welcome/fr/preview" } });
@@ -58,12 +63,12 @@ process.stdin.on("end", function () {
     frameForm.submitted.push({ subject: frameFields.subject.value, buttonLabel: frameFields.buttonLabel.value,
       body: frameFields.body.value, brandId: frameFields.brandId.value });
   };
-  const sendForm = element({ id: "sendTestForm",
+  const sendForm = request.readOnly ? null : element({ id: "sendTestForm",
     attributes: { action: "/admin/settings/email/templates/welcome/fr/send-test" } });
-  const address = element({ id: "testAddress", value: "admin@example.com" });
-  const sendButton = element({ id: "btnSendTest", disabled: !!request.smtpOff });
-  const sendStatus = element({ id: "sendTestStatus" });
-  const byId = { subject: subject, body: body, buttonLabel: buttonLabel, previewBrand: brand,
+  const address = request.readOnly ? null : element({ id: "testAddress", value: "admin@example.com" });
+  const sendButton = request.readOnly ? null : element({ id: "btnSendTest", disabled: !!request.smtpOff });
+  const sendStatus = request.readOnly ? null : element({ id: "sendTestStatus" });
+  const byId = { subject: subject, body: body, buttonLabel: buttonLabel, emailTemplateSaved: savedBlock, previewBrand: brand,
     emailTemplatePreviewPanel: panel, previewStatus: previewStatus, previewSubject: previewSubject,
     previewText: previewText, previewFrameForm: frameForm, sendTestForm: sendForm, testAddress: address,
     btnSendTest: sendButton, sendTestStatus: sendStatus };
@@ -121,7 +126,7 @@ process.stdin.on("end", function () {
           }),
           subject: previewSubject.textContent, text: previewText.textContent,
           emailPreviewNotice: previewStatus.notice || null, frames: frameForm.submitted.slice(),
-          sendNotice: sendStatus.notice || null, sendDisabled: sendButton.disabled,
+          sendNotice: sendStatus ? (sendStatus.notice || null) : null, sendDisabled: sendButton ? sendButton.disabled : false,
         });
         seen = requests.length;
         break;
@@ -186,7 +191,7 @@ func failEmailPreviewRequest(n int, message string) emailPreviewStep {
 	return emailPreviewStep{Do: "fail", Request: n, Message: message}
 }
 
-func runEmailPreview(t *testing.T, text editorText, smtpOff bool, steps ...emailPreviewStep) []emailPreviewLook {
+func runEmailPreviewWithMode(t *testing.T, text editorText, smtpOff, readOnly bool, steps ...emailPreviewStep) []emailPreviewLook {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node is not on PATH: this test runs a page script under Node, which the dev container and "+
@@ -195,7 +200,7 @@ func runEmailPreview(t *testing.T, text editorText, smtpOff bool, steps ...email
 	require.NoError(t, err, "reading the served script")
 	program := filepath.Join(t.TempDir(), "preview.js")
 	require.NoError(t, os.WriteFile(program, []byte(emailPreviewRun), 0o600))
-	input, err := json.Marshal(map[string]any{"script": string(script), "text": text, "smtpOff": smtpOff, "steps": steps})
+	input, err := json.Marshal(map[string]any{"script": string(script), "text": text, "smtpOff": smtpOff, "readOnly": readOnly, "steps": steps})
 	require.NoError(t, err)
 
 	cmd := exec.CommandContext(t.Context(), node, program)
@@ -206,6 +211,11 @@ func runEmailPreview(t *testing.T, text editorText, smtpOff bool, steps ...email
 	var looks []emailPreviewLook
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &looks), "the program's answer: %s", stdout.String())
 	return looks
+}
+
+func runEmailPreview(t *testing.T, text editorText, smtpOff bool, steps ...emailPreviewStep) []emailPreviewLook {
+	t.Helper()
+	return runEmailPreviewWithMode(t, text, smtpOff, false, steps...)
 }
 
 const emailPreviewURL = "/admin/settings/email/templates/welcome/fr/preview"
@@ -308,4 +318,24 @@ func TestEmailTemplatePreviewJS_SMTPOffSendsNothing(t *testing.T) {
 	assert.True(t, looks[1].Prevented)
 	assert.Empty(t, looks[2].Requests)
 	assert.True(t, looks[2].SendDisabled)
+}
+
+// A read-only viewer has no subject/body form inputs or Send test email form, so the preview reads
+// the stored text from emailTemplateSaved and still previews in the chosen brand (#1127 slice 9).
+func TestEmailTemplatePreviewJS_ReadOnlyPreviewsFromSavedBlock(t *testing.T) {
+	label := "Sign in"
+	looks := runEmailPreviewWithMode(t, editorText{Subject: "Welcome!", ButtonLabel: &label, Body: "Hello"}, false, true,
+		lookAtEmailPreview,
+		answerEmailPreviewRequest(0, map[string]any{"subject": "Welcome!", "text": "Hello"}),
+		chooseEmailPreviewBrand("4"),
+		lookAtEmailPreview,
+	)
+
+	assert.Equal(t, []emailPreviewRequest{{URL: emailPreviewURL, Method: "POST",
+		Body: map[string]any{"subject": "Welcome!", "buttonLabel": "Sign in", "body": "Hello"}}}, looks[0].Requests)
+	assert.Equal(t, []emailPreviewRequest{{URL: emailPreviewURL, Method: "POST",
+		Body: map[string]any{"subject": "Welcome!", "buttonLabel": "Sign in", "body": "Hello", "brandId": float64(4)}}}, looks[1].Requests)
+	assert.Equal(t, "Welcome!", looks[1].Subject)
+	assert.Equal(t, "Hello", looks[1].Text)
+	assert.Equal(t, []emailPreviewFrame{{Subject: "Welcome!", ButtonLabel: "Sign in", Body: "Hello"}}, looks[1].Frames)
 }

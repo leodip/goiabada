@@ -133,7 +133,7 @@ func TestHandleClientSessionsGet_ReadsTheCallersSidAndFilters(t *testing.T) {
 	expectSessionListReads(database, sessions)
 	expectSessionOwnerRead(database, record.User{ID: 42, Email: "someone@example.com"})
 
-	req := sessionListRequest("/api/v1/admin/clients/7/sessions", "sid-mine", nil)
+	req := sessionListRequest("/api/v1/admin/clients/7/sessions", "sid-mine", map[string]interface{}{"scope": manageScope})
 	req.SetPathValue("id", "7")
 
 	rr := httptest.NewRecorder()

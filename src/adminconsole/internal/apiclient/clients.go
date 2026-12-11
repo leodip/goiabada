@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -19,6 +20,7 @@ func (c *AuthServerClient) GetAllClients(ctx context.Context, accessToken string
 		url:           c.baseURL + "/api/v1/admin/clients",
 		contentType:   contentTypeJSON,
 		anySuccess2xx: true,
+		abilities:     []abilities.Ability{abilities.ClientsRead},
 	})
 	if err != nil {
 		return nil, err
@@ -26,13 +28,20 @@ func (c *AuthServerClient) GetAllClients(ctx context.Context, accessToken string
 	return response.Clients, nil
 }
 
-func (c *AuthServerClient) GetClientByID(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, error) {
-	response, err := execute[api.GetClientResponse](ctx, c, accessToken, apiRequest{
+// GetClient reads one client together with the installation defaults it inherits (globalSettings)
+// and what the caller may change on it (callerCan) (#1127 decisions 13 and 14).
+func (c *AuthServerClient) GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error) {
+	return execute[api.GetClientResponse](ctx, c, accessToken, apiRequest{
 		method:        "GET",
 		url:           c.baseURL + "/api/v1/admin/clients/" + strconv.FormatInt(clientID, 10),
 		contentType:   contentTypeJSON,
 		anySuccess2xx: true,
+		abilities:     []abilities.Ability{abilities.ClientsRead},
 	})
+}
+
+func (c *AuthServerClient) GetClientByID(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, error) {
+	response, err := c.GetClient(ctx, accessToken, clientID)
 	if err != nil {
 		return nil, err
 	}
@@ -46,6 +55,7 @@ func (c *AuthServerClient) CreateClient(ctx context.Context, accessToken string,
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		anySuccess2xx: true,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -60,6 +70,7 @@ func (c *AuthServerClient) UpdateClient(ctx context.Context, accessToken string,
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		anySuccess2xx: true,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -74,6 +85,7 @@ func (c *AuthServerClient) UpdateClientAuthentication(ctx context.Context, acces
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		anySuccess2xx: true,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -88,6 +100,7 @@ func (c *AuthServerClient) UpdateClientOAuth2Flows(ctx context.Context, accessTo
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		anySuccess2xx: true,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -103,6 +116,7 @@ func (c *AuthServerClient) UpdateClientRedirectURIs(ctx context.Context, accessT
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		anySuccess2xx: true,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -118,6 +132,7 @@ func (c *AuthServerClient) UpdateClientPostLogoutRedirectURIs(ctx context.Contex
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		anySuccess2xx: true,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -134,6 +149,7 @@ func (c *AuthServerClient) UpdateClientBackchannelLogout(ctx context.Context, ac
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		anySuccess2xx: true,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -149,6 +165,7 @@ func (c *AuthServerClient) UpdateClientWebOrigins(ctx context.Context, accessTok
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		anySuccess2xx: true,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -164,6 +181,7 @@ func (c *AuthServerClient) UpdateClientTokens(ctx context.Context, accessToken s
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		anySuccess2xx: true,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -177,6 +195,7 @@ func (c *AuthServerClient) DeleteClient(ctx context.Context, accessToken string,
 		url:           c.baseURL + "/api/v1/admin/clients/" + strconv.FormatInt(clientID, 10),
 		contentType:   contentTypeJSON,
 		anySuccess2xx: true,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	return err
 }
@@ -190,6 +209,7 @@ func (c *AuthServerClient) GetClientSecret(ctx context.Context, accessToken stri
 		url:           c.baseURL + "/api/v1/admin/clients/" + strconv.FormatInt(clientID, 10) + "/secret",
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsSecret},
 	})
 	if err != nil {
 		return "", err
@@ -207,6 +227,7 @@ func (c *AuthServerClient) UpdateClientAdministrativeScopes(ctx context.Context,
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.FullAdministrator},
 	})
 	if err != nil {
 		return nil, err
@@ -224,6 +245,7 @@ func (c *AuthServerClient) UpdateClientDPoP(ctx context.Context, accessToken str
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -242,6 +264,7 @@ func (c *AuthServerClient) UpdateClientBrand(ctx context.Context, accessToken st
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -260,6 +283,7 @@ func (c *AuthServerClient) GetClientLogo(ctx context.Context, accessToken string
 		url:           c.baseURL + "/api/v1/admin/clients/" + strconv.FormatInt(clientID, 10) + "/logo",
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsRead},
 	})
 }
 
@@ -275,6 +299,7 @@ func (c *AuthServerClient) UploadClientLogo(ctx context.Context, accessToken str
 		rawBody:       body,
 		contentType:   contentType,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 }
 
@@ -284,6 +309,7 @@ func (c *AuthServerClient) DeleteClientLogo(ctx context.Context, accessToken str
 		method:        "DELETE",
 		url:           c.baseURL + "/api/v1/admin/clients/" + strconv.FormatInt(clientID, 10) + "/logo",
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	return err
 }

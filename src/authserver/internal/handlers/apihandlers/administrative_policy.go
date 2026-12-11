@@ -127,6 +127,17 @@ type userTargetPolicyDatabase interface {
 	GetUserRolesByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserRole, error)
 }
 
+// usersTargetPolicyDatabase is what the policy reads to judge a batch of users together (such as
+// the session owners on one page of GET /clients/{id}/sessions): the administrative set, and the
+// direct permissions, roles and groups (plus those groups' permissions and roles) of those users
+// (#1127 decision 28).
+type usersTargetPolicyDatabase interface {
+	administrativeGroupPolicyDatabase
+	GetUserGroupsByUserIDs(ctx context.Context, tx *sql.Tx, userIDs []int64) ([]record.UserGroup, error)
+	GetUserPermissionsByUserIDs(ctx context.Context, tx *sql.Tx, userIDs []int64) ([]record.UserPermission, error)
+	GetUserRolesByUserIDs(ctx context.Context, tx *sql.Tx, userIDs []int64) ([]record.UserRole, error)
+}
+
 // callerHoldsManage reports whether the request's validated token carries authserver:manage.
 func callerHoldsManage(r *http.Request) bool {
 	token, ok := reqctx.ValidatedTokenFrom(r.Context())
@@ -544,6 +555,31 @@ func roleCallerCan(r *http.Request, database administrativeRolePolicyDatabase, r
 		return api.RoleCallerCanResponse{}, err
 	}
 	return api.RoleCallerCanResponse{Change: change}, nil
+}
+
+// rolesCallerCan builds callerCan.change for a batch of roles together, agreeing with roleCallerCan
+// for every role while reading role permissions once for the whole list. An authserver:manage
+// caller reads nothing extra and gets Change: true for every role (#1127 D1).
+func rolesCallerCan(r *http.Request, database roleAssignmentPolicyDatabase, roleIDs []int64) (map[int64]api.RoleCallerCanResponse, error) {
+	uniqueRoleIDs := firstOccurrences(roleIDs)
+	result := make(map[int64]api.RoleCallerCanResponse, len(uniqueRoleIDs))
+	if len(uniqueRoleIDs) == 0 {
+		return result, nil
+	}
+	for _, roleID := range uniqueRoleIDs {
+		result[roleID] = api.RoleCallerCanResponse{Change: true}
+	}
+	if callerHoldsManage(r) {
+		return result, nil
+	}
+	adminRoles, err := administrativeRoles(r.Context(), database, nil, uniqueRoleIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, role := range adminRoles {
+		result[role.id] = api.RoleCallerCanResponse{Change: false}
+	}
+	return result, nil
 }
 
 // roleTargetCeilingAllows applies the target ceiling to a write on an existing role: only
@@ -996,6 +1032,31 @@ func groupCallerCan(r *http.Request, database administrativeGroupPolicyDatabase,
 	return api.GroupCallerCanResponse{Change: change}, nil
 }
 
+// groupsCallerCan builds callerCan.change for a batch of groups together, agreeing with
+// groupCallerCan for every group while reading group permissions and roles once for the whole list.
+// An authserver:manage caller reads nothing extra and gets Change: true for every group (#1127 D1).
+func groupsCallerCan(r *http.Request, database administrativeGroupPolicyDatabase, groupIDs []int64) (map[int64]api.GroupCallerCanResponse, error) {
+	uniqueGroupIDs := firstOccurrences(groupIDs)
+	result := make(map[int64]api.GroupCallerCanResponse, len(uniqueGroupIDs))
+	if len(uniqueGroupIDs) == 0 {
+		return result, nil
+	}
+	for _, groupID := range uniqueGroupIDs {
+		result[groupID] = api.GroupCallerCanResponse{Change: true}
+	}
+	if callerHoldsManage(r) {
+		return result, nil
+	}
+	adminGroups, err := administrativeGroups(r.Context(), database, nil, uniqueGroupIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, group := range adminGroups {
+		result[group.id] = api.GroupCallerCanResponse{Change: false}
+	}
+	return result, nil
+}
+
 // groupDeletionCeilingAllows applies the grant ceiling to deleting a group: deleting a group that
 // holds an administrative permission revokes it from every member at once. It reports whether the
 // deletion may go on, and when it may not it has answered the request. An authserver:manage caller
@@ -1285,6 +1346,124 @@ func userCallerCan(r *http.Request, database userTargetPolicyDatabase, userID in
 		return api.UserCallerCanResponse{}, err
 	}
 	return api.UserCallerCanResponse{Change: change}, nil
+}
+
+// usersCallerCan builds callerCan.change for a batch of users together, agreeing with userCallerCan
+// for every user while reading each relationship once for the whole page. An authserver:manage
+// caller reads nothing extra and gets Change: true for every user (#1127 decision 28).
+func usersCallerCan(r *http.Request, database usersTargetPolicyDatabase, userIDs []int64) (map[int64]api.UserCallerCanResponse, error) {
+	uniqueUserIDs := firstOccurrences(userIDs)
+	result := make(map[int64]api.UserCallerCanResponse, len(uniqueUserIDs))
+	if len(uniqueUserIDs) == 0 {
+		return result, nil
+	}
+	if callerHoldsManage(r) {
+		for _, uid := range uniqueUserIDs {
+			result[uid] = api.UserCallerCanResponse{Change: true}
+		}
+		return result, nil
+	}
+
+	ctx := r.Context()
+	direct, err := database.GetUserPermissionsByUserIDs(ctx, nil, uniqueUserIDs)
+	if err != nil {
+		return nil, errs.Wrap(err, "unable to read the users' permissions for the administrative policy")
+	}
+	userRoles, err := database.GetUserRolesByUserIDs(ctx, nil, uniqueUserIDs)
+	if err != nil {
+		return nil, errs.Wrap(err, "unable to read the users' roles for the administrative policy")
+	}
+	memberships, err := database.GetUserGroupsByUserIDs(ctx, nil, uniqueUserIDs)
+	if err != nil {
+		return nil, errs.Wrap(err, "unable to read the users' groups for the administrative policy")
+	}
+
+	var groupPerms []record.GroupPermission
+	var groupRoles []record.GroupRole
+	if len(memberships) > 0 {
+		groupIDs := make([]int64, 0, len(memberships))
+		for _, m := range memberships {
+			groupIDs = append(groupIDs, m.GroupID)
+		}
+		uniqueGroupIDs := firstOccurrences(groupIDs)
+		groupPerms, err = database.GetGroupPermissionsByGroupIDs(ctx, nil, uniqueGroupIDs)
+		if err != nil {
+			return nil, errs.Wrap(err, "unable to read the users' groups' permissions for the administrative policy")
+		}
+		groupRoles, err = database.GetGroupRolesByGroupIDs(ctx, nil, uniqueGroupIDs)
+		if err != nil {
+			return nil, errs.Wrap(err, "unable to read the users' groups' roles for the administrative policy")
+		}
+	}
+
+	roleIDs := make([]int64, 0, len(userRoles)+len(groupRoles))
+	for _, ur := range userRoles {
+		roleIDs = append(roleIDs, ur.RoleID)
+	}
+	for _, gr := range groupRoles {
+		roleIDs = append(roleIDs, gr.RoleID)
+	}
+	uniqueRoleIDs := firstOccurrences(roleIDs)
+	var rolePerms []record.RolePermission
+	if len(uniqueRoleIDs) > 0 {
+		rolePerms, err = database.GetRolePermissionsByRoleIDs(ctx, nil, uniqueRoleIDs)
+		if err != nil {
+			return nil, errs.Wrap(err, "unable to read the users' roles' permissions for the administrative policy")
+		}
+	}
+
+	if len(direct) == 0 && len(groupPerms) == 0 && len(rolePerms) == 0 {
+		for _, uid := range uniqueUserIDs {
+			result[uid] = api.UserCallerCanResponse{Change: true}
+		}
+		return result, nil
+	}
+
+	administrative, err := permissions.AdministrativePermissions(ctx, database, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	adminRoles := make(map[int64]bool)
+	for _, rp := range rolePerms {
+		if administrative[rp.PermissionID] != "" {
+			adminRoles[rp.RoleID] = true
+		}
+	}
+
+	adminGroups := make(map[int64]bool)
+	for _, gp := range groupPerms {
+		if administrative[gp.PermissionID] != "" {
+			adminGroups[gp.GroupID] = true
+		}
+	}
+	for _, gr := range groupRoles {
+		if adminRoles[gr.RoleID] {
+			adminGroups[gr.GroupID] = true
+		}
+	}
+
+	isAdmin := make(map[int64]bool)
+	for _, up := range direct {
+		if administrative[up.PermissionID] != "" {
+			isAdmin[up.UserID] = true
+		}
+	}
+	for _, ur := range userRoles {
+		if adminRoles[ur.RoleID] {
+			isAdmin[ur.UserID] = true
+		}
+	}
+	for _, m := range memberships {
+		if adminGroups[m.GroupID] {
+			isAdmin[m.UserID] = true
+		}
+	}
+
+	for _, uid := range uniqueUserIDs {
+		result[uid] = api.UserCallerCanResponse{Change: !isAdmin[uid]}
+	}
+	return result, nil
 }
 
 // userTargetCeilingAllows applies the target ceiling to a write on a user: a user holding an

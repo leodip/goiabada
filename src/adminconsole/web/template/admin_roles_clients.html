@@ -1,18 +1,34 @@
 {{define "title"}}{{ T $.ctx "adminconsole.role_tabs.clients" }} – {{ Isolate $.ctx .roleIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
+{{- if and (Can $.ctx "clients.write") .callerCan.Change }}
 <script src="{{ asset "/static/pages/row-actions.js" }}" defer></script>
+{{- end }}
 {{end}}
 
 {{define "page"}}
 {{ template "role_header" (args "clients" .roleId .roleIdentifier $.ctx) }}
 
+{{- $hasWrite := Can $.ctx "clients.write" }}
+{{- $canAdd := and $hasWrite (Can $.ctx "clients.read") .callerCan.Change }}
+{{- $canRemove := and $hasWrite .callerCan.Change }}
+{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+{{- $canViewClient := Can $.ctx "clients.read" }}
+
+{{ if $blockedByManage }}
+<div class="mb-4">{{ template "manage_only_notice" (args $.ctx) }}</div>
+{{ end }}
+
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
   <p class="max-w-prose text-ink-muted">{{ T $.ctx "adminconsole.admin_roles.clients.intro" }}</p>
+  {{ if $canAdd }}
   <a class="button button-primary" href="/admin/roles/{{ .roleId }}/clients/add"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/></svg>{{ T $.ctx "adminconsole.admin_roles.clients.add_button" }}</a>
+  {{ end }}
 </div>
 
+{{ if $canRemove }}
 <div class="not-empty:mb-4" id="row-actions-status" role="status" data-confirm-title="{{ T $.ctx "adminconsole.admin_roles.clients.modal_remove_title" }}"></div>
+{{ end }}
 
 {{ if .pageResult.Clients }}
 <div class="table-scroll" role="region" aria-labelledby="page-title" tabindex="0">
@@ -21,14 +37,14 @@
       <tr>
         <th scope="col">{{ T $.ctx "adminconsole.admin_roles.clients.col_client" }}</th>
         <th scope="col">{{ T $.ctx "adminconsole.admin_clients.list.col_public" }}</th>
-        <th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_roles.clients.col_actions" }}</span></th>
+        {{ if $canRemove }}<th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_roles.clients.col_actions" }}</span></th>{{ end }}
       </tr>
     </thead>
     <tbody>
       {{ range .pageResult.Clients }}
       <tr>
         <td class="cell-wrap">
-          <a class="text-link font-mono text-sm" href="/admin/clients/{{ .ID }}/settings"><bdi dir="ltr">{{ .ClientIdentifier }}</bdi></a>
+          {{ if $canViewClient }}<a class="text-link font-mono text-sm" href="/admin/clients/{{ .ID }}/settings"><bdi dir="ltr">{{ .ClientIdentifier }}</bdi></a>{{ else }}<span class="font-mono text-sm"><bdi dir="ltr">{{ .ClientIdentifier }}</bdi></span>{{ end }}
           {{ if .IsSystemLevelClient }}<span class="tag tag-note ms-1">{{ T $.ctx "adminconsole.admin_clients.list.system_tag" }}</span>{{ end }}
           {{ if not .Enabled }}<span class="tag tag-caution ms-1">{{ T $.ctx "adminconsole.admin_clients.list.disabled" }}</span>{{ end }}
           {{ if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
@@ -36,10 +52,14 @@
         <td data-label="{{ T $.ctx "adminconsole.admin_clients.list.col_public" }}">
           {{ if .IsPublic }}{{ T $.ctx "adminconsole.admin_clients.list.public" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.list.confidential" }}{{ end }}
         </td>
+        {{ if $canRemove }}
         <td class="cell-actions">
+          {{- if $.holderCanChange }}{{- if index $.holderCanChange .ID }}
           <button class="button button-sm" type="button" data-action-url="/admin/roles/{{ $.roleId }}/clients/remove/{{ .ID }}" data-dialog="removeRoleClient"
             data-confirm="{{ T $.ctx "adminconsole.admin_roles.clients.remove_confirm" "client" .ClientIdentifier }}" data-done="{{ T $.ctx "adminconsole.admin_roles.clients.removed" }}" data-done-label="{{ T $.ctx "adminconsole.admin_roles.clients.removed_label" }}">{{ T $.ctx "adminconsole.admin_roles.clients.remove_button" }}<span class="sr-only"> {{ .ClientIdentifier }}</span></button>
+          {{- end }}{{- end }}
         </td>
+        {{ end }}
       </tr>
       {{ end }}
     </tbody>
@@ -56,5 +76,7 @@
 </div>
 {{ end }}
 
+{{ if $canRemove }}
 {{ template "modal_dialog" (args "removeRoleClient" "confirm" $.ctx (T $.ctx "adminconsole.admin_roles.clients.remove_dialog_button") (T $.ctx "adminconsole.admin_roles.clients.modal_remove_title")) }}
+{{ end }}
 {{end}}

@@ -25,25 +25,37 @@ import (
 // ---- Role Groups tab ----
 
 type roleGroupsPagingFakeAPI struct {
-	role  *api.RoleResponse
-	err   error
-	total int
-	asked []int
+	role           *api.RoleResponse
+	err            error
+	total          int
+	asked          []int
+	groupCanChange map[int64]bool
+	getGroupCalls  int
 }
 
-func (f *roleGroupsPagingFakeAPI) GetRoleByID(_ context.Context, _ string, roleID int64) (*api.RoleResponse, error) {
+func (f *roleGroupsPagingFakeAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
+	role := api.RoleResponse{ID: roleID, RoleIdentifier: "order-managers", Description: "Manage orders"}
 	if f.role != nil {
-		return f.role, nil
+		role = *f.role
 	}
-	return &api.RoleResponse{ID: roleID, RoleIdentifier: "order-managers", Description: "Manage orders"}, nil
+	return &api.GetRoleResponse{Role: role, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
 }
 
 func (f *roleGroupsPagingFakeAPI) GetRoleGroups(_ context.Context, _ string, _ int64, page, size int) ([]api.GroupResponse, int, error) {
 	f.asked = append(f.asked, page)
 	return roleGroupsOnPage(f.total, page, size), f.total, nil
+}
+
+func (f *roleGroupsPagingFakeAPI) GetGroup(_ context.Context, _ string, groupID int64) (*api.GetGroupResponse, error) {
+	f.getGroupCalls++
+	change := true
+	if f.groupCanChange != nil {
+		change = f.groupCanChange[groupID]
+	}
+	return &api.GetGroupResponse{Group: api.GroupResponse{ID: groupID}, CallerCan: api.GroupCallerCanResponse{Change: change}}, nil
 }
 
 func roleGroupsOnPage(total, page, pageSize int) []api.GroupResponse {
@@ -262,10 +274,19 @@ type roleGroupsAddFakeAPI struct {
 	roleHolders     []api.GroupResponse
 	roleHoldersErr  error
 	holderPageCalls []holderPageCall
+	groupCanChange  map[int64]bool
 	addCalls        int
 	addRoleID       int64
 	addGroupID      int64
 	addErr          error
+}
+
+func (f *roleGroupsAddFakeAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
+	role, err := f.GetRoleByID(context.Background(), "", roleID)
+	if err != nil || role == nil {
+		return nil, err
+	}
+	return &api.GetRoleResponse{Role: *role, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
 }
 
 func (f *roleGroupsAddFakeAPI) GetRoleByID(_ context.Context, _ string, roleID int64) (*api.RoleResponse, error) {
@@ -284,6 +305,14 @@ func (f *roleGroupsAddFakeAPI) GetAllGroups(_ context.Context, _ string) ([]api.
 		return nil, f.allGroupsErr
 	}
 	return f.allGroups, nil
+}
+
+func (f *roleGroupsAddFakeAPI) GetGroup(_ context.Context, _ string, groupID int64) (*api.GetGroupResponse, error) {
+	change := true
+	if f.groupCanChange != nil {
+		change = f.groupCanChange[groupID]
+	}
+	return &api.GetGroupResponse{Group: api.GroupResponse{ID: groupID}, CallerCan: api.GroupCallerCanResponse{Change: change}}, nil
 }
 
 func (f *roleGroupsAddFakeAPI) GetRoleGroups(_ context.Context, _ string, _ int64, page, size int) ([]api.GroupResponse, int, error) {
@@ -365,7 +394,7 @@ func TestHandleGroupsSearchGet_SearchesFullListAndMarksHoldersPastFirstPage(t *t
 		assert.Equal(t, []holderPageCall{{Page: 1, Size: 200}, {Page: 2, Size: 200}}, apiClient.holderPageCalls,
 			"must read holder pages at 200 per page through the total so page-2 holders are marked")
 
-		const wantJSON = `{"Holders":[{"Id":205,"Identifier":"billing-reviewers","Description":"Approve customer orders","HoldsRole":true},{"Id":300,"Identifier":"order-ops","Description":"Fulfillment desk","HoldsRole":false}]}` + "\n"
+		const wantJSON = `{"Holders":[{"Id":205,"Identifier":"billing-reviewers","Description":"Approve customer orders","HoldsRole":true,"CanChange":false},{"Id":300,"Identifier":"order-ops","Description":"Fulfillment desk","HoldsRole":false,"CanChange":true}]}` + "\n"
 		assert.Equal(t, wantJSON, rec.Body.String())
 	})
 
@@ -476,7 +505,53 @@ func TestHolderResult_EveryFieldDeclaresItsKey(t *testing.T) {
 		assert.True(t, ok, "%s.%s declares no json tag", structType.Name(), field.Name)
 		tags = append(tags, tag)
 	}
-	assert.Equal(t, []string{"Id", "Identifier", "Description", "HoldsRole"}, tags)
+	assert.Equal(t, []string{"Id", "Identifier", "Description", "HoldsRole", "CanChange"}, tags)
+}
+
+func TestHandleGroupsGetAndSearch_UseHolderCallerCanForNonFullAdmin(t *testing.T) {
+	t.Run("groups tab marks ordinary group changeable and protected group non-changeable", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_groups.html").Once()
+
+		apiClient := &roleGroupsPagingFakeAPI{
+			total:          2,
+			groupCanChange: map[int64]bool{1: true, 2: false},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/roles/4/groups",
+			jwtWithScope("openid authserver:grant-permissions"),
+			handlertest.WithPathValue("roleId", "4"))
+
+		HandleGroupsGet(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Equal(t, 2, apiClient.getGroupCalls)
+		got := handlertest.Bind(t, httpHelper)["holderCanChange"].(map[int64]bool)
+		assert.True(t, got[1])
+		assert.False(t, got[2])
+	})
+
+	t.Run("groups search marks ordinary candidate changeable and protected candidate non-changeable", func(t *testing.T) {
+		apiClient := &roleGroupsAddFakeAPI{
+			allGroups: []api.GroupResponse{
+				{ID: 11, GroupIdentifier: "ops-team"},
+				{ID: 12, GroupIdentifier: "ops-admins"},
+			},
+			groupCanChange: map[int64]bool{11: true, 12: false},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/roles/4/groups/search?query=ops",
+			jwtWithScope("openid authserver:grant-permissions"),
+			handlertest.WithPathValue("roleId", "4"))
+		rec := httptest.NewRecorder()
+
+		HandleGroupsSearchGet(render.New(fstest.MapFS{}, nil), apiClient).ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		var got HolderSearchResult
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+		require.Len(t, got.Holders, 2)
+		assert.True(t, got.Holders[0].CanChange)
+		assert.False(t, got.Holders[1].CanChange)
+	})
 }
 
 func TestHandleGroupsAddPost_AddsOneGroupAndForwardsAlreadyHolds(t *testing.T) {

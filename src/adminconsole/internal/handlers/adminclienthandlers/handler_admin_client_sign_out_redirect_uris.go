@@ -15,11 +15,14 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// clientSignOutRedirectURIsAPI is what the Sign-out redirect URIs page needs: the client, the
-// global switches its gate reads against, and the write.
-type clientSignOutRedirectURIsAPI interface {
-	GetClientByID(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, error)
-	GetSettingsGeneral(ctx context.Context, accessToken string) (*api.SettingsGeneralResponse, error)
+// clientSignOutRedirectURIsGetAPI is what the Sign-out redirect URIs page GET needs: the client
+// envelope, which carries globalSettings and callerCan beside the client (#1127 decisions 13, 14).
+type clientSignOutRedirectURIsGetAPI interface {
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
+}
+
+// clientSignOutRedirectURIsPostAPI is what the Sign-out redirect URIs save POST needs.
+type clientSignOutRedirectURIsPostAPI interface {
 	UpdateClientPostLogoutRedirectURIs(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientPostLogoutRedirectURIsRequest) (*api.ClientResponse, error)
 }
 
@@ -30,7 +33,7 @@ type clientSignOutRedirectURIsAPI interface {
 func HandleSignOutRedirectURIsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientSignOutRedirectURIsAPI,
+	apiClient clientSignOutRedirectURIsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -47,21 +50,16 @@ func HandleSignOutRedirectURIsGet(
 			return
 		}
 
-		clientResp, err := apiClient.GetClientByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if clientResp == nil {
+		if clientEnvelope == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
-
-		settingsResp, err := apiClient.GetSettingsGeneral(r.Context(), jwtInfo.TokenResponse.AccessToken)
-		if err != nil {
-			render.HandleAPIError(httpHelper, w, r, err)
-			return
-		}
+		clientResp := &clientEnvelope.Client
 
 		rows := make([]RedirectURIRow, 0, len(clientResp.PostLogoutRedirectURIs))
 		for _, uri := range clientResp.PostLogoutRedirectURIs {
@@ -84,7 +82,7 @@ func HandleSignOutRedirectURIsGet(
 		}{
 			ClientID:                     clientResp.ID,
 			ClientIdentifier:             clientResp.ClientIdentifier,
-			CanManageSignOutRedirectURIs: usesARedirectFlow(clientResp, settingsResp),
+			CanManageSignOutRedirectURIs: usesARedirectFlow(clientResp, clientEnvelope.GlobalSettings),
 			SignOutRedirectURIs:          rows,
 			IsSystemLevelClient:          clientResp.IsSystemLevelClient,
 			IsPublic:                     clientResp.IsPublic,
@@ -107,6 +105,7 @@ func HandleSignOutRedirectURIsGet(
 
 		bind := map[string]interface{}{
 			"client":            client,
+			"callerCan":         clientEnvelope.CallerCan,
 			"savedSuccessfully": savedSuccessfully,
 		}
 
@@ -123,7 +122,7 @@ func HandleSignOutRedirectURIsGet(
 func HandleSignOutRedirectURIsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientSignOutRedirectURIsAPI,
+	apiClient clientSignOutRedirectURIsPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

@@ -6,8 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
+	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -19,6 +22,9 @@ func TestSpanish_AdminPageFromRequestPreferences(t *testing.T) {
 	} {
 		t.Run(tc.target+tc.header, func(t *testing.T) {
 			r := newRequest(http.MethodGet, tc.target, nil)
+			r = r.WithContext(reqctx.WithJWTInfo(r.Context(), oauthclient.JWTInfo{
+				TokenResponse: oauth.TokenResponse{Scope: "openid authserver:manage"},
+			}))
 			r.Header.Set("Accept-Language", tc.header)
 			w := httptest.NewRecorder()
 			var renderErr error

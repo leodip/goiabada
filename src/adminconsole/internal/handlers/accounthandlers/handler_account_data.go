@@ -50,18 +50,18 @@ func HandleDataGet(httpHelper HTTPHelper) http.HandlerFunc {
 //
 // The step-up refusal, render.IsStepUpRequired, is answered here, before the classifier, which
 // would leave the user signed in but answer it with the 500 page (#782 decision 1). The browser
-// goes through the console's own sign-in for signInScope, the account pages' scope, with
-// prompt=login and acr_values, not max_age: prompt=login keeps the user's session and gives it a
-// fresh sign-in time, where a max_age sign-in past the window would replace it and sign the user
-// out of their other apps. The sign-in brings them back to the page, which says to press the button again; the
-// download is not repeated for them, since that would make a POST of a redirect. A 429 is drawn on
-// the page with the console's rate-limit sentence. Any other failure goes to the API error
-// classifier, so any other 401 still ends the session.
+// goes through the console's own sign-in asking for the same scopes as an ordinary sign-in, worked
+// out from the request's own public settings (#1127 decision 3), with prompt=login and acr_values,
+// not max_age: prompt=login keeps the user's session and gives it a fresh sign-in time, where a
+// max_age sign-in past the window would replace it and sign the user out of their other apps. The
+// sign-in brings them back to the page, which says to press the button again; the download is not
+// repeated for them, since that would make a POST of a redirect. A 429 is drawn on the page with
+// the console's rate-limit sentence. Any other failure goes to the API error classifier, so any
+// other 401 still ends the session.
 func HandleDataPost(
 	httpHelper HTTPHelper,
 	apiClient accountDataAPI,
 	signIn stepUpSignIn,
-	signInScope string,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -77,6 +77,8 @@ func HandleDataPost(
 		export, err := apiClient.GetAccountExport(r.Context(), jwtInfo.TokenResponse.AccessToken)
 		if err != nil {
 			if render.IsStepUpRequired(err) {
+				settings, _ := reqctx.SettingsFrom(r.Context())
+				signInScope := oauthclient.SignInScope(settings)
 				redirectBack := baseURL + "/account/data?" + signedInAgainParam + "=1"
 				signInErr := signIn.RedirToAuthorizeWith(w, r, builtin.AdminConsoleClientIdentifier, signInScope, redirectBack,
 					oauthclient.SignInOptions{Prompt: "login", ACRValues: stepUpACRValues})

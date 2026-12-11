@@ -49,6 +49,16 @@ func ResourceChoices(resources []api.ResourceResponse) []Choice {
 	return choices
 }
 
+// LookupResourceChoices maps names-only resource lookup entries to the choices a list shows, in
+// their order (#1127 decision 14).
+func LookupResourceChoices(resources []api.LookupResourceResponse) []Choice {
+	choices := make([]Choice, 0, len(resources))
+	for _, r := range resources {
+		choices = append(choices, choiceOf(r.ID, r.ResourceIdentifier, r.Description))
+	}
+	return choices
+}
+
 // GroupChoices maps groups to the choices a list shows, in their order.
 func GroupChoices(groups []api.GroupResponse) []Choice {
 	choices := make([]Choice, 0, len(groups))

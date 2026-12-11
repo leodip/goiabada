@@ -2,11 +2,13 @@
 {{- $type := index . 0 }}
 {{- $id := index . 1 }}
 {{- $ctx := index . 2 }}
+{{- $canRead := Can $ctx "groups.read" }}
+{{- $canAttributes := and $canRead (Can $ctx "groups.attributes.read") }}
 <nav class="tab-bar" aria-label="{{ T $ctx "adminconsole.tabs.label" }}">
-  <a class="tab-item" href="/admin/groups/{{$id}}/settings"{{ if eq $type "settings" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.group_tabs.settings" }}</a>
-  <a class="tab-item" href="/admin/groups/{{$id}}/attributes"{{ if eq $type "attributes" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.group_tabs.attributes" }}</a>
-  <a class="tab-item" href="/admin/groups/{{$id}}/permissions"{{ if eq $type "permissions" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.group_tabs.permissions" }}</a>
-  <a class="tab-item" href="/admin/groups/{{$id}}/roles"{{ if eq $type "roles" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.group_tabs.roles" }}</a>
-  <a class="tab-item" href="/admin/groups/{{$id}}/members"{{ if eq $type "members" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.group_tabs.members" }}</a>
+  {{ if $canRead }}<a class="tab-item" href="/admin/groups/{{$id}}/settings"{{ if eq $type "settings" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.group_tabs.settings" }}</a>{{ end }}
+  {{ if $canAttributes }}<a class="tab-item" href="/admin/groups/{{$id}}/attributes"{{ if eq $type "attributes" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.group_tabs.attributes" }}</a>{{ end }}
+  {{ if $canRead }}<a class="tab-item" href="/admin/groups/{{$id}}/permissions"{{ if eq $type "permissions" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.group_tabs.permissions" }}</a>{{ end }}
+  {{ if $canRead }}<a class="tab-item" href="/admin/groups/{{$id}}/roles"{{ if eq $type "roles" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.group_tabs.roles" }}</a>{{ end }}
+  {{ if $canRead }}<a class="tab-item" href="/admin/groups/{{$id}}/members"{{ if eq $type "members" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.group_tabs.members" }}</a>{{ end }}
 </nav>
 {{end}}

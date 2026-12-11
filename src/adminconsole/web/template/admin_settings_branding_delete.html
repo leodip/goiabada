@@ -37,6 +37,12 @@
 {{ else }}
 <form class="panel" method="post" novalidate>
   <div class="panel-body stacked">
+    {{ if and .error (eq .errorField "form") }}
+    <div class="notice notice-danger" role="alert" id="delete-error">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_branding.brand.field.name" }}</dt>
       <dd><bdi>{{ .brand.Name }}</bdi></dd>
@@ -48,8 +54,8 @@
 
     <div class="field max-w-md">
       <label class="field-label" for="name">{{ T $.ctx "adminconsole.admin_branding.delete.confirm_field_label" }}</label>
-      <input class="control" id="name" type="text" name="name" value="" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="name-error"{{ end }}>
-      {{- if .error }}
+      <input class="control" id="name" type="text" name="name" value="{{ .typedName }}" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if and .error (ne .errorField "form") }} aria-invalid="true" aria-describedby="name-error"{{ end }}>
+      {{- if and .error (ne .errorField "form") }}
       <p class="field-error" id="name-error">{{ .error }}</p>{{ end }}
     </div>
   </div>

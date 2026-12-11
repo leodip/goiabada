@@ -3,6 +3,7 @@
 {{define "head"}}{{end}}
 
 {{define "page"}}
+{{- $canWrite := Can $.ctx "settings.write" }}
 <div class="page-header">
   <div>
     <p class="page-eyebrow">{{ T $.ctx "adminconsole.admin_settings.common.page_title_root" }}</p>
@@ -11,6 +12,7 @@
   </div>
 </div>
 
+{{ if $canWrite }}
 {{/* errorField names the field or group a refusal is about: each refusal about a field or group is
      drawn as a field-error directly under that field or its options and named first in its
      aria-describedby, with the field (or the group's first option) focused (#845). A refusal
@@ -118,4 +120,30 @@
     <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_settings.common.save_button" }}</button>
   </div>
 </form>
+{{ else }}
+{{ $keep := .settings.KeepSignedIn }}
+<div class="panel">
+  <div class="panel-body stacked">
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.idle_timeout" }}</dt>
+      <dd>{{ .settings.UserSessionIdleTimeoutInSeconds }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.max_lifetime" }}</dt>
+      <dd>{{ .settings.UserSessionMaxLifetimeInSeconds }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.max_sessions_per_user" }}</dt>
+      <dd>{{ .settings.MaxUserSessionsPerUser }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.keep_signed_in" }}</dt>
+      <dd>
+        {{- if eq $keep "always" }}{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_always" }}
+        {{- else if eq $keep "ask" }}{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_ask" }}
+        {{- else if eq $keep "never" }}{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_never" }}
+        {{- else }}<bdi dir="ltr">{{ $keep }}</bdi>{{ end -}}
+      </dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" }}</dt>
+      <dd>{{ .settings.KeepSignedInIdleTimeoutInSeconds }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" }}</dt>
+      <dd>{{ .settings.KeepSignedInMaxLifetimeInSeconds }}</dd>
+    </dl>
+  </div>
+</div>
+{{ end }}
 {{end}}

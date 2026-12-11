@@ -1,6 +1,7 @@
 package renderintegration
 
 import (
+	"html/template"
 	"strings"
 	"testing"
 	"time"
@@ -267,20 +268,22 @@ func TestRender_AdminLegalDocumentVersions(t *testing.T) {
 	assert.Contains(t, out, `href="/admin/legal-documents/7/versions" aria-current="page"`)
 }
 
-// One version: its Markdown handed to the preview script as JSON, which no HTML parser reads, and
-// shown as written.
+// One version: its rendered HTML from the Admin API drawn directly in #legalDocumentPreview, and
+// its raw Markdown escaped as written (#1127 decision 17).
 func TestRender_AdminLegalDocumentVersion(t *testing.T) {
 	published := time.Date(2026, 10, 2, 8, 0, 0, 0, time.UTC)
 	out := renderMenuPage(t, "/admin_legal_documents_version.html", map[string]interface{}{
 		"doc": legalDocumentAt(7, "terms-of-use", "must_accept", "Termos de uso", 2),
 		"version": api.LegalDocumentVersionResponse{Version: 1, Title: "Termos",
 			Markdown: "Seja gentil.\n</script><b>", PublishedAt: &published},
+		"renderedHTML": template.HTML("<p>Seja gentil.</p>\n"),
 	})
 
-	assert.Contains(t, out, `<script type="application/json" id="version-markdown">"Seja gentil.\n\u003c/script\u003e\u003cb\u003e"</script>`)
+	assert.Contains(t, out, `<div class="legal-text" dir="auto" id="legalDocumentPreview"><p>Seja gentil.</p>`)
 	assert.Contains(t, out, `<pre class="legal-source" id="versionMarkdown" dir="auto">Seja gentil.
 &lt;/script&gt;&lt;b&gt;</pre>`)
-	assert.Contains(t, out, `data-preview-source="version-markdown"`)
+	assert.NotContains(t, out, `id="version-markdown"`)
+	assert.NotContains(t, out, `legal-document-preview.js`)
 	assert.Contains(t, out, `<h1 class="page-title">Versão 1</h1>`)
 }
 

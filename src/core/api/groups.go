@@ -15,8 +15,16 @@ type GroupResponse struct {
 	MemberCount          int        `json:"memberCount"`
 }
 
+// GroupListItemResponse is one group in GET /api/v1/admin/groups, carrying callerCan beside the
+// group fields so list and assignment-picker callers can judge administrative groups without a
+// detail call per row (#1127 D1).
+type GroupListItemResponse struct {
+	GroupResponse
+	CallerCan GroupCallerCanResponse `json:"callerCan"`
+}
+
 type GetGroupsResponse struct {
-	Groups []GroupResponse `json:"groups"`
+	Groups []GroupListItemResponse `json:"groups"`
 }
 
 type CreateGroupRequest struct {
@@ -31,7 +39,7 @@ type CreateGroupResponse struct {
 }
 
 // GroupCallerCanResponse reports which guarded actions on a group the administrative policy lets
-// the caller take, returned beside group on GET /api/v1/admin/groups/{id} (#1131).
+// the caller take, returned on GET /api/v1/admin/groups and GET /api/v1/admin/groups/{id} (#1131, #1127 D1).
 type GroupCallerCanResponse struct {
 	Change bool `json:"change"`
 }

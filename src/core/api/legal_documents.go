@@ -26,10 +26,14 @@ type LegalDocumentResponse struct {
 	ClientIDs      []int64    `json:"clientIds"`
 }
 
-// LegalDocumentDraftResponse is a document's one unpublished draft.
+// LegalDocumentDraftResponse is a document's one unpublished draft. HTML is the Markdown rendered
+// by the renderer the public page uses, populated on document reads
+// (GET /api/v1/admin/legal-documents/{id}) when the draft has text and omitted on write answers
+// (#1127 decision 17).
 type LegalDocumentDraftResponse struct {
 	Title    string `json:"title"`
 	Markdown string `json:"markdown"`
+	HTML     string `json:"html,omitempty"`
 }
 
 // LegalDocumentVersionSummaryResponse is one published version, as a document's versions list
@@ -40,11 +44,13 @@ type LegalDocumentVersionSummaryResponse struct {
 	PublishedAt *time.Time `json:"publishedAt"`
 }
 
-// LegalDocumentVersionResponse is one published version with its text.
+// LegalDocumentVersionResponse is one published version with its text. HTML is the Markdown
+// rendered by the renderer the public page uses (#1127 decision 17).
 type LegalDocumentVersionResponse struct {
 	Version     int        `json:"version"`
 	Title       string     `json:"title"`
 	Markdown    string     `json:"markdown"`
+	HTML        string     `json:"html"`
 	PublishedAt *time.Time `json:"publishedAt"`
 }
 

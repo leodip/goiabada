@@ -7,13 +7,17 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 )
 
-// permissionsAPI is what the permissions lookup needs: the one read it answers with.
+// permissionsAPI is what the permissions lookup needs: the lookup reads it answers and filters
+// administrative permissions with (#1127 decision 14).
 type permissionsAPI interface {
-	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
+	GetLookupResources(ctx context.Context, accessToken string) ([]api.LookupResourceResponse, error)
+	GetLookupResourcePermissions(ctx context.Context, accessToken string, resourceID int64) ([]api.LookupPermissionResponse, error)
 }
 
 func HandleAdminGetPermissionsGet(
@@ -31,7 +35,7 @@ func HandleAdminGetPermissionsGet(
 		accessToken := jwtInfo.TokenResponse.AccessToken
 
 		result := GetPermissionsResult{
-			Permissions: []api.PermissionResponse{}, // Initialize with empty slice to avoid null
+			Permissions: []api.LookupPermissionResponse{}, // Initialize with empty slice to avoid null
 		}
 
 		resourceIDStr := r.URL.Query().Get("resourceId")
@@ -41,8 +45,8 @@ func HandleAdminGetPermissionsGet(
 			return
 		}
 
-		// Get permissions via API client
-		permissions, err := apiClient.GetPermissionsByResource(r.Context(), accessToken, resourceID)
+		// Get permissions via the narrow lookup endpoint
+		permissions, err := apiClient.GetLookupResourcePermissions(r.Context(), accessToken, resourceID)
 		if err != nil {
 			// The resource id goes into the message rather than into a record of its own. This
 			// was the console's one caller-side error log, and it ran before the classifier: an
@@ -54,9 +58,34 @@ func HandleAdminGetPermissionsGet(
 			return
 		}
 
-		result.Permissions = make([]api.PermissionResponse, len(permissions))
-		for i, p := range permissions {
-			result.Permissions[i] = p.PermissionResponse
+		if permissions != nil {
+			// Administrative permissions on the authserver resource are offered as choices only to
+			// full-administrator; anyone else's change to them is refused by the Admin API (#1127
+			// decision 14).
+			if len(permissions) > 0 && !jwtInfo.HasAbility(abilities.FullAdministrator) {
+				resources, resErr := apiClient.GetLookupResources(r.Context(), accessToken)
+				if resErr != nil {
+					render.HandleAPIErrorJSON(httpHelper, w, r, resErr)
+					return
+				}
+				isAuthServer := false
+				for _, res := range resources {
+					if res.ID == resourceID {
+						isAuthServer = res.ResourceIdentifier == builtin.AuthServerResourceIdentifier
+						break
+					}
+				}
+				if isAuthServer {
+					filtered := make([]api.LookupPermissionResponse, 0, len(permissions))
+					for _, p := range permissions {
+						if !builtin.IsAdministrativePermission(builtin.AuthServerResourceIdentifier, p.PermissionIdentifier) {
+							filtered = append(filtered, p)
+						}
+					}
+					permissions = filtered
+				}
+			}
+			result.Permissions = permissions
 		}
 		httpHelper.EncodeJSON(w, r, result)
 	}

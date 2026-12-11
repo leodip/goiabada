@@ -2,18 +2,23 @@ package adminrolehandlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
-// roleGroupsAPI is what the role groups tab needs: the role, and its direct group holders.
+// roleGroupsAPI is what the role groups tab needs: the role with callerCan, its direct group
+// holders, and each holder's callerCan when the caller may remove holders.
 type roleGroupsAPI interface {
-	GetRoleByID(ctx context.Context, accessToken string, roleID int64) (*api.RoleResponse, error)
+	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
+	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
 	GetRoleGroups(ctx context.Context, accessToken string, roleID int64, page, size int) ([]api.GroupResponse, int, error)
 }
 
@@ -41,15 +46,16 @@ func HandleGroupsGet(
 			return
 		}
 
-		role, err := apiClient.GetRoleByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		roleResp, err := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if role == nil {
+		if roleResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		role := &roleResp.Role
 
 		pageInt := pagination.ParsePage(r.URL.Query().Get("page"))
 
@@ -69,6 +75,30 @@ func HandleGroupsGet(
 			}
 		}
 
+		holderCanChange := make(map[int64]bool, len(groups))
+		if jwtInfo.HasAbility(abilities.GroupsAccessWrite) && roleResp.CallerCan.Change {
+			if jwtInfo.HasAbility(abilities.FullAdministrator) {
+				for _, g := range groups {
+					holderCanChange[g.ID] = true
+				}
+			} else {
+				for _, g := range groups {
+					groupResp, groupErr := apiClient.GetGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, g.ID)
+					if groupErr != nil {
+						var apiErr *apiclient.APIError
+						if errors.As(groupErr, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+							continue
+						}
+						render.HandleAPIError(httpHelper, w, r, groupErr)
+						return
+					}
+					if groupResp != nil && groupResp.CallerCan.Change {
+						holderCanChange[g.ID] = true
+					}
+				}
+			}
+		}
+
 		pageResult := GroupsPageResult{
 			Page:     pageInt,
 			PageSize: pageSize,
@@ -79,11 +109,13 @@ func HandleGroupsGet(
 		p := pagination.New(total, pageSize, pageInt, 5)
 
 		bind := map[string]interface{}{
-			"roleId":         role.ID,
-			"roleIdentifier": role.RoleIdentifier,
-			"pageResult":     pageResult,
-			"paginator":      p,
-			"description":    role.Description,
+			"roleId":          role.ID,
+			"roleIdentifier":  role.RoleIdentifier,
+			"callerCan":       roleResp.CallerCan,
+			"holderCanChange": holderCanChange,
+			"pageResult":      pageResult,
+			"paginator":       p,
+			"description":     role.Description,
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_roles_groups.html", bind)

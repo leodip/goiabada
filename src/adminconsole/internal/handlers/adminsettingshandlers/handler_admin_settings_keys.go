@@ -12,11 +12,20 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// settingsKeysAPI is what the keys page needs: the key list, the rotation, and the delete of one.
-type settingsKeysAPI interface {
-	DeleteSettingsKey(ctx context.Context, accessToken string, id int64) error
+// settingsKeysReadAPI is what the keys page needs to list the signing keys.
+type settingsKeysReadAPI interface {
 	GetSettingsKeys(ctx context.Context, accessToken string) ([]api.SettingsSigningKeyResponse, error)
+}
+
+// settingsKeysRotateAPI is what key rotation needs: rotating and redrawing the keys on refusal.
+type settingsKeysRotateAPI interface {
+	settingsKeysReadAPI
 	RotateSettingsKeys(ctx context.Context, accessToken string) error
+}
+
+// settingsKeysRevokeAPI is what key revocation needs: deleting a previous key.
+type settingsKeysRevokeAPI interface {
+	DeleteSettingsKey(ctx context.Context, accessToken string, id int64) error
 }
 
 // renderKeys draws the keys page from the keys the auth server answers, in the order it answers
@@ -25,7 +34,7 @@ type settingsKeysAPI interface {
 // structurally identical copy of the one that produces it, so it only ever reordered a list already
 // in that order. Restoring it would make the page's order the console's claim rather than the API's,
 // and would go stale the moment the API's changed (#385).
-func renderKeys(httpHelper HTTPHelper, apiClient settingsKeysAPI, w http.ResponseWriter, r *http.Request,
+func renderKeys(httpHelper HTTPHelper, apiClient settingsKeysReadAPI, w http.ResponseWriter, r *http.Request,
 	accessToken string, bind map[string]interface{}) {
 
 	apiKeys, err := apiClient.GetSettingsKeys(r.Context(), accessToken)
@@ -65,7 +74,7 @@ func renderKeys(httpHelper HTTPHelper, apiClient settingsKeysAPI, w http.Respons
 func HandleKeysGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient settingsKeysAPI,
+	apiClient settingsKeysReadAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -106,7 +115,7 @@ func HandleKeysGet(
 func HandleKeysRotatePost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient settingsKeysAPI,
+	apiClient settingsKeysRotateAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -148,7 +157,7 @@ func HandleKeysRotatePost(
 
 func HandleKeysRevokePost(
 	httpHelper HTTPHelper,
-	apiClient settingsKeysAPI,
+	apiClient settingsKeysRevokeAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

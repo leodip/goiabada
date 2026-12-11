@@ -238,12 +238,13 @@ func TestHandleAPIError_RoutesOnStatus(t *testing.T) {
 // want says it should be.
 func assertSessionEndedRedirect(t *testing.T, w *httptest.ResponseRecorder, want bool) {
 	t.Helper()
+	loc := w.Header().Get("Location")
 	if want {
 		assert.Equal(t, http.StatusFound, w.Code)
-		assert.Equal(t, "/auth/session-ended", w.Header().Get("Location"))
+		assert.Equal(t, "/auth/session-ended?return_to=%2Fadmin%2Fclients%2F42%2Fsettings", loc)
 		return
 	}
-	assert.NotEqual(t, "/auth/session-ended", w.Header().Get("Location"),
+	assert.NotContains(t, loc, "/auth/session-ended",
 		"only a 401 that IsSessionEnded reports signs the administrator out")
 }
 
@@ -672,4 +673,129 @@ func TestHandleAPIErrorJSON_AnswersA429WithTheConsolesSentence(t *testing.T) {
 			assert.Equal(t, language.want, detail.Description())
 		})
 	}
+}
+
+// #1127 decision 18: the classifiers recognize the Admin API's two 403 refusals a partial
+// administrator can meet (INSUFFICIENT_SCOPE and MANAGE_SCOPE_REQUIRED), leaving every other 403
+// as a 500. A page redirects to /unauthorized carrying the bounded console path; a form redraws
+// with the console's localized refusal sentence; a script gets a 403 JSON refusal.
+func TestClassifiers_HandleAdminAPIAccessRefusals(t *testing.T) {
+	const (
+		insufficientEN = "You don't have permission to perform this action."
+		manageEN       = "Only a person who holds authserver:manage can make this change."
+	)
+
+	t.Run("HandleAPIError redirects INSUFFICIENT_SCOPE and MANAGE_SCOPE_REQUIRED to unauthorized with return_to", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			err  error
+		}{
+			{"INSUFFICIENT_SCOPE", &apiclient.APIError{Code: "INSUFFICIENT_SCOPE", Message: "Insufficient scope.", StatusCode: http.StatusForbidden}},
+			{"wrapped MANAGE_SCOPE_REQUIRED", errs.Wrap(&apiclient.APIError{Code: "MANAGE_SCOPE_REQUIRED", Message: "This operation requires the authserver:manage scope.", StatusCode: http.StatusForbidden}, "unable to load")},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				w := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodGet, "/admin/users/7/details?tab=1", nil)
+				HandleAPIError(httpHelper, w, req, tc.err)
+
+				assert.Equal(t, http.StatusFound, w.Code)
+				assert.Equal(t, "/unauthorized?return_to=%2Fadmin%2Fusers%2F7%2Fdetails%3Ftab%3D1", w.Header().Get("Location"))
+				httpHelper.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("HandleAPIErrorWithCallback redraws the form with the localized refusal sentence", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			err      error
+			locale   string
+			wantText string
+		}{
+			{"INSUFFICIENT_SCOPE", &apiclient.APIError{Code: "INSUFFICIENT_SCOPE", Message: "Insufficient scope.", StatusCode: http.StatusForbidden}, "en", insufficientEN},
+			{"MANAGE_SCOPE_REQUIRED", &apiclient.APIError{Code: "MANAGE_SCOPE_REQUIRED", Message: "This operation requires the authserver:manage scope.", StatusCode: http.StatusForbidden}, "en", manageEN},
+			{"wrapped MANAGE_SCOPE_REQUIRED in pt-BR", errs.Wrap(&apiclient.APIError{Code: "MANAGE_SCOPE_REQUIRED", Message: "api msg", StatusCode: http.StatusForbidden}, "save failed"), "pt-BR", "Somente quem possui authserver:manage pode fazer esta alteração."},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				rendered := ""
+				w := httptest.NewRecorder()
+				req := httptest.NewRequest(http.MethodPost, "/admin/users/7/details", nil)
+				req = req.WithContext(i18n.WithLocale(req.Context(), true, tc.locale))
+				HandleAPIErrorWithCallback(httpHelper, w, req, tc.err, func(msg string) { rendered = msg })
+
+				assert.Equal(t, tc.wantText, rendered)
+				assert.Empty(t, w.Header().Get("Location"))
+				httpHelper.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("HandleAPIErrorJSON answers 403 JSON with localized refusal sentence", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			err      error
+			locale   string
+			wantCode string
+			wantText string
+		}{
+			{"INSUFFICIENT_SCOPE", &apiclient.APIError{Code: "INSUFFICIENT_SCOPE", Message: "Insufficient scope.", StatusCode: http.StatusForbidden}, "en", "insufficient_scope", insufficientEN},
+			{"INSUFFICIENT_SCOPE in pt-BR", &apiclient.APIError{Code: "INSUFFICIENT_SCOPE", Message: "Insufficient scope.", StatusCode: http.StatusForbidden}, "pt-BR", "insufficient_scope", "Você não tem permissão para realizar esta ação."},
+			{"MANAGE_SCOPE_REQUIRED", &apiclient.APIError{Code: "MANAGE_SCOPE_REQUIRED", Message: "This operation requires the authserver:manage scope.", StatusCode: http.StatusForbidden}, "en", "manage_scope_required", manageEN},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				captured := captureJSONError(httpHelper)
+				req := httptest.NewRequest(http.MethodPost, "/admin/users/7/permissions", nil)
+				req = req.WithContext(i18n.WithLocale(req.Context(), true, tc.locale))
+				HandleAPIErrorJSON(httpHelper, httptest.NewRecorder(), req, tc.err)
+
+				var detail *oauth.ErrorDetail
+				require.ErrorAs(t, *captured, &detail, "expected an *oauth.ErrorDetail, got %T", *captured)
+				assert.Equal(t, http.StatusForbidden, detail.HTTPStatus())
+				assert.Equal(t, tc.wantCode, detail.Code())
+				assert.Equal(t, tc.wantText, detail.Description())
+			})
+		}
+	})
+}
+
+// #1127 decision 20: when an Admin API 401 ends the session, the redirect to /auth/session-ended
+// carries the console page path (the page itself for GET, or the same-origin Referer page for a
+// refused submit) within the return-path bound, and drops foreign or overlong paths.
+func TestClassifiers_SessionEndedRedirectCarriesConsolePagePath(t *testing.T) {
+	endedErr := &apiclient.APIError{Code: "invalid_token", Message: "Session terminated", StatusCode: http.StatusUnauthorized}
+
+	t.Run("GET page carries its path and query", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/admin/users/7/details?page=2", nil)
+		HandleAPIError(httpHelper, w, req, endedErr)
+
+		assert.Equal(t, http.StatusFound, w.Code)
+		assert.Equal(t, "/auth/session-ended?return_to=%2Fadmin%2Fusers%2F7%2Fdetails%3Fpage%3D2", w.Header().Get("Location"))
+	})
+
+	t.Run("refused submit prefers same-origin Referer page over action path", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "https://console.example.test/admin/settings/keys/rotate", nil)
+		req.Header.Set("Referer", "https://console.example.test/admin/settings/keys")
+		HandleAPIErrorWithCallback(httpHelper, w, req, endedErr, func(string) { t.Error("must not redraw form") })
+
+		assert.Equal(t, http.StatusFound, w.Code)
+		assert.Equal(t, "/auth/session-ended?return_to=%2Fadmin%2Fsettings%2Fkeys", w.Header().Get("Location"))
+	})
+
+	t.Run("refused submit ignores cross-origin Referer and falls back to console path", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "https://console.example.test/admin/clients/42/settings", nil)
+		req.Header.Set("Referer", "https://evil.example/phish")
+		HandleAPIErrorWithCallback(httpHelper, w, req, endedErr, func(string) { t.Error("must not redraw form") })
+
+		assert.Equal(t, http.StatusFound, w.Code)
+		assert.Equal(t, "/auth/session-ended?return_to=%2Fadmin%2Fclients%2F42%2Fsettings", w.Header().Get("Location"))
+	})
 }

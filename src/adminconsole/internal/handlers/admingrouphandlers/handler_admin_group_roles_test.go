@@ -33,6 +33,16 @@ type groupRolesFakeAPI struct {
 	getAllCalls int
 }
 
+func (f *groupRolesFakeAPI) GetGroup(_ context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
+	if f.getGroupErr != nil {
+		return nil, f.getGroupErr
+	}
+	if f.group == nil {
+		return nil, nil
+	}
+	return &api.GetGroupResponse{Group: *f.group, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
+}
+
 func (f *groupRolesFakeAPI) GetGroupRoles(_ context.Context, _ string, _ int64) (*api.GroupResponse, []api.RoleResponse, error) {
 	return f.group, f.groupRoles, f.getGroupErr
 }
@@ -40,6 +50,21 @@ func (f *groupRolesFakeAPI) GetGroupRoles(_ context.Context, _ string, _ int64) 
 func (f *groupRolesFakeAPI) GetAllRoles(_ context.Context, _ string) ([]api.RoleResponse, error) {
 	f.getAllCalls++
 	return f.allRoles, f.getAllErr
+}
+
+func (f *groupRolesFakeAPI) GetRoles(_ context.Context, _ string) ([]api.RoleListItemResponse, error) {
+	f.getAllCalls++
+	if f.getAllErr != nil {
+		return nil, f.getAllErr
+	}
+	items := make([]api.RoleListItemResponse, len(f.allRoles))
+	for i, r := range f.allRoles {
+		items[i] = api.RoleListItemResponse{
+			RoleResponse: r,
+			CallerCan:    api.RoleCallerCanResponse{Change: true},
+		}
+	}
+	return items, nil
 }
 
 func (f *groupRolesFakeAPI) UpdateGroupRoles(_ context.Context, _ string, groupID int64, request *api.UpdateGroupRolesRequest) error {
@@ -95,7 +120,7 @@ func TestHandleRolesGet_BindsSortedDirectRolesAndAllRoleChoices(t *testing.T) {
 		},
 	}
 	req := handlertest.Request(http.MethodGet, "/admin/groups/11/roles",
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("groupId", "11"),
 	)
 

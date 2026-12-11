@@ -151,7 +151,7 @@ func TestHandleExportPost_AFailedExportGoesThroughTheClassifier(t *testing.T) {
 		HandleExportPost(httpHelper, apiClient).ServeHTTP(rec, req)
 
 		assert.Equal(t, http.StatusFound, rec.Code)
-		assert.Equal(t, "/auth/session-ended", rec.Header().Get("Location"))
+		assert.Equal(t, "/auth/session-ended?return_to=%2Fadmin%2Fusers%2F7%2Fexport", rec.Header().Get("Location"))
 		assert.Empty(t, rec.Header().Get("Content-Disposition"), "no file is offered")
 	})
 
@@ -169,12 +169,28 @@ func TestHandleExportPost_AFailedExportGoesThroughTheClassifier(t *testing.T) {
 		assert.Empty(t, rec.Header().Get("Content-Disposition"), "no file is offered")
 	})
 
+	t.Run("insufficient scope sends to unauthorized", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		apiClient := &userExportAPIClient{err: &apiclient.APIError{Code: "INSUFFICIENT_SCOPE", Message: "Insufficient scope.", StatusCode: http.StatusForbidden}}
+
+		rec := httptest.NewRecorder()
+		req := handlertest.Request(http.MethodPost, "/admin/users/7/export",
+			handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "7"))
+		req.Header.Set("Referer", "http://example.com/admin/users/7/details")
+		HandleExportPost(httpHelper, apiClient).ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusFound, rec.Code)
+		assert.Equal(t, "/unauthorized?return_to=%2Fadmin%2Fusers%2F7%2Fdetails", rec.Header().Get("Location"))
+		assert.Empty(t, rec.Header().Get("Content-Disposition"), "no file is offered")
+	})
+
 	t.Run("anything else", func(t *testing.T) {
 		httpHelper := handlersmocks.NewHTTPHelper(t)
 		var answered error
 		httpHelper.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).
 			Run(func(args mock.Arguments) { answered = args.Error(2) }).Return().Once()
-		apiClient := &userExportAPIClient{err: &apiclient.APIError{Code: "INSUFFICIENT_SCOPE", Message: "no", StatusCode: http.StatusForbidden}}
+		apiClient := &userExportAPIClient{err: &apiclient.APIError{Code: "FORBIDDEN", Message: "no", StatusCode: http.StatusForbidden}}
 
 		rec := httptest.NewRecorder()
 		req := handlertest.Request(http.MethodPost, "/admin/users/7/export",
@@ -182,7 +198,7 @@ func TestHandleExportPost_AFailedExportGoesThroughTheClassifier(t *testing.T) {
 		HandleExportPost(httpHelper, apiClient).ServeHTTP(rec, req)
 
 		require.Error(t, answered)
-		assert.Contains(t, answered.Error(), "INSUFFICIENT_SCOPE")
+		assert.Contains(t, answered.Error(), "FORBIDDEN")
 		assert.Empty(t, rec.Header().Get("Content-Disposition"), "no file is offered")
 	})
 }

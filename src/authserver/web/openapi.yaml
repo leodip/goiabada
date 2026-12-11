@@ -1458,7 +1458,8 @@ paths:
       tags: [Groups]
       summary: List groups
       description: |
-        Get all groups
+        Get all groups, each with `callerCan` reporting whether the administrative policy
+        lets the caller change or delete it.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
@@ -2333,7 +2334,9 @@ paths:
       tags: [Roles]
       summary: List roles
       description: |
-        Get all roles, each with its direct holder counts (`userCount`, `groupCount`, `clientCount`).
+        Get all roles, each with its direct holder counts (`userCount`, `groupCount`, `clientCount`)
+        and `callerCan` reporting whether the administrative policy lets the caller change or
+        delete it.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage-clients`, `authserver:manage`, `authserver:read-users`,
@@ -3309,7 +3312,9 @@ paths:
       tags: [Legal Documents]
       summary: Get legal document
       description: |
-        A legal document with its draft, or null when it has none, and its versions.
+        A legal document with its draft, or null when it has none, and its versions. When the
+        document has a draft with text, `draft.html` carries its Markdown rendered with the
+        renderer the public page uses.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
         `authserver:manage`, `authserver:read-settings`, or `authserver:manage-legal-documents`.
@@ -3558,7 +3563,8 @@ paths:
       tags: [Legal Documents]
       summary: Get legal document version
       description: |
-        One published version with its text, a retired document's included.
+        One published version with its Markdown and rendered HTML (`version.html`, using the
+        renderer the public page uses), a retired document's included.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
         `authserver:manage`, `authserver:read-settings`, or `authserver:manage-legal-documents`.
@@ -4791,8 +4797,11 @@ paths:
       description: |
         Set a client's back-channel logout URI, where the auth server POSTs a logout token when a
         session the client was on ends (OpenID Connect Back-Channel Logout 1.0), and whether the
-        client requires the session identifier (`sid`) in every logout token. Send both fields; an
-        empty `backchannelLogoutUri` clears the URI.
+        client requires the session identifier (`sid`) in every logout token. Send both fields, or
+        set `keepBackchannelLogoutUri: true` to keep whatever URI the auth server holds (resolved
+        under the client's row lock, ignoring any `backchannelLogoutUri` sent beside it) while
+        updating `backchannelLogoutSessionRequired`; when `keepBackchannelLogoutUri` is omitted or
+        `false`, an empty `backchannelLogoutUri` clears the URI.
 
         The URI is an absolute `https` URI in valid RFC 3986 syntax that names a host, at most 2048
         bytes, with no user name or password and no fragment. A query is kept as sent. A
@@ -4801,8 +4810,8 @@ paths:
         URI that breaks the RFC 3986 syntax rule may be saved back unchanged when sent verbatim;
         any other value is trimmed. A URI is refused on a client with neither the authorization code flow nor the
         implicit flow, the stored one sent back unchanged included. Turning both flows off leaves
-        the stored URI in place; an empty `backchannelLogoutUri` clears it whatever the client's
-        flows.
+        the stored URI in place; an empty `backchannelLogoutUri` (when `keepBackchannelLogoutUri`
+        is omitted or `false`) clears it whatever the client's flows.
 
         Setting the URI, or changing the stored one, needs `authserver:manage`: another token is
         refused 403 `MANAGE_SCOPE_REQUIRED`. `authserver:manage-clients` can clear the URI and
@@ -5306,9 +5315,10 @@ paths:
         timeout or maximum lifetime are left out, so the list is the live ones.
 
         A session's `userId` resolves against the normalized `users` array, where
-        a person holding several sessions appears once. Those records carry the
-        name parts and the email and nothing else, because this route is reached
-        with the clients scopes alone.
+        a person holding several sessions appears once. Those records carry only
+        the user ID, the name parts, the email, and `callerCan.change` (whether
+        the administrative policy lets the caller change that user), because this
+        route is reached with the clients scopes alone.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
         `authserver:manage`, or `authserver:read-clients`.
@@ -9132,9 +9142,9 @@ components:
 
     SessionOwnerResponse:
       description: |
-        Who a listed session belongs to: the name parts and the email, which is what a
-        session page shows. Not a user profile, because the client sessions endpoint is
-        reached with the clients scopes alone.
+        Who a listed session belongs to: the user ID, the name parts, the email, and whether the
+        administrative policy lets the caller change that user. Not a user profile, because the
+        client sessions endpoint is reached with the clients scopes alone.
       type: object
       properties:
         id:
@@ -9148,12 +9158,15 @@ components:
           type: string
         familyName:
           type: string
+        callerCan:
+          $ref: '#/components/schemas/UserCallerCanResponse'
       required:
         - id
         - email
         - givenName
         - middleName
         - familyName
+        - callerCan
 
     GetClientSessionsResponse:
       type: object
@@ -9650,13 +9663,23 @@ components:
         - includeInAccessToken
         - memberCount
 
+    GroupListItemResponse:
+      allOf:
+        - $ref: '#/components/schemas/GroupResponse'
+        - type: object
+          properties:
+            callerCan:
+              $ref: '#/components/schemas/GroupCallerCanResponse'
+          required:
+            - callerCan
+
     GetGroupsResponse:
       type: object
       properties:
         groups:
           type: array
           items:
-            $ref: '#/components/schemas/GroupResponse'
+            $ref: '#/components/schemas/GroupListItemResponse'
       required:
         - groups
 
@@ -9861,13 +9884,23 @@ components:
         - groupCount
         - clientCount
 
+    RoleListItemResponse:
+      allOf:
+        - $ref: '#/components/schemas/RoleResponse'
+        - type: object
+          properties:
+            callerCan:
+              $ref: '#/components/schemas/RoleCallerCanResponse'
+          required:
+            - callerCan
+
     GetRolesResponse:
       type: object
       properties:
         roles:
           type: array
           items:
-            $ref: '#/components/schemas/RoleResponse'
+            $ref: '#/components/schemas/RoleListItemResponse'
       required:
         - roles
 
@@ -10424,6 +10457,11 @@ components:
           type: string
         markdown:
           type: string
+        html:
+          type: string
+          description: >-
+            The draft's Markdown rendered to HTML with the renderer the public page uses. Included
+            on getLegalDocument reads when the draft has text; omitted on write answers.
 
     LegalDocumentVersionSummaryResponse:
       type: object
@@ -10447,6 +10485,7 @@ components:
         - version
         - title
         - markdown
+        - html
         - publishedAt
       properties:
         version:
@@ -10455,6 +10494,9 @@ components:
           type: string
         markdown:
           type: string
+        html:
+          type: string
+          description: The version's Markdown rendered to HTML with the renderer the public page uses.
         publishedAt:
           type: string
           format: date-time
@@ -11453,16 +11495,23 @@ components:
 
     UpdateClientBackchannelLogoutRequest:
       type: object
-      required: [backchannelLogoutUri, backchannelLogoutSessionRequired]
+      required: [backchannelLogoutSessionRequired]
       properties:
         backchannelLogoutUri:
           type: string
           maxLength: 2048
           description: >-
-            The back-channel logout URI, or an empty string for none. Surrounding spaces are
-            trimmed. A URI that breaks the rules is refused with 400 and nothing is written;
-            error_code is the refusal's catalog key, such as
-            handler.client_backchannel_logout.uri_http_public_client.
+            The back-channel logout URI, or an empty string for none. Required unless
+            keepBackchannelLogoutUri is true (when keepBackchannelLogoutUri is true, this field may
+            be omitted and is ignored if sent). Surrounding spaces are trimmed. A URI that breaks
+            the rules is refused with 400 and nothing is written; error_code is the refusal's
+            catalog key, such as handler.client_backchannel_logout.uri_http_public_client.
+        keepBackchannelLogoutUri:
+          type: boolean
+          description: >-
+            When true, keep whatever back-channel logout URI the auth server holds (resolved under
+            the client's row lock) and update only backchannelLogoutSessionRequired. Leaving
+            backchannelLogoutUri out without setting this to true is still refused with 400.
         backchannelLogoutSessionRequired:
           type: boolean
           description: Whether the client requires the session identifier (sid) in every logout token.

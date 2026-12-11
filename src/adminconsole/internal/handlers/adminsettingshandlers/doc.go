@@ -2,7 +2,7 @@
 // /admin/settings: general, sessions, tokens, email and its test message, the Turnstile challenge,
 // branding, signing keys and their rotation and revocation, and the audit log switches and viewer.
 // Every page reads and writes through the auth server's admin API with the administrator's token,
-// which carries the authserver:manage permission the routes require.
+// gated on the abilities each route declares in server/routes.go (#1127).
 //
 // A handler answers a page or JSON, never both, and passes an admin API failure to render's
 // classifiers. A save that changes what the public settings report invalidates the console's

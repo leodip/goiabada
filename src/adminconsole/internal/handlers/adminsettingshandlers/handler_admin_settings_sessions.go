@@ -15,16 +15,20 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
-// settingsSessionsAPI is what the session settings page needs: the settings, and the write.
-type settingsSessionsAPI interface {
+// settingsSessionsReadAPI is what the session settings page needs to read.
+type settingsSessionsReadAPI interface {
 	GetSettingsSessions(ctx context.Context, accessToken string) (*api.SettingsSessionsResponse, error)
+}
+
+// settingsSessionsWriteAPI is what the session settings save needs.
+type settingsSessionsWriteAPI interface {
 	UpdateSettingsSessions(ctx context.Context, accessToken string, request *api.UpdateSettingsSessionsRequest) (*api.SettingsSessionsResponse, error)
 }
 
 func HandleSessionsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient settingsSessionsAPI,
+	apiClient settingsSessionsReadAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +87,7 @@ func HandleSessionsGet(
 func HandleSessionsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient settingsSessionsAPI,
+	apiClient settingsSessionsWriteAPI,
 	baseURL string,
 ) http.HandlerFunc {
 

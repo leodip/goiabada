@@ -94,7 +94,7 @@ func TestInitRoutes_ASafeHomePagesLinksStartSafeSignIns(t *testing.T) {
 			href := html.UnescapeString(match[1])
 			parsed, err := url.Parse(href)
 			require.NoError(t, err)
-			if parsed.Path == "/admin/clients" || parsed.Path == "/account/profile" {
+			if parsed.Path == "/admin" || parsed.Path == "/account/profile" {
 				found[parsed.Path] = href
 			}
 		}
@@ -104,7 +104,7 @@ func TestInitRoutes_ASafeHomePagesLinksStartSafeSignIns(t *testing.T) {
 	safe := hrefs("/?goiabada_safe_mode=true")
 	assert.Equal(t, map[string]string{
 		"/account/profile": "/account/profile?goiabada_safe_mode=true",
-		"/admin/clients":   "/admin/clients?goiabada_safe_mode=true",
+		"/admin":           "/admin?goiabada_safe_mode=true",
 	}, safe)
 	for path, href := range safe {
 		signIn := serveRouting(s, http.MethodGet, href, nil)
@@ -119,7 +119,7 @@ func TestInitRoutes_ASafeHomePagesLinksStartSafeSignIns(t *testing.T) {
 	for _, target := range []string{"/", "/?goiabada_safe_mode=false"} {
 		assert.Equal(t, map[string]string{
 			"/account/profile": "/account/profile",
-			"/admin/clients":   "/admin/clients",
+			"/admin":           "/admin",
 		}, hrefs(target), target)
 	}
 }

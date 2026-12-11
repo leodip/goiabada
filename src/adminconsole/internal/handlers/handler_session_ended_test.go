@@ -365,14 +365,102 @@ func TestHandleIndexGet_ShowsTheQuerysNoticeOnlyToAVisitorNotSignedIn(t *testing
 
 // #427 decision 18: the page RequiresScope sends a signed-in administrator without the scope to is a
 // 403, since a 401 owes a WWW-Authenticate challenge the console does not have.
+// #1127 decision 19: the page accepts return_to only when it is a bounded path inside the console.
 func TestHandleUnauthorizedGet_Answers403(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/unauthorized.html").Once()
 
 	HandleUnauthorizedGet(httpHelper).ServeHTTP(httptest.NewRecorder(),
-		handlertest.Request(http.MethodGet, "/unauthorized"))
+		handlertest.Request(http.MethodGet, "/unauthorized?return_to=%2Fadmin%2Fusers%2F7%2Fauthentication"))
 
-	assert.Equal(t, http.StatusForbidden, handlertest.Bind(t, httpHelper)["_httpStatus"])
+	bind := handlertest.Bind(t, httpHelper)
+	assert.Equal(t, http.StatusForbidden, bind["_httpStatus"])
+	assert.Equal(t, "/admin/users/7/authentication", bind["returnTo"])
+}
+
+func TestHandleUnauthorizedGet_RejectsNonConsoleAndOverlongReturnPaths(t *testing.T) {
+	longPath := "/admin/users?" + string(make([]byte, 600))
+	for _, tc := range []struct {
+		name     string
+		returnTo string
+	}{
+		{"external https URL", "https://evil.example/admin"},
+		{"protocol-relative URL", "//evil.example/admin"},
+		{"backslash URL", `/\evil.example/admin`},
+		{"auth logout path", "/auth/logout"},
+		{"unauthorized loop path", "/unauthorized"},
+		{"path traversal", "/admin/../evil"},
+		{"overlong console path", longPath},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/unauthorized.html").Once()
+
+			req := handlertest.Request(http.MethodGet, "/unauthorized")
+			q := req.URL.Query()
+			q.Set("return_to", tc.returnTo)
+			req.URL.RawQuery = q.Encode()
+			HandleUnauthorizedGet(httpHelper).ServeHTTP(httptest.NewRecorder(), req)
+
+			bind := handlertest.Bind(t, httpHelper)
+			assert.Equal(t, http.StatusForbidden, bind["_httpStatus"])
+			assert.Empty(t, bind["returnTo"])
+		})
+	}
+}
+
+// #1127 decision 20: after a refused token, /auth/session-ended keeps the console page the person
+// was on so the next sign-in from the home page returns there (and rejects foreign or overlong paths).
+func TestHandleSessionEndedGet_KeepsConsoleReturnPathForHomeSignIn(t *testing.T) {
+	t.Run("admin page return_to survives home-page reloads while notice shows once", func(t *testing.T) {
+		store := newMemoryStore(t)
+		cookies := seedSession(t, store, signedInValues())
+
+		w := httptest.NewRecorder()
+		HandleSessionEndedGet(handlersmocks.NewHTTPHelper(t), store).ServeHTTP(w,
+			withCookies(handlertest.Request(http.MethodGet, "/auth/session-ended?return_to=%2Fadmin%2Fusers%2F7%2Fdetails%3Fpage%3D2"), cookies))
+		require.Equal(t, http.StatusFound, w.Code)
+		assert.Equal(t, "/", w.Header().Get("Location"))
+
+		first := serveIndex(t, store, cookies)
+		assert.Equal(t, true, first["SessionEnded"])
+		assert.Equal(t, "/admin/users/7/details?page=2", first["AdminLink"])
+		assert.Equal(t, "/account/profile", first["AccountLink"])
+
+		second := serveIndex(t, store, cookies)
+		assert.Equal(t, false, second["SessionEnded"])
+		assert.Equal(t, "/admin/users/7/details?page=2", second["AdminLink"])
+		assert.Equal(t, "/account/profile", second["AccountLink"])
+	})
+
+	t.Run("account page return_to drives AccountLink once", func(t *testing.T) {
+		store := newMemoryStore(t)
+		cookies := seedSession(t, store, signedInValues())
+
+		w := httptest.NewRecorder()
+		HandleSessionEndedGet(handlersmocks.NewHTTPHelper(t), store).ServeHTTP(w,
+			withCookies(handlertest.Request(http.MethodGet, "/auth/session-ended?return_to=%2Faccount%2Femail"), cookies))
+		require.Equal(t, http.StatusFound, w.Code)
+
+		first := serveIndex(t, store, cookies)
+		assert.Equal(t, "/account/email", first["AccountLink"])
+		assert.Equal(t, "/admin", first["AdminLink"])
+	})
+
+	t.Run("foreign return_to is ignored", func(t *testing.T) {
+		store := newMemoryStore(t)
+		cookies := seedSession(t, store, signedInValues())
+
+		w := httptest.NewRecorder()
+		HandleSessionEndedGet(handlersmocks.NewHTTPHelper(t), store).ServeHTTP(w,
+			withCookies(handlertest.Request(http.MethodGet, "/auth/session-ended?return_to=https%3A%2F%2Fevil.example%2Fadmin"), cookies))
+		require.Equal(t, http.StatusFound, w.Code)
+
+		first := serveIndex(t, store, cookies)
+		assert.Equal(t, true, first["SessionEnded"])
+		assert.Equal(t, "/admin", first["AdminLink"])
+		assert.Equal(t, "/account/profile", first["AccountLink"])
+	})
 }
 
 // #411: the state change on this route clears nothing for a navigation the browser reports as

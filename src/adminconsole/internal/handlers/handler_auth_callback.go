@@ -4,12 +4,15 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
+	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
@@ -83,6 +86,13 @@ type accountProfileReader interface {
 	GetAccountProfile(ctx context.Context, accessToken string) (*api.UserResponse, error)
 }
 
+// callbackPageAccess decides whether a signed-in grant opens the page a sign-in was returning to,
+// or at least one admin page (#1127 decision 20).
+type callbackPageAccess interface {
+	CanOpenPath(path string, held abilities.Set) bool
+	CanOpenAdmin(held abilities.Set) bool
+}
+
 // HandleAuthCallbackPost completes the admin console's sign-in: the authorization response comes
 // back here, form-posted, and the handshake that sent the browser away is checked against it.
 //
@@ -110,6 +120,8 @@ func HandleAuthCallbackPost(
 	tokenParser TokenParser,
 	exchanger codeExchanger,
 	accountProfiles accountProfileReader,
+	pageAccess callbackPageAccess,
+	baseURL string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		handshakeCookieName := httpSession.CookieName(oauthclient.SignInHandshakeCookie)
@@ -227,6 +239,7 @@ func HandleAuthCallbackPost(
 		for _, key := range signInHandshakeKeys {
 			delete(sess.Values, key)
 		}
+		delete(sess.Values, sessionkeys.SessionEndedReturnTo)
 		sess.Values[sessionkeys.PageLanguage] = signedInPageLanguage(r.Context(), accountProfiles, stored.AccessToken)
 		// The session is in safe mode when this sign-in asked for it, and only then: a value an
 		// earlier sign-in left in a session that outlived its tokens is not carried into this one
@@ -257,11 +270,66 @@ func HandleAuthCallbackPost(
 			return
 		}
 
-		// The base URL plus path the console itself sealed into the handshake. It arrives in a
-		// cookie, but one the AEAD has just authenticated under the console's own session keys,
-		// so no browser can choose it.
+		// The base URL plus path the console itself sealed into the handshake, resolved against
+		// the newly granted scope so a return target that does not open lands on /admin if some
+		// admin page opens, and on /unauthorized otherwise, never looping (#1127 decision 20).
+		signedInJWT := oauthclient.JWTInfo{TokenResponse: stored, IDToken: jwtInfo.IDToken}
+		dest := resolvePostSignInRedirect(baseURL, handshake[sessionkeys.RedirectBack], signedInJWT, pageAccess)
 		//nolint:gosec // G710: the console's base URL and path, sealed by this console and opened above
-		http.Redirect(w, r, handshake[sessionkeys.RedirectBack], http.StatusFound)
+		http.Redirect(w, r, dest, http.StatusFound)
+	}
+}
+
+// resolvePostSignInRedirect chooses where a completed sign-in lands (#1127 decision 20):
+//   - when the sealed redirectBack target opens for the new grant, it returns redirectBack;
+//   - when the target does not open, it returns baseURL+"/admin" if some admin page opens for the
+//     new grant, and baseURL+render.UnauthorizedURL(targetPath) otherwise.
+func resolvePostSignInRedirect(baseURL, redirectBack string, jwtInfo oauthclient.JWTInfo, pageAccess callbackPageAccess) string {
+	u, err := url.Parse(redirectBack)
+	if err != nil {
+		return strings.TrimRight(baseURL, "/") + "/"
+	}
+	base := strings.TrimRight(baseURL, "/")
+	if base == "" && u.Scheme != "" && u.Host != "" {
+		base = u.Scheme + "://" + u.Host
+	}
+
+	targetPath := u.Path
+	if len(targetPath) > 1 && strings.HasSuffix(targetPath, "/") {
+		targetPath = strings.TrimSuffix(targetPath, "/")
+	}
+	targetRequestURI := u.RequestURI()
+	held := jwtInfo.Abilities()
+
+	fallback := func() string {
+		if pageAccess != nil && pageAccess.CanOpenAdmin(held) {
+			return base + "/admin"
+		}
+		return base + render.UnauthorizedURL(render.SafeReturnPath(targetRequestURI))
+	}
+
+	switch {
+	case targetPath == "/admin":
+		if pageAccess != nil && pageAccess.CanOpenAdmin(held) {
+			return redirectBack
+		}
+		return base + render.UnauthorizedURL(render.SafeReturnPath(targetRequestURI))
+	case strings.HasPrefix(targetPath, "/admin/"):
+		if pageAccess != nil && pageAccess.CanOpenPath(targetPath, held) {
+			return redirectBack
+		}
+		return fallback()
+	case targetPath == "/account" || strings.HasPrefix(targetPath, "/account/"):
+		if targetPath == "/account/deleted" {
+			return redirectBack
+		}
+		accountScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier
+		if jwtInfo.HasScope(accountScope) {
+			return redirectBack
+		}
+		return fallback()
+	default:
+		return redirectBack
 	}
 }
 

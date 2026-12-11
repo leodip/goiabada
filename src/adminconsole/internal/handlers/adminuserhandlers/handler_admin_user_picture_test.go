@@ -26,8 +26,11 @@ type userPictureAPIClient struct {
 	err     error
 }
 
-func (c *userPictureAPIClient) GetUserByID(_ context.Context, accessToken string, userID int64) (*api.UserResponse, error) {
-	return &api.UserResponse{ID: userID}, nil
+func (c *userPictureAPIClient) GetUser(_ context.Context, accessToken string, userID int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{
+		User:      api.UserResponse{ID: userID},
+		CallerCan: api.UserCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (c *userPictureAPIClient) GetUserProfilePicture(_ context.Context, accessToken string, userID int64) (*api.ProfilePictureInfoResponse, error) {

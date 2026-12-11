@@ -1,18 +1,34 @@
 {{define "title"}}{{ T $.ctx "adminconsole.role_tabs.groups" }} – {{ Isolate $.ctx .roleIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
+{{- if and (Can $.ctx "groups.access.write") .callerCan.Change }}
 <script src="{{ asset "/static/pages/row-actions.js" }}" defer></script>
+{{- end }}
 {{end}}
 
 {{define "page"}}
 {{ template "role_header" (args "groups" .roleId .roleIdentifier $.ctx) }}
 
+{{- $hasWrite := Can $.ctx "groups.access.write" }}
+{{- $canAdd := and $hasWrite (Can $.ctx "groups.read") .callerCan.Change }}
+{{- $canRemove := and $hasWrite .callerCan.Change }}
+{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+{{- $canViewGroup := Can $.ctx "groups.read" }}
+
+{{ if $blockedByManage }}
+<div class="mb-4">{{ template "manage_only_notice" (args $.ctx) }}</div>
+{{ end }}
+
 <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-  <p class="max-w-prose text-ink-muted">{{ T $.ctx "adminconsole.admin_roles.groups.intro" }}</p>
+  <p class="max-w-prose text-ink-muted">{{ T $.ctx "adminconsole.admin_roles.groups.intro" }}{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.admin_common.next_sign_in_note" }}</p>
+  {{ if $canAdd }}
   <a class="button button-primary" href="/admin/roles/{{ .roleId }}/groups/add"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/></svg>{{ T $.ctx "adminconsole.admin_roles.groups.add_button" }}</a>
+  {{ end }}
 </div>
 
+{{ if $canRemove }}
 <div class="not-empty:mb-4" id="row-actions-status" role="status" data-confirm-title="{{ T $.ctx "adminconsole.admin_roles.groups.modal_remove_title" }}"></div>
+{{ end }}
 
 {{ if .pageResult.Groups }}
 <div class="table-scroll" role="region" aria-labelledby="page-title" tabindex="0">
@@ -21,21 +37,25 @@
       <tr>
         <th scope="col">{{ T $.ctx "adminconsole.admin_roles.groups.col_group" }}</th>
         <th scope="col">{{ T $.ctx "adminconsole.admin_roles.groups.col_members" }}</th>
-        <th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_roles.groups.col_actions" }}</span></th>
+        {{ if $canRemove }}<th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_roles.groups.col_actions" }}</span></th>{{ end }}
       </tr>
     </thead>
     <tbody>
       {{ range .pageResult.Groups }}
       <tr>
         <td class="cell-wrap">
-          <a class="text-link font-mono text-sm" href="/admin/groups/{{ .ID }}/settings"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></a>
+          {{ if $canViewGroup }}<a class="text-link font-mono text-sm" href="/admin/groups/{{ .ID }}/settings"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></a>{{ else }}<span class="font-mono text-sm"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></span>{{ end }}
           {{ if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
         </td>
         <td data-label="{{ T $.ctx "adminconsole.admin_roles.groups.col_members" }}">{{ .MemberCount }}</td>
+        {{ if $canRemove }}
         <td class="cell-actions">
+          {{- if $.holderCanChange }}{{- if index $.holderCanChange .ID }}
           <button class="button button-sm" type="button" data-action-url="/admin/roles/{{ $.roleId }}/groups/remove/{{ .ID }}" data-dialog="removeRoleGroup"
             data-confirm="{{ T $.ctx "adminconsole.admin_roles.groups.remove_confirm" "group" .GroupIdentifier }}" data-done="{{ T $.ctx "adminconsole.admin_roles.groups.removed" }}" data-done-label="{{ T $.ctx "adminconsole.admin_roles.groups.removed_label" }}">{{ T $.ctx "adminconsole.admin_roles.groups.remove_button" }}<span class="sr-only"> {{ .GroupIdentifier }}</span></button>
+          {{- end }}{{- end }}
         </td>
+        {{ end }}
       </tr>
       {{ end }}
     </tbody>
@@ -52,5 +72,7 @@
 </div>
 {{ end }}
 
+{{ if $canRemove }}
 {{ template "modal_dialog" (args "removeRoleGroup" "confirm" $.ctx (T $.ctx "adminconsole.admin_roles.groups.remove_dialog_button") (T $.ctx "adminconsole.admin_roles.groups.modal_remove_title")) }}
+{{ end }}
 {{end}}

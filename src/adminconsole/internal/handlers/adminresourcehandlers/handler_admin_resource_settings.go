@@ -14,8 +14,14 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// resourceSettingsAPI is what the resource settings page needs: the resource, and the write.
-type resourceSettingsAPI interface {
+// resourceSettingsGetAPI is what the resource settings page GET needs: the resource read.
+type resourceSettingsGetAPI interface {
+	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
+}
+
+// resourceSettingsPostAPI is what the resource settings page POST needs: the resource, and the
+// write.
+type resourceSettingsPostAPI interface {
 	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
 	UpdateResource(ctx context.Context, accessToken string, resourceID int64, request *api.UpdateResourceRequest) (*api.ResourceResponse, error)
 }
@@ -23,7 +29,7 @@ type resourceSettingsAPI interface {
 func HandleSettingsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient resourceSettingsAPI,
+	apiClient resourceSettingsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -87,7 +93,7 @@ func HandleSettingsGet(
 func HandleSettingsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient resourceSettingsAPI,
+	apiClient resourceSettingsPostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 

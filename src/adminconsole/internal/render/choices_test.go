@@ -68,3 +68,15 @@ func TestRoleChoices_LabelEachWithItsShortenedDescription(t *testing.T) {
 		{ID: 9, Identifier: "bare", Label: "bare"},
 	}, choices)
 }
+
+func TestLookupResourceChoices_LabelEachWithItsShortenedDescription(t *testing.T) {
+	choices := LookupResourceChoices([]api.LookupResourceResponse{
+		{ID: 1, ResourceIdentifier: "orders-api", Description: " Order management API "},
+		{ID: 2, ResourceIdentifier: "bare"},
+	})
+
+	assert.Equal(t, []Choice{
+		{ID: 1, Identifier: "orders-api", Label: "orders-api – Order management API", Description: "Order management API"},
+		{ID: 2, Identifier: "bare", Label: "bare"},
+	}, choices)
+}

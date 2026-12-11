@@ -16,6 +16,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/i18n"
@@ -246,13 +247,10 @@ func TestRenderTemplate_Binds(t *testing.T) {
 		assert.Contains(t, body, "Hello, Alice!")
 	})
 
-	// The isAdmin bind is the other half of the enrichment #385 moved here out of core, and
-	// the console's layouts gate the admin menu on it. It is true only for a grant carrying the
-	// auth server's manage scope, which is why both arms are here: the scope string is assembled
-	// from two core constants and a grant holding a different scope must not light the menu. The
-	// grant is the token response's scope, not anything inside the access token, which the console
-	// carries without decoding (#427).
-	t.Run("isAdmin follows the granted scope", func(t *testing.T) {
+	// canOpenAdmin and adminMenu follow the granted scope through the route declarations on
+	// PageAccess, reading the token response's scope rather than decoding the access token (#427).
+	// A renderer with no PageAccess fails closed.
+	t.Run("canOpenAdmin and adminMenu follow the granted scope and route declarations", func(t *testing.T) {
 		withAccessToken := func(scope string) *http.Request {
 			req := newRequest("GET", "/", nil)
 			jwtInfo := oauthclient.JWTInfo{
@@ -261,20 +259,52 @@ func TestRenderTemplate_Binds(t *testing.T) {
 			}
 			return req.WithContext(reqctx.WithJWTInfo(req.Context(), jwtInfo))
 		}
-		manageScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier
+		pa := NewPageAccess(map[string][]abilities.Ability{
+			"/admin/clients": {abilities.FullAdministrator},
+			"/admin/users":   {abilities.UsersFind},
+		})
+		accessHelper := httpHelper.WithPageAccess(pa)
 
+		manageScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier
 		data := map[string]interface{}{}
-		_, err := renderPage(httpHelper,
+		_, err := renderPage(accessHelper,
 			withAccessToken(manageScope), "layouts/layout.html", "page.html", data)
 		require.NoError(t, err)
-		assert.Equal(t, true, data["isAdmin"])
+		assert.Equal(t, true, data["canOpenAdmin"])
+		menu, ok := data["adminMenu"].(AdminMenu)
+		require.True(t, ok)
+		assert.True(t, menu.HasMain)
+		assert.True(t, menu.Clients)
+		assert.True(t, menu.Users)
+		assert.False(t, menu.HasSettings)
+
+		supportData := map[string]interface{}{}
+		_, err = renderPage(accessHelper,
+			withAccessToken(builtin.AuthServerResourceIdentifier+":"+builtin.SupportUsersPermissionIdentifier),
+			"layouts/layout.html", "page.html", supportData)
+		require.NoError(t, err)
+		assert.Equal(t, true, supportData["canOpenAdmin"])
+		supportMenu, ok := supportData["adminMenu"].(AdminMenu)
+		require.True(t, ok)
+		assert.True(t, supportMenu.HasMain)
+		assert.False(t, supportMenu.Clients)
+		assert.True(t, supportMenu.Users)
+		assert.False(t, supportMenu.HasSettings)
 
 		other := map[string]interface{}{}
-		_, err = renderPage(httpHelper,
+		_, err = renderPage(accessHelper,
 			withAccessToken(builtin.AuthServerResourceIdentifier+":"+builtin.ManageAccountPermissionIdentifier),
 			"layouts/layout.html", "page.html", other)
 		require.NoError(t, err)
-		assert.NotContains(t, other, "isAdmin")
+		assert.Equal(t, false, other["canOpenAdmin"])
+		assert.Equal(t, AdminMenu{}, other["adminMenu"])
+
+		noAccessData := map[string]interface{}{}
+		_, err = renderPage(httpHelper,
+			withAccessToken(manageScope), "layouts/layout.html", "page.html", noAccessData)
+		require.NoError(t, err)
+		assert.Equal(t, false, noAccessData["canOpenAdmin"])
+		assert.Equal(t, AdminMenu{}, noAccessData["adminMenu"])
 	})
 
 	t.Run("Layout settings reach the template", func(t *testing.T) {

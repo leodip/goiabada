@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -14,6 +15,7 @@ func (c *AuthServerClient) GetUserAttributesByUserID(ctx context.Context, access
 		url:           c.baseURL + "/api/v1/admin/users/" + strconv.FormatInt(userID, 10) + "/attributes",
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersRecordsRead},
 	})
 	if err != nil {
 		return nil, err
@@ -27,6 +29,7 @@ func (c *AuthServerClient) GetUserAttributeByID(ctx context.Context, accessToken
 		url:           c.baseURL + "/api/v1/admin/user-attributes/" + strconv.FormatInt(attributeID, 10),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersRecordsRead},
 	})
 	if err != nil {
 		return nil, err
@@ -41,6 +44,7 @@ func (c *AuthServerClient) CreateUserAttribute(ctx context.Context, accessToken 
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusCreated,
+		abilities:     []abilities.Ability{abilities.UsersWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -55,6 +59,7 @@ func (c *AuthServerClient) UpdateUserAttribute(ctx context.Context, accessToken 
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -68,6 +73,7 @@ func (c *AuthServerClient) DeleteUserAttribute(ctx context.Context, accessToken 
 		url:           c.baseURL + "/api/v1/admin/user-attributes/" + strconv.FormatInt(attributeID, 10),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersWrite},
 	})
 	return err
 }

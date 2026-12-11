@@ -291,8 +291,8 @@ test("the admin console's own client given a brand with a background and custom 
         await own.goto(`${env.adminUrl}/`);
         expect(await consoleCardLook(own), "home").toEqual(want("console-home"));
         await own.goto(`${env.adminUrl}/admin/clients`);
-        await expect(own).toHaveURL(`${env.adminUrl}/unauthorized`);
-        expect(await consoleCardLook(own), "administrators only").toEqual(want("console-unauthorized"));
+        await expect(own).toHaveURL(`${env.adminUrl}/unauthorized?return_to=%2Fadmin%2Fclients`);
+        expect(await consoleCardLook(own), "access denied").toEqual(want("console-unauthorized"));
         const missing = await own.goto(`${env.adminUrl}/no-such-page-e2e`);
         expect(missing?.status()).toBe(404);
         expect(await consoleCardLook(own), "not found").toEqual(want("console-not-found"));

@@ -50,8 +50,17 @@ type stubAdministrativeScopesAPIClient struct {
 	settingsWrites  int
 }
 
-func (s *stubAdministrativeScopesAPIClient) GetClientByID(_ context.Context, _ string, _ int64) (*api.ClientResponse, error) {
-	return s.client, nil
+func (s *stubAdministrativeScopesAPIClient) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
+	if s.client == nil {
+		return nil, nil
+	}
+	return &api.GetClientResponse{
+		Client: *s.client,
+		CallerCan: api.ClientCallerCanResponse{
+			Change:                     true,
+			SwitchAdministrativeScopes: true,
+		},
+	}, nil
 }
 
 func (s *stubAdministrativeScopesAPIClient) UpdateClient(_ context.Context, _ string, _ int64,
@@ -81,8 +90,12 @@ func (s *stubAdministrativeScopesAPIClient) UpdateClientAdministrativeScopes(_ c
 	return s.client, nil
 }
 
-func (s *stubAdministrativeScopesAPIClient) GetAllBrands(_ context.Context, _ string) ([]api.BrandResponse, error) {
-	return s.brands, nil
+func (s *stubAdministrativeScopesAPIClient) GetLookupBrands(_ context.Context, _ string) ([]api.LookupBrandResponse, error) {
+	out := make([]api.LookupBrandResponse, len(s.brands))
+	for i, b := range s.brands {
+		out[i] = api.LookupBrandResponse{ID: b.ID, Name: b.Name, IsDefault: b.IsDefault}
+	}
+	return out, nil
 }
 
 func (s *stubAdministrativeScopesAPIClient) UpdateClientBrand(_ context.Context, accessToken string, clientID int64,
@@ -117,14 +130,14 @@ const manageGrant = "openid authserver:manage"
 
 // postSettings posts the Settings tab for client 7 with form, and with query on the URL when given,
 // as an administrator granted scope.
-func postSettings(t *testing.T, apiClient clientSettingsAPI, httpHelper *stubHTTPHelper, form url.Values, query string, scope ...string) *httptest.ResponseRecorder {
+func postSettings(t *testing.T, apiClient clientSettingsPostAPI, httpHelper *stubHTTPHelper, form url.Values, query string, scope ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	return postSettingsDropping(t, apiClient, httpHelper, &invalidationRecorder{}, form, query, scope...)
 }
 
 // postSettingsDropping posts the Settings tab as postSettings does, with cache standing for the
 // console's cached public settings.
-func postSettingsDropping(t *testing.T, apiClient clientSettingsAPI, httpHelper *stubHTTPHelper, cache *invalidationRecorder,
+func postSettingsDropping(t *testing.T, apiClient clientSettingsPostAPI, httpHelper *stubHTTPHelper, cache *invalidationRecorder,
 	form url.Values, query string, scope ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	target := "/admin/clients/7/settings"
@@ -686,15 +699,21 @@ type stubOAuth2FlowsAPIClient struct {
 	updateErr error
 }
 
-func (s *stubOAuth2FlowsAPIClient) GetClientByID(context.Context, string, int64) (*api.ClientResponse, error) {
-	return s.client, nil
-}
-
-func (s *stubOAuth2FlowsAPIClient) GetSettingsGeneral(context.Context, string) (*api.SettingsGeneralResponse, error) {
-	if s.settings != nil {
-		return s.settings, nil
+func (s *stubOAuth2FlowsAPIClient) GetClient(context.Context, string, int64) (*api.GetClientResponse, error) {
+	if s.client == nil {
+		return nil, nil
 	}
-	return &api.SettingsGeneralResponse{}, nil
+	var global api.ClientGlobalSettingsResponse
+	if s.settings != nil {
+		global.ImplicitFlowEnabled = s.settings.ImplicitFlowEnabled
+		global.PKCERequired = s.settings.PKCERequired
+		global.ResourceOwnerPasswordCredentialsEnabled = s.settings.ResourceOwnerPasswordCredentialsEnabled
+	}
+	return &api.GetClientResponse{
+		Client:         *s.client,
+		GlobalSettings: global,
+		CallerCan:      api.ClientCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (s *stubOAuth2FlowsAPIClient) UpdateClientOAuth2Flows(_ context.Context, _ string, _ int64,

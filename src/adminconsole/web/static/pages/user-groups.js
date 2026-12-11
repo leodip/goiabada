@@ -62,11 +62,15 @@ function groupRow(id, identifier) {
   row.dataset.id = String(id);
   const cell = document.createElement("td");
   cell.className = "cell-mono cell-wrap";
-  const link = document.createElement("a");
-  link.className = "text-link";
-  link.href = "/admin/groups/" + id + "/settings";
-  link.appendChild(isolatedText(identifier, "ltr"));
-  cell.appendChild(link);
+  if (groupsForm.dataset.canLinkGroups === "false") {
+    cell.appendChild(isolatedText(identifier, "ltr"));
+  } else {
+    const link = document.createElement("a");
+    link.className = "text-link";
+    link.href = "/admin/groups/" + id + "/settings";
+    link.appendChild(isolatedText(identifier, "ltr"));
+    cell.appendChild(link);
+  }
   const actions = document.createElement("td");
   actions.className = "cell-actions";
   const remove = document.createElement("button");

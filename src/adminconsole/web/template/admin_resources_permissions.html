@@ -1,15 +1,22 @@
 {{define "title"}}{{ T $.ctx "adminconsole.resource_tabs.permissions" }} – {{ Isolate $.ctx .resourceIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
+{{- if Can $.ctx "resources.write" }}
 <script src="{{ asset "/static/pages/resource-permissions.js" }}" defer></script>
+{{- end }}
 {{end}}
 
 {{define "page"}}
 {{ template "resource_header" (args "permissions" .resourceId .resourceIdentifier .isSystemLevelResource $.ctx) }}
 
-{{- $canSave := not .isSystemLevelResource }}
+{{- $canWrite := Can $.ctx "resources.write" }}
+{{- $canSave := false }}
+{{- if $canWrite }}
+{{- $canSave = not .isSystemLevelResource }}
 {{- range .entries }}{{- if not .BuiltIn }}{{- $canSave = true }}{{- end }}{{- end }}
+{{- end }}
 
+{{ if $canWrite }}
 {{/* The permissions are drawn as stored; resource-permissions.js edits them in the page and saves
      the list whole, with the list as drawn, so the server refuses a save from an outdated page
      (#428). On the auth server's own resource, no permission may be added or renamed: built-ins
@@ -107,4 +114,53 @@
 <script type="application/json" id="resourcePermissionsLoaded">[{{- range $i, $e := .entries }}{{ if $i }},{{ end }}{"id":{{ $e.ID }},"permissionIdentifier":{{ $e.Identifier }},"description":{{ $e.Description }}}{{ end }}]</script>
 
 {{ template "modal_dialog" (args "confirmSave" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_resources.save_button") (T $.ctx "adminconsole.admin_resources.modal.save_title")) }}
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if .savedSuccessfully }}
+    <div class="notice notice-positive" role="status">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_resources.permissions.saved_successfully" }}</p>
+    </div>
+    {{ end }}
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_resources.permissions.lead" }}</p>
+
+    <div>
+      {{ if .entries }}
+      <div class="table-scroll" role="region" aria-labelledby="permissionsListTitle" tabindex="0">
+        <table class="data-table data-table-stack" id="permissionsTable">
+          <thead>
+            <tr>
+              <th scope="col" id="permissionsListTitle">{{ T $.ctx "adminconsole.admin_resources.permissions.col_identifier" }}</th>
+              <th scope="col">{{ T $.ctx "adminconsole.admin_resources.permissions.col_description" }}</th>
+              {{ if .isSystemLevelResource }}<th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_resources.permissions.col_actions" }}</span></th>{{ end }}
+            </tr>
+          </thead>
+          <tbody>
+            {{ range .entries }}
+            <tr>
+              <td class="cell-mono cell-wrap"><bdi dir="ltr">{{ .Identifier }}</bdi></td>
+              <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_resources.permissions.col_description" }}">
+                <bdi>{{ .Description }}</bdi>
+                {{- if and $.isSystemLevelResource (not .BuiltIn) .RenamedFrom .RenamedAt }}
+                <p class="mt-2 text-sm text-ink-muted" data-renamed-note>{{ T $.ctx "adminconsole.admin_resources.permissions.renamed_note" "oldIdentifier" .RenamedFrom "date" (LongDate $.ctx .RenamedAt) "oldScope" (concat $.resourceIdentifier ":" .RenamedFrom) "newScope" (concat $.resourceIdentifier ":" .Identifier) }}</p>
+                {{- end }}
+              </td>
+              {{ if $.isSystemLevelResource }}
+              <td class="cell-actions">
+                {{ if .BuiltIn }}<span class="tag">{{ T $.ctx "adminconsole.admin_resources.permissions.built_in_tag" }}</span>{{ end }}
+              </td>
+              {{ end }}
+            </tr>
+            {{ end }}
+          </tbody>
+        </table>
+      </div>
+      {{ else }}
+      <p class="panel empty-state">{{ T $.ctx "adminconsole.admin_resources.permissions.empty" }}</p>
+      {{ end }}
+    </div>
+  </div>
+</div>
+{{ end }}
 {{end}}

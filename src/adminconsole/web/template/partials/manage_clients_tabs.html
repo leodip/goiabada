@@ -4,7 +4,10 @@
 {{- $public := index . 2 }}
 {{- $ctx := index . 3 }}
 <nav class="tab-bar" aria-label="{{ T $ctx "adminconsole.tabs.label" }}">
+  {{- if and (Can $ctx "clients.read") (Can $ctx "lookup.brands") }}
   <a class="tab-item" href="/admin/clients/{{$id}}/settings"{{ if eq $type "settings" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.client_tabs.settings" }}</a>
+  {{- end }}
+  {{- if Can $ctx "clients.read" }}
   <a class="tab-item" href="/admin/clients/{{$id}}/logo"{{ if eq $type "logo" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.client_tabs.logo" }}</a>
   <a class="tab-item" href="/admin/clients/{{$id}}/tokens"{{ if eq $type "tokens" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.client_tabs.tokens" }}</a>
   <a class="tab-item" href="/admin/clients/{{$id}}/authentication"{{ if eq $type "authentication" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.client_tabs.authentication" }}</a>
@@ -20,5 +23,6 @@
   <a class="tab-item" href="/admin/clients/{{$id}}/introspection"{{ if eq $type "introspection" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.client_tabs.introspection" }}</a>
   {{- end }}
   <a class="tab-item" href="/admin/clients/{{$id}}/legal-documents"{{ if eq $type "legal-documents" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.client_tabs.legal_documents" }}</a>
+  {{- end }}
 </nav>
 {{end}}

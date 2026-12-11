@@ -12,10 +12,12 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/oauth"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,8 +37,11 @@ func (s *phoneTabAPI) GetPhoneCountries(_ context.Context, _ string) ([]api.Phon
 	}, nil
 }
 
-func (s *phoneTabAPI) GetUserByID(_ context.Context, _ string, _ int64) (*api.UserResponse, error) {
-	return s.stored, nil
+func (s *phoneTabAPI) GetUser(_ context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
+	if s.stored == nil {
+		return nil, nil
+	}
+	return &api.GetUserResponse{User: *s.stored, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (s *phoneTabAPI) UpdateUserPhone(_ context.Context, _ string, _ int64,
@@ -60,7 +65,13 @@ func TestRender_AdminUserPhone_ARefusedSaveDrawsThePageWithItsUser(t *testing.T)
 	}
 
 	req := handlertest.Request(http.MethodPost, "/admin/users/9/phone?page=2&query=ana",
-		handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "9"),
+		handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{
+				AccessToken: handlertest.AccessToken,
+				Scope:       "openid authserver:manage",
+			},
+		}),
+		handlertest.WithPathValue("userId", "9"),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
 		handlertest.WithForm(url.Values{"phoneCountryUniqueId": {"BRA_0"}, "phoneNumber": {"12"}}))
 	req = req.WithContext(i18n.WithLocale(req.Context(), true, "pt-BR"))

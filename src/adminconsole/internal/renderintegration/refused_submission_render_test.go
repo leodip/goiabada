@@ -98,9 +98,9 @@ type profilePageAPI struct {
 	refusal string
 }
 
-func (s *profilePageAPI) GetUserByID(_ context.Context, _ string, _ int64) (*api.UserResponse, error) {
+func (s *profilePageAPI) GetUser(_ context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
 	stored := *s.stored
-	return &stored, nil
+	return &api.GetUserResponse{User: stored, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (s *profilePageAPI) UpdateUserProfile(_ context.Context, _ string, _ int64,

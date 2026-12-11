@@ -14,16 +14,22 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// roleDetailsAPI is what the role details page needs: the role, and the write.
-type roleDetailsAPI interface {
-	GetRoleByID(ctx context.Context, accessToken string, roleID int64) (*api.RoleResponse, error)
+// roleDetailsGetAPI is what the role details page GET needs: the role with callerCan.
+type roleDetailsGetAPI interface {
+	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
+}
+
+// roleDetailsPostAPI is what the role details page POST needs: the role with callerCan and the
+// write.
+type roleDetailsPostAPI interface {
+	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
 	UpdateRole(ctx context.Context, accessToken string, roleID int64, request *api.UpdateRoleRequest) (*api.RoleResponse, error)
 }
 
 func HandleDetailsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient roleDetailsAPI,
+	apiClient roleDetailsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -45,15 +51,16 @@ func HandleDetailsGet(
 			return
 		}
 
-		role, err := apiClient.GetRoleByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		roleResp, err := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if role == nil {
+		if roleResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		role := &roleResp.Role
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -73,6 +80,7 @@ func HandleDetailsGet(
 		bind := map[string]interface{}{
 			"roleId":            role.ID,
 			"storedRole":        role,
+			"callerCan":         roleResp.CallerCan,
 			"roleIdentifier":    role.RoleIdentifier,
 			"description":       role.Description,
 			"savedSuccessfully": savedSuccessfully,
@@ -89,7 +97,7 @@ func HandleDetailsGet(
 func HandleDetailsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient roleDetailsAPI,
+	apiClient roleDetailsPostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -114,15 +122,16 @@ func HandleDetailsPost(
 
 		// The role as stored, which a refused save keeps as the page title and header while the
 		// inputs hold what was typed.
-		role, err := apiClient.GetRoleByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		roleResp, err := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if role == nil {
+		if roleResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		role := &roleResp.Role
 
 		rawIdentifier := r.FormValue("roleIdentifier")
 		rawDescription := r.FormValue("description")
@@ -133,6 +142,7 @@ func HandleDetailsPost(
 			bind := map[string]interface{}{
 				"roleId":         role.ID,
 				"storedRole":     role,
+				"callerCan":      roleResp.CallerCan,
 				"roleIdentifier": rawIdentifier,
 				"description":    rawDescription,
 				"error":          message,

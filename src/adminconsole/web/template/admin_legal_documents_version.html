@@ -1,8 +1,6 @@
 {{define "title"}}{{ T $.ctx "adminconsole.admin_legal_documents.common.status_version" "version" .version.Version }} – {{ Isolate $.ctx .doc.Title }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
-{{define "head"}}
-<script src="{{ asset "/static/pages/legal-document-preview.js" }}" defer></script>
-{{end}}
+{{define "head"}}{{end}}
 
 {{define "page"}}
 <div class="page-header">
@@ -13,8 +11,8 @@
 </div>
 
 {{/* One published version as it was published, which never changes: its text rendered as the
-     document's public page renders it, by legal-document-preview.js from the Markdown in the data
-     block, and the Markdown it was written in. */}}
+     document's public page renders it (from the Admin API's version.html read, #1127 decision 17),
+     and the Markdown it was written in. */}}
 <div class="panel">
   <div class="panel-body stacked">
     <dl class="detail-list">
@@ -28,9 +26,7 @@
   </div>
   <section class="panel-body stacked" aria-labelledby="text-title">
     <h2 class="panel-title" id="text-title">{{ T $.ctx "adminconsole.admin_legal_documents.version.text_title" }}</h2>
-    <div class="not-empty:block hidden" id="previewStatus" role="status"></div>
-    <div class="legal-text" dir="auto" id="legalDocumentPreview" data-preview-url="/admin/legal-documents/preview" data-preview-source="version-markdown"></div>
-    <script type="application/json" id="version-markdown">{{ .version.Markdown }}</script>
+    <div class="legal-text" dir="auto" id="legalDocumentPreview">{{ .renderedHTML }}</div>
   </section>
   <section class="panel-body stacked" aria-labelledby="markdown-title">
     <h2 class="panel-title" id="markdown-title">{{ T $.ctx "adminconsole.admin_legal_documents.version.markdown_title" }}</h2>

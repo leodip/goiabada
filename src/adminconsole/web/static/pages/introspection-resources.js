@@ -52,6 +52,9 @@ function clearResourceRefusal() {
 // showResourceDescription writes the chosen resource's description under the field, isolated in a
 // <bdi> as the templates show a description (#936 decision 4).
 function showResourceDescription() {
+  if (!resourceSelect || !resourceHint) {
+    return;
+  }
   const option = resourceSelect.selectedOptions[0];
   const description = option && option.value !== "" ? option.dataset.description || "" : "";
   resourceHint.replaceChildren(...(description ? [isolatedText(description)] : []));
@@ -64,11 +67,15 @@ function resourceRow(id, identifier) {
   row.dataset.id = String(id);
   const cell = document.createElement("td");
   cell.className = "cell-mono cell-wrap";
-  const link = document.createElement("a");
-  link.className = "text-link";
-  link.href = "/admin/resources/" + id + "/settings";
-  link.appendChild(isolatedText(identifier, "ltr"));
-  cell.appendChild(link);
+  if (introspectionForm.dataset.canLinkResources === "false") {
+    cell.appendChild(isolatedText(identifier, "ltr"));
+  } else {
+    const link = document.createElement("a");
+    link.className = "text-link";
+    link.href = "/admin/resources/" + id + "/settings";
+    link.appendChild(isolatedText(identifier, "ltr"));
+    cell.appendChild(link);
+  }
   const actions = document.createElement("td");
   actions.className = "cell-actions";
   const remove = document.createElement("button");
@@ -86,6 +93,9 @@ function resourceRow(id, identifier) {
 }
 
 function addResource() {
+  if (!resourceSelect) {
+    return;
+  }
   const option = resourceSelect.selectedOptions[0];
   if (!option || option.value === "") {
     refuseResource(introspectionForm.dataset.unchosen);
@@ -113,7 +123,7 @@ function removeResource(row) {
   showResourcesEmpty();
   if (next) {
     next.querySelector("[data-list-remove]").focus();
-  } else {
+  } else if (resourceSelect) {
     resourceSelect.focus();
   }
   resourceAnnounce.textContent = introspectionForm.dataset.removed;
@@ -136,11 +146,16 @@ function saveResources() {
   });
 }
 
-resourceSelect.addEventListener("change", function () {
-  showResourceDescription();
-  clearResourceRefusal();
-});
-introspectionForm.querySelector("[data-resource-add]").addEventListener("click", addResource);
+if (resourceSelect) {
+  resourceSelect.addEventListener("change", function () {
+    showResourceDescription();
+    clearResourceRefusal();
+  });
+}
+const addResourceBtn = introspectionForm.querySelector("[data-resource-add]");
+if (addResourceBtn) {
+  addResourceBtn.addEventListener("click", addResource);
+}
 resourceRows.addEventListener("click", function (event) {
   const remove = event.target.closest("[data-list-remove]");
   if (remove) {

@@ -17,9 +17,10 @@
      because its edit breaks a rule of this release and the built-in text is sent instead. What the
      emails say is set here and how they look is their brand's, which the matching sentence on
      Branding says too. */}}
+{{ $canReadBrands := Can $.ctx "brands.read" }}
 <div class="stacked">
   <p>{{ T $.ctx "adminconsole.email_templates.list.intro" }}</p>
-  <p>{{ T $.ctx "adminconsole.email_templates.list.branding_note" }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/admin/settings/branding">{{ T $.ctx "adminconsole.email_templates.list.branding_link" }}</a></p>
+  <p>{{ T $.ctx "adminconsole.email_templates.list.branding_note" }}{{ if $canReadBrands }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/admin/settings/branding">{{ T $.ctx "adminconsole.email_templates.list.branding_link" }}</a>{{ end }}</p>
 </div>
 
 {{ range .groups }}
@@ -38,7 +39,7 @@
           {{ range .Emails }}
           <tr>
             <td class="cell-wrap">
-              <a class="text-link" href="/admin/settings/email/templates/{{ .ID }}">{{ if .Known }}{{ T $.ctx (printf "adminconsole.email_templates.email.%s.name" .ID) }}{{ else }}<bdi dir="ltr">{{ .ID }}</bdi>{{ end }}</a>
+              {{ if $canReadBrands }}<a class="text-link" href="/admin/settings/email/templates/{{ .ID }}">{{ if .Known }}{{ T $.ctx (printf "adminconsole.email_templates.email.%s.name" .ID) }}{{ else }}<bdi dir="ltr">{{ .ID }}</bdi>{{ end }}</a>{{ else }}{{ if .Known }}{{ T $.ctx (printf "adminconsole.email_templates.email.%s.name" .ID) }}{{ else }}<bdi dir="ltr">{{ .ID }}</bdi>{{ end }}{{ end }}
               {{ if .Known }}<span class="cell-secondary">{{ T $.ctx (printf "adminconsole.email_templates.email.%s.sent" .ID) }}</span>{{ end }}
             </td>
             <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.email_templates.list.col_languages" }}">

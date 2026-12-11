@@ -11,6 +11,11 @@
   </div>
 </div>
 
+{{- $hasWrite := Can $.ctx "roles.write" }}
+{{- $canDelete := and $hasWrite .callerCan.Change }}
+{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+
+{{ if $canDelete }}
 <form class="panel" method="post" novalidate>
   <input type="hidden" name="expectedUserCount" value="{{ .userCount }}">
   <input type="hidden" name="expectedGroupCount" value="{{ .groupCount }}">
@@ -24,20 +29,7 @@
     </div>
     {{ end }}{{ end }}
 
-    <dl class="detail-list">
-      <dt>{{ T $.ctx "adminconsole.admin_roles.delete.field.identifier" }}</dt>
-      <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .role.RoleIdentifier }}</bdi></dd>
-      {{ if .role.Description }}
-      <dt>{{ T $.ctx "adminconsole.admin_roles.delete.field.description" }}</dt>
-      <dd><bdi>{{ .role.Description }}</bdi></dd>
-      {{ end }}
-      <dt>{{ T $.ctx "adminconsole.admin_roles.delete.field.users" }}</dt>
-      <dd>{{ .userCount }}</dd>
-      <dt>{{ T $.ctx "adminconsole.admin_roles.delete.field.groups" }}</dt>
-      <dd>{{ .groupCount }}</dd>
-      <dt>{{ T $.ctx "adminconsole.admin_roles.delete.field.clients" }}</dt>
-      <dd>{{ .clientCount }}</dd>
-    </dl>
+    {{ template "role_delete_facts" . }}
 
     <div class="field max-w-md">
       <label class="field-label" for="roleIdentifier">{{ T $.ctx "adminconsole.admin_roles.delete.confirm_field_label" }}</label>
@@ -51,4 +43,38 @@
     <button id="btnDelete" class="button button-danger" type="submit">{{ T $.ctx "adminconsole.admin_roles.delete.delete_button" }}</button>
   </div>
 </form>
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if .error }}
+    <div class="notice notice-danger" role="alert" id="delete-error">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}
+    {{ template "role_delete_facts" . }}
+    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+  </div>
+  <div class="panel-footer">
+    <a class="button button-quiet" href="/admin/roles">{{ T $.ctx "common.button.cancel" }}</a>
+  </div>
+</div>
+{{ end }}
+{{end}}
+
+{{define "role_delete_facts"}}
+<dl class="detail-list">
+  <dt>{{ T $.ctx "adminconsole.admin_roles.delete.field.identifier" }}</dt>
+  <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .role.RoleIdentifier }}</bdi></dd>
+  {{ if .role.Description }}
+  <dt>{{ T $.ctx "adminconsole.admin_roles.delete.field.description" }}</dt>
+  <dd><bdi>{{ .role.Description }}</bdi></dd>
+  {{ end }}
+  <dt>{{ T $.ctx "adminconsole.admin_roles.delete.field.users" }}</dt>
+  <dd>{{ .userCount }}</dd>
+  <dt>{{ T $.ctx "adminconsole.admin_roles.delete.field.groups" }}</dt>
+  <dd>{{ .groupCount }}</dd>
+  <dt>{{ T $.ctx "adminconsole.admin_roles.delete.field.clients" }}</dt>
+  <dd>{{ .clientCount }}</dd>
+</dl>
 {{end}}

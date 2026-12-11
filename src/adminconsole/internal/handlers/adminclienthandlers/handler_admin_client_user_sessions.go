@@ -12,9 +12,15 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// clientSessionsAPI is what the client sessions page needs: the client, its sessions, and the
-// revoke of one.
-type clientSessionsAPI interface {
+// clientSessionsGetAPI is what the client sessions page GET needs: the client and its sessions
+// (with each owner's callerCan.change, #1127 decision 28).
+type clientSessionsGetAPI interface {
+	GetClientByID(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, error)
+	GetClientSessionsByClientID(ctx context.Context, accessToken string, clientID int64, page, size int) (*api.GetClientSessionsResponse, error)
+}
+
+// clientSessionsPostAPI is what ending a session from the client sessions page POST needs.
+type clientSessionsPostAPI interface {
 	DeleteUserSessionByID(ctx context.Context, accessToken string, sessionID int64) error
 	GetClientByID(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, error)
 	GetClientSessionsByClientID(ctx context.Context, accessToken string, clientID int64, page, size int) (*api.GetClientSessionsResponse, error)
@@ -22,7 +28,7 @@ type clientSessionsAPI interface {
 
 func HandleUserSessionsGet(
 	httpHelper HTTPHelper,
-	apiClient clientSessionsAPI,
+	apiClient clientSessionsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -93,6 +99,7 @@ func HandleUserSessionsGet(
 			if owner, ok := owners[es.UserID]; ok {
 				usi.UserEmail = owner.Email
 				usi.UserFullName = render.SessionOwnerFullName(&owner)
+				usi.OwnerCanChange = owner.CallerCan.Change
 			}
 			sessionInfoArr = append(sessionInfoArr, usi)
 		}
@@ -117,7 +124,7 @@ func HandleUserSessionsGet(
 
 func HandleUserSessionsPost(
 	httpHelper HTTPHelper,
-	apiClient clientSessionsAPI,
+	apiClient clientSessionsPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

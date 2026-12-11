@@ -115,6 +115,10 @@ func (s *ctxRecordingAPIClient) GetAllBrands(ctx context.Context, _ string) ([]a
 	return nil, s.record(ctx)
 }
 
+func (s *ctxRecordingAPIClient) GetBrand(ctx context.Context, _ string, _ int64) (*api.GetBrandResponse, error) {
+	return nil, s.record(ctx)
+}
+
 func (s *ctxRecordingAPIClient) GetBrandByID(ctx context.Context, _ string, _ int64) (*api.BrandResponse, error) {
 	return nil, s.record(ctx)
 }

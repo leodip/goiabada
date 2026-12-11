@@ -2,27 +2,41 @@ package adminrolehandlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
-// roleClientsAddAPI is what the add-clients page, search and single-client add need: the role,
-// the full list of clients, the role's paged direct client holders (to mark holders), and the add.
-type roleClientsAddAPI interface {
-	AddRoleClient(ctx context.Context, accessToken string, roleID, clientID int64) error
+// roleClientsAddGetAPI is what the add-clients page GET needs: the role with callerCan.
+type roleClientsAddGetAPI interface {
+	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
+}
+
+// roleClientsSearchAPI is what the add-clients search GET needs: the role with callerCan, the full
+// list of clients, the role's paged direct client holders (to mark holders), and each candidate
+// client's callerCan.
+type roleClientsSearchAPI interface {
 	GetAllClients(ctx context.Context, accessToken string) ([]api.ClientResponse, error)
-	GetRoleByID(ctx context.Context, accessToken string, roleID int64) (*api.RoleResponse, error)
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
+	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
 	GetRoleClients(ctx context.Context, accessToken string, roleID int64, page, size int) ([]api.ClientResponse, int, error)
+}
+
+// roleClientsAddPostAPI is what the single-client add POST needs: the add.
+type roleClientsAddPostAPI interface {
+	AddRoleClient(ctx context.Context, accessToken string, roleID, clientID int64) error
 }
 
 func HandleClientsAddGet(
 	httpHelper HTTPHelper,
-	apiClient roleClientsAddAPI,
+	apiClient roleClientsAddGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -44,19 +58,21 @@ func HandleClientsAddGet(
 			return
 		}
 
-		role, err := apiClient.GetRoleByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		roleResp, err := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if role == nil {
+		if roleResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		role := &roleResp.Role
 
 		bind := map[string]interface{}{
 			"roleId":         role.ID,
 			"roleIdentifier": role.RoleIdentifier,
+			"callerCan":      roleResp.CallerCan,
 			"description":    role.Description,
 		}
 
@@ -70,7 +86,7 @@ func HandleClientsAddGet(
 
 func HandleClientsSearchGet(
 	httpHelper HTTPHelper,
-	apiClient roleClientsAddAPI,
+	apiClient roleClientsSearchAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -95,15 +111,16 @@ func HandleClientsSearchGet(
 		}
 
 		accessToken := jwtInfo.TokenResponse.AccessToken
-		role, err := apiClient.GetRoleByID(r.Context(), accessToken, id)
+		roleResp, err := apiClient.GetRole(r.Context(), accessToken, id)
 		if err != nil {
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}
-		if role == nil {
+		if roleResp == nil {
 			render.JSONNotFound(httpHelper, w, r)
 			return
 		}
+		role := &roleResp.Role
 
 		query := strings.TrimSpace(r.URL.Query().Get("query"))
 		if len(query) == 0 {
@@ -139,13 +156,33 @@ func HandleClientsSearchGet(
 			return
 		}
 
+		fullAdmin := jwtInfo.HasAbility(abilities.FullAdministrator)
 		holders := make([]HolderResult, 0, len(matched))
 		for _, c := range matched {
+			holdsRole := directHolders[c.ID]
+			canChange := false
+			if !holdsRole && roleResp.CallerCan.Change {
+				if fullAdmin {
+					canChange = true
+				} else {
+					clientResp, clientErr := apiClient.GetClient(r.Context(), accessToken, c.ID)
+					if clientErr != nil {
+						var apiErr *apiclient.APIError
+						if !errors.As(clientErr, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
+							render.HandleAPIErrorJSON(httpHelper, w, r, clientErr)
+							return
+						}
+					} else if clientResp != nil && clientResp.CallerCan.Change {
+						canChange = true
+					}
+				}
+			}
 			holders = append(holders, HolderResult{
 				ID:          c.ID,
 				Identifier:  c.ClientIdentifier,
 				Description: c.Description,
-				HoldsRole:   directHolders[c.ID],
+				HoldsRole:   holdsRole,
+				CanChange:   canChange,
 			})
 		}
 
@@ -156,7 +193,7 @@ func HandleClientsSearchGet(
 
 func HandleClientsAddPost(
 	httpHelper HTTPHelper,
-	apiClient roleClientsAddAPI,
+	apiClient roleClientsAddPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

@@ -59,7 +59,7 @@
 </div>
 {{ else }}
 <div class="panel">
-  <p class="empty-state">{{ T $.ctx "adminconsole.admin_legal_documents.versions.empty" }}</p>
+  <p class="empty-state">{{ if Can $.ctx "legal-documents.write" }}{{ T $.ctx "adminconsole.admin_legal_documents.versions.empty" }}{{ else }}{{ T $.ctx "adminconsole.admin_legal_documents.versions.empty_readonly" }}{{ end }}</p>
 </div>
 {{ end }}
 {{end}}

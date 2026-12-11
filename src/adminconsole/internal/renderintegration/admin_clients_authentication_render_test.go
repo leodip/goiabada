@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminclienthandlers"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
 
 	"github.com/stretchr/testify/assert"
@@ -18,10 +19,13 @@ import (
 func TestRender_AdminClientAuthentication_ARefusedSecretFocusesItsField(t *testing.T) {
 	client := adminclienthandlers.ClientAuthentication{ClientID: 7, ClientIdentifier: "portal"}
 
+	callerCan := api.ClientCallerCanResponse{Change: true, ReadOrReplaceSecret: true}
+
 	t.Run("clientSecret refused", func(t *testing.T) {
 		out := renderMenuPage(t, "/admin_clients_authentication.html", map[string]interface{}{
 			"client":       client,
 			"storedClient": client,
+			"callerCan":    callerCan,
 			"error":        "The client secret is required.",
 			"errorField":   "clientSecret",
 		})
@@ -40,6 +44,7 @@ func TestRender_AdminClientAuthentication_ARefusedSecretFocusesItsField(t *testi
 		out := renderMenuPage(t, "/admin_clients_authentication.html", map[string]interface{}{
 			"client":       client,
 			"storedClient": client,
+			"callerCan":    callerCan,
 			"error":        "Choose the client type: public or confidential.",
 			"errorField":   "",
 		})
@@ -78,7 +83,7 @@ func TestRender_AdminClientAuthentication_NamesTheMethodTheClientIsHeldTo(t *tes
 				ClientSecret: "s", TokenEndpointAuthMethod: row.held}
 
 			out := renderMenuPageIn(t, "/admin_clients_authentication.html", map[string]interface{}{
-				"client": client, "storedClient": client}, "en", true)
+				"client": client, "storedClient": client, "callerCan": api.ClientCallerCanResponse{Change: true, ReadOrReplaceSecret: true}}, "en", true)
 
 			notice := registeredMethodNotice.FindString(out)
 			require.NotEmpty(t, notice, "the tab names the method")
@@ -100,7 +105,7 @@ func TestRender_AdminClientAuthentication_NamesTheMethodTheClientIsHeldTo(t *tes
 	} {
 		t.Run(row.name, func(t *testing.T) {
 			out := renderMenuPageIn(t, "/admin_clients_authentication.html", map[string]interface{}{
-				"client": row.client, "storedClient": row.client}, "en", true)
+				"client": row.client, "storedClient": row.client, "callerCan": api.ClientCallerCanResponse{Change: true, ReadOrReplaceSecret: true}}, "en", true)
 
 			assert.NotContains(t, out, `id="registered-method"`)
 			assert.NotContains(t, out, "registered itself for")
@@ -116,7 +121,7 @@ func TestRender_AdminClientAuthentication_NamesTheStoredMethodOnARefusedSave(t *
 	submitted := adminclienthandlers.ClientAuthentication{ClientID: 7, ClientIdentifier: "dcr_a3f9", ClientSecret: ""}
 
 	out := renderMenuPageIn(t, "/admin_clients_authentication.html", map[string]interface{}{
-		"client": submitted, "storedClient": stored, "error": "The client secret is required.",
+		"client": submitted, "storedClient": stored, "callerCan": api.ClientCallerCanResponse{Change: true, ReadOrReplaceSecret: true}, "error": "The client secret is required.",
 		"errorField": "clientSecret"}, "en", true)
 
 	assert.Contains(t, registeredMethodNotice.FindString(out), heldToBasicSentence)
@@ -133,7 +138,7 @@ func TestRender_AdminClientAuthentication_TheMethodLineIsInEveryLanguage(t *test
 					ClientSecret: "s", TokenEndpointAuthMethod: held}
 
 				out := renderMenuPageIn(t, "/admin_clients_authentication.html", map[string]interface{}{
-					"client": client, "storedClient": client}, locale, true)
+					"client": client, "storedClient": client, "callerCan": api.ClientCallerCanResponse{Change: true, ReadOrReplaceSecret: true}}, locale, true)
 
 				notice := registeredMethodNotice.FindString(out)
 				require.NotEmpty(t, notice)

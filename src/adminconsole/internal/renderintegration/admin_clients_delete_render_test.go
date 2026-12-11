@@ -27,6 +27,13 @@ type deletePageAPI struct {
 	deleted bool
 }
 
+func (d *deletePageAPI) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
+	return &api.GetClientResponse{
+		Client:    *d.stored,
+		CallerCan: api.ClientCallerCanResponse{Change: true},
+	}, nil
+}
+
 func (d *deletePageAPI) GetClientPermissions(_ context.Context, _ string, _ int64) (*api.ClientResponse, []api.PermissionResponse, error) {
 	return d.stored, d.perms, nil
 }
@@ -40,7 +47,7 @@ func (d *deletePageAPI) DeleteClient(_ context.Context, _ string, _ int64) error
 // and returns the status and the page it answers with.
 func serveClientDelete(t *testing.T, handler http.HandlerFunc, method string, form url.Values) (int, string) {
 	t.Helper()
-	opts := []handlertest.Option{handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"),
+	opts := []handlertest.Option{withFullAdminJWT(), handlertest.WithPathValue("clientId", "7"),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"})}
 	if form != nil {
 		opts = append(opts, handlertest.WithForm(form))

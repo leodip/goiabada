@@ -24,8 +24,11 @@ type logoAPIClient struct {
 	logoErr error
 }
 
-func (c *logoAPIClient) GetClientByID(_ context.Context, accessToken string, clientID int64) (*api.ClientResponse, error) {
-	return &api.ClientResponse{ID: clientID, ClientIdentifier: "an-client"}, nil
+func (c *logoAPIClient) GetClient(_ context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error) {
+	return &api.GetClientResponse{
+		Client:    api.ClientResponse{ID: clientID, ClientIdentifier: "an-client"},
+		CallerCan: api.ClientCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (c *logoAPIClient) GetClientLogo(_ context.Context, accessToken string, clientID int64) (*api.ClientLogoInfoResponse, error) {

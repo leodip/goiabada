@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -15,6 +16,7 @@ func (c *AuthServerClient) GetClientPermissions(ctx context.Context, accessToken
 		method:        "GET",
 		url:           c.baseURL + "/api/v1/admin/clients/" + strconv.FormatInt(clientID, 10) + "/permissions",
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsRead},
 	})
 	if err != nil {
 		return nil, nil, err
@@ -30,6 +32,7 @@ func (c *AuthServerClient) UpdateClientPermissions(ctx context.Context, accessTo
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	return err
 }

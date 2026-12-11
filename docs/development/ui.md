@@ -781,3 +781,95 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   `formatDuration` read its words from the browser's CLDR data for the page's catalog tag asking
   for Western digits by name, which a tag such as `ar-EG` does not default to. All built-in
   catalogs change together.
+
+## Admin route abilities
+
+Admin pages and helpers do not check raw scope strings directly; both the auth server's Admin API
+and the console read the single ability table in `src/core/abilities`.
+
+- **Declaring routes**: every route under `/admin` in `src/adminconsole/internal/server/routes.go`
+  is registered through `admin.require(needs(...))` (with `.uses(...)` for optional abilities its
+  handler may call conditionally) or `admin.landing(baseURL)` for `GET /admin`. `Needs` is enforced
+  before the handler runs (`middleware.JWT.RequiresAbilities`), reading held abilities from the
+  token response's granted scope through `abilities.FromScope` (OR over scope sets, AND within each
+  set). The `/admin` group mounts `abilities.ReferenceRead` so anonymous probes start sign-in
+  without writing a browser-session row and non-administrators cannot probe `/admin/*`.
+- **Sign-in scopes**: `oauthclient.SignInScope` computes the authorization scope from the
+  request's cached `/api/public/settings` (`adminConsoleScopes` plus `openid`, `email`, `profile`,
+  and `authserver:manage-account`, or `authserver:manage` plus those four when the auth server
+  lists none) and never adds route scopes. Both ordinary sign-in (`middleware.JWT`) and **Your
+  data** step-up (`accounthandlers.HandleDataPost`) call it per request.
+- **API client annotations and guards**: every Admin API method on `apiclient.AuthServerClient`
+  names its required ability(ies) in `src/adminconsole/internal/apiclient/abilities.go`; Account
+  API methods name none. `TestAdminRoutes_EveryAdminRouteDeclaresAbilities` refuses any undeclared
+  `/admin` route or missing menu GET, and
+  `TestAdminRoutes_EveryHandlersAPIPortMatchesItsRoutesDeclaration` verifies statically that no
+  admin handler's narrowed `apiClient` interface reaches an Admin API method outside its route's
+  `Needs` or `Uses`.
+- **Menu, landing, and templates**: `render.PageAccess` records the declared GET routes to drive
+  three things from one source: `canOpenAdmin` (whether the home page and user menu show
+  **Administration**, linking to `/admin`), `adminMenu` (showing only open entries and omitting
+  empty lists and the Settings heading when none of its entries open), and `GET /admin`'s redirect
+  to the first open page in menu order. Templates check individual abilities with
+  `{{ Can $.ctx "ability-name" }}`, which errors on an unknown ability name rather than silently
+  returning false.
+
+## Drawing for a reader
+
+A page that opens for a read-only administrator (or an administrator stopped by an API ceiling) is
+drawn from the same template as for a writer rather than a duplicate view:
+
+- **Controls and notices**: omit write actions (Save, Add, Remove, Delete, Create, upload, rotate)
+  when the caller cannot perform them, and draw read-only values without editable inputs. When the
+  caller holds the general write ability for a section but the Admin API reports `callerCan.change`
+  is false on a specific record (for example, an administrator account a narrower administrator
+  cannot change), draw the page read-only with a notice explaining why it cannot be changed.
+- **Reading `callerCan` beside related reads**: sub-resource tabs (such as a user's attributes,
+  sessions, groups, roles or permissions) read the parent record's envelope (`GetUser`, `GetGroup`,
+  `GetRole`, `GetClient`, `GetBrand`) beside the sub-resource read so they receive `callerCan`
+  (and `globalSettings` on `GetClient`) from the API rather than re-deriving ceiling rules in the
+  console.
+- **Saving without overwriting undrawn fields**: when a form omits a field the caller cannot
+  change, the POST handler preserves the stored value (or sends only the fields the caller was
+  shown) instead of letting an absent form value zero out the stored setting.
+- **Cross-links**: links from one admin page to another section or tool (such as cross-entity
+  links or settings shortcuts) are gated on the ability that opens the destination so a reader is
+  not offered dead links.
+
+## Refusals and signing in again
+
+A partial administrator can meet an access refusal either at the console's own route declaration
+or at the Admin API (when a grant changed since sign-in or a stale form hits an administrative
+ceiling). Both are answered as refusals rather than as server errors (#1127 decisions 18–20):
+
+- **Shared API error classifiers**: `render.HandleAPIError`, `render.HandleAPIErrorWithCallback`
+  and `render.HandleAPIErrorJSON` recognize `403 INSUFFICIENT_SCOPE` and `403
+  MANAGE_SCOPE_REQUIRED` (leaving any other 403 on the 500 path):
+  - on a page read (`HandleAPIError`), the browser redirects to `/unauthorized` carrying the
+    bounded console path in `return_to`;
+  - on a form submission (`HandleAPIErrorWithCallback`), the form is redrawn with the console's
+    localized refusal sentence (`adminconsole.refusal.insufficient_scope` or
+    `adminconsole.refusal.manage_scope_required`) while keeping what was typed (except passwords,
+    which are never written back, and a user's Enabled switch, which shows the stored state);
+  - on a script request (`HandleAPIErrorJSON`), the console answers `403` JSON with
+    `insufficient_scope` or `manage_scope_required` and the localized sentence.
+- **Route-declaration refusals**: `middleware.JWT.RequiresAbilities` and `RequiresScope` answer
+  an authenticated page script (`X-Requested-With: XMLHttpRequest`) with the `403`
+  `insufficient_scope` JSON refusal (`render.ForbiddenError`), while a script whose session holds
+  no tokens still gets `session_ended`. An authenticated page navigation redirects to
+  `/unauthorized` carrying the bounded console path (up to `render.MaxReturnPathLen` bytes,
+  console-only, rejecting external URLs, backslashes, dot segments, `/auth/*`, and
+  `/unauthorized`).
+- **Unauthorized page and Sign in again**: `/unauthorized` renders 403 (`data-page`
+  `console-unauthorized`) with **Sign in again** beside **Go to the home page** and **Sign out to
+  use another account**. **Sign in again** posts `return_to` to `POST /auth/sign-in-again` under
+  the origin check, drops only the console's own session, and re-authorizes with that validated
+  path (or `/` when absent or invalid).
+- **Landing after sign-in and refused tokens**: `HandleAuthCallbackPost` checks the sealed return
+  target against the newly granted scope and `render.PageAccess.CanOpenPath`: when the target does
+  not open, the browser lands on `/admin` if some admin page opens, and on `/unauthorized`
+  otherwise, never looping. When a token is refused (`401 invalid_token`), the classifiers and
+  `utils.js`'s `goToSessionEnded` carry the console page path (the page itself, or the form's or
+  script's page) to `/auth/session-ended`, which saves it beside the one-time notice so the next
+  sign-in started from the home page returns there by `GET`, never resending a submit.
+

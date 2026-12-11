@@ -27,8 +27,15 @@ func (c *refusingClientAPIClient) GetClientPermissions(_ context.Context, _ stri
 	return &api.ClientResponse{ID: clientID, ClientIdentifier: "billing-app", IsSystemLevelClient: c.isSystemLevel}, nil, nil
 }
 
-func (c *refusingClientAPIClient) GetClientByID(_ context.Context, _ string, clientID int64) (*api.ClientResponse, error) {
-	return &api.ClientResponse{ID: clientID, ClientIdentifier: "billing-app", IsSystemLevelClient: c.isSystemLevel}, nil
+func (c *refusingClientAPIClient) GetClient(_ context.Context, _ string, clientID int64) (*api.GetClientResponse, error) {
+	return &api.GetClientResponse{
+		Client:         api.ClientResponse{ID: clientID, ClientIdentifier: "billing-app", IsSystemLevelClient: c.isSystemLevel},
+		GlobalSettings: api.ClientGlobalSettingsResponse{TokenExpirationInSeconds: 300},
+		CallerCan: api.ClientCallerCanResponse{
+			Change:              true,
+			ReadOrReplaceSecret: true,
+		},
+	}, nil
 }
 
 // GetClientSecret answers the stored secret, which a refused Authentication tab is drawn with.

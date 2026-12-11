@@ -1,8 +1,8 @@
 // Package adminresourcehandlers serves the admin pages for resources and the permissions they
 // declare, under /admin/resources: the list, a new resource, and each resource's settings,
-// permissions, the users and groups holding one of them, and deletion. Every page reads and writes
-// through the auth server's admin API with the administrator's token, which carries the
-// authserver:manage permission the routes require.
+// permissions, the users, groups and roles holding one of them, and deletion. Every page reads
+// and writes through the auth server's admin API with the administrator's token, gated by the
+// core/abilities declarations on its route.
 //
 // A handler answers a page or JSON, never both, and passes an admin API failure to render's
 // classifiers. An identifier is checked here with the same rule the auth server applies,

@@ -62,7 +62,7 @@ func TestAPIGroupsGet_Success(t *testing.T) {
 	assert.GreaterOrEqual(t, len(getResponse.Groups), 2)
 
 	// Find our test groups in the response
-	var foundGroup1, foundGroup2 *api.GroupResponse
+	var foundGroup1, foundGroup2 *api.GroupListItemResponse
 	for i := range getResponse.Groups {
 		if getResponse.Groups[i].GroupIdentifier == "test-group-1" {
 			foundGroup1 = &getResponse.Groups[i]
@@ -141,7 +141,7 @@ func TestAPIGroupsGet_EnhancedResponseStructure(t *testing.T) {
 	require.NoError(t, err)
 
 	// Find our test group
-	var foundGroup *api.GroupResponse
+	var foundGroup *api.GroupListItemResponse
 	for i := range getResponse.Groups {
 		if getResponse.Groups[i].GroupIdentifier == "enhanced-test-group" {
 			foundGroup = &getResponse.Groups[i]
@@ -247,7 +247,7 @@ func TestAPIGroupsGet_MemberCountAccuracy(t *testing.T) {
 	require.NoError(t, err)
 
 	// Find our test group
-	var foundGroup *api.GroupResponse
+	var foundGroup *api.GroupListItemResponse
 	for i := range getResponse.Groups {
 		if getResponse.Groups[i].ID == testGroup.ID {
 			foundGroup = &getResponse.Groups[i]
@@ -274,7 +274,7 @@ func TestAPIGroupsGet_MemberCountAccuracy(t *testing.T) {
 	require.NoError(t, err)
 
 	// Find our test group again
-	var foundGroup2 *api.GroupResponse
+	var foundGroup2 *api.GroupListItemResponse
 	for i := range getResponse2.Groups {
 		if getResponse2.Groups[i].ID == testGroup.ID {
 			foundGroup2 = &getResponse2.Groups[i]

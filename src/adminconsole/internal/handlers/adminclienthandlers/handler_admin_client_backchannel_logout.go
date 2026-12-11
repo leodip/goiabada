@@ -2,37 +2,34 @@ package adminclienthandlers
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 
-	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// clientBackchannelLogoutAPI is what the Back-channel logout tab needs: the client, the global
-// switches its gate reads against, and the write.
-type clientBackchannelLogoutAPI interface {
-	GetClientByID(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, error)
-	GetSettingsGeneral(ctx context.Context, accessToken string) (*api.SettingsGeneralResponse, error)
+// clientBackchannelLogoutGetAPI is what the Back-channel logout tab GET needs: the client
+// envelope, which carries globalSettings and callerCan beside the client (#1127 decisions 13, 14).
+type clientBackchannelLogoutGetAPI interface {
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
+}
+
+// clientBackchannelLogoutPostAPI is what the Back-channel logout tab POST needs.
+type clientBackchannelLogoutPostAPI interface {
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
 	UpdateClientBackchannelLogout(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientBackchannelLogoutRequest) (*api.ClientResponse, error)
 }
 
-// manageScopeRequiredCode is the admin API's refusal of a write only authserver:manage may make,
-// answered 403. On this tab it arrives under two rules: setting or changing the URI (#784 decision
-// 15), or saving anything on an administrator client (#402, #793 decision 2).
-const manageScopeRequiredCode = "MANAGE_SCOPE_REQUIRED"
-
 // backchannelLogoutErrorFields maps the tab's URI-related refusals to the URI field. The flag is
-// always sent, so its own refusal never comes back; an empty-URI MANAGE_SCOPE_REQUIRED refusal is
-// about the administrator client and marks no field (#793 decision 2).
+// always sent, so its own refusal never comes back; 403 refusals (INSUFFICIENT_SCOPE and
+// MANAGE_SCOPE_REQUIRED) are answered at the form level by the shared classifier (#1127 decision 18).
 var backchannelLogoutErrorFields = map[string]string{
 	i18n.ErrCodeClientBackchannelLogoutURIRequired:           "backchannelLogoutUri",
 	i18n.ErrCodeClientBackchannelLogoutNoSignInFlow:          "backchannelLogoutUri",
@@ -43,7 +40,6 @@ var backchannelLogoutErrorFields = map[string]string{
 	i18n.ErrCodeClientBackchannelLogoutURIUserinfo:           "backchannelLogoutUri",
 	i18n.ErrCodeClientBackchannelLogoutURIHTTPPublicClient:   "backchannelLogoutUri",
 	i18n.ErrCodeClientBackchannelLogoutURIHTTPSelfRegistered: "backchannelLogoutUri",
-	manageScopeRequiredCode:                                  "backchannelLogoutUri",
 }
 
 // ClientBackchannelLogout is what the Back-channel logout tab is drawn from: the URI the auth server
@@ -89,7 +85,7 @@ func clientBackchannelLogoutFrom(c *api.ClientResponse, canManage bool) ClientBa
 func HandleBackchannelLogoutGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientBackchannelLogoutAPI,
+	apiClient clientBackchannelLogoutGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -106,21 +102,16 @@ func HandleBackchannelLogoutGet(
 			return
 		}
 
-		clientResp, err := apiClient.GetClientByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if clientResp == nil {
+		if clientEnvelope == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
-		settingsResp, err := apiClient.GetSettingsGeneral(r.Context(), jwtInfo.TokenResponse.AccessToken)
-		if err != nil {
-			render.HandleAPIError(httpHelper, w, r, err)
-			return
-		}
-		client := clientBackchannelLogoutFrom(clientResp, usesARedirectFlow(clientResp, settingsResp))
+		client := clientBackchannelLogoutFrom(&clientEnvelope.Client, usesARedirectFlow(&clientEnvelope.Client, clientEnvelope.GlobalSettings))
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -140,6 +131,7 @@ func HandleBackchannelLogoutGet(
 
 		bind := map[string]interface{}{
 			"client":            client,
+			"callerCan":         clientEnvelope.CallerCan,
 			"savedSuccessfully": savedSuccessfully,
 			"uriCleared":        uriCleared,
 		}
@@ -153,28 +145,27 @@ func HandleBackchannelLogoutGet(
 }
 
 // HandleBackchannelLogoutPost saves the tab through the auth server's own route for both settings,
-// PUT /clients/{id}/backchannel-logout, which takes both, so a save always sends both.
+// PUT /clients/{id}/backchannel-logout.
 //
-// An ordinary form Save sends the URI as typed, untrimmed (so a stored URI ending in a space
+// For a caller who may set the URI (full-administrator and callerCan.setBackchannelLogoutUri),
+// an ordinary form Save sends the URI as typed, untrimmed (so a stored URI ending in a space
 // character such as U+00A0 can be saved back unchanged; the auth server trims any changed value,
-// #712 decision 20), an emptied field clearing it, and the checkbox, on only for its own value. A
-// confirmed Clear URI submission (action=clear in the POST body) sends an empty URI together with
-// the checkbox value read from the client during this same request, never from the submission,
-// which carries no checkbox (#793 decision 1). All fields are read from the body alone: a value in
-// the query is no submission of this form.
+// #712 decision 20), an emptied field clearing it, and the checkbox, on only for its own value.
+// For a caller who may not set the URI, no address field is drawn: Save sends
+// keepBackchannelLogoutUri: true with the checkbox so the auth server keeps whatever URI it holds
+// under the client's row lock (#1127 decision 16). A confirmed Clear URI submission (action=clear
+// in the POST body) sends an empty URI together with the checkbox value read from the client
+// during this same request, never from the submission, which carries no checkbox (#793 decision 1).
+// All fields are read from the body alone: a value in the query is no submission of this form.
 //
 // A refusal draws the tab again in the state the submission came from: the clearing state for a
 // clearing, or the ordinary form with the inputs as typed and the refusal on the field it is about.
-// The admin API answers 403 MANAGE_SCOPE_REQUIRED under two rules: setting or changing the URI
-// (#784 decision 15), and saving anything on an administrator client (#402). The URI rule never
-// refuses an empty URI, so a save with an empty URI refused 403 MANAGE_SCOPE_REQUIRED is answered
-// in the state it came from with the administrator-client sentence, without marking the URI field
-// (#793 decision 2); a save that sends a URI keeps the URI-ceiling sentence on the URI field. Any
-// other 403 is a server error, as on every tab.
+// 403 INSUFFICIENT_SCOPE and 403 MANAGE_SCOPE_REQUIRED are handled by the shared classifier
+// (#1127 decision 18); any other 403 is a server error, as on every tab.
 func HandleBackchannelLogoutPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient clientBackchannelLogoutAPI,
+	apiClient clientBackchannelLogoutPostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -192,44 +183,57 @@ func HandleBackchannelLogoutPost(
 			return
 		}
 
-		clientResp, err := apiClient.GetClientByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if clientResp == nil {
+		if clientEnvelope == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		clientResp := &clientEnvelope.Client
 
 		clearing := r.PostFormValue("action") == "clear"
+		canSetURI := jwtInfo.HasAbility(abilities.FullAdministrator) && clientEnvelope.CallerCan.SetBackchannelLogoutURI
 		var uri string
 		var sessionRequired bool
-		if clearing {
+		keepURI := false
+		switch {
+		case clearing:
 			sessionRequired = clientResp.BackchannelLogoutSessionRequired
-		} else {
+		case !canSetURI:
+			keepURI = true
+			sessionRequired = r.PostFormValue("backchannelLogoutSessionRequired") == "on"
+		default:
 			uri = r.PostFormValue("backchannelLogoutUri")
 			sessionRequired = r.PostFormValue("backchannelLogoutSessionRequired") == "on"
 		}
 
-		// A refusal is drawn in the state the submission came from: the clearing state for a
-		// clearing, or the ordinary form for a Save (even if the client has since lost its sign-in
-		// flows, since the form was drawn to be submitted).
+		// A refusal is drawn in the state the submission came from: for a clearing, the client's
+		// redirect-flow state (sign-in flow with Clear beside Save, or no-flow clear-only state),
+		// or the ordinary form for a Save (even if the client has since lost its sign-in flows,
+		// since the form was drawn to be submitted).
 		renderError := func(message, errorField string) {
 			var drawn ClientBackchannelLogout
 			if clearing {
-				drawn = clientBackchannelLogoutFrom(clientResp, false)
+				drawn = clientBackchannelLogoutFrom(clientResp, usesARedirectFlow(clientResp, clientEnvelope.GlobalSettings))
 				errorField = ""
 			} else {
 				drawn = clientBackchannelLogoutFrom(clientResp, true)
-				drawn.BackchannelLogoutURI = uri
-				if drawn.BackchannelLogoutURI != clientResp.BackchannelLogoutURI {
-					drawn.BackchannelLogoutURIProblems = nil
+				if !keepURI {
+					drawn.BackchannelLogoutURI = uri
+					if drawn.BackchannelLogoutURI != clientResp.BackchannelLogoutURI {
+						drawn.BackchannelLogoutURIProblems = nil
+					}
+				} else {
+					errorField = ""
 				}
 				drawn.BackchannelLogoutSessionRequired = sessionRequired
 			}
 			bind := map[string]interface{}{
 				"client":     drawn,
+				"callerCan":  clientEnvelope.CallerCan,
 				"error":      message,
 				"errorField": errorField,
 			}
@@ -239,21 +243,17 @@ func HandleBackchannelLogoutPost(
 			}
 		}
 
-		_, err = apiClient.UpdateClientBackchannelLogout(r.Context(), jwtInfo.TokenResponse.AccessToken, id,
-			&api.UpdateClientBackchannelLogoutRequest{
-				BackchannelLogoutURI:             &uri,
-				BackchannelLogoutSessionRequired: &sessionRequired,
-			})
+		req := &api.UpdateClientBackchannelLogoutRequest{
+			BackchannelLogoutSessionRequired: &sessionRequired,
+		}
+		if keepURI {
+			req.KeepBackchannelLogoutURI = true
+		} else {
+			req.BackchannelLogoutURI = &uri
+		}
+
+		_, err = apiClient.UpdateClientBackchannelLogout(r.Context(), jwtInfo.TokenResponse.AccessToken, id, req)
 		if err != nil {
-			if isManageScopeRequired(err) {
-				if strings.TrimSpace(uri) == "" {
-					renderError(i18n.T(r.Context(), "adminconsole.admin_clients.backchannel_logout.admin_client_manage_required"), "")
-				} else {
-					renderError(i18n.T(r.Context(), "adminconsole.admin_clients.backchannel_logout.manage_required"),
-						backchannelLogoutErrorFields[manageScopeRequiredCode])
-				}
-				return
-			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, backchannelLogoutErrorFields))
 			})
@@ -282,11 +282,4 @@ func HandleBackchannelLogoutPost(
 
 		http.Redirect(w, r, baseURL+pagePath, http.StatusFound)
 	}
-}
-
-// isManageScopeRequired reports whether the admin API refused the write as one only an
-// authserver:manage token may make.
-func isManageScopeRequired(err error) bool {
-	var apiErr *apiclient.APIError
-	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden && apiErr.Code == manageScopeRequiredCode
 }

@@ -69,6 +69,14 @@ func (c *resourcePagingAPIClient) GetAllGroups(_ context.Context, accessToken st
 	return groups, nil
 }
 
+func (c *resourcePagingAPIClient) GetGroup(_ context.Context, _ string, groupID int64) (*api.GetGroupResponse, error) {
+	return &api.GetGroupResponse{Group: api.GroupResponse{ID: groupID}, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
+}
+
+func (c *resourcePagingAPIClient) GetUser(_ context.Context, _ string, userID int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{User: api.UserResponse{ID: userID}, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
+}
+
 func (c *resourcePagingAPIClient) SearchGroupsWithPermissionAnnotation(_ context.Context, accessToken string,
 	permissionID int64, page, size int) ([]api.GroupWithPermissionResponse, int, error) {
 

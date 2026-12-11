@@ -15,17 +15,23 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// userPhoneAPI is what the user phone page needs: the user and the phone write. The country list
+// userPhoneGetAPI is what the user phone page GET needs: the user with callerCan. The country list
 // it renders the form from is core's, as the account phone page's is (#563).
-type userPhoneAPI interface {
-	GetUserByID(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, error)
+type userPhoneGetAPI interface {
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
+}
+
+// userPhonePostAPI is what the user phone page POST needs: the user with callerCan and the phone
+// write.
+type userPhonePostAPI interface {
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 	UpdateUserPhone(ctx context.Context, accessToken string, userID int64, request *api.UpdateUserPhoneRequest) (*api.UserResponse, error)
 }
 
 func HandlePhoneGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userPhoneAPI,
+	apiClient userPhoneGetAPI,
 ) http.HandlerFunc {
 	phoneCountries := phonecountries.All()
 
@@ -51,16 +57,17 @@ func HandlePhoneGet(
 		}
 
 		// Get user via API
-		user, err := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
 
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -79,6 +86,7 @@ func HandlePhoneGet(
 
 		bind := map[string]interface{}{
 			"user":                         user,
+			"callerCan":                    userResp.CallerCan,
 			"phoneCountries":               phoneCountries,
 			"selectedPhoneCountryUniqueId": user.PhoneNumberCountryUniqueID,
 			"phoneNumber":                  user.PhoneNumber,
@@ -99,7 +107,7 @@ func HandlePhoneGet(
 func HandlePhonePost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient userPhoneAPI,
+	apiClient userPhonePostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 	phoneCountries := phonecountries.All()
@@ -126,15 +134,16 @@ func HandlePhonePost(
 		}
 
 		// The user a refused save draws the page with: its title and its tabs name the stored user.
-		user, err := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
 		// Parse form input
 		phoneCountryUniqueID := r.FormValue("phoneCountryUniqueId")
@@ -152,6 +161,7 @@ func HandlePhonePost(
 		renderError := func(errorMessage, errorField string) {
 			bind := map[string]interface{}{
 				"user":                         user,
+				"callerCan":                    userResp.CallerCan,
 				"selectedPhoneCountryUniqueId": phoneCountryUniqueID,
 				"phoneNumber":                  phoneNumber,
 				"phoneNumberVerified":          phoneNumberVerified,

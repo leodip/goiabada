@@ -12,10 +12,17 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
-// clientDeleteAPI is what the client delete page needs: the permissions it warns about, and the
-// delete.
-type clientDeleteAPI interface {
+// clientDeleteGetAPI is what the client delete page GET needs: the client envelope with callerCan
+// and the permissions it warns about (#1127 decision 13).
+type clientDeleteGetAPI interface {
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
+	GetClientPermissions(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, []api.PermissionResponse, error)
+}
+
+// clientDeletePostAPI is what the client delete page POST needs.
+type clientDeletePostAPI interface {
 	DeleteClient(ctx context.Context, accessToken string, clientID int64) error
+	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
 	GetClientPermissions(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, []api.PermissionResponse, error)
 }
 
@@ -50,7 +57,7 @@ func newClientDeleteView(client *api.ClientResponse, perms []api.PermissionRespo
 
 func HandleDeleteGet(
 	httpHelper HTTPHelper,
-	apiClient clientDeleteAPI,
+	apiClient clientDeleteGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -74,6 +81,17 @@ func HandleDeleteGet(
 			return
 		}
 
+		// Read the client's own envelope for callerCan beside the permissions read (#1127 decision 13).
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		if err != nil {
+			render.HandleAPIError(httpHelper, w, r, err)
+			return
+		}
+		if clientEnvelope == nil {
+			httpHelper.NotFound(w, r)
+			return
+		}
+
 		client, perms, err := apiClient.GetClientPermissions(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
@@ -85,7 +103,8 @@ func HandleDeleteGet(
 		}
 
 		bind := map[string]interface{}{
-			"client": newClientDeleteView(client, perms),
+			"client":    newClientDeleteView(client, perms),
+			"callerCan": clientEnvelope.CallerCan,
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_clients_delete.html", bind)
@@ -98,7 +117,7 @@ func HandleDeleteGet(
 
 func HandleDeletePost(
 	httpHelper HTTPHelper,
-	apiClient clientDeleteAPI,
+	apiClient clientDeletePostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -123,6 +142,16 @@ func HandleDeletePost(
 			return
 		}
 
+		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		if err != nil {
+			render.HandleAPIError(httpHelper, w, r, err)
+			return
+		}
+		if clientEnvelope == nil {
+			httpHelper.NotFound(w, r)
+			return
+		}
+
 		client, perms, err := apiClient.GetClientPermissions(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
@@ -135,10 +164,12 @@ func HandleDeletePost(
 
 		// A refusal draws the page again from the view its first draw binds: the template reads the
 		// permissions, which the API's client alone does not carry (#562).
-		renderError := func(message string) {
+		renderError := func(message, errorField string) {
 			bind := map[string]interface{}{
-				"client": newClientDeleteView(client, perms),
-				"error":  message,
+				"client":     newClientDeleteView(client, perms),
+				"callerCan":  clientEnvelope.CallerCan,
+				"error":      message,
+				"errorField": errorField,
 			}
 
 			renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_clients_delete.html", bind)
@@ -151,24 +182,26 @@ func HandleDeletePost(
 		// reaches this; it is refused first, before the identifier, as the resource page refuses
 		// the auth server's own resource (#632).
 		if client.IsSystemLevelClient {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.client_delete.system_level"))
+			renderError(i18n.T(r.Context(), "adminconsole.refusal.client_delete.system_level"), "")
 			return
 		}
 
 		clientIdentifier := r.FormValue("clientIdentifier")
 		if len(clientIdentifier) == 0 {
-			renderError(i18n.NewLocalizedError(i18n.ErrCodeClientIdentifierRequired, nil).Localize(r.Context()))
+			renderError(i18n.NewLocalizedError(i18n.ErrCodeClientIdentifierRequired, nil).Localize(r.Context()), "clientIdentifier")
 			return
 		}
 
 		if client.ClientIdentifier != clientIdentifier {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.client_delete.identifier_mismatch"))
+			renderError(i18n.T(r.Context(), "adminconsole.refusal.client_delete.identifier_mismatch"), "clientIdentifier")
 			return
 		}
 
 		err = apiClient.DeleteClient(r.Context(), jwtInfo.TokenResponse.AccessToken, client.ID)
 		if err != nil {
-			render.HandleAPIError(httpHelper, w, r, err)
+			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
+				renderError(message, "")
+			})
 			return
 		}
 

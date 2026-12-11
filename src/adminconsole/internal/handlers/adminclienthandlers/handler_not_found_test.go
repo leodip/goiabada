@@ -31,8 +31,14 @@ type notFoundClientAPIClient struct {
 	err    error
 }
 
-func (c *notFoundClientAPIClient) GetClientByID(_ context.Context, accessToken string, id int64) (*api.ClientResponse, error) {
-	return c.entity, c.err
+func (c *notFoundClientAPIClient) GetClient(_ context.Context, accessToken string, id int64) (*api.GetClientResponse, error) {
+	if c.err != nil {
+		return nil, c.err
+	}
+	if c.entity == nil {
+		return nil, nil
+	}
+	return &api.GetClientResponse{Client: *c.entity, CallerCan: api.ClientCallerCanResponse{Change: true}}, nil
 }
 
 // The rest of the ports notFoundClientAPIClient is passed to, which no test here reaches.
@@ -41,8 +47,8 @@ func (*notFoundClientAPIClient) UpdateClient(context.Context, string, int64, *ap
 	panic("unexpected call to UpdateClient")
 }
 
-func (*notFoundClientAPIClient) GetAllBrands(context.Context, string) ([]api.BrandResponse, error) {
-	panic("GetAllBrands is not part of this test")
+func (*notFoundClientAPIClient) GetLookupBrands(context.Context, string) ([]api.LookupBrandResponse, error) {
+	panic("GetLookupBrands is not part of this test")
 }
 
 func (*notFoundClientAPIClient) UpdateClientBrand(context.Context, string, int64, *api.UpdateClientBrandRequest) (*api.ClientResponse, error) {

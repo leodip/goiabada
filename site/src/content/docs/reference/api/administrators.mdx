@@ -11,7 +11,7 @@ The short version: any administrative scope other than `authserver:manage` works
 
 ## Change an administrator
 
-Use a token carrying `authserver:manage` for any change to an administrator, or to who is one. The admin console's sign-in gets one for an administrator who holds the `manage` permission, such as the administrator the setup created.
+Use a token carrying `authserver:manage` for any change to an administrator, or to who is one. The admin console's sign-in asks for all sixteen administrative scopes that open the [Admin API](/reference/api/scopes/#the-admin-api-scopes), and the auth server grants the ones the user holds. Any administrator with one of those scopes can use the admin console for the pages and controls their permissions open, while an administrator who holds `manage`, such as the administrator the setup created, gets a token carrying `authserver:manage`.
 
 A service that only manages ordinary users, clients or settings should keep its narrower scope. When a request its scope otherwise allows would change an administrator, or read a protected client secret, it's refused with `403` and `MANAGE_SCOPE_REQUIRED`, and nothing changes. That refusal is the design working, not something to retry with a bigger scope.
 
@@ -78,7 +78,7 @@ Creating a user, group or client isn't restricted. None of the three requests ca
 
 ## Check what you can change
 
-To see what this policy lets your token change before sending a write, read the single entry: `GET /api/v1/admin/users/{id}`, `/clients/{id}`, `/groups/{id}`, `/roles/{id}` and `/brands/{id}` each include a `callerCan` object beside the entry. List reads don't include it.
+To see what this policy lets your token change before sending a write, read the entry: `GET /api/v1/admin/users/{id}`, `/clients/{id}`, `/groups/{id}`, `/roles/{id}` and `/brands/{id}` each include a `callerCan` object beside the entry. `GET /api/v1/admin/groups` and `/roles` include `callerCan` on each item, and `GET /api/v1/admin/clients/{id}/sessions` includes `callerCan.change` on each session owner.
 
 Each boolean in `callerCan` is `false` only when this policy would refuse that action with `MANAGE_SCOPE_REQUIRED` for your token—it doesn't check whether your token holds a write scope. A token carrying `authserver:manage` gets `true` for every entry:
 

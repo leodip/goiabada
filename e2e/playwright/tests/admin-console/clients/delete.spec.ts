@@ -67,17 +67,21 @@ test("the system client cannot be deleted", async ({ page }) => {
   const id = await clientIdFromList(page, "admin-console-client");
   await page.goto(clientUrl(id, "delete"));
   await expect(page.getByText("This is the admin console's own client, so it can't be deleted.")).toBeVisible();
+  await expect(page.locator("form.panel")).toHaveCount(0);
   await expect(page.locator("#clientIdentifier")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Delete client", exact: true })).toHaveCount(0);
 
-  // A delete made by hand, the page's own form posted with the identifier typed correctly, is
+  // A delete made by hand, posted to the delete URL with the identifier typed correctly, is
   // refused on the page, and the client is still there.
-  await page.locator("form.panel").evaluate((form: HTMLFormElement) => {
+  await page.evaluate(() => {
+    const form = document.createElement("form");
+    form.method = "post";
     const identifier = document.createElement("input");
     identifier.type = "hidden";
     identifier.name = "clientIdentifier";
     identifier.value = "admin-console-client";
     form.append(identifier);
+    document.body.append(form);
     HTMLFormElement.prototype.submit.call(form);
   });
   await expect(page).toHaveURL(clientUrl(id, "delete"));

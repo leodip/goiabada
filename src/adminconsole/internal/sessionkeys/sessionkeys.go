@@ -65,3 +65,9 @@ const SafeMode string = "SafeMode"
 // (#1117 decision 14). Stored as a plain string so gob needs no type registration and drafts expire
 // and stay within a bounded budget.
 const RolePermissionsDrafts string = "RolePermissionsDrafts"
+
+// SessionEndedReturnTo holds the bounded console path (and optional query) saved when a refused
+// access token ends the session, so the next sign-in started from the home page returns there even
+// if the home page is reloaded before starting sign-in (#1127 decision 20). Cleared once a sign-in
+// succeeds or a new session-ended redirect replaces it.
+const SessionEndedReturnTo string = "SessionEndedReturnTo"

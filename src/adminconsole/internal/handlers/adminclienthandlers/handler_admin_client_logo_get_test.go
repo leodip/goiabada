@@ -67,7 +67,7 @@ func TestHandleLogoGet_OnlyASessionEndedLogoReadStopsThePage(t *testing.T) {
 
 			if tc.ended {
 				assert.Equal(t, http.StatusFound, recorder.Code)
-				assert.Equal(t, "/auth/session-ended", recorder.Header().Get("Location"))
+				assert.Equal(t, "/auth/session-ended?return_to=%2Fadmin%2Fclients%2F42%2Flogo", recorder.Header().Get("Location"))
 				assert.Nil(t, httpHelper.bind, "no page is drawn for a session that has ended")
 				assert.Empty(t, logs.Records(), "the session-ended route logs the sign-out, not this page")
 				return

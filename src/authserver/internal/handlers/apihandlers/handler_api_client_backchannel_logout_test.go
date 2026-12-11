@@ -794,3 +794,131 @@ func TestHandleClientBackchannelLogoutPut_RuleBreakingURICorrectedUnderTheLockIs
 		})
 	}
 }
+
+// #1127 decision 16: keepBackchannelLogoutUri asks the auth server to keep the address it holds,
+// resolved under the client's row lock so the administrative policy sees no change of address and a
+// concurrently set URI is preserved rather than erased. Leaving backchannelLogoutUri out without
+// keepBackchannelLogoutUri is still refused.
+func TestHandleClientBackchannelLogoutPut_KeepURIFieldResolvesUnderRowLock(t *testing.T) {
+	t.Run("manage-clients keeps URI resolved under row lock even when another admin set one concurrently", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		var order []string
+		note := func(edge string) { order = append(order, edge) }
+
+		// Initial read saw no URI; before the row lock, another administrator set one.
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(confidentialCodeFlowClient(""), nil).Once()
+		expectOrdinaryClient(database)
+		stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx, note)
+		expectTheRowUnderTheLock(database, confidentialCodeFlowClient("https://concurrent.example.com/bcl"), note)
+		database.On("SetClientBackchannelLogout", mock.Anything, clientUpdateTx, int64(7), "https://concurrent.example.com/bcl", true).
+			Run(func(mock.Arguments) { note("write") }).Return(nil).Once()
+		expectTheAnswersLoads(database)
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientBackchannelLogout, mock.Anything).
+			Run(func(mock.Arguments) { note("audit") }).Return().Once()
+
+		body := `{"keepBackchannelLogoutUri":true,"backchannelLogoutSessionRequired":true}`
+		rr := serveBackchannelLogoutSave(t, database, auditLogger, manageClientsScopeClaim, body)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		require.NoError(t, stub.BodyErr)
+		assert.Equal(t, []string{"begin", "acquire", "read", "write", "commit", "audit"}, order)
+
+		var answer struct {
+			Client map[string]any `json:"client"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &answer))
+		assert.Equal(t, "https://concurrent.example.com/bcl", answer.Client["backchannelLogoutUri"])
+		assert.Equal(t, true, answer.Client["backchannelLogoutSessionRequired"])
+		database.AssertExpectations(t)
+	})
+
+	t.Run("keepBackchannelLogoutUri preserves a stored rule-breaking URI byte for byte", func(t *testing.T) {
+		const badSyntax = "https://app.example.com/bcl[bad]"
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(confidentialCodeFlowClient(badSyntax), nil).Once()
+		expectOrdinaryClient(database)
+		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectTheRowUnderTheLock(database, confidentialCodeFlowClient(badSyntax), func(string) {})
+		database.On("SetClientBackchannelLogout", mock.Anything, clientUpdateTx, int64(7), badSyntax, true).Return(nil).Once()
+		expectTheAnswersLoads(database)
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientBackchannelLogout, mock.Anything).Return().Once()
+
+		body := `{"keepBackchannelLogoutUri":true,"backchannelLogoutSessionRequired":true}`
+		rr := serveBackchannelLogoutSave(t, database, auditLogger, manageClientsScopeClaim, body)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		database.AssertExpectations(t)
+	})
+
+	t.Run("keepBackchannelLogoutUri ignores any backchannelLogoutUri sent beside it", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(confidentialCodeFlowClient("https://stored.example.com/bcl"), nil).Once()
+		expectOrdinaryClient(database)
+		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectTheRowUnderTheLock(database, confidentialCodeFlowClient("https://stored.example.com/bcl"), func(string) {})
+		database.On("SetClientBackchannelLogout", mock.Anything, clientUpdateTx, int64(7), "https://stored.example.com/bcl", true).Return(nil).Once()
+		expectTheAnswersLoads(database)
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientBackchannelLogout, mock.Anything).Return().Once()
+
+		body := `{"keepBackchannelLogoutUri":true,"backchannelLogoutUri":"https://evil.example.com/bcl","backchannelLogoutSessionRequired":true}`
+		rr := serveBackchannelLogoutSave(t, database, auditLogger, manageClientsScopeClaim, body)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		database.AssertExpectations(t)
+	})
+
+	t.Run("omitting backchannelLogoutUri without keepBackchannelLogoutUri is still refused", func(t *testing.T) {
+		for _, body := range []string{
+			`{"backchannelLogoutSessionRequired":true}`,
+			`{"keepBackchannelLogoutUri":false,"backchannelLogoutSessionRequired":true}`,
+		} {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(confidentialCodeFlowClient("https://stored.example.com/bcl"), nil).Once()
+
+			rr := serveBackchannelLogoutSave(t, database, auditLogger, manageClientsScopeClaim, body)
+
+			assert.Equal(t, http.StatusBadRequest, rr.Code, body)
+			code, _ := decodeErrorEnvelope(t, rr)
+			assert.Equal(t, "handler.client_backchannel_logout.uri_required", code, body)
+			database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+		}
+	})
+
+	t.Run("keepBackchannelLogoutUri on a client with no sign-in flow and a stored URI is refused", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		noFlows := &record.Client{ID: 7, ClientIdentifier: "an-app", BackchannelLogoutURI: "https://stored.example.com/bcl"}
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(noFlows, nil).Once()
+
+		body := `{"keepBackchannelLogoutUri":true,"backchannelLogoutSessionRequired":true}`
+		rr := serveBackchannelLogoutSave(t, database, auditLogger, manageClientsScopeClaim, body)
+
+		assert.Equal(t, http.StatusBadRequest, rr.Code)
+		code, _ := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "handler.client_backchannel_logout.no_sign_in_flow", code)
+		database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+	})
+
+	t.Run("keepBackchannelLogoutUri refused when client was made public under lock with an http URI", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(confidentialCodeFlowClient("http://app.internal:3000/bcl"), nil).Once()
+		expectOrdinaryClient(database)
+		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		madePublic := confidentialCodeFlowClient("http://app.internal:3000/bcl")
+		madePublic.IsPublic = true
+		expectTheRowUnderTheLock(database, madePublic, func(string) {})
+
+		body := `{"keepBackchannelLogoutUri":true,"backchannelLogoutSessionRequired":true}`
+		rr := serveBackchannelLogoutSave(t, database, auditLogger, manageClientsScopeClaim, body)
+
+		assert.Equal(t, http.StatusBadRequest, rr.Code)
+		code, _ := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "handler.client_backchannel_logout.uri_http_public_client", code)
+		database.AssertNotCalled(t, "SetClientBackchannelLogout", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+}

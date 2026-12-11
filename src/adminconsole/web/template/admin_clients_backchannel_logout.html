@@ -5,13 +5,17 @@
 {{define "page"}}
 {{ template "client_header" (args "backchannel-logout" .client.ClientID .client.ClientIdentifier .client.IsSystemLevelClient .client.IsPublic $.ctx) }}
 
+{{- $hasWrite := Can $.ctx "clients.write" }}
+{{- $canEdit := and $hasWrite .callerCan.Change }}
+{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+{{- $canSetUri := and $canEdit (Can $.ctx "full-administrator") .callerCan.SetBackchannelLogoutURI }}
+
 {{ if .client.CanManageBackchannelLogout }}
+  {{ if $canSetUri }}
 {{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
      field-error directly under that field and named first in its aria-describedby, with the field
      marked invalid and focused (#845). A refusal naming no field stays in
-     #backchannel-logout-error at the top and leaves the input unmarked (#793 decision 2). Only
-     authserver:manage sets or changes the URI; anyone may clear it or switch the checkbox, so the
-     URI stays editable and an administrator without it is told so under it (#784 decision 15). */}}
+     #backchannel-logout-error at the top and leaves the input unmarked (#793 decision 2). */}}
 <form id="formClientBackchannelLogout" class="panel" method="post" novalidate
   {{- if .client.IsSystemLevelClient }} data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_clients.modal.save_title" }}" data-confirm-always="{{ T $.ctx "adminconsole.admin_clients.modal.system_save_warning" }}"{{ end }}>
   <div class="panel-body stacked">
@@ -34,22 +38,8 @@
         {{- else if .client.BackchannelLogoutURIProblems }} aria-describedby="backchannel-logout-uri-problems backchannelLogoutUriHint"
         {{- else }} aria-describedby="backchannelLogoutUriHint"{{ end }}>
       {{ if .error }}{{ if eq .errorField "backchannelLogoutUri" }}<p class="field-error" id="backchannelLogoutUri-error">{{ .error }}</p>{{ end }}{{ end }}
-      <p class="field-hint" id="backchannelLogoutUriHint">{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.field.uri_hint" }}
-        {{- if not $.isAdmin }} <span class="block font-semibold">{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.field.uri_manage_only" }}</span>{{ end }}</p>
-      {{- if .client.BackchannelLogoutURIProblems }}
-      <div class="notice notice-caution mt-2" id="backchannel-logout-uri-problems">
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
-        {{- if eq (len .client.BackchannelLogoutURIProblems) 1 }}
-        <p>{{ (index .client.BackchannelLogoutURIProblems 0).Message }}</p>
-        {{- else }}
-        <ul class="list-disc ps-5">
-          {{- range .client.BackchannelLogoutURIProblems }}
-          <li>{{ .Message }}</li>
-          {{- end }}
-        </ul>
-        {{- end }}
-      </div>
-      {{- end }}
+      <p class="field-hint" id="backchannelLogoutUriHint">{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.field.uri_hint" }}</p>
+      {{ template "backchannel_logout_uri_problems" . }}
     </div>
 
     <div class="check-list">
@@ -69,7 +59,82 @@
 </form>
 
 {{ if .client.IsSystemLevelClient }}{{ template "modal_dialog" (args "confirmSave" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_clients.save_button") (T $.ctx "adminconsole.admin_clients.modal.save_title")) }}{{ end }}
+  {{ else if $canEdit }}
+{{/* A caller who may save the client's back-channel logout flag and clear its URI, without
+     authserver:manage to set or change the URI: show the URI as text with a Clear control, and
+     let Save submit only the flag (#1127 decision 16). */}}
+<form id="formClientBackchannelLogout" class="panel" method="post" novalidate>
+  <div class="panel-body stacked">
+    {{ if .error }}
+    <div class="notice notice-danger" role="alert" id="backchannel-logout-error">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}
+    {{ template "backchannel_logout_status" . }}
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.lead_readonly" }}</p>
+
+    <div class="field">
+      <dl class="detail-list">
+        <dt>{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.field.uri" }}</dt>
+        <dd class="{{ if .client.BackchannelLogoutURI }}font-mono text-sm break-words{{ else }}text-ink-muted{{ end }}">{{ if .client.BackchannelLogoutURI }}<bdi dir="ltr">{{ .client.BackchannelLogoutURI }}</bdi>{{ else }}{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.uri_not_set" }}{{ end }}</dd>
+      </dl>
+      <p class="field-hint font-semibold">{{ if .client.BackchannelLogoutURI }}{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.field.uri_manage_only" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.field.uri_manage_only_empty" }}{{ end }}</p>
+      {{ template "backchannel_logout_uri_problems" . }}
+    </div>
+
+    <div class="check-list">
+      <label class="check-row" for="backchannelLogoutSessionRequired">
+        <input type="checkbox" id="backchannelLogoutSessionRequired" name="backchannelLogoutSessionRequired" aria-describedby="backchannelLogoutSessionRequiredHint"{{ if .client.BackchannelLogoutSessionRequired }} checked{{ end }}>
+        <span class="grid min-w-0 flex-1 gap-0.5">
+          <span class="choice-label">{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.field.session_required" }}</span>
+          <span class="field-hint" id="backchannelLogoutSessionRequiredHint">{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" }}</span>
+        </span>
+      </label>
+    </div>
+  </div>
+
+  <div class="panel-footer">
+    <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_clients.save_button" }}</button>
+    {{ if .client.BackchannelLogoutURI }}
+    <button id="btnClearUri" class="button button-danger" type="submit" form="formClearBackchannelLogout">{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.clear_button" }}</button>
+    {{ end }}
+  </div>
+</form>
+
+{{ if .client.BackchannelLogoutURI }}
+<form id="formClearBackchannelLogout" method="post" novalidate
+  data-confirm-dialog="confirmClear"
+  data-confirm-title="{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" }}"
+  data-confirm-always="{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.clear_confirm_body_manage_only" }}">
+  <input type="hidden" name="action" value="clear">
+</form>
+{{ template "modal_dialog" (args "confirmClear" "confirm" $.ctx (T $.ctx "adminconsole.admin_clients.backchannel_logout.clear_button") (T $.ctx "adminconsole.admin_clients.backchannel_logout.clear_confirm_title")) }}
+{{ end }}
+  {{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if .error }}
+    <div class="notice notice-danger" role="alert" id="backchannel-logout-error">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}
+    {{ template "backchannel_logout_status" . }}
+    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.lead_readonly" }}</p>
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.field.uri" }}</dt>
+      <dd class="{{ if .client.BackchannelLogoutURI }}font-mono text-sm break-words{{ else }}text-ink-muted{{ end }}">{{ if .client.BackchannelLogoutURI }}<bdi dir="ltr">{{ .client.BackchannelLogoutURI }}</bdi>{{ else }}{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.uri_not_set" }}{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.field.session_required" }}</dt>
+      <dd>{{ if .client.BackchannelLogoutSessionRequired }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+    </dl>
+    {{ template "backchannel_logout_uri_problems" . }}
+  </div>
+</div>
+  {{ end }}
 {{ else if .client.CanClearBackchannelLogout }}
+  {{ if $canEdit }}
 {{/* A client with no sign-in flow that still has a stored URI: show the caution notice, the URI
      as read-only left-to-right text and one confirmed "Clear URI" button, with no URI field, no
      checkbox and no stored-URI problem marker (#793 decision 1). */}}
@@ -101,6 +166,28 @@
 </form>
 
 {{ template "modal_dialog" (args "confirmClear" "confirm" $.ctx (T $.ctx "adminconsole.admin_clients.backchannel_logout.clear_button") (T $.ctx "adminconsole.admin_clients.backchannel_logout.clear_confirm_title")) }}
+  {{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if .error }}
+    <div class="notice notice-danger" role="alert" id="backchannel-logout-error">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}
+    {{ template "backchannel_logout_status" . }}
+    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+    <div class="notice notice-caution">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.clear_only_notice_readonly" }}</p>
+    </div>
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_clients.backchannel_logout.field.uri" }}</dt>
+      <dd class="font-mono text-sm"><bdi dir="ltr">{{ .client.BackchannelLogoutURI }}</bdi></dd>
+    </dl>
+  </div>
+</div>
+  {{ end }}
 {{ else }}
 <div class="panel">
   <div class="panel-body stacked">
@@ -118,6 +205,23 @@
   </div>
 </div>
 {{ end }}
+{{end}}
+
+{{define "backchannel_logout_uri_problems"}}
+      {{- if .client.BackchannelLogoutURIProblems }}
+      <div class="notice notice-caution mt-2" id="backchannel-logout-uri-problems">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+        {{- if eq (len .client.BackchannelLogoutURIProblems) 1 }}
+        <p>{{ (index .client.BackchannelLogoutURIProblems 0).Message }}</p>
+        {{- else }}
+        <ul class="list-disc ps-5">
+          {{- range .client.BackchannelLogoutURIProblems }}
+          <li>{{ .Message }}</li>
+          {{- end }}
+        </ul>
+        {{- end }}
+      </div>
+      {{- end }}
 {{end}}
 
 {{define "backchannel_logout_status"}}

@@ -1,13 +1,20 @@
 {{define "title"}}{{ T $.ctx "adminconsole.admin_roles.groups_add.page_title_prefix" }} – {{ Isolate $.ctx .roleIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
+{{- if and (Can $.ctx "groups.access.write") .callerCan.Change }}
 <script src="{{ asset "/static/pages/row-actions.js" }}" defer></script>
 <script src="{{ asset "/static/pages/role-holder-search.js" }}" defer></script>
+{{- end }}
 {{end}}
 
 {{define "page"}}
 {{ template "role_header" (args "groups" .roleId .roleIdentifier $.ctx) }}
 
+{{- $hasWrite := Can $.ctx "groups.access.write" }}
+{{- $canEdit := and $hasWrite .callerCan.Change }}
+{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+
+{{ if $canEdit }}
 {{/* role-holder-search.js draws what the search finds, each group with a Give role button that
      row-actions.js posts, with no dialog, since an addition is undone from the groups tab with one
      Remove. */}}
@@ -41,4 +48,15 @@
     <a class="button" href="/admin/roles/{{ .roleId }}/groups">{{ T $.ctx "adminconsole.admin_roles.groups_add.back_to_groups" }}</a>
   </div>
 </div>
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_roles.groups_add.page_title_prefix" }}</h2>
+    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+  </div>
+  <div class="panel-footer">
+    <a class="button" href="/admin/roles/{{ .roleId }}/groups">{{ T $.ctx "adminconsole.admin_roles.groups_add.back_to_groups" }}</a>
+  </div>
+</div>
+{{ end }}
 {{end}}

@@ -306,9 +306,9 @@ type groupSettingsRefusalAPI struct {
 	err    error
 }
 
-func (a *groupSettingsRefusalAPI) GetGroupByID(_ context.Context, _ string, _ int64) (*api.GroupResponse, error) {
+func (a *groupSettingsRefusalAPI) GetGroup(_ context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
 	stored := *a.stored
-	return &stored, nil
+	return &api.GetGroupResponse{Group: stored, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
 }
 
 func (a *groupSettingsRefusalAPI) UpdateGroup(_ context.Context, _ string, _ int64, _ *api.UpdateGroupRequest) (*api.GroupResponse, error) {
@@ -372,8 +372,8 @@ type groupDeleteRefusalAPI struct {
 	deleted bool
 }
 
-func (a *groupDeleteRefusalAPI) GetGroupByID(_ context.Context, _ string, _ int64) (*api.GroupResponse, error) {
-	return a.stored, nil
+func (a *groupDeleteRefusalAPI) GetGroup(_ context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
+	return &api.GetGroupResponse{Group: *a.stored, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
 }
 
 func (a *groupDeleteRefusalAPI) DeleteGroup(_ context.Context, _ string, _ int64) error {
@@ -425,8 +425,8 @@ type groupAttributesAddRefusalAPI struct {
 	err   error
 }
 
-func (a *groupAttributesAddRefusalAPI) GetGroupByID(_ context.Context, _ string, _ int64) (*api.GroupResponse, error) {
-	return a.group, nil
+func (a *groupAttributesAddRefusalAPI) GetGroup(_ context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
+	return &api.GetGroupResponse{Group: *a.group, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
 }
 
 func (a *groupAttributesAddRefusalAPI) CreateGroupAttribute(_ context.Context, _ string, _ *api.CreateGroupAttributeRequest) (*api.GroupAttributeResponse, error) {
@@ -439,8 +439,8 @@ type groupAttributesEditRefusalAPI struct {
 	err   error
 }
 
-func (a *groupAttributesEditRefusalAPI) GetGroupByID(_ context.Context, _ string, _ int64) (*api.GroupResponse, error) {
-	return a.group, nil
+func (a *groupAttributesEditRefusalAPI) GetGroup(_ context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
+	return &api.GetGroupResponse{Group: *a.group, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
 }
 
 func (a *groupAttributesEditRefusalAPI) GetGroupAttributeByID(_ context.Context, _ string, _ int64) (*api.GroupAttributeResponse, error) {
@@ -536,6 +536,7 @@ func TestRender_AdminGroupsPermissions_ErrorUnderControlRowBeforeHelp(t *testing
 			GroupID         int64
 			GroupIdentifier string
 		}{GroupID: 5, GroupIdentifier: "admins"},
+		"callerCan":         api.GroupCallerCanResponse{Change: true},
 		"granted":           nil,
 		"resources":         []render.Choice{},
 		"savedSuccessfully": false,

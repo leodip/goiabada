@@ -112,6 +112,7 @@ func parseExpectedHolderCountQuery(r *http.Request, name string) (int, bool) {
 // guard read.
 type rolesDatabase interface {
 	administrativeRolePolicyDatabase
+	roleAssignmentPolicyDatabase
 	lastAdministratorDatabase
 	CountHoldersPerRole(ctx context.Context, tx *sql.Tx) (map[int64]record.RoleHolderCounts, error)
 	CountRoleHolders(ctx context.Context, tx *sql.Tx, roleID int64) (record.RoleHolderCounts, error)
@@ -135,16 +136,33 @@ func HandleRolesGet(database rolesDatabase) http.HandlerFunc {
 		}
 
 		var counts map[int64]record.RoleHolderCounts
+		var callerCans map[int64]api.RoleCallerCanResponse
 		if len(roles) > 0 {
 			counts, err = database.CountHoldersPerRole(r.Context(), nil)
 			if err != nil {
 				writeInternalServerError(w, r, errs.Wrap(err, "database error counting holders per role"))
 				return
 			}
+			roleIDs := make([]int64, len(roles))
+			for i := range roles {
+				roleIDs[i] = roles[i].ID
+			}
+			callerCans, err = rolesCallerCan(r, database, roleIDs)
+			if err != nil {
+				writeInternalServerError(w, r, err)
+				return
+			}
 		}
 
 		roleResponses := apimapping.ToRoleResponses(roles, counts)
-		writeJSON(w, r, http.StatusOK, api.GetRolesResponse{Roles: roleResponses})
+		items := make([]api.RoleListItemResponse, len(roleResponses))
+		for i, roleResp := range roleResponses {
+			items[i] = api.RoleListItemResponse{
+				RoleResponse: roleResp,
+				CallerCan:    callerCans[roleResp.ID],
+			}
+		}
+		writeJSON(w, r, http.StatusOK, api.GetRolesResponse{Roles: items})
 	}
 }
 

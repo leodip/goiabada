@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
@@ -261,6 +262,49 @@ func TestAuthServerClient_TheCharacterizationCoversEveryMethod(t *testing.T) {
 
 	assert.Len(t, characterized, client.NumMethod(),
 		"every row names a method of *AuthServerClient and every method has a row")
+}
+
+// Every Admin API method of *AuthServerClient names the core/abilities capability (or capabilities)
+// behind its call on its apiRequest and in adminMethodAbilities, and every Account API method names
+// none (#1127 decision 6).
+func TestAuthServerClient_EveryAdminMethodNamesItsAbilityAndEveryAccountMethodNamesNone(t *testing.T) {
+	adminMethods := map[string]bool{}
+	for _, tc := range wireCharacterization() {
+		t.Run(tc.name, func(t *testing.T) {
+			status := tc.successStatus
+			if tc.anySuccess2xx {
+				status = http.StatusOK
+			}
+			client, _ := charServer(t, status, tc.reply)
+			var recorded []abilities.Ability
+			client.onRequest = func(r apiRequest) {
+				recorded = r.abilities
+			}
+
+			_, err := tc.call(context.Background(), client)
+			require.NoError(t, err)
+
+			switch {
+			case strings.HasPrefix(tc.path, "/api/v1/admin/"):
+				adminMethods[tc.name] = true
+				require.NotEmpty(t, recorded, "Admin API method %s must declare its ability", tc.name)
+				for _, a := range recorded {
+					assert.True(t, abilities.IsValid(a), "method %s declares unknown ability %q", tc.name, a)
+				}
+				assert.Equal(t, recorded, MethodAbilities(tc.name),
+					"MethodAbilities(%q) must agree with the apiRequest abilities", tc.name)
+			case strings.HasPrefix(tc.path, "/api/v1/account/"):
+				assert.Empty(t, recorded, "Account API method %s must declare no Admin API ability", tc.name)
+				assert.Nil(t, MethodAbilities(tc.name), "Account API method %s must not appear in MethodAbilities", tc.name)
+			default:
+				t.Fatalf("unexpected API path %q for method %s", tc.path, tc.name)
+			}
+		})
+	}
+
+	assert.Len(t, adminMethodAbilities, len(adminMethods),
+		"every entry in adminMethodAbilities must correspond to an Admin API method of *AuthServerClient")
+	assert.Nil(t, MethodAbilities("NoSuchMethod"))
 }
 
 // failingBody answers the recorded bytes and then fails, which is what a connection dropped

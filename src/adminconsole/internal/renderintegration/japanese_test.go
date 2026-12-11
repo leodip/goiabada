@@ -42,6 +42,7 @@ func TestJapanese_AdminPageUsesQueryOrJapaneseHeader(t *testing.T) {
 	} {
 		t.Run(tc.target+tc.accept, func(t *testing.T) {
 			req := handlertest.Request(http.MethodGet, tc.target,
+				withFullAdminJWT(),
 				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}))
 			req.Header.Set("Accept-Language", tc.accept)
 			req = req.WithContext(i18n.ResolveRequestLocale(req.Context(), req))
@@ -207,7 +208,7 @@ func TestJapanese_ABrandsEditorCountsItsClientsAndFailingPairs(t *testing.T) {
 			saved := httptest.NewRecorder()
 			require.NoError(t, store.Save(saving, saved, sess))
 
-			req := handlertest.Request(http.MethodGet, path, handlertest.WithAccessToken(), handlertest.WithPathValue("brandId", id),
+			req := handlertest.Request(http.MethodGet, path, fullAdminJWT(), handlertest.WithPathValue("brandId", id),
 				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}), handlertest.WithLocale("ja-JP"))
 			for _, cookie := range saved.Result().Cookies() {
 				req.AddCookie(cookie)
@@ -437,9 +438,10 @@ func TestJapanese_LinksAfterSentencesLeaveNoGapAfterPunctuation(t *testing.T) {
 
 	t.Run("client tokens lead", func(t *testing.T) {
 		out := html.UnescapeString(renderMenuPageIn(t, "/admin_clients_tokens.html", map[string]interface{}{
-			"client":   storedTokensClient(),
-			"settings": storedTokensClient(),
-			"global":   &api.SettingsTokensResponse{},
+			"client":    storedTokensClient(),
+			"settings":  storedTokensClient(),
+			"global":    &api.SettingsTokensResponse{},
+			"callerCan": api.ClientCallerCanResponse{Change: true},
 		}, "ja", true))
 		assert.Contains(t, out,
 			`<p class="text-ink-muted">これらの設定は、グローバル設定の代わりにこのクライアントに適用されます。期間を 0 にするとグローバル設定を使用します。<a class="text-link" href="/admin/settings/tokens">グローバルのトークン設定</a></p>`)
@@ -621,12 +623,12 @@ func TestJapanese_ScreenReaderButtonNamesUseIdeographicComma(t *testing.T) {
 				{
 					UserSessionID: 1, UserID: 7, UserEmail: "alice@example.com",
 					DeviceName: "Firefox", DeviceType: "Desktop", DeviceOS: "Linux",
-					IsCurrent: true,
+					IsCurrent: true, OwnerCanChange: true,
 				},
 				{
 					UserSessionID: 2, UserID: 8, UserEmail: "bob@example.com",
 					DeviceName: "Safari", DeviceType: "Mobile", DeviceOS: "iOS",
-					IsCurrent: false,
+					IsCurrent: false, OwnerCanChange: true,
 				},
 			},
 		}, "ja", true)

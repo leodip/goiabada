@@ -818,13 +818,14 @@ func ToLegalDocumentDetailResponse(doc *record.LegalDocument, versions []record.
 	return resp
 }
 
-// ToLegalDocumentVersionResponse maps one published version with its text.
-func ToLegalDocumentVersionResponse(version *record.LegalDocumentVersion) api.LegalDocumentVersionResponse {
+// ToLegalDocumentVersionResponse maps one published version with its Markdown and rendered HTML.
+func ToLegalDocumentVersionResponse(version *record.LegalDocumentVersion, renderedHTML string) api.LegalDocumentVersionResponse {
 	publishedAt := version.PublishedAt
 	return api.LegalDocumentVersionResponse{
 		Version:     version.VersionNumber,
 		Title:       version.Title,
 		Markdown:    version.Markdown,
+		HTML:        renderedHTML,
 		PublishedAt: &publishedAt,
 	}
 }

@@ -72,6 +72,14 @@ func (s *resourceCtxRecordingAPIClient) GetUsersByPermission(ctx context.Context
 	return nil, 0, s.record(ctx)
 }
 
+func (s *resourceCtxRecordingAPIClient) GetUser(ctx context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
+	return nil, s.record(ctx)
+}
+
+func (s *resourceCtxRecordingAPIClient) GetGroup(ctx context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
+	return nil, s.record(ctx)
+}
+
 func (s *resourceCtxRecordingAPIClient) GetRolesByPermission(ctx context.Context, _ string, _ int64, _, _ int) ([]api.RoleResponse, int, error) {
 	return nil, 0, s.record(ctx)
 }

@@ -10,23 +10,29 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// groupPermissionsAPI is what the group permissions page needs: the resources to choose from, and
-// the group's own set.
-type groupPermissionsAPI interface {
-	GetAllResources(ctx context.Context, accessToken string) ([]api.ResourceResponse, error)
+// groupPermissionsGetAPI is what the group permissions page GET needs: the group with callerCan,
+// its granted permissions, and the names-only resource lookup when held (#1127 decisions 13, 14).
+type groupPermissionsGetAPI interface {
+	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
 	GetGroupPermissions(ctx context.Context, accessToken string, groupID int64) (*api.GroupResponse, []api.PermissionResponse, error)
+	GetLookupResources(ctx context.Context, accessToken string) ([]api.LookupResourceResponse, error)
+}
+
+// groupPermissionsPostAPI is what the group permissions save POST needs.
+type groupPermissionsPostAPI interface {
 	UpdateGroupPermissions(ctx context.Context, accessToken string, groupID int64, request *api.UpdateGroupPermissionsRequest) error
 }
 
 func HandlePermissionsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient groupPermissionsAPI,
+	apiClient groupPermissionsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -47,6 +53,17 @@ func HandlePermissionsGet(
 		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
 		if !ok {
 			httpHelper.InternalServerError(w, r, reqctx.ErrNoJWTInfo)
+			return
+		}
+
+		// Read the group's own envelope for callerCan beside the permissions read (#1127 decision 13).
+		groupResp, err := apiClient.GetGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		if err != nil {
+			render.HandleAPIError(httpHelper, w, r, err)
+			return
+		}
+		if groupResp == nil {
+			httpHelper.NotFound(w, r)
 			return
 		}
 
@@ -73,24 +90,29 @@ func HandlePermissionsGet(
 		granted := make([]grantedPermission, 0, len(groupPermissions))
 		for _, permission := range groupPermissions {
 			granted = append(granted, grantedPermission{
-				ID:    permission.ID,
-				Scope: permission.Resource.ResourceIdentifier + ":" + permission.PermissionIdentifier,
+				ID:               permission.ID,
+				Scope:            permission.Resource.ResourceIdentifier + ":" + permission.PermissionIdentifier,
+				IsAdministrative: builtin.IsAdministrativePermission(permission.Resource.ResourceIdentifier, permission.PermissionIdentifier),
 			})
 		}
 		sort.Slice(granted, func(i, j int) bool {
 			return granted[i].Scope < granted[j].Scope
 		})
 
-		// Get all resources via API
-		resources, err := apiClient.GetAllResources(r.Context(), jwtInfo.TokenResponse.AccessToken)
-		if err != nil {
-			render.HandleAPIError(httpHelper, w, r, err)
-			return
+		// Read the names-only resource lookup only when lookup.permissions is held and the picker
+		// will be drawn (#1127 decision 14).
+		resourceChoices := []render.Choice{}
+		if jwtInfo.HasAbility(abilities.LookupPermissions) && jwtInfo.HasAbility(abilities.GroupsAccessWrite) && groupResp.CallerCan.Change {
+			resources, resourcesErr := apiClient.GetLookupResources(r.Context(), jwtInfo.TokenResponse.AccessToken)
+			if resourcesErr != nil {
+				render.HandleAPIError(httpHelper, w, r, resourcesErr)
+				return
+			}
+			sort.Slice(resources, func(i, j int) bool {
+				return resources[i].ResourceIdentifier < resources[j].ResourceIdentifier
+			})
+			resourceChoices = render.LookupResourceChoices(resources)
 		}
-
-		sort.Slice(resources, func(i, j int) bool {
-			return resources[i].ResourceIdentifier < resources[j].ResourceIdentifier
-		})
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -109,8 +131,9 @@ func HandlePermissionsGet(
 
 		bind := map[string]interface{}{
 			"group":             groupPermsDisplay,
+			"callerCan":         groupResp.CallerCan,
 			"granted":           granted,
-			"resources":         render.ResourceChoices(resources),
+			"resources":         resourceChoices,
 			"savedSuccessfully": savedSuccessfully,
 		}
 
@@ -125,7 +148,7 @@ func HandlePermissionsGet(
 func HandlePermissionsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient groupPermissionsAPI,
+	apiClient groupPermissionsPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

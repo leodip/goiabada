@@ -78,7 +78,7 @@ export type Translation<Tag extends string = string> = {
     sendCode: string;
     // A wait of 90 seconds, as the verification page formats it.
     verificationWait: string;
-    adminOnly: string;
+    accessDenied: string;
   };
   // Self-registration, with and without email verification (the system project).
   registration: {
@@ -157,7 +157,7 @@ export const translations: readonly Translation[] = [
       passwordSet: "Passwort festgelegt",
       sendCode: "Code senden",
       verificationWait: "Warten Sie 1 Minute, 30 Sekunden, bevor Sie einen neuen Code anfordern.",
-      adminOnly: "Nur für die Administration",
+      accessDenied: "Zugriff verweigert",
     },
     registration: {
       title: "Konto erstellen",
@@ -224,7 +224,7 @@ export const translations: readonly Translation[] = [
       passwordSet: "Mot de passe défini",
       sendCode: "Envoyer le code",
       verificationWait: "Patientez 1 minute et 30 secondes avant de demander un nouveau code.",
-      adminOnly: "Accès réservé aux administrateurs",
+      accessDenied: "Accès refusé",
     },
     registration: {
       title: "Créer un compte",
@@ -291,7 +291,7 @@ export const translations: readonly Translation[] = [
       passwordSet: "Password impostata",
       sendCode: "Invia codice",
       verificationWait: "Attendi 1 minuto e 30 secondi prima di richiedere un altro codice.",
-      adminOnly: "Solo amministratori",
+      accessDenied: "Accesso negato",
     },
     registration: {
       title: "Crea un account",
@@ -358,7 +358,7 @@ export const translations: readonly Translation[] = [
       passwordSet: "Kata sandi ditetapkan",
       sendCode: "Kirim kode",
       verificationWait: "Tunggu 1 menit, 30 detik sebelum meminta kode lain.",
-      adminOnly: "Khusus administrator",
+      accessDenied: "Akses ditolak",
     },
     registration: {
       title: "Buat akun",
@@ -425,7 +425,7 @@ export const translations: readonly Translation[] = [
       passwordSet: "Contraseña establecida",
       sendCode: "Enviar código",
       verificationWait: "Espera 1 minuto y 30 segundos antes de solicitar otro código.",
-      adminOnly: "Solo administradores",
+      accessDenied: "Acceso denegado",
     },
     registration: {
       title: "Crear una cuenta",
@@ -493,7 +493,7 @@ export const translations: readonly Translation[] = [
       passwordSet: "Senha definida",
       sendCode: "Enviar código",
       verificationWait: "Aguarde 1 minuto e 30 segundos antes de pedir outro código.",
-      adminOnly: "Somente administradores",
+      accessDenied: "Acesso negado",
     },
     registration: {
       title: "Criar uma conta",
@@ -560,7 +560,7 @@ export const translations: readonly Translation[] = [
       passwordSet: "Ustawiono hasło",
       sendCode: "Wyślij kod",
       verificationWait: "Czas do wysłania kolejnego kodu: 1 minuta i 30 sekund.",
-      adminOnly: "Tylko dla administratorów",
+      accessDenied: "Brak dostępu",
     },
     registration: {
       title: "Utwórz konto",
@@ -628,7 +628,7 @@ export const translations: readonly Translation[] = [
       passwordSet: "Пароль установлен",
       sendCode: "Отправить код",
       verificationWait: "До следующего запроса кода: 1 минута 30 секунд.",
-      adminOnly: "Только для администраторов",
+      accessDenied: "Доступ запрещен",
     },
     registration: {
       title: "Создание аккаунта",
@@ -697,7 +697,7 @@ export const translations: readonly Translation[] = [
       passwordSet: "パスワードを設定しました",
       sendCode: "コードを送信",
       verificationWait: "1 分 30 秒後に、もう一度コードをリクエストできます。",
-      adminOnly: "管理者専用",
+      accessDenied: "アクセス権がありません",
     },
     registration: {
       title: "アカウントを作成",
@@ -767,7 +767,7 @@ export const translations: readonly Translation[] = [
       passwordSet: "密码已设置",
       sendCode: "发送验证码",
       verificationWait: "请等待1分钟30秒钟后再请求新的验证码。",
-      adminOnly: "仅限管理员",
+      accessDenied: "无访问权限",
     },
     registration: {
       title: "创建账户",
@@ -837,7 +837,7 @@ export const translations: readonly Translation[] = [
       passwordSet: "비밀번호가 설정되었습니다",
       sendCode: "코드 보내기",
       verificationWait: "1분 30초 후에 코드를 다시 요청하세요.",
-      adminOnly: "관리자 전용",
+      accessDenied: "접근 거부됨",
     },
     registration: {
       title: "계정 만들기",
@@ -907,7 +907,7 @@ export const translations: readonly Translation[] = [
       passwordSet: "पासवर्ड सेट हो गया",
       sendCode: "कोड भेजें",
       verificationWait: "दूसरा कोड मांगने से पहले 1 मिनट और 30 सेकंड रुकें।",
-      adminOnly: "केवल एडमिन के लिए",
+      accessDenied: "ऐक्सेस नहीं है",
     },
     registration: {
       title: "खाता बनाएं",
@@ -980,7 +980,7 @@ export const translations: readonly Translation[] = [
       passwordSet: "تم تعيين كلمة المرور",
       sendCode: "إرسال الرمز",
       verificationWait: "مدة الانتظار قبل طلب رمز آخر: ⁨دقيقة و30 ثانية⁩.",
-      adminOnly: "للمسؤولين فقط",
+      accessDenied: "تم رفض الوصول",
     },
     registration: {
       title: "إنشاء حساب",

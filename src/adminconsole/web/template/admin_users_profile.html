@@ -5,6 +5,11 @@
 {{define "page"}}
 {{ template "user_header" (args "profile" .user.ID .user.Email .page .query $.ctx) }}
 
+{{- $hasWrite := Can $.ctx "users.write" }}
+{{- $canEdit := and $hasWrite .callerCan.Change }}
+{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+
+{{ if $canEdit }}
 {{/* errorField names the field the API refused: each refusal about a field is drawn as a
      field-error directly under that field and named first in its aria-describedby, with the field
      marked invalid and focused (#845). A refusal naming no field stays in #profile-error at the
@@ -121,6 +126,52 @@
     <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_users.save_button" }}</button>
   </div>
 </form>
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if .error }}
+    <div class="notice notice-danger" role="alert" id="profile-error">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}
+    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+    <dl class="detail-list">
+      {{ if eq (T $.ctx "common.name_order") "family_first" }}
+      <dt>{{ T $.ctx "adminconsole.admin_users.profile.field.family_name" }}</dt>
+      <dd>{{ if .user.FamilyName }}<bdi>{{ .user.FamilyName }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_users.profile.field.given_name" }}</dt>
+      <dd>{{ if .user.GivenName }}<bdi>{{ .user.GivenName }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_users.profile.field.middle_name" }}</dt>
+      <dd>{{ if .user.MiddleName }}<bdi>{{ .user.MiddleName }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+      {{ else }}
+      <dt>{{ T $.ctx "adminconsole.admin_users.profile.field.given_name" }}</dt>
+      <dd>{{ if .user.GivenName }}<bdi>{{ .user.GivenName }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_users.profile.field.middle_name" }}</dt>
+      <dd>{{ if .user.MiddleName }}<bdi>{{ .user.MiddleName }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_users.profile.field.family_name" }}</dt>
+      <dd>{{ if .user.FamilyName }}<bdi>{{ .user.FamilyName }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+      {{ end }}
+      <dt>{{ T $.ctx "adminconsole.admin_users.profile.field.nickname" }}</dt>
+      <dd>{{ if .user.Nickname }}<bdi>{{ .user.Nickname }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_users.profile.field.username" }}</dt>
+      <dd>{{ if .user.Username }}<bdi dir="ltr">{{ .user.Username }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_users.profile.field.website" }}</dt>
+      <dd>{{ if .user.Website }}<bdi dir="ltr">{{ .user.Website }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_users.profile.field.gender" }}</dt>
+      <dd>{{ if eq .user.Gender "female" }}{{ T $.ctx "adminconsole.admin_users.profile.gender_female" }}{{ else if eq .user.Gender "male" }}{{ T $.ctx "adminconsole.admin_users.profile.gender_male" }}{{ else if eq .user.Gender "other" }}{{ T $.ctx "adminconsole.admin_users.profile.gender_other" }}{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_users.profile.field.date_of_birth" }}</dt>
+      <dd>{{ if .user.BirthDate }}<bdi dir="ltr">{{ .user.BirthDate.Format "2006-01-02" }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_users.profile.field.zone_info" }}</dt>
+      <dd>{{ if .user.ZoneInfo }}<bdi dir="ltr">{{ .user.ZoneInfo }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_users.profile.field.locale" }}</dt>
+      <dd>{{ if .user.Locale }}<bdi dir="ltr">{{ .user.Locale }}</bdi>{{ else }}<span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.details.none" }}</span>{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_users.profile.field.page_language" }}</dt>
+      <dd>{{ if .pageLanguage }}<bdi dir="ltr">{{ .pageLanguage }}</bdi>{{ else }}{{ T $.ctx "adminconsole.admin_users.profile.page_language_automatic" }}{{ end }}</dd>
+    </dl>
+  </div>
+</div>
+{{ end }}
 {{end}}
 
 {{define "family_name_field"}}

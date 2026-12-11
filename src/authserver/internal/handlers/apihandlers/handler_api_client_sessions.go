@@ -13,12 +13,13 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 )
 
-// clientSessionsDatabase is what the client session endpoint needs: the sessions a client holds
-// and the users behind them.
+// clientSessionsDatabase is what the client session endpoint needs: the sessions a client holds,
+// the users behind them, and the batch administrative policy reads for each owner's callerCan.
 //
 // It embeds the row builder's port because the listing is built by buildSessionDetails.
 type clientSessionsDatabase interface {
 	sessionDetailsDatabase
+	usersTargetPolicyDatabase
 
 	GetClientByID(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
 	GetUserSessionsByClientIDPaginated(ctx context.Context, tx *sql.Tx, clientID int64, page int, pageSize int) ([]record.UserSession, int, error)
@@ -113,7 +114,7 @@ func HandleClientSessionsGet(
 			return
 		}
 
-		users, err := sessionOwners(r.Context(), database, sessions)
+		users, err := sessionOwners(r, database, sessions)
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
@@ -129,9 +130,10 @@ func HandleClientSessionsGet(
 }
 
 // sessionOwners resolves the people the given sessions belong to, in one query, and answers a
-// normalized array: a user holding several sessions appears once. The order is the order the
-// sessions first name each id rather than the map's, because a map's iteration order is random
-// and the response is something a wire-bytes case has to be able to write down.
+// normalized array: a user holding several sessions appears once, with callerCan.change judged
+// together for the page (#1127 decision 28). The order is the order the sessions first name each
+// id rather than the map's, because a map's iteration order is random and the response is
+// something a wire-bytes case has to be able to write down.
 //
 // Never nil: the schema declares users a required array, and a nil slice marshals to null, which
 // is not an empty array to anything reading the document -- the same invariant the mapper keeps
@@ -141,7 +143,8 @@ func HandleClientSessionsGet(
 // missing, for the reason loadSessionClients refuses a client id with no row: user_sessions.user_id
 // is a non-null foreign key, so an unresolvable one is a broken row and a page rendering a blank
 // email in its place would hide it.
-func sessionOwners(ctx context.Context, database clientSessionsDatabase, sessions []api.UserSessionDetailResponse) ([]api.SessionOwnerResponse, error) {
+func sessionOwners(r *http.Request, database clientSessionsDatabase, sessions []api.UserSessionDetailResponse) ([]api.SessionOwnerResponse, error) {
+	ctx := r.Context()
 	userIDs := make([]int64, 0, len(sessions))
 	seen := make(map[int64]bool, len(sessions))
 	for _, session := range sessions {
@@ -168,5 +171,14 @@ func sessionOwners(ctx context.Context, database clientSessionsDatabase, session
 		ordered = append(ordered, user)
 	}
 
-	return apimapping.ToSessionOwnerResponses(ordered), nil
+	callerCans, err := usersCallerCan(r, database, userIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	owners := apimapping.ToSessionOwnerResponses(ordered)
+	for i := range owners {
+		owners[i].CallerCan = callerCans[owners[i].ID]
+	}
+	return owners, nil
 }

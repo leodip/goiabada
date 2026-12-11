@@ -1,12 +1,19 @@
 {{define "title"}}{{ T $.ctx "adminconsole.client_tabs.web_origins" }} – {{ Isolate $.ctx .client.ClientIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
+{{- if and (Can $.ctx "clients.write") .callerCan.Change }}
 <script src="{{ asset "/static/pages/client-uri-list.js" }}" defer></script>
+{{- end }}
 {{end}}
 
 {{define "page"}}
 {{ template "client_header" (args "web-origins" .client.ClientID .client.ClientIdentifier .client.IsSystemLevelClient .client.IsPublic $.ctx) }}
 
+{{- $hasWrite := Can $.ctx "clients.write" }}
+{{- $canEdit := and $hasWrite .callerCan.Change }}
+{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+
+{{ if $canEdit }}
 {{/* The list is drawn as stored; client-uri-list.js edits it in the page, keeping of each entry
      only its origin, data-origins, and saves it whole, with the list as drawn, so the server
      refuses a save from an outdated page (#428). */}}
@@ -61,6 +68,34 @@
     <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_clients.save_button" }}</button>
   </div>
 </form>
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_clients.web_origins.lead" "token_endpoint" "/auth/token" "revocation_endpoint" "/auth/revoke" "end_session_endpoint" "/auth/logout" "userinfo_endpoint" "/userinfo" }}</p>
+    {{ if .client.WebOrigins }}
+    <div class="table-scroll" role="region" aria-labelledby="uriListTitle" tabindex="0">
+      <table class="data-table" id="webOriginsTable">
+        <thead>
+          <tr>
+            <th scope="col" id="uriListTitle">{{ T $.ctx "adminconsole.admin_clients.web_origins.col_authorized" }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{ range .client.WebOrigins }}
+          <tr>
+            <td class="cell-mono cell-wrap"><bdi dir="ltr">{{ . }}</bdi></td>
+          </tr>
+          {{ end }}
+        </tbody>
+      </table>
+    </div>
+    {{ else }}
+    <p class="panel empty-state">{{ T $.ctx "adminconsole.admin_clients.web_origins.none_yet" }}</p>
+    {{ end }}
+  </div>
+</div>
+{{ end }}
 
 <div class="panel mt-6">
   <div class="panel-body stacked">
@@ -93,5 +128,7 @@
   </div>
 </div>
 
+{{ if $canEdit }}
 {{ template "modal_dialog" (args "confirmSave" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_clients.save_button") (T $.ctx "adminconsole.admin_clients.modal.save_title")) }}
+{{ end }}
 {{end}}

@@ -54,9 +54,10 @@ var clientAuthenticationErrorFields = map[string]string{
 // permission's id, which the save sends, its scope, resource:permission, which the row shows, and
 // whether it is required on the admin console's own client (so Remove is disabled).
 type GrantedPermission struct {
-	ID       int64
-	Scope    string
-	Required bool
+	ID               int64
+	Scope            string
+	Required         bool
+	IsAdministrative bool
 }
 
 // ClientPermissions is what the Permissions tab is drawn from.
@@ -171,4 +172,7 @@ type SessionInfo struct {
 	// whose labels read alike can still be told apart (#281).
 	UserAgent string
 	Clients   []string
+	// OwnerCanChange reports whether the administrative policy lets the caller change this
+	// session's owner, read from SessionOwnerResponse.CallerCan.Change (#1127 decision 28).
+	OwnerCanChange bool
 }

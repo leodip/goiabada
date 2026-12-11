@@ -26,11 +26,14 @@ type userEmailAPIClient struct {
 	updateErr error
 }
 
-func (c *userEmailAPIClient) GetUserByID(_ context.Context, accessToken string, userID int64) (*api.UserResponse, error) {
+func (c *userEmailAPIClient) GetUser(_ context.Context, accessToken string, userID int64) (*api.GetUserResponse, error) {
 	if c.user != nil {
-		return c.user, nil
+		return &api.GetUserResponse{User: *c.user, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 	}
-	return &api.UserResponse{ID: userID, Email: "before@example.com"}, nil
+	return &api.GetUserResponse{
+		User:      api.UserResponse{ID: userID, Email: "before@example.com"},
+		CallerCan: api.UserCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (c *userEmailAPIClient) UpdateUserEmail(_ context.Context, accessToken string, userID int64,

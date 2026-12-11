@@ -31,8 +31,14 @@ type notFoundUserAPIClient struct {
 	err    error
 }
 
-func (c *notFoundUserAPIClient) GetUserByID(_ context.Context, accessToken string, id int64) (*api.UserResponse, error) {
-	return c.entity, c.err
+func (c *notFoundUserAPIClient) GetUser(_ context.Context, accessToken string, id int64) (*api.GetUserResponse, error) {
+	if c.err != nil {
+		return nil, c.err
+	}
+	if c.entity == nil {
+		return nil, nil
+	}
+	return &api.GetUserResponse{User: *c.entity, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 // The rest of the ports notFoundUserAPIClient is passed to, which no test here reaches.

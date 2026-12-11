@@ -11,17 +11,24 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// groupAttributesEditAPI is what the edit group attribute page needs: the group, the attribute,
-// and the write.
-type groupAttributesEditAPI interface {
+// groupAttributesEditGetAPI is what the edit group attribute page GET needs: the group with
+// callerCan and the attribute.
+type groupAttributesEditGetAPI interface {
+	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
 	GetGroupAttributeByID(ctx context.Context, accessToken string, attributeID int64) (*api.GroupAttributeResponse, error)
-	GetGroupByID(ctx context.Context, accessToken string, groupID int64) (*api.GroupResponse, error)
+}
+
+// groupAttributesEditPostAPI is what the edit group attribute page POST needs: the group with
+// callerCan, the attribute, and the write.
+type groupAttributesEditPostAPI interface {
+	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
+	GetGroupAttributeByID(ctx context.Context, accessToken string, attributeID int64) (*api.GroupAttributeResponse, error)
 	UpdateGroupAttribute(ctx context.Context, accessToken string, attributeID int64, request *api.UpdateGroupAttributeRequest) (*api.GroupAttributeResponse, error)
 }
 
 func HandleAttributesEditGet(
 	httpHelper HTTPHelper,
-	apiClient groupAttributesEditAPI,
+	apiClient groupAttributesEditGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -58,15 +65,16 @@ func HandleAttributesEditGet(
 		}
 
 		// Get group via API
-		group, err := apiClient.GetGroupByID(r.Context(), jwtInfo.TokenResponse.AccessToken, groupID)
+		groupResp, err := apiClient.GetGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, groupID)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if group == nil {
+		if groupResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		group := &groupResp.Group
 
 		// Get attribute via API
 		attribute, err := apiClient.GetGroupAttributeByID(r.Context(), jwtInfo.TokenResponse.AccessToken, attributeID)
@@ -81,6 +89,7 @@ func HandleAttributesEditGet(
 
 		bind := map[string]interface{}{
 			"group":           group,
+			"callerCan":       groupResp.CallerCan,
 			"attribute":       attribute,
 			"storedAttribute": attribute,
 		}
@@ -95,7 +104,7 @@ func HandleAttributesEditGet(
 
 func HandleAttributesEditPost(
 	httpHelper HTTPHelper,
-	apiClient groupAttributesEditAPI,
+	apiClient groupAttributesEditPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -132,15 +141,16 @@ func HandleAttributesEditPost(
 		}
 
 		// Get group via API for the redirect and error rendering
-		group, err := apiClient.GetGroupByID(r.Context(), jwtInfo.TokenResponse.AccessToken, groupID)
+		groupResp, err := apiClient.GetGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, groupID)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if group == nil {
+		if groupResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		group := &groupResp.Group
 
 		// Get current attribute for error rendering
 		currentAttribute, err := apiClient.GetGroupAttributeByID(r.Context(), jwtInfo.TokenResponse.AccessToken, attributeID)
@@ -171,6 +181,7 @@ func HandleAttributesEditPost(
 		renderError := func(message, errorField string) {
 			bind := map[string]interface{}{
 				"group":           group,
+				"callerCan":       groupResp.CallerCan,
 				"attribute":       &tempAttribute,
 				"storedAttribute": currentAttribute,
 				"error":           message,

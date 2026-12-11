@@ -26,6 +26,7 @@ func TestFrench_AdminPageUsesQueryOrCanadianHeader(t *testing.T) {
 	} {
 		t.Run(tc.target+tc.accept, func(t *testing.T) {
 			req := handlertest.Request(http.MethodGet, tc.target,
+				withFullAdminJWT(),
 				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}))
 			req.Header.Set("Accept-Language", tc.accept)
 			req = req.WithContext(i18n.ResolveRequestLocale(req.Context(), req))

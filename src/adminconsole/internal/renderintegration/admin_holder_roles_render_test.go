@@ -12,10 +12,12 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/admingrouphandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/oauth"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -27,12 +29,26 @@ type renderUserRolesAPI struct {
 	allRoles []api.RoleResponse
 }
 
+func (a *renderUserRolesAPI) GetUser(context.Context, string, int64) (*api.GetUserResponse, error) {
+	if a.user == nil {
+		return nil, nil
+	}
+	return &api.GetUserResponse{User: *a.user, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
+}
+
 func (a *renderUserRolesAPI) GetUserRoles(context.Context, string, int64) (*api.UserResponse, []api.RoleResponse, error) {
 	return a.user, a.roles, nil
 }
 
-func (a *renderUserRolesAPI) GetAllRoles(context.Context, string) ([]api.RoleResponse, error) {
-	return a.allRoles, nil
+func (a *renderUserRolesAPI) GetRoles(context.Context, string) ([]api.RoleListItemResponse, error) {
+	items := make([]api.RoleListItemResponse, len(a.allRoles))
+	for i, r := range a.allRoles {
+		items[i] = api.RoleListItemResponse{
+			RoleResponse: r,
+			CallerCan:    api.RoleCallerCanResponse{Change: true},
+		}
+	}
+	return items, nil
 }
 
 func (*renderUserRolesAPI) UpdateUserRoles(context.Context, string, int64, *api.UpdateUserRolesRequest) error {
@@ -45,12 +61,26 @@ type renderGroupRolesAPI struct {
 	allRoles []api.RoleResponse
 }
 
+func (a *renderGroupRolesAPI) GetGroup(context.Context, string, int64) (*api.GetGroupResponse, error) {
+	if a.group == nil {
+		return nil, nil
+	}
+	return &api.GetGroupResponse{Group: *a.group, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
+}
+
 func (a *renderGroupRolesAPI) GetGroupRoles(context.Context, string, int64) (*api.GroupResponse, []api.RoleResponse, error) {
 	return a.group, a.roles, nil
 }
 
-func (a *renderGroupRolesAPI) GetAllRoles(context.Context, string) ([]api.RoleResponse, error) {
-	return a.allRoles, nil
+func (a *renderGroupRolesAPI) GetRoles(context.Context, string) ([]api.RoleListItemResponse, error) {
+	items := make([]api.RoleListItemResponse, len(a.allRoles))
+	for i, r := range a.allRoles {
+		items[i] = api.RoleListItemResponse{
+			RoleResponse: r,
+			CallerCan:    api.RoleCallerCanResponse{Change: true},
+		}
+	}
+	return items, nil
 }
 
 func (*renderGroupRolesAPI) UpdateGroupRoles(context.Context, string, int64, *api.UpdateGroupRolesRequest) error {
@@ -67,7 +97,12 @@ func TestRender_UserRolesTab_FollowsPermissionsAndDrawsDirectRoles(t *testing.T)
 		},
 	}
 	req := handlertest.Request(http.MethodGet, "/admin/users/5/roles?page=2&query=ana",
-		handlertest.WithAccessToken(),
+		handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{
+				AccessToken: handlertest.AccessToken,
+				Scope:       "openid authserver:manage",
+			},
+		}),
 		handlertest.WithPathValue("userId", "5"),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}))
 	req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))
@@ -104,7 +139,12 @@ func TestRender_GroupRolesTab_FollowsPermissionsAndDrawsDirectRoles(t *testing.T
 		},
 	}
 	req := handlertest.Request(http.MethodGet, "/admin/groups/11/roles",
-		handlertest.WithAccessToken(),
+		handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{
+				AccessToken: handlertest.AccessToken,
+				Scope:       "openid authserver:manage",
+			},
+		}),
 		handlertest.WithPathValue("groupId", "11"),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}))
 	req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))

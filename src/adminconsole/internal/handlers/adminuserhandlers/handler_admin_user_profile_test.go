@@ -59,11 +59,11 @@ func storedUserProfile(userID int64) *api.UserResponse {
 	}
 }
 
-func (c *userProfileRecorder) GetUserByID(_ context.Context, _ string, userID int64) (*api.UserResponse, error) {
+func (c *userProfileRecorder) GetUser(_ context.Context, _ string, userID int64) (*api.GetUserResponse, error) {
 	c.reads = append(c.reads, userID)
 	user := storedUserProfile(userID)
 	user.PageLanguage = c.pageLanguage
-	return user, nil
+	return &api.GetUserResponse{User: *user, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (c *userProfileRecorder) UpdateUserProfile(_ context.Context, accessToken string, userID int64,

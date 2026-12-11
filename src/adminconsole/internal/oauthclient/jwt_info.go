@@ -3,6 +3,7 @@ package oauthclient
 import (
 	"strings"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/oauth"
 )
 
@@ -36,4 +37,16 @@ func (j JWTInfo) HasScope(scope string) bool {
 		}
 	}
 	return false
+}
+
+// Abilities returns the administrative abilities satisfied by the token response's granted scope,
+// evaluated through core/abilities (#1127 decision 5).
+func (j JWTInfo) Abilities() abilities.Set {
+	return abilities.FromScope(j.TokenResponse.Scope)
+}
+
+// HasAbility reports whether the token response's granted scope satisfies ability, evaluated
+// through core/abilities (#1127 decision 5).
+func (j JWTInfo) HasAbility(ability abilities.Ability) bool {
+	return abilities.SatisfiedBy(ability, j.HasScope)
 }

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -14,6 +15,7 @@ func (c *AuthServerClient) GetGroupAttributesByGroupID(ctx context.Context, acce
 		url:           c.baseURL + "/api/v1/admin/groups/" + strconv.FormatInt(groupID, 10) + "/attributes",
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsAttributesRead},
 	})
 	if err != nil {
 		return nil, err
@@ -27,6 +29,7 @@ func (c *AuthServerClient) GetGroupAttributeByID(ctx context.Context, accessToke
 		url:           c.baseURL + "/api/v1/admin/group-attributes/" + strconv.FormatInt(attributeID, 10),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsAttributesRead},
 	})
 	if err != nil {
 		return nil, err
@@ -41,6 +44,7 @@ func (c *AuthServerClient) CreateGroupAttribute(ctx context.Context, accessToken
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusCreated,
+		abilities:     []abilities.Ability{abilities.GroupsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -55,6 +59,7 @@ func (c *AuthServerClient) UpdateGroupAttribute(ctx context.Context, accessToken
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -68,6 +73,7 @@ func (c *AuthServerClient) DeleteGroupAttribute(ctx context.Context, accessToken
 		url:           c.baseURL + "/api/v1/admin/group-attributes/" + strconv.FormatInt(attributeID, 10),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsWrite},
 	})
 	return err
 }

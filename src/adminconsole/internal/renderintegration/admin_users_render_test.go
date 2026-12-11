@@ -10,10 +10,12 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/oauth"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -23,10 +25,12 @@ import (
 // once, as it loads, and sends with every save (#428).
 func TestRender_AdminUsersPermissions_SendsTheLoadedList(t *testing.T) {
 	out := renderMenuPage(t, "/admin_users_permissions.html", map[string]interface{}{
-		"user": &api.UserResponse{ID: 5, Email: "someone@example.com"},
+		"user":      &api.UserResponse{ID: 5, Email: "someone@example.com"},
+		"callerCan": api.UserCallerCanResponse{Change: true},
 		"granted": []struct {
-			ID    int64
-			Scope string
+			ID               int64
+			Scope            string
+			IsAdministrative bool
 		}{{ID: 3, Scope: "some-resource:read"}, {ID: 4, Scope: "some-resource:write"}},
 		"resources":         []render.Choice{},
 		"page":              "2",
@@ -48,7 +52,8 @@ func TestRender_AdminUsersPermissions_SendsTheLoadedList(t *testing.T) {
 // rather than undo another administrator's change (#428).
 func TestRender_AdminUsersGroups_SendsTheLoadedList(t *testing.T) {
 	out := renderMenuPage(t, "/admin_users_groups.html", map[string]interface{}{
-		"user": &api.UserResponse{ID: 5, Email: "someone@example.com"},
+		"user":      &api.UserResponse{ID: 5, Email: "someone@example.com"},
+		"callerCan": api.UserCallerCanResponse{Change: true},
 		"memberships": []struct {
 			ID              int64
 			GroupIdentifier string
@@ -242,6 +247,7 @@ func TestRender_AdminUsersAuthentication_SaysWhenTheAuthenticatorIsDisabled(t *t
 			out := renderMenuPageIn(t, "/admin_users_authentication.html", map[string]interface{}{
 				"user": &api.UserResponse{ID: 5, Email: "someone@example.com", OTPEnabled: true,
 					OTPAuthenticatorDisabled: tc.disabled},
+				"callerCan":         api.UserCallerCanResponse{Change: true},
 				"otpEnabled":        true,
 				"page":              "",
 				"query":             "",
@@ -349,8 +355,8 @@ func (a *userAttributesRenderAPI) GetUserAttributesByUserID(_ context.Context, _
 	return a.attributes, nil
 }
 
-func (a *userAttributesRenderAPI) GetUserByID(_ context.Context, _ string, _ int64) (*api.UserResponse, error) {
-	return a.user, nil
+func (a *userAttributesRenderAPI) GetUser(_ context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{User: *a.user, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 // The user attributes page through its real handler and renderer: attribute DTO rows, token tags,
@@ -367,7 +373,12 @@ func TestRender_AdminUserAttributes(t *testing.T) {
 			},
 		)
 		req := handlertest.Request(http.MethodGet, target,
-			handlertest.WithAccessToken(),
+			handlertest.WithJWTInfo(oauthclient.JWTInfo{
+				TokenResponse: oauth.TokenResponse{
+					AccessToken: handlertest.AccessToken,
+					Scope:       "openid authserver:manage",
+				},
+			}),
 			handlertest.WithPathValue("userId", "5"),
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
 			handlertest.WithLocale("en"))

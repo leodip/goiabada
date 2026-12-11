@@ -14,9 +14,10 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 )
 
-// userPictureAPI is what the user picture endpoint needs: the user, and the picture it serves.
+// userPictureAPI is what the user picture endpoint needs: the user with callerCan, and the picture
+// it serves.
 type userPictureAPI interface {
-	GetUserByID(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, error)
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 	GetUserProfilePicture(ctx context.Context, accessToken string, userID int64) (*api.ProfilePictureInfoResponse, error)
 }
 
@@ -46,15 +47,16 @@ func HandlePictureGet(
 			return
 		}
 
-		user, err := apiClient.GetUserByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		userResp, err := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if user == nil {
+		if userResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		user := &userResp.User
 
 		// Get profile picture info
 		var profilePictureURL string
@@ -72,6 +74,7 @@ func HandlePictureGet(
 
 		bind := map[string]interface{}{
 			"user":              user,
+			"callerCan":         userResp.CallerCan,
 			"page":              r.URL.Query().Get("page"),
 			"query":             r.URL.Query().Get("query"),
 			"profilePictureUrl": profilePictureURL,

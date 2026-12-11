@@ -155,9 +155,9 @@ type userProfileRefusalAPI struct {
 	err    error
 }
 
-func (a *userProfileRefusalAPI) GetUserByID(_ context.Context, _ string, _ int64) (*api.UserResponse, error) {
+func (a *userProfileRefusalAPI) GetUser(_ context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
 	stored := *a.stored
-	return &stored, nil
+	return &api.GetUserResponse{User: stored, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (a *userProfileRefusalAPI) UpdateUserProfile(_ context.Context, _ string, _ int64, _ *api.UpdateUserProfileRequest) (*api.UserResponse, error) {
@@ -271,8 +271,8 @@ type userAddressRefusalAPI struct {
 	err    error
 }
 
-func (a *userAddressRefusalAPI) GetUserByID(_ context.Context, _ string, _ int64) (*api.UserResponse, error) {
-	return a.stored, nil
+func (a *userAddressRefusalAPI) GetUser(_ context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{User: *a.stored, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (a *userAddressRefusalAPI) UpdateUserAddress(_ context.Context, _ string, _ int64, _ *api.UpdateUserAddressRequest) (*api.UserResponse, error) {
@@ -346,8 +346,8 @@ type userPhoneRefusalAPI struct {
 	err    error
 }
 
-func (a *userPhoneRefusalAPI) GetUserByID(_ context.Context, _ string, _ int64) (*api.UserResponse, error) {
-	return a.stored, nil
+func (a *userPhoneRefusalAPI) GetUser(_ context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{User: *a.stored, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (a *userPhoneRefusalAPI) UpdateUserPhone(_ context.Context, _ string, _ int64, _ *api.UpdateUserPhoneRequest) (*api.UserResponse, error) {
@@ -407,8 +407,8 @@ type userEmailRefusalAPI struct {
 	err    error
 }
 
-func (a *userEmailRefusalAPI) GetUserByID(_ context.Context, _ string, _ int64) (*api.UserResponse, error) {
-	return a.stored, nil
+func (a *userEmailRefusalAPI) GetUser(_ context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{User: *a.stored, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (a *userEmailRefusalAPI) UpdateUserEmail(_ context.Context, _ string, _ int64, _ *api.UpdateUserEmailRequest) (*api.UserResponse, error) {
@@ -439,8 +439,8 @@ type userDetailsRefusalAPI struct {
 	err    error
 }
 
-func (a *userDetailsRefusalAPI) GetUserByID(_ context.Context, _ string, _ int64) (*api.UserResponse, error) {
-	return a.stored, nil
+func (a *userDetailsRefusalAPI) GetUser(_ context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{User: *a.stored, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (a *userDetailsRefusalAPI) UpdateUserEnabled(_ context.Context, _ string, _ int64, _ bool) (*api.UserResponse, error) {
@@ -474,8 +474,8 @@ type userAuthRefusalAPI struct {
 	err    error
 }
 
-func (a *userAuthRefusalAPI) GetUserByID(_ context.Context, _ string, _ int64) (*api.UserResponse, error) {
-	return a.stored, nil
+func (a *userAuthRefusalAPI) GetUser(_ context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{User: *a.stored, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (a *userAuthRefusalAPI) UpdateUserOTP(_ context.Context, _ string, _ int64, _ *api.UpdateUserOTPRequest) (*api.UserResponse, error) {
@@ -536,8 +536,8 @@ type userAttributesRefusalAPI struct {
 	err  error
 }
 
-func (a *userAttributesRefusalAPI) GetUserByID(_ context.Context, _ string, _ int64) (*api.UserResponse, error) {
-	return a.user, nil
+func (a *userAttributesRefusalAPI) GetUser(_ context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{User: *a.user, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (a *userAttributesRefusalAPI) GetUserAttributeByID(_ context.Context, _ string, _ int64) (*api.UserAttributeResponse, error) {
@@ -632,8 +632,8 @@ type userDeleteRefusalAPI struct {
 	deleted bool
 }
 
-func (a *userDeleteRefusalAPI) GetUserByID(_ context.Context, _ string, _ int64) (*api.UserResponse, error) {
-	return a.stored, nil
+func (a *userDeleteRefusalAPI) GetUser(_ context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{User: *a.stored, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (a *userDeleteRefusalAPI) GetUserGroups(_ context.Context, _ string, _ int64) (*api.UserResponse, []api.GroupResponse, error) {
@@ -693,6 +693,7 @@ func TestRender_AdminUserPickers_ErrorDirectlyUnderControlBeforeHelp(t *testing.
 	t.Run("groups picker", func(t *testing.T) {
 		out := renderMenuPage(t, "/admin_users_groups.html", map[string]interface{}{
 			"user":              &api.UserResponse{ID: 5, Email: "ada@example.com"},
+			"callerCan":         api.UserCallerCanResponse{Change: true},
 			"memberships":       nil,
 			"groupChoices":      []render.Choice{{ID: 3, Identifier: "admins", Label: "admins"}},
 			"page":              "",
@@ -707,6 +708,7 @@ func TestRender_AdminUserPickers_ErrorDirectlyUnderControlBeforeHelp(t *testing.
 	t.Run("permissions picker", func(t *testing.T) {
 		out := renderMenuPage(t, "/admin_users_permissions.html", map[string]interface{}{
 			"user":              &api.UserResponse{ID: 5, Email: "ada@example.com"},
+			"callerCan":         api.UserCallerCanResponse{Change: true},
 			"granted":           nil,
 			"resources":         []render.Choice{},
 			"page":              "",
