@@ -2,13 +2,16 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
 	"slices"
 	"testing"
 
+	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
@@ -53,7 +56,15 @@ func TestAPILookups_ExactFields(t *testing.T) {
 	require.NoError(t, json.NewDecoder(brandResp.Body).Decode(&createdBrand))
 	_ = brandResp.Body.Close()
 	require.Equal(t, http.StatusCreated, brandResp.StatusCode)
-	t.Cleanup(func() { _, _ = database.DeleteBrand(context.Background(), nil, createdBrand.Brand.ID) })
+	t.Cleanup(func() {
+		assert.NoError(t, database.RunInTransaction(context.Background(), func(tx *sql.Tx) error {
+			_, err := database.DeleteBrand(context.Background(), tx, createdBrand.Brand.ID)
+			if errors.Is(err, data.ErrBrandNotFound) {
+				return nil
+			}
+			return err
+		}))
+	})
 
 	decodeLookupList := func(t *testing.T, resp *http.Response, rootKey string, wantEntryKeys []string) []map[string]any {
 		t.Helper()

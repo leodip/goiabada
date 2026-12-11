@@ -2,11 +2,14 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"testing"
 
+	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
@@ -139,7 +142,15 @@ func TestNarrowPermissions_EachOpensItsRoutesAndRefusesAdjacent(t *testing.T) {
 		require.NoError(t, json.NewDecoder(resp.Body).Decode(&created))
 		_ = resp.Body.Close()
 		require.Equal(t, http.StatusCreated, resp.StatusCode)
-		t.Cleanup(func() { _, _ = database.DeleteBrand(context.Background(), nil, created.Brand.ID) })
+		t.Cleanup(func() {
+			assert.NoError(t, database.RunInTransaction(context.Background(), func(tx *sql.Tx) error {
+				_, err := database.DeleteBrand(context.Background(), tx, created.Brand.ID)
+				if errors.Is(err, data.ErrBrandNotFound) {
+					return nil
+				}
+				return err
+			}))
+		})
 
 		assertRefusedScope(t, makeAPIRequest(t, http.MethodGet, baseURL+"/api/v1/admin/settings/general", token, nil))
 	})

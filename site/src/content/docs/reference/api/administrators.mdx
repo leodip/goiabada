@@ -7,13 +7,13 @@ import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 This page explains which users, groups and clients are administrators, and what the Admin API lets each scope do to them.
 
-The short version: any administrative scope other than `authserver:manage` manages everyone else within its routes, but it can't make anyone an administrator, change an administrator, or change what reaches one. Only a token with `authserver:manage` can.
+The short version: any administrative scope other than `authserver:manage` works within its own routes and can read administrators where those routes allow, but it can't make anyone an administrator, change an administrator, or change what reaches one. Only a token with `authserver:manage` can.
 
 ## Change an administrator
 
 Use a token carrying `authserver:manage` for any change to an administrator, or to who is one. The admin console's sign-in gets one for an administrator who holds the `manage` permission, such as the administrator the setup created.
 
-A service that only manages ordinary users, clients or settings should keep its narrower scope. When one of its requests touches an administrator, it's refused with `403` and `MANAGE_SCOPE_REQUIRED`, and nothing changes. That refusal is the design working, not something to retry with a bigger scope.
+A service that only manages ordinary users, clients or settings should keep its narrower scope. When one of its requests would change an administrator, or read a protected client secret, it's refused with `403` and `MANAGE_SCOPE_REQUIRED`, and nothing changes. That refusal is the design working, not something to retry with a bigger scope.
 
 ## Who is an administrator
 

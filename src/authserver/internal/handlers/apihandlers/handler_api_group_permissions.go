@@ -159,6 +159,7 @@ func HandleGroupPermissionsPut(
 		if !groupTargetCeilingAllows(w, r, database, auditLogger, group.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		grantKey := func(gp record.GroupPermission) int64 { return gp.PermissionID }
 		grantID := func(gp record.GroupPermission) int64 { return gp.ID }
@@ -196,8 +197,14 @@ func HandleGroupPermissionsPut(
 
 			insert, remove := replaceSet(stored, grantKey, grantID, wanted)
 			attemptRevoked := revokedKeys(stored, grantKey, wanted)
-			if decideErr := administrators.decide(r.Context(), slices.Contains(attemptRevoked, administrators.manageID)); decideErr != nil {
-				return decideErr
+			if !holdsManage {
+				if ceilingErr := checkGroupTargetCeilingTx(r.Context(), database, tx, group.ID); ceilingErr != nil {
+					return ceilingErr
+				}
+			} else {
+				if decideErr := administrators.decide(r.Context(), slices.Contains(attemptRevoked, administrators.manageID)); decideErr != nil {
+					return decideErr
+				}
 			}
 			for _, rowID := range remove {
 				if deleteErr := database.DeleteGroupPermission(r.Context(), tx, rowID); deleteErr != nil {
@@ -212,12 +219,17 @@ func HandleGroupPermissionsPut(
 					return errs.Wrapf(createErr, "database error granting permission %d", permissionID)
 				}
 			}
-			if guardErr := administrators.leavesAnAdministrator(r.Context()); guardErr != nil {
-				return guardErr
+			if holdsManage {
+				if guardErr := administrators.leavesAnAdministrator(r.Context()); guardErr != nil {
+					return guardErr
+				}
 			}
 			granted, revoked = insert, attemptRevoked
 			return nil
 		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		if errors.Is(err, errLastAdministrator) {
 			writeLastAdministrator(w, r)
 			return

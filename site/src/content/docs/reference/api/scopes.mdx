@@ -76,7 +76,7 @@ Four reads don't follow the ordinary area read rules:
 | Brands, built-in themes and brand assets | `admin-read`, `manage-settings`, `manage`, `read-settings`, `manage-branding` | `manage-settings`, `manage`, `manage-branding` |
 | Signing keys | `admin-read`, `manage-settings`, `manage`, `read-settings`, `manage-keys` | `manage-settings`, `manage`, `manage-keys` |
 | Settings and email templates (including template preview) | `admin-read`, `manage-settings`, `manage`, `read-settings` | `manage-settings`, `manage` (email settings, audit-log settings, and email template save, reset and test send require `manage`) |
-| Audit-log settings | `admin-read`, `manage-settings`, `manage`, `read-settings`, `read-audit-log` | `manage-settings`, `manage` (handler requires `manage`) |
+| Audit-log settings | `admin-read`, `manage-settings`, `manage`, `read-settings`, `read-audit-log` | `manage` |
 | Audit log and event types | `admin-read`, `manage-settings`, `manage`, `read-audit-log` | — |
 | Phone countries | Any of the sixteen | — |
 | Resource and permission lookups (`GET /lookups/resources`, `/lookups/resources/{id}/permissions`) | `manage-users`, `grant-permissions`, `manage-clients`, `manage-roles`, `manage` | — |
