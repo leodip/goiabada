@@ -317,7 +317,7 @@ about three seconds of worker time in a suite that takes about eight minutes (ab
 the environment build), so a new spec earns its place.
 
 Tests sit under `playwright/tests/`, one folder per area: the admin console (`admin-console/sign-in`,
-`admin-console/shell`, `admin-console/clients/`, `resources/`, `groups/`, `users/`, `legal-documents/`,
+`admin-console/shell`, `admin-console/clients/`, `resources/`, `groups/`, `roles/`, `users/`, `legal-documents/`,
 `account/`, `settings/` and `branding/`), the test app (`testapp/`: a user signing in to its web apps, its SPA and its API, single
 sign-on across its two sites, signing out, being told when a session ends, the authorization parameters, and the auth server's own
 pages), the real deployment behind nginx and TLS (`deployment/`: HTTP-to-HTTPS redirects, TLS 1.2/1.3
@@ -349,7 +349,7 @@ eight at a time against an environment that stays up between runs, so every test
 rules, which is what lets the suite run again and again without a reset:
 
 - **It creates what it needs under a unique name** (`e2e-<kind>-<random>`, `lib/unique.ts`) through a
-  fixture that removes it afterwards, pass or fail (`clients`, `resources`, `groups`, `legalDocuments`
+  fixture that removes it afterwards, pass or fail (`clients`, `resources`, `groups`, `roles`, `legalDocuments`
   and `users` in `lib/fixtures.ts`). A legal document that was published can't be deleted, so the
   fixture retires it, and it stays in the list, retired. The setup step (`tests/admin.setup.ts`)
   sweeps anything left with that prefix by a run that crashed.

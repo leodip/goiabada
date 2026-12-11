@@ -9,12 +9,14 @@ import {
   deleteClient,
   deleteGroup,
   deleteResource,
+  deleteRole,
   deleteUser,
   idFromListLink,
   legalDocumentIdFrom,
   publishLegalDocument,
   putAwayLegalDocument,
   resourceUrl,
+  roleIdFrom,
   saveLegalDocumentDraft,
   saveResourcePermissions,
   setLegalDocumentApps,
@@ -23,10 +25,12 @@ import {
   submitNewGroup,
   submitNewLegalDocument,
   submitNewResource,
+  submitNewRole,
   submitNewUser,
   type LegalDocumentKind,
   type NewClient,
   type NewGroup,
+  type NewRole,
 } from "./admin-console";
 import { CspViolationWatcher, expect, test as base } from "./csp-violations";
 import { env } from "./environment";
@@ -49,6 +53,12 @@ export interface TestResource {
 }
 
 export interface TestGroup {
+  id: number;
+  identifier: string;
+  markDeleted(): void;
+}
+
+export interface TestRole {
   id: number;
   identifier: string;
   markDeleted(): void;
@@ -79,6 +89,10 @@ interface Fixtures {
   groups: {
     // Creates a group under a fresh identifier; both include switches on unless said otherwise.
     create(options?: Omit<NewGroup, "identifier">): Promise<TestGroup>;
+  };
+  roles: {
+    // Creates a role under a fresh identifier.
+    create(options?: Omit<NewRole, "identifier">): Promise<TestRole>;
   };
   legalDocuments: {
     // Creates a legal document under a fresh short name, a notice for information unless said
@@ -190,6 +204,26 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     });
 
     for (const group of created.filter((g) => !g.deleted)) await deleteGroup(page, group.id);
+    await page.close();
+  },
+
+  roles: async ({ context }, use) => {
+    const created: { id: number; deleted: boolean }[] = [];
+    const page = await context.newPage();
+
+    await use({
+      async create(options = {}) {
+        const identifier = uniqueIdentifier("ro");
+        await submitNewRole(page, { ...options, identifier });
+        await expect(page).toHaveURL(/\/admin\/roles\/\d+\/permissions$/);
+        const id = roleIdFrom(page.url());
+        const entry = { id, deleted: false };
+        created.push(entry);
+        return { id, identifier, markDeleted: () => (entry.deleted = true) };
+      },
+    });
+
+    for (const role of created.filter((r) => !r.deleted)) await deleteRole(page, role.id);
     await page.close();
   },
 
