@@ -11,16 +11,21 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// groupAttributesAddAPI is what the add group attribute page needs: the group it belongs to, and
-// the create.
-type groupAttributesAddAPI interface {
+// groupAttributesAddGetAPI is what the add group attribute page GET needs: the group with callerCan.
+type groupAttributesAddGetAPI interface {
+	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
+}
+
+// groupAttributesAddPostAPI is what the add group attribute page POST needs: the group with
+// callerCan and the create.
+type groupAttributesAddPostAPI interface {
 	CreateGroupAttribute(ctx context.Context, accessToken string, request *api.CreateGroupAttributeRequest) (*api.GroupAttributeResponse, error)
-	GetGroupByID(ctx context.Context, accessToken string, groupID int64) (*api.GroupResponse, error)
+	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
 }
 
 func HandleAttributesAddGet(
 	httpHelper HTTPHelper,
-	apiClient groupAttributesAddAPI,
+	apiClient groupAttributesAddGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -45,19 +50,21 @@ func HandleAttributesAddGet(
 		}
 
 		// Get group via API
-		group, err := apiClient.GetGroupByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		groupResp, err := apiClient.GetGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if group == nil {
+		if groupResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		group := &groupResp.Group
 
 		bind := map[string]interface{}{
 			"groupId":              group.ID,
 			"groupIdentifier":      group.GroupIdentifier,
+			"callerCan":            groupResp.CallerCan,
 			"includeInAccessToken": true,
 			"includeInIdToken":     true,
 			"description":          group.Description,
@@ -73,7 +80,7 @@ func HandleAttributesAddGet(
 
 func HandleAttributesAddPost(
 	httpHelper HTTPHelper,
-	apiClient groupAttributesAddAPI,
+	apiClient groupAttributesAddPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -98,20 +105,22 @@ func HandleAttributesAddPost(
 		}
 
 		// Get group via API
-		group, err := apiClient.GetGroupByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		groupResp, err := apiClient.GetGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if group == nil {
+		if groupResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		group := &groupResp.Group
 
 		renderError := func(message, errorField string) {
 			bind := map[string]interface{}{
 				"groupId":              group.ID,
 				"groupIdentifier":      group.GroupIdentifier,
+				"callerCan":            groupResp.CallerCan,
 				"attributeKey":         r.FormValue("attributeKey"),
 				"attributeValue":       r.FormValue("attributeValue"),
 				"includeInAccessToken": r.FormValue("includeInAccessToken") == "on",

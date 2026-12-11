@@ -12,15 +12,21 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
-// groupDeleteAPI is what the group delete page needs: the group it confirms, and the delete.
-type groupDeleteAPI interface {
+// groupDeleteGetAPI is what the group delete page GET needs: the group with callerCan.
+type groupDeleteGetAPI interface {
+	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
+}
+
+// groupDeletePostAPI is what the group delete page POST needs: the group with callerCan, and the
+// delete.
+type groupDeletePostAPI interface {
 	DeleteGroup(ctx context.Context, accessToken string, groupID int64) error
-	GetGroupByID(ctx context.Context, accessToken string, groupID int64) (*api.GroupResponse, error)
+	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
 }
 
 func HandleDeleteGet(
 	httpHelper HTTPHelper,
-	apiClient groupDeleteAPI,
+	apiClient groupDeleteGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -43,20 +49,22 @@ func HandleDeleteGet(
 			return
 		}
 
-		group, err := apiClient.GetGroupByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		groupResp, err := apiClient.GetGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if group == nil {
+		if groupResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		group := &groupResp.Group
 
 		countOfUsers := group.MemberCount
 
 		bind := map[string]interface{}{
 			"group":        group,
+			"callerCan":    groupResp.CallerCan,
 			"countOfUsers": countOfUsers,
 		}
 
@@ -70,7 +78,7 @@ func HandleDeleteGet(
 
 func HandleDeletePost(
 	httpHelper HTTPHelper,
-	apiClient groupDeleteAPI,
+	apiClient groupDeletePostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -95,23 +103,28 @@ func HandleDeletePost(
 			return
 		}
 
-		group, err := apiClient.GetGroupByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		groupResp, err := apiClient.GetGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if group == nil {
+		if groupResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		group := &groupResp.Group
 
 		countOfUsers := group.MemberCount
+		groupIdentifier := r.FormValue("groupIdentifier")
 
-		renderError := func(message string) {
+		renderError := func(message, errorField string) {
 			bind := map[string]interface{}{
-				"group":        group,
-				"countOfUsers": countOfUsers,
-				"error":        message,
+				"group":                group,
+				"callerCan":            groupResp.CallerCan,
+				"countOfUsers":         countOfUsers,
+				"typedGroupIdentifier": groupIdentifier,
+				"error":                message,
+				"errorField":           errorField,
 			}
 
 			renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_groups_delete.html", bind)
@@ -120,23 +133,28 @@ func HandleDeletePost(
 			}
 		}
 
-		groupIdentifier := r.FormValue("groupIdentifier")
 		if len(groupIdentifier) == 0 {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.group_delete.identifier_required"))
+			renderError(i18n.T(r.Context(), "adminconsole.refusal.group_delete.identifier_required"), "groupIdentifier")
 			return
 		}
 
 		if group.GroupIdentifier != groupIdentifier {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.group_delete.identifier_mismatch"))
+			renderError(i18n.T(r.Context(), "adminconsole.refusal.group_delete.identifier_mismatch"), "groupIdentifier")
 			return
 		}
 
 		// Delete the group via API. A refusal the administrator can resolve, 409
-		// LAST_ADMINISTRATOR when the group gives the last one manage, is shown on this page
-		// rather than as the 500 page (#402 decision 12).
+		// LAST_ADMINISTRATOR when the group gives the last one manage, or an access refusal (403),
+		// is shown on this page rather than as the 500 page (#402 decision 12, #1127 decision 18).
 		err = apiClient.DeleteGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, group.ID)
 		if err != nil {
-			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, renderError)
+			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
+				errorField := "groupIdentifier"
+				if render.IsAccessRefused(err) {
+					errorField = ""
+				}
+				renderError(message, errorField)
+			})
 			return
 		}
 

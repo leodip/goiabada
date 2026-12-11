@@ -193,8 +193,8 @@ type groupSettingsTabAPI struct {
 	stored *api.GroupResponse
 }
 
-func (s *groupSettingsTabAPI) GetGroupByID(_ context.Context, _ string, _ int64) (*api.GroupResponse, error) {
-	return s.stored, nil
+func (s *groupSettingsTabAPI) GetGroup(_ context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
+	return &api.GetGroupResponse{Group: *s.stored, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
 }
 
 func (s *groupSettingsTabAPI) UpdateGroup(_ context.Context, _ string, _ int64,
@@ -318,8 +318,8 @@ type groupAttributeEditAPI struct {
 	stored *api.GroupAttributeResponse
 }
 
-func (s *groupAttributeEditAPI) GetGroupByID(_ context.Context, _ string, _ int64) (*api.GroupResponse, error) {
-	return s.group, nil
+func (s *groupAttributeEditAPI) GetGroup(_ context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
+	return &api.GetGroupResponse{Group: *s.group, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
 }
 
 func (s *groupAttributeEditAPI) GetGroupAttributeByID(_ context.Context, _ string, _ int64) (*api.GroupAttributeResponse, error) {

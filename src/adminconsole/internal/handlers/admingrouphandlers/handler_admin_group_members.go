@@ -11,9 +11,9 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// groupMembersAPI is what the group members page needs: the group, and its members.
+// groupMembersAPI is what the group members page needs: the group with callerCan, and its members.
 type groupMembersAPI interface {
-	GetGroupByID(ctx context.Context, accessToken string, groupID int64) (*api.GroupResponse, error)
+	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
 	GetGroupMembers(ctx context.Context, accessToken string, groupID int64, page, size int) ([]api.UserResponse, int, error)
 }
 
@@ -44,15 +44,16 @@ func HandleMembersGet(
 		}
 
 		// Get group details
-		group, err := apiClient.GetGroupByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		groupResp, err := apiClient.GetGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if group == nil {
+		if groupResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		group := &groupResp.Group
 
 		pageInt := pagination.ParsePage(r.URL.Query().Get("page"))
 
@@ -87,6 +88,7 @@ func HandleMembersGet(
 		bind := map[string]interface{}{
 			"groupId":         group.ID,
 			"groupIdentifier": group.GroupIdentifier,
+			"callerCan":       groupResp.CallerCan,
 			"pageResult":      pageResult,
 			"paginator":       p,
 			"description":     group.Description,

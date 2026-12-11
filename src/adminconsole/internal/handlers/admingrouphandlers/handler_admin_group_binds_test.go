@@ -33,8 +33,11 @@ type groupBindAPIClient struct {
 	attributes []api.GroupAttributeResponse
 }
 
-func (c *groupBindAPIClient) GetGroupByID(_ context.Context, accessToken string, groupID int64) (*api.GroupResponse, error) {
-	return c.group, nil
+func (c *groupBindAPIClient) GetGroup(_ context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error) {
+	if c.group == nil {
+		return nil, nil
+	}
+	return &api.GetGroupResponse{Group: *c.group, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
 }
 
 func (c *groupBindAPIClient) GetGroupAttributesByGroupID(_ context.Context, accessToken string,
@@ -158,8 +161,11 @@ type groupAttributeEditAPIClient struct {
 	updates   int
 }
 
-func (c *groupAttributeEditAPIClient) GetGroupByID(context.Context, string, int64) (*api.GroupResponse, error) {
-	return c.group, nil
+func (c *groupAttributeEditAPIClient) GetGroup(context.Context, string, int64) (*api.GetGroupResponse, error) {
+	if c.group == nil {
+		return nil, nil
+	}
+	return &api.GetGroupResponse{Group: *c.group, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
 }
 
 func (c *groupAttributeEditAPIClient) GetGroupAttributeByID(context.Context, string, int64) (*api.GroupAttributeResponse, error) {

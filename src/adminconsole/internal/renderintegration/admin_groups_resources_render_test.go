@@ -30,9 +30,11 @@ func TestRender_AdminGroupsPermissions_SendsTheLoadedList(t *testing.T) {
 			GroupID         int64
 			GroupIdentifier string
 		}{GroupID: 5, GroupIdentifier: "admins"},
+		"callerCan": api.GroupCallerCanResponse{Change: true},
 		"granted": []struct {
-			ID    int64
-			Scope string
+			ID               int64
+			Scope            string
+			IsAdministrative bool
 		}{{ID: 3, Scope: "some-resource:read"}, {ID: 4, Scope: "some-resource:write"}},
 		"resources":         []render.Choice{},
 		"savedSuccessfully": false,
@@ -80,6 +82,7 @@ func TestRender_AdminGroups(t *testing.T) {
 func TestRender_AdminGroupDelete(t *testing.T) {
 	out := renderMenuPage(t, "/admin_groups_delete.html", map[string]interface{}{
 		"group":        &api.GroupResponse{ID: 2, GroupIdentifier: "admins", Description: "Administradores"},
+		"callerCan":    api.GroupCallerCanResponse{Change: true},
 		"countOfUsers": 17,
 	})
 

@@ -14,16 +14,22 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// groupSettingsAPI is what the group settings page needs: the group, and the write.
-type groupSettingsAPI interface {
-	GetGroupByID(ctx context.Context, accessToken string, groupID int64) (*api.GroupResponse, error)
+// groupSettingsGetAPI is what the group settings page GET needs: the group with callerCan.
+type groupSettingsGetAPI interface {
+	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
+}
+
+// groupSettingsPostAPI is what the group settings page POST needs: the group with callerCan and
+// the write.
+type groupSettingsPostAPI interface {
+	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
 	UpdateGroup(ctx context.Context, accessToken string, groupID int64, request *api.UpdateGroupRequest) (*api.GroupResponse, error)
 }
 
 func HandleSettingsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient groupSettingsAPI,
+	apiClient groupSettingsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -47,11 +53,16 @@ func HandleSettingsGet(
 			return
 		}
 
-		group, err := apiClient.GetGroupByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		groupResp, err := apiClient.GetGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
+		if groupResp == nil {
+			httpHelper.NotFound(w, r)
+			return
+		}
+		group := &groupResp.Group
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -71,6 +82,7 @@ func HandleSettingsGet(
 		bind := map[string]interface{}{
 			"groupId":              group.ID,
 			"storedGroup":          group,
+			"callerCan":            groupResp.CallerCan,
 			"groupIdentifier":      group.GroupIdentifier,
 			"description":          group.Description,
 			"includeInIdToken":     group.IncludeInIDToken,
@@ -89,7 +101,7 @@ func HandleSettingsGet(
 func HandleSettingsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient groupSettingsAPI,
+	apiClient groupSettingsPostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -117,11 +129,16 @@ func HandleSettingsPost(
 		// The group as stored, which a refused save is drawn with: the page title and the original
 		// identifier the rename question compares against stand for the group as it is, so the same
 		// rename attempted again is asked again (#562 decision 6).
-		group, err := apiClient.GetGroupByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		groupResp, err := apiClient.GetGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
+		if groupResp == nil {
+			httpHelper.NotFound(w, r)
+			return
+		}
+		group := &groupResp.Group
 
 		// Parse form data
 		groupIdentifier := strings.TrimSpace(r.FormValue("groupIdentifier"))
@@ -133,6 +150,7 @@ func HandleSettingsPost(
 			bind := map[string]interface{}{
 				"groupId":              group.ID,
 				"storedGroup":          group,
+				"callerCan":            groupResp.CallerCan,
 				"groupIdentifier":      groupIdentifier,
 				"description":          description,
 				"includeInIdToken":     includeInIDToken,

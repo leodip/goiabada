@@ -49,10 +49,12 @@ type RolesPostInput struct {
 }
 
 // grantedPermission is a permission a group holds, as the group's permissions tab lists it: the
-// permission's id, which the save sends, and its scope, resource:permission, which the row shows.
+// permission's id, which the save sends, its scope, resource:permission, which the row shows, and
+// whether it confers administrative authority (removable only by full-administrator).
 type grantedPermission struct {
-	ID    int64
-	Scope string
+	ID               int64
+	Scope            string
+	IsAdministrative bool
 }
 
 // assignedRole is a role a group holds directly, as the group's Roles tab lists it: the role's id,

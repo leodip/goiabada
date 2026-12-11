@@ -10,17 +10,21 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// groupAttributesAPI is what the group attributes page needs: the group, its attributes, and the
-// delete of one.
-type groupAttributesAPI interface {
-	DeleteGroupAttribute(ctx context.Context, accessToken string, attributeID int64) error
+// groupAttributesGetAPI is what the group attributes page GET needs: the group with callerCan and
+// its attributes.
+type groupAttributesGetAPI interface {
+	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
 	GetGroupAttributesByGroupID(ctx context.Context, accessToken string, groupID int64) ([]api.GroupAttributeResponse, error)
-	GetGroupByID(ctx context.Context, accessToken string, groupID int64) (*api.GroupResponse, error)
+}
+
+// groupAttributesRemoveAPI is what the group attributes remove POST needs: the delete of one.
+type groupAttributesRemoveAPI interface {
+	DeleteGroupAttribute(ctx context.Context, accessToken string, attributeID int64) error
 }
 
 func HandleAttributesGet(
 	httpHelper HTTPHelper,
-	apiClient groupAttributesAPI,
+	apiClient groupAttributesGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -45,15 +49,16 @@ func HandleAttributesGet(
 		}
 
 		// Get group via API
-		group, err := apiClient.GetGroupByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		groupResp, err := apiClient.GetGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if group == nil {
+		if groupResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		group := &groupResp.Group
 
 		// Get group attributes via API
 		attributes, err := apiClient.GetGroupAttributesByGroupID(r.Context(), jwtInfo.TokenResponse.AccessToken, group.ID)
@@ -66,6 +71,7 @@ func HandleAttributesGet(
 			"groupId":         group.ID,
 			"groupIdentifier": group.GroupIdentifier,
 			"description":     group.Description,
+			"callerCan":       groupResp.CallerCan,
 			"attributes":      attributes,
 		}
 
@@ -79,7 +85,7 @@ func HandleAttributesGet(
 
 func HandleAttributesRemovePost(
 	httpHelper HTTPHelper,
-	apiClient groupAttributesAPI,
+	apiClient groupAttributesRemoveAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

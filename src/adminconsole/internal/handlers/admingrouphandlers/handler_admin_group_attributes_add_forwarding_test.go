@@ -32,8 +32,11 @@ type attributesAddAPIClient struct {
 	err error
 }
 
-func (c *attributesAddAPIClient) GetGroupByID(_ context.Context, accessToken string, groupID int64) (*api.GroupResponse, error) {
-	return &api.GroupResponse{ID: groupID, GroupIdentifier: "some-group"}, nil
+func (c *attributesAddAPIClient) GetGroup(_ context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error) {
+	return &api.GetGroupResponse{
+		Group:     api.GroupResponse{ID: groupID, GroupIdentifier: "some-group"},
+		CallerCan: api.GroupCallerCanResponse{Change: true},
+	}, nil
 }
 
 func (c *attributesAddAPIClient) CreateGroupAttribute(_ context.Context, accessToken string, request *api.CreateGroupAttributeRequest) (*api.GroupAttributeResponse, error) {

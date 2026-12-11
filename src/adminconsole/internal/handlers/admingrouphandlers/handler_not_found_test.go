@@ -31,8 +31,11 @@ type notFoundGroupAPIClient struct {
 	err    error
 }
 
-func (c *notFoundGroupAPIClient) GetGroupByID(_ context.Context, accessToken string, id int64) (*api.GroupResponse, error) {
-	return c.entity, c.err
+func (c *notFoundGroupAPIClient) GetGroup(_ context.Context, accessToken string, id int64) (*api.GetGroupResponse, error) {
+	if c.entity == nil {
+		return nil, c.err
+	}
+	return &api.GetGroupResponse{Group: *c.entity, CallerCan: api.GroupCallerCanResponse{Change: true}}, c.err
 }
 
 // The rest of the ports notFoundGroupAPIClient is passed to, which no test here reaches.

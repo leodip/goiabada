@@ -10,14 +10,22 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// groupRolesAPI is what the group Roles tab needs: the roles to choose from, and the group's own
-// direct role set.
-type groupRolesAPI interface {
+// groupRolesGetAPI is what the group Roles tab GET needs: the group with callerCan, its direct
+// roles, and all roles for the choice when roles.read is held (#1127 decision 13).
+type groupRolesGetAPI interface {
+	GetAllRoles(ctx context.Context, accessToken string) ([]api.RoleResponse, error)
+	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
+	GetGroupRoles(ctx context.Context, accessToken string, groupID int64) (*api.GroupResponse, []api.RoleResponse, error)
+}
+
+// groupRolesPostAPI is what the group Roles tab save POST needs.
+type groupRolesPostAPI interface {
 	GetAllRoles(ctx context.Context, accessToken string) ([]api.RoleResponse, error)
 	GetGroupRoles(ctx context.Context, accessToken string, groupID int64) (*api.GroupResponse, []api.RoleResponse, error)
 	UpdateGroupRoles(ctx context.Context, accessToken string, groupID int64, request *api.UpdateGroupRolesRequest) error
@@ -26,7 +34,7 @@ type groupRolesAPI interface {
 func HandleRolesGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient groupRolesAPI,
+	apiClient groupRolesGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -48,6 +56,17 @@ func HandleRolesGet(
 			return
 		}
 		accessToken := jwtInfo.TokenResponse.AccessToken
+
+		// Read the group's own envelope for callerCan beside the direct roles read (#1127 decision 13).
+		groupResp, err := apiClient.GetGroup(r.Context(), accessToken, id)
+		if err != nil {
+			render.HandleAPIError(httpHelper, w, r, err)
+			return
+		}
+		if groupResp == nil {
+			httpHelper.NotFound(w, r)
+			return
+		}
 
 		group, groupRoles, err := apiClient.GetGroupRoles(r.Context(), accessToken, id)
 		if err != nil {
@@ -78,14 +97,19 @@ func HandleRolesGet(
 			return assigned[i].RoleIdentifier < assigned[j].RoleIdentifier
 		})
 
-		allRoles, err := apiClient.GetAllRoles(r.Context(), accessToken)
-		if err != nil {
-			render.HandleAPIError(httpHelper, w, r, err)
-			return
+		// Read the role choices only when roles.read is held and the picker will be drawn.
+		roleChoices := []render.Choice{}
+		if jwtInfo.HasAbility(abilities.RolesRead) && jwtInfo.HasAbility(abilities.GroupsAccessWrite) && groupResp.CallerCan.Change {
+			allRoles, allRolesErr := apiClient.GetAllRoles(r.Context(), accessToken)
+			if allRolesErr != nil {
+				render.HandleAPIError(httpHelper, w, r, allRolesErr)
+				return
+			}
+			sort.Slice(allRoles, func(i, j int) bool {
+				return allRoles[i].RoleIdentifier < allRoles[j].RoleIdentifier
+			})
+			roleChoices = render.RoleChoices(allRoles)
 		}
-		sort.Slice(allRoles, func(i, j int) bool {
-			return allRoles[i].RoleIdentifier < allRoles[j].RoleIdentifier
-		})
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -104,8 +128,9 @@ func HandleRolesGet(
 
 		bind := map[string]interface{}{
 			"group":             groupDisplay,
+			"callerCan":         groupResp.CallerCan,
 			"roles":             assigned,
-			"roleChoices":       render.RoleChoices(allRoles),
+			"roleChoices":       roleChoices,
 			"savedSuccessfully": savedSuccessfully,
 		}
 
@@ -120,7 +145,7 @@ func HandleRolesGet(
 func HandleRolesPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient groupRolesAPI,
+	apiClient groupRolesPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

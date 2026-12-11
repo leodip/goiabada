@@ -37,8 +37,11 @@ type lastAdministratorGroupAPIClient struct {
 	group *api.GroupResponse
 }
 
-func (c *lastAdministratorGroupAPIClient) GetGroupByID(context.Context, string, int64) (*api.GroupResponse, error) {
-	return c.group, nil
+func (c *lastAdministratorGroupAPIClient) GetGroup(context.Context, string, int64) (*api.GetGroupResponse, error) {
+	if c.group == nil {
+		return nil, nil
+	}
+	return &api.GetGroupResponse{Group: *c.group, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
 }
 
 func (*lastAdministratorGroupAPIClient) DeleteGroup(context.Context, string, int64) error {

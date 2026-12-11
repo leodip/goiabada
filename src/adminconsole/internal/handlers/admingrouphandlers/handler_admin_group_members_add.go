@@ -12,17 +12,26 @@ import (
 	"github.com/leodip/goiabada/core/personname"
 )
 
-// groupMembersAddAPI is what the add member page needs: the group, the annotated user search, and
-// the add.
-type groupMembersAddAPI interface {
-	AddUserToGroup(ctx context.Context, accessToken string, groupID int64, userID int64) error
+// groupMembersAddGetAPI is what the add member page GET needs: the group with callerCan.
+type groupMembersAddGetAPI interface {
+	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
+}
+
+// groupMembersSearchAPI is what the member search GET needs: the group and the annotated user
+// search.
+type groupMembersSearchAPI interface {
 	GetGroupByID(ctx context.Context, accessToken string, groupID int64) (*api.GroupResponse, error)
 	SearchUsersWithGroupAnnotation(ctx context.Context, accessToken, query string, groupID int64, page, size int) ([]api.UserWithGroupMembershipResponse, int, error)
 }
 
+// groupMembersAddPostAPI is what the add member POST needs: the add.
+type groupMembersAddPostAPI interface {
+	AddUserToGroup(ctx context.Context, accessToken string, groupID int64, userID int64) error
+}
+
 func HandleMembersAddGet(
 	httpHelper HTTPHelper,
-	apiClient groupMembersAddAPI,
+	apiClient groupMembersAddGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -46,19 +55,21 @@ func HandleMembersAddGet(
 			return
 		}
 
-		group, err := apiClient.GetGroupByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		groupResp, err := apiClient.GetGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if group == nil {
+		if groupResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		group := &groupResp.Group
 
 		bind := map[string]interface{}{
 			"groupId":         group.ID,
 			"groupIdentifier": group.GroupIdentifier,
+			"callerCan":       groupResp.CallerCan,
 			"description":     group.Description,
 		}
 
@@ -72,7 +83,7 @@ func HandleMembersAddGet(
 
 func HandleMembersSearchGet(
 	httpHelper HTTPHelper,
-	apiClient groupMembersAddAPI,
+	apiClient groupMembersSearchAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -141,7 +152,7 @@ func HandleMembersSearchGet(
 
 func HandleMembersAddPost(
 	httpHelper HTTPHelper,
-	apiClient groupMembersAddAPI,
+	apiClient groupMembersAddPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

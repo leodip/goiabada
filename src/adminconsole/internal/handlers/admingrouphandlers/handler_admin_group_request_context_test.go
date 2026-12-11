@@ -45,9 +45,8 @@ func (s *groupCtxRecordingAPIClient) record(ctx context.Context) error {
 	return errs.New("the auth server refused")
 }
 
-// GetAllResources is the permissions page's first call and is #386 stage 12's. It is here rather
-// than in the resource package because this is the handler that makes it.
-func (s *groupCtxRecordingAPIClient) GetAllResources(ctx context.Context, _ string) ([]api.ResourceResponse, error) {
+// GetLookupResources is the permissions page's resource lookup.
+func (s *groupCtxRecordingAPIClient) GetLookupResources(ctx context.Context, _ string) ([]api.LookupResourceResponse, error) {
 	return nil, s.record(ctx)
 }
 
@@ -56,6 +55,10 @@ func (s *groupCtxRecordingAPIClient) GetAllGroups(ctx context.Context, _ string)
 }
 
 func (s *groupCtxRecordingAPIClient) CreateGroup(ctx context.Context, _ string, _ *api.CreateGroupRequest) (*api.GroupResponse, error) {
+	return nil, s.record(ctx)
+}
+
+func (s *groupCtxRecordingAPIClient) GetGroup(ctx context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
 	return nil, s.record(ctx)
 }
 

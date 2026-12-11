@@ -28,16 +28,6 @@ func (s *groupPermissionsSaveAPIClient) UpdateGroupPermissions(_ context.Context
 	return s.err
 }
 
-// The rest of the ports groupPermissionsSaveAPIClient is passed to, which no test here reaches.
-
-func (*groupPermissionsSaveAPIClient) GetAllResources(context.Context, string) ([]api.ResourceResponse, error) {
-	panic("unexpected call to GetAllResources")
-}
-
-func (*groupPermissionsSaveAPIClient) GetGroupPermissions(context.Context, string, int64) (*api.GroupResponse, []api.PermissionResponse, error) {
-	panic("unexpected call to GetGroupPermissions")
-}
-
 // The page posts the set as it loaded it beside the set it wants, and the handler hands both to
 // the API unchanged, as the user permission page does (#428). [] reaches the wire as [], and an
 // absent field as the null the API refuses.

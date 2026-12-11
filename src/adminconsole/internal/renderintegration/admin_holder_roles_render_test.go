@@ -54,6 +54,13 @@ type renderGroupRolesAPI struct {
 	allRoles []api.RoleResponse
 }
 
+func (a *renderGroupRolesAPI) GetGroup(context.Context, string, int64) (*api.GetGroupResponse, error) {
+	if a.group == nil {
+		return nil, nil
+	}
+	return &api.GetGroupResponse{Group: *a.group, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
+}
+
 func (a *renderGroupRolesAPI) GetGroupRoles(context.Context, string, int64) (*api.GroupResponse, []api.RoleResponse, error) {
 	return a.group, a.roles, nil
 }
@@ -118,7 +125,12 @@ func TestRender_GroupRolesTab_FollowsPermissionsAndDrawsDirectRoles(t *testing.T
 		},
 	}
 	req := handlertest.Request(http.MethodGet, "/admin/groups/11/roles",
-		handlertest.WithAccessToken(),
+		handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{
+				AccessToken: handlertest.AccessToken,
+				Scope:       "openid authserver:manage",
+			},
+		}),
 		handlertest.WithPathValue("groupId", "11"),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}))
 	req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))

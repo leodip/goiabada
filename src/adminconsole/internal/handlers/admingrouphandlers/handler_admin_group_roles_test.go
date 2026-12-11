@@ -33,6 +33,16 @@ type groupRolesFakeAPI struct {
 	getAllCalls int
 }
 
+func (f *groupRolesFakeAPI) GetGroup(_ context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
+	if f.getGroupErr != nil {
+		return nil, f.getGroupErr
+	}
+	if f.group == nil {
+		return nil, nil
+	}
+	return &api.GetGroupResponse{Group: *f.group, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
+}
+
 func (f *groupRolesFakeAPI) GetGroupRoles(_ context.Context, _ string, _ int64) (*api.GroupResponse, []api.RoleResponse, error) {
 	return f.group, f.groupRoles, f.getGroupErr
 }
@@ -95,7 +105,7 @@ func TestHandleRolesGet_BindsSortedDirectRolesAndAllRoleChoices(t *testing.T) {
 		},
 	}
 	req := handlertest.Request(http.MethodGet, "/admin/groups/11/roles",
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("groupId", "11"),
 	)
 
