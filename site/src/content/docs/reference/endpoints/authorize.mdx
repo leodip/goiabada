@@ -124,7 +124,7 @@ With the rate limiter on, the GET and the POST share one budget, the `authorize`
 
 ## Administrative scopes
 
-Only a client [allowed to request the administrative scopes](/concepts/clients/#administrative-scopes), the admin console's own client or one an operator has allowed, may ask for `authserver:manage`, `authserver:admin-read`, `authserver:manage-users`, `authserver:manage-clients`, `authserver:manage-settings` or `authserver:browser-sessions`. Any other client asking for one is refused with `invalid_scope`, naming the first such scope it asked for, and gets no code and no token. The request is refused, never narrowed to the scopes that remain:
+Only a client [allowed to request the administrative scopes](/concepts/clients/#administrative-scopes), the admin console's own client or one an operator has allowed, may ask for any of the seventeen [administrative scopes](/concepts/resources-and-permissions/#the-authserver-resource) on `authserver` (every built-in `authserver` permission except `manage-account`). Any other client asking for one is refused with `invalid_scope`, naming the first such scope it asked for, and gets no code and no token. The request is refused, never narrowed to the scopes that remain:
 
 ```
 error=invalid_scope

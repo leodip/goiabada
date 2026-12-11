@@ -1,9 +1,9 @@
 // Package builtin holds the identifiers both processes must agree on: the auth server's resource,
-// the seven permissions on it that runtime scope checks name and that cannot be renamed or deleted,
-// the six of them that confer administrative authority, and the admin console's client and session
-// name. Each is stored data or wire format, a row the seeder writes, a scope a token carries or a
-// session name both processes read, so its spelling is a contract between the two binaries rather
-// than a choice either makes alone (#351, #442, #1117).
+// the eighteen permissions on it that cannot be renamed or deleted, the seventeen of them that
+// confer administrative authority, and the admin console's client and session name. Each is stored
+// data or wire format, a row the seeder writes, a scope a token carries or a session name both
+// processes read, so its spelling is a contract between the two binaries rather than a choice
+// either makes alone (#351, #442, #1117, #1126).
 package builtin
 
 import "slices"
@@ -28,10 +28,24 @@ const (
 	// admin console browser sessions and nothing else, so holding the admin console's
 	// client secret does not drive the whole admin API (#266).
 	BrowserSessionsPermissionIdentifier = "browser-sessions"
+
+	// Narrower administrative permissions on authserver (#1126 decision 2). Each is
+	// narrower than one of the five wide administrative permissions above.
+	ReadUsersPermissionIdentifier            = "read-users"
+	ReadClientsPermissionIdentifier          = "read-clients"
+	ReadSettingsPermissionIdentifier         = "read-settings"
+	ReadAuditLogPermissionIdentifier         = "read-audit-log"
+	SupportUsersPermissionIdentifier         = "support-users"
+	GrantPermissionsPermissionIdentifier     = "grant-permissions"
+	ManageBrandingPermissionIdentifier       = "manage-branding"
+	ManageLegalDocumentsPermissionIdentifier = "manage-legal-documents"
+	ManageResourcesPermissionIdentifier      = "manage-resources"
+	ManageKeysPermissionIdentifier           = "manage-keys"
+	ManageRolesPermissionIdentifier          = "manage-roles"
 )
 
-// AuthServerPermissionIdentifiers lists the permission identifiers on the "authserver" resource
-// that are required by Goiabada's runtime scope checks. These cannot be renamed or deleted.
+// AuthServerPermissionIdentifiers lists the eighteen built-in permission identifiers on the
+// "authserver" resource. These cannot be renamed or deleted.
 //
 // It returns a new slice on every call, so a caller that sorts or overwrites what it was handed
 // cannot change which permissions the next caller treats as built in (#442).
@@ -44,6 +58,17 @@ func AuthServerPermissionIdentifiers() []string {
 		ManageClientsPermissionIdentifier,
 		ManageSettingsPermissionIdentifier,
 		BrowserSessionsPermissionIdentifier,
+		ReadUsersPermissionIdentifier,
+		ReadClientsPermissionIdentifier,
+		ReadSettingsPermissionIdentifier,
+		ReadAuditLogPermissionIdentifier,
+		SupportUsersPermissionIdentifier,
+		GrantPermissionsPermissionIdentifier,
+		ManageBrandingPermissionIdentifier,
+		ManageLegalDocumentsPermissionIdentifier,
+		ManageResourcesPermissionIdentifier,
+		ManageKeysPermissionIdentifier,
+		ManageRolesPermissionIdentifier,
 	}
 }
 
@@ -54,14 +79,25 @@ var administrativePermissionIdentifiers = []string{
 	ManageClientsPermissionIdentifier,
 	ManageSettingsPermissionIdentifier,
 	BrowserSessionsPermissionIdentifier,
+	ReadUsersPermissionIdentifier,
+	ReadClientsPermissionIdentifier,
+	ReadSettingsPermissionIdentifier,
+	ReadAuditLogPermissionIdentifier,
+	SupportUsersPermissionIdentifier,
+	GrantPermissionsPermissionIdentifier,
+	ManageBrandingPermissionIdentifier,
+	ManageLegalDocumentsPermissionIdentifier,
+	ManageResourcesPermissionIdentifier,
+	ManageKeysPermissionIdentifier,
+	ManageRolesPermissionIdentifier,
 }
 
-// AdministrativePermissionIdentifiers lists the permission identifiers on the "authserver"
-// resource that confer administrative authority in Goiabada. A user, group or client holding any
-// of them is an administrator, and a token carrying any of them as a scope holds administrative
-// authority at the Admin API. manage-account, which every user receives at creation, and custom
-// permissions an operator adds to the resource confer none and are not in it (#402 decision 2,
-// #499 decision 2, #1117 decision 13).
+// AdministrativePermissionIdentifiers lists the seventeen permission identifiers on the
+// "authserver" resource that confer administrative authority in Goiabada. A user, group or client
+// holding any of them is an administrator, and a token carrying any of them as a scope is governed
+// by the administrative scope rules. manage-account, which every user receives at creation, and
+// custom permissions an operator added to the resource confer none and are not in it (#402
+// decision 2, #499 decision 2, #1117 decision 13, #1126 decisions 3 and 5).
 //
 // It returns a new slice on every call, so a caller that sorts or overwrites what it was handed
 // cannot change which permissions the next caller treats as administrative.

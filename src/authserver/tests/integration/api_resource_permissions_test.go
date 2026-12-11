@@ -152,8 +152,8 @@ func TestAPIResourcePermissionsGet_InvalidResourceID(t *testing.T) {
 	}
 }
 
-// The authserver resource's GET answers every permission stored on it: the seven built-ins, and any
-// other, a permission identified userinfo included. It used to leave userinfo out, and the save
+// The authserver resource's GET answers every permission stored on it: the eighteen built-ins, and
+// any other, a permission identified userinfo included. It used to leave userinfo out, and the save
 // demanded it as a built-in, so a save built from what the GET answered was refused (#449).
 func TestAPIResourcePermissionsGet_TheAuthServerResourceAnswersEveryStoredPermission(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)

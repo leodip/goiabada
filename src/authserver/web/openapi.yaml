@@ -4774,9 +4774,13 @@ paths:
       tags: [Clients]
       summary: Switch whether a client may request the administrative scopes
       description: |
-        Switch whether the client may request the six administrative `authserver`
-        scopes (`manage`, `admin-read`, `manage-users`, `manage-clients`,
-        `manage-settings` and `browser-sessions`) on a user's behalf, through the
+        Switch whether the client may request the seventeen administrative `authserver`
+        scopes (every built-in `authserver` permission except `manage-account`: `manage`,
+        `admin-read`, `manage-users`, `manage-clients`, `manage-settings`,
+        `browser-sessions`, `read-users`, `read-clients`, `read-settings`,
+        `read-audit-log`, `support-users`, `grant-permissions`, `manage-branding`,
+        `manage-legal-documents`, `manage-resources`, `manage-keys` and `manage-roles`)
+        on a user's behalf, through the
         authorization code, implicit, refresh token and password grants. A client
         that is not allowed is answered invalid_scope when it asks for one, or
         invalid_grant when it redeems a code or refreshes. A new client starts not
@@ -7358,9 +7362,12 @@ components:
         `authserver:manage-settings`.
 
         The granular scopes stop short of administrators. An administrator is a user, group or
-        client holding any of the six administrative permissions on the `authserver` resource
-        (`manage`, `admin-read`, `manage-users`, `manage-clients`, `manage-settings`,
-        `browser-sessions`): a user directly, through any of their roles, or through any of their
+        client holding any of the seventeen administrative permissions on the `authserver`
+        resource (`manage`, `admin-read`, `manage-users`, `manage-clients`, `manage-settings`,
+        `browser-sessions`, `read-users`, `read-clients`, `read-settings`, `read-audit-log`,
+        `support-users`, `grant-permissions`, `manage-branding`, `manage-legal-documents`,
+        `manage-resources`, `manage-keys`, `manage-roles`): a user directly, through any of
+        their roles, or through any of their
         groups (the group's own permissions or its roles); a group directly or through any of its
         roles; a client directly or through any of its roles (whatever its client credentials flow
         or type), the admin console's own client whatever it holds, or a client allowed to request
@@ -7602,9 +7609,13 @@ components:
         granular scope will ever be enough: the remedy is a token holding
         `authserver:manage`, not requesting the route's scope as for
         INSUFFICIENT_SCOPE. An administrator is a user, group or client
-        holding any of the six administrative permissions (`manage`,
+        holding any of the seventeen administrative permissions (`manage`,
         `admin-read`, `manage-users`, `manage-clients`, `manage-settings`,
-        `browser-sessions`): a user directly, through any of their roles, or
+        `browser-sessions`, `read-users`, `read-clients`, `read-settings`,
+        `read-audit-log`, `support-users`, `grant-permissions`,
+        `manage-branding`, `manage-legal-documents`, `manage-resources`,
+        `manage-keys`, `manage-roles`): a user directly, through any of their
+        roles, or
         through any of their groups (the group's own permissions or its
         roles); a group directly or through any of its roles; a client
         directly or through any of its roles (whatever its client credentials

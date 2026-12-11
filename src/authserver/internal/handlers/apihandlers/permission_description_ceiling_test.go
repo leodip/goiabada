@@ -37,8 +37,8 @@ func administrativeIdentifiers() map[string]bool {
 	return administrative
 }
 
-// descriptionCeilingStored is the authserver resource's seven built-in permissions, each described
-// by its identifier, and one custom permission beside them.
+// descriptionCeilingStored is the authserver resource's eighteen built-in permissions, each
+// described by its identifier, and one custom permission beside them.
 func descriptionCeilingStored() []record.Permission {
 	stored := make([]record.Permission, 0, len(builtin.AuthServerPermissionIdentifiers())+1)
 	for i, identifier := range builtin.AuthServerPermissionIdentifiers() {

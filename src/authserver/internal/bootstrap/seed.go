@@ -25,7 +25,7 @@ import (
 	"github.com/leodip/goiabada/core/securerandom"
 )
 
-// seedDatabase is the seed's port: the transaction and the eleven creates its 19 writes call.
+// seedDatabase is the seed's port: the transaction and the eleven creates its 30 writes call.
 type seedDatabase interface {
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 	CreateClient(ctx context.Context, tx *sql.Tx, client *record.Client) error
@@ -57,7 +57,7 @@ type seedValues struct {
 //
 // WHY IT IS ORDERED THIS WAY. Every step that can fail without the database's help runs first --
 // the password check, the random keys, the encryption, both RSA keys, the hash and the bootstrap
-// file's staging -- and then all 19 writes run in one transaction, so a failure anywhere up to the
+// file's staging -- and then all 30 writes run in one transaction, so a failure anywhere up to the
 // commit leaves an empty database that the next start seeds from the beginning. The one step after
 // it, publishing the file, cannot be undone that way, and its failure keeps the staged file and
 // names it instead (below). They used to run one statement at a time with no transaction, the
@@ -302,6 +302,19 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		{builtin.ManageClientsPermissionIdentifier, "Manage OAuth2 clients that are not administrators"},
 		{builtin.ManageSettingsPermissionIdentifier, "Manage system settings, except email and audit logging, and signing keys"},
 		{builtin.BrowserSessionsPermissionIdentifier, "Read and write admin console browser sessions"},
+		// Narrower administrative permissions (#1126 decisions 2 and 6), each description at most
+		// 100 characters so saving the authserver resource's permissions back unchanged passes.
+		{builtin.ReadUsersPermissionIdentifier, "Read users, groups, memberships, attributes, sessions and consents"},
+		{builtin.ReadClientsPermissionIdentifier, "Read clients, without their secrets"},
+		{builtin.ReadSettingsPermissionIdentifier, "Read settings, brands, legal documents, resources and permissions, and signing keys' public parts"},
+		{builtin.ReadAuditLogPermissionIdentifier, "Read the audit log"},
+		{builtin.SupportUsersPermissionIdentifier, "Find users, set new passwords, remove two-factor, end sessions, and enable and disable users"},
+		{builtin.GrantPermissionsPermissionIdentifier, "Give and take away non-administrative permissions and roles of users and groups, and users in groups"},
+		{builtin.ManageBrandingPermissionIdentifier, "Manage brands, their themes and assets, except the fields only authserver:manage changes"},
+		{builtin.ManageLegalDocumentsPermissionIdentifier, "Manage legal documents"},
+		{builtin.ManageResourcesPermissionIdentifier, "Manage resources and their permissions, except what is protected on the authserver resource"},
+		{builtin.ManageKeysPermissionIdentifier, "Rotate and delete signing keys"},
+		{builtin.ManageRolesPermissionIdentifier, "Create, change and delete non-administrative roles: a wide right, reaching every holder, clients too"},
 	} {
 		permission := &record.Permission{
 			PermissionIdentifier: p.identifier,

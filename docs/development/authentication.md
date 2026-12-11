@@ -284,12 +284,12 @@ One check decides whether an access token is one under RFC 9068 and still stands
   save committed is judged by what it read, and requests starting after the commit see the new value
 - Last, permission authority (`permissionAccessToken`, #944 decisions 1 to 3 and 5, #969 decisions
   1 to 6): for every access token carrying any `resource:permission` scope
-  (`permissions.IsResourceScope`: custom resource permissions, the six administrative scopes on
+  (`permissions.IsResourceScope`: custom resource permissions, the seventeen administrative scopes on
   `authserver`, `authserver:manage-account` and any permission an operator added to `authserver`),
   its holder must still hold every `resource:permission` scope the token carries. For a user's
-  token, if it carries any of the six administrative scopes (`permissions.IsAdministrativeScope`:
-  `manage`, `admin-read`, `manage-users`, `manage-clients`, `manage-settings` and
-  `browser-sessions`), its client must first still be allowed to request administrative scopes
+  token, if it carries any of the seventeen administrative scopes
+  (`permissions.IsAdministrativeScope`, reading `builtin.IsAdministrativePermission`), its client
+  must first still be allowed to request administrative scopes
   (`record.Client.MayRequestAdministrativeScopes`, which always admits the admin console's own
   client and costs no read; refusing with `AdministrativeScopeNotAllowed`), and then the user must
   still hold every `resource:permission` scope the token carries, directly, through a role, or
@@ -999,7 +999,7 @@ When user has valid session (`UserSession` in DB + session cookie):
   the ceremony entered the password: the create arm in `RegenerateSessionAndBind`'s write, the reuse
   arm (`replaceAuthentication`) through `RecordKeepSignedIn` after the bind. At that password entry
   `/auth/completed` reads the user's current permission scopes (`GetUserPermissionScopes`) and checks
-  `permissions.IsAdministrativeScope` (the six administrative permissions on `authserver`, directly,
+  `permissions.IsAdministrativeScope` (the seventeen administrative permissions on `authserver`, directly,
   through a role, or through a group): for an administrator, `user_sessions.keep_signed_in` is recorded as false,
   `sessionkeys.NeverKeepSignedIn` is set to true and `sessionkeys.KeepSignedIn` is deleted, whatever
   the box said; for a non-administrator, `sessionkeys.NeverKeepSignedIn` is deleted and
@@ -1300,12 +1300,26 @@ have plain names, which section 2.2.2 allows.
 - `/api/v1/admin/*` - Admin API; routes accept `authserver:manage` or their granular administrative
   scopes (read routes also accept `authserver:admin-read`); see
   `src/authserver/internal/server/routes.go`
+  - **Two `authserver` permission sets** (`core/builtin`, #1126 decision 5): kept apart and shared
+    by the auth server and the admin console:
+    - **Built-in permissions** (`builtin.AuthServerPermissionIdentifiers`, 18 names, each at most 22
+      characters): `manage-account`, `manage`, `admin-read`, `manage-users`, `manage-clients`,
+      `manage-settings`, `browser-sessions`, `read-users`, `read-clients`, `read-settings`,
+      `read-audit-log`, `support-users`, `grant-permissions`, `manage-branding`,
+      `manage-legal-documents`, `manage-resources`, `manage-keys` and `manage-roles`. These cannot
+      be renamed or deleted.
+    - **Administrative permissions** (`builtin.AdministrativePermissionIdentifiers` /
+      `builtin.IsAdministrativePermission`, 17 names): every built-in permission except
+      `manage-account`. The administrative policy, the kept-signed-in refusal, the client
+      administrative-scopes allowance (#499) and token liveness all read this set. Which scopes open
+      Admin API routes is kept separate in `src/authserver/internal/server/routes.go`; the eleven
+      narrower permissions open no Admin API route yet (#1126 decision 4, #1131).
   - **Administrative policy** (`apihandlers/administrative_policy.go`): only an `authserver:manage`
     token creates an administrator, changes one, or changes what reaches one; any other token is
     refused `403 MANAGE_SCOPE_REQUIRED` with one `administrator_change_refused` audit record
-    (#402, #1116 decisions 11, 12 and 23). An administrator is any holder of one of the six
-    administrative permissions on `authserver` (`permissions.AdministrativePermissions`: `manage`,
-    `admin-read`, `manage-users`, `manage-clients`, `manage-settings`, `browser-sessions`):
+    (#402, #1116 decisions 11, 12 and 23). An administrator is any holder of one of the seventeen
+    administrative permissions on `authserver` (`permissions.AdministrativePermissions`, reading
+    `builtin.IsAdministrativePermission`):
     - a user holding one directly, through any of their roles, or through any of their groups (the
       groups' own permissions or the groups' roles) (`userIsAdministrator`);
     - a group holding one directly or through any of its roles (`administrativeGroups`), which

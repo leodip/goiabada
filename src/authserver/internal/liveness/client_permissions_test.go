@@ -19,7 +19,7 @@ import (
 //
 //   - Every resource:permission scope a client credentials token carries is checked in one read of
 //     GetClientPermissionScopes: custom resources, authserver:manage-account, operator-added
-//     authserver permissions, and the six administrative scopes.
+//     authserver permissions, and the seventeen administrative scopes.
 //   - The administrative-scopes allowance switch never applies to a client's own token.
 //   - A token carrying permissions across several resources, or a scope string longer than 2,048
 //     bytes, costs one read and every permission in it is judged; losing any one refuses the whole

@@ -81,8 +81,19 @@ These are its built-in permissions, with the description each starts with:
 | `manage-clients` | Manage OAuth2 clients that are not administrators | Yes |
 | `manage-settings` | Manage system settings, except email and audit logging, and signing keys | Yes |
 | `browser-sessions` | Read and write admin console browser sessions | Yes |
+| `read-users` | Read users, groups, memberships, attributes, sessions and consents | Yes |
+| `read-clients` | Read clients, without their secrets | Yes |
+| `read-settings` | Read settings, brands, legal documents, resources and permissions, and signing keys' public parts | Yes |
+| `read-audit-log` | Read the audit log | Yes |
+| `support-users` | Find users, set new passwords, remove two-factor, end sessions, and enable and disable users | Yes |
+| `grant-permissions` | Give and take away non-administrative permissions and roles of users and groups, and users in groups | Yes |
+| `manage-branding` | Manage brands, their themes and assets, except the fields only authserver:manage changes | Yes |
+| `manage-legal-documents` | Manage legal documents | Yes |
+| `manage-resources` | Manage resources and their permissions, except what is protected on the authserver resource | Yes |
+| `manage-keys` | Rotate and delete signing keys | Yes |
+| `manage-roles` | Create, change and delete non-administrative roles: a wide right, reaching every holder, clients too | Yes |
 
-Every user gets `manage-account` when they're created. A user, group or client holding any of the six administrative ones is an administrator, and only `authserver:manage` can grant one, revoke one, or change its description. [Administrators](/reference/api/administrators/) has the whole rule.
+Every user gets `manage-account` when they're created. A user, group or client holding any of the seventeen administrative ones is an administrator, and only `authserver:manage` can grant one, revoke one, or change its description. [Administrators](/reference/api/administrators/) has the whole rule, and [Scopes](/reference/api/scopes/) lists which ones open Admin API routes.
 
 <Aside type="caution">
 Granting an administrative permission is how you make someone an administrator. Grant one as carefully as you'd hand out the admin console's password. Each grant and revocation leaves an `administrative_permission_changed` entry in the [audit log](/concepts/audit-log/#events-to-alert-on) you can alert on.

@@ -49,7 +49,7 @@ A service that manages Goiabada on its own, with no user present, gets its token
 
 Ask for several scopes at once by separating them with spaces, as in `scope=authserver:manage-users authserver:manage-clients`. When the token expires, request a new one the same way.
 
-Each of `manage`, `admin-read`, `manage-users`, `manage-clients` and `manage-settings` makes the client an [administrator](/reference/api/administrators/), so only an administrator holding `authserver:manage` can grant one. The administrator the setup created holds it.
+Every administrative permission on the `authserver` resource—including `manage`, `admin-read`, `manage-users`, `manage-clients` and `manage-settings`—makes the client an [administrator](/reference/api/administrators/), so only an administrator holding `authserver:manage` can grant one. The administrator the setup created holds it.
 
 ## Call the Account API
 

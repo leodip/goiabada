@@ -17,9 +17,9 @@ import (
 //
 //   - Every resource:permission scope a user's token carries is checked in one read of
 //     GetUserPermissionScopes: custom resources, authserver:manage-account, operator-added
-//     authserver permissions, and the six administrative scopes.
+//     authserver permissions, and the seventeen administrative scopes.
 //   - OpenID Connect claim scopes and offline_access are not permissions and cost no extra read.
-//   - The allowance switch applies only to the six administrative scopes and runs before any
+//   - The allowance switch applies only to the seventeen administrative scopes and runs before any
 //     permission read; non-administrative scopes are never refused by it.
 //   - A token carrying permissions across several resources costs one read and is refused whole
 //     when the user lacks any one of them, naming the missing scope.

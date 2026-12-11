@@ -20,16 +20,17 @@ import (
 )
 
 // The grant ceiling on PUT /users/{id}/permissions, PUT /groups/{id}/permissions and
-// PUT /clients/{id}/permissions: only an authserver:manage token grants or revokes one of the six
-// administrative permissions (#402 decisions 1, 2, 4 and 5).
+// PUT /clients/{id}/permissions: only an authserver:manage token grants or revokes an
+// administrative permission (#402 decisions 1, 2, 4 and 5, #1126 decision 3).
 //
 // Each row runs three ways: the save's granular scope against an administrative permission is
 // refused 403 MANAGE_SCOPE_REQUIRED with the insufficient_scope challenge, writes nothing and leaves
 // exactly one administrator_change_refused row; the same token against ordinary permissions
 // succeeds; and authserver:manage succeeds against both.
 
-// administrativePermissionIdentifiers is decision 2's set, written out here rather than read from
-// the code under test.
+// administrativePermissionIdentifiers is the set this tier exercises, written out here rather than
+// read from the code under test (the core unit test pins all seventeen; #1126 adds support-users
+// here to prove the new administrative permissions ride the same ceiling end to end).
 var administrativePermissionIdentifiers = []string{
 	"manage",
 	"admin-read",
@@ -37,6 +38,7 @@ var administrativePermissionIdentifiers = []string{
 	"manage-clients",
 	"manage-settings",
 	"browser-sessions",
+	"support-users",
 }
 
 var (

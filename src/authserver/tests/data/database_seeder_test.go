@@ -39,13 +39,39 @@ func migratedIsolatedDB(t *testing.T) *isolatedDB {
 	return h
 }
 
+// authServerPermissionDescriptions is the full set of eighteen built-in permissions on the
+// authserver resource and their seeded descriptions: the seven boundary descriptions from #402
+// (migration 000058) plus the eleven narrower administrative permissions from #1126. Both the seed
+// test and the #1126 migration test read this table so the two cannot drift;
+// boundaryDescriptions000058 stays as the historical record of what 000058 wrote.
+var authServerPermissionDescriptions = map[string]string{
+	"manage-account":         "View and update user account data for the current user",
+	"manage":                 "Full administration, including administrators and administrative permissions",
+	"admin-read":             "Read-only access to all admin API endpoints",
+	"manage-users":           "Manage users and groups that are not administrators, and their non-administrative permissions",
+	"manage-clients":         "Manage OAuth2 clients that are not administrators",
+	"manage-settings":        "Manage system settings, except email and audit logging, and signing keys",
+	"browser-sessions":       "Read and write admin console browser sessions",
+	"read-users":             "Read users, groups, memberships, attributes, sessions and consents",
+	"read-clients":           "Read clients, without their secrets",
+	"read-settings":          "Read settings, brands, legal documents, resources and permissions, and signing keys' public parts",
+	"read-audit-log":         "Read the audit log",
+	"support-users":          "Find users, set new passwords, remove two-factor, end sessions, and enable and disable users",
+	"grant-permissions":      "Give and take away non-administrative permissions and roles of users and groups, and users in groups",
+	"manage-branding":        "Manage brands, their themes and assets, except the fields only authserver:manage changes",
+	"manage-legal-documents": "Manage legal documents",
+	"manage-resources":       "Manage resources and their permissions, except what is protected on the authserver resource",
+	"manage-keys":            "Rotate and delete signing keys",
+	"manage-roles":           "Create, change and delete non-administrative roles: a wide right, reaching every holder, clients too",
+}
+
 // TestSeed_FreshInstallation holds a freshly seeded deployment's read-only invariants on every
 // engine over one isolated database:
 //   - GOIABADA_ADMIN_EMAIL is stored lowercased (#221), asserted on the stored column as well as
 //     the lookup so case-folding collations cannot hide a verbatim write;
-//   - the authserver resource carries exactly the 7 built-in permissions (#449);
-//   - each built-in permission carries the boundary description #402 decision 3 sets (matching
-//     migration 000058 and fitting the API's 100-character limit);
+//   - the authserver resource carries exactly the 18 built-in permissions (#449, #1126);
+//   - each built-in permission carries its expected description (fitting the API's 100-character
+//     limit);
 //   - a default brand named Default (auto, Blueberry, pre-kit defaults) is written and linked from
 //     settings row 1 (#810 decision 1, #813);
 //   - settings.ui_theme is empty (automatic) and stays empty after a subsequent Up() (#617).
@@ -88,7 +114,7 @@ func TestSeed_FreshInstallation(t *testing.T) {
 		}
 		assert.ElementsMatchf(t, builtin.AuthServerPermissionIdentifiers(), identifiers,
 			"the seed must write the built-in permissions and no other on %s", dbType())
-		assert.Len(t, identifiers, 7)
+		assert.Len(t, identifiers, 18)
 	})
 
 	t.Run("administrative descriptions state the boundary", func(t *testing.T) {
@@ -101,8 +127,8 @@ func TestSeed_FreshInstallation(t *testing.T) {
 		for _, p := range permissions {
 			descriptions[p.PermissionIdentifier] = p.Description
 		}
-		assert.Equalf(t, boundaryDescriptions000058, descriptions,
-			"the seed must write the built-in permissions with the descriptions that state the boundary on %s", dbType())
+		assert.Equalf(t, authServerPermissionDescriptions, descriptions,
+			"the seed must write the built-in permissions with the expected descriptions on %s", dbType())
 		for identifier, description := range descriptions {
 			assert.LessOrEqualf(t, len(description), 100,
 				"%s's description must fit the API's 100-character limit, so the console can save it back unchanged", identifier)
@@ -139,7 +165,7 @@ var errSeedFault = errors.New("injected seed failure")
 
 // seedFaultDB fails the seed on a real engine at the two points that matter to #424 decision 14:
 // after the settings insert has executed, which draws the settings row's id from the engine's
-// counter, and at the commit, after all eighteen writes have run. The commit is failed by
+// counter, and at the commit, after all thirty writes have run. The commit is failed by
 // cancelling the transaction's context once the body has returned, which database/sql answers by
 // rolling back.
 type seedFaultDB struct {

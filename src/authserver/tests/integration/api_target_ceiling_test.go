@@ -20,10 +20,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The target ceiling on users and groups: a user holding one of the six administrative
-// permissions (directly, through a role, or through a group's own permissions or roles), and a
+// The target ceiling on users and groups: a user holding an administrative permission
+// (directly, through a role, or through a group's own permissions or roles), and a
 // group holding one (directly or through a role), are administrators, and only an
-// authserver:manage token writes to one in any way (#402 decisions 1, 2, 4 and 5, #1116 decision 11).
+// authserver:manage token writes to one in any way (#402 decisions 1, 2, 4 and 5, #1116 decision 11,
+// #1126 decision 3).
 //
 // Each write runs three ways: manage-users against an administrator, made one directly and through
 // a group, is refused 403 MANAGE_SCOPE_REQUIRED with the insufficient_scope challenge, changes
@@ -633,13 +634,14 @@ func TestTargetCeiling_AManageTokenWritesToAdministrators(t *testing.T) {
 	manageToken, _ := createAdminClientWithToken(t)
 	ordinary := ordinaryPermission(t)
 
-	for _, write := range append(append([]targetCeilingWrite{}, userTargetCeilingWrites...), groupTargetCeilingWrites...) {
-		t.Run(write.name, func(t *testing.T) {
+	for i, write := range append(append([]targetCeilingWrite{}, userTargetCeilingWrites...), groupTargetCeilingWrites...) {
+		identifier := administrativePermissionIdentifiers[i%len(administrativePermissionIdentifiers)]
+		t.Run(write.name+"/"+identifier, func(t *testing.T) {
 			f := &targetFixture{ordinaryPermissionID: ordinary}
 			if write.kind == "group" {
-				f.groupID = newGroupHolding(t, authServerPermissionID(t, builtin.ManagePermissionIdentifier))
+				f.groupID = newGroupHolding(t, authServerPermissionID(t, identifier))
 			} else {
-				f.userID = administratorUser(t, builtin.ManagePermissionIdentifier, false)
+				f.userID = administratorUser(t, identifier, false)
 			}
 			write.prepare(t, f)
 

@@ -555,11 +555,12 @@ func flowAccessToken(token oauth.JWTToken, settings *record.Settings, grantFamil
 // another reason never pays the extra read, and that a token refused only here is still revocable.
 //
 // Every resource:permission scope the token carries is checked: custom resource permissions,
-// authserver:manage-account, operator-added authserver permissions, and the six administrative
-// scopes. OpenID Connect claim scopes and offline_access are not permissions and cost no read.
+// authserver:manage-account, operator-added authserver permissions, and the seventeen
+// administrative scopes. OpenID Connect claim scopes and offline_access are not permissions and
+// cost no read.
 //
-// For a user's token (verdict.User != nil), if it carries any of the six administrative scopes,
-// its client must first still be allowed to request administrative scopes
+// For a user's token (verdict.User != nil), if it carries any of the seventeen administrative
+// scopes, its client must first still be allowed to request administrative scopes
 // (record.Client.MayRequestAdministrativeScopes, which always admits the admin console's own
 // client and costs no read). Then one query (GetUserPermissionScopes) reads every permission
 // scope the user holds directly, through a role, or through a group (its own permissions or its

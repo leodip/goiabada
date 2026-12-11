@@ -542,9 +542,10 @@ func TestAPIResourcePermissionsPut_TheSystemResourceSavedWithTheListTheAPIRead(t
 	})
 }
 
-// Every one of the seven built-ins is refused on delete and on rename, from a list the API read,
+// Every one of the eighteen built-ins is refused on delete and on rename, from a list the API read,
 // with nothing written. The two single cases above hold manage and manage-account; this holds the
-// list, which lost userinfo in #449, to protecting each entry it still names.
+// list, which lost userinfo in #449 and gained eleven narrower administrative permissions in #1126,
+// to protecting each entry it still names.
 func TestAPIResourcePermissionsPut_EveryBuiltInIsProtected(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 
@@ -552,7 +553,7 @@ func TestAPIResourcePermissionsPut_EveryBuiltInIsProtected(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, sysRes, "the seed creates the authserver resource")
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(sysRes.ID, 10) + "/permissions"
-	require.Len(t, builtin.AuthServerPermissionIdentifiers(), 7)
+	require.Len(t, builtin.AuthServerPermissionIdentifiers(), 18)
 
 	for _, identifier := range builtin.AuthServerPermissionIdentifiers() {
 		for _, change := range []struct {

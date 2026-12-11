@@ -16,8 +16,8 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 )
 
-// The six administrative scopes, written out rather than read from the set, so a scope added to it
-// or dropped from it fails here (#402 decision 2, #499 decision 2).
+// The seventeen administrative scopes, written out rather than read from the set, so a scope added
+// to it or dropped from it fails here (#402 decision 2, #499 decision 2, #1126 decision 3).
 var administrativeScopes = []string{
 	"authserver:manage",
 	"authserver:admin-read",
@@ -25,9 +25,20 @@ var administrativeScopes = []string{
 	"authserver:manage-clients",
 	"authserver:manage-settings",
 	"authserver:browser-sessions",
+	"authserver:read-users",
+	"authserver:read-clients",
+	"authserver:read-settings",
+	"authserver:read-audit-log",
+	"authserver:support-users",
+	"authserver:grant-permissions",
+	"authserver:manage-branding",
+	"authserver:manage-legal-documents",
+	"authserver:manage-resources",
+	"authserver:manage-keys",
+	"authserver:manage-roles",
 }
 
-func TestIsAdministrativeScope_TheSixOnTheAuthServerResource(t *testing.T) {
+func TestIsAdministrativeScope_TheSeventeenOnTheAuthServerResource(t *testing.T) {
 	for _, scope := range administrativeScopes {
 		assert.True(t, IsAdministrativeScope(scope), scope)
 	}
@@ -39,6 +50,7 @@ func TestIsAdministrativeScope_NothingElse(t *testing.T) {
 		"authserver:custom-report",
 		"other:manage",
 		"other:admin-read",
+		"other:read-users",
 		"manage",
 		"authserver",
 		"authserver:",
@@ -80,7 +92,18 @@ func authServerRows() []record.Permission {
 		{ID: 45, PermissionIdentifier: "manage-clients", ResourceID: 3},
 		{ID: 46, PermissionIdentifier: "manage-settings", ResourceID: 3},
 		{ID: 47, PermissionIdentifier: "browser-sessions", ResourceID: 3},
-		{ID: 48, PermissionIdentifier: "custom-report", ResourceID: 3},
+		{ID: 48, PermissionIdentifier: "read-users", ResourceID: 3},
+		{ID: 49, PermissionIdentifier: "read-clients", ResourceID: 3},
+		{ID: 50, PermissionIdentifier: "read-settings", ResourceID: 3},
+		{ID: 51, PermissionIdentifier: "read-audit-log", ResourceID: 3},
+		{ID: 52, PermissionIdentifier: "support-users", ResourceID: 3},
+		{ID: 53, PermissionIdentifier: "grant-permissions", ResourceID: 3},
+		{ID: 54, PermissionIdentifier: "manage-branding", ResourceID: 3},
+		{ID: 55, PermissionIdentifier: "manage-legal-documents", ResourceID: 3},
+		{ID: 56, PermissionIdentifier: "manage-resources", ResourceID: 3},
+		{ID: 57, PermissionIdentifier: "manage-keys", ResourceID: 3},
+		{ID: 58, PermissionIdentifier: "manage-roles", ResourceID: 3},
+		{ID: 59, PermissionIdentifier: "custom-report", ResourceID: 3},
 	}
 }
 
@@ -101,6 +124,17 @@ func TestAdministrativePermissions_MapsEachAdministrativeRowToItsScope(t *testin
 		45: "authserver:manage-clients",
 		46: "authserver:manage-settings",
 		47: "authserver:browser-sessions",
+		48: "authserver:read-users",
+		49: "authserver:read-clients",
+		50: "authserver:read-settings",
+		51: "authserver:read-audit-log",
+		52: "authserver:support-users",
+		53: "authserver:grant-permissions",
+		54: "authserver:manage-branding",
+		55: "authserver:manage-legal-documents",
+		56: "authserver:manage-resources",
+		57: "authserver:manage-keys",
+		58: "authserver:manage-roles",
 	}, administrative)
 }
 
