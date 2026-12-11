@@ -11230,13 +11230,13 @@ components:
       properties:
         pkceRequired:
           type: boolean
-          description: When true, confidential clients must use PKCE. Public clients always require PKCE regardless of this setting
+          description: Default for confidential clients with no client-level PKCE override; when true, PKCE is required. Public clients always require PKCE regardless of this setting
         implicitFlowEnabled:
           type: boolean
-          description: When true, the implicit flow is enabled server-wide. Deprecated in OAuth 2.1
+          description: Default for clients with no client-level implicit flow override; when true, the implicit flow is enabled. Deprecated in OAuth 2.1
         resourceOwnerPasswordCredentialsEnabled:
           type: boolean
-          description: When true, grant_type=password is enabled server-wide (RFC 6749 section 4.3). Deprecated in OAuth 2.1
+          description: Default for clients with no client-level password grant override; when true, grant_type=password is enabled (RFC 6749 section 4.3). Deprecated in OAuth 2.1
         tokenExpirationInSeconds:
           type: integer
         refreshTokenOfflineIdleTimeoutInSeconds:

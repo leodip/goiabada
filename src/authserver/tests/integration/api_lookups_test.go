@@ -18,8 +18,8 @@ import (
 )
 
 // TestAPILookups_ExactFields verifies over HTTP that each names-only lookup route answers only
-// the fields declared in #1131 assumption 7, with no extra keys on any entry, and sorted by
-// identifier or name.
+// the fields declared in #1131 assumption 7, with no extra keys on any entry. Ordering is
+// covered at the handler unit tier against out-of-order rows.
 func TestAPILookups_ExactFields(t *testing.T) {
 	ctx := context.Background()
 	baseURL := appConfig.AuthServer.BaseURL
@@ -89,10 +89,8 @@ func TestAPILookups_ExactFields(t *testing.T) {
 		require.NotEmpty(t, entries)
 
 		var foundTestRes bool
-		var identifiers []string
 		for _, e := range entries {
 			idStr, _ := e["resourceIdentifier"].(string)
-			identifiers = append(identifiers, idStr)
 			if int64(e["id"].(float64)) == res.ID {
 				foundTestRes = true
 				assert.Equal(t, res.ResourceIdentifier, idStr)
@@ -100,7 +98,6 @@ func TestAPILookups_ExactFields(t *testing.T) {
 			}
 		}
 		assert.True(t, foundTestRes, "created resource must appear in lookup")
-		assert.True(t, slices.IsSorted(identifiers), "resources must be sorted by resourceIdentifier")
 	})
 
 	t.Run("GET /lookups/resources/{id}/permissions answers only id, permissionIdentifier, description", func(t *testing.T) {
@@ -110,8 +107,8 @@ func TestAPILookups_ExactFields(t *testing.T) {
 		resp := makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/lookups/resources/%d/permissions", baseURL, res.ID), token, nil)
 		entries := decodeLookupList(t, resp, "permissions", []string{"id", "permissionIdentifier", "description"})
 		require.Len(t, entries, 2)
-		assert.Equal(t, permA.PermissionIdentifier, entries[0]["permissionIdentifier"])
-		assert.Equal(t, permB.PermissionIdentifier, entries[1]["permissionIdentifier"])
+		gotIDs := []any{entries[0]["permissionIdentifier"], entries[1]["permissionIdentifier"]}
+		assert.ElementsMatch(t, []any{permA.PermissionIdentifier, permB.PermissionIdentifier}, gotIDs)
 	})
 
 	t.Run("GET /lookups/clients answers only id, clientIdentifier, description, isSystemLevelClient", func(t *testing.T) {
@@ -123,10 +120,8 @@ func TestAPILookups_ExactFields(t *testing.T) {
 		require.NotEmpty(t, entries)
 
 		var foundTarget, foundConsole bool
-		var identifiers []string
 		for _, e := range entries {
 			idStr, _ := e["clientIdentifier"].(string)
-			identifiers = append(identifiers, idStr)
 			if int64(e["id"].(float64)) == targetClient.ID {
 				foundTarget = true
 				assert.Equal(t, targetClient.ClientIdentifier, idStr)
@@ -140,7 +135,6 @@ func TestAPILookups_ExactFields(t *testing.T) {
 		}
 		assert.True(t, foundTarget, "created client must appear in lookup")
 		assert.True(t, foundConsole, "admin console client must appear with isSystemLevelClient=true")
-		assert.True(t, slices.IsSorted(identifiers), "clients must be sorted by clientIdentifier")
 	})
 
 	t.Run("GET /lookups/brands answers only id, name, isDefault", func(t *testing.T) {
@@ -152,10 +146,8 @@ func TestAPILookups_ExactFields(t *testing.T) {
 		require.NotEmpty(t, entries)
 
 		var foundCreated, foundDefault bool
-		var names []string
 		for _, e := range entries {
 			name, _ := e["name"].(string)
-			names = append(names, name)
 			if int64(e["id"].(float64)) == createdBrand.Brand.ID {
 				foundCreated = true
 				assert.Equal(t, createdBrand.Brand.Name, name)
@@ -167,7 +159,6 @@ func TestAPILookups_ExactFields(t *testing.T) {
 		}
 		assert.True(t, foundCreated, "created brand must appear in lookup")
 		assert.True(t, foundDefault, "installation default brand must have isDefault=true")
-		assert.True(t, slices.IsSorted(names), "brands must be sorted by name")
 	})
 }
 

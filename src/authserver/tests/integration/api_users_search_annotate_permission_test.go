@@ -226,6 +226,21 @@ func TestAPIUsersSearch_MarksRequireUsersAccessRead(t *testing.T) {
 		assert.Equal(t, user.Email, searchResp.Users[0].Email)
 	})
 
+	t.Run("support-users searches with empty annotation parameters", func(t *testing.T) {
+		resp := makeAPIRequest(t, http.MethodGet, baseSearch+"&annotateGroupMembership=&annotatePermissionId=", supportToken, nil)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		var raw struct {
+			Users []map[string]any `json:"users"`
+		}
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&raw))
+		require.Len(t, raw.Users, 1)
+		assert.Equal(t, user.Email, raw.Users[0]["email"])
+		assert.NotContains(t, raw.Users[0], "inGroup")
+		assert.NotContains(t, raw.Users[0], "hasPermission")
+	})
+
 	for _, tc := range []struct {
 		name  string
 		query string
