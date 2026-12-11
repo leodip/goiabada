@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
@@ -38,6 +39,14 @@ const lastAdministratorDescription = "This change would leave no enabled user ho
 // or through a group (its own permissions or its roles), and registers their re-enabling, so the
 // user a case makes an administrator next is the only one.
 func disableOtherAdministrators(t *testing.T) {
+	t.Helper()
+	disableOtherAdministratorsExcept(t, 0)
+}
+
+// disableOtherAdministratorsExcept disables every enabled user holding manage except keepUserID
+// (0 disables all of them) and registers their re-enabling. When keepUserID is non-zero, it
+// asserts that exactly one enabled holder remains.
+func disableOtherAdministratorsExcept(t *testing.T, keepUserID int64) {
 	t.Helper()
 	ctx := context.Background()
 	manage := authServerPermissionID(t, builtin.ManagePermissionIdentifier)
@@ -73,6 +82,9 @@ func disableOtherAdministrators(t *testing.T) {
 	}
 
 	for userID := range holders {
+		if keepUserID != 0 && userID == keepUserID {
+			continue
+		}
 		flipped, flipErr := database.TrySetUserEnabled(ctx, nil, userID, true, false)
 		require.NoError(t, flipErr)
 		if flipped {
@@ -84,7 +96,11 @@ func disableOtherAdministrators(t *testing.T) {
 
 	remaining, err := database.CountEnabledUsersHoldingPermission(ctx, nil, manage)
 	require.NoError(t, err)
-	require.Zero(t, remaining, "disableOtherAdministrators must disable every enabled holder of manage")
+	if keepUserID != 0 {
+		require.Equal(t, 1, remaining, "disableOtherAdministratorsExcept must leave only the kept administrator enabled")
+	} else {
+		require.Zero(t, remaining, "disableOtherAdministrators must disable every enabled holder of manage")
+	}
 }
 
 // lastAdministratorFixture is one administrator, and the group or role that gives them manage
@@ -643,4 +659,113 @@ func TestLastAdministrator_ItCountsEnabledHoldersNotGrants(t *testing.T) {
 		assert.Equal(t, http.StatusOK, resp.StatusCode, "a second administrator remains through a role: %s", respBody)
 		assert.False(t, storedUser(t, direct).Enabled)
 	})
+}
+
+// The first administrator of a freshly seeded installation holds authserver-administrator and no
+// direct authserver:manage (#1126 decisions 8 and 10). Signing in through the admin console's
+// client produces a token carrying authserver:manage through the role, and while every other
+// holder of manage is disabled, disabling them, deleting them and taking the role away are each
+// refused 409 LAST_ADMINISTRATOR.
+func TestLastAdministrator_FirstAdministratorThroughStandardRole(t *testing.T) {
+	requireDatabaseAuditLogs(t)
+	ctx := context.Background()
+
+	adminEmail := strings.ToLower(strings.TrimSpace(appConfig.AdminEmail))
+	require.NotEmpty(t, adminEmail)
+	require.NotEmpty(t, appConfig.AdminPassword)
+
+	firstAdmin, err := database.GetUserByEmail(ctx, nil, adminEmail)
+	require.NoError(t, err)
+	require.NotNil(t, firstAdmin, "first administrator must exist on a freshly seeded database")
+	require.True(t, firstAdmin.Enabled)
+
+	// Holds manage-account directly and no direct manage.
+	manageID := authServerPermissionID(t, builtin.ManagePermissionIdentifier)
+	manageAccountID := authServerPermissionID(t, builtin.ManageAccountPermissionIdentifier)
+	directPerms := userPermissionIDs(t, firstAdmin.ID)
+	assert.Contains(t, directPerms, manageAccountID)
+	assert.NotContains(t, directPerms, manageID, "first administrator must not hold authserver:manage directly")
+
+	// Holds authserver-administrator through a role.
+	adminRole, err := database.GetRoleByRoleIdentifier(ctx, nil, "authserver-administrator")
+	require.NoError(t, err)
+	require.NotNil(t, adminRole, "standard role authserver-administrator must exist")
+	assert.Contains(t, userRoleIDs(t, firstAdmin.ID), adminRole.ID, "first administrator must hold authserver-administrator")
+
+	// Sign in through the admin console's client with their own password: the access token
+	// carries authserver:manage through the role.
+	consoleScope := "openid authserver:manage authserver:manage-account"
+	accessToken := consoleAccessTokenWithScope(t, firstAdmin, appConfig.AdminPassword, consoleScope)
+	claims := decodeJWTPayload(t, accessToken)
+	tokenScope, ok := claims["scope"].(string)
+	require.True(t, ok, "access token must carry a scope claim")
+	assert.Contains(t, strings.Fields(tokenScope), "authserver:manage",
+		"signing in through the console client must grant authserver:manage through authserver-administrator")
+
+	// Sweep every other enabled holder of manage, leaving the first administrator as the sole one.
+	disableOtherAdministratorsExcept(t, firstAdmin.ID)
+	manageToken, adminClient := createAdminClientWithToken(t)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+
+	cases := []struct {
+		name   string
+		method string
+		path   string
+		body   any
+		intact func(t *testing.T)
+	}{
+		{
+			name:   "disabling the first administrator",
+			method: http.MethodPut,
+			path:   fmt.Sprintf("/api/v1/admin/users/%d/enabled", firstAdmin.ID),
+			body:   map[string]any{"enabled": false},
+			intact: func(t *testing.T) {
+				assert.True(t, storedUser(t, firstAdmin.ID).Enabled)
+			},
+		},
+		{
+			name:   "deleting the first administrator",
+			method: http.MethodDelete,
+			path:   fmt.Sprintf("/api/v1/admin/users/%d", firstAdmin.ID),
+			intact: func(t *testing.T) {
+				assert.False(t, userGone(t, firstAdmin.ID))
+			},
+		},
+		{
+			name:   "taking authserver-administrator from the first administrator via user roles",
+			method: http.MethodPut,
+			path:   fmt.Sprintf("/api/v1/admin/users/%d/roles", firstAdmin.ID),
+			body:   map[string]any{"roleIds": []int64{}, "expectedRoleIds": []int64{adminRole.ID}},
+			intact: func(t *testing.T) {
+				assert.Contains(t, userRoleIDs(t, firstAdmin.ID), adminRole.ID)
+			},
+		},
+		{
+			name:   "taking authserver-administrator from the first administrator via role users",
+			method: http.MethodDelete,
+			path:   fmt.Sprintf("/api/v1/admin/roles/%d/users/%d", adminRole.ID, firstAdmin.ID),
+			intact: func(t *testing.T) {
+				assert.Contains(t, userRoleIDs(t, firstAdmin.ID), adminRole.ID)
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resp, requestID := sendAdminRequest(t, manageToken, tc.method, tc.path, tc.body)
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, http.StatusConflict, resp.StatusCode)
+			var envelope struct {
+				ErrorCode        string `json:"error_code"`
+				ErrorDescription string `json:"error_description"`
+			}
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&envelope))
+			assert.Equal(t, "LAST_ADMINISTRATOR", envelope.ErrorCode)
+			assert.Equal(t, lastAdministratorDescription, envelope.ErrorDescription)
+
+			tc.intact(t)
+			assert.Zero(t, auditRowsOfRequest(t, manageToken, requestID), "a refusal under the guard is not audited")
+		})
+	}
 }

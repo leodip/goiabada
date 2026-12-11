@@ -78,6 +78,8 @@ Deleting a role takes it from every user, group and client that held it, without
 
 A role containing any of the seventeen [administrative permissions](/concepts/resources-and-permissions/#the-authserver-resource) on `authserver` makes every user, group and client holding it—and every member of those groups—an [administrator](/reference/api/administrators/). That holds for a client even while it's public or its client credentials flow is off.
 
+Goiabada comes with five [standard administrator roles](/reference/api/administrators/#standard-administrator-roles)—`authserver-administrator`, `authserver-read-only-administrator`, `authserver-user-administrator`, `authserver-client-administrator` and `authserver-settings-administrator`—each holding one of the five wide administrative permissions. They are ordinary roles that you can rename, edit or delete.
+
 Only `authserver:manage` can create, change or delete an administrative role, add or remove an administrative permission on a role, or give or take such a role. Goiabada also refuses to remove `authserver:manage` from a role, take such a role from a user or a group, or delete such a role when doing so would leave no enabled user holding `authserver:manage`. See [Administrators](/reference/api/administrators/).
 
 <Aside type="caution">

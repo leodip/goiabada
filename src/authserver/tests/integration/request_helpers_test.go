@@ -36,6 +36,14 @@ func createUserAccessTokenWithScope(t *testing.T, scope string) (string, *record
 // handed a setup key and turning two-factor authentication on (#943).
 func consoleAccessToken(t *testing.T, user *record.User, password string) string {
 	t.Helper()
+	return consoleAccessTokenWithScope(t, user, password,
+		"openid "+builtin.AuthServerResourceIdentifier+":"+builtin.ManageAccountPermissionIdentifier)
+}
+
+// consoleAccessTokenWithScope signs user in with password through the admin console's own client
+// for scope and returns the issued access token.
+func consoleAccessTokenWithScope(t *testing.T, user *record.User, password, scope string) string {
+	t.Helper()
 	ctx := context.Background()
 	console, err := database.GetClientByClientIdentifier(ctx, nil, builtin.AdminConsoleClientIdentifier)
 	require.NoError(t, err)
@@ -54,7 +62,7 @@ func consoleAccessToken(t *testing.T, user *record.User, password string) string
 		"code_challenge":        {oauth.GeneratePKCECodeChallenge(testCodeVerifier)},
 		"state":                 {state},
 		"nonce":                 {fake.LetterN(16)},
-		"scope":                 {"openid " + builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier},
+		"scope":                 {scope},
 	}.Encode())
 	require.NoError(t, err)
 	location := assertRedirect(t, resp, "/auth/level1")
