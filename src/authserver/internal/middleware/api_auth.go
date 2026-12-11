@@ -9,6 +9,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/liveness"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/oauth"
 )
@@ -334,6 +335,23 @@ func (m *BearerToken) RequireAdminConsoleClient() func(http.Handler) http.Handle
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// RequireAbility requires a bearer token satisfying ability's scope sets from core/abilities.
+//
+// Refusals match RequireBearerTokenScopeSetAnyOf: 403 INSUFFICIENT_SCOPE with the
+// insufficient_scope challenge when the token satisfies none of the ability's scope sets, and
+// 401 ACCESS_TOKEN_REQUIRED with challenges carrying no error parameter when no bearer credential
+// was presented (#1131).
+//
+// An unknown or empty ability has no scope sets and panics at registration, failing closed at
+// startup.
+func (m *BearerToken) RequireAbility(ability abilities.Ability) func(http.Handler) http.Handler {
+	sets := abilities.ScopeSets(ability)
+	if len(sets) == 0 {
+		panic("RequireAbility was given unknown ability " + ability.String())
+	}
+	return m.RequireBearerTokenScopeSetAnyOf(sets)
 }
 
 // RequireBearerTokenScopeSetAnyOf requires a bearer token carrying EVERY scope of at least one of

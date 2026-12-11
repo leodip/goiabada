@@ -22,8 +22,7 @@ func HandleAuditLogsGet(
 	database auditLogsDatabase,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Authentication and authorization handled by middleware
-		// Requires scopesSettingsRead permission
+		// Authentication and authorization handled by middleware (abilities.AuditLogRead).
 
 		// Parse query parameters
 		pageStr := r.URL.Query().Get("page")

@@ -7,7 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leodip/goiabada/authserver/internal/middleware"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/guard"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/leodip/goiabada/core/routing"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -43,17 +47,17 @@ func findUnclassifiedAdminRoutes(router *routing.Router) (found []adminRouteGap,
 			adminWrites++
 		}
 		key := method + " " + route
-		classified, ok := handler.(classifiedAdminHandler)
-		if !ok {
+		wrapped, ok := handler.(adminRouteHandler)
+		if !ok || !wrapped.hasCeilings {
 			if write {
 				found = append(found, adminRouteGap{
 					route:  key,
-					reason: "admin write route has no ceiling classification; register it with registerAdminRoute and declare withCeilings(...) or noCeiling(...)",
+					reason: "admin write route has no ceiling classification; register it through adminRoutes.route and declare withCeilings(...) or noCeiling(...)",
 				})
 			}
 			return nil
 		}
-		if reason := validateAdminRouteCeilings(classified.class); reason != "" {
+		if reason := validateAdminRouteCeilings(wrapped.class); reason != "" {
 			found = append(found, adminRouteGap{route: key, reason: reason})
 		}
 		return nil
@@ -103,7 +107,7 @@ func assertAdminRouteCeilingsDeclared(r guard.Reporter, router *routing.Router, 
 		r.Errorf("%d admin route(s) without a valid ceiling classification:\n\t%s\n\n"+
 			"Only an authserver:manage token creates an administrator, changes one, or changes what reaches "+
 			"one, and each handler applies that by calling a ceiling (#402). Register every admin write route, "+
-			"and any admin read whose handler applies a ceiling, through registerAdminRoute with withCeilings(...) "+
+			"and any admin read whose handler applies a ceiling, through adminRoutes.route with withCeilings(...) "+
 			"or noCeiling(why).",
 			len(found), strings.Join(lines, "\n\t"))
 	}
@@ -117,45 +121,52 @@ func TestAdminRoutes_EveryWriteRouteDeclaresItsCeiling(t *testing.T) {
 func TestAdminRoutes_CeilingGuard_PassesClassifiedRouter(t *testing.T) {
 	t.Parallel()
 	noop := func(http.ResponseWriter, *http.Request) {}
+	bearer := middleware.NewBearerTokenForAPI(nil, middleware.ResourceProofs{})
 	called := false
 	r := routing.New()
-	r.Route("/api/v1/admin", func(admin *routing.Router) {
-		admin.Get("/users/{id}", noop)
-		admin.Head("/users/{id}", noop)
-		admin.Options("/users/{id}", noop)
-		registerAdminRoute(admin, http.MethodGet, "/clients/{id}/secret", withCeilings(ceilingTarget), noop)
-		registerAdminRoute(admin, http.MethodPut, "/users/{id}/enabled", withCeilings(ceilingTarget), func(w http.ResponseWriter, _ *http.Request) {
+	r.Route("/api/v1/admin", func(sub *routing.Router) {
+		admin := adminRoutes{router: sub, bearer: bearer}
+		admin.read("/users/{id}", abilities.UsersFind, noop)
+		sub.Head("/users/{id}", noop)
+		sub.Options("/users/{id}", noop)
+		admin.route(http.MethodGet, "/clients/{id}/secret", abilities.ClientsSecret, withCeilings(ceilingTarget), noop)
+		admin.route(http.MethodPut, "/users/{id}/enabled", abilities.UsersSupport, withCeilings(ceilingTarget), func(w http.ResponseWriter, _ *http.Request) {
 			called = true
 			w.WriteHeader(http.StatusNoContent)
 		})
-		registerAdminRoute(admin, http.MethodPut, "/users/{id}/permissions", withCeilings(ceilingGrant, ceilingTarget), noop)
-		registerAdminRoute(admin, http.MethodPost, "/users/create", noCeiling("creates a user, who is never an administrator"), noop)
-		registerAdminRoute(admin, http.MethodPost, "/", noCeiling("admin group root action outside every ceiling"), noop)
-		registerAdminRoute(admin, "*", "/catchall", noCeiling("all-methods route outside every ceiling"), noop)
+		admin.route(http.MethodPut, "/users/{id}/permissions", abilities.UsersAccessWrite, withCeilings(ceilingGrant, ceilingTarget), noop)
+		admin.route(http.MethodPost, "/users/create", abilities.UsersWrite, noCeiling("creates a user, who is never an administrator"), noop)
+		admin.route(http.MethodPost, "/", abilities.UsersWrite, noCeiling("admin group root action outside every ceiling"), noop)
+		admin.route("*", "/catchall", abilities.FullAdministrator, noCeiling("all-methods route outside every ceiling"), noop)
 	})
 	// Sibling prefix and non-admin API routes are outside /api/v1/admin and need no classification.
 	r.Post("/api/v1/administrators", noop)
 	r.Put("/api/v1/account/profile", noop)
 
-	found, adminRoutes, adminWrites, err := findUnclassifiedAdminRoutes(r)
+	found, adminRoutesCount, adminWrites, err := findUnclassifiedAdminRoutes(r)
 	require.NoError(t, err)
 	assert.Empty(t, found, "classified router must produce no gaps")
-	assert.Equal(t, 9, adminRoutes)
+	assert.Equal(t, 9, adminRoutesCount)
 	assert.Equal(t, 5, adminWrites)
 
 	report := guard.Run(func(rep guard.Reporter) { assertAdminRouteCeilingsDeclared(rep, r, 1) })
 	assert.False(t, report.Stopped, "classified router must not stop: %s", report.Fatal)
 	assert.Empty(t, report.Errors, "classified router must pass")
 
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/users/1/enabled", nil)
+	req = req.WithContext(reqctx.WithBearerToken(req.Context(), oauth.JWTToken{
+		Claims: map[string]any{"scope": "authserver:manage"},
+	}))
 	rr := httptest.NewRecorder()
-	r.ServeHTTP(rr, httptest.NewRequest(http.MethodPut, "/api/v1/admin/users/1/enabled", nil))
-	assert.True(t, called, "registerAdminRoute must still dispatch to the wrapped handler")
+	r.ServeHTTP(rr, req)
+	assert.True(t, called, "adminRoutes.route must still dispatch to the wrapped handler")
 	assert.Equal(t, http.StatusNoContent, rr.Code)
 }
 
 func TestAdminRoutes_CeilingGuard_FailsOnUnclassifiedOrInvalidRoutes(t *testing.T) {
 	t.Parallel()
 	noop := func(http.ResponseWriter, *http.Request) {}
+	bearer := middleware.NewBearerTokenForAPI(nil, middleware.ResourceProofs{})
 
 	tests := []struct {
 		name, wantRoute, wantReason string
@@ -165,20 +176,25 @@ func TestAdminRoutes_CeilingGuard_FailsOnUnclassifiedOrInvalidRoutes(t *testing.
 		{"unclassified write at admin group root", "POST /api/v1/admin", "admin write route has no ceiling classification", func(a *routing.Router) { a.Post("/", noop) }},
 		{"unclassified all-methods route", "* /api/v1/admin/anything", "admin write route has no ceiling classification", func(a *routing.Router) { a.HandleFunc("/anything", noop) }},
 		{"empty classification on write route", "PUT /api/v1/admin/users/{id}/enabled", "classification names neither ceilings nor why the route needs none", func(a *routing.Router) {
-			registerAdminRoute(a, http.MethodPut, "/users/{id}/enabled", adminRouteCeilings{}, noop)
+			admin := adminRoutes{router: a, bearer: bearer}
+			admin.route(http.MethodPut, "/users/{id}/enabled", abilities.UsersSupport, adminRouteCeilings{}, noop)
 		}},
 		{"blank noCeiling reason", "POST /api/v1/admin/users/create", "classification names neither ceilings nor why the route needs none", func(a *routing.Router) {
-			registerAdminRoute(a, http.MethodPost, "/users/create", noCeiling("   "), noop)
+			admin := adminRoutes{router: a, bearer: bearer}
+			admin.route(http.MethodPost, "/users/create", abilities.UsersWrite, noCeiling("   "), noop)
 		}},
 		{"empty classification on classified read route", "GET /api/v1/admin/clients/{id}/secret", "classification names neither ceilings nor why the route needs none", func(a *routing.Router) {
-			registerAdminRoute(a, http.MethodPut, "/users/{id}/enabled", withCeilings(ceilingTarget), noop)
-			registerAdminRoute(a, http.MethodGet, "/clients/{id}/secret", withCeilings(), noop)
+			admin := adminRoutes{router: a, bearer: bearer}
+			admin.route(http.MethodPut, "/users/{id}/enabled", abilities.UsersSupport, withCeilings(ceilingTarget), noop)
+			admin.route(http.MethodGet, "/clients/{id}/secret", abilities.ClientsSecret, withCeilings(), noop)
 		}},
 		{"classification naming both ceilings and reason", "PUT /api/v1/admin/users/{id}/enabled", "classification names both ceilings and why the route needs none", func(a *routing.Router) {
-			registerAdminRoute(a, http.MethodPut, "/users/{id}/enabled", adminRouteCeilings{ceilings: []adminCeiling{ceilingTarget}, outside: "and a reason"}, noop)
+			admin := adminRoutes{router: a, bearer: bearer}
+			admin.route(http.MethodPut, "/users/{id}/enabled", abilities.UsersSupport, adminRouteCeilings{ceilings: []adminCeiling{ceilingTarget}, outside: "and a reason"}, noop)
 		}},
 		{"classification naming unknown ceiling", "PUT /api/v1/admin/users/{id}/enabled", `classification names "everything", which is no ceiling`, func(a *routing.Router) {
-			registerAdminRoute(a, http.MethodPut, "/users/{id}/enabled", withCeilings(ceilingTarget, "everything"), noop)
+			admin := adminRoutes{router: a, bearer: bearer}
+			admin.route(http.MethodPut, "/users/{id}/enabled", abilities.UsersSupport, withCeilings(ceilingTarget, "everything"), noop)
 		}},
 	}
 
@@ -206,6 +222,7 @@ func TestAdminRoutes_CeilingGuard_FailsOnUnclassifiedOrInvalidRoutes(t *testing.
 func TestAdminRoutes_CeilingGuard_StopsWhenWalkReachesTooFewRoutes(t *testing.T) {
 	t.Parallel()
 	noop := func(http.ResponseWriter, *http.Request) {}
+	bearer := middleware.NewBearerTokenForAPI(nil, middleware.ResourceProofs{})
 
 	tests := []struct {
 		name                             string
@@ -222,9 +239,10 @@ func TestAdminRoutes_CeilingGuard_StopsWhenWalkReachesTooFewRoutes(t *testing.T)
 		}, 1, 0, 0, "walked no /api/v1/admin route"},
 		{"below write floor", func() *routing.Router {
 			r := routing.New()
-			r.Route("/api/v1/admin", func(admin *routing.Router) {
-				admin.Get("/users/{id}", noop)
-				registerAdminRoute(admin, http.MethodPut, "/users/{id}/enabled", withCeilings(ceilingTarget), noop)
+			r.Route("/api/v1/admin", func(sub *routing.Router) {
+				admin := adminRoutes{router: sub, bearer: bearer}
+				admin.read("/users/{id}", abilities.UsersFind, noop)
+				admin.route(http.MethodPut, "/users/{id}/enabled", abilities.UsersSupport, withCeilings(ceilingTarget), noop)
 			})
 			return r
 		}, 2, 2, 1, "walked 1 /api/v1/admin write route(s), below floor 2"},
@@ -234,10 +252,10 @@ func TestAdminRoutes_CeilingGuard_StopsWhenWalkReachesTooFewRoutes(t *testing.T)
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			r := tc.build()
-			found, adminRoutes, adminWrites, err := findUnclassifiedAdminRoutes(r)
+			found, adminRoutesCount, adminWrites, err := findUnclassifiedAdminRoutes(r)
 			require.NoError(t, err)
 			assert.Empty(t, found)
-			assert.Equal(t, tc.wantAdmin, adminRoutes)
+			assert.Equal(t, tc.wantAdmin, adminRoutesCount)
 			assert.Equal(t, tc.wantWrites, adminWrites)
 
 			report := guard.Run(func(rep guard.Reporter) { assertAdminRouteCeilingsDeclared(rep, r, tc.minWrites) })

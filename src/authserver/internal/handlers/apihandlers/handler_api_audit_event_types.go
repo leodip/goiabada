@@ -19,8 +19,7 @@ import (
 // generated client with no branch for it would meet that as an unmodelled error.
 func HandleAuditEventTypesGet() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Authentication and authorization handled by middleware.
-		// Requires scopesSettingsRead, the same read scope GET /api/v1/admin/audit-logs carries.
+		// Authentication and authorization handled by middleware (abilities.AuditLogRead).
 
 		response := api.GetAuditEventTypesResponse{
 			AuditEventTypes: audit.EventTypes(),

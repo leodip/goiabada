@@ -6,6 +6,13 @@ Paths in backticks are relative to the repository root unless a module directory
 sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common commands.
 
 ### Core (`src/core/`)
+- `abilities/` - The single table of administrative abilities (`Ability`, `ScopeSets`, `IsValid`,
+  and `FullAdministrator`): each ability maps to its disjunctive normal form of `authserver` scope
+  sets (OR over outer slices, AND within each inner slice), returned as a fresh deep copy on every
+  call. The auth server registers every Admin API route under an ability from this table and mounts
+  its scope gate from it (`apiBearer.RequireAbility`), and from #1127 the admin console's pages and
+  controls read the same table so route gates and UI checks cannot drift apart. Imports only the
+  standard library and `core/builtin` (#1131)
 - `adminpassword/` - The one rule for the first administrator's password, `Check`: at least 15
   characters, at most bcrypt's 72 bytes, never `changeme`, never a password on `passwordblocklist`'s
   list, and never the admin email, its local part or the app name, or a derivative of them, the
