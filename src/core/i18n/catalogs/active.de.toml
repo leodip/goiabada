@@ -1704,6 +1704,7 @@
 "adminconsole.admin_roles.permissions.draft_expired" = "Diese Bestätigung ist abgelaufen oder nicht mehr verfügbar. Nehmen Sie Ihre Berechtigungsänderungen erneut vor und speichern Sie erneut."
 "adminconsole.admin_roles.permissions.draft_too_large" = "Diese Berechtigungsliste ist zu groß, um sie in der Konsole zur Bestätigung vorzuhalten. Bearbeiten Sie die Berechtigungen dieser Rolle stattdessen über die Admin API."
 "adminconsole.admin_roles.permissions.lead" = "Berechtigungen dieser Rolle gelten für alle Benutzer, Gruppen und Clients, die diese Rolle innehaben, einschließlich aller Mitglieder dieser Gruppen. Speichern öffnet vor jeder Änderung eine Bestätigungsseite."
+"adminconsole.admin_roles.permissions.lead_readonly" = "Berechtigungen dieser Rolle gelten für alle Benutzer, Gruppen und Clients, die diese Rolle innehaben, einschließlich aller Mitglieder dieser Gruppen."
 "adminconsole.admin_roles.permissions.field.resource" = "Ressource"
 "adminconsole.admin_roles.permissions.field.permission" = "Berechtigung"
 "adminconsole.admin_roles.permissions.select_resource" = "Ressource wählen"

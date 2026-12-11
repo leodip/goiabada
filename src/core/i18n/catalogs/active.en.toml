@@ -1702,6 +1702,7 @@
 "adminconsole.admin_roles.permissions.draft_expired" = "That confirmation expired or is no longer available. Make your permission changes and save again."
 "adminconsole.admin_roles.permissions.draft_too_large" = "This permission list is too large to hold for confirmation in the console. Edit this role's permissions through the Admin API instead."
 "adminconsole.admin_roles.permissions.lead" = "Permissions in this role are held by every user, group and client that holds the role, including every member of those groups. Save opens a confirmation page before changing anything."
+"adminconsole.admin_roles.permissions.lead_readonly" = "Permissions in this role are held by every user, group and client that holds the role, including every member of those groups."
 "adminconsole.admin_roles.permissions.field.resource" = "Resource"
 "adminconsole.admin_roles.permissions.field.permission" = "Permission"
 "adminconsole.admin_roles.permissions.select_resource" = "Choose a resource"

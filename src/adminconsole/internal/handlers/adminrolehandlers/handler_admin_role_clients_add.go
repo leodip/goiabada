@@ -11,18 +11,27 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// roleClientsAddAPI is what the add-clients page, search and single-client add need: the role,
-// the full list of clients, the role's paged direct client holders (to mark holders), and the add.
-type roleClientsAddAPI interface {
-	AddRoleClient(ctx context.Context, accessToken string, roleID, clientID int64) error
+// roleClientsAddGetAPI is what the add-clients page GET needs: the role with callerCan.
+type roleClientsAddGetAPI interface {
+	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
+}
+
+// roleClientsSearchAPI is what the add-clients search GET needs: the role, the full list of
+// clients, and the role's paged direct client holders (to mark holders).
+type roleClientsSearchAPI interface {
 	GetAllClients(ctx context.Context, accessToken string) ([]api.ClientResponse, error)
 	GetRoleByID(ctx context.Context, accessToken string, roleID int64) (*api.RoleResponse, error)
 	GetRoleClients(ctx context.Context, accessToken string, roleID int64, page, size int) ([]api.ClientResponse, int, error)
 }
 
+// roleClientsAddPostAPI is what the single-client add POST needs: the add.
+type roleClientsAddPostAPI interface {
+	AddRoleClient(ctx context.Context, accessToken string, roleID, clientID int64) error
+}
+
 func HandleClientsAddGet(
 	httpHelper HTTPHelper,
-	apiClient roleClientsAddAPI,
+	apiClient roleClientsAddGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -44,19 +53,21 @@ func HandleClientsAddGet(
 			return
 		}
 
-		role, err := apiClient.GetRoleByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		roleResp, err := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if role == nil {
+		if roleResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		role := &roleResp.Role
 
 		bind := map[string]interface{}{
 			"roleId":         role.ID,
 			"roleIdentifier": role.RoleIdentifier,
+			"callerCan":      roleResp.CallerCan,
 			"description":    role.Description,
 		}
 
@@ -70,7 +81,7 @@ func HandleClientsAddGet(
 
 func HandleClientsSearchGet(
 	httpHelper HTTPHelper,
-	apiClient roleClientsAddAPI,
+	apiClient roleClientsSearchAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +167,7 @@ func HandleClientsSearchGet(
 
 func HandleClientsAddPost(
 	httpHelper HTTPHelper,
-	apiClient roleClientsAddAPI,
+	apiClient roleClientsAddPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

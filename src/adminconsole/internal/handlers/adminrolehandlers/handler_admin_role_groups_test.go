@@ -31,14 +31,15 @@ type roleGroupsPagingFakeAPI struct {
 	asked []int
 }
 
-func (f *roleGroupsPagingFakeAPI) GetRoleByID(_ context.Context, _ string, roleID int64) (*api.RoleResponse, error) {
+func (f *roleGroupsPagingFakeAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
+	role := api.RoleResponse{ID: roleID, RoleIdentifier: "order-managers", Description: "Manage orders"}
 	if f.role != nil {
-		return f.role, nil
+		role = *f.role
 	}
-	return &api.RoleResponse{ID: roleID, RoleIdentifier: "order-managers", Description: "Manage orders"}, nil
+	return &api.GetRoleResponse{Role: role, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
 }
 
 func (f *roleGroupsPagingFakeAPI) GetRoleGroups(_ context.Context, _ string, _ int64, page, size int) ([]api.GroupResponse, int, error) {
@@ -266,6 +267,14 @@ type roleGroupsAddFakeAPI struct {
 	addRoleID       int64
 	addGroupID      int64
 	addErr          error
+}
+
+func (f *roleGroupsAddFakeAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
+	role, err := f.GetRoleByID(context.Background(), "", roleID)
+	if err != nil || role == nil {
+		return nil, err
+	}
+	return &api.GetRoleResponse{Role: *role, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
 }
 
 func (f *roleGroupsAddFakeAPI) GetRoleByID(_ context.Context, _ string, roleID int64) (*api.RoleResponse, error) {

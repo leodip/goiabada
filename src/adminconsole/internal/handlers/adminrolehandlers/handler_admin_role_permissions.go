@@ -23,6 +23,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
@@ -70,20 +71,23 @@ type storedRolePermissionsDraft struct {
 	ExpiresAt  int64  `json:"expiresAt"`
 }
 
-// rolePermissionsAPI is what the role Permissions tab needs: the role's current permissions and
-// the resources to choose from.
+// rolePermissionsAPI is what the role Permissions tab needs: the role with callerCan, its current
+// permissions, and the names-only resource lookup when held (#1127 decisions 13, 14).
 type rolePermissionsAPI interface {
+	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
 	GetRolePermissions(ctx context.Context, accessToken string, roleID int64) (*api.RoleResponse, []api.PermissionResponse, error)
-	GetAllResources(ctx context.Context, accessToken string) ([]api.ResourceResponse, error)
+	GetLookupResources(ctx context.Context, accessToken string) ([]api.LookupResourceResponse, error)
 }
 
 // rolePermissionsConfirmReadAPI is what drawing the role permissions confirmation page needs:
-// fresh reads of the role and its permissions, resources and permissions when resolving added or
-// missing choices, and the full reach when adding an administrative permission.
+// fresh reads of the role with callerCan and its permissions, names-only resource/permission
+// lookups when held to resolve added or missing choices, and the full reach when adding an
+// administrative permission and roles.reach.read is held (#1127 decisions 13, 14).
 type rolePermissionsConfirmReadAPI interface {
+	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
 	GetRolePermissions(ctx context.Context, accessToken string, roleID int64) (*api.RoleResponse, []api.PermissionResponse, error)
-	GetAllResources(ctx context.Context, accessToken string) ([]api.ResourceResponse, error)
-	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
+	GetLookupResources(ctx context.Context, accessToken string) ([]api.LookupResourceResponse, error)
+	GetLookupResourcePermissions(ctx context.Context, accessToken string, resourceID int64) ([]api.LookupPermissionResponse, error)
 	GetRoleReach(ctx context.Context, accessToken string, roleID int64, page, size int) (*api.GetRoleReachResponse, error)
 }
 
@@ -119,6 +123,17 @@ func HandlePermissionsGet(
 		}
 		accessToken := jwtInfo.TokenResponse.AccessToken
 
+		// Read the role's own envelope for callerCan beside the permissions read (#1127 decision 13).
+		roleResp, err := apiClient.GetRole(r.Context(), accessToken, id)
+		if err != nil {
+			render.HandleAPIError(httpHelper, w, r, err)
+			return
+		}
+		if roleResp == nil {
+			httpHelper.NotFound(w, r)
+			return
+		}
+
 		role, rolePermissions, err := apiClient.GetRolePermissions(r.Context(), accessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
@@ -132,22 +147,29 @@ func HandlePermissionsGet(
 		granted := make([]GrantedPermission, 0, len(rolePermissions))
 		for _, permission := range rolePermissions {
 			granted = append(granted, GrantedPermission{
-				ID:    permission.ID,
-				Scope: permissionScope(permission),
+				ID:               permission.ID,
+				Scope:            permissionScope(permission),
+				IsAdministrative: builtin.IsAdministrativePermission(permission.Resource.ResourceIdentifier, permission.PermissionIdentifier),
 			})
 		}
 		sort.Slice(granted, func(i, j int) bool {
 			return granted[i].Scope < granted[j].Scope
 		})
 
-		resources, err := apiClient.GetAllResources(r.Context(), accessToken)
-		if err != nil {
-			render.HandleAPIError(httpHelper, w, r, err)
-			return
+		// Read the names-only resource lookup only when lookup.permissions is held and the picker
+		// will be drawn (#1127 decision 14).
+		resourceChoices := []render.Choice{}
+		if jwtInfo.HasAbility(abilities.LookupPermissions) && jwtInfo.HasAbility(abilities.RolesWrite) && roleResp.CallerCan.Change {
+			resources, resErr := apiClient.GetLookupResources(r.Context(), accessToken)
+			if resErr != nil {
+				render.HandleAPIError(httpHelper, w, r, resErr)
+				return
+			}
+			sort.Slice(resources, func(i, j int) bool {
+				return resources[i].ResourceIdentifier < resources[j].ResourceIdentifier
+			})
+			resourceChoices = render.LookupResourceChoices(resources)
 		}
-		sort.Slice(resources, func(i, j int) bool {
-			return resources[i].ResourceIdentifier < resources[j].ResourceIdentifier
-		})
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -171,8 +193,9 @@ func HandlePermissionsGet(
 				RoleID:         role.ID,
 				RoleIdentifier: role.RoleIdentifier,
 			},
+			"callerCan":         roleResp.CallerCan,
 			"granted":           granted,
-			"resources":         render.ResourceChoices(resources),
+			"resources":         resourceChoices,
 			"roleCreated":       roleCreated,
 			"savedSuccessfully": savedSuccessfully,
 			"draftExpired":      draftExpired,
@@ -317,6 +340,8 @@ func HandlePermissionsConfirmGet(
 		pageInt := pagination.ParsePage(r.URL.Query().Get("page"))
 		renderConfirmationPage(
 			httpHelper, httpSession, apiClient, w, r, sess, accessToken,
+			jwtInfo.HasAbility(abilities.LookupPermissions),
+			jwtInfo.HasAbility(abilities.RolesReachRead),
 			id, draft, pageInt, "", nil, true, baseURL, now,
 		)
 	}
@@ -373,9 +398,13 @@ func HandlePermissionsConfirmPost(
 		expectedClients, okClients := parseNonNegativeCount(r.PostFormValue("expectedClientCount"))
 		expectedFingerprint := strings.TrimSpace(r.PostFormValue("expectedReachFingerprint"))
 
+		canLookup := jwtInfo.HasAbility(abilities.LookupPermissions)
+		canReadReach := jwtInfo.HasAbility(abilities.RolesReachRead)
+
 		if !okUsers || !okGroups || !okClients {
 			renderConfirmationPage(
 				httpHelper, httpSession, apiClient, w, r, sess, accessToken,
+				canLookup, canReadReach,
 				id, draft, 1,
 				i18n.T(r.Context(), "adminconsole.admin_roles.delete.holders_changed"),
 				nil, false, baseURL, now,
@@ -396,7 +425,7 @@ func HandlePermissionsConfirmPost(
 		if err != nil {
 			var apiErr *apiclient.APIError
 			if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
-				handleConfirmNotFound(httpHelper, httpSession, apiClient, w, r, sess, accessToken, id, draft, baseURL, now)
+				handleConfirmNotFound(httpHelper, httpSession, apiClient, w, r, sess, accessToken, canLookup, id, draft, baseURL, now)
 				return
 			}
 
@@ -409,6 +438,7 @@ func HandlePermissionsConfirmPost(
 					}
 					renderConfirmationPage(
 						httpHelper, httpSession, apiClient, w, r, sess, accessToken,
+						canLookup, canReadReach,
 						id, draft, 1, "", override, false, baseURL, now,
 					)
 					return
@@ -416,6 +446,7 @@ func HandlePermissionsConfirmPost(
 
 				renderConfirmationPage(
 					httpHelper, httpSession, apiClient, w, r, sess, accessToken,
+					canLookup, canReadReach,
 					id, draft, 1, message, nil, false, baseURL, now,
 				)
 			})
@@ -456,6 +487,7 @@ func handleConfirmNotFound(
 	r *http.Request,
 	sess *sessionstore.Session,
 	accessToken string,
+	canLookupPermissions bool,
 	roleID int64,
 	draft rolePermissionsDraft,
 	baseURL string,
@@ -475,7 +507,7 @@ func handleConfirmNotFound(
 		return
 	}
 
-	permsByID, remainingChosen, missingIDs, err := resolveConfirmationPermissions(r.Context(), apiClient, accessToken, storedPerms, draft)
+	permsByID, remainingChosen, missingIDs, err := resolveConfirmationPermissions(r.Context(), apiClient, accessToken, canLookupPermissions, storedPerms, draft)
 	if err != nil {
 		render.HandleAPIError(httpHelper, w, r, err)
 		return
@@ -547,6 +579,8 @@ func renderConfirmationPage(
 	r *http.Request,
 	sess *sessionstore.Session,
 	accessToken string,
+	canLookupPermissions bool,
+	canReadReach bool,
 	roleID int64,
 	draft rolePermissionsDraft,
 	pageInt int,
@@ -556,6 +590,17 @@ func renderConfirmationPage(
 	baseURL string,
 	now time.Time,
 ) {
+	// Read the role's own envelope for callerCan beside the permissions read (#1127 decision 13).
+	roleResp, err := apiClient.GetRole(r.Context(), accessToken, roleID)
+	if err != nil {
+		render.HandleAPIError(httpHelper, w, r, err)
+		return
+	}
+	if roleResp == nil {
+		httpHelper.NotFound(w, r)
+		return
+	}
+
 	role, storedPerms, err := apiClient.GetRolePermissions(r.Context(), accessToken, roleID)
 	if err != nil {
 		render.HandleAPIError(httpHelper, w, r, err)
@@ -566,7 +611,7 @@ func renderConfirmationPage(
 		return
 	}
 
-	permsByID, remainingChosen, missingIDs, err := resolveConfirmationPermissions(r.Context(), apiClient, accessToken, storedPerms, draft)
+	permsByID, remainingChosen, missingIDs, err := resolveConfirmationPermissions(r.Context(), apiClient, accessToken, canLookupPermissions, storedPerms, draft)
 	if err != nil {
 		render.HandleAPIError(httpHelper, w, r, err)
 		return
@@ -588,7 +633,7 @@ func renderConfirmationPage(
 
 	renderResolvedConfirmationPage(
 		httpHelper, httpSession, apiClient, w, r, sess, accessToken,
-		role, permsByID, draft, pageInt, errorMsg, countsOverride, consumePendingNotice, now,
+		canReadReach, role, roleResp.CallerCan, permsByID, draft, pageInt, errorMsg, countsOverride, consumePendingNotice, now,
 	)
 }
 
@@ -600,7 +645,9 @@ func renderResolvedConfirmationPage(
 	r *http.Request,
 	sess *sessionstore.Session,
 	accessToken string,
+	canReadReach bool,
 	role *api.RoleResponse,
+	callerCan api.RoleCallerCanResponse,
 	permsByID map[int64]api.PermissionResponse,
 	draft rolePermissionsDraft,
 	pageInt int,
@@ -632,7 +679,9 @@ func renderResolvedConfirmationPage(
 	var nextNewAdminsPage int
 	var newAdminsPaginator *pagination.Paginator
 
-	if addsAdmin {
+	// Read reach only when adding an administrative permission and roles.reach.read is held
+	// (#1127 decision 14): only authserver:manage holds roles.reach.read and can add one.
+	if addsAdmin && canReadReach {
 		reach, err := readRoleReach(r.Context(), apiClient, accessToken, role.ID)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
@@ -677,6 +726,7 @@ func renderResolvedConfirmationPage(
 
 	bind := map[string]interface{}{
 		"role":                         role,
+		"callerCan":                    callerCan,
 		"draftId":                      draft.ID,
 		"confirmLink":                  confirmLink,
 		"error":                        errorMsg,
@@ -703,6 +753,7 @@ func resolveConfirmationPermissions(
 	ctx context.Context,
 	apiClient rolePermissionsConfirmReadAPI,
 	accessToken string,
+	canLookupPermissions bool,
 	storedPerms []api.PermissionResponse,
 	draft rolePermissionsDraft,
 ) (map[int64]api.PermissionResponse, []int64, []int64, error) {
@@ -728,12 +779,18 @@ func resolveConfirmationPermissions(
 	}
 
 	if needLookup {
-		resources, err := apiClient.GetAllResources(ctx, accessToken)
+		if !canLookupPermissions {
+			// Without lookup.permissions we cannot inspect the resource catalog to know whether
+			// an added permission was deleted; keep every drafted ID and fall back to the draft's
+			// scope labels (#1127 decision 14).
+			return permsByID, append([]int64(nil), draft.PermissionIDs...), nil, nil
+		}
+		resources, err := apiClient.GetLookupResources(ctx, accessToken)
 		if err != nil {
 			return nil, nil, nil, err
 		}
 		for _, res := range resources {
-			resPerms, err := apiClient.GetPermissionsByResource(ctx, accessToken, res.ID)
+			resPerms, err := apiClient.GetLookupResourcePermissions(ctx, accessToken, res.ID)
 			if err != nil {
 				var apiErr *apiclient.APIError
 				if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
@@ -742,10 +799,17 @@ func resolveConfirmationPermissions(
 				return nil, nil, nil, err
 			}
 			for _, p := range resPerms {
-				if p.Resource.ResourceIdentifier == "" {
-					p.Resource = res
+				permsByID[p.ID] = api.PermissionResponse{
+					ID:                   p.ID,
+					PermissionIdentifier: p.PermissionIdentifier,
+					Description:          p.Description,
+					ResourceID:           res.ID,
+					Resource: api.ResourceResponse{
+						ID:                 res.ID,
+						ResourceIdentifier: res.ResourceIdentifier,
+						Description:        res.Description,
+					},
 				}
-				permsByID[p.ID] = p.PermissionResponse
 			}
 		}
 	}
@@ -787,6 +851,9 @@ func diffDraftPermissions(
 			}
 		} else if scope := strings.TrimSpace(draft.PermissionScopes[strconv.FormatInt(id, 10)]); scope != "" {
 			added = append(added, GrantedPermission{ID: id, Scope: scope})
+			if resID, permID, ok := strings.Cut(scope, ":"); ok && builtin.IsAdministrativePermission(resID, permID) {
+				addsAdmin = true
+			}
 		}
 	}
 

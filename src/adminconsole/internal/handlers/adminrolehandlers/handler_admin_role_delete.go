@@ -15,15 +15,21 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
-// roleDeleteAPI is what the role delete page needs: the role it confirms, and the delete.
-type roleDeleteAPI interface {
+// roleDeleteGetAPI is what the role delete page GET needs: the role with callerCan.
+type roleDeleteGetAPI interface {
+	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
+}
+
+// roleDeletePostAPI is what the role delete page POST needs: the role with callerCan and the
+// delete.
+type roleDeletePostAPI interface {
 	DeleteRole(ctx context.Context, accessToken string, roleID int64, expectedUserCount, expectedGroupCount, expectedClientCount int) error
-	GetRoleByID(ctx context.Context, accessToken string, roleID int64) (*api.RoleResponse, error)
+	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
 }
 
 func HandleDeleteGet(
 	httpHelper HTTPHelper,
-	apiClient roleDeleteAPI,
+	apiClient roleDeleteGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -45,18 +51,20 @@ func HandleDeleteGet(
 			return
 		}
 
-		role, err := apiClient.GetRoleByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		roleResp, err := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if role == nil {
+		if roleResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		role := &roleResp.Role
 
 		bind := map[string]interface{}{
 			"role":           role,
+			"callerCan":      roleResp.CallerCan,
 			"userCount":      role.UserCount,
 			"groupCount":     role.GroupCount,
 			"clientCount":    role.ClientCount,
@@ -73,7 +81,7 @@ func HandleDeleteGet(
 
 func HandleDeletePost(
 	httpHelper HTTPHelper,
-	apiClient roleDeleteAPI,
+	apiClient roleDeletePostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -96,15 +104,16 @@ func HandleDeletePost(
 			return
 		}
 
-		role, err := apiClient.GetRoleByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		roleResp, err := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if role == nil {
+		if roleResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		role := &roleResp.Role
 
 		typedIdentifier := r.FormValue("roleIdentifier")
 
@@ -121,6 +130,7 @@ func HandleDeletePost(
 		renderError := func(users, groups, clients int, message, errorField string) {
 			bind := map[string]interface{}{
 				"role":           role,
+				"callerCan":      roleResp.CallerCan,
 				"userCount":      users,
 				"groupCount":     groups,
 				"clientCount":    clients,

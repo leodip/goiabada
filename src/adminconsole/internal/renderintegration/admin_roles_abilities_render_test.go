@@ -1,0 +1,341 @@
+package renderintegration
+
+import (
+	"testing"
+
+	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminrolehandlers"
+	"github.com/leodip/goiabada/adminconsole/internal/pagination"
+	"github.com/leodip/goiabada/adminconsole/internal/render"
+	"github.com/leodip/goiabada/core/api"
+	"github.com/stretchr/testify/assert"
+)
+
+func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
+	settings := &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}
+	renderer := partialAccessRenderer()
+	const manageOnlySentence = "Only a person who holds authserver:manage can change this."
+	const nextSignInNote = "If they are signed in, they get this the next time they sign in."
+
+	t.Run("roles list gates New role and per-row Delete on roles.write", func(t *testing.T) {
+		bind := func() map[string]interface{} {
+			return map[string]interface{}{
+				"pageResult": adminrolehandlers.PageResult{
+					Page:     1,
+					PageSize: 10,
+					Total:    1,
+					Roles: []api.RoleResponse{
+						{ID: 4, RoleIdentifier: "editors", Description: "Edit content"},
+					},
+				},
+				"paginator":     pagination.New(1, 10, 1, 5),
+				"paginatorLink": "/admin/roles",
+			}
+		}
+
+		reader := renderPageWithScope(t, renderer, "/admin/roles", "/layouts/menu_layout.html", "/admin_roles.html",
+			bind(), nil, "openid authserver:read-users", "en", settings)
+		assert.NotContains(t, reader, `/admin/roles/new`)
+		assert.NotContains(t, reader, `/admin/roles/4/delete`)
+		assert.Contains(t, reader, `/admin/roles/4/details`)
+
+		writer := renderPageWithScope(t, renderer, "/admin/roles", "/layouts/menu_layout.html", "/admin_roles.html",
+			bind(), nil, "openid authserver:manage-roles", "en", settings)
+		assert.Contains(t, writer, `/admin/roles/new`)
+		assert.Contains(t, writer, `/admin/roles/4/delete`)
+	})
+
+	t.Run("role tabs show only open tabs and Details gates Save/Delete on roles.write and callerCan.change", func(t *testing.T) {
+		role := &api.RoleResponse{ID: 4, RoleIdentifier: "editors", Description: "Edit content"}
+		bind := func(change bool) map[string]interface{} {
+			return map[string]interface{}{
+				"roleId":         role.ID,
+				"storedRole":     role,
+				"callerCan":      api.RoleCallerCanResponse{Change: change},
+				"roleIdentifier": role.RoleIdentifier,
+				"description":    role.Description,
+			}
+		}
+
+		// manage-roles sees Details and Permissions only (not Users, Groups, Clients), and can edit.
+		rolesWriter := renderPageWithScope(t, renderer, "/admin/roles/4/details", "/layouts/menu_layout.html", "/admin_roles_details.html",
+			bind(true), nil, "openid authserver:manage-roles", "en", settings)
+		assert.Contains(t, rolesWriter, `/admin/roles/4/details`)
+		assert.Contains(t, rolesWriter, `/admin/roles/4/permissions`)
+		assert.NotContains(t, rolesWriter, `/admin/roles/4/users`)
+		assert.NotContains(t, rolesWriter, `/admin/roles/4/groups`)
+		assert.NotContains(t, rolesWriter, `/admin/roles/4/clients`)
+		assert.Contains(t, rolesWriter, `id="btnSave"`)
+		assert.Contains(t, rolesWriter, `/admin/roles/4/delete`)
+		assert.NotContains(t, rolesWriter, manageOnlySentence)
+
+		// manage-roles on an administrative role (callerCan.change false) sees manage-only notice and no Save/Delete.
+		rolesBlocked := renderPageWithScope(t, renderer, "/admin/roles/4/details", "/layouts/menu_layout.html", "/admin_roles_details.html",
+			bind(false), nil, "openid authserver:manage-roles", "en", settings)
+		assert.Contains(t, rolesBlocked, manageOnlySentence)
+		assert.NotContains(t, rolesBlocked, `id="btnSave"`)
+		assert.NotContains(t, rolesBlocked, `/admin/roles/4/delete`)
+		assert.NotContains(t, rolesBlocked, `<input `)
+
+		// read-users sees Details, Permissions, Users, Groups (not Clients) and read-only details.
+		userReader := renderPageWithScope(t, renderer, "/admin/roles/4/details", "/layouts/menu_layout.html", "/admin_roles_details.html",
+			bind(true), nil, "openid authserver:read-users", "en", settings)
+		assert.Contains(t, userReader, `/admin/roles/4/users`)
+		assert.Contains(t, userReader, `/admin/roles/4/groups`)
+		assert.NotContains(t, userReader, `/admin/roles/4/clients`)
+		assert.NotContains(t, userReader, `id="btnSave"`)
+		assert.NotContains(t, userReader, `/admin/roles/4/delete`)
+		assert.NotContains(t, userReader, `<input `)
+		assert.NotContains(t, userReader, manageOnlySentence)
+
+		// read-clients sees Details, Permissions, Clients (not Users, Groups).
+		clientReader := renderPageWithScope(t, renderer, "/admin/roles/4/details", "/layouts/menu_layout.html", "/admin_roles_details.html",
+			bind(true), nil, "openid authserver:read-clients", "en", settings)
+		assert.NotContains(t, clientReader, `/admin/roles/4/users`)
+		assert.NotContains(t, clientReader, `/admin/roles/4/groups`)
+		assert.Contains(t, clientReader, `/admin/roles/4/clients`)
+	})
+
+	t.Run("delete page shows manage-only sentence and no Delete button when callerCan.change is false", func(t *testing.T) {
+		blocked := renderPageWithScope(t, renderer, "/admin/roles/4/delete", "/layouts/menu_layout.html", "/admin_roles_delete.html",
+			map[string]interface{}{
+				"role":        &api.RoleResponse{ID: 4, RoleIdentifier: "admins", Description: "Administrators"},
+				"callerCan":   api.RoleCallerCanResponse{Change: false},
+				"userCount":   1,
+				"groupCount":  0,
+				"clientCount": 0,
+			}, nil, "openid authserver:manage-roles", "en", settings)
+		assert.Contains(t, blocked, manageOnlySentence)
+		assert.NotContains(t, blocked, `id="btnDelete"`)
+		assert.NotContains(t, blocked, `id="roleIdentifier"`)
+	})
+
+	t.Run("permissions tab hides Remove on administrative permissions for non-full-admin, omits Save for readers, and respects callerCan.change", func(t *testing.T) {
+		bind := func(change bool) map[string]interface{} {
+			return map[string]interface{}{
+				"role": adminrolehandlers.RolePermissionsDisplay{
+					RoleID:         4,
+					RoleIdentifier: "editors",
+				},
+				"callerCan": api.RoleCallerCanResponse{Change: change},
+				"granted": []struct {
+					ID               int64
+					Scope            string
+					IsAdministrative bool
+				}{
+					{ID: 1, Scope: "authserver:manage", IsAdministrative: true},
+					{ID: 2, Scope: "orders-api:read", IsAdministrative: false},
+				},
+				"resources": []render.Choice{{ID: 2, Identifier: "orders-api", Label: "orders-api"}},
+			}
+		}
+
+		rolesWriter := renderPageWithScope(t, renderer, "/admin/roles/4/permissions", "/layouts/menu_layout.html", "/admin_roles_permissions.html",
+			bind(true), nil, "openid authserver:manage-roles", "en", settings)
+		assert.Contains(t, rolesWriter, "authserver:manage")
+		assert.NotContains(t, rolesWriter, `Remove<span class="sr-only"> authserver:manage</span>`)
+		assert.Contains(t, rolesWriter, `Remove<span class="sr-only"> orders-api:read</span>`)
+		assert.Contains(t, rolesWriter, `id="resourcesSelect"`)
+		assert.Contains(t, rolesWriter, `id="btnSave"`)
+
+		fullAdmin := renderPageWithScope(t, renderer, "/admin/roles/4/permissions", "/layouts/menu_layout.html", "/admin_roles_permissions.html",
+			bind(true), nil, "openid authserver:manage", "en", settings)
+		assert.Contains(t, fullAdmin, `Remove<span class="sr-only"> authserver:manage</span>`)
+		assert.Contains(t, fullAdmin, `Remove<span class="sr-only"> orders-api:read</span>`)
+
+		blocked := renderPageWithScope(t, renderer, "/admin/roles/4/permissions", "/layouts/menu_layout.html", "/admin_roles_permissions.html",
+			bind(false), nil, "openid authserver:manage-roles", "en", settings)
+		assert.Contains(t, blocked, manageOnlySentence)
+		assert.NotContains(t, blocked, `id="btnSave"`)
+		assert.NotContains(t, blocked, `id="resourcesSelect"`)
+		assert.NotContains(t, blocked, `Save opens a confirmation page`)
+
+		reader := renderPageWithScope(t, renderer, "/admin/roles/4/permissions", "/layouts/menu_layout.html", "/admin_roles_permissions.html",
+			bind(true), nil, "openid authserver:read-users", "en", settings)
+		assert.NotContains(t, reader, `id="btnSave"`)
+		assert.NotContains(t, reader, `id="resourcesSelect"`)
+		assert.NotContains(t, reader, `data-list-remove`)
+		assert.NotContains(t, reader, manageOnlySentence)
+		assert.NotContains(t, reader, `Save opens a confirmation page`)
+	})
+
+	t.Run("permissions confirm hides Confirm and shows manage-only notice when callerCan.change is false or non-full-admin adds admin permission", func(t *testing.T) {
+		role := &api.RoleResponse{ID: 4, RoleIdentifier: "editors"}
+
+		blockedByRole := renderPageWithScope(t, renderer, "/admin/roles/4/permissions/confirm", "/layouts/menu_layout.html", "/admin_roles_permissions_confirm.html",
+			map[string]interface{}{
+				"role":                         role,
+				"callerCan":                    api.RoleCallerCanResponse{Change: false},
+				"draftId":                      "draft-1",
+				"confirmLink":                  "/admin/roles/4/permissions/confirm?draft=draft-1",
+				"addedPermissions":             []adminrolehandlers.GrantedPermission{{ID: 202, Scope: "orders-api:write"}},
+				"userCount":                    1,
+				"groupCount":                   0,
+				"clientCount":                  0,
+				"addsAdministrativePermission": false,
+			}, nil, "openid authserver:manage-roles", "en", settings)
+		assert.Contains(t, blockedByRole, manageOnlySentence)
+		assert.NotContains(t, blockedByRole, `id="btnConfirm"`)
+
+		blockedByAdminPerm := renderPageWithScope(t, renderer, "/admin/roles/4/permissions/confirm", "/layouts/menu_layout.html", "/admin_roles_permissions_confirm.html",
+			map[string]interface{}{
+				"role":                         role,
+				"callerCan":                    api.RoleCallerCanResponse{Change: true},
+				"draftId":                      "draft-2",
+				"confirmLink":                  "/admin/roles/4/permissions/confirm?draft=draft-2",
+				"addedPermissions":             []adminrolehandlers.GrantedPermission{{ID: 101, Scope: "authserver:manage"}},
+				"userCount":                    1,
+				"groupCount":                   0,
+				"clientCount":                  0,
+				"addsAdministrativePermission": true,
+			}, nil, "openid authserver:manage-roles", "en", settings)
+		assert.Contains(t, blockedByAdminPerm, manageOnlySentence)
+		assert.NotContains(t, blockedByAdminPerm, `id="btnConfirm"`)
+		assert.NotContains(t, blockedByAdminPerm, `id="newAdminsNotice"`)
+	})
+
+	t.Run("users tab shows next-sign-in note and gates Add and Remove on users.access.write and callerCan.change", func(t *testing.T) {
+		bind := func(change bool) map[string]interface{} {
+			return map[string]interface{}{
+				"roleId":         int64(4),
+				"roleIdentifier": "editors",
+				"callerCan":      api.RoleCallerCanResponse{Change: change},
+				"pageResult": adminrolehandlers.UsersPageResult{
+					Page:     1,
+					PageSize: 10,
+					Total:    1,
+					Users:    []api.UserResponse{{ID: 7, Email: "ana@example.com", Subject: "sub-7"}},
+				},
+				"paginator": pagination.New(1, 10, 1, 5),
+			}
+		}
+
+		reader := renderPageWithScope(t, renderer, "/admin/roles/4/users", "/layouts/menu_layout.html", "/admin_roles_users.html",
+			bind(true), nil, "openid authserver:read-users", "en", settings)
+		assert.Contains(t, reader, nextSignInNote)
+		assert.Contains(t, reader, `/admin/users/7/details`)
+		assert.NotContains(t, reader, `/admin/roles/4/users/add`)
+		assert.NotContains(t, reader, `/admin/roles/4/users/remove/7`)
+		assert.NotContains(t, reader, manageOnlySentence)
+
+		writerAllowed := renderPageWithScope(t, renderer, "/admin/roles/4/users", "/layouts/menu_layout.html", "/admin_roles_users.html",
+			bind(true), nil, "openid authserver:grant-permissions", "en", settings)
+		assert.Contains(t, writerAllowed, nextSignInNote)
+		assert.Contains(t, writerAllowed, `/admin/roles/4/users/add`)
+		assert.Contains(t, writerAllowed, `/admin/roles/4/users/remove/7`)
+		assert.NotContains(t, writerAllowed, manageOnlySentence)
+
+		writerBlocked := renderPageWithScope(t, renderer, "/admin/roles/4/users", "/layouts/menu_layout.html", "/admin_roles_users.html",
+			bind(false), nil, "openid authserver:grant-permissions", "en", settings)
+		assert.Contains(t, writerBlocked, manageOnlySentence)
+		assert.Contains(t, writerBlocked, nextSignInNote)
+		assert.NotContains(t, writerBlocked, `/admin/roles/4/users/add`)
+		assert.NotContains(t, writerBlocked, `/admin/roles/4/users/remove/7`)
+	})
+
+	t.Run("groups tab shows next-sign-in note and gates Add and Remove on groups.access.write and callerCan.change", func(t *testing.T) {
+		bind := func(change bool) map[string]interface{} {
+			return map[string]interface{}{
+				"roleId":         int64(4),
+				"roleIdentifier": "editors",
+				"callerCan":      api.RoleCallerCanResponse{Change: change},
+				"pageResult": adminrolehandlers.GroupsPageResult{
+					Page:     1,
+					PageSize: 10,
+					Total:    1,
+					Groups:   []api.GroupResponse{{ID: 11, GroupIdentifier: "staff", MemberCount: 3}},
+				},
+				"paginator": pagination.New(1, 10, 1, 5),
+			}
+		}
+
+		reader := renderPageWithScope(t, renderer, "/admin/roles/4/groups", "/layouts/menu_layout.html", "/admin_roles_groups.html",
+			bind(true), nil, "openid authserver:read-users", "en", settings)
+		assert.Contains(t, reader, nextSignInNote)
+		assert.Contains(t, reader, `/admin/groups/11/settings`)
+		assert.NotContains(t, reader, `/admin/roles/4/groups/add`)
+		assert.NotContains(t, reader, `/admin/roles/4/groups/remove/11`)
+		assert.NotContains(t, reader, manageOnlySentence)
+
+		writerAllowed := renderPageWithScope(t, renderer, "/admin/roles/4/groups", "/layouts/menu_layout.html", "/admin_roles_groups.html",
+			bind(true), nil, "openid authserver:grant-permissions", "en", settings)
+		assert.Contains(t, writerAllowed, nextSignInNote)
+		assert.Contains(t, writerAllowed, `/admin/roles/4/groups/add`)
+		assert.Contains(t, writerAllowed, `/admin/roles/4/groups/remove/11`)
+
+		writerBlocked := renderPageWithScope(t, renderer, "/admin/roles/4/groups", "/layouts/menu_layout.html", "/admin_roles_groups.html",
+			bind(false), nil, "openid authserver:grant-permissions", "en", settings)
+		assert.Contains(t, writerBlocked, manageOnlySentence)
+		assert.Contains(t, writerBlocked, nextSignInNote)
+		assert.NotContains(t, writerBlocked, `/admin/roles/4/groups/add`)
+		assert.NotContains(t, writerBlocked, `/admin/roles/4/groups/remove/11`)
+	})
+
+	t.Run("clients tab gates Add and Remove on clients.write and callerCan.change without next-sign-in note", func(t *testing.T) {
+		bind := func(change bool) map[string]interface{} {
+			return map[string]interface{}{
+				"roleId":         int64(4),
+				"roleIdentifier": "editors",
+				"callerCan":      api.RoleCallerCanResponse{Change: change},
+				"pageResult": adminrolehandlers.ClientsPageResult{
+					Page:     1,
+					PageSize: 10,
+					Total:    1,
+					Clients:  []api.ClientResponse{{ID: 21, ClientIdentifier: "orders-api", Enabled: true}},
+				},
+				"paginator": pagination.New(1, 10, 1, 5),
+			}
+		}
+
+		reader := renderPageWithScope(t, renderer, "/admin/roles/4/clients", "/layouts/menu_layout.html", "/admin_roles_clients.html",
+			bind(true), nil, "openid authserver:read-clients", "en", settings)
+		assert.NotContains(t, reader, nextSignInNote)
+		assert.Contains(t, reader, `/admin/clients/21/settings`)
+		assert.NotContains(t, reader, `/admin/roles/4/clients/add`)
+		assert.NotContains(t, reader, `/admin/roles/4/clients/remove/21`)
+		assert.NotContains(t, reader, manageOnlySentence)
+
+		writerAllowed := renderPageWithScope(t, renderer, "/admin/roles/4/clients", "/layouts/menu_layout.html", "/admin_roles_clients.html",
+			bind(true), nil, "openid authserver:manage-clients", "en", settings)
+		assert.NotContains(t, writerAllowed, nextSignInNote)
+		assert.Contains(t, writerAllowed, `/admin/roles/4/clients/add`)
+		assert.Contains(t, writerAllowed, `/admin/roles/4/clients/remove/21`)
+
+		writerBlocked := renderPageWithScope(t, renderer, "/admin/roles/4/clients", "/layouts/menu_layout.html", "/admin_roles_clients.html",
+			bind(false), nil, "openid authserver:manage-clients", "en", settings)
+		assert.Contains(t, writerBlocked, manageOnlySentence)
+		assert.NotContains(t, writerBlocked, `/admin/roles/4/clients/add`)
+		assert.NotContains(t, writerBlocked, `/admin/roles/4/clients/remove/21`)
+	})
+
+	t.Run("users, groups and clients add pages show manage-only notice when callerCan.change is false", func(t *testing.T) {
+		usersAdd := renderPageWithScope(t, renderer, "/admin/roles/4/users/add", "/layouts/menu_layout.html", "/admin_roles_users_add.html",
+			map[string]interface{}{
+				"roleId":         int64(4),
+				"roleIdentifier": "admins",
+				"callerCan":      api.RoleCallerCanResponse{Change: false},
+			}, nil, "openid authserver:grant-permissions", "en", settings)
+		assert.Contains(t, usersAdd, manageOnlySentence)
+		assert.NotContains(t, usersAdd, `id="userSearchForm"`)
+		assert.NotContains(t, usersAdd, `user-search.js`)
+
+		groupsAdd := renderPageWithScope(t, renderer, "/admin/roles/4/groups/add", "/layouts/menu_layout.html", "/admin_roles_groups_add.html",
+			map[string]interface{}{
+				"roleId":         int64(4),
+				"roleIdentifier": "admins",
+				"callerCan":      api.RoleCallerCanResponse{Change: false},
+			}, nil, "openid authserver:grant-permissions", "en", settings)
+		assert.Contains(t, groupsAdd, manageOnlySentence)
+		assert.NotContains(t, groupsAdd, `id="holderSearchForm"`)
+		assert.NotContains(t, groupsAdd, `role-holder-search.js`)
+
+		clientsAdd := renderPageWithScope(t, renderer, "/admin/roles/4/clients/add", "/layouts/menu_layout.html", "/admin_roles_clients_add.html",
+			map[string]interface{}{
+				"roleId":         int64(4),
+				"roleIdentifier": "admins",
+				"callerCan":      api.RoleCallerCanResponse{Change: false},
+			}, nil, "openid authserver:manage-clients", "en", settings)
+		assert.Contains(t, clientsAdd, manageOnlySentence)
+		assert.NotContains(t, clientsAdd, `id="holderSearchForm"`)
+		assert.NotContains(t, clientsAdd, `role-holder-search.js`)
+	})
+}

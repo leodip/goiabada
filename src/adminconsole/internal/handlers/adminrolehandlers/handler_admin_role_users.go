@@ -11,9 +11,10 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// roleUsersAPI is what the role users tab needs: the role, and its direct user holders.
+// roleUsersAPI is what the role users tab needs: the role with callerCan, and its direct user
+// holders.
 type roleUsersAPI interface {
-	GetRoleByID(ctx context.Context, accessToken string, roleID int64) (*api.RoleResponse, error)
+	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
 	GetRoleUsers(ctx context.Context, accessToken string, roleID int64, page, size int) ([]api.UserResponse, int, error)
 }
 
@@ -41,15 +42,16 @@ func HandleUsersGet(
 			return
 		}
 
-		role, err := apiClient.GetRoleByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		roleResp, err := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if role == nil {
+		if roleResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		role := &roleResp.Role
 
 		pageInt := pagination.ParsePage(r.URL.Query().Get("page"))
 
@@ -81,6 +83,7 @@ func HandleUsersGet(
 		bind := map[string]interface{}{
 			"roleId":         role.ID,
 			"roleIdentifier": role.RoleIdentifier,
+			"callerCan":      roleResp.CallerCan,
 			"pageResult":     pageResult,
 			"paginator":      p,
 			"description":    role.Description,

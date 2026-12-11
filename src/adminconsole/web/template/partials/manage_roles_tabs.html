@@ -2,11 +2,15 @@
 {{- $type := index . 0 }}
 {{- $id := index . 1 }}
 {{- $ctx := index . 2 }}
+{{- $canRead := Can $ctx "roles.read" }}
+{{- $canUsers := and $canRead (Can $ctx "users.access.read") }}
+{{- $canGroups := and $canRead (Can $ctx "groups.read") }}
+{{- $canClients := and $canRead (Can $ctx "clients.read") }}
 <nav class="tab-bar" aria-label="{{ T $ctx "adminconsole.tabs.label" }}">
-  <a class="tab-item" href="/admin/roles/{{$id}}/details"{{ if eq $type "details" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.role_tabs.details" }}</a>
-  <a class="tab-item" href="/admin/roles/{{$id}}/permissions"{{ if eq $type "permissions" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.role_tabs.permissions" }}</a>
-  <a class="tab-item" href="/admin/roles/{{$id}}/users"{{ if eq $type "users" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.role_tabs.users" }}</a>
-  <a class="tab-item" href="/admin/roles/{{$id}}/groups"{{ if eq $type "groups" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.role_tabs.groups" }}</a>
-  <a class="tab-item" href="/admin/roles/{{$id}}/clients"{{ if eq $type "clients" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.role_tabs.clients" }}</a>
+  {{ if $canRead }}<a class="tab-item" href="/admin/roles/{{$id}}/details"{{ if eq $type "details" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.role_tabs.details" }}</a>{{ end }}
+  {{ if $canRead }}<a class="tab-item" href="/admin/roles/{{$id}}/permissions"{{ if eq $type "permissions" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.role_tabs.permissions" }}</a>{{ end }}
+  {{ if $canUsers }}<a class="tab-item" href="/admin/roles/{{$id}}/users"{{ if eq $type "users" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.role_tabs.users" }}</a>{{ end }}
+  {{ if $canGroups }}<a class="tab-item" href="/admin/roles/{{$id}}/groups"{{ if eq $type "groups" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.role_tabs.groups" }}</a>{{ end }}
+  {{ if $canClients }}<a class="tab-item" href="/admin/roles/{{$id}}/clients"{{ if eq $type "clients" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.role_tabs.clients" }}</a>{{ end }}
 </nav>
 {{end}}

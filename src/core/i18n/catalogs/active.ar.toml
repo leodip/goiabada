@@ -1802,6 +1802,7 @@
 "adminconsole.admin_roles.permissions.draft_expired" = "انتهت صلاحية هذا التأكيد أو لم يعد متاحًا. يرجى إجراء تغييرات الأذونات والحفظ مجددًا."
 "adminconsole.admin_roles.permissions.draft_too_large" = "قائمة الأذونات هذه كبيرة جدًا بحيث لا يمكن حفظها للتأكيد في وحدة التحكم. يرجى تعديل أذونات هذا الدور عبر Admin API بدلًا من ذلك."
 "adminconsole.admin_roles.permissions.lead" = "يحمل الأذونات في هذا الدور كل مستخدم ومجموعة وعميل يحمل هذا الدور، بما في ذلك كل عضو في تلك المجموعات. يفتح الحفظ صفحة تأكيد قبل تغيير أي شيء."
+"adminconsole.admin_roles.permissions.lead_readonly" = "يحمل الأذونات في هذا الدور كل مستخدم ومجموعة وعميل يحمل هذا الدور، بما في ذلك كل عضو في تلك المجموعات."
 "adminconsole.admin_roles.permissions.field.resource" = "المورد"
 "adminconsole.admin_roles.permissions.field.permission" = "الإذن"
 "adminconsole.admin_roles.permissions.select_resource" = "اختيار مورد"

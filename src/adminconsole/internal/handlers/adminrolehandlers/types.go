@@ -84,8 +84,9 @@ type RolePermissionsDisplay struct {
 }
 
 type GrantedPermission struct {
-	ID    int64
-	Scope string
+	ID               int64
+	Scope            string
+	IsAdministrative bool
 }
 
 type PermissionsPostInput struct {

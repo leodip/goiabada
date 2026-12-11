@@ -1752,6 +1752,7 @@
 "adminconsole.admin_roles.permissions.draft_expired" = "उस पुष्टि की अवधि समाप्त हो गई है या वह अब उपलब्ध नहीं है। अनुमतियों में बदलाव करें और फिर से सेव करें।"
 "adminconsole.admin_roles.permissions.draft_too_large" = "यह अनुमति सूची कंसोल में पुष्टि के लिए रखने हेतु बहुत बड़ी है। इसके बजाय इस रोल की अनुमतियां Admin API के माध्यम से संपादित करें।"
 "adminconsole.admin_roles.permissions.lead" = "इस रोल की अनुमतियां हर उस उपयोगकर्ता, ग्रुप और क्लाइंट के पास होती हैं जिसके पास यह रोल है, और उन ग्रुप के हर सदस्य के पास भी। सेव करने पर कुछ भी बदलने से पहले एक पुष्टि पेज खुलता है।"
+"adminconsole.admin_roles.permissions.lead_readonly" = "इस रोल की अनुमतियां हर उस उपयोगकर्ता, ग्रुप और क्लाइंट के पास होती हैं जिसके पास यह रोल है, और उन ग्रुप के हर सदस्य के पास भी।"
 "adminconsole.admin_roles.permissions.field.resource" = "संसाधन"
 "adminconsole.admin_roles.permissions.field.permission" = "अनुमति"
 "adminconsole.admin_roles.permissions.select_resource" = "कोई संसाधन चुनें"

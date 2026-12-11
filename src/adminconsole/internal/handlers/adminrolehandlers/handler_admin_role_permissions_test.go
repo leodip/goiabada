@@ -29,6 +29,7 @@ import (
 
 type rolePermissionsFakeAPI struct {
 	role            *api.RoleResponse
+	getRoleErr      error
 	rolePerms       []api.PermissionResponse
 	getPermsErr     error
 	getPermsCalls   int
@@ -56,6 +57,19 @@ type updateRolePermsCall struct {
 	Req    api.UpdateRolePermissionsRequest
 }
 
+func (f *rolePermissionsFakeAPI) GetRole(_ context.Context, _ string, _ int64) (*api.GetRoleResponse, error) {
+	if f.getRoleErr != nil {
+		return nil, f.getRoleErr
+	}
+	if f.role == nil {
+		if f.getPermsErr != nil {
+			return nil, f.getPermsErr
+		}
+		return nil, nil
+	}
+	return &api.GetRoleResponse{Role: *f.role, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
+}
+
 func (f *rolePermissionsFakeAPI) GetRolePermissions(_ context.Context, _ string, _ int64) (*api.RoleResponse, []api.PermissionResponse, error) {
 	f.getPermsCalls++
 	if f.getPermsFunc != nil {
@@ -67,21 +81,33 @@ func (f *rolePermissionsFakeAPI) GetRolePermissions(_ context.Context, _ string,
 	return f.role, f.rolePerms, nil
 }
 
-func (f *rolePermissionsFakeAPI) GetAllResources(_ context.Context, _ string) ([]api.ResourceResponse, error) {
+func (f *rolePermissionsFakeAPI) GetLookupResources(_ context.Context, _ string) ([]api.LookupResourceResponse, error) {
 	if f.getResourcesErr != nil {
 		return nil, f.getResourcesErr
 	}
-	return f.resources, nil
+	out := make([]api.LookupResourceResponse, len(f.resources))
+	for i, r := range f.resources {
+		out[i] = api.LookupResourceResponse{
+			ID:                 r.ID,
+			ResourceIdentifier: r.ResourceIdentifier,
+			Description:        r.Description,
+		}
+	}
+	return out, nil
 }
 
-func (f *rolePermissionsFakeAPI) GetPermissionsByResource(_ context.Context, _ string, resourceID int64) ([]api.ResourcePermissionResponse, error) {
+func (f *rolePermissionsFakeAPI) GetLookupResourcePermissions(_ context.Context, _ string, resourceID int64) ([]api.LookupPermissionResponse, error) {
 	if f.getResPermsErr != nil {
 		return nil, f.getResPermsErr
 	}
 	perms := f.permsByResource[resourceID]
-	out := make([]api.ResourcePermissionResponse, len(perms))
+	out := make([]api.LookupPermissionResponse, len(perms))
 	for i, p := range perms {
-		out[i] = api.ResourcePermissionResponse{PermissionResponse: p}
+		out[i] = api.LookupPermissionResponse{
+			ID:                   p.ID,
+			PermissionIdentifier: p.PermissionIdentifier,
+			Description:          p.Description,
+		}
 	}
 	return out, nil
 }
@@ -147,7 +173,7 @@ func postDraftHelper(t *testing.T, sess *sessionstore.Session, roleID int64, inp
 	bodyBytes, err := json.Marshal(input)
 	require.NoError(t, err)
 	req := handlertest.Request(http.MethodPost, fmt.Sprintf("/admin/roles/%d/permissions", roleID),
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("roleId", fmt.Sprintf("%d", roleID)),
 		handlertest.WithBody(bytes.NewReader(bodyBytes)),
 	)
@@ -195,7 +221,7 @@ func TestHandlePermissionsGet_BindsSortedPermissionsResourcesAndFlashes(t *testi
 	sessStore.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 	req := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions",
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("roleId", "7"),
 	)
 	HandlePermissionsGet(httpHelper, sessStore, apiClient).ServeHTTP(httptest.NewRecorder(), req)
@@ -226,7 +252,7 @@ func TestHandlePermissionsGet_GoneRoleShowsNotFound(t *testing.T) {
 	httpHelper.On("NotFound", mock.Anything, mock.Anything).Return().Once()
 
 	req := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions",
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("roleId", "7"),
 	)
 	HandlePermissionsGet(httpHelper, nil, apiClient).ServeHTTP(httptest.NewRecorder(), req)
@@ -287,7 +313,7 @@ func TestHandlePermissionsConfirmGet_NonAdminChangeListsAddedRemovedAndCountsWit
 	sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 	req := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+draftID,
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("roleId", "7"),
 	)
 	HandlePermissionsConfirmGet(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
@@ -333,7 +359,7 @@ func TestHandlePermissionsConfirmGet_NoChangesStillOpensConfirmation(t *testing.
 	sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 	req := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+draftID,
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("roleId", "7"),
 	)
 	HandlePermissionsConfirmGet(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
@@ -425,7 +451,7 @@ func TestHandlePermissionsConfirmGet_AddingAdminPermissionReadsWholeReachExclude
 		sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 		req := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+draftID,
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 		)
 		HandlePermissionsConfirmGet(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
@@ -463,7 +489,7 @@ func TestHandlePermissionsConfirmGet_AddingAdminPermissionReadsWholeReachExclude
 		sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 		req := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+draftID+"&page=2",
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 		)
 		HandlePermissionsConfirmGet(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
@@ -514,7 +540,7 @@ func TestHandlePermissionsConfirmGet_AddingAdminPermissionWithZeroHoldersStillRe
 	sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 	req := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+draftID,
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("roleId", "7"),
 	)
 	HandlePermissionsConfirmGet(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
@@ -590,7 +616,7 @@ func TestHandlePermissionsConfirmGet_FingerprintMismatchBetweenReachPagesRetries
 	sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 	req := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+draftID,
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("roleId", "7"),
 	)
 	HandlePermissionsConfirmGet(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
@@ -649,7 +675,7 @@ func TestHandlePermissionsConfirmGet_UnknownExpiredWrongSessionOrWrongRoleDraftR
 			sessStore.On("Save", mock.Anything, mock.Anything, tc.sess).Return(nil).Once()
 
 			req := handlertest.Request(http.MethodGet, "/admin/roles/"+tc.roleID+"/permissions/confirm?draft="+tc.draftID,
-				handlertest.WithAccessToken(),
+				jwtWithScope("openid authserver:manage"),
 				handlertest.WithPathValue("roleId", tc.roleID),
 			)
 			rec := httptest.NewRecorder()
@@ -713,7 +739,7 @@ func TestHandlePermissionsConfirmGet_DeletedChosenPermissionRedrawsWithoutItSayi
 		sessStore1.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 		req1 := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+draftID,
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 		)
 		rec1 := httptest.NewRecorder()
@@ -732,7 +758,7 @@ func TestHandlePermissionsConfirmGet_DeletedChosenPermissionRedrawsWithoutItSayi
 		sessStore2.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 		req2 := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+revisedDraftID,
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 		)
 		rec2 := httptest.NewRecorder()
@@ -753,7 +779,7 @@ func TestHandlePermissionsConfirmGet_DeletedChosenPermissionRedrawsWithoutItSayi
 		sessStore3.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 		req3 := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+revisedDraftID,
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 		)
 		rec3 := httptest.NewRecorder()
@@ -805,7 +831,7 @@ func TestHandlePermissionsConfirmGet_DeletedChosenPermissionRedrawsWithoutItSayi
 		sessStore1.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 		req1 := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+draftID+"&page=2",
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 		)
 		rec1 := httptest.NewRecorder()
@@ -823,7 +849,7 @@ func TestHandlePermissionsConfirmGet_DeletedChosenPermissionRedrawsWithoutItSayi
 		sessStore2.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 		req2 := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+revisedDraftID+"&page=2",
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 		)
 		HandlePermissionsConfirmGet(httpHelper2, sessStore2, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req2)
@@ -844,7 +870,7 @@ func TestHandlePermissionsConfirmGet_DeletedChosenPermissionRedrawsWithoutItSayi
 		sessStore3.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 		req3 := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+revisedDraftID+"&page=2",
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 		)
 		HandlePermissionsConfirmGet(httpHelper3, sessStore3, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req3)
@@ -877,7 +903,7 @@ func TestHandlePermissionsConfirmGet_GoneRoleShowsNotFound(t *testing.T) {
 	sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 	req := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+draftID,
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("roleId", "7"),
 	)
 	HandlePermissionsConfirmGet(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
@@ -901,7 +927,7 @@ func TestHandlePermissionsConfirmPost_SendsExpectedSetCountsAndFingerprintAndCle
 	sessStore.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 	req := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("roleId", "7"),
 		handlertest.WithForm(url.Values{
 			"draft":                    {draftID},
@@ -990,7 +1016,7 @@ func TestHandlePermissionsConfirmPost_RoleHoldersChangedRedrawsWithIssueSentence
 	sessStore1.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 	req1 := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("roleId", "7"),
 		handlertest.WithForm(url.Values{
 			"draft":                    {draftID},
@@ -1020,7 +1046,7 @@ func TestHandlePermissionsConfirmPost_RoleHoldersChangedRedrawsWithIssueSentence
 	sessStore2.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 	req2 := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("roleId", "7"),
 		handlertest.WithForm(url.Values{
 			"draft":                    {draftID},
@@ -1082,7 +1108,7 @@ func TestHandlePermissionsConfirmPost_RoleReachChangedRedrawsWithNewListAndFinge
 	sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 	req := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("roleId", "7"),
 		handlertest.WithForm(url.Values{
 			"draft":                    {draftID},
@@ -1142,7 +1168,7 @@ func TestHandlePermissionsConfirmPost_ConcurrentUpdateAndLastAdministratorAreSho
 			sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 			req := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
-				handlertest.WithAccessToken(),
+				jwtWithScope("openid authserver:manage"),
 				handlertest.WithPathValue("roleId", "7"),
 				handlertest.WithForm(url.Values{
 					"draft":                    {draftID},
@@ -1191,7 +1217,7 @@ func TestHandlePermissionsConfirmPost_DeletedChosenPermissionRedrawsFromFreshRea
 	sessStore1.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 	req1 := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("roleId", "7"),
 		handlertest.WithForm(url.Values{
 			"draft":                    {draftID},
@@ -1217,7 +1243,7 @@ func TestHandlePermissionsConfirmPost_DeletedChosenPermissionRedrawsFromFreshRea
 	sessStoreGet1.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 	reqGet1 := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+revisedDraftID,
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("roleId", "7"),
 	)
 	HandlePermissionsConfirmGet(httpHelperGet1, sessStoreGet1, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), reqGet1)
@@ -1234,7 +1260,7 @@ func TestHandlePermissionsConfirmPost_DeletedChosenPermissionRedrawsFromFreshRea
 	sessStoreGet2.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 	reqGet2 := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+revisedDraftID,
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("roleId", "7"),
 	)
 	recGet2 := httptest.NewRecorder()
@@ -1252,7 +1278,7 @@ func TestHandlePermissionsConfirmPost_DeletedChosenPermissionRedrawsFromFreshRea
 	sessStore2.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 	req2 := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("roleId", "7"),
 		handlertest.WithForm(url.Values{
 			"draft":                    {revisedDraftID},
@@ -1293,7 +1319,7 @@ func TestHandlePermissionsConfirmPost_GoneRoleShowsNotFound(t *testing.T) {
 	sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 	req := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
-		handlertest.WithAccessToken(),
+		jwtWithScope("openid authserver:manage"),
 		handlertest.WithPathValue("roleId", "7"),
 		handlertest.WithForm(url.Values{
 			"draft":                    {draftID},
@@ -1333,7 +1359,7 @@ func TestHandlePermissionsConfirmPost_OlderConfirmationCannotSubmitRevisedDraft(
 		sessStore1.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 		req1 := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+originalDraftID,
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 		)
 		HandlePermissionsConfirmGet(httpHelper1, sessStore1, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req1)
@@ -1356,7 +1382,7 @@ func TestHandlePermissionsConfirmPost_OlderConfirmationCannotSubmitRevisedDraft(
 		sessStore2.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 		req2 := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+originalDraftID,
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 		)
 		rec2 := httptest.NewRecorder()
@@ -1373,7 +1399,7 @@ func TestHandlePermissionsConfirmPost_OlderConfirmationCannotSubmitRevisedDraft(
 		sessStoreOld.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Maybe()
 
 		reqOld := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
 				"draft":                    {originalDraftID},
@@ -1401,7 +1427,7 @@ func TestHandlePermissionsConfirmPost_OlderConfirmationCannotSubmitRevisedDraft(
 		sessStoreNew.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 		reqNew := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
 				"draft":                    {revisedDraftID},
@@ -1450,7 +1476,7 @@ func TestHandlePermissionsConfirmPost_OlderConfirmationCannotSubmitRevisedDraft(
 		sessStore1.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 		req1 := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
 				"draft":                    {originalDraftID},
@@ -1475,7 +1501,7 @@ func TestHandlePermissionsConfirmPost_OlderConfirmationCannotSubmitRevisedDraft(
 		sessStoreOld.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Maybe()
 
 		reqOld := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
 				"draft":                    {originalDraftID},
@@ -1547,7 +1573,7 @@ func TestHandlePermissionsPost_LargeValidRoleFitsInSessionBudgetAndOversizedGive
 		sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 		reqGet := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+draftID,
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 		)
 		HandlePermissionsConfirmGet(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), reqGet)
@@ -1566,7 +1592,7 @@ func TestHandlePermissionsPost_LargeValidRoleFitsInSessionBudgetAndOversizedGive
 		sessStorePost.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 		reqPost := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
 				"draft":                    {draftID},
@@ -1644,7 +1670,7 @@ func TestHandlePermissionsPost_LargeValidRoleFitsInSessionBudgetAndOversizedGive
 		sessStore1.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 		req1 := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+draftID,
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 		)
 		rec1 := httptest.NewRecorder()
@@ -1662,7 +1688,7 @@ func TestHandlePermissionsPost_LargeValidRoleFitsInSessionBudgetAndOversizedGive
 		sessStore2.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 		req2 := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+revisedDraftID,
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 		)
 		HandlePermissionsConfirmGet(httpHelper2, sessStore2, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req2)
@@ -1682,7 +1708,7 @@ func TestHandlePermissionsPost_LargeValidRoleFitsInSessionBudgetAndOversizedGive
 		sessStorePost.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 		reqPost := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
 				"draft":                    {revisedDraftID},
@@ -1758,7 +1784,7 @@ func TestHandlePermissionsPost_LargeValidRoleFitsInSessionBudgetAndOversizedGive
 		sessStoreInit.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 		reqInit := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+draftID,
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 		)
 		HandlePermissionsConfirmGet(httpHelperInit, sessStoreInit, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), reqInit)
@@ -1781,7 +1807,7 @@ func TestHandlePermissionsPost_LargeValidRoleFitsInSessionBudgetAndOversizedGive
 		sessStoreRedraw.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 		reqRedraw := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+draftID,
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 		)
 		recRedraw := httptest.NewRecorder()
@@ -1803,7 +1829,7 @@ func TestHandlePermissionsPost_LargeValidRoleFitsInSessionBudgetAndOversizedGive
 		sessStoreFollow.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 		reqFollow := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+revisedDraftID,
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 		)
 		recFollow := httptest.NewRecorder()
@@ -1835,7 +1861,7 @@ func TestHandlePermissionsPost_LargeValidRoleFitsInSessionBudgetAndOversizedGive
 		sessStoreReload.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
 		reqReload := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+revisedDraftID,
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 		)
 		recReload := httptest.NewRecorder()
@@ -1856,7 +1882,7 @@ func TestHandlePermissionsPost_LargeValidRoleFitsInSessionBudgetAndOversizedGive
 		sessStorePost.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
 		reqPost := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
 				"draft":                    {revisedDraftID},
@@ -1893,7 +1919,7 @@ func TestHandlePermissionsPost_LargeValidRoleFitsInSessionBudgetAndOversizedGive
 
 		rec := httptest.NewRecorder()
 		req := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions",
-			handlertest.WithAccessToken(),
+			jwtWithScope("openid authserver:manage"),
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithBody(bytes.NewReader(bodyBytes)),
 		)

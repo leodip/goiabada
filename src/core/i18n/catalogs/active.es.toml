@@ -1704,6 +1704,7 @@
 "adminconsole.admin_roles.permissions.draft_expired" = "Esa confirmación caducó o ya no está disponible. Vuelve a hacer los cambios de permisos y guarda de nuevo."
 "adminconsole.admin_roles.permissions.draft_too_large" = "Esta lista de permisos es demasiado grande para guardarla para confirmación en la consola. Edita los permisos de este rol a través de la Admin API."
 "adminconsole.admin_roles.permissions.lead" = "Los permisos de este rol los tiene cada usuario, grupo y cliente que tenga el rol, incluidos todos los miembros de esos grupos. Guardar abre una página de confirmación antes de cambiar nada."
+"adminconsole.admin_roles.permissions.lead_readonly" = "Los permisos de este rol los tiene cada usuario, grupo y cliente que tenga el rol, incluidos todos los miembros de esos grupos."
 "adminconsole.admin_roles.permissions.field.resource" = "Recurso"
 "adminconsole.admin_roles.permissions.field.permission" = "Permiso"
 "adminconsole.admin_roles.permissions.select_resource" = "Elige un recurso"

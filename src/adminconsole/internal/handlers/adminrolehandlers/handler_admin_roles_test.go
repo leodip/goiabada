@@ -254,11 +254,14 @@ type roleDetailsFakeAPI struct {
 	updateErr error
 }
 
-func (f *roleDetailsFakeAPI) GetRoleByID(_ context.Context, _ string, _ int64) (*api.RoleResponse, error) {
+func (f *roleDetailsFakeAPI) GetRole(_ context.Context, _ string, _ int64) (*api.GetRoleResponse, error) {
 	if f.getErr != nil {
 		return nil, f.getErr
 	}
-	return f.stored, nil
+	if f.stored == nil {
+		return nil, nil
+	}
+	return &api.GetRoleResponse{Role: *f.stored, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
 }
 
 func (f *roleDetailsFakeAPI) UpdateRole(_ context.Context, _ string, roleID int64, req *api.UpdateRoleRequest) (*api.RoleResponse, error) {
@@ -381,11 +384,14 @@ type deleteRoleCall struct {
 	ExpectedClientCount int
 }
 
-func (f *roleDeleteFakeAPI) GetRoleByID(_ context.Context, _ string, _ int64) (*api.RoleResponse, error) {
+func (f *roleDeleteFakeAPI) GetRole(_ context.Context, _ string, _ int64) (*api.GetRoleResponse, error) {
 	if f.getErr != nil {
 		return nil, f.getErr
 	}
-	return f.stored, nil
+	if f.stored == nil {
+		return nil, nil
+	}
+	return &api.GetRoleResponse{Role: *f.stored, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
 }
 
 func (f *roleDeleteFakeAPI) DeleteRole(_ context.Context, _ string, roleID int64, users, groups, clients int) error {
@@ -463,7 +469,7 @@ func TestHandleDeletePost_RefusesMissingOrMismatchedIdentifierWithoutCallingAPI(
 }
 
 func TestHandleDeletePost_SendsSubmittedCountsNotFreshCountsFromGet(t *testing.T) {
-	// Even if GetRoleByID now sees 99 users, the POST must send the counts that were shown on the
+	// Even if GetRole now sees 99 users, the POST must send the counts that were shown on the
 	// page (3, 2, 1), so the auth server's ROLE_HOLDERS_CHANGED guard sees the drift.
 	role := &api.RoleResponse{ID: 9, RoleIdentifier: "editors", UserCount: 99, GroupCount: 88, ClientCount: 77}
 
@@ -497,7 +503,7 @@ func TestHandleDeletePost_SendsSubmittedCountsNotFreshCountsFromGet(t *testing.T
 }
 
 func TestHandleDeletePost_RoleHoldersChangedRedrawsWithAnswerCountsAndSecondDeleteSendsThem(t *testing.T) {
-	// Stored role returned by GetRoleByID has stale/different counts (5, 5, 5) to prove the redraw
+	// Stored role returned by GetRole has stale/different counts (5, 5, 5) to prove the redraw
 	// takes the counts from the ROLE_HOLDERS_CHANGED answer (0, 4, 0), including explicit zeros.
 	role := &api.RoleResponse{ID: 9, RoleIdentifier: "editors", UserCount: 5, GroupCount: 5, ClientCount: 5}
 	apiClient := &roleDeleteFakeAPI{

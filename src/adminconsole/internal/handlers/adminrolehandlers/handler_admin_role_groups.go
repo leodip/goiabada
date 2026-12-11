@@ -11,9 +11,10 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// roleGroupsAPI is what the role groups tab needs: the role, and its direct group holders.
+// roleGroupsAPI is what the role groups tab needs: the role with callerCan, and its direct group
+// holders.
 type roleGroupsAPI interface {
-	GetRoleByID(ctx context.Context, accessToken string, roleID int64) (*api.RoleResponse, error)
+	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
 	GetRoleGroups(ctx context.Context, accessToken string, roleID int64, page, size int) ([]api.GroupResponse, int, error)
 }
 
@@ -41,15 +42,16 @@ func HandleGroupsGet(
 			return
 		}
 
-		role, err := apiClient.GetRoleByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		roleResp, err := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if role == nil {
+		if roleResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		role := &roleResp.Role
 
 		pageInt := pagination.ParsePage(r.URL.Query().Get("page"))
 
@@ -81,6 +83,7 @@ func HandleGroupsGet(
 		bind := map[string]interface{}{
 			"roleId":         role.ID,
 			"roleIdentifier": role.RoleIdentifier,
+			"callerCan":      roleResp.CallerCan,
 			"pageResult":     pageResult,
 			"paginator":      p,
 			"description":    role.Description,

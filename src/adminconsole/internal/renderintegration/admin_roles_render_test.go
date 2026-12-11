@@ -124,9 +124,9 @@ type roleDetailsRefusalAPI struct {
 	err    error
 }
 
-func (a *roleDetailsRefusalAPI) GetRoleByID(context.Context, string, int64) (*api.RoleResponse, error) {
+func (a *roleDetailsRefusalAPI) GetRole(context.Context, string, int64) (*api.GetRoleResponse, error) {
 	stored := *a.stored
-	return &stored, nil
+	return &api.GetRoleResponse{Role: stored, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
 }
 
 func (a *roleDetailsRefusalAPI) UpdateRole(context.Context, string, int64, *api.UpdateRoleRequest) (*api.RoleResponse, error) {
@@ -140,6 +140,7 @@ func TestRender_AdminRoleDetails_NoRenameConfirmHasDeleteLinkAndRefusalsUnderFie
 		out := renderMenuPageIn(t, "/admin_roles_details.html", map[string]interface{}{
 			"roleId":            int64(4),
 			"storedRole":        editors,
+			"callerCan":         api.RoleCallerCanResponse{Change: true},
 			"roleIdentifier":    "editors",
 			"description":       "Edit content",
 			"savedSuccessfully": true,
@@ -174,9 +175,9 @@ type roleDeleteRefusalRenderAPI struct {
 	err    error
 }
 
-func (a *roleDeleteRefusalRenderAPI) GetRoleByID(context.Context, string, int64) (*api.RoleResponse, error) {
+func (a *roleDeleteRefusalRenderAPI) GetRole(context.Context, string, int64) (*api.GetRoleResponse, error) {
 	stored := *a.stored
-	return &stored, nil
+	return &api.GetRoleResponse{Role: stored, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
 }
 
 func (a *roleDeleteRefusalRenderAPI) DeleteRole(context.Context, string, int64, int, int, int) error {
@@ -252,6 +253,7 @@ func TestRender_AdminRoleUsers_TabListsDirectHoldersAndEmptyState(t *testing.T) 
 		out := renderPageAt(t, "/admin/roles/4/users", "/layouts/menu_layout.html", "/admin_roles_users.html", map[string]interface{}{
 			"roleId":         int64(4),
 			"roleIdentifier": "order-managers",
+			"callerCan":      api.RoleCallerCanResponse{Change: true},
 			"pageResult": adminrolehandlers.UsersPageResult{
 				Page:     1,
 				PageSize: 10,
@@ -289,6 +291,7 @@ func TestRender_AdminRoleUsers_TabListsDirectHoldersAndEmptyState(t *testing.T) 
 		out := renderPageAt(t, "/admin/roles/4/users", "/layouts/menu_layout.html", "/admin_roles_users.html", map[string]interface{}{
 			"roleId":         int64(4),
 			"roleIdentifier": "order-managers",
+			"callerCan":      api.RoleCallerCanResponse{Change: true},
 			"pageResult":     adminrolehandlers.UsersPageResult{Page: 1, PageSize: 10, Total: 0},
 			"paginator":      pagination.New(0, 10, 1, 5),
 		}, nil, "en", true)
@@ -302,6 +305,7 @@ func TestRender_AdminRoleUsersAdd_DrawsUserSearchFormAndBackLink(t *testing.T) {
 	out := renderPageAt(t, "/admin/roles/4/users/add", "/layouts/menu_layout.html", "/admin_roles_users_add.html", map[string]interface{}{
 		"roleId":         int64(4),
 		"roleIdentifier": "order-managers",
+		"callerCan":      api.RoleCallerCanResponse{Change: true},
 		"description":    "Manage orders",
 	}, nil, "en", true)
 
@@ -323,6 +327,7 @@ func TestRender_AdminRoleGroups_TabListsDirectHoldersAndEmptyState(t *testing.T)
 		out := renderPageAt(t, "/admin/roles/4/groups", "/layouts/menu_layout.html", "/admin_roles_groups.html", map[string]interface{}{
 			"roleId":         int64(4),
 			"roleIdentifier": "order-managers",
+			"callerCan":      api.RoleCallerCanResponse{Change: true},
 			"pageResult": adminrolehandlers.GroupsPageResult{
 				Page:     1,
 				PageSize: 10,
@@ -358,6 +363,7 @@ func TestRender_AdminRoleGroups_TabListsDirectHoldersAndEmptyState(t *testing.T)
 		out := renderPageAt(t, "/admin/roles/4/groups", "/layouts/menu_layout.html", "/admin_roles_groups.html", map[string]interface{}{
 			"roleId":         int64(4),
 			"roleIdentifier": "order-managers",
+			"callerCan":      api.RoleCallerCanResponse{Change: true},
 			"pageResult":     adminrolehandlers.GroupsPageResult{Page: 1, PageSize: 10, Total: 0},
 			"paginator":      pagination.New(0, 10, 1, 5),
 		}, nil, "en", true)
@@ -371,6 +377,7 @@ func TestRender_AdminRoleGroupsAdd_DrawsHolderSearchFormAndBackLink(t *testing.T
 	out := renderPageAt(t, "/admin/roles/4/groups/add", "/layouts/menu_layout.html", "/admin_roles_groups_add.html", map[string]interface{}{
 		"roleId":         int64(4),
 		"roleIdentifier": "order-managers",
+		"callerCan":      api.RoleCallerCanResponse{Change: true},
 		"description":    "Manage orders",
 	}, nil, "en", true)
 
@@ -393,6 +400,7 @@ func TestRender_AdminRoleClients_TabListsDirectHoldersAndEmptyState(t *testing.T
 		out := renderPageAt(t, "/admin/roles/4/clients", "/layouts/menu_layout.html", "/admin_roles_clients.html", map[string]interface{}{
 			"roleId":         int64(4),
 			"roleIdentifier": "order-managers",
+			"callerCan":      api.RoleCallerCanResponse{Change: true},
 			"pageResult": adminrolehandlers.ClientsPageResult{
 				Page:     1,
 				PageSize: 10,
@@ -429,6 +437,7 @@ func TestRender_AdminRoleClients_TabListsDirectHoldersAndEmptyState(t *testing.T
 		out := renderPageAt(t, "/admin/roles/4/clients", "/layouts/menu_layout.html", "/admin_roles_clients.html", map[string]interface{}{
 			"roleId":         int64(4),
 			"roleIdentifier": "order-managers",
+			"callerCan":      api.RoleCallerCanResponse{Change: true},
 			"pageResult":     adminrolehandlers.ClientsPageResult{Page: 1, PageSize: 10, Total: 0},
 			"paginator":      pagination.New(0, 10, 1, 5),
 		}, nil, "en", true)
@@ -442,6 +451,7 @@ func TestRender_AdminRoleClientsAdd_DrawsHolderSearchFormAndBackLink(t *testing.
 	out := renderPageAt(t, "/admin/roles/4/clients/add", "/layouts/menu_layout.html", "/admin_roles_clients_add.html", map[string]interface{}{
 		"roleId":         int64(4),
 		"roleIdentifier": "order-managers",
+		"callerCan":      api.RoleCallerCanResponse{Change: true},
 		"description":    "Manage orders",
 	}, nil, "en", true)
 
@@ -465,6 +475,7 @@ func TestRender_AdminRolePermissions_TabDrawsPickersNoticesAndScript(t *testing.
 			RoleID:         4,
 			RoleIdentifier: "order-managers",
 		},
+		"callerCan": api.RoleCallerCanResponse{Change: true},
 		"granted": []adminrolehandlers.GrantedPermission{
 			{ID: 3, Scope: "orders-api:read"},
 			{ID: 4, Scope: "orders-api:write"},
@@ -495,6 +506,7 @@ func TestRender_AdminRolePermissionsConfirm_DrawsChangesHoldersAdminListAndHidde
 	t.Run("non-admin change omits administrators section and draws counts and diff", func(t *testing.T) {
 		out := renderPageAt(t, "/admin/roles/4/permissions/confirm", "/layouts/menu_layout.html", "/admin_roles_permissions_confirm.html", map[string]interface{}{
 			"role":                         role,
+			"callerCan":                    api.RoleCallerCanResponse{Change: true},
 			"draftId":                      "draft-123",
 			"confirmLink":                  "/admin/roles/4/permissions/confirm?draft=draft-123",
 			"addedPermissions":             []adminrolehandlers.GrantedPermission{{ID: 202, Scope: "orders-api:write"}},
@@ -523,6 +535,7 @@ func TestRender_AdminRolePermissionsConfirm_DrawsChangesHoldersAdminListAndHidde
 	t.Run("no changes says save changes nothing", func(t *testing.T) {
 		out := renderPageAt(t, "/admin/roles/4/permissions/confirm", "/layouts/menu_layout.html", "/admin_roles_permissions_confirm.html", map[string]interface{}{
 			"role":                         role,
+			"callerCan":                    api.RoleCallerCanResponse{Change: true},
 			"draftId":                      "draft-empty",
 			"confirmLink":                  "/admin/roles/4/permissions/confirm?draft=draft-empty",
 			"userCount":                    0,
@@ -537,6 +550,7 @@ func TestRender_AdminRolePermissionsConfirm_DrawsChangesHoldersAdminListAndHidde
 	t.Run("admin change draws sentence, names, and-more link, paginator and error notice", func(t *testing.T) {
 		out := renderPageAt(t, "/admin/roles/4/permissions/confirm", "/layouts/menu_layout.html", "/admin_roles_permissions_confirm.html", map[string]interface{}{
 			"role":                         role,
+			"callerCan":                    api.RoleCallerCanResponse{Change: true},
 			"draftId":                      "draft-admin",
 			"confirmLink":                  "/admin/roles/4/permissions/confirm?draft=draft-admin",
 			"error":                        "This role changed while you were editing. It is now held by 1 user, 2 groups and 0 clients. Check and save again.",

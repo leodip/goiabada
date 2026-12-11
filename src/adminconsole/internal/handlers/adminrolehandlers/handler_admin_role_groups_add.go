@@ -16,18 +16,27 @@ const (
 	roleHolderReadPageSize = 200
 )
 
-// roleGroupsAddAPI is what the add-groups page, search and single-group add need: the role,
-// the full list of groups, the role's paged direct group holders (to mark holders), and the add.
-type roleGroupsAddAPI interface {
-	AddRoleGroup(ctx context.Context, accessToken string, roleID, groupID int64) error
+// roleGroupsAddGetAPI is what the add-groups page GET needs: the role with callerCan.
+type roleGroupsAddGetAPI interface {
+	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
+}
+
+// roleGroupsSearchAPI is what the add-groups search GET needs: the role, the full list of groups,
+// and the role's paged direct group holders (to mark holders).
+type roleGroupsSearchAPI interface {
 	GetAllGroups(ctx context.Context, accessToken string) ([]api.GroupResponse, error)
 	GetRoleByID(ctx context.Context, accessToken string, roleID int64) (*api.RoleResponse, error)
 	GetRoleGroups(ctx context.Context, accessToken string, roleID int64, page, size int) ([]api.GroupResponse, int, error)
 }
 
+// roleGroupsAddPostAPI is what the single-group add POST needs: the add.
+type roleGroupsAddPostAPI interface {
+	AddRoleGroup(ctx context.Context, accessToken string, roleID, groupID int64) error
+}
+
 func HandleGroupsAddGet(
 	httpHelper HTTPHelper,
-	apiClient roleGroupsAddAPI,
+	apiClient roleGroupsAddGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -49,19 +58,21 @@ func HandleGroupsAddGet(
 			return
 		}
 
-		role, err := apiClient.GetRoleByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		roleResp, err := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
-		if role == nil {
+		if roleResp == nil {
 			httpHelper.NotFound(w, r)
 			return
 		}
+		role := &roleResp.Role
 
 		bind := map[string]interface{}{
 			"roleId":         role.ID,
 			"roleIdentifier": role.RoleIdentifier,
+			"callerCan":      roleResp.CallerCan,
 			"description":    role.Description,
 		}
 
@@ -75,7 +86,7 @@ func HandleGroupsAddGet(
 
 func HandleGroupsSearchGet(
 	httpHelper HTTPHelper,
-	apiClient roleGroupsAddAPI,
+	apiClient roleGroupsSearchAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -161,7 +172,7 @@ func HandleGroupsSearchGet(
 
 func HandleGroupsAddPost(
 	httpHelper HTTPHelper,
-	apiClient roleGroupsAddAPI,
+	apiClient roleGroupsAddPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

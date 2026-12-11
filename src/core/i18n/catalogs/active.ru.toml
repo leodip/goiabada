@@ -1746,6 +1746,7 @@
 "adminconsole.admin_roles.permissions.draft_expired" = "Срок действия этого подтверждения истек или оно больше недоступно. Внесите изменения разрешений и сохраните снова."
 "adminconsole.admin_roles.permissions.draft_too_large" = "Этот список разрешений слишком велик для хранения перед подтверждением в консоли. Вместо этого измените разрешения этой роли через Admin API."
 "adminconsole.admin_roles.permissions.lead" = "Разрешения этой роли получает каждый пользователь, группа и клиент с этой ролью, включая каждого участника этих групп. Кнопка «Сохранить» открывает страницу подтверждения перед внесением изменений."
+"adminconsole.admin_roles.permissions.lead_readonly" = "Разрешения этой роли получает каждый пользователь, группа и клиент с этой ролью, включая каждого участника этих групп."
 "adminconsole.admin_roles.permissions.field.resource" = "Ресурс"
 "adminconsole.admin_roles.permissions.field.permission" = "Разрешение"
 "adminconsole.admin_roles.permissions.select_resource" = "Выберите ресурс"
