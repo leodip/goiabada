@@ -250,3 +250,124 @@ func TestAuthServerClient_RoleUserEndpointsAndRefusals(t *testing.T) {
 		assert.Equal(t, "User does not hold this role.", apiErr.Message)
 	})
 }
+
+func TestAuthServerClient_RoleGroupAndClientEndpointsAndRefusals(t *testing.T) {
+	t.Run("GetRoleGroups decodes groups and total", func(t *testing.T) {
+		client, recorded := serves(t, `{"groups":[{"id":11,"groupIdentifier":"editors","description":"Content editors","memberCount":6}],"total":205,"page":2,"size":200}`)
+
+		groups, total, err := client.GetRoleGroups(context.Background(), "an-access-token", 9, 2, 200)
+		require.NoError(t, err)
+
+		gotPath, gotAuthorization := recorded()
+		assert.Equal(t, "/api/v1/admin/roles/9/groups", gotPath)
+		assert.Equal(t, "Bearer an-access-token", gotAuthorization)
+		assert.Equal(t, 205, total)
+		require.Len(t, groups, 1)
+		assert.Equal(t, int64(11), groups[0].ID)
+		assert.Equal(t, "editors", groups[0].GroupIdentifier)
+		assert.Equal(t, "Content editors", groups[0].Description)
+		assert.Equal(t, 6, groups[0].MemberCount)
+	})
+
+	t.Run("AddRoleGroup forwards already-holds refusal", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, http.MethodPost, r.Method)
+			assert.Equal(t, "/api/v1/admin/roles/9/groups", r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error_code":"handler.role_group.already_holds","error_description":"Group already holds this role."}`))
+		}))
+		t.Cleanup(server.Close)
+
+		client := NewAuthServerClient(server.URL, nil, nil)
+		err := client.AddRoleGroup(context.Background(), "an-access-token", 9, 11)
+		require.Error(t, err)
+
+		var apiErr *APIError
+		require.ErrorAs(t, err, &apiErr)
+		assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+		assert.Equal(t, "handler.role_group.already_holds", apiErr.Code)
+		assert.Equal(t, "Group already holds this role.", apiErr.Message)
+	})
+
+	t.Run("RemoveRoleGroup forwards not-holder refusal", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, http.MethodDelete, r.Method)
+			assert.Equal(t, "/api/v1/admin/roles/9/groups/11", r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error_code":"handler.role_group.not_holder","error_description":"Group does not hold this role."}`))
+		}))
+		t.Cleanup(server.Close)
+
+		client := NewAuthServerClient(server.URL, nil, nil)
+		err := client.RemoveRoleGroup(context.Background(), "an-access-token", 9, 11)
+		require.Error(t, err)
+
+		var apiErr *APIError
+		require.ErrorAs(t, err, &apiErr)
+		assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+		assert.Equal(t, "handler.role_group.not_holder", apiErr.Code)
+		assert.Equal(t, "Group does not hold this role.", apiErr.Message)
+	})
+
+	t.Run("GetRoleClients decodes clients and total", func(t *testing.T) {
+		client, recorded := serves(t, `{"clients":[{"id":21,"clientIdentifier":"orders-api","description":"Orders service","enabled":true,"isPublic":false}],"total":203,"page":2,"size":200}`)
+
+		clients, total, err := client.GetRoleClients(context.Background(), "an-access-token", 9, 2, 200)
+		require.NoError(t, err)
+
+		gotPath, gotAuthorization := recorded()
+		assert.Equal(t, "/api/v1/admin/roles/9/clients", gotPath)
+		assert.Equal(t, "Bearer an-access-token", gotAuthorization)
+		assert.Equal(t, 203, total)
+		require.Len(t, clients, 1)
+		assert.Equal(t, int64(21), clients[0].ID)
+		assert.Equal(t, "orders-api", clients[0].ClientIdentifier)
+		assert.Equal(t, "Orders service", clients[0].Description)
+		assert.True(t, clients[0].Enabled)
+		assert.False(t, clients[0].IsPublic)
+	})
+
+	t.Run("AddRoleClient forwards already-holds refusal", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, http.MethodPost, r.Method)
+			assert.Equal(t, "/api/v1/admin/roles/9/clients", r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error_code":"handler.role_client.already_holds","error_description":"Client already holds this role."}`))
+		}))
+		t.Cleanup(server.Close)
+
+		client := NewAuthServerClient(server.URL, nil, nil)
+		err := client.AddRoleClient(context.Background(), "an-access-token", 9, 21)
+		require.Error(t, err)
+
+		var apiErr *APIError
+		require.ErrorAs(t, err, &apiErr)
+		assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+		assert.Equal(t, "handler.role_client.already_holds", apiErr.Code)
+		assert.Equal(t, "Client already holds this role.", apiErr.Message)
+	})
+
+	t.Run("RemoveRoleClient forwards not-holder refusal", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, http.MethodDelete, r.Method)
+			assert.Equal(t, "/api/v1/admin/roles/9/clients/21", r.URL.Path)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error_code":"handler.role_client.not_holder","error_description":"Client does not hold this role."}`))
+		}))
+		t.Cleanup(server.Close)
+
+		client := NewAuthServerClient(server.URL, nil, nil)
+		err := client.RemoveRoleClient(context.Background(), "an-access-token", 9, 21)
+		require.Error(t, err)
+
+		var apiErr *APIError
+		require.ErrorAs(t, err, &apiErr)
+		assert.Equal(t, http.StatusBadRequest, apiErr.StatusCode)
+		assert.Equal(t, "handler.role_client.not_holder", apiErr.Code)
+		assert.Equal(t, "Client does not hold this role.", apiErr.Message)
+	})
+}

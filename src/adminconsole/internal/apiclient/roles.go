@@ -113,3 +113,67 @@ func (c *AuthServerClient) GetUserRoles(ctx context.Context, accessToken string,
 	}
 	return &response.User, response.Roles, nil
 }
+
+func (c *AuthServerClient) GetRoleGroups(ctx context.Context, accessToken string, roleID int64, page, size int) ([]api.GroupResponse, int, error) {
+	response, err := execute[api.GetRoleGroupsResponse](ctx, c, accessToken, apiRequest{
+		method:        "GET",
+		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/groups?page=%d&size=%d", c.baseURL, roleID, page, size),
+		successStatus: http.StatusOK,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return response.Groups, response.Total, nil
+}
+
+func (c *AuthServerClient) AddRoleGroup(ctx context.Context, accessToken string, roleID, groupID int64) error {
+	_, err := c.do(ctx, accessToken, apiRequest{
+		method:        "POST",
+		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/groups", c.baseURL, roleID),
+		jsonBody:      api.AddRoleGroupRequest{GroupID: groupID},
+		contentType:   contentTypeJSON,
+		successStatus: http.StatusCreated,
+	})
+	return err
+}
+
+func (c *AuthServerClient) RemoveRoleGroup(ctx context.Context, accessToken string, roleID, groupID int64) error {
+	_, err := c.do(ctx, accessToken, apiRequest{
+		method:        "DELETE",
+		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/groups/%d", c.baseURL, roleID, groupID),
+		successStatus: http.StatusOK,
+	})
+	return err
+}
+
+func (c *AuthServerClient) GetRoleClients(ctx context.Context, accessToken string, roleID int64, page, size int) ([]api.ClientResponse, int, error) {
+	response, err := execute[api.GetRoleClientsResponse](ctx, c, accessToken, apiRequest{
+		method:        "GET",
+		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/clients?page=%d&size=%d", c.baseURL, roleID, page, size),
+		successStatus: http.StatusOK,
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return response.Clients, response.Total, nil
+}
+
+func (c *AuthServerClient) AddRoleClient(ctx context.Context, accessToken string, roleID, clientID int64) error {
+	_, err := c.do(ctx, accessToken, apiRequest{
+		method:        "POST",
+		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/clients", c.baseURL, roleID),
+		jsonBody:      api.AddRoleClientRequest{ClientID: clientID},
+		contentType:   contentTypeJSON,
+		successStatus: http.StatusCreated,
+	})
+	return err
+}
+
+func (c *AuthServerClient) RemoveRoleClient(ctx context.Context, accessToken string, roleID, clientID int64) error {
+	_, err := c.do(ctx, accessToken, apiRequest{
+		method:        "DELETE",
+		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/clients/%d", c.baseURL, roleID, clientID),
+		successStatus: http.StatusOK,
+	})
+	return err
+}

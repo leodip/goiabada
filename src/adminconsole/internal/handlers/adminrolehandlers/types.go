@@ -38,6 +38,34 @@ type UserSearchResult struct {
 	Users []UserResult
 }
 
+type GroupsPageResult struct {
+	Page     int
+	PageSize int
+	Total    int
+	Groups   []api.GroupResponse
+}
+
+type ClientsPageResult struct {
+	Page     int
+	PageSize int
+	Total    int
+	Clients  []api.ClientResponse
+}
+
+// HolderResult is one group or client the role's add search found, as role-holder-search.js reads
+// it. Each field declares the key the script reads, so a Go rename cannot move a wire key
+// (#482 decision 7).
+type HolderResult struct {
+	ID          int64  `json:"Id"`
+	Identifier  string `json:"Identifier"`
+	Description string `json:"Description"`
+	HoldsRole   bool   `json:"HoldsRole"`
+}
+
+type HolderSearchResult struct {
+	Holders []HolderResult `json:"Holders"`
+}
+
 // roleErrorFields maps the refusals a role's identifier and description form can meet to the field
 // each is about.
 var roleErrorFields = map[string]string{

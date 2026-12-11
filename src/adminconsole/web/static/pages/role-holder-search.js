@@ -1,0 +1,141 @@
+// role-holder-search.js is the behaviour of a page that finds groups or clients to give a role to:
+// the search field asks as the person types, after a pause, and Enter asks at once instead, the
+// form never submitting natively. The answer is drawn in the results table, each holder with a
+// Give role button posting to the form's data-add-url with the holder's id, which row-actions.js
+// runs, or with a tag where the holder holds the role directly already, which the answer's
+// data-member-key field says.
+//
+// Only the latest request's answer is drawn, or its failure said, and only while the field still
+// holds the words it asked about: a change to the field ends the search under way at once, not
+// when the pause runs out and the next one starts, so a slow answer never draws holders for words
+// the field no longer holds. The change also clears the status region, whose last word was about
+// the results it replaces. At most data-max-rows holders are drawn, and a note, data-truncated,
+// says when the search found more.
+
+const searchForm = document.getElementById("holderSearchForm");
+const searchInput = searchForm.querySelector("input[type=search]");
+const searchStatus = document.getElementById("row-actions-status");
+const resultsRegion = document.querySelector("[data-results-region]");
+const resultsRows = document.querySelector("[data-results-rows]");
+const resultsNote = document.querySelector("[data-results-note]");
+
+let searchRequest = 0;
+
+// The row a group or client is drawn in, built with DOM calls, so every value is shown as text
+// (#120): the identifier left to right in a <bdi dir="ltr">, and the description isolated in a
+// <bdi>, as the templates draw them (#936).
+function resultRow(holder) {
+  const row = document.createElement("tr");
+
+  const who = document.createElement("td");
+  who.className = "cell-wrap";
+  const link = document.createElement("a");
+  link.className = "text-link font-mono text-sm";
+  link.href = searchForm.dataset.detailUrl.replace("{id}", String(Number(holder.Id)));
+  link.appendChild(isolatedText(holder.Identifier, "ltr"));
+  who.appendChild(link);
+  if (holder.Description) {
+    const secondary = document.createElement("span");
+    secondary.className = "cell-secondary";
+    secondary.appendChild(isolatedText(holder.Description));
+    who.appendChild(secondary);
+  }
+
+  const action = document.createElement("td");
+  action.className = "cell-actions";
+  if (holder[searchForm.dataset.memberKey]) {
+    const tag = document.createElement("span");
+    tag.className = "tag tag-positive";
+    tag.textContent = searchForm.dataset.memberLabel;
+    action.appendChild(tag);
+  } else {
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "button button-sm";
+    add.dataset.actionUrl = searchForm.dataset.addUrl.replace("{id}", String(Number(holder.Id)));
+    add.dataset.actionBody = "{}";
+    add.dataset.done = searchForm.dataset.added;
+    add.dataset.doneLabel = searchForm.dataset.memberLabel;
+    add.dataset.doneTone = "positive";
+    add.textContent = searchForm.dataset.addLabel;
+    const hidden = document.createElement("span");
+    hidden.className = "sr-only";
+    hidden.textContent = " " + holder.Identifier;
+    add.appendChild(hidden);
+    action.appendChild(add);
+  }
+
+  row.append(who, action);
+  return row;
+}
+
+function showResults(holders) {
+  const max = Number(searchForm.dataset.maxRows);
+  const shown = holders.slice(0, max);
+  resultsRows.replaceChildren(...shown.map(resultRow));
+  resultsRegion.hidden = shown.length === 0;
+  if (searchInput.value.trim() === "") {
+    resultsNote.textContent = searchForm.dataset.prompt;
+  } else if (shown.length === 0) {
+    resultsNote.textContent = searchForm.dataset.none;
+  } else if (holders.length > max) {
+    resultsNote.textContent = searchForm.dataset.truncated;
+  } else {
+    resultsNote.textContent = "";
+  }
+  resultsNote.hidden = resultsNote.textContent === "";
+}
+
+function search() {
+  const query = searchInput.value.trim();
+  const request = ++searchRequest;
+  if (query === "") {
+    showResults([]);
+    return;
+  }
+  sendAjaxRequest({
+    url: searchForm.dataset.searchUrl + "?" + new URLSearchParams({ query: query }),
+    method: "GET",
+    bodyData: null,
+    statusRegion: searchStatus,
+    current: function () {
+      return request === searchRequest && searchInput.value.trim() === query;
+    },
+    callback: function (result) {
+      showResults(result.Holders || []);
+    }
+  });
+}
+
+// The search the pause after a change asks. Enter and a return to the page ask at once in its
+// place, so no second search follows theirs.
+let searchTimer = 0;
+
+function searchNow() {
+  clearTimeout(searchTimer);
+  search();
+}
+
+searchInput.addEventListener("input", function () {
+  searchRequest++;
+  searchStatus.replaceChildren();
+  if (searchInput.value.trim() === "") {
+    showResults([]);
+  }
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(search, 400);
+});
+searchForm.addEventListener("submit", function (event) {
+  event.preventDefault();
+  searchNow();
+});
+if (typeof markFormReady === "function") {
+  markFormReady(searchForm);
+}
+// pageshow comes after the browser restores the field, on the first visit and on Back alike, so
+// the results follow a search it restored.
+window.addEventListener("pageshow", function () {
+  if (searchInput.value.trim() !== "") {
+    searchNow();
+  }
+});

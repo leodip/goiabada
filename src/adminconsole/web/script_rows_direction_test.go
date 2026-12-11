@@ -299,6 +299,37 @@ snap(document.querySelector("[data-results-rows]"));`}}
 	}
 }
 
+// The role holder search draws a found group's or client's identifier left to right, and isolates
+// its description, which can be in any script, in a <bdi> of its own.
+func TestRoleHolderSearchJS_TheRowsItDrawsMarkTheirValuesByDirection(t *testing.T) {
+	cases := []rowsCase{{Name: "role-holder-search.js",
+		forms: map[string]map[string]string{"holderSearchForm": {
+			"searchUrl": "/admin/roles/4/groups/search", "maxRows": "10",
+			"detailUrl": "/admin/groups/{id}/settings", "memberKey": "HoldsRole",
+			"memberLabel": "Holds role", "addUrl": "/admin/roles/4/groups/add?groupId={id}",
+			"addLabel": "Give role", "added": "Role given.",
+		}},
+		Answers: []map[string]any{{"Holders": []map[string]any{
+			{"Id": 11, "Identifier": "orders-team", "Description": "إدارة الطلبات (v2)", "HoldsRole": false},
+			{"Id": 12, "Identifier": "billing-ops", "Description": "", "HoldsRole": true},
+		}}},
+		Steps: `const f = document.getElementById("holderSearchForm");
+f.querySelector("input[type=search]").value = "o";
+f.fire("submit");
+snap(document.querySelector("[data-results-rows]"));`}}
+
+	rows := runRows(t, cases)[0][0]
+
+	require.Len(t, rows, 2)
+	assert.Equal(t,
+		`<td class="cell-wrap"><a class="text-link font-mono text-sm"><bdi dir="ltr">orders-team</bdi></a>`+
+			`<span class="cell-secondary"><bdi>إدارة الطلبات (v2)</bdi></span></td>`,
+		firstCells(t, rows[0]))
+	assert.Equal(t,
+		`<td class="cell-wrap"><a class="text-link font-mono text-sm"><bdi dir="ltr">billing-ops</bdi></a></td>`,
+		firstCells(t, rows[1]))
+}
+
 // The three scripts that show a chosen entry's description under its field isolate it in a <bdi>,
 // as the templates show a description, so an English one keeps its closing parenthesis in a
 // right-to-left page (#936 decision 4); none is shown for no choice. The permission field's options,

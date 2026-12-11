@@ -2054,5 +2054,65 @@ func wireCharacterization() []wireCase {
 			successStatus: 200, reply: `{"user":{"id":42},"roles":[{"id":9}]}`,
 			want: []any{int64(42), int64(9)},
 		},
+		{
+			name: "GetRoleGroups",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				groups, total, err := c.GetRoleGroups(ctx, charAccessToken, 9, 2, 200)
+				if err != nil {
+					return nil, err
+				}
+				return []any{groups[0].ID, total}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/roles/9/groups", query: "page=2&size=200",
+			successStatus: 200, reply: `{"groups":[{"id":11}],"total":205,"page":2,"size":200}`,
+			want: []any{int64(11), 205},
+		},
+		{
+			name: "AddRoleGroup",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.AddRoleGroup(ctx, charAccessToken, 9, 11)
+			},
+			verb: "POST", path: "/api/v1/admin/roles/9/groups", contentType: charJSON,
+			body:          `{"groupId":11}`,
+			successStatus: 201, reply: `{"success":true}`,
+		},
+		{
+			name: "RemoveRoleGroup",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.RemoveRoleGroup(ctx, charAccessToken, 9, 11)
+			},
+			verb: "DELETE", path: "/api/v1/admin/roles/9/groups/11",
+			successStatus: 200, reply: `{"success":true}`,
+		},
+		{
+			name: "GetRoleClients",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				clients, total, err := c.GetRoleClients(ctx, charAccessToken, 9, 2, 200)
+				if err != nil {
+					return nil, err
+				}
+				return []any{clients[0].ID, total}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/roles/9/clients", query: "page=2&size=200",
+			successStatus: 200, reply: `{"clients":[{"id":21}],"total":203,"page":2,"size":200}`,
+			want: []any{int64(21), 203},
+		},
+		{
+			name: "AddRoleClient",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.AddRoleClient(ctx, charAccessToken, 9, 21)
+			},
+			verb: "POST", path: "/api/v1/admin/roles/9/clients", contentType: charJSON,
+			body:          `{"clientId":21}`,
+			successStatus: 201, reply: `{"success":true}`,
+		},
+		{
+			name: "RemoveRoleClient",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.RemoveRoleClient(ctx, charAccessToken, 9, 21)
+			},
+			verb: "DELETE", path: "/api/v1/admin/roles/9/clients/21",
+			successStatus: 200, reply: `{"success":true}`,
+		},
 	}
 }
