@@ -54,8 +54,10 @@
         </td>
         {{ if $canRemove }}
         <td class="cell-actions">
+          {{- if $.holderCanChange }}{{- if index $.holderCanChange .ID }}
           <button class="button button-sm" type="button" data-action-url="/admin/roles/{{ $.roleId }}/clients/remove/{{ .ID }}" data-dialog="removeRoleClient"
             data-confirm="{{ T $.ctx "adminconsole.admin_roles.clients.remove_confirm" "client" .ClientIdentifier }}" data-done="{{ T $.ctx "adminconsole.admin_roles.clients.removed" }}" data-done-label="{{ T $.ctx "adminconsole.admin_roles.clients.removed_label" }}">{{ T $.ctx "adminconsole.admin_roles.clients.remove_button" }}<span class="sr-only"> {{ .ClientIdentifier }}</span></button>
+          {{- end }}{{- end }}
         </td>
         {{ end }}
       </tr>

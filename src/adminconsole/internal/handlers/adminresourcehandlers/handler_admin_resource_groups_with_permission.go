@@ -6,16 +6,20 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 )
 
 // resourceGroupsWithPermissionGetAPI is what the groups-with-permission page GET needs: the
-// resource, its permissions, and the groups annotated with the chosen permission.
+// resource, its permissions, the groups annotated with the chosen permission, and each group's
+// callerCan when the caller may grant or revoke permissions.
 type resourceGroupsWithPermissionGetAPI interface {
 	GetAllGroups(ctx context.Context, accessToken string) ([]api.GroupResponse, error)
+	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
 	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
 	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
 	SearchGroupsWithPermissionAnnotation(ctx context.Context, accessToken string, permissionID int64, page, size int) ([]api.GroupWithPermissionResponse, int, error)
@@ -157,6 +161,31 @@ func HandleGroupsWithPermissionGet(
 			}
 		}
 
+		isAdminPerm := builtin.IsAdministrativePermission(resource.ResourceIdentifier, selectedPermissionIdentifier)
+		holderCanChange := make(map[int64]bool, len(groupInfoArr))
+		if selectedPermission > 0 && loaded.jwtInfo.HasAbility(abilities.GroupsAccessWrite) && (!isAdminPerm || loaded.jwtInfo.HasAbility(abilities.FullAdministrator)) {
+			if loaded.jwtInfo.HasAbility(abilities.FullAdministrator) {
+				for _, g := range groupInfoArr {
+					holderCanChange[g.ID] = true
+				}
+			} else {
+				for _, g := range groupInfoArr {
+					groupResp, groupErr := apiClient.GetGroup(r.Context(), accessToken, g.ID)
+					if groupErr != nil {
+						var apiErr *apiclient.APIError
+						if errors.As(groupErr, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+							continue
+						}
+						render.HandleAPIError(httpHelper, w, r, groupErr)
+						return
+					}
+					if groupResp != nil && groupResp.CallerCan.Change {
+						holderCanChange[g.ID] = true
+					}
+				}
+			}
+		}
+
 		pageResult := GroupsWithPermissionPageResult{Page: pageInt, PageSize: pageSize, Total: total, Groups: groupInfoArr}
 		p := pagination.New(total, pageSize, pageInt, 5)
 
@@ -169,7 +198,8 @@ func HandleGroupsWithPermissionGet(
 			"permissionChoices":                  render.PermissionChoices(permissions),
 			"selectedPermission":                 selectedPermission,
 			"selectedPermissionIdentifier":       selectedPermissionIdentifier,
-			"selectedPermissionIsAdministrative": builtin.IsAdministrativePermission(resource.ResourceIdentifier, selectedPermissionIdentifier),
+			"selectedPermissionIsAdministrative": isAdminPerm,
+			"holderCanChange":                    holderCanChange,
 			"pageResult":                         pageResult,
 			"paginator":                          p,
 		}

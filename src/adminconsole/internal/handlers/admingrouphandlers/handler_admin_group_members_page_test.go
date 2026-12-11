@@ -43,6 +43,13 @@ func (c *membersPagingAPIClient) GetGroupMembers(_ context.Context, accessToken 
 	return membersOnPage(c.total, page, size), c.total, nil
 }
 
+func (c *membersPagingAPIClient) GetUser(_ context.Context, _ string, userID int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{
+		User:      api.UserResponse{ID: userID},
+		CallerCan: api.UserCallerCanResponse{Change: true},
+	}, nil
+}
+
 // membersOnPage is the slice of a list of total members that page holds, each
 // member's ID being its 1-based position in the whole list. The start < 0 arm
 // stands for the negative SQL offset a real API cannot serve.

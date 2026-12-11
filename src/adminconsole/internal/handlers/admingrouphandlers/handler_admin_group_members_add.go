@@ -2,12 +2,15 @@ package admingrouphandlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/personname"
 )
@@ -17,10 +20,11 @@ type groupMembersAddGetAPI interface {
 	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
 }
 
-// groupMembersSearchAPI is what the member search GET needs: the group and the annotated user
-// search.
+// groupMembersSearchAPI is what the member search GET needs: the group with callerCan, the
+// annotated user search, and each candidate user's callerCan.
 type groupMembersSearchAPI interface {
-	GetGroupByID(ctx context.Context, accessToken string, groupID int64) (*api.GroupResponse, error)
+	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 	SearchUsersWithGroupAnnotation(ctx context.Context, accessToken, query string, groupID int64, page, size int) ([]api.UserWithGroupMembershipResponse, int, error)
 }
 
@@ -108,15 +112,16 @@ func HandleMembersSearchGet(
 			return
 		}
 
-		group, err := apiClient.GetGroupByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		groupResp, err := apiClient.GetGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}
-		if group == nil {
+		if groupResp == nil {
 			render.JSONNotFound(httpHelper, w, r)
 			return
 		}
+		group := &groupResp.Group
 
 		query := strings.TrimSpace(r.URL.Query().Get("query"))
 		if len(query) == 0 {
@@ -130,8 +135,26 @@ func HandleMembersSearchGet(
 			return
 		}
 
-		usersResult := make([]UserResult, 0)
+		fullAdmin := jwtInfo.HasAbility(abilities.FullAdministrator)
+		usersResult := make([]UserResult, 0, len(users))
 		for _, user := range users {
+			canChange := false
+			if !user.InGroup && groupResp.CallerCan.Change {
+				if fullAdmin {
+					canChange = true
+				} else {
+					userResp, userErr := apiClient.GetUser(r.Context(), jwtInfo.TokenResponse.AccessToken, user.ID)
+					if userErr != nil {
+						var apiErr *apiclient.APIError
+						if !errors.As(userErr, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
+							render.HandleAPIErrorJSON(httpHelper, w, r, userErr)
+							return
+						}
+					} else if userResp != nil && userResp.CallerCan.Change {
+						canChange = true
+					}
+				}
+			}
 			usersResult = append(usersResult, UserResult{
 				ID:           user.ID,
 				Subject:      user.Subject,
@@ -142,6 +165,7 @@ func HandleMembersSearchGet(
 				FamilyName:   user.FamilyName,
 				FullName:     personname.FullName(user.GivenName, user.MiddleName, user.FamilyName),
 				AddedToGroup: user.InGroup,
+				CanChange:    canChange,
 			})
 		}
 

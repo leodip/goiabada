@@ -24,10 +24,12 @@ import (
 // ---- Role Clients tab ----
 
 type roleClientsPagingFakeAPI struct {
-	role  *api.RoleResponse
-	err   error
-	total int
-	asked []int
+	role            *api.RoleResponse
+	err             error
+	total           int
+	asked           []int
+	clientCanChange map[int64]bool
+	getClientCalls  int
 }
 
 func (f *roleClientsPagingFakeAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
@@ -44,6 +46,15 @@ func (f *roleClientsPagingFakeAPI) GetRole(_ context.Context, _ string, roleID i
 func (f *roleClientsPagingFakeAPI) GetRoleClients(_ context.Context, _ string, _ int64, page, size int) ([]api.ClientResponse, int, error) {
 	f.asked = append(f.asked, page)
 	return roleClientsOnPage(f.total, page, size), f.total, nil
+}
+
+func (f *roleClientsPagingFakeAPI) GetClient(_ context.Context, _ string, clientID int64) (*api.GetClientResponse, error) {
+	f.getClientCalls++
+	change := true
+	if f.clientCanChange != nil {
+		change = f.clientCanChange[clientID]
+	}
+	return &api.GetClientResponse{Client: api.ClientResponse{ID: clientID}, CallerCan: api.ClientCallerCanResponse{Change: change}}, nil
 }
 
 func roleClientsOnPage(total, page, pageSize int) []api.ClientResponse {
@@ -233,6 +244,7 @@ type roleClientsAddFakeAPI struct {
 	roleHolders     []api.ClientResponse
 	roleHoldersErr  error
 	holderPageCalls []holderPageCall
+	clientCanChange map[int64]bool
 	addCalls        int
 	addRoleID       int64
 	addClientID     int64
@@ -263,6 +275,14 @@ func (f *roleClientsAddFakeAPI) GetAllClients(_ context.Context, _ string) ([]ap
 		return nil, f.allClientsErr
 	}
 	return f.allClients, nil
+}
+
+func (f *roleClientsAddFakeAPI) GetClient(_ context.Context, _ string, clientID int64) (*api.GetClientResponse, error) {
+	change := true
+	if f.clientCanChange != nil {
+		change = f.clientCanChange[clientID]
+	}
+	return &api.GetClientResponse{Client: api.ClientResponse{ID: clientID}, CallerCan: api.ClientCallerCanResponse{Change: change}}, nil
 }
 
 func (f *roleClientsAddFakeAPI) GetRoleClients(_ context.Context, _ string, _ int64, page, size int) ([]api.ClientResponse, int, error) {
@@ -344,8 +364,52 @@ func TestHandleClientsSearchGet_SearchesFullListAndMarksHoldersPastFirstPage(t *
 		assert.Equal(t, []holderPageCall{{Page: 1, Size: 200}, {Page: 2, Size: 200}}, apiClient.holderPageCalls,
 			"must read holder pages at 200 per page through the total so page-2 holders are marked")
 
-		const wantJSON = `{"Holders":[{"Id":203,"Identifier":"billing-worker","Description":"Syncs customer orders","HoldsRole":true},{"Id":300,"Identifier":"orders-cli","Description":"Internal tool","HoldsRole":false}]}` + "\n"
+		const wantJSON = `{"Holders":[{"Id":203,"Identifier":"billing-worker","Description":"Syncs customer orders","HoldsRole":true,"CanChange":false},{"Id":300,"Identifier":"orders-cli","Description":"Internal tool","HoldsRole":false,"CanChange":true}]}` + "\n"
 		assert.Equal(t, wantJSON, rec.Body.String())
+	})
+
+	t.Run("marks ordinary client changeable and protected client non-changeable for manage-clients", func(t *testing.T) {
+		apiClient := &roleClientsAddFakeAPI{
+			allClients: []api.ClientResponse{
+				{ID: 21, ClientIdentifier: "orders-api"},
+				{ID: 22, ClientIdentifier: "orders-admin"},
+			},
+			clientCanChange: map[int64]bool{21: true, 22: false},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/roles/4/clients/search?query=orders",
+			jwtWithScope("openid authserver:manage-clients"),
+			handlertest.WithPathValue("roleId", "4"))
+		rec := httptest.NewRecorder()
+
+		HandleClientsSearchGet(render.New(fstest.MapFS{}, nil), apiClient).ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		var got HolderSearchResult
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+		require.Len(t, got.Holders, 2)
+		assert.True(t, got.Holders[0].CanChange)
+		assert.False(t, got.Holders[1].CanChange)
+	})
+
+	t.Run("clients tab marks ordinary client changeable and protected client non-changeable", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_clients.html").Once()
+
+		apiClient := &roleClientsPagingFakeAPI{
+			total:           2,
+			clientCanChange: map[int64]bool{1: true, 2: false},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/roles/4/clients",
+			jwtWithScope("openid authserver:manage-clients"),
+			handlertest.WithPathValue("roleId", "4"))
+
+		HandleClientsGet(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Equal(t, 2, apiClient.getClientCalls)
+		got := handlertest.Bind(t, httpHelper)["holderCanChange"].(map[int64]bool)
+		assert.True(t, got[1])
+		assert.False(t, got[2])
 	})
 
 	t.Run("stops reading holder pages once every matched candidate is already found", func(t *testing.T) {

@@ -239,6 +239,7 @@ func HandleAuthCallbackPost(
 		for _, key := range signInHandshakeKeys {
 			delete(sess.Values, key)
 		}
+		delete(sess.Values, sessionkeys.SessionEndedReturnTo)
 		sess.Values[sessionkeys.PageLanguage] = signedInPageLanguage(r.Context(), accountProfiles, stored.AccessToken)
 		// The session is in safe mode when this sign-in asked for it, and only then: a value an
 		// earlier sign-in left in a session that outlived its tokens is not carried into this one

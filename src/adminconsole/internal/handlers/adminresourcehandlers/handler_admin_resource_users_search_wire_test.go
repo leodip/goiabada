@@ -20,7 +20,7 @@ import (
 // it, user.Id among its keys, written out by hand from what the handler sent before #482
 // respelled the Go names. The keys are the contract with a script that may still be open in a
 // browser across a deploy, so they do not follow a field's Go name (#482 decision 7).
-const permissionUserSearchJSON = `{"Users":[{"Id":7,"Subject":"5e0b1c9a-sub","Username":"ana","Email":"ana@example.com","GivenName":"Ana","MiddleName":"Maria","FamilyName":"Silva","FullName":"Ana Maria Silva","HasPermission":true},{"Id":8,"Subject":"9c1d2e3f-sub","Username":"yamada","Email":"yamada@example.com","GivenName":"太郎","MiddleName":"","FamilyName":"山田","FullName":"山田太郎","HasPermission":false}]}` + "\n"
+const permissionUserSearchJSON = `{"Users":[{"Id":7,"Subject":"5e0b1c9a-sub","Username":"ana","Email":"ana@example.com","GivenName":"Ana","MiddleName":"Maria","FamilyName":"Silva","FullName":"Ana Maria Silva","HasPermission":true,"CanChange":false},{"Id":8,"Subject":"9c1d2e3f-sub","Username":"yamada","Email":"yamada@example.com","GivenName":"太郎","MiddleName":"","FamilyName":"山田","FullName":"山田太郎","HasPermission":false,"CanChange":true}]}` + "\n"
 
 // permissionUserSearchAPI answers the three calls the user search makes: the resource, its one
 // permission, and two users the search found: one already holding it, named in Latin letters, and
@@ -33,6 +33,10 @@ func (permissionUserSearchAPI) GetPermissionsByResource(_ context.Context, _ str
 
 func (permissionUserSearchAPI) GetResourceByID(_ context.Context, _ string, resourceID int64) (*api.ResourceResponse, error) {
 	return &api.ResourceResponse{ID: resourceID}, nil
+}
+
+func (permissionUserSearchAPI) GetUser(_ context.Context, _ string, userID int64) (*api.GetUserResponse, error) {
+	return &api.GetUserResponse{User: api.UserResponse{ID: userID}, CallerCan: api.UserCallerCanResponse{Change: true}}, nil
 }
 
 func (permissionUserSearchAPI) GetUserPermissions(context.Context, string, int64) (*api.UserResponse, []api.PermissionResponse, error) {
@@ -83,7 +87,7 @@ func TestHandleUsersWithPermissionSearchGet_SendsTheKeysTheScriptReads(t *testin
 // tag with the key the script reads, so the key no longer rests on the Go name.
 func TestUserResult_EveryFieldDeclaresItsKey(t *testing.T) {
 	assert.Equal(t,
-		[]string{"Id", "Subject", "Username", "Email", "GivenName", "MiddleName", "FamilyName", "FullName", "HasPermission"},
+		[]string{"Id", "Subject", "Username", "Email", "GivenName", "MiddleName", "FamilyName", "FullName", "HasPermission", "CanChange"},
 		jsonTags(t, reflect.TypeOf(UserResult{})))
 }
 

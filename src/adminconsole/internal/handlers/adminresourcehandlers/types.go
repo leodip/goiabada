@@ -77,6 +77,7 @@ type UserResult struct {
 	FamilyName    string `json:"FamilyName"`
 	FullName      string `json:"FullName"`
 	HasPermission bool   `json:"HasPermission"`
+	CanChange     bool   `json:"CanChange"`
 }
 
 type SearchResult struct {

@@ -25,10 +25,12 @@ import (
 // ---- Role Users tab ----
 
 type roleUsersPagingFakeAPI struct {
-	role  *api.RoleResponse
-	err   error
-	total int
-	asked []int
+	role          *api.RoleResponse
+	err           error
+	total         int
+	asked         []int
+	userCanChange map[int64]bool
+	getUserCalls  int
 }
 
 func (f *roleUsersPagingFakeAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
@@ -45,6 +47,15 @@ func (f *roleUsersPagingFakeAPI) GetRole(_ context.Context, _ string, roleID int
 func (f *roleUsersPagingFakeAPI) GetRoleUsers(_ context.Context, _ string, _ int64, page, size int) ([]api.UserResponse, int, error) {
 	f.asked = append(f.asked, page)
 	return roleUsersOnPage(f.total, page, size), f.total, nil
+}
+
+func (f *roleUsersPagingFakeAPI) GetUser(_ context.Context, _ string, userID int64) (*api.GetUserResponse, error) {
+	f.getUserCalls++
+	change := true
+	if f.userCanChange != nil {
+		change = f.userCanChange[userID]
+	}
+	return &api.GetUserResponse{User: api.UserResponse{ID: userID}, CallerCan: api.UserCallerCanResponse{Change: change}}, nil
 }
 
 func roleUsersOnPage(total, page, pageSize int) []api.UserResponse {
@@ -280,6 +291,7 @@ type roleUsersAddFakeAPI struct {
 	userRoles       map[int64][]api.RoleResponse
 	userRolesErr    error
 	userRolesReadID []int64
+	userCanChange   map[int64]bool
 	addCalls        int
 	addRoleID       int64
 	addUserID       int64
@@ -321,6 +333,14 @@ func (f *roleUsersAddFakeAPI) GetUserRoles(_ context.Context, _ string, userID i
 		return nil, nil, f.userRolesErr
 	}
 	return &api.UserResponse{ID: userID}, f.userRoles[userID], nil
+}
+
+func (f *roleUsersAddFakeAPI) GetUser(_ context.Context, _ string, userID int64) (*api.GetUserResponse, error) {
+	change := true
+	if f.userCanChange != nil {
+		change = f.userCanChange[userID]
+	}
+	return &api.GetUserResponse{User: api.UserResponse{ID: userID}, CallerCan: api.UserCallerCanResponse{Change: change}}, nil
 }
 
 func (f *roleUsersAddFakeAPI) AddRoleUser(_ context.Context, _ string, roleID, userID int64) error {
@@ -377,7 +397,7 @@ func TestHandleUsersSearchGet_MarksDirectHoldersAndCapsRoleReadsAt15(t *testing.
 		assert.Equal(t, 15, apiClient.gotPageSize)
 		assert.Equal(t, []int64{7, 8}, apiClient.userRolesReadID, "exactly one role read per found user")
 
-		const wantJSON = `{"Users":[{"Id":7,"Subject":"5e0b1c9a-sub","Username":"ana","Email":"ana@example.com","GivenName":"Ana","MiddleName":"Maria","FamilyName":"Silva","FullName":"Ana Maria Silva","HoldsRole":true},{"Id":8,"Subject":"9c1d2e3f-sub","Username":"yamada","Email":"yamada@example.com","GivenName":"太郎","MiddleName":"","FamilyName":"山田","FullName":"山田太郎","HoldsRole":false}]}` + "\n"
+		const wantJSON = `{"Users":[{"Id":7,"Subject":"5e0b1c9a-sub","Username":"ana","Email":"ana@example.com","GivenName":"Ana","MiddleName":"Maria","FamilyName":"Silva","FullName":"Ana Maria Silva","HoldsRole":true,"CanChange":false},{"Id":8,"Subject":"9c1d2e3f-sub","Username":"yamada","Email":"yamada@example.com","GivenName":"太郎","MiddleName":"","FamilyName":"山田","FullName":"山田太郎","HoldsRole":false,"CanChange":true}]}` + "\n"
 		assert.Equal(t, wantJSON, rec.Body.String())
 	})
 
@@ -433,6 +453,50 @@ func TestHandleUsersSearchGet_MarksDirectHoldersAndCapsRoleReadsAt15(t *testing.
 
 		assert.Equal(t, http.StatusTooManyRequests, rec.Code)
 	})
+
+	t.Run("marks ordinary user changeable and protected user non-changeable for grant-permissions", func(t *testing.T) {
+		apiClient := &roleUsersAddFakeAPI{
+			searchUsers: []api.UserResponse{
+				{ID: 7, Email: "ordinary@example.com"},
+				{ID: 8, Email: "admin@example.com"},
+			},
+			userCanChange: map[int64]bool{7: true, 8: false},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/roles/4/users/search?query=example",
+			jwtWithScope("openid authserver:grant-permissions authserver:read-users"),
+			handlertest.WithPathValue("roleId", "4"))
+		rec := httptest.NewRecorder()
+
+		HandleUsersSearchGet(render.New(fstest.MapFS{}, nil), apiClient).ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		var got UserSearchResult
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+		require.Len(t, got.Users, 2)
+		assert.True(t, got.Users[0].CanChange)
+		assert.False(t, got.Users[1].CanChange)
+	})
+}
+
+func TestHandleUsersGet_UsesHolderCallerCanForNonFullAdmin(t *testing.T) {
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_users.html").Once()
+
+	apiClient := &roleUsersPagingFakeAPI{
+		total:         2,
+		userCanChange: map[int64]bool{1: true, 2: false},
+	}
+	req := handlertest.Request(http.MethodGet, "/admin/roles/4/users",
+		jwtWithScope("openid authserver:grant-permissions authserver:read-users"),
+		handlertest.WithPathValue("roleId", "4"))
+
+	HandleUsersGet(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+	assert.Equal(t, 2, apiClient.getUserCalls)
+	got := handlertest.Bind(t, httpHelper)["holderCanChange"].(map[int64]bool)
+	assert.True(t, got[1])
+	assert.False(t, got[2])
 }
 
 func TestUserResult_EveryFieldDeclaresItsKey(t *testing.T) {
@@ -445,7 +509,7 @@ func TestUserResult_EveryFieldDeclaresItsKey(t *testing.T) {
 		tags = append(tags, tag)
 	}
 	assert.Equal(t,
-		[]string{"Id", "Subject", "Username", "Email", "GivenName", "MiddleName", "FamilyName", "FullName", "HoldsRole"},
+		[]string{"Id", "Subject", "Username", "Email", "GivenName", "MiddleName", "FamilyName", "FullName", "HoldsRole", "CanChange"},
 		tags)
 }
 

@@ -2,12 +2,15 @@ package adminrolehandlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/personname"
 )
@@ -19,10 +22,11 @@ type roleUsersAddGetAPI interface {
 	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
 }
 
-// roleUsersSearchAPI is what the add-users search GET needs: the role, the user search, and each
-// found user's roles (to mark direct holders).
+// roleUsersSearchAPI is what the add-users search GET needs: the role with callerCan, the user
+// search, each found user's roles (to mark direct holders), and each candidate user's callerCan.
 type roleUsersSearchAPI interface {
-	GetRoleByID(ctx context.Context, accessToken string, roleID int64) (*api.RoleResponse, error)
+	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
+	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 	GetUserRoles(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, []api.RoleResponse, error)
 	SearchUsersPaginated(ctx context.Context, accessToken, query string, page, pageSize int) ([]api.UserResponse, int, error)
 }
@@ -109,15 +113,16 @@ func HandleUsersSearchGet(
 		}
 
 		accessToken := jwtInfo.TokenResponse.AccessToken
-		role, err := apiClient.GetRoleByID(r.Context(), accessToken, id)
+		roleResp, err := apiClient.GetRole(r.Context(), accessToken, id)
 		if err != nil {
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}
-		if role == nil {
+		if roleResp == nil {
 			render.JSONNotFound(httpHelper, w, r)
 			return
 		}
+		role := &roleResp.Role
 
 		query := strings.TrimSpace(r.URL.Query().Get("query"))
 		if len(query) == 0 {
@@ -134,6 +139,7 @@ func HandleUsersSearchGet(
 			users = users[:userSearchMaxResults]
 		}
 
+		fullAdmin := jwtInfo.HasAbility(abilities.FullAdministrator)
 		usersResult := make([]UserResult, 0, len(users))
 		for _, user := range users {
 			_, roles, err := apiClient.GetUserRoles(r.Context(), accessToken, user.ID)
@@ -148,6 +154,23 @@ func HandleUsersSearchGet(
 					break
 				}
 			}
+			canChange := false
+			if !holdsRole && roleResp.CallerCan.Change {
+				if fullAdmin {
+					canChange = true
+				} else {
+					userResp, userErr := apiClient.GetUser(r.Context(), accessToken, user.ID)
+					if userErr != nil {
+						var apiErr *apiclient.APIError
+						if !errors.As(userErr, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
+							render.HandleAPIErrorJSON(httpHelper, w, r, userErr)
+							return
+						}
+					} else if userResp != nil && userResp.CallerCan.Change {
+						canChange = true
+					}
+				}
+			}
 			usersResult = append(usersResult, UserResult{
 				ID:         user.ID,
 				Subject:    user.Subject,
@@ -158,6 +181,7 @@ func HandleUsersSearchGet(
 				FamilyName: user.FamilyName,
 				FullName:   personname.FullName(user.GivenName, user.MiddleName, user.FamilyName),
 				HoldsRole:  holdsRole,
+				CanChange:  canChange,
 			})
 		}
 

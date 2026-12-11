@@ -2,10 +2,12 @@ package admingrouphandlers
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -153,8 +155,10 @@ type abilitiesGroupRolesAPI struct {
 	callerCan     api.GroupCallerCanResponse
 	groupRoles    []api.RoleResponse
 	allRoles      []api.RoleResponse
+	roleCan       map[int64]bool
 	getGroupCalls int
 	getAllCalls   int
+	getRoleCalls  int
 }
 
 func (a *abilitiesGroupRolesAPI) GetGroup(context.Context, string, int64) (*api.GetGroupResponse, error) {
@@ -169,6 +173,18 @@ func (a *abilitiesGroupRolesAPI) GetGroupRoles(context.Context, string, int64) (
 func (a *abilitiesGroupRolesAPI) GetAllRoles(context.Context, string) ([]api.RoleResponse, error) {
 	a.getAllCalls++
 	return a.allRoles, nil
+}
+
+func (a *abilitiesGroupRolesAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
+	a.getRoleCalls++
+	change := true
+	if a.roleCan != nil {
+		change = a.roleCan[roleID]
+	}
+	return &api.GetRoleResponse{
+		Role:      api.RoleResponse{ID: roleID},
+		CallerCan: api.RoleCallerCanResponse{Change: change},
+	}, nil
 }
 
 func TestHandleRolesGet_ReadsGroupForCallerCanAndSkipsGetAllRolesWithoutWriteOrChange(t *testing.T) {
@@ -221,6 +237,37 @@ func TestHandleRolesGet_ReadsGroupForCallerCanAndSkipsGetAllRolesWithoutWriteOrC
 		assert.Equal(t, api.GroupCallerCanResponse{Change: false}, bind["callerCan"])
 		assert.Empty(t, bind["roleChoices"])
 	})
+
+	t.Run("non-full-admin filters out protected candidate roles while keeping ordinary candidates and existing assignments", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_groups_roles.html").Once()
+
+		apiClient := &abilitiesGroupRolesAPI{
+			group:      api.GroupResponse{ID: 5, GroupIdentifier: "staff"},
+			callerCan:  api.GroupCallerCanResponse{Change: true},
+			groupRoles: []api.RoleResponse{{ID: 1, RoleIdentifier: "billing-viewer"}},
+			allRoles: []api.RoleResponse{
+				{ID: 1, RoleIdentifier: "billing-viewer"},
+				{ID: 2, RoleIdentifier: "settings-reader"},
+			},
+			roleCan: map[int64]bool{1: true, 2: false},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/groups/5/roles",
+			jwtWithScope("openid authserver:grant-permissions"),
+			handlertest.WithPathValue("groupId", "5"),
+		)
+
+		HandleRolesGet(httpHelper, newGroupRolesTestStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, 2, apiClient.getRoleCalls)
+		choices, ok := bind["roleChoices"].([]render.Choice)
+		require.True(t, ok)
+		require.Len(t, choices, 1)
+		assert.Equal(t, "billing-viewer", choices[0].Identifier)
+		assert.Equal(t, []assignedRole{{ID: 1, RoleIdentifier: "billing-viewer"}}, bind["roles"])
+	})
 }
 
 type abilitiesGroupDeleteAPI struct {
@@ -267,4 +314,111 @@ func TestHandleDeletePost_AccessRefusalKeepsTypedInputAndBindsCallerCan(t *testi
 	assert.Equal(t, "admins", bind["typedGroupIdentifier"])
 	assert.Contains(t, bind["error"], "authserver:manage")
 	assert.Empty(t, bind["errorField"], "access refusal is page-level, not bound to the confirmation input")
+}
+
+type abilitiesGroupMembersAPI struct {
+	group         api.GroupResponse
+	callerCan     api.GroupCallerCanResponse
+	members       []api.UserResponse
+	searchUsers   []api.UserWithGroupMembershipResponse
+	userCanChange map[int64]bool
+	getUserCalls  int
+}
+
+func (a *abilitiesGroupMembersAPI) GetGroup(context.Context, string, int64) (*api.GetGroupResponse, error) {
+	return &api.GetGroupResponse{Group: a.group, CallerCan: a.callerCan}, nil
+}
+
+func (a *abilitiesGroupMembersAPI) GetGroupMembers(context.Context, string, int64, int, int) ([]api.UserResponse, int, error) {
+	return a.members, len(a.members), nil
+}
+
+func (a *abilitiesGroupMembersAPI) SearchUsersWithGroupAnnotation(context.Context, string, string, int64, int, int) ([]api.UserWithGroupMembershipResponse, int, error) {
+	return a.searchUsers, len(a.searchUsers), nil
+}
+
+func (a *abilitiesGroupMembersAPI) GetUser(_ context.Context, _ string, userID int64) (*api.GetUserResponse, error) {
+	a.getUserCalls++
+	return &api.GetUserResponse{
+		User:      api.UserResponse{ID: userID},
+		CallerCan: api.UserCallerCanResponse{Change: a.userCanChange[userID]},
+	}, nil
+}
+
+func TestHandleMembersGetAndSearch_UseAffectedHoldersCallerCan(t *testing.T) {
+	t.Run("members list marks ordinary member editable and protected administrator non-editable for grant-permissions", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_groups_members.html").Once()
+
+		apiClient := &abilitiesGroupMembersAPI{
+			group:     api.GroupResponse{ID: 7, GroupIdentifier: "staff"},
+			callerCan: api.GroupCallerCanResponse{Change: true},
+			members: []api.UserResponse{
+				{ID: 3, Email: "ordinary@example.com"},
+				{ID: 4, Email: "admin@example.com"},
+			},
+			userCanChange: map[int64]bool{3: true, 4: false},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/groups/7/members",
+			jwtWithScope("openid authserver:grant-permissions authserver:read-users"),
+			handlertest.WithPathValue("groupId", "7"),
+		)
+
+		HandleMembersGet(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Equal(t, 2, apiClient.getUserCalls)
+		got := handlertest.Bind(t, httpHelper)["holderCanChange"].(map[int64]bool)
+		assert.True(t, got[3])
+		assert.False(t, got[4])
+	})
+
+	t.Run("members list skips per-user GetUser reads for full-administrator", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_groups_members.html").Once()
+
+		apiClient := &abilitiesGroupMembersAPI{
+			group:     api.GroupResponse{ID: 7, GroupIdentifier: "staff"},
+			callerCan: api.GroupCallerCanResponse{Change: true},
+			members:   []api.UserResponse{{ID: 3}, {ID: 4}},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/groups/7/members",
+			jwtWithScope("openid authserver:manage"),
+			handlertest.WithPathValue("groupId", "7"),
+		)
+
+		HandleMembersGet(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Zero(t, apiClient.getUserCalls)
+		got := handlertest.Bind(t, httpHelper)["holderCanChange"].(map[int64]bool)
+		assert.True(t, got[3])
+		assert.True(t, got[4])
+	})
+
+	t.Run("member search marks ordinary candidate changeable and protected administrator non-changeable", func(t *testing.T) {
+		apiClient := &abilitiesGroupMembersAPI{
+			group:     api.GroupResponse{ID: 7, GroupIdentifier: "staff"},
+			callerCan: api.GroupCallerCanResponse{Change: true},
+			searchUsers: []api.UserWithGroupMembershipResponse{
+				{UserResponse: api.UserResponse{ID: 3, Email: "ordinary@example.com"}, InGroup: false},
+				{UserResponse: api.UserResponse{ID: 4, Email: "admin@example.com"}, InGroup: false},
+			},
+			userCanChange: map[int64]bool{3: true, 4: false},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/groups/7/members/search?query=a",
+			jwtWithScope("openid authserver:grant-permissions authserver:read-users"),
+			handlertest.WithPathValue("groupId", "7"),
+		)
+		rec := httptest.NewRecorder()
+
+		HandleMembersSearchGet(render.New(fstest.MapFS{}, nil), apiClient).ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		var out SearchResult
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		require.Len(t, out.Users, 2)
+		assert.True(t, out.Users[0].CanChange)
+		assert.False(t, out.Users[1].CanChange)
+	})
 }

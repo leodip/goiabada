@@ -434,6 +434,31 @@ func TestHandleRolesGet_SkipsGetAllRolesWithoutWriteOrRolesRead(t *testing.T) {
 		assert.Zero(t, fakeAPI.getAllCalls, "read-clients does not draw the picker")
 		assert.Empty(t, httpHelper.bind["roleChoices"])
 	})
+
+	t.Run("non-full-admin filters out protected candidate roles while keeping ordinary candidates and existing assignments", func(t *testing.T) {
+		fakeAPI := &clientRolesFakeAPI{
+			client:      &api.ClientResponse{ID: 7, ClientIdentifier: "portal", ClientCredentialsEnabled: true},
+			clientRoles: []api.RoleResponse{{ID: 4, RoleIdentifier: "billing-viewer"}},
+			allRoles: []api.RoleResponse{
+				{ID: 4, RoleIdentifier: "billing-viewer"},
+				{ID: 5, RoleIdentifier: "settings-reader"},
+			},
+			roleCan: map[int64]bool{4: true, 5: false},
+		}
+		httpHelper := &stubHTTPHelper{}
+		req := handlertest.Request(http.MethodGet, "/admin/clients/7/roles",
+			withTestScope("openid authserver:manage-clients"), handlertest.WithPathValue("clientId", "7"))
+
+		HandleRolesGet(httpHelper, newTestSessionStore(), fakeAPI).ServeHTTP(httptest.NewRecorder(), req)
+
+		require.NoError(t, httpHelper.err)
+		choices, ok := httpHelper.bind["roleChoices"].([]render.Choice)
+		require.True(t, ok)
+		require.Len(t, choices, 1)
+		assert.Equal(t, "billing-viewer", choices[0].Identifier)
+		client := httpHelper.bind["client"].(ClientRoles)
+		assert.Equal(t, []AssignedRole{{ID: 4, RoleIdentifier: "billing-viewer"}}, client.Roles)
+	})
 }
 
 func TestHandleRolesPost_404WithoutRolesReadSkipsGetAllRoles(t *testing.T) {

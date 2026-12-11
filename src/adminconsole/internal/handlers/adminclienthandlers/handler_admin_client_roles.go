@@ -3,11 +3,13 @@ package adminclienthandlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"sort"
 	"strconv"
 
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/abilities"
@@ -17,11 +19,13 @@ import (
 )
 
 // clientRolesGetAPI is what the client Roles tab GET needs: the client envelope with callerCan,
-// the client's direct roles, and all roles for the choice when roles.read is held (#1127 decision 13).
+// the client's direct roles, and all roles (with each candidate's callerCan) for the choice when
+// roles.read is held (#1127 decision 13).
 type clientRolesGetAPI interface {
 	GetAllRoles(ctx context.Context, accessToken string) ([]api.RoleResponse, error)
 	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
 	GetClientRoles(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, []api.RoleResponse, error)
+	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
 }
 
 // clientRolesPostAPI is what the client Roles tab save POST needs.
@@ -107,7 +111,25 @@ func HandleRolesGet(
 			sort.Slice(allRoles, func(i, j int) bool {
 				return allRoles[i].RoleIdentifier < allRoles[j].RoleIdentifier
 			})
-			roleChoices = render.RoleChoices(allRoles)
+			eligible := allRoles
+			if !jwtInfo.HasAbility(abilities.FullAdministrator) {
+				eligible = make([]api.RoleResponse, 0, len(allRoles))
+				for _, role := range allRoles {
+					roleResp, roleErr := apiClient.GetRole(r.Context(), accessToken, role.ID)
+					if roleErr != nil {
+						var apiErr *apiclient.APIError
+						if errors.As(roleErr, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
+							continue
+						}
+						render.HandleAPIError(httpHelper, w, r, roleErr)
+						return
+					}
+					if roleResp != nil && roleResp.CallerCan.Change {
+						eligible = append(eligible, role)
+					}
+				}
+			}
+			roleChoices = render.RoleChoices(eligible)
 		}
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)

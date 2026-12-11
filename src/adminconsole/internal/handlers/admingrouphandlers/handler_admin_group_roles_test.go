@@ -52,6 +52,10 @@ func (f *groupRolesFakeAPI) GetAllRoles(_ context.Context, _ string) ([]api.Role
 	return f.allRoles, f.getAllErr
 }
 
+func (f *groupRolesFakeAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
+	return &api.GetRoleResponse{Role: api.RoleResponse{ID: roleID}, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
+}
+
 func (f *groupRolesFakeAPI) UpdateGroupRoles(_ context.Context, _ string, groupID int64, request *api.UpdateGroupRolesRequest) error {
 	f.sentGroupID = groupID
 	f.sentRequest = request

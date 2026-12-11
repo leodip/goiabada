@@ -32,6 +32,7 @@ type UserResult struct {
 	FamilyName string `json:"FamilyName"`
 	FullName   string `json:"FullName"`
 	HoldsRole  bool   `json:"HoldsRole"`
+	CanChange  bool   `json:"CanChange"`
 }
 
 type UserSearchResult struct {
@@ -60,6 +61,7 @@ type HolderResult struct {
 	Identifier  string `json:"Identifier"`
 	Description string `json:"Description"`
 	HoldsRole   bool   `json:"HoldsRole"`
+	CanChange   bool   `json:"CanChange"`
 }
 
 type HolderSearchResult struct {

@@ -44,6 +44,10 @@ func (a *renderUserRolesAPI) GetAllRoles(context.Context, string) ([]api.RoleRes
 	return a.allRoles, nil
 }
 
+func (a *renderUserRolesAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
+	return &api.GetRoleResponse{Role: api.RoleResponse{ID: roleID}, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
+}
+
 func (*renderUserRolesAPI) UpdateUserRoles(context.Context, string, int64, *api.UpdateUserRolesRequest) error {
 	panic("unexpected UpdateUserRoles")
 }
@@ -67,6 +71,10 @@ func (a *renderGroupRolesAPI) GetGroupRoles(context.Context, string, int64) (*ap
 
 func (a *renderGroupRolesAPI) GetAllRoles(context.Context, string) ([]api.RoleResponse, error) {
 	return a.allRoles, nil
+}
+
+func (a *renderGroupRolesAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
+	return &api.GetRoleResponse{Role: api.RoleResponse{ID: roleID}, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
 }
 
 func (*renderGroupRolesAPI) UpdateGroupRoles(context.Context, string, int64, *api.UpdateGroupRolesRequest) error {

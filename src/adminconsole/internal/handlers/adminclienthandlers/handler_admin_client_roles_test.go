@@ -23,6 +23,7 @@ type clientRolesFakeAPI struct {
 	clientRoles  []api.RoleResponse
 	getClientErr error
 	allRoles     []api.RoleResponse
+	roleCan      map[int64]bool
 	getAllErr    error
 	updateErr    error
 	sentClientID int64
@@ -50,6 +51,14 @@ func (f *clientRolesFakeAPI) GetClientRoles(_ context.Context, _ string, _ int64
 func (f *clientRolesFakeAPI) GetAllRoles(_ context.Context, _ string) ([]api.RoleResponse, error) {
 	f.getAllCalls++
 	return f.allRoles, f.getAllErr
+}
+
+func (f *clientRolesFakeAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
+	change := true
+	if f.roleCan != nil {
+		change = f.roleCan[roleID]
+	}
+	return &api.GetRoleResponse{Role: api.RoleResponse{ID: roleID}, CallerCan: api.RoleCallerCanResponse{Change: change}}, nil
 }
 
 func (f *clientRolesFakeAPI) UpdateClientRoles(_ context.Context, _ string, clientID int64, request *api.UpdateClientRolesRequest) error {

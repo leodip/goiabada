@@ -50,8 +50,10 @@
         <td class="cell-mono" data-label="{{ T $.ctx "adminconsole.admin_groups.members.col_subject" }}"><bdi dir="ltr">{{ .Subject }}</bdi></td>
         {{ if $canRemove }}
         <td class="cell-actions">
+          {{- if $.holderCanChange }}{{- if index $.holderCanChange .ID }}
           <button class="button button-sm" type="button" data-action-url="/admin/groups/{{ $.groupId }}/members/remove/{{ .ID }}" data-dialog="removeMember"
             data-confirm="{{ T $.ctx "adminconsole.admin_groups.members.remove_confirm" "user" .Email }}" data-done="{{ T $.ctx "adminconsole.admin_groups.members.removed" }}" data-done-label="{{ T $.ctx "adminconsole.admin_groups.members.removed_label" }}">{{ T $.ctx "adminconsole.admin_groups.members.remove_button" }}<span class="sr-only"> {{ .Email }}</span></button>
+          {{- end }}{{- end }}
         </td>
         {{ end }}
       </tr>

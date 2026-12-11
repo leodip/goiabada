@@ -412,7 +412,7 @@ func TestHandleUnauthorizedGet_RejectsNonConsoleAndOverlongReturnPaths(t *testin
 // #1127 decision 20: after a refused token, /auth/session-ended keeps the console page the person
 // was on so the next sign-in from the home page returns there (and rejects foreign or overlong paths).
 func TestHandleSessionEndedGet_KeepsConsoleReturnPathForHomeSignIn(t *testing.T) {
-	t.Run("admin page return_to drives AdminLink once", func(t *testing.T) {
+	t.Run("admin page return_to survives home-page reloads while notice shows once", func(t *testing.T) {
 		store := newMemoryStore(t)
 		cookies := seedSession(t, store, signedInValues())
 
@@ -429,7 +429,8 @@ func TestHandleSessionEndedGet_KeepsConsoleReturnPathForHomeSignIn(t *testing.T)
 
 		second := serveIndex(t, store, cookies)
 		assert.Equal(t, false, second["SessionEnded"])
-		assert.Equal(t, "/admin", second["AdminLink"])
+		assert.Equal(t, "/admin/users/7/details?page=2", second["AdminLink"])
+		assert.Equal(t, "/account/profile", second["AccountLink"])
 	})
 
 	t.Run("account page return_to drives AccountLink once", func(t *testing.T) {

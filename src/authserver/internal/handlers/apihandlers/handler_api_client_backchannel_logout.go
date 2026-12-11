@@ -51,9 +51,10 @@ func resolveBackchannelLogoutURI(rawURI, stored string) (uri string, unchanged b
 // (OpenID Connect Back-Channel Logout 1.0 section 2.2), and answers the client (#784 decision 9).
 //
 // backchannelLogoutSessionRequired is required. The caller either sends backchannelLogoutUri (an
-// empty value clears it) or sets keepBackchannelLogoutUri to true with backchannelLogoutUri
-// omitted, which preserves whatever URI the client row holds when read under the client's lock
-// (#1127 decision 16); sending both, or omitting both, is refused with 400. A URI follows decision
+// empty value clears it) or sets keepBackchannelLogoutUri to true, which preserves whatever URI
+// the client row holds when read under the client's lock (#1127 decision 16) and ignores any
+// backchannelLogoutUri sent beside it; omitting backchannelLogoutUri without
+// keepBackchannelLogoutUri is refused with 400. A URI follows decision
 // 6's rule, urlmatch.CheckBackchannelLogoutURI: https on any client,
 // http only on a confidential one an administrator created (urlmatch.BackchannelLogoutHTTPAllowed),
 // the same rule the sender holds a stored URI to, decided again on the row read under the client's

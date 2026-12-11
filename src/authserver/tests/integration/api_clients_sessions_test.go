@@ -381,9 +381,9 @@ func TestAPIClientSessionsGet_PaginationDefaultAndCap(t *testing.T) {
 // single owner, and double a name here.
 //
 // Decision 12 rides on the same request, on the raw bytes: this route is reached with the
-// clients scopes alone -- admin-read, manage-clients or manage -- while every users route needs
-// the users scopes, so what a clients-only caller learns about a person is the five fields a
-// session page shows. The profile fields asserted absent are the ones an api.UserResponse would
+// clients.read ability alone, while every users route needs the users abilities, so what a
+// clients-only caller learns about a person is the name parts, email, and callerCan.change
+// (#1127 decision 28). The profile fields asserted absent are the ones an api.UserResponse would
 // have put here, and a decode into SessionOwnerResponse cannot see them arrive (#373).
 func TestAPIClientSessionsGet_UsersAreNormalizedAndCarryOnlyTheOwnerFields(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)

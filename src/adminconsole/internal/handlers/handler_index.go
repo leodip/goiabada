@@ -8,6 +8,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
@@ -21,22 +22,17 @@ func HandleIndexGet(
 	return func(w http.ResponseWriter, r *http.Request) {
 		bind := map[string]interface{}{}
 
-		// The notice and return path HandleSessionEndedGet left. TakeFlash edits only the session
-		// in memory, and the store reads the saved record again on the next request, so the session
-		// is saved here or the notice would show on every visit.
+		// The notice HandleSessionEndedGet left. TakeFlash edits only the session in memory, and
+		// the store reads the saved record again on the next request, so the session is saved here
+		// or the notice would show on every visit. The bounded return path stays on the session
+		// across reloads until a sign-in consumes it (#1127 decision 20).
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
 			httpHelper.InternalServerError(w, r, err)
 			return
 		}
 		_, sessionEnded := sess.TakeFlash(r.URL.Path, flashSessionEnded)
-		rawReturnTo, hasReturnTo := sess.TakeFlash(r.URL.Path, flashSessionEndedReturnTo)
-		if sessionEnded || hasReturnTo {
-			if err = httpSession.Save(r, w, sess); err != nil {
-				httpHelper.InternalServerError(w, r, err)
-				return
-			}
-		}
+		rawReturnTo, _ := sess.Values[sessionkeys.SessionEndedReturnTo].(string)
 
 		bind["AuthServerBaseURL"] = authServerBaseURL
 
@@ -52,6 +48,18 @@ func HandleIndexGet(
 			if isAuthenticated {
 				loggedInUser = jwtInfo.IDToken.StringClaim("email")
 				logoutLink = "/auth/logout"
+			}
+		}
+
+		needsSave := sessionEnded
+		if isAuthenticated && rawReturnTo != "" {
+			delete(sess.Values, sessionkeys.SessionEndedReturnTo)
+			needsSave = true
+		}
+		if needsSave {
+			if err = httpSession.Save(r, w, sess); err != nil {
+				httpHelper.InternalServerError(w, r, err)
+				return
 			}
 		}
 

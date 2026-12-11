@@ -74,16 +74,25 @@ process.stdin.on("end", function () {
   if (requests.length !== 1) { throw new Error("the search sent " + requests.length + " requests"); }
   requests[0].callback(request.answer);
 
-  const lines = bySelector["[data-results-rows]"].children.map(function (row) {
+  const rows = bySelector["[data-results-rows]"].children.map(function (row) {
     const who = row.children[0];
     const secondary = who.children.find(function (child) { return child.className === "cell-secondary"; });
-    return secondary ? secondary.textContent : null;
+    const action = row.children[2].children[0];
+    return {
+      secondary: secondary ? secondary.textContent : null,
+      actionTag: action ? action.tagName : "",
+    };
   });
-  process.stdout.write(JSON.stringify(lines));
+  process.stdout.write(JSON.stringify(rows));
 });
 `
 
-func runUserSearch(t *testing.T, answer map[string]any) []any {
+type userSearchRowOut struct {
+	Secondary any    `json:"secondary"`
+	ActionTag string `json:"actionTag"`
+}
+
+func runUserSearchRows(t *testing.T, answer map[string]any) []userSearchRowOut {
 	t.Helper()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node is not on PATH: this test runs a page script under Node, which the dev container and "+
@@ -102,8 +111,18 @@ func runUserSearch(t *testing.T, answer map[string]any) []any {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	require.NoError(t, cmd.Run(), "running the script under Node: %s", strings.TrimSpace(stderr.String()))
-	var lines []any
-	require.NoError(t, json.Unmarshal(stdout.Bytes(), &lines), "the program's answer: %s", stdout.String())
+	var rows []userSearchRowOut
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &rows), "the program's answer: %s", stdout.String())
+	return rows
+}
+
+func runUserSearch(t *testing.T, answer map[string]any) []any {
+	t.Helper()
+	rows := runUserSearchRows(t, answer)
+	lines := make([]any, len(rows))
+	for i, row := range rows {
+		lines[i] = row.Secondary
+	}
 	return lines
 }
 
@@ -128,6 +147,19 @@ func TestUserSearchJS_DrawsTheFullNameItIsSent(t *testing.T) {
 
 	assert.Equal(t, []any{"Ana Maria Silva · ana", "山田太郎 · yamada", "김민준", "old", nil}, lines,
 		"each row's line under the email, nil for none")
+}
+
+func TestUserSearchJS_OmitsAddButtonForProtectedUsers(t *testing.T) {
+	rows := runUserSearchRows(t, map[string]any{"Users": []map[string]any{
+		{"Id": 7, "Email": "member@example.com", "AddedToGroup": true, "CanChange": false},
+		{"Id": 8, "Email": "ordinary@example.com", "AddedToGroup": false, "CanChange": true},
+		{"Id": 9, "Email": "admin@example.com", "AddedToGroup": false, "CanChange": false},
+	}})
+
+	require.Len(t, rows, 3)
+	assert.Equal(t, "span", rows[0].ActionTag, "existing member keeps its tag")
+	assert.Equal(t, "button", rows[1].ActionTag, "ordinary user gets Add button")
+	assert.Empty(t, rows[2].ActionTag, "protected user gets no Add button")
 }
 
 const userSearchFailureRun = `"use strict";

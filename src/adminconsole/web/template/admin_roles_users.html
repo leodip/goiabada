@@ -50,8 +50,10 @@
         <td class="cell-mono" data-label="{{ T $.ctx "adminconsole.admin_roles.users.col_subject" }}"><bdi dir="ltr">{{ .Subject }}</bdi></td>
         {{ if $canRemove }}
         <td class="cell-actions">
+          {{- if $.holderCanChange }}{{- if index $.holderCanChange .ID }}
           <button class="button button-sm" type="button" data-action-url="/admin/roles/{{ $.roleId }}/users/remove/{{ .ID }}" data-dialog="removeRoleUser"
             data-confirm="{{ T $.ctx "adminconsole.admin_roles.users.remove_confirm" "user" .Email }}" data-done="{{ T $.ctx "adminconsole.admin_roles.users.removed" }}" data-done-label="{{ T $.ctx "adminconsole.admin_roles.users.removed_label" }}">{{ T $.ctx "adminconsole.admin_roles.users.remove_button" }}<span class="sr-only"> {{ .Email }}</span></button>
+          {{- end }}{{- end }}
         </td>
         {{ end }}
       </tr>

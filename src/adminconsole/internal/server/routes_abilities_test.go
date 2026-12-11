@@ -160,6 +160,40 @@ func TestInitRoutes_SignInAgainPost(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "https://console.example.test/", values[sessionkeys.RedirectBack])
 	})
+
+	t.Run("session-ended return path survives reloading the home page before starting sign-in", func(t *testing.T) {
+		s, cookies := newSignedInConsole(t, "openid authserver:support-users", func(w http.ResponseWriter, r *http.Request) {
+			http.NotFound(w, r)
+		})
+
+		ended := serveWithCookies(s, http.MethodGet, "/auth/session-ended?return_to=%2Fadmin%2Fusers%2F6%2Fauthentication%3Fpage%3D2", cookies, nil)
+		require.Equal(t, http.StatusFound, ended.Code)
+		assert.Equal(t, "/", ended.Header().Get("Location"))
+
+		firstHome := serveWithCookies(s, http.MethodGet, "/", cookies, nil)
+		require.Equal(t, http.StatusOK, firstHome.Code)
+		assert.Contains(t, firstHome.Body.String(), `href="/admin/users/6/authentication?page=2"`)
+
+		secondHome := serveWithCookies(s, http.MethodGet, "/", cookies, nil)
+		require.Equal(t, http.StatusOK, secondHome.Code)
+		assert.Contains(t, secondHome.Body.String(), `href="/admin/users/6/authentication?page=2"`)
+
+		startSignIn := serveWithCookies(s, http.MethodGet, "/admin/users/6/authentication?page=2", cookies, nil)
+		require.Equal(t, http.StatusFound, startSignIn.Code)
+		assert.Contains(t, startSignIn.Header().Get("Location"), "/auth/authorize?")
+
+		handshakeName := s.sessionStore.CookieName(oauthclient.SignInHandshakeCookie)
+		var sealed string
+		for _, c := range startSignIn.Result().Cookies() {
+			if c.Name == handshakeName {
+				sealed = c.Value
+			}
+		}
+		require.NotEmpty(t, sealed)
+		values, err := s.sessionStore.OpenCookieValues(oauthclient.SignInHandshakeCookie, sealed)
+		require.NoError(t, err)
+		assert.Equal(t, "https://console.example.test/admin/users/6/authentication?page=2", values[sessionkeys.RedirectBack])
+	})
 }
 
 // /admin lands on the first section in menu order, sends anonymous visitors to sign in (carrying

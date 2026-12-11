@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -23,35 +24,77 @@ func TestInitRoutes_UsersRoutesOpenForDeclaredAbilities(t *testing.T) {
 		assert.Equal(t, "https://console.example.test/admin/users", rec.Header().Get("Location"))
 	})
 
+	const userJSON = `{"id":7,"email":"ada@example.com","enabled":true}`
+
 	apiStub := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/search":
 			_, _ = w.Write([]byte(`{"users":[],"total":0,"page":1,"size":10}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/admin/users/create":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"user":` + userJSON + `}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/7":
-			_, _ = w.Write([]byte(`{"user":{"id":7,"email":"ada@example.com","enabled":true},"callerCan":{"change":true}}`))
+			_, _ = w.Write([]byte(`{"user":` + userJSON + `,"callerCan":{"change":true}}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/admin/users/7":
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/users/7/enabled":
+			_, _ = w.Write([]byte(`{"user":` + userJSON + `}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/users/7/profile":
+			_, _ = w.Write([]byte(`{"user":` + userJSON + `}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/users/7/email":
+			_, _ = w.Write([]byte(`{"user":` + userJSON + `}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/users/7/phone":
+			_, _ = w.Write([]byte(`{"user":` + userJSON + `}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/users/7/address":
+			_, _ = w.Write([]byte(`{"user":` + userJSON + `}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/users/7/password":
+			_, _ = w.Write([]byte(`{"user":` + userJSON + `}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/users/7/otp":
+			_, _ = w.Write([]byte(`{"user":` + userJSON + `}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/7/profile-picture":
 			_, _ = w.Write([]byte(`{"hasPicture":false}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/admin/users/7/profile-picture":
+			_, _ = w.Write([]byte(`{"success":true,"pictureUrl":"https://auth.example.test/userinfo/picture/sub-7"}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/admin/users/7/profile-picture":
+			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/7/sessions":
 			_, _ = w.Write([]byte(`{"sessions":[]}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/admin/user-sessions/99":
+			_, _ = w.Write([]byte(`{"success":true}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/7/connected-clients":
 			_, _ = w.Write([]byte(`{"connectedClients":[]}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/admin/users/7/connected-clients/3":
+			_, _ = w.Write([]byte(`{"success":true}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/7/legal-document-acceptances":
 			_, _ = w.Write([]byte(`{"acceptances":[]}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/7/attributes":
-			_, _ = w.Write([]byte(`{"attributes":[]}`))
+			_, _ = w.Write([]byte(`{"attributes":[{"id":12,"userId":7,"key":"dept","value":"eng"}]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/admin/user-attributes":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"attribute":{"id":12,"userId":7,"key":"dept","value":"eng"}}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/user-attributes/12":
 			_, _ = w.Write([]byte(`{"attribute":{"id":12,"userId":7,"key":"dept","value":"eng"}}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/user-attributes/12":
+			_, _ = w.Write([]byte(`{"attribute":{"id":12,"userId":7,"key":"dept","value":"ops"}}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/admin/user-attributes/12":
+			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/7/permissions":
-			_, _ = w.Write([]byte(`{"user":{"id":7,"email":"ada@example.com"},"permissions":[]}`))
+			_, _ = w.Write([]byte(`{"user":` + userJSON + `,"permissions":[]}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/users/7/permissions":
+			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/lookups/resources":
 			_, _ = w.Write([]byte(`{"resources":[{"id":1,"resourceIdentifier":"orders","description":"Orders"}]}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/7/groups":
-			_, _ = w.Write([]byte(`{"user":{"id":7,"email":"ada@example.com"},"groups":[]}`))
+			_, _ = w.Write([]byte(`{"user":` + userJSON + `,"groups":[]}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/users/7/groups":
+			_, _ = w.Write([]byte(`{"user":` + userJSON + `,"groups":[]}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/groups":
 			_, _ = w.Write([]byte(`{"groups":[]}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/7/roles":
-			_, _ = w.Write([]byte(`{"user":{"id":7,"email":"ada@example.com"},"roles":[]}`))
+			_, _ = w.Write([]byte(`{"user":` + userJSON + `,"roles":[]}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/users/7/roles":
+			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/roles":
 			_, _ = w.Write([]byte(`{"roles":[]}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/7/export":
@@ -62,59 +105,105 @@ func TestInitRoutes_UsersRoutesOpenForDeclaredAbilities(t *testing.T) {
 		}
 	}
 
+	const multipartBoundary = "userpicturetestboundary"
+	const multipartBody = "--" + multipartBoundary + "\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"avatar.png\"\r\nContent-Type: image/png\r\n\r\nPNGDATA\r\n--" + multipartBoundary + "--\r\n"
+
 	cases := []struct {
 		name         string
 		method       string
 		path         string
+		body         string
+		contentType  string
 		allowedScope string
 		refusedScope string
 		wantStatus   int
+		xhr          bool
 	}{
-		{"users list", http.MethodGet, "/admin/users", "openid authserver:support-users", "openid authserver:read-settings", http.StatusOK},
-		{"new user get", http.MethodGet, "/admin/users/new", "openid authserver:manage-users", "openid authserver:support-users", http.StatusOK},
-		{"details get", http.MethodGet, "/admin/users/7/details", "openid authserver:support-users", "openid authserver:read-clients", http.StatusOK},
-		{"profile get", http.MethodGet, "/admin/users/7/profile", "openid authserver:support-users", "openid authserver:read-clients", http.StatusOK},
-		{"picture get", http.MethodGet, "/admin/users/7/picture", "openid authserver:support-users", "openid authserver:read-clients", http.StatusOK},
-		{"email get", http.MethodGet, "/admin/users/7/email", "openid authserver:support-users", "openid authserver:read-clients", http.StatusOK},
-		{"phone get", http.MethodGet, "/admin/users/7/phone", "openid authserver:support-users", "openid authserver:read-clients", http.StatusOK},
-		{"address get", http.MethodGet, "/admin/users/7/address", "openid authserver:support-users", "openid authserver:read-clients", http.StatusOK},
-		{"authentication get", http.MethodGet, "/admin/users/7/authentication", "openid authserver:support-users", "openid authserver:read-clients", http.StatusOK},
-		{"sessions get", http.MethodGet, "/admin/users/7/sessions", "openid authserver:support-users", "openid authserver:grant-permissions", http.StatusOK},
-		{"connected clients get", http.MethodGet, "/admin/users/7/connected-clients", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK},
-		{"legal documents get", http.MethodGet, "/admin/users/7/legal-documents", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK},
-		{"attributes get", http.MethodGet, "/admin/users/7/attributes", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK},
-		{"attributes add get", http.MethodGet, "/admin/users/7/attributes/add", "openid authserver:manage-users", "openid authserver:read-users", http.StatusOK},
-		{"attributes edit get", http.MethodGet, "/admin/users/7/attributes/edit/12", "openid authserver:manage-users", "openid authserver:read-users", http.StatusOK},
-		{"permissions get", http.MethodGet, "/admin/users/7/permissions", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK},
-		{"groups get", http.MethodGet, "/admin/users/7/groups", "openid authserver:grant-permissions", "openid authserver:support-users", http.StatusOK},
-		{"roles get", http.MethodGet, "/admin/users/7/roles", "openid authserver:grant-permissions", "openid authserver:support-users", http.StatusOK},
-		{"delete get", http.MethodGet, "/admin/users/7/delete", "openid authserver:manage-users", "openid authserver:support-users", http.StatusOK},
+		{"users list", http.MethodGet, "/admin/users", "", "", "openid authserver:support-users", "openid authserver:read-settings", http.StatusOK, false},
+		{"new user get", http.MethodGet, "/admin/users/new", "", "", "openid authserver:manage-users", "openid authserver:support-users", http.StatusOK, false},
+		{"new user post", http.MethodPost, "/admin/users/new", "email=new@example.com&setPasswordType=now&password=Password123!", "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:support-users", http.StatusFound, false},
+		{"details get", http.MethodGet, "/admin/users/7/details", "", "", "openid authserver:support-users", "openid authserver:read-clients", http.StatusOK, false},
+		{"details post", http.MethodPost, "/admin/users/7/details", "enabled=on", "application/x-www-form-urlencoded", "openid authserver:support-users", "openid authserver:read-users", http.StatusFound, false},
+		{"profile get", http.MethodGet, "/admin/users/7/profile", "", "", "openid authserver:support-users", "openid authserver:read-clients", http.StatusOK, false},
+		{"profile post", http.MethodPost, "/admin/users/7/profile", "givenName=Ada&familyName=Lovelace", "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:support-users", http.StatusFound, false},
+		{"picture get", http.MethodGet, "/admin/users/7/picture", "", "", "openid authserver:support-users", "openid authserver:read-clients", http.StatusOK, false},
+		{"picture post", http.MethodPost, "/admin/users/7/picture", multipartBody, "multipart/form-data; boundary=" + multipartBoundary, "openid authserver:manage-users", "openid authserver:support-users", http.StatusOK, true},
+		{"picture delete", http.MethodDelete, "/admin/users/7/picture", "", "", "openid authserver:manage-users", "openid authserver:support-users", http.StatusOK, true},
+		{"email get", http.MethodGet, "/admin/users/7/email", "", "", "openid authserver:support-users", "openid authserver:read-clients", http.StatusOK, false},
+		{"email post", http.MethodPost, "/admin/users/7/email", "email=ada@example.com&emailVerified=on", "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:support-users", http.StatusFound, false},
+		{"phone get", http.MethodGet, "/admin/users/7/phone", "", "", "openid authserver:support-users", "openid authserver:read-clients", http.StatusOK, false},
+		{"phone post", http.MethodPost, "/admin/users/7/phone", "phoneCountryUniqueId=&phoneNumber=", "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:support-users", http.StatusFound, false},
+		{"address get", http.MethodGet, "/admin/users/7/address", "", "", "openid authserver:support-users", "openid authserver:read-clients", http.StatusOK, false},
+		{"address post", http.MethodPost, "/admin/users/7/address", "addressLine1=1+Main", "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:support-users", http.StatusFound, false},
+		{"authentication get", http.MethodGet, "/admin/users/7/authentication", "", "", "openid authserver:support-users", "openid authserver:read-clients", http.StatusOK, false},
+		{"authentication post", http.MethodPost, "/admin/users/7/authentication", "formAction=password&newPassword=Password123!", "application/x-www-form-urlencoded", "openid authserver:support-users", "openid authserver:read-users", http.StatusFound, false},
+		{"sessions get", http.MethodGet, "/admin/users/7/sessions", "", "", "openid authserver:support-users", "openid authserver:grant-permissions", http.StatusOK, false},
+		{"sessions post", http.MethodPost, "/admin/users/7/sessions", `{"userSessionId":99}`, "application/json", "openid authserver:support-users", "openid authserver:read-users", http.StatusOK, true},
+		{"connected clients get", http.MethodGet, "/admin/users/7/connected-clients", "", "", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},
+		{"connected clients post", http.MethodPost, "/admin/users/7/connected-clients", `{"clientId":3}`, "application/json", "openid authserver:manage-users", "openid authserver:read-users", http.StatusOK, true},
+		{"legal documents get", http.MethodGet, "/admin/users/7/legal-documents", "", "", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},
+		{"attributes get", http.MethodGet, "/admin/users/7/attributes", "", "", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},
+		{"attributes add get", http.MethodGet, "/admin/users/7/attributes/add", "", "", "openid authserver:manage-users", "openid authserver:read-users", http.StatusOK, false},
+		{"attributes add post", http.MethodPost, "/admin/users/7/attributes/add", "attributeKey=dept&attributeValue=eng", "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:read-users", http.StatusFound, false},
+		{"attributes edit get", http.MethodGet, "/admin/users/7/attributes/edit/12", "", "", "openid authserver:manage-users", "openid authserver:read-users", http.StatusOK, false},
+		{"attributes edit post", http.MethodPost, "/admin/users/7/attributes/edit/12", "attributeKey=dept&attributeValue=ops", "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:read-users", http.StatusFound, false},
+		{"attributes remove post", http.MethodPost, "/admin/users/7/attributes/remove/12", "", "", "openid authserver:manage-users", "openid authserver:read-users", http.StatusOK, true},
+		{"permissions get", http.MethodGet, "/admin/users/7/permissions", "", "", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},
+		{"permissions post", http.MethodPost, "/admin/users/7/permissions", `{"userId":7,"assignedPermissionsIds":[],"expectedPermissionIds":[]}`, "application/json", "openid authserver:grant-permissions", "openid authserver:read-users", http.StatusOK, true},
+		{"groups get", http.MethodGet, "/admin/users/7/groups", "", "", "openid authserver:grant-permissions", "openid authserver:support-users", http.StatusOK, false},
+		{"groups post", http.MethodPost, "/admin/users/7/groups", `{"assignedGroupsIds":[],"expectedGroupIds":[]}`, "application/json", "openid authserver:grant-permissions", "openid authserver:read-users", http.StatusOK, true},
+		{"roles get", http.MethodGet, "/admin/users/7/roles", "", "", "openid authserver:grant-permissions", "openid authserver:support-users", http.StatusOK, false},
+		{"roles post", http.MethodPost, "/admin/users/7/roles", `{"roleIds":[],"expectedRoleIds":[]}`, "application/json", "openid authserver:grant-permissions", "openid authserver:read-users", http.StatusOK, true},
+		{"delete get", http.MethodGet, "/admin/users/7/delete", "", "", "openid authserver:manage-users", "openid authserver:support-users", http.StatusOK, false},
+		{"delete post", http.MethodPost, "/admin/users/7/delete", "email=ada@example.com", "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:grant-permissions", http.StatusFound, false},
 		// Export requires two scopes together (AND inside a scope set), such as read-users + read-audit-log.
-		{"export post with paired scopes", http.MethodPost, "/admin/users/7/export", "openid authserver:read-users authserver:read-audit-log", "openid authserver:read-users", http.StatusOK},
-		{"export post refused with audit log alone", http.MethodPost, "/admin/users/7/export", "openid authserver:admin-read", "openid authserver:read-audit-log", http.StatusOK},
+		{"export post with paired scopes", http.MethodPost, "/admin/users/7/export", "", "", "openid authserver:read-users authserver:read-audit-log", "openid authserver:read-users", http.StatusOK, false},
+		{"export post refused with audit log alone", http.MethodPost, "/admin/users/7/export", "", "", "openid authserver:admin-read", "openid authserver:read-audit-log", http.StatusOK, false},
+	}
+
+	serveReq := func(s *Server, method, path, body, contentType string, cookies []*http.Cookie, xhr bool) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		if method == http.MethodPost || method == http.MethodDelete {
+			req.Header.Set("Sec-Fetch-Site", "same-origin")
+		}
+		if xhr {
+			req.Header.Set("X-Requested-With", "XMLHttpRequest")
+		}
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		s.router.ServeHTTP(rec, req)
+		return rec
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			sAllowed, cookiesAllowed := newSignedInConsole(t, tc.allowedScope, apiStub)
-			var rec *http.Response
-			_ = rec
-			headers := map[string]string{}
-			if tc.method == http.MethodPost {
-				headers["Sec-Fetch-Site"] = "same-origin"
-			}
-			gotAllowed := serveWithCookies(sAllowed, tc.method, tc.path, cookiesAllowed, headers)
+			gotAllowed := serveReq(sAllowed, tc.method, tc.path, tc.body, tc.contentType, cookiesAllowed, tc.xhr)
 			assert.Equal(t, tc.wantStatus, gotAllowed.Code, "allowed scope %q on %s %s: %s", tc.allowedScope, tc.method, tc.path, gotAllowed.Body.String())
+			if tc.wantStatus == http.StatusFound {
+				assert.False(t, strings.HasPrefix(gotAllowed.Header().Get("Location"), "/unauthorized"),
+					"allowed scope %q must not redirect to /unauthorized, got %q", tc.allowedScope, gotAllowed.Header().Get("Location"))
+			}
 
 			called := false
 			sRefused, cookiesRefused := newSignedInConsole(t, tc.refusedScope, func(w http.ResponseWriter, r *http.Request) {
 				called = true
 				apiStub(w, r)
 			})
-			gotRefused := serveWithCookies(sRefused, tc.method, tc.path, cookiesRefused, headers)
-			assert.Equal(t, http.StatusFound, gotRefused.Code, "refused scope %q on %s %s", tc.refusedScope, tc.method, tc.path)
-			assert.True(t, strings.HasPrefix(gotRefused.Header().Get("Location"), "/unauthorized"),
-				"refused scope %q should redirect to /unauthorized, got %q", tc.refusedScope, gotRefused.Header().Get("Location"))
+			gotRefused := serveReq(sRefused, tc.method, tc.path, tc.body, tc.contentType, cookiesRefused, tc.xhr)
+			if tc.xhr {
+				assert.Equal(t, http.StatusForbidden, gotRefused.Code, "refused XHR scope %q on %s %s", tc.refusedScope, tc.method, tc.path)
+				assert.Contains(t, gotRefused.Body.String(), `"insufficient_scope"`)
+			} else {
+				assert.Equal(t, http.StatusFound, gotRefused.Code, "refused scope %q on %s %s", tc.refusedScope, tc.method, tc.path)
+				assert.True(t, strings.HasPrefix(gotRefused.Header().Get("Location"), "/unauthorized"),
+					"refused scope %q should redirect to /unauthorized, got %q", tc.refusedScope, gotRefused.Header().Get("Location"))
+			}
 			assert.False(t, called, "refused route must not call the Admin API")
 		})
 	}

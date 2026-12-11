@@ -89,10 +89,10 @@ process.stdin.on("end", function () {
     const action = row.children[1].children[0];
     return {
       href: link.href,
-      actionTag: action.tagName,
-      actionClass: action.className,
-      actionUrl: action.dataset.actionUrl || "",
-      actionText: action.textContent,
+      actionTag: action ? action.tagName : "",
+      actionClass: action ? action.className : "",
+      actionUrl: action ? (action.dataset.actionUrl || "") : "",
+      actionText: action ? action.textContent : "",
     };
   });
   process.stdout.write(JSON.stringify({
@@ -186,6 +186,21 @@ func TestRoleHolderSearchJS_MarksHoldersAndTruncatesAtMaxRows(t *testing.T) {
 		assert.Len(t, got.Rows, 2)
 		assert.False(t, got.NoteHidden)
 		assert.Equal(t, "Showing the first 2 matches.", got.NoteText)
+	})
+
+	t.Run("omits Give role button for protected holders while keeping the row readable", func(t *testing.T) {
+		got := runRoleHolderSearch(t, "ops", 10, map[string]any{
+			"Holders": []map[string]any{
+				{"Id": 12, "Identifier": "ops-team", "Description": "Team", "HoldsRole": false, "CanChange": true},
+				{"Id": 13, "Identifier": "ops-admin", "Description": "Admins", "HoldsRole": false, "CanChange": false},
+			},
+		})
+
+		require.Len(t, got.Rows, 2)
+		assert.Equal(t, "/admin/groups/12/settings", got.Rows[0].Href)
+		assert.Equal(t, "button", got.Rows[0].ActionTag)
+		assert.Equal(t, "/admin/groups/13/settings", got.Rows[1].Href)
+		assert.Empty(t, got.Rows[1].ActionTag)
 	})
 
 	t.Run("empty answer hides table and shows none note", func(t *testing.T) {

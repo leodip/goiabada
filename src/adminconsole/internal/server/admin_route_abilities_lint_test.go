@@ -103,40 +103,63 @@ func findAdminRouteAPIPortMismatches(
 			if !isNamedType(serverPkg.TypesInfo.TypeOf(sel.X), serverPkgPath, "declaredAdminRoute") {
 				return true
 			}
-			reqCall, ok := sel.X.(*ast.CallExpr)
-			if !ok || len(reqCall.Args) != 1 {
-				return true
-			}
-			patternLit, ok := call.Args[0].(*ast.BasicLit)
-			if !ok || patternLit.Kind != token.STRING {
-				return true
-			}
-			pattern, err := strconv.Unquote(patternLit.Value)
-			if err != nil {
-				return true
-			}
-
 			visited++
 			pos := pkgload.Position(serverPkg, call.Pos())
 			method := strings.ToUpper(sel.Sel.Name)
+			const supportedForm = `supported form: admin.require(needs(...)).Get("/path", handlers.HandleX(..., apiClient))`
+
+			pattern := "<dynamic>"
+			if patternLit, isLit := call.Args[0].(*ast.BasicLit); isLit && patternLit.Kind == token.STRING {
+				if unquoted, unquoteErr := strconv.Unquote(patternLit.Value); unquoteErr == nil {
+					pattern = unquoted
+				}
+			}
 			routeLabel := method + " /admin" + pattern
+			if pattern == "<dynamic>" {
+				findings = append(findings, adminPortFinding{
+					file:    pos.Filename,
+					line:    pos.Line,
+					message: routeLabel + ": route pattern must be a string literal (" + supportedForm + ")",
+				})
+				return true
+			}
+
+			reqCall, ok := sel.X.(*ast.CallExpr)
+			if !ok || len(reqCall.Args) != 1 {
+				findings = append(findings, adminPortFinding{
+					file:    pos.Filename,
+					line:    pos.Line,
+					message: routeLabel + ": admin route declaration must be an inline admin.require(...) call (" + supportedForm + ")",
+				})
+				return true
+			}
 
 			decl, ok := resolveRouteDeclaration(serverPkg.TypesInfo, reqCall.Args[0], localDecls)
 			if !ok {
 				findings = append(findings, adminPortFinding{
 					file:    pos.Filename,
 					line:    pos.Line,
-					message: routeLabel + ": unable to statically resolve ability declaration",
+					message: routeLabel + ": unable to statically resolve ability declaration (" + supportedForm + ")",
 				})
 				return true
 			}
 
 			handlerCall, ok := call.Args[1].(*ast.CallExpr)
 			if !ok {
+				findings = append(findings, adminPortFinding{
+					file:    pos.Filename,
+					line:    pos.Line,
+					message: routeLabel + ": handler argument must be an inline factory call (" + supportedForm + ")",
+				})
 				return true
 			}
 			sig, ok := serverPkg.TypesInfo.TypeOf(handlerCall.Fun).(*types.Signature)
 			if !ok {
+				findings = append(findings, adminPortFinding{
+					file:    pos.Filename,
+					line:    pos.Line,
+					message: routeLabel + ": unable to inspect handler factory signature (" + supportedForm + ")",
+				})
 				return true
 			}
 			allowed := decl.allowedAbilities()
@@ -380,6 +403,36 @@ func initRoutes() {
 		assert.False(t, report.Stopped)
 		require.Len(t, report.Errors, 1, report.Text())
 		assert.Contains(t, report.Errors[0], "GET /admin/users: handler port calls UndeclaredCall requiring ability users.write")
+	})
+
+	t.Run("reports recognized registration through a local declaredAdminRoute variable", func(t *testing.T) {
+		modRoot := writeFixtureModule(t, `
+	route := admin.require(needs(abRead))
+	route.Get("/users", handlers.HandleBad(apiClient))
+`)
+		report := guard.Run(func(r guard.Reporter) {
+			assertAdminRouteAPIPorts(r, modRoot, "example.test/mod/server", "example.test/mod/apiclient", lookup)
+		})
+		require.True(t, report.Failed(), "local declaredAdminRoute variable must not be silently skipped")
+		assert.False(t, report.Stopped)
+		require.Len(t, report.Errors, 1, report.Text())
+		assert.Contains(t, report.Errors[0], "GET /admin/users")
+		assert.Contains(t, report.Errors[0], "admin.require(needs(...))")
+	})
+
+	t.Run("reports recognized registration with a non-inline handler value", func(t *testing.T) {
+		modRoot := writeFixtureModule(t, `
+	h := handlers.HandleBad(apiClient)
+	admin.require(needs(abRead)).Get("/users", h)
+`)
+		report := guard.Run(func(r guard.Reporter) {
+			assertAdminRouteAPIPorts(r, modRoot, "example.test/mod/server", "example.test/mod/apiclient", lookup)
+		})
+		require.True(t, report.Failed(), "non-inline handler value must not be silently skipped")
+		assert.False(t, report.Stopped)
+		require.Len(t, report.Errors, 1, report.Text())
+		assert.Contains(t, report.Errors[0], "GET /admin/users")
+		assert.Contains(t, report.Errors[0], "inline factory call")
 	})
 
 	t.Run("is fatal when no admin route is found", func(t *testing.T) {

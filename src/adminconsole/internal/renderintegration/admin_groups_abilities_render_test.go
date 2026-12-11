@@ -135,13 +135,17 @@ func TestRender_AdminGroups_AbilitiesAndCallerCan(t *testing.T) {
 				"groupId":         int64(7),
 				"groupIdentifier": "staff",
 				"callerCan":       api.GroupCallerCanResponse{Change: change},
+				"holderCanChange": map[int64]bool{3: true, 4: false},
 				"pageResult": admingrouphandlers.PageResult{
 					Page:     1,
 					PageSize: 10,
-					Total:    1,
-					Users:    []api.UserResponse{{ID: 3, Email: "ada@example.com", Subject: "sub-3"}},
+					Total:    2,
+					Users: []api.UserResponse{
+						{ID: 3, Email: "ada@example.com", Subject: "sub-3"},
+						{ID: 4, Email: "admin@example.com", Subject: "sub-4"},
+					},
 				},
-				"paginator": pagination.New(1, 10, 1, 5),
+				"paginator": pagination.New(2, 10, 1, 5),
 			}
 		}
 
@@ -149,8 +153,10 @@ func TestRender_AdminGroups_AbilitiesAndCallerCan(t *testing.T) {
 			bind(true), nil, "openid authserver:read-users", "en", settings)
 		assert.Contains(t, reader, nextSignInNote)
 		assert.Contains(t, reader, `/admin/users/3/details`)
+		assert.Contains(t, reader, `/admin/users/4/details`)
 		assert.NotContains(t, reader, `/admin/groups/7/members/add`)
 		assert.NotContains(t, reader, `/admin/groups/7/members/remove/3`)
+		assert.NotContains(t, reader, `/admin/groups/7/members/remove/4`)
 		assert.NotContains(t, reader, manageOnlySentence)
 
 		grantAllowed := renderPageWithScope(t, renderer, "/admin/groups/7/members", "/layouts/menu_layout.html", "/admin_groups_members.html",
@@ -158,6 +164,8 @@ func TestRender_AdminGroups_AbilitiesAndCallerCan(t *testing.T) {
 		assert.Contains(t, grantAllowed, nextSignInNote)
 		assert.Contains(t, grantAllowed, `/admin/groups/7/members/add`)
 		assert.Contains(t, grantAllowed, `/admin/groups/7/members/remove/3`)
+		assert.Contains(t, grantAllowed, `admin@example.com`)
+		assert.NotContains(t, grantAllowed, `/admin/groups/7/members/remove/4`)
 		assert.NotContains(t, grantAllowed, manageOnlySentence)
 
 		grantBlocked := renderPageWithScope(t, renderer, "/admin/groups/7/members", "/layouts/menu_layout.html", "/admin_groups_members.html",
@@ -166,6 +174,7 @@ func TestRender_AdminGroups_AbilitiesAndCallerCan(t *testing.T) {
 		assert.Contains(t, grantBlocked, nextSignInNote)
 		assert.NotContains(t, grantBlocked, `/admin/groups/7/members/add`)
 		assert.NotContains(t, grantBlocked, `/admin/groups/7/members/remove/3`)
+		assert.NotContains(t, grantBlocked, `/admin/groups/7/members/remove/4`)
 	})
 
 	t.Run("members add page shows manage-only notice when callerCan.change is false", func(t *testing.T) {

@@ -178,13 +178,17 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 				"selectedPermission":                 int64(10),
 				"selectedPermissionIdentifier":       "read",
 				"selectedPermissionIsAdministrative": isAdminPerm,
+				"holderCanChange":                    map[int64]bool{3: true, 4: false},
 				"pageResult": adminresourcehandlers.UsersWithPermissionPageResult{
 					Page:     1,
 					PageSize: 10,
-					Total:    1,
-					Users:    []api.UserResponse{{ID: 3, Email: "ada@example.com", Subject: "sub-3"}},
+					Total:    2,
+					Users: []api.UserResponse{
+						{ID: 3, Email: "ada@example.com", Subject: "sub-3"},
+						{ID: 4, Email: "admin@example.com", Subject: "sub-4"},
+					},
 				},
-				"paginator": pagination.New(1, 10, 1, 5),
+				"paginator": pagination.New(2, 10, 1, 5),
 			}
 		}
 
@@ -192,8 +196,10 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 			bind(false), nil, "openid authserver:admin-read", "en", settings)
 		assert.Contains(t, reader, nextSignInNote)
 		assert.Contains(t, reader, `/admin/users/3/details`)
+		assert.Contains(t, reader, `/admin/users/4/details`)
 		assert.NotContains(t, reader, `/admin/resources/2/users-with-permission/add/10`)
 		assert.NotContains(t, reader, `/admin/resources/2/users-with-permission/remove/3/10`)
+		assert.NotContains(t, reader, `/admin/resources/2/users-with-permission/remove/4/10`)
 		assert.NotContains(t, reader, `row-actions.js`)
 		assert.NotContains(t, reader, manageOnlySentence)
 
@@ -202,6 +208,8 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		assert.Contains(t, granter, nextSignInNote)
 		assert.Contains(t, granter, `/admin/resources/2/users-with-permission/add/10`)
 		assert.Contains(t, granter, `/admin/resources/2/users-with-permission/remove/3/10`)
+		assert.Contains(t, granter, `admin@example.com`)
+		assert.NotContains(t, granter, `/admin/resources/2/users-with-permission/remove/4/10`)
 		assert.Contains(t, granter, `row-actions.js`)
 		assert.NotContains(t, granter, manageOnlySentence)
 
@@ -257,13 +265,17 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 				"selectedPermission":                 int64(10),
 				"selectedPermissionIdentifier":       "read",
 				"selectedPermissionIsAdministrative": isAdminPerm,
+				"holderCanChange":                    map[int64]bool{7: true, 8: false},
 				"pageResult": adminresourcehandlers.GroupsWithPermissionPageResult{
 					Page:     1,
 					PageSize: 10,
-					Total:    1,
-					Groups:   []adminresourcehandlers.GroupInfo{{ID: 7, GroupIdentifier: "staff", HasPermission: true}},
+					Total:    2,
+					Groups: []adminresourcehandlers.GroupInfo{
+						{ID: 7, GroupIdentifier: "staff", HasPermission: true},
+						{ID: 8, GroupIdentifier: "admins", HasPermission: true},
+					},
 				},
-				"paginator": pagination.New(1, 10, 1, 5),
+				"paginator": pagination.New(2, 10, 1, 5),
 			}
 		}
 
@@ -271,9 +283,12 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 			bind(false), nil, "openid authserver:admin-read", "en", settings)
 		assert.Contains(t, reader, nextSignInNote)
 		assert.Contains(t, reader, `/admin/groups/7/settings`)
+		assert.Contains(t, reader, `/admin/groups/8/settings`)
 		assert.Contains(t, reader, "Granted")
 		assert.NotContains(t, reader, `id="grant-7"`)
 		assert.NotContains(t, reader, `id="remove-7"`)
+		assert.NotContains(t, reader, `id="grant-8"`)
+		assert.NotContains(t, reader, `id="remove-8"`)
 		assert.NotContains(t, reader, `row-actions.js`)
 		assert.NotContains(t, reader, manageOnlySentence)
 
@@ -282,6 +297,9 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		assert.Contains(t, granter, nextSignInNote)
 		assert.Contains(t, granter, `id="grant-7"`)
 		assert.Contains(t, granter, `id="remove-7"`)
+		assert.Contains(t, granter, `admins`)
+		assert.NotContains(t, granter, `id="grant-8"`)
+		assert.NotContains(t, granter, `id="remove-8"`)
 		assert.Contains(t, granter, `row-actions.js`)
 		assert.NotContains(t, granter, manageOnlySentence)
 

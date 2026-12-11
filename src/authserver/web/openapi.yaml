@@ -4796,8 +4796,9 @@ paths:
         session the client was on ends (OpenID Connect Back-Channel Logout 1.0), and whether the
         client requires the session identifier (`sid`) in every logout token. Send both fields, or
         set `keepBackchannelLogoutUri: true` to keep whatever URI the auth server holds (resolved
-        under the client's row lock) while updating `backchannelLogoutSessionRequired`; an empty
-        `backchannelLogoutUri` clears the URI.
+        under the client's row lock, ignoring any `backchannelLogoutUri` sent beside it) while
+        updating `backchannelLogoutSessionRequired`; when `keepBackchannelLogoutUri` is omitted or
+        `false`, an empty `backchannelLogoutUri` clears the URI.
 
         The URI is an absolute `https` URI in valid RFC 3986 syntax that names a host, at most 2048
         bytes, with no user name or password and no fragment. A query is kept as sent. A
@@ -4806,8 +4807,8 @@ paths:
         URI that breaks the RFC 3986 syntax rule may be saved back unchanged when sent verbatim;
         any other value is trimmed. A URI is refused on a client with neither the authorization code flow nor the
         implicit flow, the stored one sent back unchanged included. Turning both flows off leaves
-        the stored URI in place; an empty `backchannelLogoutUri` clears it whatever the client's
-        flows.
+        the stored URI in place; an empty `backchannelLogoutUri` (when `keepBackchannelLogoutUri`
+        is omitted or `false`) clears it whatever the client's flows.
 
         Setting the URI, or changing the stored one, needs `authserver:manage`: another token is
         refused 403 `MANAGE_SCOPE_REQUIRED`. `authserver:manage-clients` can clear the URI and
@@ -5311,9 +5312,10 @@ paths:
         timeout or maximum lifetime are left out, so the list is the live ones.
 
         A session's `userId` resolves against the normalized `users` array, where
-        a person holding several sessions appears once. Those records carry the
-        name parts and the email and nothing else, because this route is reached
-        with the clients scopes alone.
+        a person holding several sessions appears once. Those records carry only
+        the name parts, the email, and `callerCan.change` (whether the
+        administrative policy lets the caller change that user), because this
+        route is reached with the clients scopes alone.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
         `authserver:manage`, or `authserver:read-clients`.

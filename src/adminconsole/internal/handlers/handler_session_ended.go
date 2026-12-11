@@ -16,11 +16,6 @@ import (
 // flashSessionEnded is the one-time notice HandleSessionEndedGet leaves for HandleIndexGet.
 const flashSessionEnded = "sessionEnded"
 
-// flashSessionEndedReturnTo is the one-time console return path HandleSessionEndedGet leaves for
-// HandleIndexGet so the next sign-in started from the home page returns to the page the person was
-// on (#1127 decision 20).
-const flashSessionEndedReturnTo = "sessionEndedReturnTo"
-
 // sessionEndedQuery is the query parameter that carries that notice to the home page instead, when
 // the session it was for has no row left to hold it (see HandleSessionEndedGet).
 const sessionEndedQuery = "session-ended"
@@ -109,11 +104,13 @@ func HandleSessionEndedGet(
 		_, hadTokens := sess.Values[sessionkeys.JWT]
 		delete(sess.Values, sessionkeys.JWT)
 		delete(sess.Values, sessionkeys.JWTExpiresAt)
-		// For the home page this redirects to.
+		// For the home page this redirects to. The notice displays once; the bounded return path
+		// stays on the session across home-page reloads until a sign-in completes (#1127 decision 20).
 		sess.SetFlash("/", flashSessionEnded, "true")
-		sess.TakeFlash("/", flashSessionEndedReturnTo)
 		if returnTo != "" {
-			sess.SetFlash("/", flashSessionEndedReturnTo, returnTo)
+			sess.Values[sessionkeys.SessionEndedReturnTo] = returnTo
+		} else {
+			delete(sess.Values, sessionkeys.SessionEndedReturnTo)
 		}
 		if err = httpSession.Save(r, w, sess); err != nil {
 			httpHelper.InternalServerError(w, r, errs.Wrap(err, "unable to save the session"))

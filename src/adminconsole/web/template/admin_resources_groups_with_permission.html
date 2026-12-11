@@ -62,10 +62,12 @@
         <td data-label="{{ T $.ctx "adminconsole.admin_resources.groups_with_permission.col_has_permission" }}"><span class="tag tag-positive" data-row-state{{ if not .HasPermission }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_resources.groups_with_permission.yes" }}</span></td>
         {{ if $canModify }}
         <td class="cell-actions">
+          {{- if $.holderCanChange }}{{- if index $.holderCanChange .ID }}
           <button class="button button-sm" type="button" id="grant-{{ .ID }}" data-action-url="/admin/resources/{{ $.resourceId }}/groups-with-permission/add/{{ .ID }}/{{ $.selectedPermission }}" data-swap="remove-{{ .ID }}"
             data-done="{{ T $.ctx "adminconsole.admin_resources.groups_with_permission.granted" }}"{{ if .HasPermission }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_resources.groups_with_permission.grant_button" }}<span class="sr-only"> {{ .GroupIdentifier }}</span></button>
           <button class="button button-sm" type="button" id="remove-{{ .ID }}" data-action-url="/admin/resources/{{ $.resourceId }}/groups-with-permission/remove/{{ .ID }}/{{ $.selectedPermission }}" data-swap="grant-{{ .ID }}" data-row-state-shown data-dialog="removeGroupPermission"
             data-confirm="{{ $confirm }}" data-done="{{ T $.ctx "adminconsole.admin_resources.groups_with_permission.removed" }}"{{ if not .HasPermission }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_resources.groups_with_permission.remove_button" }}<span class="sr-only"> {{ .GroupIdentifier }}</span></button>
+          {{- end }}{{- end }}
         </td>
         {{ end }}
       </tr>

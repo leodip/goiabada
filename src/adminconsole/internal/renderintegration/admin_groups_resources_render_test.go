@@ -427,6 +427,10 @@ func (a *resourceGroupsWithPermissionRenderAPI) GetResourceByID(_ context.Contex
 	return a.resource, nil
 }
 
+func (a *resourceGroupsWithPermissionRenderAPI) GetGroup(_ context.Context, _ string, groupID int64) (*api.GetGroupResponse, error) {
+	return &api.GetGroupResponse{Group: api.GroupResponse{ID: groupID}, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
+}
+
 func (a *resourceGroupsWithPermissionRenderAPI) SearchGroupsWithPermissionAnnotation(_ context.Context, _ string, _ int64, _, _ int) ([]api.GroupWithPermissionResponse, int, error) {
 	return a.annotatedGroups, len(a.annotatedGroups), nil
 }
@@ -640,6 +644,7 @@ func TestRender_AdminResourcesFoldedSentencesNameRoles(t *testing.T) {
 			"permissionChoices":            []render.Choice{{ID: 10, Label: "read"}},
 			"selectedPermission":           int64(10),
 			"selectedPermissionIdentifier": "read",
+			"holderCanChange":              map[int64]bool{3: true},
 			"pageResult": adminresourcehandlers.UsersWithPermissionPageResult{
 				Page:     1,
 				PageSize: 10,

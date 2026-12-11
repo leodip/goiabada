@@ -78,6 +78,10 @@ func (s *groupCtxRecordingAPIClient) GetGroupMembers(ctx context.Context, _ stri
 	return nil, 0, s.record(ctx)
 }
 
+func (s *groupCtxRecordingAPIClient) GetUser(ctx context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
+	return nil, s.record(ctx)
+}
+
 func (s *groupCtxRecordingAPIClient) AddUserToGroup(ctx context.Context, _ string, _ int64, _ int64) error {
 	return s.record(ctx)
 }

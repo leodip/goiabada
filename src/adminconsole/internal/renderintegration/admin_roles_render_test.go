@@ -251,9 +251,10 @@ func TestRender_AdminRoleDelete_DrawsCountsHiddenInputsAndRedrawsOnHoldersChange
 func TestRender_AdminRoleUsers_TabListsDirectHoldersAndEmptyState(t *testing.T) {
 	t.Run("lists direct holders with remove confirmation and paginator", func(t *testing.T) {
 		out := renderPageAt(t, "/admin/roles/4/users", "/layouts/menu_layout.html", "/admin_roles_users.html", map[string]interface{}{
-			"roleId":         int64(4),
-			"roleIdentifier": "order-managers",
-			"callerCan":      api.RoleCallerCanResponse{Change: true},
+			"roleId":          int64(4),
+			"roleIdentifier":  "order-managers",
+			"callerCan":       api.RoleCallerCanResponse{Change: true},
+			"holderCanChange": map[int64]bool{7: true},
 			"pageResult": adminrolehandlers.UsersPageResult{
 				Page:     1,
 				PageSize: 10,
@@ -325,9 +326,10 @@ func TestRender_AdminRoleUsersAdd_DrawsUserSearchFormAndBackLink(t *testing.T) {
 func TestRender_AdminRoleGroups_TabListsDirectHoldersAndEmptyState(t *testing.T) {
 	t.Run("lists direct group holders with remove confirmation and paginator", func(t *testing.T) {
 		out := renderPageAt(t, "/admin/roles/4/groups", "/layouts/menu_layout.html", "/admin_roles_groups.html", map[string]interface{}{
-			"roleId":         int64(4),
-			"roleIdentifier": "order-managers",
-			"callerCan":      api.RoleCallerCanResponse{Change: true},
+			"roleId":          int64(4),
+			"roleIdentifier":  "order-managers",
+			"callerCan":       api.RoleCallerCanResponse{Change: true},
+			"holderCanChange": map[int64]bool{11: true},
 			"pageResult": adminrolehandlers.GroupsPageResult{
 				Page:     1,
 				PageSize: 10,
@@ -398,9 +400,10 @@ func TestRender_AdminRoleGroupsAdd_DrawsHolderSearchFormAndBackLink(t *testing.T
 func TestRender_AdminRoleClients_TabListsDirectHoldersAndEmptyState(t *testing.T) {
 	t.Run("lists direct client holders with remove confirmation and paginator", func(t *testing.T) {
 		out := renderPageAt(t, "/admin/roles/4/clients", "/layouts/menu_layout.html", "/admin_roles_clients.html", map[string]interface{}{
-			"roleId":         int64(4),
-			"roleIdentifier": "order-managers",
-			"callerCan":      api.RoleCallerCanResponse{Change: true},
+			"roleId":          int64(4),
+			"roleIdentifier":  "order-managers",
+			"callerCan":       api.RoleCallerCanResponse{Change: true},
+			"holderCanChange": map[int64]bool{21: true},
 			"pageResult": adminrolehandlers.ClientsPageResult{
 				Page:     1,
 				PageSize: 10,

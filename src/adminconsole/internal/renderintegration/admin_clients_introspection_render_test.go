@@ -70,6 +70,10 @@ func (s *clientPagesAPI) GetAllRoles(context.Context, string) ([]api.RoleRespons
 	}, nil
 }
 
+func (s *clientPagesAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
+	return &api.GetRoleResponse{Role: api.RoleResponse{ID: roleID}, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
+}
+
 // GetLookupResources answers three resources, out of order: the auth server's own and two APIs.
 func (s *clientPagesAPI) GetLookupResources(context.Context, string) ([]api.LookupResourceResponse, error) {
 	s.resourcesRead++

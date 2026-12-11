@@ -19,6 +19,7 @@ type UserResult struct {
 	FamilyName   string `json:"FamilyName"`
 	FullName     string `json:"FullName"`
 	AddedToGroup bool   `json:"AddedToGroup"`
+	CanChange    bool   `json:"CanChange"`
 }
 
 type SearchResult struct {

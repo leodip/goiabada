@@ -240,7 +240,9 @@ type abilitiesGroupsAPI struct {
 	callerCan     api.UserCallerCanResponse
 	groups        []api.GroupResponse
 	allGroups     []api.GroupResponse
+	groupCan      map[int64]bool
 	getAllCalls   int
+	getGroupCalls int
 	getUserCalled bool
 }
 
@@ -256,6 +258,18 @@ func (a *abilitiesGroupsAPI) GetUserGroups(context.Context, string, int64) (*api
 func (a *abilitiesGroupsAPI) GetAllGroups(context.Context, string) ([]api.GroupResponse, error) {
 	a.getAllCalls++
 	return a.allGroups, nil
+}
+
+func (a *abilitiesGroupsAPI) GetGroup(_ context.Context, _ string, groupID int64) (*api.GetGroupResponse, error) {
+	a.getGroupCalls++
+	change := true
+	if a.groupCan != nil {
+		change = a.groupCan[groupID]
+	}
+	return &api.GetGroupResponse{
+		Group:     api.GroupResponse{ID: groupID},
+		CallerCan: api.GroupCallerCanResponse{Change: change},
+	}, nil
 }
 
 func TestHandleGroupsGet_CallsGetUserForCallerCanAndGatesAllGroupsRead(t *testing.T) {
@@ -326,6 +340,37 @@ func TestHandleGroupsGet_CallsGetUserForCallerCanAndGatesAllGroupsRead(t *testin
 		assert.Zero(t, apiClient.getAllCalls)
 		assert.Empty(t, handlertest.Bind(t, httpHelper)["groupChoices"])
 	})
+
+	t.Run("non-full-admin filters out protected candidate groups while keeping ordinary candidates and existing memberships", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_users_groups.html").Once()
+
+		apiClient := &abilitiesGroupsAPI{
+			user:      api.UserResponse{ID: 5, Email: "ada@example.com"},
+			callerCan: api.UserCallerCanResponse{Change: true},
+			groups:    []api.GroupResponse{{ID: 1, GroupIdentifier: "support"}},
+			allGroups: []api.GroupResponse{
+				{ID: 1, GroupIdentifier: "support"},
+				{ID: 2, GroupIdentifier: "settings-readers"},
+			},
+			groupCan: map[int64]bool{1: true, 2: false},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/users/5/groups",
+			jwtWithScope("openid authserver:grant-permissions authserver:read-users"),
+			handlertest.WithPathValue("userId", "5"),
+		)
+
+		HandleGroupsGet(httpHelper, newFlashTestStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, 2, apiClient.getGroupCalls)
+		choices, ok := bind["groupChoices"].([]render.Choice)
+		require.True(t, ok)
+		require.Len(t, choices, 1)
+		assert.Equal(t, "support", choices[0].Identifier)
+		assert.Equal(t, []groupMembership{{ID: 1, GroupIdentifier: "support"}}, bind["memberships"])
+	})
 }
 
 func TestHandleRolesGet_SkipsGetAllRolesWithoutWriteAbilityOrCallerCanChange(t *testing.T) {
@@ -372,14 +417,46 @@ func TestHandleRolesGet_SkipsGetAllRolesWithoutWriteAbilityOrCallerCanChange(t *
 		assert.Equal(t, api.UserCallerCanResponse{Change: false}, gotBind["callerCan"])
 		assert.Empty(t, gotBind["roleChoices"])
 	})
+
+	t.Run("non-full-admin filters out protected candidate roles while keeping ordinary candidates and existing assignments", func(t *testing.T) {
+		fakeAPI := &abilitiesRolesAPI{
+			user:      api.UserResponse{ID: 5, Email: "ada@example.com"},
+			callerCan: api.UserCallerCanResponse{Change: true},
+			userRoles: []api.RoleResponse{{ID: 1, RoleIdentifier: "billing-viewer"}},
+			allRoles: []api.RoleResponse{
+				{ID: 1, RoleIdentifier: "billing-viewer"},
+				{ID: 2, RoleIdentifier: "settings-reader"},
+			},
+			roleCan: map[int64]bool{1: true, 2: false},
+		}
+		var gotBind map[string]interface{}
+		helper := &capturingHTTPHelper{
+			onRender: func(_ string, _ string, data map[string]interface{}) { gotBind = data },
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/users/5/roles",
+			jwtWithScope("openid authserver:grant-permissions authserver:read-users"),
+			handlertest.WithPathValue("userId", "5"),
+		)
+
+		HandleRolesGet(helper, newFlashTestStore(), fakeAPI).ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Equal(t, 2, fakeAPI.getRoleCalls)
+		choices, ok := gotBind["roleChoices"].([]render.Choice)
+		require.True(t, ok)
+		require.Len(t, choices, 1)
+		assert.Equal(t, "billing-viewer", choices[0].Identifier)
+		assert.Equal(t, []assignedRole{{ID: 1, RoleIdentifier: "billing-viewer"}}, gotBind["roles"])
+	})
 }
 
 type abilitiesRolesAPI struct {
-	user        api.UserResponse
-	callerCan   api.UserCallerCanResponse
-	userRoles   []api.RoleResponse
-	allRoles    []api.RoleResponse
-	getAllCalls int
+	user         api.UserResponse
+	callerCan    api.UserCallerCanResponse
+	userRoles    []api.RoleResponse
+	allRoles     []api.RoleResponse
+	roleCan      map[int64]bool
+	getAllCalls  int
+	getRoleCalls int
 }
 
 func (a *abilitiesRolesAPI) GetUser(context.Context, string, int64) (*api.GetUserResponse, error) {
@@ -393,4 +470,16 @@ func (a *abilitiesRolesAPI) GetUserRoles(context.Context, string, int64) (*api.U
 func (a *abilitiesRolesAPI) GetAllRoles(context.Context, string) ([]api.RoleResponse, error) {
 	a.getAllCalls++
 	return a.allRoles, nil
+}
+
+func (a *abilitiesRolesAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
+	a.getRoleCalls++
+	change := true
+	if a.roleCan != nil {
+		change = a.roleCan[roleID]
+	}
+	return &api.GetRoleResponse{
+		Role:      api.RoleResponse{ID: roleID},
+		CallerCan: api.RoleCallerCanResponse{Change: change},
+	}, nil
 }

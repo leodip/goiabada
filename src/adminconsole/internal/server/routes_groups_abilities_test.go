@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -28,12 +29,26 @@ func TestInitRoutes_GroupsRoutesOpenForDeclaredAbilities(t *testing.T) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/groups":
 			_, _ = w.Write([]byte(`{"groups":[]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/admin/groups":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"group":{"id":7,"groupIdentifier":"staff","description":"Staff"}}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/groups/7":
 			_, _ = w.Write([]byte(`{"group":{"id":7,"groupIdentifier":"staff","description":"Staff"},"callerCan":{"change":true}}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/groups/7":
+			_, _ = w.Write([]byte(`{"group":{"id":7,"groupIdentifier":"staff","description":"Updated"}}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/admin/groups/7":
+			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/groups/7/attributes":
 			_, _ = w.Write([]byte(`{"attributes":[]}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/admin/group-attributes":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"attribute":{"id":12,"groupId":7,"key":"dept","value":"eng"}}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/group-attributes/12":
 			_, _ = w.Write([]byte(`{"attribute":{"id":12,"groupId":7,"key":"dept","value":"eng"}}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/group-attributes/12":
+			_, _ = w.Write([]byte(`{"attribute":{"id":12,"groupId":7,"key":"dept","value":"ops"}}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/admin/group-attributes/12":
+			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/groups/7/members":
 			_, _ = w.Write([]byte(`{"members":[],"total":0,"page":1,"size":10}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/search":
@@ -54,8 +69,6 @@ func TestInitRoutes_GroupsRoutesOpenForDeclaredAbilities(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/roles":
 			_, _ = w.Write([]byte(`{"roles":[]}`))
-		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/admin/group-attributes/12":
-			w.WriteHeader(http.StatusOK)
 		default:
 			http.NotFound(w, r)
 		}
@@ -65,50 +78,75 @@ func TestInitRoutes_GroupsRoutesOpenForDeclaredAbilities(t *testing.T) {
 		name         string
 		method       string
 		path         string
+		body         string
+		contentType  string
 		allowedScope string
 		refusedScope string
 		wantStatus   int
 		xhr          bool
 	}{
-		{"groups list", http.MethodGet, "/admin/groups", "openid authserver:grant-permissions", "openid authserver:support-users", http.StatusOK, false},
-		{"new group get", http.MethodGet, "/admin/groups/new", "openid authserver:manage-users", "openid authserver:grant-permissions", http.StatusOK, false},
-		{"settings get", http.MethodGet, "/admin/groups/7/settings", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},
-		{"attributes get", http.MethodGet, "/admin/groups/7/attributes", "openid authserver:read-users", "openid authserver:grant-permissions", http.StatusOK, false},
-		{"attributes add get", http.MethodGet, "/admin/groups/7/attributes/add", "openid authserver:manage-users", "openid authserver:read-users", http.StatusOK, false},
-		{"attributes edit get", http.MethodGet, "/admin/groups/7/attributes/edit/12", "openid authserver:manage-users", "openid authserver:read-users", http.StatusOK, false},
-		{"attributes remove post", http.MethodPost, "/admin/groups/7/attributes/remove/12", "openid authserver:manage-users", "openid authserver:read-users", http.StatusOK, true},
-		{"members get", http.MethodGet, "/admin/groups/7/members", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},
-		{"members add get", http.MethodGet, "/admin/groups/7/members/add", "openid authserver:grant-permissions", "openid authserver:read-users", http.StatusOK, false},
-		{"members search get", http.MethodGet, "/admin/groups/7/members/search?query=ada", "openid authserver:grant-permissions", "openid authserver:read-users", http.StatusOK, true},
-		{"members add post", http.MethodPost, "/admin/groups/7/members/add?userId=3", "openid authserver:grant-permissions", "openid authserver:read-users", http.StatusOK, true},
-		{"members remove post", http.MethodPost, "/admin/groups/7/members/remove/3", "openid authserver:grant-permissions", "openid authserver:read-users", http.StatusOK, true},
-		{"permissions get", http.MethodGet, "/admin/groups/7/permissions", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},
-		{"roles get", http.MethodGet, "/admin/groups/7/roles", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},
-		{"delete get", http.MethodGet, "/admin/groups/7/delete", "openid authserver:manage-users", "openid authserver:grant-permissions", http.StatusOK, false},
+		{"groups list", http.MethodGet, "/admin/groups", "", "", "openid authserver:grant-permissions", "openid authserver:support-users", http.StatusOK, false},
+		{"new group get", http.MethodGet, "/admin/groups/new", "", "", "openid authserver:manage-users", "openid authserver:grant-permissions", http.StatusOK, false},
+		{"new group post", http.MethodPost, "/admin/groups/new", "groupIdentifier=staff&description=Staff", "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:grant-permissions", http.StatusFound, false},
+		{"settings get", http.MethodGet, "/admin/groups/7/settings", "", "", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},
+		{"settings post", http.MethodPost, "/admin/groups/7/settings", "groupIdentifier=staff&description=Updated", "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:grant-permissions", http.StatusFound, false},
+		{"attributes get", http.MethodGet, "/admin/groups/7/attributes", "", "", "openid authserver:read-users", "openid authserver:grant-permissions", http.StatusOK, false},
+		{"attributes add get", http.MethodGet, "/admin/groups/7/attributes/add", "", "", "openid authserver:manage-users", "openid authserver:read-users", http.StatusOK, false},
+		{"attributes add post", http.MethodPost, "/admin/groups/7/attributes/add", "attributeKey=dept&attributeValue=eng", "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:read-users", http.StatusFound, false},
+		{"attributes edit get", http.MethodGet, "/admin/groups/7/attributes/edit/12", "", "", "openid authserver:manage-users", "openid authserver:read-users", http.StatusOK, false},
+		{"attributes edit post", http.MethodPost, "/admin/groups/7/attributes/edit/12", "attributeKey=dept&attributeValue=ops", "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:read-users", http.StatusFound, false},
+		{"attributes remove post", http.MethodPost, "/admin/groups/7/attributes/remove/12", "", "", "openid authserver:manage-users", "openid authserver:read-users", http.StatusOK, true},
+		{"members get", http.MethodGet, "/admin/groups/7/members", "", "", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},
+		{"members add get", http.MethodGet, "/admin/groups/7/members/add", "", "", "openid authserver:grant-permissions", "openid authserver:read-users", http.StatusOK, false},
+		{"members search get", http.MethodGet, "/admin/groups/7/members/search?query=ada", "", "", "openid authserver:grant-permissions", "openid authserver:read-users", http.StatusOK, true},
+		{"members add post", http.MethodPost, "/admin/groups/7/members/add?userId=3", "", "", "openid authserver:grant-permissions", "openid authserver:read-users", http.StatusOK, true},
+		{"members remove post", http.MethodPost, "/admin/groups/7/members/remove/3", "", "", "openid authserver:grant-permissions", "openid authserver:read-users", http.StatusOK, true},
+		{"permissions get", http.MethodGet, "/admin/groups/7/permissions", "", "", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},
+		{"permissions post", http.MethodPost, "/admin/groups/7/permissions", `{"groupId":7,"assignedPermissionsIds":[],"expectedPermissionIds":[]}`, "application/json", "openid authserver:grant-permissions", "openid authserver:read-users", http.StatusOK, true},
+		{"roles get", http.MethodGet, "/admin/groups/7/roles", "", "", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},
+		{"roles post", http.MethodPost, "/admin/groups/7/roles", `{"roleIds":[],"expectedRoleIds":[]}`, "application/json", "openid authserver:grant-permissions", "openid authserver:read-users", http.StatusOK, true},
+		{"delete get", http.MethodGet, "/admin/groups/7/delete", "", "", "openid authserver:manage-users", "openid authserver:grant-permissions", http.StatusOK, false},
+		{"delete post", http.MethodPost, "/admin/groups/7/delete", "groupIdentifier=staff", "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:grant-permissions", http.StatusFound, false},
+	}
+
+	serveReq := func(s *Server, method, path, body, contentType string, cookies []*http.Cookie, xhr bool) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		if method == http.MethodPost {
+			req.Header.Set("Sec-Fetch-Site", "same-origin")
+		}
+		if xhr {
+			req.Header.Set("X-Requested-With", "XMLHttpRequest")
+		}
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		s.router.ServeHTTP(rec, req)
+		return rec
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			headers := map[string]string{}
-			if tc.method == http.MethodPost {
-				headers["Sec-Fetch-Site"] = "same-origin"
-			}
-			if tc.xhr {
-				headers["X-Requested-With"] = "XMLHttpRequest"
-			}
-
 			sAllowed, cookiesAllowed := newSignedInConsole(t, tc.allowedScope, apiStub)
-			gotAllowed := serveWithCookies(sAllowed, tc.method, tc.path, cookiesAllowed, headers)
+			gotAllowed := serveReq(sAllowed, tc.method, tc.path, tc.body, tc.contentType, cookiesAllowed, tc.xhr)
 			assert.Equal(t, tc.wantStatus, gotAllowed.Code, "allowed scope %q on %s %s: %s", tc.allowedScope, tc.method, tc.path, gotAllowed.Body.String())
+			if tc.wantStatus == http.StatusFound {
+				assert.False(t, strings.HasPrefix(gotAllowed.Header().Get("Location"), "/unauthorized"),
+					"allowed scope %q must not redirect to /unauthorized, got %q", tc.allowedScope, gotAllowed.Header().Get("Location"))
+			}
 
 			called := false
 			sRefused, cookiesRefused := newSignedInConsole(t, tc.refusedScope, func(w http.ResponseWriter, r *http.Request) {
 				called = true
 				apiStub(w, r)
 			})
-			gotRefused := serveWithCookies(sRefused, tc.method, tc.path, cookiesRefused, headers)
+			gotRefused := serveReq(sRefused, tc.method, tc.path, tc.body, tc.contentType, cookiesRefused, tc.xhr)
 			if tc.xhr {
 				assert.Equal(t, http.StatusForbidden, gotRefused.Code, "refused XHR scope %q on %s %s", tc.refusedScope, tc.method, tc.path)
+				assert.Contains(t, gotRefused.Body.String(), `"insufficient_scope"`)
 			} else {
 				assert.Equal(t, http.StatusFound, gotRefused.Code, "refused scope %q on %s %s", tc.refusedScope, tc.method, tc.path)
 				assert.True(t, strings.HasPrefix(gotRefused.Header().Get("Location"), "/unauthorized"),

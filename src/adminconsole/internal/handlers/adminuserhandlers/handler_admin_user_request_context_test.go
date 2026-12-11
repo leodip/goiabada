@@ -99,6 +99,10 @@ func (s *ctxRecordingAPIClient) GetUserGroups(ctx context.Context, _ string, _ i
 	return nil, nil, s.record(ctx)
 }
 
+func (s *ctxRecordingAPIClient) GetGroup(ctx context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
+	return nil, s.record(ctx)
+}
+
 func (s *ctxRecordingAPIClient) CreateUserAttribute(ctx context.Context, _ string, _ *api.CreateUserAttributeRequest) (*api.UserAttributeResponse, error) {
 	return nil, s.record(ctx)
 }
