@@ -1,0 +1,105 @@
+package renderintegration
+
+import (
+	"testing"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/leodip/goiabada/adminconsole/internal/render"
+	web "github.com/leodip/goiabada/adminconsole/web"
+	"github.com/leodip/goiabada/core/abilities"
+	"github.com/leodip/goiabada/core/api"
+	"github.com/stretchr/testify/assert"
+)
+
+func partialAccessRenderer() *render.Renderer {
+	pa := render.NewPageAccess(map[string][]abilities.Ability{
+		"/admin/clients":                   {abilities.ClientsRead},
+		"/admin/resources":                 {abilities.ResourcesRead},
+		"/admin/groups":                    {abilities.GroupsRead},
+		"/admin/roles":                     {abilities.RolesRead},
+		"/admin/users":                     {abilities.UsersFind},
+		"/admin/legal-documents":           {abilities.LegalDocumentsRead},
+		"/admin/settings/audit-log-viewer": {abilities.AuditLogRead},
+		"/admin/settings/general":          {abilities.SettingsRead},
+		"/admin/settings/branding":         {abilities.BrandsRead},
+		"/admin/settings/sessions":         {abilities.SettingsRead},
+		"/admin/settings/tokens":           {abilities.SettingsRead},
+		"/admin/settings/keys":             {abilities.KeysRead},
+		"/admin/settings/email":            {abilities.SettingsRead},
+		"/admin/settings/turnstile":        {abilities.SettingsRead},
+		"/admin/settings/audit-logs":       {abilities.AuditLogSettingsRead},
+	})
+	return render.New(web.TemplateFS(), web.StaticFS()).WithPageAccess(pa)
+}
+
+func TestRender_AdminMenu_ShowsOnlyOpenEntriesAndHidesEmptySections(t *testing.T) {
+	renderer := partialAccessRenderer()
+	settings := &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}
+	bind := map[string]interface{}{"clients": []api.ClientResponse{}}
+
+	t.Run("support-users sees only Users and no Settings heading or empty list", func(t *testing.T) {
+		out := renderPageWithScope(t, renderer, "/admin/users", "/layouts/menu_layout.html", "/admin_clients.html",
+			bind, nil, "openid authserver:support-users", "en", settings)
+
+		assert.Contains(t, out, `href="/admin/users"`)
+		assert.NotContains(t, out, `href="/admin/clients"`)
+		assert.NotContains(t, out, `href="/admin/groups"`)
+		assert.NotContains(t, out, `href="/admin/roles"`)
+		assert.NotContains(t, out, `id="nav-section-settings"`)
+		assert.NotContains(t, out, `aria-labelledby="nav-section-settings"`)
+		assert.NotContains(t, out, `href="/admin/settings/general"`)
+	})
+
+	t.Run("manage-branding sees only Branding under Settings and no empty main list", func(t *testing.T) {
+		out := renderPageWithScope(t, renderer, "/admin/settings/branding", "/layouts/menu_layout.html", "/admin_clients.html",
+			bind, nil, "openid authserver:manage-branding", "en", settings)
+
+		assert.Contains(t, out, `id="nav-section-settings"`)
+		assert.Contains(t, out, `href="/admin/settings/branding"`)
+		assert.NotContains(t, out, `href="/admin/settings/general"`)
+		assert.NotContains(t, out, `href="/admin/clients"`)
+		assert.NotContains(t, out, `<ul class="nav-list">`)
+	})
+}
+
+func TestRender_AdministrationLinkFollowsCanOpenAdmin(t *testing.T) {
+	renderer := partialAccessRenderer()
+	settings := &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}
+	claims := jwt.MapClaims{"sub": "u1", "email": "user@example.test"}
+
+	t.Run("home page shows Administration for partial admin and hides it for account-only user", func(t *testing.T) {
+		homeBind := func() map[string]interface{} {
+			return map[string]interface{}{
+				"AuthServerBaseURL": "https://auth.example",
+				"AccountLink":       "/account/profile",
+				"AdminLink":         "/admin",
+				"IsAuthenticated":   true,
+				"LoggedInUser":      "user@example.test",
+				"LogoutLink":        "/auth/logout",
+				"SessionEnded":      false,
+			}
+		}
+
+		partial := renderPageWithScope(t, renderer, "/", "/layouts/no_menu_layout.html", "/index.html",
+			homeBind(), claims, "openid authserver:support-users authserver:manage-account", "en", settings)
+		assert.Contains(t, partial, `href="/admin"`)
+
+		accountOnly := renderPageWithScope(t, renderer, "/", "/layouts/no_menu_layout.html", "/index.html",
+			homeBind(), claims, "openid authserver:manage-account", "en", settings)
+		assert.NotContains(t, accountOnly, `href="/admin"`)
+	})
+
+	t.Run("user menu links to /admin when canOpenAdmin is true and hides it when false", func(t *testing.T) {
+		accountBind := func() map[string]interface{} {
+			return map[string]interface{}{"savedSuccessfully": false}
+		}
+
+		partial := renderPageWithScope(t, renderer, "/account/data", "/layouts/menu_layout.html", "/account_data.html",
+			accountBind(), claims, "openid authserver:manage-branding authserver:manage-account", "en", settings)
+		assert.Contains(t, partial, `<a class="user-menu-link" href="/admin">`)
+
+		accountOnly := renderPageWithScope(t, renderer, "/account/data", "/layouts/menu_layout.html", "/account_data.html",
+			accountBind(), claims, "openid authserver:manage-account", "en", settings)
+		assert.NotContains(t, accountOnly, `<a class="user-menu-link" href="/admin">`)
+	})
+}

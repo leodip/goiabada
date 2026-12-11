@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strconv"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -25,6 +26,7 @@ func (c *AuthServerClient) SearchUsersPaginated(ctx context.Context, accessToken
 		url:           c.baseURL + "/api/v1/admin/users/search?" + params.Encode(),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersFind},
 	})
 	if err != nil {
 		return nil, 0, err
@@ -32,13 +34,19 @@ func (c *AuthServerClient) SearchUsersPaginated(ctx context.Context, accessToken
 	return response.Users, response.Total, nil
 }
 
-func (c *AuthServerClient) GetUserByID(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, error) {
-	response, err := execute[api.GetUserResponse](ctx, c, accessToken, apiRequest{
+// GetUser reads one user together with its callerCan permissions (#1127 decision 13).
+func (c *AuthServerClient) GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error) {
+	return execute[api.GetUserResponse](ctx, c, accessToken, apiRequest{
 		method:        "GET",
 		url:           c.baseURL + "/api/v1/admin/users/" + strconv.FormatInt(userID, 10),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersFind},
 	})
+}
+
+func (c *AuthServerClient) GetUserByID(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, error) {
+	response, err := c.GetUser(ctx, accessToken, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -52,6 +60,7 @@ func (c *AuthServerClient) UpdateUserEnabled(ctx context.Context, accessToken st
 		jsonBody:      api.UpdateUserEnabledRequest{Enabled: enabled},
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersSupport},
 	})
 	if err != nil {
 		return nil, err
@@ -66,6 +75,7 @@ func (c *AuthServerClient) UpdateUserProfile(ctx context.Context, accessToken st
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -80,6 +90,7 @@ func (c *AuthServerClient) UpdateUserAddress(ctx context.Context, accessToken st
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -94,6 +105,7 @@ func (c *AuthServerClient) UpdateUserPhone(ctx context.Context, accessToken stri
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -108,6 +120,7 @@ func (c *AuthServerClient) UpdateUserEmail(ctx context.Context, accessToken stri
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -122,6 +135,7 @@ func (c *AuthServerClient) UpdateUserPassword(ctx context.Context, accessToken s
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersSupport},
 	})
 	if err != nil {
 		return nil, err
@@ -136,6 +150,7 @@ func (c *AuthServerClient) UpdateUserOTP(ctx context.Context, accessToken string
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersSupport},
 	})
 	if err != nil {
 		return nil, err
@@ -154,6 +169,7 @@ func (c *AuthServerClient) CreateUserAdmin(ctx context.Context, accessToken stri
 		successStatus: http.StatusCreated,
 		// Only a user given a setup email waits for a send; an absent type means a password now.
 		sendsMail: request.SetPasswordType == api.SetPasswordTypeEmail,
+		abilities: []abilities.Ability{abilities.UsersWrite},
 	})
 }
 
@@ -163,6 +179,7 @@ func (c *AuthServerClient) GetUserProfilePicture(ctx context.Context, accessToke
 		url:           c.baseURL + "/api/v1/admin/users/" + strconv.FormatInt(userID, 10) + "/profile-picture",
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersFind},
 	})
 }
 
@@ -179,6 +196,7 @@ func (c *AuthServerClient) UploadUserProfilePicture(ctx context.Context, accessT
 		rawBody:       body,
 		contentType:   contentType,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersWrite},
 	})
 }
 
@@ -189,6 +207,7 @@ func (c *AuthServerClient) DeleteUserProfilePicture(ctx context.Context, accessT
 		method:        "DELETE",
 		url:           c.baseURL + "/api/v1/admin/users/" + strconv.FormatInt(userID, 10) + "/profile-picture",
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersWrite},
 	})
 	return err
 }
@@ -199,6 +218,7 @@ func (c *AuthServerClient) DeleteUser(ctx context.Context, accessToken string, u
 		url:           c.baseURL + "/api/v1/admin/users/" + strconv.FormatInt(userID, 10),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersWrite},
 	})
 	return err
 }
@@ -224,6 +244,7 @@ func (c *AuthServerClient) GetUserExport(ctx context.Context, accessToken string
 		method:        "GET",
 		url:           c.baseURL + "/api/v1/admin/users/" + strconv.FormatInt(userID, 10) + "/export",
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersExport},
 	})
 	if err != nil {
 		return nil, err

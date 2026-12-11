@@ -33,7 +33,7 @@ const (
 func renderClientSettingsIn(t *testing.T, locale string, client, stored adminclienthandlers.ClientSettings) string {
 	t.Helper()
 	return renderMenuPageIn(t, "/admin_clients_settings.html", map[string]interface{}{
-		"client": client, "storedClient": stored, "savedSuccessfully": false, "isAdmin": true,
+		"client": client, "storedClient": stored, "savedSuccessfully": false,
 	}, locale, true)
 }
 

@@ -5,15 +5,13 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"sort"
-	"strings"
 	"time"
 
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
-	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/leodip/goiabada/core/sessionstore"
@@ -545,7 +543,8 @@ func (m *JWT) supersedingTokens(r *http.Request, presented oauth.TokenResponse, 
 	return &oauthclient.JWTInfo{TokenResponse: stored, IDToken: idToken}, storedExpiresAt, nil
 }
 
-// RequiresScope is a middleware that checks if the user has the required scope to access the resource.
+// RequiresScope is a middleware that checks if the user has any of scopesAnyOf to access the
+// resource. The account pages mount it with authserver:manage-account.
 //
 // A request without a signed-in user is sent to sign in, unless one of the page scripts sent it: a
 // script cannot follow the sign-in, so it is answered with the session-ended JSON, which every
@@ -555,14 +554,47 @@ func (m *JWT) supersedingTokens(r *http.Request, presented oauth.TokenResponse, 
 func (m *JWT) RequiresScope(
 	scopesAnyOf []string,
 ) func(http.Handler) http.Handler {
+	return m.requireAccess(func(jwtInfo oauthclient.JWTInfo) bool {
+		return m.authHelper.IsAuthorizedToAccessResource(jwtInfo, scopesAnyOf)
+	})
+}
+
+// RequiresAbilities requires a signed-in session whose granted scope satisfies every ability in
+// required through core/abilities (#1127 decision 5). Panics at registration if required is empty
+// or names an unknown ability, failing closed at startup.
+func (m *JWT) RequiresAbilities(required ...abilities.Ability) func(http.Handler) http.Handler {
+	if len(required) == 0 {
+		panic("RequiresAbilities needs at least one ability")
+	}
+	for _, a := range required {
+		if !abilities.IsValid(a) {
+			panic("RequiresAbilities was given unknown ability " + a.String())
+		}
+	}
+	return m.requireAccess(func(jwtInfo oauthclient.JWTInfo) bool {
+		return m.authHelper.IsAuthenticated(jwtInfo) && jwtInfo.Abilities().HasAll(required...)
+	})
+}
+
+// RequiresAccess requires a signed-in session whose held abilities satisfy allowed (for example,
+// /admin requiring that at least one admin menu page opens for the caller, #1127 decision 9).
+func (m *JWT) RequiresAccess(allowed func(abilities.Set) bool) func(http.Handler) http.Handler {
+	if allowed == nil {
+		panic("RequiresAccess needs a non-nil predicate")
+	}
+	return m.requireAccess(func(jwtInfo oauthclient.JWTInfo) bool {
+		return m.authHelper.IsAuthenticated(jwtInfo) && allowed(jwtInfo.Abilities())
+	})
+}
+
+func (m *JWT) requireAccess(authorized func(oauthclient.JWTInfo) bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// An absent token set is the anonymous request, and the zero value the accessor answers
 			// with authorizes nothing and authenticates no one, so it takes the sign-in arm below.
 			jwtInfo, _ := reqctx.JWTInfoFrom(r.Context())
 
-			isAuthorized := m.authHelper.IsAuthorizedToAccessResource(jwtInfo, scopesAnyOf)
-			if !isAuthorized {
+			if !authorized(jwtInfo) {
 				switch {
 				case m.authHelper.IsAuthenticated(jwtInfo):
 					// User is authenticated but not authorized
@@ -572,43 +604,7 @@ func (m *JWT) RequiresScope(
 					// Nothing is sealed: the browser signs in again from the home page.
 					m.errorRenderer.JSONError(w, r, render.SessionEndedError(r.Context()))
 				default:
-					// User is not authenticated
-					// Redirect to the authorize endpoint
-					// The caller supplies the client id; this package names no
-					// module's identity. initRoutes passes the constant the admin
-					// console is seeded as, so a default here could only ever hide a
-					// caller that forgot (#285).
-					//
-					// The return URL is the path and query alone. r.RequestURI is the
-					// request line as sent, and an absolute-form line
-					// (GET http://elsewhere/x HTTP/1.1) put a whole second URL after the
-					// base URL (#426).
-					//
-					// RedirToAuthorize seals the handshake into a cookie of its own and
-					// writes no session row, so an anonymous request costs the auth server
-					// nothing here (#620). The return URL is bounded so the cookie it is
-					// sealed into no longer tracks the request line's length.
-					home := m.baseURL + "/"
-					redirectBack := m.baseURL + r.URL.RequestURI()
-					if len(r.URL.RequestURI()) > redirectBackMaxLen {
-						// No page this console renders approaches the bound in path and
-						// query, so a line past it is not a return target, and the home
-						// page — the one destination that requires no sign-in — takes the
-						// browser instead (#620).
-						redirectBack = home
-					}
-					scope := m.buildScopeString(scopesAnyOf)
-					err := m.authHelper.RedirToAuthorize(w, r, m.clientID, scope, redirectBack)
-					if errors.Is(err, sessionstore.ErrCookieValuesTooLong) && redirectBack != home {
-						// A target within the bound that still did not fit the cookie is not a
-						// page's either, so the home page again. A refused seal has written
-						// neither the cookie nor the redirect (#620).
-						err = m.authHelper.RedirToAuthorize(w, r, m.clientID, scope, home)
-					}
-					if err != nil {
-						m.errorRenderer.InternalServerError(w, r,
-							errs.Wrap(err, "unable to redirect to authorize in RequiresScope middleware"))
-					}
+					m.redirectToSignIn(w, r)
 				}
 				return
 			}
@@ -618,49 +614,43 @@ func (m *JWT) RequiresScope(
 	}
 }
 
-// SignInScope is the scope the sign-in of RequiresScope(scopesAnyOf) asks for, for a page that
-// sends the browser through the sign-in itself, as the Your data page does after the Account API's
-// step-up challenge (#782 decision 1), so that sign-in asks for what the ordinary one does.
-func (m *JWT) SignInScope(scopesAnyOf []string) string {
-	return m.buildScopeString(scopesAnyOf)
-}
-
-func (m *JWT) buildScopeString(customScopes []string) string {
-
-	// Default required scopes.
-	// "profile" is required for the name claims to be emitted in the ID token
-	// (see userclaims.Mapper.AddOpenIDConnectClaims, which the auth server's token
-	// issuer calls), which the renderer reads for the signed-in user the menu
-	// names. The console's page language is not read from a claim: the sign-in
-	// copies it from the Account API into the session (#631 decision 7).
-	defaultScopes := []string{
-		"openid",
-		"email",
-		"profile",
-		builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier,
-		builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier,
+func (m *JWT) redirectToSignIn(w http.ResponseWriter, r *http.Request) {
+	// User is not authenticated
+	// Redirect to the authorize endpoint
+	// The caller supplies the client id; this package names no
+	// module's identity. initRoutes passes the constant the admin
+	// console is seeded as, so a default here could only ever hide a
+	// caller that forgot (#285).
+	//
+	// The return URL is the path and query alone. r.RequestURI is the
+	// request line as sent, and an absolute-form line
+	// (GET http://elsewhere/x HTTP/1.1) put a whole second URL after the
+	// base URL (#426).
+	//
+	// RedirToAuthorize seals the handshake into a cookie of its own and
+	// writes no session row, so an anonymous request costs the auth server
+	// nothing here (#620). The return URL is bounded so the cookie it is
+	// sealed into no longer tracks the request line's length.
+	home := m.baseURL + "/"
+	redirectBack := m.baseURL + r.URL.RequestURI()
+	if len(r.URL.RequestURI()) > redirectBackMaxLen {
+		// No page this console renders approaches the bound in path and
+		// query, so a line past it is not a return target, and the home
+		// page — the one destination that requires no sign-in — takes the
+		// browser instead (#620).
+		redirectBack = home
 	}
-
-	scopeMap := make(map[string]bool)
-
-	// Add default scopes first
-	for _, scope := range defaultScopes {
-		scopeMap[strings.ToLower(scope)] = true
+	settings, _ := reqctx.SettingsFrom(r.Context())
+	scope := oauthclient.SignInScope(settings)
+	err := m.authHelper.RedirToAuthorize(w, r, m.clientID, scope, redirectBack)
+	if errors.Is(err, sessionstore.ErrCookieValuesTooLong) && redirectBack != home {
+		// A target within the bound that still did not fit the cookie is not a
+		// page's either, so the home page again. A refused seal has written
+		// neither the cookie nor the redirect (#620).
+		err = m.authHelper.RedirToAuthorize(w, r, m.clientID, scope, home)
 	}
-
-	// Add custom scopes
-	for _, scope := range customScopes {
-		scope = strings.ToLower(strings.TrimSpace(scope))
-		if scope != "" {
-			scopeMap[scope] = true
-		}
+	if err != nil {
+		m.errorRenderer.InternalServerError(w, r,
+			errs.Wrap(err, "unable to redirect to authorize in JWT middleware"))
 	}
-
-	var allScopes []string
-	for scope := range scopeMap {
-		allScopes = append(allScopes, scope)
-	}
-	sort.Strings(allScopes)
-
-	return strings.Join(allScopes, " ")
 }

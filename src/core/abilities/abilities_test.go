@@ -78,3 +78,76 @@ func TestAdminAPIScopes(t *testing.T) {
 	_ = append(got, "extra")
 	assert.Equal(t, want, AdminAPIScopes())
 }
+
+// TestFromScope_SingleAndCombinedScopeSets pins both shapes of ability satisfaction: a single
+// scope satisfying one alternative, and a pair of scopes required together (as for users.export
+// and roles.write), with exact case-sensitive matching per RFC 6749 section 3.3 (#1127 decision 5).
+func TestFromScope_SingleAndCombinedScopeSets(t *testing.T) {
+	t.Parallel()
+
+	t.Run("non-administrative scopes hold no abilities", func(t *testing.T) {
+		for _, scope := range []string{
+			"",
+			"   ",
+			"openid email profile authserver:manage-account",
+			"openid authserver:browser-sessions",
+			"authserver:MANAGE",
+		} {
+			held := FromScope(scope)
+			assert.True(t, held.Empty(), "scope %q must hold no abilities", scope)
+			assert.False(t, held.Has(ReferenceRead), "scope %q must not hold reference.read", scope)
+			assert.False(t, held.Has(FullAdministrator), "scope %q must not hold full-administrator", scope)
+		}
+	})
+
+	t.Run("support-users holds its exact set", func(t *testing.T) {
+		held := FromScope("openid  authserver:support-users  authserver:manage-account")
+		assert.False(t, held.Empty())
+		assert.True(t, held.Has(UsersFind))
+		assert.True(t, held.Has(UsersSessionsRead))
+		assert.True(t, held.Has(UsersSupport))
+		assert.True(t, held.Has(ReferenceRead))
+		assert.False(t, held.Has(UsersWrite))
+		assert.False(t, held.Has(UsersRecordsRead))
+		assert.False(t, held.Has(UsersAccessRead))
+		assert.False(t, held.Has(UsersExport))
+		assert.False(t, held.Has(FullAdministrator))
+		assert.True(t, held.HasAll(UsersFind, UsersSupport))
+		assert.False(t, held.HasAll(UsersFind, UsersWrite))
+		assert.True(t, held.HasAny(UsersWrite, UsersSupport))
+		assert.False(t, held.HasAny(UsersWrite, FullAdministrator))
+	})
+
+	t.Run("users.export requires both scopes in a pair or a single-scope alternative", func(t *testing.T) {
+		assert.False(t, FromScope("authserver:manage-users").Has(UsersExport))
+		assert.False(t, FromScope("authserver:read-audit-log").Has(UsersExport))
+		assert.True(t, FromScope("authserver:manage-users authserver:read-audit-log").Has(UsersExport))
+		assert.True(t, FromScope("authserver:read-users authserver:manage-settings").Has(UsersExport))
+		assert.True(t, FromScope("authserver:admin-read").Has(UsersExport))
+		assert.True(t, FromScope("authserver:manage").Has(UsersExport))
+	})
+
+	t.Run("roles.write requires manage-users and manage-clients together, manage-roles, or manage", func(t *testing.T) {
+		assert.False(t, FromScope("authserver:manage-users").Has(RolesWrite))
+		assert.False(t, FromScope("authserver:manage-clients").Has(RolesWrite))
+		assert.True(t, FromScope("authserver:manage-users authserver:manage-clients").Has(RolesWrite))
+		assert.True(t, FromScope("authserver:manage-roles").Has(RolesWrite))
+		assert.True(t, FromScope("authserver:manage").Has(RolesWrite))
+	})
+
+	t.Run("authserver:manage holds every declared ability", func(t *testing.T) {
+		held := FromScope("authserver:manage")
+		for ability := range abilityScopeSets {
+			assert.True(t, held.Has(ability), "manage must hold %s", ability)
+		}
+		assert.False(t, held.Has(Ability("unknown.ability")))
+	})
+
+	t.Run("SatisfiedBy rejects unknown abilities and nil predicate", func(t *testing.T) {
+		always := func(string) bool { return true }
+		assert.False(t, SatisfiedBy(Ability("unknown.ability"), always))
+		assert.False(t, SatisfiedBy(UsersFind, nil))
+		assert.True(t, SatisfiedBy(FullAdministrator, func(s string) bool { return s == "authserver:manage" }))
+		assert.False(t, SatisfiedBy(FullAdministrator, func(s string) bool { return s == "authserver:admin-read" }))
+	})
+}

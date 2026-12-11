@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -15,6 +16,7 @@ func (c *AuthServerClient) GetClientIntrospectionResources(ctx context.Context, 
 		method:        "GET",
 		url:           c.baseURL + "/api/v1/admin/clients/" + strconv.FormatInt(clientID, 10) + "/introspection-resources",
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsRead},
 	})
 	if err != nil {
 		return nil, nil, err
@@ -31,6 +33,7 @@ func (c *AuthServerClient) UpdateClientIntrospectionResources(ctx context.Contex
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	return err
 }

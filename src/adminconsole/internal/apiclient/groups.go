@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -15,6 +16,7 @@ func (c *AuthServerClient) GetAllGroups(ctx context.Context, accessToken string)
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/groups", c.baseURL),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsRead},
 	})
 	if err != nil {
 		return nil, err
@@ -29,6 +31,7 @@ func (c *AuthServerClient) CreateGroup(ctx context.Context, accessToken string, 
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusCreated,
+		abilities:     []abilities.Ability{abilities.GroupsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -36,15 +39,21 @@ func (c *AuthServerClient) CreateGroup(ctx context.Context, accessToken string, 
 	return &response.Group, nil
 }
 
+// GetGroup retrieves one group together with its callerCan permissions (#1127 decision 13).
+func (c *AuthServerClient) GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error) {
+	return execute[api.GetGroupResponse](ctx, c, accessToken, apiRequest{
+		method:        "GET",
+		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d", c.baseURL, groupID),
+		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsRead},
+	})
+}
+
 // The member count used to be a second return value, because the record.Group this rebuilt did
 // not carry one. api.GroupResponse does, filled by the same handler from the same query, so the
 // delete page reads it off the response like every other field (#350).
 func (c *AuthServerClient) GetGroupByID(ctx context.Context, accessToken string, groupID int64) (*api.GroupResponse, error) {
-	response, err := execute[api.GetGroupResponse](ctx, c, accessToken, apiRequest{
-		method:        "GET",
-		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d", c.baseURL, groupID),
-		successStatus: http.StatusOK,
-	})
+	response, err := c.GetGroup(ctx, accessToken, groupID)
 	if err != nil {
 		return nil, err
 	}
@@ -58,6 +67,7 @@ func (c *AuthServerClient) UpdateGroup(ctx context.Context, accessToken string, 
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -70,6 +80,7 @@ func (c *AuthServerClient) DeleteGroup(ctx context.Context, accessToken string, 
 		method:        "DELETE",
 		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d", c.baseURL, groupID),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsWrite},
 	})
 	return err
 }
@@ -81,6 +92,7 @@ func (c *AuthServerClient) GetUserGroups(ctx context.Context, accessToken string
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/users/%d/groups", c.baseURL, userID),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersAccessRead},
 	})
 	if err != nil {
 		return nil, nil, err
@@ -93,6 +105,7 @@ func (c *AuthServerClient) GetGroupMembers(ctx context.Context, accessToken stri
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d/members?page=%d&size=%d", c.baseURL, groupID, page, size),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsRead},
 	})
 	if err != nil {
 		return nil, 0, err
@@ -107,6 +120,7 @@ func (c *AuthServerClient) AddUserToGroup(ctx context.Context, accessToken strin
 		jsonBody:      api.AddGroupMemberRequest{UserID: userID},
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusCreated,
+		abilities:     []abilities.Ability{abilities.GroupsAccessWrite},
 	})
 	return err
 }
@@ -116,6 +130,7 @@ func (c *AuthServerClient) RemoveUserFromGroup(ctx context.Context, accessToken 
 		method:        "DELETE",
 		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d/members/%d", c.baseURL, groupID, userID),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsAccessWrite},
 	})
 	return err
 }
@@ -126,6 +141,7 @@ func (c *AuthServerClient) SearchUsersWithGroupAnnotation(ctx context.Context, a
 		url: fmt.Sprintf("%s/api/v1/admin/users/search?query=%s&annotateGroupMembership=%d&page=%d&size=%d",
 			c.baseURL, url.QueryEscape(query), groupID, page, size),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersFind, abilities.UsersAccessRead},
 	})
 	if err != nil {
 		return nil, 0, err
@@ -140,6 +156,7 @@ func (c *AuthServerClient) SearchGroupsWithPermissionAnnotation(ctx context.Cont
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/groups/search?annotatePermissionId=%d&page=%d&size=%d", c.baseURL, permissionID, page, size),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsRead},
 	})
 	if err != nil {
 		return nil, 0, err
@@ -154,6 +171,7 @@ func (c *AuthServerClient) UpdateUserGroups(ctx context.Context, accessToken str
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersAccessWrite},
 	})
 	if err != nil {
 		return nil, nil, err

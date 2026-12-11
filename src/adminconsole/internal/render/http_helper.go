@@ -16,7 +16,6 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/buildinfo"
-	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/logging"
@@ -31,7 +30,7 @@ import (
 //
 // The duplication is deliberate and is what owning a renderer costs. The single copy this
 // replaced lived in core and hid two things only one binary ever reached: the loggedInUser and
-// isAdmin page data, which the auth server never binds, and a template FuncMap of which this
+// admin-menu page data, which the auth server never binds, and a template FuncMap of which this
 // application calls all twenty-one entries where the auth server calls four. Passing either in as
 // a parameter would have left one shared package behaving differently for its two callers, which
 // is the shape #385
@@ -50,6 +49,7 @@ type Renderer struct {
 	sets           *templateSets
 	assets         *assetFingerprints
 	releaseChecker ReleaseChecker
+	pageAccess     *PageAccess
 }
 
 // New returns a Renderer over templateFS, which holds the layouts and pages, and staticFS, the
@@ -64,6 +64,14 @@ func New(templateFS fs.FS, staticFS fs.FS) *Renderer {
 func (h *Renderer) WithReleaseChecker(checker ReleaseChecker) *Renderer {
 	copyRenderer := *h
 	copyRenderer.releaseChecker = checker
+	return &copyRenderer
+}
+
+// WithPageAccess returns a copy of h that computes canOpenAdmin and adminMenu from access.
+// Passing nil returns a copy with no page access attached, which fails closed.
+func (h *Renderer) WithPageAccess(access *PageAccess) *Renderer {
+	copyRenderer := *h
+	copyRenderer.pageAccess = access
 	return &copyRenderer
 }
 
@@ -185,9 +193,9 @@ func (h *Renderer) renderToBuffer(r *http.Request, layoutName string, templateNa
 		return nil, reqctx.ErrNoSettings
 	}
 	// The layout's values are written into the caller's map rather than a copy, and
-	// TestRenderTemplate_Binds reads isAdmin back out of it; a nil map is therefore allocated
-	// here rather than panicking on the first write below. No caller passes nil today, so this
-	// closes a latent panic, and the auth server's twin carries the same guard (#435).
+	// TestRenderTemplate_Binds reads canOpenAdmin and adminMenu back out of it; a nil map is
+	// therefore allocated here rather than panicking on the first write below. No caller passes nil
+	// today, so this closes a latent panic, and the auth server's twin carries the same guard (#435).
 	if data == nil {
 		data = map[string]interface{}{}
 	}
@@ -245,10 +253,14 @@ func (h *Renderer) renderToBuffer(r *http.Request, layoutName string, templateNa
 			data["loggedInUser"] = loggedInUser
 		}
 		// The grant the token response records, not the access token, which the console carries
-		// without decoding (#427).
-		if jwtInfo.HasScope(builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier) {
-			data["isAdmin"] = true
-		}
+		// without decoding (#427). canOpenAdmin and adminMenu follow the route declarations in
+		// pageAccess rather than a single hardcoded scope.
+		held := jwtInfo.Abilities()
+		data["canOpenAdmin"] = h.pageAccess.CanOpenAdmin(held)
+		data["adminMenu"] = h.pageAccess.MenuFor(held)
+	} else {
+		data["canOpenAdmin"] = false
+		data["adminMenu"] = AdminMenu{}
 	}
 
 	set, err := h.pageSet(layoutName, templateName)

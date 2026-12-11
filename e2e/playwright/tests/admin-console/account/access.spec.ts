@@ -16,10 +16,10 @@ test("a user without authserver:manage reaches their account, and is refused eve
   await expect(page.locator("#givenName")).toHaveValue("Playwright");
   // The admin link is not offered, in the menu or on the home page, which shows Administration only
   // to an administrator or to someone not signed in yet.
-  await expect(page.locator('a[href="/admin/clients"]')).toHaveCount(0);
+  await expect(page.locator('a[href="/admin"]')).toHaveCount(0);
   await page.goto(`${env.adminUrl}/`);
   await expect(page.getByRole("link", { name: /^Your account/ })).toBeVisible();
-  await expect(page.locator('a[href="/admin/clients"]')).toHaveCount(0);
+  await expect(page.locator('a[href="/admin"]')).toHaveCount(0);
 
   for (const path of adminPages) {
     await page.goto(`${env.adminUrl}${path}`);
@@ -43,7 +43,7 @@ test("a user granted authserver:manage reaches the admin pages", async ({ page, 
   await expect(clientRow(session.page, "admin-console-client")).toBeVisible();
   // The home page offers them Administration.
   await session.page.goto(`${env.adminUrl}/`);
-  await expect(session.page.getByRole("link", { name: /^Administration/ })).toHaveAttribute("href", "/admin/clients");
+  await expect(session.page.getByRole("link", { name: /^Administration/ })).toHaveAttribute("href", "/admin");
   await session.context.close();
 });
 

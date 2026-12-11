@@ -55,7 +55,7 @@ func HandleIndexGet(
 		// lasts only this request, since nothing is stored before a sign-in (#620), so the links
 		// carry it on, and the sign-in they start asks for it (#816 decision 2). A signed-in
 		// session keeps it itself.
-		accountLink, adminLink := "/account/profile", "/admin/clients"
+		accountLink, adminLink := "/account/profile", "/admin"
 		if !signedIn && reqctx.SafeModeFrom(r.Context()) {
 			accountLink += "?" + oauthclient.SafeModeParameter + "=true"
 			adminLink += "?" + oauthclient.SafeModeParameter + "=true"

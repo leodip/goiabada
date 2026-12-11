@@ -6,6 +6,7 @@ package abilities
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/leodip/goiabada/core/builtin"
 )
@@ -356,4 +357,99 @@ func IsValid(ability Ability) bool {
 // excluded.
 func AdminAPIScopes() []string {
 	return slices.Clone(adminAPIScopes)
+}
+
+// Set is the set of administrative abilities satisfied by a granted OAuth scope string. Its zero
+// value holds no abilities (#1127 decision 5).
+type Set struct {
+	held map[Ability]bool
+}
+
+// FromScope evaluates every declared ability in core/abilities against a space-delimited OAuth
+// scope string (RFC 6749 section 3.3). An ability is held when every scope of at least one of its
+// scope sets is present verbatim in scope; empty tokens (such as from doubled spaces) match
+// nothing.
+func FromScope(scope string) Set {
+	if scope == "" {
+		return Set{}
+	}
+	granted := map[string]bool{}
+	for _, token := range strings.Split(scope, " ") {
+		if token != "" {
+			granted[token] = true
+		}
+	}
+	if len(granted) == 0 {
+		return Set{}
+	}
+	hasScope := func(s string) bool { return granted[s] }
+	var held map[Ability]bool
+	for ability, sets := range abilityScopeSets {
+		if scopeSetsSatisfied(sets, hasScope) {
+			if held == nil {
+				held = make(map[Ability]bool)
+			}
+			held[ability] = true
+		}
+	}
+	return Set{held: held}
+}
+
+// SatisfiedBy reports whether ability is satisfied by hasScope: every scope of at least one of
+// ability's scope sets returns true from hasScope. An unknown ability is never satisfied.
+func SatisfiedBy(ability Ability, hasScope func(string) bool) bool {
+	sets, ok := abilityScopeSets[ability]
+	if !ok || hasScope == nil {
+		return false
+	}
+	return scopeSetsSatisfied(sets, hasScope)
+}
+
+func scopeSetsSatisfied(sets [][]string, hasScope func(string) bool) bool {
+	for _, set := range sets {
+		if len(set) == 0 {
+			continue
+		}
+		all := true
+		for _, scope := range set {
+			if !hasScope(scope) {
+				all = false
+				break
+			}
+		}
+		if all {
+			return true
+		}
+	}
+	return false
+}
+
+// Has reports whether s holds ability. Unknown abilities always return false.
+func (s Set) Has(ability Ability) bool {
+	return s.held[ability]
+}
+
+// HasAll reports whether s holds every ability in required.
+func (s Set) HasAll(required ...Ability) bool {
+	for _, a := range required {
+		if !s.held[a] {
+			return false
+		}
+	}
+	return true
+}
+
+// HasAny reports whether s holds at least one ability in anyOf.
+func (s Set) HasAny(anyOf ...Ability) bool {
+	for _, a := range anyOf {
+		if s.held[a] {
+			return true
+		}
+	}
+	return false
+}
+
+// Empty reports whether s holds no abilities.
+func (s Set) Empty() bool {
+	return len(s.held) == 0
 }

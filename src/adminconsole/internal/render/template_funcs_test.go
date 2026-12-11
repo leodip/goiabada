@@ -9,9 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
+	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/buildinfo"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/logging/logtest"
+	"github.com/leodip/goiabada/core/oauth"
 )
 
 func TestArgsFuncMap(t *testing.T) {
@@ -189,7 +192,8 @@ func TestInstantOf(t *testing.T) {
 // LocaleOwnName came in #939, the native name of a locale's label. SentenceSeparator came in #931,
 // what the page's language writes after a sentence or a colon-ended label before text or a link on
 // the same line. LongDate came in #1126, a calendar date in the page language's long form.
-func TestTemplateFuncMap_IsThisApplicationsThirtyThree(t *testing.T) {
+// Can came in #1127, reporting whether the signed-in session holds a named core/abilities ability.
+func TestTemplateFuncMap_IsThisApplicationsThirtyFour(t *testing.T) {
 	keys := make([]string, 0, len(templateFuncMap))
 	for k := range templateFuncMap {
 		keys = append(keys, k)
@@ -197,13 +201,79 @@ func TestTemplateFuncMap_IsThisApplicationsThirtyThree(t *testing.T) {
 	sort.Strings(keys)
 
 	want := []string{
-		"DateTime", "Dir", "DirectionOf", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "LocaleOwnName", "LongDate", "RefCountry", "RefPhoneCountry",
+		"Can", "DateTime", "Dir", "DirectionOf", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "LocaleOwnName", "LongDate", "RefCountry", "RefPhoneCountry",
 		"RefTimezone", "ScopeList", "SentenceSeparator", "Since", "T", "TCount", "add", "addURLParam", "args", "concat", "deref",
 		"isAdminBrandingPage", "isAdminClientPage", "isAdminGroupPage", "isAdminLegalDocumentPage", "isAdminResourcePage", "isAdminRolePage", "isAdminSettingsEmailPage",
 		"isAdminUserPage", "isLast", "versionComment",
 	}
 	if !reflect.DeepEqual(keys, want) {
 		t.Errorf("templateFuncMap = %v, want %v", keys, want)
+	}
+}
+
+func TestCanFuncMap(t *testing.T) {
+	tmpl := template.Must(template.New("p").Funcs(templateFuncMap).Parse(`{{ if Can .ctx .ability }}yes{{ else }}no{{ end }}`))
+
+	withScope := func(scope string) context.Context {
+		return reqctx.WithJWTInfo(context.Background(), oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{Scope: scope},
+		})
+	}
+
+	for _, tc := range []struct {
+		name    string
+		ctx     context.Context
+		ability string
+		want    string
+		wantErr bool
+	}{
+		{
+			name:    "held ability returns true",
+			ctx:     withScope("openid authserver:manage"),
+			ability: "full-administrator",
+			want:    "yes",
+		},
+		{
+			name:    "narrow scope satisfies its own ability",
+			ctx:     withScope("openid authserver:manage-clients"),
+			ability: "clients.write",
+			want:    "yes",
+		},
+		{
+			name:    "narrow scope does not satisfy full-administrator",
+			ctx:     withScope("openid authserver:manage-clients"),
+			ability: "full-administrator",
+			want:    "no",
+		},
+		{
+			name:    "anonymous session returns false",
+			ctx:     context.Background(),
+			ability: "full-administrator",
+			want:    "no",
+		},
+		{
+			name:    "unknown ability fails template execution",
+			ctx:     withScope("openid authserver:manage"),
+			ability: "not-a-real-ability",
+			wantErr: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out strings.Builder
+			err := tmpl.Execute(&out, map[string]any{"ctx": tc.ctx, "ability": tc.ability})
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error for unknown ability %q, got none (output %q)", tc.ability, out.String())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("execute: %v", err)
+			}
+			if out.String() != tc.want {
+				t.Errorf("got %q, want %q", out.String(), tc.want)
+			}
+		})
 	}
 }
 

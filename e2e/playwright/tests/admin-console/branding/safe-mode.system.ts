@@ -144,7 +144,7 @@ test("a console URL with goiabada_safe_mode=true signs in on safe pages, keeps t
       expect(await titleDecoration(admin, ".auth-title"), "no custom CSS").toBe("none");
       await submitPassword(admin, env.adminEmail, env.adminPassword);
       signedIn = true;
-      await expect(admin).toHaveURL(`${env.adminUrl}/admin/clients?goiabada_safe_mode=true`);
+      await expect(admin).toHaveURL(`${env.adminUrl}/admin/clients`);
       await admin.goto(`${env.adminUrl}/admin/clients`);
       expect(await linkedBrandStylesheets(admin)).toEqual(["safe-colors"]);
       await expect(safeModeNotice(admin)).toHaveText(safeModeSessionNotice);

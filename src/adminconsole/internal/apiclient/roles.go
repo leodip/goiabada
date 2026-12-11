@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -13,6 +14,7 @@ func (c *AuthServerClient) GetAllRoles(ctx context.Context, accessToken string) 
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/roles", c.baseURL),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.RolesRead},
 	})
 	if err != nil {
 		return nil, err
@@ -27,6 +29,7 @@ func (c *AuthServerClient) CreateRole(ctx context.Context, accessToken string, r
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusCreated,
+		abilities:     []abilities.Ability{abilities.RolesWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -34,12 +37,18 @@ func (c *AuthServerClient) CreateRole(ctx context.Context, accessToken string, r
 	return &response.Role, nil
 }
 
-func (c *AuthServerClient) GetRoleByID(ctx context.Context, accessToken string, roleID int64) (*api.RoleResponse, error) {
-	response, err := execute[api.GetRoleResponse](ctx, c, accessToken, apiRequest{
+// GetRole retrieves one role together with its callerCan permissions (#1127 decision 13).
+func (c *AuthServerClient) GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error) {
+	return execute[api.GetRoleResponse](ctx, c, accessToken, apiRequest{
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d", c.baseURL, roleID),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.RolesRead},
 	})
+}
+
+func (c *AuthServerClient) GetRoleByID(ctx context.Context, accessToken string, roleID int64) (*api.RoleResponse, error) {
+	response, err := c.GetRole(ctx, accessToken, roleID)
 	if err != nil {
 		return nil, err
 	}
@@ -53,6 +62,7 @@ func (c *AuthServerClient) UpdateRole(ctx context.Context, accessToken string, r
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.RolesWrite},
 	})
 	if err != nil {
 		return nil, err
@@ -66,6 +76,7 @@ func (c *AuthServerClient) DeleteRole(ctx context.Context, accessToken string, r
 		url: fmt.Sprintf("%s/api/v1/admin/roles/%d?expectedUserCount=%d&expectedGroupCount=%d&expectedClientCount=%d",
 			c.baseURL, roleID, expectedUserCount, expectedGroupCount, expectedClientCount),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.RolesWrite},
 	})
 	return err
 }
@@ -75,6 +86,7 @@ func (c *AuthServerClient) GetRoleUsers(ctx context.Context, accessToken string,
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/users?page=%d&size=%d", c.baseURL, roleID, page, size),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersAccessRead},
 	})
 	if err != nil {
 		return nil, 0, err
@@ -89,6 +101,7 @@ func (c *AuthServerClient) AddRoleUser(ctx context.Context, accessToken string, 
 		jsonBody:      api.AddRoleUserRequest{UserID: userID},
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusCreated,
+		abilities:     []abilities.Ability{abilities.UsersAccessWrite},
 	})
 	return err
 }
@@ -98,6 +111,7 @@ func (c *AuthServerClient) RemoveRoleUser(ctx context.Context, accessToken strin
 		method:        "DELETE",
 		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/users/%d", c.baseURL, roleID, userID),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersAccessWrite},
 	})
 	return err
 }
@@ -107,6 +121,7 @@ func (c *AuthServerClient) GetUserRoles(ctx context.Context, accessToken string,
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/users/%d/roles", c.baseURL, userID),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersAccessRead},
 	})
 	if err != nil {
 		return nil, nil, err
@@ -121,6 +136,7 @@ func (c *AuthServerClient) UpdateUserRoles(ctx context.Context, accessToken stri
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersAccessWrite},
 	})
 	return err
 }
@@ -130,6 +146,7 @@ func (c *AuthServerClient) GetGroupRoles(ctx context.Context, accessToken string
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d/roles", c.baseURL, groupID),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsRead},
 	})
 	if err != nil {
 		return nil, nil, err
@@ -144,6 +161,7 @@ func (c *AuthServerClient) UpdateGroupRoles(ctx context.Context, accessToken str
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsAccessWrite},
 	})
 	return err
 }
@@ -153,6 +171,7 @@ func (c *AuthServerClient) GetClientRoles(ctx context.Context, accessToken strin
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/clients/%d/roles", c.baseURL, clientID),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsRead},
 	})
 	if err != nil {
 		return nil, nil, err
@@ -167,6 +186,7 @@ func (c *AuthServerClient) UpdateClientRoles(ctx context.Context, accessToken st
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	return err
 }
@@ -176,6 +196,7 @@ func (c *AuthServerClient) GetRoleGroups(ctx context.Context, accessToken string
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/groups?page=%d&size=%d", c.baseURL, roleID, page, size),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsRead},
 	})
 	if err != nil {
 		return nil, 0, err
@@ -190,6 +211,7 @@ func (c *AuthServerClient) AddRoleGroup(ctx context.Context, accessToken string,
 		jsonBody:      api.AddRoleGroupRequest{GroupID: groupID},
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusCreated,
+		abilities:     []abilities.Ability{abilities.GroupsAccessWrite},
 	})
 	return err
 }
@@ -199,6 +221,7 @@ func (c *AuthServerClient) RemoveRoleGroup(ctx context.Context, accessToken stri
 		method:        "DELETE",
 		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/groups/%d", c.baseURL, roleID, groupID),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsAccessWrite},
 	})
 	return err
 }
@@ -208,6 +231,7 @@ func (c *AuthServerClient) GetRoleClients(ctx context.Context, accessToken strin
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/clients?page=%d&size=%d", c.baseURL, roleID, page, size),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsRead},
 	})
 	if err != nil {
 		return nil, 0, err
@@ -222,6 +246,7 @@ func (c *AuthServerClient) AddRoleClient(ctx context.Context, accessToken string
 		jsonBody:      api.AddRoleClientRequest{ClientID: clientID},
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusCreated,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	return err
 }
@@ -231,6 +256,7 @@ func (c *AuthServerClient) RemoveRoleClient(ctx context.Context, accessToken str
 		method:        "DELETE",
 		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/clients/%d", c.baseURL, roleID, clientID),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	return err
 }
@@ -240,6 +266,7 @@ func (c *AuthServerClient) GetRolesByPermission(ctx context.Context, accessToken
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/permissions/%d/roles?page=%d&size=%d", c.baseURL, permissionID, page, size),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.RolesRead},
 	})
 	if err != nil {
 		return nil, 0, err
@@ -252,6 +279,7 @@ func (c *AuthServerClient) GetRolePermissions(ctx context.Context, accessToken s
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/permissions", c.baseURL, roleID),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.RolesRead},
 	})
 	if err != nil {
 		return nil, nil, err
@@ -266,6 +294,7 @@ func (c *AuthServerClient) UpdateRolePermissions(ctx context.Context, accessToke
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.RolesWrite},
 	})
 	return err
 }
@@ -275,6 +304,7 @@ func (c *AuthServerClient) GetRoleReach(ctx context.Context, accessToken string,
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/reach?page=%d&size=%d", c.baseURL, roleID, page, size),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.RolesReachRead},
 	})
 	if err != nil {
 		return nil, err

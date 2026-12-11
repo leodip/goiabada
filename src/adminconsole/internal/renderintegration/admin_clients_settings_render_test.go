@@ -36,13 +36,17 @@ var buttonRe = regexp.MustCompile(`<button[^>]*>`)
 
 func renderClientSettings(t *testing.T, client adminclienthandlers.ClientSettings, extra map[string]interface{}) string {
 	t.Helper()
-	// isAdmin as the renderer binds it for an administrator holding authserver:manage; a case
-	// rendering for anyone else overrides it.
-	bind := map[string]interface{}{"client": client, "storedClient": client, "savedSuccessfully": false, "isAdmin": true}
+	return renderClientSettingsWithScope(t, client, extra, "openid authserver:manage")
+}
+
+func renderClientSettingsWithScope(t *testing.T, client adminclienthandlers.ClientSettings, extra map[string]interface{}, scope string) string {
+	t.Helper()
+	bind := map[string]interface{}{"client": client, "storedClient": client, "savedSuccessfully": false}
 	for k, v := range extra {
 		bind[k] = v
 	}
-	return renderMenuPage(t, "/admin_clients_settings.html", bind)
+	return renderPageWithScope(t, sharedRenderer, "/admin/clients/7/settings", "/layouts/menu_layout.html", "/admin_clients_settings.html",
+		bind, nil, scope, "pt-BR", &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true})
 }
 
 // The allowance is a field of the settings form, under Consent required, saved by the tab's one Save
@@ -329,7 +333,7 @@ func TestRender_AdminClientSettings_WithoutManageTheSwitchIsDisabled(t *testing.
 	const manageOnly = "Somente um administrador com authserver:manage pode alterar isto."
 	client := adminclienthandlers.ClientSettings{ClientID: 7, ClientIdentifier: "ops-tool", AdministrativeScopesAllowed: true}
 
-	out := renderClientSettings(t, client, map[string]interface{}{"isAdmin": false})
+	out := renderClientSettingsWithScope(t, client, nil, "openid authserver:manage-clients")
 	toggle := allowanceSwitchRe.FindString(out)
 	require.NotEmpty(t, toggle)
 	assert.True(t, hasAttr(toggle, "disabled"))

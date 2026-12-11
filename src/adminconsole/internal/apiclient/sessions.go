@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
 )
@@ -15,6 +16,7 @@ func (c *AuthServerClient) GetUserSessionsByUserID(ctx context.Context, accessTo
 		url:           c.baseURL + "/api/v1/admin/users/" + strconv.FormatInt(userID, 10) + "/sessions",
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersSessionsRead},
 	})
 	if err != nil {
 		return nil, err
@@ -30,6 +32,7 @@ func (c *AuthServerClient) DeleteUserSessionByID(ctx context.Context, accessToke
 		url:           c.baseURL + "/api/v1/admin/user-sessions/" + strconv.FormatInt(sessionID, 10),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersSupport},
 	})
 	if err != nil {
 		return err
@@ -66,6 +69,7 @@ func (c *AuthServerClient) GetClientSessionsByClientID(ctx context.Context, acce
 		url:           fullURL,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsRead},
 	})
 }
 

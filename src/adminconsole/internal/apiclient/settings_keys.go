@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -25,6 +26,7 @@ func (c *AuthServerClient) GetSettingsKeys(ctx context.Context, accessToken stri
 		url:                   fmt.Sprintf("%s/api/v1/admin/settings/keys", c.baseURL),
 		successStatus:         http.StatusOK,
 		readErrorIsNotAnError: true,
+		abilities:             []abilities.Ability{abilities.KeysRead},
 	})
 	if err != nil {
 		return nil, err
@@ -42,6 +44,7 @@ func (c *AuthServerClient) RotateSettingsKeys(ctx context.Context, accessToken s
 		contentType:           contentTypeJSON,
 		successStatus:         http.StatusOK,
 		readErrorIsNotAnError: true,
+		abilities:             []abilities.Ability{abilities.KeysWrite},
 	})
 	return err
 }
@@ -53,6 +56,7 @@ func (c *AuthServerClient) DeleteSettingsKey(ctx context.Context, accessToken st
 		url:                   fmt.Sprintf("%s/api/v1/admin/settings/keys/%d", c.baseURL, id),
 		successStatus:         http.StatusOK,
 		readErrorIsNotAnError: true,
+		abilities:             []abilities.Ability{abilities.KeysWrite},
 	})
 	return err
 }

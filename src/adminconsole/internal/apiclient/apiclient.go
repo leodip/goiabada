@@ -27,6 +27,9 @@ import (
 type AuthServerClient struct {
 	baseURL    string
 	httpClient *http.Client
+	// onRequest is set only by tests (wire_characterization_test.go) to observe the apiRequest each
+	// method passes to the executor, including the Admin API abilities it declares (#1127).
+	onRequest func(apiRequest)
 }
 
 // APIError mirrors the flat ErrorResponse envelope returned by the

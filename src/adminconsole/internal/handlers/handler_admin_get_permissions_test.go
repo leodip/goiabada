@@ -33,20 +33,16 @@ import (
 // so a handler that logged once would look correct against it (#279).
 
 type permissionsByResourceClient struct {
-	permissions []api.PermissionResponse
+	permissions []api.LookupPermissionResponse
 	err         error
 
 	// seen is the context the call carried, for the seam 4 case at the foot of this file.
 	seen context.Context
 }
 
-func (c *permissionsByResourceClient) GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error) {
+func (c *permissionsByResourceClient) GetLookupResourcePermissions(ctx context.Context, accessToken string, resourceID int64) ([]api.LookupPermissionResponse, error) {
 	c.seen = ctx
-	out := make([]api.ResourcePermissionResponse, len(c.permissions))
-	for i, p := range c.permissions {
-		out[i] = api.ResourcePermissionResponse{PermissionResponse: p}
-	}
-	return out, c.err
+	return c.permissions, c.err
 }
 
 // permissionRecords runs the handler over a router carrying the request id middleware, and
@@ -153,15 +149,13 @@ func TestAdminGetPermissions_AMissingResourceStillAnswers404(t *testing.T) {
 // belongs to GetPermissionsResult, a console-local view type rather than part of the auth server's
 // contract, and both halves are asserted here so neither can drift unnoticed.
 func TestAdminGetPermissions_ReturnsThePermissions(t *testing.T) {
-	client := &permissionsByResourceClient{permissions: []api.PermissionResponse{{ID: 3, PermissionIdentifier: "read"}}}
+	client := &permissionsByResourceClient{permissions: []api.LookupPermissionResponse{{ID: 3, PermissionIdentifier: "read"}}}
 
 	recorder, errorLines := permissionRecords(t, client, "resourceId=7")
 
 	assert.Equal(t, http.StatusOK, recorder.Code)
 	assert.Empty(t, errorLines)
-	assert.JSONEq(t, `{"Permissions":[{"id":3,"permissionIdentifier":"read","description":"",`+
-		`"resourceId":0,"resource":{"id":0,"resourceIdentifier":"","description":"",`+
-		`"isSystemLevelResource":false}}]}`, recorder.Body.String())
+	assert.JSONEq(t, `{"Permissions":[{"id":3,"permissionIdentifier":"read","description":""}]}`, recorder.Body.String())
 }
 
 // Seam 4 for this package's one API call (#386 stage 12). See admingrouphandlers'
@@ -169,7 +163,7 @@ func TestAdminGetPermissions_ReturnsThePermissions(t *testing.T) {
 // assertion: the compiler accepts context.Background() where r.Context() belongs, so nothing else
 // in the tree can see a handler that stopped carrying the request's cancellation outward.
 func TestAdminGetPermissions_TheCallCarriesTheRequestsContext(t *testing.T) {
-	client := &permissionsByResourceClient{permissions: []api.PermissionResponse{{ID: 8}}}
+	client := &permissionsByResourceClient{permissions: []api.LookupPermissionResponse{{ID: 8}}}
 
 	recorder, _ := permissionRecords(t, client, "resourceId=7")
 

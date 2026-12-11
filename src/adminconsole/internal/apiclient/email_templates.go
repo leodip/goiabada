@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -28,6 +29,7 @@ func (c *AuthServerClient) GetEmailTemplates(ctx context.Context, accessToken st
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/email-templates", c.baseURL),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.SettingsRead},
 	})
 	if err != nil {
 		return nil, err
@@ -42,6 +44,7 @@ func (c *AuthServerClient) GetEmailTemplate(ctx context.Context, accessToken str
 		method:        "GET",
 		url:           c.emailTemplateURL(email),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.SettingsRead},
 	})
 	if err != nil {
 		return nil, err
@@ -59,6 +62,7 @@ func (c *AuthServerClient) SaveEmailTemplate(ctx context.Context, accessToken st
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.FullAdministrator},
 	})
 }
 
@@ -69,6 +73,7 @@ func (c *AuthServerClient) ResetEmailTemplate(ctx context.Context, accessToken s
 		method:        "DELETE",
 		url:           c.emailTemplateURL(email, language),
 		successStatus: http.StatusNoContent,
+		abilities:     []abilities.Ability{abilities.FullAdministrator},
 	})
 	return err
 }
@@ -84,6 +89,7 @@ func (c *AuthServerClient) PreviewEmailTemplate(ctx context.Context, accessToken
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.SettingsRead},
 	})
 }
 
@@ -99,5 +105,6 @@ func (c *AuthServerClient) SendTestEmailTemplate(ctx context.Context, accessToke
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
 		sendsMail:     true,
+		abilities:     []abilities.Ability{abilities.FullAdministrator},
 	})
 }

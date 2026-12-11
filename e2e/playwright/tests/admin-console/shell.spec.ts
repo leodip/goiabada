@@ -26,7 +26,7 @@ test("the home page names the signed-in administrator and links to what they can
   // Each link is named by its title, with a line beneath it saying what it leads to.
   for (const [title, href] of [
     ["Your account", "/account/profile"],
-    ["Administration", "/admin/clients"],
+    ["Administration", "/admin"],
     ["OpenID Connect discovery", `${env.authUrl}/.well-known/openid-configuration`],
     ["REST API", `${env.authUrl}/openapi.yaml`],
     ["Documentation", "https://goiabada.dev"],
@@ -78,7 +78,7 @@ test("the user menu opens from its button with the user's links, and closes on E
   for (const [name, href] of [
     ["Home", "/"],
     ["Account", "/account/profile"],
-    ["Admin", "/admin/clients"],
+    ["Admin", "/admin"],
     ["Sign out", "/auth/logout"],
   ]) {
     await expect(panel.getByRole("link", { name, exact: true })).toHaveAttribute("href", href);

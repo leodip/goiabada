@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -16,6 +17,7 @@ func (c *AuthServerClient) GetAllLegalDocuments(ctx context.Context, accessToken
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/legal-documents", c.baseURL),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.LegalDocumentsRead},
 	})
 	if err != nil {
 		return nil, err
@@ -31,6 +33,7 @@ func (c *AuthServerClient) CreateLegalDocument(ctx context.Context, accessToken 
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusCreated,
+		abilities:     []abilities.Ability{abilities.LegalDocumentsWrite},
 	})
 }
 
@@ -43,6 +46,7 @@ func (c *AuthServerClient) PreviewLegalDocument(ctx context.Context, accessToken
 		jsonBody:      api.PreviewLegalDocumentRequest{Markdown: markdown},
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.LegalDocumentsWrite},
 	})
 	if err != nil {
 		return "", err
@@ -56,6 +60,7 @@ func (c *AuthServerClient) GetLegalDocumentByID(ctx context.Context, accessToken
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/legal-documents/%d", c.baseURL, legalDocumentID),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.LegalDocumentsRead},
 	})
 }
 
@@ -67,6 +72,7 @@ func (c *AuthServerClient) SaveLegalDocumentDraft(ctx context.Context, accessTok
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.LegalDocumentsWrite},
 	})
 }
 
@@ -94,6 +100,7 @@ func (c *AuthServerClient) legalDocumentAction(ctx context.Context, accessToken 
 		method:        "POST",
 		url:           fmt.Sprintf("%s/api/v1/admin/legal-documents/%d/%s", c.baseURL, legalDocumentID, action),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.LegalDocumentsWrite},
 	})
 }
 
@@ -102,6 +109,7 @@ func (c *AuthServerClient) DeleteLegalDocument(ctx context.Context, accessToken 
 		method:        "DELETE",
 		url:           fmt.Sprintf("%s/api/v1/admin/legal-documents/%d", c.baseURL, legalDocumentID),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.LegalDocumentsWrite},
 	})
 	return err
 }
@@ -112,6 +120,7 @@ func (c *AuthServerClient) GetLegalDocumentVersion(ctx context.Context, accessTo
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/legal-documents/%d/versions/%d", c.baseURL, legalDocumentID, version),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.LegalDocumentsRead},
 	})
 }
 
@@ -125,6 +134,7 @@ func (c *AuthServerClient) UpdateLegalDocumentApps(ctx context.Context, accessTo
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.LegalDocumentsWrite},
 	})
 }
 
@@ -136,6 +146,7 @@ func (c *AuthServerClient) GetClientLegalDocuments(ctx context.Context, accessTo
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/clients/%d/legal-documents", c.baseURL, clientID),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsRead},
 	})
 }
 
@@ -147,6 +158,7 @@ func (c *AuthServerClient) GetUserLegalDocumentAcceptances(ctx context.Context, 
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/users/%d/legal-document-acceptances", c.baseURL, userID),
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersRecordsRead},
 	})
 	if err != nil {
 		return nil, err

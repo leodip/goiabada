@@ -11,9 +11,9 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 )
 
-// permissionsAPI is what the permissions lookup needs: the one read it answers with.
+// permissionsAPI is what the permissions lookup needs: the one lookup read it answers with.
 type permissionsAPI interface {
-	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
+	GetLookupResourcePermissions(ctx context.Context, accessToken string, resourceID int64) ([]api.LookupPermissionResponse, error)
 }
 
 func HandleAdminGetPermissionsGet(
@@ -31,7 +31,7 @@ func HandleAdminGetPermissionsGet(
 		accessToken := jwtInfo.TokenResponse.AccessToken
 
 		result := GetPermissionsResult{
-			Permissions: []api.PermissionResponse{}, // Initialize with empty slice to avoid null
+			Permissions: []api.LookupPermissionResponse{}, // Initialize with empty slice to avoid null
 		}
 
 		resourceIDStr := r.URL.Query().Get("resourceId")
@@ -41,8 +41,8 @@ func HandleAdminGetPermissionsGet(
 			return
 		}
 
-		// Get permissions via API client
-		permissions, err := apiClient.GetPermissionsByResource(r.Context(), accessToken, resourceID)
+		// Get permissions via the narrow lookup endpoint
+		permissions, err := apiClient.GetLookupResourcePermissions(r.Context(), accessToken, resourceID)
 		if err != nil {
 			// The resource id goes into the message rather than into a record of its own. This
 			// was the console's one caller-side error log, and it ran before the classifier: an
@@ -54,9 +54,8 @@ func HandleAdminGetPermissionsGet(
 			return
 		}
 
-		result.Permissions = make([]api.PermissionResponse, len(permissions))
-		for i, p := range permissions {
-			result.Permissions[i] = p.PermissionResponse
+		if permissions != nil {
+			result.Permissions = permissions
 		}
 		httpHelper.EncodeJSON(w, r, result)
 	}

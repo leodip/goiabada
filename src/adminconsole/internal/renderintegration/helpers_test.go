@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	web "github.com/leodip/goiabada/adminconsole/web"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/oauth"
@@ -25,8 +26,16 @@ import (
 var (
 	rawKeyRe       = regexp.MustCompile(`\b(adminconsole|common|auth|account|admin|consent|validator|handler|email|system)\.[a-z0-9_]+(?:\.[a-z0-9_]+)+`)
 	scriptTagRe    = regexp.MustCompile(`(?s)<script.*?</script>`)
-	sharedRenderer = render.New(web.TemplateFS(), web.StaticFS())
+	sharedRenderer = render.New(web.TemplateFS(), web.StaticFS()).WithPageAccess(allAdminMenuPageAccess())
 )
+
+func allAdminMenuPageAccess() *render.PageAccess {
+	m := make(map[string][]abilities.Ability, len(render.AdminMenuPaths))
+	for _, p := range render.AdminMenuPaths {
+		m[p] = []abilities.Ability{abilities.FullAdministrator}
+	}
+	return render.NewPageAccess(m)
+}
 
 func renderMenuPage(t *testing.T, page string, bind map[string]interface{}) string {
 	t.Helper()
@@ -87,16 +96,30 @@ func renderPageWith(t *testing.T, path, layout, page string, bind map[string]int
 	idTokenClaims jwt.MapClaims, locale string, settings *api.PublicSettingsResponse) string {
 
 	t.Helper()
+	return renderPageWithScope(t, sharedRenderer, path, layout, page, bind, idTokenClaims, "openid authserver:manage", locale, settings)
+}
+
+// renderPageWithScope renders a page through renderer with the granted token scope named (empty
+// for an anonymous request with no JWTInfo on the context).
+func renderPageWithScope(t *testing.T, renderer *render.Renderer, path, layout, page string, bind map[string]interface{},
+	idTokenClaims jwt.MapClaims, scope, locale string, settings *api.PublicSettingsResponse) string {
+
+	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, path, nil)
 	req = req.WithContext(reqctx.WithSettings(req.Context(), settings))
-	if idTokenClaims != nil {
-		jwtInfo := oauthclient.JWTInfo{IDToken: &oauth.JWTToken{Claims: idTokenClaims}}
+	if idTokenClaims != nil || scope != "" {
+		jwtInfo := oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{Scope: scope},
+		}
+		if idTokenClaims != nil {
+			jwtInfo.IDToken = &oauth.JWTToken{Claims: idTokenClaims}
+		}
 		req = req.WithContext(reqctx.WithJWTInfo(req.Context(), jwtInfo))
 	}
 	req = req.WithContext(i18n.WithLocale(req.Context(), true, locale))
 
 	w := httptest.NewRecorder()
-	err := sharedRenderer.RenderTemplate(w, req, layout, page, bind)
+	err := renderer.RenderTemplate(w, req, layout, page, bind)
 	require.NoErrorf(t, err, "render %s in %s (template referenced data the bind lacks?)", page, locale)
 
 	out := w.Body.String()

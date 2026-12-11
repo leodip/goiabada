@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -17,6 +18,7 @@ func (c *AuthServerClient) GetUserPermissions(ctx context.Context, accessToken s
 		url:           fmt.Sprintf("%s/api/v1/admin/users/%d/permissions", c.baseURL, userID),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersAccessRead},
 	})
 	if err != nil {
 		return nil, nil, err
@@ -32,6 +34,7 @@ func (c *AuthServerClient) UpdateUserPermissions(ctx context.Context, accessToke
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersAccessWrite},
 	})
 	return err
 }
@@ -43,6 +46,7 @@ func (c *AuthServerClient) GetPermissionsByResource(ctx context.Context, accessT
 		url:           fmt.Sprintf("%s/api/v1/admin/resources/%d/permissions", c.baseURL, resourceID),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ResourcesRead},
 	})
 	if err != nil {
 		return nil, err
@@ -58,6 +62,7 @@ func (c *AuthServerClient) UpdateResourcePermissions(ctx context.Context, access
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ResourcesWrite},
 	})
 	return err
 }
@@ -69,6 +74,7 @@ func (c *AuthServerClient) GetUsersByPermission(ctx context.Context, accessToken
 		url:           fmt.Sprintf("%s/api/v1/admin/permissions/%d/users?page=%d&size=%d", c.baseURL, permissionID, page, size),
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersAccessRead},
 	})
 	if err != nil {
 		return nil, 0, err
@@ -88,6 +94,7 @@ func (c *AuthServerClient) SearchUsersWithPermissionAnnotation(ctx context.Conte
 		method:        "GET",
 		url:           base,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersFind, abilities.UsersAccessRead},
 	})
 	if err != nil {
 		return nil, 0, err

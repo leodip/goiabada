@@ -25,7 +25,7 @@ func TestRender_IndexPage_TheSessionEndedNotice(t *testing.T) {
 			out := renderWithLayout(t, "/layouts/no_menu_layout.html", "/index.html", map[string]interface{}{
 				"AuthServerBaseURL": "https://auth.example",
 				"AccountLink":       "/account/profile",
-				"AdminLink":         "/admin/clients",
+				"AdminLink":         "/admin",
 				"IsAuthenticated":   false,
 				"LoggedInUser":      "",
 				"LogoutLink":        "",

@@ -277,14 +277,16 @@ func TestRender_AdminClientBackchannelLogout_TheSystemClientAsksBeforeSaving(t *
 }
 
 // renderBackchannelLogout draws the tab from bind, in English, as an administrator holding
-// authserver:manage unless bind says otherwise.
+// authserver:manage.
 func renderBackchannelLogout(t *testing.T, bind map[string]interface{}) string {
 	t.Helper()
-	full := map[string]interface{}{"isAdmin": true}
-	for k, v := range bind {
-		full[k] = v
-	}
-	return renderMenuPageIn(t, "/admin_clients_backchannel_logout.html", full, "en", true)
+	return renderBackchannelLogoutWithScope(t, bind, "openid authserver:manage")
+}
+
+func renderBackchannelLogoutWithScope(t *testing.T, bind map[string]interface{}, scope string) string {
+	t.Helper()
+	return renderPageWithScope(t, sharedRenderer, "/admin/clients/7/backchannel-logout", "/layouts/menu_layout.html", "/admin_clients_backchannel_logout.html",
+		bind, nil, scope, "en", &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true})
 }
 
 // A refusal about the URI is drawn directly under the input as a field-error, before its help
@@ -371,7 +373,7 @@ func TestRender_AdminClientBackchannelLogout_SaysWhoSetsTheURI(t *testing.T) {
 	withManage := renderBackchannelLogout(t, map[string]interface{}{"client": client})
 	assert.NotContains(t, withManage, manageOnly)
 
-	withoutManage := renderBackchannelLogout(t, map[string]interface{}{"client": client, "isAdmin": false})
+	withoutManage := renderBackchannelLogoutWithScope(t, map[string]interface{}{"client": client}, "openid authserver:manage-clients")
 	assert.Contains(t, withoutManage, manageOnly)
 	uri := uriInputRe.FindString(withoutManage)
 	assert.False(t, hasAttr(uri, "disabled"), "the URI stays editable, since clearing it is allowed: %s", uri)
@@ -690,15 +692,16 @@ func TestRender_AdminClientBackchannelLogout_InEveryLocale(t *testing.T) {
 				}
 			}
 		}
-		for _, bind := range []map[string]interface{}{
-			{"savedSuccessfully": true, "client": adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-web-app", CanManageBackchannelLogout: true}},
-			{"isAdmin": false, "client": adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-web-app", CanManageBackchannelLogout: true}},
-			{"uriCleared": true, "client": adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-service"}},
+		for _, tc := range []struct {
+			bind  map[string]interface{}
+			scope string
+		}{
+			{map[string]interface{}{"savedSuccessfully": true, "client": adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-web-app", CanManageBackchannelLogout: true}}, "openid authserver:manage"},
+			{map[string]interface{}{"client": adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-web-app", CanManageBackchannelLogout: true}}, "openid authserver:manage-clients"},
+			{map[string]interface{}{"uriCleared": true, "client": adminclienthandlers.ClientBackchannelLogout{ClientID: 7, ClientIdentifier: "a-service"}}, "openid authserver:manage"},
 		} {
-			if _, ok := bind["isAdmin"]; !ok {
-				bind["isAdmin"] = true
-			}
-			out := renderMenuPageIn(t, "/admin_clients_backchannel_logout.html", bind, locale, true)
+			out := renderPageWithScope(t, sharedRenderer, "/admin/clients/7/backchannel-logout", "/layouts/menu_layout.html", "/admin_clients_backchannel_logout.html",
+				tc.bind, nil, tc.scope, locale, &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true})
 			visible := regexp.MustCompile(`(?s)<script.*?</script>`).ReplaceAllString(out, "")
 			assert.Empty(t, leakedKey.FindString(visible), "%s: a catalog key leaked into the page", locale)
 			if locale != "en" {

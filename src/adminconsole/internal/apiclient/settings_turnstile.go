@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 )
 
@@ -13,6 +14,7 @@ func (c *AuthServerClient) GetSettingsTurnstile(ctx context.Context, accessToken
 		url:           c.baseURL + "/api/v1/admin/settings/turnstile",
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.SettingsRead},
 	})
 }
 
@@ -23,5 +25,6 @@ func (c *AuthServerClient) UpdateSettingsTurnstile(ctx context.Context, accessTo
 		jsonBody:      request,
 		contentType:   contentTypeJSON,
 		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.SettingsWrite},
 	})
 }

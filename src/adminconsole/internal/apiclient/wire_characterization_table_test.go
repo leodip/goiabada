@@ -2222,5 +2222,137 @@ func wireCharacterization() []wireCase {
 			successStatus: 200, reply: `{"users":[],"userTotal":3,"clients":[],"clientTotal":0,"page":1,"size":200,"fingerprint":"fp-1"}`,
 			want: []any{3, "fp-1"},
 		},
+
+		// --- full-envelope entity reads (callerCan & globalSettings, #1127) ---------------
+		{
+			name: "GetUser",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetUser(ctx, charAccessToken, 7)
+				if err != nil {
+					return nil, err
+				}
+				return []any{got.User.ID, got.CallerCan.Change}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/users/7", contentType: charJSON,
+			successStatus: 200, reply: `{"user":{"id":7},"callerCan":{"change":true}}`,
+			want: []any{int64(7), true},
+		},
+		{
+			name: "GetGroup",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetGroup(ctx, charAccessToken, 4)
+				if err != nil {
+					return nil, err
+				}
+				return []any{got.Group.ID, got.CallerCan.Change}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/groups/4",
+			successStatus: 200, reply: `{"group":{"id":4},"callerCan":{"change":true}}`,
+			want: []any{int64(4), true},
+		},
+		{
+			name: "GetRole",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetRole(ctx, charAccessToken, 9)
+				if err != nil {
+					return nil, err
+				}
+				return []any{got.Role.ID, got.CallerCan.Change}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/roles/9",
+			successStatus: 200, reply: `{"role":{"id":9},"callerCan":{"change":false}}`,
+			want: []any{int64(9), false},
+		},
+		{
+			name: "GetClient",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetClient(ctx, charAccessToken, 3)
+				if err != nil {
+					return nil, err
+				}
+				return []any{
+					got.Client.ID,
+					got.GlobalSettings.TokenExpirationInSeconds,
+					got.GlobalSettings.PKCERequired,
+					got.CallerCan.Change,
+					got.CallerCan.ReadOrReplaceSecret,
+					got.CallerCan.SwitchAdministrativeScopes,
+					got.CallerCan.SetBackchannelLogoutURI,
+					got.CallerCan.AddAuthServerToIntrospection,
+				}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/clients/3", contentType: charJSON, anySuccess2xx: true,
+			reply: `{"client":{"id":3},"globalSettings":{"tokenExpirationInSeconds":300,"pkceRequired":true},` +
+				`"callerCan":{"change":true,"readOrReplaceSecret":false,"switchAdministrativeScopes":false,` +
+				`"setBackchannelLogoutUri":true,"addAuthServerToIntrospection":false}}`,
+			want: []any{int64(3), 300, true, true, false, false, true, false},
+		},
+		{
+			name: "GetBrand",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetBrand(ctx, charAccessToken, 5)
+				if err != nil {
+					return nil, err
+				}
+				return []any{got.Brand.ID, got.CallerCan.ChangeContent}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/brands/5", contentType: charJSON,
+			successStatus: 200, reply: `{"brand":{"id":5},"callerCan":{"changeContent":true}}`,
+			want: []any{int64(5), true},
+		},
+
+		// --- lookups.go -------------------------------------------------------------------
+		{
+			name: "GetLookupResources",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetLookupResources(ctx, charAccessToken)
+				if err != nil {
+					return nil, err
+				}
+				return []any{got[0].ID, got[0].ResourceIdentifier, got[0].Description}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/lookups/resources",
+			successStatus: 200, reply: `{"resources":[{"id":2,"resourceIdentifier":"orders","description":"Orders API"}]}`,
+			want: []any{int64(2), "orders", "Orders API"},
+		},
+		{
+			name: "GetLookupResourcePermissions",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetLookupResourcePermissions(ctx, charAccessToken, 2)
+				if err != nil {
+					return nil, err
+				}
+				return []any{got[0].ID, got[0].PermissionIdentifier, got[0].Description}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/lookups/resources/2/permissions",
+			successStatus: 200, reply: `{"permissions":[{"id":8,"permissionIdentifier":"read","description":"Read orders"}]}`,
+			want: []any{int64(8), "read", "Read orders"},
+		},
+		{
+			name: "GetLookupClients",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetLookupClients(ctx, charAccessToken)
+				if err != nil {
+					return nil, err
+				}
+				return []any{got[0].ID, got[0].ClientIdentifier, got[0].IsSystemLevelClient}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/lookups/clients",
+			successStatus: 200, reply: `{"clients":[{"id":3,"clientIdentifier":"web-app","description":"Web","isSystemLevelClient":false}]}`,
+			want: []any{int64(3), "web-app", false},
+		},
+		{
+			name: "GetLookupBrands",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetLookupBrands(ctx, charAccessToken)
+				if err != nil {
+					return nil, err
+				}
+				return []any{got[0].ID, got[0].Name, got[0].IsDefault}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/lookups/brands",
+			successStatus: 200, reply: `{"brands":[{"id":1,"name":"Default","isDefault":true}]}`,
+			want: []any{int64(1), "Default", true},
+		},
 	}
 }

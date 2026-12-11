@@ -1,7 +1,7 @@
 // Package render renders the admin console's pages and answers its AJAX handlers. A Renderer,
 // built by New over the template file system, parses a page with its layout and this console's
 // template functions, binds the data every page reads, the signed-in administrator's loggedInUser
-// and isAdmin among it, renders the 404 and 500 pages, and writes JSON. HandleAPIError,
+// and canOpenAdmin/adminMenu among it, renders the 404 and 500 pages, and writes JSON. HandleAPIError,
 // HandleAPIErrorWithCallback and HandleAPIErrorJSON turn an admin API failure into one of those
 // answers, and JSONNotFound, JSONBadRequestBody and JSONConflict answer the console's own refusals.
 //
