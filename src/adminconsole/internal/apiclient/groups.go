@@ -10,7 +10,8 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-func (c *AuthServerClient) GetAllGroups(ctx context.Context, accessToken string) ([]api.GroupResponse, error) {
+// GetGroups retrieves all groups together with each group's callerCan permissions (#1127 D1).
+func (c *AuthServerClient) GetGroups(ctx context.Context, accessToken string) ([]api.GroupListItemResponse, error) {
 	// No Content-Type: this request carries no body and has never set the header.
 	response, err := execute[api.GetGroupsResponse](ctx, c, accessToken, apiRequest{
 		method:        "GET",
@@ -22,6 +23,18 @@ func (c *AuthServerClient) GetAllGroups(ctx context.Context, accessToken string)
 		return nil, err
 	}
 	return response.Groups, nil
+}
+
+func (c *AuthServerClient) GetAllGroups(ctx context.Context, accessToken string) ([]api.GroupResponse, error) {
+	items, err := c.GetGroups(ctx, accessToken)
+	if err != nil {
+		return nil, err
+	}
+	groups := make([]api.GroupResponse, len(items))
+	for i, item := range items {
+		groups[i] = item.GroupResponse
+	}
+	return groups, nil
 }
 
 func (c *AuthServerClient) CreateGroup(ctx context.Context, accessToken string, request *api.CreateGroupRequest) (*api.GroupResponse, error) {

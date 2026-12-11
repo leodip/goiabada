@@ -1458,7 +1458,8 @@ paths:
       tags: [Groups]
       summary: List groups
       description: |
-        Get all groups
+        Get all groups, each with `callerCan` reporting whether the administrative policy
+        lets the caller change or delete it.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
@@ -2333,7 +2334,9 @@ paths:
       tags: [Roles]
       summary: List roles
       description: |
-        Get all roles, each with its direct holder counts (`userCount`, `groupCount`, `clientCount`).
+        Get all roles, each with its direct holder counts (`userCount`, `groupCount`, `clientCount`)
+        and `callerCan` reporting whether the administrative policy lets the caller change or
+        delete it.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage-clients`, `authserver:manage`, `authserver:read-users`,
@@ -5313,8 +5316,8 @@ paths:
 
         A session's `userId` resolves against the normalized `users` array, where
         a person holding several sessions appears once. Those records carry only
-        the name parts, the email, and `callerCan.change` (whether the
-        administrative policy lets the caller change that user), because this
+        the user ID, the name parts, the email, and `callerCan.change` (whether
+        the administrative policy lets the caller change that user), because this
         route is reached with the clients scopes alone.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
@@ -9139,9 +9142,9 @@ components:
 
     SessionOwnerResponse:
       description: |
-        Who a listed session belongs to: the name parts, the email, and whether the administrative
-        policy lets the caller change that user. Not a user profile, because the client sessions
-        endpoint is reached with the clients scopes alone.
+        Who a listed session belongs to: the user ID, the name parts, the email, and whether the
+        administrative policy lets the caller change that user. Not a user profile, because the
+        client sessions endpoint is reached with the clients scopes alone.
       type: object
       properties:
         id:
@@ -9660,13 +9663,23 @@ components:
         - includeInAccessToken
         - memberCount
 
+    GroupListItemResponse:
+      allOf:
+        - $ref: '#/components/schemas/GroupResponse'
+        - type: object
+          properties:
+            callerCan:
+              $ref: '#/components/schemas/GroupCallerCanResponse'
+          required:
+            - callerCan
+
     GetGroupsResponse:
       type: object
       properties:
         groups:
           type: array
           items:
-            $ref: '#/components/schemas/GroupResponse'
+            $ref: '#/components/schemas/GroupListItemResponse'
       required:
         - groups
 
@@ -9871,13 +9884,23 @@ components:
         - groupCount
         - clientCount
 
+    RoleListItemResponse:
+      allOf:
+        - $ref: '#/components/schemas/RoleResponse'
+        - type: object
+          properties:
+            callerCan:
+              $ref: '#/components/schemas/RoleCallerCanResponse'
+          required:
+            - callerCan
+
     GetRolesResponse:
       type: object
       properties:
         roles:
           type: array
           items:
-            $ref: '#/components/schemas/RoleResponse'
+            $ref: '#/components/schemas/RoleListItemResponse'
       required:
         - roles
 

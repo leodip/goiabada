@@ -3,13 +3,11 @@ package adminuserhandlers
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"sort"
 	"strconv"
 
-	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/abilities"
@@ -19,10 +17,9 @@ import (
 )
 
 // userGroupsGetAPI is what the user groups page GET needs: the user with callerCan, their
-// memberships, and the groups (with each candidate's callerCan) to choose from (#1127 decision 13).
+// memberships, and the groups with each candidate's callerCan to choose from (#1127 decision 13, D1).
 type userGroupsGetAPI interface {
-	GetAllGroups(ctx context.Context, accessToken string) ([]api.GroupResponse, error)
-	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
+	GetGroups(ctx context.Context, accessToken string) ([]api.GroupListItemResponse, error)
 	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 	GetUserGroups(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, []api.GroupResponse, error)
 }
@@ -89,27 +86,15 @@ func HandleGroupsGet(
 		// Load group choices only when the picker will be drawn.
 		groupChoices := []render.Choice{}
 		if jwtInfo.HasAbility(abilities.UsersAccessWrite) && userResp.CallerCan.Change {
-			allGroups, allGroupsErr := apiClient.GetAllGroups(r.Context(), jwtInfo.TokenResponse.AccessToken)
+			allGroups, allGroupsErr := apiClient.GetGroups(r.Context(), jwtInfo.TokenResponse.AccessToken)
 			if allGroupsErr != nil {
 				render.HandleAPIError(httpHelper, w, r, allGroupsErr)
 				return
 			}
-			eligible := allGroups
-			if !jwtInfo.HasAbility(abilities.FullAdministrator) {
-				eligible = make([]api.GroupResponse, 0, len(allGroups))
-				for _, grp := range allGroups {
-					groupResp, groupErr := apiClient.GetGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, grp.ID)
-					if groupErr != nil {
-						var apiErr *apiclient.APIError
-						if errors.As(groupErr, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
-							continue
-						}
-						render.HandleAPIError(httpHelper, w, r, groupErr)
-						return
-					}
-					if groupResp != nil && groupResp.CallerCan.Change {
-						eligible = append(eligible, grp)
-					}
+			eligible := make([]api.GroupResponse, 0, len(allGroups))
+			for _, grp := range allGroups {
+				if grp.CallerCan.Change {
+					eligible = append(eligible, grp.GroupResponse)
 				}
 			}
 			groupChoices = render.GroupChoices(eligible)

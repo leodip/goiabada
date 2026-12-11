@@ -557,6 +557,31 @@ func roleCallerCan(r *http.Request, database administrativeRolePolicyDatabase, r
 	return api.RoleCallerCanResponse{Change: change}, nil
 }
 
+// rolesCallerCan builds callerCan.change for a batch of roles together, agreeing with roleCallerCan
+// for every role while reading role permissions once for the whole list. An authserver:manage
+// caller reads nothing extra and gets Change: true for every role (#1127 D1).
+func rolesCallerCan(r *http.Request, database roleAssignmentPolicyDatabase, roleIDs []int64) (map[int64]api.RoleCallerCanResponse, error) {
+	uniqueRoleIDs := firstOccurrences(roleIDs)
+	result := make(map[int64]api.RoleCallerCanResponse, len(uniqueRoleIDs))
+	if len(uniqueRoleIDs) == 0 {
+		return result, nil
+	}
+	for _, roleID := range uniqueRoleIDs {
+		result[roleID] = api.RoleCallerCanResponse{Change: true}
+	}
+	if callerHoldsManage(r) {
+		return result, nil
+	}
+	adminRoles, err := administrativeRoles(r.Context(), database, nil, uniqueRoleIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, role := range adminRoles {
+		result[role.id] = api.RoleCallerCanResponse{Change: false}
+	}
+	return result, nil
+}
+
 // roleTargetCeilingAllows applies the target ceiling to a write on an existing role: only
 // authserver:manage changes a role containing an administrative permission (its identifier,
 // description or ordinary permissions, #1116 decision 12).
@@ -1005,6 +1030,31 @@ func groupCallerCan(r *http.Request, database administrativeGroupPolicyDatabase,
 		return api.GroupCallerCanResponse{}, err
 	}
 	return api.GroupCallerCanResponse{Change: change}, nil
+}
+
+// groupsCallerCan builds callerCan.change for a batch of groups together, agreeing with
+// groupCallerCan for every group while reading group permissions and roles once for the whole list.
+// An authserver:manage caller reads nothing extra and gets Change: true for every group (#1127 D1).
+func groupsCallerCan(r *http.Request, database administrativeGroupPolicyDatabase, groupIDs []int64) (map[int64]api.GroupCallerCanResponse, error) {
+	uniqueGroupIDs := firstOccurrences(groupIDs)
+	result := make(map[int64]api.GroupCallerCanResponse, len(uniqueGroupIDs))
+	if len(uniqueGroupIDs) == 0 {
+		return result, nil
+	}
+	for _, groupID := range uniqueGroupIDs {
+		result[groupID] = api.GroupCallerCanResponse{Change: true}
+	}
+	if callerHoldsManage(r) {
+		return result, nil
+	}
+	adminGroups, err := administrativeGroups(r.Context(), database, nil, uniqueGroupIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, group := range adminGroups {
+		result[group.id] = api.GroupCallerCanResponse{Change: false}
+	}
+	return result, nil
 }
 
 // groupDeletionCeilingAllows applies the grant ceiling to deleting a group: deleting a group that

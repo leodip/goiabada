@@ -158,7 +158,6 @@ type abilitiesGroupRolesAPI struct {
 	roleCan       map[int64]bool
 	getGroupCalls int
 	getAllCalls   int
-	getRoleCalls  int
 }
 
 func (a *abilitiesGroupRolesAPI) GetGroup(context.Context, string, int64) (*api.GetGroupResponse, error) {
@@ -170,21 +169,20 @@ func (a *abilitiesGroupRolesAPI) GetGroupRoles(context.Context, string, int64) (
 	return &a.group, a.groupRoles, nil
 }
 
-func (a *abilitiesGroupRolesAPI) GetAllRoles(context.Context, string) ([]api.RoleResponse, error) {
+func (a *abilitiesGroupRolesAPI) GetRoles(context.Context, string) ([]api.RoleListItemResponse, error) {
 	a.getAllCalls++
-	return a.allRoles, nil
-}
-
-func (a *abilitiesGroupRolesAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
-	a.getRoleCalls++
-	change := true
-	if a.roleCan != nil {
-		change = a.roleCan[roleID]
+	items := make([]api.RoleListItemResponse, len(a.allRoles))
+	for i, r := range a.allRoles {
+		change := true
+		if a.roleCan != nil {
+			change = a.roleCan[r.ID]
+		}
+		items[i] = api.RoleListItemResponse{
+			RoleResponse: r,
+			CallerCan:    api.RoleCallerCanResponse{Change: change},
+		}
 	}
-	return &api.GetRoleResponse{
-		Role:      api.RoleResponse{ID: roleID},
-		CallerCan: api.RoleCallerCanResponse{Change: change},
-	}, nil
+	return items, nil
 }
 
 func TestHandleRolesGet_ReadsGroupForCallerCanAndSkipsGetAllRolesWithoutWriteOrChange(t *testing.T) {
@@ -261,7 +259,7 @@ func TestHandleRolesGet_ReadsGroupForCallerCanAndSkipsGetAllRolesWithoutWriteOrC
 		HandleRolesGet(httpHelper, newGroupRolesTestStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
 
 		bind := handlertest.Bind(t, httpHelper)
-		assert.Equal(t, 2, apiClient.getRoleCalls)
+		assert.Equal(t, 1, apiClient.getAllCalls)
 		choices, ok := bind["roleChoices"].([]render.Choice)
 		require.True(t, ok)
 		require.Len(t, choices, 1)

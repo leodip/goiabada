@@ -99,7 +99,7 @@ func (s *ctxRecordingAPIClient) GetUserGroups(ctx context.Context, _ string, _ i
 	return nil, nil, s.record(ctx)
 }
 
-func (s *ctxRecordingAPIClient) GetGroup(ctx context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
+func (s *ctxRecordingAPIClient) GetGroups(ctx context.Context, _ string) ([]api.GroupListItemResponse, error) {
 	return nil, s.record(ctx)
 }
 

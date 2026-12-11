@@ -233,20 +233,30 @@ func TestHandleGroupGet_CallerCan(t *testing.T) {
 		database.AssertExpectations(t)
 	})
 
-	t.Run("groups list read carries no callerCan", func(t *testing.T) {
+	t.Run("groups list read carries callerCan on each item", func(t *testing.T) {
 		t.Parallel()
 		database := datamocks.NewDatabase(t)
 		database.On("GetAllGroups", mock.Anything, (*sql.Tx)(nil)).
 			Return([]record.Group{{ID: targetGroupID, GroupIdentifier: "team"}}, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, (*sql.Tx)(nil), targetGroupID).
 			Return(1, nil).Once()
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
+			Return(([]record.GroupPermission)(nil), nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
+			Return(([]record.GroupRole)(nil), nil).Once()
 
 		req := targetRequest(http.MethodGet, "/api/v1/admin/groups", "", "authserver:read-users", nil)
 		rr := httptest.NewRecorder()
 		HandleGroupsGet(database).ServeHTTP(rr, req)
 
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-		assertListHasNoCallerCan(t, rr.Body.Bytes(), "groups")
+		var top map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &top))
+		assert.NotContains(t, top, "callerCan", "list envelope must not carry a top-level callerCan")
+		var items []json.RawMessage
+		require.NoError(t, json.Unmarshal(top["groups"], &items))
+		require.Len(t, items, 1)
+		assert.Equal(t, map[string]bool{"change": true}, decodeCallerCan(t, items[0], wantKeys))
 		database.AssertExpectations(t)
 	})
 }
@@ -350,20 +360,28 @@ func TestHandleRoleGet_CallerCan(t *testing.T) {
 		database.AssertExpectations(t)
 	})
 
-	t.Run("roles list read carries no callerCan", func(t *testing.T) {
+	t.Run("roles list read carries callerCan on each item", func(t *testing.T) {
 		t.Parallel()
 		database := datamocks.NewDatabase(t)
 		database.On("GetAllRoles", mock.Anything, (*sql.Tx)(nil)).
 			Return([]record.Role{{ID: roleID, RoleIdentifier: "support"}}, nil).Once()
 		database.On("CountHoldersPerRole", mock.Anything, (*sql.Tx)(nil)).
 			Return(map[int64]record.RoleHolderCounts{roleID: {UserCount: 1}}, nil).Once()
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{roleID}).
+			Return(([]record.RolePermission)(nil), nil).Once()
 
 		req := newRoleAPIRequest(t, http.MethodGet, "/api/v1/admin/roles", nil, "authserver:read-users", nil)
 		rr := httptest.NewRecorder()
 		HandleRolesGet(database).ServeHTTP(rr, req)
 
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-		assertListHasNoCallerCan(t, rr.Body.Bytes(), "roles")
+		var top map[string]json.RawMessage
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &top))
+		assert.NotContains(t, top, "callerCan", "list envelope must not carry a top-level callerCan")
+		var items []json.RawMessage
+		require.NoError(t, json.Unmarshal(top["roles"], &items))
+		require.Len(t, items, 1)
+		assert.Equal(t, map[string]bool{"change": true}, decodeCallerCan(t, items[0], wantKeys))
 		database.AssertExpectations(t)
 	})
 }

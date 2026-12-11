@@ -40,12 +40,15 @@ func (a *renderUserRolesAPI) GetUserRoles(context.Context, string, int64) (*api.
 	return a.user, a.roles, nil
 }
 
-func (a *renderUserRolesAPI) GetAllRoles(context.Context, string) ([]api.RoleResponse, error) {
-	return a.allRoles, nil
-}
-
-func (a *renderUserRolesAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
-	return &api.GetRoleResponse{Role: api.RoleResponse{ID: roleID}, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
+func (a *renderUserRolesAPI) GetRoles(context.Context, string) ([]api.RoleListItemResponse, error) {
+	items := make([]api.RoleListItemResponse, len(a.allRoles))
+	for i, r := range a.allRoles {
+		items[i] = api.RoleListItemResponse{
+			RoleResponse: r,
+			CallerCan:    api.RoleCallerCanResponse{Change: true},
+		}
+	}
+	return items, nil
 }
 
 func (*renderUserRolesAPI) UpdateUserRoles(context.Context, string, int64, *api.UpdateUserRolesRequest) error {
@@ -69,12 +72,15 @@ func (a *renderGroupRolesAPI) GetGroupRoles(context.Context, string, int64) (*ap
 	return a.group, a.roles, nil
 }
 
-func (a *renderGroupRolesAPI) GetAllRoles(context.Context, string) ([]api.RoleResponse, error) {
-	return a.allRoles, nil
-}
-
-func (a *renderGroupRolesAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
-	return &api.GetRoleResponse{Role: api.RoleResponse{ID: roleID}, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
+func (a *renderGroupRolesAPI) GetRoles(context.Context, string) ([]api.RoleListItemResponse, error) {
+	items := make([]api.RoleListItemResponse, len(a.allRoles))
+	for i, r := range a.allRoles {
+		items[i] = api.RoleListItemResponse{
+			RoleResponse: r,
+			CallerCan:    api.RoleCallerCanResponse{Change: true},
+		}
+	}
+	return items, nil
 }
 
 func (*renderGroupRolesAPI) UpdateGroupRoles(context.Context, string, int64, *api.UpdateGroupRolesRequest) error {

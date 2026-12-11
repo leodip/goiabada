@@ -9,7 +9,8 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-func (c *AuthServerClient) GetAllRoles(ctx context.Context, accessToken string) ([]api.RoleResponse, error) {
+// GetRoles retrieves all roles together with each role's callerCan permissions (#1127 D1).
+func (c *AuthServerClient) GetRoles(ctx context.Context, accessToken string) ([]api.RoleListItemResponse, error) {
 	response, err := execute[api.GetRolesResponse](ctx, c, accessToken, apiRequest{
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/roles", c.baseURL),
@@ -20,6 +21,18 @@ func (c *AuthServerClient) GetAllRoles(ctx context.Context, accessToken string) 
 		return nil, err
 	}
 	return response.Roles, nil
+}
+
+func (c *AuthServerClient) GetAllRoles(ctx context.Context, accessToken string) ([]api.RoleResponse, error) {
+	items, err := c.GetRoles(ctx, accessToken)
+	if err != nil {
+		return nil, err
+	}
+	roles := make([]api.RoleResponse, len(items))
+	for i, item := range items {
+		roles[i] = item.RoleResponse
+	}
+	return roles, nil
 }
 
 func (c *AuthServerClient) CreateRole(ctx context.Context, accessToken string, request *api.CreateRoleRequest) (*api.RoleResponse, error) {

@@ -78,7 +78,7 @@ Creating a user, group or client isn't restricted. None of the three requests ca
 
 ## Check what you can change
 
-To see what this policy lets your token change before sending a write, read the single entry: `GET /api/v1/admin/users/{id}`, `/clients/{id}`, `/groups/{id}`, `/roles/{id}` and `/brands/{id}` each include a `callerCan` object beside the entry. List reads don't include it.
+To see what this policy lets your token change before sending a write, read the entry: `GET /api/v1/admin/users/{id}`, `/clients/{id}`, `/groups/{id}`, `/roles/{id}` and `/brands/{id}` each include a `callerCan` object beside the entry. `GET /api/v1/admin/groups` and `/roles` include `callerCan` on each item, and `GET /api/v1/admin/clients/{id}/sessions` includes `callerCan.change` on each session owner.
 
 Each boolean in `callerCan` is `false` only when this policy would refuse that action with `MANAGE_SCOPE_REQUIRED` for your token—it doesn't check whether your token holds a write scope. A token carrying `authserver:manage` gets `true` for every entry:
 

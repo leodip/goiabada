@@ -39,6 +39,10 @@ func TestHandleGroupsGet_ListsGroupsUnderTheRequestsContext(t *testing.T) {
 		Return([]record.Group{{ID: 5, GroupIdentifier: "admins"}}, nil).Once()
 	database.On("CountGroupMembers", theAPIRequestsContext(), mock.Anything, int64(5)).
 		Return(2, nil).Once()
+	database.On("GetGroupPermissionsByGroupIDs", theAPIRequestsContext(), mock.Anything, []int64{5}).
+		Return(([]record.GroupPermission)(nil), nil).Once()
+	database.On("GetGroupRolesByGroupIDs", theAPIRequestsContext(), mock.Anything, []int64{5}).
+		Return(([]record.GroupRole)(nil), nil).Once()
 
 	rr := httptest.NewRecorder()
 	HandleGroupsGet(database).ServeHTTP(rr, apiRequestCarryingID("/api/v1/admin/groups"))

@@ -79,6 +79,7 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 	"UpdateGroupPermissions": {abilities.GroupsAccessWrite},
 
 	// groups.go
+	"GetGroups":                            {abilities.GroupsRead},
 	"GetAllGroups":                         {abilities.GroupsRead},
 	"CreateGroup":                          {abilities.GroupsWrite},
 	"GetGroup":                             {abilities.GroupsRead},
@@ -130,6 +131,7 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 	"DeleteResource":  {abilities.ResourcesWrite},
 
 	// roles.go
+	"GetRoles":              {abilities.RolesRead},
 	"GetAllRoles":           {abilities.RolesRead},
 	"CreateRole":            {abilities.RolesWrite},
 	"GetRole":               {abilities.RolesRead},

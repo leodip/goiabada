@@ -242,7 +242,6 @@ type abilitiesGroupsAPI struct {
 	allGroups     []api.GroupResponse
 	groupCan      map[int64]bool
 	getAllCalls   int
-	getGroupCalls int
 	getUserCalled bool
 }
 
@@ -255,21 +254,20 @@ func (a *abilitiesGroupsAPI) GetUserGroups(context.Context, string, int64) (*api
 	return &a.user, a.groups, nil
 }
 
-func (a *abilitiesGroupsAPI) GetAllGroups(context.Context, string) ([]api.GroupResponse, error) {
+func (a *abilitiesGroupsAPI) GetGroups(context.Context, string) ([]api.GroupListItemResponse, error) {
 	a.getAllCalls++
-	return a.allGroups, nil
-}
-
-func (a *abilitiesGroupsAPI) GetGroup(_ context.Context, _ string, groupID int64) (*api.GetGroupResponse, error) {
-	a.getGroupCalls++
-	change := true
-	if a.groupCan != nil {
-		change = a.groupCan[groupID]
+	items := make([]api.GroupListItemResponse, len(a.allGroups))
+	for i, g := range a.allGroups {
+		change := true
+		if a.groupCan != nil {
+			change = a.groupCan[g.ID]
+		}
+		items[i] = api.GroupListItemResponse{
+			GroupResponse: g,
+			CallerCan:     api.GroupCallerCanResponse{Change: change},
+		}
 	}
-	return &api.GetGroupResponse{
-		Group:     api.GroupResponse{ID: groupID},
-		CallerCan: api.GroupCallerCanResponse{Change: change},
-	}, nil
+	return items, nil
 }
 
 func TestHandleGroupsGet_CallsGetUserForCallerCanAndGatesAllGroupsRead(t *testing.T) {
@@ -364,7 +362,7 @@ func TestHandleGroupsGet_CallsGetUserForCallerCanAndGatesAllGroupsRead(t *testin
 		HandleGroupsGet(httpHelper, newFlashTestStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
 
 		bind := handlertest.Bind(t, httpHelper)
-		assert.Equal(t, 2, apiClient.getGroupCalls)
+		assert.Equal(t, 1, apiClient.getAllCalls)
 		choices, ok := bind["groupChoices"].([]render.Choice)
 		require.True(t, ok)
 		require.Len(t, choices, 1)
@@ -440,7 +438,7 @@ func TestHandleRolesGet_SkipsGetAllRolesWithoutWriteAbilityOrCallerCanChange(t *
 
 		HandleRolesGet(helper, newFlashTestStore(), fakeAPI).ServeHTTP(httptest.NewRecorder(), req)
 
-		assert.Equal(t, 2, fakeAPI.getRoleCalls)
+		assert.Equal(t, 1, fakeAPI.getAllCalls)
 		choices, ok := gotBind["roleChoices"].([]render.Choice)
 		require.True(t, ok)
 		require.Len(t, choices, 1)
@@ -450,13 +448,12 @@ func TestHandleRolesGet_SkipsGetAllRolesWithoutWriteAbilityOrCallerCanChange(t *
 }
 
 type abilitiesRolesAPI struct {
-	user         api.UserResponse
-	callerCan    api.UserCallerCanResponse
-	userRoles    []api.RoleResponse
-	allRoles     []api.RoleResponse
-	roleCan      map[int64]bool
-	getAllCalls  int
-	getRoleCalls int
+	user        api.UserResponse
+	callerCan   api.UserCallerCanResponse
+	userRoles   []api.RoleResponse
+	allRoles    []api.RoleResponse
+	roleCan     map[int64]bool
+	getAllCalls int
 }
 
 func (a *abilitiesRolesAPI) GetUser(context.Context, string, int64) (*api.GetUserResponse, error) {
@@ -467,19 +464,18 @@ func (a *abilitiesRolesAPI) GetUserRoles(context.Context, string, int64) (*api.U
 	return &a.user, a.userRoles, nil
 }
 
-func (a *abilitiesRolesAPI) GetAllRoles(context.Context, string) ([]api.RoleResponse, error) {
+func (a *abilitiesRolesAPI) GetRoles(context.Context, string) ([]api.RoleListItemResponse, error) {
 	a.getAllCalls++
-	return a.allRoles, nil
-}
-
-func (a *abilitiesRolesAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
-	a.getRoleCalls++
-	change := true
-	if a.roleCan != nil {
-		change = a.roleCan[roleID]
+	items := make([]api.RoleListItemResponse, len(a.allRoles))
+	for i, r := range a.allRoles {
+		change := true
+		if a.roleCan != nil {
+			change = a.roleCan[r.ID]
+		}
+		items[i] = api.RoleListItemResponse{
+			RoleResponse: r,
+			CallerCan:    api.RoleCallerCanResponse{Change: change},
+		}
 	}
-	return &api.GetRoleResponse{
-		Role:      api.RoleResponse{ID: roleID},
-		CallerCan: api.RoleCallerCanResponse{Change: change},
-	}, nil
+	return items, nil
 }

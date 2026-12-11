@@ -2238,6 +2238,19 @@ func wireCharacterization() []wireCase {
 			want: []any{int64(7), true},
 		},
 		{
+			name: "GetGroups",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetGroups(ctx, charAccessToken)
+				if err != nil {
+					return nil, err
+				}
+				return []any{got[0].ID, got[0].CallerCan.Change}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/groups",
+			successStatus: 200, reply: `{"groups":[{"id":4,"callerCan":{"change":false}}]}`,
+			want: []any{int64(4), false},
+		},
+		{
 			name: "GetGroup",
 			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
 				got, err := c.GetGroup(ctx, charAccessToken, 4)
@@ -2249,6 +2262,19 @@ func wireCharacterization() []wireCase {
 			verb: "GET", path: "/api/v1/admin/groups/4",
 			successStatus: 200, reply: `{"group":{"id":4},"callerCan":{"change":true}}`,
 			want: []any{int64(4), true},
+		},
+		{
+			name: "GetRoles",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetRoles(ctx, charAccessToken)
+				if err != nil {
+					return nil, err
+				}
+				return []any{got[0].ID, got[0].CallerCan.Change}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/roles",
+			successStatus: 200, reply: `{"roles":[{"id":9,"callerCan":{"change":true}}]}`,
+			want: []any{int64(9), true},
 		},
 		{
 			name: "GetRole",

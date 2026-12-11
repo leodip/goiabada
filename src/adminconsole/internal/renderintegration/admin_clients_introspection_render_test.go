@@ -60,18 +60,22 @@ func (s *clientPagesAPI) GetClientRoles(context.Context, string, int64) (*api.Cl
 	return s.client, s.roles, nil
 }
 
-func (s *clientPagesAPI) GetAllRoles(context.Context, string) ([]api.RoleResponse, error) {
-	if s.allRoles != nil {
-		return s.allRoles, nil
+func (s *clientPagesAPI) GetRoles(context.Context, string) ([]api.RoleListItemResponse, error) {
+	roles := s.allRoles
+	if roles == nil {
+		roles = []api.RoleResponse{
+			{ID: 4, RoleIdentifier: "billing-viewer", Description: "View invoices"},
+			{ID: 9, RoleIdentifier: "order-manager", Description: "Manage orders"},
+		}
 	}
-	return []api.RoleResponse{
-		{ID: 4, RoleIdentifier: "billing-viewer", Description: "View invoices"},
-		{ID: 9, RoleIdentifier: "order-manager", Description: "Manage orders"},
-	}, nil
-}
-
-func (s *clientPagesAPI) GetRole(_ context.Context, _ string, roleID int64) (*api.GetRoleResponse, error) {
-	return &api.GetRoleResponse{Role: api.RoleResponse{ID: roleID}, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
+	items := make([]api.RoleListItemResponse, len(roles))
+	for i, r := range roles {
+		items[i] = api.RoleListItemResponse{
+			RoleResponse: r,
+			CallerCan:    api.RoleCallerCanResponse{Change: true},
+		}
+	}
+	return items, nil
 }
 
 // GetLookupResources answers three resources, out of order: the auth server's own and two APIs.

@@ -107,6 +107,8 @@ func TestHandleGroupsGet_PublishesEachGroupsOwnCount(t *testing.T) {
 		Return([]record.Group{{ID: 5, GroupIdentifier: "admins"}, {ID: 6, GroupIdentifier: "staff"}}, nil).Once()
 	database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(5)).Return(2, nil).Once()
 	database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(6)).Return(7, nil).Once()
+	database.On("GetGroupPermissionsByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6}).Return(([]record.GroupPermission)(nil), nil).Once()
+	database.On("GetGroupRolesByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6}).Return(([]record.GroupRole)(nil), nil).Once()
 
 	rr := httptest.NewRecorder()
 	HandleGroupsGet(database).ServeHTTP(rr, apiRequestCarryingID("/api/v1/admin/groups"))
@@ -136,4 +138,110 @@ func TestHandleGroupGet_AFailedCountAnswers500(t *testing.T) {
 	HandleGroupGet(database).ServeHTTP(rr, apiIDRequest("/api/v1/admin/groups/5", "5"))
 
 	requireCountFailureAnswered500(t, rr, capture, 5)
+}
+
+func TestHandleGroupsGet_IncludesCallerCanInBatch(t *testing.T) {
+	groups := []record.Group{
+		{ID: 5, GroupIdentifier: "staff"},
+		{ID: 6, GroupIdentifier: "direct-admins"},
+		{ID: 7, GroupIdentifier: "role-admins"},
+	}
+
+	t.Run("partial admin evaluates direct and role administrative permissions in batch", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetAllGroups", mock.Anything, mock.Anything).Return(groups, nil).Once()
+		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(5)).Return(2, nil).Once()
+		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(6)).Return(1, nil).Once()
+		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(7)).Return(1, nil).Once()
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6, 7}).Return([]record.GroupPermission{
+			{GroupID: 6, PermissionID: 501},
+		}, nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6, 7}).Return([]record.GroupRole{
+			{GroupID: 7, RoleID: 99},
+		}, nil).Once()
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, mock.Anything, []int64{99}).Return([]record.RolePermission{
+			{RoleID: 99, PermissionID: 502},
+		}, nil).Once()
+		database.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "authserver").Return(&record.Resource{
+			ID:                 1,
+			ResourceIdentifier: "authserver",
+		}, nil).Once()
+		database.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(1)).Return([]record.Permission{
+			{ID: 501, ResourceID: 1, PermissionIdentifier: "read-settings"},
+			{ID: 502, ResourceID: 1, PermissionIdentifier: "manage-roles"},
+		}, nil).Once()
+
+		req := setTokenContextWithClaims(apiRequestCarryingID("/api/v1/admin/groups"), map[string]interface{}{
+			"scope": "authserver:grant-permissions",
+		})
+		rr := httptest.NewRecorder()
+		HandleGroupsGet(database).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusOK, rr.Code)
+		var body struct {
+			Groups []struct {
+				ID        int64 `json:"id"`
+				CallerCan *struct {
+					Change bool `json:"change"`
+				} `json:"callerCan"`
+			} `json:"groups"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+		require.Len(t, body.Groups, 3)
+		require.NotNil(t, body.Groups[0].CallerCan)
+		require.NotNil(t, body.Groups[1].CallerCan)
+		require.NotNil(t, body.Groups[2].CallerCan)
+		assert.True(t, body.Groups[0].CallerCan.Change, "ordinary group should be changeable")
+		assert.False(t, body.Groups[1].CallerCan.Change, "group with direct administrative permission should not be changeable")
+		assert.False(t, body.Groups[2].CallerCan.Change, "group with administrative role should not be changeable")
+	})
+
+	t.Run("manage caller gets true for every group with zero policy queries", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetAllGroups", mock.Anything, mock.Anything).Return(groups, nil).Once()
+		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(5)).Return(2, nil).Once()
+		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(6)).Return(1, nil).Once()
+		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(7)).Return(1, nil).Once()
+
+		req := setTokenContextWithClaims(apiRequestCarryingID("/api/v1/admin/groups"), map[string]interface{}{
+			"scope": manageScope,
+		})
+		rr := httptest.NewRecorder()
+		HandleGroupsGet(database).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusOK, rr.Code)
+		var body struct {
+			Groups []struct {
+				ID        int64 `json:"id"`
+				CallerCan *struct {
+					Change bool `json:"change"`
+				} `json:"callerCan"`
+			} `json:"groups"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+		require.Len(t, body.Groups, 3)
+		for _, g := range body.Groups {
+			require.NotNil(t, g.CallerCan)
+			assert.True(t, g.CallerCan.Change)
+		}
+		database.AssertNotCalled(t, "GetGroupPermissionsByGroupIDs", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetGroupRolesByGroupIDs", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("policy read failure returns 500", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetAllGroups", mock.Anything, mock.Anything).Return(groups, nil).Once()
+		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(5)).Return(2, nil).Once()
+		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(6)).Return(1, nil).Once()
+		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(7)).Return(1, nil).Once()
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6, 7}).Return(([]record.GroupPermission)(nil), errs.New("db down")).Once()
+
+		req := setTokenContextWithClaims(apiRequestCarryingID("/api/v1/admin/groups"), map[string]interface{}{
+			"scope": "authserver:grant-permissions",
+		})
+		rr := httptest.NewRecorder()
+		HandleGroupsGet(database).ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusInternalServerError, rr.Code)
+	})
 }

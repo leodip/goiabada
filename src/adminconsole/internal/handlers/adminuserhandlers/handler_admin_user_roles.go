@@ -3,13 +3,11 @@ package adminuserhandlers
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"sort"
 	"strconv"
 
-	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/abilities"
@@ -19,11 +17,10 @@ import (
 )
 
 // userRolesGetAPI is what the user Roles tab GET needs: the user with callerCan, their direct
-// roles, and all roles (with each candidate's callerCan) for the choice when roles.read is held
-// (#1127 decision 13).
+// roles, and all roles with each candidate's callerCan for the choice when roles.read is held
+// (#1127 decision 13, D1).
 type userRolesGetAPI interface {
-	GetAllRoles(ctx context.Context, accessToken string) ([]api.RoleResponse, error)
-	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
+	GetRoles(ctx context.Context, accessToken string) ([]api.RoleListItemResponse, error)
 	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
 	GetUserRoles(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, []api.RoleResponse, error)
 }
@@ -96,32 +93,20 @@ func HandleRolesGet(
 		// Read the role choices only when roles.read is held and the picker will be drawn.
 		roleChoices := []render.Choice{}
 		if jwtInfo.HasAbility(abilities.RolesRead) && jwtInfo.HasAbility(abilities.UsersAccessWrite) && userResp.CallerCan.Change {
-			allRoles, allRolesErr := apiClient.GetAllRoles(r.Context(), accessToken)
+			allRoles, allRolesErr := apiClient.GetRoles(r.Context(), accessToken)
 			if allRolesErr != nil {
 				render.HandleAPIError(httpHelper, w, r, allRolesErr)
 				return
 			}
-			sort.Slice(allRoles, func(i, j int) bool {
-				return allRoles[i].RoleIdentifier < allRoles[j].RoleIdentifier
-			})
-			eligible := allRoles
-			if !jwtInfo.HasAbility(abilities.FullAdministrator) {
-				eligible = make([]api.RoleResponse, 0, len(allRoles))
-				for _, role := range allRoles {
-					roleResp, roleErr := apiClient.GetRole(r.Context(), accessToken, role.ID)
-					if roleErr != nil {
-						var apiErr *apiclient.APIError
-						if errors.As(roleErr, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
-							continue
-						}
-						render.HandleAPIError(httpHelper, w, r, roleErr)
-						return
-					}
-					if roleResp != nil && roleResp.CallerCan.Change {
-						eligible = append(eligible, role)
-					}
+			eligible := make([]api.RoleResponse, 0, len(allRoles))
+			for _, role := range allRoles {
+				if role.CallerCan.Change {
+					eligible = append(eligible, role.RoleResponse)
 				}
 			}
+			sort.Slice(eligible, func(i, j int) bool {
+				return eligible[i].RoleIdentifier < eligible[j].RoleIdentifier
+			})
 			roleChoices = render.RoleChoices(eligible)
 		}
 

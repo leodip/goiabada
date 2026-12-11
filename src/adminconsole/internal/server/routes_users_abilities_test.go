@@ -238,3 +238,141 @@ func TestInitRoutes_UsersRoutesOpenForDeclaredAbilities(t *testing.T) {
 		mu.Unlock()
 	})
 }
+
+// Regression test for #1127 R2-1 / D1: the four assignment pickers (user Roles, user Groups,
+// group Roles, client Roles) must filter protected candidates using the list response's callerCan
+// in one upstream list call rather than fetching each candidate's detail endpoint in a loop.
+func TestAssignmentTabs_FilterProtectedCandidatesWithoutPerItemDetailCalls(t *testing.T) {
+	const (
+		userJSON   = `{"id":7,"email":"ada@example.com","enabled":true}`
+		groupJSON  = `{"id":7,"groupIdentifier":"staff","description":"Staff"}`
+		clientJSON = `{"id":7,"clientIdentifier":"orders-app","enabled":true,"clientCredentialsEnabled":true}`
+	)
+
+	rolesJSON := `{"roles":[` +
+		`{"id":101,"roleIdentifier":"role-ordinary-1","description":"Ordinary 1","callerCan":{"change":true}},` +
+		`{"id":102,"roleIdentifier":"role-ordinary-2","description":"Ordinary 2","callerCan":{"change":true}},` +
+		`{"id":103,"roleIdentifier":"role-ordinary-3","description":"Ordinary 3","callerCan":{"change":true}},` +
+		`{"id":104,"roleIdentifier":"role-admin-1","description":"Admin 1","callerCan":{"change":false}},` +
+		`{"id":105,"roleIdentifier":"role-admin-2","description":"Admin 2","callerCan":{"change":false}}` +
+		`]}`
+	groupsJSON := `{"groups":[` +
+		`{"id":201,"groupIdentifier":"group-ordinary-1","description":"Ordinary 1","callerCan":{"change":true}},` +
+		`{"id":202,"groupIdentifier":"group-ordinary-2","description":"Ordinary 2","callerCan":{"change":true}},` +
+		`{"id":203,"groupIdentifier":"group-ordinary-3","description":"Ordinary 3","callerCan":{"change":true}},` +
+		`{"id":204,"groupIdentifier":"group-admin-1","description":"Admin 1","callerCan":{"change":false}},` +
+		`{"id":205,"groupIdentifier":"group-admin-2","description":"Admin 2","callerCan":{"change":false}}` +
+		`]}`
+
+	cases := []struct {
+		name            string
+		route           string
+		scope           string
+		wantListPath    string
+		forbiddenPrefix string
+		allowedTarget   string
+		wantPresent     []string
+		wantAbsent      []string
+	}{
+		{
+			name:            "user roles tab",
+			route:           "/admin/users/7/roles",
+			scope:           "openid authserver:grant-permissions authserver:read-users",
+			wantListPath:    "/api/v1/admin/roles",
+			forbiddenPrefix: "/api/v1/admin/roles/",
+			wantPresent:     []string{"role-ordinary-1", "role-ordinary-2", "role-ordinary-3"},
+			wantAbsent:      []string{"role-admin-1", "role-admin-2"},
+		},
+		{
+			name:            "user groups tab",
+			route:           "/admin/users/7/groups",
+			scope:           "openid authserver:grant-permissions authserver:read-users",
+			wantListPath:    "/api/v1/admin/groups",
+			forbiddenPrefix: "/api/v1/admin/groups/",
+			wantPresent:     []string{"group-ordinary-1", "group-ordinary-2", "group-ordinary-3"},
+			wantAbsent:      []string{"group-admin-1", "group-admin-2"},
+		},
+		{
+			name:            "group roles tab",
+			route:           "/admin/groups/7/roles",
+			scope:           "openid authserver:grant-permissions",
+			wantListPath:    "/api/v1/admin/roles",
+			forbiddenPrefix: "/api/v1/admin/roles/",
+			wantPresent:     []string{"role-ordinary-1", "role-ordinary-2", "role-ordinary-3"},
+			wantAbsent:      []string{"role-admin-1", "role-admin-2"},
+		},
+		{
+			name:            "client roles tab",
+			route:           "/admin/clients/7/roles",
+			scope:           "openid authserver:manage-clients",
+			wantListPath:    "/api/v1/admin/roles",
+			forbiddenPrefix: "/api/v1/admin/roles/",
+			wantPresent:     []string{"role-ordinary-1", "role-ordinary-2", "role-ordinary-3"},
+			wantAbsent:      []string{"role-admin-1", "role-admin-2"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var paths []string
+			apiStub := func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				paths = append(paths, r.URL.Path)
+				mu.Unlock()
+
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/v1/admin/users/7":
+					_, _ = w.Write([]byte(`{"user":` + userJSON + `,"callerCan":{"change":true}}`))
+				case "/api/v1/admin/users/7/roles":
+					_, _ = w.Write([]byte(`{"user":` + userJSON + `,"roles":[]}`))
+				case "/api/v1/admin/users/7/groups":
+					_, _ = w.Write([]byte(`{"user":` + userJSON + `,"groups":[]}`))
+				case "/api/v1/admin/groups/7":
+					_, _ = w.Write([]byte(`{"group":` + groupJSON + `,"callerCan":{"change":true}}`))
+				case "/api/v1/admin/groups/7/roles":
+					_, _ = w.Write([]byte(`{"group":` + groupJSON + `,"roles":[]}`))
+				case "/api/v1/admin/clients/7":
+					_, _ = w.Write([]byte(`{"client":` + clientJSON + `,"callerCan":{"change":true}}`))
+				case "/api/v1/admin/clients/7/roles":
+					_, _ = w.Write([]byte(`{"client":` + clientJSON + `,"roles":[]}`))
+				case "/api/v1/admin/roles":
+					_, _ = w.Write([]byte(rolesJSON))
+				case "/api/v1/admin/groups":
+					_, _ = w.Write([]byte(groupsJSON))
+				default:
+					http.NotFound(w, r)
+				}
+			}
+
+			s, cookies := newSignedInConsole(t, tc.scope, apiStub)
+			rec := serveRouting(s, http.MethodGet, tc.route, nil, cookies...)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+			body := rec.Body.String()
+			for _, id := range tc.wantPresent {
+				assert.Contains(t, body, id)
+			}
+			for _, id := range tc.wantAbsent {
+				assert.NotContains(t, body, id)
+			}
+
+			mu.Lock()
+			gotPaths := append([]string(nil), paths...)
+			mu.Unlock()
+
+			listCalls := 0
+			for _, p := range gotPaths {
+				if p == tc.wantListPath {
+					listCalls++
+				}
+				if p != tc.allowedTarget {
+					assert.False(t, strings.HasPrefix(p, tc.forbiddenPrefix),
+						"assignment tab must not fetch candidate detail endpoint %q (paths=%v)", p, gotPaths)
+				}
+			}
+			assert.Equal(t, 1, listCalls, "expected exactly one candidate list call (paths=%v)", gotPaths)
+		})
+	}
+}

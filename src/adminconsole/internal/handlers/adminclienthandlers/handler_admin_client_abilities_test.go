@@ -452,6 +452,7 @@ func TestHandleRolesGet_SkipsGetAllRolesWithoutWriteOrRolesRead(t *testing.T) {
 		HandleRolesGet(httpHelper, newTestSessionStore(), fakeAPI).ServeHTTP(httptest.NewRecorder(), req)
 
 		require.NoError(t, httpHelper.err)
+		assert.Equal(t, 1, fakeAPI.getAllCalls)
 		choices, ok := httpHelper.bind["roleChoices"].([]render.Choice)
 		require.True(t, ok)
 		require.Len(t, choices, 1)

@@ -81,6 +81,7 @@ func TestHandleRolesGet(t *testing.T) {
 		database.On("CountHoldersPerRole", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]record.RoleHolderCounts{
 			10: {UserCount: 3, GroupCount: 2, ClientCount: 1},
 		}, nil).Once()
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{10, 11}).Return(([]record.RolePermission)(nil), nil).Once()
 
 		rr := httptest.NewRecorder()
 		HandleRolesGet(database).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodGet, "/api/v1/admin/roles", nil, "authserver:admin-read", nil))
@@ -97,6 +98,85 @@ func TestHandleRolesGet(t *testing.T) {
 		assert.Equal(t, 0, resp.Roles[1].UserCount)
 		assert.Equal(t, 0, resp.Roles[1].GroupCount)
 		assert.Equal(t, 0, resp.Roles[1].ClientCount)
+	})
+
+	t.Run("includes callerCan.change in batch for partial admin and skips policy reads for manage", func(t *testing.T) {
+		roles := []record.Role{
+			{ID: 10, RoleIdentifier: "billing-editor", Description: "Edits invoices"},
+			{ID: 11, RoleIdentifier: "settings-reader", Description: "Reads settings"},
+		}
+
+		t.Run("partial admin evaluates all roles in one batch", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.On("GetAllRoles", mock.Anything, (*sql.Tx)(nil)).Return(roles, nil).Once()
+			database.On("CountHoldersPerRole", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]record.RoleHolderCounts{}, nil).Once()
+			database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{10, 11}).Return([]record.RolePermission{
+				{RoleID: 10, PermissionID: roleTestOrdinaryPerm},
+				{RoleID: 11, PermissionID: 501},
+			}, nil).Once()
+			database.On("GetResourceByResourceIdentifier", mock.Anything, (*sql.Tx)(nil), "authserver").Return(&record.Resource{
+				ID:                 1,
+				ResourceIdentifier: "authserver",
+			}, nil).Once()
+			database.On("GetPermissionsByResourceID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return([]record.Permission{
+				{ID: 501, ResourceID: 1, PermissionIdentifier: "read-settings"},
+			}, nil).Once()
+
+			rr := httptest.NewRecorder()
+			HandleRolesGet(database).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodGet, "/api/v1/admin/roles", nil, "authserver:grant-permissions", nil))
+
+			require.Equal(t, http.StatusOK, rr.Code)
+			var raw struct {
+				Roles []struct {
+					ID        int64                      `json:"id"`
+					CallerCan *api.RoleCallerCanResponse `json:"callerCan"`
+				} `json:"roles"`
+			}
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &raw))
+			require.Len(t, raw.Roles, 2)
+			require.NotNil(t, raw.Roles[0].CallerCan)
+			require.NotNil(t, raw.Roles[1].CallerCan)
+			assert.True(t, raw.Roles[0].CallerCan.Change, "ordinary role should be changeable")
+			assert.False(t, raw.Roles[1].CallerCan.Change, "administrative role should not be changeable")
+			database.AssertNotCalled(t, "GetRolePermissionsByRoleID", mock.Anything, mock.Anything, mock.Anything)
+		})
+
+		t.Run("manage caller gets true for every role with zero policy queries", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.On("GetAllRoles", mock.Anything, (*sql.Tx)(nil)).Return(roles, nil).Once()
+			database.On("CountHoldersPerRole", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]record.RoleHolderCounts{}, nil).Once()
+
+			rr := httptest.NewRecorder()
+			HandleRolesGet(database).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodGet, "/api/v1/admin/roles", nil, roleTestManageScope, nil))
+
+			require.Equal(t, http.StatusOK, rr.Code)
+			var raw struct {
+				Roles []struct {
+					ID        int64                      `json:"id"`
+					CallerCan *api.RoleCallerCanResponse `json:"callerCan"`
+				} `json:"roles"`
+			}
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &raw))
+			require.Len(t, raw.Roles, 2)
+			require.NotNil(t, raw.Roles[0].CallerCan)
+			require.NotNil(t, raw.Roles[1].CallerCan)
+			assert.True(t, raw.Roles[0].CallerCan.Change)
+			assert.True(t, raw.Roles[1].CallerCan.Change)
+			database.AssertNotCalled(t, "GetRolePermissionsByRoleIDs", mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "GetResourceByResourceIdentifier", mock.Anything, mock.Anything, mock.Anything)
+		})
+
+		t.Run("policy read failure returns 500", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.On("GetAllRoles", mock.Anything, (*sql.Tx)(nil)).Return(roles, nil).Once()
+			database.On("CountHoldersPerRole", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]record.RoleHolderCounts{}, nil).Once()
+			database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{10, 11}).Return(([]record.RolePermission)(nil), errs.New("db down")).Once()
+
+			rr := httptest.NewRecorder()
+			HandleRolesGet(database).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodGet, "/api/v1/admin/roles", nil, "authserver:grant-permissions", nil))
+
+			assert.Equal(t, http.StatusInternalServerError, rr.Code)
+		})
 	})
 }
 

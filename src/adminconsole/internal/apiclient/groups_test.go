@@ -77,6 +77,23 @@ func TestAuthServerClient_GetAllGroupsDecodesEachRowsMemberCount(t *testing.T) {
 	assert.Equal(t, 3, groups[1].MemberCount)
 }
 
+func TestAuthServerClient_GetGroupsDecodesEachRowsCallerCan(t *testing.T) {
+	client, recorded := serves(t, `{"groups":[{`+groupBodyFields+`,"callerCan":{"change":false}},`+
+		`{"id":5,"groupIdentifier":"site-viewers","description":"Viewers","memberCount":3,"callerCan":{"change":true}}]}`)
+
+	groups, err := client.GetGroups(context.Background(), "an-access-token")
+	require.NoError(t, err)
+
+	gotPath, _ := recorded()
+	assert.Equal(t, "/api/v1/admin/groups", gotPath)
+
+	require.Len(t, groups, 2)
+	assert.Equal(t, "admins", groups[0].GroupIdentifier)
+	assert.False(t, groups[0].CallerCan.Change)
+	assert.Equal(t, "site-viewers", groups[1].GroupIdentifier)
+	assert.True(t, groups[1].CallerCan.Change)
+}
+
 // One body carries the user and the memberships, and both halves are bound: the user by the page's
 // title, the groups by its list. UpdateUserGroups decodes the same shape from the PUT.
 func TestAuthServerClient_GetUserGroupsReturnsTheUserAndTheMemberships(t *testing.T) {
