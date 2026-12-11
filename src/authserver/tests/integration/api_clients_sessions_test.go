@@ -384,7 +384,8 @@ func TestAPIClientSessionsGet_PaginationDefaultAndCap(t *testing.T) {
 // clients.read ability alone, while every users route needs the users abilities, so what a
 // clients-only caller learns about a person is the user ID, name parts, email, and
 // callerCan.change (#1127 decision 28). The profile fields asserted absent are the ones an
-// have put here, and a decode into SessionOwnerResponse cannot see them arrive (#373).
+// api.UserResponse would have put here, and a decode into SessionOwnerResponse cannot see them
+// arrive (#373).
 func TestAPIClientSessionsGet_UsersAreNormalizedAndCarryOnlyTheOwnerFields(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 
