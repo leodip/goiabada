@@ -52,8 +52,8 @@ type rolePermissionsDraft struct {
 	RoleID                int64
 	PermissionIDs         []int64
 	ExpectedPermissionIDs []int64
+	PendingMissingIDs     []int64
 	PermissionScopes      map[string]string
-	PendingNotice         string
 	ExpiresAt             int64
 }
 
@@ -61,13 +61,13 @@ type rolePermissionsDraft struct {
 // ID lists are delta-varint encoded in base64 and scope labels are flate-compressed in base64 so
 // every accepted draft retains names for all chosen permissions within maxRolePermissionsDraftsBytes.
 type storedRolePermissionsDraft struct {
-	ID        string `json:"id"`
-	RoleID    int64  `json:"roleId"`
-	PermIDs   string `json:"p,omitempty"`
-	ExpIDs    string `json:"e,omitempty"`
-	Scopes    string `json:"s,omitempty"`
-	Notice    string `json:"n,omitempty"`
-	ExpiresAt int64  `json:"expiresAt"`
+	ID         string `json:"id"`
+	RoleID     int64  `json:"roleId"`
+	PermIDs    string `json:"p,omitempty"`
+	ExpIDs     string `json:"e,omitempty"`
+	MissingIDs string `json:"m,omitempty"`
+	Scopes     string `json:"s,omitempty"`
+	ExpiresAt  int64  `json:"expiresAt"`
 }
 
 // rolePermissionsAPI is what the role Permissions tab needs: the role's current permissions and
@@ -507,8 +507,6 @@ func redirectWithRevisedDraft(
 	baseURL string,
 	now time.Time,
 ) {
-	goneMessage := deletedPermissionsMessage(r.Context(), missingIDs, draft.PermissionScopes)
-
 	revisedID, err := newDraftID()
 	if err != nil {
 		httpHelper.InternalServerError(w, r, err)
@@ -518,8 +516,8 @@ func redirectWithRevisedDraft(
 	draft.ID = revisedID
 	draft.PermissionIDs = remainingChosen
 	draft.ExpectedPermissionIDs = permissionIDsOf(storedPerms)
-	draft.PermissionScopes = scopesForRevisedDraft(draft.PermissionScopes, permsByID, draft.PermissionIDs, draft.ExpectedPermissionIDs)
-	draft.PendingNotice = goneMessage
+	draft.PendingMissingIDs = uniqueInt64s(append(append([]int64(nil), draft.PendingMissingIDs...), missingIDs...))
+	draft.PermissionScopes = scopesForRevisedDraft(draft.PermissionScopes, permsByID, draft.PermissionIDs, draft.ExpectedPermissionIDs, draft.PendingMissingIDs)
 	if err = replaceRolePermissionsDraft(sess, oldDraftID, draft, now); err != nil {
 		httpHelper.InternalServerError(w, r, err)
 		return
@@ -583,8 +581,8 @@ func renderConfirmationPage(
 	}
 
 	consumePendingNotice := false
-	if dropMissingChosen && errorMsg == "" && draft.PendingNotice != "" {
-		errorMsg = draft.PendingNotice
+	if dropMissingChosen && errorMsg == "" && len(draft.PendingMissingIDs) > 0 {
+		errorMsg = deletedPermissionsMessage(r.Context(), draft.PendingMissingIDs, draft.PermissionScopes)
 		consumePendingNotice = true
 	}
 
@@ -663,7 +661,8 @@ func renderResolvedConfirmationPage(
 	}
 
 	if consumePendingNotice {
-		draft.PendingNotice = ""
+		draft.PendingMissingIDs = nil
+		draft.PermissionScopes = filterScopesForDraft(draft.PermissionScopes, draft.PermissionIDs, draft.ExpectedPermissionIDs)
 		if err := upsertRolePermissionsDraft(sess, draft, now); err != nil {
 			httpHelper.InternalServerError(w, r, err)
 			return
@@ -994,16 +993,19 @@ func nonNilInt64s(ids []int64) []int64 {
 	return ids
 }
 
-func filterScopesForDraft(scopes map[string]string, chosen, expected []int64) map[string]string {
+func filterScopesForDraft(scopes map[string]string, idLists ...[]int64) map[string]string {
 	if len(scopes) == 0 {
 		return nil
 	}
-	allowed := make(map[string]struct{}, len(chosen)+len(expected))
-	for _, id := range chosen {
-		allowed[strconv.FormatInt(id, 10)] = struct{}{}
+	total := 0
+	for _, ids := range idLists {
+		total += len(ids)
 	}
-	for _, id := range expected {
-		allowed[strconv.FormatInt(id, 10)] = struct{}{}
+	allowed := make(map[string]struct{}, total)
+	for _, ids := range idLists {
+		for _, id := range ids {
+			allowed[strconv.FormatInt(id, 10)] = struct{}{}
+		}
 	}
 	out := make(map[string]string, len(allowed))
 	for k, v := range scopes {
@@ -1023,9 +1025,9 @@ func filterScopesForDraft(scopes map[string]string, chosen, expected []int64) ma
 func scopesForRevisedDraft(
 	existing map[string]string,
 	permsByID map[int64]api.PermissionResponse,
-	chosen, expected []int64,
+	chosen, expected, pendingMissing []int64,
 ) map[string]string {
-	merged := make(map[string]string, len(chosen)+len(expected))
+	merged := make(map[string]string, len(chosen)+len(expected)+len(pendingMissing))
 	for k, v := range existing {
 		if trimmed := strings.TrimSpace(v); trimmed != "" {
 			merged[k] = trimmed
@@ -1047,7 +1049,7 @@ func scopesForRevisedDraft(
 			}
 		}
 	}
-	return filterScopesForDraft(merged, chosen, expected)
+	return filterScopesForDraft(merged, chosen, expected, pendingMissing)
 }
 
 func encodeCompactInt64s(ids []int64) string {
@@ -1170,13 +1172,13 @@ func packStoredDraft(d rolePermissionsDraft) (storedRolePermissionsDraft, error)
 		return storedRolePermissionsDraft{}, err
 	}
 	return storedRolePermissionsDraft{
-		ID:        d.ID,
-		RoleID:    d.RoleID,
-		PermIDs:   encodeCompactInt64s(d.PermissionIDs),
-		ExpIDs:    encodeCompactInt64s(d.ExpectedPermissionIDs),
-		Scopes:    encodedScopes,
-		Notice:    d.PendingNotice,
-		ExpiresAt: d.ExpiresAt,
+		ID:         d.ID,
+		RoleID:     d.RoleID,
+		PermIDs:    encodeCompactInt64s(d.PermissionIDs),
+		ExpIDs:     encodeCompactInt64s(d.ExpectedPermissionIDs),
+		MissingIDs: encodeCompactInt64s(d.PendingMissingIDs),
+		Scopes:     encodedScopes,
+		ExpiresAt:  d.ExpiresAt,
 	}, nil
 }
 
@@ -1189,6 +1191,10 @@ func unpackStoredDraft(s storedRolePermissionsDraft) (rolePermissionsDraft, erro
 	if err != nil {
 		return rolePermissionsDraft{}, err
 	}
+	missingIDs, err := decodeCompactInt64s(s.MissingIDs)
+	if err != nil {
+		return rolePermissionsDraft{}, err
+	}
 	scopes, err := decodeCompactScopes(s.Scopes)
 	if err != nil {
 		return rolePermissionsDraft{}, err
@@ -1198,8 +1204,8 @@ func unpackStoredDraft(s storedRolePermissionsDraft) (rolePermissionsDraft, erro
 		RoleID:                s.RoleID,
 		PermissionIDs:         permIDs,
 		ExpectedPermissionIDs: expIDs,
+		PendingMissingIDs:     missingIDs,
 		PermissionScopes:      scopes,
-		PendingNotice:         s.Notice,
 		ExpiresAt:             s.ExpiresAt,
 	}, nil
 }
