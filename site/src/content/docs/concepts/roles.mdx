@@ -1,0 +1,94 @@
+---
+title: Roles
+description: Bundle permissions into named roles, give them to users, groups and clients, and know what stays in your app.
+---
+
+import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+
+This page helps you bundle permissions into roles, give them to users, groups and clients, and draw the line between what Goiabada decides and what your app decides.
+
+A **role** is a named set of [permissions](/concepts/resources-and-permissions/), from any resources, such as `order-manager` containing `orders-api:read` and `orders-api:write`. Every user, group and client that holds a role—and every member of a group that holds it—holds all of its permissions.
+
+A role is a set of permissions; a [group](/concepts/users-and-groups/) is a set of users. Put people in a group, bundle the permissions for a job into a role, and give the role to the group.
+
+## Create a role
+
+<Steps>
+
+1. In the admin console, open **Admin**, **Roles** and click **New role**.
+
+2. Enter a **Role identifier**, such as `order-manager`, and a **Description**. Click **Create role**. The role's **Permissions** tab opens.
+
+3. Choose a **Resource** and a **Permission**, and click **Add permission**. Repeat for every permission the role should contain, then click **Save**.
+
+4. Review the confirmation page: the permissions being added and removed, how many users, groups and clients hold the role directly, and—when adding an administrative permission—who will become an administrator. Click **Confirm**.
+
+5. Give the role to whoever needs it:
+
+   - on the role's **Users**, **Groups** or **Clients** tab, click **Add users**, **Add groups** or **Add clients**, search, and click **Give role**;
+   - or on a user's, a group's or a client's **Roles** tab, choose the **Role**, click **Add role**, and click **Save**.
+
+</Steps>
+
+## Who to give a role to
+
+A role's page has five tabs: **Details**, **Permissions**, **Users**, **Groups** and **Clients**.
+
+- **Users** hold the permissions of every role given to them directly, beside their own permissions and those of their groups.
+- **Groups** pass every role they hold to every member of the group. Give a role to a group when a team shares the job, so adding or removing someone on the group's **Members** tab updates what they hold.
+- **Clients** use their roles in the client credentials flow alone, when a client gets a token for itself. A token a client gets for a user carries the user's permissions, never the client's. You can give roles to a client whatever the **Client credentials** switch says; its roles add scopes to its own tokens only while it's confidential and **Client credentials** is on.
+
+A role's **Users**, **Groups** and **Clients** tabs list direct holders only—members of a group that holds the role aren't listed on **Users**. Giving or removing a role from those tabs acts on one holder at a time. A user's, a group's or a client's **Roles** tab saves that holder's whole list of direct roles at once.
+
+To find which roles contain a permission, open the resource and check its **Roles with permission** tab.
+
+## Where the line is
+
+Goiabada answers capability questions: **"can Ana manage orders?"** Give Ana—directly or through her group—a role such as `order-manager` that contains `orders-api:manage`, and your API checks the access token's `scope` for `orders-api:manage`.
+
+Your app answers record-level questions: **"can Ana edit order 42?"** Whether order 42 is hers, belongs to her team or is still open depends on your app's own data, not on tokens. Check the token's `scope` first, then check the record in your app.
+
+Keep roles to reusable job functions or service capabilities, rather than creating a role per record or per customer.
+
+## Identifiers
+
+A role identifier is 3 to 38 characters long. It starts with a letter, ends with a letter or digit, and uses only letters, digits, `-` and `_`, with no `--` or `__`. It's case-sensitive: `order-manager` and `Order-Manager` are two different roles. Two roles can't share an identifier.
+
+A description is at most 100 characters, and can't contain `<` or `>`.
+
+## Changing a role's permissions
+
+Adding or removing a permission on a role changes what every holder gets, including every member of every group that holds it.
+
+Because one save can reach many people, **Save** on the **Permissions** tab opens a confirmation page before changing anything. It lists the permissions being added and removed and how many users, groups and clients hold the role directly, noting that every member of those groups is reached too. When the save adds an administrative permission, it also names any users (group members included) and clients who will become administrators, leaving out those who already are.
+
+If the role's stored permissions, its direct holder counts, or—when adding an administrative permission—the users and clients it reaches change while you're reviewing, the save stops. When the holder counts or reach changed, the page shows the new numbers or list so you can check and confirm again; when the stored permissions changed, go back to **Permissions** to review what's saved before trying again.
+
+Access tokens already issued that carry a permission you removed stop working at the auth server's endpoints and introspection while the holder lacks the permission; an API checking tokens by signature alone accepts them until they expire. See [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
+
+## Renaming and deleting
+
+Renaming a role on **Details** keeps its permissions and every holder it was given to.
+
+You delete a role from **Delete** on the roles list or **Delete role** on **Details**. The delete page shows how many users, groups and clients hold the role directly and asks you to type its identifier to confirm. If those holder counts change before you submit, the delete stops and shows the current counts.
+
+Deleting a role takes it from every user, group and client that held it, without deleting any of them. Holders keep any permission they still hold directly, through another role, or through a group.
+
+## Administrators
+
+A role containing any of the six [administrative permissions](/concepts/resources-and-permissions/#the-authserver-resource) on `authserver` makes every user, group and client holding it—and every member of those groups—an [administrator](/reference/api/administrators/). That holds for a client even while it's public or its client credentials flow is off.
+
+Only `authserver:manage` can create, change or delete an administrative role, add or remove an administrative permission on a role, or give or take such a role. Goiabada also refuses to remove `authserver:manage` from a role, take such a role from a user or a group, or delete such a role when doing so would leave no enabled user holding `authserver:manage`. See [Administrators](/reference/api/administrators/).
+
+<Aside type="caution">
+Adding an administrative permission to a role makes every user, group member and client holding that role an administrator. Review the confirmation page's list before confirming, and alert on `administrative_permission_changed` in the [audit log](/concepts/audit-log/#events-to-alert-on).
+</Aside>
+
+## Next steps
+
+<CardGrid>
+  <LinkCard title="Resources and permissions" description="Define what your APIs protect and their permissions." href="/concepts/resources-and-permissions/" />
+  <LinkCard title="Users and groups" description="Put people in groups and give groups roles." href="/concepts/users-and-groups/" />
+  <LinkCard title="Protect an API" description="Check permission scopes in access tokens." href="/guides/protect-an-api/" />
+  <LinkCard title="Administrators" description="Who counts as an administrator, and what only authserver:manage can do." href="/reference/api/administrators/" />
+</CardGrid>

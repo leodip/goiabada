@@ -17,7 +17,10 @@ Callers show what they may do with an [access token](/concepts/tokens/): a signe
 
 2. Click its identifier and open **Permissions**. For each thing your API lets callers do, enter a **Permission identifier**, such as `read` or `write`, and click **Add permission**. Click **Save** when the list is done. Each one is a scope your app can ask for, `product-api:read` and `product-api:write`. See [Resources and permissions](/concepts/resources-and-permissions/).
 
-3. Give the permissions to the users who need them, on each user's **Permissions** tab, or to a group, on the group's **Permissions** tab, so every member gets them. Choose the **Resource** and the **Permission**, click **Grant permission**, and click **Save**: until you save, nothing is granted.
+3. Give the permissions to whoever needs them:
+
+   - through a [role](/concepts/roles/): create one under **Admin**, **Roles**, add the permissions on its **Permissions** tab (**Add permission**, **Save**, then **Confirm**), and give the role to users or a group;
+   - directly to a user on their **Permissions** tab, or to a group on its **Permissions** tab so every member gets them: choose the **Resource** and the **Permission**, click **Grant permission**, and click **Save** (until you save, nothing is granted).
 
 4. Have your app ask for the scope when it signs the user in, beside the OpenID Connect scopes it already asks for, as in [Add sign-in to a web app](/guides/add-sign-in-to-a-web-app/):
 
@@ -75,7 +78,7 @@ A service that calls your API on its own, with no user, such as a nightly job, g
 
 ## What a user's token carries
 
-An access token from a sign-in names the user in `sub`, and carries in `scope` the permission scopes your app asked for that the user holds—directly, through a [role](/concepts/glossary/#role), or through a group. A permission the user doesn't hold is left out without an error, so check `scope` rather than assuming your app got what it asked for. Its `aud` names the resource of each permission scope, and `authserver` too when the token carries an OpenID Connect scope or `offline_access`. [Tokens](/concepts/tokens/#the-access-token) lists every claim.
+An access token from a sign-in names the user in `sub`, and carries in `scope` the permission scopes your app asked for that the user holds—directly, through a [role](/concepts/roles/), or through a group. A permission the user doesn't hold is left out without an error, so check `scope` rather than assuming your app got what it asked for. Its `aud` names the resource of each permission scope, and `authserver` too when the token carries an OpenID Connect scope or `offline_access`. [Tokens](/concepts/tokens/#the-access-token) lists every claim.
 
 ## What a service's token carries
 
