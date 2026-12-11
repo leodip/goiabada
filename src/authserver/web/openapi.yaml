@@ -5790,8 +5790,8 @@ paths:
       description: |
         The settings the admin console reads before anyone holds a token: the app name, whether
         SMTP is configured, the issuer, the brand the admin console is drawn in, the password
-        rules, and whether users can delete their own account. This is a public endpoint that does not require
-        authentication.
+        rules, whether users can delete their own account, and the sixteen administrative scopes
+        that open the Admin API. This is a public endpoint that does not require authentication.
       operationId: getPublicSettings
       security: []
       responses:
@@ -11691,12 +11691,20 @@ components:
           $ref: '#/components/schemas/PublicBrandResponse'
         passwordRules:
           $ref: '#/components/schemas/PasswordRulesResponse'
+        adminConsoleScopes:
+          type: array
+          items:
+            type: string
+          description: >-
+            The sixteen `authserver` scope strings that open the Admin API, listed with the five
+            wide scopes first and the eleven narrower scopes after.
       required:
         - appName
         - smtpEnabled
         - issuer
         - accountDeletionEnabled
         - passwordRules
+        - adminConsoleScopes
 
     PublicBrandResponse:
       type: object
