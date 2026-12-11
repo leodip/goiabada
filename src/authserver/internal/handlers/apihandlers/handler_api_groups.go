@@ -182,8 +182,15 @@ func HandleGroupGet(
 			return
 		}
 
+		callerCan, err := groupCallerCan(r, database, group.ID)
+		if err != nil {
+			writeInternalServerError(w, r, err, "group_id", group.ID)
+			return
+		}
+
 		response := api.GetGroupResponse{
-			Group: *apimapping.ToGroupResponse(group, memberCounts[group.ID]),
+			Group:     *apimapping.ToGroupResponse(group, memberCounts[group.ID]),
+			CallerCan: callerCan,
 		}
 
 		writeJSON(w, r, http.StatusOK, response)

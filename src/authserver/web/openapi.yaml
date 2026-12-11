@@ -245,9 +245,10 @@ paths:
       tags: [Users]
       summary: Get user
       description: |
-        Get one user's own fields: profile, email, phone, address and whether OTP is enabled.
-        Groups, permissions and attributes are not included; each has its own operation:
-        `getUserGroups`, `getUserPermissions` and `getUserAttributes`.
+        Get one user's own fields: profile, email, phone, address and whether OTP is enabled,
+        along with `callerCan`, which reports whether the administrative policy lets the caller
+        change this user. Groups, permissions and attributes are not included; each has its own
+        operation: `getUserGroups`, `getUserPermissions` and `getUserAttributes`.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage`, `authserver:read-users`, `authserver:support-users`, or
@@ -1552,7 +1553,8 @@ paths:
       tags: [Groups]
       summary: Get group
       description: |
-        Get group details by ID
+        Get group details by ID, along with `callerCan`, which reports whether the administrative
+        policy lets the caller change or delete this group.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
@@ -2390,7 +2392,8 @@ paths:
       summary: Get role
       description: |
         Get role details by ID, including its direct holder counts (`userCount`, `groupCount`,
-        `clientCount`).
+        `clientCount`) and `callerCan`, which reports whether the administrative policy lets the
+        caller change or delete this role.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage-clients`, `authserver:manage`, `authserver:read-users`,
@@ -3702,7 +3705,8 @@ paths:
       tags: [Brands]
       summary: Get brand
       description: |
-        Get a brand by its ID.
+        Get a brand by its ID, along with `callerCan`, which reports whether the administrative
+        policy lets the caller change its footer links, support contact or custom CSS.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
         `authserver:manage`, `authserver:read-settings`, or `authserver:manage-branding`.
@@ -4415,7 +4419,8 @@ paths:
       summary: Get client
       description: |
         Get client details by ID, along with `globalSettings`, the installation's defaults that
-        the client can inherit.
+        the client can inherit, and `callerCan`, which reports which guarded actions on this
+        client the administrative policy lets the caller take.
 
         The response carries no client secret: read it from `getClientSecret`.
         `administrativeScopesAllowed` says whether the client may request the administrative
@@ -6669,7 +6674,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GetUserResponse'
+                $ref: '#/components/schemas/GetAccountProfileResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -8623,13 +8628,33 @@ components:
         - size
         - query
 
+    UserCallerCanResponse:
+      type: object
+      description: >-
+        Guarded actions on a user that the administrative policy lets the caller take. Each flag is
+        false only when the administrative policy would refuse this caller with
+        `MANAGE_SCOPE_REQUIRED`; it does not check whether the token holds a write scope. A token
+        with `authserver:manage` gets true.
+      properties:
+        change:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller write to this user. False when the
+            user is an administrator (directly, through roles, or through groups and their roles)
+            and the token lacks `authserver:manage`.
+      required:
+        - change
+
     GetUserResponse:
       type: object
       properties:
         user:
           $ref: '#/components/schemas/UserResponse'
+        callerCan:
+          $ref: '#/components/schemas/UserCallerCanResponse'
       required:
         - user
+        - callerCan
 
     CreateUserResponse:
       type: object
@@ -9635,13 +9660,33 @@ components:
       required:
         - groups
 
+    GroupCallerCanResponse:
+      type: object
+      description: >-
+        Guarded actions on a group that the administrative policy lets the caller take. Each flag is
+        false only when the administrative policy would refuse this caller with
+        `MANAGE_SCOPE_REQUIRED`; it does not check whether the token holds a write scope. A token
+        with `authserver:manage` gets true.
+      properties:
+        change:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller change or delete this group. False
+            when the group holds an administrative permission (directly or through its roles) and
+            the token lacks `authserver:manage`.
+      required:
+        - change
+
     GetGroupResponse:
       type: object
       properties:
         group:
           $ref: '#/components/schemas/GroupResponse'
+        callerCan:
+          $ref: '#/components/schemas/GroupCallerCanResponse'
       required:
         - group
+        - callerCan
 
     CreateGroupRequest:
       type: object
@@ -9851,13 +9896,33 @@ components:
       required:
         - role
 
+    RoleCallerCanResponse:
+      type: object
+      description: >-
+        Guarded actions on a role that the administrative policy lets the caller take. Each flag is
+        false only when the administrative policy would refuse this caller with
+        `MANAGE_SCOPE_REQUIRED`; it does not check whether the token holds a write scope. A token
+        with `authserver:manage` gets true.
+      properties:
+        change:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller change or delete this role. False
+            when the role contains an administrative permission and the token lacks
+            `authserver:manage`.
+      required:
+        - change
+
     GetRoleResponse:
       type: object
       properties:
         role:
           $ref: '#/components/schemas/RoleResponse'
+        callerCan:
+          $ref: '#/components/schemas/RoleCallerCanResponse'
       required:
         - role
+        - callerCan
 
     UpdateRoleRequest:
       type: object
@@ -11192,6 +11257,49 @@ components:
         - includeOpenIDConnectClaimsInAccessToken
         - includeOpenIDConnectClaimsInIdToken
 
+    ClientCallerCanResponse:
+      type: object
+      description: >-
+        Guarded actions on a client that the administrative policy lets the caller take. Each flag
+        is false only when the administrative policy would refuse this caller with
+        `MANAGE_SCOPE_REQUIRED`; it does not check whether the token holds a write scope. A token
+        with `authserver:manage` gets true for every entry.
+      properties:
+        change:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller write to this client. False when the
+            client is an administrator (holding an administrative permission directly or through a
+            role, the admin console's own client, or allowed to request the administrative scopes)
+            and the token lacks `authserver:manage`.
+        readOrReplaceSecret:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller read or replace this client's secret.
+            False when `change` is false, or when the client is confidential and lists `authserver`
+            in its introspection resources and the token lacks `authserver:manage`.
+        switchAdministrativeScopes:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller switch whether this client may request
+            the administrative scopes. True only when the token carries `authserver:manage`.
+        setBackchannelLogoutUri:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller set or replace this client's
+            back-channel logout URI. True only when the token carries `authserver:manage`.
+        addAuthServerToIntrospection:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller add `authserver` to this client's
+            introspection resources. True only when the token carries `authserver:manage`.
+      required:
+        - change
+        - readOrReplaceSecret
+        - switchAdministrativeScopes
+        - setBackchannelLogoutUri
+        - addAuthServerToIntrospection
+
     GetClientResponse:
       type: object
       properties:
@@ -11199,9 +11307,12 @@ components:
           $ref: '#/components/schemas/ClientResponse'
         globalSettings:
           $ref: '#/components/schemas/ClientGlobalSettingsResponse'
+        callerCan:
+          $ref: '#/components/schemas/ClientCallerCanResponse'
       required:
         - client
         - globalSettings
+        - callerCan
 
     GetClientSecretResponse:
       type: object
@@ -12605,13 +12716,33 @@ components:
       required:
         - brand
 
+    BrandCallerCanResponse:
+      type: object
+      description: >-
+        Guarded actions on a brand that the administrative policy lets the caller take. Each flag is
+        false only when the administrative policy would refuse this caller with
+        `MANAGE_SCOPE_REQUIRED`; it does not check whether the token holds a write scope. A token
+        with `authserver:manage` gets true.
+      properties:
+        changeContent:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller set, change or clear this brand's
+            footer links, support contact or custom CSS. True only when the token carries
+            `authserver:manage`.
+      required:
+        - changeContent
+
     GetBrandResponse:
       type: object
       properties:
         brand:
           $ref: '#/components/schemas/BrandResponse'
+        callerCan:
+          $ref: '#/components/schemas/BrandCallerCanResponse'
       required:
         - brand
+        - callerCan
 
     UpdateBrandRequest:
       type: object
@@ -13276,6 +13407,14 @@ components:
             refusal's catalog key as its error_code: under nist, validator.password.too_common for a
             commonly used password and validator.password.too_close_to_account for one too close to
             the account's email address, username or the app name.
+
+    GetAccountProfileResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/UserResponse'
+      required:
+        - user
 
     AccountOTPEnrollmentResponse:
       type: object

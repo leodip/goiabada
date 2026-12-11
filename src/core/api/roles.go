@@ -27,8 +27,15 @@ type CreateRoleResponse struct {
 	Role RoleResponse `json:"role"`
 }
 
+// RoleCallerCanResponse reports which guarded actions on a role the administrative policy lets the
+// caller take, returned beside role on GET /api/v1/admin/roles/{id} (#1131).
+type RoleCallerCanResponse struct {
+	Change bool `json:"change"`
+}
+
 type GetRoleResponse struct {
-	Role RoleResponse `json:"role"`
+	Role      RoleResponse          `json:"role"`
+	CallerCan RoleCallerCanResponse `json:"callerCan"`
 }
 
 type UpdateRoleRequest struct {

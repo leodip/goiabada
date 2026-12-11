@@ -42,7 +42,7 @@ func HandleAccountProfileGet(
 			return
 		}
 
-		resp := api.GetUserResponse{User: *apimapping.ToUserResponse(user)}
+		resp := api.GetAccountProfileResponse{User: *apimapping.ToUserResponse(user)}
 		writeJSON(w, r, http.StatusOK, resp)
 	}
 }

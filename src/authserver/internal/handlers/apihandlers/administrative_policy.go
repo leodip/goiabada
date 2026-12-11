@@ -521,20 +521,42 @@ func roleAdministrativePermissions(ctx context.Context, database administrativeR
 	return permissionIDs, err
 }
 
+// callerCanChangeRole reports whether the administrative policy lets r's caller change or delete
+// roleID, returning the administrative permission IDs it holds when false. roleTargetCeilingAllows,
+// roleDeletionCeilingAllows and GET /roles/{id}'s callerCan.change all call this predicate so the
+// write ceilings and the read cannot disagree (#1131 decision 9).
+func callerCanChangeRole(r *http.Request, database administrativeRolePolicyDatabase, roleID int64) (allowed bool, adminPermIDs []int64, err error) {
+	if callerHoldsManage(r) {
+		return true, nil, nil
+	}
+	adminPermIDs, err = roleAdministrativePermissions(r.Context(), database, nil, roleID)
+	if err != nil {
+		return false, nil, err
+	}
+	return len(adminPermIDs) == 0, adminPermIDs, nil
+}
+
+// roleCallerCan builds GET /roles/{id}'s callerCan object from the role ceiling predicate (#1131
+// decision 9, assumption 5).
+func roleCallerCan(r *http.Request, database administrativeRolePolicyDatabase, roleID int64) (api.RoleCallerCanResponse, error) {
+	change, _, err := callerCanChangeRole(r, database, roleID)
+	if err != nil {
+		return api.RoleCallerCanResponse{}, err
+	}
+	return api.RoleCallerCanResponse{Change: change}, nil
+}
+
 // roleTargetCeilingAllows applies the target ceiling to a write on an existing role: only
 // authserver:manage changes a role containing an administrative permission (its identifier,
 // description or ordinary permissions, #1116 decision 12).
 func roleTargetCeilingAllows(w http.ResponseWriter, r *http.Request, database administrativeRolePolicyDatabase, auditLogger AuditLogger,
 	roleID int64) bool {
-	if callerHoldsManage(r) {
-		return true
-	}
-	adminPermIDs, err := roleAdministrativePermissions(r.Context(), database, nil, roleID)
+	allowed, _, err := callerCanChangeRole(r, database, roleID)
 	if err != nil {
 		writeInternalServerError(w, r, err, "role_id", roleID)
 		return false
 	}
-	if len(adminPermIDs) == 0 {
+	if allowed {
 		return true
 	}
 	refuseAdministratorChange(w, r, auditLogger, roleTargetRefusal(roleID))
@@ -558,15 +580,12 @@ func checkRoleTargetCeilingTx(ctx context.Context, database administrativeRolePo
 // deletes a role containing an administrative permission (#1116 decision 12).
 func roleDeletionCeilingAllows(w http.ResponseWriter, r *http.Request, database administrativeRolePolicyDatabase, auditLogger AuditLogger,
 	roleID int64) bool {
-	if callerHoldsManage(r) {
-		return true
-	}
-	adminPermIDs, err := roleAdministrativePermissions(r.Context(), database, nil, roleID)
+	allowed, adminPermIDs, err := callerCanChangeRole(r, database, roleID)
 	if err != nil {
 		writeInternalServerError(w, r, err, "role_id", roleID)
 		return false
 	}
-	if len(adminPermIDs) == 0 {
+	if allowed {
 		return true
 	}
 	refuseAdministratorChange(w, r, auditLogger, roleDeletionRefusal(roleID, adminPermIDs))
@@ -952,22 +971,43 @@ func userGroupsCeilingAllows(w http.ResponseWriter, r *http.Request, database us
 	return membershipCeilingAllows(w, r, database, auditLogger, userID, judged)
 }
 
+// callerCanChangeGroup reports whether the administrative policy lets r's caller change or delete
+// groupID, returning the group's administrative record when false. groupTargetCeilingAllows,
+// groupDeletionCeilingAllows and GET /groups/{id}'s callerCan.change all call this predicate so the
+// write ceilings and the read cannot disagree (#1131 decision 9).
+func callerCanChangeGroup(r *http.Request, database administrativeGroupPolicyDatabase, groupID int64) (allowed bool, groups []administrativeGroup, err error) {
+	if callerHoldsManage(r) {
+		return true, nil, nil
+	}
+	groups, err = administrativeGroups(r.Context(), database, nil, []int64{groupID})
+	if err != nil {
+		return false, nil, err
+	}
+	return len(groups) == 0, groups, nil
+}
+
+// groupCallerCan builds GET /groups/{id}'s callerCan object from the group ceiling predicate (#1131
+// decision 9, assumption 5).
+func groupCallerCan(r *http.Request, database administrativeGroupPolicyDatabase, groupID int64) (api.GroupCallerCanResponse, error) {
+	change, _, err := callerCanChangeGroup(r, database, groupID)
+	if err != nil {
+		return api.GroupCallerCanResponse{}, err
+	}
+	return api.GroupCallerCanResponse{Change: change}, nil
+}
+
 // groupDeletionCeilingAllows applies the grant ceiling to deleting a group: deleting a group that
 // holds an administrative permission revokes it from every member at once. It reports whether the
 // deletion may go on, and when it may not it has answered the request. An authserver:manage caller
 // reads nothing here.
 func groupDeletionCeilingAllows(w http.ResponseWriter, r *http.Request, database administrativeGroupPolicyDatabase, auditLogger AuditLogger,
 	groupID int64) bool {
-	if callerHoldsManage(r) {
-		return true
-	}
-
-	groups, err := administrativeGroups(r.Context(), database, nil, []int64{groupID})
+	allowed, groups, err := callerCanChangeGroup(r, database, groupID)
 	if err != nil {
 		writeInternalServerError(w, r, err, "group_id", groupID)
 		return false
 	}
-	if len(groups) == 0 {
+	if allowed {
 		return true
 	}
 
@@ -1013,6 +1053,13 @@ func backchannelLogoutURIChangeReserved(stored, wanted string) bool {
 	return wanted != "" && wanted != stored
 }
 
+// callerCanSetBackchannelLogoutURI reports whether the administrative policy lets r's caller set or
+// change a client's back-channel logout URI. Both backchannelLogoutURICeilingAllows and GET
+// /clients/{id}'s callerCan.setBackchannelLogoutUri call this predicate (#1131 decision 9).
+func callerCanSetBackchannelLogoutURI(r *http.Request) bool {
+	return callerHoldsManage(r)
+}
+
 // backchannelLogoutURICeilingAllows applies the back-channel logout URI ceiling to a save of a
 // client's back-channel logout settings that stores wanted. A URI an administrator registers is
 // trusted to reach any address, so whoever sets one points the auth server's own requests into its
@@ -1023,7 +1070,7 @@ func backchannelLogoutURIChangeReserved(stored, wanted string) bool {
 // the client's row (#784 decision 15).
 func backchannelLogoutURICeilingAllows(w http.ResponseWriter, r *http.Request, auditLogger AuditLogger,
 	client *record.Client, wanted string) bool {
-	if callerHoldsManage(r) || !backchannelLogoutURIChangeReserved(client.BackchannelLogoutURI, wanted) {
+	if callerCanSetBackchannelLogoutURI(r) || !backchannelLogoutURIChangeReserved(client.BackchannelLogoutURI, wanted) {
 		return true
 	}
 	refuseAdministratorChange(w, r, auditLogger, administratorChangeRefusal{
@@ -1077,6 +1124,21 @@ func brandContentChanges(stored, wanted *record.Brand) []string {
 	return changed
 }
 
+// callerCanChangeBrandContent reports whether the administrative policy lets r's caller set, change
+// or clear a brand's footer links, support contact or custom CSS. Both brandContentCeilingAllows
+// and GET /brands/{id}'s callerCan.changeContent call this predicate (#1131 decision 9).
+func callerCanChangeBrandContent(r *http.Request) bool {
+	return callerHoldsManage(r)
+}
+
+// brandCallerCan builds GET /brands/{id}'s callerCan object from the brand content ceiling
+// predicate (#1131 decision 9, assumption 5).
+func brandCallerCan(r *http.Request) api.BrandCallerCanResponse {
+	return api.BrandCallerCanResponse{
+		ChangeContent: callerCanChangeBrandContent(r),
+	}
+}
+
 // brandContentCeilingAllows applies the brand content ceiling to a brand create (stored == nil,
 // brandID == 0) or update (stored != nil, brandID == stored.ID): only authserver:manage sets,
 // changes or clears a brand's footer links, support contact or custom CSS. It reports whether the
@@ -1087,7 +1149,7 @@ func brandContentChanges(stored, wanted *record.Brand) []string {
 // decisions 1 and 3).
 func brandContentCeilingAllows(w http.ResponseWriter, r *http.Request, auditLogger AuditLogger,
 	brandID int64, stored, wanted *record.Brand) bool {
-	if callerHoldsManage(r) {
+	if callerCanChangeBrandContent(r) {
 		return true
 	}
 	changed := brandContentChanges(stored, wanted)
@@ -1200,6 +1262,31 @@ func userIsAdministrator(ctx context.Context, database userTargetPolicyDatabase,
 	return administrator, err
 }
 
+// callerCanChangeUser reports whether the administrative policy lets r's caller write to userID,
+// returning the administrative role IDs that caused a refusal when false. Both
+// userTargetCeilingAllows and GET /users/{id}'s callerCan.change call this predicate so the write
+// ceiling and the read cannot disagree (#1131 decision 9).
+func callerCanChangeUser(r *http.Request, database userTargetPolicyDatabase, userID int64) (allowed bool, roleIDs []int64, err error) {
+	if callerHoldsManage(r) {
+		return true, nil, nil
+	}
+	administrator, roleIDs, err := userAdministrativeStatus(r.Context(), database, nil, userID)
+	if err != nil {
+		return false, nil, err
+	}
+	return !administrator, roleIDs, nil
+}
+
+// userCallerCan builds GET /users/{id}'s callerCan object from the user target ceiling predicate
+// (#1131 decision 9, assumption 5).
+func userCallerCan(r *http.Request, database userTargetPolicyDatabase, userID int64) (api.UserCallerCanResponse, error) {
+	change, _, err := callerCanChangeUser(r, database, userID)
+	if err != nil {
+		return api.UserCallerCanResponse{}, err
+	}
+	return api.UserCallerCanResponse{Change: change}, nil
+}
+
 // userTargetCeilingAllows applies the target ceiling to a write on a user: a user holding an
 // administrative permission, directly, through any of their roles, or through any of their groups
 // (the groups' own permissions or the groups' roles), is an administrator, and only an
@@ -1215,16 +1302,12 @@ func userIsAdministrator(ctx context.Context, database userTargetPolicyDatabase,
 // administrator an ordinary permission or moving one into an ordinary group.
 func userTargetCeilingAllows(w http.ResponseWriter, r *http.Request, database userTargetPolicyDatabase, auditLogger AuditLogger,
 	userID int64) bool {
-	if callerHoldsManage(r) {
-		return true
-	}
-
-	administrator, roleIDs, err := userAdministrativeStatus(r.Context(), database, nil, userID)
+	allowed, roleIDs, err := callerCanChangeUser(r, database, userID)
 	if err != nil {
 		writeInternalServerError(w, r, err, "user_id", userID)
 		return false
 	}
-	if !administrator {
+	if allowed {
 		return true
 	}
 
@@ -1256,16 +1339,12 @@ func checkUserTargetCeilingTx(ctx context.Context, database userTargetPolicyData
 // its members are the grant ceiling's alone, which refuses exactly the groups this would.
 func groupTargetCeilingAllows(w http.ResponseWriter, r *http.Request, database administrativeGroupPolicyDatabase, auditLogger AuditLogger,
 	groupID int64) bool {
-	if callerHoldsManage(r) {
-		return true
-	}
-
-	groups, err := administrativeGroups(r.Context(), database, nil, []int64{groupID})
+	allowed, groups, err := callerCanChangeGroup(r, database, groupID)
 	if err != nil {
 		writeInternalServerError(w, r, err, "group_id", groupID)
 		return false
 	}
-	if len(groups) == 0 {
+	if allowed {
 		return true
 	}
 
@@ -1370,6 +1449,21 @@ func clientIsAdministrator(ctx context.Context, database clientTargetPolicyDatab
 	return administrator, err
 }
 
+// callerCanChangeClient reports whether the administrative policy lets r's caller write to client,
+// returning the administrative role IDs that caused a refusal when false. Both
+// clientTargetCeilingAllows and GET /clients/{id}'s callerCan.change call this predicate so the
+// write ceiling and the read cannot disagree (#1131 decision 9).
+func callerCanChangeClient(r *http.Request, database clientTargetPolicyDatabase, client *record.Client) (allowed bool, roleIDs []int64, err error) {
+	if callerHoldsManage(r) {
+		return true, nil, nil
+	}
+	administrator, roleIDs, err := clientAdministrativeStatus(r.Context(), database, nil, client)
+	if err != nil {
+		return false, nil, err
+	}
+	return !administrator, roleIDs, nil
+}
+
 // clientTargetCeilingAllows applies the target ceiling to a write on a client, or to reading its
 // secret: only an authserver:manage token writes to an administrator client in any way, its
 // settings, authentication, flows, redirect URIs, web origins, token settings, permissions, logo or
@@ -1383,16 +1477,12 @@ func clientIsAdministrator(ctx context.Context, database clientTargetPolicyDatab
 // ceiling lets through, such as granting an administrator client an ordinary permission.
 func clientTargetCeilingAllows(w http.ResponseWriter, r *http.Request, database clientTargetPolicyDatabase, auditLogger AuditLogger,
 	client *record.Client) bool {
-	if callerHoldsManage(r) {
-		return true
-	}
-
-	administrator, roleIDs, err := clientAdministrativeStatus(r.Context(), database, nil, client)
+	allowed, roleIDs, err := callerCanChangeClient(r, database, client)
 	if err != nil {
 		writeInternalServerError(w, r, err, "client_id", client.ID)
 		return false
 	}
-	if !administrator {
+	if allowed {
 		return true
 	}
 
@@ -1448,6 +1538,57 @@ func clientIntrospectsAuthServer(ctx context.Context, database clientCredentials
 	return false, nil
 }
 
+// callerCanReadOrReplaceClientSecretAfterTargetCheck finishes the client credentials predicate once
+// callerCanChangeClient has already allowed the client: a confidential client listed for authserver
+// introspection still requires authserver:manage.
+func callerCanReadOrReplaceClientSecretAfterTargetCheck(r *http.Request, database clientCredentialsPolicyDatabase, client *record.Client) (bool, error) {
+	if callerHoldsManage(r) || client.IsPublic {
+		return true, nil
+	}
+	introspects, err := clientIntrospectsAuthServer(r.Context(), database, nil, client)
+	if err != nil {
+		return false, err
+	}
+	return !introspects, nil
+}
+
+// callerCanReadOrReplaceClientSecret reports whether the administrative policy lets r's caller read
+// or replace client's secret, returning the administrative role IDs that caused a refusal when the
+// client target ceiling refused it (nil when refused for introspecting authserver). Both
+// clientCredentialsCeilingAllows and GET /clients/{id}'s callerCan.readOrReplaceSecret call this
+// predicate so the write ceiling and the read cannot disagree (#1131 decision 9).
+func callerCanReadOrReplaceClientSecret(r *http.Request, database clientCredentialsPolicyDatabase, client *record.Client) (allowed bool, roleIDs []int64, err error) {
+	canChange, roleIDs, err := callerCanChangeClient(r, database, client)
+	if err != nil || !canChange {
+		return false, roleIDs, err
+	}
+	canSecret, err := callerCanReadOrReplaceClientSecretAfterTargetCheck(r, database, client)
+	return canSecret, nil, err
+}
+
+// clientCallerCan builds GET /clients/{id}'s callerCan object from the client ceiling predicates
+// (#1131 decision 9, assumption 5).
+func clientCallerCan(r *http.Request, database clientCredentialsPolicyDatabase, client *record.Client) (api.ClientCallerCanResponse, error) {
+	change, _, err := callerCanChangeClient(r, database, client)
+	if err != nil {
+		return api.ClientCallerCanResponse{}, err
+	}
+	readOrReplaceSecret := false
+	if change {
+		readOrReplaceSecret, err = callerCanReadOrReplaceClientSecretAfterTargetCheck(r, database, client)
+		if err != nil {
+			return api.ClientCallerCanResponse{}, err
+		}
+	}
+	return api.ClientCallerCanResponse{
+		Change:                       change,
+		ReadOrReplaceSecret:          readOrReplaceSecret,
+		SwitchAdministrativeScopes:   callerCanSwitchAdministrativeScopes(r),
+		SetBackchannelLogoutURI:      callerCanSetBackchannelLogoutURI(r),
+		AddAuthServerToIntrospection: callerCanAddAuthServerToIntrospection(r),
+	}, nil
+}
+
 // clientCredentialsCeilingAllows applies the target ceiling to reading a client's secret or
 // replacing it, and holds one more client to authserver:manage there: a client listed for the
 // authserver resource's tokens. Listing it takes authserver:manage because the client then
@@ -1461,23 +1602,16 @@ func clientIntrospectsAuthServer(ctx context.Context, database clientCredentials
 // answered the request. An authserver:manage caller reads nothing here.
 func clientCredentialsCeilingAllows(w http.ResponseWriter, r *http.Request, database clientCredentialsPolicyDatabase,
 	auditLogger AuditLogger, client *record.Client) bool {
-	if !clientTargetCeilingAllows(w, r, database, auditLogger, client) {
-		return false
-	}
-	if callerHoldsManage(r) || client.IsPublic {
-		return true
-	}
-
-	introspects, err := clientIntrospectsAuthServer(r.Context(), database, nil, client)
+	allowed, roleIDs, err := callerCanReadOrReplaceClientSecret(r, database, client)
 	if err != nil {
 		writeInternalServerError(w, r, err, "client_id", client.ID)
 		return false
 	}
-	if !introspects {
+	if allowed {
 		return true
 	}
 
-	refuseAdministratorChange(w, r, auditLogger, clientTargetRefusal(client.ID, nil))
+	refuseAdministratorChange(w, r, auditLogger, clientTargetRefusal(client.ID, roleIDs))
 	return false
 }
 
@@ -1499,6 +1633,14 @@ func checkClientCredentialsCeilingTx(ctx context.Context, database clientCredent
 		return nil
 	}
 	return &errAdministratorChangeRefused{refusal: clientTargetRefusal(client.ID, nil)}
+}
+
+// callerCanAddAuthServerToIntrospection reports whether the administrative policy lets r's caller
+// add the authserver resource to a client's introspection resources. Both
+// introspectionResourceCeilingAllows and GET /clients/{id}'s callerCan.addAuthServerToIntrospection
+// call this predicate (#1131 decision 9).
+func callerCanAddAuthServerToIntrospection(r *http.Request) bool {
+	return callerHoldsManage(r)
 }
 
 // introspectionResourceCeilingAllows applies the grant ceiling to a save of a client's
@@ -1525,7 +1667,7 @@ func introspectionResourceCeilingAllows(w http.ResponseWriter, r *http.Request, 
 			causes = append(causes, resource.ID)
 		}
 	}
-	if len(causes) == 0 || callerHoldsManage(r) {
+	if len(causes) == 0 || callerCanAddAuthServerToIntrospection(r) {
 		return true
 	}
 
@@ -1538,13 +1680,21 @@ func introspectionResourceCeilingAllows(w http.ResponseWriter, r *http.Request, 
 	return false
 }
 
+// callerCanSwitchAdministrativeScopes reports whether the administrative policy lets r's caller
+// switch a client's allowance to request the administrative scopes. Both allowanceCeilingAllows
+// and GET /clients/{id}'s callerCan.switchAdministrativeScopes call this predicate (#1131 decision
+// 9).
+func callerCanSwitchAdministrativeScopes(r *http.Request) bool {
+	return callerHoldsManage(r)
+}
+
 // allowanceCeilingAllows applies the target ceiling to switching a client's allowance to request
 // the administrative scopes, either way: switching it on makes the client an administrator, and
 // switching it off changes one, so only an authserver:manage token does either, whatever the client
 // is now. It reports whether the switch may go on, and when it may not it has answered the request.
 // The ceiling reads nothing: the route is the whole of what it judges (#499 decision 4).
 func allowanceCeilingAllows(w http.ResponseWriter, r *http.Request, auditLogger AuditLogger, client *record.Client) bool {
-	if callerHoldsManage(r) {
+	if callerCanSwitchAdministrativeScopes(r) {
 		return true
 	}
 	refuseAdministratorChange(w, r, auditLogger, administratorChangeRefusal{

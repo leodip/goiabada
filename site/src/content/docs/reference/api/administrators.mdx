@@ -76,6 +76,16 @@ These rules judge the object a request writes. A change to an ordinary group, ro
 
 Creating a user, group or client isn't restricted. None of the three requests carries a permission or a group, and a new user is granted only `manage-account`, so nothing new starts as an administrator.
 
+## Check what you can change
+
+To see what this policy lets your token change before sending a write, read the single entry: `GET /api/v1/admin/users/{id}`, `/clients/{id}`, `/groups/{id}`, `/roles/{id}` and `/brands/{id}` each include a `callerCan` object beside the entry. List reads don't include it.
+
+Each boolean in `callerCan` is `false` only when this policy would refuse that action with `MANAGE_SCOPE_REQUIRED` for your token—it doesn't check whether your token holds a write scope. A token carrying `authserver:manage` gets `true` for every entry:
+
+- **User, group and role:** `change` is `false` when the user, group or role is guarded by this policy.
+- **Client:** `change` is `false` for an administrator client; `readOrReplaceSecret` is `false` when `change` is `false` or when a confidential client lists `authserver` in its introspection resources; `switchAdministrativeScopes`, `setBackchannelLogoutUri` and `addAuthServerToIntrospection` are `true` only for `authserver:manage`.
+- **Brand:** `changeContent` (footer links, support contact and custom CSS) is `true` only for `authserver:manage`.
+
 ## The refusal
 
 A refused request writes nothing. It's answered with `403`, the error code `MANAGE_SCOPE_REQUIRED`, and a challenge naming the one scope that would do:

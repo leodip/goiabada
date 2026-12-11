@@ -462,17 +462,24 @@ func HandleClientGet(
 
 		clientResponse := apimapping.ToClientResponse(r.Context(), client)
 		if client.IsSystemLevelClient() {
-			rotation, err := database.GetAdminConsoleSecretRotationByClientID(r.Context(), nil, client.ID)
-			if err != nil {
-				writeInternalServerError(w, r, errs.Wrap(err, "database error getting admin console secret rotation status"), "client_id", client.ID)
+			rotation, rotErr := database.GetAdminConsoleSecretRotationByClientID(r.Context(), nil, client.ID)
+			if rotErr != nil {
+				writeInternalServerError(w, r, errs.Wrap(rotErr, "database error getting admin console secret rotation status"), "client_id", client.ID)
 				return
 			}
 			clientResponse.SecretRotation = apimapping.ToClientSecretRotationStatusResponse(rotation)
 		}
 
+		callerCan, err := clientCallerCan(r, database, client)
+		if err != nil {
+			writeInternalServerError(w, r, err, "client_id", client.ID)
+			return
+		}
+
 		response := api.GetClientResponse{
 			Client:         *clientResponse,
 			GlobalSettings: apimapping.ToClientGlobalSettingsResponse(settings),
+			CallerCan:      callerCan,
 		}
 
 		writeJSON(w, r, http.StatusOK, response)

@@ -128,6 +128,8 @@ func TestHandleRoleGet(t *testing.T) {
 			GroupCount:  1,
 			ClientCount: 2,
 		}, nil).Once()
+		database.On("GetRolePermissionsByRoleID", mock.Anything, (*sql.Tx)(nil), int64(5)).
+			Return(([]record.RolePermission)(nil), nil).Once()
 
 		rr := httptest.NewRecorder()
 		HandleRoleGet(database).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodGet, "/api/v1/admin/roles/5", nil, "authserver:admin-read", map[string]string{"id": "5"}))

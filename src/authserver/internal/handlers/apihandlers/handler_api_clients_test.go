@@ -2306,6 +2306,7 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 
 			r := withPathValue(httptest.NewRequest(http.MethodGet, "/api/v1/admin/clients/7", nil), "id", "7")
 			r = r.WithContext(reqctx.WithSettings(r.Context(), tc.settings))
+			r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage"})
 			rr := httptest.NewRecorder()
 			HandleClientGet(database).ServeHTTP(rr, r)
 
