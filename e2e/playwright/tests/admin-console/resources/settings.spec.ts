@@ -109,7 +109,7 @@ test("the system resource warns, keeps its identifier read-only, and asks before
 
 test("the system resource's caution shows on every tab", async ({ page }) => {
   const id = await idFromListLink(page, list, "authserver");
-  for (const tab of ["settings", "permissions", "groups-with-permission", "users-with-permission"] satisfies ResourceTab[]) {
+  for (const tab of ["settings", "permissions", "groups-with-permission", "users-with-permission", "roles-with-permission"] satisfies ResourceTab[]) {
     await page.goto(resourceUrl(id, tab));
     await expect(page.getByText(systemCaution)).toBeVisible();
   }

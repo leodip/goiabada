@@ -15,9 +15,9 @@ import (
 // RefusedAdministrativeScopes is the administrative scopes in scope that client may not request on
 // a user's behalf, in the order scope names them: none for a client that may
 // (record.Client.MayRequestAdministrativeScopes), and for any other client every scope of the
-// administrative set, which permissions.IsAdministrativeScope defines once for this check and the
-// Admin API's policy alike (#499 decisions 2 and 5). scope is space delimited, as a request and a
-// ceremony carry it.
+// administrative set in core/builtin, which permissions.IsAdministrativeScope reads for this check
+// and the Admin API's policy alike (#499 decisions 2 and 5, #1117). scope is space delimited, as a
+// request and a ceremony carry it.
 func RefusedAdministrativeScopes(client *record.Client, scope string) []string {
 	if client.MayRequestAdministrativeScopes() {
 		return nil

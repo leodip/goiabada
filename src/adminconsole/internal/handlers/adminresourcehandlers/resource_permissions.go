@@ -15,8 +15,8 @@ import (
 // answers it with the 404 of the writer family its route answers with.
 var errNoSuchResource = errors.New("the URL names no resource")
 
-// resourceAndPermissionsReader is the two reads every users-with-permission and
-// groups-with-permission handler starts from.
+// resourceAndPermissionsReader is the two reads every users-with-permission,
+// groups-with-permission and roles-with-permission handler starts from.
 type resourceAndPermissionsReader interface {
 	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
 	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.PermissionResponse, error)
@@ -30,10 +30,10 @@ type resourcePermissions struct {
 	accessToken string
 }
 
-// loadResourcePermissions is the preamble the eight handlers in the users-with-permission and
-// groups-with-permission files used to repeat (#440). It writes no response: it hands back
-// errNoSuchResource, reqctx.ErrNoJWTInfo or the API's error, and each caller answers it through
-// its own writers, so a JSON handler's every branch is still visibly JSON.
+// loadResourcePermissions is the preamble the nine handlers in the users-with-permission,
+// groups-with-permission and roles-with-permission files share (#440). It writes no response: it
+// hands back errNoSuchResource, reqctx.ErrNoJWTInfo or the API's error, and each caller answers it
+// through its own writers, so a JSON handler's every branch is still visibly JSON.
 func loadResourcePermissions(r *http.Request, apiClient resourceAndPermissionsReader) (resourcePermissions, error) {
 	resourceID, err := strconv.ParseInt(r.PathValue("resourceId"), 10, 64)
 	if err != nil {

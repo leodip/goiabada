@@ -17,12 +17,17 @@ import {
   expectFieldRefusal,
   expectGroupRefusal,
   expectPasswordRules,
+  giveRoleToClient,
+  giveRoleToGroup,
+  giveRoleToUser,
   grantUserPermission,
   groupUrl,
   idFromListLink,
   legalDocumentUrl,
+  openRolePermissionsConfirm,
   resourceUrl,
   retireLegalDocument,
+  roleUrl,
   safeModeNotice,
   safeModeSessionNotice,
   setClientBrand,
@@ -32,6 +37,7 @@ import {
   type ClientTab,
   type GroupTab,
   type ResourceTab,
+  type RoleTab,
   type UserTab,
 } from "../../lib/admin-console";
 import {
@@ -84,7 +90,8 @@ function withPasswordRules(page: Page, field: string, state: State): State {
   };
 }
 
-// A user search (Add members, Grant to a user) answered with the user, and with no one.
+// A user search (Add members, Grant to a user, Add users to a role) answered with the user, and
+// with no one.
 function searchFinds(page: Page, name: string, url: () => Promise<unknown>, email: string): State[] {
   return [
     {
@@ -101,6 +108,29 @@ function searchFinds(page: Page, name: string, url: () => Promise<unknown>, emai
         await url();
         await page.locator("#search").fill(`e2e-nobody-${randomBytes(4).toString("hex")}`);
         const none = (await page.locator("#userSearchForm").getAttribute("data-none"))!;
+        await expect(page.locator("[data-results-note]")).toHaveText(none);
+      },
+    },
+  ];
+}
+
+// A role holder search (Add groups, Add clients) answered with the holder, and with none.
+function holderSearchFinds(page: Page, name: string, url: () => Promise<unknown>, identifier: string): State[] {
+  return [
+    {
+      name: `${name}, the search finding the holder`,
+      reach: async () => {
+        await url();
+        await page.locator("#search").fill(identifier);
+        await expect(page.locator("[data-results-rows]").getByRole("link", { name: identifier, exact: true })).toBeVisible();
+      },
+    },
+    {
+      name: `${name}, the search finding none`,
+      reach: async () => {
+        await url();
+        await page.locator("#search").fill(`e2e-nobody-${randomBytes(4).toString("hex")}`);
+        const none = (await page.locator("#holderSearchForm").getAttribute("data-none"))!;
         await expect(page.locator("[data-results-note]")).toHaveText(none);
       },
     },
@@ -694,7 +724,7 @@ test("a user's account pages", async ({ page, browser, clients, users, legalDocu
   await context.close();
 });
 
-test("the clients' pages", async ({ page, clients, resources }) => {
+test("the clients' pages", async ({ page, clients, resources, roles }) => {
   const client = await clients.create();
   // The client credentials flow alone: its permissions tab holds a list, its redirect URIs tab a note.
   const machine = await clients.create({ authorizationCode: false, clientCredentials: true });
@@ -710,6 +740,7 @@ test("the clients' pages", async ({ page, clients, resources }) => {
   await page.locator("#btnSave").click();
   await expect(page.getByText("OAuth2 flows saved.")).toBeVisible();
   const resource = await resources.create({ permissions: ["read"] });
+  const role = await roles.create({ description: "Checked for accessibility" });
   const system = await clientIdFromList(page, "admin-console-client");
   const tab = (name: ClientTab) => clientUrl(client.id, name);
 
@@ -838,6 +869,19 @@ test("the clients' pages", async ({ page, clients, resources }) => {
       await addPermissionRow(page, resource.identifier, "read");
       await page.locator("#btnSave").click();
     }),
+    at(page, "the roles of a client without the client credentials flow", tab("roles")),
+    at(page, "a client's roles, none yet", clientUrl(machine.id, "roles")),
+    refused(page, "a client's roles, Add with nothing chosen", "rolesSelect", () => page.locator("#addRoleBtn").click()),
+    saved(page, "a client's roles saved", async () => {
+      await page.goto(clientUrl(machine.id, "roles"));
+      await page.locator("#rolesSelect").selectOption(String(role.id));
+      await page.locator("#addRoleBtn").click();
+      await page.locator("#btnSave").click();
+    }),
+    asks(page, "the admin console's client's roles, whose every save asks first", async () => {
+      await page.goto(clientUrl(system, "roles"));
+      await page.locator("#btnSave").click();
+    }),
     at(page, "a client's introspection resources, none yet", tab("introspection")),
     refused(page, "a client's introspection resources, Add with nothing chosen", "introspectionResourcesSelect", () =>
       page.locator("#addIntrospectionResourceBtn").click(),
@@ -867,10 +911,11 @@ test("a signed-in user's sessions and connected client, as the administrator see
   await signIn.context.close();
 });
 
-test("the resources' pages", async ({ page, resources, groups, users }) => {
+test("the resources' pages", async ({ page, resources, groups, roles, users }) => {
   const resource = await resources.create({ description: "Checked for accessibility", permissions: ["read", "write"] });
   const bare = await resources.create();
   const group = await groups.create();
+  const role = await roles.create({ description: "Checked for accessibility" });
   const user = await users.create();
   const system = await idFromListLink(page, `${env.adminUrl}/admin/resources`, "authserver");
   const tab = (name: ResourceTab) => resourceUrl(resource.id, name);
@@ -939,13 +984,26 @@ test("the resources' pages", async ({ page, resources, groups, users }) => {
       await page.locator(`#grant-${group.id}`).click();
     }),
     asks(page, "the groups holding a permission, removing one asking first", () => page.locator(`#remove-${group.id}`).click()),
+    at(page, "the roles holding a permission, none yet", tab("roles-with-permission")),
+    {
+      name: "the roles holding a permission",
+      reach: async () => {
+        await openRolePermissionsConfirm(page, role.id, resource.identifier, "read");
+        await page.locator("#btnConfirm").click();
+        await expect(page).toHaveURL(roleUrl(role.id, "permissions"));
+        await page.goto(tab("roles-with-permission"));
+        await expect(page.locator("#rolesTable").getByRole("link", { name: role.identifier, exact: true })).toBeVisible();
+      },
+    },
+    at(page, "the roles holding a permission of a resource with none", resourceUrl(bare.id, "roles-with-permission")),
   ]);
 });
 
-test("the groups' pages", async ({ page, groups, users, resources }) => {
+test("the groups' pages", async ({ page, groups, users, resources, roles }) => {
   const group = await groups.create({ description: "Checked for accessibility" });
   const user = await users.create();
   const resource = await resources.create({ permissions: ["read"] });
+  const role = await roles.create({ description: "Checked for accessibility" });
   const tab = (name: GroupTab) => groupUrl(group.id, name);
 
   await checkStates(page, [
@@ -1010,6 +1068,108 @@ test("the groups' pages", async ({ page, groups, users, resources }) => {
       await addPermissionRow(page, resource.identifier, "read");
       await page.locator("#btnSave").click();
     }),
+    at(page, "a group's roles, none yet", tab("roles")),
+    refused(page, "a group's roles, Add with nothing chosen", "rolesSelect", () => page.locator("#addRoleBtn").click()),
+    saved(page, "a group's roles saved", async () => {
+      await page.goto(tab("roles"));
+      await page.locator("#rolesSelect").selectOption(String(role.id));
+      await page.locator("#addRoleBtn").click();
+      await page.locator("#btnSave").click();
+    }),
+  ]);
+});
+
+test("the roles' pages", async ({ page, roles, users, groups, clients, resources }) => {
+  const role = await roles.create({ description: "Checked for accessibility" });
+  const user = await users.create();
+  const group = await groups.create({ description: "Checked for accessibility" });
+  const client = await clients.create();
+  const resource = await resources.create({ permissions: ["read"] });
+  const list = `${env.adminUrl}/admin/roles`;
+  const tab = (name: RoleTab) => roleUrl(role.id, name);
+
+  await checkStates(page, [
+    at(page, "the roles list", list),
+    {
+      name: "the roles list, a search finding no one",
+      reach: async () => {
+        await page.goto(`${list}?${new URLSearchParams({ query: `e2e-nobody-${randomBytes(4).toString("hex")}` })}`);
+        await expect(page.locator(".empty-state")).toBeVisible();
+      },
+    },
+    at(page, "a new role", `${list}/new`),
+    refused(page, "a new role with no identifier", "roleIdentifier", () => page.locator("#btnCreate").click()),
+    at(page, "deleting a role", tab("delete")),
+    refused(page, "deleting a role, the identifier mistyped", "roleIdentifier", async () => {
+      await page.locator("#roleIdentifier").fill("not-this-role");
+      await page.locator("#btnDelete").click();
+    }),
+    at(page, "a role's details", tab("details")),
+    refused(page, "a role's details, the description refused", "description", async () => {
+      await page.locator("#description").fill("<b>not allowed</b>");
+      await page.locator("#btnSave").click();
+    }),
+    saved(page, "a role's details saved", async () => {
+      await page.goto(tab("details"));
+      await page.locator("#description").fill("Checked for accessibility, updated");
+      await page.locator("#btnSave").click();
+    }),
+    at(page, "a role's users, none yet", tab("users")),
+    at(page, "adding users to a role", `${tab("users")}/add`),
+    ...searchFinds(page, "adding users to a role", () => page.goto(`${tab("users")}/add`), user.email),
+    {
+      name: "a role's users",
+      reach: async () => {
+        await giveRoleToUser(page, role.id, user.email);
+        await page.goto(tab("users"));
+        await expect(page.locator("#usersTable").getByRole("link", { name: user.email, exact: true })).toBeVisible();
+      },
+    },
+    asks(page, "a role's user, removing them asking first", () => page.locator("#usersTable button[data-action-url]").click()),
+    at(page, "a role's groups, none yet", tab("groups")),
+    at(page, "adding groups to a role", `${tab("groups")}/add`),
+    ...holderSearchFinds(page, "adding groups to a role", () => page.goto(`${tab("groups")}/add`), group.identifier),
+    {
+      name: "a role's groups",
+      reach: async () => {
+        await giveRoleToGroup(page, role.id, group.identifier);
+        await page.goto(tab("groups"));
+        await expect(page.locator("#groupsTable").getByRole("link", { name: group.identifier, exact: true })).toBeVisible();
+      },
+    },
+    asks(page, "a role's group, removing it asking first", () => page.locator("#groupsTable button[data-action-url]").click()),
+    at(page, "a role's clients, none yet", tab("clients")),
+    at(page, "adding clients to a role", `${tab("clients")}/add`),
+    ...holderSearchFinds(page, "adding clients to a role", () => page.goto(`${tab("clients")}/add`), client.identifier),
+    {
+      name: "a role's clients",
+      reach: async () => {
+        await giveRoleToClient(page, role.id, client.identifier);
+        await page.goto(tab("clients"));
+        await expect(page.locator("#clientsTable").getByRole("link", { name: client.identifier, exact: true })).toBeVisible();
+      },
+    },
+    asks(page, "a role's client, removing it asking first", () => page.locator("#clientsTable button[data-action-url]").click()),
+    at(page, "a role's permissions, none yet", tab("permissions")),
+    refused(page, "a role's permissions, Add with nothing chosen", "permissionsSelect", () => page.locator("#grantPermissionBtn").click()),
+    // Both confirmation previews come from real session drafts and are left unconfirmed.
+    {
+      name: "saving a role's permissions, confirmation without prospective administrators",
+      reach: async () => {
+        await openRolePermissionsConfirm(page, role.id, resource.identifier, "read");
+        await expect(page.locator("#addedPermissionsList")).toContainText(`${resource.identifier}:read`);
+        await expect(page.locator("#newAdminsNotice")).toHaveCount(0);
+      },
+    },
+    {
+      name: "saving a role's permissions, confirmation naming prospective administrators",
+      reach: async () => {
+        await openRolePermissionsConfirm(page, role.id, "authserver", "admin-read");
+        await expect(page.locator("#newAdminsNotice")).toBeVisible();
+        await expect(page.locator("#newAdminsTable")).toContainText(user.email);
+        await expect(page.locator("#newAdminsTable")).toContainText(client.identifier);
+      },
+    },
   ]);
 });
 
@@ -1163,13 +1323,14 @@ test("the users' list, new and delete pages, and a user's details, profile and c
   ]);
 });
 
-test("a user's attributes, groups, permissions, sessions, connected clients and legal documents, empty and full", async ({
+test("a user's attributes, groups, permissions, roles, sessions, connected clients and legal documents, empty and full", async ({
   page,
   browser,
   clients,
   users,
   groups,
   resources,
+  roles,
   legalDocuments,
 }) => {
   const user = await users.create();
@@ -1177,6 +1338,7 @@ test("a user's attributes, groups, permissions, sessions, connected clients and 
   const terms = await termsToAccept(legalDocuments, termsClient);
   const group = await groups.create();
   const resource = await resources.create({ permissions: ["read"] });
+  const role = await roles.create({ description: "Checked for accessibility" });
   const tab = (name: UserTab) => userUrl(user.id, name);
 
   await checkStates(page, [
@@ -1237,6 +1399,14 @@ test("a user's attributes, groups, permissions, sessions, connected clients and 
     saved(page, "a user's permissions saved", async () => {
       await page.goto(tab("permissions"));
       await addPermissionRow(page, resource.identifier, "read");
+      await page.locator("#btnSave").click();
+    }),
+    at(page, "a user's roles, none yet", tab("roles")),
+    refused(page, "a user's roles, Add with nothing chosen", "rolesSelect", () => page.locator("#addRoleBtn").click()),
+    saved(page, "a user's roles saved", async () => {
+      await page.goto(tab("roles"));
+      await page.locator("#rolesSelect").selectOption(String(role.id));
+      await page.locator("#addRoleBtn").click();
       await page.locator("#btnSave").click();
     }),
   ]);

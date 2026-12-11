@@ -1,0 +1,218 @@
+package adminrolehandlers
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/leodip/goiabada/adminconsole/internal/render"
+	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/api"
+)
+
+// roleClientsAddAPI is what the add-clients page, search and single-client add need: the role,
+// the full list of clients, the role's paged direct client holders (to mark holders), and the add.
+type roleClientsAddAPI interface {
+	AddRoleClient(ctx context.Context, accessToken string, roleID, clientID int64) error
+	GetAllClients(ctx context.Context, accessToken string) ([]api.ClientResponse, error)
+	GetRoleByID(ctx context.Context, accessToken string, roleID int64) (*api.RoleResponse, error)
+	GetRoleClients(ctx context.Context, accessToken string, roleID int64, page, size int) ([]api.ClientResponse, int, error)
+}
+
+func HandleClientsAddGet(
+	httpHelper HTTPHelper,
+	apiClient roleClientsAddAPI,
+) http.HandlerFunc {
+
+	return func(w http.ResponseWriter, r *http.Request) {
+		idStr := r.PathValue("roleId")
+		if len(idStr) == 0 {
+			httpHelper.NotFound(w, r)
+			return
+		}
+
+		id, err := strconv.ParseInt(idStr, 10, 64)
+		if err != nil {
+			httpHelper.NotFound(w, r)
+			return
+		}
+
+		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
+		if !ok {
+			httpHelper.InternalServerError(w, r, reqctx.ErrNoJWTInfo)
+			return
+		}
+
+		role, err := apiClient.GetRoleByID(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		if err != nil {
+			render.HandleAPIError(httpHelper, w, r, err)
+			return
+		}
+		if role == nil {
+			httpHelper.NotFound(w, r)
+			return
+		}
+
+		bind := map[string]interface{}{
+			"roleId":         role.ID,
+			"roleIdentifier": role.RoleIdentifier,
+			"description":    role.Description,
+		}
+
+		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_roles_clients_add.html", bind)
+		if err != nil {
+			httpHelper.InternalServerError(w, r, err)
+			return
+		}
+	}
+}
+
+func HandleClientsSearchGet(
+	httpHelper HTTPHelper,
+	apiClient roleClientsAddAPI,
+) http.HandlerFunc {
+
+	return func(w http.ResponseWriter, r *http.Request) {
+		result := HolderSearchResult{}
+
+		idStr := r.PathValue("roleId")
+		if len(idStr) == 0 {
+			render.JSONNotFound(httpHelper, w, r)
+			return
+		}
+
+		id, err := strconv.ParseInt(idStr, 10, 64)
+		if err != nil {
+			render.JSONNotFound(httpHelper, w, r)
+			return
+		}
+
+		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
+		if !ok {
+			httpHelper.JSONError(w, r, reqctx.ErrNoJWTInfo)
+			return
+		}
+
+		accessToken := jwtInfo.TokenResponse.AccessToken
+		role, err := apiClient.GetRoleByID(r.Context(), accessToken, id)
+		if err != nil {
+			render.HandleAPIErrorJSON(httpHelper, w, r, err)
+			return
+		}
+		if role == nil {
+			render.JSONNotFound(httpHelper, w, r)
+			return
+		}
+
+		query := strings.TrimSpace(r.URL.Query().Get("query"))
+		if len(query) == 0 {
+			httpHelper.EncodeJSON(w, r, result)
+			return
+		}
+
+		allClients, err := apiClient.GetAllClients(r.Context(), accessToken)
+		if err != nil {
+			render.HandleAPIErrorJSON(httpHelper, w, r, err)
+			return
+		}
+
+		matched := filterClients(allClients, query)
+		if len(matched) > holderSearchMaxResults {
+			matched = matched[:holderSearchMaxResults]
+		}
+
+		candidateIDs := make(map[int64]struct{}, len(matched))
+		for _, c := range matched {
+			candidateIDs[c.ID] = struct{}{}
+		}
+
+		directHolders, err := readDirectHolderIDs(
+			func(page, size int) ([]api.ClientResponse, int, error) {
+				return apiClient.GetRoleClients(r.Context(), accessToken, role.ID, page, size)
+			},
+			func(c api.ClientResponse) int64 { return c.ID },
+			candidateIDs,
+		)
+		if err != nil {
+			render.HandleAPIErrorJSON(httpHelper, w, r, err)
+			return
+		}
+
+		holders := make([]HolderResult, 0, len(matched))
+		for _, c := range matched {
+			holders = append(holders, HolderResult{
+				ID:          c.ID,
+				Identifier:  c.ClientIdentifier,
+				Description: c.Description,
+				HoldsRole:   directHolders[c.ID],
+			})
+		}
+
+		result.Holders = holders
+		httpHelper.EncodeJSON(w, r, result)
+	}
+}
+
+func HandleClientsAddPost(
+	httpHelper HTTPHelper,
+	apiClient roleClientsAddAPI,
+) http.HandlerFunc {
+
+	return func(w http.ResponseWriter, r *http.Request) {
+		idStr := r.PathValue("roleId")
+		if len(idStr) == 0 {
+			render.JSONNotFound(httpHelper, w, r)
+			return
+		}
+
+		id, err := strconv.ParseInt(idStr, 10, 64)
+		if err != nil {
+			render.JSONNotFound(httpHelper, w, r)
+			return
+		}
+
+		clientIDStr := r.URL.Query().Get("clientId")
+		if len(clientIDStr) == 0 {
+			render.JSONNotFound(httpHelper, w, r)
+			return
+		}
+
+		clientID, err := strconv.ParseInt(clientIDStr, 10, 64)
+		if err != nil {
+			render.JSONNotFound(httpHelper, w, r)
+			return
+		}
+
+		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
+		if !ok {
+			httpHelper.JSONError(w, r, reqctx.ErrNoJWTInfo)
+			return
+		}
+
+		err = apiClient.AddRoleClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id, clientID)
+		if err != nil {
+			render.HandleAPIErrorJSON(httpHelper, w, r, err)
+			return
+		}
+
+		result := struct {
+			Success bool
+		}{
+			Success: true,
+		}
+		httpHelper.EncodeJSON(w, r, result)
+	}
+}
+
+func filterClients(clients []api.ClientResponse, query string) []api.ClientResponse {
+	needle := strings.ToLower(query)
+	matched := make([]api.ClientResponse, 0)
+	for _, c := range clients {
+		if strings.Contains(strings.ToLower(c.ClientIdentifier), needle) ||
+			strings.Contains(strings.ToLower(c.Description), needle) {
+			matched = append(matched, c)
+		}
+	}
+	return matched
+}

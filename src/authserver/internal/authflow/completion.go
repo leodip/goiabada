@@ -658,7 +658,8 @@ func (o *Completion) terminateForeignSession(ctx context.Context, settings *reco
 
 // holdsAdministrativePermission reports whether userID holds any of the auth server's
 // administrative permissions—directly, through a role, or through a group—using the single
-// administrative set in permissions.IsAdministrativeScope (#778, #1107 decision 7, #1116 decision 10).
+// administrative set from core/builtin through permissions.IsAdministrativeScope (#778, #1107
+// decision 7, #1116 decision 10, #1117).
 func (o *Completion) holdsAdministrativePermission(ctx context.Context, userID int64) (bool, error) {
 	scopes, err := o.database.GetUserPermissionScopes(ctx, nil, userID)
 	if err != nil {

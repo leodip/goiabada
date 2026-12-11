@@ -15,6 +15,7 @@
   <a class="tab-item" href="/admin/clients/{{$id}}/web-origins"{{ if eq $type "web-origins" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.client_tabs.web_origins" }}</a>
   <a class="tab-item" href="/admin/clients/{{$id}}/user-sessions"{{ if eq $type "user-sessions" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.client_tabs.user_sessions" }}</a>
   <a class="tab-item" href="/admin/clients/{{$id}}/permissions"{{ if eq $type "permissions" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.client_tabs.permissions" }}</a>
+  <a class="tab-item" href="/admin/clients/{{$id}}/roles"{{ if eq $type "roles" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.client_tabs.roles" }}</a>
   {{- if not $public }}
   <a class="tab-item" href="/admin/clients/{{$id}}/introspection"{{ if eq $type "introspection" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.client_tabs.introspection" }}</a>
   {{- end }}

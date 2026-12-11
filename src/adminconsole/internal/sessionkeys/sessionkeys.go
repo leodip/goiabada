@@ -59,3 +59,9 @@ const RequestedScope string = "RequestedScope"
 // written by the callback from the handshake or by middleware.SafeMode from a console URL, and left
 // out otherwise. Signing out ends it with the tokens.
 const SafeMode string = "SafeMode"
+
+// RolePermissionsDrafts holds the signed-in administrator's pending role-permission confirmation
+// drafts as a JSON string, keyed inside that payload by short session-bound draft identifiers
+// (#1117 decision 14). Stored as a plain string so gob needs no type registration and drafts expire
+// and stay within a bounded budget.
+const RolePermissionsDrafts string = "RolePermissionsDrafts"

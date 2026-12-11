@@ -1,0 +1,129 @@
+{{define "title"}}{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.page_title_prefix" }} – {{ Isolate $.ctx .role.RoleIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "menu"}}{{ template "admin_menu" . }}{{end}}
+{{define "head"}}{{end}}
+
+{{define "page"}}
+<div class="page-header">
+  <div>
+    <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/roles/{{ .role.ID }}/permissions"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 flip-in-rtl" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.back_to_permissions" }}</a></p>
+    <h1 class="page-title">{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.page_title_prefix" }}</h1>
+    <p class="page-lead">{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.lead" }}</p>
+  </div>
+</div>
+
+<form class="panel" method="post" action="/admin/roles/{{ .role.ID }}/permissions/confirm" novalidate>
+  <input type="hidden" name="draft" value="{{ .draftId }}">
+  <input type="hidden" name="expectedUserCount" value="{{ .userCount }}">
+  <input type="hidden" name="expectedGroupCount" value="{{ .groupCount }}">
+  <input type="hidden" name="expectedClientCount" value="{{ .clientCount }}">
+  <input type="hidden" name="expectedReachFingerprint" value="{{ .reachFingerprint }}">
+
+  <div class="panel-body stacked">
+    {{ if .error }}
+    <div class="notice notice-danger" role="alert" id="confirm-error">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}
+
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.section_changes" }}</h2>
+    {{ if and (not .addedPermissions) (not .removedPermissions) }}
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.no_changes" }}</p>
+    {{ else }}
+    {{ if .addedPermissions }}
+    <div>
+      <h3 class="mb-2 text-sm font-semibold text-ink">{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.added_heading" }}</h3>
+      <ul class="space-y-1 text-sm font-mono" id="addedPermissionsList">
+        {{ range .addedPermissions }}
+        <li class="break-words"><bdi dir="ltr">{{ .Scope }}</bdi></li>
+        {{ end }}
+      </ul>
+    </div>
+    {{ end }}
+    {{ if .removedPermissions }}
+    <div>
+      <h3 class="mb-2 text-sm font-semibold text-ink">{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.removed_heading" }}</h3>
+      <ul class="space-y-1 text-sm font-mono" id="removedPermissionsList">
+        {{ range .removedPermissions }}
+        <li class="break-words"><bdi dir="ltr">{{ .Scope }}</bdi></li>
+        {{ end }}
+      </ul>
+    </div>
+    {{ end }}
+    {{ end }}
+  </div>
+
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.section_holders" }}</h2>
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.field.identifier" }}</dt>
+      <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .role.RoleIdentifier }}</bdi></dd>
+      <dt>{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.field.users" }}</dt>
+      <dd>{{ .userCount }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.field.groups" }}</dt>
+      <dd>{{ .groupCount }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.field.clients" }}</dt>
+      <dd>{{ .clientCount }}</dd>
+    </dl>
+    <p class="text-sm text-ink-muted">{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.group_members_note" }}</p>
+  </div>
+
+  {{ if .addsAdministrativePermission }}
+  <div class="panel-body stacked">
+    <h2 class="panel-title" id="newAdminsTitle">{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.section_administrators" }}</h2>
+    <div class="notice notice-caution" id="newAdminsNotice">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .newAdministratorsSentence }}</p>
+    </div>
+    <p class="text-sm text-ink-muted">{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.administrators_preview_note" }}</p>
+    {{ if .newAdmins }}
+    <div class="table-scroll" role="region" aria-labelledby="newAdminsTitle" tabindex="0">
+      <table class="data-table" id="newAdminsTable">
+        <thead>
+          <tr>
+            <th scope="col">{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.col_holder" }}</th>
+            <th scope="col">{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.col_kind" }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{ range .newAdmins }}
+          <tr>
+            <td class="cell-wrap">
+              {{ if eq .Kind "client" }}
+              <span class="font-mono text-sm"><bdi dir="ltr">{{ .Primary }}</bdi></span>
+              {{ with .Description }}<span class="cell-secondary"><bdi>{{ . }}</bdi></span>{{ end }}
+              {{ else }}
+              <bdi dir="ltr">{{ .Primary }}</bdi>
+              {{ if or .FullName .Username }}<span class="cell-secondary">{{ with .FullName }}<bdi>{{ . }}</bdi>{{ end }}{{ if .Username }}{{ if .FullName }} · {{ end }}<bdi dir="ltr">{{ .Username }}</bdi>{{ end }}</span>{{ end }}
+              {{ end }}
+            </td>
+            <td>
+              {{ if eq .Kind "client" }}
+              <span class="tag">{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.kind_client" }}</span>
+              {{ else }}
+              <span class="tag">{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.kind_user" }}</span>
+              {{ end }}
+            </td>
+          </tr>
+          {{ end }}
+        </tbody>
+      </table>
+    </div>
+    {{ if gt .remainingNewAdmins 0 }}
+    <p class="text-sm"><a class="text-link" id="newAdminsMoreLink" href="{{ addURLParam .confirmLink "page" .nextNewAdminsPage }}">{{ TCount $.ctx "adminconsole.admin_roles.permissions_confirm.and_more" .remainingNewAdmins }}</a></p>
+    {{ end }}
+    {{ if or .newAdminsPaginator.HasPrevious .newAdminsPaginator.HasNext }}
+    <div class="flex justify-end">
+      {{ template "paginator" (args .newAdminsPaginator .confirmLink $.ctx) }}
+    </div>
+    {{ end }}
+    {{ end }}
+  </div>
+  {{ end }}
+
+  <div class="panel-footer">
+    <a class="button button-quiet" href="/admin/roles/{{ .role.ID }}/permissions">{{ T $.ctx "common.button.cancel" }}</a>
+    <button id="btnConfirm" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_roles.permissions_confirm.confirm_button" }}</button>
+  </div>
+</form>
+{{end}}

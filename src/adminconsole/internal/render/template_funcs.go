@@ -17,7 +17,7 @@ import (
 )
 
 // This file is one of two. The auth server's copy declares the seven entries its templates call --
-// T, Lang, Dir, Isolate, SentenceSeparator, args and versionComment -- and the thirty-one below include those seven. The one map
+// T, Lang, Dir, Isolate, SentenceSeparator, args and versionComment -- and the thirty-two below include those seven. The one map
 // both binaries parsed with lived in core until #385, so every page this server renders parsed
 // eighteen functions it could not reach, five of them predicates over this console's own URL
 // paths (#385).
@@ -302,6 +302,9 @@ var templateFuncMap = template.FuncMap{
 	},
 	"isAdminGroupPage": func(urlPath string) bool {
 		return inSection(urlPath, "/admin/groups")
+	},
+	"isAdminRolePage": func(urlPath string) bool {
+		return inSection(urlPath, "/admin/roles")
 	},
 	"isAdminUserPage": func(urlPath string) bool {
 		return inSection(urlPath, "/admin/users")

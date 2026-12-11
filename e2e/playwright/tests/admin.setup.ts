@@ -4,6 +4,7 @@ import {
   deleteClient,
   deleteGroup,
   deleteResource,
+  deleteRole,
   deleteUser,
   idFromListLink,
   legalDocumentIdFrom,
@@ -49,6 +50,11 @@ setup("sweep what earlier runs left", async ({ page }, testInfo) => {
   const groups = `${env.adminUrl}/admin/groups`;
   for (const identifier of await leftoversOn(page, groups)) {
     await deleteGroup(page, await idFromListLink(page, groups, identifier));
+  }
+  // The roles list is paged; a search narrows it to the test roles, a page at a time.
+  const roles = `${env.adminUrl}/admin/roles?query=${testPrefix}`;
+  for (let identifiers = await leftoversOn(page, roles); identifiers.length > 0; identifiers = await leftoversOn(page, roles)) {
+    for (const identifier of identifiers) await deleteRole(page, await idFromListLink(page, roles, identifier));
   }
   // A legal document is listed by its title, with its short name beneath, which is what the tests
   // name with the prefix. One never published is deleted and a published one retired; a retired one

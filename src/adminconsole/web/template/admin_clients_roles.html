@@ -1,0 +1,86 @@
+{{define "title"}}{{ T $.ctx "adminconsole.client_tabs.roles" }} – {{ Isolate $.ctx .client.ClientIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "menu"}}{{ template "admin_menu" . }}{{end}}
+{{define "head"}}
+<script src="{{ asset "/static/pages/holder-roles.js" }}" defer></script>
+{{end}}
+
+{{define "page"}}
+{{ template "client_header" (args "roles" .client.ClientID .client.ClientIdentifier .client.IsSystemLevelClient .client.IsPublic $.ctx) }}
+
+{{/* The direct roles are drawn as stored; holder-roles.js edits them in the page and saves the set
+     whole, with the set as drawn, so the server refuses a save from an outdated page (#428). */}}
+<form class="panel" id="roleListForm" novalidate data-script-submit data-save-url="/admin/clients/{{ .client.ClientID }}/roles" data-list-key="roleIds" data-expected-key="expectedRoleIds"
+  data-unchosen="{{ T $.ctx "adminconsole.admin_clients.roles.error_select_role" }}" data-duplicate="{{ T $.ctx "adminconsole.admin_clients.roles.error_already_in_list" }}"
+  data-added="{{ T $.ctx "adminconsole.admin_clients.roles.added" }}" data-removed="{{ T $.ctx "adminconsole.admin_clients.roles.removed" }}" data-remove-label="{{ T $.ctx "adminconsole.admin_clients.roles.remove_label" }}"
+  data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_clients.modal.save_title" }}"{{ if .client.IsSystemLevelClient }} data-confirm-always="{{ T $.ctx "adminconsole.admin_clients.modal.system_save_warning" }}"{{ end }}>
+  <div class="panel-body stacked">
+    {{ if .savedSuccessfully }}
+    <div class="notice notice-positive" role="status">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_clients.roles.saved_successfully" }}</p>
+    </div>
+    {{ end }}
+    <div class="not-empty:block hidden" id="roleListStatus" role="status"></div>
+    {{ if and .client.IsSystemLevelClient (not .client.ClientCredentialsEnabled) }}
+    <div class="notice notice-caution" id="clientCredentialsRecoverNotice">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_clients.roles.client_creds_recover" }}</p>
+    </div>
+    {{ else if .client.IsPublic }}
+    <div class="notice notice-note" id="publicClientRolesNotice">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_clients.roles.public_client" }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/admin/clients/{{ .client.ClientID }}/authentication">{{ T $.ctx "adminconsole.admin_clients.roles.authentication_link" }}</a></p>
+    </div>
+    {{ else if not .client.ClientCredentialsEnabled }}
+    <div class="notice notice-note" id="clientCredentialsOffNotice">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_clients.roles.client_creds_off" }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/admin/clients/{{ .client.ClientID }}/oauth2-flows">{{ T $.ctx "adminconsole.admin_clients.roles.oauth2_flows_link" }}</a></p>
+    </div>
+    {{ end }}
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_clients.roles.lead" }}</p>
+
+    <div class="field max-w-2xl">
+      <label class="field-label" for="rolesSelect">{{ T $.ctx "adminconsole.admin_clients.roles.field.role" }}</label>
+      <div class="input-row">
+        <select class="control" id="rolesSelect" data-role-select aria-describedby="rolesSelect-error rolesSelect-description">
+          <option value="">{{ T $.ctx "adminconsole.admin_clients.roles.select_role" }}</option>
+          {{ range .roleChoices }}
+          <option value="{{ .ID }}" data-role-identifier="{{ .Identifier }}" data-description="{{ .Description }}">{{ Isolate $.ctx .Label }}</option>
+          {{ end }}
+        </select>
+        <button class="button" type="button" id="addRoleBtn" data-role-add>{{ T $.ctx "adminconsole.admin_clients.roles.add_button" }}</button>
+      </div>
+      <p class="field-error" id="rolesSelect-error" data-role-error hidden></p>
+      <p class="field-hint" id="rolesSelect-description" data-role-description aria-live="polite"></p>
+    </div>
+
+    <div>
+      <div class="table-scroll" role="region" aria-labelledby="roleListTitle" tabindex="0"{{ if not .client.Roles }} hidden{{ end }} data-list-region>
+        <table class="data-table" id="rolesTable">
+          <thead>
+            <tr>
+              <th scope="col" id="roleListTitle">{{ T $.ctx "adminconsole.admin_clients.roles.col_roles" }}</th>
+              <th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_clients.list.col_actions" }}</span></th>
+            </tr>
+          </thead>
+          <tbody data-list-rows>
+            {{ range .client.Roles }}
+            <tr data-id="{{ .ID }}" data-identifier="{{ .RoleIdentifier }}">
+              <td class="cell-mono cell-wrap"><a class="text-link" href="/admin/roles/{{ .ID }}/details"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></a></td>
+              <td class="cell-actions"><button class="button button-sm" type="button" data-list-remove>{{ T $.ctx "adminconsole.admin_clients.roles.remove_label" }}<span class="sr-only"> {{ .RoleIdentifier }}</span></button></td>
+            </tr>
+            {{ end }}
+          </tbody>
+        </table>
+      </div>
+      <p class="panel empty-state" data-list-empty{{ if .client.Roles }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_clients.roles.none_yet" }}</p>
+    </div>
+    <p class="sr-only" role="status" data-list-announce></p>
+  </div>
+  <div class="panel-footer">
+    <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_clients.save_button" }}</button>
+  </div>
+</form>
+
+{{ template "modal_dialog" (args "confirmSave" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_clients.save_button") (T $.ctx "adminconsole.admin_clients.modal.save_title")) }}
+{{end}}

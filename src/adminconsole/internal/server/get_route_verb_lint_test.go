@@ -64,6 +64,7 @@ var getVerbExemptions = map[string]string{
 	"adminclienthandlers.HandleBackchannelLogoutGet": "renders the tab named for the protocol; the POST saves",
 	"adminresourcehandlers.HandleDeleteGet":          "renders the delete confirmation; the POST deletes",
 	"admingrouphandlers.HandleDeleteGet":             "renders the delete confirmation; the POST deletes",
+	"adminrolehandlers.HandleDeleteGet":              "renders the delete confirmation; the POST deletes",
 	"adminuserhandlers.HandleDeleteGet":              "renders the delete confirmation; the POST deletes",
 	"adminlegaldocumenthandlers.HandleDeleteGet":     "renders the delete confirmation; the POST deletes",
 	"admingrouphandlers.HandleAttributesAddGet":      "renders the add-attribute form; the POST adds",
@@ -72,6 +73,9 @@ var getVerbExemptions = map[string]string{
 		"saves",
 	"adminuserhandlers.HandleAttributesEditGet": "renders the edit-attribute form; the POST saves",
 	"admingrouphandlers.HandleMembersAddGet":    "renders the add-member search page; a POST adds",
+	"adminrolehandlers.HandleUsersAddGet":       "renders the add-user search page for a role; a POST adds",
+	"adminrolehandlers.HandleGroupsAddGet":      "renders the add-group search page for a role; a POST adds",
+	"adminrolehandlers.HandleClientsAddGet":     "renders the add-client search page for a role; a POST adds",
 	"adminresourcehandlers.HandleUsersWithPermissionAddGet": "renders the user search page that " +
 		"grants a permission; a POST grants it",
 	"adminclienthandlers.HandleGenerateNewSecretGet": "answers a random value for the form to show; " +

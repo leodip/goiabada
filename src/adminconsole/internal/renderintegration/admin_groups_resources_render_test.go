@@ -309,3 +309,144 @@ func TestRender_AdminResourceGroupsWithPermission(t *testing.T) {
 		assert.NotContains(t, out, `id="groupsTable"`)
 	})
 }
+
+type resourceRolesWithPermissionRenderAPI struct {
+	resource    *api.ResourceResponse
+	permissions []api.PermissionResponse
+	roles       []api.RoleResponse
+	total       int
+}
+
+func (a *resourceRolesWithPermissionRenderAPI) GetPermissionsByResource(_ context.Context, _ string, _ int64) ([]api.PermissionResponse, error) {
+	return a.permissions, nil
+}
+
+func (a *resourceRolesWithPermissionRenderAPI) GetResourceByID(_ context.Context, _ string, _ int64) (*api.ResourceResponse, error) {
+	return a.resource, nil
+}
+
+func (a *resourceRolesWithPermissionRenderAPI) GetRolesByPermission(_ context.Context, _ string, _ int64, _, _ int) ([]api.RoleResponse, int, error) {
+	total := a.total
+	if total == 0 {
+		total = len(a.roles)
+	}
+	return a.roles, total, nil
+}
+
+// The resource roles-with-permission page through its real handler and renderer: listed roles link
+// to their role details page with escaped descriptions, the Roles with permission tab sits after
+// Users with permission, pagination links keep the chosen permission, and the empty-roles and
+// no-permissions arms render cleanly.
+func TestRender_AdminResourceRolesWithPermission(t *testing.T) {
+	serve := func(apiClient *resourceRolesWithPermissionRenderAPI, target string) string {
+		t.Helper()
+		handler := adminresourcehandlers.HandleRolesWithPermissionGet(
+			render.New(web.TemplateFS(), web.StaticFS()),
+			apiClient,
+		)
+		req := handlertest.Request(http.MethodGet, target,
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("resourceId", "2"),
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
+			handlertest.WithLocale("en"))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code)
+		return rec.Body.String()
+	}
+
+	resource := &api.ResourceResponse{ID: 2, ResourceIdentifier: "billing"}
+	perms := []api.PermissionResponse{
+		{ID: 10, PermissionIdentifier: "read", Description: "Read invoices"},
+		{ID: 11, PermissionIdentifier: "write", Description: "Write invoices"},
+	}
+
+	t.Run("listed roles with pagination", func(t *testing.T) {
+		out := serve(&resourceRolesWithPermissionRenderAPI{
+			resource:    resource,
+			permissions: perms,
+			roles: []api.RoleResponse{
+				{ID: 5, RoleIdentifier: "billing-editors", Description: "<b>Editors</b>"},
+				{ID: 6, RoleIdentifier: "auditors"},
+			},
+			total: 15,
+		}, "/admin/resources/2/roles-with-permission?permission=11")
+
+		usersIdx := strings.Index(out, `href="/admin/resources/2/users-with-permission"`)
+		rolesIdx := strings.Index(out, `href="/admin/resources/2/roles-with-permission" aria-current="page"`)
+		assert.Positive(t, usersIdx, "Users with permission tab must be rendered")
+		assert.Greater(t, rolesIdx, usersIdx, "Roles with permission tab must follow Users with permission")
+
+		assert.Contains(t, out, `<option value="11" selected>`)
+		assert.Contains(t, out, `href="/admin/roles/5/details"><bdi dir="ltr">billing-editors</bdi></a>`)
+		assert.Contains(t, out, `<bdi>&lt;b&gt;Editors&lt;/b&gt;</bdi>`)
+		assert.NotContains(t, out, "<b>Editors</b>", "stored role description must be HTML-escaped")
+		assert.Contains(t, out, `href="/admin/roles/6/details"><bdi dir="ltr">auditors</bdi></a>`)
+		assert.Contains(t, out, `/admin/resources/2/roles-with-permission?page=2&amp;permission=11`)
+		assert.NotContains(t, out, "No role contains this permission.")
+	})
+
+	t.Run("no roles", func(t *testing.T) {
+		out := serve(&resourceRolesWithPermissionRenderAPI{
+			resource:    resource,
+			permissions: perms,
+			roles:       []api.RoleResponse{},
+		}, "/admin/resources/2/roles-with-permission?permission=11")
+
+		assert.Contains(t, out, "No role contains this permission.")
+		assert.NotContains(t, out, `id="rolesTable"`)
+	})
+
+	t.Run("no permissions", func(t *testing.T) {
+		out := serve(&resourceRolesWithPermissionRenderAPI{
+			resource:    resource,
+			permissions: []api.PermissionResponse{},
+		}, "/admin/resources/2/roles-with-permission")
+
+		assert.Contains(t, out, "This resource has no permissions yet.")
+		assert.NotContains(t, out, `id="permissionSelect"`)
+		assert.NotContains(t, out, `id="rolesTable"`)
+	})
+}
+
+func TestRender_AdminResourcesFoldedSentencesNameRoles(t *testing.T) {
+	t.Run("permissions tab lead names roles", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_resources_permissions.html", map[string]interface{}{
+			"resourceId":            2,
+			"resourceIdentifier":    "billing",
+			"isSystemLevelResource": false,
+			"savedSuccessfully":     false,
+			"entries":               []struct{}{},
+		}, "en", false)
+		assert.Contains(t, out, "roles can contain")
+	})
+
+	t.Run("delete page lead names roles", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_resources_delete.html", map[string]interface{}{
+			"resource":              &api.ResourceResponse{ID: 2, ResourceIdentifier: "billing"},
+			"isSystemLevelResource": false,
+			"permissions":           []api.PermissionResponse{},
+		}, "en", false)
+		assert.Contains(t, out, "every role, client, group and user")
+	})
+
+	t.Run("users with permission removal question names roles", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_resources_users_with_permission.html", map[string]interface{}{
+			"resourceId":                   2,
+			"resourceIdentifier":           "billing",
+			"isSystemLevelResource":        false,
+			"permissions":                  []api.PermissionResponse{{ID: 10, PermissionIdentifier: "read"}},
+			"permissionChoices":            []render.Choice{{ID: 10, Label: "read"}},
+			"selectedPermission":           int64(10),
+			"selectedPermissionIdentifier": "read",
+			"pageResult": adminresourcehandlers.UsersWithPermissionPageResult{
+				Page:     1,
+				PageSize: 10,
+				Total:    1,
+				Users:    []api.UserResponse{{ID: 3, Email: "ana@example.com", Subject: "sub-3"}},
+			},
+			"paginator": &struct{ HasPrevious, HasNext bool }{},
+		}, "en", false)
+		assert.Contains(t, out, "unless a group or role gives it to them")
+	})
+}

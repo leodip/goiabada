@@ -68,6 +68,10 @@ func (s *resourceCtxRecordingAPIClient) GetUsersByPermission(ctx context.Context
 	return nil, 0, s.record(ctx)
 }
 
+func (s *resourceCtxRecordingAPIClient) GetRolesByPermission(ctx context.Context, _ string, _ int64, _, _ int) ([]api.RoleResponse, int, error) {
+	return nil, 0, s.record(ctx)
+}
+
 func (s *resourceCtxRecordingAPIClient) SearchUsersWithPermissionAnnotation(ctx context.Context, _ string, _ int64, _ string, _, _ int) ([]api.UserWithPermissionResponse, int, error) {
 	return nil, 0, s.record(ctx)
 }
@@ -181,6 +185,15 @@ func TestAdminResourceHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T
 			request: handlertest.Request(http.MethodPost, "/admin/resources/3/groups-with-permission/5/remove/8",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("resourceId", "3"),
 				handlertest.WithPathValue("groupId", "5"), handlertest.WithPathValue("permissionId", "8")),
+		},
+		{
+			name:        "HandleRolesWithPermissionGet",
+			permissions: []api.PermissionResponse{{ID: 8, PermissionIdentifier: "read"}},
+			build: func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
+				return HandleRolesWithPermissionGet(h, c)
+			},
+			request: handlertest.Request(http.MethodGet, "/admin/resources/3/roles-with-permission",
+				handlertest.WithAccessToken(), handlertest.WithPathValue("resourceId", "3")),
 		},
 	}
 

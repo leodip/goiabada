@@ -1,0 +1,45 @@
+{{define "title"}}{{ T $.ctx "adminconsole.admin_roles.users_add.page_title_prefix" }} – {{ Isolate $.ctx .roleIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "menu"}}{{ template "admin_menu" . }}{{end}}
+{{define "head"}}
+<script src="{{ asset "/static/pages/row-actions.js" }}" defer></script>
+<script src="{{ asset "/static/pages/user-search.js" }}" defer></script>
+{{end}}
+
+{{define "page"}}
+{{ template "role_header" (args "users" .roleId .roleIdentifier $.ctx) }}
+
+{{/* user-search.js draws what the search finds, each user with a Give role button that
+     row-actions.js posts, with no dialog, since an addition is undone from the users tab with one
+     Remove. */}}
+<div class="panel">
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_roles.users_add.page_title_prefix" }}</h2>
+    <div class="not-empty:block hidden" id="row-actions-status" role="status"></div>
+    <form id="userSearchForm" role="search" novalidate data-script-submit data-search-url="/admin/roles/{{ .roleId }}/users/search" data-add-url="/admin/roles/{{ .roleId }}/users/add?userId={userId}" data-member-key="HoldsRole" data-max-rows="10"
+      data-add-label="{{ T $.ctx "adminconsole.admin_roles.users_add.add_button" }}" data-member-label="{{ T $.ctx "adminconsole.admin_roles.users_add.holds_role_label" }}" data-added="{{ T $.ctx "adminconsole.admin_roles.users_add.added" }}"
+      data-subject-label="{{ T $.ctx "adminconsole.admin_roles.users_add.col_subject" }}" data-prompt="{{ T $.ctx "adminconsole.admin_roles.users_add.enter_search_term" }}" data-none="{{ T $.ctx "adminconsole.admin_roles.users_add.no_users_found" }}" data-truncated="{{ T $.ctx "adminconsole.admin_roles.users_add.results_truncated" "max" 10 }}">
+      <div class="field max-w-xl">
+        <label class="field-label" for="search">{{ T $.ctx "adminconsole.admin_roles.users_add.field.search" }}</label>
+        <input class="control" id="search" type="search" name="search" value="" autocomplete="off" spellcheck="false" autofocus aria-describedby="searchHint">
+        <p class="field-hint" id="searchHint">{{ T $.ctx "adminconsole.admin_roles.users_add.search_tooltip" }}</p>
+      </div>
+    </form>
+    <p class="text-ink-muted" role="status" data-results-note>{{ T $.ctx "adminconsole.admin_roles.users_add.enter_search_term" }}</p>
+    <div class="table-scroll" role="region" aria-labelledby="resultsTitle" tabindex="0" hidden data-results-region>
+      <table class="data-table data-table-stack" id="usersTable">
+        <thead>
+          <tr>
+            <th scope="col" id="resultsTitle">{{ T $.ctx "adminconsole.admin_roles.users_add.col_user" }}</th>
+            <th scope="col">{{ T $.ctx "adminconsole.admin_roles.users_add.col_subject" }}</th>
+            <th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_roles.users.col_actions" }}</span></th>
+          </tr>
+        </thead>
+        <tbody data-results-rows></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="panel-footer">
+    <a class="button" href="/admin/roles/{{ .roleId }}/users">{{ T $.ctx "adminconsole.admin_roles.users_add.back_to_users" }}</a>
+  </div>
+</div>
+{{end}}

@@ -87,6 +87,9 @@ func TestAdminResourceHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *test
 		{"HandleGroupsWithPermissionRemovePermissionPost", func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
 			return HandleGroupsWithPermissionRemovePermissionPost(h, c)
 		}, request(http.MethodPost, "/admin/resources/3/groups-with-permission/remove/5/8", grant("groupId")...)},
+		{"HandleRolesWithPermissionGet", func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
+			return HandleRolesWithPermissionGet(h, c)
+		}, request(http.MethodGet, "/admin/resources/3/roles-with-permission", routed)},
 	}
 
 	for _, tc := range testCases {

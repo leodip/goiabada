@@ -114,6 +114,7 @@ export default defineConfig({
 						{ label: 'Password policy', slug: 'concepts/password-policy' },
 						{ label: 'Password recovery', slug: 'concepts/password-recovery' },
 						{ label: 'Resources and permissions', slug: 'concepts/resources-and-permissions' },
+						{ label: 'Roles', slug: 'concepts/roles' },
 						{ label: 'Scopes', slug: 'concepts/scopes' },
 						{ label: 'Tokens', slug: 'concepts/tokens' },
 						{ label: 'Refresh tokens', slug: 'concepts/refresh-tokens' },

@@ -238,6 +238,7 @@ linters:
             - "**/src/adminconsole/internal/handlers/admingrouphandlers/*.go"
             - "**/src/adminconsole/internal/handlers/adminlegaldocumenthandlers/*.go"
             - "**/src/adminconsole/internal/handlers/adminresourcehandlers/*.go"
+            - "**/src/adminconsole/internal/handlers/adminrolehandlers/*.go"
             - "**/src/adminconsole/internal/handlers/adminsettingshandlers/*.go"
             - "**/src/adminconsole/internal/handlers/adminuserhandlers/*.go"
           deny:

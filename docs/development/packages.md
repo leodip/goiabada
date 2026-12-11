@@ -46,12 +46,14 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `core/constants` beside `builtin/` when that package split, because the linker writes these values
   rather than the two processes agreeing on them (#442)
 - `builtin/` - The identifiers both processes must agree on: the `authserver` resource, the seven
-  permissions on it, listed by `AuthServerPermissionIdentifiers()`, which returns a fresh copy on
-  every call, the admin console's client identifier, and its session name in `session_name.go`. No
-  context key and no other session key: each process declares its own, the auth server and the admin
-  console alike their context keys in `internal/reqctx` and their session keys in
-  `internal/sessionkeys`. It was `core/constants` until #442 moved the build stamp to `buildinfo/`
-  (#351, #385, #433, #440, #442)
+  permissions on it, listed by `AuthServerPermissionIdentifiers()`, the six of them that confer
+  administrative authority, listed by `AdministrativePermissionIdentifiers()` and checked by
+  `IsAdministrativePermission` (both list functions return a fresh copy on every call, so both
+  processes share one definition of which permissions are administrative), the admin console's
+  client identifier, and its session name in `session_name.go`. No context key and no other session
+  key: each process declares its own, the auth server and the admin console alike their context keys
+  in `internal/reqctx` and their session keys in `internal/sessionkeys`. It was `core/constants`
+  until #442 moved the build stamp to `buildinfo/` (#351, #385, #433, #440, #442, #1117)
 - `cmd/` - `imagescanreport`, which the weekly Image scan workflow runs over Trivy's, Grype's and
   govulncheck's JSON for each published image to write the one `security` issue: a finding with a
   fixed version, or a Go finding whose vulnerable symbol govulncheck detects in the binary, which

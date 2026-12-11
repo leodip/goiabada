@@ -217,6 +217,11 @@ snap(f.querySelector("[data-list-rows]"));`},
 f.querySelector("[data-group-select]").selectedOptions = [{ value: "7", dataset: { groupIdentifier: "site-admins" } }];
 f.querySelector("[data-group-add]").fire("click");
 snap(f.querySelector("[data-list-rows]"));`},
+		{Name: "holder-roles.js", forms: map[string]map[string]string{"roleListForm": {"removeLabel": "Remove", "added": "Added"}},
+			Steps: `const f = document.getElementById("roleListForm");
+f.querySelector("[data-role-select]").selectedOptions = [{ value: "9", dataset: { roleIdentifier: "order-managers" } }];
+f.querySelector("[data-role-add]").fire("click");
+snap(f.querySelector("[data-list-rows]"));`},
 		{Name: "introspection-resources.js", forms: map[string]map[string]string{"introspectionListForm": {"removeLabel": "Remove", "added": "Added"}},
 			Steps: `const f = document.getElementById("introspectionListForm");
 f.querySelector("[data-resource-select]").selectedOptions = [{ value: "3", dataset: { resourceIdentifier: "orders-api" } }];
@@ -249,6 +254,7 @@ snap(rows);`},
 	for i, want := range [][]string{
 		{`<td class="cell-mono cell-wrap"><bdi dir="ltr">https://app.example.com/callback?next=/home</bdi></td>`},
 		{`<td class="cell-mono cell-wrap"><a class="text-link"><bdi dir="ltr">site-admins</bdi></a></td>`},
+		{`<td class="cell-mono cell-wrap"><a class="text-link"><bdi dir="ltr">order-managers</bdi></a></td>`},
 		{`<td class="cell-mono cell-wrap"><a class="text-link"><bdi dir="ltr">orders-api</bdi></a></td>`},
 		{`<td class="cell-mono cell-wrap"><bdi dir="ltr">orders-api:read</bdi></td>`},
 		{
@@ -299,6 +305,37 @@ snap(document.querySelector("[data-results-rows]"));`}}
 	}
 }
 
+// The role holder search draws a found group's or client's identifier left to right, and isolates
+// its description, which can be in any script, in a <bdi> of its own.
+func TestRoleHolderSearchJS_TheRowsItDrawsMarkTheirValuesByDirection(t *testing.T) {
+	cases := []rowsCase{{Name: "role-holder-search.js",
+		forms: map[string]map[string]string{"holderSearchForm": {
+			"searchUrl": "/admin/roles/4/groups/search", "maxRows": "10",
+			"detailUrl": "/admin/groups/{id}/settings", "memberKey": "HoldsRole",
+			"memberLabel": "Holds role", "addUrl": "/admin/roles/4/groups/add?groupId={id}",
+			"addLabel": "Give role", "added": "Role given.",
+		}},
+		Answers: []map[string]any{{"Holders": []map[string]any{
+			{"Id": 11, "Identifier": "orders-team", "Description": "إدارة الطلبات (v2)", "HoldsRole": false},
+			{"Id": 12, "Identifier": "billing-ops", "Description": "", "HoldsRole": true},
+		}}},
+		Steps: `const f = document.getElementById("holderSearchForm");
+f.querySelector("input[type=search]").value = "o";
+f.fire("submit");
+snap(document.querySelector("[data-results-rows]"));`}}
+
+	rows := runRows(t, cases)[0][0]
+
+	require.Len(t, rows, 2)
+	assert.Equal(t,
+		`<td class="cell-wrap"><a class="text-link font-mono text-sm"><bdi dir="ltr">orders-team</bdi></a>`+
+			`<span class="cell-secondary"><bdi>إدارة الطلبات (v2)</bdi></span></td>`,
+		firstCells(t, rows[0]))
+	assert.Equal(t,
+		`<td class="cell-wrap"><a class="text-link font-mono text-sm"><bdi dir="ltr">billing-ops</bdi></a></td>`,
+		firstCells(t, rows[1]))
+}
+
 // The three scripts that show a chosen entry's description under its field isolate it in a <bdi>,
 // as the templates show a description, so an English one keeps its closing parenthesis in a
 // right-to-left page (#936 decision 4); none is shown for no choice. The permission field's options,
@@ -338,6 +375,14 @@ snap(f.querySelector("[data-group-description]"));
 select.selectedOptions = [{ value: "", dataset: {} }];
 select.fire("change");
 snap(f.querySelector("[data-group-description]"));`},
+		{Name: "holder-roles.js", Dir: "rtl", Steps: `const f = document.getElementById("roleListForm");
+const select = f.querySelector("[data-role-select]");
+select.selectedOptions = [{ value: "9", dataset: { description: "Manage orders (v2)" } }];
+select.fire("change");
+snap(f.querySelector("[data-role-description]"));
+select.selectedOptions = [{ value: "", dataset: {} }];
+select.fire("change");
+snap(f.querySelector("[data-role-description]"));`},
 		{Name: "introspection-resources.js", Dir: "rtl", Steps: `const f = document.getElementById("introspectionListForm");
 const select = f.querySelector("[data-resource-select]");
 select.selectedOptions = [{ value: "3", dataset: { description: "واجهة الطلبات" } }];
@@ -357,6 +402,7 @@ snap(f.querySelector("[data-resource-description]"));`},
 		{options("\u2068read-orders – قراءة الطلبات\u2069", "\u2066write-orders\u2069"), {"<bdi>Read orders (v2)</bdi>"}, {}},
 		{options("read-orders – قراءة الطلبات", "write-orders"), {"<bdi>Read orders (v2)</bdi>"}, {}},
 		{{"<bdi>Site admins (v2)</bdi>"}, {}},
+		{{"<bdi>Manage orders (v2)</bdi>"}, {}},
 		{{"<bdi>واجهة الطلبات</bdi>"}, {}},
 	} {
 		assert.Equal(t, want, snaps[i], "%s, %s", cases[i].Name, map[bool]string{true: "right to left", false: "left to right"}[cases[i].Dir == "rtl"])

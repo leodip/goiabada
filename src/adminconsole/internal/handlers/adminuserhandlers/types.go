@@ -28,6 +28,14 @@ type PermissionsPostInput struct {
 	ExpectedPermissionIDs []int64 `json:"expectedPermissionIds"`
 }
 
+// RolesPostInput is the user Roles tab's save: the role IDs wanted, the role IDs as the page
+// loaded them, and each chosen row's identifier so a refusal can name a role deleted meanwhile.
+type RolesPostInput struct {
+	RoleIDs         []int64           `json:"roleIds"`
+	ExpectedRoleIDs []int64           `json:"expectedRoleIds"`
+	RoleIdentifiers map[string]string `json:"roleIdentifiers"`
+}
+
 type PageResult struct {
 	Users    []api.UserResponse
 	Total    int
@@ -72,4 +80,11 @@ type groupMembership struct {
 type grantedPermission struct {
 	ID    int64
 	Scope string
+}
+
+// assignedRole is a role a user holds directly, as the user's Roles tab lists it: the role's id,
+// which the save sends, and its identifier, which the row shows.
+type assignedRole struct {
+	ID             int64
+	RoleIdentifier string
 }

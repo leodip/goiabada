@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/admingrouphandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminlegaldocumenthandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminresourcehandlers"
+	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminrolehandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/middleware"
@@ -217,6 +218,8 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		r.Post("/clients/{clientId}/user-sessions/delete", adminclienthandlers.HandleUserSessionsPost(httpHelper, apiClient))
 		r.Get("/clients/{clientId}/permissions", adminclienthandlers.HandlePermissionsGet(httpHelper, s.sessionStore, apiClient))
 		r.Post("/clients/{clientId}/permissions", adminclienthandlers.HandlePermissionsPost(httpHelper, s.sessionStore, apiClient))
+		r.Get("/clients/{clientId}/roles", adminclienthandlers.HandleRolesGet(httpHelper, s.sessionStore, apiClient))
+		r.Post("/clients/{clientId}/roles", adminclienthandlers.HandleRolesPost(httpHelper, s.sessionStore, apiClient))
 		r.Get("/clients/{clientId}/introspection", adminclienthandlers.HandleIntrospectionGet(httpHelper, s.sessionStore, apiClient))
 		r.Post("/clients/{clientId}/introspection", adminclienthandlers.HandleIntrospectionPost(httpHelper, s.sessionStore, apiClient))
 		r.Get("/clients/{clientId}/legal-documents", adminclienthandlers.HandleLegalDocumentsGet(httpHelper, apiClient))
@@ -244,6 +247,7 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		r.Get("/resources/{resourceId}/groups-with-permission", adminresourcehandlers.HandleGroupsWithPermissionGet(httpHelper, apiClient))
 		r.Post("/resources/{resourceId}/groups-with-permission/add/{groupId}/{permissionId}", adminresourcehandlers.HandleGroupsWithPermissionAddPermissionPost(httpHelper, apiClient))
 		r.Post("/resources/{resourceId}/groups-with-permission/remove/{groupId}/{permissionId}", adminresourcehandlers.HandleGroupsWithPermissionRemovePermissionPost(httpHelper, apiClient))
+		r.Get("/resources/{resourceId}/roles-with-permission", adminresourcehandlers.HandleRolesWithPermissionGet(httpHelper, apiClient))
 		r.Get("/resources/{resourceId}/delete", adminresourcehandlers.HandleDeleteGet(httpHelper, apiClient))
 		r.Post("/resources/{resourceId}/delete", adminresourcehandlers.HandleDeletePost(httpHelper, apiClient, baseURL))
 		r.Get("/resources/new", adminresourcehandlers.HandleNewGet(httpHelper))
@@ -266,10 +270,40 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		r.Get("/groups/{groupId}/members/search", admingrouphandlers.HandleMembersSearchGet(httpHelper, apiClient))
 		r.Get("/groups/{groupId}/permissions", admingrouphandlers.HandlePermissionsGet(httpHelper, s.sessionStore, apiClient))
 		r.Post("/groups/{groupId}/permissions", admingrouphandlers.HandlePermissionsPost(httpHelper, s.sessionStore, apiClient))
+		r.Get("/groups/{groupId}/roles", admingrouphandlers.HandleRolesGet(httpHelper, s.sessionStore, apiClient))
+		r.Post("/groups/{groupId}/roles", admingrouphandlers.HandleRolesPost(httpHelper, s.sessionStore, apiClient))
 		r.Get("/groups/{groupId}/delete", admingrouphandlers.HandleDeleteGet(httpHelper, apiClient))
 		r.Post("/groups/{groupId}/delete", admingrouphandlers.HandleDeletePost(httpHelper, apiClient, baseURL))
 		r.Get("/groups/new", admingrouphandlers.HandleNewGet(httpHelper))
 		r.Post("/groups/new", admingrouphandlers.HandleNewPost(httpHelper, apiClient, baseURL))
+
+		// Role routes
+		r.Get("/roles", adminrolehandlers.HandleListGet(httpHelper, apiClient))
+		r.Get("/roles/new", adminrolehandlers.HandleNewGet(httpHelper))
+		r.Post("/roles/new", adminrolehandlers.HandleNewPost(httpHelper, s.sessionStore, apiClient, baseURL))
+		r.Get("/roles/{roleId}/details", adminrolehandlers.HandleDetailsGet(httpHelper, s.sessionStore, apiClient))
+		r.Post("/roles/{roleId}/details", adminrolehandlers.HandleDetailsPost(httpHelper, s.sessionStore, apiClient, baseURL))
+		r.Get("/roles/{roleId}/permissions", adminrolehandlers.HandlePermissionsGet(httpHelper, s.sessionStore, apiClient))
+		r.Post("/roles/{roleId}/permissions", adminrolehandlers.HandlePermissionsPost(httpHelper, s.sessionStore))
+		r.Get("/roles/{roleId}/permissions/confirm", adminrolehandlers.HandlePermissionsConfirmGet(httpHelper, s.sessionStore, apiClient, baseURL))
+		r.Post("/roles/{roleId}/permissions/confirm", adminrolehandlers.HandlePermissionsConfirmPost(httpHelper, s.sessionStore, apiClient, baseURL))
+		r.Get("/roles/{roleId}/users", adminrolehandlers.HandleUsersGet(httpHelper, apiClient))
+		r.Get("/roles/{roleId}/users/add", adminrolehandlers.HandleUsersAddGet(httpHelper, apiClient))
+		r.Post("/roles/{roleId}/users/add", adminrolehandlers.HandleUsersAddPost(httpHelper, apiClient))
+		r.Post("/roles/{roleId}/users/remove/{userId}", adminrolehandlers.HandleUsersRemovePost(httpHelper, apiClient))
+		r.Get("/roles/{roleId}/users/search", adminrolehandlers.HandleUsersSearchGet(httpHelper, apiClient))
+		r.Get("/roles/{roleId}/groups", adminrolehandlers.HandleGroupsGet(httpHelper, apiClient))
+		r.Get("/roles/{roleId}/groups/add", adminrolehandlers.HandleGroupsAddGet(httpHelper, apiClient))
+		r.Post("/roles/{roleId}/groups/add", adminrolehandlers.HandleGroupsAddPost(httpHelper, apiClient))
+		r.Post("/roles/{roleId}/groups/remove/{groupId}", adminrolehandlers.HandleGroupsRemovePost(httpHelper, apiClient))
+		r.Get("/roles/{roleId}/groups/search", adminrolehandlers.HandleGroupsSearchGet(httpHelper, apiClient))
+		r.Get("/roles/{roleId}/clients", adminrolehandlers.HandleClientsGet(httpHelper, apiClient))
+		r.Get("/roles/{roleId}/clients/add", adminrolehandlers.HandleClientsAddGet(httpHelper, apiClient))
+		r.Post("/roles/{roleId}/clients/add", adminrolehandlers.HandleClientsAddPost(httpHelper, apiClient))
+		r.Post("/roles/{roleId}/clients/remove/{clientId}", adminrolehandlers.HandleClientsRemovePost(httpHelper, apiClient))
+		r.Get("/roles/{roleId}/clients/search", adminrolehandlers.HandleClientsSearchGet(httpHelper, apiClient))
+		r.Get("/roles/{roleId}/delete", adminrolehandlers.HandleDeleteGet(httpHelper, apiClient))
+		r.Post("/roles/{roleId}/delete", adminrolehandlers.HandleDeletePost(httpHelper, apiClient, baseURL))
 
 		// Legal document routes (#622): a document is drafted beside the auth server's preview,
 		// published as numbered versions, and retired, restored, or deleted when never published.
@@ -317,6 +351,8 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		r.Post("/users/{userId}/attributes/remove/{attributeId}", adminuserhandlers.HandleAttributesRemovePost(httpHelper, apiClient))
 		r.Get("/users/{userId}/permissions", adminuserhandlers.HandlePermissionsGet(httpHelper, s.sessionStore, apiClient))
 		r.Post("/users/{userId}/permissions", adminuserhandlers.HandlePermissionsPost(httpHelper, s.sessionStore, apiClient))
+		r.Get("/users/{userId}/roles", adminuserhandlers.HandleRolesGet(httpHelper, s.sessionStore, apiClient))
+		r.Post("/users/{userId}/roles", adminuserhandlers.HandleRolesPost(httpHelper, s.sessionStore, apiClient))
 		r.Get("/users/{userId}/groups", adminuserhandlers.HandleGroupsGet(httpHelper, s.sessionStore, apiClient))
 		r.Post("/users/{userId}/groups", adminuserhandlers.HandleGroupsPost(httpHelper, s.sessionStore, apiClient))
 		r.Get("/users/{userId}/delete", adminuserhandlers.HandleDeleteGet(httpHelper, apiClient))

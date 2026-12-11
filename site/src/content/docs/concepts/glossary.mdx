@@ -32,11 +32,11 @@ Authentication Context Class Reference: how strongly the user signed in. Goiabad
 
 ### Admin console
 
-The web app where you manage clients, users, groups, resources, permissions and settings. It's a client of the auth server and reaches the database only through the auth server.
+The web app where you manage clients, users, groups, roles, resources, permissions and settings. It's a client of the auth server and reaches the database only through the auth server.
 
 ### Administrator
 
-A user, group or client holding one of the administrative permissions on the `authserver` resource, such as `authserver:manage`, and also the admin console's own client, and any client allowed to request the administrative scopes. Only `authserver:manage` can make someone an administrator or change one. See [Administrators](/reference/api/administrators/).
+A user, group or client holding one of the administrative permissions on the `authserver` resource, such as `authserver:manage`—directly, through a [role](#role), or, for a user, through a [group](#group)—and also the admin console's own client, and any client allowed to request the administrative scopes. Only `authserver:manage` can make someone an administrator or change one. See [Administrators](/reference/api/administrators/).
 
 ### AMR
 
@@ -103,7 +103,7 @@ What one sign-in gives a client: its refresh token, every refresh token that one
 
 ### Group
 
-A set of users. Permissions, [roles](#role) and attributes you give a group apply to every user in it. See [Users and groups](/concepts/users-and-groups/).
+A set of users. Every user in a group holds the permissions given to the group, the permissions of every [role](#role) the group holds, and the group's attributes. See [Users and groups](/concepts/users-and-groups/).
 
 ### ID token
 
@@ -127,7 +127,7 @@ A signed JWT the auth server sends to a client's back-channel logout URI when a 
 
 ### Permission
 
-Something a resource lets you do, such as `manage` on the `authserver` resource. You give permissions to users, groups, clients and [roles](#role), and a client asks for one as a scope written `resource:permission`, like `authserver:manage`. See [Resources and permissions](/concepts/resources-and-permissions/).
+Something a resource lets you do, such as `manage` on the `authserver` resource. You give permissions to users, groups, clients and [roles](#role). Every user, group and client holding a role—and every member of a group that holds it—holds its permissions. A client asks for a permission as a scope written `resource:permission`, like `authserver:manage`. See [Resources and permissions](/concepts/resources-and-permissions/).
 
 ### PKCE
 
@@ -159,7 +159,7 @@ A deprecated flow, also called the password grant, in which a client sends a use
 
 ### Role
 
-A named set of permissions, from any resources, that you give to users, clients and groups. Everyone who holds a role—directly, or through a group that holds it—holds all of its permissions. See [Resources and permissions](/concepts/resources-and-permissions/).
+A named set of permissions, from any resources, that you give to users, groups and clients. Every user, group and client holding a role—and every member of a group that holds it—holds all of its permissions. See [Roles](/concepts/roles/).
 
 ### Safe mode
 

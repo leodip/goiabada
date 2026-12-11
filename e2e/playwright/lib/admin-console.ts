@@ -15,6 +15,7 @@ export type ClientTab =
   | "web-origins"
   | "user-sessions"
   | "permissions"
+  | "roles"
   | "introspection"
   | "legal-documents"
   | "delete";
@@ -281,6 +282,10 @@ export async function deleteGroup(page: Page, id: number) {
   await deleteTyping(page, `${env.adminUrl}/admin/groups/${id}/delete`, "groupIdentifier", `${env.adminUrl}/admin/groups`);
 }
 
+export async function deleteRole(page: Page, id: number) {
+  await deleteTyping(page, roleUrl(id, "delete"), "roleIdentifier", `${env.adminUrl}/admin/roles`);
+}
+
 // A user's delete page asks for the user's email.
 export async function deleteUser(page: Page, id: number) {
   await deleteTyping(page, `${env.adminUrl}/admin/users/${id}/delete`, "email", new RegExp(`^${env.adminUrl}/admin/users/?(\\?|$)`));
@@ -301,7 +306,7 @@ export async function idInRowLink(link: Locator, what: string): Promise<number> 
   return Number(match[1]);
 }
 
-export type ResourceTab = "settings" | "permissions" | "users-with-permission" | "groups-with-permission" | "delete";
+export type ResourceTab = "settings" | "permissions" | "users-with-permission" | "groups-with-permission" | "roles-with-permission" | "delete";
 
 export function resourceUrl(id: number, tab: ResourceTab): string {
   return `${env.adminUrl}/admin/resources/${id}/${tab}`;
@@ -328,6 +333,7 @@ export type UserTab =
   | "sessions"
   | "groups"
   | "permissions"
+  | "roles"
   | "picture"
   | "delete";
 
@@ -385,7 +391,7 @@ export async function setBackchannelLogoutUri(page: Page, id: number, uri: strin
   await expect(page.getByText("Back-channel logout settings saved.")).toBeVisible();
 }
 
-export type GroupTab = "settings" | "attributes" | "members" | "permissions" | "delete";
+export type GroupTab = "settings" | "attributes" | "members" | "permissions" | "roles" | "delete";
 
 export function groupUrl(id: number, tab: GroupTab): string {
   return `${env.adminUrl}/admin/groups/${id}/${tab}`;
@@ -439,6 +445,69 @@ export async function addGroupMember(page: Page, groupId: number, email: string)
   const row = rowWithCell(page, email);
   await row.getByRole("button", { name: "Add to group" }).click();
   await expect(row.getByText("In group")).toBeVisible();
+}
+
+export type RoleTab = "details" | "permissions" | "users" | "groups" | "clients" | "delete";
+
+export function roleUrl(id: number, tab: RoleTab): string {
+  return `${env.adminUrl}/admin/roles/${id}/${tab}`;
+}
+
+export interface NewRole {
+  identifier: string;
+  description?: string;
+}
+
+// Fills and submits the new role form, leaving the page wherever the console answers.
+export async function submitNewRole(page: Page, role: NewRole) {
+  await page.goto(`${env.adminUrl}/admin/roles/new`);
+  await page.locator("#roleIdentifier").fill(role.identifier);
+  await page.locator("#description").fill(role.description ?? "");
+  await page.locator("#btnCreate").click();
+}
+
+// The id in a role page's address, such as /admin/roles/7/permissions.
+export function roleIdFrom(url: string): number {
+  const match = url.match(/\/admin\/roles\/(\d+)\//);
+  if (!match) throw new Error(`no role id in ${url}`);
+  return Number(match[1]);
+}
+
+// Gives a role to a user directly from the role's Add users page, which acts at once.
+export async function giveRoleToUser(page: Page, roleId: number, email: string) {
+  await page.goto(`${env.adminUrl}/admin/roles/${roleId}/users/add`);
+  await page.locator("#search").pressSequentially(email.split("@")[0]);
+  const row = rowWithCell(page, email);
+  await row.getByRole("button", { name: `Give role ${email}`, exact: true }).click();
+  await expect(row.getByText("Holds role", { exact: true })).toBeVisible();
+}
+
+// Gives a role to a group directly from the role's Add groups page, which acts at once.
+export async function giveRoleToGroup(page: Page, roleId: number, groupIdentifier: string) {
+  await page.goto(`${env.adminUrl}/admin/roles/${roleId}/groups/add`);
+  await page.locator("#search").pressSequentially(groupIdentifier);
+  const row = rowWithCell(page, groupIdentifier);
+  await row.getByRole("button", { name: `Give role ${groupIdentifier}`, exact: true }).click();
+  await expect(row.getByText("Holds role", { exact: true })).toBeVisible();
+}
+
+// Gives a role to a client directly from the role's Add clients page, which acts at once.
+export async function giveRoleToClient(page: Page, roleId: number, clientIdentifier: string) {
+  await page.goto(`${env.adminUrl}/admin/roles/${roleId}/clients/add`);
+  await page.locator("#search").pressSequentially(clientIdentifier);
+  const row = rowWithCell(page, clientIdentifier);
+  await row.getByRole("button", { name: `Give role ${clientIdentifier}`, exact: true }).click();
+  await expect(row.getByText("Holds role", { exact: true })).toBeVisible();
+}
+
+// Adds a permission on the role's Permissions tab and opens the confirmation page from a real
+// session draft, leaving the draft unconfirmed and returning the confirmation page's address.
+export async function openRolePermissionsConfirm(page: Page, roleId: number, resource: string, permission: string): Promise<string> {
+  await page.goto(roleUrl(roleId, "permissions"));
+  await addPermissionRow(page, resource, permission);
+  await page.locator("#btnSave").click();
+  await expect(page).toHaveURL(new RegExp(`^${env.adminUrl}/admin/roles/${roleId}/permissions/confirm\\?draft=`));
+  return page.url();
 }
 
 // The Permissions tab's table row for a permission identifier.

@@ -40,11 +40,26 @@ type PermissionsPostInput struct {
 	ExpectedPermissionIDs []int64 `json:"expectedPermissionIds"`
 }
 
+// RolesPostInput is the group Roles tab's save: the role IDs wanted, the role IDs as the page
+// loaded them, and each chosen row's identifier so a refusal can name a role deleted meanwhile.
+type RolesPostInput struct {
+	RoleIDs         []int64           `json:"roleIds"`
+	ExpectedRoleIDs []int64           `json:"expectedRoleIds"`
+	RoleIdentifiers map[string]string `json:"roleIdentifiers"`
+}
+
 // grantedPermission is a permission a group holds, as the group's permissions tab lists it: the
 // permission's id, which the save sends, and its scope, resource:permission, which the row shows.
 type grantedPermission struct {
 	ID    int64
 	Scope string
+}
+
+// assignedRole is a role a group holds directly, as the group's Roles tab lists it: the role's id,
+// which the save sends, and its identifier, which the row shows.
+type assignedRole struct {
+	ID             int64
+	RoleIdentifier string
 }
 
 // groupErrorFields maps the refusals a group's settings can meet to the field each is about: the

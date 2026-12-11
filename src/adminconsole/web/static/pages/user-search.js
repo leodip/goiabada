@@ -5,11 +5,10 @@
 // where the user is in already, which the answer's data-member-key field says.
 //
 // Only the latest request's answer is drawn, or its failure said, and only while the field still
-// holds the words it asked about: a change to the field ends the search under way at once, not when
-// the pause runs out and the next one starts, so a slow answer never draws users for words the field
-// no longer holds. The change also clears the status region, whose last word was about the results
-// it replaces. At most data-max-rows users are drawn, and a note, data-truncated, says when the
-// search found more.
+// holds the words it asked about: a change to the field ends the search under way at once, clears
+// superseded result rows, and clears the status region, so a slow or failing answer never leaves
+// users and action buttons on screen for words the field no longer holds. At most data-max-rows
+// users are drawn, and a note, data-truncated, says when the search found more.
 
 const searchForm = document.getElementById("userSearchForm");
 const searchInput = searchForm.querySelector("input[type=search]");
@@ -101,6 +100,13 @@ function showResults(users) {
   resultsNote.hidden = resultsNote.textContent === "";
 }
 
+function clearResults() {
+  resultsRows.replaceChildren();
+  resultsRegion.hidden = true;
+  resultsNote.textContent = searchInput.value.trim() === "" ? searchForm.dataset.prompt : "";
+  resultsNote.hidden = resultsNote.textContent === "";
+}
+
 function search() {
   const query = searchInput.value.trim();
   const request = ++searchRequest;
@@ -108,6 +114,7 @@ function search() {
     showResults([]);
     return;
   }
+  clearResults();
   sendAjaxRequest({
     url: searchForm.dataset.searchUrl + "?" + new URLSearchParams({ query: query }),
     method: "GET",
@@ -134,9 +141,7 @@ function searchNow() {
 searchInput.addEventListener("input", function () {
   searchRequest++;
   searchStatus.replaceChildren();
-  if (searchInput.value.trim() === "") {
-    showResults([]);
-  }
+  clearResults();
   clearTimeout(searchTimer);
   searchTimer = setTimeout(search, 400);
 });

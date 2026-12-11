@@ -5,7 +5,25 @@
 // language's readers see them, in the direction the row reads them: Arabic's right to left, so a
 // page that overflows only right to left is found there (#667).
 import type { Page } from "@playwright/test";
-import { addGroupAttribute, addRedirectUri, choose, clientUrl, confirmDialog, deleteUser, expectFieldRefusal, groupUrl, idInRowLink, legalDocumentUrl, resourceUrl, userUrl } from "./admin-console";
+import {
+  addGroupAttribute,
+  addRedirectUri,
+  choose,
+  clientUrl,
+  confirmDialog,
+  deleteUser,
+  expectFieldRefusal,
+  giveRoleToClient,
+  giveRoleToGroup,
+  giveRoleToUser,
+  groupUrl,
+  idInRowLink,
+  legalDocumentUrl,
+  openRolePermissionsConfirm,
+  resourceUrl,
+  roleUrl,
+  userUrl,
+} from "./admin-console";
 import { brandUrl, defaultBrand } from "./brands";
 import { openSignIn } from "./browser-sign-in";
 import { signInToConsole } from "./console-user";
@@ -25,13 +43,14 @@ export function walkPagesIn(translation: Translation) {
   // Named by the tag, which, unlike "Portuguese (Brazil)", is safe in a path.
   const missingPage = `missing-${tag.toLowerCase()}-page`;
 
-  test(`${name} console pages fit a phone`, async ({ page, clients, groups, resources, users }) => {
+  test(`${name} console pages fit a phone`, async ({ page, clients, groups, resources, roles, users }) => {
     const wording = translation.console;
     test.setTimeout(180_000);
     // Fixture helpers run on English tabs; only the tab under inspection speaks the row's language.
     const client = await clients.create();
     const group = await groups.create();
     const resource = await resources.create({ permissions: ["read"] });
+    const role = await roles.create({ description: wording.attributeValue });
     const user = await users.create();
     await addGroupAttribute(page, group.id, { key: "department", value: wording.attributeValue });
     const groupEdit = await page.locator('a[href*="/attributes/edit/"]').first().getAttribute("href");
@@ -43,6 +62,12 @@ export function walkPagesIn(translation: Translation) {
     const userEdit = await page.locator('a[href*="/attributes/edit/"]').first().getAttribute("href");
     await page.goto(resourceUrl(resource.id, "users-with-permission"));
     const grant = await page.locator('a[href*="/users-with-permission/add/"]').getAttribute("href");
+    await giveRoleToUser(page, role.id, user.email);
+    await giveRoleToGroup(page, role.id, group.identifier);
+    await giveRoleToClient(page, role.id, client.identifier);
+    // Both confirmation previews come from real session drafts and are left unconfirmed.
+    const confirmPlain = await openRolePermissionsConfirm(page, role.id, resource.identifier, "read");
+    const confirmAdmin = await openRolePermissionsConfirm(page, role.id, "authserver", "admin-read");
     const seededBrand = await defaultBrand(page);
 
     await page.setViewportSize({ width: 320, height: 740 });
@@ -51,13 +76,16 @@ export function walkPagesIn(translation: Translation) {
     await page.setExtraHTTPHeaders({ "Accept-Language": regionalTag });
     const urls = [
       `${env.adminUrl}/`,
-      ...["clients", "groups", "resources", "users"].flatMap((kind) => [`${env.adminUrl}/admin/${kind}`, `${env.adminUrl}/admin/${kind}/new`]),
-      ...(["settings", "logo", "tokens", "authentication", "oauth2-flows", "redirect-uris", "sign-out-redirect-uris", "backchannel-logout", "web-origins", "user-sessions", "permissions", "introspection", "legal-documents", "delete"] as const).map((tab) => clientUrl(client.id, tab)),
-      ...(["settings", "attributes", "members", "permissions", "delete"] as const).map((tab) => groupUrl(group.id, tab)),
+      ...["clients", "groups", "resources", "roles", "users"].flatMap((kind) => [`${env.adminUrl}/admin/${kind}`, `${env.adminUrl}/admin/${kind}/new`]),
+      ...(["settings", "logo", "tokens", "authentication", "oauth2-flows", "redirect-uris", "sign-out-redirect-uris", "backchannel-logout", "web-origins", "user-sessions", "permissions", "roles", "introspection", "legal-documents", "delete"] as const).map((tab) => clientUrl(client.id, tab)),
+      ...(["settings", "attributes", "members", "permissions", "roles", "delete"] as const).map((tab) => groupUrl(group.id, tab)),
       `${groupUrl(group.id, "attributes")}/add`, `${groupUrl(group.id, "members")}/add`, new URL(groupEdit!, env.adminUrl).href,
-      ...(["details", "profile", "picture", "email", "phone", "address", "authentication", "connected-clients", "legal-documents", "sessions", "attributes", "permissions", "groups", "delete"] as const).map((tab) => userUrl(user.id, tab)),
+      ...(["details", "permissions", "users", "groups", "clients", "delete"] as const).map((tab) => roleUrl(role.id, tab)),
+      `${roleUrl(role.id, "users")}/add`, `${roleUrl(role.id, "groups")}/add`, `${roleUrl(role.id, "clients")}/add`,
+      confirmPlain, confirmAdmin,
+      ...(["details", "profile", "picture", "email", "phone", "address", "authentication", "connected-clients", "legal-documents", "sessions", "attributes", "permissions", "roles", "groups", "delete"] as const).map((tab) => userUrl(user.id, tab)),
       `${userUrl(user.id, "attributes")}/add`, new URL(userEdit!, env.adminUrl).href,
-      ...(["settings", "permissions", "users-with-permission", "groups-with-permission", "delete"] as const).map((tab) => resourceUrl(resource.id, tab)),
+      ...(["settings", "permissions", "users-with-permission", "groups-with-permission", "roles-with-permission", "delete"] as const).map((tab) => resourceUrl(resource.id, tab)),
       new URL(grant!, env.adminUrl).href,
       ...["general", "branding", "branding/new", "sessions", "tokens", "keys", "email", "email/send-test-email", "email/templates", `email/templates/password_reset_link/${tag}`, "turnstile", "audit-logs", "audit-log-viewer"].map((tab) => `${env.adminUrl}/admin/settings/${tab}`),
       brandUrl(seededBrand.id, "edit"), brandUrl(seededBrand.id, "delete"),
@@ -69,6 +97,17 @@ export function walkPagesIn(translation: Translation) {
         const response = await page.goto(`${url}${url.includes("?") ? "&" : "?"}ui_locales=${tag}`);
         expect(response?.status()).toBe(url.includes(missingPage) ? 404 : url.endsWith("/auth/callback") ? 405 : 200);
         await fitsIn(page, translation);
+        if (url === confirmPlain) {
+          expect(page.url()).toContain(`/admin/roles/${role.id}/permissions/confirm?draft=`);
+          await expect(page.locator("#addedPermissionsList")).toContainText(`${resource.identifier}:read`);
+          await expect(page.locator("#newAdminsNotice")).toHaveCount(0);
+        }
+        if (url === confirmAdmin) {
+          expect(page.url()).toContain(`/admin/roles/${role.id}/permissions/confirm?draft=`);
+          await expect(page.locator("#newAdminsNotice")).toBeVisible();
+          await expect(page.locator("#newAdminsTable")).toContainText(user.email);
+          await expect(page.locator("#newAdminsTable")).toContainText(client.identifier);
+        }
         if (url === `${env.adminUrl}/`) {
           expect((await page.locator(".identity-row-who").boundingBox())!.width).toBeGreaterThanOrEqual(128);
         }

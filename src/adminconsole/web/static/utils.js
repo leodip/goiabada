@@ -1078,9 +1078,11 @@ const debounce = (func, wait) => {
 // props.callback. A failure is said in the dialog props.modalId names, or, on a page that answers
 // in a status region, the one props.statusRegion holds, as a notice, the way that page says its
 // successes; there an access token the admin API refused signs out at once, as the image upload
-// does, since the home page then says why. A page that may stop wanting the answer, having asked
-// again meanwhile, gives props.current, and neither the failure nor the answer of a request it no
-// longer wants is shown; props.finished is told, once, that the request is over, however it ended.
+// does, since the home page then says why. When the server answered a JSON error body and the
+// request is still current, props.onError receives that parsed object after the notice or dialog
+// is drawn. A page that may stop wanting the answer, having asked again meanwhile, gives
+// props.current, and neither the failure nor the answer of a request it no longer wants is shown;
+// props.finished is told, once, that the request is over, however it ended.
 function sendAjaxRequest(props) {
 
   const stale = () => typeof props.current === "function" && !props.current();
@@ -1197,6 +1199,9 @@ function sendAjaxRequest(props) {
               // readable (#122). It goes to the dialog as a plain message, or to a notice,
               // each shown as text, so it is not escaped first (#120).
               fail(title, err.error_description);
+              if (typeof props.onError === "function" && !stale()) {
+                props.onError(err);
+              }
               setLoading(false);
             } catch (err) {
               failUnexpected(response.status);

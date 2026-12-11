@@ -1,0 +1,65 @@
+{{define "title"}}{{ T $.ctx "adminconsole.admin_roles.list.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "menu"}}{{ template "admin_menu" . }}{{end}}
+{{define "head"}}{{end}}
+
+{{define "page"}}
+{{- $query := .pageResult.Query }}
+<div class="page-header">
+  <h1 class="page-title" id="page-title">{{ T $.ctx "adminconsole.admin_roles.list.subtitle" }}</h1>
+  <div class="page-actions">
+    <a class="button button-primary" href="/admin/roles/new"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/></svg>{{ T $.ctx "adminconsole.admin_roles.list.create_new_button" }}</a>
+  </div>
+</div>
+
+<form class="mb-5 flex flex-wrap items-end gap-3" method="get" action="/admin/roles" role="search">
+  <div class="field min-w-0 grow basis-72">
+    <label class="field-label" for="search">{{ T $.ctx "adminconsole.admin_roles.list.search_label" }}</label>
+    <input class="control" id="search" type="search" name="query" value="{{ $query }}" placeholder="{{ T $.ctx "adminconsole.admin_roles.list.search_placeholder" }}" autocomplete="off" spellcheck="false">
+  </div>
+  <div class="flex flex-wrap items-center gap-3">
+    <button class="button" type="submit"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.452 4.391l3.328 3.329a.75.75 0 1 1-1.06 1.06l-3.329-3.328A7 7 0 0 1 2 9Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_roles.list.search_button" }}</button>
+    {{ if $query }}
+    <a class="text-link" href="/admin/roles">{{ T $.ctx "adminconsole.admin_roles.list.clear_link" }}</a>
+    {{ end }}
+  </div>
+</form>
+
+{{ if .pageResult.Roles }}
+<div class="table-scroll" role="region" aria-labelledby="page-title" tabindex="0">
+  <table class="data-table data-table-stack" id="rolesTable">
+    <thead>
+      <tr>
+        <th scope="col">{{ T $.ctx "adminconsole.admin_roles.list.col_identifier" }}</th>
+        <th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_roles.list.col_actions" }}</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      {{ range .pageResult.Roles }}
+      <tr>
+        <td class="cell-wrap">
+          <a class="text-link font-mono text-sm" href="/admin/roles/{{ .ID }}/details"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></a>
+          {{ if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
+        </td>
+        <td class="cell-actions">
+          <a class="text-link text-link-danger" href="/admin/roles/{{ .ID }}/delete">{{ T $.ctx "adminconsole.admin_roles.list.action_delete" }}<span class="sr-only"> {{ .RoleIdentifier }}</span></a>
+        </td>
+      </tr>
+      {{ end }}
+    </tbody>
+  </table>
+</div>
+{{ if or .paginator.HasPrevious .paginator.HasNext }}
+<div class="mt-4 flex justify-end">
+  {{ template "paginator" (args .paginator .paginatorLink $.ctx) }}
+</div>
+{{ end }}
+{{ else }}
+<div class="panel">
+  {{ if $query }}
+  <p class="empty-state">{{ T $.ctx "adminconsole.admin_roles.list.no_results" }}</p>
+  {{ else }}
+  <p class="empty-state">{{ T $.ctx "adminconsole.admin_roles.list.empty" }}</p>
+  {{ end }}
+</div>
+{{ end }}
+{{end}}

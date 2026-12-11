@@ -56,3 +56,15 @@ func TestPermissionChoices_NameEachByItsPermissionIdentifier(t *testing.T) {
 		{ID: 7, Identifier: "write", Label: "write"},
 	}, choices)
 }
+
+func TestRoleChoices_LabelEachWithItsShortenedDescription(t *testing.T) {
+	choices := RoleChoices([]api.RoleResponse{
+		{ID: 8, RoleIdentifier: "order-managers", Description: " Manage customer orders "},
+		{ID: 9, RoleIdentifier: "bare"},
+	})
+
+	assert.Equal(t, []Choice{
+		{ID: 8, Identifier: "order-managers", Label: "order-managers – Manage customer orders", Description: "Manage customer orders"},
+		{ID: 9, Identifier: "bare", Label: "bare"},
+	}, choices)
+}

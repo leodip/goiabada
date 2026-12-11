@@ -330,7 +330,7 @@ process.stdin.on("end", function () {
     };
   }
 
-  // 8. Each of the seven real page scripts takes over its data-script-submit form from form-guard.js
+  // 8. Each of the eight real page scripts takes over its data-script-submit form from form-guard.js
   //    and still loads cleanly if form-guard.js did not load.
   out.pageScriptTakeovers = request.pageScripts.map(function (ps) {
     const attrs = { id: ps.formId, "data-script-submit": "" };
@@ -435,7 +435,9 @@ func runFormGuard(t *testing.T) formGuardResult {
 		{"pages/introspection-resources.js", "introspectionListForm", ""},
 		{"pages/resource-permissions.js", "resourcePermissionsForm", ""},
 		{"pages/user-groups.js", "groupListForm", ""},
+		{"pages/holder-roles.js", "roleListForm", ""},
 		{"pages/user-search.js", "userSearchForm", ""},
+		{"pages/role-holder-search.js", "holderSearchForm", ""},
 		{"pages/email-template-preview.js", "sendTestForm", "post"},
 	}
 	pageScripts := make([]pageScriptInput, 0, len(specs))
@@ -475,7 +477,7 @@ func runFormGuard(t *testing.T) formGuardResult {
 // data-script-submit form is stopped in capture before any other listener sees it, unheld forms
 // (plain POST, GET, dialog, auto-submit sign-out, preview frame, and watched forms) are never
 // touched, marking one form ready lets only that form pass, and both setUpSaveConfirmations and
-// each of the seven page scripts hand their held form over once loaded.
+// each of the eight page scripts hand their held form over once loaded.
 func TestFormGuardJS_HoldsFormsUntilTakenOver(t *testing.T) {
 	got := runFormGuard(t)
 
@@ -537,7 +539,7 @@ func TestFormGuardJS_HoldsFormsUntilTakenOver(t *testing.T) {
 		{ID: "confirmSave", Title: "Save?", Messages: []string{"Are you sure?"}},
 	}, got.UtilsWithoutGuard.Dialogs, "setUpSaveConfirmations must still work if form-guard.js did not load")
 
-	require.Len(t, got.PageScriptTakeovers, 7)
+	require.Len(t, got.PageScriptTakeovers, 9)
 	for _, ps := range got.PageScriptTakeovers {
 		assert.Equal(t, formGuardSubmitResult{
 			DefaultPrevented: true,

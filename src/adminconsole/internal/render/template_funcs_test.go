@@ -171,16 +171,17 @@ func TestInstantOf(t *testing.T) {
 	}
 }
 
-// TestTemplateFuncMap_IsThisApplicationsThirtyOne pins the split #385 made. The one map in core
+// TestTemplateFuncMap_IsThisApplicationsThirtyTwo pins the split #385 made. The one map in core
 // held twenty-two and the auth server parsed every template with all of them, though its pages
-// call seven: T, Lang, Dir, Isolate, SentenceSeparator, args and versionComment, which are also here. The other twenty-four -- the
-// five page predicates over this console's own URL paths, the JS bootstrap catalog, the
+// call seven: T, Lang, Dir, Isolate, SentenceSeparator, args and versionComment, which are also here. The other twenty-five -- the
+// page predicates over this console's own URL paths, the JS bootstrap catalog, the
 // reference-data formatters -- are this application's alone, and a new entry here means one of its
 // templates calls it. marshal, which typed the keys page's JSON as already safe, went in #120, the
 // engine escaping that value itself, and CatalogLang, Lang under the name #559 gave it, in #819.
 // ScopeList came in #617, the scopes the account consents page names in words.
-// isAdminLegalDocumentPage came in #622, the sidebar's Legal documents section, and
-// isAdminBrandingPage in #810, the sidebar's Branding pages. TCount came in #665, the counted phrase
+// isAdminLegalDocumentPage came in #622, the sidebar's Legal documents section,
+// isAdminBrandingPage in #810, the sidebar's Branding pages, and isAdminRolePage in #1117, the
+// sidebar's Roles section. TCount came in #665, the counted phrase
 // a template draws in its language's plural form; the auth server's templates draw none. FullName
 // came in #662, the users lists' full name, written by core/personname. Dir came in #936, the
 // direction the layouts write beside lang, and Isolate with it, a value isolated where markup cannot
@@ -188,7 +189,7 @@ func TestInstantOf(t *testing.T) {
 // LocaleOwnName came in #939, the native name of a locale's label. SentenceSeparator came in #931,
 // what the page's language writes after a sentence or a colon-ended label before text or a link on
 // the same line.
-func TestTemplateFuncMap_IsThisApplicationsThirtyOne(t *testing.T) {
+func TestTemplateFuncMap_IsThisApplicationsThirtyTwo(t *testing.T) {
 	keys := make([]string, 0, len(templateFuncMap))
 	for k := range templateFuncMap {
 		keys = append(keys, k)
@@ -198,7 +199,7 @@ func TestTemplateFuncMap_IsThisApplicationsThirtyOne(t *testing.T) {
 	want := []string{
 		"DateTime", "Dir", "DirectionOf", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "LocaleOwnName", "RefCountry", "RefPhoneCountry",
 		"RefTimezone", "ScopeList", "SentenceSeparator", "Since", "T", "TCount", "add", "addURLParam", "args", "concat", "deref",
-		"isAdminBrandingPage", "isAdminClientPage", "isAdminGroupPage", "isAdminLegalDocumentPage", "isAdminResourcePage", "isAdminSettingsEmailPage",
+		"isAdminBrandingPage", "isAdminClientPage", "isAdminGroupPage", "isAdminLegalDocumentPage", "isAdminResourcePage", "isAdminRolePage", "isAdminSettingsEmailPage",
 		"isAdminUserPage", "isLast", "versionComment",
 	}
 	if !reflect.DeepEqual(keys, want) {
@@ -214,6 +215,7 @@ func TestTemplateFuncMap_TheSectionPredicatesCoverEveryPageOfARecord(t *testing.
 		"isAdminUserPage":     {"/admin/users", "/admin/users/7/picture", "/admin/users/7/attributes/add", "/admin/users/7/attributes/edit/3", "/admin/users/new"},
 		"isAdminClientPage":   {"/admin/clients", "/admin/clients/7/logo", "/admin/clients/7/settings"},
 		"isAdminGroupPage":    {"/admin/groups", "/admin/groups/4/attributes/edit/11", "/admin/groups/4/members/add"},
+		"isAdminRolePage":     {"/admin/roles", "/admin/roles/new", "/admin/roles/4/details", "/admin/roles/4/delete"},
 		"isAdminResourcePage": {"/admin/resources", "/admin/resources/3/users-with-permission/add/9"},
 		"isAdminLegalDocumentPage": {"/admin/legal-documents", "/admin/legal-documents/new",
 			"/admin/legal-documents/7/versions/2"},
@@ -222,13 +224,17 @@ func TestTemplateFuncMap_TheSectionPredicatesCoverEveryPageOfARecord(t *testing.
 		"isAdminSettingsEmailPage": {"/admin/settings/email", "/admin/settings/email/send-test-email",
 			"/admin/settings/email/templates", "/admin/settings/email/templates/welcome/fr"},
 	} {
-		in := templateFuncMap[name].(func(string) bool)
+		in, ok := templateFuncMap[name].(func(string) bool)
+		if !ok {
+			t.Errorf("%s is not registered in templateFuncMap", name)
+			continue
+		}
 		for _, path := range paths {
 			if !in(path) {
 				t.Errorf("%s(%q) is false", name, path)
 			}
 		}
-		for _, path := range []string{"/admin/usersx", "/admin/clientsx/7", "/admin/settings/general"} {
+		for _, path := range []string{"/admin/usersx", "/admin/clientsx/7", "/admin/rolesx/4", "/admin/settings/general"} {
 			if in(path) {
 				t.Errorf("%s(%q) is true", name, path)
 			}
