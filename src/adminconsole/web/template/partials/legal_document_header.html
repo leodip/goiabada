@@ -7,6 +7,8 @@
 {{- $tab := index . 0 }}
 {{- $doc := index . 1 }}
 {{- $ctx := index . 2 }}
+{{- $canWrite := Can $ctx "legal-documents.write" }}
+{{- $canApps := and (Can $ctx "legal-documents.read") (Can $ctx "lookup.clients") }}
 <div class="page-header">
   <div>
     <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/legal-documents"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 flip-in-rtl" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $ctx "adminconsole.admin_menu.legal_documents" }}</a></p>
@@ -16,6 +18,7 @@
       <span class="code-hint" dir="ltr">/legal/{{ $doc.ShortName }}</span>
     </p>
   </div>
+  {{- if $canWrite }}
   {{- if $doc.Retired }}
   <form class="page-actions" id="restoreForm" method="post" action="/admin/legal-documents/{{ $doc.ID }}/restore" data-confirm-dialog="confirmRestore" data-confirm-title="{{ T $ctx "adminconsole.admin_legal_documents.header.restore_title" }}" data-confirm-always="{{ T $ctx "adminconsole.admin_legal_documents.header.restore_body" "version" $doc.CurrentVersion }}{{ if eq $doc.Kind "must_accept" }}{{ SentenceSeparator $ctx }}{{ T $ctx "adminconsole.admin_legal_documents.header.restore_body_must_accept" }}{{ end }}">
     <button class="button" id="btnRestore" type="submit">{{ T $ctx "adminconsole.admin_legal_documents.header.restore_button" }}</button>
@@ -29,16 +32,19 @@
     <a class="button button-danger" href="/admin/legal-documents/{{ $doc.ID }}/delete">{{ T $ctx "adminconsole.admin_legal_documents.header.delete_button" }}</a>
   </div>
   {{- end }}
+  {{- end }}
 </div>
 <nav class="tab-bar" aria-label="{{ T $ctx "adminconsole.tabs.label" }}">
   <a class="tab-item" href="/admin/legal-documents/{{ $doc.ID }}/draft"{{ if eq $tab "draft" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.legal_document_tabs.draft" }}</a>
-  <a class="tab-item" href="/admin/legal-documents/{{ $doc.ID }}/apps"{{ if eq $tab "apps" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.legal_document_tabs.apps" }}</a>
+  {{ if $canApps }}<a class="tab-item" href="/admin/legal-documents/{{ $doc.ID }}/apps"{{ if eq $tab "apps" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.legal_document_tabs.apps" }}</a>{{ end }}
   <a class="tab-item" href="/admin/legal-documents/{{ $doc.ID }}/versions"{{ if eq $tab "versions" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.legal_document_tabs.versions" }}</a>
 </nav>
+{{- if $canWrite }}
 {{- if $doc.Retired }}
 {{ template "modal_dialog" (args "confirmRestore" "confirm_change" $ctx (T $ctx "adminconsole.admin_legal_documents.header.restore_button") (T $ctx "adminconsole.admin_legal_documents.header.restore_title")) }}
 {{- else if $doc.CurrentVersion }}
 {{ template "modal_dialog" (args "confirmRetire" "confirm_change" $ctx (T $ctx "adminconsole.admin_legal_documents.header.retire_button") (T $ctx "adminconsole.admin_legal_documents.header.retire_title")) }}
+{{- end }}
 {{- end }}
 {{end}}
 

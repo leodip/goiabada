@@ -597,20 +597,25 @@ func TestLegalDocumentDelete_ANeverPublishedDocumentIsDeleted(t *testing.T) {
 // --- reads --------------------------------------------------------------------------------------
 
 func TestLegalDocumentVersionGet(t *testing.T) {
-	t.Run("a version reads with its text", func(t *testing.T) {
+	t.Run("a version reads with its text and rendered html", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		noApps(database)
 		database.On("GetLegalDocumentByID", mock.Anything, mock.Anything, int64(5)).Return(draftDocument(5), nil).Once()
 		database.On("GetLegalDocumentVersionsByLegalDocumentID", mock.Anything, mock.Anything, int64(5)).Return(publishedVersions(5, 2), nil).Once()
 		version := publishedVersions(5, 2)[0]
-		version.Markdown = "Text"
+		version.Markdown = "# Terms\n\n<script>alert(1)</script>\n\n![logo](https://cdn.example/logo.png)\n"
 		database.On("GetLegalDocumentVersion", mock.Anything, mock.Anything, int64(5), 1).Return(&version, nil).Once()
 
 		status, body := serveLegal(HandleLegalDocumentVersionGet(database), legalRequest(t, http.MethodGet, nil, "id", "5", "version", "1"))
 
 		require.Equal(t, http.StatusOK, status)
-		assert.Equal(t, map[string]any{"version": float64(1), "title": "Terms", "markdown": "Text",
-			"publishedAt": "2026-10-01T09:00:00Z"}, body["version"])
+		assert.Equal(t, map[string]any{
+			"version":     float64(1),
+			"title":       "Terms",
+			"markdown":    "# Terms\n\n<script>alert(1)</script>\n\n![logo](https://cdn.example/logo.png)\n",
+			"html":        "<h2>Terms</h2>\n<!-- raw HTML omitted -->\n<p><a href=\"https://cdn.example/logo.png\">logo</a></p>\n",
+			"publishedAt": "2026-10-01T09:00:00Z",
+		}, body["version"])
 		assert.InDelta(t, 2, body["legalDocument"].(map[string]any)["currentVersion"], 0)
 	})
 	t.Run("a number never published is 404", func(t *testing.T) {
@@ -644,6 +649,60 @@ func TestLegalDocumentGet_AnInvalidIDIsABadRequest(t *testing.T) {
 
 	assert.Equal(t, http.StatusBadRequest, status)
 	assert.Equal(t, "VALIDATION_ERROR", errorCode(body))
+}
+
+func TestLegalDocumentGet_RendersDraftHTMLWhenPresent(t *testing.T) {
+	t.Run("a document with a draft renders draft.html as the public page does", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		noApps(database)
+		doc := draftDocument(5)
+		doc.DraftMarkdown = sql.NullString{
+			String: "# Terms\n\n<script>alert(1)</script>\n\n![logo](https://cdn.example/logo.png)\n",
+			Valid:  true,
+		}
+		database.On("GetLegalDocumentByID", mock.Anything, mock.Anything, int64(5)).Return(doc, nil).Once()
+		database.On("GetLegalDocumentVersionsByLegalDocumentID", mock.Anything, mock.Anything, int64(5)).Return(nil, nil).Once()
+
+		status, body := serveLegal(HandleLegalDocumentGet(database), legalRequest(t, http.MethodGet, nil, "id", "5"))
+
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, map[string]any{
+			"title":    "Terms of use",
+			"markdown": "# Terms\n\n<script>alert(1)</script>\n\n![logo](https://cdn.example/logo.png)\n",
+			"html":     "<h2>Terms</h2>\n<!-- raw HTML omitted -->\n<p><a href=\"https://cdn.example/logo.png\">logo</a></p>\n",
+		}, body["draft"])
+	})
+
+	t.Run("a document with an empty draft omits draft.html", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		noApps(database)
+		doc := draftDocument(5)
+		doc.DraftMarkdown = sql.NullString{String: "", Valid: true}
+		database.On("GetLegalDocumentByID", mock.Anything, mock.Anything, int64(5)).Return(doc, nil).Once()
+		database.On("GetLegalDocumentVersionsByLegalDocumentID", mock.Anything, mock.Anything, int64(5)).Return(nil, nil).Once()
+
+		status, body := serveLegal(HandleLegalDocumentGet(database), legalRequest(t, http.MethodGet, nil, "id", "5"))
+
+		require.Equal(t, http.StatusOK, status)
+		assert.Equal(t, map[string]any{
+			"title":    "Terms of use",
+			"markdown": "",
+		}, body["draft"])
+	})
+
+	t.Run("a document with no draft returns null draft", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		noApps(database)
+		doc := draftDocument(5)
+		doc.DraftTitle, doc.DraftMarkdown = sql.NullString{}, sql.NullString{}
+		database.On("GetLegalDocumentByID", mock.Anything, mock.Anything, int64(5)).Return(doc, nil).Once()
+		database.On("GetLegalDocumentVersionsByLegalDocumentID", mock.Anything, mock.Anything, int64(5)).Return(publishedVersions(5, 1), nil).Once()
+
+		status, body := serveLegal(HandleLegalDocumentGet(database), legalRequest(t, http.MethodGet, nil, "id", "5"))
+
+		require.Equal(t, http.StatusOK, status)
+		assert.Nil(t, body["draft"])
+	})
 }
 
 func TestLegalDocumentsGet_ListsEachWithItsCurrentVersion(t *testing.T) {

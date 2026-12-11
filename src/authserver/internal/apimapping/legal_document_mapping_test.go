@@ -84,8 +84,8 @@ func TestLegalDocumentDetail_ARetiredDocumentWithNoDraft(t *testing.T) {
 
 func TestLegalDocumentVersion_CarriesItsText(t *testing.T) {
 	_, versions := publishedTerms()
-	assert.Equal(t, `{"version":1,"title":"Terms","markdown":"First text","publishedAt":"2026-10-03T09:00:00Z"}`,
-		wire(t, ToLegalDocumentVersionResponse(&versions[0])))
+	assert.Equal(t, `{"version":1,"title":"Terms","markdown":"First text","html":"\u003cp\u003eFirst text\u003c/p\u003e\n","publishedAt":"2026-10-03T09:00:00Z"}`,
+		wire(t, ToLegalDocumentVersionResponse(&versions[0], "<p>First text</p>\n")))
 }
 
 func TestLegalDocumentList_TakesEachDocumentsCurrentVersion(t *testing.T) {

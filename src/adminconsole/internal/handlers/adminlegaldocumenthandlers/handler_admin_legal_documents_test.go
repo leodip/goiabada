@@ -3,6 +3,7 @@ package adminlegaldocumenthandlers
 import (
 	"context"
 	"encoding/json"
+	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -38,7 +39,7 @@ type fakeLegalDocumentsAPI struct {
 	version *api.GetLegalDocumentVersionResponse
 	html    string
 
-	clients []api.ClientResponse
+	clients []api.LookupClientResponse
 
 	writeErr error
 
@@ -134,7 +135,7 @@ func (f *fakeLegalDocumentsAPI) GetLegalDocumentVersion(_ context.Context, _ str
 	return f.version, nil
 }
 
-func (f *fakeLegalDocumentsAPI) GetAllClients(context.Context, string) ([]api.ClientResponse, error) {
+func (f *fakeLegalDocumentsAPI) GetLookupClients(context.Context, string) ([]api.LookupClientResponse, error) {
 	return f.clients, nil
 }
 
@@ -263,7 +264,7 @@ func TestHandleDraftGet_OpensOnTheDraft(t *testing.T) {
 	httpHelper := pageHelper(t, "/admin_legal_documents_draft.html")
 	detail := publishedTerms()
 	detail.LegalDocument.HasDraft = true
-	detail.Draft = &api.LegalDocumentDraftResponse{Title: "Terms of use (2027)", Markdown: "New *terms*."}
+	detail.Draft = &api.LegalDocumentDraftResponse{Title: "Terms of use (2027)", Markdown: "New *terms*.", HTML: "<p>New <em>terms</em>.</p>\n"}
 	fake := &fakeLegalDocumentsAPI{detail: detail}
 
 	HandleDraftGet(httpHelper, newSessionStore(t), fake).ServeHTTP(httptest.NewRecorder(),
@@ -275,17 +276,24 @@ func TestHandleDraftGet_OpensOnTheDraft(t *testing.T) {
 	assert.Empty(t, fake.versionsAsked)
 	assert.Equal(t, "Terms of use (2027)", bind["title"])
 	assert.Equal(t, "New *terms*.", bind["markdown"])
+	assert.Equal(t, template.HTML("<p>New <em>terms</em>.</p>\n"), bind["renderedHTML"])
 	assert.Equal(t, "terms-of-use", bind["shortName"])
 	assert.Equal(t, true, bind["hasDraft"])
 	assert.Equal(t, true, bind["shortNameFixed"], "a published document's short name is fixed")
 	assert.Equal(t, 3, bind["nextVersion"])
 }
 
-// With no draft, the editor opens on the current version's text, which saving starts a draft from.
+// With no draft, the editor opens on the current version's text and rendered HTML, which saving
+// starts a draft from.
 func TestHandleDraftGet_WithNoDraftOpensOnTheCurrentVersionsText(t *testing.T) {
 	httpHelper := pageHelper(t, "/admin_legal_documents_draft.html")
 	fake := &fakeLegalDocumentsAPI{detail: publishedTerms(), version: &api.GetLegalDocumentVersionResponse{
-		Version: api.LegalDocumentVersionResponse{Version: 2, Title: "Terms of use", Markdown: "Current *terms*."}}}
+		Version: api.LegalDocumentVersionResponse{
+			Version:  2,
+			Title:    "Terms of use",
+			Markdown: "Current *terms*.",
+			HTML:     "<p>Current <em>terms</em>.</p>\n",
+		}}}
 
 	HandleDraftGet(httpHelper, newSessionStore(t), fake).ServeHTTP(httptest.NewRecorder(),
 		handlertest.Request(http.MethodGet, "/admin/legal-documents/7/draft", handlertest.WithAccessToken(),
@@ -295,7 +303,26 @@ func TestHandleDraftGet_WithNoDraftOpensOnTheCurrentVersionsText(t *testing.T) {
 	assert.Equal(t, []int{2}, fake.versionsAsked)
 	assert.Equal(t, "Terms of use", bind["title"])
 	assert.Equal(t, "Current *terms*.", bind["markdown"])
+	assert.Equal(t, template.HTML("<p>Current <em>terms</em>.</p>\n"), bind["renderedHTML"])
 	assert.Equal(t, false, bind["hasDraft"])
+}
+
+// A document with neither a draft nor a published version shows no rendered text.
+func TestHandleDraftGet_WithNeitherDraftNorVersionShowsNoText(t *testing.T) {
+	httpHelper := pageHelper(t, "/admin_legal_documents_draft.html")
+	detail := &api.LegalDocumentDetailResponse{
+		LegalDocument: api.LegalDocumentResponse{ID: 7, ShortName: "empty", Kind: "for_information", Title: "Empty"},
+	}
+	fake := &fakeLegalDocumentsAPI{detail: detail}
+
+	HandleDraftGet(httpHelper, newSessionStore(t), fake).ServeHTTP(httptest.NewRecorder(),
+		handlertest.Request(http.MethodGet, "/admin/legal-documents/7/draft", handlertest.WithAccessToken(),
+			handlertest.WithPathValue("legalDocumentId", "7")))
+
+	bind := handlertest.Bind(t, httpHelper)
+	assert.Empty(t, fake.versionsAsked)
+	assert.Empty(t, bind["markdown"])
+	assert.Equal(t, template.HTML(""), bind["renderedHTML"])
 }
 
 // A never-published document's short name can still change: the save sends it, the text as the
@@ -354,6 +381,7 @@ func TestHandleDraftPost_ARefusalKeepsTheTextAsTyped(t *testing.T) {
 	bind := handlertest.Bind(t, httpHelper)
 	assert.Equal(t, "The text is too long.", bind["error"])
 	assert.Equal(t, "markdown", bind["errorField"])
+	assert.Equal(t, true, bind["previewStale"])
 	assert.Equal(t, "Very long text", bind["markdown"])
 	assert.Equal(t, "Privacy", bind["title"])
 	assert.Equal(t, "privacy", bind["shortName"])
@@ -480,11 +508,11 @@ func TestHandleRetirePost_ARefusalIsShownOnTheVersions(t *testing.T) {
 	assert.Equal(t, "Only a published document can be retired.", handlertest.Bind(t, httpHelper)["error"])
 }
 
-// One version's page reads the version the path names.
+// One version's page reads the version the path names, passing its rendered HTML to the template.
 func TestHandleVersionGet_ReadsTheVersionThePathNames(t *testing.T) {
 	httpHelper := pageHelper(t, "/admin_legal_documents_version.html")
 	version := &api.GetLegalDocumentVersionResponse{LegalDocument: publishedTerms().LegalDocument,
-		Version: api.LegalDocumentVersionResponse{Version: 1, Title: "Terms", Markdown: "Old terms."}}
+		Version: api.LegalDocumentVersionResponse{Version: 1, Title: "Terms", Markdown: "Old terms.", HTML: "<p>Old terms.</p>\n"}}
 	fake := &fakeLegalDocumentsAPI{version: version}
 
 	HandleVersionGet(httpHelper, fake).ServeHTTP(httptest.NewRecorder(),
@@ -495,6 +523,7 @@ func TestHandleVersionGet_ReadsTheVersionThePathNames(t *testing.T) {
 	assert.Equal(t, []int{1}, fake.versionsAsked)
 	assert.Equal(t, version.Version, bind["version"])
 	assert.Equal(t, version.LegalDocument, bind["doc"])
+	assert.Equal(t, template.HTML("<p>Old terms.</p>\n"), bind["renderedHTML"])
 }
 
 // An address naming no document or no version, and one the API finds nothing at, is not found.
@@ -552,10 +581,30 @@ func TestHandleDeletePost_NeedsTheShortNameTyped(t *testing.T) {
 				handlertest.Request(http.MethodPost, "/admin/legal-documents/7/delete", handlertest.WithAccessToken(),
 					handlertest.WithPathValue("legalDocumentId", "7"), handlertest.WithForm(url.Values{"shortName": {tc.typed}})))
 
-			assert.Equal(t, tc.want, handlertest.Bind(t, httpHelper)["error"])
+			bind := handlertest.Bind(t, httpHelper)
+			assert.Equal(t, tc.want, bind["error"])
+			assert.Equal(t, "shortName", bind["errorField"])
+			assert.Equal(t, tc.typed, bind["typedShortName"])
 			assert.Empty(t, fake.deleted)
 		})
 	}
+
+	t.Run("access refusal keeps typed short name and renders form error", func(t *testing.T) {
+		httpHelper := pageHelper(t, "/admin_legal_documents_delete.html")
+		fake := &fakeLegalDocumentsAPI{
+			detail:   draftPrivacy(),
+			writeErr: &apiclient.APIError{Code: "INSUFFICIENT_SCOPE", Message: "Insufficient scope", StatusCode: http.StatusForbidden},
+		}
+
+		HandleDeletePost(httpHelper, fake, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+			handlertest.Request(http.MethodPost, "/admin/legal-documents/7/delete", handlertest.WithAccessToken(),
+				handlertest.WithPathValue("legalDocumentId", "7"), handlertest.WithForm(url.Values{"shortName": {"privacy"}})))
+
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, "form", bind["errorField"])
+		assert.Equal(t, "privacy", bind["typedShortName"])
+		assert.NotEmpty(t, bind["error"])
+	})
 
 	t.Run("the document's short name", func(t *testing.T) {
 		fake := &fakeLegalDocumentsAPI{detail: draftPrivacy()}

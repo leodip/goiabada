@@ -379,8 +379,22 @@ func HandleLegalDocumentGet(database legalDocumentsDatabase) http.HandlerFunc {
 		if !ok {
 			return
 		}
+		links, ok := legalDocumentApps(w, r, database, doc)
+		if !ok {
+			return
+		}
 
-		writeLegalDocumentDetail(w, r, database, doc, versions)
+		detail := apimapping.ToLegalDocumentDetailResponse(doc, versions, links)
+		if detail.Draft != nil {
+			rendered, err := legalmarkdown.Render(detail.Draft.Markdown)
+			if err != nil {
+				writeInternalServerError(w, r, err, "legal_document_id", doc.ID)
+				return
+			}
+			detail.Draft.HTML = string(rendered)
+		}
+
+		writeJSON(w, r, http.StatusOK, detail)
 	}
 }
 
@@ -724,6 +738,11 @@ func HandleLegalDocumentVersionGet(database legalDocumentsDatabase) http.Handler
 		if !ok {
 			return
 		}
+		rendered, err := legalmarkdown.Render(version.Markdown)
+		if err != nil {
+			writeInternalServerError(w, r, err, "legal_document_id", doc.ID, "version", number)
+			return
+		}
 		var current *record.LegalDocumentVersion
 		if len(versions) > 0 {
 			current = &versions[len(versions)-1]
@@ -731,7 +750,7 @@ func HandleLegalDocumentVersionGet(database legalDocumentsDatabase) http.Handler
 
 		writeJSON(w, r, http.StatusOK, api.GetLegalDocumentVersionResponse{
 			LegalDocument: apimapping.ToLegalDocumentResponse(doc, current, links),
-			Version:       apimapping.ToLegalDocumentVersionResponse(version),
+			Version:       apimapping.ToLegalDocumentVersionResponse(version, string(rendered)),
 		})
 	}
 }

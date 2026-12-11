@@ -92,7 +92,11 @@ func TestAPILegalDocuments_DraftPublishAndVersions(t *testing.T) {
 	assert.InDelta(t, 0, doc["currentVersion"], 0)
 	assert.Nil(t, doc["publishedAt"])
 	assert.Equal(t, true, doc["hasDraft"])
-	assert.Equal(t, map[string]any{"title": "Terms of use", "markdown": "# Terms\n\nFirst text."}, body["draft"])
+	assert.Equal(t, map[string]any{
+		"title":    "Terms of use",
+		"markdown": "# Terms\n\nFirst text.",
+		"html":     "<h2>Terms</h2>\n<p>First text.</p>\n",
+	}, body["draft"])
 	assert.Equal(t, []any{}, body["versions"])
 
 	// The short name changes freely until the first publish.

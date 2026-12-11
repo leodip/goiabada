@@ -21,9 +21,9 @@ import (
 // client never offered, the list as the page drew it sent with every save, and a document left
 // with no apps said to apply to nobody.
 
-// threeClients are the apps the instance holds, out of order, with the admin console's own.
-func threeClients() []api.ClientResponse {
-	return []api.ClientResponse{
+// threeClients are the apps the lookup answers, out of order, with the admin console's own.
+func threeClients() []api.LookupClientResponse {
+	return []api.LookupClientResponse{
 		{ID: 4, ClientIdentifier: "shop", Description: "The shop"},
 		{ID: 1, ClientIdentifier: builtin.AdminConsoleClientIdentifier, IsSystemLevelClient: true},
 		{ID: 6, ClientIdentifier: "blog"},

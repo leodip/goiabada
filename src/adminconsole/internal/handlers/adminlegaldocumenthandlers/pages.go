@@ -2,6 +2,7 @@ package adminlegaldocumenthandlers
 
 import (
 	"context"
+	"html/template"
 	"net/http"
 
 	"github.com/leodip/goiabada/adminconsole/internal/render"
@@ -27,7 +28,7 @@ type legalDocumentTextReader interface {
 }
 
 // accessToken answers the bearer the request carries, answering the request when it carries none,
-// which is a wiring defect: every one of these routes is mounted under RequiresScope.
+// which is a wiring defect: every one of these routes is mounted under RequiresAbilities.
 func accessToken(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request) (string, bool) {
 	jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
 	if !ok {
@@ -54,27 +55,28 @@ func loadLegalDocument(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Req
 	return detail, true
 }
 
-// draftText is the text the editor opens on: the draft when there is one, and otherwise the
-// current version's, which saving starts a draft from.
+// draftText is the text the draft page opens on: the draft when there is one, and otherwise the
+// current version's, which saving starts a draft from. HTML is the rendered text from the Admin
+// API read (#1127 decision 17).
 func draftText(ctx context.Context, apiClient legalDocumentTextReader, token string,
-	detail *api.LegalDocumentDetailResponse) (title, markdown string, err error) {
+	detail *api.LegalDocumentDetailResponse) (title, markdown, renderedHTML string, err error) {
 	if detail.Draft != nil {
-		return detail.Draft.Title, detail.Draft.Markdown, nil
+		return detail.Draft.Title, detail.Draft.Markdown, detail.Draft.HTML, nil
 	}
 	if detail.LegalDocument.CurrentVersion == 0 {
-		return detail.LegalDocument.Title, "", nil
+		return detail.LegalDocument.Title, "", "", nil
 	}
 	current, err := apiClient.GetLegalDocumentVersion(ctx, token, detail.LegalDocument.ID, detail.LegalDocument.CurrentVersion)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	return current.Version.Title, current.Version.Markdown, nil
+	return current.Version.Title, current.Version.Markdown, current.Version.HTML, nil
 }
 
 // draftForm is the editor's fields as they are drawn: as stored, or as typed when a save or a
 // publish was refused.
 type draftForm struct {
-	shortName, title, markdown string
+	shortName, title, markdown, renderedHTML string
 }
 
 // renderDraft draws the editor of the document with form in its fields and extra beside them, the
@@ -82,11 +84,14 @@ type draftForm struct {
 func renderDraft(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request, detail *api.LegalDocumentDetailResponse,
 	form draftForm, extra map[string]interface{}) {
 	doc := detail.LegalDocument
+	//nolint:gosec // G203: HTML rendered by the auth server's guarded legalmarkdown.Render (#1127 decision 17)
+	renderedHTML := template.HTML(form.renderedHTML)
 	bind := map[string]interface{}{
 		"doc":            doc,
 		"shortName":      form.shortName,
 		"title":          form.title,
 		"markdown":       form.markdown,
+		"renderedHTML":   renderedHTML,
 		"hasDraft":       detail.Draft != nil,
 		"shortNameFixed": doc.CurrentVersion > 0,
 		"nextVersion":    doc.CurrentVersion + 1,
@@ -103,12 +108,17 @@ func renderDraft(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request, 
 // renderStoredDraft draws the editor with the document's text as stored, beside extra.
 func renderStoredDraft(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request, apiClient legalDocumentTextReader,
 	token string, detail *api.LegalDocumentDetailResponse, extra map[string]interface{}) {
-	title, markdown, err := draftText(r.Context(), apiClient, token, detail)
+	title, markdown, renderedHTML, err := draftText(r.Context(), apiClient, token, detail)
 	if err != nil {
 		render.HandleAPIError(httpHelper, w, r, err)
 		return
 	}
-	renderDraft(httpHelper, w, r, detail, draftForm{shortName: detail.LegalDocument.ShortName, title: title, markdown: markdown}, extra)
+	renderDraft(httpHelper, w, r, detail, draftForm{
+		shortName:    detail.LegalDocument.ShortName,
+		title:        title,
+		markdown:     markdown,
+		renderedHTML: renderedHTML,
+	}, extra)
 }
 
 // renderVersions draws the versions tab of the document beside extra.

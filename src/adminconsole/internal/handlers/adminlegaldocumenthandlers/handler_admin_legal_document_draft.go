@@ -82,8 +82,9 @@ func HandleDraftPost(
 		if err != nil {
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderDraft(httpHelper, w, r, detail, form, map[string]interface{}{
-					"error":      message,
-					"errorField": render.ErrorField(err, legalDocumentErrorFields),
+					"error":        message,
+					"errorField":   render.ErrorField(err, legalDocumentErrorFields),
+					"previewStale": true,
 				})
 			})
 			return

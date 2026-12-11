@@ -2,6 +2,7 @@ package adminlegaldocumenthandlers
 
 import (
 	"context"
+	"html/template"
 	"net/http"
 	"strconv"
 
@@ -78,9 +79,12 @@ func HandleVersionGet(
 			return
 		}
 
+		//nolint:gosec // G203: HTML rendered by the auth server's guarded legalmarkdown.Render (#1127 decision 17)
+		renderedHTML := template.HTML(version.Version.HTML)
 		bind := map[string]interface{}{
-			"doc":     version.LegalDocument,
-			"version": version.Version,
+			"doc":          version.LegalDocument,
+			"version":      version.Version,
+			"renderedHTML": renderedHTML,
 		}
 		if err := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_legal_documents_version.html", bind); err != nil {
 			httpHelper.InternalServerError(w, r, err)

@@ -1,12 +1,16 @@
 {{define "title"}}{{ T $.ctx "adminconsole.legal_document_tabs.apps" }} – {{ Isolate $.ctx .doc.Title }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
+{{ if Can $.ctx "legal-documents.write" }}
 <script src="{{ asset "/static/pages/legal-document-apps.js" }}" defer></script>
+{{ end }}
 {{end}}
 
 {{define "page"}}
 {{ template "legal_document_header" (args "apps" .doc $.ctx) }}
 
+{{- $canWrite := Can $.ctx "legal-documents.write" }}
+{{ if $canWrite }}
 {{/* All apps, or the apps ticked. The admin console's own client is never offered. The apps show
      only while Selected apps is chosen: a save of All apps clears them, so the boxes would mean
      nothing. The document's list as stored goes back with the save in expectedClientId, so a save
@@ -86,4 +90,53 @@
   </div>
   {{ end }}
 </form>
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if .doc.Retired }}
+    <div class="notice notice-caution">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_legal_documents.apps.retired_notice_readonly" }}</p>
+    </div>
+    {{ else if .noApps }}
+    <div class="notice notice-caution" id="noAppsNotice">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_legal_documents.apps.no_apps_notice_readonly" }}</p>
+    </div>
+    {{ end }}
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_legal_documents.apps.lead_readonly" }}</p>
+
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_legal_documents.apps.applies_to_legend" }}</dt>
+      <dd>{{ if .allApps }}{{ T $.ctx "adminconsole.admin_legal_documents.common.applies_all_apps" }}{{ else }}{{ T $.ctx "adminconsole.admin_legal_documents.common.applies_selected_apps" }}{{ end }}</dd>
+    </dl>
+
+    {{ if and (not .allApps) (not .noApps) }}
+    <div>
+      <h2 class="field-label mb-1" id="apps-title">{{ T $.ctx "adminconsole.admin_legal_documents.apps.apps_legend" }}</h2>
+      <p class="field-hint mb-3">{{ T $.ctx "adminconsole.admin_legal_documents.apps.apps_hint" }}</p>
+      <div class="table-scroll" role="region" aria-labelledby="apps-title" tabindex="0">
+        <table class="data-table data-table-stack" id="appsList">
+          <thead>
+            <tr>
+              <th scope="col">{{ T $.ctx "adminconsole.admin_legal_documents.apps.apps_legend" }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{ range .apps }}{{ if .Selected }}
+            <tr>
+              <td class="cell-wrap">
+                <span class="font-mono text-sm"><bdi dir="ltr">{{ .Identifier }}</bdi></span>
+                {{ if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
+              </td>
+            </tr>
+            {{ end }}{{ end }}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {{ end }}
+  </div>
+</div>
+{{ end }}
 {{end}}

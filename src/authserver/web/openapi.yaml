@@ -3309,7 +3309,9 @@ paths:
       tags: [Legal Documents]
       summary: Get legal document
       description: |
-        A legal document with its draft, or null when it has none, and its versions.
+        A legal document with its draft, or null when it has none, and its versions. When the
+        document has a draft with text, `draft.html` carries its Markdown rendered with the
+        renderer the public page uses.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
         `authserver:manage`, `authserver:read-settings`, or `authserver:manage-legal-documents`.
@@ -3558,7 +3560,8 @@ paths:
       tags: [Legal Documents]
       summary: Get legal document version
       description: |
-        One published version with its text, a retired document's included.
+        One published version with its Markdown and rendered HTML (`version.html`, using the
+        renderer the public page uses), a retired document's included.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
         `authserver:manage`, `authserver:read-settings`, or `authserver:manage-legal-documents`.
@@ -10429,6 +10432,11 @@ components:
           type: string
         markdown:
           type: string
+        html:
+          type: string
+          description: >-
+            The draft's Markdown rendered to HTML with the renderer the public page uses. Included
+            on getLegalDocument reads when the draft has text; omitted on write answers.
 
     LegalDocumentVersionSummaryResponse:
       type: object
@@ -10452,6 +10460,7 @@ components:
         - version
         - title
         - markdown
+        - html
         - publishedAt
       properties:
         version:
@@ -10460,6 +10469,9 @@ components:
           type: string
         markdown:
           type: string
+        html:
+          type: string
+          description: The version's Markdown rendered to HTML with the renderer the public page uses.
         publishedAt:
           type: string
           format: date-time

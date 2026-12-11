@@ -28,6 +28,12 @@
 {{ else }}
 <form class="panel" method="post" novalidate>
   <div class="panel-body stacked">
+    {{ if and .error (eq .errorField "form") }}
+    <div class="notice notice-danger" role="alert" id="delete-error">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_legal_documents.common.field_short_name" }}</dt>
       <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .doc.ShortName }}</bdi></dd>
@@ -39,8 +45,8 @@
 
     <div class="field max-w-md">
       <label class="field-label" for="shortName">{{ T $.ctx "adminconsole.admin_legal_documents.delete.confirm_field_label" }}</label>
-      <input class="control control-mono" id="shortName" type="text" dir="ltr" name="shortName" value="" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="shortName-error"{{ end }}>
-      {{- if .error }}
+      <input class="control control-mono" id="shortName" type="text" dir="ltr" name="shortName" value="{{ .typedShortName }}" autocomplete="off" autocapitalize="none" spellcheck="false" autofocus{{ if and .error (ne .errorField "form") }} aria-invalid="true" aria-describedby="shortName-error"{{ end }}>
+      {{- if and .error (ne .errorField "form") }}
       <p class="field-error" id="shortName-error">{{ .error }}</p>{{ end }}
     </div>
   </div>

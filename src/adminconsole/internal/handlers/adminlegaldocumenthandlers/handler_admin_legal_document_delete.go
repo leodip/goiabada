@@ -74,22 +74,33 @@ func HandleDeletePost(
 		}
 		doc := detail.LegalDocument
 
-		renderError := func(message string) {
-			renderDelete(httpHelper, w, r, doc, map[string]interface{}{"error": message})
+		typed := r.PostFormValue("shortName")
+
+		renderError := func(message, errorField string) {
+			renderDelete(httpHelper, w, r, doc, map[string]interface{}{
+				"error":          message,
+				"errorField":     errorField,
+				"typedShortName": typed,
+			})
 		}
 
-		typed := r.PostFormValue("shortName")
 		if typed == "" {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.legal_document_delete.short_name_required"))
+			renderError(i18n.T(r.Context(), "adminconsole.refusal.legal_document_delete.short_name_required"), "shortName")
 			return
 		}
 		if typed != doc.ShortName {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.legal_document_delete.short_name_mismatch"))
+			renderError(i18n.T(r.Context(), "adminconsole.refusal.legal_document_delete.short_name_mismatch"), "shortName")
 			return
 		}
 
 		if err := apiClient.DeleteLegalDocument(r.Context(), token, doc.ID); err != nil {
-			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, renderError)
+			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
+				errorField := "shortName"
+				if render.IsAccessRefused(err) {
+					errorField = "form"
+				}
+				renderError(message, errorField)
+			})
 			return
 		}
 
