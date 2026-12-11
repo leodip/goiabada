@@ -491,6 +491,25 @@ export async function giveRoleToGroup(page: Page, roleId: number, groupIdentifie
   await expect(row.getByText("Holds role", { exact: true })).toBeVisible();
 }
 
+// Gives a role to a client directly from the role's Add clients page, which acts at once.
+export async function giveRoleToClient(page: Page, roleId: number, clientIdentifier: string) {
+  await page.goto(`${env.adminUrl}/admin/roles/${roleId}/clients/add`);
+  await page.locator("#search").pressSequentially(clientIdentifier);
+  const row = rowWithCell(page, clientIdentifier);
+  await row.getByRole("button", { name: `Give role ${clientIdentifier}`, exact: true }).click();
+  await expect(row.getByText("Holds role", { exact: true })).toBeVisible();
+}
+
+// Adds a permission on the role's Permissions tab and opens the confirmation page from a real
+// session draft, leaving the draft unconfirmed and returning the confirmation page's address.
+export async function openRolePermissionsConfirm(page: Page, roleId: number, resource: string, permission: string): Promise<string> {
+  await page.goto(roleUrl(roleId, "permissions"));
+  await addPermissionRow(page, resource, permission);
+  await page.locator("#btnSave").click();
+  await expect(page).toHaveURL(new RegExp(`^${env.adminUrl}/admin/roles/${roleId}/permissions/confirm\\?draft=`));
+  return page.url();
+}
+
 // The Permissions tab's table row for a permission identifier.
 export function resourcePermissionRow(page: Page, identifier: string) {
   return page.locator(`#permissionsTable tbody tr[data-identifier="${identifier}"]`);
