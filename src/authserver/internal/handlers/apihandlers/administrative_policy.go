@@ -38,9 +38,10 @@ import (
 // A refusal is decided before anything is written (and re-checked under lock inside a
 // transaction where the target could change concurrently, #402 decision 4, #946).
 //
-// What is administrative is not decided here: the set, and its resolution to rows, are
-// permissions.IsAdministrativeScope and permissions.AdministrativePermissions, which the
-// authorization and token endpoints read too (#499 decision 2).
+// What is administrative is not decided here: the set lives in core/builtin, and its scope check
+// and resolution to rows are permissions.IsAdministrativeScope and
+// permissions.AdministrativePermissions, which the authorization and token endpoints read too
+// (#499 decision 2, #1117).
 
 // manageScope is the one scope the policy admits.
 const manageScope = builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier
