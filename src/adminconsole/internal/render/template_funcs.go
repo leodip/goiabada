@@ -17,7 +17,7 @@ import (
 )
 
 // This file is one of two. The auth server's copy declares the seven entries its templates call --
-// T, Lang, Dir, Isolate, SentenceSeparator, args and versionComment -- and the thirty-two below include those seven. The one map
+// T, Lang, Dir, Isolate, SentenceSeparator, args and versionComment -- and the thirty-three below include those seven. The one map
 // both binaries parsed with lived in core until #385, so every page this server renders parsed
 // eighteen functions it could not reach, five of them predicates over this console's own URL
 // paths (#385).
@@ -194,6 +194,12 @@ var templateFuncMap = template.FuncMap{
 	// can bind a nullable column straight into a cell (#373).
 	"DateTime": func(ctx context.Context, v any) string {
 		return formatDateTime(ctx, instantOf(v))
+	},
+	// LongDate renders an instant's date in the active locale's long date form
+	// (such as "10 December 2026"), reading the pattern and localized month names
+	// from the catalogs (#1126).
+	"LongDate": func(ctx context.Context, v any) string {
+		return formatLongDate(ctx, instantOf(v))
 	},
 	// Since renders how long ago an instant was, as one translated phrase
 	// rather than a Go duration with a translated suffix after it. It supplies

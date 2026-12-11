@@ -36,7 +36,7 @@ func (c *systemLevelAPIClient) GetResourceByID(_ context.Context, accessToken st
 	return &resource, nil
 }
 
-func (c *systemLevelAPIClient) GetPermissionsByResource(_ context.Context, accessToken string, resourceID int64) ([]api.PermissionResponse, error) {
+func (c *systemLevelAPIClient) GetPermissionsByResource(_ context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error) {
 	return nil, nil
 }
 

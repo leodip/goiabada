@@ -60,7 +60,7 @@ func GroupChoices(groups []api.GroupResponse) []Choice {
 
 // PermissionChoices maps one resource's permissions to the choices a list shows, in their order,
 // each named by its permission identifier alone.
-func PermissionChoices(permissions []api.PermissionResponse) []Choice {
+func PermissionChoices(permissions []api.ResourcePermissionResponse) []Choice {
 	choices := make([]Choice, 0, len(permissions))
 	for _, p := range permissions {
 		choices = append(choices, choiceOf(p.ID, p.PermissionIdentifier, p.Description))

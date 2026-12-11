@@ -22,7 +22,7 @@ import (
 // resourcePermissionsAPI is what the resource permissions page needs: the resource, its
 // permissions, and the write.
 type resourcePermissionsAPI interface {
-	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.PermissionResponse, error)
+	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
 	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
 	UpdateResourcePermissions(ctx context.Context, accessToken string, resourceID int64, request *api.UpdateResourcePermissionsRequest) error
 }
@@ -84,8 +84,8 @@ func HandlePermissionsGet(
 			return
 		}
 
-		// The authserver resource's built-in permissions, which no caller may rename or delete, are
-		// drawn without Edit or Remove.
+		// On the authserver resource, built-in permissions are read-only while operator-owned
+		// permissions keep an editable description, Remove, and any upgrade-rename note (#1126).
 		var builtInPermissionIdentifiers []string
 		if resource.ResourceIdentifier == builtin.AuthServerResourceIdentifier {
 			builtInPermissionIdentifiers = builtin.AuthServerPermissionIdentifiers()
@@ -97,6 +97,8 @@ func HandlePermissionsGet(
 				Identifier:  permission.PermissionIdentifier,
 				Description: permission.Description,
 				BuiltIn:     slices.Contains(builtInPermissionIdentifiers, permission.PermissionIdentifier),
+				RenamedFrom: permission.RenamedFrom,
+				RenamedAt:   permission.RenamedAt,
 			})
 		}
 

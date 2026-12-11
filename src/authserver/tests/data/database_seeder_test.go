@@ -39,13 +39,74 @@ func migratedIsolatedDB(t *testing.T) *isolatedDB {
 	return h
 }
 
+// authServerPermissionDescriptions is the full set of eighteen built-in permissions on the
+// authserver resource and their seeded descriptions: the seven boundary descriptions from #402
+// (migration 000058) plus the eleven narrower administrative permissions from #1126. Both the seed
+// test and the #1126 migration test read this table so the two cannot drift;
+// boundaryDescriptions000058 stays as the historical record of what 000058 wrote.
+var authServerPermissionDescriptions = map[string]string{
+	"manage-account":         "View and update user account data for the current user",
+	"manage":                 "Full administration, including administrators and administrative permissions",
+	"admin-read":             "Read-only access to all admin API endpoints",
+	"manage-users":           "Manage users and groups that are not administrators, and their non-administrative permissions",
+	"manage-clients":         "Manage OAuth2 clients that are not administrators",
+	"manage-settings":        "Manage system settings, except email and audit logging, and signing keys",
+	"browser-sessions":       "Read and write admin console browser sessions",
+	"read-users":             "Read users, groups, memberships, attributes, sessions and consents",
+	"read-clients":           "Read clients, without their secrets",
+	"read-settings":          "Read settings, brands, legal documents, resources and permissions, and signing keys' public parts",
+	"read-audit-log":         "Read the audit log",
+	"support-users":          "Find users, set new passwords, remove two-factor, end sessions, and enable and disable users",
+	"grant-permissions":      "Give and take away non-administrative permissions and roles of users and groups, and users in groups",
+	"manage-branding":        "Manage brands, their themes and assets, except the fields only authserver:manage changes",
+	"manage-legal-documents": "Manage legal documents",
+	"manage-resources":       "Manage resources and their permissions, except what is protected on the authserver resource",
+	"manage-keys":            "Rotate and delete signing keys",
+	"manage-roles":           "Create, change and delete non-administrative roles: a wide right, reaching every holder, clients too",
+}
+
+// expectedStandardRole is one of the five standard administrator roles written by both the seed
+// and migration 000106 (#1126 decision 7). Both tests read standardAdministratorRoles so the two
+// cannot drift.
+type expectedStandardRole struct {
+	description string
+	permission  string
+}
+
+var standardAdministratorRoles = map[string]expectedStandardRole{
+	"authserver-administrator": {
+		description: "Holds authserver:manage",
+		permission:  "manage",
+	},
+	"authserver-read-only-administrator": {
+		description: "Holds authserver:admin-read",
+		permission:  "admin-read",
+	},
+	"authserver-user-administrator": {
+		description: "Holds authserver:manage-users",
+		permission:  "manage-users",
+	},
+	"authserver-client-administrator": {
+		description: "Holds authserver:manage-clients",
+		permission:  "manage-clients",
+	},
+	"authserver-settings-administrator": {
+		description: "Holds authserver:manage-settings",
+		permission:  "manage-settings",
+	},
+}
+
 // TestSeed_FreshInstallation holds a freshly seeded deployment's read-only invariants on every
 // engine over one isolated database:
 //   - GOIABADA_ADMIN_EMAIL is stored lowercased (#221), asserted on the stored column as well as
 //     the lookup so case-folding collations cannot hide a verbatim write;
-//   - the authserver resource carries exactly the 7 built-in permissions (#449);
-//   - each built-in permission carries the boundary description #402 decision 3 sets (matching
-//     migration 000058 and fitting the API's 100-character limit);
+//   - the authserver resource carries exactly the 18 built-in permissions (#449, #1126);
+//   - each built-in permission carries its expected description (fitting the API's 100-character
+//     limit);
+//   - the five standard administrator roles exist with both token switches off, their descriptions
+//     and one wide permission each (#1126 decision 7);
+//   - the first administrator holds manage-account directly, authserver-administrator through a
+//     role, and no direct manage (#1126 decision 8);
 //   - a default brand named Default (auto, Blueberry, pre-kit defaults) is written and linked from
 //     settings row 1 (#810 decision 1, #813);
 //   - settings.ui_theme is empty (automatic) and stays empty after a subsequent Up() (#617).
@@ -88,7 +149,7 @@ func TestSeed_FreshInstallation(t *testing.T) {
 		}
 		assert.ElementsMatchf(t, builtin.AuthServerPermissionIdentifiers(), identifiers,
 			"the seed must write the built-in permissions and no other on %s", dbType())
-		assert.Len(t, identifiers, 7)
+		assert.Len(t, identifiers, 18)
 	})
 
 	t.Run("administrative descriptions state the boundary", func(t *testing.T) {
@@ -101,12 +162,78 @@ func TestSeed_FreshInstallation(t *testing.T) {
 		for _, p := range permissions {
 			descriptions[p.PermissionIdentifier] = p.Description
 		}
-		assert.Equalf(t, boundaryDescriptions000058, descriptions,
-			"the seed must write the built-in permissions with the descriptions that state the boundary on %s", dbType())
+		assert.Equalf(t, authServerPermissionDescriptions, descriptions,
+			"the seed must write the built-in permissions with the expected descriptions on %s", dbType())
 		for identifier, description := range descriptions {
 			assert.LessOrEqualf(t, len(description), 100,
 				"%s's description must fit the API's 100-character limit, so the console can save it back unchanged", identifier)
 		}
+	})
+
+	t.Run("standard administrator roles", func(t *testing.T) {
+		resource, err := h.DB.GetResourceByResourceIdentifier(ctx, nil, builtin.AuthServerResourceIdentifier)
+		require.NoError(t, err)
+		require.NotNil(t, resource)
+		permissions, err := h.DB.GetPermissionsByResourceID(ctx, nil, resource.ID)
+		require.NoError(t, err)
+		permByID := make(map[int64]record.Permission, len(permissions))
+		for _, p := range permissions {
+			permByID[p.ID] = p
+		}
+
+		roles, err := h.DB.GetAllRoles(ctx, nil)
+		require.NoError(t, err)
+		require.Lenf(t, roles, len(standardAdministratorRoles),
+			"the seed must write the five standard administrator roles on %s", dbType())
+
+		seen := make(map[string]bool, len(roles))
+		for _, role := range roles {
+			expected, ok := standardAdministratorRoles[role.RoleIdentifier]
+			require.Truef(t, ok, "unexpected seeded role %q on %s", role.RoleIdentifier, dbType())
+			seen[role.RoleIdentifier] = true
+			assert.Equalf(t, expected.description, role.Description, "description of %s on %s", role.RoleIdentifier, dbType())
+			assert.LessOrEqualf(t, len(role.Description), 100, "%s description fits the API limit", role.RoleIdentifier)
+			assert.Falsef(t, role.IncludeInIDToken, "%s must not be included in ID tokens on %s", role.RoleIdentifier, dbType())
+			assert.Falsef(t, role.IncludeInAccessToken, "%s must not be included in access tokens on %s", role.RoleIdentifier, dbType())
+
+			rolePerms, rpErr := h.DB.GetRolePermissionsByRoleID(ctx, nil, role.ID)
+			require.NoError(t, rpErr)
+			require.Lenf(t, rolePerms, 1, "%s must hold exactly one permission on %s", role.RoleIdentifier, dbType())
+			perm, found := permByID[rolePerms[0].PermissionID]
+			require.Truef(t, found, "%s permission must belong to authserver on %s", role.RoleIdentifier, dbType())
+			assert.Equalf(t, expected.permission, perm.PermissionIdentifier, "permission of %s on %s", role.RoleIdentifier, dbType())
+		}
+		assert.Len(t, seen, len(standardAdministratorRoles))
+	})
+
+	t.Run("first administrator holds authserver-administrator and no direct manage", func(t *testing.T) {
+		user, err := h.DB.GetUserByEmail(ctx, nil, wantEmail)
+		require.NoError(t, err)
+		require.NotNil(t, user)
+
+		userPerms, err := h.DB.GetUserPermissionsByUserID(ctx, nil, user.ID)
+		require.NoError(t, err)
+		directIdentifiers := make([]string, 0, len(userPerms))
+		for _, up := range userPerms {
+			perm, permErr := h.DB.GetPermissionByID(ctx, nil, up.PermissionID)
+			require.NoError(t, permErr)
+			require.NotNil(t, perm)
+			directIdentifiers = append(directIdentifiers, perm.PermissionIdentifier)
+		}
+		assert.Equalf(t, []string{"manage-account"}, directIdentifiers,
+			"the first administrator must hold manage-account directly and no direct manage on %s", dbType())
+
+		userRoles, err := h.DB.GetUserRolesByUserID(ctx, nil, user.ID)
+		require.NoError(t, err)
+		roleIdentifiers := make([]string, 0, len(userRoles))
+		for _, ur := range userRoles {
+			role, roleErr := h.DB.GetRoleByID(ctx, nil, ur.RoleID)
+			require.NoError(t, roleErr)
+			require.NotNil(t, role)
+			roleIdentifiers = append(roleIdentifiers, role.RoleIdentifier)
+		}
+		assert.Equalf(t, []string{"authserver-administrator"}, roleIdentifiers,
+			"the first administrator must hold authserver-administrator on %s", dbType())
 	})
 
 	t.Run("default brand", func(t *testing.T) {
@@ -139,7 +266,7 @@ var errSeedFault = errors.New("injected seed failure")
 
 // seedFaultDB fails the seed on a real engine at the two points that matter to #424 decision 14:
 // after the settings insert has executed, which draws the settings row's id from the engine's
-// counter, and at the commit, after all eighteen writes have run. The commit is failed by
+// counter, and at the commit, after all forty writes have run. The commit is failed by
 // cancelling the transaction's context once the body has returned, which database/sql answers by
 // rolling back.
 type seedFaultDB struct {
@@ -176,7 +303,7 @@ func seededRowCounts(t *testing.T, h *isolatedDB) map[string]int {
 	t.Helper()
 	counts := map[string]int{}
 	for _, table := range []string{"clients", "redirect_uris", "post_logout_redirect_uris", "users", "resources", "permissions",
-		"clients_permissions", "users_permissions", "key_pairs", "settings"} {
+		"clients_permissions", "users_permissions", "roles", "roles_permissions", "users_roles", "key_pairs", "brands", "settings"} {
 		var n int
 		require.NoError(t, h.SQL.QueryRow("SELECT COUNT(*) FROM "+table).Scan(&n), table)
 		counts[table] = n
@@ -320,6 +447,10 @@ func TestFirstStart_SeveralReplicasOnOneEmptyDatabaseAllComeUp(t *testing.T) {
 	counts := seededRowCounts(t, h)
 	assert.Equal(t, 1, counts["clients"], "one seed committed, and only one")
 	assert.Equal(t, 1, counts["users"])
+	assert.Equal(t, 5, counts["roles"])
+	assert.Equal(t, 5, counts["roles_permissions"])
+	assert.Equal(t, 1, counts["users_roles"])
+	assert.Equal(t, 1, counts["users_permissions"])
 	assert.Equal(t, 1, counts["settings"])
 	assert.Equal(t, 2, counts["key_pairs"])
 }

@@ -25,7 +25,7 @@ func (resourceToDelete) GetResourceByID(_ context.Context, _ string, resourceID 
 	return &api.ResourceResponse{ID: resourceID, ResourceIdentifier: "billing", Description: "Billing"}, nil
 }
 
-func (resourceToDelete) GetPermissionsByResource(context.Context, string, int64) ([]api.PermissionResponse, error) {
+func (resourceToDelete) GetPermissionsByResource(context.Context, string, int64) ([]api.ResourcePermissionResponse, error) {
 	return nil, nil
 }
 

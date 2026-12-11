@@ -144,31 +144,31 @@ func TestMigrateTo_AlreadyThereIsNotAFailure(t *testing.T) {
 	assert.NotContains(t, out.String(), "migrations to run")
 }
 
-// The direction the command exists for: from head, the rollback floor (000104) is accepted with
-// nothing to do while it is the head, and the version below it (000103) is refused naming the
-// floor. Once a later release adds migrations above 000104, this test steps down through that
+// The direction the command exists for: from head, the rollback floor (000106) is accepted with
+// nothing to do while it is the head, and the version below it (000105) is refused naming the
+// floor. Once a later release adds migrations above 000106, this test steps down through that
 // chain and asserts the full printed plan in order.
 func TestMigrateTo_StepsDownToTheRollbackFloor(t *testing.T) {
 	t.Parallel()
 	db, m, _ := newMigratedTestMigrator(t)
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"to", "000104"}, db, m, migrator.RollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"to", "000106"}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 0, code, out.String())
-	assert.Contains(t, out.String(), "already at schema version 000104; nothing to do")
+	assert.Contains(t, out.String(), "already at schema version 000106; nothing to do")
 	assert.NotContains(t, out.String(), "migrations to run")
 
 	version, dirty, err := m.Version(context.Background())
 	require.NoError(t, err)
-	assert.Equal(t, 104, version)
+	assert.Equal(t, 106, version)
 	assert.False(t, dirty)
 
 	out.Reset()
-	code = runMigrate(context.Background(), []string{"to", "000103"}, db, m, migrator.RollbackFloor, &out)
+	code = runMigrate(context.Background(), []string{"to", "000105"}, db, m, migrator.RollbackFloor, &out)
 	require.Equal(t, 1, code, out.String())
-	assert.Contains(t, out.String(), "000103")
-	assert.Contains(t, out.String(), "rollback is supported down to schema version 000104")
+	assert.Contains(t, out.String(), "000105")
+	assert.Contains(t, out.String(), "rollback is supported down to schema version 000106")
 }
 
 // Both spellings of the same version reach the same number, and neither is read as octal.
@@ -196,10 +196,10 @@ func TestMigrateTo_RefusesATargetBelowTheRollbackFloor(t *testing.T) {
 	db, m, _ := newMigratedTestMigrator(t)
 
 	var out bytes.Buffer
-	code := runMigrate(context.Background(), []string{"to", "103"}, db, m, migrator.RollbackFloor, &out)
+	code := runMigrate(context.Background(), []string{"to", "105"}, db, m, migrator.RollbackFloor, &out)
 
 	require.Equal(t, 1, code)
-	assert.Contains(t, out.String(), "000103")
+	assert.Contains(t, out.String(), "000105")
 	assert.Contains(t, out.String(), "rollback is supported down to schema version")
 	assert.Contains(t, out.String(), fmt.Sprintf("%06d", migrator.RollbackFloor),
 		"the refusal names the FLOOR it enforces, which is not the head and does not move with it")

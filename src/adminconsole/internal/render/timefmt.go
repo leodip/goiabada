@@ -2,6 +2,7 @@ package render
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/leodip/goiabada/core/i18n"
@@ -21,6 +22,8 @@ import (
 // which is exactly a translatable string (#373).
 const (
 	keyDateTimeLayout = "common.datetime.layout"
+	keyLongDateFormat = "common.long_date.format"
+	keyLongDateMonth  = "common.long_date.month."
 	keySinceJustNow   = "common.since.just_now"
 	keySincePrefix    = "common.since."
 )
@@ -31,7 +34,36 @@ const (
 // whatever reference-time tokens it finds inside the key rather than
 // rejecting it — so a catalog gap would put a mangled key string in a table
 // cell rather than a date (#373).
-const fallbackDateTimeLayout = "2006-01-02 15:04"
+const (
+	fallbackDateTimeLayout = "2006-01-02 15:04"
+	fallbackLongDateLayout = "2006-01-02"
+)
+
+// formatLongDate renders t's calendar date in the active locale's long date form
+// (such as "10 December 2026" in English or "10 de dezembro de 2026" in Brazilian
+// Portuguese), reading the pattern and localized month names from the catalogs
+// because Go's time.Format only knows English month names (#1126).
+//
+// A nil or zero instant renders the empty string.
+func formatLongDate(ctx context.Context, t *time.Time) string {
+	if t == nil || t.IsZero() {
+		return ""
+	}
+	monthKey := fmt.Sprintf("%s%d", keyLongDateMonth, t.Month())
+	month := i18n.T(ctx, monthKey)
+	if month == monthKey {
+		return t.Format(fallbackLongDateLayout)
+	}
+	formatted := i18n.T(ctx, keyLongDateFormat, map[string]any{
+		"day":   t.Day(),
+		"month": month,
+		"year":  t.Year(),
+	})
+	if formatted == keyLongDateFormat {
+		return t.Format(fallbackLongDateLayout)
+	}
+	return formatted
+}
 
 // formatDateTime renders t in the active locale's numeric date and time
 // layout, in whatever zone t carries; every caller today passes UTC, which is

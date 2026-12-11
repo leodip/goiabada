@@ -1,8 +1,11 @@
 package issuance
 
 import (
+	"slices"
 	"strings"
 
+	"github.com/leodip/goiabada/authserver/internal/oidc"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/oauth"
 )
 
@@ -89,4 +92,60 @@ func AccessTokenThumbprint(token oauth.JWTToken) string {
 	cnf, _ := token.Claims["cnf"].(map[string]interface{})
 	jkt, _ := cnf["jkt"].(string)
 	return jkt
+}
+
+const (
+	// AuthServerPermissionsGenerationClaim is the reserved private claim stamped on an access token
+	// carrying one of the authserver: permission scopes added in this release (#1126 decision 15).
+	// It records the generation of built-in authserver permission names the issuing server knew, so
+	// liveness.AccessToken can distinguish a token signed after the upgrade from one signed by an
+	// older auth server whose clock ran ahead of the database's.
+	AuthServerPermissionsGenerationClaim = "authserver_permissions_generation"
+
+	// AuthServerPermissionsGeneration is the generation of built-in authserver permission names
+	// known to this server. A later release that adds built-in authserver permissions and renames
+	// colliding operator permissions raises it.
+	AuthServerPermissionsGeneration int64 = 1
+)
+
+var generation1AuthServerPermissionIdentifiers = []string{
+	builtin.ReadUsersPermissionIdentifier,
+	builtin.ReadClientsPermissionIdentifier,
+	builtin.ReadSettingsPermissionIdentifier,
+	builtin.ReadAuditLogPermissionIdentifier,
+	builtin.SupportUsersPermissionIdentifier,
+	builtin.GrantPermissionsPermissionIdentifier,
+	builtin.ManageBrandingPermissionIdentifier,
+	builtin.ManageLegalDocumentsPermissionIdentifier,
+	builtin.ManageResourcesPermissionIdentifier,
+	builtin.ManageKeysPermissionIdentifier,
+	builtin.ManageRolesPermissionIdentifier,
+}
+
+// AuthServerPermissionsGenerationIdentifiers returns the distinct bare permission identifiers among
+// the eleven authserver permissions added in generation 1 that appear as authserver:<identifier> in
+// scope, in the order scope names them, or nil when none appear. Both finishAccessToken and
+// liveness.AccessToken read this single definition so issuance stamps the marker on the exact set
+// of scopes the liveness check consults permission_renames for (#1126 decision 15).
+func AuthServerPermissionsGenerationIdentifiers(scope string) []string {
+	const prefix = builtin.AuthServerResourceIdentifier + ":"
+	var (
+		matched []string
+		seen    map[string]struct{}
+	)
+	for _, entry := range oidc.SplitScope(scope) {
+		ident, ok := strings.CutPrefix(entry, prefix)
+		if !ok || !slices.Contains(generation1AuthServerPermissionIdentifiers, ident) {
+			continue
+		}
+		if seen == nil {
+			seen = make(map[string]struct{})
+		}
+		if _, dup := seen[ident]; dup {
+			continue
+		}
+		seen[ident] = struct{}{}
+		matched = append(matched, ident)
+	}
+	return matched
 }

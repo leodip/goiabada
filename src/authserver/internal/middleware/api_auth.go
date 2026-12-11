@@ -119,15 +119,18 @@ func (m *BearerToken) RequireUserBoundToken() func(http.Handler) http.Handler {
 // RequireValidSession rejects bearer tokens that are not access tokens under RFC 9068 or no
 // longer represent live, current authentication state, as liveness.AccessToken judges it: the
 // at+jwt header, the configured issuer and the client the token names, then the user, the session
-// the token names and the authentication generation, the grant or jti, the issuing flow, and last,
+// the token names and the authentication generation, the grant or jti, any renamed authserver
+// permission from before the rename, the issuing flow, and last,
 // permission authority (for a user's token, the client's administrative scope allowance when
 // applicable, and for every token, every resource:permission scope it carries). The check decides;
 // this guard answers and logs. Each refusal is 401 invalid_token. A refusal of the token itself,
-// of its client, of its grant or jti, of its issuing flow, or of its permission authority answers
+// of its client, of its grant or jti, of a renamed authserver permission, of its issuing flow, or
+// of its permission authority answers
 // what a token that does not parse answers, "The access token is invalid.", so an access token
 // issued before #676, one from another issuer, one whose client is disabled or gone, one whose
-// grant was revoked, one without a grant revoked by its jti, one whose issuing flow is off for its
-// client, and one whose permission authority ended all read as one (#676, #944, #968, #969). Of
+// grant was revoked, one without a grant revoked by its jti, one carrying a renamed authserver
+// permission from before the rename, one whose issuing flow is off for its
+// client, and one whose permission authority ended all read as one (#676, #944, #968, #969, #1126). Of
 // the rest, only two descriptions say why: a blank subject and an expired session. Every other
 // refusal reuses "Session has been terminated", a session of another user included (#133): a
 // presenter has already proven it holds the token, but the wording still reaches a caller, and a
@@ -211,6 +214,18 @@ func (m *BearerToken) RequireValidSession(database liveness.Database) func(http.
 			case liveness.AccessTokenRevoked:
 				slog.WarnContext(r.Context(), "rejecting bearer token: it has been revoked",
 					"jti", jwtToken.StringClaim("jti"))
+				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
+				return
+			case liveness.PermissionRenamed:
+				if verdict.User != nil {
+					slog.WarnContext(r.Context(), "rejecting bearer token: carries a renamed authserver permission from before the rename",
+						"user_id", verdict.User.ID,
+						"scope", verdict.Scope)
+				} else {
+					slog.WarnContext(r.Context(), "rejecting bearer token: carries a renamed authserver permission from before the rename",
+						"client_identifier", verdict.Client.ClientIdentifier,
+						"scope", verdict.Scope)
+				}
 				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
 				return
 			case liveness.FlowDisabled:

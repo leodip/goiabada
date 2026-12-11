@@ -3,6 +3,7 @@ package apiclient
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,6 +36,33 @@ func TestAuthServerClient_GetPermissionsByResourceDecodesTheNestedResource(t *te
 	assert.Equal(t, "api", permissions[0].Resource.ResourceIdentifier)
 	assert.True(t, permissions[0].Resource.IsSystemLevelResource,
 		"the flag survives the nested position too, which the rebuild loop could not carry at all")
+	assert.Empty(t, permissions[0].RenamedFrom)
+	assert.Nil(t, permissions[0].RenamedAt)
+}
+
+func TestAuthServerClient_GetPermissionsByResourceDecodesRenameMetadata(t *testing.T) {
+	client, recorded := serves(t, `{"permissions":[`+
+		`{`+permissionBodyFields+`},`+
+		`{"id":10,"permissionIdentifier":"read-users-custom","description":"Custom",`+
+		`"resourceId":1,"resource":{"id":1,"resourceIdentifier":"authserver","description":"Auth","isSystemLevelResource":true},`+
+		`"renamedFrom":"read-users","renamedAt":"2026-12-10T15:30:00Z"}`+
+		`]}`)
+
+	permissions, err := client.GetPermissionsByResource(context.Background(), "an-access-token", 1)
+	require.NoError(t, err)
+
+	gotPath, _ := recorded()
+	assert.Equal(t, "/api/v1/admin/resources/1/permissions", gotPath)
+
+	require.Len(t, permissions, 2)
+	assert.Empty(t, permissions[0].RenamedFrom)
+	assert.Nil(t, permissions[0].RenamedAt)
+
+	assert.Equal(t, "read-users-custom", permissions[1].PermissionIdentifier)
+	assert.Equal(t, "read-users", permissions[1].RenamedFrom)
+	wantTime := time.Date(2026, 12, 10, 15, 30, 0, 0, time.UTC)
+	require.NotNil(t, permissions[1].RenamedAt)
+	assert.True(t, wantTime.Equal(*permissions[1].RenamedAt))
 }
 
 func TestAuthServerClient_GetUserPermissionsReturnsTheUserBesideThePermissions(t *testing.T) {

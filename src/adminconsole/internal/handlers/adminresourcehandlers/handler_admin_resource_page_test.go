@@ -52,8 +52,12 @@ func (c *resourcePagingAPIClient) GetResourceByID(_ context.Context, accessToken
 	return &api.ResourceResponse{ID: resourceID, ResourceIdentifier: "some-resource"}, nil
 }
 
-func (c *resourcePagingAPIClient) GetPermissionsByResource(_ context.Context, accessToken string, resourceID int64) ([]api.PermissionResponse, error) {
-	return c.permissions, nil
+func (c *resourcePagingAPIClient) GetPermissionsByResource(_ context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error) {
+	out := make([]api.ResourcePermissionResponse, len(c.permissions))
+	for i, p := range c.permissions {
+		out[i] = api.ResourcePermissionResponse{PermissionResponse: p}
+	}
+	return out, nil
 }
 
 // GetAllGroups is the whole list, unpaginated: the handler slices it itself.

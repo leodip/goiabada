@@ -53,7 +53,7 @@ func TestAPIResourcePermissionsGet_Success(t *testing.T) {
 	assert.Len(t, getResponse.Permissions, 3)
 
 	// Create map for easier verification
-	permissionMap := make(map[string]api.PermissionResponse)
+	permissionMap := make(map[string]api.ResourcePermissionResponse)
 	for _, perm := range getResponse.Permissions {
 		permissionMap[perm.PermissionIdentifier] = perm
 
@@ -152,8 +152,8 @@ func TestAPIResourcePermissionsGet_InvalidResourceID(t *testing.T) {
 	}
 }
 
-// The authserver resource's GET answers every permission stored on it: the seven built-ins, and any
-// other, a permission identified userinfo included. It used to leave userinfo out, and the save
+// The authserver resource's GET answers every permission stored on it: the eighteen built-ins, and
+// any other, a permission identified userinfo included. It used to leave userinfo out, and the save
 // demanded it as a built-in, so a save built from what the GET answered was refused (#449).
 func TestAPIResourcePermissionsGet_TheAuthServerResourceAnswersEveryStoredPermission(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
@@ -227,7 +227,7 @@ func TestAPIResourcePermissionsGet_NonAuthServerResourceIncludesAllPermissions(t
 	// Assert: Should include both permissions (no filtering for non-AuthServer resources)
 	assert.Len(t, getResponse.Permissions, 2)
 
-	permMap := make(map[string]api.PermissionResponse)
+	permMap := make(map[string]api.ResourcePermissionResponse)
 	for _, perm := range getResponse.Permissions {
 		permMap[perm.PermissionIdentifier] = perm
 	}

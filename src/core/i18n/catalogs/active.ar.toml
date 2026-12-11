@@ -134,6 +134,19 @@
 # puts it. Write a space inside a "since" value as a no-break space (U+00A0),
 # so the phrase stays on one line.
 "common.datetime.layout" = "02/01/2006 15:04"
+"common.long_date.format" = "{{.day}} {{.month}} {{.year}}"
+"common.long_date.month.1" = "يناير"
+"common.long_date.month.2" = "فبراير"
+"common.long_date.month.3" = "مارس"
+"common.long_date.month.4" = "أبريل"
+"common.long_date.month.5" = "مايو"
+"common.long_date.month.6" = "يونيو"
+"common.long_date.month.7" = "يوليو"
+"common.long_date.month.8" = "أغسطس"
+"common.long_date.month.9" = "سبتمبر"
+"common.long_date.month.10" = "أكتوبر"
+"common.long_date.month.11" = "نوفمبر"
+"common.long_date.month.12" = "ديسمبر"
 "common.since.just_now" = "الآن"
 "common.since.second.zero" = "قبل {{.count}} ثانية"
 "common.since.second.one" = "قبل ثانية واحدة"
@@ -2045,7 +2058,7 @@
 "adminconsole.admin_resources.list.empty" = "لا توجد موارد بعد."
 
 "adminconsole.admin_resources.common.back_to_list" = "العودة إلى الموارد"
-"adminconsole.admin_resources.common.system_warning" = "هذا هو المورد الخاص بخادم المصادقة. لا يمكن إعادة تسمية أذوناته المضمنة أو حذفها، وقد يؤدي تغيير خاطئ إلى منع المسؤولين من إدارة Goiabada."
+"adminconsole.admin_resources.common.system_warning" = "هذا هو المورد الخاص بخادم المصادقة. لا يمكن إضافة أذونات أو إعادة تسميتها هنا، ولا يمكن حذف أذوناته المضمنة، وقد يؤدي تغيير خاطئ إلى منع المسؤولين من إدارة Goiabada."
 "adminconsole.admin_resources.save_button" = "حفظ"
 "adminconsole.admin_resources.modal.save_title" = "حفظ هذه التغييرات؟"
 "adminconsole.admin_resources.modal.system_save_warning" = "هذا هو المورد الخاص بخادم المصادقة: قد يؤدي تغيير خاطئ إلى منع المسؤولين من إدارة Goiabada."
@@ -2098,6 +2111,8 @@
 "adminconsole.admin_resources.permissions.added" = "تمت إضافة الإذن. يرجى الحفظ للإبقاء على التغيير."
 "adminconsole.admin_resources.permissions.updated" = "تم تحديث الإذن. يرجى الحفظ للإبقاء على التغيير."
 "adminconsole.admin_resources.permissions.removed" = "تمت إزالة الإذن. يرجى الحفظ للإبقاء على التغيير."
+"adminconsole.admin_resources.permissions.description_for" = "وصف الإذن {{.identifier}}"
+"adminconsole.admin_resources.permissions.renamed_note" = "تمت إعادة تسميته من {{.oldIdentifier}} أثناء الترقية في {{.date}}. يجب على التطبيقات التي تطلب {{.oldScope}} أن تطلب {{.newScope}}."
 
 "adminconsole.admin_resources.groups_with_permission.modal_remove_title" = "إزالة هذا الإذن؟"
 "adminconsole.admin_resources.groups_with_permission.field.permission" = "الإذن"
@@ -2766,6 +2781,8 @@
 "handler.permission.duplicated" = "الإذن {{.identifier}} مكرر."
 "handler.permission.built_in_deleted" = "لا يمكن حذف الإذن المضمن '{{.identifier}}'."
 "handler.permission.built_in_renamed" = "لا يمكن إعادة تسمية الإذن المضمن '{{.identifier}}'."
+"handler.permission.authserver_add_not_allowed" = "لا يمكن إضافة أذونات إلى مورد authserver."
+"handler.permission.authserver_renamed" = "لا يمكن إعادة تسمية الإذن '{{.identifier}}' في مورد authserver."
 "handler.permission.identifier_in_use" = "معرف الإذن {{.identifier}} مستخدم بالفعل."
 
 "handler.group.identifier_required" = "معرف المجموعة مطلوب"

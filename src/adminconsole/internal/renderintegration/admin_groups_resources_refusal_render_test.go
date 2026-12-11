@@ -167,8 +167,12 @@ func (a *resourceDeleteRefusalAPI) GetResourceByID(_ context.Context, _ string, 
 	return a.stored, nil
 }
 
-func (a *resourceDeleteRefusalAPI) GetPermissionsByResource(_ context.Context, _ string, _ int64) ([]api.PermissionResponse, error) {
-	return a.perms, nil
+func (a *resourceDeleteRefusalAPI) GetPermissionsByResource(_ context.Context, _ string, _ int64) ([]api.ResourcePermissionResponse, error) {
+	out := make([]api.ResourcePermissionResponse, len(a.perms))
+	for i, p := range a.perms {
+		out[i] = api.ResourcePermissionResponse{PermissionResponse: p}
+	}
+	return out, nil
 }
 
 func (a *resourceDeleteRefusalAPI) DeleteResource(_ context.Context, _ string, _ int64) error {

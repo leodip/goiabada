@@ -37,7 +37,7 @@ func (c *AuthServerClient) UpdateUserPermissions(ctx context.Context, accessToke
 }
 
 // GetPermissionsByResource retrieves permissions for a specific resource from the auth server
-func (c *AuthServerClient) GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.PermissionResponse, error) {
+func (c *AuthServerClient) GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error) {
 	response, err := execute[api.GetPermissionsByResourceResponse](ctx, c, accessToken, apiRequest{
 		method:        "GET",
 		url:           fmt.Sprintf("%s/api/v1/admin/resources/%d/permissions", c.baseURL, resourceID),

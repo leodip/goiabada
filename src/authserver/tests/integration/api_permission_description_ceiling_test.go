@@ -120,8 +120,8 @@ func TestPermissionDescriptionCeiling_ManageSettingsCannotRewriteAnAdministrativ
 	}
 }
 
-// Everything else the save does stays with manage-settings: manage-account's description, a custom
-// permission added to the authserver resource, and another resource's permissions.
+// Everything else the save does stays with manage-settings: manage-account's description, an
+// existing custom permission on the authserver resource, and another resource's permissions.
 func TestPermissionDescriptionCeiling_ManageSettingsStillSavesTheRest(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	authServer, authServerPath := authServerResource(t)
@@ -134,10 +134,15 @@ func TestPermissionDescriptionCeiling_ManageSettingsStillSavesTheRest(t *testing
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, caller.ID) })
 
 	t.Run("the authserver resource", func(t *testing.T) {
-		loaded := storedPermissionEntries(t, authServer.ID)
 		custom := "reporting-" + fake.LetterN(8)
-		wanted := append(withDescription(loaded, builtin.ManageAccountPermissionIdentifier, "Edit your own account"),
-			api.ResourcePermissionUpsert{PermissionIdentifier: custom, Description: "Read reports"})
+		customPerm := createPermissionWithID(t, authServer.ID, custom)
+		t.Cleanup(func() { _ = database.DeletePermission(context.Background(), nil, customPerm.ID) })
+
+		loaded := storedPermissionEntries(t, authServer.ID)
+		wanted := withDescription(
+			withDescription(loaded, builtin.ManageAccountPermissionIdentifier, "Edit your own account"),
+			custom, "Read reports",
+		)
 
 		resp, requestID := sendAdmin(t, granularToken, http.MethodPut, authServerPath, api.UpdateResourcePermissionsRequest{
 			Permissions: wanted, ExpectedPermissions: loaded,

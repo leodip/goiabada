@@ -40,9 +40,13 @@ type permissionsByResourceClient struct {
 	seen context.Context
 }
 
-func (c *permissionsByResourceClient) GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.PermissionResponse, error) {
+func (c *permissionsByResourceClient) GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error) {
 	c.seen = ctx
-	return c.permissions, c.err
+	out := make([]api.ResourcePermissionResponse, len(c.permissions))
+	for i, p := range c.permissions {
+		out[i] = api.ResourcePermissionResponse{PermissionResponse: p}
+	}
+	return out, c.err
 }
 
 // permissionRecords runs the handler over a router carrying the request id middleware, and

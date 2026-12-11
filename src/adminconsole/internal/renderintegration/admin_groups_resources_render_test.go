@@ -2,16 +2,21 @@ package renderintegration
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminresourcehandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
+	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
 	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/sessionstore"
+	"github.com/leodip/goiabada/core/sessionstore/sessiontest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -163,8 +168,9 @@ func TestRender_AdminResourcePermissions(t *testing.T) {
 	assert.Contains(t, out, `type="button" data-entry-remove>Remover<span class="sr-only"> ler</span></button>`)
 }
 
-// The auth server's own resource draws its built-in permissions with no Edit or Remove, since no
-// caller may rename or delete them, and asks before every save.
+// The auth server's own resource draws its built-in permissions with no Edit or Remove, omits the
+// add form and identifier editing, and draws an operator's own permission with an inline editable
+// description and Remove, asking before every save.
 func TestRender_AdminResourcePermissions_BuiltInsHaveNoEditOrRemove(t *testing.T) {
 	out := renderMenuPage(t, "/admin_resources_permissions.html", map[string]interface{}{
 		"resourceId":            1,
@@ -176,13 +182,197 @@ func TestRender_AdminResourcePermissions_BuiltInsHaveNoEditOrRemove(t *testing.T
 			Identifier  string
 			Description string
 			BuiltIn     bool
+			RenamedFrom string
+			RenamedAt   *time.Time
 		}{{ID: 1, Identifier: "manage", Description: "Manage", BuiltIn: true}, {ID: 9, Identifier: "custom", Description: "Custom"}},
 	})
 
-	assert.Equal(t, 1, strings.Count(out, "data-entry-edit>"), "only the custom permission is editable")
+	assert.Equal(t, 0, strings.Count(out, "data-entry-edit>"), "no permission on authserver can change its identifier")
+	assert.Equal(t, 1, strings.Count(out, "data-entry-description"), "the operator's own permission keeps an editable description")
 	assert.Equal(t, 1, strings.Count(out, "data-entry-remove>"))
 	assert.Contains(t, out, `<span class="tag">Embutida</span>`)
 	assert.Contains(t, out, `data-confirm-always="`)
+	assert.Contains(t, out, `id="btnSave"`)
+}
+
+type resourcePermissionsRenderAPI struct {
+	resource    *api.ResourceResponse
+	permissions []api.ResourcePermissionResponse
+}
+
+func (a *resourcePermissionsRenderAPI) GetResourceByID(_ context.Context, _ string, _ int64) (*api.ResourceResponse, error) {
+	return a.resource, nil
+}
+
+func (a *resourcePermissionsRenderAPI) GetPermissionsByResource(_ context.Context, _ string, _ int64) ([]api.ResourcePermissionResponse, error) {
+	return a.permissions, nil
+}
+
+func (a *resourcePermissionsRenderAPI) UpdateResourcePermissions(_ context.Context, _ string, _ int64, _ *api.UpdateResourcePermissionsRequest) error {
+	panic("unexpected call to UpdateResourcePermissions")
+}
+
+func testPermissionsSessionStore(t *testing.T) *sessionstore.ServerSideStore {
+	t.Helper()
+	store, err := sessionstore.NewServerSideStore(
+		sessiontest.NewMemoryBackend(),
+		sessionkeys.JWT,
+		false,
+		sessionstore.BrowserSessionCookie,
+		sessionstore.KeyPair{
+			AuthenticationKey: []byte("12345678901234567890123456789012"),
+			EncryptionKey:     []byte("abcdefghijklmnopqrstuvwxyz123456"),
+		},
+		nil,
+	)
+	require.NoError(t, err)
+	return store
+}
+
+// The Permissions page through its real HandlePermissionsGet handler and renderer (#1126 decision 21):
+// authserver has no add form and no identifier change; with only built-ins it shows no Save button;
+// with an operator's own permission it shows the identifier as text, an inline editable description
+// and Remove, plus the localized "Renamed from" note when renamed by an upgrade; and a custom
+// resource's Permissions page stays unchanged.
+func TestRender_AdminResourcePermissions_AuthServerAndCustom(t *testing.T) {
+	serve := func(apiClient *resourcePermissionsRenderAPI, resourceID, locale string) string {
+		t.Helper()
+		handler := adminresourcehandlers.HandlePermissionsGet(
+			render.New(web.TemplateFS(), web.StaticFS()),
+			testPermissionsSessionStore(t),
+			apiClient,
+		)
+		req := handlertest.Request(http.MethodGet, "/admin/resources/"+resourceID+"/permissions",
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("resourceId", resourceID),
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
+			handlertest.WithLocale(locale))
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code)
+		return rec.Body.String()
+	}
+
+	authserver := &api.ResourceResponse{
+		ID:                    1,
+		ResourceIdentifier:    "authserver",
+		Description:           "Auth server",
+		IsSystemLevelResource: true,
+	}
+	renamedAt := time.Date(2026, time.December, 10, 12, 0, 0, 0, time.UTC)
+
+	t.Run("authserver with only built-ins", func(t *testing.T) {
+		out := serve(&resourcePermissionsRenderAPI{
+			resource: authserver,
+			permissions: []api.ResourcePermissionResponse{
+				{PermissionResponse: api.PermissionResponse{ID: 1, PermissionIdentifier: "manage", Description: "Full administration"}},
+				{PermissionResponse: api.PermissionResponse{ID: 2, PermissionIdentifier: "read-users", Description: "Read users"}},
+			},
+		}, "1", "en")
+
+		assert.Contains(t, out, "This is the auth server&#39;s own resource. Permissions can&#39;t be added or renamed here, its built-in permissions can&#39;t be deleted, and a wrong change can stop administrators from managing Goiabada.")
+		assert.NotContains(t, out, `id="permissionIdentifier"`, "authserver must not offer an add form")
+		assert.NotContains(t, out, `id="permissionDescription"`)
+		assert.NotContains(t, out, `id="addPermissionBtn"`)
+		assert.NotContains(t, out, `data-entry-edit`)
+		assert.NotContains(t, out, `data-entry-remove`)
+		assert.NotContains(t, out, `data-entry-description`)
+		assert.NotContains(t, out, `id="btnSave"`, "no Save button when all permissions are read-only built-ins")
+		assert.Equal(t, 2, strings.Count(out, `<span class="tag">Built-in</span>`))
+	})
+
+	t.Run("authserver with operator-owned and renamed permissions", func(t *testing.T) {
+		out := serve(&resourcePermissionsRenderAPI{
+			resource: authserver,
+			permissions: []api.ResourcePermissionResponse{
+				{PermissionResponse: api.PermissionResponse{ID: 1, PermissionIdentifier: "manage", Description: "Full administration"}},
+				{PermissionResponse: api.PermissionResponse{ID: 20, PermissionIdentifier: "custom-ops", Description: "First line\r\nSecond line"}},
+				{
+					PermissionResponse: api.PermissionResponse{ID: 21, PermissionIdentifier: "read-users-custom", Description: "Legacy read users"},
+					RenamedFrom:        "read-users",
+					RenamedAt:          &renamedAt,
+				},
+			},
+		}, "1", "en")
+
+		assert.NotContains(t, out, `id="permissionIdentifier"`, "no add form or identifier input on authserver")
+		assert.NotContains(t, out, `id="addPermissionBtn"`)
+		assert.NotContains(t, out, `data-entry-edit`, "no Edit button that would rename an identifier")
+		assert.Contains(t, out, `<td class="cell-mono cell-wrap"><bdi dir="ltr">custom-ops</bdi></td>`)
+		assert.Contains(t, out, `<td class="cell-mono cell-wrap"><bdi dir="ltr">read-users-custom</bdi></td>`)
+		assert.Contains(t, out, `<textarea class="control min-h-10 mt-1 sm:mt-0" rows="1" autocomplete="off" data-entry-description aria-label="Description for custom-ops">First line`+"\r\n"+`Second line</textarea>`)
+		assert.Contains(t, out, `<textarea class="control min-h-10 mt-1 sm:mt-0" rows="1" autocomplete="off" data-entry-description aria-label="Description for read-users-custom">Legacy read users</textarea>`)
+		assert.Equal(t, 2, strings.Count(out, `data-entry-description`))
+		assert.Equal(t, 2, strings.Count(out, `data-entry-remove>`))
+		assert.Contains(t, out, `data-entry-remove>Remove<span class="sr-only"> custom-ops</span></button>`)
+		assert.Contains(t, out, `data-entry-remove>Remove<span class="sr-only"> read-users-custom</span></button>`)
+		assert.Equal(t, 1, strings.Count(out, `data-renamed-note`), "only the renamed permission carries the note")
+		assert.Contains(t, out, "Renamed from read-users by the upgrade on 10 December 2026. Applications that ask for authserver:read-users must ask for authserver:read-users-custom.")
+		assert.Contains(t, out, `id="btnSave"`)
+		assert.Contains(t, out, `data-confirm-always="`)
+
+		// The JSON data block preserves stored line endings losslessly for expectedPermissions.
+		const startTag = `<script type="application/json" id="resourcePermissionsLoaded">`
+		start := strings.Index(out, startTag)
+		require.NotEqual(t, -1, start, "page must embed the lossless loaded-entries JSON block")
+		rest := out[start+len(startTag):]
+		end := strings.Index(rest, `</script>`)
+		require.NotEqual(t, -1, end)
+		var loaded []api.ResourcePermissionUpsert
+		require.NoError(t, json.Unmarshal([]byte(rest[:end]), &loaded))
+		assert.Equal(t, []api.ResourcePermissionUpsert{
+			{ID: 1, PermissionIdentifier: "manage", Description: "Full administration"},
+			{ID: 20, PermissionIdentifier: "custom-ops", Description: "First line\r\nSecond line"},
+			{ID: 21, PermissionIdentifier: "read-users-custom", Description: "Legacy read users"},
+		}, loaded)
+	})
+
+	t.Run("authserver renamed note localized in pt-BR and ar", func(t *testing.T) {
+		apiClient := &resourcePermissionsRenderAPI{
+			resource: authserver,
+			permissions: []api.ResourcePermissionResponse{
+				{
+					PermissionResponse: api.PermissionResponse{ID: 21, PermissionIdentifier: "read-users-custom", Description: "Legacy read users"},
+					RenamedFrom:        "read-users",
+					RenamedAt:          &renamedAt,
+				},
+			},
+		}
+
+		ptOut := serve(apiClient, "1", "pt-BR")
+		assert.Contains(t, ptOut, "10 de dezembro de 2026")
+		assert.Contains(t, ptOut, "authserver:read-users")
+		assert.Contains(t, ptOut, "authserver:read-users-custom")
+
+		arOut := serve(apiClient, "1", "ar")
+		assert.Contains(t, arOut, "ديسمبر")
+		assert.Contains(t, arOut, "authserver:read-users")
+		assert.Contains(t, arOut, "authserver:read-users-custom")
+	})
+
+	t.Run("custom resource page is unchanged", func(t *testing.T) {
+		out := serve(&resourcePermissionsRenderAPI{
+			resource: &api.ResourceResponse{
+				ID:                    2,
+				ResourceIdentifier:    "billing",
+				Description:           "Billing API",
+				IsSystemLevelResource: false,
+			},
+			permissions: []api.ResourcePermissionResponse{
+				{PermissionResponse: api.PermissionResponse{ID: 9, PermissionIdentifier: "read", Description: "Read invoices"}},
+			},
+		}, "2", "en")
+
+		assert.Contains(t, out, `id="permissionIdentifier"`)
+		assert.Contains(t, out, `id="permissionDescription"`)
+		assert.Contains(t, out, `id="addPermissionBtn"`)
+		assert.Contains(t, out, `data-entry-edit>Edit<span class="sr-only"> read</span></button>`)
+		assert.Contains(t, out, `data-entry-remove>Remove<span class="sr-only"> read</span></button>`)
+		assert.NotContains(t, out, `data-entry-description`)
+		assert.NotContains(t, out, `data-renamed-note`)
+		assert.NotContains(t, out, `data-confirm-always=`)
+		assert.Contains(t, out, `id="btnSave"`)
+	})
 }
 
 // The resource permissions page draws the entries it loaded as rows, which resource-permissions.js
@@ -204,7 +394,7 @@ func TestRender_AdminResourcePermissions_SendsTheLoadedList(t *testing.T) {
 
 	assert.Contains(t, out, `data-list-key="permissions" data-expected-key="expectedPermissions"`)
 	assert.Contains(t, out, `src="/static/pages/resource-permissions.js`)
-	assertListScriptSendsTheLoadedList(t, "pages/resource-permissions.js", "loadedEntries", "entries()")
+	assertListScriptSendsTheLoadedList(t, "pages/resource-permissions.js", "loadedEntries", "storedEntries()")
 }
 
 type resourceGroupsWithPermissionRenderAPI struct {
@@ -222,8 +412,12 @@ func (a *resourceGroupsWithPermissionRenderAPI) GetGroupPermissions(_ context.Co
 	return nil, nil, nil
 }
 
-func (a *resourceGroupsWithPermissionRenderAPI) GetPermissionsByResource(_ context.Context, _ string, _ int64) ([]api.PermissionResponse, error) {
-	return a.permissions, nil
+func (a *resourceGroupsWithPermissionRenderAPI) GetPermissionsByResource(_ context.Context, _ string, _ int64) ([]api.ResourcePermissionResponse, error) {
+	out := make([]api.ResourcePermissionResponse, len(a.permissions))
+	for i, p := range a.permissions {
+		out[i] = api.ResourcePermissionResponse{PermissionResponse: p}
+	}
+	return out, nil
 }
 
 func (a *resourceGroupsWithPermissionRenderAPI) GetResourceByID(_ context.Context, _ string, _ int64) (*api.ResourceResponse, error) {
@@ -317,8 +511,12 @@ type resourceRolesWithPermissionRenderAPI struct {
 	total       int
 }
 
-func (a *resourceRolesWithPermissionRenderAPI) GetPermissionsByResource(_ context.Context, _ string, _ int64) ([]api.PermissionResponse, error) {
-	return a.permissions, nil
+func (a *resourceRolesWithPermissionRenderAPI) GetPermissionsByResource(_ context.Context, _ string, _ int64) ([]api.ResourcePermissionResponse, error) {
+	out := make([]api.ResourcePermissionResponse, len(a.permissions))
+	for i, p := range a.permissions {
+		out[i] = api.ResourcePermissionResponse{PermissionResponse: p}
+	}
+	return out, nil
 }
 
 func (a *resourceRolesWithPermissionRenderAPI) GetResourceByID(_ context.Context, _ string, _ int64) (*api.ResourceResponse, error) {

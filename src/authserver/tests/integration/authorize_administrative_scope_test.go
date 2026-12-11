@@ -345,3 +345,87 @@ func TestAuthorize_AdministrativeScope_TheAdminConsoleClientSignsInWithNoConsent
 	require.NoError(t, err)
 	assert.Nil(t, consent, "no consent was asked for or stored")
 }
+
+// One of the eleven narrower administrative permissions (#1126 decision 3 and 5): on a user's
+// behalf, a client with AdministrativeScopesAllowed off is refused with invalid_scope, and once
+// the switch is on, the client gets the code and an access token carrying the scope.
+func TestAuthorize_AdministrativeScope_ANewAdministrativePermission(t *testing.T) {
+	requireDatabaseAuditLogs(t)
+
+	const scope = "authserver:read-users"
+	const refusal = "The client is not allowed to request the administrative scope 'authserver:read-users'."
+
+	newFixture := func(t *testing.T, allowed bool) *administrativeScopeFixture {
+		t.Helper()
+		client := &record.Client{
+			ClientIdentifier:            "narrow-admin-client-" + fake.LetterN(8),
+			Enabled:                     true,
+			IsPublic:                    true,
+			AuthorizationCodeEnabled:    true,
+			ConsentRequired:             false,
+			DefaultACRLevel:             record.ACRLevel1,
+			AdministrativeScopesAllowed: allowed,
+		}
+		require.NoError(t, database.CreateClient(context.Background(), nil, client))
+		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+		require.NoError(t, database.CreateRedirectURI(context.Background(), nil,
+			&record.RedirectURI{ClientID: client.ID, URI: administrativeScopeRedirectURI}))
+
+		password := fake.Password(10)
+		user := &record.User{Subject: fake.UUID(), Enabled: true, Email: fake.Email(), PasswordHash: hashTestPassword(t, password)}
+		require.NoError(t, database.CreateUser(context.Background(), nil, user))
+		t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
+		assignPermissionToUser(t, user.ID, authServerPermissionID(t, "read-users"))
+
+		return &administrativeScopeFixture{client: client, user: user, password: password, browser: createHTTPClient(t)}
+	}
+
+	authorizeURL := func(clientIdentifier string) string {
+		return appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + clientIdentifier +
+			"&redirect_uri=" + url.QueryEscape(administrativeScopeRedirectURI) +
+			"&response_type=code" +
+			"&scope=" + url.QueryEscape("openid "+scope) +
+			"&state=" + administrativeScopeState +
+			"&nonce=" + fake.LetterN(8) +
+			"&code_challenge_method=S256&code_challenge=" + oauth.GeneratePKCECodeChallenge(testCodeVerifier)
+	}
+
+	t.Run("refused while switch is off", func(t *testing.T) {
+		f := newFixture(t, false)
+		f.signIn(t)
+
+		resp := f.get(t, authorizeURL(f.client.ClientIdentifier))
+		defer func() { _ = resp.Body.Close() }()
+
+		require.Equal(t, http.StatusFound, resp.StatusCode)
+		assert.Equal(t, administrativeScopeRedirectURI+"?error=invalid_scope"+
+			"&error_description="+url.QueryEscape(refusal)+
+			"&state="+administrativeScopeState+issParam(t), resp.Header.Get("Location"))
+		rows := administrativeScopeRefusedRows(t, f.client.ClientIdentifier)
+		require.Len(t, rows, 1, "one row for the refusal")
+		assert.Equal(t, []any{scope}, rows[0]["scopes"])
+	})
+
+	t.Run("issued in the access token once switch is on", func(t *testing.T) {
+		f := newFixture(t, true)
+
+		resp := f.signInFrom(t, authorizeURL(f.client.ClientIdentifier))
+		defer func() { _ = resp.Body.Close() }()
+
+		codeVal, state := getCodeAndStateFromURL(t, resp)
+		assert.Equal(t, administrativeScopeState, state)
+
+		tokens := postToTokenEndpoint(t, createHTTPClient(t), appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
+			"grant_type":    {"authorization_code"},
+			"client_id":     {f.client.ClientIdentifier},
+			"code":          {codeVal},
+			"redirect_uri":  {administrativeScopeRedirectURI},
+			"code_verifier": {testCodeVerifier},
+		})
+		require.Nil(t, tokens["error"], "unexpected refusal at redemption: %v", tokens["error_description"])
+		accessToken, ok := tokens["access_token"].(string)
+		require.True(t, ok, "code exchange should return an access token")
+		assert.Contains(t, strings.Fields(decodeJWTPayload(t, accessToken)["scope"].(string)), scope)
+		assert.Empty(t, administrativeScopeRefusedRows(t, f.client.ClientIdentifier))
+	})
+}

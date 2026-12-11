@@ -98,6 +98,19 @@
 # puts it. Write a space inside a "since" value as a no-break space (U+00A0),
 # so the phrase stays on one line.
 "common.datetime.layout" = "2006-01-02 15:04"
+"common.long_date.format" = "{{.year}}年{{.month}}{{.day}}日"
+"common.long_date.month.1" = "1月"
+"common.long_date.month.2" = "2月"
+"common.long_date.month.3" = "3月"
+"common.long_date.month.4" = "4月"
+"common.long_date.month.5" = "5月"
+"common.long_date.month.6" = "6月"
+"common.long_date.month.7" = "7月"
+"common.long_date.month.8" = "8月"
+"common.long_date.month.9" = "9月"
+"common.long_date.month.10" = "10月"
+"common.long_date.month.11" = "11月"
+"common.long_date.month.12" = "12月"
 "common.since.just_now" = "刚刚"
 "common.since.second.other" = "{{.count}}秒前"
 "common.since.minute.other" = "{{.count}}分钟前"
@@ -1933,7 +1946,7 @@
 "adminconsole.admin_resources.list.empty" = "还没有资源。"
 
 "adminconsole.admin_resources.common.back_to_list" = "返回资源列表"
-"adminconsole.admin_resources.common.system_warning" = "这是认证服务器自身的资源。它的内置权限不能重命名或删除，错误的更改可能导致管理员无法管理 Goiabada。"
+"adminconsole.admin_resources.common.system_warning" = "这是认证服务器自身的资源。此处无法添加或重命名权限，其内置权限无法删除，错误的更改可能导致管理员无法管理 Goiabada。"
 "adminconsole.admin_resources.save_button" = "保存"
 "adminconsole.admin_resources.modal.save_title" = "要保存这些更改吗？"
 "adminconsole.admin_resources.modal.system_save_warning" = "这是认证服务器自身的资源：错误的更改可能导致管理员无法管理 Goiabada。"
@@ -1986,6 +1999,8 @@
 "adminconsole.admin_resources.permissions.added" = "权限已添加。请保存以保留更改。"
 "adminconsole.admin_resources.permissions.updated" = "权限已更新。请保存以保留更改。"
 "adminconsole.admin_resources.permissions.removed" = "权限已移除。请保存以保留更改。"
+"adminconsole.admin_resources.permissions.description_for" = "{{.identifier}} 的描述"
+"adminconsole.admin_resources.permissions.renamed_note" = "于 {{.date}} 升级时由 {{.oldIdentifier}} 重命名。请求 {{.oldScope}} 的应用程序必须改用 {{.newScope}}。"
 
 "adminconsole.admin_resources.groups_with_permission.modal_remove_title" = "要移除此权限吗？"
 "adminconsole.admin_resources.groups_with_permission.field.permission" = "权限"
@@ -2629,6 +2644,8 @@
 "handler.permission.duplicated" = "权限 {{.identifier}} 重复。"
 "handler.permission.built_in_deleted" = "内置权限“{{.identifier}}”无法删除。"
 "handler.permission.built_in_renamed" = "内置权限“{{.identifier}}”无法重命名。"
+"handler.permission.authserver_add_not_allowed" = "无法向 authserver 资源添加权限。"
+"handler.permission.authserver_renamed" = "无法重命名 authserver 资源上的权限“{{.identifier}}”。"
 "handler.permission.identifier_in_use" = "权限标识符 {{.identifier}} 已被使用。"
 
 "handler.group.identifier_required" = "群组标识符为必填项"

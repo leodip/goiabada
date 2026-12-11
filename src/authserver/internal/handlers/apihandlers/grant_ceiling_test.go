@@ -16,13 +16,13 @@ import (
 )
 
 // The grant ceiling on the three permission saves: only an authserver:manage token grants or
-// revokes one of the six administrative permissions. A granular token doing either is refused 403
+// revokes an administrative permission. A granular token doing either is refused 403
 // MANAGE_SCOPE_REQUIRED with an insufficient_scope challenge naming authserver:manage, before any
 // transaction opens, and leaves one administrator_change_refused record. It keeps granting and
-// revoking every other permission (#402 decisions 1, 2, 4 and 5).
+// revoking every other permission (#402 decisions 1, 2, 4 and 5, #1126 decision 3).
 
-// The authserver resource as the cases' policy reads it: the six administrative permissions, the
-// self-service one and a custom permission an operator added, which is not administrative.
+// The authserver resource as the cases' policy reads it: representative administrative permissions,
+// the self-service one and a custom permission an operator added, which is not administrative.
 const (
 	ceilingResourceID      = int64(1)
 	permManageAccount      = int64(10)

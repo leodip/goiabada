@@ -41,7 +41,7 @@ func (*permissionsAPIClient) GetAllResources(context.Context, string) ([]api.Res
 	panic("unexpected call to GetAllResources")
 }
 
-func (*permissionsAPIClient) GetPermissionsByResource(context.Context, string, int64) ([]api.PermissionResponse, error) {
+func (*permissionsAPIClient) GetPermissionsByResource(context.Context, string, int64) ([]api.ResourcePermissionResponse, error) {
 	panic("unexpected call to GetPermissionsByResource")
 }
 

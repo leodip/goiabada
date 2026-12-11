@@ -17,13 +17,27 @@ A service that only manages ordinary users and clients should keep its granular 
 
 ## Who is an administrator
 
-An administrator is a user, group or client holding any of the six administrative permissions on the `authserver` resource: `manage`, `admin-read`, `manage-users`, `manage-clients`, `manage-settings` and `browser-sessions`.
+An administrator is a user, group or client holding any of the seventeen administrative permissions on the `authserver` resource: `manage`, `admin-read`, `manage-users`, `manage-clients`, `manage-settings`, `browser-sessions`, `read-users`, `read-clients`, `read-settings`, `read-audit-log`, `support-users`, `grant-permissions`, `manage-branding`, `manage-legal-documents`, `manage-resources`, `manage-keys` and `manage-roles`.
 
 - A **user** is one when they hold one of them directly, through any of their roles, or through any of their groups (the group's own permissions or its roles).
 - A **group** is one when it holds one of them directly or through any of its roles.
 - A **client** is one when it holds one of them directly or through any of its roles (whether its client credentials flow is on or off and whether it's public), when it's the admin console's own client, whatever it holds, or when it's [allowed to request the administrative scopes](/reference/api/scopes/#administrative-scopes-on-a-users-behalf).
 
-`manage-account` and the permissions you add to the `authserver` resource yourself aren't administrative. [Resources and permissions](/concepts/resources-and-permissions/#the-authserver-resource) lists the built-in permissions.
+`manage-account` and any existing custom permissions on the `authserver` resource aren't administrative. [Resources and permissions](/concepts/resources-and-permissions/#the-authserver-resource) lists the built-in permissions.
+
+## Standard administrator roles
+
+Goiabada comes with five ready-made [roles](/concepts/roles/), each holding one of the five wide administrative permissions on `authserver`:
+
+| Role | Permission |
+| --- | --- |
+| `authserver-administrator` | `authserver:manage` |
+| `authserver-read-only-administrator` | `authserver:admin-read` |
+| `authserver-user-administrator` | `authserver:manage-users` |
+| `authserver-client-administrator` | `authserver:manage-clients` |
+| `authserver-settings-administrator` | `authserver:manage-settings` |
+
+They are ordinary roles: you can rename, edit or delete them, and their names aren't included in tokens. Because each holds an administrative permission, only `authserver:manage` can change, give, take or delete one. On a new installation, the first administrator holds `authserver-administrator` (and `authserver:manage-account` directly).
 
 ## What only `authserver:manage` does
 

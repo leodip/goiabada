@@ -255,6 +255,10 @@ func (t *TokenIssuer) generateAccessTokenCore(ctx context.Context, tx *sql.Tx, s
 // is the key's RFC 7638 thumbprint, written as cnf.jkt (RFC 9449 section 6.1), and empty for a
 // bearer token. The typ claim stays TokenTypeBearer on a bound token: it is the access-token label,
 // not how the token is presented, and cnf.jkt alone says the token is bound (#42 decision 3).
+//
+// A token carrying any of the eleven authserver: scopes added in this release also carries the
+// reserved authserver_permissions_generation marker (with no database read), while tokens carrying
+// none of them keep their exact form (#1126 decision 15).
 func finishAccessToken(claims jwt.MapClaims, settings *record.Settings, client *record.Client, scope string,
 	dpopThumbprint string, now time.Time, signingKey *rsa.PrivateKey, keyIdentifier string) (string, error) {
 
@@ -267,6 +271,9 @@ func finishAccessToken(claims jwt.MapClaims, settings *record.Settings, client *
 	claims["typ"] = TokenTypeBearer.String()
 	claims["exp"] = now.Add(time.Second * time.Duration(tokenLifetimeSeconds(settings, client))).Unix()
 	claims["scope"] = scope
+	if len(AuthServerPermissionsGenerationIdentifiers(scope)) > 0 {
+		claims[AuthServerPermissionsGenerationClaim] = AuthServerPermissionsGeneration
+	}
 	if dpopThumbprint != "" {
 		claims["cnf"] = map[string]string{"jkt": dpopThumbprint}
 	}

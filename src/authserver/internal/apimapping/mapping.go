@@ -413,6 +413,45 @@ func ToPermissionResponses(perms []record.Permission) []api.PermissionResponse {
 	return responses
 }
 
+// ToResourcePermissionResponse maps one permission for GET /api/v1/admin/resources/{resourceId}/permissions,
+// carrying rename metadata when rename is non-nil (#1126 decision 20).
+func ToResourcePermissionResponse(perm *record.Permission, rename *record.PermissionRename) *api.ResourcePermissionResponse {
+	if perm == nil {
+		return nil
+	}
+	resp := &api.ResourcePermissionResponse{
+		PermissionResponse: *ToPermissionResponse(perm),
+	}
+	if rename != nil {
+		resp.RenamedFrom = rename.OldPermissionIdentifier
+		if !rename.RenamedAt.IsZero() {
+			renamedAt := rename.RenamedAt.UTC()
+			resp.RenamedAt = &renamedAt
+		}
+	}
+	return resp
+}
+
+// ToResourcePermissionResponses maps a resource's permissions for
+// GET /api/v1/admin/resources/{resourceId}/permissions, attaching rename metadata by permission ID.
+func ToResourcePermissionResponses(perms []record.Permission, renamesByPermissionID map[int64]record.PermissionRename) []api.ResourcePermissionResponse {
+	if perms == nil {
+		return nil
+	}
+	responses := make([]api.ResourcePermissionResponse, len(perms))
+	for i, perm := range perms {
+		var rename *record.PermissionRename
+		if r, ok := renamesByPermissionID[perm.ID]; ok {
+			rename = &r
+		}
+		resp := ToResourcePermissionResponse(&perm, rename)
+		if resp != nil {
+			responses[i] = *resp
+		}
+	}
+	return responses
+}
+
 func ToResourceResponse(resource *record.Resource) *api.ResourceResponse {
 	if resource == nil {
 		return nil

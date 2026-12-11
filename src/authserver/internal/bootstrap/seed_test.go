@@ -32,14 +32,15 @@ import (
 // so it hangs this tier rather than passing it. The same proof on the three server engines is the
 // data tier's (tests/data/database_seeder_test.go).
 
-// seededTables are the tables the seed's 19 writes land in.
+// seededTables are the tables the seed's 40 writes land in.
 var seededTables = []string{
 	"clients", "redirect_uris", "post_logout_redirect_uris", "users", "resources", "permissions",
-	"clients_permissions", "users_permissions", "key_pairs", "brands", "settings",
+	"clients_permissions", "users_permissions", "roles", "roles_permissions", "users_roles",
+	"key_pairs", "brands", "settings",
 }
 
-// seedWrites is how many writes a seed makes, each through one of the port's eleven creates.
-const seedWrites = 19
+// seedWrites is how many writes a seed makes, each through one of the port's fourteen creates.
+const seedWrites = 40
 
 type seedDB struct {
 	*sqlitedb.Database
@@ -168,11 +169,36 @@ func assertSeeded(t *testing.T, db *seedDB, cfg Config) string {
 	assert.Equal(t, []string{"https://admin.example.com"}, storedURIs(signOutURIs, func(u record.PostLogoutRedirectURI) string { return u.URI }),
 		"the console's one sign-out redirect URI is its bare base URL")
 
+	userPerms, err := db.GetUserPermissionsByUserID(ctx, nil, user.ID)
+	require.NoError(t, err)
+	directPermIDs := make([]string, 0, len(userPerms))
+	for _, up := range userPerms {
+		perm, permErr := db.GetPermissionByID(ctx, nil, up.PermissionID)
+		require.NoError(t, permErr)
+		require.NotNil(t, perm)
+		directPermIDs = append(directPermIDs, perm.PermissionIdentifier)
+	}
+	assert.Equal(t, []string{builtin.ManageAccountPermissionIdentifier}, directPermIDs,
+		"the first administrator holds manage-account directly and no direct manage")
+
+	userRoles, err := db.GetUserRolesByUserID(ctx, nil, user.ID)
+	require.NoError(t, err)
+	roleIdentifiers := make([]string, 0, len(userRoles))
+	for _, ur := range userRoles {
+		role, roleErr := db.GetRoleByID(ctx, nil, ur.RoleID)
+		require.NoError(t, roleErr)
+		require.NotNil(t, role)
+		roleIdentifiers = append(roleIdentifiers, role.RoleIdentifier)
+	}
+	assert.Equal(t, []string{"authserver-administrator"}, roleIdentifiers,
+		"the first administrator holds authserver-administrator")
+
 	counts := db.counts(t)
 	assert.Equal(t, map[string]int{
-		"clients": 1, "redirect_uris": 1, "post_logout_redirect_uris": 1, "users": 1, "resources": 1, "permissions": 7,
-		"clients_permissions": 1, "users_permissions": 2, "key_pairs": 2, "brands": 1, "settings": 1,
-	}, counts, "nineteen rows, one per write")
+		"clients": 1, "redirect_uris": 1, "post_logout_redirect_uris": 1, "users": 1, "resources": 1, "permissions": 18,
+		"clients_permissions": 1, "users_permissions": 1, "roles": 5, "roles_permissions": 5, "users_roles": 1,
+		"key_pairs": 2, "brands": 1, "settings": 1,
+	}, counts, "forty rows, one per write")
 	return secret
 }
 
@@ -751,7 +777,7 @@ func TestRun_SeedsTheAppNameTrimmed(t *testing.T) {
 
 var errInjected = errors.New("injected failure")
 
-// faultDB wraps the real database and fails one of the seed's writes, counted across the ten
+// faultDB wraps the real database and fails one of the seed's writes, counted across the fourteen
 // creates, either before the write reaches the engine or after the engine has executed it, or
 // lets every write through and fails the commit. onWrite, when set, runs as each write begins,
 // inside the transaction.
@@ -835,6 +861,18 @@ func (f *faultDB) CreateUserPermission(ctx context.Context, tx *sql.Tx, userPerm
 	return f.write(func() error { return f.runDatabase.CreateUserPermission(ctx, tx, userPermission) })
 }
 
+func (f *faultDB) CreateRole(ctx context.Context, tx *sql.Tx, role *record.Role) error {
+	return f.write(func() error { return f.runDatabase.CreateRole(ctx, tx, role) })
+}
+
+func (f *faultDB) CreateRolePermission(ctx context.Context, tx *sql.Tx, rolePermission *record.RolePermission) error {
+	return f.write(func() error { return f.runDatabase.CreateRolePermission(ctx, tx, rolePermission) })
+}
+
+func (f *faultDB) CreateUserRole(ctx context.Context, tx *sql.Tx, userRole *record.UserRole) error {
+	return f.write(func() error { return f.runDatabase.CreateUserRole(ctx, tx, userRole) })
+}
+
 func (f *faultDB) CreateKeyPair(ctx context.Context, tx *sql.Tx, keyPair *record.KeyPair) error {
 	return f.write(func() error { return f.runDatabase.CreateKeyPair(ctx, tx, keyPair) })
 }
@@ -847,9 +885,9 @@ func (f *faultDB) CreateInitialSettings(ctx context.Context, tx *sql.Tx, setting
 	return f.write(func() error { return f.runDatabase.CreateInitialSettings(ctx, tx, settings) })
 }
 
-// Every write goes through the port's eleven creates, and there are nineteen of them: the count the
+// Every write goes through the port's fourteen creates, and there are forty of them: the count the
 // failure table below is written against.
-func TestRun_MakesNineteenWrites(t *testing.T) {
+func TestRun_MakesFortyWrites(t *testing.T) {
 	db := newSeedDB(t)
 	faults := &faultDB{runDatabase: db}
 

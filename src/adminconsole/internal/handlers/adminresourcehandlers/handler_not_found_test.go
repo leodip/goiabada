@@ -37,7 +37,7 @@ func (c *notFoundResourceAPIClient) GetResourceByID(_ context.Context, accessTok
 
 // The rest of the ports notFoundResourceAPIClient is passed to, which no test here reaches.
 
-func (*notFoundResourceAPIClient) GetPermissionsByResource(context.Context, string, int64) ([]api.PermissionResponse, error) {
+func (*notFoundResourceAPIClient) GetPermissionsByResource(context.Context, string, int64) ([]api.ResourcePermissionResponse, error) {
 	panic("unexpected call to GetPermissionsByResource")
 }
 

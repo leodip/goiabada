@@ -43,9 +43,13 @@ func (s *resourceCtxRecordingAPIClient) GetResourceByID(ctx context.Context, _ s
 	return &api.ResourceResponse{ID: resourceID, ResourceIdentifier: "some-resource"}, nil
 }
 
-func (s *resourceCtxRecordingAPIClient) GetPermissionsByResource(ctx context.Context, _ string, _ int64) ([]api.PermissionResponse, error) {
+func (s *resourceCtxRecordingAPIClient) GetPermissionsByResource(ctx context.Context, _ string, _ int64) ([]api.ResourcePermissionResponse, error) {
 	s.seen = append(s.seen, ctx)
-	return s.permissions, nil
+	out := make([]api.ResourcePermissionResponse, len(s.permissions))
+	for i, p := range s.permissions {
+		out[i] = api.ResourcePermissionResponse{PermissionResponse: p}
+	}
+	return out, nil
 }
 
 func (s *resourceCtxRecordingAPIClient) GetAllResources(ctx context.Context, _ string) ([]api.ResourceResponse, error) {

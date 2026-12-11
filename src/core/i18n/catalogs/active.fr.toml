@@ -74,6 +74,19 @@
 # puts it. Write a space inside a "since" value as a no-break space (U+00A0),
 # so the phrase stays on one line.
 "common.datetime.layout" = "02/01/2006 15:04"
+"common.long_date.format" = "{{.day}} {{.month}} {{.year}}"
+"common.long_date.month.1" = "janvier"
+"common.long_date.month.2" = "février"
+"common.long_date.month.3" = "mars"
+"common.long_date.month.4" = "avril"
+"common.long_date.month.5" = "mai"
+"common.long_date.month.6" = "juin"
+"common.long_date.month.7" = "juillet"
+"common.long_date.month.8" = "août"
+"common.long_date.month.9" = "septembre"
+"common.long_date.month.10" = "octobre"
+"common.long_date.month.11" = "novembre"
+"common.long_date.month.12" = "décembre"
 "common.since.just_now" = "à l’instant"
 "common.since.second.one" = "il y a {{.count}} seconde"
 "common.since.second.other" = "il y a {{.count}} secondes"
@@ -1924,7 +1937,7 @@
 "adminconsole.admin_resources.list.empty" = "Aucune ressource pour le moment."
 
 "adminconsole.admin_resources.common.back_to_list" = "Retour aux ressources"
-"adminconsole.admin_resources.common.system_warning" = "Cette ressource appartient au serveur d’authentification. Ses permissions intégrées ne peuvent être ni renommées ni supprimées. Une mauvaise modification peut empêcher les administrateurs de gérer Goiabada."
+"adminconsole.admin_resources.common.system_warning" = "Cette ressource appartient au serveur d’authentification. Il n’est pas possible d’y ajouter ou d’y renommer des permissions, ses permissions intégrées ne peuvent pas être supprimées, et une mauvaise modification peut empêcher les administrateurs de gérer Goiabada."
 "adminconsole.admin_resources.save_button" = "Enregistrer"
 "adminconsole.admin_resources.modal.save_title" = "Enregistrer ces modifications ?"
 "adminconsole.admin_resources.modal.system_save_warning" = "Cette ressource appartient au serveur d’authentification : une mauvaise modification peut empêcher les administrateurs de gérer Goiabada."
@@ -1977,6 +1990,8 @@
 "adminconsole.admin_resources.permissions.added" = "Permission ajoutée. Enregistrez pour conserver la modification."
 "adminconsole.admin_resources.permissions.updated" = "Permission mise à jour. Enregistrez pour conserver la modification."
 "adminconsole.admin_resources.permissions.removed" = "Permission retirée. Enregistrez pour conserver la modification."
+"adminconsole.admin_resources.permissions.description_for" = "Description de {{.identifier}}"
+"adminconsole.admin_resources.permissions.renamed_note" = "Renommée depuis {{.oldIdentifier}} lors de la mise à niveau du {{.date}}. Les applications qui demandent {{.oldScope}} doivent demander {{.newScope}}."
 
 "adminconsole.admin_resources.groups_with_permission.modal_remove_title" = "Retirer cette permission ?"
 "adminconsole.admin_resources.groups_with_permission.field.permission" = "Permission"
@@ -2625,6 +2640,8 @@
 "handler.permission.duplicated" = "La permission {{.identifier}} apparaît plusieurs fois."
 "handler.permission.built_in_deleted" = "La permission intégrée « {{.identifier}} » ne peut pas être supprimée."
 "handler.permission.built_in_renamed" = "La permission intégrée « {{.identifier}} » ne peut pas être renommée."
+"handler.permission.authserver_add_not_allowed" = "Il n’est pas possible d’ajouter des permissions à la ressource authserver."
+"handler.permission.authserver_renamed" = "La permission « {{.identifier}} » de la ressource authserver ne peut pas être renommée."
 "handler.permission.identifier_in_use" = "L’identifiant de permission {{.identifier}} est déjà utilisé."
 
 "handler.group.identifier_required" = "L’identifiant du groupe est obligatoire."

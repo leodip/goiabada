@@ -14,7 +14,7 @@ import (
 // resourceRolesWithPermissionAPI is what the roles-with-permission page needs: the resource,
 // its permissions, and the roles containing a chosen permission.
 type resourceRolesWithPermissionAPI interface {
-	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.PermissionResponse, error)
+	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
 	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
 	GetRolesByPermission(ctx context.Context, accessToken string, permissionID int64, page, size int) ([]api.RoleResponse, int, error)
 }

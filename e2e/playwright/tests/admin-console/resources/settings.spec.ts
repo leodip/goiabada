@@ -17,7 +17,7 @@ const saved = "Settings saved.";
 // What the one confirmation says about a rename.
 const renaming = "You're changing the resource identifier";
 const systemCaution =
-  "This is the auth server's own resource. Its built-in permissions can't be renamed or deleted, and a wrong change can stop administrators from managing Goiabada.";
+  "This is the auth server's own resource. Permissions can't be added or renamed here, its built-in permissions can't be deleted, and a wrong change can stop administrators from managing Goiabada.";
 
 test("the description is saved, and shows on the list", async ({ page, resources }) => {
   const resource = await resources.create({ description: "before" });

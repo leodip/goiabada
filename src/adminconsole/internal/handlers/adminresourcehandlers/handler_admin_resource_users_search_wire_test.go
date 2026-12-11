@@ -27,8 +27,8 @@ const permissionUserSearchJSON = `{"Users":[{"Id":7,"Subject":"5e0b1c9a-sub","Us
 // one named in kanji, whose full name core/personname writes family name first (#662).
 type permissionUserSearchAPI struct{}
 
-func (permissionUserSearchAPI) GetPermissionsByResource(_ context.Context, _ string, resourceID int64) ([]api.PermissionResponse, error) {
-	return []api.PermissionResponse{{ID: 11, ResourceID: resourceID}}, nil
+func (permissionUserSearchAPI) GetPermissionsByResource(_ context.Context, _ string, resourceID int64) ([]api.ResourcePermissionResponse, error) {
+	return []api.ResourcePermissionResponse{{PermissionResponse: api.PermissionResponse{ID: 11, ResourceID: resourceID}}}, nil
 }
 
 func (permissionUserSearchAPI) GetResourceByID(_ context.Context, _ string, resourceID int64) (*api.ResourceResponse, error) {

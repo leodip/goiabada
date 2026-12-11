@@ -11,8 +11,9 @@
 // marked while the edit lasts, its Edit giving way to a tag saying so. An entry added, updated or
 // removed is announced, since the change shows only in the list. Save asks first where the form
 // says so, through confirmChanges, then reloads the tab, which says the permissions were saved; a
-// refusal is said in the tab's status region. The built-in permissions of the auth server's own
-// resource are drawn without Edit or Remove.
+// refusal is said in the tab's status region. On the auth server's own resource, there is no add
+// form or identifier editor: built-in permissions are read-only, while operator-owned permissions
+// keep an inline description field and Remove (#1126).
 
 const permissionsForm = document.getElementById("resourcePermissionsForm");
 const identifierInput = document.getElementById("permissionIdentifier");
@@ -31,14 +32,53 @@ const fieldErrors = {
 };
 const fieldInputs = { permissionIdentifier: identifierInput, description: descriptionInput };
 
-// entries reads the list as the page shows it now, from its rows.
-function entries() {
+// storedEntries reads the list as the server sent it, preferring the JSON data block so stored
+// line breaks (including CRLF) survive HTML parsing losslessly, and falling back to the rows' data
+// attributes.
+function storedEntries() {
+  const dataEl = document.getElementById("resourcePermissionsLoaded");
+  if (dataEl && dataEl.textContent && dataEl.textContent.trim() !== "") {
+    return JSON.parse(dataEl.textContent);
+  }
   return Array.from(entryRows.querySelectorAll("tr")).map(function (row) {
     return { id: Number(row.dataset.id), permissionIdentifier: row.dataset.identifier, description: row.dataset.description };
   });
 }
 
-const loadedEntries = entries();
+const loadedEntries = storedEntries();
+
+const loadedDescriptions = Object.create(null);
+loadedEntries.forEach(function (entry) {
+  loadedDescriptions[String(entry.id)] = entry.description;
+});
+const initialInlineDescriptions = Object.create(null);
+Array.from(entryRows.querySelectorAll("tr")).forEach(function (row) {
+  if (Object.prototype.hasOwnProperty.call(loadedDescriptions, row.dataset.id)) {
+    row.dataset.description = loadedDescriptions[row.dataset.id];
+  }
+  const descriptionField = row.querySelector("[data-entry-description]");
+  if (descriptionField) {
+    initialInlineDescriptions[row.dataset.id] = descriptionField.value;
+    const lines = descriptionField.value.split("\n").length;
+    if (lines > 1) {
+      descriptionField.rows = Math.min(lines, 4);
+    }
+  }
+});
+
+// entries reads the list as the page shows it now, from its rows. On the authserver resource, an
+// untouched inline description keeps its stored value verbatim so control line-ending normalization
+// never alters an unedited row.
+function entries() {
+  return Array.from(entryRows.querySelectorAll("tr")).map(function (row) {
+    const descriptionField = row.querySelector("[data-entry-description]");
+    let description = row.dataset.description;
+    if (descriptionField && descriptionField.value !== initialInlineDescriptions[row.dataset.id]) {
+      description = descriptionField.value;
+    }
+    return { id: Number(row.dataset.id), permissionIdentifier: row.dataset.identifier, description: description };
+  });
+}
 
 // A permission added in the page has no id yet: each takes the next negative one, which the save
 // sends as no id at all.
@@ -240,7 +280,7 @@ function cancelEdit() {
 }
 
 // removeEntry takes row out of the list, ending its edit if the fields held it, and puts the focus
-// on the next row's Remove, or else the one before, or else the identifier field.
+// on the next removable row's Remove, or else the one before, or else the identifier field or Save.
 function removeEntry(row) {
   if (row === editingRow) {
     startAdding();
@@ -248,11 +288,17 @@ function removeEntry(row) {
   const next = row.nextElementSibling || row.previousElementSibling;
   row.remove();
   showEntriesEmpty();
-  const nextRemove = next ? next.querySelector("[data-entry-remove]") : null;
+  const nextRemove = (next ? next.querySelector("[data-entry-remove]") : null) ||
+    entryRows.querySelector("[data-entry-remove]");
   if (nextRemove) {
     nextRemove.focus();
-  } else {
+  } else if (identifierInput) {
     identifierInput.focus();
+  } else {
+    const saveButton = document.getElementById("btnSave");
+    if (saveButton) {
+      saveButton.focus();
+    }
   }
   entryAnnounce.textContent = permissionsForm.dataset.removed;
 }
@@ -274,10 +320,19 @@ function saveEntries() {
   });
 }
 
-addButton.addEventListener("click", addEntry);
-updateButton.addEventListener("click", updateEntry);
-cancelButton.addEventListener("click", cancelEdit);
+if (addButton) {
+  addButton.addEventListener("click", addEntry);
+}
+if (updateButton) {
+  updateButton.addEventListener("click", updateEntry);
+}
+if (cancelButton) {
+  cancelButton.addEventListener("click", cancelEdit);
+}
 [identifierInput, descriptionInput].forEach(function (input) {
+  if (!input) {
+    return;
+  }
   input.addEventListener("input", function () {
     validation++;
     clearRefusals();

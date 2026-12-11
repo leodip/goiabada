@@ -486,6 +486,48 @@ func TestMigrate_AFailingFileLeavesTheDirtyMarkerAndRollsItsOwnStatementsBack(t 
 	assertPoolReturned(t, db)
 }
 
+// TestRun_AFailedUnwrappedFileDiscardsTheSession holds #1126 decision 26: on the three engines
+// whose files run bare (txWrap == false), a file that opened its own transaction and failed before
+// COMMIT leaves that transaction open on the session. Returning the connection to the pool lends
+// the next borrower that half-done session; discarding it closes the connection so the server
+// rolls the transaction back and releases the session-scoped migration lock.
+func TestRun_AFailedUnwrappedFileDiscardsTheSession(t *testing.T) {
+	files := set(map[string]string{
+		"000001_first.up.sql":  "CREATE TABLE t1 (id INTEGER);",
+		"000002_broken.up.sql": "THIS IS NOT SQL;",
+	})
+
+	unlockCalled := false
+	eng := SQLite()
+	eng.txWrap = false
+	eng.lock = func(context.Context, *sql.Conn) error { return nil }
+	eng.unlock = func(context.Context, *sql.Conn) error {
+		unlockCalled = true
+		return errors.New("unlock must not run on a discarded connection")
+	}
+
+	db := openTestDB(t)
+	m, err := New(db, files, "migrations", eng)
+	require.NoError(t, err)
+
+	err = m.Up(context.Background())
+	require.Error(t, err)
+	var dirty DirtyError
+	require.ErrorAs(t, err, &dirty)
+	assert.Equal(t, 2, dirty.Version)
+
+	// Read pool stats before any other query opens a replacement connection: with SetMaxIdleConns(1),
+	// a returned connection would leave OpenConnections == 1 while a discarded one leaves 0.
+	stats := db.Stats()
+	assert.Equal(t, 0, stats.InUse)
+	assert.Equal(t, 0, stats.OpenConnections, "a failed unwrapped file must discard its connection")
+	assert.False(t, unlockCalled, "unlock must not run on a connection already discarded")
+
+	assert.Equal(t, []RecordedVersion{{Version: 2, Dirty: true}}, recorded(t, db))
+	assert.True(t, tableExists(t, db, "t1"))
+	assertPoolReturned(t, db)
+}
+
 func TestMigrate_RefusesADirtyDatabase(t *testing.T) {
 	db := openTestDB(t)
 	_, err := db.Exec("INSERT INTO schema_migrations (version, dirty) VALUES (2, 1)")

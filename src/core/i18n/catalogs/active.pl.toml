@@ -88,6 +88,19 @@
 # puts it. Write a space inside a "since" value as a no-break space (U+00A0),
 # so the phrase stays on one line.
 "common.datetime.layout" = "02.01.2006 15:04"
+"common.long_date.format" = "{{.day}} {{.month}} {{.year}}"
+"common.long_date.month.1" = "stycznia"
+"common.long_date.month.2" = "lutego"
+"common.long_date.month.3" = "marca"
+"common.long_date.month.4" = "kwietnia"
+"common.long_date.month.5" = "maja"
+"common.long_date.month.6" = "czerwca"
+"common.long_date.month.7" = "lipca"
+"common.long_date.month.8" = "sierpnia"
+"common.long_date.month.9" = "września"
+"common.long_date.month.10" = "października"
+"common.long_date.month.11" = "listopada"
+"common.long_date.month.12" = "grudnia"
 "common.since.just_now" = "przed chwilą"
 "common.since.second.one" = "{{.count}} sekundę temu"
 "common.since.second.few" = "{{.count}} sekundy temu"
@@ -1969,7 +1982,7 @@
 "adminconsole.admin_resources.list.empty" = "Nie ma jeszcze zasobów."
 
 "adminconsole.admin_resources.common.back_to_list" = "Wróć do zasobów"
-"adminconsole.admin_resources.common.system_warning" = "To własny zasób serwera uwierzytelniania. Jego wbudowanych uprawnień nie można zmienić ani usunąć, a błędna zmiana może uniemożliwić administratorom zarządzanie Goiabadą."
+"adminconsole.admin_resources.common.system_warning" = "To własny zasób serwera uwierzytelniania. Nie można tu dodawać ani zmieniać nazw uprawnień, jego wbudowanych uprawnień nie można usunąć, a błędna zmiana może uniemożliwić administratorom zarządzanie Goiabadą."
 "adminconsole.admin_resources.save_button" = "Zapisz"
 "adminconsole.admin_resources.modal.save_title" = "Zapisać te zmiany?"
 "adminconsole.admin_resources.modal.system_save_warning" = "To własny zasób serwera uwierzytelniania: błędna zmiana może uniemożliwić administratorom zarządzanie Goiabadą."
@@ -2022,6 +2035,8 @@
 "adminconsole.admin_resources.permissions.added" = "Dodano uprawnienie. Zapisz, aby zachować zmianę."
 "adminconsole.admin_resources.permissions.updated" = "Zaktualizowano uprawnienie. Zapisz, aby zachować zmianę."
 "adminconsole.admin_resources.permissions.removed" = "Usunięto uprawnienie. Zapisz, aby zachować zmianę."
+"adminconsole.admin_resources.permissions.description_for" = "Opis uprawnienia {{.identifier}}"
+"adminconsole.admin_resources.permissions.renamed_note" = "Zmieniono nazwę z {{.oldIdentifier}} podczas aktualizacji dnia {{.date}}. Aplikacje żądające {{.oldScope}} muszą żądać {{.newScope}}."
 
 "adminconsole.admin_resources.groups_with_permission.modal_remove_title" = "Odebrać to uprawnienie?"
 "adminconsole.admin_resources.groups_with_permission.field.permission" = "Uprawnienie"
@@ -2680,6 +2695,8 @@
 "handler.permission.duplicated" = "Uprawnienie {{.identifier}} się powtarza."
 "handler.permission.built_in_deleted" = "Wbudowanego uprawnienia „{{.identifier}}” nie można usunąć."
 "handler.permission.built_in_renamed" = "Wbudowanemu uprawnieniu „{{.identifier}}” nie można zmienić nazwy."
+"handler.permission.authserver_add_not_allowed" = "Do zasobu authserver nie można dodawać uprawnień."
+"handler.permission.authserver_renamed" = "Uprawnieniu „{{.identifier}}” w zasobie authserver nie można zmienić nazwy."
 "handler.permission.identifier_in_use" = "Identyfikator uprawnienia {{.identifier}} jest już używany."
 
 "handler.group.identifier_required" = "Podaj identyfikator grupy"

@@ -76,6 +76,19 @@
 # puts it. Write a space inside a "since" value as a no-break space (U+00A0),
 # so the phrase stays on one line.
 "common.datetime.layout" = "02/01/2006 15:04"
+"common.long_date.format" = "{{.day}} {{.month}} {{.year}}"
+"common.long_date.month.1" = "gennaio"
+"common.long_date.month.2" = "febbraio"
+"common.long_date.month.3" = "marzo"
+"common.long_date.month.4" = "aprile"
+"common.long_date.month.5" = "maggio"
+"common.long_date.month.6" = "giugno"
+"common.long_date.month.7" = "luglio"
+"common.long_date.month.8" = "agosto"
+"common.long_date.month.9" = "settembre"
+"common.long_date.month.10" = "ottobre"
+"common.long_date.month.11" = "novembre"
+"common.long_date.month.12" = "dicembre"
 "common.since.just_now" = "proprio ora"
 "common.since.second.one" = "{{.count}} secondo fa"
 "common.since.second.other" = "{{.count}} secondi fa"
@@ -1927,7 +1940,7 @@
 "adminconsole.admin_resources.list.empty" = "Non ci sono ancora risorse."
 
 "adminconsole.admin_resources.common.back_to_list" = "Torna alle risorse"
-"adminconsole.admin_resources.common.system_warning" = "Questa è la risorsa del server di autenticazione. I permessi predefiniti non possono essere rinominati o eliminati e una modifica errata può impedire agli amministratori di gestire Goiabada."
+"adminconsole.admin_resources.common.system_warning" = "Questa è la risorsa del server di autenticazione. Qui non è possibile aggiungere o rinominare permessi, i permessi predefiniti non possono essere eliminati e una modifica errata può impedire agli amministratori di gestire Goiabada."
 "adminconsole.admin_resources.save_button" = "Salva"
 "adminconsole.admin_resources.modal.save_title" = "Salvare queste modifiche?"
 "adminconsole.admin_resources.modal.system_save_warning" = "Questa è la risorsa del server di autenticazione: una modifica errata può impedire agli amministratori di gestire Goiabada."
@@ -1980,6 +1993,8 @@
 "adminconsole.admin_resources.permissions.added" = "Permesso aggiunto. Salva per mantenere la modifica."
 "adminconsole.admin_resources.permissions.updated" = "Permesso aggiornato. Salva per mantenere la modifica."
 "adminconsole.admin_resources.permissions.removed" = "Permesso rimosso. Salva per mantenere la modifica."
+"adminconsole.admin_resources.permissions.description_for" = "Descrizione di {{.identifier}}"
+"adminconsole.admin_resources.permissions.renamed_note" = "Rinominato da {{.oldIdentifier}} dall'aggiornamento del {{.date}}. Le applicazioni che richiedono {{.oldScope}} devono richiedere {{.newScope}}."
 
 "adminconsole.admin_resources.groups_with_permission.modal_remove_title" = "Rimuovere questo permesso?"
 "adminconsole.admin_resources.groups_with_permission.field.permission" = "Permesso"
@@ -2628,6 +2643,8 @@
 "handler.permission.duplicated" = "Il permesso {{.identifier}} è duplicato."
 "handler.permission.built_in_deleted" = "Il permesso predefinito '{{.identifier}}' non può essere eliminato."
 "handler.permission.built_in_renamed" = "Il permesso predefinito '{{.identifier}}' non può essere rinominato."
+"handler.permission.authserver_add_not_allowed" = "Non è possibile aggiungere permessi alla risorsa authserver."
+"handler.permission.authserver_renamed" = "Il permesso '{{.identifier}}' della risorsa authserver non può essere rinominato."
 "handler.permission.identifier_in_use" = "L'identificatore del permesso {{.identifier}} è già in uso."
 
 "handler.group.identifier_required" = "L'identificatore del gruppo è obbligatorio"

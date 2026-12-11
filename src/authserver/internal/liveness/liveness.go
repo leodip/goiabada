@@ -26,6 +26,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/oauth"
 )
@@ -80,6 +81,9 @@ const (
 	// AccessTokenRevoked is a token without grant_id whose jti is stored as revoked, or that carries
 	// no jti, which the auth server never signs (#676 decision 1).
 	AccessTokenRevoked
+	// PermissionRenamed is an access token carrying a renamed authserver permission scope that lacks
+	// the upgraded server's marker claim or whose iat is not after the rename (#1126 decision 15).
+	PermissionRenamed
 	// FlowDisabled is an access token whose issuing flow is currently turned off for its client
 	// (#968 decisions 1 to 4 and 6).
 	FlowDisabled
@@ -104,7 +108,8 @@ const (
 
 // Database is what the check reads: the token's client, a deletion of its identifier, its user,
 // the session its sid names, the grant its grant_id names, for a token without one whether its jti
-// is stored as revoked, and which permission scopes the user or client holds across all resources.
+// is stored as revoked, any recorded rename of a carried generation-1 authserver permission, and
+// which permission scopes the user or client holds across all resources.
 type Database interface {
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	GetDeletedClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.DeletedClient, error)
@@ -112,6 +117,7 @@ type Database interface {
 	GetUserSessionBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (*record.UserSession, error)
 	GetRefreshTokenFamilyLiveness(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (record.RefreshTokenFamilyLiveness, error)
 	IsAccessTokenRevoked(ctx context.Context, tx *sql.Tx, jti string) (bool, error)
+	GetPermissionRenamesByOldIdentifiers(ctx context.Context, tx *sql.Tx, oldIdentifiers []string) ([]record.PermissionRename, error)
 	GetUserPermissionScopes(ctx context.Context, tx *sql.Tx, userID int64) ([]string, error)
 	GetClientPermissionScopes(ctx context.Context, tx *sql.Tx, clientID int64) ([]string, error)
 }
@@ -120,7 +126,7 @@ type Database interface {
 // once the token's client_id resolved to one; the user, once the subject resolved to one; the
 // session identifier, once the check reached the token's session; the session, once it was found;
 // Flow, the issuing flow refused by FlowDisabled; and Scope, the scope refused by
-// AdministrativeScopeNotAllowed or PermissionNotHeld.
+// PermissionRenamed, AdministrativeScopeNotAllowed or PermissionNotHeld.
 type Verdict struct {
 	Refusal           Refusal
 	Client            *record.Client
@@ -233,6 +239,13 @@ func AccessTokenOwner(ctx context.Context, database AccessTokenOwnerDatabase, to
 // token carrying grant_id is live only while its grant is, and a token without one only while its
 // jti is not stored as revoked. See grantAccessToken and revokedAccessToken.
 //
+// Next, renamed authserver permissions (#1126 decision 15): a token carrying any of the eleven
+// authserver: scopes added in this release reads permission_renames for those names, and is
+// refused with PermissionRenamed (non-revocable) when a carried name was renamed and the token
+// either lacks a valid authserver_permissions_generation marker (at least 1) or has a whole-second
+// iat not after the rename. Tokens carrying none of those eleven pay no read. See
+// permissionRenameAccessToken.
+//
 // Next, its issuing flow (#968 decisions 1 to 4 and 6): a client's own token (no auth_time) is
 // live only while its client's client credentials flow is on; a user's token without grant_id
 // only while the implicit flow is on for its client by the resolved setting (the client's own, or
@@ -244,7 +257,7 @@ func AccessTokenOwner(ctx context.Context, database AccessTokenOwnerDatabase, to
 // Last, permission authority (#944 decisions 1 to 3, #969 decisions 1 to 6): for every access
 // token carrying any resource:permission scope, its holder — the user, directly or through a
 // group, or for a client's own token (client credentials) the client — must still hold every
-// resource:permission scope the token carries. For a user's token carrying any of the six
+// resource:permission scope the token carries. For a user's token carrying any of the seventeen
 // administrative scopes, its client must first still be allowed to request administrative scopes;
 // a client's own token is never judged by that switch. OpenID Connect scopes and offline_access
 // are not permissions and cost no read. See permissionAccessToken.
@@ -338,6 +351,10 @@ func AccessToken(ctx context.Context, database Database, token oauth.JWTToken, s
 	}
 	var grantFamily record.RefreshTokenFamilyLiveness
 	verdict, grantFamily, err = grantAccessToken(ctx, database, token, verdict)
+	if err != nil || !verdict.Live() {
+		return verdict, err
+	}
+	verdict, err = permissionRenameAccessToken(ctx, database, token, verdict)
 	if err != nil || !verdict.Live() {
 		return verdict, err
 	}
@@ -512,6 +529,61 @@ func revokedAccessToken(ctx context.Context, database Database, token oauth.JWTT
 	return verdict, nil
 }
 
+// permissionRenameAccessToken refuses an access token carrying an authserver: permission scope
+// whose name was renamed during an upgrade unless the upgraded server issued it after the rename
+// (#1126 decision 15).
+//
+// It runs after the token, client, user, session and grant checks and before the issuing-flow,
+// administrative-allowance and permission checks, so a renamed token is never classed as
+// temporarily refused (which /auth/revoke would act on) and pays no permission read. It reads
+// permission_renames only when the token carries at least one of the eleven authserver: scopes
+// added in this release; every other token pays no extra read.
+//
+// When any carried name appears in permission_renames, the token must carry an integral
+// authserver_permissions_generation claim of at least issuance.AuthServerPermissionsGeneration and
+// an integral whole-second iat strictly after the rename's time (so a token issued in the very
+// second of the rename is refused). Failing either refuses with PermissionRenamed and the first
+// offending scope in token scope order.
+func permissionRenameAccessToken(ctx context.Context, database Database, token oauth.JWTToken, verdict Verdict) (Verdict, error) {
+	candidates := issuance.AuthServerPermissionsGenerationIdentifiers(token.StringClaim("scope"))
+	if len(candidates) == 0 {
+		return verdict, nil
+	}
+
+	renames, err := database.GetPermissionRenamesByOldIdentifiers(ctx, nil, candidates)
+	if err != nil {
+		verdict.Refusal = 0
+		return verdict, errs.Wrap(err, "failed to look up permission renames for bearer token validation")
+	}
+	if len(renames) == 0 {
+		return verdict, nil
+	}
+
+	latestRename := make(map[string]time.Time, len(renames))
+	for _, rename := range renames {
+		if prev, exists := latestRename[rename.OldPermissionIdentifier]; !exists || rename.RenamedAt.After(prev) {
+			latestRename[rename.OldPermissionIdentifier] = rename.RenamedAt
+		}
+	}
+
+	generation, hasValidGeneration := token.IntClaim(issuance.AuthServerPermissionsGenerationClaim)
+	markerValid := hasValidGeneration && generation >= issuance.AuthServerPermissionsGeneration
+	issuedAt, hasValidIAT := token.IntClaim("iat")
+
+	for _, ident := range candidates {
+		renamedAt, renamed := latestRename[ident]
+		if !renamed {
+			continue
+		}
+		if !markerValid || !hasValidIAT || issuedAt <= renamedAt.Unix() {
+			verdict.Refusal = PermissionRenamed
+			verdict.Scope = builtin.AuthServerResourceIdentifier + ":" + ident
+			return verdict, nil
+		}
+	}
+	return verdict, nil
+}
+
 // flowAccessToken checks whether the flow that issued the token is still on for its client (#968
 // decisions 1 to 4 and 6). It runs after the token, client, user, session, generation and grant/jti
 // checks and before the permission check, at no extra database read: a token refused for an earlier
@@ -555,11 +627,12 @@ func flowAccessToken(token oauth.JWTToken, settings *record.Settings, grantFamil
 // another reason never pays the extra read, and that a token refused only here is still revocable.
 //
 // Every resource:permission scope the token carries is checked: custom resource permissions,
-// authserver:manage-account, operator-added authserver permissions, and the six administrative
-// scopes. OpenID Connect claim scopes and offline_access are not permissions and cost no read.
+// authserver:manage-account, operator-added authserver permissions, and the seventeen
+// administrative scopes. OpenID Connect claim scopes and offline_access are not permissions and
+// cost no read.
 //
-// For a user's token (verdict.User != nil), if it carries any of the six administrative scopes,
-// its client must first still be allowed to request administrative scopes
+// For a user's token (verdict.User != nil), if it carries any of the seventeen administrative
+// scopes, its client must first still be allowed to request administrative scopes
 // (record.Client.MayRequestAdministrativeScopes, which always admits the admin console's own
 // client and costs no read). Then one query (GetUserPermissionScopes) reads every permission
 // scope the user holds directly, through a role, or through a group (its own permissions or its

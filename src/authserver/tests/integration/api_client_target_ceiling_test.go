@@ -20,9 +20,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The target ceiling on clients: a client holding one of the six administrative permissions is an
+// The target ceiling on clients: a client holding an administrative permission is an
 // administrator, and so is the admin console's own client. Only an authserver:manage token writes to
-// one in any way, or reads its secret (#402 decisions 1, 2, 4, 5 and 8).
+// one in any way, or reads its secret (#402 decisions 1, 2, 4, 5 and 8, #1126 decision 3).
 //
 // Each route runs three ways: manage-clients against an administrator client is refused 403
 // MANAGE_SCOPE_REQUIRED with the insufficient_scope challenge, changes nothing and leaves exactly

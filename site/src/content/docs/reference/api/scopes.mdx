@@ -21,7 +21,7 @@ Give each integration the smallest scope that does its job. A service that creat
 | `authserver:manage-settings` | Settings, email templates, brands and their uploaded files, resources and their permissions, legal documents, signing keys, and the audit log | Settings except email and audit logging, brands and their uploaded files (except a brand's footer links, support contact and custom CSS), resources and their permissions, legal documents, signing keys. Not email templates |
 | `authserver:manage` | Everything | Everything, administrators included |
 
-Most operations that read accept `authserver:admin-read`, the scope of their domain, or `authserver:manage`. Most operations that write accept the scope of their domain or `authserver:manage`. The phone countries (`GET /api/v1/admin/phone-countries`) belong to no domain, so every administrative scope reads them.
+Most operations that read accept `authserver:admin-read`, the scope of their domain, or `authserver:manage`. Most operations that write accept the scope of their domain or `authserver:manage`. The phone countries (`GET /api/v1/admin/phone-countries`) belong to no domain, so any of the five scopes above reads them.
 
 **Roles** span the users and clients domains. Listing roles, reading a role, reading a role's permissions and listing the roles that contain a permission (`GET /api/v1/admin/permissions/{id}/roles`) accept `authserver:admin-read`, `authserver:manage-users`, `authserver:manage-clients` or `authserver:manage`. Creating, updating or deleting a role, or saving its permissions, requires `authserver:manage`, or `authserver:manage-users` together with `authserver:manage-clients`; either granular scope alone is refused. Reading a user's or group's roles and a role's users or groups accepts the users read scopes, and giving or taking a role on a user or group accepts `authserver:manage-users` or `authserver:manage`. Reading a client's roles and a role's clients accepts the clients read scopes, and giving or taking a role on a client accepts `authserver:manage-clients` or `authserver:manage`. Only `authserver:manage` creates, changes or deletes a role containing an administrative permission, or gives or takes one.
 
@@ -34,6 +34,8 @@ Three reads have narrower rules:
 A token with none of the scopes an operation accepts is answered `403` with the error code `INSUFFICIENT_SCOPE`.
 
 The four granular scopes stop short of administrators: they read them, but they can't create, change or delete one. Only `authserver:manage` does that, as [Administrators](/reference/api/administrators/) explains.
+
+The eleven narrower [administrative permissions](/concepts/resources-and-permissions/#the-authserver-resource) on `authserver` (`read-users`, `read-clients`, `read-settings`, `read-audit-log`, `support-users`, `grant-permissions`, `manage-branding`, `manage-legal-documents`, `manage-resources`, `manage-keys` and `manage-roles`) count as administrative and can be granted by `authserver:manage`, but open no Admin API route.
 
 ## The Account API scope
 
@@ -55,7 +57,7 @@ Domain-specific Admin API operations fall into three domains, and each domain de
 
 ## Administrative scopes on a user's behalf
 
-A token from the client credentials flow carries the client's own permissions. A token your app gets for a signed-in user, through the authorization code flow, carries the scopes that user holds. For the six administrative scopes, `authserver:manage`, `authserver:admin-read`, `authserver:manage-users`, `authserver:manage-clients`, `authserver:manage-settings` and `authserver:browser-sessions`, that token would reach the Admin API with the user's administrative rights. So only a client allowed to request the administrative scopes can get one on a user's behalf:
+A token from the client credentials flow carries the client's own permissions. A token your app gets for a signed-in user, through the authorization code flow, carries the scopes that user holds. For any of the seventeen [administrative scopes](/concepts/resources-and-permissions/#the-authserver-resource) on `authserver` (every built-in `authserver` permission except `manage-account`), that token carries the user's administrative authority. So only a client allowed to request the administrative scopes can get one on a user's behalf:
 
 - the admin console's own client, always;
 - any other client an operator has allowed, with the **May request administrative scopes** switch on the client's settings in the admin console, or with `PUT /api/v1/admin/clients/{id}/administrative-scopes`. Only `authserver:manage` turns it on or off.

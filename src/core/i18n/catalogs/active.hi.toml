@@ -120,6 +120,19 @@
 # puts it. Write a space inside a "since" value as a no-break space (U+00A0),
 # so the phrase stays on one line.
 "common.datetime.layout" = "02/01/2006 3:04 pm"
+"common.long_date.format" = "{{.day}} {{.month}} {{.year}}"
+"common.long_date.month.1" = "जनवरी"
+"common.long_date.month.2" = "फ़रवरी"
+"common.long_date.month.3" = "मार्च"
+"common.long_date.month.4" = "अप्रैल"
+"common.long_date.month.5" = "मई"
+"common.long_date.month.6" = "जून"
+"common.long_date.month.7" = "जुलाई"
+"common.long_date.month.8" = "अगस्त"
+"common.long_date.month.9" = "सितंबर"
+"common.long_date.month.10" = "अक्टूबर"
+"common.long_date.month.11" = "नवंबर"
+"common.long_date.month.12" = "दिसंबर"
 "common.since.just_now" = "अभी-अभी"
 "common.since.second.one" = "{{.count}} सेकंड पहले"
 "common.since.second.other" = "{{.count}} सेकंड पहले"
@@ -1971,7 +1984,7 @@
 "adminconsole.admin_resources.list.empty" = "अभी कोई संसाधन नहीं है।"
 
 "adminconsole.admin_resources.common.back_to_list" = "संसाधनों पर वापस जाएं"
-"adminconsole.admin_resources.common.system_warning" = "यह ऑथ सर्वर का अपना संसाधन है। इसकी बिल्ट-इन अनुमतियों का नाम बदला या उन्हें मिटाया नहीं जा सकता, और एक गलत बदलाव से एडमिन Goiabada को मैनेज नहीं कर पाएंगे।"
+"adminconsole.admin_resources.common.system_warning" = "यह ऑथ सर्वर का अपना संसाधन है। यहां अनुमतियां जोड़ी या उनका नाम बदला नहीं जा सकता, इसकी बिल्ट-इन अनुमतियों को मिटाया नहीं जा सकता, और एक गलत बदलाव से एडमिन Goiabada को मैनेज नहीं कर पाएंगे।"
 "adminconsole.admin_resources.save_button" = "सेव करें"
 "adminconsole.admin_resources.modal.save_title" = "क्या ये बदलाव सेव करने हैं?"
 "adminconsole.admin_resources.modal.system_save_warning" = "यह ऑथ सर्वर का अपना संसाधन है: एक गलत बदलाव से एडमिन Goiabada को मैनेज नहीं कर पाएंगे।"
@@ -2024,6 +2037,8 @@
 "adminconsole.admin_resources.permissions.added" = "अनुमति जोड़ी गई। बदलाव रखने के लिए सेव करें।"
 "adminconsole.admin_resources.permissions.updated" = "अनुमति अपडेट की गई। बदलाव रखने के लिए सेव करें।"
 "adminconsole.admin_resources.permissions.removed" = "अनुमति हटाई गई। बदलाव रखने के लिए सेव करें।"
+"adminconsole.admin_resources.permissions.description_for" = "{{.identifier}} का विवरण"
+"adminconsole.admin_resources.permissions.renamed_note" = "{{.date}} के अपग्रेड में {{.oldIdentifier}} का नाम बदला गया। जो ऐप्लिकेशन {{.oldScope}} मांगते हैं, उन्हें {{.newScope}} मांगना होगा।"
 
 "adminconsole.admin_resources.groups_with_permission.modal_remove_title" = "क्या यह अनुमति हटानी है?"
 "adminconsole.admin_resources.groups_with_permission.field.permission" = "अनुमति"
@@ -2672,6 +2687,8 @@
 "handler.permission.duplicated" = "अनुमति {{.identifier}} दो बार है।"
 "handler.permission.built_in_deleted" = "बिल्ट-इन अनुमति '{{.identifier}}' मिटाई नहीं जा सकती।"
 "handler.permission.built_in_renamed" = "बिल्ट-इन अनुमति '{{.identifier}}' का नाम बदला नहीं जा सकता।"
+"handler.permission.authserver_add_not_allowed" = "authserver संसाधन में अनुमतियां जोड़ी नहीं जा सकतीं।"
+"handler.permission.authserver_renamed" = "authserver संसाधन की अनुमति '{{.identifier}}' का नाम बदला नहीं जा सकता।"
 "handler.permission.identifier_in_use" = "अनुमति आइडेंटिफ़ायर {{.identifier}} पहले से उपयोग में है।"
 
 "handler.group.identifier_required" = "ग्रुप का आइडेंटिफ़ायर ज़रूरी है।"

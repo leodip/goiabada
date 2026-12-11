@@ -541,6 +541,14 @@ type Database interface {
 	// A transaction is required: without one the statement autocommits and the row is released
 	// before the caller can count under it.
 	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
+	// GetAllPermissionRenames answers every permission rename recorded by an upgrade, in id order,
+	// with RenamedAt in UTC (#1126 decision 16).
+	GetAllPermissionRenames(ctx context.Context, tx *sql.Tx) ([]record.PermissionRename, error)
+	// GetPermissionRenamesByOldIdentifiers answers every permission rename whose
+	// old_permission_identifier matches one of oldIdentifiers exactly (case-sensitive, no
+	// trailing-space folding), in id order, with RenamedAt in UTC (#1126 decision 16). An empty
+	// list returns (nil, nil) without querying.
+	GetPermissionRenamesByOldIdentifiers(ctx context.Context, tx *sql.Tx, oldIdentifiers []string) ([]record.PermissionRename, error)
 
 	CreateKeyPair(ctx context.Context, tx *sql.Tx, keyPair *record.KeyPair) error
 	UpdateKeyPair(ctx context.Context, tx *sql.Tx, keyPair *record.KeyPair) error

@@ -24,6 +24,7 @@ import (
 type permissionsDatabase interface {
 	CreatePermission(ctx context.Context, tx *sql.Tx, permission *record.Permission) error
 	DeletePermission(ctx context.Context, tx *sql.Tx, permissionID int64) error
+	GetAllPermissionRenames(ctx context.Context, tx *sql.Tx) ([]record.PermissionRename, error)
 	GetPermissionsByResourceID(ctx context.Context, tx *sql.Tx, resourceID int64) ([]record.Permission, error)
 	GetResourceByID(ctx context.Context, tx *sql.Tx, resourceID int64) (*record.Resource, error)
 	PermissionsLoadResources(ctx context.Context, tx *sql.Tx, permissions []record.Permission) error
@@ -59,16 +60,31 @@ func HandlePermissionsByResourceGet(
 		}
 
 		// Load resource information for each permission if we have any
+		var renamesByPermissionID map[int64]record.PermissionRename
 		if len(permissions) > 0 {
 			err = database.PermissionsLoadResources(r.Context(), nil, permissions)
 			if err != nil {
 				writeInternalServerError(w, r, err)
 				return
 			}
+
+			if permissions[0].Resource.ResourceIdentifier == builtin.AuthServerResourceIdentifier {
+				renames, renameErr := database.GetAllPermissionRenames(r.Context(), nil)
+				if renameErr != nil {
+					writeInternalServerError(w, r, errs.Wrap(renameErr, "database error getting permission renames"), "resource_id", resourceID)
+					return
+				}
+				if len(renames) > 0 {
+					renamesByPermissionID = make(map[int64]record.PermissionRename, len(renames))
+					for _, rename := range renames {
+						renamesByPermissionID[rename.PermissionID] = rename
+					}
+				}
+			}
 		}
 
 		response := api.GetPermissionsByResourceResponse{
-			Permissions: apimapping.ToPermissionResponses(permissions),
+			Permissions: apimapping.ToResourcePermissionResponses(permissions, renamesByPermissionID),
 		}
 
 		writeJSON(w, r, http.StatusOK, response)
@@ -222,6 +238,20 @@ func HandleResourcePermissionsPut(
 				}
 
 				// A description change is the policy's to judge, below, after the save's own answers.
+			}
+
+			// Nobody adds a permission to authserver or renames an existing permission there
+			// (#1126 decision 11). Built-in renames were answered above with built_in_renamed;
+			// any remaining add or rename is answered here, while unknown IDs fall through to 404.
+			for _, p := range req.Permissions {
+				if p.ID <= 0 {
+					writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodePermissionAuthServerAddNotAllowed, nil))
+					return
+				}
+				if existingPerm, ok := existingByID[p.ID]; ok && p.PermissionIdentifier != existingPerm.PermissionIdentifier {
+					writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodePermissionAuthServerRenamed, map[string]any{"identifier": existingPerm.PermissionIdentifier}))
+					return
+				}
 			}
 		}
 

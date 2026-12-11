@@ -35,7 +35,7 @@ func (s *resourcePermissionsSaveAPIClient) UpdateResourcePermissions(_ context.C
 
 // The rest of the ports resourcePermissionsSaveAPIClient is passed to, which no test here reaches.
 
-func (*resourcePermissionsSaveAPIClient) GetPermissionsByResource(context.Context, string, int64) ([]api.PermissionResponse, error) {
+func (*resourcePermissionsSaveAPIClient) GetPermissionsByResource(context.Context, string, int64) ([]api.ResourcePermissionResponse, error) {
 	panic("unexpected call to GetPermissionsByResource")
 }
 

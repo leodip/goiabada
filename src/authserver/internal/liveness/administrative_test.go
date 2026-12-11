@@ -16,7 +16,7 @@ import (
 // Administrative authority checks for user and client credentials access tokens (#944 decisions 1
 // to 3 and 10, #969 decisions 1 to 6):
 //
-//   - A user's token carrying any of the six administrative scopes is refused if its client is no
+//   - A user's token carrying any administrative scope is refused if its client is no
 //     longer allowed to request administrative scopes (AdministrativeScopeNotAllowed, 0 extra
 //     reads) or if the user no longer holds every permission scope the token carries
 //     (PermissionNotHeld, 1 extra read).

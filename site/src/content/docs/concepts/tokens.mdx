@@ -103,6 +103,7 @@ An authorization code works once, for 60 seconds. [Refresh tokens](/concepts/ref
 | `sid` | The session the token came from, when there is one. See below |
 | `grant_id` | The grant the token belongs to: one sign-in, or one password grant, and every refresh after it. See below |
 | `auth_state_generation` | Reserved. See below |
+| `authserver_permissions_generation` | Reserved. See below |
 
 User claims, `groups` and `attributes` come on top, as [Scopes](/concepts/scopes/#where-the-claims-go) describes. A token from the client credentials flow names no user, so it carries none of `auth_time`, `acr`, `amr`, `sid`, `grant_id` or `auth_state_generation`.
 
@@ -113,6 +114,8 @@ User claims, `groups` and `attributes` come on top, as [Scopes](/concepts/scopes
 **`auth_state_generation` is reserved.** It's how the auth server tells a token issued before the user's credentials last changed from one issued after. Don't parse it, compare it between tokens or build anything on it: its meaning can change.
 
 **`client_internal_id` is reserved.** It's how the auth server tells the client a token was issued to from another client that later took its client identifier. Don't parse it or build anything on it: its meaning can change.
+
+**`authserver_permissions_generation` is reserved.** Present only on access tokens carrying certain built-in `authserver` scopes, it's how the auth server tells tokens issued under the current set of built-in `authserver` permissions from older ones. Don't parse it or build anything on it: its meaning can change.
 
 ## Where tokens depart from RFC 9068
 

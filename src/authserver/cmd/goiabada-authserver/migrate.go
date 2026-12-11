@@ -23,7 +23,7 @@ import (
 // subcommands are spelled out.
 const migrateUsage = `usage:
   goiabada-authserver migrate version      show the schema version this binary expects and the one the database records
-  goiabada-authserver migrate to <version> step the schema to <version>, up or down (for example: to 104, or to 000104)
+  goiabada-authserver migrate to <version> step the schema to <version>, up or down (for example: to 106, or to 000106)
 
 Connection details come from the GOIABADA_DB_* environment variables or the --db-* flags
 (--db-type, --db-username, --db-password, --db-host, --db-port, --db-name, --db-dsn, --db-create,
@@ -363,7 +363,7 @@ func parseTargetVersion(arg string) (int, error) {
 	// Base 10 explicitly: ParseInt with base 0 would read 000041 as octal and answer 33.
 	v, err := strconv.ParseInt(trimmed, 10, 32)
 	if err != nil || v < 0 {
-		return 0, errs.Errorf("%q is not a schema version; give it as a number, for example 104 or 000104", arg)
+		return 0, errs.Errorf("%q is not a schema version; give it as a number, for example 106 or 000106", arg)
 	}
 	return int(v), nil
 }

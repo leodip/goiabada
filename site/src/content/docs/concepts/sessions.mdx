@@ -156,7 +156,7 @@ While a browser isn't signed in yet, the cookie of its sign-in in progress lasts
 
 ### Administrators
 
-An [administrator](/reference/api/administrators/#who-is-an-administrator)—any user holding one of the six administrative permissions on the `authserver` resource (`manage`, `admin-read`, `manage-users`, `manage-clients`, `manage-settings` or `browser-sessions`), directly, through a [role](/concepts/glossary/#role), or through a group—is never kept signed in.
+An [administrator](/reference/api/administrators/#who-is-an-administrator)—any user holding any of the seventeen [administrative permissions](/concepts/resources-and-permissions/#the-authserver-resource) on the `authserver` resource, directly, through a [role](/concepts/glossary/#role), or through a group—is never kept signed in.
 
 When a user enters their password while holding one of those permissions, their session uses the regular lifetimes and their auth server cookie ends when the browser closes. The admin console's own cookie always ends when the browser closes too. That holds under **Always**, **Let each user choose** and **Never** alike. Under **Let each user choose**, the password page still shows the **Keep me signed in** box, since it can't know who is signing in before the password is entered, and an administrator's tick is ignored.
 

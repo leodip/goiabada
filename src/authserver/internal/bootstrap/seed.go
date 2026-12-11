@@ -25,7 +25,7 @@ import (
 	"github.com/leodip/goiabada/core/securerandom"
 )
 
-// seedDatabase is the seed's port: the transaction and the eleven creates its 19 writes call.
+// seedDatabase is the seed's port: the transaction and the fourteen creates its 40 writes call.
 type seedDatabase interface {
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 	CreateClient(ctx context.Context, tx *sql.Tx, client *record.Client) error
@@ -36,6 +36,9 @@ type seedDatabase interface {
 	CreatePermission(ctx context.Context, tx *sql.Tx, permission *record.Permission) error
 	CreateClientPermission(ctx context.Context, tx *sql.Tx, clientPermission *record.ClientPermission) error
 	CreateUserPermission(ctx context.Context, tx *sql.Tx, userPermission *record.UserPermission) error
+	CreateRole(ctx context.Context, tx *sql.Tx, role *record.Role) error
+	CreateRolePermission(ctx context.Context, tx *sql.Tx, rolePermission *record.RolePermission) error
+	CreateUserRole(ctx context.Context, tx *sql.Tx, userRole *record.UserRole) error
 	CreateKeyPair(ctx context.Context, tx *sql.Tx, keyPair *record.KeyPair) error
 	CreateBrand(ctx context.Context, tx *sql.Tx, brand *record.Brand) error
 	CreateInitialSettings(ctx context.Context, tx *sql.Tx, settings *record.Settings) error
@@ -53,11 +56,12 @@ type seedValues struct {
 }
 
 // seed writes a deployment's first state: the admin console's client, the admin, the auth
-// server's resource and permissions, both signing keys and the settings row.
+// server's resource and permissions, the five standard administrator roles, both signing keys and
+// the settings row.
 //
 // WHY IT IS ORDERED THIS WAY. Every step that can fail without the database's help runs first --
 // the password check, the random keys, the encryption, both RSA keys, the hash and the bootstrap
-// file's staging -- and then all 19 writes run in one transaction, so a failure anywhere up to the
+// file's staging -- and then all 40 writes run in one transaction, so a failure anywhere up to the
 // commit leaves an empty database that the next start seeds from the beginning. The one step after
 // it, publishing the file, cannot be undone that way, and its failure keeps the staged file and
 // names it instead (below). They used to run one statement at a time with no transaction, the
@@ -302,6 +306,19 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		{builtin.ManageClientsPermissionIdentifier, "Manage OAuth2 clients that are not administrators"},
 		{builtin.ManageSettingsPermissionIdentifier, "Manage system settings, except email and audit logging, and signing keys"},
 		{builtin.BrowserSessionsPermissionIdentifier, "Read and write admin console browser sessions"},
+		// Narrower administrative permissions (#1126 decisions 2 and 6), each description at most
+		// 100 characters so saving the authserver resource's permissions back unchanged passes.
+		{builtin.ReadUsersPermissionIdentifier, "Read users, groups, memberships, attributes, sessions and consents"},
+		{builtin.ReadClientsPermissionIdentifier, "Read clients, without their secrets"},
+		{builtin.ReadSettingsPermissionIdentifier, "Read settings, brands, legal documents, resources and permissions, and signing keys' public parts"},
+		{builtin.ReadAuditLogPermissionIdentifier, "Read the audit log"},
+		{builtin.SupportUsersPermissionIdentifier, "Find users, set new passwords, remove two-factor, end sessions, and enable and disable users"},
+		{builtin.GrantPermissionsPermissionIdentifier, "Give and take away non-administrative permissions and roles of users and groups, and users in groups"},
+		{builtin.ManageBrandingPermissionIdentifier, "Manage brands, their themes and assets, except the fields only authserver:manage changes"},
+		{builtin.ManageLegalDocumentsPermissionIdentifier, "Manage legal documents"},
+		{builtin.ManageResourcesPermissionIdentifier, "Manage resources and their permissions, except what is protected on the authserver resource"},
+		{builtin.ManageKeysPermissionIdentifier, "Rotate and delete signing keys"},
+		{builtin.ManageRolesPermissionIdentifier, "Create, change and delete non-administrative roles: a wide right, reaching every holder, clients too"},
 	} {
 		permission := &record.Permission{
 			PermissionIdentifier: p.identifier,
@@ -324,13 +341,54 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		return err
 	}
 
-	for _, identifier := range []string{builtin.ManageAccountPermissionIdentifier, builtin.ManagePermissionIdentifier} {
-		if err := r.db.CreateUserPermission(ctx, tx, &record.UserPermission{
-			UserID:       user.ID,
-			PermissionID: permissions[identifier].ID,
+	if err := r.db.CreateUserPermission(ctx, tx, &record.UserPermission{
+		UserID:       user.ID,
+		PermissionID: permissions[builtin.ManageAccountPermissionIdentifier].ID,
+	}); err != nil {
+		return err
+	}
+
+	// Five standard administrator roles (#1126 decision 7), created with both token switches off
+	// so they are never named in tokens. Each holds one of the five wide administrative
+	// permissions, and the first administrator receives authserver-administrator in place of a
+	// direct authserver:manage grant (#1126 decision 8). Migration 000106 creates the same roles
+	// on an upgraded installation where each identifier is free.
+	var adminRole *record.Role
+	for _, sr := range []struct {
+		identifier  string
+		description string
+		permission  string
+	}{
+		{"authserver-administrator", "Holds authserver:manage", builtin.ManagePermissionIdentifier},
+		{"authserver-read-only-administrator", "Holds authserver:admin-read", builtin.AdminReadPermissionIdentifier},
+		{"authserver-user-administrator", "Holds authserver:manage-users", builtin.ManageUsersPermissionIdentifier},
+		{"authserver-client-administrator", "Holds authserver:manage-clients", builtin.ManageClientsPermissionIdentifier},
+		{"authserver-settings-administrator", "Holds authserver:manage-settings", builtin.ManageSettingsPermissionIdentifier},
+	} {
+		role := &record.Role{
+			RoleIdentifier:       sr.identifier,
+			Description:          sr.description,
+			IncludeInIDToken:     false,
+			IncludeInAccessToken: false,
+		}
+		if err := r.db.CreateRole(ctx, tx, role); err != nil {
+			return err
+		}
+		if err := r.db.CreateRolePermission(ctx, tx, &record.RolePermission{
+			RoleID:       role.ID,
+			PermissionID: permissions[sr.permission].ID,
 		}); err != nil {
 			return err
 		}
+		if sr.identifier == "authserver-administrator" {
+			adminRole = role
+		}
+	}
+	if err := r.db.CreateUserRole(ctx, tx, &record.UserRole{
+		UserID: user.ID,
+		RoleID: adminRole.ID,
+	}); err != nil {
+		return err
 	}
 
 	// Copies, because CreateKeyPair sets the id on the struct it is given and these two were
