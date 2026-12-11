@@ -11,7 +11,7 @@ The short version: any administrative scope other than `authserver:manage` works
 
 ## Change an administrator
 
-Use a token carrying `authserver:manage` for any change to an administrator, or to who is one. The admin console's sign-in gets one for an administrator who holds the `manage` permission, such as the administrator the setup created.
+Use a token carrying `authserver:manage` for any change to an administrator, or to who is one. The admin console's sign-in asks for all sixteen administrative scopes that open the [Admin API](/reference/api/scopes/#the-admin-api-scopes), and the auth server grants the ones the user holds. Any administrator with one of those scopes can use the admin console for the pages and controls their permissions open, while an administrator who holds `manage`, such as the administrator the setup created, gets a token carrying `authserver:manage`.
 
 A service that only manages ordinary users, clients or settings should keep its narrower scope. When a request its scope otherwise allows would change an administrator, or read a protected client secret, it's refused with `403` and `MANAGE_SCOPE_REQUIRED`, and nothing changes. That refusal is the design working, not something to retry with a bigger scope.
 

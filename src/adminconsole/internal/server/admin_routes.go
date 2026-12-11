@@ -40,12 +40,6 @@ func (d adminRouteDeclaration) allowedAbilities() map[abilities.Ability]bool {
 	return allowed
 }
 
-// isUnmigratedFullAdmin reports whether d is an interim full-administrator-only declaration.
-// Removed once every admin route names its real abilities.
-func (d adminRouteDeclaration) isUnmigratedFullAdmin() bool {
-	return len(d.Needs) == 1 && d.Needs[0] == abilities.FullAdministrator && len(d.Uses) == 0
-}
-
 // adminRouteHandler wraps an admin route handler beside its declaration so router walks and
 // route guards can verify every admin route is declared.
 type adminRouteHandler struct {

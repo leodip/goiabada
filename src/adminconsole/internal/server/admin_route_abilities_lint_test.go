@@ -26,10 +26,6 @@ import (
 // admin handler can reach an Admin API method whose required ability is missing from its route's
 // Needs or Uses declaration. Every method on a handler's narrowed apiClient interface must also be
 // annotated in apiclient.MethodAbilities.
-//
-// While sections are still being migrated, routes declaring only abilities.FullAdministrator with
-// no Uses are exempt from the per-ability match (though their port methods are still checked to be
-// known Admin API methods). Slice 10 removes that interim allowance once all routes are migrated.
 func TestAdminRoutes_EveryHandlersAPIPortMatchesItsRoutesDeclaration(t *testing.T) {
 	modRoot := filepath.Join(guard.SourceRoot(t), "adminconsole")
 	assertAdminRouteAPIPorts(
@@ -144,7 +140,6 @@ func findAdminRouteAPIPortMismatches(
 				return true
 			}
 			allowed := decl.allowedAbilities()
-			unmigrated := decl.isUnmigratedFullAdmin()
 
 			for i, arg := range handlerCall.Args {
 				if !isPtrToNamedType(serverPkg.TypesInfo.TypeOf(arg), apiClientPkgPath, "AuthServerClient") {
@@ -171,9 +166,6 @@ func findAdminRouteAPIPortMismatches(
 							line:    pos.Line,
 							message: routeLabel + ": handler port calls " + m.Name() + " which names no Admin API ability in apiclient",
 						})
-						continue
-					}
-					if unmigrated {
 						continue
 					}
 					for _, ab := range reqAbilities {
@@ -354,14 +346,27 @@ func initRoutes() {
 
 	t.Run("passes when every port method matches Needs or Uses", func(t *testing.T) {
 		modRoot := writeFixtureModule(t, `
-	fullAdmin := needs(abFull)
 	admin.require(needs(abRead).uses(abOpt)).Get("/users", handlers.HandleOK(apiClient))
-	admin.require(fullAdmin).Get("/legacy", handlers.HandleBad(apiClient))
 `)
 		report := guard.Run(func(r guard.Reporter) {
 			assertAdminRouteAPIPorts(r, modRoot, "example.test/mod/server", "example.test/mod/apiclient", lookup)
 		})
 		assert.False(t, report.Failed(), report.Text())
+	})
+
+	t.Run("fails when a route declares only full-administrator instead of the abilities its port calls", func(t *testing.T) {
+		modRoot := writeFixtureModule(t, `
+	fullAdmin := needs(abFull)
+	admin.require(fullAdmin).Get("/legacy", handlers.HandleBad(apiClient))
+`)
+		report := guard.Run(func(r guard.Reporter) {
+			assertAdminRouteAPIPorts(r, modRoot, "example.test/mod/server", "example.test/mod/apiclient", lookup)
+		})
+		require.True(t, report.Failed())
+		assert.False(t, report.Stopped)
+		require.Len(t, report.Errors, 2, report.Text())
+		assert.Contains(t, report.Errors[0], "GET /admin/legacy: handler port calls AllowedCall requiring ability users.find")
+		assert.Contains(t, report.Errors[1], "GET /admin/legacy: handler port calls UndeclaredCall requiring ability users.write")
 	})
 
 	t.Run("fails when a handler port calls an undeclared ability", func(t *testing.T) {
