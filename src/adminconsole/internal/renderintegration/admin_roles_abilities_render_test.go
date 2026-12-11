@@ -1,13 +1,19 @@
 package renderintegration
 
 import (
+	"html"
+	"regexp"
+	"strings"
 	"testing"
+	"unicode/utf16"
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminrolehandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
@@ -42,6 +48,133 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 			bind(), nil, "openid authserver:manage-roles", "en", settings)
 		assert.Contains(t, writer, `/admin/roles/new`)
 		assert.Contains(t, writer, `/admin/roles/4/delete`)
+	})
+
+	t.Run("new role shows Start from presets only to full-administrator and keeps localized descriptions within role bounds", func(t *testing.T) {
+		fullAdmin := renderPageWithScope(t, renderer, "/admin/roles/new", "/layouts/menu_layout.html", "/admin_roles_new.html",
+			map[string]interface{}{}, nil, "openid authserver:manage", "en", settings)
+		assert.Contains(t, fullAdmin, "Start from")
+		assert.Contains(t, fullAdmin, `/static/pages/role-new.js`)
+
+		// Fresh full-administrator form starts at the top with no autofocus so Start from stays in view on phones.
+		assert.NotContains(t, fullAdmin, " autofocus", "fresh full-administrator form must not autofocus past Start from")
+
+		// Both non-credential text inputs allow browser history restoration on Back.
+		roleIdentTag := regexp.MustCompile(`<input [^>]*id="roleIdentifier"[^>]*>`).FindString(fullAdmin)
+		require.NotEmpty(t, roleIdentTag)
+		assert.NotContains(t, roleIdentTag, `autocomplete="off"`)
+		descTag := regexp.MustCompile(`<input [^>]*id="description"[^>]*>`).FindString(fullAdmin)
+		require.NotEmpty(t, descTag)
+		assert.NotContains(t, descTag, `autocomplete="off"`)
+
+		// Compare each rendered preset card's exact data-preset-permissions tokens and visible
+		// permission names against literal expectations, including Empty role.
+		presetCardRe := regexp.MustCompile(`(?s)<label\b[^>]*>.*?name="preset".*?</label>`)
+		inputTagRe := regexp.MustCompile(`<input\b[^>]*name="preset"[^>]*>`)
+		attrRe := func(name string) *regexp.Regexp {
+			return regexp.MustCompile(name + `="([^"]*)"`)
+		}
+		valueRe := attrRe("value")
+		identAttrRe := attrRe("data-preset-identifier")
+		permsAttrRe := attrRe("data-preset-permissions")
+		bdiRe := regexp.MustCompile(`<bdi\b([^>]*)>([^<]*)</bdi>`)
+		scopeTokenRe := regexp.MustCompile(`\bauthserver:[a-z0-9-]+\b`)
+
+		cards := presetCardRe.FindAllString(fullAdmin, -1)
+		require.Len(t, cards, 3, "expected exactly Empty, User support and Access manager cards")
+
+		type wantCard struct {
+			value      string
+			checked    bool
+			identifier string
+			perms      []string
+		}
+		wantCards := []wantCard{
+			{value: "", checked: true, identifier: "", perms: []string{}},
+			{value: "user-support", checked: false, identifier: "user-support", perms: []string{"authserver:support-users"}},
+			{value: "access-manager", checked: false, identifier: "access-manager", perms: []string{"authserver:grant-permissions", "authserver:read-users"}},
+		}
+		for i, want := range wantCards {
+			card := cards[i]
+			inputTag := inputTagRe.FindString(card)
+			require.NotEmptyf(t, inputTag, "card %d missing preset radio input", i)
+
+			valMatch := valueRe.FindStringSubmatch(inputTag)
+			require.Len(t, valMatch, 2)
+			assert.Equal(t, want.value, valMatch[1], "card %d value", i)
+
+			assert.Equal(t, want.checked, strings.Contains(inputTag, " checked"), "card %d checked", i)
+
+			identMatch := identAttrRe.FindStringSubmatch(inputTag)
+			require.Len(t, identMatch, 2)
+			assert.Equal(t, want.identifier, identMatch[1], "card %d data-preset-identifier", i)
+
+			permsMatch := permsAttrRe.FindStringSubmatch(inputTag)
+			require.Len(t, permsMatch, 2)
+			assert.Equal(t, want.perms, strings.Fields(permsMatch[1]), "card %d data-preset-permissions", i)
+
+			cardBody := strings.Replace(card, inputTag, "", 1)
+			bdiMatches := bdiRe.FindAllStringSubmatch(cardBody, -1)
+			visiblePerms := make([]string, 0, len(bdiMatches))
+			for _, m := range bdiMatches {
+				assert.Contains(t, m[1], `dir="ltr"`, "card %d permission bdi must isolate LTR", i)
+				visiblePerms = append(visiblePerms, m[2])
+			}
+			assert.Equal(t, want.perms, visiblePerms, "card %d visible permission names", i)
+			bodyTokens := scopeTokenRe.FindAllString(cardBody, -1)
+			if bodyTokens == nil {
+				bodyTokens = []string{}
+			}
+			assert.Equal(t, want.perms, bodyTokens, "card %d authserver permission tokens in body", i)
+		}
+
+		// Selected permissions summary starts hidden and empty beside Empty role.
+		assert.Contains(t, fullAdmin, `id="presetPermissions" aria-live="polite" hidden`)
+		permListRe := regexp.MustCompile(`(?s)<ul\b[^>]*id="presetPermissionsList"[^>]*>(.*?)</ul>`)
+		permListMatch := permListRe.FindStringSubmatch(fullAdmin)
+		require.Len(t, permListMatch, 2)
+		assert.NotContains(t, permListMatch[1], "<li")
+
+		// Narrower role writers, even with lookup.permissions, receive no preset control, script or data,
+		// and keep initial autofocus on the identifier.
+		for _, scope := range []string{
+			"openid authserver:manage-roles",
+			"openid authserver:manage-users authserver:manage-clients",
+		} {
+			narrower := renderPageWithScope(t, renderer, "/admin/roles/new", "/layouts/menu_layout.html", "/admin_roles_new.html",
+				map[string]interface{}{}, nil, scope, "en", settings)
+			narrowerIdentTag := regexp.MustCompile(`<input [^>]*id="roleIdentifier"[^>]*>`).FindString(narrower)
+			require.NotEmpty(t, narrowerIdentTag)
+			assert.Contains(t, narrowerIdentTag, " autofocus")
+			assert.Contains(t, narrower, `id="description"`)
+			assert.NotContains(t, narrower, `name="preset"`)
+			assert.NotContains(t, narrower, "Start from")
+			assert.NotContains(t, narrower, `data-preset-`)
+			assert.NotContains(t, narrower, "authserver:support-users")
+			assert.NotContains(t, narrower, "authserver:grant-permissions")
+			assert.NotContains(t, narrower, "authserver:read-users")
+			assert.NotContains(t, narrower, "role-new.js")
+		}
+
+		// Every built-in language's suggested descriptions must fit the role description limit
+		// (100 UTF-16 code units) and contain neither angle bracket.
+		presetDescRe := regexp.MustCompile(`name="preset" value="(user-support|access-manager)"[^>]*data-preset-description="([^"]*)"`)
+		tags := i18n.CatalogTags()
+		require.Len(t, tags, 14)
+		for _, tag := range tags {
+			out := renderPageWithScope(t, renderer, "/admin/roles/new", "/layouts/menu_layout.html", "/admin_roles_new.html",
+				map[string]interface{}{}, nil, "openid authserver:manage", tag, settings)
+			matches := presetDescRe.FindAllStringSubmatch(out, -1)
+			require.Lenf(t, matches, 2, "expected both preset descriptions in %s", tag)
+			for _, m := range matches {
+				desc := html.UnescapeString(m[2])
+				assert.NotEmptyf(t, desc, "preset %s description in %s must not be empty", m[1], tag)
+				assert.LessOrEqualf(t, len(utf16.Encode([]rune(desc))), 100,
+					"preset %s description in %s exceeds 100 UTF-16 code units: %q", m[1], tag, desc)
+				assert.NotContainsf(t, desc, "<", "preset %s description in %s must not contain '<'", m[1], tag)
+				assert.NotContainsf(t, desc, ">", "preset %s description in %s must not contain '>'", m[1], tag)
+			}
+		}
 	})
 
 	t.Run("role tabs show only open tabs and Details gates Save/Delete on roles.write and callerCan.change", func(t *testing.T) {

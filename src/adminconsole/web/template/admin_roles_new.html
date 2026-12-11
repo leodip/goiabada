@@ -1,6 +1,10 @@
 {{define "title"}}{{ T $.ctx "adminconsole.admin_roles.new.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
-{{define "head"}}{{end}}
+{{define "head"}}
+{{- if Can $.ctx "full-administrator" }}
+<script src="{{ asset "/static/pages/role-new.js" }}" defer></script>
+{{- end }}
+{{end}}
 
 {{define "page"}}
 <div class="page-header">
@@ -11,10 +15,14 @@
   </div>
 </div>
 
-{{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
-     field-error directly under that field and named first in its aria-describedby, with the field
-     marked invalid and focused (#845). A refusal naming no field stays in #role-error at the top
-     and leaves the focus on the identifier. */}}
+{{- $fullAdmin := Can $.ctx "full-administrator" }}
+
+{{/* errorField names the field or group a refusal is about: each refusal about a field or group is
+     drawn as a field-error directly under that field or its options and named first in its
+     aria-describedby, with the field (or the group's first option) focused (#845). A refusal
+     naming no field stays in #role-error at the top: on the ordinary form it focuses the
+     identifier, while on the full-administrator form it leaves the page at the top (as on a
+     fresh load) so #role-error and Start from stay in view on phones. */}}
 <form class="panel" method="post" novalidate>
   <div class="panel-body stacked">
     {{ if .error }}{{ if not .errorField }}
@@ -24,17 +32,70 @@
     </div>
     {{ end }}{{ end }}
 
+    {{ if $fullAdmin }}
+    <fieldset{{ if .error }}{{ if eq .errorField "preset" }} aria-describedby="preset-error"{{ end }}{{ end }}>
+      <legend class="field-label mb-1">{{ T $.ctx "adminconsole.admin_roles.new.preset_legend" }}</legend>
+      <p class="field-hint mb-3" id="presetHint">{{ T $.ctx "adminconsole.admin_roles.new.preset_hint" }}</p>
+      <div class="grid gap-3 md:grid-cols-3">
+        <label class="option-card">
+          <input type="radio" id="presetEmpty" name="preset" value=""{{ if and (ne .preset "user-support") (ne .preset "access-manager") }} checked{{ end }} data-preset-identifier="" data-preset-description="" data-preset-permissions="" aria-labelledby="preset-name-empty" aria-describedby="preset-hint-empty"
+            {{- if .error }}{{ if eq .errorField "preset" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+          <span class="grid min-w-0 flex-1 gap-1">
+            <span class="choice-label" id="preset-name-empty">{{ T $.ctx "adminconsole.admin_roles.new.preset.empty" }}</span>
+            <span class="field-hint" id="preset-hint-empty">{{ T $.ctx "adminconsole.admin_roles.new.preset.empty_hint" }}</span>
+          </span>
+        </label>
+        <label class="option-card">
+          <input type="radio" id="presetUserSupport" name="preset" value="user-support"{{ if eq .preset "user-support" }} checked{{ end }} data-preset-identifier="user-support" data-preset-description="{{ T $.ctx "adminconsole.admin_roles.new.preset.user_support_description" }}" data-preset-permissions="authserver:support-users" aria-labelledby="preset-name-user-support" aria-describedby="preset-hint-user-support preset-perms-user-support"
+            {{- if .error }}{{ if eq .errorField "preset" }} aria-invalid="true"{{ end }}{{ end }}>
+          <span class="grid min-w-0 flex-1 gap-1">
+            <span class="choice-label" id="preset-name-user-support">{{ T $.ctx "adminconsole.admin_roles.new.preset.user_support" }}</span>
+            <span class="field-hint" id="preset-hint-user-support">{{ T $.ctx "adminconsole.admin_roles.new.preset.user_support_hint" }}</span>
+            <span class="mt-1 grid gap-0.5 font-mono text-xs text-ink break-words" id="preset-perms-user-support">
+              <span><bdi dir="ltr">authserver:support-users</bdi></span>
+            </span>
+          </span>
+        </label>
+        <label class="option-card">
+          <input type="radio" id="presetAccessManager" name="preset" value="access-manager"{{ if eq .preset "access-manager" }} checked{{ end }} data-preset-identifier="access-manager" data-preset-description="{{ T $.ctx "adminconsole.admin_roles.new.preset.access_manager_description" }}" data-preset-permissions="authserver:grant-permissions authserver:read-users" aria-labelledby="preset-name-access-manager" aria-describedby="preset-hint-access-manager preset-perms-access-manager"
+            {{- if .error }}{{ if eq .errorField "preset" }} aria-invalid="true"{{ end }}{{ end }}>
+          <span class="grid min-w-0 flex-1 gap-1">
+            <span class="choice-label" id="preset-name-access-manager">{{ T $.ctx "adminconsole.admin_roles.new.preset.access_manager" }}</span>
+            <span class="field-hint" id="preset-hint-access-manager">{{ T $.ctx "adminconsole.admin_roles.new.preset.access_manager_hint" }}</span>
+            <span class="mt-1 grid gap-0.5 font-mono text-xs text-ink break-words" id="preset-perms-access-manager">
+              <span><bdi dir="ltr">authserver:grant-permissions</bdi></span>
+              <span><bdi dir="ltr">authserver:read-users</bdi></span>
+            </span>
+          </span>
+        </label>
+      </div>
+      {{ if .error }}{{ if eq .errorField "preset" }}<p class="field-error mt-2" id="preset-error">{{ .error }}</p>{{ end }}{{ end }}
+    </fieldset>
+
+    <div class="field" id="presetPermissions" aria-live="polite"{{ if and (ne .preset "user-support") (ne .preset "access-manager") }} hidden{{ end }}>
+      <p class="field-label" id="presetPermissionsHeading">{{ T $.ctx "adminconsole.admin_roles.new.preset_permissions_heading" }}</p>
+      <ul class="space-y-1 font-mono text-sm text-ink" id="presetPermissionsList" aria-labelledby="presetPermissionsHeading">
+        {{- if eq .preset "user-support" }}
+        <li class="break-words"><bdi dir="ltr">authserver:support-users</bdi></li>
+        {{- else if eq .preset "access-manager" }}
+        <li class="break-words"><bdi dir="ltr">authserver:grant-permissions</bdi></li>
+        <li class="break-words"><bdi dir="ltr">authserver:read-users</bdi></li>
+        {{- end }}
+      </ul>
+    </div>
+    {{ end }}
+
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="roleIdentifier">{{ T $.ctx "adminconsole.admin_roles.new.field.identifier" }}</label>
-        <input class="control control-mono" id="roleIdentifier" type="text" dir="ltr" name="roleIdentifier" value="{{ .roleIdentifier }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "roleIdentifier" }}roleIdentifier-error {{ end }}{{ end }}roleIdentifierHint"
-          {{- if .error }}{{ if eq .errorField "roleIdentifier" }} aria-invalid="true"{{ end }}{{ if ne .errorField "description" }} autofocus{{ end }}{{ else }} autofocus{{ end }}>
+        <input class="control control-mono" id="roleIdentifier" type="text" dir="ltr" name="roleIdentifier" value="{{ .roleIdentifier }}" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "roleIdentifier" }}roleIdentifier-error {{ end }}{{ end }}roleIdentifierHint"
+          {{- if .error }}{{ if eq .errorField "roleIdentifier" }} aria-invalid="true" autofocus{{ else if and (not $fullAdmin) (not .errorField) }} autofocus{{ end }}{{ else if not $fullAdmin }} autofocus{{ end }}>
         {{ if .error }}{{ if eq .errorField "roleIdentifier" }}<p class="field-error" id="roleIdentifier-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="roleIdentifierHint">{{ T $.ctx "adminconsole.admin_roles.new.identifier_tooltip" }}</p>
       </div>
       <div class="field">
         <label class="field-label" for="description">{{ T $.ctx "adminconsole.admin_roles.new.field.description" }}</label>
-        <input class="control" id="description" type="text" name="description" value="{{ .description }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "description" }}description-error {{ end }}{{ end }}descriptionHint"
+        <input class="control" id="description" type="text" name="description" value="{{ .description }}" aria-describedby="{{ if .error }}{{ if eq .errorField "description" }}description-error {{ end }}{{ end }}descriptionHint"
           {{- if .error }}{{ if eq .errorField "description" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         {{ if .error }}{{ if eq .errorField "description" }}<p class="field-error" id="description-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="descriptionHint">{{ T $.ctx "adminconsole.admin_roles.new.description_tooltip" }}</p>

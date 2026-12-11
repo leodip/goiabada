@@ -17,11 +17,18 @@ A role is a set of permissions; a [group](/concepts/users-and-groups/) is a set 
 
 1. In the admin console, open **Admin**, **Roles** and click **New role**.
 
-2. Enter a **Role identifier**, such as `order-manager`, and a **Description**. Click **Create role**. The role's **Permissions** tab opens.
+2. If you hold `authserver:manage`, choose a starting point under **Start from** or leave **Empty role** selected:
 
-3. Choose a **Resource** and a **Permission**, and click **Add permission**. Repeat for every permission the role should contain, then click **Save**.
+   - **User support** starts with `authserver:support-users` to find ordinary users, reset passwords, remove two-factor authentication, end sessions, and enable or disable accounts.
+   - **Access manager** starts with `authserver:grant-permissions` and `authserver:read-users` to read users, grant non-administrative permissions and roles to users and groups, and manage group membership.
 
-4. Review the confirmation page: the permissions being added and removed, how many users, groups and clients hold the role directly, and—when adding an administrative permission—who will become an administrator. Click **Confirm**.
+   Each preset suggests a **Role identifier** (`user-support` or `access-manager`) and a **Description** that you can edit before saving. Other role writers see only the empty role form.
+
+3. Enter or edit the **Role identifier**, such as `order-manager`, and the **Description**, then click **Create role**. The role's **Permissions** tab opens.
+
+   A role created from a preset already has its permissions saved in place—skip to step 5, or change, rename, assign or delete it like any ordinary role.
+
+4. For an empty role, choose a **Resource** and a **Permission**, and click **Add permission**. Repeat for every permission the role should contain, then click **Save**. Review the confirmation page—the permissions being added and removed, how many users, groups and clients hold the role directly, and, when adding an administrative permission, who will become an administrator—and click **Confirm**.
 
 5. Give the role to whoever needs it:
 

@@ -294,7 +294,7 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		// Role routes
 		admin.require(needs(abilities.RolesRead)).Get("/roles", adminrolehandlers.HandleListGet(httpHelper, apiClient))
 		admin.require(needs(abilities.RolesWrite).uses(abilities.LookupPermissions)).Get("/roles/new", adminrolehandlers.HandleNewGet(httpHelper))
-		admin.require(needs(abilities.RolesWrite)).Post("/roles/new", adminrolehandlers.HandleNewPost(httpHelper, s.sessionStore, apiClient, baseURL))
+		admin.require(needs(abilities.RolesWrite).uses(abilities.LookupPermissions)).Post("/roles/new", adminrolehandlers.HandleNewPost(httpHelper, s.sessionStore, apiClient, baseURL))
 		admin.require(needs(abilities.RolesRead)).Get("/roles/{roleId}/details", adminrolehandlers.HandleDetailsGet(httpHelper, s.sessionStore, apiClient))
 		admin.require(needs(abilities.RolesRead, abilities.RolesWrite)).Post("/roles/{roleId}/details", adminrolehandlers.HandleDetailsPost(httpHelper, s.sessionStore, apiClient, baseURL))
 		admin.require(needs(abilities.RolesRead).uses(abilities.LookupPermissions)).Get("/roles/{roleId}/permissions", adminrolehandlers.HandlePermissionsGet(httpHelper, s.sessionStore, apiClient))
