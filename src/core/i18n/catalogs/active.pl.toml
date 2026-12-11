@@ -1995,6 +1995,7 @@
 "adminconsole.admin_resources.list.empty" = "Nie ma jeszcze zasobów."
 
 "adminconsole.admin_resources.common.back_to_list" = "Wróć do zasobów"
+"adminconsole.admin_resources.common.no_permissions_readonly" = "Ten zasób nie ma jeszcze uprawnień."
 "adminconsole.admin_resources.common.system_warning" = "To własny zasób serwera uwierzytelniania. Nie można tu dodawać ani zmieniać nazw uprawnień, jego wbudowanych uprawnień nie można usunąć, a błędna zmiana może uniemożliwić administratorom zarządzanie Goiabadą."
 "adminconsole.admin_resources.save_button" = "Zapisz"
 "adminconsole.admin_resources.modal.save_title" = "Zapisać te zmiany?"

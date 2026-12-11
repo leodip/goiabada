@@ -9,22 +9,30 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 )
 
-// resourceGroupsWithPermissionAPI is what the groups-with-permission page needs: the resource and
-// its permissions, the groups to choose from, and each group's own set.
-type resourceGroupsWithPermissionAPI interface {
+// resourceGroupsWithPermissionGetAPI is what the groups-with-permission page GET needs: the
+// resource, its permissions, and the groups annotated with the chosen permission.
+type resourceGroupsWithPermissionGetAPI interface {
 	GetAllGroups(ctx context.Context, accessToken string) ([]api.GroupResponse, error)
-	GetGroupPermissions(ctx context.Context, accessToken string, groupID int64) (*api.GroupResponse, []api.PermissionResponse, error)
 	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
 	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
 	SearchGroupsWithPermissionAnnotation(ctx context.Context, accessToken string, permissionID int64, page, size int) ([]api.GroupWithPermissionResponse, int, error)
+}
+
+// resourceGroupsWithPermissionMutateAPI is what adding or removing a group's permission needs:
+// the resource, its permissions, the group's current permissions, and the write.
+type resourceGroupsWithPermissionMutateAPI interface {
+	GetGroupPermissions(ctx context.Context, accessToken string, groupID int64) (*api.GroupResponse, []api.PermissionResponse, error)
+	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
+	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
 	UpdateGroupPermissions(ctx context.Context, accessToken string, groupID int64, request *api.UpdateGroupPermissionsRequest) error
 }
 
 func HandleGroupsWithPermissionGet(
 	httpHelper HTTPHelper,
-	apiClient resourceGroupsWithPermissionAPI,
+	apiClient resourceGroupsWithPermissionGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -153,16 +161,17 @@ func HandleGroupsWithPermissionGet(
 		p := pagination.New(total, pageSize, pageInt, 5)
 
 		bind := map[string]interface{}{
-			"resourceId":                   resource.ID,
-			"resourceIdentifier":           resource.ResourceIdentifier,
-			"description":                  resource.Description,
-			"isSystemLevelResource":        resource.IsSystemLevelResource,
-			"permissions":                  permissions,
-			"permissionChoices":            render.PermissionChoices(permissions),
-			"selectedPermission":           selectedPermission,
-			"selectedPermissionIdentifier": selectedPermissionIdentifier,
-			"pageResult":                   pageResult,
-			"paginator":                    p,
+			"resourceId":                         resource.ID,
+			"resourceIdentifier":                 resource.ResourceIdentifier,
+			"description":                        resource.Description,
+			"isSystemLevelResource":              resource.IsSystemLevelResource,
+			"permissions":                        permissions,
+			"permissionChoices":                  render.PermissionChoices(permissions),
+			"selectedPermission":                 selectedPermission,
+			"selectedPermissionIdentifier":       selectedPermissionIdentifier,
+			"selectedPermissionIsAdministrative": builtin.IsAdministrativePermission(resource.ResourceIdentifier, selectedPermissionIdentifier),
+			"pageResult":                         pageResult,
+			"paginator":                          p,
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_resources_groups_with_permission.html", bind)
@@ -175,7 +184,7 @@ func HandleGroupsWithPermissionGet(
 
 func HandleGroupsWithPermissionAddPermissionPost(
 	httpHelper HTTPHelper,
-	apiClient resourceGroupsWithPermissionAPI,
+	apiClient resourceGroupsWithPermissionMutateAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -274,7 +283,7 @@ func HandleGroupsWithPermissionAddPermissionPost(
 
 func HandleGroupsWithPermissionRemovePermissionPost(
 	httpHelper HTTPHelper,
-	apiClient resourceGroupsWithPermissionAPI,
+	apiClient resourceGroupsWithPermissionMutateAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

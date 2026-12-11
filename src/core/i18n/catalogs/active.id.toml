@@ -1940,6 +1940,7 @@
 "adminconsole.admin_resources.list.empty" = "Belum ada sumber daya."
 
 "adminconsole.admin_resources.common.back_to_list" = "Kembali ke sumber daya"
+"adminconsole.admin_resources.common.no_permissions_readonly" = "Sumber daya ini belum memiliki izin."
 "adminconsole.admin_resources.common.system_warning" = "Ini adalah sumber daya milik server autentikasi sendiri. Izin tidak dapat ditambahkan atau diganti namanya di sini, izin bawaannya tidak dapat dihapus, dan perubahan yang salah dapat membuat administrator tidak bisa mengelola Goiabada."
 "adminconsole.admin_resources.save_button" = "Simpan"
 "adminconsole.admin_resources.modal.save_title" = "Simpan perubahan ini?"

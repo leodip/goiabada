@@ -1997,6 +1997,7 @@
 "adminconsole.admin_resources.list.empty" = "अभी कोई संसाधन नहीं है।"
 
 "adminconsole.admin_resources.common.back_to_list" = "संसाधनों पर वापस जाएं"
+"adminconsole.admin_resources.common.no_permissions_readonly" = "इस संसाधन की अभी कोई अनुमति नहीं है।"
 "adminconsole.admin_resources.common.system_warning" = "यह ऑथ सर्वर का अपना संसाधन है। यहां अनुमतियां जोड़ी या उनका नाम बदला नहीं जा सकता, इसकी बिल्ट-इन अनुमतियों को मिटाया नहीं जा सकता, और एक गलत बदलाव से एडमिन Goiabada को मैनेज नहीं कर पाएंगे।"
 "adminconsole.admin_resources.save_button" = "सेव करें"
 "adminconsole.admin_resources.modal.save_title" = "क्या ये बदलाव सेव करने हैं?"

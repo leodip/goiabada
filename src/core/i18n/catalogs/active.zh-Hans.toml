@@ -1959,6 +1959,7 @@
 "adminconsole.admin_resources.list.empty" = "还没有资源。"
 
 "adminconsole.admin_resources.common.back_to_list" = "返回资源列表"
+"adminconsole.admin_resources.common.no_permissions_readonly" = "此资源还没有权限。"
 "adminconsole.admin_resources.common.system_warning" = "这是认证服务器自身的资源。此处无法添加或重命名权限，其内置权限无法删除，错误的更改可能导致管理员无法管理 Goiabada。"
 "adminconsole.admin_resources.save_button" = "保存"
 "adminconsole.admin_resources.modal.save_title" = "要保存这些更改吗？"

@@ -19,10 +19,16 @@ import (
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// resourcePermissionsAPI is what the resource permissions page needs: the resource, its
-// permissions, and the write.
-type resourcePermissionsAPI interface {
+// resourcePermissionsGetAPI is what the resource permissions page GET needs: the resource and
+// its permissions.
+type resourcePermissionsGetAPI interface {
 	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
+	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
+}
+
+// resourcePermissionsPostAPI is what the resource permissions page POST needs: the resource, and
+// the write.
+type resourcePermissionsPostAPI interface {
 	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
 	UpdateResourcePermissions(ctx context.Context, accessToken string, resourceID int64, request *api.UpdateResourcePermissionsRequest) error
 }
@@ -30,7 +36,7 @@ type resourcePermissionsAPI interface {
 func HandlePermissionsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient resourcePermissionsAPI,
+	apiClient resourcePermissionsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -121,7 +127,7 @@ func HandlePermissionsGet(
 func HandlePermissionsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
-	apiClient resourcePermissionsAPI,
+	apiClient resourcePermissionsPostAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {

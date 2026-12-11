@@ -246,7 +246,7 @@ func TestRender_AdminResourcePermissions_AuthServerAndCustom(t *testing.T) {
 			apiClient,
 		)
 		req := handlertest.Request(http.MethodGet, "/admin/resources/"+resourceID+"/permissions",
-			handlertest.WithAccessToken(),
+			withFullAdminJWT(),
 			handlertest.WithPathValue("resourceId", resourceID),
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
 			handlertest.WithLocale(locale))
@@ -446,7 +446,7 @@ func TestRender_AdminResourceGroupsWithPermission(t *testing.T) {
 			apiClient,
 		)
 		req := handlertest.Request(http.MethodGet, target,
-			handlertest.WithAccessToken(),
+			withFullAdminJWT(),
 			handlertest.WithPathValue("resourceId", "2"),
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
 			handlertest.WithLocale("en"))
@@ -546,7 +546,7 @@ func TestRender_AdminResourceRolesWithPermission(t *testing.T) {
 			apiClient,
 		)
 		req := handlertest.Request(http.MethodGet, target,
-			handlertest.WithAccessToken(),
+			withFullAdminJWT(),
 			handlertest.WithPathValue("resourceId", "2"),
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
 			handlertest.WithLocale("en"))

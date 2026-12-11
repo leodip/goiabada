@@ -2003,6 +2003,7 @@
 "adminconsole.admin_resources.list.empty" = "Ресурсов пока нет."
 
 "adminconsole.admin_resources.common.back_to_list" = "Назад к ресурсам"
+"adminconsole.admin_resources.common.no_permissions_readonly" = "У этого ресурса пока нет разрешений."
 "adminconsole.admin_resources.common.system_warning" = "Это собственный ресурс сервера аутентификации. Здесь нельзя добавлять или переименовывать разрешения, его встроенные разрешения нельзя удалить, а неверное изменение может лишить администраторов возможности управлять Goiabada."
 "adminconsole.admin_resources.save_button" = "Сохранить"
 "adminconsole.admin_resources.modal.save_title" = "Сохранить изменения?"

@@ -1947,6 +1947,7 @@
 "adminconsole.admin_resources.list.empty" = "No resources yet."
 
 "adminconsole.admin_resources.common.back_to_list" = "Back to resources"
+"adminconsole.admin_resources.common.no_permissions_readonly" = "This resource has no permissions yet."
 "adminconsole.admin_resources.common.system_warning" = "This is the auth server's own resource. Permissions can't be added or renamed here, its built-in permissions can't be deleted, and a wrong change can stop administrators from managing Goiabada."
 "adminconsole.admin_resources.save_button" = "Save"
 "adminconsole.admin_resources.modal.save_title" = "Save these changes?"

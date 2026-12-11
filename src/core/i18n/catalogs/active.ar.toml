@@ -2071,6 +2071,7 @@
 "adminconsole.admin_resources.list.empty" = "لا توجد موارد بعد."
 
 "adminconsole.admin_resources.common.back_to_list" = "العودة إلى الموارد"
+"adminconsole.admin_resources.common.no_permissions_readonly" = "لا توجد أذونات لهذا المورد بعد."
 "adminconsole.admin_resources.common.system_warning" = "هذا هو المورد الخاص بخادم المصادقة. لا يمكن إضافة أذونات أو إعادة تسميتها هنا، ولا يمكن حذف أذوناته المضمنة، وقد يؤدي تغيير خاطئ إلى منع المسؤولين من إدارة Goiabada."
 "adminconsole.admin_resources.save_button" = "حفظ"
 "adminconsole.admin_resources.modal.save_title" = "حفظ هذه التغييرات؟"

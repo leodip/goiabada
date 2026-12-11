@@ -1949,6 +1949,7 @@
 "adminconsole.admin_resources.list.empty" = "Noch keine Ressourcen vorhanden."
 
 "adminconsole.admin_resources.common.back_to_list" = "Zurück zu Ressourcen"
+"adminconsole.admin_resources.common.no_permissions_readonly" = "Diese Ressource hat noch keine Berechtigungen."
 "adminconsole.admin_resources.common.system_warning" = "Dies ist die eigene Ressource des Authentifizierungsservers. Hier können keine Berechtigungen hinzugefügt oder umbenannt werden, ihre integrierten Berechtigungen können nicht gelöscht werden, und eine falsche Änderung kann die Verwaltung von Goiabada verhindern."
 "adminconsole.admin_resources.save_button" = "Speichern"
 "adminconsole.admin_resources.modal.save_title" = "Diese Änderungen speichern?"

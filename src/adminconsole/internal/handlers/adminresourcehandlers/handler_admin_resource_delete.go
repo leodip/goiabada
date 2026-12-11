@@ -12,9 +12,16 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
-// resourceDeleteAPI is what the resource delete page needs: the resource, the permissions it
-// warns about, and the delete.
-type resourceDeleteAPI interface {
+// resourceDeleteGetAPI is what the resource delete page GET needs: the resource and the
+// permissions it warns about.
+type resourceDeleteGetAPI interface {
+	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
+	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
+}
+
+// resourceDeletePostAPI is what the resource delete page POST needs: the resource, the
+// permissions it warns about, and the delete.
+type resourceDeletePostAPI interface {
 	DeleteResource(ctx context.Context, accessToken string, resourceID int64) error
 	GetPermissionsByResource(ctx context.Context, accessToken string, resourceID int64) ([]api.ResourcePermissionResponse, error)
 	GetResourceByID(ctx context.Context, accessToken string, resourceID int64) (*api.ResourceResponse, error)
@@ -22,7 +29,7 @@ type resourceDeleteAPI interface {
 
 func HandleDeleteGet(
 	httpHelper HTTPHelper,
-	apiClient resourceDeleteAPI,
+	apiClient resourceDeleteGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -72,7 +79,7 @@ func HandleDeleteGet(
 
 func HandleDeletePost(
 	httpHelper HTTPHelper,
-	apiClient resourceDeleteAPI,
+	apiClient resourceDeletePostAPI,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -108,12 +115,16 @@ func HandleDeletePost(
 			return
 		}
 
-		renderError := func(message string) {
+		resourceIdentifier := r.FormValue("resourceIdentifier")
+
+		renderError := func(message, errorField string) {
 			bind := map[string]interface{}{
-				"resource":              resource,
-				"permissions":           permissions,
-				"isSystemLevelResource": resource.IsSystemLevelResource,
-				"error":                 message,
+				"resource":                resource,
+				"permissions":             permissions,
+				"isSystemLevelResource":   resource.IsSystemLevelResource,
+				"typedResourceIdentifier": resourceIdentifier,
+				"error":                   message,
+				"errorField":              errorField,
 			}
 
 			renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_resources_delete.html", bind)
@@ -124,25 +135,31 @@ func HandleDeletePost(
 
 		// System-level resource protection: block deletion
 		if resource.IsSystemLevelResource {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.resource_delete.system_level"))
+			renderError(i18n.T(r.Context(), "adminconsole.refusal.resource_delete.system_level"), "")
 			return
 		}
 
-		resourceIdentifier := r.FormValue("resourceIdentifier")
 		if len(resourceIdentifier) == 0 {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.resource_delete.identifier_required"))
+			renderError(i18n.T(r.Context(), "adminconsole.refusal.resource_delete.identifier_required"), "resourceIdentifier")
 			return
 		}
 
 		if resource.ResourceIdentifier != resourceIdentifier {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.resource_delete.identifier_mismatch"))
+			renderError(i18n.T(r.Context(), "adminconsole.refusal.resource_delete.identifier_mismatch"), "resourceIdentifier")
 			return
 		}
 
-		// Call API to delete the resource
+		// Call API to delete the resource. A refusal (including an access refusal 403) is shown on
+		// this form rather than leaving for /unauthorized or the 500 page (#1127 decision 18).
 		err = apiClient.DeleteResource(r.Context(), jwtInfo.TokenResponse.AccessToken, resource.ID)
 		if err != nil {
-			render.HandleAPIError(httpHelper, w, r, err)
+			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
+				errorField := "resourceIdentifier"
+				if render.IsAccessRefused(err) {
+					errorField = ""
+				}
+				renderError(message, errorField)
+			})
 			return
 		}
 

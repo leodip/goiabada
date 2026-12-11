@@ -1,13 +1,20 @@
 {{define "title"}}{{ T $.ctx "adminconsole.admin_resources.users_with_permission_add.page_title_prefix" }} – {{ Isolate $.ctx .resourceIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
+{{- if and (Can $.ctx "users.access.write") (or (not .selectedPermissionIsAdministrative) (Can $.ctx "full-administrator")) }}
 <script src="{{ asset "/static/pages/row-actions.js" }}" defer></script>
 <script src="{{ asset "/static/pages/user-search.js" }}" defer></script>
+{{- end }}
 {{end}}
 
 {{define "page"}}
 {{ template "resource_header" (args "users-with-permission" .resourceId .resourceIdentifier .isSystemLevelResource $.ctx) }}
 
+{{- $hasWrite := Can $.ctx "users.access.write" }}
+{{- $canModify := and $hasWrite (or (not .selectedPermissionIsAdministrative) (Can $.ctx "full-administrator")) }}
+{{- $blockedByManage := and $hasWrite .selectedPermissionIsAdministrative (not (Can $.ctx "full-administrator")) }}
+
+{{ if $canModify }}
 {{/* user-search.js draws what the search finds, each user with a Grant that row-actions.js posts,
      with no dialog, since a grant is undone from the users-with-permission tab with one Remove. */}}
 <div class="panel">
@@ -45,4 +52,19 @@
     <a class="button" href="/admin/resources/{{ .resourceId }}/users-with-permission?permission={{ .selectedPermission }}&page={{ .page }}">{{ T $.ctx "adminconsole.admin_resources.users_with_permission_add.back_to_list" }}</a>
   </div>
 </div>
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_resources.users_with_permission_add.page_title_prefix" }}</h2>
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_resources.users_with_permission_add.field.permission" }}</dt>
+      <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .resourceIdentifier }}:{{ .selectedPermissionIdentifier }}</bdi></dd>
+    </dl>
+    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+  </div>
+  <div class="panel-footer">
+    <a class="button" href="/admin/resources/{{ .resourceId }}/users-with-permission?permission={{ .selectedPermission }}&page={{ .page }}">{{ T $.ctx "adminconsole.admin_resources.users_with_permission_add.back_to_list" }}</a>
+  </div>
+</div>
+{{ end }}
 {{end}}

@@ -1889,6 +1889,7 @@
 "adminconsole.admin_resources.list.empty" = "Nenhum recurso ainda."
 
 "adminconsole.admin_resources.common.back_to_list" = "Voltar aos recursos"
+"adminconsole.admin_resources.common.no_permissions_readonly" = "Este recurso ainda não tem permissões."
 "adminconsole.admin_resources.common.system_warning" = "Este é o recurso do próprio servidor de autenticação. Não é possível adicionar nem renomear permissões aqui, as permissões embutidas não podem ser excluídas, e uma alteração errada pode impedir os administradores de gerenciar o Goiabada."
 "adminconsole.admin_resources.save_button" = "Salvar"
 "adminconsole.admin_resources.modal.save_title" = "Salvar estas alterações?"

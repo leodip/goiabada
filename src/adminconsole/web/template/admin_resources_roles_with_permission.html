@@ -29,10 +29,11 @@
       </tr>
     </thead>
     <tbody>
+      {{ $canViewRole := Can $.ctx "roles.read" }}
       {{ range .pageResult.Roles }}
       <tr>
         <td class="cell-wrap">
-          <a class="text-link font-mono text-sm" href="/admin/roles/{{ .ID }}/details"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></a>
+          {{ if $canViewRole }}<a class="text-link font-mono text-sm" href="/admin/roles/{{ .ID }}/details"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></a>{{ else }}<span class="font-mono text-sm"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></span>{{ end }}
           {{ if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
         </td>
       </tr>
@@ -55,7 +56,7 @@
   <div class="panel-body">
     <div class="notice notice-note">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
-      <p>{{ T $.ctx "adminconsole.admin_resources.roles_with_permission.no_permissions" }}</p>
+      <p>{{ if Can $.ctx "resources.write" }}{{ T $.ctx "adminconsole.admin_resources.roles_with_permission.no_permissions" }}{{ else }}{{ T $.ctx "adminconsole.admin_resources.common.no_permissions_readonly" }}{{ end }}</p>
     </div>
   </div>
 </div>

@@ -1953,6 +1953,7 @@
 "adminconsole.admin_resources.list.empty" = "Non ci sono ancora risorse."
 
 "adminconsole.admin_resources.common.back_to_list" = "Torna alle risorse"
+"adminconsole.admin_resources.common.no_permissions_readonly" = "Questa risorsa non ha ancora permessi."
 "adminconsole.admin_resources.common.system_warning" = "Questa è la risorsa del server di autenticazione. Qui non è possibile aggiungere o rinominare permessi, i permessi predefiniti non possono essere eliminati e una modifica errata può impedire agli amministratori di gestire Goiabada."
 "adminconsole.admin_resources.save_button" = "Salva"
 "adminconsole.admin_resources.modal.save_title" = "Salvare queste modifiche?"
