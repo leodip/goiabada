@@ -56,13 +56,21 @@ func systemResourcePermissions() []api.PermissionResponse {
 	}
 }
 
+func expectedSystemResourcePermissions() []api.ResourcePermissionResponse {
+	system := api.ResourceResponse{ID: 7, ResourceIdentifier: builtin.AuthServerResourceIdentifier}
+	return []api.ResourcePermissionResponse{
+		{PermissionResponse: api.PermissionResponse{ID: 41, PermissionIdentifier: "userinfo", Resource: system}},
+		{PermissionResponse: api.PermissionResponse{ID: 42, PermissionIdentifier: builtin.ManagePermissionIdentifier, Resource: system}},
+	}
+}
+
 func TestHandleUsersWithPermissionGet_TheSystemResourceListsWhatTheAPIReturned(t *testing.T) {
 	apiClient := &systemResourceAPIClient{resourcePagingAPIClient{permissions: systemResourcePermissions()}}
 
 	httpHelper := newHelper(t)
 	bind := renderPermissionPage(t, HandleUsersWithPermissionGet(httpHelper, apiClient), "users-with-permission", "", httpHelper)
 
-	assert.Equal(t, systemResourcePermissions(), bind["permissions"])
+	assert.Equal(t, expectedSystemResourcePermissions(), bind["permissions"])
 	assert.Equal(t, int64(41), bind["selectedPermission"])
 }
 
@@ -72,7 +80,7 @@ func TestHandleGroupsWithPermissionGet_TheSystemResourceListsWhatTheAPIReturned(
 	httpHelper := newHelper(t)
 	bind := renderPermissionPage(t, HandleGroupsWithPermissionGet(httpHelper, apiClient), "groups-with-permission", "", httpHelper)
 
-	assert.Equal(t, systemResourcePermissions(), bind["permissions"])
+	assert.Equal(t, expectedSystemResourcePermissions(), bind["permissions"])
 	assert.Equal(t, int64(41), bind["selectedPermission"])
 }
 
@@ -82,6 +90,6 @@ func TestHandleRolesWithPermissionGet_TheSystemResourceListsWhatTheAPIReturned(t
 	httpHelper := newHelper(t)
 	bind := renderPermissionPage(t, HandleRolesWithPermissionGet(httpHelper, apiClient), "roles-with-permission", "", httpHelper)
 
-	assert.Equal(t, systemResourcePermissions(), bind["permissions"])
+	assert.Equal(t, expectedSystemResourcePermissions(), bind["permissions"])
 	assert.Equal(t, int64(41), bind["selectedPermission"])
 }
