@@ -668,6 +668,13 @@ func (s *Server) initRoutes(branches appBranches) {
 		// Reference data routes (read-only). Static, so it reveals nothing about any user, and
 		// every Admin API scope opens it (#563, #1131 decision 4).
 		admin.read("/phone-countries", abilities.ReferenceRead, apihandlers.HandlePhoneCountriesGet())
+
+		// Names-only lookups (#1131 decision 6): short lists for cross-area choices, answering
+		// only the fields needed to pick an entry rather than opening another area's full read.
+		admin.read("/lookups/resources", abilities.LookupPermissions, apihandlers.HandleLookupResourcesGet(s.database))
+		admin.read("/lookups/resources/{id}/permissions", abilities.LookupPermissions, apihandlers.HandleLookupResourcePermissionsGet(s.database))
+		admin.read("/lookups/clients", abilities.LookupClients, apihandlers.HandleLookupClientsGet(s.database))
+		admin.read("/lookups/brands", abilities.LookupBrands, apihandlers.HandleLookupBrandsGet(s.database))
 	})
 
 	// Account API routes (self-service)

@@ -908,6 +908,28 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		alone:     scopeTableAllSixteen,
 		allEleven: true,
 	},
+
+	// Names-only lookups
+	{
+		route:     "GET /api/v1/admin/lookups/resources",
+		alone:     []string{scopeTableManageUsers, scopeTableGrantPermissions, scopeTableManageClients, scopeTableManageRoles, scopeTableManage},
+		allEleven: true,
+	},
+	{
+		route:     "GET /api/v1/admin/lookups/resources/{id}/permissions",
+		alone:     []string{scopeTableManageUsers, scopeTableGrantPermissions, scopeTableManageClients, scopeTableManageRoles, scopeTableManage},
+		allEleven: true,
+	},
+	{
+		route:     "GET /api/v1/admin/lookups/clients",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableReadSettings, scopeTableManageLegalDocuments, scopeTableManageClients, scopeTableReadClients, scopeTableManage},
+		allEleven: true,
+	},
+	{
+		route:     "GET /api/v1/admin/lookups/brands",
+		alone:     []string{scopeTableAdminRead, scopeTableManageClients, scopeTableReadClients, scopeTableManage},
+		allEleven: true,
+	},
 }
 
 // adminGateStubDB answers only the database reads the Admin API middleware chain makes

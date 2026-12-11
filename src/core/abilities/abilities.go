@@ -51,6 +51,9 @@ const (
 	AuditLogSettingsRead Ability = "audit-log.settings.read"
 	AuditLogRead         Ability = "audit-log.read"
 	ReferenceRead        Ability = "reference.read"
+	LookupPermissions    Ability = "lookup.permissions"
+	LookupClients        Ability = "lookup.clients"
+	LookupBrands         Ability = "lookup.brands"
 	FullAdministrator    Ability = "full-administrator"
 )
 
@@ -294,6 +297,28 @@ var (
 			{scopeManageResources},
 			{scopeManageKeys},
 			{scopeManageRoles},
+		},
+		LookupPermissions: {
+			{scopeManageUsers},
+			{scopeGrantPermissions},
+			{scopeManageClients},
+			{scopeManageRoles},
+			{scopeManage},
+		},
+		LookupClients: {
+			{scopeAdminRead},
+			{scopeManageSettings},
+			{scopeReadSettings},
+			{scopeManageLegalDocuments},
+			{scopeManageClients},
+			{scopeReadClients},
+			{scopeManage},
+		},
+		LookupBrands: {
+			{scopeAdminRead},
+			{scopeManageClients},
+			{scopeReadClients},
+			{scopeManage},
 		},
 		FullAdministrator: {
 			{scopeManage},

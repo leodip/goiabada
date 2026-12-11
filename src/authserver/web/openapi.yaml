@@ -108,6 +108,8 @@ tags:
     description: Audit log query (Admin API)
   - name: Settings
     description: System settings (Admin API)
+  - name: Lookups
+    description: Names-only lists for cross-area choices (Admin API)
   - name: Account
     description: Self-service account management (Account API)
   - name: Browser Sessions
@@ -6523,6 +6525,127 @@ paths:
                 $ref: '#/components/schemas/GetAuditEventTypesResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # =============================================================================
+  # ADMIN API - LOOKUPS
+  # =============================================================================
+  /api/v1/admin/lookups/resources:
+    get:
+      tags: [Lookups]
+      summary: Look up resources
+      description: |
+        Get all resources with only their ID, identifier, and description, sorted by
+        `resourceIdentifier`. Answered whole without pagination, for callers that need a
+        resource choice without opening the full resources read.
+
+        Requires a token with `authserver:manage-users`, `authserver:grant-permissions`,
+        `authserver:manage-clients`, `authserver:manage-roles`, or `authserver:manage`.
+      operationId: getLookupResources
+      responses:
+        '200':
+          description: Names-only list of resources, sorted by resourceIdentifier
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetLookupResourcesResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/lookups/resources/{id}/permissions:
+    get:
+      tags: [Lookups]
+      summary: Look up resource permissions
+      description: |
+        Get all permissions defined for a resource with only their ID, identifier, and
+        description, sorted by `permissionIdentifier`. Answered whole without pagination and
+        with no rename metadata.
+
+        Requires a token with `authserver:manage-users`, `authserver:grant-permissions`,
+        `authserver:manage-clients`, `authserver:manage-roles`, or `authserver:manage`.
+      operationId: getLookupResourcePermissions
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Resource ID
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: |
+            Names-only list of permissions for the resource, sorted by permissionIdentifier.
+            An id that matches no resource is answered with an empty list rather than a 404.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetLookupPermissionsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/lookups/clients:
+    get:
+      tags: [Lookups]
+      summary: Look up clients
+      description: |
+        Get all clients with only their ID, identifier, description, and whether the client is
+        the admin console's own client (`isSystemLevelClient`), sorted by `clientIdentifier`.
+        Answered whole without pagination, for callers that need a client choice without
+        opening the full clients read.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:read-settings`, `authserver:manage-legal-documents`,
+        `authserver:manage-clients`, `authserver:read-clients`, or `authserver:manage`.
+      operationId: getLookupClients
+      responses:
+        '200':
+          description: Names-only list of clients, sorted by clientIdentifier
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetLookupClientsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/lookups/brands:
+    get:
+      tags: [Lookups]
+      summary: Look up brands
+      description: |
+        Get all brands with only their ID, name, and whether the brand is the default
+        (`isDefault`), sorted by `name`. Answered whole without pagination, for callers that
+        need a brand choice without opening the full brands read.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
+        `authserver:read-clients`, or `authserver:manage`.
+      operationId: getLookupBrands
+      responses:
+        '200':
+          description: Names-only list of brands, sorted by name
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetLookupBrandsResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -13290,3 +13413,111 @@ components:
         - method
         - endpoint
         - params
+
+    # =========================================================================
+    # Lookup Schemas
+    # =========================================================================
+    LookupResourceResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        resourceIdentifier:
+          type: string
+        description:
+          type: string
+      required:
+        - id
+        - resourceIdentifier
+        - description
+
+    GetLookupResourcesResponse:
+      type: object
+      properties:
+        resources:
+          type: array
+          items:
+            $ref: '#/components/schemas/LookupResourceResponse'
+      required:
+        - resources
+
+    LookupPermissionResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        permissionIdentifier:
+          type: string
+        description:
+          type: string
+      required:
+        - id
+        - permissionIdentifier
+        - description
+
+    GetLookupPermissionsResponse:
+      type: object
+      properties:
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/LookupPermissionResponse'
+      required:
+        - permissions
+
+    LookupClientResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        clientIdentifier:
+          type: string
+        description:
+          type: string
+        isSystemLevelClient:
+          type: boolean
+          description: True for the admin console's own client.
+      required:
+        - id
+        - clientIdentifier
+        - description
+        - isSystemLevelClient
+
+    GetLookupClientsResponse:
+      type: object
+      properties:
+        clients:
+          type: array
+          items:
+            $ref: '#/components/schemas/LookupClientResponse'
+      required:
+        - clients
+
+    LookupBrandResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        isDefault:
+          type: boolean
+          description: True for the installation's default brand.
+      required:
+        - id
+        - name
+        - isDefault
+
+    GetLookupBrandsResponse:
+      type: object
+      properties:
+        brands:
+          type: array
+          items:
+            $ref: '#/components/schemas/LookupBrandResponse'
+      required:
+        - brands
