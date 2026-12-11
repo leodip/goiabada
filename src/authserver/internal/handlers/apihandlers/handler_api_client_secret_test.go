@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -132,6 +133,8 @@ func TestHandleClientGet_CarriesNoClientSecret(t *testing.T) {
 	stubClientResponseLoads(database)
 
 	r := withPathValue(httptest.NewRequest(http.MethodGet, "/api/v1/admin/clients/7", nil), "id", "7")
+	r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
+	r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage"})
 	rr := httptest.NewRecorder()
 	HandleClientGet(database).ServeHTTP(rr, r)
 

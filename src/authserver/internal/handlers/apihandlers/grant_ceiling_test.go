@@ -78,6 +78,20 @@ func expectOrdinaryOwner(database *datamocks.Database, save grantSave) {
 	}
 }
 
+// expectOrdinaryOwnerUnderLock registers the in-transaction target-ceiling re-check reads on tx
+// for user and group permission saves by callers without authserver:manage.
+func expectOrdinaryOwnerUnderLock(database *datamocks.Database, tx *sql.Tx, save grantSave) {
+	switch save.kind {
+	case targetKindUser:
+		expectHoldsNothingOn(database, tx, grantOwnerID)
+	case targetKindGroup:
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, []int64{grantOwnerID}).
+			Return([]record.GroupPermission{}, nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, tx, []int64{grantOwnerID}).
+			Return([]record.GroupRole{}, nil).Once()
+	}
+}
+
 // granularScopeOf is the granular write scope the route of each save admits.
 func granularScopeOf(save grantSave) string {
 	if save.kind == "client" {
@@ -238,6 +252,7 @@ func TestGrantCeiling_AGranularTokenChangingOrdinaryPermissionsProceeds(t *testi
 			expectOrdinaryOwner(database, save)
 			datamocks.ExpectRunInTransaction(database, grantsTx)
 			save.expectStored(database, grantRow{id: 21, permissionID: 4})
+			expectOrdinaryOwnerUnderLock(database, grantsTx, save)
 			database.On(save.deleteMethod, mock.Anything, grantsTx, int64(21)).Return(nil).Once()
 			database.On(save.createMethod, mock.Anything, grantsTx, mock.Anything).Return(nil).Times(3)
 			records := save.recordAudits(t, auditLogger, nil)
@@ -267,6 +282,7 @@ func TestGrantCeiling_ASaveThatChangesNothingReadsNothingForTheGrantCeiling(t *t
 			expectOrdinaryOwner(database, save)
 			datamocks.ExpectRunInTransaction(database, grantsTx)
 			save.expectStored(database, grantRow{id: 21, permissionID: 4})
+			expectOrdinaryOwnerUnderLock(database, grantsTx, save)
 			if save.consolidatedEvent != "" {
 				save.recordAudits(t, auditLogger, nil)
 			}

@@ -1,5 +1,12 @@
 package api
 
+// GetAccountProfileResponse is the account API's answer to GET /api/v1/account/profile. Kept
+// separate from GetUserResponse so the Admin API's callerCan object stays on GET
+// /api/v1/admin/users/{id} alone (#1131).
+type GetAccountProfileResponse struct {
+	User UserResponse `json:"user"`
+}
+
 // UpdateAccountPasswordRequest is used by the account (self-service) API to
 // change the currently authenticated user's password. The auth server validates
 // the current password and the new password against the configured policy.

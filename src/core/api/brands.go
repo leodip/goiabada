@@ -176,8 +176,15 @@ type CreateBrandResponse struct {
 	Brand BrandResponse `json:"brand"`
 }
 
+// BrandCallerCanResponse reports which guarded actions on a brand the administrative policy lets
+// the caller take, returned beside brand on GET /api/v1/admin/brands/{id} (#1131).
+type BrandCallerCanResponse struct {
+	ChangeContent bool `json:"changeContent"`
+}
+
 type GetBrandResponse struct {
-	Brand BrandResponse `json:"brand"`
+	Brand     BrandResponse          `json:"brand"`
+	CallerCan BrandCallerCanResponse `json:"callerCan"`
 }
 
 // UpdateBrandRequest replaces a brand's fields, validated as CreateBrandRequest's are: every field

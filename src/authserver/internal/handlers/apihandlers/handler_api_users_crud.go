@@ -91,9 +91,16 @@ func HandleUserGet(
 			return
 		}
 
+		callerCan, err := userCallerCan(r, database, user.ID)
+		if err != nil {
+			writeInternalServerError(w, r, err, "user_id", user.ID)
+			return
+		}
+
 		// Create response
 		response := api.GetUserResponse{
-			User: *apimapping.ToUserResponse(user),
+			User:      *apimapping.ToUserResponse(user),
+			CallerCan: callerCan,
 		}
 
 		// Set content type and encode response

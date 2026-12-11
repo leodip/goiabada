@@ -274,8 +274,15 @@ func HandleRoleGet(database rolesDatabase) http.HandlerFunc {
 			return
 		}
 
+		callerCan, err := roleCallerCan(r, database, role.ID)
+		if err != nil {
+			writeInternalServerError(w, r, err, "role_id", role.ID)
+			return
+		}
+
 		writeJSON(w, r, http.StatusOK, api.GetRoleResponse{
-			Role: *apimapping.ToRoleResponse(role, counts),
+			Role:      *apimapping.ToRoleResponse(role, counts),
+			CallerCan: callerCan,
 		})
 	}
 }

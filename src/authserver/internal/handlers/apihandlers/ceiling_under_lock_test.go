@@ -360,6 +360,107 @@ func TestCeilingUnderLock_MovingMembersAndGroupDeletionRefusedUnderLock(t *testi
 	})
 }
 
+// Saving a user's or group's permissions re-checks the target ceiling inside its transaction under
+// AcquireManagePermissionRow for callers without authserver:manage. A target that was ordinary
+// before the transaction and became administrative under the lock (for example, through a role)
+// rolls back with nothing written and answers 403 MANAGE_SCOPE_REQUIRED with
+// administrator_change_refused.
+func TestCeilingUnderLock_PermissionSavesRefusedWhenTargetBecomesAdministratorUnderLock(t *testing.T) {
+	t.Run("PUT /users/{id}/permissions", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		// Before the transaction, the user holds nothing and permission 6 is ordinary.
+		expectTargetUser(database, nil)
+		expectPermissionsExist(database, 6)
+		expectAuthServerPermissions(database)
+		expectHoldsNothing(database, targetUserID)
+
+		// Inside the transaction, under the administrators' lock, direct grants are still []
+		// (matching expectedPermissionIds), while the user now holds an administrative role.
+		stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+		expectAdministratorsLock(database, ceilingLockTx)
+		database.On("GetUserPermissionsByUserID", mock.Anything, ceilingLockTx, targetUserID).
+			Return([]record.UserPermission{}, nil).Twice()
+		database.On("GetUserRolesByUserID", mock.Anything, ceilingLockTx, targetUserID).
+			Return([]record.UserRole{{UserID: targetUserID, RoleID: heldAdminRoleID}}, nil).Once()
+		database.On("GetUserGroupsByUserID", mock.Anything, ceilingLockTx, targetUserID).
+			Return([]record.UserGroup{}, nil).Once()
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, ceilingLockTx, []int64{heldAdminRoleID}).
+			Return([]record.RolePermission{{RoleID: heldAdminRoleID, PermissionID: permManage}}, nil).Once()
+		expectAuthServerPermissionsOn(database, ceilingLockTx)
+		records := recordLoggedEvents(auditLogger)
+
+		r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/permissions",
+			`{"permissionIds":[6],"expectedPermissionIds":[]}`, "authserver:grant-permissions", map[string]string{"id": "52"})
+		rr := httptest.NewRecorder()
+		HandleUserPermissionsPut(database, auditLogger).ServeHTTP(rr, r)
+
+		code, description := decodeErrorEnvelope(t, rr)
+		assertManageScopeRequired(t, rr, rr.Code, code, description)
+		require.Error(t, stub.BodyErr, "the transaction must roll back")
+		assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, ceilingLockTx))
+		assertNotAttemptedOnClientDatabase(t, database, "CreateUserPermission", "DeleteUserPermission")
+		require.Len(t, *records, 1)
+		refusal := (*records)[0]
+		assert.Equal(t, audit.EventAdministratorChangeRefused, refusal.event)
+		assert.Equal(t, ceilingTarget, refusal.details["ceiling"])
+		assert.Equal(t, targetKindUser, refusal.details["target_kind"])
+		assert.Equal(t, targetUserID, refusal.details["target_id"])
+		assert.Equal(t, targetUserID, refusal.details["user_id"])
+		assert.Equal(t, []int64{heldAdminRoleID}, refusal.details["role_ids"])
+		database.AssertExpectations(t)
+	})
+
+	t.Run("PUT /groups/{id}/permissions", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		// Before the transaction, the group holds nothing and permission 5 is ordinary.
+		expectTargetGroup(database)
+		expectPermissionsExist(database, 5)
+		expectAuthServerPermissions(database)
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
+			Return([]record.GroupPermission{}, nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
+			Return([]record.GroupRole{}, nil).Once()
+
+		// Inside the transaction, under the administrators' lock, direct grants are still []
+		// (matching expectedPermissionIds), while the group now holds an administrative role.
+		stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+		expectAdministratorsLock(database, ceilingLockTx)
+		database.On("GetGroupPermissionsByGroupID", mock.Anything, ceilingLockTx, targetGroupID).
+			Return([]record.GroupPermission{}, nil).Once()
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, ceilingLockTx, []int64{targetGroupID}).
+			Return([]record.GroupPermission{}, nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, ceilingLockTx, []int64{targetGroupID}).
+			Return([]record.GroupRole{{GroupID: targetGroupID, RoleID: heldAdminRoleID}}, nil).Once()
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, ceilingLockTx, []int64{heldAdminRoleID}).
+			Return([]record.RolePermission{{RoleID: heldAdminRoleID, PermissionID: permManage}}, nil).Once()
+		expectAuthServerPermissionsOn(database, ceilingLockTx)
+		records := recordLoggedEvents(auditLogger)
+
+		r := targetRequest(http.MethodPut, "/api/v1/admin/groups/57/permissions",
+			`{"permissionIds":[5],"expectedPermissionIds":[]}`, "authserver:grant-permissions", map[string]string{"id": "57"})
+		rr := httptest.NewRecorder()
+		HandleGroupPermissionsPut(database, auditLogger).ServeHTTP(rr, r)
+
+		code, description := decodeErrorEnvelope(t, rr)
+		assertManageScopeRequired(t, rr, rr.Code, code, description)
+		require.Error(t, stub.BodyErr, "the transaction must roll back")
+		assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, ceilingLockTx))
+		assertNotAttemptedOnClientDatabase(t, database, "CreateGroupPermission", "DeleteGroupPermission")
+		require.Len(t, *records, 1)
+		refusal := (*records)[0]
+		assert.Equal(t, audit.EventAdministratorChangeRefused, refusal.event)
+		assert.Equal(t, ceilingTarget, refusal.details["ceiling"])
+		assert.Equal(t, targetKindGroup, refusal.details["target_kind"])
+		assert.Equal(t, targetGroupID, refusal.details["target_id"])
+		assert.Equal(t, []int64{heldAdminRoleID}, refusal.details["role_ids"])
+		database.AssertExpectations(t)
+	})
+}
+
 // Each user write that re-checks the target ceiling inside its transaction takes
 // AcquireManagePermissionRow first, then GetUserByIDForUpdate, then re-reads userIsAdministrator
 // on the transaction; if the user became an administrator meanwhile, the transaction rolls back

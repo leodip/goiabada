@@ -184,7 +184,7 @@ func TestFlowLiveness_ClientCredentialsOffAndOn(t *testing.T) {
 	// guard order of decision 5: 403 while flow is on, 401 while flow is off.
 	forbiddenRouteURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/create"
 
-	// Control: admitted at a single-client admin-read route (same scopesClientsRead middleware as
+	// Control: admitted at a single-client admin-read route (same abilities.ClientsRead gate as
 	// /api/v1/admin/clients, without listing every client left by earlier tests), active at
 	// introspection, and 403 on a route whose scope the token lacks.
 	assertAPIAdmitsToken(t, clientPath, clientToken)

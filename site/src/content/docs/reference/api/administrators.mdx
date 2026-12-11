@@ -7,13 +7,13 @@ import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 This page explains which users, groups and clients are administrators, and what the Admin API lets each scope do to them.
 
-The short version: a granular scope such as `authserver:manage-users` manages everyone else, but it can't make anyone an administrator, change an administrator, or change what reaches one. Only a token with `authserver:manage` can.
+The short version: any administrative scope other than `authserver:manage` works within its own routes and can read administrators where those routes allow, but it can't make anyone an administrator, change an administrator, or change what reaches one. Only a token with `authserver:manage` can.
 
 ## Change an administrator
 
 Use a token carrying `authserver:manage` for any change to an administrator, or to who is one. The admin console's sign-in gets one for an administrator who holds the `manage` permission, such as the administrator the setup created.
 
-A service that only manages ordinary users and clients should keep its granular scope. When one of its requests touches an administrator, it's refused with `403` and `MANAGE_SCOPE_REQUIRED`, and nothing changes. That refusal is the design working, not something to retry with a bigger scope.
+A service that only manages ordinary users, clients or settings should keep its narrower scope. When a request its scope otherwise allows would change an administrator, or read a protected client secret, it's refused with `403` and `MANAGE_SCOPE_REQUIRED`, and nothing changes. That refusal is the design working, not something to retry with a bigger scope.
 
 ## Who is an administrator
 
@@ -39,9 +39,27 @@ Goiabada comes with five ready-made [roles](/concepts/roles/), each holding one 
 
 They are ordinary roles: you can rename, edit or delete them, and their names aren't included in tokens. Because each holds an administrative permission, only `authserver:manage` can change, give, take or delete one. On a new installation, the first administrator holds `authserver-administrator` (and `authserver:manage-account` directly).
 
+## Narrower administrative permissions
+
+Beside the five wide permissions, eleven narrower administrative permissions on `authserver` each open a focused part of the Admin API:
+
+- `authserver:read-users`: reads users, groups and roles, and exports a user's data together with `authserver:manage-settings` or `authserver:read-audit-log`.
+- `authserver:read-clients`: reads clients (without their secrets) and roles.
+- `authserver:read-settings`: reads settings, email templates, resources, legal documents, brands and signing keys.
+- `authserver:read-audit-log`: reads the audit log and its settings, and exports a user's data together with `authserver:manage-users` or `authserver:read-users`.
+- `authserver:support-users`: finds users, reads and ends their sessions, enables or disables accounts, sets passwords and turns off two-factor authentication.
+- `authserver:grant-permissions`: finds users, reads groups and roles, and changes a user's or group's permissions, roles and group memberships.
+- `authserver:manage-branding`: reads, creates, changes, deletes and makes default brands, and uploads brand assets (without changing footer links, support contact or custom CSS).
+- `authserver:manage-legal-documents`: reads and manages legal documents and their app assignments, with names-only access for choosing clients.
+- `authserver:manage-resources`: reads and manages resources and their permissions (without changing protected `authserver` rules or administrative permission descriptions).
+- `authserver:manage-keys`: reads, rotates and deletes signing keys.
+- `authserver:manage-roles`: reads, creates, changes and deletes roles and what they contain (without touching roles that hold an administrative permission).
+
+Each also reads phone countries, and none reaches anything reserved to `authserver:manage`. [Scopes](/reference/api/scopes/#the-admin-api-scopes) has the full route breakdown.
+
 ## What only `authserver:manage` does
 
-A granular scope reaching an operation is still refused when the request would:
+Any administrative scope other than `authserver:manage` reaching an operation is still refused when the request would:
 
 - **Grant or revoke an administrative permission**, to a user, a group, a client or a role, create a role containing one, delete a role containing one, give or take a role containing one (on a user, a group or a client), move a user into or out of a group holding one (directly or through a role), through `POST` or `DELETE` on a group's members or `PUT` on a user's groups, or delete such a group.
 - **Write to an administrator**: any change to an administrator user (enabled, profile, address, email, verification code, phone, password, two-factor authentication, picture, attributes, sessions, consents, connected clients, groups, permissions, roles, deletion), to an administrative group (settings, attributes, members, permissions, roles, deletion), to an administrative role (identifier, description, permissions, deletion), or to an administrator client (settings, authentication, flows, redirect URIs, sign-out redirect URIs, back-channel logout, DPoP, brand, web origins, token settings, permissions, roles, introspection resources, logo, deletion).
@@ -49,14 +67,24 @@ A granular scope reaching an operation is still refused when the request would:
 - **Add the `authserver` resource to a client's [introspection resources](/concepts/clients/#introspection-resources).** A client listed for it can introspect the access tokens of every app. `authserver:manage-clients` still edits the rest of the list, and removes `authserver` from it.
 - **Read or set the secret of an administrator client**, the admin console's own included, **or of a client listed for the `authserver` resource.** Whoever holds that secret signs in as the client. `authserver:manage-clients` can still make a client listed for `authserver` public, which clears its list.
 - **Set or change a client's [back-channel logout URI](/concepts/clients/#back-channel-logout).** The auth server sends requests to whatever address it names, inside your network included, so pointing it somewhere is reserved, as the email settings are. `authserver:manage-clients` still clears the URI, and changes whether the client requires the session identifier.
-- **Change the email or the audit-log settings.** The email settings decide where password reset links go, and the audit-log settings decide what's recorded. `authserver:manage-settings` still reads them, and changes every other setting.
-- **Save, reset or send a test of an email template.** Whoever writes the password reset email can put a second link in the mail every administrator receives from your server, so what an email says is reserved, as where it goes is. `authserver:manage-settings` still reads and previews the templates.
-- **Set, change or clear a brand's footer links, support contact or custom CSS.** A brand's footer links and support contact appear in emails such as the password reset email and on pages such as the sign-in page, and its custom CSS can rewrite or hide text on the sign-in and consent pages. `authserver:manage-settings` still creates brands without them, changes how a brand looks while carrying the stored values back unchanged, makes a brand the default and deletes a brand.
-- **Change the description of an administrative permission.** The admin console shows that description to an operator choosing what to grant, so rewriting it could pass `authserver:manage` off as something harmless. `authserver:manage-settings` still changes the description of `manage-account` and of your own permissions.
+- **Change the email or the audit-log settings.** The email settings decide where password reset links go, and the audit-log settings decide what's recorded. `authserver:manage-settings` and `authserver:read-settings` still read them (and `authserver:read-audit-log` reads the audit-log settings), and `authserver:manage-settings` still changes every other setting.
+- **Save, reset or send a test of an email template.** Whoever writes the password reset email can put a second link in the mail every administrator receives from your server, so what an email says is reserved, as where it goes is. `authserver:manage-settings` and `authserver:read-settings` still read and preview the templates.
+- **Set, change or clear a brand's footer links, support contact or custom CSS.** A brand's footer links and support contact appear in emails such as the password reset email and on pages such as the sign-in page, and its custom CSS can rewrite or hide text on the sign-in and consent pages. `authserver:manage-settings` and `authserver:manage-branding` still create brands without them, change how a brand looks while carrying the stored values back unchanged, make a brand the default and delete a brand.
+- **Change the description of an administrative permission.** The admin console shows that description to an operator choosing what to grant, so rewriting it could pass `authserver:manage` off as something harmless. `authserver:manage-settings` and `authserver:manage-resources` still change the description of `manage-account` and of your own permissions.
 
-These rules judge the object a request writes. A change to an ordinary group, role or resource isn't a write to an administrator, even when an administrator holds it or is a member of it. So a granular token with the route's scopes can still rename an ordinary group or role that an administrator belongs to or holds, change its ordinary permissions or delete it. That changes the administrator's ordinary scopes, but it can't make or unmake an administrator, because an ordinary group or role holds no administrative permission.
+These rules judge the object a request writes. A change to an ordinary group, role or resource isn't a write to an administrator, even when an administrator holds it or is a member of it. So a token with the route's scopes can still rename an ordinary group or role that an administrator belongs to or holds, change its ordinary permissions or delete it. That changes the administrator's ordinary scopes, but it can't make or unmake an administrator, because an ordinary group or role holds no administrative permission.
 
 Creating a user, group or client isn't restricted. None of the three requests carries a permission or a group, and a new user is granted only `manage-account`, so nothing new starts as an administrator.
+
+## Check what you can change
+
+To see what this policy lets your token change before sending a write, read the single entry: `GET /api/v1/admin/users/{id}`, `/clients/{id}`, `/groups/{id}`, `/roles/{id}` and `/brands/{id}` each include a `callerCan` object beside the entry. List reads don't include it.
+
+Each boolean in `callerCan` is `false` only when this policy would refuse that action with `MANAGE_SCOPE_REQUIRED` for your token—it doesn't check whether your token holds a write scope. A token carrying `authserver:manage` gets `true` for every entry:
+
+- **User, group and role:** `change` is `false` when the user, group or role is guarded by this policy.
+- **Client:** `change` is `false` for an administrator client; `readOrReplaceSecret` is `false` when `change` is `false` or when a confidential client lists `authserver` in its introspection resources; `switchAdministrativeScopes`, `setBackchannelLogoutUri` and `addAuthServerToIntrospection` are `true` only for `authserver:manage`.
+- **Brand:** `changeContent` (footer links, support contact and custom CSS) is `true` only for `authserver:manage`.
 
 ## The refusal
 
@@ -66,7 +94,7 @@ A refused request writes nothing. It's answered with `403`, the error code `MANA
 WWW-Authenticate: Bearer realm="goiabada", error="insufficient_scope", error_description="This operation requires the authserver:manage scope.", scope="authserver:manage"
 ```
 
-Don't confuse it with `INSUFFICIENT_SCOPE`. That one means the token lacks the scope the operation accepts, and asking for that scope fixes the call. `MANAGE_SCOPE_REQUIRED` means no granular scope will ever be enough: use a token with `authserver:manage`, or leave that operation alone.
+Don't confuse it with `INSUFFICIENT_SCOPE`. That one means the token lacks the scope the operation or request accepts, and asking for that scope fixes the call. `MANAGE_SCOPE_REQUIRED` means no other administrative scope will ever be enough: use a token with `authserver:manage`, or leave that operation alone.
 
 ## The last administrator
 

@@ -13,13 +13,16 @@ import (
 )
 
 // RequireBearerTokenScopeSetAnyOf admits a token holding every scope of at least one of the sets.
-// The user export is its route: it reads the user and the user's audit events, so its token must
-// reach both the users and the settings domain, which admin-read and manage each do alone and
-// manage-users does only beside manage-settings (#781 decision 1).
+// The user export exercises it across singletons and pairs: admin-read or manage alone, or any of
+// the four pairs joining a user reader (manage-users or read-users) with an audit-log reader
+// (manage-settings or read-audit-log) (#781 decision 1, #1131 decision 4).
 var userExportScopeSets = [][]string{
 	{"authserver:admin-read"},
 	{"authserver:manage"},
 	{"authserver:manage-users", "authserver:manage-settings"},
+	{"authserver:manage-users", "authserver:read-audit-log"},
+	{"authserver:read-users", "authserver:manage-settings"},
+	{"authserver:read-users", "authserver:read-audit-log"},
 }
 
 func TestRequireBearerTokenScopeSetAnyOf_TheUserExportsSets(t *testing.T) {
@@ -30,10 +33,16 @@ func TestRequireBearerTokenScopeSetAnyOf_TheUserExportsSets(t *testing.T) {
 		{"authserver:admin-read", true},
 		{"authserver:manage", true},
 		{"authserver:manage-users authserver:manage-settings", true},
+		{"authserver:manage-users authserver:read-audit-log", true},
+		{"authserver:read-users authserver:manage-settings", true},
+		{"authserver:read-users authserver:read-audit-log", true},
 		{"openid authserver:manage-settings profile authserver:manage-users", true},
 		{"authserver:manage-users", false},
 		{"authserver:manage-settings", false},
+		{"authserver:read-users", false},
+		{"authserver:read-audit-log", false},
 		{"authserver:manage-users authserver:manage-clients", false},
+		{"authserver:read-users authserver:read-settings", false},
 		{"authserver:manage-clients", false},
 		{"authserver:manage-account", false},
 		{"openid profile", false},

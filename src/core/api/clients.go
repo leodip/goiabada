@@ -156,8 +156,34 @@ type GetClientsResponse struct {
 	Clients []ClientResponse `json:"clients"`
 }
 
+// ClientGlobalSettingsResponse is the installation defaults a client can inherit, returned beside
+// client on GET /api/v1/admin/clients/{id} so a clients administrator needs no read of the
+// settings (#1131).
+type ClientGlobalSettingsResponse struct {
+	PKCERequired                            bool `json:"pkceRequired"`
+	ImplicitFlowEnabled                     bool `json:"implicitFlowEnabled"`
+	ResourceOwnerPasswordCredentialsEnabled bool `json:"resourceOwnerPasswordCredentialsEnabled"`
+	TokenExpirationInSeconds                int  `json:"tokenExpirationInSeconds"`
+	RefreshTokenOfflineIdleTimeoutInSeconds int  `json:"refreshTokenOfflineIdleTimeoutInSeconds"`
+	RefreshTokenOfflineMaxLifetimeInSeconds int  `json:"refreshTokenOfflineMaxLifetimeInSeconds"`
+	IncludeOpenIDConnectClaimsInAccessToken bool `json:"includeOpenIDConnectClaimsInAccessToken"`
+	IncludeOpenIDConnectClaimsInIDToken     bool `json:"includeOpenIDConnectClaimsInIdToken"`
+}
+
+// ClientCallerCanResponse reports which guarded actions on a client the administrative policy lets
+// the caller take, returned beside client on GET /api/v1/admin/clients/{id} (#1131).
+type ClientCallerCanResponse struct {
+	Change                       bool `json:"change"`
+	ReadOrReplaceSecret          bool `json:"readOrReplaceSecret"`
+	SwitchAdministrativeScopes   bool `json:"switchAdministrativeScopes"`
+	SetBackchannelLogoutURI      bool `json:"setBackchannelLogoutUri"`
+	AddAuthServerToIntrospection bool `json:"addAuthServerToIntrospection"`
+}
+
 type GetClientResponse struct {
-	Client ClientResponse `json:"client"`
+	Client         ClientResponse               `json:"client"`
+	GlobalSettings ClientGlobalSettingsResponse `json:"globalSettings"`
+	CallerCan      ClientCallerCanResponse      `json:"callerCan"`
 }
 
 // GetClientSecretResponse is GET /clients/{id}/secret's answer, the client's secret decrypted, or

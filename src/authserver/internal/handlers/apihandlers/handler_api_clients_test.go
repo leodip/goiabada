@@ -2189,3 +2189,150 @@ func TestHandleClientRedirectURIsPut_StoredPortOnlyURIResolvedByRemovalOrReplace
 		auditLogger.AssertExpectations(t)
 	})
 }
+
+// TestHandleClientGet_IncludesGlobalSettings pins GET /api/v1/admin/clients/{id}'s globalSettings
+// object beside client (#1131 decision 7, assumption 6). Distinct positive integers tell the three
+// durations apart, and the three cases give each of the five flags a unique boolean pattern taking
+// both values, so any swapped or hardcoded field fails.
+func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
+	t.Parallel()
+
+	type wireGlobalSettings struct {
+		PKCERequired                            bool `json:"pkceRequired"`
+		ImplicitFlowEnabled                     bool `json:"implicitFlowEnabled"`
+		ResourceOwnerPasswordCredentialsEnabled bool `json:"resourceOwnerPasswordCredentialsEnabled"`
+		TokenExpirationInSeconds                int  `json:"tokenExpirationInSeconds"`
+		RefreshTokenOfflineIdleTimeoutInSeconds int  `json:"refreshTokenOfflineIdleTimeoutInSeconds"`
+		RefreshTokenOfflineMaxLifetimeInSeconds int  `json:"refreshTokenOfflineMaxLifetimeInSeconds"`
+		IncludeOpenIDConnectClaimsInAccessToken bool `json:"includeOpenIDConnectClaimsInAccessToken"`
+		IncludeOpenIDConnectClaimsInIDToken     bool `json:"includeOpenIDConnectClaimsInIdToken"`
+	}
+
+	wantKeys := []string{
+		"implicitFlowEnabled",
+		"includeOpenIDConnectClaimsInAccessToken",
+		"includeOpenIDConnectClaimsInIdToken",
+		"pkceRequired",
+		"refreshTokenOfflineIdleTimeoutInSeconds",
+		"refreshTokenOfflineMaxLifetimeInSeconds",
+		"resourceOwnerPasswordCredentialsEnabled",
+		"tokenExpirationInSeconds",
+	}
+
+	cases := []struct {
+		name     string
+		settings *record.Settings
+		want     wireGlobalSettings
+	}{
+		{
+			name: "pkce and access-token claims on",
+			settings: &record.Settings{
+				PKCERequired:                            true,
+				ImplicitFlowEnabled:                     false,
+				ResourceOwnerPasswordCredentialsEnabled: false,
+				TokenExpirationInSeconds:                300,
+				RefreshTokenOfflineIdleTimeoutInSeconds: 1800,
+				RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
+				IncludeOpenIDConnectClaimsInAccessToken: true,
+				IncludeOpenIDConnectClaimsInIDToken:     false,
+			},
+			want: wireGlobalSettings{
+				PKCERequired:                            true,
+				ImplicitFlowEnabled:                     false,
+				ResourceOwnerPasswordCredentialsEnabled: false,
+				TokenExpirationInSeconds:                300,
+				RefreshTokenOfflineIdleTimeoutInSeconds: 1800,
+				RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
+				IncludeOpenIDConnectClaimsInAccessToken: true,
+				IncludeOpenIDConnectClaimsInIDToken:     false,
+			},
+		},
+		{
+			name: "implicit and both OIDC claims on",
+			settings: &record.Settings{
+				PKCERequired:                            false,
+				ImplicitFlowEnabled:                     true,
+				ResourceOwnerPasswordCredentialsEnabled: false,
+				TokenExpirationInSeconds:                420,
+				RefreshTokenOfflineIdleTimeoutInSeconds: 3600,
+				RefreshTokenOfflineMaxLifetimeInSeconds: 172800,
+				IncludeOpenIDConnectClaimsInAccessToken: true,
+				IncludeOpenIDConnectClaimsInIDToken:     true,
+			},
+			want: wireGlobalSettings{
+				PKCERequired:                            false,
+				ImplicitFlowEnabled:                     true,
+				ResourceOwnerPasswordCredentialsEnabled: false,
+				TokenExpirationInSeconds:                420,
+				RefreshTokenOfflineIdleTimeoutInSeconds: 3600,
+				RefreshTokenOfflineMaxLifetimeInSeconds: 172800,
+				IncludeOpenIDConnectClaimsInAccessToken: true,
+				IncludeOpenIDConnectClaimsInIDToken:     true,
+			},
+		},
+		{
+			name: "ROPC and ID-token claims on",
+			settings: &record.Settings{
+				PKCERequired:                            false,
+				ImplicitFlowEnabled:                     false,
+				ResourceOwnerPasswordCredentialsEnabled: true,
+				TokenExpirationInSeconds:                900,
+				RefreshTokenOfflineIdleTimeoutInSeconds: 7200,
+				RefreshTokenOfflineMaxLifetimeInSeconds: 604800,
+				IncludeOpenIDConnectClaimsInAccessToken: false,
+				IncludeOpenIDConnectClaimsInIDToken:     true,
+			},
+			want: wireGlobalSettings{
+				PKCERequired:                            false,
+				ImplicitFlowEnabled:                     false,
+				ResourceOwnerPasswordCredentialsEnabled: true,
+				TokenExpirationInSeconds:                900,
+				RefreshTokenOfflineIdleTimeoutInSeconds: 7200,
+				RefreshTokenOfflineMaxLifetimeInSeconds: 604800,
+				IncludeOpenIDConnectClaimsInAccessToken: false,
+				IncludeOpenIDConnectClaimsInIDToken:     true,
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			database := datamocks.NewDatabase(t)
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).
+				Return(&record.Client{ID: 7, ClientIdentifier: "portal"}, nil).Once()
+			stubClientResponseLoads(database)
+
+			r := withPathValue(httptest.NewRequest(http.MethodGet, "/api/v1/admin/clients/7", nil), "id", "7")
+			r = r.WithContext(reqctx.WithSettings(r.Context(), tc.settings))
+			r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage"})
+			rr := httptest.NewRecorder()
+			HandleClientGet(database).ServeHTTP(rr, r)
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+			var top map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &top))
+			rawGlobal, hasGlobal := top["globalSettings"]
+			require.True(t, hasGlobal, "GET /clients/{id} must answer globalSettings beside client")
+
+			var rawFields map[string]any
+			require.NoError(t, json.Unmarshal(rawGlobal, &rawFields))
+			var gotKeys []string
+			for k := range rawFields {
+				gotKeys = append(gotKeys, k)
+			}
+			assert.ElementsMatch(t, wantKeys, gotKeys, "globalSettings must carry exactly the eight default fields")
+
+			var body struct {
+				Client         api.ClientResponse `json:"client"`
+				GlobalSettings wireGlobalSettings `json:"globalSettings"`
+			}
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+			assert.Equal(t, "portal", body.Client.ClientIdentifier)
+			assert.Equal(t, tc.want, body.GlobalSettings)
+			database.AssertExpectations(t)
+		})
+	}
+}

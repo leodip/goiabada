@@ -428,7 +428,10 @@ func HandleBrandGet(database brandsDatabase, baseURL string) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		writeJSON(w, r, http.StatusOK, api.GetBrandResponse{Brand: brandResponse(r.Context(), brand, slots, baseURL, brand.ID == defaultID, counts[brand.ID])})
+		writeJSON(w, r, http.StatusOK, api.GetBrandResponse{
+			Brand:     brandResponse(r.Context(), brand, slots, baseURL, brand.ID == defaultID, counts[brand.ID]),
+			CallerCan: brandCallerCan(r),
+		})
 	}
 }
 
@@ -486,7 +489,7 @@ func HandleBrandUpdatePut(database brandsDatabase, auditLogger AuditLogger, base
 		if !brandContentCeilingAllows(w, r, auditLogger, stored.ID, stored, &fields) {
 			return
 		}
-		holdsManage := callerHoldsManage(r)
+		canChangeContent := callerCanChangeBrandContent(r)
 
 		// On an update, the brand content comparison is made once more as part of the save against
 		// the row held by GetBrandByIDForUpdate (#946 decision 1): if an administrator changed the
@@ -507,7 +510,7 @@ func HandleBrandUpdatePut(database brandsDatabase, auditLogger AuditLogger, base
 			candidate.ID = current.ID
 			candidate.CreatedAt = current.CreatedAt
 			candidate.UpdatedAt = current.UpdatedAt
-			if !holdsManage {
+			if !canChangeContent {
 				if changed := brandContentChanges(current, &candidate); len(changed) > 0 {
 					refusedRow = current
 					return errBrandContentCeiling

@@ -85,6 +85,7 @@ A row whose owner is not `kernel` names the issue that moves it. A `kernel` row 
 
 | package | owner | moves in |
 |---|---|---|
+| `core/abilities` | kernel | — |
 | `core/adminpassword` | kernel | — |
 | `core/api` | kernel | — |
 | `core/baseurl` | kernel | — |
@@ -301,6 +302,11 @@ Notes on rows that are not self-evident:
   gone; what remains is the wire contract the admin console decodes. The mapping was once #349's
   alone, but moving it without the fields would have left every exception row below standing, so
   the two were one issue.
+- `core/abilities` is kernel because both applications read one table of administrative abilities
+  and the `authserver` scope sets that grant each one: the auth server registers every Admin API
+  route under an ability from it, and from #1127 the admin console reads the same table for its
+  pages and controls so route gates and UI checks cannot drift apart (#1131). It imports only the
+  standard library and `core/builtin`.
 - `core/builtin` is `kernel`, and package granularity cannot hold it: a constant is a string, so
   an auth-server-only name declared there costs nothing at compile time and breaks none of the
   rules below (#351, #420). It and `core/buildinfo` are what

@@ -30,8 +30,15 @@ type CreateGroupResponse struct {
 	Group GroupResponse `json:"group"`
 }
 
+// GroupCallerCanResponse reports which guarded actions on a group the administrative policy lets
+// the caller take, returned beside group on GET /api/v1/admin/groups/{id} (#1131).
+type GroupCallerCanResponse struct {
+	Change bool `json:"change"`
+}
+
 type GetGroupResponse struct {
-	Group GroupResponse `json:"group"`
+	Group     GroupResponse          `json:"group"`
+	CallerCan GroupCallerCanResponse `json:"callerCan"`
 }
 
 type UpdateGroupRequest struct {

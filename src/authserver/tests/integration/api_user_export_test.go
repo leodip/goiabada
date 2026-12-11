@@ -316,10 +316,13 @@ func TestAPIUserExport_HoldsNoSecret(t *testing.T) {
 }
 
 // The export answers only a token that reads both the users and the audit log: admin-read, manage,
-// or manage-users together with manage-settings. manage-users alone is refused as a token with none
-// of a route's scopes is (decision 1).
+// or one of the four pairs joining a user reader (manage-users or read-users) with an audit-log
+// reader (manage-settings or read-audit-log). Any single scope outside admin-read and manage is
+// refused 403 INSUFFICIENT_SCOPE (#781 decision 1, #1131 decision 4).
 func TestAPIUserExport_TheScopeRule(t *testing.T) {
 	user, _ := newExportedUser(t)
+	adminToken, adminClient := createAdminClientWithToken(t)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
 
 	for _, c := range []struct {
 		permission string
@@ -330,6 +333,8 @@ func TestAPIUserExport_TheScopeRule(t *testing.T) {
 		{builtin.ManageUsersPermissionIdentifier, http.StatusForbidden},
 		{builtin.ManageSettingsPermissionIdentifier, http.StatusForbidden},
 		{builtin.ManageClientsPermissionIdentifier, http.StatusForbidden},
+		{builtin.ReadUsersPermissionIdentifier, http.StatusForbidden},
+		{builtin.ReadAuditLogPermissionIdentifier, http.StatusForbidden},
 	} {
 		t.Run("a client holding "+c.permission, func(t *testing.T) {
 			token, client := createClientWithGranularScope(t, c.permission)
@@ -341,6 +346,27 @@ func TestAPIUserExport_TheScopeRule(t *testing.T) {
 			if c.status == http.StatusForbidden {
 				assertExportErrorCode(t, answer, "INSUFFICIENT_SCOPE")
 			}
+		})
+	}
+
+	for _, pair := range [][2]string{
+		{builtin.ManageUsersPermissionIdentifier, builtin.ManageSettingsPermissionIdentifier},
+		{builtin.ManageUsersPermissionIdentifier, builtin.ReadAuditLogPermissionIdentifier},
+		{builtin.ReadUsersPermissionIdentifier, builtin.ManageSettingsPermissionIdentifier},
+		{builtin.ReadUsersPermissionIdentifier, builtin.ReadAuditLogPermissionIdentifier},
+	} {
+		t.Run("a client holding "+pair[0]+" and "+pair[1], func(t *testing.T) {
+			permIDs := []int64{
+				authServerPermissionID(t, pair[0]),
+				authServerPermissionID(t, pair[1]),
+			}
+			scope := builtin.AuthServerResourceIdentifier + ":" + pair[0] + " " +
+				builtin.AuthServerResourceIdentifier + ":" + pair[1]
+			token, _, _ := issueClientCredentialsToken(t, adminToken, scope, permIDs)
+
+			answer := getUserExport(t, token, user.ID, "")
+
+			assert.Equal(t, http.StatusOK, answer.status, "%s", answer.raw)
 		})
 	}
 

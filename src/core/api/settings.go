@@ -44,6 +44,13 @@ type PublicSettingsResponse struct {
 	AccountDeletionEnabled bool `json:"accountDeletionEnabled"`
 
 	PasswordRules PasswordRulesResponse `json:"passwordRules"`
+
+	// AdminConsoleScopes is the sixteen full authserver scope strings that open the Admin API, in
+	// core/abilities' order (#1131 decision 10, assumption 8). From #1127, the admin console
+	// requests these alongside openid, email, profile and authserver:manage-account; an older auth
+	// server that does not send this field leaves the console asking for what it asks today. These
+	// are built-in scope names only, not data about any user or secret.
+	AdminConsoleScopes []string `json:"adminConsoleScopes"`
 }
 
 // PublicBrandResponse is what a page drawn in a brand takes from it: its appearance, auto,

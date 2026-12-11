@@ -52,8 +52,15 @@ type SearchUsersResponse struct {
 	Query string         `json:"query"`
 }
 
+// UserCallerCanResponse reports which guarded actions on a user the administrative policy lets the
+// caller take, returned beside user on GET /api/v1/admin/users/{id} (#1131).
+type UserCallerCanResponse struct {
+	Change bool `json:"change"`
+}
+
 type GetUserResponse struct {
-	User UserResponse `json:"user"`
+	User      UserResponse          `json:"user"`
+	CallerCan UserCallerCanResponse `json:"callerCan"`
 }
 
 type CreateUserAdminRequest struct {

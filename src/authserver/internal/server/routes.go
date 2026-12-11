@@ -30,6 +30,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/authserver/internal/usercreation"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/leodip/goiabada/core/routing"
@@ -70,31 +71,67 @@ func noCeiling(why string) adminRouteCeilings {
 	return adminRouteCeilings{outside: why}
 }
 
-// classifiedAdminHandler wraps an admin route's handler with its declared administrative-policy
-// classification so walking the router can read the declaration without changing any route's
-// middleware chain or behavior.
-type classifiedAdminHandler struct {
+// adminRouteHandler wraps an Admin API route's handler with its declared ability and, when
+// declared (every write route and any read route whose handler applies a ceiling), its
+// administrative-policy ceiling classification. Walking the router reads both without changing
+// any route's middleware chain or runtime behavior.
+type adminRouteHandler struct {
 	http.Handler
-	class adminRouteCeilings
+	ability     abilities.Ability
+	hasCeilings bool
+	class       adminRouteCeilings
 }
 
-// registerAdminRoute registers an admin API route on r with its administrative-policy
-// classification declared beside it: either the ceilings its handler applies (withCeilings) or the
-// reason it applies none (noCeiling). Every admin write route, and any admin read whose handler
-// applies a ceiling (such as reading a client secret), registers through this helper.
+// adminRoutes registers Admin API routes on router, mounting each route's scope gate from its
+// ability in core/abilities and recording that ability (and any ceiling classification) on the
+// wrapped handler so router-walk guards can verify every route.
 //
 // Only an authserver:manage token creates an administrator, changes one, or changes what reaches
 // one, and each handler applies that by calling a ceiling (#402). A write route whose handler
-// calls no ceiling lets every granular scope reaching it write to administrators; declaring each
+// calls no ceiling lets every scope reaching its ability write to administrators; declaring each
 // write route's ceilings or its reason here keeps that decision visible at registration, and
 // TestAdminRoutes_EveryWriteRouteDeclaresItsCeiling walks the router to fail on any admin write
-// route registered without one.
-func registerAdminRoute(r *routing.Router, method, pattern string, class adminRouteCeilings, handler http.HandlerFunc) {
+// route registered without one. TestAdminRoutes_EveryRouteDeclaresItsAbility walks the router to
+// fail on any admin route, read or write, registered without a declared ability (#1131).
+type adminRoutes struct {
+	router *routing.Router
+	bearer *middleware.BearerToken
+}
+
+func (a adminRoutes) read(pattern string, ability abilities.Ability, handler http.HandlerFunc) {
+	a.register(http.MethodGet, pattern, ability, false, adminRouteCeilings{}, handler)
+}
+
+func (a adminRoutes) readWith(pattern string, ability abilities.Ability, extra func(http.Handler) http.Handler, handler http.HandlerFunc) {
+	a.register(http.MethodGet, pattern, ability, false, adminRouteCeilings{}, handler, extra)
+}
+
+func (a adminRoutes) route(method, pattern string, ability abilities.Ability, class adminRouteCeilings, handler http.HandlerFunc) {
+	a.register(method, pattern, ability, true, class, handler)
+}
+
+func (a adminRoutes) register(method, pattern string, ability abilities.Ability, hasCeilings bool, class adminRouteCeilings, handler http.HandlerFunc, extra ...func(http.Handler) http.Handler) {
 	var h http.Handler
 	if handler != nil {
-		h = classifiedAdminHandler{Handler: handler, class: class}
+		h = adminRouteHandler{
+			Handler:     handler,
+			ability:     ability,
+			hasCeilings: hasCeilings,
+			class:       class,
+		}
 	}
-	r.Method(method, pattern, h)
+	middlewares := make([]func(http.Handler) http.Handler, 0, 1+len(extra))
+	middlewares = append(middlewares, a.bearer.RequireAbility(ability))
+	middlewares = append(middlewares, extra...)
+	a.router.With(middlewares...).Method(method, pattern, h)
+}
+
+// userSearchRequestsMarks reports whether a GET /api/v1/admin/users/search request asks to mark
+// group membership or permission holdings. A parameter counts as present when non-empty, matching
+// HandleUsersSearchGet (#1131 decision 8).
+func userSearchRequestsMarks(r *http.Request) bool {
+	q := r.URL.Query()
+	return q.Get("annotateGroupMembership") != "" || q.Get("annotatePermissionId") != ""
 }
 
 // initRoutes registers the application's routes on the branches initMiddleware returns
@@ -330,374 +367,314 @@ func (s *Server) initRoutes(branches appBranches) {
 	pages.With(linkedSignInPageClient, rateLimiter.LimitActivate).Get(emaillinks.AccountActivatePath, accounthandlers.HandleActivateGet(httpHelper, s.sessionStore, s.database, auditLogger, s.dataCipher))
 	pages.With(linkedSignInPageClient, rateLimiter.LimitActivate).Post(emaillinks.AccountActivatePath, accounthandlers.HandleActivatePost(httpHelper, s.sessionStore, ceremonyStore, s.database, userCreator, passwordValidator, auditLogger, baseURL, adminConsoleBaseURL))
 
-	// Admin API routes
+	// Admin API routes: every route registers under an ability from core/abilities, and its scope
+	// gate comes from that ability (#1131).
 	api.Route("/api/v1/admin", func(r *routing.Router) {
 		r.Use(middleware.APIDebug(authServerConfig.DebugAPIRequests))
 		r.Use(apiBearer.JWTAuthorizationHeaderToContext())
 		r.Use(apiBearer.RequireValidSession(s.database))
 
-		// Scope helper function
-		scope := func(perm string) string {
-			return builtin.AuthServerResourceIdentifier + ":" + perm
-		}
-
-		// Scope sets for granular authorization
-		// Users domain: manage-users OR manage
-		scopesUsers := []string{
-			scope(builtin.ManageUsersPermissionIdentifier),
-			scope(builtin.ManagePermissionIdentifier),
-		}
-		// Users read: admin-read OR manage-users OR manage
-		scopesUsersRead := []string{
-			scope(builtin.AdminReadPermissionIdentifier),
-			scope(builtin.ManageUsersPermissionIdentifier),
-			scope(builtin.ManagePermissionIdentifier),
-		}
-		// Clients domain: manage-clients OR manage
-		scopesClients := []string{
-			scope(builtin.ManageClientsPermissionIdentifier),
-			scope(builtin.ManagePermissionIdentifier),
-		}
-		// Clients read: admin-read OR manage-clients OR manage
-		scopesClientsRead := []string{
-			scope(builtin.AdminReadPermissionIdentifier),
-			scope(builtin.ManageClientsPermissionIdentifier),
-			scope(builtin.ManagePermissionIdentifier),
-		}
-		// Settings domain: manage-settings OR manage
-		scopesSettings := []string{
-			scope(builtin.ManageSettingsPermissionIdentifier),
-			scope(builtin.ManagePermissionIdentifier),
-		}
-		// Settings read: admin-read OR manage-settings OR manage
-		scopesSettingsRead := []string{
-			scope(builtin.AdminReadPermissionIdentifier),
-			scope(builtin.ManageSettingsPermissionIdentifier),
-			scope(builtin.ManagePermissionIdentifier),
-		}
-		// Any administrative scope: admin-read, any of the three domains, or manage
-		scopesAnyAdmin := []string{
-			scope(builtin.AdminReadPermissionIdentifier),
-			scope(builtin.ManageUsersPermissionIdentifier),
-			scope(builtin.ManageClientsPermissionIdentifier),
-			scope(builtin.ManageSettingsPermissionIdentifier),
-			scope(builtin.ManagePermissionIdentifier),
-		}
-
-		// The user export reads the user and the user's audit events, so its token must reach both
-		// the users and the settings domain: admin-read or manage alone, or manage-users together
-		// with manage-settings. manage-users alone does not read the audit log, which holds an
-		// administrator's settings and client actions (#781 decision 1).
-		scopesUserExport := [][]string{
-			{scope(builtin.AdminReadPermissionIdentifier)},
-			{scope(builtin.ManagePermissionIdentifier)},
-			{scope(builtin.ManageUsersPermissionIdentifier), scope(builtin.ManageSettingsPermissionIdentifier)},
-		}
-		// Roles read: any scope that reads users or clients (admin-read, manage-users,
-		// manage-clients, or manage), so either kind of giver can find the role they give (#1116
-		// decision 13).
-		scopesRolesRead := []string{
-			scope(builtin.AdminReadPermissionIdentifier),
-			scope(builtin.ManageUsersPermissionIdentifier),
-			scope(builtin.ManageClientsPermissionIdentifier),
-			scope(builtin.ManagePermissionIdentifier),
-		}
-		// Roles write: manage, or manage-users together with manage-clients (#1116 decision 13).
-		scopesRolesWrite := [][]string{
-			{scope(builtin.ManagePermissionIdentifier)},
-			{scope(builtin.ManageUsersPermissionIdentifier), scope(builtin.ManageClientsPermissionIdentifier)},
-		}
+		admin := adminRoutes{router: r, bearer: apiBearer}
 
 		// User management routes
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/users/search", apihandlers.HandleUsersSearchGet(s.database))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/users/{id}", apihandlers.HandleUserGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPut, "/users/{id}/enabled", withCeilings(ceilingTarget), apihandlers.HandleUserEnabledPut(s.database, auditLogger, logoutTokens))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPut, "/users/{id}/profile", withCeilings(ceilingTarget), apihandlers.HandleUserProfilePut(s.database, profileValidator, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPut, "/users/{id}/address", withCeilings(ceilingTarget), apihandlers.HandleUserAddressPut(s.database, addressValidator, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPut, "/users/{id}/email", withCeilings(ceilingTarget), apihandlers.HandleUserEmailPut(s.database, emailValidator, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPost, "/users/{id}/email/verification-code", withCeilings(ceilingTarget), apihandlers.HandleUserEmailVerificationCodePost(s.database, auditLogger, s.dataCipher))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPut, "/users/{id}/phone", withCeilings(ceilingTarget), apihandlers.HandleUserPhonePut(s.database, phoneValidator, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPut, "/users/{id}/password", withCeilings(ceilingTarget), apihandlers.HandleUserPasswordPut(s.database, passwordValidator, auditLogger, notifier, logoutTokens))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPut, "/users/{id}/otp", withCeilings(ceilingTarget), apihandlers.HandleUserOTPPut(s.database, auditLogger, notifier))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/users/{id}/profile-picture", apihandlers.HandleUserProfilePictureGet(s.database, baseURL))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPost, "/users/{id}/profile-picture", withCeilings(ceilingTarget), apihandlers.HandleUserProfilePicturePost(s.database, auditLogger, baseURL, maxUploadBytes))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodDelete, "/users/{id}/profile-picture", withCeilings(ceilingTarget), apihandlers.HandleUserProfilePictureDelete(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPost, "/users/create",
+		// Searching users is under users.find; asking to mark group membership or permission
+		// holdings also requires users.access.read, enforced before the handler validates or reads
+		// anything (#1131 decision 8).
+		admin.readWith("/users/search", abilities.UsersFind,
+			apiBearer.RequireAbilityWhen(abilities.UsersAccessRead, userSearchRequestsMarks),
+			apihandlers.HandleUsersSearchGet(s.database))
+		admin.read("/users/{id}", abilities.UsersFind, apihandlers.HandleUserGet(s.database))
+		admin.route(http.MethodPut, "/users/{id}/enabled", abilities.UsersSupport, withCeilings(ceilingTarget), apihandlers.HandleUserEnabledPut(s.database, auditLogger, logoutTokens))
+		admin.route(http.MethodPut, "/users/{id}/profile", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserProfilePut(s.database, profileValidator, auditLogger))
+		admin.route(http.MethodPut, "/users/{id}/address", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserAddressPut(s.database, addressValidator, auditLogger))
+		admin.route(http.MethodPut, "/users/{id}/email", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserEmailPut(s.database, emailValidator, auditLogger))
+		admin.route(http.MethodPost, "/users/{id}/email/verification-code", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserEmailVerificationCodePost(s.database, auditLogger, s.dataCipher))
+		admin.route(http.MethodPut, "/users/{id}/phone", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserPhonePut(s.database, phoneValidator, auditLogger))
+		admin.route(http.MethodPut, "/users/{id}/password", abilities.UsersSupport, withCeilings(ceilingTarget), apihandlers.HandleUserPasswordPut(s.database, passwordValidator, auditLogger, notifier, logoutTokens))
+		admin.route(http.MethodPut, "/users/{id}/otp", abilities.UsersSupport, withCeilings(ceilingTarget), apihandlers.HandleUserOTPPut(s.database, auditLogger, notifier))
+		admin.read("/users/{id}/profile-picture", abilities.UsersFind, apihandlers.HandleUserProfilePictureGet(s.database, baseURL))
+		admin.route(http.MethodPost, "/users/{id}/profile-picture", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserProfilePicturePost(s.database, auditLogger, baseURL, maxUploadBytes))
+		admin.route(http.MethodDelete, "/users/{id}/profile-picture", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserProfilePictureDelete(s.database, auditLogger))
+		admin.route(http.MethodPost, "/users/create", abilities.UsersWrite,
 			noCeiling("creates a user, granted only manage-account, which is not administrative: a new user is never an administrator"),
 			apihandlers.HandleUserCreatePost(httpHelper, s.database, userCreator, emailValidator, profileValidator, passwordValidator, auditLogger, emailSender, s.dataCipher, baseURL))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodDelete, "/users/{id}", withCeilings(ceilingTarget), apihandlers.HandleUserDelete(s.database, auditLogger, notifier, logoutTokens))
-		r.With(apiBearer.RequireBearerTokenScopeSetAnyOf(scopesUserExport)).Get("/users/{id}/export", apihandlers.HandleUserExportGet(s.database, auditLogger, baseURL))
+		admin.route(http.MethodDelete, "/users/{id}", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserDelete(s.database, auditLogger, notifier, logoutTokens))
+		admin.read("/users/{id}/export", abilities.UsersExport, apihandlers.HandleUserExportGet(s.database, auditLogger, baseURL))
 
 		// User attributes routes
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/users/{id}/attributes", apihandlers.HandleUserAttributesGet(s.database))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/user-attributes/{id}", apihandlers.HandleUserAttributeGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPost, "/user-attributes", withCeilings(ceilingTarget), apihandlers.HandleUserAttributeCreatePost(s.database, identifierValidator, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPut, "/user-attributes/{id}", withCeilings(ceilingTarget), apihandlers.HandleUserAttributeUpdatePut(s.database, identifierValidator, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodDelete, "/user-attributes/{id}", withCeilings(ceilingTarget), apihandlers.HandleUserAttributeDelete(s.database, auditLogger))
+		admin.read("/users/{id}/attributes", abilities.UsersRecordsRead, apihandlers.HandleUserAttributesGet(s.database))
+		admin.read("/user-attributes/{id}", abilities.UsersRecordsRead, apihandlers.HandleUserAttributeGet(s.database))
+		admin.route(http.MethodPost, "/user-attributes", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserAttributeCreatePost(s.database, identifierValidator, auditLogger))
+		admin.route(http.MethodPut, "/user-attributes/{id}", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserAttributeUpdatePut(s.database, identifierValidator, auditLogger))
+		admin.route(http.MethodDelete, "/user-attributes/{id}", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserAttributeDelete(s.database, auditLogger))
 
 		// User session routes
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/users/{id}/sessions", apihandlers.HandleUserSessionsGet(s.database))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/user-sessions/{id}", apihandlers.HandleUserSessionGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodDelete, "/user-sessions/{id}", withCeilings(ceilingTarget), apihandlers.HandleUserSessionDelete(s.database, auditLogger, logoutTokens))
+		admin.read("/users/{id}/sessions", abilities.UsersSessionsRead, apihandlers.HandleUserSessionsGet(s.database))
+		admin.read("/user-sessions/{id}", abilities.UsersSessionsRead, apihandlers.HandleUserSessionGet(s.database))
+		admin.route(http.MethodDelete, "/user-sessions/{id}", abilities.UsersSupport, withCeilings(ceilingTarget), apihandlers.HandleUserSessionDelete(s.database, auditLogger, logoutTokens))
 
 		// User consent routes
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/users/{id}/consents", apihandlers.HandleUserConsentsGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodDelete, "/user-consents/{id}", withCeilings(ceilingTarget), apihandlers.HandleUserConsentDelete(s.database, auditLogger, logoutTokens))
+		admin.read("/users/{id}/consents", abilities.UsersRecordsRead, apihandlers.HandleUserConsentsGet(s.database))
+		admin.route(http.MethodDelete, "/user-consents/{id}", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserConsentDelete(s.database, auditLogger, logoutTokens))
 
 		// A user's connected clients: consents and live grants, and their disconnect (#135 decision 2).
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/users/{id}/connected-clients", apihandlers.HandleUserConnectedClientsGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodDelete, "/users/{id}/connected-clients/{clientId}", withCeilings(ceilingTarget), apihandlers.HandleUserConnectedClientDelete(s.database, auditLogger, logoutTokens))
+		admin.read("/users/{id}/connected-clients", abilities.UsersRecordsRead, apihandlers.HandleUserConnectedClientsGet(s.database))
+		admin.route(http.MethodDelete, "/users/{id}/connected-clients/{clientId}", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserConnectedClientDelete(s.database, auditLogger, logoutTokens))
 
 		// The legal document versions the user accepted, read as part of the user (#622 decision 6).
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/users/{id}/legal-document-acceptances", apihandlers.HandleUserLegalDocumentAcceptancesGet(s.database, baseURL))
+		admin.read("/users/{id}/legal-document-acceptances", abilities.UsersRecordsRead, apihandlers.HandleUserLegalDocumentAcceptancesGet(s.database, baseURL))
 
 		// Group management routes
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/groups", apihandlers.HandleGroupsGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPost, "/groups",
+		admin.read("/groups", abilities.GroupsRead, apihandlers.HandleGroupsGet(s.database))
+		admin.route(http.MethodPost, "/groups", abilities.GroupsWrite,
 			noCeiling("creates a group, which holds no permission: a new group is never an administrator"),
 			apihandlers.HandleGroupCreatePost(s.database, identifierValidator, auditLogger))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/groups/{id}", apihandlers.HandleGroupGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPut, "/groups/{id}", withCeilings(ceilingTarget), apihandlers.HandleGroupUpdatePut(s.database, identifierValidator, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodDelete, "/groups/{id}", withCeilings(ceilingGrant), apihandlers.HandleGroupDelete(s.database, auditLogger))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/groups/{id}/members", apihandlers.HandleGroupMembersGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPost, "/groups/{id}/members", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleGroupMemberAddPost(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodDelete, "/groups/{id}/members/{userId}", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleGroupMemberDelete(s.database, auditLogger))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/users/{id}/groups", apihandlers.HandleUserGroupsGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPut, "/users/{id}/groups", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleUserGroupsPut(s.database, auditLogger))
+		admin.read("/groups/{id}", abilities.GroupsRead, apihandlers.HandleGroupGet(s.database))
+		admin.route(http.MethodPut, "/groups/{id}", abilities.GroupsWrite, withCeilings(ceilingTarget), apihandlers.HandleGroupUpdatePut(s.database, identifierValidator, auditLogger))
+		admin.route(http.MethodDelete, "/groups/{id}", abilities.GroupsWrite, withCeilings(ceilingGrant), apihandlers.HandleGroupDelete(s.database, auditLogger))
+		admin.read("/groups/{id}/members", abilities.GroupsRead, apihandlers.HandleGroupMembersGet(s.database))
+		admin.route(http.MethodPost, "/groups/{id}/members", abilities.GroupsAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleGroupMemberAddPost(s.database, auditLogger))
+		admin.route(http.MethodDelete, "/groups/{id}/members/{userId}", abilities.GroupsAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleGroupMemberDelete(s.database, auditLogger))
+		admin.read("/users/{id}/groups", abilities.UsersAccessRead, apihandlers.HandleUserGroupsGet(s.database))
+		admin.route(http.MethodPut, "/users/{id}/groups", abilities.UsersAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleUserGroupsPut(s.database, auditLogger))
 
 		// Group search
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/groups/search", apihandlers.HandleGroupsSearchGet(s.database))
+		admin.read("/groups/search", abilities.GroupsRead, apihandlers.HandleGroupsSearchGet(s.database))
 
 		// Group attributes routes
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/groups/{id}/attributes", apihandlers.HandleGroupAttributesGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPost, "/group-attributes", withCeilings(ceilingTarget), apihandlers.HandleGroupAttributeCreatePost(s.database, identifierValidator, auditLogger))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/group-attributes/{id}", apihandlers.HandleGroupAttributeGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPut, "/group-attributes/{id}", withCeilings(ceilingTarget), apihandlers.HandleGroupAttributeUpdatePut(s.database, identifierValidator, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodDelete, "/group-attributes/{id}", withCeilings(ceilingTarget), apihandlers.HandleGroupAttributeDelete(s.database, auditLogger))
+		admin.read("/groups/{id}/attributes", abilities.GroupsAttributesRead, apihandlers.HandleGroupAttributesGet(s.database))
+		admin.route(http.MethodPost, "/group-attributes", abilities.GroupsWrite, withCeilings(ceilingTarget), apihandlers.HandleGroupAttributeCreatePost(s.database, identifierValidator, auditLogger))
+		admin.read("/group-attributes/{id}", abilities.GroupsAttributesRead, apihandlers.HandleGroupAttributeGet(s.database))
+		admin.route(http.MethodPut, "/group-attributes/{id}", abilities.GroupsWrite, withCeilings(ceilingTarget), apihandlers.HandleGroupAttributeUpdatePut(s.database, identifierValidator, auditLogger))
+		admin.route(http.MethodDelete, "/group-attributes/{id}", abilities.GroupsWrite, withCeilings(ceilingTarget), apihandlers.HandleGroupAttributeDelete(s.database, auditLogger))
 
 		// User permissions routes
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/users/{id}/permissions", apihandlers.HandleUserPermissionsGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPut, "/users/{id}/permissions", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleUserPermissionsPut(s.database, auditLogger))
+		admin.read("/users/{id}/permissions", abilities.UsersAccessRead, apihandlers.HandleUserPermissionsGet(s.database))
+		admin.route(http.MethodPut, "/users/{id}/permissions", abilities.UsersAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleUserPermissionsPut(s.database, auditLogger))
 
 		// Group permissions routes
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/groups/{id}/permissions", apihandlers.HandleGroupPermissionsGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPut, "/groups/{id}/permissions", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleGroupPermissionsPut(s.database, auditLogger))
+		admin.read("/groups/{id}/permissions", abilities.GroupsRead, apihandlers.HandleGroupPermissionsGet(s.database))
+		admin.route(http.MethodPut, "/groups/{id}/permissions", abilities.GroupsAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleGroupPermissionsPut(s.database, auditLogger))
 
 		// Users and roles with a permission
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/permissions/{permissionId}/users", apihandlers.HandlePermissionUsersGet(s.database))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesRolesRead)).Get("/permissions/{id}/roles", apihandlers.HandlePermissionRolesGet(s.database))
+		admin.read("/permissions/{permissionId}/users", abilities.UsersAccessRead, apihandlers.HandlePermissionUsersGet(s.database))
+		admin.read("/permissions/{id}/roles", abilities.RolesRead, apihandlers.HandlePermissionRolesGet(s.database))
 
 		// Role management routes (#1116 decisions 13, 18, 20 and 21)
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesRolesRead)).Get("/roles", apihandlers.HandleRolesGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeSetAnyOf(scopesRolesWrite)), http.MethodPost, "/roles", withCeilings(ceilingGrant), apihandlers.HandleRoleCreatePost(s.database, identifierValidator, auditLogger))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesRolesRead)).Get("/roles/{id}", apihandlers.HandleRoleGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeSetAnyOf(scopesRolesWrite)), http.MethodPut, "/roles/{id}", withCeilings(ceilingTarget), apihandlers.HandleRoleUpdatePut(s.database, identifierValidator, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeSetAnyOf(scopesRolesWrite)), http.MethodDelete, "/roles/{id}", withCeilings(ceilingGrant), apihandlers.HandleRoleDelete(s.database, auditLogger))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesRolesRead)).Get("/roles/{id}/permissions", apihandlers.HandleRolePermissionsGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeSetAnyOf(scopesRolesWrite)), http.MethodPut, "/roles/{id}/permissions", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRolePermissionsPut(s.database, auditLogger))
-		r.With(apiBearer.RequireBearerTokenScope(scope(builtin.ManagePermissionIdentifier))).Get("/roles/{id}/reach", apihandlers.HandleRoleReachGet(s.database))
+		admin.read("/roles", abilities.RolesRead, apihandlers.HandleRolesGet(s.database))
+		admin.route(http.MethodPost, "/roles", abilities.RolesWrite, withCeilings(ceilingGrant), apihandlers.HandleRoleCreatePost(s.database, identifierValidator, auditLogger))
+		admin.read("/roles/{id}", abilities.RolesRead, apihandlers.HandleRoleGet(s.database))
+		admin.route(http.MethodPut, "/roles/{id}", abilities.RolesWrite, withCeilings(ceilingTarget), apihandlers.HandleRoleUpdatePut(s.database, identifierValidator, auditLogger))
+		admin.route(http.MethodDelete, "/roles/{id}", abilities.RolesWrite, withCeilings(ceilingGrant), apihandlers.HandleRoleDelete(s.database, auditLogger))
+		admin.read("/roles/{id}/permissions", abilities.RolesRead, apihandlers.HandleRolePermissionsGet(s.database))
+		admin.route(http.MethodPut, "/roles/{id}/permissions", abilities.RolesWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRolePermissionsPut(s.database, auditLogger))
+		admin.read("/roles/{id}/reach", abilities.RolesReachRead, apihandlers.HandleRoleReachGet(s.database))
 
 		// Role assignments: holder list saves and role direct holders (#1116 decisions 13, 16, 20 and 21)
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/users/{id}/roles", apihandlers.HandleUserRolesGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPut, "/users/{id}/roles", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleUserRolesPut(s.database, auditLogger))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/groups/{id}/roles", apihandlers.HandleGroupRolesGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPut, "/groups/{id}/roles", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleGroupRolesPut(s.database, auditLogger))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClientsRead)).Get("/clients/{id}/roles", apihandlers.HandleClientRolesGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPut, "/clients/{id}/roles", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleClientRolesPut(s.database, auditLogger))
+		admin.read("/users/{id}/roles", abilities.UsersAccessRead, apihandlers.HandleUserRolesGet(s.database))
+		admin.route(http.MethodPut, "/users/{id}/roles", abilities.UsersAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleUserRolesPut(s.database, auditLogger))
+		admin.read("/groups/{id}/roles", abilities.GroupsRead, apihandlers.HandleGroupRolesGet(s.database))
+		admin.route(http.MethodPut, "/groups/{id}/roles", abilities.GroupsAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleGroupRolesPut(s.database, auditLogger))
+		admin.read("/clients/{id}/roles", abilities.ClientsRead, apihandlers.HandleClientRolesGet(s.database))
+		admin.route(http.MethodPut, "/clients/{id}/roles", abilities.ClientsWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleClientRolesPut(s.database, auditLogger))
 
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/roles/{id}/users", apihandlers.HandleRoleUsersGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPost, "/roles/{id}/users", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleUserAddPost(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodDelete, "/roles/{id}/users/{userId}", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleUserDelete(s.database, auditLogger))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsersRead)).Get("/roles/{id}/groups", apihandlers.HandleRoleGroupsGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodPost, "/roles/{id}/groups", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleGroupAddPost(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesUsers)), http.MethodDelete, "/roles/{id}/groups/{groupId}", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleGroupDelete(s.database, auditLogger))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClientsRead)).Get("/roles/{id}/clients", apihandlers.HandleRoleClientsGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPost, "/roles/{id}/clients", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleClientAddPost(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodDelete, "/roles/{id}/clients/{clientId}", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleClientDelete(s.database, auditLogger))
+		admin.read("/roles/{id}/users", abilities.UsersAccessRead, apihandlers.HandleRoleUsersGet(s.database))
+		admin.route(http.MethodPost, "/roles/{id}/users", abilities.UsersAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleUserAddPost(s.database, auditLogger))
+		admin.route(http.MethodDelete, "/roles/{id}/users/{userId}", abilities.UsersAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleUserDelete(s.database, auditLogger))
+		admin.read("/roles/{id}/groups", abilities.GroupsRead, apihandlers.HandleRoleGroupsGet(s.database))
+		admin.route(http.MethodPost, "/roles/{id}/groups", abilities.GroupsAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleGroupAddPost(s.database, auditLogger))
+		admin.route(http.MethodDelete, "/roles/{id}/groups/{groupId}", abilities.GroupsAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleGroupDelete(s.database, auditLogger))
+		admin.read("/roles/{id}/clients", abilities.ClientsRead, apihandlers.HandleRoleClientsGet(s.database))
+		admin.route(http.MethodPost, "/roles/{id}/clients", abilities.ClientsWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleClientAddPost(s.database, auditLogger))
+		admin.route(http.MethodDelete, "/roles/{id}/clients/{clientId}", abilities.ClientsWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRoleClientDelete(s.database, auditLogger))
 
-		// Resources routes (part of settings domain - defines permissions structure)
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/resources", apihandlers.HandleResourcesGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPost, "/resources",
+		// Resources routes (defines permissions structure)
+		admin.read("/resources", abilities.ResourcesRead, apihandlers.HandleResourcesGet(s.database))
+		admin.route(http.MethodPost, "/resources", abilities.ResourcesWrite,
 			noCeiling("creates a resource, whose permissions confer no power in this server"),
 			apihandlers.HandleResourceCreatePost(s.database, identifierValidator, auditLogger))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/resources/{id}", apihandlers.HandleResourceGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPut, "/resources/{id}",
+		admin.read("/resources/{id}", abilities.ResourcesRead, apihandlers.HandleResourceGet(s.database))
+		admin.route(http.MethodPut, "/resources/{id}", abilities.ResourcesWrite,
 			noCeiling("the authserver resource's identifier cannot be changed, and no other resource's permissions confer power in this server"),
 			apihandlers.HandleResourceUpdatePut(s.database, identifierValidator, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodDelete, "/resources/{id}",
+		admin.route(http.MethodDelete, "/resources/{id}", abilities.ResourcesWrite,
 			noCeiling("the authserver resource cannot be deleted, and no other resource's permissions confer power in this server"),
 			apihandlers.HandleResourceDelete(s.database, auditLogger))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/resources/{resourceId}/permissions", apihandlers.HandlePermissionsByResourceGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPut, "/resources/{resourceId}/permissions", withCeilings(ceilingTarget), apihandlers.HandleResourcePermissionsPut(s.database, identifierValidator, auditLogger))
+		admin.read("/resources/{resourceId}/permissions", abilities.ResourcesRead, apihandlers.HandlePermissionsByResourceGet(s.database))
+		admin.route(http.MethodPut, "/resources/{resourceId}/permissions", abilities.ResourcesWrite, withCeilings(ceilingTarget), apihandlers.HandleResourcePermissionsPut(s.database, identifierValidator, auditLogger))
 
-		// Legal documents (settings domain: a document sets rules for the whole instance, #622
-		// decision 6). Reading also accepts admin-read; every change, the preview included, needs
-		// manage-settings or manage.
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/legal-documents", apihandlers.HandleLegalDocumentsGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPost, "/legal-documents",
+		// Legal documents (#622 decision 6)
+		admin.read("/legal-documents", abilities.LegalDocumentsRead, apihandlers.HandleLegalDocumentsGet(s.database))
+		admin.route(http.MethodPost, "/legal-documents", abilities.LegalDocumentsWrite,
 			noCeiling("creates a legal document's draft, which applies to no one until it is published, and gives the caller no authority it lacks"),
 			apihandlers.HandleLegalDocumentCreatePost(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPost, "/legal-documents/preview",
+		admin.route(http.MethodPost, "/legal-documents/preview", abilities.LegalDocumentsWrite,
 			noCeiling("renders Markdown and changes nothing"),
 			apihandlers.HandleLegalDocumentPreviewPost())
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/legal-documents/{id}", apihandlers.HandleLegalDocumentGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodDelete, "/legal-documents/{id}",
+		admin.read("/legal-documents/{id}", abilities.LegalDocumentsRead, apihandlers.HandleLegalDocumentGet(s.database))
+		admin.route(http.MethodDelete, "/legal-documents/{id}", abilities.LegalDocumentsWrite,
 			noCeiling("deletes a document that was never published and gives the caller no authority it lacks"),
 			apihandlers.HandleLegalDocumentDelete(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPut, "/legal-documents/{id}/draft",
+		admin.route(http.MethodPut, "/legal-documents/{id}/draft", abilities.LegalDocumentsWrite,
 			noCeiling("saves a draft, which applies to no one, and gives the caller no authority it lacks"),
 			apihandlers.HandleLegalDocumentDraftPut(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPost, "/legal-documents/{id}/publish",
+		admin.route(http.MethodPost, "/legal-documents/{id}/publish", abilities.LegalDocumentsWrite,
 			noCeiling("changes what users read and accept and gives the caller no authority it lacks"),
 			apihandlers.HandleLegalDocumentPublishPost(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPost, "/legal-documents/{id}/retire",
+		admin.route(http.MethodPost, "/legal-documents/{id}/retire", abilities.LegalDocumentsWrite,
 			noCeiling("changes what users read and accept and gives the caller no authority it lacks"),
 			apihandlers.HandleLegalDocumentRetirePost(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPost, "/legal-documents/{id}/restore",
+		admin.route(http.MethodPost, "/legal-documents/{id}/restore", abilities.LegalDocumentsWrite,
 			noCeiling("changes what users read and accept and gives the caller no authority it lacks"),
 			apihandlers.HandleLegalDocumentRestorePost(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPut, "/legal-documents/{id}/apps",
+		admin.route(http.MethodPut, "/legal-documents/{id}/apps", abilities.LegalDocumentsWrite,
 			noCeiling("changes which apps a document applies to, never the admin console's own client, and gives the caller no authority it lacks"),
 			apihandlers.HandleLegalDocumentAppsPut(s.database, auditLogger))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/legal-documents/{id}/versions/{version}", apihandlers.HandleLegalDocumentVersionGet(s.database))
+		admin.read("/legal-documents/{id}/versions/{version}", abilities.LegalDocumentsRead, apihandlers.HandleLegalDocumentVersionGet(s.database))
 
 		// Client management routes
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClientsRead)).Get("/clients", apihandlers.HandleClientsGet(s.database))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClientsRead)).Get("/clients/{id}", apihandlers.HandleClientGet(s.database))
+		admin.read("/clients", abilities.ClientsRead, apihandlers.HandleClientsGet(s.database))
+		admin.read("/clients/{id}", abilities.ClientsRead, apihandlers.HandleClientGet(s.database))
 		// The secret is a credential, so admin-read does not reach it (#403), and reading it is
 		// the one read a ceiling guards (#402 decision 8).
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodGet, "/clients/{id}/secret", withCeilings(ceilingTarget), apihandlers.HandleClientSecretGet(s.database, auditLogger, s.dataCipher))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClientsRead)).Get("/clients/{id}/sessions", apihandlers.HandleClientSessionsGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPost, "/clients",
+		admin.route(http.MethodGet, "/clients/{id}/secret", abilities.ClientsSecret, withCeilings(ceilingTarget), apihandlers.HandleClientSecretGet(s.database, auditLogger, s.dataCipher))
+		admin.read("/clients/{id}/sessions", abilities.ClientsRead, apihandlers.HandleClientSessionsGet(s.database))
+		admin.route(http.MethodPost, "/clients", abilities.ClientsWrite,
 			noCeiling("creates a client, which holds no permission: a new client is never an administrator"),
 			apihandlers.HandleClientCreatePost(s.database, identifierValidator, auditLogger, s.dataCipher))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPut, "/clients/{id}", withCeilings(ceilingTarget), apihandlers.HandleClientUpdatePut(s.database, identifierValidator, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPut, "/clients/{id}/authentication", withCeilings(ceilingTarget), apihandlers.HandleClientAuthenticationPut(s.database, auditLogger, s.dataCipher))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPut, "/clients/{id}/oauth2-flows", withCeilings(ceilingTarget), apihandlers.HandleClientOAuth2FlowsPut(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPut, "/clients/{id}/redirect-uris", withCeilings(ceilingTarget), apihandlers.HandleClientRedirectURIsPut(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPut, "/clients/{id}/post-logout-redirect-uris", withCeilings(ceilingTarget), apihandlers.HandleClientPostLogoutRedirectURIsPut(s.database, auditLogger))
+		admin.route(http.MethodPut, "/clients/{id}", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientUpdatePut(s.database, identifierValidator, auditLogger))
+		admin.route(http.MethodPut, "/clients/{id}/authentication", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientAuthenticationPut(s.database, auditLogger, s.dataCipher))
+		admin.route(http.MethodPut, "/clients/{id}/oauth2-flows", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientOAuth2FlowsPut(s.database, auditLogger))
+		admin.route(http.MethodPut, "/clients/{id}/redirect-uris", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientRedirectURIsPut(s.database, auditLogger))
+		admin.route(http.MethodPut, "/clients/{id}/post-logout-redirect-uris", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientPostLogoutRedirectURIsPut(s.database, auditLogger))
 		// Setting or changing the URI is reserved to authserver:manage by the handler (#784 decision 15).
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPut, "/clients/{id}/backchannel-logout", withCeilings(ceilingTarget, ceilingBackchannelLogoutURI), apihandlers.HandleClientBackchannelLogoutPut(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPut, "/clients/{id}/dpop", withCeilings(ceilingTarget), apihandlers.HandleClientDPoPPut(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPut, "/clients/{id}/brand", withCeilings(ceilingTarget), apihandlers.HandleClientBrandPut(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPut, "/clients/{id}/web-origins", withCeilings(ceilingTarget), apihandlers.HandleClientWebOriginsPut(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPut, "/clients/{id}/tokens", withCeilings(ceilingTarget), apihandlers.HandleClientTokensPut(s.database, auditLogger))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClientsRead)).Get("/clients/{id}/permissions", apihandlers.HandleClientPermissionsGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPut, "/clients/{id}/permissions", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleClientPermissionsPut(s.database, auditLogger))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClientsRead)).Get("/clients/{id}/introspection-resources", apihandlers.HandleClientIntrospectionResourcesGet(s.database))
+		admin.route(http.MethodPut, "/clients/{id}/backchannel-logout", abilities.ClientsWrite, withCeilings(ceilingTarget, ceilingBackchannelLogoutURI), apihandlers.HandleClientBackchannelLogoutPut(s.database, auditLogger))
+		admin.route(http.MethodPut, "/clients/{id}/dpop", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientDPoPPut(s.database, auditLogger))
+		admin.route(http.MethodPut, "/clients/{id}/brand", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientBrandPut(s.database, auditLogger))
+		admin.route(http.MethodPut, "/clients/{id}/web-origins", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientWebOriginsPut(s.database, auditLogger))
+		admin.route(http.MethodPut, "/clients/{id}/tokens", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientTokensPut(s.database, auditLogger))
+		admin.read("/clients/{id}/permissions", abilities.ClientsRead, apihandlers.HandleClientPermissionsGet(s.database))
+		admin.route(http.MethodPut, "/clients/{id}/permissions", abilities.ClientsWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleClientPermissionsPut(s.database, auditLogger))
+		admin.read("/clients/{id}/introspection-resources", abilities.ClientsRead, apihandlers.HandleClientIntrospectionResourcesGet(s.database))
 		// Listing the authserver resource for introspection is held where granting an administrative
 		// permission is, and the list is a write on its client like any other (#676 decision 14).
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPut, "/clients/{id}/introspection-resources", withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleClientIntrospectionResourcesPut(s.database, auditLogger))
+		admin.route(http.MethodPut, "/clients/{id}/introspection-resources", abilities.ClientsWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleClientIntrospectionResourcesPut(s.database, auditLogger))
 		// The legal documents that apply to the client, read as part of the client (#622 decision 6).
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClientsRead)).Get("/clients/{id}/legal-documents", apihandlers.HandleClientLegalDocumentsGet(s.database))
+		admin.read("/clients/{id}/legal-documents", abilities.ClientsRead, apihandlers.HandleClientLegalDocumentsGet(s.database))
 		// Switching a client's allowance to request the administrative scopes makes an administrator
 		// client or changes one, so every caller below authserver:manage is refused it (#499 decision 4).
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPut, "/clients/{id}/administrative-scopes", withCeilings(ceilingTarget), apihandlers.HandleClientAdministrativeScopesPut(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodDelete, "/clients/{id}", withCeilings(ceilingTarget), apihandlers.HandleClientDelete(s.database, auditLogger))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClientsRead)).Get("/clients/{id}/logo", apihandlers.HandleClientLogoGet(s.database, baseURL))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodPost, "/clients/{id}/logo", withCeilings(ceilingTarget), apihandlers.HandleClientLogoPost(s.database, auditLogger, baseURL, maxUploadBytes))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesClients)), http.MethodDelete, "/clients/{id}/logo", withCeilings(ceilingTarget), apihandlers.HandleClientLogoDelete(s.database, auditLogger))
+		admin.route(http.MethodPut, "/clients/{id}/administrative-scopes", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientAdministrativeScopesPut(s.database, auditLogger))
+		admin.route(http.MethodDelete, "/clients/{id}", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientDelete(s.database, auditLogger))
+		admin.read("/clients/{id}/logo", abilities.ClientsRead, apihandlers.HandleClientLogoGet(s.database, baseURL))
+		admin.route(http.MethodPost, "/clients/{id}/logo", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientLogoPost(s.database, auditLogger, baseURL, maxUploadBytes))
+		admin.route(http.MethodDelete, "/clients/{id}/logo", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientLogoDelete(s.database, auditLogger))
 
 		// Settings - General
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/settings/general", apihandlers.HandleSettingsGeneralGet())
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPut, "/settings/general",
+		admin.read("/settings/general", abilities.SettingsRead, apihandlers.HandleSettingsGeneralGet())
+		admin.route(http.MethodPut, "/settings/general", abilities.SettingsWrite,
 			noCeiling("changes posture and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleSettingsGeneralPut(s.database, auditLogger, s.cfg.AuthServer.BaseURL))
 
 		// Settings - Email
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/settings/email", apihandlers.HandleSettingsEmailGet())
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPut, "/settings/email", withCeilings(ceilingSettings), apihandlers.HandleSettingsEmailPut(s.database, emailValidator, auditLogger, s.dataCipher))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPost, "/settings/email/send-test",
+		admin.read("/settings/email", abilities.SettingsRead, apihandlers.HandleSettingsEmailGet())
+		admin.route(http.MethodPut, "/settings/email", abilities.SettingsWrite, withCeilings(ceilingSettings), apihandlers.HandleSettingsEmailPut(s.database, emailValidator, auditLogger, s.dataCipher))
+		admin.route(http.MethodPost, "/settings/email/send-test", abilities.SettingsWrite,
 			noCeiling("sends one message through the stored SMTP settings and changes none of them"),
 			apihandlers.HandleSettingsEmailSendTestPost(emailValidator, emailSender, httpHelper, auditLogger))
 
 		// Email templates (#818 decisions 9 and 10): reading takes any scope that reads settings;
 		// saving and resetting change what users' mail says, which the handlers reserve to
 		// authserver:manage under the settings ceiling.
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/email-templates", apihandlers.HandleEmailTemplatesGet(s.database))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/email-templates/{email}", apihandlers.HandleEmailTemplateGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPut, "/email-templates/{email}/{language}", withCeilings(ceilingSettings), apihandlers.HandleEmailTemplatePut(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodDelete, "/email-templates/{email}/{language}", withCeilings(ceilingSettings), apihandlers.HandleEmailTemplateDelete(s.database, auditLogger))
+		admin.read("/email-templates", abilities.SettingsRead, apihandlers.HandleEmailTemplatesGet(s.database))
+		admin.read("/email-templates/{email}", abilities.SettingsRead, apihandlers.HandleEmailTemplateGet(s.database))
+		admin.route(http.MethodPut, "/email-templates/{email}/{language}", abilities.SettingsWrite, withCeilings(ceilingSettings), apihandlers.HandleEmailTemplatePut(s.database, auditLogger))
+		admin.route(http.MethodDelete, "/email-templates/{email}/{language}", abilities.SettingsWrite, withCeilings(ceilingSettings), apihandlers.HandleEmailTemplateDelete(s.database, auditLogger))
 		// The preview stores and sends nothing, so it reads as the read does; the test send sends
 		// text nobody has saved, which its handler reserves to authserver:manage (#818 decisions 11
 		// and 12).
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)), http.MethodPost, "/email-templates/{email}/{language}/preview",
+		admin.route(http.MethodPost, "/email-templates/{email}/{language}/preview", abilities.SettingsRead,
 			noCeiling("draws an email with sample values and stores and sends nothing"),
 			apihandlers.HandleEmailTemplatePreviewPost(s.database, httpHelper))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPost, "/email-templates/{email}/{language}/send-test", withCeilings(ceilingSettings), apihandlers.HandleEmailTemplateSendTestPost(s.database, emailValidator, emailSender, httpHelper, auditLogger))
+		admin.route(http.MethodPost, "/email-templates/{email}/{language}/send-test", abilities.SettingsWrite, withCeilings(ceilingSettings), apihandlers.HandleEmailTemplateSendTestPost(s.database, emailValidator, emailSender, httpHelper, auditLogger))
 
 		// Settings - Turnstile
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/settings/turnstile", apihandlers.HandleSettingsTurnstileGet())
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPut, "/settings/turnstile",
+		admin.read("/settings/turnstile", abilities.SettingsRead, apihandlers.HandleSettingsTurnstileGet())
+		admin.route(http.MethodPut, "/settings/turnstile", abilities.SettingsWrite,
 			noCeiling("changes posture, which a wrong site key can turn into denied sign-ins, and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleSettingsTurnstilePut(s.database, auditLogger, s.dataCipher, s.secretKeyChecker))
 
 		// Settings - Sessions
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/settings/sessions", apihandlers.HandleSettingsSessionsGet())
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPut, "/settings/sessions",
+		admin.read("/settings/sessions", abilities.SettingsRead, apihandlers.HandleSettingsSessionsGet())
+		admin.route(http.MethodPut, "/settings/sessions", abilities.SettingsWrite,
 			noCeiling("changes posture and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleSettingsSessionsPut(s.database, auditLogger))
 
-		// Brands (#810, settings domain): the looks the pages are drawn in, the default among them.
-		// Reading also accepts admin-read; every change needs manage-settings or manage.
+		// Brands (#810): the looks the pages are drawn in, the default among them.
 		// What a brand says — its footer links, support contact and custom CSS — is reserved to
 		// authserver:manage (#946 decision 1).
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/brands", apihandlers.HandleBrandsGet(s.database, baseURL))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPost, "/brands", withCeilings(ceilingBrandContent), apihandlers.HandleBrandCreatePost(s.database, auditLogger, baseURL))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/brands/{id}", apihandlers.HandleBrandGet(s.database, baseURL))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPut, "/brands/{id}", withCeilings(ceilingBrandContent), apihandlers.HandleBrandUpdatePut(s.database, auditLogger, baseURL))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodDelete, "/brands/{id}",
+		admin.read("/brands", abilities.BrandsRead, apihandlers.HandleBrandsGet(s.database, baseURL))
+		admin.route(http.MethodPost, "/brands", abilities.BrandsWrite, withCeilings(ceilingBrandContent), apihandlers.HandleBrandCreatePost(s.database, auditLogger, baseURL))
+		admin.read("/brands/{id}", abilities.BrandsRead, apihandlers.HandleBrandGet(s.database, baseURL))
+		admin.route(http.MethodPut, "/brands/{id}", abilities.BrandsWrite, withCeilings(ceilingBrandContent), apihandlers.HandleBrandUpdatePut(s.database, auditLogger, baseURL))
+		admin.route(http.MethodDelete, "/brands/{id}", abilities.BrandsWrite,
 			noCeiling("deletes a brand that is not the default, which changes how no page looks and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleBrandDelete(s.database, auditLogger))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPost, "/brands/{id}/make-default",
+		admin.route(http.MethodPost, "/brands/{id}/make-default", abilities.BrandsWrite,
 			noCeiling("changes how pages look and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleBrandMakeDefaultPost(s.database, auditLogger, baseURL))
-		// The built-in themes a brand can take, reference data behind the same read scopes.
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/brand-themes", apihandlers.HandleBrandThemesGet())
+		// The built-in themes a brand can take, reference data behind the same read ability.
+		admin.read("/brand-themes", abilities.BrandsRead, apihandlers.HandleBrandThemesGet())
 		// Brand assets (#813 decision 1): a file uploaded as an asset of a kind, one route per kind so
 		// each has its own row in the request-body table, and an asset read by its id.
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPost, "/brand-assets/logo",
+		admin.route(http.MethodPost, "/brand-assets/logo", abilities.BrandsWrite,
 			noCeiling("stores a file no page draws until a brand names it, and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleBrandAssetPost(s.database, auditLogger, baseURL, record.BrandAssetKindLogo))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPost, "/brand-assets/favicon",
+		admin.route(http.MethodPost, "/brand-assets/favicon", abilities.BrandsWrite,
 			noCeiling("stores a file no page draws until a brand names it, and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleBrandAssetPost(s.database, auditLogger, baseURL, record.BrandAssetKindFavicon))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPost, "/brand-assets/background",
+		admin.route(http.MethodPost, "/brand-assets/background", abilities.BrandsWrite,
 			noCeiling("stores a file no page draws until a brand names it, and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleBrandAssetPost(s.database, auditLogger, baseURL, record.BrandAssetKindBackground))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPost, "/brand-assets/font",
+		admin.route(http.MethodPost, "/brand-assets/font", abilities.BrandsWrite,
 			noCeiling("stores a file no page draws until a brand names it, and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleBrandAssetPost(s.database, auditLogger, baseURL, record.BrandAssetKindFont))
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/brand-assets/{id}", apihandlers.HandleBrandAssetGet(s.database, baseURL))
+		admin.read("/brand-assets/{id}", abilities.BrandsRead, apihandlers.HandleBrandAssetGet(s.database, baseURL))
 
 		// Settings - Tokens
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/settings/tokens", apihandlers.HandleSettingsTokensGet())
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPut, "/settings/tokens",
+		admin.read("/settings/tokens", abilities.SettingsRead, apihandlers.HandleSettingsTokensGet())
+		admin.route(http.MethodPut, "/settings/tokens", abilities.SettingsWrite,
 			noCeiling("changes posture and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleSettingsTokensPut(s.database, auditLogger))
 
 		// Settings - Keys
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/settings/keys", apihandlers.HandleSettingsKeysGet(s.database))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPost, "/settings/keys/rotate",
+		admin.read("/settings/keys", abilities.KeysRead, apihandlers.HandleSettingsKeysGet(s.database))
+		admin.route(http.MethodPost, "/settings/keys/rotate", abilities.KeysWrite,
 			noCeiling("rotates the signing keys, which can deny service and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleSettingsKeysRotatePost(s.database, auditLogger, s.dataCipher))
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodDelete, "/settings/keys/{id}",
+		admin.route(http.MethodDelete, "/settings/keys/{id}", abilities.KeysWrite,
 			noCeiling("deletes a previous signing key, which can deny service and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleSettingsKeyDelete(s.database, auditLogger))
 
 		// Settings - Audit Logs
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/settings/audit-logs", apihandlers.HandleSettingsAuditLogsGet())
-		registerAdminRoute(r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettings)), http.MethodPut, "/settings/audit-logs", withCeilings(ceilingSettings), apihandlers.HandleSettingsAuditLogsPut(s.database, auditLogger))
+		admin.read("/settings/audit-logs", abilities.AuditLogSettingsRead, apihandlers.HandleSettingsAuditLogsGet())
+		admin.route(http.MethodPut, "/settings/audit-logs", abilities.SettingsWrite, withCeilings(ceilingSettings), apihandlers.HandleSettingsAuditLogsPut(s.database, auditLogger))
 
 		// Audit Logs Viewer
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/audit-logs", apihandlers.HandleAuditLogsGet(s.database))
-		// The catalog the auditEvent filter above accepts. Same read scope, because it describes
+		admin.read("/audit-logs", abilities.AuditLogRead, apihandlers.HandleAuditLogsGet(s.database))
+		// The catalog the auditEvent filter above accepts. Same read ability, because it describes
 		// that endpoint and tells a caller nothing the endpoint itself does not (#351).
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesSettingsRead)).Get("/audit-logs/event-types", apihandlers.HandleAuditEventTypesGet())
+		admin.read("/audit-logs/event-types", abilities.AuditLogRead, apihandlers.HandleAuditEventTypesGet())
 
-		// Reference data routes (read-only, accessible by any admin scope). Static, so it reveals
-		// nothing about any user, and a manage-users caller needs its ids to set a phone (#563).
-		r.With(apiBearer.RequireBearerTokenScopeAnyOf(scopesAnyAdmin)).Get("/phone-countries", apihandlers.HandlePhoneCountriesGet())
+		// Reference data routes (read-only). Static, so it reveals nothing about any user, and
+		// every Admin API scope opens it (#563, #1131 decision 4).
+		admin.read("/phone-countries", abilities.ReferenceRead, apihandlers.HandlePhoneCountriesGet())
+
+		// Names-only lookups (#1131 decision 6): short lists for cross-area choices, answering
+		// only the fields needed to pick an entry rather than opening another area's full read.
+		admin.read("/lookups/resources", abilities.LookupPermissions, apihandlers.HandleLookupResourcesGet(s.database))
+		admin.read("/lookups/resources/{id}/permissions", abilities.LookupPermissions, apihandlers.HandleLookupResourcePermissionsGet(s.database))
+		admin.read("/lookups/clients", abilities.LookupClients, apihandlers.HandleLookupClientsGet(s.database))
+		admin.read("/lookups/brands", abilities.LookupBrands, apihandlers.HandleLookupBrandsGet(s.database))
 	})
 
 	// Account API routes (self-service)

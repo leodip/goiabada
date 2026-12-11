@@ -140,7 +140,7 @@ func HandleClientBackchannelLogoutPut(
 		if !backchannelLogoutURICeilingAllows(w, r, auditLogger, client, uri) {
 			return
 		}
-		holdsManage := callerHoldsManage(r)
+		canSetBackchannelLogoutURI := callerCanSetBackchannelLogoutURI(r)
 
 		// Opened through RunInTransaction, so a deadlock reruns the acquisition, the read and the
 		// write together; each attempt decides from the row read under its own lock and writes
@@ -177,7 +177,7 @@ func HandleClientBackchannelLogoutPut(
 			// Preserve the restricted caller's 403 MANAGE_SCOPE_REQUIRED and after-rollback audit
 			// before the new RFC 3986 syntax refusal when the locked row makes this a reserved
 			// URI change (#712 decision 9).
-			if !holdsManage && backchannelLogoutURIChangeReserved(current.BackchannelLogoutURI, uriUnderLock) {
+			if !canSetBackchannelLogoutURI && backchannelLogoutURIChangeReserved(current.BackchannelLogoutURI, uriUnderLock) {
 				refusedRow = current
 				refusedURI = uriUnderLock
 				return errBackchannelLogoutURICeiling

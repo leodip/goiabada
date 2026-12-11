@@ -75,6 +75,29 @@ func TestPublicSettings_Success(t *testing.T) {
 	assert.Equal(t, "Goiabada Test", body.AppName)
 	assert.True(t, body.SMTPEnabled)
 	assert.Equal(t, "https://issuer.example", body.Issuer)
+
+	var wire struct {
+		AdminConsoleScopes []string `json:"adminConsoleScopes"`
+	}
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &wire))
+	assert.Equal(t, []string{
+		"authserver:manage",
+		"authserver:admin-read",
+		"authserver:manage-users",
+		"authserver:manage-clients",
+		"authserver:manage-settings",
+		"authserver:read-users",
+		"authserver:read-clients",
+		"authserver:read-settings",
+		"authserver:read-audit-log",
+		"authserver:support-users",
+		"authserver:grant-permissions",
+		"authserver:manage-branding",
+		"authserver:manage-legal-documents",
+		"authserver:manage-resources",
+		"authserver:manage-keys",
+		"authserver:manage-roles",
+	}, wire.AdminConsoleScopes)
 }
 
 // The brand of the admin console's own client rides with the public settings as brand: its own, or
@@ -506,6 +529,11 @@ var publicSettingsAllowedFields = map[string]string{
 	// read (#783 decision 6). A policy, not data about anyone: an anonymous caller learning it is
 	// harmless.
 	"AccountDeletionEnabled": "accountDeletionEnabled",
+	// The sixteen built-in authserver scope strings that open the Admin API, which the console
+	// will request from #1127 alongside openid, email, profile and authserver:manage-account
+	// (#1131 decision 10, assumption 8). Built-in scope names only: discloses no secret or data
+	// about any user or deployment.
+	"AdminConsoleScopes": "adminConsoleScopes",
 }
 
 // publicPasswordRulesAllowedFields is the complete set of fields the password rules carry: the

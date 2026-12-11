@@ -24,15 +24,15 @@ info:
 
     ## API Groups
 
-    - **Admin API** (`/api/v1/admin/*`): administrative control. Each operation accepts any
-      one of a small set of scopes rather than a single one: reads accept
-      `authserver:admin-read` alongside the domain's own scope, and writes accept the
-      domain scope (`authserver:manage-users`, `authserver:manage-clients` or
-      `authserver:manage-settings`). `authserver:manage` is accepted everywhere.
-      `getClientSecret` is the one read `authserver:admin-read` does not reach: it answers a
-      credential, so it accepts `authserver:manage-clients` or `authserver:manage`. `exportUser`
-      holds the user's audit events, so it takes `authserver:manage-users` only together with
-      `authserver:manage-settings`.
+    - **Admin API** (`/api/v1/admin/*`): administrative control. Sixteen administrative scopes
+      on the `authserver` resource open these operations: five wide ones (`authserver:manage`,
+      `authserver:admin-read`, `authserver:manage-users`, `authserver:manage-clients`, and
+      `authserver:manage-settings`) and eleven narrower ones (`authserver:read-users`,
+      `authserver:read-clients`, `authserver:read-settings`, `authserver:read-audit-log`,
+      `authserver:support-users`, `authserver:grant-permissions`, `authserver:manage-branding`,
+      `authserver:manage-legal-documents`, `authserver:manage-resources`,
+      `authserver:manage-keys`, and `authserver:manage-roles`). Each operation ends with the
+      scopes or scope pairs it accepts. `authserver:manage` is accepted everywhere.
       A token from the client credentials flow is accepted here.
     - **Account API** (`/api/v1/account/*`): Self-service account management. Requires
       `authserver:manage-account` scope, **and** a token issued for a user: these operations
@@ -108,6 +108,8 @@ tags:
     description: Audit log query (Admin API)
   - name: Settings
     description: System settings (Admin API)
+  - name: Lookups
+    description: Names-only lists for cross-area choices (Admin API)
   - name: Account
     description: Self-service account management (Account API)
   - name: Browser Sessions
@@ -134,8 +136,16 @@ paths:
       description: |
         Search for users with pagination.
 
-        Each returned user can be annotated against one group or one permission. The two
-        annotations are mutually exclusive: sending both is refused with 400.
+        Each returned user can be annotated against one group (`annotateGroupMembership`) or one
+        permission (`annotatePermissionId`). The two annotations are mutually exclusive: sending
+        both is refused with 400. Asking for either non-empty annotation also requires
+        `authserver:admin-read`, `authserver:manage-users`, `authserver:manage`,
+        `authserver:read-users`, or `authserver:grant-permissions`; a token without one is
+        refused with 403 `INSUFFICIENT_SCOPE` ahead of the 400 for sending both.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, `authserver:support-users`, or
+        `authserver:grant-permissions`.
       operationId: searchUsers
       parameters:
         - name: query
@@ -196,6 +206,8 @@ paths:
         Create a new user as admin. With email enabled and setPasswordType "email", the setup email
         is sent while the request waits; a setup email that cannot be sent still answers 201 with
         the user, and setupEmailSent says whether it went out.
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createUser
       requestBody:
         required: true
@@ -233,9 +245,14 @@ paths:
       tags: [Users]
       summary: Get user
       description: |
-        Get one user's own fields: profile, email, phone, address and whether OTP is enabled.
-        Groups, permissions and attributes are not included; each has its own operation:
-        `getUserGroups`, `getUserPermissions` and `getUserAttributes`.
+        Get one user's own fields: profile, email, phone, address and whether OTP is enabled,
+        along with `callerCan`, which reports whether the administrative policy lets the caller
+        change this user. Groups, permissions and attributes are not included; each has its own
+        operation: `getUserGroups`, `getUserPermissions` and `getUserAttributes`.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, `authserver:support-users`, or
+        `authserver:grant-permissions`.
       operationId: getUser
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -262,6 +279,8 @@ paths:
       description: |
         Delete a user by ID. The user is emailed that an administrator deleted their account, when
         SMTP is configured and their address is verified.
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUser
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -289,7 +308,10 @@ paths:
     put:
       tags: [Users]
       summary: Update user profile
-      description: Update user profile information
+      description: |
+        Update user profile information
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserProfile
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -326,6 +348,8 @@ paths:
         email change and any pending verification code. When the address changes,
         also clears any outstanding password reset code, so a reset link mailed
         to the previous address stops working.
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserEmail
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -374,6 +398,8 @@ paths:
 
         The code is 8 characters, four uppercase letters then four digits, and expires 5
         minutes after it is generated, at `verificationCodeExpiresAt`.
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: generateUserEmailVerificationCode
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -408,7 +434,10 @@ paths:
     put:
       tags: [Users]
       summary: Update user phone
-      description: Update user phone number
+      description: |
+        Update user phone number
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserPhone
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -440,7 +469,10 @@ paths:
     put:
       tags: [Users]
       summary: Update user address
-      description: Update user address information
+      description: |
+        Update user address information
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserAddress
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -472,7 +504,11 @@ paths:
     put:
       tags: [Users]
       summary: Update user password
-      description: Set a new password for the user
+      description: |
+        Set a new password for the user
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:support-users`.
       operationId: updateUserPassword
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -504,7 +540,11 @@ paths:
     put:
       tags: [Users]
       summary: Enable/disable user
-      description: Enable or disable a user account
+      description: |
+        Enable or disable a user account
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:support-users`.
       operationId: updateUserEnabled
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -543,6 +583,9 @@ paths:
         not enabled: a user enrolls through the Account API or their own account pages. The removal lands only while the user still has the authenticator this request
         read; when another request removed it first, the answer is 400 OTP_NOT_ENABLED, and when it
         was replaced, 409 CONCURRENT_UPDATE with nothing removed.
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:support-users`.
       operationId: updateUserOtp
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -583,7 +626,12 @@ paths:
     get:
       tags: [Users]
       summary: Get user profile picture info
-      description: Check whether a user has a profile picture and get the picture URL
+      description: |
+        Check whether a user has a profile picture and get the picture URL
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, `authserver:support-users`, or
+        `authserver:grant-permissions`.
       operationId: getUserProfilePictureInfo
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -613,6 +661,8 @@ paths:
         Send it as `multipart/form-data` in the field `picture`: a still JPEG, PNG, GIF or WebP
         image, from 10x10 to 512x512 pixels, of at most `GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES`
         bytes, 3 MiB by default. An animated image is refused.
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: uploadUserProfilePicture
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -649,7 +699,10 @@ paths:
     delete:
       tags: [Users]
       summary: Delete user profile picture
-      description: Remove the user's profile picture
+      description: |
+        Remove the user's profile picture
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUserProfilePicture
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -675,7 +728,11 @@ paths:
     get:
       tags: [Users]
       summary: Get user groups
-      description: Get groups that a user belongs to
+      description: |
+        Get groups that a user belongs to
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
       operationId: getUserGroups
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -699,7 +756,11 @@ paths:
     put:
       tags: [Users]
       summary: Set user groups
-      description: Replace all groups for a user
+      description: |
+        Replace all groups for a user
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:grant-permissions`.
       operationId: updateUserGroups
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -744,7 +805,11 @@ paths:
     get:
       tags: [Permissions]
       summary: Get user permissions
-      description: Get permissions assigned to a user
+      description: |
+        Get permissions assigned to a user
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
       operationId: getUserPermissions
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -768,7 +833,11 @@ paths:
     put:
       tags: [Permissions]
       summary: Set user permissions
-      description: Replace all permissions for a user
+      description: |
+        Replace all permissions for a user
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:grant-permissions`.
       operationId: updateUserPermissions
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -816,7 +885,11 @@ paths:
     get:
       tags: [User Attributes]
       summary: List user attributes
-      description: Get all custom attributes for a user
+      description: |
+        Get all custom attributes for a user
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, or `authserver:read-users`.
       operationId: getUserAttributes
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -842,7 +915,10 @@ paths:
     post:
       tags: [User Attributes]
       summary: Create user attribute
-      description: Create a new custom attribute for a user
+      description: |
+        Create a new custom attribute for a user
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createUserAttribute
       requestBody:
         required: true
@@ -872,7 +948,11 @@ paths:
     get:
       tags: [User Attributes]
       summary: Get user attribute
-      description: Get a specific user attribute by ID
+      description: |
+        Get a specific user attribute by ID
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, or `authserver:read-users`.
       operationId: getUserAttribute
       parameters:
         - name: id
@@ -902,7 +982,10 @@ paths:
     put:
       tags: [User Attributes]
       summary: Update user attribute
-      description: Update a user attribute
+      description: |
+        Update a user attribute
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserAttribute
       parameters:
         - name: id
@@ -938,7 +1021,10 @@ paths:
     delete:
       tags: [User Attributes]
       summary: Delete user attribute
-      description: Delete a user attribute
+      description: |
+        Delete a user attribute
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUserAttribute
       parameters:
         - name: id
@@ -980,6 +1066,9 @@ paths:
 
         `isCurrent` marks the session the calling token was issued through. A token carrying no
         `sid` claim, such as one from the client credentials grant, gets `false` on every session.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:support-users`.
       operationId: getUserSessions
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -1013,6 +1102,9 @@ paths:
 
         `isCurrent` marks the session the calling token was issued through. A token carrying no
         `sid` claim, such as one from the client credentials grant, gets `false`.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:support-users`.
       operationId: getUserSession
       parameters:
         - name: id
@@ -1047,6 +1139,9 @@ paths:
         refresh tokens they led to, offline ones included. A session that has passed the configured idle timeout or
         maximum lifetime is already gone: it is answered with 404, as an id naming no session is,
         and nothing is revoked.
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:support-users`.
       operationId: deleteUserSession
       parameters:
         - name: id
@@ -1081,7 +1176,11 @@ paths:
     get:
       tags: [User Consents]
       summary: List user consents
-      description: Get all OAuth consents granted by a user
+      description: |
+        Get all OAuth consents granted by a user
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, or `authserver:read-users`.
       operationId: getUserConsents
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -1107,7 +1206,7 @@ paths:
     delete:
       tags: [User Consents]
       summary: Revoke consent
-      description: >-
+      description: |
         Revoke an OAuth consent. This disconnects the consent's client from its user, exactly as
         `DELETE /api/v1/admin/users/{id}/connected-clients/{clientId}` does: the refresh tokens
         the user holds with that client are revoked too, offline ones included, and so are the
@@ -1115,6 +1214,8 @@ paths:
         to tell the client with a logout token. Only `authserver:manage` revokes a consent of an
         administrator. Answers 404 when the consent does not exist, or another request deleted it
         first and left nothing to end.
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUserConsent
       parameters:
         - name: id
@@ -1166,8 +1267,8 @@ paths:
         A client holding only an authorization code not yet redeemed is not listed, but
         disconnecting it still revokes the code.
 
-        The route admits `authserver:admin-read`, `authserver:manage-users` and
-        `authserver:manage`.
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, or `authserver:read-users`.
       operationId: getUserConnectedClients
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -1207,12 +1308,13 @@ paths:
         URI, naming the user alone; a client that requires `sid` is sent one for each of the user's
         still-valid sessions it is on, and nothing when it is on none.
 
-        The route admits `authserver:manage-users` and `authserver:manage`. Only
-        `authserver:manage` disconnects a client from an administrator: `authserver:manage-users`
-        is refused with 403 MANAGE_SCOPE_REQUIRED.
+        Only `authserver:manage` disconnects a client from an administrator:
+        `authserver:manage-users` is refused with 403 MANAGE_SCOPE_REQUIRED.
 
         Answers 404 when the user or the client does not exist, or when the user held nothing with
         the client to end; such a call changes nothing and tells nobody.
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUserConnectedClient
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -1255,8 +1357,8 @@ paths:
         the user accepted nothing, never null.
         Acceptances are never edited or removed by hand; they are deleted with the user.
 
-        The route admits `authserver:admin-read`, `authserver:manage-users` and
-        `authserver:manage`.
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, or `authserver:read-users`.
       operationId: getUserLegalDocumentAcceptances
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -1304,10 +1406,13 @@ paths:
         who, so the file can be handed to the user as it is. The audit log still names them.
 
         The document holds the user's audit events, so the route needs a token that reads both
-        users and the audit log: `authserver:admin-read`, `authserver:manage`, or
-        `authserver:manage-users` together with `authserver:manage-settings`. A token holding
-        `authserver:manage-users` without `authserver:manage-settings` is refused
-        `INSUFFICIENT_SCOPE`.
+        users and the audit log.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage`, both
+        `authserver:manage-users` and `authserver:manage-settings`, both `authserver:manage-users`
+        and `authserver:read-audit-log`, both `authserver:read-users` and
+        `authserver:manage-settings`, or both `authserver:read-users` and
+        `authserver:read-audit-log`.
       operationId: exportUser
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -1352,7 +1457,11 @@ paths:
     get:
       tags: [Groups]
       summary: List groups
-      description: Get all groups
+      description: |
+        Get all groups
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
       operationId: getGroups
       responses:
         '200':
@@ -1372,7 +1481,10 @@ paths:
     post:
       tags: [Groups]
       summary: Create group
-      description: Create a new group
+      description: |
+        Create a new group
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createGroup
       requestBody:
         required: true
@@ -1404,6 +1516,9 @@ paths:
         Get a page of groups, each annotated with whether it has the given
         permission assigned. The annotation permission is required: without it
         there is nothing to annotate and the request is refused.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
       operationId: searchGroupsWithPermissionAnnotation
       parameters:
         - name: annotatePermissionId
@@ -1437,7 +1552,12 @@ paths:
     get:
       tags: [Groups]
       summary: Get group
-      description: Get group details by ID
+      description: |
+        Get group details by ID, along with `callerCan`, which reports whether the administrative
+        policy lets the caller change or delete this group.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
       operationId: getGroup
       parameters:
         - $ref: '#/components/parameters/GroupIdParam'
@@ -1461,7 +1581,10 @@ paths:
     put:
       tags: [Groups]
       summary: Update group
-      description: Update group details
+      description: |
+        Update group details
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateGroup
       parameters:
         - $ref: '#/components/parameters/GroupIdParam'
@@ -1491,7 +1614,10 @@ paths:
     delete:
       tags: [Groups]
       summary: Delete group
-      description: Delete a group
+      description: |
+        Delete a group
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteGroup
       parameters:
         - $ref: '#/components/parameters/GroupIdParam'
@@ -1519,7 +1645,11 @@ paths:
     get:
       tags: [Group Members]
       summary: List group members
-      description: Get members of a group with pagination
+      description: |
+        Get members of a group with pagination
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
       operationId: getGroupMembers
       parameters:
         - $ref: '#/components/parameters/GroupIdParam'
@@ -1545,7 +1675,11 @@ paths:
     post:
       tags: [Group Members]
       summary: Add group member
-      description: Add a user to a group
+      description: |
+        Add a user to a group
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:grant-permissions`.
       operationId: addGroupMember
       parameters:
         - $ref: '#/components/parameters/GroupIdParam'
@@ -1577,7 +1711,11 @@ paths:
     delete:
       tags: [Group Members]
       summary: Remove group member
-      description: Remove a user from a group
+      description: |
+        Remove a user from a group
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:grant-permissions`.
       operationId: removeGroupMember
       parameters:
         - $ref: '#/components/parameters/GroupIdParam'
@@ -1612,7 +1750,11 @@ paths:
     get:
       tags: [Permissions]
       summary: Get group permissions
-      description: Get permissions assigned to a group
+      description: |
+        Get permissions assigned to a group
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
       operationId: getGroupPermissions
       parameters:
         - $ref: '#/components/parameters/GroupIdParam'
@@ -1636,7 +1778,11 @@ paths:
     put:
       tags: [Permissions]
       summary: Set group permissions
-      description: Replace all permissions for a group
+      description: |
+        Replace all permissions for a group
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:grant-permissions`.
       operationId: updateGroupPermissions
       parameters:
         - $ref: '#/components/parameters/GroupIdParam'
@@ -1684,7 +1830,11 @@ paths:
     get:
       tags: [Group Attributes]
       summary: List group attributes
-      description: Get all custom attributes for a group
+      description: |
+        Get all custom attributes for a group
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, or `authserver:read-users`.
       operationId: getGroupAttributes
       parameters:
         - $ref: '#/components/parameters/GroupIdParam'
@@ -1710,7 +1860,10 @@ paths:
     post:
       tags: [Group Attributes]
       summary: Create group attribute
-      description: Create a new custom attribute for a group
+      description: |
+        Create a new custom attribute for a group
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createGroupAttribute
       requestBody:
         required: true
@@ -1740,7 +1893,11 @@ paths:
     get:
       tags: [Group Attributes]
       summary: Get group attribute
-      description: Get a specific group attribute by ID
+      description: |
+        Get a specific group attribute by ID
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, or `authserver:read-users`.
       operationId: getGroupAttribute
       parameters:
         - name: id
@@ -1770,7 +1927,10 @@ paths:
     put:
       tags: [Group Attributes]
       summary: Update group attribute
-      description: Update a group attribute
+      description: |
+        Update a group attribute
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateGroupAttribute
       parameters:
         - name: id
@@ -1806,7 +1966,10 @@ paths:
     delete:
       tags: [Group Attributes]
       summary: Delete group attribute
-      description: Delete a group attribute
+      description: |
+        Delete a group attribute
+
+        Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteGroupAttribute
       parameters:
         - name: id
@@ -1841,7 +2004,11 @@ paths:
     get:
       tags: [Resources]
       summary: List resources
-      description: Get all resources
+      description: |
+        Get all resources
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, `authserver:read-settings`, or `authserver:manage-resources`.
       operationId: getResources
       responses:
         '200':
@@ -1861,7 +2028,11 @@ paths:
     post:
       tags: [Resources]
       summary: Create resource
-      description: Create a new resource
+      description: |
+        Create a new resource
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-resources`.
       operationId: createResource
       requestBody:
         required: true
@@ -1889,7 +2060,11 @@ paths:
     get:
       tags: [Resources]
       summary: Get resource
-      description: Get resource details by ID
+      description: |
+        Get resource details by ID
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, `authserver:read-settings`, or `authserver:manage-resources`.
       operationId: getResource
       parameters:
         - $ref: '#/components/parameters/ResourceIdParam'
@@ -1913,7 +2088,11 @@ paths:
     put:
       tags: [Resources]
       summary: Update resource
-      description: Update resource details
+      description: |
+        Update resource details
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-resources`.
       operationId: updateResource
       parameters:
         - $ref: '#/components/parameters/ResourceIdParam'
@@ -1943,7 +2122,11 @@ paths:
     delete:
       tags: [Resources]
       summary: Delete resource
-      description: Delete a resource
+      description: |
+        Delete a resource
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-resources`.
       operationId: deleteResource
       parameters:
         - $ref: '#/components/parameters/ResourceIdParam'
@@ -1969,7 +2152,11 @@ paths:
     get:
       tags: [Resources]
       summary: Get resource permissions
-      description: Get permissions defined for a resource
+      description: |
+        Get permissions defined for a resource
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, `authserver:read-settings`, or `authserver:manage-resources`.
       operationId: getResourcePermissions
       parameters:
         - name: resourceId
@@ -2015,7 +2202,10 @@ paths:
         `authserver` can still have their descriptions edited or be deleted. Changing the
         description of one of its administrative permissions needs `authserver:manage`,
         because the admin console shows that description to an operator choosing a permission
-        to grant: `authserver:manage-settings` is refused with 403 MANAGE_SCOPE_REQUIRED.
+        to grant: another scope is refused with 403 MANAGE_SCOPE_REQUIRED.
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-resources`.
       operationId: updateResourcePermissions
       parameters:
         - name: resourceId
@@ -2062,7 +2252,11 @@ paths:
     get:
       tags: [Permissions]
       summary: Get users with permission
-      description: Get users that have a specific permission
+      description: |
+        Get users that have a specific permission
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
       operationId: getUsersByPermission
       parameters:
         - name: permissionId
@@ -2098,8 +2292,10 @@ paths:
       summary: Get roles with permission
       description: |
         Get a page of roles that contain the given permission, each with its direct holder counts.
-        Accepts `authserver:admin-read`, `authserver:manage-users`, `authserver:manage-clients`,
-        or `authserver:manage`.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage-clients`, `authserver:manage`, `authserver:read-users`,
+        `authserver:read-clients`, `authserver:grant-permissions`, or `authserver:manage-roles`.
       operationId: getRolesByPermission
       parameters:
         - name: id
@@ -2138,8 +2334,10 @@ paths:
       summary: List roles
       description: |
         Get all roles, each with its direct holder counts (`userCount`, `groupCount`, `clientCount`).
-        Accepts `authserver:admin-read`, `authserver:manage-users`, `authserver:manage-clients`,
-        or `authserver:manage`.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage-clients`, `authserver:manage`, `authserver:read-users`,
+        `authserver:read-clients`, `authserver:grant-permissions`, or `authserver:manage-roles`.
       operationId: getRoles
       responses:
         '200':
@@ -2159,9 +2357,10 @@ paths:
       summary: Create role
       description: |
         Create a new role, optionally with its initial permissions in the same transaction.
-        Requires `authserver:manage`, or `authserver:manage-users` together with
-        `authserver:manage-clients`. Only `authserver:manage` may create a role containing
-        an administrative permission.
+        Only `authserver:manage` may create a role containing an administrative permission.
+
+        Requires a token with `authserver:manage`, both `authserver:manage-users` and
+        `authserver:manage-clients`, or `authserver:manage-roles`.
       operationId: createRole
       requestBody:
         required: true
@@ -2193,8 +2392,12 @@ paths:
       summary: Get role
       description: |
         Get role details by ID, including its direct holder counts (`userCount`, `groupCount`,
-        `clientCount`). Accepts `authserver:admin-read`, `authserver:manage-users`,
-        `authserver:manage-clients`, or `authserver:manage`.
+        `clientCount`) and `callerCan`, which reports whether the administrative policy lets the
+        caller change or delete this role.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage-clients`, `authserver:manage`, `authserver:read-users`,
+        `authserver:read-clients`, `authserver:grant-permissions`, or `authserver:manage-roles`.
       operationId: getRole
       parameters:
         - $ref: '#/components/parameters/RoleIdParam'
@@ -2219,9 +2422,11 @@ paths:
       tags: [Roles]
       summary: Update role
       description: |
-        Update a role's identifier and description. Requires `authserver:manage`, or
-        `authserver:manage-users` together with `authserver:manage-clients`. Only
-        `authserver:manage` may change a role that contains an administrative permission.
+        Update a role's identifier and description. Only `authserver:manage` may change a role
+        that contains an administrative permission.
+
+        Requires a token with `authserver:manage`, both `authserver:manage-users` and
+        `authserver:manage-clients`, or `authserver:manage-roles`.
       operationId: updateRole
       parameters:
         - $ref: '#/components/parameters/RoleIdParam'
@@ -2252,12 +2457,13 @@ paths:
       tags: [Roles]
       summary: Delete role
       description: |
-        Delete a role, removing its permissions and direct assignments. Requires
-        `authserver:manage`, or `authserver:manage-users` together with
-        `authserver:manage-clients`. Only `authserver:manage` may delete a role containing an
-        administrative permission. Carry the three direct holder counts last read; if any count
-        differs under the lock, the request is answered `409 ROLE_HOLDERS_CHANGED` with the
-        current counts and nothing is deleted.
+        Delete a role, removing its permissions and direct assignments. Only `authserver:manage`
+        may delete a role containing an administrative permission. Carry the three direct holder
+        counts last read; if any count differs under the lock, the request is answered
+        `409 ROLE_HOLDERS_CHANGED` with the current counts and nothing is deleted.
+
+        Requires a token with `authserver:manage`, both `authserver:manage-users` and
+        `authserver:manage-clients`, or `authserver:manage-roles`.
       operationId: deleteRole
       parameters:
         - $ref: '#/components/parameters/RoleIdParam'
@@ -2315,8 +2521,11 @@ paths:
       tags: [Roles]
       summary: Get role permissions
       description: |
-        Get a role and the permissions it contains. Accepts `authserver:admin-read`,
-        `authserver:manage-users`, `authserver:manage-clients`, or `authserver:manage`.
+        Get a role and the permissions it contains.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage-clients`, `authserver:manage`, `authserver:read-users`,
+        `authserver:read-clients`, `authserver:grant-permissions`, or `authserver:manage-roles`.
       operationId: getRolePermissions
       parameters:
         - $ref: '#/components/parameters/RoleIdParam'
@@ -2341,14 +2550,15 @@ paths:
       tags: [Roles]
       summary: Set role permissions
       description: |
-        Replace all permissions contained in a role. Requires `authserver:manage`, or
-        `authserver:manage-users` together with `authserver:manage-clients`. Only
-        `authserver:manage` may add or remove an administrative permission, or change any
-        permission on a role that contains one.
+        Replace all permissions contained in a role. Only `authserver:manage` may add or remove
+        an administrative permission, or change any permission on a role that contains one.
 
         Carry `expectedPermissionIds` as last read, the three direct holder counts
         (`expectedUserCount`, `expectedGroupCount`, `expectedClientCount`), and—when adding an
         administrative permission—`expectedReachFingerprint` from `GET /api/v1/admin/roles/{id}/reach`.
+
+        Requires a token with `authserver:manage`, both `authserver:manage-users` and
+        `authserver:manage-clients`, or `authserver:manage-roles`.
       operationId: updateRolePermissions
       parameters:
         - $ref: '#/components/parameters/RoleIdParam'
@@ -2395,7 +2605,9 @@ paths:
         Get the users a role reaches (directly and through its groups, disabled users included)
         and the clients that hold it directly, each list paged with `page` and `size` and marked
         with whether each entry is already an administrator by any route, together with an opaque
-        `fingerprint` of the full set. Requires `authserver:manage` alone.
+        `fingerprint` of the full set.
+
+        Requires a token with `authserver:manage`.
       operationId: getRoleReach
       parameters:
         - $ref: '#/components/parameters/RoleIdParam'
@@ -2424,8 +2636,10 @@ paths:
       tags: [Roles]
       summary: Get user roles
       description: |
-        Get a user and the roles assigned directly to them. Accepts `authserver:admin-read`,
-        `authserver:manage-users`, or `authserver:manage`.
+        Get a user and the roles assigned directly to them.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
       operationId: getUserRoles
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -2450,12 +2664,15 @@ paths:
       tags: [Roles]
       summary: Set user roles
       description: |
-        Replace all roles assigned directly to a user. Requires `authserver:manage-users` or
-        `authserver:manage`. Only `authserver:manage` may give or take a role containing an
-        administrative permission, or change any role on an administrator user.
+        Replace all roles assigned directly to a user. Only `authserver:manage` may give or take
+        a role containing an administrative permission, or change any role on an administrator
+        user.
 
         Carry `expectedRoleIds` as last read (`[]` when none). If the stored set differs under the
         lock, the save is answered `409 CONCURRENT_UPDATE` with nothing written.
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:grant-permissions`.
       operationId: updateUserRoles
       parameters:
         - $ref: '#/components/parameters/UserIdParam'
@@ -2497,8 +2714,10 @@ paths:
       tags: [Roles]
       summary: Get group roles
       description: |
-        Get a group and the roles assigned directly to it. Accepts `authserver:admin-read`,
-        `authserver:manage-users`, or `authserver:manage`.
+        Get a group and the roles assigned directly to it.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
       operationId: getGroupRoles
       parameters:
         - $ref: '#/components/parameters/GroupIdParam'
@@ -2523,12 +2742,15 @@ paths:
       tags: [Roles]
       summary: Set group roles
       description: |
-        Replace all roles assigned directly to a group. Requires `authserver:manage-users` or
-        `authserver:manage`. Only `authserver:manage` may give or take a role containing an
-        administrative permission, or change any role on an administrative group.
+        Replace all roles assigned directly to a group. Only `authserver:manage` may give or take
+        a role containing an administrative permission, or change any role on an administrative
+        group.
 
         Carry `expectedRoleIds` as last read (`[]` when none). If the stored set differs under the
         lock, the save is answered `409 CONCURRENT_UPDATE` with nothing written.
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:grant-permissions`.
       operationId: updateGroupRoles
       parameters:
         - $ref: '#/components/parameters/GroupIdParam'
@@ -2572,8 +2794,10 @@ paths:
       description: |
         Get a client and the roles assigned directly to it. A client's roles count toward its own
         tokens only while its client credentials flow is on and the client is confidential; a
-        public client or one with the flow off receives no token from them. Accepts
-        `authserver:admin-read`, `authserver:manage-clients`, or `authserver:manage`.
+        public client or one with the flow off receives no token from them.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
+        `authserver:manage`, or `authserver:read-clients`.
       operationId: getClientRoles
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -2598,9 +2822,9 @@ paths:
       tags: [Roles]
       summary: Set client roles
       description: |
-        Replace all roles assigned directly to a client. Requires `authserver:manage-clients` or
-        `authserver:manage`. Only `authserver:manage` may give or take a role containing an
-        administrative permission, or change any role on an administrator client.
+        Replace all roles assigned directly to a client. Only `authserver:manage` may give or
+        take a role containing an administrative permission, or change any role on an
+        administrator client.
 
         A client's roles count toward its own tokens only while its client credentials flow is on
         and the client is confidential. Saving roles is still allowed when the flow is off or the
@@ -2609,6 +2833,8 @@ paths:
 
         Carry `expectedRoleIds` as last read (`[]` when none). If the stored set differs under the
         lock, the save is answered `409 CONCURRENT_UPDATE` with nothing written.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientRoles
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -2649,8 +2875,10 @@ paths:
       tags: [Roles]
       summary: List users holding a role
       description: |
-        Get the users holding a role directly, paged with `page` and `size`. Accepts
-        `authserver:admin-read`, `authserver:manage-users`, or `authserver:manage`.
+        Get the users holding a role directly, paged with `page` and `size`.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
       operationId: getRoleUsers
       parameters:
         - $ref: '#/components/parameters/RoleIdParam'
@@ -2677,10 +2905,12 @@ paths:
       tags: [Roles]
       summary: Give a role to a user
       description: |
-        Assign a role directly to one user. Requires `authserver:manage-users` or
-        `authserver:manage`. Only `authserver:manage` may give a role containing an administrative
-        permission, or give any role to an administrator user. Returns `400` if the user already
-        holds the role.
+        Assign a role directly to one user. Only `authserver:manage` may give a role containing
+        an administrative permission, or give any role to an administrator user. Returns `400` if
+        the user already holds the role.
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:grant-permissions`.
       operationId: addRoleUser
       parameters:
         - $ref: '#/components/parameters/RoleIdParam'
@@ -2713,10 +2943,12 @@ paths:
       tags: [Roles]
       summary: Take a role from a user
       description: |
-        Remove a direct role assignment from one user. Requires `authserver:manage-users` or
-        `authserver:manage`. Only `authserver:manage` may take a role containing an administrative
-        permission, or take any role from an administrator user. Returns `400` if the user does
-        not hold the role.
+        Remove a direct role assignment from one user. Only `authserver:manage` may take a role
+        containing an administrative permission, or take any role from an administrator user.
+        Returns `400` if the user does not hold the role.
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:grant-permissions`.
       operationId: removeRoleUser
       parameters:
         - $ref: '#/components/parameters/RoleIdParam'
@@ -2752,8 +2984,10 @@ paths:
       tags: [Roles]
       summary: List groups holding a role
       description: |
-        Get the groups holding a role directly, paged with `page` and `size`. Accepts
-        `authserver:admin-read`, `authserver:manage-users`, or `authserver:manage`.
+        Get the groups holding a role directly, paged with `page` and `size`.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
       operationId: getRoleGroups
       parameters:
         - $ref: '#/components/parameters/RoleIdParam'
@@ -2780,10 +3014,12 @@ paths:
       tags: [Roles]
       summary: Give a role to a group
       description: |
-        Assign a role directly to one group. Requires `authserver:manage-users` or
-        `authserver:manage`. Only `authserver:manage` may give a role containing an administrative
-        permission, or give any role to an administrative group. Returns `400` if the group
-        already holds the role.
+        Assign a role directly to one group. Only `authserver:manage` may give a role containing
+        an administrative permission, or give any role to an administrative group. Returns `400`
+        if the group already holds the role.
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:grant-permissions`.
       operationId: addRoleGroup
       parameters:
         - $ref: '#/components/parameters/RoleIdParam'
@@ -2816,10 +3052,12 @@ paths:
       tags: [Roles]
       summary: Take a role from a group
       description: |
-        Remove a direct role assignment from one group. Requires `authserver:manage-users` or
-        `authserver:manage`. Only `authserver:manage` may take a role containing an administrative
-        permission, or take any role from an administrative group. Returns `400` if the group does
-        not hold the role.
+        Remove a direct role assignment from one group. Only `authserver:manage` may take a role
+        containing an administrative permission, or take any role from an administrative group.
+        Returns `400` if the group does not hold the role.
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:grant-permissions`.
       operationId: removeRoleGroup
       parameters:
         - $ref: '#/components/parameters/RoleIdParam'
@@ -2857,8 +3095,10 @@ paths:
       description: |
         Get the clients holding a role directly, paged with `page` and `size`. A client's roles
         count toward its own tokens only while its client credentials flow is on and the client is
-        confidential. Accepts `authserver:admin-read`, `authserver:manage-clients`, or
-        `authserver:manage`.
+        confidential.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
+        `authserver:manage`, or `authserver:read-clients`.
       operationId: getRoleClients
       parameters:
         - $ref: '#/components/parameters/RoleIdParam'
@@ -2885,15 +3125,16 @@ paths:
       tags: [Roles]
       summary: Give a role to a client
       description: |
-        Assign a role directly to one client. Requires `authserver:manage-clients` or
-        `authserver:manage`. Only `authserver:manage` may give a role containing an administrative
-        permission, or give any role to an administrator client. Returns `400` if the client
-        already holds the role.
+        Assign a role directly to one client. Only `authserver:manage` may give a role containing
+        an administrative permission, or give any role to an administrator client. Returns `400`
+        if the client already holds the role.
 
         A client's roles count toward its own tokens only while its client credentials flow is on
         and the client is confidential; assigning a role is still allowed when the flow is off or
         the client is public, and an administrative role stored on such a client still makes it an
         administrator.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: addRoleClient
       parameters:
         - $ref: '#/components/parameters/RoleIdParam'
@@ -2926,13 +3167,14 @@ paths:
       tags: [Roles]
       summary: Take a role from a client
       description: |
-        Remove a direct role assignment from one client. Requires `authserver:manage-clients` or
-        `authserver:manage`. Only `authserver:manage` may take a role containing an administrative
-        permission, or take any role from an administrator client. Returns `400` if the client does
-        not hold the role.
+        Remove a direct role assignment from one client. Only `authserver:manage` may take a role
+        containing an administrative permission, or take any role from an administrator client.
+        Returns `400` if the client does not hold the role.
 
         A client's roles count toward its own tokens only while its client credentials flow is on
         and the client is confidential.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: removeRoleClient
       parameters:
         - $ref: '#/components/parameters/RoleIdParam'
@@ -2971,6 +3213,9 @@ paths:
       description: |
         Every legal document, retired ones included, in the order they were created. A document
         is named by its current version's title, or by its draft's when it was never published.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, `authserver:read-settings`, or `authserver:manage-legal-documents`.
       operationId: getLegalDocuments
       responses:
         '200':
@@ -2998,6 +3243,9 @@ paths:
         The short name is the document's public address, `/legal/<short-name>`: lowercase
         letters, digits and hyphens, starting and ending with a letter or a digit, at most 64
         characters, and unique among documents.
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-legal-documents`.
       operationId: createLegalDocument
       requestBody:
         required: true
@@ -3030,6 +3278,9 @@ paths:
         store nothing. CommonMark and tables; raw HTML is left out, a link to a `javascript:`,
         `vbscript:`, `file:` or non-image `data:` address loses its address, and an image is
         drawn as a link to it, never loaded.
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-legal-documents`.
       operationId: previewLegalDocument
       requestBody:
         required: true
@@ -3057,7 +3308,11 @@ paths:
     get:
       tags: [Legal Documents]
       summary: Get legal document
-      description: A legal document with its draft, or null when it has none, and its versions.
+      description: |
+        A legal document with its draft, or null when it has none, and its versions.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, `authserver:read-settings`, or `authserver:manage-legal-documents`.
       operationId: getLegalDocument
       parameters:
         - $ref: '#/components/parameters/LegalDocumentIdParam'
@@ -3083,6 +3338,9 @@ paths:
       summary: Delete legal document
       description: |
         Delete a legal document that was never published. Retire a published one instead.
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-legal-documents`.
       operationId: deleteLegalDocument
       parameters:
         - $ref: '#/components/parameters/LegalDocumentIdParam'
@@ -3111,6 +3369,9 @@ paths:
       description: |
         Replace the document's draft, or start one, with as many saves as you like before
         publishing.
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-legal-documents`.
       operationId: saveLegalDocumentDraft
       parameters:
         - $ref: '#/components/parameters/LegalDocumentIdParam'
@@ -3147,6 +3408,8 @@ paths:
         The draft is cleared, and a published version is never changed. Each version of a
         document users must accept is asked of them again.
 
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-legal-documents`.
       operationId: publishLegalDocument
       parameters:
         - $ref: '#/components/parameters/LegalDocumentIdParam'
@@ -3184,6 +3447,9 @@ paths:
       description: |
         Retire a published document: it applies to no one from then on, and its versions are
         kept. A document that was never published is deleted instead.
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-legal-documents`.
       operationId: retireLegalDocument
       parameters:
         - $ref: '#/components/parameters/LegalDocumentIdParam'
@@ -3211,6 +3477,9 @@ paths:
       summary: Restore legal document
       description: |
         Restore a retired document as it was, with its current version.
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-legal-documents`.
       operationId: restoreLegalDocument
       parameters:
         - $ref: '#/components/parameters/LegalDocumentIdParam'
@@ -3246,6 +3515,9 @@ paths:
         deleting a document's last app leaves it the same way. It never becomes `all_apps` by
         itself. The admin console's own client can't be listed, since users are never asked to
         accept a document when they sign in to it.
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-legal-documents`.
       operationId: updateLegalDocumentApps
       parameters:
         - $ref: '#/components/parameters/LegalDocumentIdParam'
@@ -3285,7 +3557,11 @@ paths:
     get:
       tags: [Legal Documents]
       summary: Get legal document version
-      description: One published version with its text, a retired document's included.
+      description: |
+        One published version with its text, a retired document's included.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, `authserver:read-settings`, or `authserver:manage-legal-documents`.
       operationId: getLegalDocumentVersion
       parameters:
         - $ref: '#/components/parameters/LegalDocumentIdParam'
@@ -3325,6 +3601,9 @@ paths:
         Every brand, sorted by name. The default brand, the one a client with no brand of its
         own is drawn in, has `isDefault` true. Each brand's `clientCount` says how many clients
         are drawn in it.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, `authserver:read-settings`, or `authserver:manage-branding`.
       operationId: getBrands
       responses:
         '200':
@@ -3357,8 +3636,11 @@ paths:
         refused if it could make a browser load anything.
 
         Creating a brand with footer links, a support contact or custom CSS needs
-        `authserver:manage`: a token with `authserver:manage-settings` alone is refused with 403
+        `authserver:manage`: a token without `authserver:manage` is refused with 403
         `MANAGE_SCOPE_REQUIRED`. It can still create a brand without them.
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-branding`.
       operationId: createBrand
       requestBody:
         required: true
@@ -3422,7 +3704,12 @@ paths:
     get:
       tags: [Brands]
       summary: Get brand
-      description: Get a brand by its ID.
+      description: |
+        Get a brand by its ID, along with `callerCan`, which reports whether the administrative
+        policy lets the caller change its footer links, support contact or custom CSS.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, `authserver:read-settings`, or `authserver:manage-branding`.
       operationId: getBrand
       parameters:
         - $ref: '#/components/parameters/BrandIdParam'
@@ -3454,11 +3741,14 @@ paths:
         drops the palette. A brand read and sent back is unchanged.
 
         Changing or clearing the footer links, the support contact or the custom CSS needs
-        `authserver:manage`: a token with `authserver:manage-settings` alone is refused with 403
+        `authserver:manage`: a token without `authserver:manage` is refused with 403
         `MANAGE_SCOPE_REQUIRED` when any of them would differ from what is stored. To change a
-        brand's look with `authserver:manage-settings`, send `footerLinks`, `supportEmail`,
-        `supportUrl`, `supportPhone` and `customCss` back as read; leaving them out is refused
-        once the brand has any.
+        brand's look with `authserver:manage-settings` or `authserver:manage-branding`, send
+        `footerLinks`, `supportEmail`, `supportUrl`, `supportPhone` and `customCss` back as read;
+        leaving them out is refused once the brand has any.
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-branding`.
       operationId: updateBrand
       parameters:
         - $ref: '#/components/parameters/BrandIdParam'
@@ -3497,6 +3787,9 @@ paths:
       description: |
         Delete a brand. The clients given the brand move to the default brand, which they then
         follow. The default brand cannot be deleted: make another brand the default first.
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-branding`.
       operationId: deleteBrand
       parameters:
         - $ref: '#/components/parameters/BrandIdParam'
@@ -3532,6 +3825,9 @@ paths:
         Make a brand the default. The pages of every client with no brand of its own, and the
         pages that belong to no client, are then drawn in it. A brand that already is the default
         is answered unchanged.
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-branding`.
       operationId: makeBrandDefault
       parameters:
         - $ref: '#/components/parameters/BrandIdParam'
@@ -3561,6 +3857,9 @@ paths:
         The built-in themes a brand can take, in display order. Each has its `key`, which is
         what a brand's `theme` takes, and its light and dark palettes: a `#rrggbb` value for
         each of the 23 color tokens, by the token's name.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, `authserver:read-settings`, or `authserver:manage-branding`.
       operationId: getBrandThemes
       responses:
         '200':
@@ -3590,6 +3889,9 @@ paths:
         Send it as `multipart/form-data` in the field `file`. A logo or a dark logo: a still
         PNG or JPEG image, each side from 10 to 512 pixels, of at most 1 MiB (1048576 bytes).
         An animated image, a WebP, a GIF and an SVG are refused.
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-branding`.
       operationId: uploadBrandLogo
       requestBody:
         required: true
@@ -3637,6 +3939,9 @@ paths:
         Send it as `multipart/form-data` in the field `file`. A favicon: a still, square PNG
         image from 48x48 to 512x512 pixels, of at most 1 MiB (1048576 bytes). An animated image
         is refused.
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-branding`.
       operationId: uploadBrandFavicon
       requestBody:
         required: true
@@ -3684,6 +3989,9 @@ paths:
         Send it as `multipart/form-data` in the field `file`. A background image: a still PNG,
         JPEG or WebP image, each side from 10 to 3840 pixels, of at most 2 MiB (2097152 bytes).
         An animated image, a GIF and an SVG are refused.
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-branding`.
       operationId: uploadBrandBackground
       requestBody:
         required: true
@@ -3730,6 +4038,9 @@ paths:
 
         Send it as `multipart/form-data` in the field `file`. A regular or bold font: a WOFF2
         file, told by its signature, of at most 2 MiB (2097152 bytes).
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-branding`.
       operationId: uploadBrandFont
       requestBody:
         required: true
@@ -3772,6 +4083,9 @@ paths:
       description: |
         A stored brand asset by its id, attached to a brand or not, without its bytes: its kind,
         the URL it is served at, its type and its pixel size, zero for a font.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, `authserver:read-settings`, or `authserver:manage-branding`.
       operationId: getBrandAsset
       parameters:
         - name: id
@@ -3810,6 +4124,9 @@ paths:
         The 19 emails, each with the status of each built-in language: `default` with no edit,
         `edited` when its edit is sent, and `invalid` when its edit breaks a rule of the running
         release, so the email is sent with the built-in text of that language.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, or `authserver:read-settings`.
       operationId: getEmailTemplates
       responses:
         '200':
@@ -3837,6 +4154,9 @@ paths:
         edit's problems. The editor's text is the edit laid over the built-in text, as last
         saved, also when it is invalid. The email is sent with the editor's text unless the
         status is `invalid`, when it is sent with the built-in text.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, or `authserver:read-settings`.
       operationId: getEmailTemplate
       parameters:
         - $ref: '#/components/parameters/EmailTemplateIdParam'
@@ -3879,10 +4199,11 @@ paths:
         label at most 60, and the body at most 20,000.
 
         A save needs `authserver:manage`, since whoever writes an email can put their own link in
-        mail your administrators trust. `authserver:manage-settings` reads the templates, and a
-        save with it is refused with 403 MANAGE_SCOPE_REQUIRED. A save that leaves an edit stored
-        is audited as `updated_email_template`, and one that removes an edit as
-        `reset_email_template`.
+        mail your administrators trust: `authserver:manage-settings` is refused with 403
+        MANAGE_SCOPE_REQUIRED. A save that leaves an edit stored is audited as
+        `updated_email_template`, and one that removes an edit as `reset_email_template`.
+
+        Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: saveEmailTemplate
       parameters:
         - $ref: '#/components/parameters/EmailTemplateIdParam'
@@ -3917,6 +4238,8 @@ paths:
         Reset one language to the built-in text, removing its edit. Answered 204 also when there
         was no edit. A reset needs `authserver:manage`, as a save does. One that removes an edit
         is audited as `reset_email_template`.
+
+        Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: resetEmailTemplate
       parameters:
         - $ref: '#/components/parameters/EmailTemplateIdParam'
@@ -3942,7 +4265,7 @@ paths:
       description: |
         Draw a text of one language, saved or not, as the email the auth server would send:
         the subject, the HTML and the plain-text part, in the language the path names. It stores
-        nothing and sends nothing, and takes any scope that reads settings.
+        nothing and sends nothing.
 
         The placeholders read sample values: `{{name}}` is "Jane Doe", `{{code}}` is
         "ABCD1234", `{{codes_left}}` is 3, and `{{link}}` is
@@ -3953,6 +4276,9 @@ paths:
         A text a save would refuse is refused with the same 400. A `brandId` naming no brand is
         refused with 400, `error_field` `/brandId` and `error_code`
         `handler.email_template.brand_not_found`.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, or `authserver:read-settings`.
       operationId: previewEmailTemplate
       parameters:
         - $ref: '#/components/parameters/EmailTemplateIdParam'
@@ -4002,6 +4328,8 @@ paths:
         SEND_FAILED with the same fixed messages. The
         full error of a failed send goes to the auth server's log, at Warn, as "unable to send
         the email template test".
+
+        Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: sendEmailTemplateTest
       parameters:
         - $ref: '#/components/parameters/EmailTemplateIdParam'
@@ -4034,7 +4362,11 @@ paths:
     get:
       tags: [Clients]
       summary: List clients
-      description: Get all OAuth2/OIDC clients
+      description: |
+        Get all OAuth2/OIDC clients
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
+        `authserver:manage`, or `authserver:read-clients`.
       operationId: getClients
       responses:
         '200':
@@ -4054,7 +4386,10 @@ paths:
     post:
       tags: [Clients]
       summary: Create client
-      description: Create a new OAuth2/OIDC client
+      description: |
+        Create a new OAuth2/OIDC client
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: createClient
       requestBody:
         required: true
@@ -4083,12 +4418,17 @@ paths:
       tags: [Clients]
       summary: Get client
       description: |
-        Get client details by ID.
+        Get client details by ID, along with `globalSettings`, the installation's defaults that
+        the client can inherit, and `callerCan`, which reports which guarded actions on this
+        client the administrative policy lets the caller take.
 
         The response carries no client secret: read it from `getClientSecret`.
         `administrativeScopesAllowed` says whether the client may request the administrative
         scopes on a user's behalf. It is read-only here and everywhere else but
         `updateClientAdministrativeScopes`.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
+        `authserver:manage`, or `authserver:read-clients`.
       operationId: getClient
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4120,6 +4460,8 @@ paths:
         identifier is the one the client already holds revokes nothing. The revocation is
         recorded as the `revoked_client_grants` audit event with the reason
         `client_identifier_changed`.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientSettings
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4162,6 +4504,8 @@ paths:
         Delete an OAuth2/OIDC client. The admin console's own client, the system-level client,
         cannot be deleted: the request is refused with 400 and error_code
         handler.client.system_level_delete_not_allowed.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: deleteClient
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4189,9 +4533,7 @@ paths:
       summary: Get client secret
       description: |
         Get a client's secret, decrypted. This is the one operation that answers a
-        client secret, and it requires `authserver:manage-clients` or
-        `authserver:manage`: `authserver:admin-read` reads every client and is
-        refused here. The secret of an administrator client (one holding an
+        client secret. The secret of an administrator client (one holding an
         administrative permission directly or through a role, the admin console's
         own client, or one allowed to request the administrative scopes) is read with
         `authserver:manage` alone, and `authserver:manage-clients` is refused it
@@ -4205,6 +4547,8 @@ paths:
         Every read that answers a secret leaves a `viewed_client_secret` audit
         record naming the client and the caller. A read of a client holding none
         leaves no record.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: getClientSecret
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4240,13 +4584,14 @@ paths:
         the same reason, and disables the client credentials flow. The reverse transition and a
         secret rotation revoke nothing.
 
-        The route admits `authserver:manage-clients` and `authserver:manage`. Only
-        `authserver:manage` writes to an administrator client, or sets the secret of a client
+        Only `authserver:manage` writes to an administrator client, or sets the secret of a client
         listed for the `authserver` resource among its introspection resources: whoever holds that
         secret can introspect access tokens from every app. `authserver:manage-clients` is refused
         with `MANAGE_SCOPE_REQUIRED`. It can
         still make such a client public, which empties its introspection resources, and it sets
         the secret of a client listed only for other resources.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientAuthentication
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4289,7 +4634,10 @@ paths:
     put:
       tags: [Clients]
       summary: Update OAuth2 flows
-      description: Enable/disable OAuth2 flows for a client
+      description: |
+        Enable/disable OAuth2 flows for a client
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientOAuth2Flows
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4343,6 +4691,8 @@ paths:
         parameter rule may be carried back unchanged when sent verbatim in both `redirectURIs` and
         `expectedRedirectURIs`. Any other entry is trimmed. The client needs the authorization code flow or the
         implicit flow. On an administrator client, only `authserver:manage` may save it.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientRedirectURIs
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4396,6 +4746,8 @@ paths:
         `expectedPostLogoutRedirectURIs`. Any other entry is trimmed. The client needs the authorization code
         flow or the implicit flow. On an administrator client, only `authserver:manage` may save
         it.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientPostLogoutRedirectURIs
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4456,6 +4808,8 @@ paths:
         refused 403 `MANAGE_SCOPE_REQUIRED`. `authserver:manage-clients` can clear the URI and
         change `backchannelLogoutSessionRequired` alone. On an administrator client, only
         `authserver:manage` may save at all.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientBackchannelLogout
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4487,7 +4841,10 @@ paths:
     put:
       tags: [Clients]
       summary: Update web origins
-      description: Replace web origins for a client
+      description: |
+        Replace web origins for a client
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientWebOrigins
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4548,6 +4905,8 @@ paths:
         `includeOpenIDConnectClaimsInAccessToken` and `includeOpenIDConnectClaimsInIdToken` each take
         "on", "off" or "default". "default" follows the global setting of the same name in
         `updateSettingsTokens`.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientTokens
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4586,6 +4945,9 @@ paths:
         when the flow is off or the client is public. The auth server issues client credentials
         tokens carrying these permissions only when the client is confidential and its client
         credentials flow is on.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
+        `authserver:manage`, or `authserver:read-clients`.
       operationId: getClientPermissions
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4616,6 +4978,8 @@ paths:
         when the flow is off or the client is public. The auth server issues client credentials
         tokens carrying these permissions only when the client is confidential and its client
         credentials flow is on.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientPermissions
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4669,8 +5033,8 @@ paths:
         administrator adds them, and a public client never lists any. `resources` is `[]` for a
         client listing none, never null.
 
-        The route admits `authserver:admin-read`, `authserver:manage-clients` and
-        `authserver:manage`.
+        Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
+        `authserver:manage`, or `authserver:read-clients`.
       operationId: getClientIntrospectionResources
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4699,13 +5063,14 @@ paths:
         is listed once. `expectedResourceIds` is the list as you last read it, `[]` when it was
         empty.
 
-        The route admits `authserver:manage-clients` and `authserver:manage`. Adding the
-        `authserver` resource is reserved to `authserver:manage`, because a client listed for it
-        can introspect the tokens of every sign-in: `authserver:manage-clients` is refused with
-        `MANAGE_SCOPE_REQUIRED`. Keeping it listed, or removing it, is not reserved. A write
-        to an administrator client is reserved to `authserver:manage` too.
+        Adding the `authserver` resource is reserved to `authserver:manage`, because a client
+        listed for it can introspect the tokens of every sign-in: `authserver:manage-clients` is
+        refused with `MANAGE_SCOPE_REQUIRED`. Keeping it listed, or removing it, is not reserved.
+        A write to an administrator client is reserved to `authserver:manage` too.
 
         A public client can't introspect, so it lists none. Making a client public empties its list.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientIntrospectionResources
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4751,8 +5116,8 @@ paths:
         created. A document never published has `currentVersion` 0. `legalDocuments` is `[]` when
         none applies, never null. Choose them with `updateLegalDocumentApps`.
 
-        The route admits `authserver:admin-read`, `authserver:manage-clients` and
-        `authserver:manage`.
+        Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
+        `authserver:manage`, or `authserver:read-clients`.
       operationId: getClientLegalDocuments
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4791,8 +5156,7 @@ paths:
         invalid_grant when it redeems a code or refreshes. A new client starts not
         allowed; the admin console's own client is always allowed.
 
-        The route admits `authserver:manage-clients` and `authserver:manage`, and
-        the switch itself is reserved to `authserver:manage`, either way and on any
+        The switch itself is reserved to `authserver:manage`, either way and on any
         client: `authserver:manage-clients` is refused with `MANAGE_SCOPE_REQUIRED`.
         An allowed client is an administrator client, so every other write to it,
         and reading its secret, is reserved to `authserver:manage` too.
@@ -4806,6 +5170,8 @@ paths:
         record naming the client, the new value and the caller. The answer is the client
         as it now is, with `administrativeScopesAllowed` holding the new value. No other
         operation sets or clears that field.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientAdministrativeScopes
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4846,10 +5212,11 @@ paths:
         `unauthorized_client`. A client starts with it off.
 
         The admin console's own client can't turn it on, since it calls the auth server
-        with Bearer tokens. The route admits `authserver:manage-clients` and
-        `authserver:manage`; on an administrator client, only `authserver:manage`. The
+        with Bearer tokens. On an administrator client, only `authserver:manage` may save it. The
         answer is the client as it now is. No other operation sets or clears
         `dpopBoundAccessTokens`.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientDPoP
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4890,8 +5257,10 @@ paths:
 
         `brandId` is required: a body without it is refused rather than read as `null`.
 
-        The route admits `authserver:manage-clients` and `authserver:manage`; on an
-        administrator client, only `authserver:manage`. The answer is the client as it now is.
+        On an administrator client, only `authserver:manage` may save it. The answer is the
+        client as it now is.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientBrand
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4940,6 +5309,9 @@ paths:
         a person holding several sessions appears once. Those records carry the
         name parts and the email and nothing else, because this route is reached
         with the clients scopes alone.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
+        `authserver:manage`, or `authserver:read-clients`.
       operationId: getClientSessions
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -4973,7 +5345,11 @@ paths:
     get:
       tags: [Clients]
       summary: Get client logo info
-      description: Check if a client has a logo and get the logo URL
+      description: |
+        Check if a client has a logo and get the logo URL
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
+        `authserver:manage`, or `authserver:read-clients`.
       operationId: getClientLogoInfo
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -5004,6 +5380,8 @@ paths:
         image, from 10x10 to 512x512 pixels, of at most `GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES`
         bytes, 3 MiB by default. An animated image is refused.
         The limit is the one profile pictures have.
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: uploadClientLogo
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -5040,7 +5418,10 @@ paths:
     delete:
       tags: [Clients]
       summary: Delete client logo
-      description: Remove the client logo
+      description: |
+        Remove the client logo
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: deleteClientLogo
       parameters:
         - $ref: '#/components/parameters/ClientIdParam'
@@ -5351,7 +5732,11 @@ paths:
     get:
       tags: [Settings]
       summary: Get general settings
-      description: Get general system settings
+      description: |
+        Get general system settings
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, or `authserver:read-settings`.
       operationId: getSettingsGeneral
       responses:
         '200':
@@ -5373,6 +5758,8 @@ paths:
       summary: Update general settings
       description: |
         Update general system settings.
+
+        Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsGeneral
       requestBody:
         required: true
@@ -5403,8 +5790,8 @@ paths:
       description: |
         The settings the admin console reads before anyone holds a token: the app name, whether
         SMTP is configured, the issuer, the brand the admin console is drawn in, the password
-        rules, and whether users can delete their own account. This is a public endpoint that does not require
-        authentication.
+        rules, whether users can delete their own account, and the sixteen administrative scopes
+        that open the Admin API. This is a public endpoint that does not require authentication.
       operationId: getPublicSettings
       security: []
       responses:
@@ -5448,6 +5835,9 @@ paths:
       description: |
         Get SMTP/email settings. The SMTP password is never answered: `hasSmtpPassword` says
         whether one is stored.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, or `authserver:read-settings`.
       operationId: getSettingsEmail
       responses:
         '200':
@@ -5492,6 +5882,8 @@ paths:
         connection to `smtpHost` on `smtpPort`, with a 3-second timeout. It only checks that
         something answers there: it does not speak SMTP, negotiate TLS or authenticate, which is what
         the send-test operation is for. A connection that fails is a 400; see that response.
+
+        Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsEmail
       requestBody:
         required: true
@@ -5565,6 +5957,8 @@ paths:
         The send waits up to 10 seconds to connect, including the TLS handshake for SSL/TLS.
         After that, each step of the SMTP conversation fails if the SMTP server sends or takes
         nothing for 20 seconds, and the whole send ends 40 seconds after it started connecting.
+
+        Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: sendTestEmail
       requestBody:
         required: true
@@ -5655,6 +6049,9 @@ paths:
         Get the settings of the Cloudflare Turnstile challenge on the sign-in, forgot-password and
         registration forms. The secret key is never answered: `hasTurnstileSecretKey` says whether
         one is stored.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, or `authserver:read-settings`.
       operationId: getSettingsTurnstile
       responses:
         '200':
@@ -5687,6 +6084,8 @@ paths:
         with Cloudflare's siteverify, and is refused with 400 when Cloudflare doesn't accept it or
         can't be reached. Turning the challenge off and removing the secret key never call
         Cloudflare.
+
+        Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsTurnstile
       requestBody:
         required: true
@@ -5714,10 +6113,13 @@ paths:
     get:
       tags: [Settings]
       summary: Get session settings
-      description: >-
+      description: |
         Get the session idle timeout, the session maximum lifetime, the most sessions one user can
         hold, whether users stay signed in after the browser closes, and the idle timeout and
         maximum lifetime for kept sessions.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, or `authserver:read-settings`.
       operationId: getSettingsSessions
       responses:
         '200':
@@ -5746,6 +6148,8 @@ paths:
         Lowering `maxUserSessionsPerUser` ends no session at once: each user's sessions over the new
         value end at that user's next sign-in, their expired sessions first and then the least
         recently used.
+
+        Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsSessions
       requestBody:
         required: true
@@ -5773,7 +6177,11 @@ paths:
     get:
       tags: [Settings]
       summary: Get token settings
-      description: Get default token expiration settings
+      description: |
+        Get default token expiration settings
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, or `authserver:read-settings`.
       operationId: getSettingsTokens
       responses:
         '200':
@@ -5793,7 +6201,10 @@ paths:
     put:
       tags: [Settings]
       summary: Update token settings
-      description: Update default token expiration settings
+      description: |
+        Update default token expiration settings
+
+        Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsTokens
       requestBody:
         required: true
@@ -5821,7 +6232,11 @@ paths:
     get:
       tags: [Settings]
       summary: Get audit log settings
-      description: Get audit log destinations and retention
+      description: |
+        Get audit log destinations and retention
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, `authserver:read-settings`, or `authserver:read-audit-log`.
       operationId: getSettingsAuditLogs
       responses:
         '200':
@@ -5850,6 +6265,8 @@ paths:
         with the event name and its details as fields. `auditLogsInDatabaseEnabled` stores each one
         in the `audit_logs` table, which `getAuditLogs` reads. A background worker deletes entries
         older than `auditLogRetentionDays`.
+
+        Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsAuditLogs
       requestBody:
         required: true
@@ -5877,7 +6294,11 @@ paths:
     get:
       tags: [Settings]
       summary: Get signing keys
-      description: Get all signing keys (public key material only)
+      description: |
+        Get all signing keys (public key material only)
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, `authserver:read-settings`, or `authserver:manage-keys`.
       operationId: getSettingsKeys
       responses:
         '200':
@@ -5899,7 +6320,11 @@ paths:
     post:
       tags: [Settings]
       summary: Rotate signing keys
-      description: Generate a new signing key. Old key remains for validation.
+      description: |
+        Generate a new signing key. Old key remains for validation.
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-keys`.
       operationId: rotateSettingsKeys
       responses:
         '200':
@@ -5946,7 +6371,11 @@ paths:
     delete:
       tags: [Settings]
       summary: Delete signing key
-      description: Delete a signing key
+      description: |
+        Delete a signing key
+
+        Requires a token with `authserver:manage-settings`, `authserver:manage`, or
+        `authserver:manage-keys`.
       operationId: deleteSettingsKey
       parameters:
         - name: id
@@ -5990,9 +6419,12 @@ paths:
         Get the list of countries with their calling codes. An entry's `uniqueId` is what
         `phoneCountryUniqueId` takes when a user's phone number is set.
 
-        It belongs to no domain, so every administrative scope reads it: `authserver:admin-read`,
-        `authserver:manage-users`, `authserver:manage-clients`, `authserver:manage-settings` or
-        `authserver:manage`.
+        Requires a token with `authserver:manage`, `authserver:admin-read`,
+        `authserver:manage-users`, `authserver:manage-clients`, `authserver:manage-settings`,
+        `authserver:read-users`, `authserver:read-clients`, `authserver:read-settings`,
+        `authserver:read-audit-log`, `authserver:support-users`, `authserver:grant-permissions`,
+        `authserver:manage-branding`, `authserver:manage-legal-documents`,
+        `authserver:manage-resources`, `authserver:manage-keys`, or `authserver:manage-roles`.
       operationId: getPhoneCountries
       responses:
         '200':
@@ -6021,6 +6453,9 @@ paths:
         Get a page of audit log entries, most recent first, optionally narrowed by
         audit event, request id and user. The filters set combine with AND. Entries are
         only present when audit logging to the database is enabled.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, or `authserver:read-audit-log`.
       operationId: getAuditLogs
       parameters:
         - name: auditEvent
@@ -6083,6 +6518,9 @@ paths:
         auditEvent filter on GET /api/v1/admin/audit-logs accepts. The list is fixed at build
         time, not derived from the rows present, so it includes events that have not yet
         occurred on this deployment. The names are sorted by identifier.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, or `authserver:read-audit-log`.
       operationId: getAuditEventTypes
       responses:
         '200':
@@ -6093,6 +6531,127 @@ paths:
                 $ref: '#/components/schemas/GetAuditEventTypesResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  # =============================================================================
+  # ADMIN API - LOOKUPS
+  # =============================================================================
+  /api/v1/admin/lookups/resources:
+    get:
+      tags: [Lookups]
+      summary: Look up resources
+      description: |
+        Get all resources with only their ID, identifier, and description, sorted by
+        `resourceIdentifier`. Answered whole without pagination, for callers that need a
+        resource choice without opening the full resources read.
+
+        Requires a token with `authserver:manage-users`, `authserver:grant-permissions`,
+        `authserver:manage-clients`, `authserver:manage-roles`, or `authserver:manage`.
+      operationId: getLookupResources
+      responses:
+        '200':
+          description: Names-only list of resources, sorted by resourceIdentifier
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetLookupResourcesResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/lookups/resources/{id}/permissions:
+    get:
+      tags: [Lookups]
+      summary: Look up resource permissions
+      description: |
+        Get all permissions defined for a resource with only their ID, identifier, and
+        description, sorted by `permissionIdentifier`. Answered whole without pagination and
+        with no rename metadata.
+
+        Requires a token with `authserver:manage-users`, `authserver:grant-permissions`,
+        `authserver:manage-clients`, `authserver:manage-roles`, or `authserver:manage`.
+      operationId: getLookupResourcePermissions
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Resource ID
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: |
+            Names-only list of permissions for the resource, sorted by permissionIdentifier.
+            An id that matches no resource is answered with an empty list rather than a 404.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetLookupPermissionsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/lookups/clients:
+    get:
+      tags: [Lookups]
+      summary: Look up clients
+      description: |
+        Get all clients with only their ID, identifier, description, and whether the client is
+        the admin console's own client (`isSystemLevelClient`), sorted by `clientIdentifier`.
+        Answered whole without pagination, for callers that need a client choice without
+        opening the full clients read.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:read-settings`, `authserver:manage-legal-documents`,
+        `authserver:manage-clients`, `authserver:read-clients`, or `authserver:manage`.
+      operationId: getLookupClients
+      responses:
+        '200':
+          description: Names-only list of clients, sorted by clientIdentifier
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetLookupClientsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/lookups/brands:
+    get:
+      tags: [Lookups]
+      summary: Look up brands
+      description: |
+        Get all brands with only their ID, name, and whether the brand is the default
+        (`isDefault`), sorted by `name`. Answered whole without pagination, for callers that
+        need a brand choice without opening the full brands read.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
+        `authserver:read-clients`, or `authserver:manage`.
+      operationId: getLookupBrands
+      responses:
+        '200':
+          description: Names-only list of brands, sorted by name
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetLookupBrandsResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -6115,7 +6674,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/GetUserResponse'
+                $ref: '#/components/schemas/GetAccountProfileResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -7359,35 +7918,39 @@ components:
       description: |
         JWT access token.
 
-        Admin API: any one of `authserver:admin-read`, the domain scope for the operation
-        (`authserver:manage-users`, `authserver:manage-clients`, `authserver:manage-settings`)
-        or `authserver:manage`. A client credentials token is accepted. Reads accept
-        `authserver:admin-read`, except `getClientSecret`; writes need the domain scope.
-        `exportUser` takes `authserver:manage-users` only together with
-        `authserver:manage-settings`.
+        Admin API: each operation accepts the scopes or scope pairs named at the end of its
+        description, drawn from the sixteen administrative scopes on `authserver` (the five wide
+        scopes `authserver:manage`, `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage-clients`, and `authserver:manage-settings`, and the eleven narrower
+        scopes `authserver:read-users`, `authserver:read-clients`, `authserver:read-settings`,
+        `authserver:read-audit-log`, `authserver:support-users`, `authserver:grant-permissions`,
+        `authserver:manage-branding`, `authserver:manage-legal-documents`,
+        `authserver:manage-resources`, `authserver:manage-keys`, and `authserver:manage-roles`).
+        `authserver:manage` is accepted on every Admin API operation. A client credentials token
+        is accepted.
 
-        The granular scopes stop short of administrators. An administrator is a user, group or
-        client holding any of the seventeen administrative permissions on the `authserver`
-        resource (`manage`, `admin-read`, `manage-users`, `manage-clients`, `manage-settings`,
-        `browser-sessions`, `read-users`, `read-clients`, `read-settings`, `read-audit-log`,
-        `support-users`, `grant-permissions`, `manage-branding`, `manage-legal-documents`,
-        `manage-resources`, `manage-keys`, `manage-roles`): a user directly, through any of
-        their roles, or through any of their
+        Every administrative scope other than `authserver:manage` stops short of administrators.
+        An administrator is a user, group or client holding any of the seventeen administrative
+        permissions on the `authserver` resource (`manage`, `admin-read`, `manage-users`,
+        `manage-clients`, `manage-settings`, `browser-sessions`, `read-users`, `read-clients`,
+        `read-settings`, `read-audit-log`, `support-users`, `grant-permissions`,
+        `manage-branding`, `manage-legal-documents`, `manage-resources`, `manage-keys`,
+        `manage-roles`): a user directly, through any of their roles, or through any of their
         groups (the group's own permissions or its roles); a group directly or through any of its
         roles; a client directly or through any of its roles (whatever its client credentials flow
         or type), the admin console's own client whatever it holds, or a client allowed to request
         the administrative scopes. Only `authserver:manage` creates an administrator, changes one,
-        or changes what reaches one: a granular scope reaching an operation is still refused,
+        or changes what reaches one: another scope reaching an operation is still refused,
         with 403 MANAGE_SCOPE_REQUIRED, when the request grants or revokes an administrative
-        permission (directly, or by moving a user into or out of a group holding one, directly or
-        through a role, or by deleting such a group), writes to an administrator, switches whether a
-        client may request the administrative scopes, reads an administrator client's secret, adds
-        the `authserver` resource to a client's introspection resources, reads or sets the secret of
-        a client listed for it, sets or changes a client's back-channel logout URI, changes the
-        email or audit-log settings, saves, resets or sends a test of an email template, sets,
-        changes or clears a brand's footer links, support contact or custom CSS, or changes an
-        administrative permission's description. It keeps
-        full control of everyone else, and still reads administrators. `authserver:manage`
+        permission (directly, through a role, or by moving a user into or out of a group holding
+        one, directly or through a role, or by deleting such a group or role), writes to an
+        administrator, switches whether a client may request the administrative scopes, reads an
+        administrator client's secret, adds the `authserver` resource to a client's introspection
+        resources, reads or sets the secret of a client listed for it, sets or changes a client's
+        back-channel logout URI, changes the email or audit-log settings, saves, resets or sends a
+        test of an email template, sets, changes or clears a brand's footer links, support contact
+        or custom CSS, or changes an administrative permission's description. It keeps full control
+        of everyone else within its routes, and still reads administrators. `authserver:manage`
         alone meets 409 LAST_ADMINISTRATOR, on the operations that could leave no enabled user
         holding it.
 
@@ -7587,8 +8150,11 @@ components:
         tells the refusals apart by error_code.
 
         INSUFFICIENT_SCOPE comes from the route's authorisation middleware,
-        before the handler runs: an Admin operation needs one of the scopes
-        its route names, and an Account operation needs
+        before the handler runs, when the token holds no complete alternative
+        of the route's scopes (for example, holding only one half of a
+        required pair) or lacks a scope the request itself needs (such as
+        annotating a user search with `annotateGroupMembership` or
+        `annotatePermissionId`). An Account operation needs
         `authserver:manage-account`.
 
         USER_CONTEXT_REQUIRED comes from the same middleware on the Account
@@ -7611,8 +8177,8 @@ components:
         MANAGE_SCOPE_REQUIRED comes from the handler, on the Admin operations
         the administrative policy guards. Only `authserver:manage` creates an
         administrator, changes one, or changes what reaches one, so no
-        granular scope will ever be enough: the remedy is a token holding
-        `authserver:manage`, not requesting the route's scope as for
+        other administrative scope will ever be enough: the remedy is a token
+        holding `authserver:manage`, not requesting the route's scope as for
         INSUFFICIENT_SCOPE. An administrator is a user, group or client
         holding any of the seventeen administrative permissions (`manage`,
         `admin-read`, `manage-users`, `manage-clients`, `manage-settings`,
@@ -7625,19 +8191,20 @@ components:
         roles); a group directly or through any of its roles; a client
         directly or through any of its roles (whatever its client credentials
         flow or type), the admin console's own client whatever it holds, or a
-        client allowed to request the administrative scopes. A granular scope
-        is refused here when it:
-          - grants or revokes an administrative permission, directly or by
-            moving a user into or out of a group that holds one (directly or
-            through a role), or deletes such a group;
+        client allowed to request the administrative scopes. Any scope other
+        than `authserver:manage` is refused here when it:
+          - grants or revokes an administrative permission, directly, through
+            a role, or by moving a user into or out of a group that holds one
+            (directly or through a role), or deletes such a group or role;
           - writes to an administrator user (profile, credentials, enabled,
             sessions, consents, connected clients, attributes, memberships,
-            permissions, deletion), an administrative group (settings,
-            attributes, members, permissions, deletion), or an administrator
-            client (settings, authentication, flows, redirect URIs, sign-out
-            redirect URIs, back-channel logout, DPoP, brand, web origins,
-            token settings, permissions, introspection resources, logo,
-            deletion);
+            permissions, roles, deletion), an administrative group (settings,
+            attributes, members, permissions, roles, deletion), an
+            administrative role (identifier, description, permissions,
+            deletion), or an administrator client (settings, authentication,
+            flows, redirect URIs, sign-out redirect URIs, back-channel logout,
+            DPoP, brand, web origins, token settings, permissions, roles,
+            introspection resources, logo, deletion);
           - switches whether a client may request the administrative scopes,
             on or off, on any client;
           - adds the `authserver` resource to a client's introspection
@@ -7651,7 +8218,7 @@ components:
           - sets, changes or clears a brand's footer links, support contact
             or custom CSS;
           - changes an administrative permission's description.
-        Granular scopes still read administrators. The refusal writes nothing,
+        Other administrative scopes still read administrators. The refusal writes nothing,
         carries the insufficient_scope challenge of the scheme the token was
         sent with, such as `WWW-Authenticate: Bearer realm="goiabada",
         error="insufficient_scope", error_description="...",
@@ -8061,13 +8628,33 @@ components:
         - size
         - query
 
+    UserCallerCanResponse:
+      type: object
+      description: >-
+        Guarded actions on a user that the administrative policy lets the caller take. Each flag is
+        false only when the administrative policy would refuse this caller with
+        `MANAGE_SCOPE_REQUIRED`; it does not check whether the token holds a write scope. A token
+        with `authserver:manage` gets true.
+      properties:
+        change:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller write to this user. False when the
+            user is an administrator (directly, through roles, or through groups and their roles)
+            and the token lacks `authserver:manage`.
+      required:
+        - change
+
     GetUserResponse:
       type: object
       properties:
         user:
           $ref: '#/components/schemas/UserResponse'
+        callerCan:
+          $ref: '#/components/schemas/UserCallerCanResponse'
       required:
         - user
+        - callerCan
 
     CreateUserResponse:
       type: object
@@ -9073,13 +9660,33 @@ components:
       required:
         - groups
 
+    GroupCallerCanResponse:
+      type: object
+      description: >-
+        Guarded actions on a group that the administrative policy lets the caller take. Each flag is
+        false only when the administrative policy would refuse this caller with
+        `MANAGE_SCOPE_REQUIRED`; it does not check whether the token holds a write scope. A token
+        with `authserver:manage` gets true.
+      properties:
+        change:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller change or delete this group. False
+            when the group holds an administrative permission (directly or through its roles) and
+            the token lacks `authserver:manage`.
+      required:
+        - change
+
     GetGroupResponse:
       type: object
       properties:
         group:
           $ref: '#/components/schemas/GroupResponse'
+        callerCan:
+          $ref: '#/components/schemas/GroupCallerCanResponse'
       required:
         - group
+        - callerCan
 
     CreateGroupRequest:
       type: object
@@ -9289,13 +9896,33 @@ components:
       required:
         - role
 
+    RoleCallerCanResponse:
+      type: object
+      description: >-
+        Guarded actions on a role that the administrative policy lets the caller take. Each flag is
+        false only when the administrative policy would refuse this caller with
+        `MANAGE_SCOPE_REQUIRED`; it does not check whether the token holds a write scope. A token
+        with `authserver:manage` gets true.
+      properties:
+        change:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller change or delete this role. False
+            when the role contains an administrative permission and the token lacks
+            `authserver:manage`.
+      required:
+        - change
+
     GetRoleResponse:
       type: object
       properties:
         role:
           $ref: '#/components/schemas/RoleResponse'
+        callerCan:
+          $ref: '#/components/schemas/RoleCallerCanResponse'
       required:
         - role
+        - callerCan
 
     UpdateRoleRequest:
       type: object
@@ -10597,13 +11224,95 @@ components:
       required:
         - clients
 
+    ClientGlobalSettingsResponse:
+      type: object
+      description: Installation defaults a client can inherit
+      properties:
+        pkceRequired:
+          type: boolean
+          description: Default for confidential clients with no client-level PKCE override; when true, PKCE is required. Public clients always require PKCE regardless of this setting
+        implicitFlowEnabled:
+          type: boolean
+          description: Default for clients with no client-level implicit flow override; when true, the implicit flow is enabled. Deprecated in OAuth 2.1
+        resourceOwnerPasswordCredentialsEnabled:
+          type: boolean
+          description: Default for clients with no client-level password grant override; when true, grant_type=password is enabled (RFC 6749 section 4.3). Deprecated in OAuth 2.1
+        tokenExpirationInSeconds:
+          type: integer
+        refreshTokenOfflineIdleTimeoutInSeconds:
+          type: integer
+        refreshTokenOfflineMaxLifetimeInSeconds:
+          type: integer
+        includeOpenIDConnectClaimsInAccessToken:
+          type: boolean
+        includeOpenIDConnectClaimsInIdToken:
+          type: boolean
+      required:
+        - pkceRequired
+        - implicitFlowEnabled
+        - resourceOwnerPasswordCredentialsEnabled
+        - tokenExpirationInSeconds
+        - refreshTokenOfflineIdleTimeoutInSeconds
+        - refreshTokenOfflineMaxLifetimeInSeconds
+        - includeOpenIDConnectClaimsInAccessToken
+        - includeOpenIDConnectClaimsInIdToken
+
+    ClientCallerCanResponse:
+      type: object
+      description: >-
+        Guarded actions on a client that the administrative policy lets the caller take. Each flag
+        is false only when the administrative policy would refuse this caller with
+        `MANAGE_SCOPE_REQUIRED`; it does not check whether the token holds a write scope. A token
+        with `authserver:manage` gets true for every entry.
+      properties:
+        change:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller write to this client. False when the
+            client is an administrator (holding an administrative permission directly or through a
+            role, the admin console's own client, or allowed to request the administrative scopes)
+            and the token lacks `authserver:manage`.
+        readOrReplaceSecret:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller read or replace this client's secret.
+            False when `change` is false, or when the client is confidential and lists `authserver`
+            in its introspection resources and the token lacks `authserver:manage`.
+        switchAdministrativeScopes:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller switch whether this client may request
+            the administrative scopes. True only when the token carries `authserver:manage`.
+        setBackchannelLogoutUri:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller set or replace this client's
+            back-channel logout URI. True only when the token carries `authserver:manage`.
+        addAuthServerToIntrospection:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller add `authserver` to this client's
+            introspection resources. True only when the token carries `authserver:manage`.
+      required:
+        - change
+        - readOrReplaceSecret
+        - switchAdministrativeScopes
+        - setBackchannelLogoutUri
+        - addAuthServerToIntrospection
+
     GetClientResponse:
       type: object
       properties:
         client:
           $ref: '#/components/schemas/ClientResponse'
+        globalSettings:
+          $ref: '#/components/schemas/ClientGlobalSettingsResponse'
+        callerCan:
+          $ref: '#/components/schemas/ClientCallerCanResponse'
       required:
         - client
+        - globalSettings
+        - callerCan
 
     GetClientSecretResponse:
       type: object
@@ -10982,12 +11691,20 @@ components:
           $ref: '#/components/schemas/PublicBrandResponse'
         passwordRules:
           $ref: '#/components/schemas/PasswordRulesResponse'
+        adminConsoleScopes:
+          type: array
+          items:
+            type: string
+          description: >-
+            The sixteen `authserver` scope strings that open the Admin API, listed with the five
+            wide scopes first and the eleven narrower scopes after.
       required:
         - appName
         - smtpEnabled
         - issuer
         - accountDeletionEnabled
         - passwordRules
+        - adminConsoleScopes
 
     PublicBrandResponse:
       type: object
@@ -12007,13 +12724,33 @@ components:
       required:
         - brand
 
+    BrandCallerCanResponse:
+      type: object
+      description: >-
+        Guarded actions on a brand that the administrative policy lets the caller take. Each flag is
+        false only when the administrative policy would refuse this caller with
+        `MANAGE_SCOPE_REQUIRED`; it does not check whether the token holds a write scope. A token
+        with `authserver:manage` gets true.
+      properties:
+        changeContent:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller set, change or clear this brand's
+            footer links, support contact or custom CSS. True only when the token carries
+            `authserver:manage`.
+      required:
+        - changeContent
+
     GetBrandResponse:
       type: object
       properties:
         brand:
           $ref: '#/components/schemas/BrandResponse'
+        callerCan:
+          $ref: '#/components/schemas/BrandCallerCanResponse'
       required:
         - brand
+        - callerCan
 
     UpdateBrandRequest:
       type: object
@@ -12679,6 +13416,14 @@ components:
             commonly used password and validator.password.too_close_to_account for one too close to
             the account's email address, username or the app name.
 
+    GetAccountProfileResponse:
+      type: object
+      properties:
+        user:
+          $ref: '#/components/schemas/UserResponse'
+      required:
+        - user
+
     AccountOTPEnrollmentResponse:
       type: object
       properties:
@@ -12852,3 +13597,111 @@ components:
         - method
         - endpoint
         - params
+
+    # =========================================================================
+    # Lookup Schemas
+    # =========================================================================
+    LookupResourceResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        resourceIdentifier:
+          type: string
+        description:
+          type: string
+      required:
+        - id
+        - resourceIdentifier
+        - description
+
+    GetLookupResourcesResponse:
+      type: object
+      properties:
+        resources:
+          type: array
+          items:
+            $ref: '#/components/schemas/LookupResourceResponse'
+      required:
+        - resources
+
+    LookupPermissionResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        permissionIdentifier:
+          type: string
+        description:
+          type: string
+      required:
+        - id
+        - permissionIdentifier
+        - description
+
+    GetLookupPermissionsResponse:
+      type: object
+      properties:
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/LookupPermissionResponse'
+      required:
+        - permissions
+
+    LookupClientResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        clientIdentifier:
+          type: string
+        description:
+          type: string
+        isSystemLevelClient:
+          type: boolean
+          description: True for the admin console's own client.
+      required:
+        - id
+        - clientIdentifier
+        - description
+        - isSystemLevelClient
+
+    GetLookupClientsResponse:
+      type: object
+      properties:
+        clients:
+          type: array
+          items:
+            $ref: '#/components/schemas/LookupClientResponse'
+      required:
+        - clients
+
+    LookupBrandResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        isDefault:
+          type: boolean
+          description: True for the installation's default brand.
+      required:
+        - id
+        - name
+        - isDefault
+
+    GetLookupBrandsResponse:
+      type: object
+      properties:
+        brands:
+          type: array
+          items:
+            $ref: '#/components/schemas/LookupBrandResponse'
+      required:
+        - brands
