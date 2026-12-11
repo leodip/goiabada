@@ -1,6 +1,8 @@
 package adminrolehandlers
 
 import (
+	"bytes"
+	"compress/flate"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -30,9 +32,14 @@ import (
 )
 
 const (
-	rolePermissionsDraftTTL       = 30 * time.Minute
-	maxRolePermissionsDrafts      = 5
-	maxRolePermissionsDraftsBytes = 64 * 1024
+	rolePermissionsDraftTTL  = 30 * time.Minute
+	maxRolePermissionsDrafts = 5
+	// maxRolePermissionsDraftsBytes bounds the JSON-encoded drafts held in a session.
+	// sessionstore.MaxSessionDataBytes is ~1 MiB of sealed base64 (~768 KiB plaintext), so a
+	// 256 KiB cap leaves ample headroom for tokens and other session entries while keeping full
+	// scope labels for large roles.
+	maxRolePermissionsDraftsBytes = 256 * 1024
+	maxDecodedDraftScopesBytes    = 2 * 1024 * 1024
 	roleReachPageSize             = 200
 	maxRoleReachReadAttempts      = 3
 	newAdminsPageSize             = 10
@@ -46,20 +53,21 @@ type rolePermissionsDraft struct {
 	PermissionIDs         []int64
 	ExpectedPermissionIDs []int64
 	PermissionScopes      map[string]string
+	PendingNotice         string
 	ExpiresAt             int64
 }
 
 // storedRolePermissionsDraft is the compact session encoding of rolePermissionsDraft: permission
-// ID lists are delta-varint encoded in base64, and scope strings deduplicate their resource
-// identifier prefix so large valid roles stay well inside maxRolePermissionsDraftsBytes.
+// ID lists are delta-varint encoded in base64 and scope labels are flate-compressed in base64 so
+// every accepted draft retains names for all chosen permissions within maxRolePermissionsDraftsBytes.
 type storedRolePermissionsDraft struct {
-	ID        string            `json:"id"`
-	RoleID    int64             `json:"roleId"`
-	PermIDs   string            `json:"p,omitempty"`
-	ExpIDs    string            `json:"e,omitempty"`
-	Resources []string          `json:"r,omitempty"`
-	Scopes    map[string]string `json:"s,omitempty"`
-	ExpiresAt int64             `json:"expiresAt"`
+	ID        string `json:"id"`
+	RoleID    int64  `json:"roleId"`
+	PermIDs   string `json:"p,omitempty"`
+	ExpIDs    string `json:"e,omitempty"`
+	Scopes    string `json:"s,omitempty"`
+	Notice    string `json:"n,omitempty"`
+	ExpiresAt int64  `json:"expiresAt"`
 }
 
 // rolePermissionsAPI is what the role Permissions tab needs: the role's current permissions and
@@ -309,7 +317,7 @@ func HandlePermissionsConfirmGet(
 		pageInt := pagination.ParsePage(r.URL.Query().Get("page"))
 		renderConfirmationPage(
 			httpHelper, httpSession, apiClient, w, r, sess, accessToken,
-			id, draft, pageInt, "", nil, true, now,
+			id, draft, pageInt, "", nil, true, baseURL, now,
 		)
 	}
 }
@@ -370,7 +378,7 @@ func HandlePermissionsConfirmPost(
 				httpHelper, httpSession, apiClient, w, r, sess, accessToken,
 				id, draft, 1,
 				i18n.T(r.Context(), "adminconsole.admin_roles.delete.holders_changed"),
-				nil, false, now,
+				nil, false, baseURL, now,
 			)
 			return
 		}
@@ -388,7 +396,7 @@ func HandlePermissionsConfirmPost(
 		if err != nil {
 			var apiErr *apiclient.APIError
 			if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
-				handleConfirmNotFound(httpHelper, httpSession, apiClient, w, r, sess, accessToken, id, draft, now)
+				handleConfirmNotFound(httpHelper, httpSession, apiClient, w, r, sess, accessToken, id, draft, baseURL, now)
 				return
 			}
 
@@ -401,14 +409,14 @@ func HandlePermissionsConfirmPost(
 					}
 					renderConfirmationPage(
 						httpHelper, httpSession, apiClient, w, r, sess, accessToken,
-						id, draft, 1, "", override, false, now,
+						id, draft, 1, "", override, false, baseURL, now,
 					)
 					return
 				}
 
 				renderConfirmationPage(
 					httpHelper, httpSession, apiClient, w, r, sess, accessToken,
-					id, draft, 1, message, nil, false, now,
+					id, draft, 1, message, nil, false, baseURL, now,
 				)
 			})
 			return
@@ -437,8 +445,9 @@ type roleHolderCountsOverride struct {
 
 // handleConfirmNotFound distinguishes a deleted role from a chosen permission that was deleted
 // meanwhile (#1117 decision 9): when the role is gone the console answers not found; when the
-// role still exists and at least one chosen permission is gone, the draft is updated without the
-// gone permission(s) against the fresh stored set and the confirmation page is redrawn naming it.
+// role still exists and at least one chosen permission is gone, the draft is replaced under a new
+// identifier without the gone permission(s) against the fresh stored set and the browser is
+// redirected to the new GET confirmation address so reloading works cleanly.
 func handleConfirmNotFound(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
@@ -449,6 +458,7 @@ func handleConfirmNotFound(
 	accessToken string,
 	roleID int64,
 	draft rolePermissionsDraft,
+	baseURL string,
 	now time.Time,
 ) {
 	role, storedPerms, err := apiClient.GetRolePermissions(r.Context(), accessToken, roleID)
@@ -475,6 +485,28 @@ func handleConfirmNotFound(
 		return
 	}
 
+	redirectWithRevisedDraft(
+		httpHelper, httpSession, w, r, sess, roleID, draft,
+		storedPerms, permsByID, remainingChosen, missingIDs, 1, baseURL, now,
+	)
+}
+
+func redirectWithRevisedDraft(
+	httpHelper HTTPHelper,
+	httpSession sessionstore.Store,
+	w http.ResponseWriter,
+	r *http.Request,
+	sess *sessionstore.Session,
+	roleID int64,
+	draft rolePermissionsDraft,
+	storedPerms []api.PermissionResponse,
+	permsByID map[int64]api.PermissionResponse,
+	remainingChosen []int64,
+	missingIDs []int64,
+	pageInt int,
+	baseURL string,
+	now time.Time,
+) {
 	goneMessage := deletedPermissionsMessage(r.Context(), missingIDs, draft.PermissionScopes)
 
 	revisedID, err := newDraftID()
@@ -486,7 +518,8 @@ func handleConfirmNotFound(
 	draft.ID = revisedID
 	draft.PermissionIDs = remainingChosen
 	draft.ExpectedPermissionIDs = permissionIDsOf(storedPerms)
-	draft.PermissionScopes = filterScopesForDraft(draft.PermissionScopes, draft.PermissionIDs, draft.ExpectedPermissionIDs)
+	draft.PermissionScopes = scopesForRevisedDraft(draft.PermissionScopes, permsByID, draft.PermissionIDs, draft.ExpectedPermissionIDs)
+	draft.PendingNotice = goneMessage
 	if err = replaceRolePermissionsDraft(sess, oldDraftID, draft, now); err != nil {
 		httpHelper.InternalServerError(w, r, err)
 		return
@@ -496,10 +529,16 @@ func handleConfirmNotFound(
 		return
 	}
 
-	renderResolvedConfirmationPage(
-		httpHelper, apiClient, w, r, accessToken,
-		role, permsByID, draft, 1, goneMessage, nil,
-	)
+	//nolint:gosec // G710: the configured base URL, a fixed path around the role's numeric id, a server-generated draft id, and a parsed page number
+	http.Redirect(w, r, baseURL+confirmDraftURL(roleID, revisedID, pageInt), http.StatusFound)
+}
+
+func confirmDraftURL(roleID int64, draftID string, pageInt int) string {
+	u := fmt.Sprintf("/admin/roles/%d/permissions/confirm?draft=%s", roleID, url.QueryEscape(draftID))
+	if pageInt > 1 {
+		u += "&page=" + strconv.Itoa(pageInt)
+	}
+	return u
 }
 
 func renderConfirmationPage(
@@ -516,6 +555,7 @@ func renderConfirmationPage(
 	errorMsg string,
 	countsOverride *roleHolderCountsOverride,
 	dropMissingChosen bool,
+	baseURL string,
 	now time.Time,
 ) {
 	role, storedPerms, err := apiClient.GetRolePermissions(r.Context(), accessToken, roleID)
@@ -535,38 +575,32 @@ func renderConfirmationPage(
 	}
 
 	if dropMissingChosen && len(missingIDs) > 0 {
-		errorMsg = deletedPermissionsMessage(r.Context(), missingIDs, draft.PermissionScopes)
-		revisedID, err := newDraftID()
-		if err != nil {
-			httpHelper.InternalServerError(w, r, err)
-			return
-		}
-		oldDraftID := draft.ID
-		draft.ID = revisedID
-		draft.PermissionIDs = remainingChosen
-		draft.ExpectedPermissionIDs = permissionIDsOf(storedPerms)
-		draft.PermissionScopes = filterScopesForDraft(draft.PermissionScopes, draft.PermissionIDs, draft.ExpectedPermissionIDs)
-		if err = replaceRolePermissionsDraft(sess, oldDraftID, draft, now); err != nil {
-			httpHelper.InternalServerError(w, r, err)
-			return
-		}
-		if err = httpSession.Save(r, w, sess); err != nil {
-			httpHelper.InternalServerError(w, r, err)
-			return
-		}
+		redirectWithRevisedDraft(
+			httpHelper, httpSession, w, r, sess, roleID, draft,
+			storedPerms, permsByID, remainingChosen, missingIDs, pageInt, baseURL, now,
+		)
+		return
+	}
+
+	consumePendingNotice := false
+	if dropMissingChosen && errorMsg == "" && draft.PendingNotice != "" {
+		errorMsg = draft.PendingNotice
+		consumePendingNotice = true
 	}
 
 	renderResolvedConfirmationPage(
-		httpHelper, apiClient, w, r, accessToken,
-		role, permsByID, draft, pageInt, errorMsg, countsOverride,
+		httpHelper, httpSession, apiClient, w, r, sess, accessToken,
+		role, permsByID, draft, pageInt, errorMsg, countsOverride, consumePendingNotice, now,
 	)
 }
 
 func renderResolvedConfirmationPage(
 	httpHelper HTTPHelper,
+	httpSession sessionstore.Store,
 	apiClient rolePermissionsConfirmReadAPI,
 	w http.ResponseWriter,
 	r *http.Request,
+	sess *sessionstore.Session,
 	accessToken string,
 	role *api.RoleResponse,
 	permsByID map[int64]api.PermissionResponse,
@@ -574,6 +608,8 @@ func renderResolvedConfirmationPage(
 	pageInt int,
 	errorMsg string,
 	countsOverride *roleHolderCountsOverride,
+	consumePendingNotice bool,
+	now time.Time,
 ) {
 	added, removed, addsAdmin := diffDraftPermissions(draft, permsByID)
 
@@ -626,7 +662,19 @@ func renderResolvedConfirmationPage(
 		newAdminsPaginator = pagination.New(total, newAdminsPageSize, clamped, 5)
 	}
 
-	confirmLink := fmt.Sprintf("/admin/roles/%d/permissions/confirm?draft=%s", role.ID, url.QueryEscape(draft.ID))
+	if consumePendingNotice {
+		draft.PendingNotice = ""
+		if err := upsertRolePermissionsDraft(sess, draft, now); err != nil {
+			httpHelper.InternalServerError(w, r, err)
+			return
+		}
+		if err := httpSession.Save(r, w, sess); err != nil {
+			httpHelper.InternalServerError(w, r, err)
+			return
+		}
+	}
+
+	confirmLink := confirmDraftURL(role.ID, draft.ID, 1)
 
 	bind := map[string]interface{}{
 		"role":                         role,
@@ -972,39 +1020,34 @@ func filterScopesForDraft(scopes map[string]string, chosen, expected []int64) ma
 	return out
 }
 
-func changedScopesForDraft(draft rolePermissionsDraft) map[string]string {
-	if len(draft.PermissionScopes) == 0 {
-		return nil
+func scopesForRevisedDraft(
+	existing map[string]string,
+	permsByID map[int64]api.PermissionResponse,
+	chosen, expected []int64,
+) map[string]string {
+	merged := make(map[string]string, len(chosen)+len(expected))
+	for k, v := range existing {
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			merged[k] = trimmed
+		}
 	}
-	chosenSet := make(map[int64]struct{}, len(draft.PermissionIDs))
-	for _, id := range draft.PermissionIDs {
-		chosenSet[id] = struct{}{}
-	}
-	expectedSet := make(map[int64]struct{}, len(draft.ExpectedPermissionIDs))
-	for _, id := range draft.ExpectedPermissionIDs {
-		expectedSet[id] = struct{}{}
-	}
-	out := make(map[string]string)
-	for _, id := range draft.PermissionIDs {
-		if _, ok := expectedSet[id]; !ok {
-			key := strconv.FormatInt(id, 10)
-			if scope := draft.PermissionScopes[key]; scope != "" {
-				out[key] = scope
+	for _, id := range chosen {
+		key := strconv.FormatInt(id, 10)
+		if _, ok := merged[key]; !ok {
+			if p, found := permsByID[id]; found {
+				merged[key] = permissionScope(p)
 			}
 		}
 	}
-	for _, id := range draft.ExpectedPermissionIDs {
-		if _, ok := chosenSet[id]; !ok {
-			key := strconv.FormatInt(id, 10)
-			if scope := draft.PermissionScopes[key]; scope != "" {
-				out[key] = scope
+	for _, id := range expected {
+		key := strconv.FormatInt(id, 10)
+		if _, ok := merged[key]; !ok {
+			if p, found := permsByID[id]; found {
+				merged[key] = permissionScope(p)
 			}
 		}
 	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
+	return filterScopesForDraft(merged, chosen, expected)
 }
 
 func encodeCompactInt64s(ids []int64) string {
@@ -1042,42 +1085,99 @@ func decodeCompactInt64s(encoded string) ([]int64, error) {
 	return ids, nil
 }
 
-func packStoredDraft(d rolePermissionsDraft) storedRolePermissionsDraft {
-	out := storedRolePermissionsDraft{
-		ID:        d.ID,
-		RoleID:    d.RoleID,
-		PermIDs:   encodeCompactInt64s(d.PermissionIDs),
-		ExpIDs:    encodeCompactInt64s(d.ExpectedPermissionIDs),
-		ExpiresAt: d.ExpiresAt,
+func encodeCompactScopes(scopes map[string]string) (string, error) {
+	if len(scopes) == 0 {
+		return "", nil
 	}
-	if len(d.PermissionScopes) == 0 {
-		return out
-	}
-
-	keys := make([]string, 0, len(d.PermissionScopes))
-	for k := range d.PermissionScopes {
+	keys := make([]string, 0, len(scopes))
+	for k := range scopes {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 
-	resIndex := make(map[string]int)
-	out.Scopes = make(map[string]string, len(d.PermissionScopes))
+	var plain []byte
 	for _, k := range keys {
-		scope := d.PermissionScopes[k]
-		res, perm, hasColon := strings.Cut(scope, ":")
-		if !hasColon {
-			out.Scopes[k] = ":" + scope
-			continue
-		}
-		idx, ok := resIndex[res]
-		if !ok {
-			idx = len(out.Resources)
-			out.Resources = append(out.Resources, res)
-			resIndex[res] = idx
-		}
-		out.Scopes[k] = strconv.Itoa(idx) + ":" + perm
+		v := scopes[k]
+		plain = binary.AppendVarint(plain, int64(len(k)))
+		plain = append(plain, k...)
+		plain = binary.AppendVarint(plain, int64(len(v)))
+		plain = append(plain, v...)
 	}
-	return out
+
+	var compressed bytes.Buffer
+	fw, err := flate.NewWriter(&compressed, flate.DefaultCompression)
+	if err != nil {
+		return "", errs.Wrap(err, "unable to initialize scope compressor")
+	}
+	if _, err = fw.Write(plain); err != nil {
+		_ = fw.Close()
+		return "", errs.Wrap(err, "unable to compress draft scopes")
+	}
+	if err = fw.Close(); err != nil {
+		return "", errs.Wrap(err, "unable to finalize compressed draft scopes")
+	}
+	return base64.RawStdEncoding.EncodeToString(compressed.Bytes()), nil
+}
+
+func decodeCompactScopes(encoded string) (map[string]string, error) {
+	if encoded == "" {
+		return nil, nil
+	}
+	raw, err := base64.RawStdEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, errs.Wrap(err, "unable to decode compact draft scopes")
+	}
+	fr := flate.NewReader(bytes.NewReader(raw))
+	defer func() { _ = fr.Close() }()
+
+	plain, err := io.ReadAll(io.LimitReader(fr, maxDecodedDraftScopesBytes+1))
+	if err != nil {
+		return nil, errs.Wrap(err, "unable to decompress compact draft scopes")
+	}
+	if len(plain) > maxDecodedDraftScopesBytes {
+		return nil, errs.New("decompressed draft scopes exceed limit")
+	}
+
+	scopes := make(map[string]string)
+	for len(plain) > 0 {
+		kLen, n := binary.Varint(plain)
+		if n <= 0 || kLen < 0 || kLen > int64(len(plain)-n) {
+			return nil, errs.New("invalid key length in compact draft scopes")
+		}
+		plain = plain[n:]
+		k := string(plain[:kLen])
+		plain = plain[kLen:]
+
+		vLen, n := binary.Varint(plain)
+		if n <= 0 || vLen < 0 || vLen > int64(len(plain)-n) {
+			return nil, errs.New("invalid value length in compact draft scopes")
+		}
+		plain = plain[n:]
+		v := string(plain[:vLen])
+		plain = plain[vLen:]
+
+		scopes[k] = v
+	}
+	if len(scopes) == 0 {
+		return nil, nil
+	}
+	return scopes, nil
+}
+
+func packStoredDraft(d rolePermissionsDraft) (storedRolePermissionsDraft, error) {
+	encodedScopes, err := encodeCompactScopes(d.PermissionScopes)
+	if err != nil {
+		return storedRolePermissionsDraft{}, err
+	}
+	return storedRolePermissionsDraft{
+		ID:        d.ID,
+		RoleID:    d.RoleID,
+		PermIDs:   encodeCompactInt64s(d.PermissionIDs),
+		ExpIDs:    encodeCompactInt64s(d.ExpectedPermissionIDs),
+		Scopes:    encodedScopes,
+		Notice:    d.PendingNotice,
+		ExpiresAt: d.ExpiresAt,
+	}, nil
 }
 
 func unpackStoredDraft(s storedRolePermissionsDraft) (rolePermissionsDraft, error) {
@@ -1089,25 +1189,9 @@ func unpackStoredDraft(s storedRolePermissionsDraft) (rolePermissionsDraft, erro
 	if err != nil {
 		return rolePermissionsDraft{}, err
 	}
-	var scopes map[string]string
-	if len(s.Scopes) > 0 {
-		scopes = make(map[string]string, len(s.Scopes))
-		for k, v := range s.Scopes {
-			idxStr, perm, hasColon := strings.Cut(v, ":")
-			if !hasColon {
-				scopes[k] = v
-				continue
-			}
-			if idxStr == "" {
-				scopes[k] = perm
-				continue
-			}
-			idx, parseErr := strconv.Atoi(idxStr)
-			if parseErr != nil || idx < 0 || idx >= len(s.Resources) {
-				return rolePermissionsDraft{}, errs.New("invalid resource index in stored draft")
-			}
-			scopes[k] = s.Resources[idx] + ":" + perm
-		}
+	scopes, err := decodeCompactScopes(s.Scopes)
+	if err != nil {
+		return rolePermissionsDraft{}, err
 	}
 	return rolePermissionsDraft{
 		ID:                    s.ID,
@@ -1115,6 +1199,7 @@ func unpackStoredDraft(s storedRolePermissionsDraft) (rolePermissionsDraft, erro
 		PermissionIDs:         permIDs,
 		ExpectedPermissionIDs: expIDs,
 		PermissionScopes:      scopes,
+		PendingNotice:         s.Notice,
 		ExpiresAt:             s.ExpiresAt,
 	}, nil
 }
@@ -1122,7 +1207,11 @@ func unpackStoredDraft(s storedRolePermissionsDraft) (rolePermissionsDraft, erro
 func marshalRolePermissionsDrafts(drafts []rolePermissionsDraft) ([]byte, error) {
 	packed := make([]storedRolePermissionsDraft, len(drafts))
 	for i, d := range drafts {
-		packed[i] = packStoredDraft(d)
+		p, err := packStoredDraft(d)
+		if err != nil {
+			return nil, err
+		}
+		packed[i] = p
 	}
 	encoded, err := json.Marshal(packed)
 	if err != nil {
@@ -1186,22 +1275,6 @@ func saveRolePermissionsDrafts(sess *sessionstore.Session, drafts []rolePermissi
 		encoded, err = marshalRolePermissionsDrafts(drafts)
 		if err != nil {
 			return err
-		}
-	}
-	if len(encoded) > maxRolePermissionsDraftsBytes && len(drafts) == 1 && len(drafts[0].PermissionScopes) > 0 {
-		// Scope names are fallback labels for permissions deleted mid-confirmation; drop unchanged
-		// entries first, then all scope hints if needed, so large valid permission sets fit.
-		drafts[0].PermissionScopes = changedScopesForDraft(drafts[0])
-		encoded, err = marshalRolePermissionsDrafts(drafts)
-		if err != nil {
-			return err
-		}
-		if len(encoded) > maxRolePermissionsDraftsBytes && len(drafts[0].PermissionScopes) > 0 {
-			drafts[0].PermissionScopes = nil
-			encoded, err = marshalRolePermissionsDrafts(drafts)
-			if err != nil {
-				return err
-			}
 		}
 	}
 	if len(encoded) > maxRolePermissionsDraftsBytes {
