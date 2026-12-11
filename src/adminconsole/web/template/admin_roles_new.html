@@ -20,7 +20,9 @@
 {{/* errorField names the field or group a refusal is about: each refusal about a field or group is
      drawn as a field-error directly under that field or its options and named first in its
      aria-describedby, with the field (or the group's first option) focused (#845). A refusal
-     naming no field stays in #role-error at the top and leaves the focus on the identifier. */}}
+     naming no field stays in #role-error at the top: on the ordinary form it focuses the
+     identifier, while on the full-administrator form it leaves the page at the top (as on a
+     fresh load) so #role-error and Start from stay in view on phones. */}}
 <form class="panel" method="post" novalidate>
   <div class="panel-body stacked">
     {{ if .error }}{{ if not .errorField }}
@@ -86,14 +88,14 @@
     <div class="form-grid">
       <div class="field">
         <label class="field-label" for="roleIdentifier">{{ T $.ctx "adminconsole.admin_roles.new.field.identifier" }}</label>
-        <input class="control control-mono" id="roleIdentifier" type="text" dir="ltr" name="roleIdentifier" value="{{ .roleIdentifier }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "roleIdentifier" }}roleIdentifier-error {{ end }}{{ end }}roleIdentifierHint"
-          {{- if .error }}{{ if eq .errorField "roleIdentifier" }} aria-invalid="true"{{ end }}{{ if and (ne .errorField "description") (ne .errorField "preset") }} autofocus{{ end }}{{ else }} autofocus{{ end }}>
+        <input class="control control-mono" id="roleIdentifier" type="text" dir="ltr" name="roleIdentifier" value="{{ .roleIdentifier }}" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "roleIdentifier" }}roleIdentifier-error {{ end }}{{ end }}roleIdentifierHint"
+          {{- if .error }}{{ if eq .errorField "roleIdentifier" }} aria-invalid="true" autofocus{{ else if and (not $fullAdmin) (not .errorField) }} autofocus{{ end }}{{ else if not $fullAdmin }} autofocus{{ end }}>
         {{ if .error }}{{ if eq .errorField "roleIdentifier" }}<p class="field-error" id="roleIdentifier-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="roleIdentifierHint">{{ T $.ctx "adminconsole.admin_roles.new.identifier_tooltip" }}</p>
       </div>
       <div class="field">
         <label class="field-label" for="description">{{ T $.ctx "adminconsole.admin_roles.new.field.description" }}</label>
-        <input class="control" id="description" type="text" name="description" value="{{ .description }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "description" }}description-error {{ end }}{{ end }}descriptionHint"
+        <input class="control" id="description" type="text" name="description" value="{{ .description }}" aria-describedby="{{ if .error }}{{ if eq .errorField "description" }}description-error {{ end }}{{ end }}descriptionHint"
           {{- if .error }}{{ if eq .errorField "description" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         {{ if .error }}{{ if eq .errorField "description" }}<p class="field-error" id="description-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="descriptionHint">{{ T $.ctx "adminconsole.admin_roles.new.description_tooltip" }}</p>

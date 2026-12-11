@@ -212,15 +212,26 @@ test("a person given an Access manager role can grant an application permission 
   let managerSession: Awaited<ReturnType<typeof signInToConsole>> | undefined;
 
   try {
-    // Create the Access manager role from Start from on New role, editing the suggested identifier
-    // for test isolation, then give it to a fresh user with no extra direct administrative grants.
+    // Create the Access manager role from Start from on New role, editing both suggested fields
+    // and verifying a Roles link + Back round trip preserves selection, permissions and edits.
     await page.goto(`${env.adminUrl}/admin/roles/new`);
     await page.locator('input[name="preset"][value="access-manager"]').check();
     await expect(page.locator("#roleIdentifier")).toHaveValue("access-manager");
     await expect(page.locator("#description")).not.toHaveValue("");
     await expect(page.locator("#presetPermissionsList")).toContainText("authserver:grant-permissions");
     await expect(page.locator("#presetPermissionsList")).toContainText("authserver:read-users");
+    const customDescription = "App access managers";
     await page.locator("#roleIdentifier").fill(roleIdentifier);
+    await page.locator("#description").fill(customDescription);
+    await page.locator(".page-eyebrow").getByRole("link", { name: "Roles", exact: true }).click();
+    await expect(page).toHaveURL(`${env.adminUrl}/admin/roles`);
+    await page.goBack();
+    await expect(page).toHaveURL(`${env.adminUrl}/admin/roles/new`);
+    await expect(page.locator('input[name="preset"][value="access-manager"]')).toBeChecked();
+    await expect(page.locator("#roleIdentifier")).toHaveValue(roleIdentifier);
+    await expect(page.locator("#description")).toHaveValue(customDescription);
+    await expect(page.locator("#presetPermissionsList")).toContainText("authserver:grant-permissions");
+    await expect(page.locator("#presetPermissionsList")).toContainText("authserver:read-users");
     await page.locator("#btnCreate").click();
     await expect(page).toHaveURL(/\/admin\/roles\/\d+\/permissions$/);
     roleId = roleIdFrom(page.url());

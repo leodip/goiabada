@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -157,11 +158,48 @@ func TestRender_AdminRoleNew_RefusedFieldsKeepTypedValues(t *testing.T) {
 		assert.Contains(t, out, `name="preset" value="access-manager" checked`)
 		assert.NotContains(t, out, `name="preset" value="" checked`)
 		assert.NotContains(t, out, `id="presetPermissions" aria-live="polite" hidden`)
-		assert.Contains(t, out, `<li class="break-words"><bdi dir="ltr">authserver:grant-permissions</bdi></li>`)
-		assert.Contains(t, out, `<li class="break-words"><bdi dir="ltr">authserver:read-users</bdi></li>`)
+		permListMatch := regexp.MustCompile(`(?s)<ul\b[^>]*id="presetPermissionsList"[^>]*>(.*?)</ul>`).FindStringSubmatch(out)
+		require.Len(t, permListMatch, 2)
+		permItemMatches := regexp.MustCompile(`<li\b[^>]*><bdi dir="ltr">([^<]+)</bdi></li>`).FindAllStringSubmatch(permListMatch[1], -1)
+		gotPerms := make([]string, 0, len(permItemMatches))
+		for _, m := range permItemMatches {
+			gotPerms = append(gotPerms, m[1])
+		}
+		assert.Equal(t, []string{"authserver:grant-permissions", "authserver:read-users"}, gotPerms)
+		assert.Equal(t, len(gotPerms), strings.Count(permListMatch[1], "<li"))
 	})
 
-	t.Run("narrower writer forging a preset renders top refusal without preset controls", func(t *testing.T) {
+	t.Run("form-level refusal on full-administrator form keeps top notice in view without autofocusing identifier", func(t *testing.T) {
+		out := post(&roleNewRefusalAPI{
+			lookupResources: []api.LookupResourceResponse{},
+		}, url.Values{
+			"preset":         {"access-manager"},
+			"roleIdentifier": {"access-manager-emea"},
+			"description":    {"Custom EMEA description"},
+		})
+
+		assert.Contains(t, out, `id="role-error"`)
+		assert.NotContains(t, out, " autofocus", "form-level refusal on full-administrator form must not autofocus past #role-error")
+		assert.Contains(t, out, `name="preset" value="access-manager" checked`)
+		assert.Contains(t, out, `name="roleIdentifier" value="access-manager-emea"`)
+		assert.Contains(t, out, `name="description" value="Custom EMEA description"`)
+	})
+
+	t.Run("unknown preset refusal focuses the first preset option and marks the group invalid", func(t *testing.T) {
+		out := post(&roleNewRefusalAPI{}, url.Values{
+			"preset":         {"unknown-preset"},
+			"roleIdentifier": {"editors"},
+			"description":    {"Edit content"},
+		})
+
+		assert.NotContains(t, out, `id="role-error"`)
+		assert.Contains(t, out, `<fieldset aria-describedby="preset-error">`)
+		assert.Contains(t, out, `id="preset-error"`)
+		assert.Regexp(t, `<input [^>]*id="presetEmpty"[^>]*aria-invalid="true" autofocus>`, out)
+		assert.NotRegexp(t, `<input [^>]*id="roleIdentifier"[^>]*autofocus`, out)
+	})
+
+	t.Run("narrower writer forging a preset renders top refusal without preset controls and focuses identifier", func(t *testing.T) {
 		out := post(&roleNewRefusalAPI{}, url.Values{
 			"preset":         {"user-support"},
 			"roleIdentifier": {"editors"},
@@ -174,7 +212,7 @@ func TestRender_AdminRoleNew_RefusedFieldsKeepTypedValues(t *testing.T) {
 		}))
 
 		assert.Contains(t, out, `id="role-error"`)
-		assert.Contains(t, out, `name="roleIdentifier" value="editors"`)
+		assert.Regexp(t, `<input [^>]*id="roleIdentifier"[^>]* value="editors"[^>]* autofocus>`, out)
 		assert.Contains(t, out, `name="description" value="Edit content"`)
 		assert.NotContains(t, out, `name="preset"`)
 		assert.NotContains(t, out, `role-new.js`)

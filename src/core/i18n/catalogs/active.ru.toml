@@ -1750,7 +1750,7 @@
 "adminconsole.admin_roles.new.preset.user_support_description" = "Помощь пользователям с паролями, двухфакторной аутентификацией и сеансами."
 "adminconsole.admin_roles.new.preset.access_manager" = "Управление доступом"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "Просмотр пользователей, выдача разрешений приложений и ролей пользователям и группам, а также управление составом групп."
-"adminconsole.admin_roles.new.preset.access_manager_description" = "Просмотр пользователей, выдача разрешений и ролей, управление группами."
+"adminconsole.admin_roles.new.preset.access_manager_description" = "Просмотр пользователей, выдача разрешений и ролей, управление составом групп."
 "adminconsole.admin_roles.new.preset_permissions_heading" = "Включенные разрешения"
 "adminconsole.admin_roles.new.field.identifier" = "Идентификатор роли"
 "adminconsole.admin_roles.new.identifier_tooltip" = "Начинается с буквы и содержит буквы, цифры, дефисы и знаки подчеркивания."

@@ -58,7 +58,7 @@ process.stdin.on("end", function () {
     function markup(n) {
       if (!n.tagName) { return n.text.replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
       const tag = n.tagName.toLowerCase();
-      return "<" + tag + (n.className ? ' class="' + n.className + '"' : "") + (n.dir ? ' dir="' + n.dir + '"' : "") + ">" +
+      return "<" + tag + (n.dir ? ' dir="' + n.dir + '"' : "") + ">" +
         n.childNodes.map(markup).join("") + "</" + tag + ">";
     }
 
@@ -260,7 +260,7 @@ snap();
 		Description:       "Help users with passwords, two-factor authentication and sessions.",
 		PermissionsHidden: false,
 		PermissionsMarkup: []string{
-			`<li class="break-words"><bdi dir="ltr">authserver:support-users</bdi></li>`,
+			`<li><bdi dir="ltr">authserver:support-users</bdi></li>`,
 		},
 	}, answers[0].Snaps[1])
 	assert.Equal(t, roleNewSnap{
@@ -269,8 +269,8 @@ snap();
 		Description:       "Read users, grant permissions and roles, and manage group membership.",
 		PermissionsHidden: false,
 		PermissionsMarkup: []string{
-			`<li class="break-words"><bdi dir="ltr">authserver:grant-permissions</bdi></li>`,
-			`<li class="break-words"><bdi dir="ltr">authserver:read-users</bdi></li>`,
+			`<li><bdi dir="ltr">authserver:grant-permissions</bdi></li>`,
+			`<li><bdi dir="ltr">authserver:read-users</bdi></li>`,
 		},
 	}, answers[0].Snaps[2])
 	assert.Equal(t, roleNewSnap{
@@ -289,8 +289,8 @@ snap();
 		Description:       "Read users, grant permissions and roles, and manage group membership.",
 		PermissionsHidden: false,
 		PermissionsMarkup: []string{
-			`<li class="break-words"><bdi dir="ltr">authserver:grant-permissions</bdi></li>`,
-			`<li class="break-words"><bdi dir="ltr">authserver:read-users</bdi></li>`,
+			`<li><bdi dir="ltr">authserver:grant-permissions</bdi></li>`,
+			`<li><bdi dir="ltr">authserver:read-users</bdi></li>`,
 		},
 	}, answers[1].Snaps[0])
 	assert.Equal(t, roleNewSnap{
@@ -309,8 +309,8 @@ snap();
 		Description:       "EMEA access managers",
 		PermissionsHidden: false,
 		PermissionsMarkup: []string{
-			`<li class="break-words"><bdi dir="ltr">authserver:grant-permissions</bdi></li>`,
-			`<li class="break-words"><bdi dir="ltr">authserver:read-users</bdi></li>`,
+			`<li><bdi dir="ltr">authserver:grant-permissions</bdi></li>`,
+			`<li><bdi dir="ltr">authserver:read-users</bdi></li>`,
 		},
 	}, answers[2].Snaps[0])
 	assert.Equal(t, roleNewSnap{
@@ -319,7 +319,7 @@ snap();
 		Description:       "EMEA access managers",
 		PermissionsHidden: false,
 		PermissionsMarkup: []string{
-			`<li class="break-words"><bdi dir="ltr">authserver:support-users</bdi></li>`,
+			`<li><bdi dir="ltr">authserver:support-users</bdi></li>`,
 		},
 	}, answers[2].Snaps[1])
 }

@@ -1709,7 +1709,7 @@
 "adminconsole.admin_roles.new.preset.user_support_description" = "Aider avec les mots de passe, l’authentification à deux facteurs et les sessions."
 "adminconsole.admin_roles.new.preset.access_manager" = "Gestionnaire d’accès"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "Consulter les utilisateurs, attribuer des permissions d’application et des rôles aux utilisateurs et groupes, et gérer les membres de groupe."
-"adminconsole.admin_roles.new.preset.access_manager_description" = "Consulter les utilisateurs, attribuer permissions et rôles et gérer les groupes."
+"adminconsole.admin_roles.new.preset.access_manager_description" = "Consulter les utilisateurs, attribuer permissions et rôles et gérer les membres des groupes."
 "adminconsole.admin_roles.new.preset_permissions_heading" = "Permissions incluses"
 "adminconsole.admin_roles.new.field.identifier" = "Identifiant du rôle"
 "adminconsole.admin_roles.new.identifier_tooltip" = "Commence par une lettre et contient des lettres, des chiffres, des traits d’union et des traits de soulignement."

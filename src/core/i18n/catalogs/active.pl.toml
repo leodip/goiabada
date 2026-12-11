@@ -1742,7 +1742,7 @@
 "adminconsole.admin_roles.new.preset.user_support_description" = "Pomoc użytkownikom z hasłami, uwierzytelnianiem dwuskładnikowym i sesjami."
 "adminconsole.admin_roles.new.preset.access_manager" = "Menedżer dostępu"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "Odczyt użytkowników, przyznawanie uprawnień aplikacji i ról użytkownikom oraz grupom, a także zarządzanie członkostwem w grupach."
-"adminconsole.admin_roles.new.preset.access_manager_description" = "Odczyt użytkowników, przyznawanie uprawnień i ról oraz zarządzanie grupami."
+"adminconsole.admin_roles.new.preset.access_manager_description" = "Odczyt użytkowników, przyznawanie uprawnień i ról oraz zarządzanie członkostwem w grupach."
 "adminconsole.admin_roles.new.preset_permissions_heading" = "Zawarte uprawnienia"
 "adminconsole.admin_roles.new.field.identifier" = "Identyfikator roli"
 "adminconsole.admin_roles.new.identifier_tooltip" = "Zaczyna się od litery i zawiera litery, cyfry, łączniki i podkreślenia."
