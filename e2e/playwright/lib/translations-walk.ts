@@ -369,7 +369,7 @@ export function walkPagesIn(translation: Translation) {
     await fitsIn(signedIn.page, translation);
 
     await signedIn.page.goto(`${env.adminUrl}/unauthorized?ui_locales=${tag}`);
-    await expect(signedIn.page.getByRole("heading", { level: 1 })).toHaveText(wording.adminOnly);
+    await expect(signedIn.page.getByRole("heading", { level: 1 })).toHaveText(wording.accessDenied);
     await fitsIn(signedIn.page, translation);
     await signedIn.context.close();
   });

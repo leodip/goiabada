@@ -24,7 +24,7 @@ test("a person with authserver:grant-permissions can grant non-administrative pe
   try {
     const granterPage = granterSession.page;
 
-    await expect(granterPage).toHaveURL(`${env.adminUrl}/admin/users`);
+    await expect(granterPage).toHaveURL(`${env.adminUrl}/admin/groups`);
     await granterPage.goto(userUrl(target.id, "permissions"));
 
     // The Permissions tab explains when permission changes take effect.
