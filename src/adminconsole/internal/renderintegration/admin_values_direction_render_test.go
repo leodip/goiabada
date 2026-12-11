@@ -2,6 +2,8 @@ package renderintegration
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -9,13 +11,31 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
+	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/oauth"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// drawAdminValues renders an admin page in the menu layout as a full administrator, in the
+// language language attaches, so every editor and write-gated control the page owns is drawn.
+func drawAdminValues(t *testing.T, language func(context.Context) context.Context, path, page string,
+	bind map[string]interface{}) string {
+	t.Helper()
+	ctx := reqctx.WithSettings(language(context.Background()), acmeSettings(nil))
+	ctx = reqctx.WithJWTInfo(ctx, oauthclient.JWTInfo{
+		TokenResponse: oauth.TokenResponse{Scope: "openid authserver:manage"},
+	})
+	req := httptest.NewRequest(http.MethodGet, path, nil).WithContext(ctx)
+	w := httptest.NewRecorder()
+	require.NoError(t, sharedRenderer.RenderTemplate(w, req, "/layouts/menu_layout.html", page, bind))
+	return w.Body.String()
+}
 
 // The console's admin pages classify every value they show or take by its direction, as its
 // Account pages do (#936 decisions 3, 4 and 6): an identifier, an email, a username, a subject, an
@@ -116,7 +136,7 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 	} {
 		for language, attach := range consoleValueLanguages() {
 			t.Run(tc.name+", "+language, func(t *testing.T) {
-				out := drawConsoleValues(t, attach, tc.path, "/layouts/menu_layout.html", tc.page, tc.bind, nil, acmeSettings(nil))
+				out := drawAdminValues(t, attach, tc.path, tc.page, tc.bind)
 				assertConsoleValueMarks(t, out, valueMarks{shown: tc.shown, shownLike: tc.shownLike})
 			})
 		}
@@ -164,7 +184,7 @@ func TestRender_AdminPagesIsolateTheValuesInTheirTitlesAndTooltips(t *testing.T)
 					lri, fsi, pdi = consoleLRI, consoleFSI, consolePDI
 				}
 				want := strings.NewReplacer("LRI", lri, "FSI", fsi, "PDI", pdi).Replace(tc.want)
-				out := drawConsoleValues(t, attach, tc.path, "/layouts/menu_layout.html", tc.page, tc.bind, nil, acmeSettings(nil))
+				out := drawAdminValues(t, attach, tc.path, tc.page, tc.bind)
 				assert.Regexp(t, want, out)
 			})
 		}
@@ -194,12 +214,12 @@ func TestRender_TheEmailTemplateEditorWritesTheEditedLanguagesLangAndDir(t *test
 		{"French edited in a Portuguese console", "pt-BR", "fr", "ltr", "ltr", inLanguage("pt-BR")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out := drawConsoleValues(t, tc.attach, "/admin/settings/email/templates/password_reset_link/"+tc.edited,
-				"/layouts/menu_layout.html", "/admin_settings_email_template.html", map[string]interface{}{
+			out := drawAdminValues(t, tc.attach, "/admin/settings/email/templates/password_reset_link/"+tc.edited,
+				"/admin_settings_email_template.html", map[string]interface{}{
 					"email": "password_reset_link", "known": true, "language": tc.edited, "hasButton": true,
 					"form":     adminsettingshandlers.EmailTemplateText{Subject: "Reset", ButtonLabel: "Reset", Body: "Hello"},
 					"pagePath": "/admin/settings/email/templates/password_reset_link/" + tc.edited,
-				}, nil, acmeSettings(nil))
+				})
 
 			assert.Contains(t, out, ` dir="`+tc.page+`" data-catalog-lang=`, "the page keeps the console's direction")
 			for _, id := range []string{"subject", "buttonLabel", "body", "previewSubject", "previewText"} {
@@ -219,17 +239,18 @@ func TestRender_TheBrandEditorsFooterLabelsCarryTheirLanguagesDir(t *testing.T) 
 		"ar": inLanguage("ar"), "en": inLanguage("en"),
 	} {
 		t.Run(language, func(t *testing.T) {
-			out := drawConsoleValues(t, attach, "/admin/settings/branding/4/edit", "/layouts/menu_layout.html", "/admin_settings_branding_brand.html",
+			out := drawAdminValues(t, attach, "/admin/settings/branding/4/edit", "/admin_settings_branding_brand.html",
 				map[string]interface{}{
 					"isNew":       false,
 					"storedBrand": api.BrandResponse{ID: 4, Name: "Autumn", Appearance: "auto", Theme: "plum"},
+					"callerCan":   api.BrandCallerCanResponse{ChangeContent: true},
 					"brand": adminsettingshandlers.BrandForm{Name: "Autumn", Appearance: "auto", Theme: "plum",
 						Corners: "rounded", Font: "system-ui", BackgroundFit: "cover",
 						FooterLinks: links},
 					"brandThemes":         renderThemes,
 					"appearanceTheme":     renderThemes[1],
 					"footerLinkLanguages": adminsettingshandlers.NewBrandFooterLanguagesView(links, langs, ""),
-				}, nil, acmeSettings(nil))
+				})
 
 			assert.Contains(t, openingTagOf(t, out, "footerLinks-0-labels-ar"), ` value="الخصوصية" lang="ar" dir="rtl" `)
 			assert.Contains(t, openingTagOf(t, out, "footerLinks-0-labels-de"), ` value="Datenschutz" lang="de" dir="ltr" `)

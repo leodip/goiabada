@@ -38,7 +38,7 @@ var languageNameConsoles = []string{"en", "ar"}
 // serveLanguageNamePage draws a page through its real handler, in the console language named.
 func serveLanguageNamePage(t *testing.T, handler http.HandlerFunc, target, locale string, options ...handlertest.Option) string {
 	t.Helper()
-	options = append([]handlertest.Option{handlertest.WithAccessToken(),
+	options = append([]handlertest.Option{withFullAdminJWT(),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}), handlertest.WithLocale(locale)}, options...)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, handlertest.Request(http.MethodGet, target, options...))
@@ -98,6 +98,7 @@ func TestRender_TheBrandEditorsFooterLabelHeadingsMarkEachLanguagesOwnName(t *te
 			bind := map[string]interface{}{
 				"isNew":               false,
 				"storedBrand":         api.BrandResponse{ID: 4, Name: "Autumn", Appearance: "auto", Theme: "plum"},
+				"callerCan":           api.BrandCallerCanResponse{ChangeContent: true},
 				"brand":               brand,
 				"brandThemes":         renderThemes,
 				"appearanceTheme":     renderThemes[1],
