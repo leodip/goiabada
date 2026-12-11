@@ -610,6 +610,8 @@
 # with when the console refuses it before asking the auth server, and what the
 # JSON answers of a page that acts without a reload carry to its dialog.
 "adminconsole.refusal.not_found" = "Maaf, item yang Anda cari tidak ditemukan. Item itu mungkin sudah dihapus, atau alamatnya salah."
+"adminconsole.refusal.insufficient_scope" = "Anda tidak memiliki izin untuk melakukan tindakan ini."
+"adminconsole.refusal.manage_scope_required" = "Hanya orang yang memiliki authserver:manage yang dapat melakukan perubahan ini."
 "adminconsole.refusal.concurrent_update" = "Item ini diubah setelah halaman dimuat. Muat ulang halaman dan coba lagi."
 "adminconsole.refusal.invalid_request_body" = "Isi permintaan bukan JSON yang valid, atau tidak memuat informasi yang diperlukan endpoint ini."
 "adminconsole.refusal.account_email.confirmation_mismatch" = "Alamat email tidak cocok."
@@ -652,9 +654,10 @@
 "adminconsole.not_found.title" = "Halaman tidak ditemukan"
 "adminconsole.not_found.body" = "Alamatnya mungkin salah ketik, atau halamannya sudah dipindahkan."
 
-"adminconsole.unauthorized.page_title" = "Khusus administrator"
-"adminconsole.unauthorized.title" = "Khusus administrator"
-"adminconsole.unauthorized.body" = "Halaman ini untuk administrator, dan akun Anda tidak memiliki akses administrator."
+"adminconsole.unauthorized.page_title" = "Akses ditolak"
+"adminconsole.unauthorized.title" = "Akses ditolak"
+"adminconsole.unauthorized.body" = "Anda tidak memiliki akses ke halaman ini. Jika Anda diberi akses setelah masuk, masuk lagi."
+"adminconsole.unauthorized.sign_in_again" = "Masuk lagi"
 "adminconsole.unauthorized.switch_account" = "Keluar untuk menggunakan akun lain"
 
 "adminconsole.welcome.subtitle" = "Konsol admin"
@@ -1164,8 +1167,6 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "Wajibkan pengenal sesi"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "Setiap token yang dikirim ke client ini menyebutkan sesinya (sid). Aktifkan jika aplikasi Anda menemukan sesinya hanya berdasarkan sid."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Pengaturan back-channel logout disimpan."
-"adminconsole.admin_clients.backchannel_logout.manage_required" = "Hanya administrator yang memiliki authserver:manage yang dapat mengatur atau mengubah URI back-channel logout. Anda tetap dapat mengosongkannya, atau mengubah apakah pengenal sesi wajib."
-"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "Ini adalah client administrator. Hanya administrator yang memiliki authserver:manage yang dapat mengubahnya."
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "URI back-channel logout digunakan untuk authorization code flow dan implicit flow, dan client ini tidak memiliki keduanya. Client ini masih memiliki URI di bawah, dan server autentikasi masih dapat mengirim back-channel logout token ke sana saat sesi yang digunakan client ini berakhir. Kosongkan URI dan tidak ada back-channel logout token yang dikirim untuk sesi yang berakhir setelah itu. Untuk mengubahnya, aktifkan salah satu alur di tab Alur OAuth2."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "Kosongkan URI"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Kosongkan URI back-channel logout?"

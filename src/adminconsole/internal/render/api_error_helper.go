@@ -57,6 +57,48 @@ func SessionEndedError(ctx context.Context) error {
 // insufficient_user_authentication, which RequireRecentAuthentication answers 401 with (#782).
 const stepUpRequiredCode = "INSUFFICIENT_USER_AUTHENTICATION"
 
+// insufficientScopeCode and manageScopeRequiredCode are the two Admin API 403 codes a partial
+// administrator can meet (#1127 decision 18): a route's scope gate and the administrative policy.
+// Any other 403 remains an unexpected server error.
+const (
+	insufficientScopeCode   = "INSUFFICIENT_SCOPE"
+	manageScopeRequiredCode = "MANAGE_SCOPE_REQUIRED"
+)
+
+// ForbiddenError is the JSON answer when a page's script is refused by its console route's ability
+// or scope check (#1127 decision 18): 403 with insufficient_scope and the console's localized
+// refusal sentence.
+func ForbiddenError(ctx context.Context) error {
+	return oauth.NewErrorDetailWithHTTPStatus("insufficient_scope",
+		i18n.T(ctx, "adminconsole.refusal.insufficient_scope"), http.StatusForbidden)
+}
+
+// IsInsufficientScope reports whether the Admin API refused the call with 403 INSUFFICIENT_SCOPE.
+func IsInsufficientScope(err error) bool {
+	var apiErr *apiclient.APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden && apiErr.Code == insufficientScopeCode
+}
+
+// IsManageScopeRequired reports whether the Admin API refused the call with 403
+// MANAGE_SCOPE_REQUIRED (a change only authserver:manage may make).
+func IsManageScopeRequired(err error) bool {
+	var apiErr *apiclient.APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden && apiErr.Code == manageScopeRequiredCode
+}
+
+// IsAccessRefused reports whether err is one of the two Admin API 403 refusals a partial
+// administrator can meet: INSUFFICIENT_SCOPE or MANAGE_SCOPE_REQUIRED (#1127 decision 18).
+func IsAccessRefused(err error) bool {
+	return IsInsufficientScope(err) || IsManageScopeRequired(err)
+}
+
+func accessRefusedDetail(ctx context.Context, err error) (code string, message string) {
+	if IsManageScopeRequired(err) {
+		return "manage_scope_required", i18n.T(ctx, "adminconsole.refusal.manage_scope_required")
+	}
+	return "insufficient_scope", i18n.T(ctx, "adminconsole.refusal.insufficient_scope")
+}
+
 // ErrorWriter is what the classifiers below answer through: the two pages and the JSON writer
 // Renderer provides. The classifiers came here from the handlers package with the name helpers,
 // so that a child handler package can take them, and embed this port in its own, without
@@ -143,15 +185,22 @@ func RateLimitedMessage(ctx context.Context) string {
 // a bookmark to a deleted user told the administrator the server had broken, and spent a stack, a
 // log record and a request id saying so (#279).
 //
-// A 401 sends the browser to sessionEndedPath (see IsSessionEnded), except the step-up refusal,
-// which is the 500 page (see IsStepUpRequired).
+// A 401 sends the browser to sessionEndedPath carrying the console page path (see IsSessionEnded),
+// except the step-up refusal, which is the 500 page (see IsStepUpRequired).
+//
+// A 403 INSUFFICIENT_SCOPE or MANAGE_SCOPE_REQUIRED redirects to the unauthorized page carrying the
+// console page path (#1127 decisions 18 and 19); any other 403 stays a 500.
 func HandleAPIError(httpHelper ErrorWriter, w http.ResponseWriter, r *http.Request, err error) {
 	if IsStepUpRequired(err) {
 		httpHelper.InternalServerError(w, r, stepUpUnhandled(err))
 		return
 	}
 	if IsSessionEnded(err) {
-		http.Redirect(w, r, sessionEndedPath, http.StatusFound)
+		http.Redirect(w, r, SessionEndedURL(ReturnPathFromRequest(r)), http.StatusFound)
+		return
+	}
+	if IsAccessRefused(err) {
+		http.Redirect(w, r, UnauthorizedURL(ReturnPathFromRequest(r)), http.StatusFound)
 		return
 	}
 	var apiErr *apiclient.APIError
@@ -185,17 +234,26 @@ func HandleAPIError(httpHelper ErrorWriter, w http.ResponseWriter, r *http.Reque
 //
 // A 429 re-renders the form too, with RateLimitedMessage rather than the API's sentence (see
 // IsRateLimited).
+//
+// A 403 INSUFFICIENT_SCOPE or MANAGE_SCOPE_REQUIRED re-renders the form with the console's own
+// localized refusal sentence so what the administrator typed is kept (#1127 decision 18); any
+// other 403 stays a 500.
 func HandleAPIErrorWithCallback(httpHelper ErrorWriter, w http.ResponseWriter, r *http.Request, err error, renderErrorFunc func(string)) {
 	if IsStepUpRequired(err) {
 		httpHelper.InternalServerError(w, r, stepUpUnhandled(err))
 		return
 	}
 	if IsSessionEnded(err) {
-		http.Redirect(w, r, sessionEndedPath, http.StatusFound)
+		http.Redirect(w, r, SessionEndedURL(ReturnPathFromRequest(r)), http.StatusFound)
 		return
 	}
 	if IsRateLimited(err) {
 		renderErrorFunc(RateLimitedMessage(r.Context()))
+		return
+	}
+	if IsAccessRefused(err) {
+		_, message := accessRefusedDetail(r.Context(), err)
+		renderErrorFunc(message)
 		return
 	}
 	var apiErr *apiclient.APIError
@@ -246,6 +304,9 @@ func HandleAPIErrorWithCallback(httpHelper ErrorWriter, w http.ResponseWriter, r
 // A 429 opens the dialog too, answered 429 with the console's own code and RateLimitedMessage
 // rather than the API's sentence (see IsRateLimited). The status keeps JSONError silent and the
 // dialog's title "Error" rather than "Server error".
+//
+// A 403 INSUFFICIENT_SCOPE or MANAGE_SCOPE_REQUIRED answers 403 JSON with the console's own
+// localized refusal sentence (#1127 decision 18); any other 403 stays a 500.
 func HandleAPIErrorJSON(httpHelper ErrorWriter, w http.ResponseWriter, r *http.Request, err error) {
 	if IsStepUpRequired(err) {
 		httpHelper.JSONError(w, r, stepUpUnhandled(err))
@@ -258,6 +319,11 @@ func HandleAPIErrorJSON(httpHelper ErrorWriter, w http.ResponseWriter, r *http.R
 	if IsRateLimited(err) {
 		httpHelper.JSONError(w, r, oauth.NewErrorDetailWithHTTPStatus("too_many_requests",
 			RateLimitedMessage(r.Context()), http.StatusTooManyRequests))
+		return
+	}
+	if IsAccessRefused(err) {
+		code, message := accessRefusedDetail(r.Context(), err)
+		httpHelper.JSONError(w, r, oauth.NewErrorDetailWithHTTPStatus(code, message, http.StatusForbidden))
 		return
 	}
 	var apiErr *apiclient.APIError

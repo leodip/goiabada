@@ -81,7 +81,7 @@ func TestRequiresScope_Unauthorized(t *testing.T) {
 	handler.ServeHTTP(rr, req)
 
 	assert.Equal(t, http.StatusFound, rr.Code)
-	assert.Equal(t, "/unauthorized", rr.Header().Get("Location"))
+	assert.Equal(t, "/unauthorized?return_to=%2F", rr.Header().Get("Location"))
 	mockAuthHelper.AssertExpectations(t)
 }
 
@@ -242,10 +242,35 @@ func TestRequiresAbilities(t *testing.T) {
 				assert.Equal(t, tc.wantPass, called)
 				if !tc.wantPass {
 					assert.Equal(t, http.StatusFound, rr.Code)
-					assert.Equal(t, "/unauthorized", rr.Header().Get("Location"))
+					assert.Equal(t, "/unauthorized?return_to=%2Fadmin%2Fusers", rr.Header().Get("Location"))
 				}
 				mockAuthHelper.AssertExpectations(t)
 			})
 		}
+	})
+
+	t.Run("refused script request gets 403 JSON refusal instead of redirect", func(t *testing.T) {
+		mockAuthHelper := new(middlewaremocks.AuthHelper)
+		mw := NewJWT(new(sessionstoremocks.Store), nil, "test-session", nil, nil, mockAuthHelper, stubErrorRenderer{}, "http://localhost:9091", builtin.AdminConsoleClientIdentifier)
+
+		jwtInfo := oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{AccessToken: "tok", Scope: "openid authserver:read-settings"},
+			IDToken:       &oauth.JWTToken{TokenBase64: "id"},
+		}
+		mockAuthHelper.On("IsAuthenticated", jwtInfo).Return(true)
+
+		req := httptest.NewRequest(http.MethodGet, "/admin/get-permissions?resourceId=7", nil)
+		req.Header.Set("X-Requested-With", "XMLHttpRequest")
+		req = req.WithContext(reqctx.WithJWTInfo(req.Context(), jwtInfo))
+		rr := httptest.NewRecorder()
+		mw.RequiresAbilities(abilities.LookupPermissions)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			t.Error("refused script request must not reach handler")
+		})).ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusForbidden, rr.Code)
+		assert.Equal(t, "application/json", rr.Header().Get("Content-Type"))
+		assert.JSONEq(t, `{"error":"insufficient_scope","error_description":"You don't have permission to perform this action."}`, rr.Body.String())
+		assert.Empty(t, rr.Header().Get("Location"))
+		mockAuthHelper.AssertExpectations(t)
 	})
 }

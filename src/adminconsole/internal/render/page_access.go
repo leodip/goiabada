@@ -2,6 +2,7 @@ package render
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/leodip/goiabada/core/abilities"
 )
@@ -96,6 +97,57 @@ func (p *PageAccess) CanOpen(path string, held abilities.Set) bool {
 		return false
 	}
 	return held.HasAll(needs...)
+}
+
+// CanOpenPath reports whether held satisfies the declared abilities for the admin GET route
+// matching concrete path (including parameterized patterns such as /admin/users/{userId}/details).
+// Exact literal routes take precedence over parameterized patterns.
+func (p *PageAccess) CanOpenPath(path string, held abilities.Set) bool {
+	if p == nil || !held.Has(abilities.ReferenceRead) {
+		return false
+	}
+	if len(path) > 1 && strings.HasSuffix(path, "/") {
+		path = strings.TrimSuffix(path, "/")
+	}
+	if needs, ok := p.pageNeeds[path]; ok {
+		return len(needs) > 0 && held.HasAll(needs...)
+	}
+	if !strings.HasPrefix(path, "/") {
+		return false
+	}
+	pathSegs := strings.Split(path[1:], "/")
+	bestLiterals := -1
+	var bestNeeds []abilities.Ability
+	for pattern, needs := range p.pageNeeds {
+		if !strings.Contains(pattern, "{") || !strings.HasPrefix(pattern, "/") {
+			continue
+		}
+		patSegs := strings.Split(pattern[1:], "/")
+		if len(patSegs) != len(pathSegs) {
+			continue
+		}
+		matched := true
+		literals := 0
+		for i, seg := range patSegs {
+			if strings.HasPrefix(seg, "{") && strings.HasSuffix(seg, "}") {
+				if pathSegs[i] == "" {
+					matched = false
+					break
+				}
+				continue
+			}
+			if seg != pathSegs[i] {
+				matched = false
+				break
+			}
+			literals++
+		}
+		if matched && literals > bestLiterals {
+			bestLiterals = literals
+			bestNeeds = needs
+		}
+	}
+	return bestLiterals >= 0 && len(bestNeeds) > 0 && held.HasAll(bestNeeds...)
 }
 
 // LandingPath returns the first menu page in AdminMenuPaths that held can open.

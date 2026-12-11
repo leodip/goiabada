@@ -130,7 +130,7 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		// address -- and a request by any other method but POST get the sign-in error page at 405
 		// with Allow: POST, rather than the empty body the POST-only registration answered them
 		// with (#632 item 3).
-		callbackPost := handlers.HandleAuthCallbackPost(httpHelper, s.sessionStore, tokenParser, tokenClient, apiClient)
+		callbackPost := handlers.HandleAuthCallbackPost(httpHelper, s.sessionStore, tokenParser, tokenClient, apiClient, pageAccess, baseURL)
 		callbackWrongMethod := handlers.HandleAuthCallbackWrongMethod(httpHelper)
 		r.HandleFunc("/callback", func(w http.ResponseWriter, req *http.Request) {
 			if req.Method == http.MethodPost {
@@ -145,6 +145,9 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		// that can end a session, which is what brings it under the origin check (#411).
 		r.Get("/logout", accounthandlers.HandleLogoutConfirmGet(httpHelper, baseURL))
 		r.Post("/logout", accounthandlers.HandleLogoutPost(httpHelper, s.sessionStore, apiClient, baseURL))
+		// Sign in again from the unauthorized page (#1127 decision 19): POST under the origin
+		// check, dropping the console session and re-authorizing with the carried console path.
+		r.Post("/sign-in-again", handlers.HandleSignInAgainPost(httpHelper, authHelper, s.sessionStore, baseURL))
 		r.Get("/session-ended", handlers.HandleSessionEndedGet(httpHelper, s.sessionStore))
 	})
 

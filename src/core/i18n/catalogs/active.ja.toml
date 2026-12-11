@@ -625,6 +625,8 @@
 # with when the console refuses it before asking the auth server, and what the
 # JSON answers of a page that acts without a reload carry to its dialog.
 "adminconsole.refusal.not_found" = "お探しの項目が見つかりませんでした。削除されたか、アドレスが間違っている可能性があります。"
+"adminconsole.refusal.insufficient_scope" = "この操作を実行する権限がありません。"
+"adminconsole.refusal.manage_scope_required" = "この変更を行えるのは authserver:manage を持つ担当者だけです。"
 "adminconsole.refusal.concurrent_update" = "ページの読み込み後にこの項目が変更されました。ページを再読み込みして、もう一度お試しください。"
 "adminconsole.refusal.invalid_request_body" = "リクエストボディが有効な JSON ではないか、この endpoint に必要な情報が不足しています。"
 "adminconsole.refusal.account_email.confirmation_mismatch" = "メールアドレスが一致しません。"
@@ -667,9 +669,10 @@
 "adminconsole.not_found.title" = "ページが見つかりません"
 "adminconsole.not_found.body" = "アドレスが間違っているか、ページが移動した可能性があります。"
 
-"adminconsole.unauthorized.page_title" = "管理者専用"
-"adminconsole.unauthorized.title" = "管理者専用"
-"adminconsole.unauthorized.body" = "このページは管理者向けです。お使いのアカウントには管理者権限がありません。"
+"adminconsole.unauthorized.page_title" = "アクセス権がありません"
+"adminconsole.unauthorized.title" = "アクセス権がありません"
+"adminconsole.unauthorized.body" = "このページへのアクセス権がありません。ログイン後にアクセス権が付与された場合は、もう一度ログインしてください。"
+"adminconsole.unauthorized.sign_in_again" = "もう一度ログイン"
 "adminconsole.unauthorized.switch_account" = "ログアウトして別のアカウントを使用"
 
 "adminconsole.welcome.subtitle" = "管理コンソール"
@@ -1178,8 +1181,6 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "セッション識別子を必須にする"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "このクライアントに送信されるすべてのトークンにセッション（sid）が含まれます。アプリケーションが sid だけでセッションを特定する場合はオンにしてください。"
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Back-channel logout の設定を保存しました。"
-"adminconsole.admin_clients.backchannel_logout.manage_required" = "back-channel logout URI を設定または変更できるのは、authserver:manage を持つ管理者だけです。クリアすることや、セッション識別子を必須にするかどうかの変更は引き続き可能です。"
-"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "これは管理者クライアントです。これを変更できるのは、authserver:manage を持つ管理者だけです。"
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "Back-channel logout URI は authorization code flow と implicit flow で使用しますが、このクライアントではどちらも無効です。下の URI が残っており、このクライアントが使われていたセッションが終了すると、認証サーバーは引き続き back-channel logout token を送信できます。URI をクリアすると、その後に終了するセッションでは back-channel logout token は送信されなくなります。代わりに変更するには、「OAuth2 フロー」タブでどちらかのフローをオンにしてください。"
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "URI をクリア"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Back-channel logout URI をクリアしますか？"

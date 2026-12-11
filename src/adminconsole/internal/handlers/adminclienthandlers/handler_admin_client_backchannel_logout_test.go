@@ -245,11 +245,10 @@ func TestHandleBackchannelLogoutPost_ARefusalMarksItsField(t *testing.T) {
 	}
 }
 
-// Setting or changing the URI takes authserver:manage (#784 decision 15). When a save sends a URI
-// and the auth server refuses it 403 MANAGE_SCOPE_REQUIRED, the tab draws that refusal on the URI
-// in the console's own sentence, in the page's language, rather than the API's English one, or the
-// 500 page another 403 gets.
-func TestHandleBackchannelLogoutPost_TheManageCeilingIsShownOnTheURI(t *testing.T) {
+// #1127 decision 18: 403 MANAGE_SCOPE_REQUIRED and 403 INSUFFICIENT_SCOPE are handled by the
+// shared classifier, redrawing the form with the console's localized refusal sentence while
+// keeping what was typed.
+func TestHandleBackchannelLogoutPost_TheManageCeilingIsShownAsRefusal(t *testing.T) {
 	apiClient := &stubBackchannelLogoutAPI{
 		client: &api.ClientResponse{ID: 7, ClientIdentifier: "a-web-app", AuthorizationCodeEnabled: true},
 		updateErr: &apiclient.APIError{Code: "MANAGE_SCOPE_REQUIRED", StatusCode: http.StatusForbidden,
@@ -263,19 +262,16 @@ func TestHandleBackchannelLogoutPost_TheManageCeilingIsShownOnTheURI(t *testing.
 	require.NoError(t, httpHelper.err, "a manage refusal is no server error")
 	require.NotNil(t, httpHelper.bind, "the tab is drawn again")
 	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.Equal(t, "Only an administrator holding authserver:manage can set or change the back-channel logout URI. "+
-		"You can still clear it, or change whether the session identifier is required.", httpHelper.bind["error"])
-	assert.Equal(t, "backchannelLogoutUri", httpHelper.bind["errorField"])
+	assert.Equal(t, "Only a person who holds authserver:manage can make this change.", httpHelper.bind["error"])
+	assert.Empty(t, httpHelper.bind["errorField"])
 	assert.Equal(t, "http://10.0.0.5/bcl", reflect.ValueOf(httpHelper.bind["client"]).FieldByName("BackchannelLogoutURI").String())
 }
 
-// The URI rule never refuses an empty URI, so a save with an empty URI refused 403
-// MANAGE_SCOPE_REQUIRED was refused by the administrator-client rule (#402). The tab answers it in
-// the state the submission came from (the clearing state or the ordinary form) with its own
-// administrator-client sentence, not drawn as a fault of the URI field (#793 decision 2).
+// 403 MANAGE_SCOPE_REQUIRED on clearing or empty URI is answered in the state the submission came
+// from with the shared classifier's refusal sentence, without marking the URI field.
 func TestHandleBackchannelLogoutPost_AdminClientRefusalOnEmptyURI(t *testing.T) {
 	const (
-		adminClientRefusal = "This is an administrator client. Only an administrator holding authserver:manage can change it."
+		adminClientRefusal = "Only a person who holds authserver:manage can make this change."
 		apiRefusal         = "This operation requires the authserver:manage scope."
 	)
 
@@ -358,8 +354,8 @@ func TestHandleBackchannelLogoutPost_AdminClientRefusalOnEmptyURI(t *testing.T) 
 	})
 }
 
-// Any other 403 is not MANAGE_SCOPE_REQUIRED, and is a server error as on every other tab, whether
-// saving a URI or clearing it.
+// Any 403 outside MANAGE_SCOPE_REQUIRED and INSUFFICIENT_SCOPE stays a server error, while
+// INSUFFICIENT_SCOPE is shown as a refusal on the form (#1127 decision 18).
 func TestHandleBackchannelLogoutPost_AnotherForbiddenIsAServerError(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -385,7 +381,7 @@ func TestHandleBackchannelLogoutPost_AnotherForbiddenIsAServerError(t *testing.T
 		t.Run(tc.name, func(t *testing.T) {
 			apiClient := &stubBackchannelLogoutAPI{
 				client:    tc.client,
-				updateErr: &apiclient.APIError{Code: "INSUFFICIENT_SCOPE", StatusCode: http.StatusForbidden, Message: "Insufficient scope."},
+				updateErr: &apiclient.APIError{Code: "FORBIDDEN", StatusCode: http.StatusForbidden, Message: "Forbidden."},
 			}
 			httpHelper := &stubHTTPHelper{}
 
@@ -395,6 +391,23 @@ func TestHandleBackchannelLogoutPost_AnotherForbiddenIsAServerError(t *testing.T
 			assert.Equal(t, http.StatusInternalServerError, rec.Code)
 		})
 	}
+
+	t.Run("INSUFFICIENT_SCOPE is shown as a refusal keeping what was typed", func(t *testing.T) {
+		apiClient := &stubBackchannelLogoutAPI{
+			client:    &api.ClientResponse{ID: 7, ClientIdentifier: "a-web-app", AuthorizationCodeEnabled: true},
+			updateErr: &apiclient.APIError{Code: "INSUFFICIENT_SCOPE", StatusCode: http.StatusForbidden, Message: "Insufficient scope."},
+		}
+		httpHelper := &stubHTTPHelper{}
+
+		rec := postBackchannelLogout(t, apiClient, httpHelper,
+			url.Values{"backchannelLogoutUri": {"https://typed.example.com/bcl"}}, "", "openid authserver:read-clients")
+
+		require.NoError(t, httpHelper.err)
+		require.NotNil(t, httpHelper.bind)
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, "You don't have permission to perform this action.", httpHelper.bind["error"])
+		assert.Equal(t, "https://typed.example.com/bcl", reflect.ValueOf(httpHelper.bind["client"]).FieldByName("BackchannelLogoutURI").String())
+	})
 }
 
 // A refused edit keeps the stored URI's problem warning only when the displayed value still equals

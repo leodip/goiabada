@@ -23,9 +23,9 @@ test("a user without authserver:manage reaches their account, and is refused eve
 
   for (const path of adminPages) {
     await page.goto(`${env.adminUrl}${path}`);
-    await expect(page).toHaveURL(`${env.adminUrl}/unauthorized`);
-    await expect(page.getByRole("heading", { name: "Administrators only" })).toBeVisible();
-    await expect(page.getByText("This page is for administrators, and your account doesn't have administrator access.")).toBeVisible();
+    await expect(page).toHaveURL(`${env.adminUrl}/unauthorized?return_to=${encodeURIComponent(path)}`);
+    await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible();
+    await expect(page.getByText("You don't have access to this page. If you were given access after you signed in, sign in again.")).toBeVisible();
   }
   // A write is refused too, not only the pages.
   const response = await page.request.post(`${env.adminUrl}/admin/settings/general`, { form: { appName: "pwned" }, maxRedirects: 0 });

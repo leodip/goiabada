@@ -660,6 +660,8 @@
 # with when the console refuses it before asking the auth server, and what the
 # JSON answers of a page that acts without a reload carry to its dialog.
 "adminconsole.refusal.not_found" = "माफ़ करें, खोजा गया आइटम नहीं मिला। हो सकता है कि इसे मिटा दिया गया हो, या पता गलत हो।"
+"adminconsole.refusal.insufficient_scope" = "आपके पास यह क्रिया करने की अनुमति नहीं है।"
+"adminconsole.refusal.manage_scope_required" = "यह बदलाव केवल वही व्यक्ति कर सकता है जिसके पास authserver:manage है।"
 "adminconsole.refusal.concurrent_update" = "पेज लोड होने के बाद यह आइटम बदला गया। पेज दोबारा लोड करें और फिर से कोशिश करें।"
 "adminconsole.refusal.invalid_request_body" = "अनुरोध का मुख्य भाग मान्य JSON नहीं है, या उसमें वह जानकारी नहीं है जो इस endpoint के लिए ज़रूरी है।"
 "adminconsole.refusal.account_email.confirmation_mismatch" = "ईमेल पते मेल नहीं खाते।"
@@ -702,9 +704,10 @@
 "adminconsole.not_found.title" = "पेज नहीं मिला"
 "adminconsole.not_found.body" = "हो सकता है कि पता गलत टाइप किया गया हो, या पेज कहीं और चला गया हो।"
 
-"adminconsole.unauthorized.page_title" = "केवल एडमिन के लिए"
-"adminconsole.unauthorized.title" = "केवल एडमिन के लिए"
-"adminconsole.unauthorized.body" = "यह पेज एडमिन के लिए है, और आपके खाते को एडमिन ऐक्सेस नहीं है।"
+"adminconsole.unauthorized.page_title" = "ऐक्सेस नहीं है"
+"adminconsole.unauthorized.title" = "ऐक्सेस नहीं है"
+"adminconsole.unauthorized.body" = "आपके पास इस पेज का ऐक्सेस नहीं है। यदि आपको लॉग इन करने के बाद ऐक्सेस दिया गया है, तो फिर से लॉग इन करें।"
+"adminconsole.unauthorized.sign_in_again" = "फिर से लॉग इन करें"
 "adminconsole.unauthorized.switch_account" = "दूसरे खाते का उपयोग करने के लिए लॉग आउट करें"
 
 "adminconsole.welcome.subtitle" = "एडमिन कंसोल"
@@ -1215,8 +1218,6 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "सेशन आइडेंटिफ़ायर ज़रूरी करें"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "इस क्लाइंट को भेजा गया हर टोकन सेशन (sid) बताता है। इसे तब चालू करें, जब आपका ऐप्लिकेशन अपने सेशन केवल sid से ढूंढता है।"
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Back-channel logout सेटिंग सेव कर दी गई हैं।"
-"adminconsole.admin_clients.backchannel_logout.manage_required" = "केवल authserver:manage वाला एडमिन ही back-channel logout URI सेट कर सकता है या बदल सकता है। इसे अब भी खाली किया जा सकता है, या यह बदला जा सकता है कि सेशन आइडेंटिफ़ायर ज़रूरी है या नहीं।"
-"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "यह एक एडमिन क्लाइंट है। इसे केवल authserver:manage वाला एडमिन ही बदल सकता है।"
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "back-channel logout URI, authorization code flow और implicit flow के लिए है, और इस क्लाइंट में इनमें से कोई नहीं है। इसमें नीचे दिया गया URI अब भी है, और जब कोई ऐसा सेशन समाप्त होता है जिसमें यह क्लाइंट था, तो ऑथ सर्वर अब भी उस पर back-channel logout token भेज सकता है। URI खाली कर दें, तो इसके बाद समाप्त होने वाले किसी भी सेशन के लिए कोई back-channel logout token नहीं भेजा जाता। इसके बजाय इसे बदलने के लिए, OAuth2 फ़्लो टैब पर इनमें से एक फ़्लो चालू करें।"
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "URI खाली करें"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "क्या back-channel logout URI खाली करें?"

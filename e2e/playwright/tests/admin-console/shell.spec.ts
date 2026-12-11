@@ -1,6 +1,6 @@
 // The admin console's shell: the home page, the user menu in the header and the sidebar every page
 // with a menu carries, and the pages without one an administrator or a user can land on: page not
-// found, administrators only, and the sign-out confirmation.
+// found, access denied, and the sign-out confirmation.
 import { signInToConsole } from "../../lib/console-user";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
@@ -153,19 +153,20 @@ test("an address the console doesn't have says so, and its one action leads home
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Admin console");
 });
 
-test("administrators only: a user without access can go home, or sign out to use another account", async ({ browser, users }) => {
+test("access denied: a user without access can sign in again, go home, or sign out to use another account", async ({ browser, users }) => {
   const user = await users.create();
   const { context, page } = await signInToConsole(browser, user);
   await page.goto(`${env.adminUrl}/admin/clients`);
-  await expect(page).toHaveURL(`${env.adminUrl}/unauthorized`);
-  await expect(page).toHaveTitle(/^Administrators only – /);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Administrators only");
-  await expect(page.getByText("This page is for administrators, and your account doesn't have administrator access.")).toBeVisible();
+  await expect(page).toHaveURL(`${env.adminUrl}/unauthorized?return_to=%2Fadmin%2Fclients`);
+  await expect(page).toHaveTitle(/^Access denied – /);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Access denied");
+  await expect(page.getByText("You don't have access to this page. If you were given access after you signed in, sign in again.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in again", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Go to the home page" }).click();
   await expect(page).toHaveURL(home);
   await expect(page.locator(".identity-row")).toContainText(user.email);
 
-  // Signed in with the wrong account: the second action signs out of the console and the auth
+  // Signed in with the wrong account: the third action signs out of the console and the auth
   // server, and ends on the home page, signed out.
   await page.goto(`${env.adminUrl}/admin/clients`);
   await page.getByRole("button", { name: "Sign out to use another account" }).click();

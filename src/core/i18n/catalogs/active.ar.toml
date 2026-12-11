@@ -706,6 +706,8 @@
 # with when the console refuses it before asking the auth server, and what the
 # JSON answers of a page that acts without a reload carry to its dialog.
 "adminconsole.refusal.not_found" = "عذرًا، تعذر العثور على العنصر المطلوب. ربما تم حذفه، أو قد يكون العنوان غير صحيح."
+"adminconsole.refusal.insufficient_scope" = "ليس لديك إذن لتنفيذ هذا الإجراء."
+"adminconsole.refusal.manage_scope_required" = "لا يمكن إجراء هذا التغيير إلا لمن لديه authserver:manage."
 "adminconsole.refusal.concurrent_update" = "تم تغيير هذا العنصر بعد تحميل الصفحة. يرجى إعادة تحميل الصفحة والمحاولة مرة أخرى."
 "adminconsole.refusal.invalid_request_body" = "نص الطلب ليس JSON صالحًا، أو تنقصه معلومات يتطلبها هذا الـ endpoint."
 "adminconsole.refusal.account_email.confirmation_mismatch" = "عناوين البريد الإلكتروني غير متطابقة."
@@ -748,9 +750,10 @@
 "adminconsole.not_found.title" = "الصفحة غير موجودة"
 "adminconsole.not_found.body" = "قد يكون العنوان مكتوبًا بشكل خاطئ، أو ربما تم نقل الصفحة."
 
-"adminconsole.unauthorized.page_title" = "للمسؤولين فقط"
-"adminconsole.unauthorized.title" = "للمسؤولين فقط"
-"adminconsole.unauthorized.body" = "هذه الصفحة مخصصة للمسؤولين، وحسابك لا يملك صلاحية المسؤول."
+"adminconsole.unauthorized.page_title" = "تم رفض الوصول"
+"adminconsole.unauthorized.title" = "تم رفض الوصول"
+"adminconsole.unauthorized.body" = "ليس لديك حق الوصول إلى هذه الصفحة. إذا حصلت على حق الوصول بعد تسجيل الدخول، فسجل الدخول مجددًا."
+"adminconsole.unauthorized.sign_in_again" = "تسجيل الدخول مجددًا"
 "adminconsole.unauthorized.switch_account" = "تسجيل الخروج لاستخدام حساب آخر"
 
 "adminconsole.welcome.subtitle" = "لوحة الإدارة"
@@ -1265,8 +1268,6 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "اشتراط معرف الجلسة"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "يحدد كل token مرسل إلى هذا العميل الجلسة (sid). يرجى تفعيله عندما يعثر تطبيقك على جلساته بالـ sid وحده."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "تم حفظ إعدادات back-channel logout."
-"adminconsole.admin_clients.backchannel_logout.manage_required" = "لا يمكن تعيين الـ back-channel logout URI أو تغييره إلا لمسؤول لديه authserver:manage. لا يزال بإمكانك مسحه، أو تغيير اشتراط معرف الجلسة."
-"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "هذا عميل إداري. لا يمكن تغييره إلا لمسؤول لديه authserver:manage."
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "يستخدم الـ back-channel logout URI في الـ authorization code flow وفي الـ implicit flow، وليس لدى هذا العميل أي منهما. لا يزال لديه الـ URI أدناه، ويمكن لخادم المصادقة الاستمرار في إرسال back-channel logout token إليه عند انتهاء جلسة كان هذا العميل جزءًا منها. يمكن مسح الـ URI ولن يرسل أي back-channel logout token لأي جلسة تنتهي بعد ذلك. ولتغييره بدلًا من ذلك، يرجى تفعيل أحد التدفقين في علامة التبويب \"تدفقات OAuth2\"."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "مسح الـ URI"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "مسح الـ back-channel logout URI؟"

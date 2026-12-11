@@ -139,7 +139,7 @@ func TestInitRoutes_AnEndedSessionMetFromAnotherSiteIsSentHomeNotRefused(t *test
 
 	page := serveWithCookies(s, http.MethodGet, "/admin/clients", cookies, crossSite)
 	require.Equal(t, http.StatusFound, page.Code)
-	require.Equal(t, "/auth/session-ended", page.Header().Get("Location"))
+	require.Equal(t, "/auth/session-ended?return_to=%2Fadmin%2Fclients", page.Header().Get("Location"))
 
 	hop := serveWithCookies(s, http.MethodGet, "/auth/session-ended", cookies, crossSite)
 	assert.Equal(t, http.StatusFound, hop.Code, "sent on, not refused")

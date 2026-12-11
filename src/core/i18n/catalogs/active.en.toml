@@ -610,6 +610,8 @@
 # with when the console refuses it before asking the auth server, and what the
 # JSON answers of a page that acts without a reload carry to its dialog.
 "adminconsole.refusal.not_found" = "Sorry, the item you are looking for could not be found. It may have been deleted, or the address may be incorrect."
+"adminconsole.refusal.insufficient_scope" = "You don't have permission to perform this action."
+"adminconsole.refusal.manage_scope_required" = "Only a person who holds authserver:manage can make this change."
 "adminconsole.refusal.concurrent_update" = "This item was changed after the page was loaded. Reload the page and try again."
 "adminconsole.refusal.invalid_request_body" = "The request body is not valid JSON, or is missing information this endpoint requires."
 "adminconsole.refusal.account_email.confirmation_mismatch" = "The email addresses don't match."
@@ -652,9 +654,10 @@
 "adminconsole.not_found.title" = "Page not found"
 "adminconsole.not_found.body" = "The address may be mistyped, or the page may have moved."
 
-"adminconsole.unauthorized.page_title" = "Administrators only"
-"adminconsole.unauthorized.title" = "Administrators only"
-"adminconsole.unauthorized.body" = "This page is for administrators, and your account doesn't have administrator access."
+"adminconsole.unauthorized.page_title" = "Access denied"
+"adminconsole.unauthorized.title" = "Access denied"
+"adminconsole.unauthorized.body" = "You don't have access to this page. If you were given access after you signed in, sign in again."
+"adminconsole.unauthorized.sign_in_again" = "Sign in again"
 "adminconsole.unauthorized.switch_account" = "Sign out to use another account"
 
 "adminconsole.welcome.subtitle" = "Admin console"
@@ -1165,8 +1168,6 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "Require the session identifier"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "Every token sent to this client names the session (sid). Turn it on when your app finds its sessions by sid alone."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Back-channel logout settings saved."
-"adminconsole.admin_clients.backchannel_logout.manage_required" = "Only an administrator holding authserver:manage can set or change the back-channel logout URI. You can still clear it, or change whether the session identifier is required."
-"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "This is an administrator client. Only an administrator holding authserver:manage can change it."
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "A back-channel logout URI is for the authorization code flow and the implicit flow, and this client has neither. It still has the URI below, and the auth server can still send back-channel logout tokens to it when a session this client was on ends. Clear the URI and no back-channel logout token is sent for a session that ends after that. To change it instead, turn one of the flows on, on the OAuth2 flows tab."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "Clear URI"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Clear the back-channel logout URI?"

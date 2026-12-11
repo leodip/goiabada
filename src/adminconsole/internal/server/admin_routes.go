@@ -112,12 +112,12 @@ func (a *adminRoutes) landing(baseURL string) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
 		if !ok {
-			http.Redirect(w, r, baseURL+"/unauthorized", http.StatusFound)
+			http.Redirect(w, r, baseURL+render.UnauthorizedURL(render.ReturnPathFromRequest(r)), http.StatusFound)
 			return
 		}
 		dest, ok := a.pageAccess.LandingPath(jwtInfo.Abilities())
 		if !ok {
-			http.Redirect(w, r, baseURL+"/unauthorized", http.StatusFound)
+			http.Redirect(w, r, baseURL+render.UnauthorizedURL(render.ReturnPathFromRequest(r)), http.StatusFound)
 			return
 		}
 		http.Redirect(w, r, baseURL+dest, http.StatusFound)

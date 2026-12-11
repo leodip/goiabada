@@ -540,7 +540,7 @@ test("a user's account pages", async ({ page, browser, clients, users, legalDocu
 
   await checkStates(own, [
     at(own, "home, signed in as a user", `${env.adminUrl}/`),
-    titled(own, "an administrator's page, to a user", "Administrators only", () => own.goto(`${env.adminUrl}/admin/clients`)),
+    titled(own, "an administrator's page, to a user", "Access denied", () => own.goto(`${env.adminUrl}/admin/clients`)),
     at(own, "profile", account("profile")),
     {
       name: "profile, the time zone list open",

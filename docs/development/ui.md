@@ -836,3 +836,40 @@ drawn from the same template as for a writer rather than a duplicate view:
   links or settings shortcuts) are gated on the ability that opens the destination so a reader is
   not offered dead links.
 
+## Refusals and signing in again
+
+A partial administrator can meet an access refusal either at the console's own route declaration
+or at the Admin API (when a grant changed since sign-in or a stale form hits an administrative
+ceiling). Both are answered as refusals rather than as server errors (#1127 decisions 18–20):
+
+- **Shared API error classifiers**: `render.HandleAPIError`, `render.HandleAPIErrorWithCallback`
+  and `render.HandleAPIErrorJSON` recognize `403 INSUFFICIENT_SCOPE` and `403
+  MANAGE_SCOPE_REQUIRED` (leaving any other 403 on the 500 path):
+  - on a page read (`HandleAPIError`), the browser redirects to `/unauthorized` carrying the
+    bounded console path in `return_to`;
+  - on a form submission (`HandleAPIErrorWithCallback`), the form is redrawn with the console's
+    localized refusal sentence (`adminconsole.refusal.insufficient_scope` or
+    `adminconsole.refusal.manage_scope_required`) while keeping what was typed (except passwords,
+    which are never written back, and a user's Enabled switch, which shows the stored state);
+  - on a script request (`HandleAPIErrorJSON`), the console answers `403` JSON with
+    `insufficient_scope` or `manage_scope_required` and the localized sentence.
+- **Route-declaration refusals**: `middleware.JWT.RequiresAbilities` and `RequiresScope` answer
+  an authenticated page script (`X-Requested-With: XMLHttpRequest`) with the `403`
+  `insufficient_scope` JSON refusal (`render.ForbiddenError`), while a script whose session holds
+  no tokens still gets `session_ended`. An authenticated page navigation redirects to
+  `/unauthorized` carrying the bounded console path (up to `render.MaxReturnPathLen` bytes,
+  console-only, rejecting external URLs, backslashes, dot segments, `/auth/*`, and
+  `/unauthorized`).
+- **Unauthorized page and Sign in again**: `/unauthorized` renders 403 (`data-page`
+  `console-unauthorized`) with **Sign in again** beside **Go to the home page** and **Sign out to
+  use another account**. **Sign in again** posts `return_to` to `POST /auth/sign-in-again` under
+  the origin check, drops only the console's own session, and re-authorizes with that validated
+  path (or `/` when absent or invalid).
+- **Landing after sign-in and refused tokens**: `HandleAuthCallbackPost` checks the sealed return
+  target against the newly granted scope and `render.PageAccess.CanOpenPath`: when the target does
+  not open, the browser lands on `/admin` if some admin page opens, and on `/unauthorized`
+  otherwise, never looping. When a token is refused (`401 invalid_token`), the classifiers and
+  `utils.js`'s `goToSessionEnded` carry the console page path (the page itself, or the form's or
+  script's page) to `/auth/session-ended`, which saves it beside the one-time notice so the next
+  sign-in started from the home page returns there by `GET`, never resending a submit.
+

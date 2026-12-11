@@ -297,7 +297,7 @@ func TestHandleDataPost_AnyOther401StillEndsTheSession(t *testing.T) {
 	rec := serveDataPost(httpHelper, client, signIn, dataPostRequest())
 
 	assert.Equal(t, http.StatusFound, rec.Code)
-	assert.Equal(t, "/auth/session-ended", rec.Header().Get("Location"))
+	assert.Equal(t, "/auth/session-ended?return_to=%2Faccount%2Fdata", rec.Header().Get("Location"))
 	assert.Zero(t, signIn.calls, "no step-up sign-in for an ended session")
 }
 

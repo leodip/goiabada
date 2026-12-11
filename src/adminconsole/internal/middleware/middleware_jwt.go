@@ -110,7 +110,7 @@ func (m *JWT) currentTime() time.Time {
 // byte a request target can carry costs at most three in the sealed encoding, so the target fits
 // the cookie; a seal refused for its length all the same, as under a long enough base URL, falls
 // back to the home page too (#620).
-const redirectBackMaxLen = 512
+const redirectBackMaxLen = render.MaxReturnPathLen
 
 // NewJWT constructs a DB-free JWT middleware. freshSessions re-reads the session under the
 // refresh lock, and is the store sessionStore is; tokenRefresher sends the refresh grant;
@@ -596,10 +596,14 @@ func (m *JWT) requireAccess(authorized func(oauthclient.JWTInfo) bool) func(http
 
 			if !authorized(jwtInfo) {
 				switch {
+				case m.authHelper.IsAuthenticated(jwtInfo) && render.IsScriptRequest(r):
+					// A page's script refused at its route's declaration gets the JSON refusal
+					// instead of an HTML redirect it cannot follow (#1127 decision 18).
+					m.errorRenderer.JSONError(w, r, render.ForbiddenError(r.Context()))
 				case m.authHelper.IsAuthenticated(jwtInfo):
-					// User is authenticated but not authorized
-					// Show the unauthorized page
-					http.Redirect(w, r, "/unauthorized", http.StatusFound)
+					// User is authenticated but not authorized: send to the unauthorized page
+					// carrying the bounded console path for Sign in again (#1127 decision 19).
+					http.Redirect(w, r, render.UnauthorizedURL(render.ReturnPathFromRequest(r)), http.StatusFound)
 				case render.IsScriptRequest(r):
 					// Nothing is sealed: the browser signs in again from the home page.
 					m.errorRenderer.JSONError(w, r, render.SessionEndedError(r.Context()))

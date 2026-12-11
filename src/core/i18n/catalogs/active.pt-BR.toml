@@ -587,6 +587,8 @@
 "adminconsole.session_ended.message" = "Seu acesso terminou. Entre novamente."
 
 "adminconsole.refusal.not_found" = "Desculpe, não foi possível encontrar o item solicitado. Ele pode ter sido excluído, ou o endereço pode estar incorreto."
+"adminconsole.refusal.insufficient_scope" = "Você não tem permissão para realizar esta ação."
+"adminconsole.refusal.manage_scope_required" = "Somente quem possui authserver:manage pode fazer esta alteração."
 "adminconsole.refusal.concurrent_update" = "Este item foi alterado depois que a página foi carregada. Recarregue a página e tente novamente."
 "adminconsole.refusal.invalid_request_body" = "O corpo da requisição não é um JSON válido, ou não contém informações que este endpoint exige."
 "adminconsole.refusal.account_email.confirmation_mismatch" = "Os endereços de e-mail não conferem."
@@ -629,9 +631,10 @@
 "adminconsole.not_found.title" = "Página não encontrada"
 "adminconsole.not_found.body" = "O endereço pode estar digitado errado, ou a página pode ter mudado de lugar."
 
-"adminconsole.unauthorized.page_title" = "Somente administradores"
-"adminconsole.unauthorized.title" = "Somente administradores"
-"adminconsole.unauthorized.body" = "Esta página é para administradores, e a sua conta não tem acesso de administrador."
+"adminconsole.unauthorized.page_title" = "Acesso negado"
+"adminconsole.unauthorized.title" = "Acesso negado"
+"adminconsole.unauthorized.body" = "Você não tem acesso a esta página. Se você recebeu acesso depois de entrar, entre novamente."
+"adminconsole.unauthorized.sign_in_again" = "Entrar novamente"
 "adminconsole.unauthorized.switch_account" = "Sair para usar outra conta"
 
 "adminconsole.welcome.subtitle" = "Console de administração"
@@ -1121,8 +1124,6 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "Exigir o identificador de sessão"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "Cada token enviado a este cliente nomeia a sessão (sid). Ative quando o seu app encontra as sessões dele apenas pelo sid."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Configurações de back-channel logout salvas."
-"adminconsole.admin_clients.backchannel_logout.manage_required" = "Somente um administrador com authserver:manage pode definir ou alterar a back-channel logout URI. Você ainda pode limpá-la, ou alterar se o identificador de sessão é exigido."
-"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "Este é um cliente administrador. Somente um administrador com authserver:manage pode alterá-lo."
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "Uma back-channel logout URI serve ao authorization code flow e ao implicit flow, e este cliente não tem nenhum deles. Ele ainda tem a URI abaixo, e o servidor de autenticação ainda pode enviar back-channel logout tokens para ela quando termina uma sessão em que este cliente estava. Limpe a URI e nenhum back-channel logout token é enviado para uma sessão que terminar depois disso. Para alterá-la em vez disso, ative um dos fluxos na aba Fluxos OAuth2."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "Limpar URI"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Limpar a back-channel logout URI?"

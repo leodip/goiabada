@@ -3,7 +3,9 @@ package handlers
 import (
 	"log/slog"
 	"net/http"
+	"net/url"
 
+	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
@@ -13,6 +15,11 @@ import (
 
 // flashSessionEnded is the one-time notice HandleSessionEndedGet leaves for HandleIndexGet.
 const flashSessionEnded = "sessionEnded"
+
+// flashSessionEndedReturnTo is the one-time console return path HandleSessionEndedGet leaves for
+// HandleIndexGet so the next sign-in started from the home page returns to the page the person was
+// on (#1127 decision 20).
+const flashSessionEndedReturnTo = "sessionEndedReturnTo"
 
 // sessionEndedQuery is the query parameter that carries that notice to the home page instead, when
 // the session it was for has no row left to hold it (see HandleSessionEndedGet).
@@ -81,6 +88,8 @@ func HandleSessionEndedGet(
 			return
 		}
 
+		returnTo := render.SafeReturnPath(r.URL.Query().Get(render.ReturnToParam))
+
 		if sess.ID == "" {
 			// No row stands behind the request, so the store returned a fresh session. Saving
 			// it would insert a row no browser can read back, one per request at no limit
@@ -89,6 +98,9 @@ func HandleSessionEndedGet(
 			home := "/"
 			if _, cookieErr := r.Cookie(httpSession.CookieName(builtin.AdminConsoleSessionName)); cookieErr == nil {
 				home = "/?" + sessionEndedQuery
+				if returnTo != "" {
+					home += "&" + url.Values{render.ReturnToParam: {returnTo}}.Encode()
+				}
 			}
 			http.Redirect(w, r, home, http.StatusFound)
 			return
@@ -99,6 +111,10 @@ func HandleSessionEndedGet(
 		delete(sess.Values, sessionkeys.JWTExpiresAt)
 		// For the home page this redirects to.
 		sess.SetFlash("/", flashSessionEnded, "true")
+		sess.TakeFlash("/", flashSessionEndedReturnTo)
+		if returnTo != "" {
+			sess.SetFlash("/", flashSessionEndedReturnTo, returnTo)
+		}
 		if err = httpSession.Save(r, w, sess); err != nil {
 			httpHelper.InternalServerError(w, r, errs.Wrap(err, "unable to save the session"))
 			return

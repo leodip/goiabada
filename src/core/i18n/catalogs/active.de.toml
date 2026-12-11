@@ -612,6 +612,8 @@
 # with when the console refuses it before asking the auth server, and what the
 # JSON answers of a page that acts without a reload carry to its dialog.
 "adminconsole.refusal.not_found" = "Der gesuchte Eintrag wurde nicht gefunden. Er wurde möglicherweise gelöscht oder die Adresse ist falsch."
+"adminconsole.refusal.insufficient_scope" = "Sie haben nicht die Berechtigung, diese Aktion auszuführen."
+"adminconsole.refusal.manage_scope_required" = "Nur jemand mit authserver:manage kann diese Änderung vornehmen."
 "adminconsole.refusal.concurrent_update" = "Dieser Eintrag wurde nach dem Laden der Seite geändert. Laden Sie die Seite neu und versuchen Sie es erneut."
 "adminconsole.refusal.invalid_request_body" = "Der Anfrageinhalt ist kein gültiges JSON oder es fehlen Angaben, die dieser Endpoint benötigt."
 "adminconsole.refusal.account_email.confirmation_mismatch" = "Die E-Mail-Adressen stimmen nicht überein."
@@ -654,9 +656,10 @@
 "adminconsole.not_found.title" = "Seite nicht gefunden"
 "adminconsole.not_found.body" = "Die Adresse wurde möglicherweise falsch eingegeben oder die Seite wurde verschoben."
 
-"adminconsole.unauthorized.page_title" = "Nur für die Administration"
-"adminconsole.unauthorized.title" = "Nur für die Administration"
-"adminconsole.unauthorized.body" = "Diese Seite ist der Administration vorbehalten. Ihr Konto hat keinen Administrationszugriff."
+"adminconsole.unauthorized.page_title" = "Zugriff verweigert"
+"adminconsole.unauthorized.title" = "Zugriff verweigert"
+"adminconsole.unauthorized.body" = "Sie haben keinen Zugriff auf diese Seite. Wenn Sie den Zugriff nach Ihrer Anmeldung erhalten haben, melden Sie sich erneut an."
+"adminconsole.unauthorized.sign_in_again" = "Erneut anmelden"
 "adminconsole.unauthorized.switch_account" = "Abmelden, um ein anderes Konto zu verwenden"
 
 "adminconsole.welcome.subtitle" = "Verwaltungskonsole"
@@ -1167,8 +1170,6 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "Sitzungskennung verlangen"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "Jedes an diesen Client gesendete Token nennt die Sitzung (sid). Aktivieren Sie dies, wenn Ihre App ihre Sitzungen allein über sid findet."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Back-Channel-Logout-Einstellungen gespeichert."
-"adminconsole.admin_clients.backchannel_logout.manage_required" = "Nur die Administration mit authserver:manage kann die Back-Channel-Logout-URI festlegen oder ändern. Sie können sie weiterhin leeren oder ändern, ob die Sitzungskennung verlangt wird."
-"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "Dies ist ein administrativer Client. Nur die Administration mit authserver:manage kann ihn ändern."
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "Eine Back-Channel-Logout-URI wird für den Authorization Code Flow und den Implicit Flow verwendet, und dieser Client hat keinen davon. Er hat weiterhin die unten stehende URI, und der Authentifizierungsserver kann weiterhin Back-Channel-Logout-Tokens an sie senden, wenn eine Sitzung endet, in der dieser Client verwendet wurde. Leeren Sie die URI, damit für danach endende Sitzungen kein Back-Channel-Logout-Token mehr gesendet wird. Um sie stattdessen zu ändern, aktivieren Sie einen der Flows im Tab „OAuth2-Flows“."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "URI leeren"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Back-Channel-Logout-URI leeren?"

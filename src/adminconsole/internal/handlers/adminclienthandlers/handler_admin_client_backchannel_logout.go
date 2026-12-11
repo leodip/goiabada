@@ -2,13 +2,10 @@ package adminclienthandlers
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 
-	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
@@ -25,14 +22,9 @@ type clientBackchannelLogoutAPI interface {
 	UpdateClientBackchannelLogout(ctx context.Context, accessToken string, clientID int64, request *api.UpdateClientBackchannelLogoutRequest) (*api.ClientResponse, error)
 }
 
-// manageScopeRequiredCode is the admin API's refusal of a write only authserver:manage may make,
-// answered 403. On this tab it arrives under two rules: setting or changing the URI (#784 decision
-// 15), or saving anything on an administrator client (#402, #793 decision 2).
-const manageScopeRequiredCode = "MANAGE_SCOPE_REQUIRED"
-
 // backchannelLogoutErrorFields maps the tab's URI-related refusals to the URI field. The flag is
-// always sent, so its own refusal never comes back; an empty-URI MANAGE_SCOPE_REQUIRED refusal is
-// about the administrator client and marks no field (#793 decision 2).
+// always sent, so its own refusal never comes back; 403 refusals (INSUFFICIENT_SCOPE and
+// MANAGE_SCOPE_REQUIRED) are answered at the form level by the shared classifier (#1127 decision 18).
 var backchannelLogoutErrorFields = map[string]string{
 	i18n.ErrCodeClientBackchannelLogoutURIRequired:           "backchannelLogoutUri",
 	i18n.ErrCodeClientBackchannelLogoutNoSignInFlow:          "backchannelLogoutUri",
@@ -43,7 +35,6 @@ var backchannelLogoutErrorFields = map[string]string{
 	i18n.ErrCodeClientBackchannelLogoutURIUserinfo:           "backchannelLogoutUri",
 	i18n.ErrCodeClientBackchannelLogoutURIHTTPPublicClient:   "backchannelLogoutUri",
 	i18n.ErrCodeClientBackchannelLogoutURIHTTPSelfRegistered: "backchannelLogoutUri",
-	manageScopeRequiredCode:                                  "backchannelLogoutUri",
 }
 
 // ClientBackchannelLogout is what the Back-channel logout tab is drawn from: the URI the auth server
@@ -165,12 +156,8 @@ func HandleBackchannelLogoutGet(
 //
 // A refusal draws the tab again in the state the submission came from: the clearing state for a
 // clearing, or the ordinary form with the inputs as typed and the refusal on the field it is about.
-// The admin API answers 403 MANAGE_SCOPE_REQUIRED under two rules: setting or changing the URI
-// (#784 decision 15), and saving anything on an administrator client (#402). The URI rule never
-// refuses an empty URI, so a save with an empty URI refused 403 MANAGE_SCOPE_REQUIRED is answered
-// in the state it came from with the administrator-client sentence, without marking the URI field
-// (#793 decision 2); a save that sends a URI keeps the URI-ceiling sentence on the URI field. Any
-// other 403 is a server error, as on every tab.
+// 403 INSUFFICIENT_SCOPE and 403 MANAGE_SCOPE_REQUIRED are handled by the shared classifier
+// (#1127 decision 18); any other 403 is a server error, as on every tab.
 func HandleBackchannelLogoutPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
@@ -245,15 +232,6 @@ func HandleBackchannelLogoutPost(
 				BackchannelLogoutSessionRequired: &sessionRequired,
 			})
 		if err != nil {
-			if isManageScopeRequired(err) {
-				if strings.TrimSpace(uri) == "" {
-					renderError(i18n.T(r.Context(), "adminconsole.admin_clients.backchannel_logout.admin_client_manage_required"), "")
-				} else {
-					renderError(i18n.T(r.Context(), "adminconsole.admin_clients.backchannel_logout.manage_required"),
-						backchannelLogoutErrorFields[manageScopeRequiredCode])
-				}
-				return
-			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, backchannelLogoutErrorFields))
 			})
@@ -282,11 +260,4 @@ func HandleBackchannelLogoutPost(
 
 		http.Redirect(w, r, baseURL+pagePath, http.StatusFound)
 	}
-}
-
-// isManageScopeRequired reports whether the admin API refused the write as one only an
-// authserver:manage token may make.
-func isManageScopeRequired(err error) bool {
-	var apiErr *apiclient.APIError
-	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusForbidden && apiErr.Code == manageScopeRequiredCode
 }

@@ -629,6 +629,8 @@
 # with when the console refuses it before asking the auth server, and what the
 # JSON answers of a page that acts without a reload carry to its dialog.
 "adminconsole.refusal.not_found" = "抱歉，找不到您要查找的项目。它可能已被删除，或地址有误。"
+"adminconsole.refusal.insufficient_scope" = "您没有执行此操作的权限。"
+"adminconsole.refusal.manage_scope_required" = "只有拥有 authserver:manage 的人员才能进行此更改。"
 "adminconsole.refusal.concurrent_update" = "此项目在页面加载后已被更改。请重新加载页面后重试。"
 "adminconsole.refusal.invalid_request_body" = "请求正文不是有效的 JSON，或缺少此 endpoint 所需的信息。"
 "adminconsole.refusal.account_email.confirmation_mismatch" = "两次输入的电子邮件地址不一致。"
@@ -671,9 +673,10 @@
 "adminconsole.not_found.title" = "找不到页面"
 "adminconsole.not_found.body" = "地址可能输入有误，或页面可能已被移动。"
 
-"adminconsole.unauthorized.page_title" = "仅限管理员"
-"adminconsole.unauthorized.title" = "仅限管理员"
-"adminconsole.unauthorized.body" = "此页面仅供管理员使用，您的账户没有管理员权限。"
+"adminconsole.unauthorized.page_title" = "无访问权限"
+"adminconsole.unauthorized.title" = "无访问权限"
+"adminconsole.unauthorized.body" = "您无权访问此页面。如果您在登录后获得了访问权限，请重新登录。"
+"adminconsole.unauthorized.sign_in_again" = "重新登录"
 "adminconsole.unauthorized.switch_account" = "退出登录以使用其他账户"
 
 "adminconsole.welcome.subtitle" = "管理控制台"
@@ -1183,8 +1186,6 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "要求会话标识符"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "发送给此客户端的每个 Token 都会注明会话（sid）。当您的应用仅凭 sid 查找其会话时，请开启此项。"
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Back-channel logout 设置已保存。"
-"adminconsole.admin_clients.backchannel_logout.manage_required" = "只有拥有 authserver:manage 的管理员才能设置或更改 back-channel logout URI。您仍然可以清除它，或更改是否要求会话标识符。"
-"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "这是一个管理员客户端。只有拥有 authserver:manage 的管理员才能更改它。"
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "Back-channel logout URI 用于 authorization code flow 和 implicit flow，但此客户端两者均未开启。它仍保留着下方的 URI，当此客户端所在的会话结束时，认证服务器仍可能向其发送 back-channel logout token。清除该 URI 后，之后结束的会话将不再发送 back-channel logout token。如需改为修改此 URI，请在“OAuth2 流程”标签页中开启其中一个流程。"
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "清除 URI"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "清除 back-channel logout URI？"

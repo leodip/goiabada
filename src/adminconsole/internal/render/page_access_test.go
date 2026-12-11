@@ -261,8 +261,33 @@ func TestPageAccess_NilFailsClosed(t *testing.T) {
 	held := abilities.FromScope("openid authserver:manage")
 
 	assert.False(t, pa.CanOpen("/admin/clients", held))
+	assert.False(t, pa.CanOpenPath("/admin/clients", held))
 	assert.False(t, pa.CanOpenAdmin(held))
 	_, ok := pa.LandingPath(held)
 	assert.False(t, ok)
 	assert.Equal(t, AdminMenu{}, pa.MenuFor(held))
+}
+
+func TestPageAccess_CanOpenPathMatchesLiteralAndParameterizedRoutes(t *testing.T) {
+	pa := NewPageAccess(map[string][]abilities.Ability{
+		"/admin/users":                         {abilities.UsersFind},
+		"/admin/users/new":                     {abilities.UsersWrite},
+		"/admin/users/{userId}":                {abilities.UsersFind},
+		"/admin/users/{userId}/authentication": {abilities.UsersFind},
+		"/admin/settings/keys":                 {abilities.KeysRead},
+	})
+
+	support := abilities.FromScope("openid authserver:support-users")
+	manageUsers := abilities.FromScope("openid authserver:manage-users")
+	accountOnly := abilities.FromScope("openid authserver:manage-account")
+
+	assert.True(t, pa.CanOpenPath("/admin/users", support))
+	assert.True(t, pa.CanOpenPath("/admin/users/", support), "trailing slash normalized")
+	assert.True(t, pa.CanOpenPath("/admin/users/42/authentication", support))
+	assert.False(t, pa.CanOpenPath("/admin/users/new", support), "exact literal /admin/users/new wins over /admin/users/{userId}")
+	assert.True(t, pa.CanOpenPath("/admin/users/new", manageUsers))
+	assert.False(t, pa.CanOpenPath("/admin/settings/keys", support))
+	assert.False(t, pa.CanOpenPath("/admin/users/42/export", manageUsers), "unregistered POST-only route does not open")
+	assert.False(t, pa.CanOpenPath("/admin/users//authentication", support), "empty segment does not match")
+	assert.False(t, pa.CanOpenPath("/admin/users", accountOnly))
 }

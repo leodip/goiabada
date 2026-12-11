@@ -563,7 +563,7 @@ func postBackchannelLogoutRender(t *testing.T, apiClient *backchannelLogoutPostA
 // state it came from (the clearing state or the ordinary form), without marking the URI field
 // invalid (#793 decision 2).
 func TestRender_AdminClientBackchannelLogout_AdminClientRefusalInBothStates(t *testing.T) {
-	const refusal = "This is an administrator client. Only an administrator holding authserver:manage can change it."
+	const refusal = "Only a person who holds authserver:manage can make this change."
 
 	t.Run("clearing state from bind", func(t *testing.T) {
 		client := adminclienthandlers.ClientBackchannelLogout{
@@ -724,10 +724,9 @@ func TestRender_AdminClientBackchannelLogout_InEveryLocale(t *testing.T) {
 		assert.Contains(t, refused, `<div class="notice notice-danger" role="alert" id="backchannel-logout-error">`)
 		assert.Contains(t, refused, "authserver:manage", "%s: the refusal names the scope", locale)
 		if locale == "en" {
-			assert.Contains(t, refused, "This is an administrator client. Only an administrator holding authserver:manage can change it.")
+			assert.Contains(t, refused, "Only a person who holds authserver:manage can make this change.")
 		} else {
-			assert.NotContains(t, visible, "This is an administrator client.", "%s: the administrator-client refusal is translated", locale)
-			assert.NotContains(t, visible, "Only an administrator holding authserver:manage can change it.", "%s: the administrator-client refusal is translated", locale)
+			assert.NotContains(t, visible, "Only a person who holds authserver:manage can make this change.", "%s: the manage refusal is translated", locale)
 		}
 	}
 }

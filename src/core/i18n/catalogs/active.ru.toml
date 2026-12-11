@@ -652,6 +652,8 @@
 # with when the console refuses it before asking the auth server, and what the
 # JSON answers of a page that acts without a reload carry to its dialog.
 "adminconsole.refusal.not_found" = "К сожалению, запрашиваемый элемент не найден. Возможно, он удален или адрес указан неверно."
+"adminconsole.refusal.insufficient_scope" = "У вас нет разрешения на выполнение этого действия."
+"adminconsole.refusal.manage_scope_required" = "Внести это изменение может только пользователь с authserver:manage."
 "adminconsole.refusal.concurrent_update" = "Этот элемент изменился после загрузки страницы. Обновите страницу и повторите попытку."
 "adminconsole.refusal.invalid_request_body" = "Тело запроса не является допустимым JSON или в нем нет сведений, которые требует этот endpoint."
 "adminconsole.refusal.account_email.confirmation_mismatch" = "Адреса электронной почты не совпадают."
@@ -694,9 +696,10 @@
 "adminconsole.not_found.title" = "Страница не найдена"
 "adminconsole.not_found.body" = "Возможно, адрес введен с ошибкой или страница перемещена."
 
-"adminconsole.unauthorized.page_title" = "Только для администраторов"
-"adminconsole.unauthorized.title" = "Только для администраторов"
-"adminconsole.unauthorized.body" = "Эта страница предназначена для администраторов, а у вашего аккаунта нет прав администратора."
+"adminconsole.unauthorized.page_title" = "Доступ запрещен"
+"adminconsole.unauthorized.title" = "Доступ запрещен"
+"adminconsole.unauthorized.body" = "У вас нет доступа к этой странице. Если вам предоставили доступ после входа, войдите снова."
+"adminconsole.unauthorized.sign_in_again" = "Войти снова"
 "adminconsole.unauthorized.switch_account" = "Выйти, чтобы использовать другой аккаунт"
 
 "adminconsole.welcome.subtitle" = "Консоль администратора"
@@ -1209,8 +1212,6 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "Требовать идентификатор сеанса"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "Каждый токен, отправляемый этому клиенту, указывает сеанс (sid). Включите, если ваше приложение находит свои сеансы только по sid."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Настройки back-channel logout сохранены."
-"adminconsole.admin_clients.backchannel_logout.manage_required" = "Задать или изменить URI back-channel logout может только администратор с authserver:manage. Вы по-прежнему можете очистить его или изменить, требуется ли идентификатор сеанса."
-"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "Это административный клиент. Изменить его может только администратор с authserver:manage."
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "URI back-channel logout нужен для authorization code flow и implicit flow, а у этого клиента нет ни одного из них. У него все еще сохранен указанный ниже URI, и сервер аутентификации по-прежнему может отправлять на него back-channel logout tokens при завершении сеанса, в котором участвовал этот клиент. Очистите URI — и для сеансов, завершающихся после этого, back-channel logout tokens отправляться не будут. Чтобы вместо этого изменить его, включите один из потоков на вкладке «Потоки OAuth2»."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "Очистить URI"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Очистить URI back-channel logout?"

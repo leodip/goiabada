@@ -643,6 +643,8 @@
 # with when the console refuses it before asking the auth server, and what the
 # JSON answers of a page that acts without a reload carry to its dialog.
 "adminconsole.refusal.not_found" = "찾으시는 항목을 찾을 수 없습니다. 삭제되었거나 주소가 잘못되었을 수 있습니다."
+"adminconsole.refusal.insufficient_scope" = "이 작업을 수행할 권한이 없습니다."
+"adminconsole.refusal.manage_scope_required" = "authserver:manage 권한이 있는 사용자만 이 변경을 수행할 수 있습니다."
 "adminconsole.refusal.concurrent_update" = "페이지를 불러온 후에 이 항목이 변경되었습니다. 페이지를 새로 고친 후 다시 시도하세요."
 "adminconsole.refusal.invalid_request_body" = "요청 본문이 올바른 JSON이 아니거나, 이 endpoint에 필요한 정보가 빠져 있습니다."
 "adminconsole.refusal.account_email.confirmation_mismatch" = "이메일 주소가 일치하지 않습니다."
@@ -685,9 +687,10 @@
 "adminconsole.not_found.title" = "페이지를 찾을 수 없습니다"
 "adminconsole.not_found.body" = "주소를 잘못 입력했거나 페이지가 이동되었을 수 있습니다."
 
-"adminconsole.unauthorized.page_title" = "관리자 전용"
-"adminconsole.unauthorized.title" = "관리자 전용"
-"adminconsole.unauthorized.body" = "이 페이지는 관리자용이며, 이 계정에는 관리자 권한이 없습니다."
+"adminconsole.unauthorized.page_title" = "접근 거부됨"
+"adminconsole.unauthorized.title" = "접근 거부됨"
+"adminconsole.unauthorized.body" = "이 페이지에 접근할 권한이 없습니다. 로그인한 후에 권한을 부여받았다면 다시 로그인하세요."
+"adminconsole.unauthorized.sign_in_again" = "다시 로그인"
 "adminconsole.unauthorized.switch_account" = "로그아웃하고 다른 계정 사용"
 
 "adminconsole.welcome.subtitle" = "관리 콘솔"
@@ -1197,8 +1200,6 @@
 "adminconsole.admin_clients.backchannel_logout.field.session_required" = "세션 식별자 필수"
 "adminconsole.admin_clients.backchannel_logout.field.session_required_hint" = "이 클라이언트로 보내는 모든 토큰에 세션(sid)이 담깁니다. 애플리케이션이 sid만으로 세션을 찾는 경우 켜세요."
 "adminconsole.admin_clients.backchannel_logout.saved_successfully" = "Back-channel logout 설정을 저장했습니다."
-"adminconsole.admin_clients.backchannel_logout.manage_required" = "authserver:manage 권한이 있는 관리자만 back-channel logout URI를 설정하거나 변경할 수 있습니다. URI를 비우거나 세션 식별자 필수 여부를 변경하는 것은 가능합니다."
-"adminconsole.admin_clients.backchannel_logout.admin_client_manage_required" = "이 클라이언트는 관리자 클라이언트입니다. authserver:manage 권한이 있는 관리자만 변경할 수 있습니다."
 "adminconsole.admin_clients.backchannel_logout.clear_only_notice" = "Back-channel logout URI는 authorization code flow와 implicit flow에 사용되지만, 이 클라이언트에는 둘 다 꺼져 있습니다. 아래 URI가 그대로 남아 있어 이 클라이언트가 사용된 세션이 종료될 때 인증 서버가 계속 back-channel logout token을 보낼 수 있습니다. URI를 비우면 그 이후에 종료되는 세션에는 back-channel logout token을 보내지 않습니다. 대신 변경하려면 ‘OAuth2 플로’ 탭에서 둘 중 하나를 켜세요."
 "adminconsole.admin_clients.backchannel_logout.clear_button" = "URI 비우기"
 "adminconsole.admin_clients.backchannel_logout.clear_confirm_title" = "Back-channel logout URI를 비우시겠습니까?"

@@ -59,8 +59,101 @@ func TestInitRoutes_GetPermissionsTracerRouteOpensForLookupPermissions(t *testin
 
 		rec := serveRouting(s, http.MethodGet, "/admin/get-permissions?resourceId=7", nil, cookies...)
 		assert.Equal(t, http.StatusFound, rec.Code)
-		assert.Equal(t, "/unauthorized", rec.Header().Get("Location"))
+		assert.Equal(t, "/unauthorized?return_to=%2Fadmin%2Fget-permissions%3FresourceId%3D7", rec.Header().Get("Location"))
 		assert.False(t, called, "refused route must not call the Admin API")
+	})
+
+	t.Run("page script refused at its route declaration gets 403 JSON refusal", func(t *testing.T) {
+		called := false
+		s, cookies := newSignedInConsole(t, "openid authserver:read-settings", func(w http.ResponseWriter, r *http.Request) {
+			called = true
+			w.WriteHeader(http.StatusOK)
+		})
+
+		rec := serveWithCookies(s, http.MethodGet, "/admin/get-permissions?resourceId=7", cookies, map[string]string{
+			"X-Requested-With": "XMLHttpRequest",
+		})
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+		assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+		assert.JSONEq(t, `{"error":"insufficient_scope","error_description":"You don't have permission to perform this action."}`, rec.Body.String())
+		assert.False(t, called, "refused route must not call the Admin API")
+	})
+}
+
+// POST /auth/sign-in-again is under the origin check, drops the console session, and starts a new
+// sign-in returning to the validated console path (or home when absent or invalid) (#1127 decision 19).
+func TestInitRoutes_SignInAgainPost(t *testing.T) {
+	t.Run("cross-site POST is refused by the origin check without dropping the session", func(t *testing.T) {
+		s, cookies := newSignedInConsole(t, "openid authserver:manage-account", func(w http.ResponseWriter, r *http.Request) {
+			http.NotFound(w, r)
+		})
+
+		rec := serveWithCookies(s, http.MethodPost, "/auth/sign-in-again", cookies, map[string]string{
+			"Sec-Fetch-Site": "cross-site",
+		})
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+		assert.True(t, storedTokens(t, s, cookies), "cross-site POST must not drop the console session")
+	})
+
+	t.Run("same-origin POST drops the console session and re-authorizes with the return path", func(t *testing.T) {
+		s, cookies := newSignedInConsole(t, "openid authserver:manage-account", func(w http.ResponseWriter, r *http.Request) {
+			http.NotFound(w, r)
+		})
+
+		req := httptest.NewRequest(http.MethodPost, "/auth/sign-in-again", strings.NewReader("return_to=%2Fadmin%2Fusers%2F7%2Fauthentication"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		s.router.ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusFound, rec.Code)
+		loc := rec.Header().Get("Location")
+		assert.Contains(t, loc, "/auth/authorize?")
+		assert.False(t, storedTokens(t, s, cookies), "console session tokens must be dropped")
+
+		// Check the sealed handshake cookie carries the return path.
+		handshakeName := s.sessionStore.CookieName(oauthclient.SignInHandshakeCookie)
+		var sealed string
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == handshakeName {
+				sealed = c.Value
+			}
+		}
+		require.NotEmpty(t, sealed, "sign-in handshake cookie must be set")
+		values, err := s.sessionStore.OpenCookieValues(oauthclient.SignInHandshakeCookie, sealed)
+		require.NoError(t, err)
+		assert.Equal(t, "https://console.example.test/admin/users/7/authentication", values[sessionkeys.RedirectBack])
+	})
+
+	t.Run("invalid return_to falls back to the console home page", func(t *testing.T) {
+		s, cookies := newSignedInConsole(t, "openid authserver:manage-account", func(w http.ResponseWriter, r *http.Request) {
+			http.NotFound(w, r)
+		})
+
+		req := httptest.NewRequest(http.MethodPost, "/auth/sign-in-again", strings.NewReader("return_to=https%3A%2F%2Fevil.example%2Fphish"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		s.router.ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusFound, rec.Code)
+		handshakeName := s.sessionStore.CookieName(oauthclient.SignInHandshakeCookie)
+		var sealed string
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == handshakeName {
+				sealed = c.Value
+			}
+		}
+		require.NotEmpty(t, sealed)
+		values, err := s.sessionStore.OpenCookieValues(oauthclient.SignInHandshakeCookie, sealed)
+		require.NoError(t, err)
+		assert.Equal(t, "https://console.example.test/", values[sessionkeys.RedirectBack])
 	})
 }
 
@@ -104,7 +197,7 @@ func TestInitRoutes_AdminLandingAndLinks(t *testing.T) {
 
 			rec := serveRouting(s, http.MethodGet, "/admin", nil, cookies...)
 			require.Equal(t, http.StatusFound, rec.Code, scope)
-			assert.Equal(t, "/unauthorized", rec.Header().Get("Location"), scope)
+			assert.Equal(t, "/unauthorized?return_to=%2Fadmin", rec.Header().Get("Location"), scope)
 		}
 	})
 

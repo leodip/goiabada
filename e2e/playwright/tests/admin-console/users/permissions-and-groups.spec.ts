@@ -148,7 +148,7 @@ test("Add to group with no group chosen or one already in the list is refused at
   await expect(page.locator("#groupsSelect")).toBeFocused();
 });
 
-test("a signed-in administrator who loses authserver:manage is signed out on opening the Users list, and signing in again answers Administrators only", async ({
+test("a signed-in administrator who loses authserver:manage is signed out on opening the Users list, and signing in again answers Access denied", async ({
   page,
   browser,
   users,
@@ -174,11 +174,11 @@ test("a signed-in administrator who loses authserver:manage is signed out on ope
     await expect(session.page.locator(".identity-row")).toHaveCount(0);
 
     // Signing in again issues a token for what the user still holds (without authserver:manage), so
-    // an admin page answers Administrators only.
+    // an admin page answers Access denied.
     await session.page.goto(`${env.adminUrl}/admin/users`);
-    await expect(session.page).toHaveURL(`${env.adminUrl}/unauthorized`);
-    await expect(session.page).toHaveTitle(/^Administrators only – /);
-    await expect(session.page.getByRole("heading", { level: 1 })).toHaveText("Administrators only");
+    await expect(session.page).toHaveURL(`${env.adminUrl}/unauthorized?return_to=%2Fadmin%2Fusers`);
+    await expect(session.page).toHaveTitle(/^Access denied – /);
+    await expect(session.page.getByRole("heading", { level: 1 })).toHaveText("Access denied");
   } finally {
     await session.context.close();
   }
