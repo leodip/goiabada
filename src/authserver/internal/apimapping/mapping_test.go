@@ -1202,3 +1202,67 @@ func TestToClientResponses_MapsEachClientDistinctly(t *testing.T) {
 func TestToClientResponses_EmptySliceYieldsEmptySlice(t *testing.T) {
 	assert.Equal(t, []api.ClientResponse{}, ToClientResponses(context.Background(), []record.Client{}))
 }
+
+func TestToRoleResponse_MapsDisclosureSettingsAndClientIDs(t *testing.T) {
+	assert.Nil(t, ToRoleResponse(nil, record.RoleHolderCounts{}, nil))
+
+	t.Run("restricted role deduplicates and sorts clientIds", func(t *testing.T) {
+		role := &record.Role{
+			ID:                   9,
+			RoleIdentifier:       "payroll-approver",
+			Description:          "Approves payroll",
+			IncludeInIDToken:     true,
+			IncludeInAccessToken: false,
+			VisibleToAllClients:  false,
+		}
+		input := []int64{30, 10, 30, 20}
+		resp := ToRoleResponse(role, record.RoleHolderCounts{UserCount: 2, GroupCount: 1, ClientCount: 3}, input)
+		require.NotNil(t, resp)
+		assert.True(t, resp.IncludeInIDToken)
+		assert.False(t, resp.IncludeInAccessToken)
+		assert.False(t, resp.VisibleToAllClients)
+		assert.Equal(t, []int64{10, 20, 30}, resp.ClientIDs)
+		assert.Equal(t, []int64{30, 10, 30, 20}, input, "must not mutate caller slice")
+	})
+
+	t.Run("all-clients role always returns empty non-nil clientIds", func(t *testing.T) {
+		role := &record.Role{
+			ID:                  10,
+			RoleIdentifier:      "blog-editor",
+			VisibleToAllClients: true,
+		}
+		resp := ToRoleResponse(role, record.RoleHolderCounts{}, []int64{99})
+		require.NotNil(t, resp)
+		assert.NotNil(t, resp.ClientIDs)
+		assert.Empty(t, resp.ClientIDs)
+	})
+
+	t.Run("restricted role with no clients returns empty non-nil clientIds", func(t *testing.T) {
+		role := &record.Role{
+			ID:                  11,
+			RoleIdentifier:      "hidden-role",
+			VisibleToAllClients: false,
+		}
+		resp := ToRoleResponse(role, record.RoleHolderCounts{}, nil)
+		require.NotNil(t, resp)
+		assert.NotNil(t, resp.ClientIDs)
+		assert.Empty(t, resp.ClientIDs)
+	})
+}
+
+func TestToRoleVisibleClientResponses_SortsByIdentifier(t *testing.T) {
+	empty := ToRoleVisibleClientResponses(nil)
+	assert.NotNil(t, empty)
+	assert.Empty(t, empty)
+
+	got := ToRoleVisibleClientResponses([]record.Client{
+		{ID: 30, ClientIdentifier: "payroll-web", Description: "Not emitted"},
+		{ID: 10, ClientIdentifier: "alpha-app", Description: "Not emitted"},
+		{ID: 20, ClientIdentifier: "blog-web"},
+	})
+	assert.Equal(t, []api.RoleVisibleClientResponse{
+		{ID: 10, ClientIdentifier: "alpha-app"},
+		{ID: 20, ClientIdentifier: "blog-web"},
+		{ID: 30, ClientIdentifier: "payroll-web"},
+	}, got)
+}

@@ -28,6 +28,7 @@ type rolePermissionsDatabase interface {
 	GetPermissionByID(ctx context.Context, tx *sql.Tx, permissionID int64) (*record.Permission, error)
 	GetRoleByID(ctx context.Context, tx *sql.Tx, roleID int64) (*record.Role, error)
 	GetRoleReach(ctx context.Context, tx *sql.Tx, roleID int64) (record.RoleReach, error)
+	GetRoleVisibleClientsByRoleID(ctx context.Context, tx *sql.Tx, roleID int64) ([]record.RoleVisibleClient, error)
 	PermissionsLoadResources(ctx context.Context, tx *sql.Tx, permissions []record.Permission) error
 	RoleLoadPermissions(ctx context.Context, tx *sql.Tx, role *record.Role) error
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
@@ -75,13 +76,23 @@ func HandleRolePermissionsGet(database rolePermissionsDatabase) http.HandlerFunc
 			return
 		}
 
+		var visibleClientIDs []int64
+		if !role.VisibleToAllClients {
+			links, visErr := database.GetRoleVisibleClientsByRoleID(r.Context(), nil, role.ID)
+			if visErr != nil {
+				writeInternalServerError(w, r, errs.Wrap(visErr, "database error getting role visible clients"), "role_id", role.ID)
+				return
+			}
+			visibleClientIDs = visibleClientIDsFromLinks(links)
+		}
+
 		permissionsResp := apimapping.ToPermissionResponses(role.Permissions)
 		if permissionsResp == nil {
 			permissionsResp = []api.PermissionResponse{}
 		}
 
 		writeJSON(w, r, http.StatusOK, api.GetRolePermissionsResponse{
-			Role:        *apimapping.ToRoleResponse(role, counts),
+			Role:        *apimapping.ToRoleResponse(role, counts, visibleClientIDs),
 			Permissions: permissionsResp,
 		})
 	}

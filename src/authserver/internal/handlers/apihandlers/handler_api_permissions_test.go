@@ -258,7 +258,7 @@ func TestPermissionReadsOutsideResource_CarryNoRenameFields(t *testing.T) {
 
 	t.Run("role permissions", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
-		database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(8)).Return(&record.Role{ID: 8}, nil).Once()
+		database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(8)).Return(&record.Role{ID: 8, VisibleToAllClients: true}, nil).Once()
 		database.On("RoleLoadPermissions", mock.Anything, (*sql.Tx)(nil), mock.Anything).
 			Run(func(args mock.Arguments) {
 				args.Get(2).(*record.Role).Permissions = []record.Permission{renamedPerm}

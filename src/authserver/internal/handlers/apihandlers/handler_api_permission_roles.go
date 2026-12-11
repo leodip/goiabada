@@ -17,6 +17,7 @@ import (
 type permissionRolesDatabase interface {
 	GetPermissionByID(ctx context.Context, tx *sql.Tx, permissionID int64) (*record.Permission, error)
 	GetRolesByPermissionIDPaginated(ctx context.Context, tx *sql.Tx, permissionID int64, page int, pageSize int) ([]record.Role, int, error)
+	GetRoleVisibleClientsByRoleIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RoleVisibleClient, error)
 	CountHoldersPerRole(ctx context.Context, tx *sql.Tx) (map[int64]record.RoleHolderCounts, error)
 }
 
@@ -63,16 +64,22 @@ func HandlePermissionRolesGet(database permissionRolesDatabase) http.HandlerFunc
 		}
 
 		var counts map[int64]record.RoleHolderCounts
+		var visibleClientIDs map[int64][]int64
 		if len(roles) > 0 {
 			counts, err = database.CountHoldersPerRole(r.Context(), nil)
 			if err != nil {
 				writeInternalServerError(w, r, errs.Wrap(err, "error counting holders per role"), "permission_id", permissionID)
 				return
 			}
+			visibleClientIDs, err = loadRoleVisibleClientIDsByRoleID(r.Context(), database, roles)
+			if err != nil {
+				writeInternalServerError(w, r, err, "permission_id", permissionID)
+				return
+			}
 		}
 
 		writeJSON(w, r, http.StatusOK, api.GetRolesByPermissionResponse{
-			Roles: apimapping.ToRoleResponses(roles, counts),
+			Roles: apimapping.ToRoleResponses(roles, counts, visibleClientIDs),
 			Total: total,
 			Page:  page,
 			Size:  size,

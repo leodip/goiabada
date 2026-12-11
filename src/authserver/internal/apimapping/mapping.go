@@ -7,11 +7,14 @@ package apimapping
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/x509"
 	"database/sql"
 	"encoding/pem"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -478,18 +481,29 @@ func ToResourceResponses(resources []record.Resource) []api.ResourceResponse {
 	return responses
 }
 
-func ToRoleResponse(role *record.Role, counts record.RoleHolderCounts) *api.RoleResponse {
+func ToRoleResponse(role *record.Role, counts record.RoleHolderCounts, visibleClientIDs []int64) *api.RoleResponse {
 	if role == nil {
 		return nil
 	}
 
+	clientIDs := []int64{}
+	if !role.VisibleToAllClients && len(visibleClientIDs) > 0 {
+		clientIDs = slices.Clone(visibleClientIDs)
+		slices.Sort(clientIDs)
+		clientIDs = slices.Compact(clientIDs)
+	}
+
 	resp := &api.RoleResponse{
-		ID:             role.ID,
-		RoleIdentifier: role.RoleIdentifier,
-		Description:    role.Description,
-		UserCount:      counts.UserCount,
-		GroupCount:     counts.GroupCount,
-		ClientCount:    counts.ClientCount,
+		ID:                   role.ID,
+		RoleIdentifier:       role.RoleIdentifier,
+		Description:          role.Description,
+		IncludeInIDToken:     role.IncludeInIDToken,
+		IncludeInAccessToken: role.IncludeInAccessToken,
+		VisibleToAllClients:  role.VisibleToAllClients,
+		ClientIDs:            clientIDs,
+		UserCount:            counts.UserCount,
+		GroupCount:           counts.GroupCount,
+		ClientCount:          counts.ClientCount,
 	}
 
 	if role.CreatedAt.Valid {
@@ -502,7 +516,7 @@ func ToRoleResponse(role *record.Role, counts record.RoleHolderCounts) *api.Role
 	return resp
 }
 
-func ToRoleResponses(roles []record.Role, counts map[int64]record.RoleHolderCounts) []api.RoleResponse {
+func ToRoleResponses(roles []record.Role, counts map[int64]record.RoleHolderCounts, visibleClientIDs map[int64][]int64) []api.RoleResponse {
 	if len(roles) == 0 {
 		return []api.RoleResponse{}
 	}
@@ -513,10 +527,38 @@ func ToRoleResponses(roles []record.Role, counts map[int64]record.RoleHolderCoun
 		if counts != nil {
 			c = counts[role.ID]
 		}
-		if resp := ToRoleResponse(&role, c); resp != nil {
+		var ids []int64
+		if visibleClientIDs != nil {
+			ids = visibleClientIDs[role.ID]
+		}
+		if resp := ToRoleResponse(&role, c, ids); resp != nil {
 			responses = append(responses, *resp)
 		}
 	}
+	return responses
+}
+
+// ToRoleVisibleClientResponses projects chosen clients to the two label fields returned on
+// GET /api/v1/admin/roles/{id}, sorted by clientIdentifier (breaking ties by id) (#1119 decision 12).
+// Always returns a non-nil slice so an empty selection marshals as [].
+func ToRoleVisibleClientResponses(clients []record.Client) []api.RoleVisibleClientResponse {
+	if len(clients) == 0 {
+		return []api.RoleVisibleClientResponse{}
+	}
+
+	responses := make([]api.RoleVisibleClientResponse, 0, len(clients))
+	for _, client := range clients {
+		responses = append(responses, api.RoleVisibleClientResponse{
+			ID:               client.ID,
+			ClientIdentifier: client.ClientIdentifier,
+		})
+	}
+	slices.SortFunc(responses, func(a, b api.RoleVisibleClientResponse) int {
+		if c := strings.Compare(a.ClientIdentifier, b.ClientIdentifier); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
 	return responses
 }
 

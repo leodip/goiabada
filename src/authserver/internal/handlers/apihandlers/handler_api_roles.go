@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -26,6 +27,11 @@ import (
 // errRoleNotFound is returned from a role write transaction when the role vanished before the lock
 // was acquired.
 var errRoleNotFound = errors.New("role not found")
+
+// errRoleIdentifierTaken distinguishes a unique violation on roles.role_identifier from one on
+// roles_visible_clients inside the same update transaction, so identifier races keep answering 400
+// handler.role.identifier_in_use while visibility-list races answer 409 CONCURRENT_UPDATE.
+var errRoleIdentifierTaken = errors.New("role identifier taken")
 
 // errRoleHoldersChanged is returned from a role permissions save or role deletion transaction when
 // the direct holder counts read under the administrators' lock differ from the counts the caller
@@ -62,10 +68,196 @@ func writeRoleReachChanged(w http.ResponseWriter, r *http.Request) {
 }
 
 func roleIdentifierTaken(w http.ResponseWriter, r *http.Request, err error) bool {
-	if !errors.Is(err, data.ErrUniqueViolation) {
+	if !errors.Is(err, errRoleIdentifierTaken) {
 		return false
 	}
 	writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeRoleIdentifierInUse, nil))
+	return true
+}
+
+// decodeJSONBodyWithKeys decodes a JSON object into dst and returns the top-level keys present in
+// the object, so optional booleans and slices can distinguish an omitted key from an explicit null.
+func decodeJSONBodyWithKeys(r *http.Request, dst any) (map[string]json.RawMessage, error) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, err
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(body, &keys); err != nil {
+		return nil, err
+	}
+	if keys == nil {
+		return nil, errs.New("request body must be a JSON object")
+	}
+	if err := json.Unmarshal(body, dst); err != nil {
+		return nil, err
+	}
+	return keys, nil
+}
+
+func hasJSONKey(keys map[string]json.RawMessage, name string) bool {
+	if _, ok := keys[name]; ok {
+		return true
+	}
+	for k := range keys {
+		if strings.EqualFold(k, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func validateRoleTokenSwitchKeys(w http.ResponseWriter, includeInID, includeInAccess *bool, keys map[string]json.RawMessage) bool {
+	if hasJSONKey(keys, "includeInIdToken") && includeInID == nil {
+		writeJSONError(w, "includeInIdToken must be a boolean.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false
+	}
+	if hasJSONKey(keys, "includeInAccessToken") && includeInAccess == nil {
+		writeJSONError(w, "includeInAccessToken must be a boolean.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+func parseRoleDisclosureCreate(w http.ResponseWriter, req *api.CreateRoleRequest, keys map[string]json.RawMessage) (
+	includeInID, includeInAccess, visibleToAll bool, wantedClientIDs []int64, ok bool,
+) {
+	if !validateRoleTokenSwitchKeys(w, req.IncludeInIDToken, req.IncludeInAccessToken, keys) {
+		return false, false, false, nil, false
+	}
+	includeInID = true
+	if req.IncludeInIDToken != nil {
+		includeInID = *req.IncludeInIDToken
+	}
+	includeInAccess = true
+	if req.IncludeInAccessToken != nil {
+		includeInAccess = *req.IncludeInAccessToken
+	}
+
+	hasVisible := hasJSONKey(keys, "visibleToAllClients")
+	hasClientIDs := hasJSONKey(keys, "clientIds")
+	if !hasVisible && !hasClientIDs {
+		return includeInID, includeInAccess, true, []int64{}, true
+	}
+	if !hasVisible || req.VisibleToAllClients == nil {
+		writeJSONError(w, "visibleToAllClients is required when clientIds is provided and must be a boolean.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false, false, false, nil, false
+	}
+
+	if *req.VisibleToAllClients {
+		if hasClientIDs && (req.ClientIDs == nil || *req.ClientIDs == nil) {
+			writeJSONError(w, "clientIds must be an array, not null.", "VALIDATION_ERROR", http.StatusBadRequest)
+			return false, false, false, nil, false
+		}
+		if req.ClientIDs != nil && len(*req.ClientIDs) > 0 {
+			writeJSONError(w, "clientIds must be empty when visibleToAllClients is true.", "VALIDATION_ERROR", http.StatusBadRequest)
+			return false, false, false, nil, false
+		}
+		return includeInID, includeInAccess, true, []int64{}, true
+	}
+
+	if !hasClientIDs || req.ClientIDs == nil || *req.ClientIDs == nil {
+		writeJSONError(w, "clientIds is required when visibleToAllClients is false: send the chosen client ids, or [] for none.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false, false, false, nil, false
+	}
+	return includeInID, includeInAccess, false, firstOccurrences(*req.ClientIDs), true
+}
+
+func parseRoleDisclosureUpdate(w http.ResponseWriter, req *api.UpdateRoleRequest, keys map[string]json.RawMessage) (
+	replaceVisibility, visibleToAll bool, wantedClientIDs, expectedClientIDs []int64, ok bool,
+) {
+	if !validateRoleTokenSwitchKeys(w, req.IncludeInIDToken, req.IncludeInAccessToken, keys) {
+		return false, false, nil, nil, false
+	}
+
+	hasVisible := hasJSONKey(keys, "visibleToAllClients")
+	hasClientIDs := hasJSONKey(keys, "clientIds")
+	hasExpected := hasJSONKey(keys, "expectedClientIds")
+	if !hasVisible && !hasClientIDs && !hasExpected {
+		return false, false, nil, nil, true
+	}
+
+	if !hasVisible || req.VisibleToAllClients == nil {
+		writeJSONError(w, "visibleToAllClients is required when updating client visibility and must be a boolean.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false, false, nil, nil, false
+	}
+	if !hasExpected || req.ExpectedClientIDs == nil || *req.ExpectedClientIDs == nil {
+		writeJSONError(w, "expectedClientIds is required: send the client ids as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false, false, nil, nil, false
+	}
+
+	if *req.VisibleToAllClients {
+		if hasClientIDs && (req.ClientIDs == nil || *req.ClientIDs == nil) {
+			writeJSONError(w, "clientIds must be an array, not null.", "VALIDATION_ERROR", http.StatusBadRequest)
+			return false, false, nil, nil, false
+		}
+		if req.ClientIDs != nil && len(*req.ClientIDs) > 0 {
+			writeJSONError(w, "clientIds must be empty when visibleToAllClients is true.", "VALIDATION_ERROR", http.StatusBadRequest)
+			return false, false, nil, nil, false
+		}
+		return true, true, []int64{}, *req.ExpectedClientIDs, true
+	}
+
+	if !hasClientIDs || req.ClientIDs == nil || *req.ClientIDs == nil {
+		writeJSONError(w, "clientIds is required when visibleToAllClients is false: send the chosen client ids, or [] for none.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false, false, nil, nil, false
+	}
+	return true, false, firstOccurrences(*req.ClientIDs), *req.ExpectedClientIDs, true
+}
+
+type roleVisibleClientsBatchReader interface {
+	GetRoleVisibleClientsByRoleIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RoleVisibleClient, error)
+}
+
+func loadRoleVisibleClientIDsByRoleID(ctx context.Context, database roleVisibleClientsBatchReader, roles []record.Role) (map[int64][]int64, error) {
+	var restrictedIDs []int64
+	for i := range roles {
+		if !roles[i].VisibleToAllClients {
+			restrictedIDs = append(restrictedIDs, roles[i].ID)
+		}
+	}
+	if len(restrictedIDs) == 0 {
+		return nil, nil
+	}
+	links, err := database.GetRoleVisibleClientsByRoleIDs(ctx, nil, restrictedIDs)
+	if err != nil {
+		return nil, errs.Wrap(err, "database error loading role visible clients")
+	}
+	byRole := make(map[int64][]int64, len(restrictedIDs))
+	for _, link := range links {
+		byRole[link.RoleID] = append(byRole[link.RoleID], link.ClientID)
+	}
+	return byRole, nil
+}
+
+func visibleClientIDsFromLinks(links []record.RoleVisibleClient) []int64 {
+	if len(links) == 0 {
+		return []int64{}
+	}
+	ids := make([]int64, len(links))
+	for i, link := range links {
+		ids[i] = link.ClientID
+	}
+	return ids
+}
+
+type roleClientsLookup interface {
+	GetClientsByIDs(ctx context.Context, tx *sql.Tx, clientIDs []int64) ([]record.Client, error)
+}
+
+func validateVisibleClientsExist(w http.ResponseWriter, r *http.Request, database roleClientsLookup, clientIDs []int64) bool {
+	if len(clientIDs) == 0 {
+		return true
+	}
+	clients, err := database.GetClientsByIDs(r.Context(), nil, clientIDs)
+	if err != nil {
+		writeInternalServerError(w, r, errs.Wrap(err, "database error getting clients by IDs for role visibility"), "client_ids", clientIDs)
+		return false
+	}
+	if len(clients) != len(clientIDs) {
+		writeJSONError(w, "Client not found", "NOT_FOUND", http.StatusNotFound)
+		return false
+	}
 	return true
 }
 
@@ -107,9 +299,9 @@ func parseExpectedHolderCountQuery(r *http.Request, name string) (int, bool) {
 	return n, true
 }
 
-// rolesDatabase is what the role CRUD endpoints need: the role rows, holder counts, initial
-// permission validation and creation, and what the administrative policy and last-administrator
-// guard read.
+// rolesDatabase is what the role CRUD endpoints need: the role rows, holder counts, client
+// visibility links, initial permission validation and creation, and what the administrative policy
+// and last-administrator guard read.
 type rolesDatabase interface {
 	administrativeRolePolicyDatabase
 	roleAssignmentPolicyDatabase
@@ -118,11 +310,16 @@ type rolesDatabase interface {
 	CountRoleHolders(ctx context.Context, tx *sql.Tx, roleID int64) (record.RoleHolderCounts, error)
 	CreateRole(ctx context.Context, tx *sql.Tx, role *record.Role) error
 	CreateRolePermission(ctx context.Context, tx *sql.Tx, rolePermission *record.RolePermission) error
+	CreateRoleVisibleClient(ctx context.Context, tx *sql.Tx, link *record.RoleVisibleClient) error
 	DeleteRole(ctx context.Context, tx *sql.Tx, roleID int64) error
+	DeleteRoleVisibleClient(ctx context.Context, tx *sql.Tx, roleVisibleClientID int64) error
 	GetAllRoles(ctx context.Context, tx *sql.Tx) ([]record.Role, error)
+	GetClientsByIDs(ctx context.Context, tx *sql.Tx, clientIDs []int64) ([]record.Client, error)
 	GetPermissionByID(ctx context.Context, tx *sql.Tx, permissionID int64) (*record.Permission, error)
 	GetRoleByID(ctx context.Context, tx *sql.Tx, roleID int64) (*record.Role, error)
 	GetRoleByRoleIdentifier(ctx context.Context, tx *sql.Tx, roleIdentifier string) (*record.Role, error)
+	GetRoleVisibleClientsByRoleID(ctx context.Context, tx *sql.Tx, roleID int64) ([]record.RoleVisibleClient, error)
+	GetRoleVisibleClientsByRoleIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RoleVisibleClient, error)
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 	UpdateRole(ctx context.Context, tx *sql.Tx, role *record.Role) error
 }
@@ -137,6 +334,7 @@ func HandleRolesGet(database rolesDatabase) http.HandlerFunc {
 
 		var counts map[int64]record.RoleHolderCounts
 		var callerCans map[int64]api.RoleCallerCanResponse
+		var visibleClientIDs map[int64][]int64
 		if len(roles) > 0 {
 			counts, err = database.CountHoldersPerRole(r.Context(), nil)
 			if err != nil {
@@ -152,9 +350,14 @@ func HandleRolesGet(database rolesDatabase) http.HandlerFunc {
 				writeInternalServerError(w, r, err)
 				return
 			}
+			visibleClientIDs, err = loadRoleVisibleClientIDsByRoleID(r.Context(), database, roles)
+			if err != nil {
+				writeInternalServerError(w, r, err)
+				return
+			}
 		}
 
-		roleResponses := apimapping.ToRoleResponses(roles, counts)
+		roleResponses := apimapping.ToRoleResponses(roles, counts, visibleClientIDs)
 		items := make([]api.RoleListItemResponse, len(roleResponses))
 		for i, roleResp := range roleResponses {
 			items[i] = api.RoleListItemResponse{
@@ -173,12 +376,18 @@ func HandleRoleCreatePost(
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var createReq api.CreateRoleRequest
-		if err := json.NewDecoder(r.Body).Decode(&createReq); err != nil {
+		keys, err := decodeJSONBodyWithKeys(r, &createReq)
+		if err != nil {
 			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
 			return
 		}
 
 		if !validateRoleFields(w, r, identifierValidator, createReq.RoleIdentifier, createReq.Description) {
+			return
+		}
+
+		includeInID, includeInAccess, visibleToAll, wantedClientIDs, ok := parseRoleDisclosureCreate(w, &createReq, keys)
+		if !ok {
 			return
 		}
 
@@ -205,6 +414,10 @@ func HandleRoleCreatePost(
 			}
 		}
 
+		if !validateVisibleClientsExist(w, r, database, wantedClientIDs) {
+			return
+		}
+
 		administrative, allowed := roleCreateGrantCeilingAllows(w, r, database, auditLogger, permissionIDs)
 		if !allowed {
 			return
@@ -212,16 +425,19 @@ func HandleRoleCreatePost(
 
 		var createdRole *record.Role
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
-			// New roles start with both token switches on and visible to all clients (#1116
-			// decision 4, #1119 decision 10).
+			// New roles start with both token switches on and visible to all clients unless
+			// overridden explicitly (#1116 decision 4, #1119 decisions 10 and 12).
 			role := &record.Role{
 				RoleIdentifier:       strings.TrimSpace(createReq.RoleIdentifier),
 				Description:          strings.TrimSpace(createReq.Description),
-				IncludeInIDToken:     true,
-				IncludeInAccessToken: true,
-				VisibleToAllClients:  true,
+				IncludeInIDToken:     includeInID,
+				IncludeInAccessToken: includeInAccess,
+				VisibleToAllClients:  visibleToAll,
 			}
 			if createErr := database.CreateRole(r.Context(), tx, role); createErr != nil {
+				if errors.Is(createErr, data.ErrUniqueViolation) {
+					return errRoleIdentifierTaken
+				}
 				return errs.Wrap(createErr, "database error creating role")
 			}
 			for _, permissionID := range permissionIDs {
@@ -230,6 +446,14 @@ func HandleRoleCreatePost(
 					PermissionID: permissionID,
 				}); permErr != nil {
 					return errs.Wrapf(permErr, "database error adding permission %d to role", permissionID)
+				}
+			}
+			for _, clientID := range wantedClientIDs {
+				if visErr := database.CreateRoleVisibleClient(r.Context(), tx, &record.RoleVisibleClient{
+					RoleID:   role.ID,
+					ClientID: clientID,
+				}); visErr != nil {
+					return errs.Wrapf(visErr, "database error adding visible client %d to role", clientID)
 				}
 			}
 			createdRole = role
@@ -258,7 +482,7 @@ func HandleRoleCreatePost(
 		recordRoleAdministrativePermissionChanges(r, auditLogger, administrative, createdRole.ID, permissionIDs, nil, record.RoleHolderCounts{})
 
 		writeJSON(w, r, http.StatusCreated, api.CreateRoleResponse{
-			Role: *apimapping.ToRoleResponse(createdRole, record.RoleHolderCounts{}),
+			Role: *apimapping.ToRoleResponse(createdRole, record.RoleHolderCounts{}, wantedClientIDs),
 		})
 	}
 }
@@ -299,9 +523,33 @@ func HandleRoleGet(database rolesDatabase) http.HandlerFunc {
 			return
 		}
 
+		visibleClients := []api.RoleVisibleClientResponse{}
+		var visibleClientIDs []int64
+		if !role.VisibleToAllClients {
+			links, visErr := database.GetRoleVisibleClientsByRoleID(r.Context(), nil, role.ID)
+			if visErr != nil {
+				writeInternalServerError(w, r, errs.Wrap(visErr, "database error getting role visible clients"), "role_id", role.ID)
+				return
+			}
+			linkClientIDs := visibleClientIDsFromLinks(links)
+			if len(linkClientIDs) > 0 {
+				clients, clientsErr := database.GetClientsByIDs(r.Context(), nil, linkClientIDs)
+				if clientsErr != nil {
+					writeInternalServerError(w, r, errs.Wrap(clientsErr, "database error getting clients for role visibility"), "role_id", role.ID)
+					return
+				}
+				visibleClients = apimapping.ToRoleVisibleClientResponses(clients)
+				visibleClientIDs = make([]int64, len(visibleClients))
+				for i, c := range visibleClients {
+					visibleClientIDs[i] = c.ID
+				}
+			}
+		}
+
 		writeJSON(w, r, http.StatusOK, api.GetRoleResponse{
-			Role:      *apimapping.ToRoleResponse(role, counts),
-			CallerCan: callerCan,
+			Role:           *apimapping.ToRoleResponse(role, counts, visibleClientIDs),
+			CallerCan:      callerCan,
+			VisibleClients: visibleClients,
 		})
 	}
 }
@@ -335,12 +583,18 @@ func HandleRoleUpdatePut(
 		}
 
 		var updateReq api.UpdateRoleRequest
-		if decodeErr := json.NewDecoder(r.Body).Decode(&updateReq); decodeErr != nil {
+		keys, decodeErr := decodeJSONBodyWithKeys(r, &updateReq)
+		if decodeErr != nil {
 			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
 			return
 		}
 
 		if !validateRoleFields(w, r, identifierValidator, updateReq.RoleIdentifier, updateReq.Description) {
+			return
+		}
+
+		replaceVisibility, visibleToAll, wantedClientIDs, expectedClientIDs, ok := parseRoleDisclosureUpdate(w, &updateReq, keys)
+		if !ok {
 			return
 		}
 
@@ -354,6 +608,10 @@ func HandleRoleUpdatePut(
 			return
 		}
 
+		if replaceVisibility && !validateVisibleClientsExist(w, r, database, wantedClientIDs) {
+			return
+		}
+
 		// Only authserver:manage writes to an administrative role; re-checked inside the
 		// transaction under the administrators' lock (#1116 decisions 12 and 15).
 		if !roleTargetCeilingAllows(w, r, database, auditLogger, role.ID) {
@@ -361,8 +619,12 @@ func HandleRoleUpdatePut(
 		}
 		holdsManage := callerHoldsManage(r)
 
+		visibleClientKey := func(link record.RoleVisibleClient) int64 { return link.ClientID }
+		visibleClientRowID := func(link record.RoleVisibleClient) int64 { return link.ID }
+
 		var updatedRole *record.Role
 		var counts record.RoleHolderCounts
+		var resultVisibleClientIDs []int64
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			if _, lockErr := lockAdministrators(r.Context(), database, tx); lockErr != nil {
 				return lockErr
@@ -380,17 +642,65 @@ func HandleRoleUpdatePut(
 				}
 			}
 
+			var insertIDs []int64
+			var removeRowIDs []int64
+			var txVisibleClientIDs []int64
+			if replaceVisibility {
+				storedLinks, loadErr := database.GetRoleVisibleClientsByRoleID(r.Context(), tx, current.ID)
+				if loadErr != nil {
+					return errs.Wrap(loadErr, "database error loading role visible clients before update")
+				}
+				if !sameSet(storedLinks, visibleClientKey, expectedClientIDs) {
+					return errListChanged
+				}
+				insertIDs, removeRowIDs = replaceSet(storedLinks, visibleClientKey, visibleClientRowID, wantedClientIDs)
+				current.VisibleToAllClients = visibleToAll
+				txVisibleClientIDs = wantedClientIDs
+			}
+
 			current.RoleIdentifier = strings.TrimSpace(updateReq.RoleIdentifier)
 			current.Description = strings.TrimSpace(updateReq.Description)
+			if updateReq.IncludeInIDToken != nil {
+				current.IncludeInIDToken = *updateReq.IncludeInIDToken
+			}
+			if updateReq.IncludeInAccessToken != nil {
+				current.IncludeInAccessToken = *updateReq.IncludeInAccessToken
+			}
 			if updateErr := database.UpdateRole(r.Context(), tx, current); updateErr != nil {
+				if errors.Is(updateErr, data.ErrUniqueViolation) {
+					return errRoleIdentifierTaken
+				}
 				return errs.Wrap(updateErr, "database error updating role")
 			}
+			if replaceVisibility {
+				for _, rowID := range removeRowIDs {
+					if deleteErr := database.DeleteRoleVisibleClient(r.Context(), tx, rowID); deleteErr != nil {
+						return errs.Wrapf(deleteErr, "database error deleting role visible client %d", rowID)
+					}
+				}
+				for _, clientID := range insertIDs {
+					if createErr := database.CreateRoleVisibleClient(r.Context(), tx, &record.RoleVisibleClient{
+						RoleID:   current.ID,
+						ClientID: clientID,
+					}); createErr != nil {
+						return errs.Wrapf(createErr, "database error adding visible client %d to role", clientID)
+					}
+				}
+			} else if !current.VisibleToAllClients {
+				storedLinks, loadErr := database.GetRoleVisibleClientsByRoleID(r.Context(), tx, current.ID)
+				if loadErr != nil {
+					return errs.Wrap(loadErr, "database error loading role visible clients after update")
+				}
+				txVisibleClientIDs = visibleClientIDsFromLinks(storedLinks)
+			}
+
 			txCounts, countErr := database.CountRoleHolders(r.Context(), tx, current.ID)
 			if countErr != nil {
 				return errs.Wrap(countErr, "database error counting role holders after update")
 			}
 			updatedRole = current
 			counts = txCounts
+			resultVisibleClientIDs = txVisibleClientIDs
 			return nil
 		})
 		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
@@ -404,7 +714,7 @@ func HandleRoleUpdatePut(
 			return
 		}
 		if err != nil {
-			writeInternalServerError(w, r, err, "role_id", role.ID, "role_identifier", updateReq.RoleIdentifier)
+			writeListSaveFailure(w, r, err, "role_id", role.ID, "role_identifier", updateReq.RoleIdentifier)
 			return
 		}
 
@@ -415,7 +725,7 @@ func HandleRoleUpdatePut(
 		})
 
 		writeJSON(w, r, http.StatusOK, api.UpdateRoleResponse{
-			Role: *apimapping.ToRoleResponse(updatedRole, counts),
+			Role: *apimapping.ToRoleResponse(updatedRole, counts, resultVisibleClientIDs),
 		})
 	}
 }

@@ -922,7 +922,7 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 	},
 	{
 		route:     "GET /api/v1/admin/lookups/clients",
-		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableReadSettings, scopeTableManageLegalDocuments, scopeTableManageClients, scopeTableReadClients, scopeTableManage},
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableReadSettings, scopeTableManageLegalDocuments, scopeTableManageClients, scopeTableReadClients, scopeTableManageRoles, scopeTableManage},
 		allEleven: true,
 	},
 	{

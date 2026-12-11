@@ -271,7 +271,7 @@ func TestHandleRoleGet_CallerCan(t *testing.T) {
 		t.Parallel()
 		database := datamocks.NewDatabase(t)
 		database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), roleID).
-			Return(&record.Role{ID: roleID, RoleIdentifier: "authserver-administrator"}, nil).Once()
+			Return(&record.Role{ID: roleID, RoleIdentifier: "authserver-administrator", VisibleToAllClients: true}, nil).Once()
 		database.On("CountRoleHolders", mock.Anything, (*sql.Tx)(nil), roleID).
 			Return(record.RoleHolderCounts{UserCount: 1}, nil).Once()
 
@@ -322,7 +322,7 @@ func TestHandleRoleGet_CallerCan(t *testing.T) {
 			t.Parallel()
 			database := datamocks.NewDatabase(t)
 			database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), roleID).
-				Return(&record.Role{ID: roleID, RoleIdentifier: "support"}, nil).Once()
+				Return(&record.Role{ID: roleID, RoleIdentifier: "support", VisibleToAllClients: true}, nil).Once()
 			database.On("CountRoleHolders", mock.Anything, (*sql.Tx)(nil), roleID).
 				Return(record.RoleHolderCounts{UserCount: 2}, nil).Once()
 			database.On("GetRolePermissionsByRoleID", mock.Anything, (*sql.Tx)(nil), roleID).
@@ -364,7 +364,7 @@ func TestHandleRoleGet_CallerCan(t *testing.T) {
 		t.Parallel()
 		database := datamocks.NewDatabase(t)
 		database.On("GetAllRoles", mock.Anything, (*sql.Tx)(nil)).
-			Return([]record.Role{{ID: roleID, RoleIdentifier: "support"}}, nil).Once()
+			Return([]record.Role{{ID: roleID, RoleIdentifier: "support", VisibleToAllClients: true}}, nil).Once()
 		database.On("CountHoldersPerRole", mock.Anything, (*sql.Tx)(nil)).
 			Return(map[int64]record.RoleHolderCounts{roleID: {UserCount: 1}}, nil).Once()
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{roleID}).

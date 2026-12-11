@@ -41,7 +41,8 @@ func (c *AuthServerClient) GetLookupResourcePermissions(ctx context.Context, acc
 	return response.Permissions, nil
 }
 
-// GetLookupClients reads the names-only client list for legal document app selection.
+// GetLookupClients reads the names-only client list for legal document app selection and role
+// visibility selection.
 func (c *AuthServerClient) GetLookupClients(ctx context.Context, accessToken string) ([]api.LookupClientResponse, error) {
 	response, err := execute[api.GetLookupClientsResponse](ctx, c, accessToken, apiRequest{
 		method:        "GET",

@@ -22,7 +22,7 @@ import (
 func TestHandleRolePermissionsGet(t *testing.T) {
 	t.Run("returns role with counts and permissions with resources", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
-		role := &record.Role{ID: 9, RoleIdentifier: "billing"}
+		role := &record.Role{ID: 9, RoleIdentifier: "billing", VisibleToAllClients: true}
 		database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(9)).Return(role, nil).Once()
 		database.On("RoleLoadPermissions", mock.Anything, (*sql.Tx)(nil), role).Run(func(args mock.Arguments) {
 			args.Get(2).(*record.Role).Permissions = []record.Permission{

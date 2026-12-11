@@ -39,7 +39,7 @@ Sixteen administrative permissions on `authserver` open the Admin API: five wide
 | `authserver:manage-legal-documents` | Legal documents, their versions, and the client lookup | Creating, previewing, editing drafts, publishing, retiring, restoring, deleting and assigning apps to legal documents |
 | `authserver:manage-resources` | Resources and their permissions | Creating, updating and deleting resources and saving their permissions (except protected `authserver` rules and administrative permission descriptions) |
 | `authserver:manage-keys` | Signing keys | Rotating signing keys and deleting a previous signing key |
-| `authserver:manage-roles` | Roles, their permissions, roles containing a permission, and the resource and permission lookups | Creating, updating and deleting roles and saving their permissions (except roles containing an administrative permission) |
+| `authserver:manage-roles` | Roles (including chosen client identifiers on a single-role read), their permissions, roles containing a permission, and the resource, permission and client lookups | Creating, updating and deleting roles and saving their permissions (except roles containing an administrative permission) |
 
 ### Reads with narrower rules
 
@@ -80,8 +80,10 @@ Four reads don't follow the ordinary area read rules:
 | Audit log and event types | `admin-read`, `manage-settings`, `manage`, `read-audit-log` | — |
 | Phone countries | Any of the sixteen | — |
 | Resource and permission lookups (`GET /lookups/resources`, `/lookups/resources/{id}/permissions`) | `manage-users`, `grant-permissions`, `manage-clients`, `manage-roles`, `manage` | — |
-| Client lookup (`GET /lookups/clients`) | `admin-read`, `manage-settings`, `read-settings`, `manage-legal-documents`, `manage-clients`, `read-clients`, `manage` | — |
+| Client lookup (`GET /lookups/clients`) | `admin-read`, `manage-settings`, `read-settings`, `manage-legal-documents`, `manage-clients`, `read-clients`, `manage-roles`, `manage` | — |
 | Brand lookup (`GET /lookups/brands`) | `admin-read`, `manage-clients`, `read-clients`, `manage` | — |
+
+Reading one role (`GET /api/v1/admin/roles/{id}`) also returns the IDs and identifiers of any clients chosen for its visibility (`visibleClients`), even when the token can't read clients or call the client lookup.
 
 Every scope in the table above is prefixed with `authserver:`. Every Admin API operation page in the [Admin API reference](/reference/api/admin/) also ends with the exact scopes it accepts.
 

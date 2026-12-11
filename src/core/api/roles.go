@@ -3,14 +3,26 @@ package api
 import "time"
 
 type RoleResponse struct {
-	ID             int64      `json:"id"`
-	CreatedAt      *time.Time `json:"createdAt"`
-	UpdatedAt      *time.Time `json:"updatedAt"`
-	RoleIdentifier string     `json:"roleIdentifier"`
-	Description    string     `json:"description"`
-	UserCount      int        `json:"userCount"`
-	GroupCount     int        `json:"groupCount"`
-	ClientCount    int        `json:"clientCount"`
+	ID                   int64      `json:"id"`
+	CreatedAt            *time.Time `json:"createdAt"`
+	UpdatedAt            *time.Time `json:"updatedAt"`
+	RoleIdentifier       string     `json:"roleIdentifier"`
+	Description          string     `json:"description"`
+	IncludeInIDToken     bool       `json:"includeInIdToken"`
+	IncludeInAccessToken bool       `json:"includeInAccessToken"`
+	VisibleToAllClients  bool       `json:"visibleToAllClients"`
+	ClientIDs            []int64    `json:"clientIds"`
+	UserCount            int        `json:"userCount"`
+	GroupCount           int        `json:"groupCount"`
+	ClientCount          int        `json:"clientCount"`
+}
+
+// RoleVisibleClientResponse names one client chosen for a restricted role's visibility, returned
+// on GET /api/v1/admin/roles/{id} so readers without lookup.clients still see the chosen clients'
+// identifiers (#1119 decision 12).
+type RoleVisibleClientResponse struct {
+	ID               int64  `json:"id"`
+	ClientIdentifier string `json:"clientIdentifier"`
 }
 
 // RoleListItemResponse is one role in GET /api/v1/admin/roles, carrying callerCan beside the role
@@ -26,9 +38,13 @@ type GetRolesResponse struct {
 }
 
 type CreateRoleRequest struct {
-	RoleIdentifier string  `json:"roleIdentifier"`
-	Description    string  `json:"description"`
-	PermissionIDs  []int64 `json:"permissionIds"`
+	RoleIdentifier       string   `json:"roleIdentifier"`
+	Description          string   `json:"description"`
+	PermissionIDs        []int64  `json:"permissionIds"`
+	IncludeInIDToken     *bool    `json:"includeInIdToken,omitempty"`
+	IncludeInAccessToken *bool    `json:"includeInAccessToken,omitempty"`
+	VisibleToAllClients  *bool    `json:"visibleToAllClients,omitempty"`
+	ClientIDs            *[]int64 `json:"clientIds,omitempty"`
 }
 
 type CreateRoleResponse struct {
@@ -42,13 +58,19 @@ type RoleCallerCanResponse struct {
 }
 
 type GetRoleResponse struct {
-	Role      RoleResponse          `json:"role"`
-	CallerCan RoleCallerCanResponse `json:"callerCan"`
+	Role           RoleResponse                `json:"role"`
+	CallerCan      RoleCallerCanResponse       `json:"callerCan"`
+	VisibleClients []RoleVisibleClientResponse `json:"visibleClients"`
 }
 
 type UpdateRoleRequest struct {
-	RoleIdentifier string `json:"roleIdentifier"`
-	Description    string `json:"description"`
+	RoleIdentifier       string   `json:"roleIdentifier"`
+	Description          string   `json:"description"`
+	IncludeInIDToken     *bool    `json:"includeInIdToken,omitempty"`
+	IncludeInAccessToken *bool    `json:"includeInAccessToken,omitempty"`
+	VisibleToAllClients  *bool    `json:"visibleToAllClients,omitempty"`
+	ClientIDs            *[]int64 `json:"clientIds,omitempty"`
+	ExpectedClientIDs    *[]int64 `json:"expectedClientIds,omitempty"`
 }
 
 type UpdateRoleResponse struct {

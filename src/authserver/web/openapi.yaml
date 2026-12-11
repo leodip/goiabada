@@ -2334,9 +2334,10 @@ paths:
       tags: [Roles]
       summary: List roles
       description: |
-        Get all roles, each with its direct holder counts (`userCount`, `groupCount`, `clientCount`)
-        and `callerCan` reporting whether the administrative policy lets the caller change or
-        delete it.
+        Get all roles, each with its disclosure settings (`includeInIdToken`,
+        `includeInAccessToken`, `visibleToAllClients`, `clientIds`), direct holder counts
+        (`userCount`, `groupCount`, `clientCount`), and `callerCan` reporting whether the
+        administrative policy lets the caller change or delete it.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage-clients`, `authserver:manage`, `authserver:read-users`,
@@ -2359,8 +2360,13 @@ paths:
       tags: [Roles]
       summary: Create role
       description: |
-        Create a new role, optionally with its initial permissions in the same transaction.
-        Only `authserver:manage` may create a role containing an administrative permission.
+        Create a new role, optionally with its initial permissions, token inclusion switches, and
+        client visibility selection in the same transaction. Omitted token switches and visibility
+        default to both switches on and visible to all clients. When `visibleToAllClients` is
+        `false`, `clientIds` is required (send `[]` for a restricted role visible to no client).
+        When `visibleToAllClients` is `true`, `clientIds` must be empty. Duplicate IDs are
+        collapsed. Only `authserver:manage` may create a role containing an administrative
+        permission.
 
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
@@ -2394,9 +2400,12 @@ paths:
       tags: [Roles]
       summary: Get role
       description: |
-        Get role details by ID, including its direct holder counts (`userCount`, `groupCount`,
-        `clientCount`) and `callerCan`, which reports whether the administrative policy lets the
-        caller change or delete this role.
+        Get role details by ID, including its disclosure settings (`includeInIdToken`,
+        `includeInAccessToken`, `visibleToAllClients`, `clientIds`), direct holder counts
+        (`userCount`, `groupCount`, `clientCount`), `callerCan` reporting whether the
+        administrative policy lets the caller change or delete this role, and `visibleClients`
+        listing the IDs and identifiers of any clients chosen for a restricted role (sorted by
+        `clientIdentifier`), even when the caller cannot read clients or call the client lookup.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage-clients`, `authserver:manage`, `authserver:read-users`,
@@ -2425,8 +2434,17 @@ paths:
       tags: [Roles]
       summary: Update role
       description: |
-        Update a role's identifier and description. Only `authserver:manage` may change a role
-        that contains an administrative permission.
+        Update a role's identifier, description, and optionally its token inclusion switches and
+        client visibility selection in one transaction. Omitted switches keep their stored values.
+        Omitting all three visibility fields (`visibleToAllClients`, `clientIds`,
+        `expectedClientIds`) keeps the stored visibility untouched. Replacing visibility requires
+        `visibleToAllClients` and `expectedClientIds` (the client IDs as last read, or `[]` if
+        none), plus `clientIds` when `visibleToAllClients` is `false` (send `[]` for a restricted
+        role visible to no client); `visibleToAllClients: true` requires an empty `clientIds` and
+        clears any stored links. If the stored list differs from `expectedClientIds` as a set or
+        another write adds a conflicting link, the request is answered `409 CONCURRENT_UPDATE` and
+        nothing is saved. Only `authserver:manage` may change a role that contains an
+        administrative permission.
 
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
@@ -2454,6 +2472,14 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Another save changed the role's visible clients after expectedClientIds was read.
+            error_code is CONCURRENT_UPDATE; nothing was saved. Read the role again and retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -6627,7 +6653,8 @@ paths:
 
         Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
         `authserver:read-settings`, `authserver:manage-legal-documents`,
-        `authserver:manage-clients`, `authserver:read-clients`, or `authserver:manage`.
+        `authserver:manage-clients`, `authserver:read-clients`, `authserver:manage-roles`, or
+        `authserver:manage`.
       operationId: getLookupClients
       responses:
         '200':
@@ -9865,6 +9892,21 @@ components:
           type: string
         description:
           type: string
+        includeInIdToken:
+          type: boolean
+          description: Whether this role's identifier may appear in ID tokens and UserInfo responses when the roles scope is granted.
+        includeInAccessToken:
+          type: boolean
+          description: Whether this role's identifier may appear in user access tokens when the roles scope is granted.
+        visibleToAllClients:
+          type: boolean
+          description: When true, any client may receive this role's identifier in claims; when false, only clients listed in clientIds may receive it (and an empty clientIds list hides it from every client).
+        clientIds:
+          type: array
+          description: Chosen client IDs when visibleToAllClients is false, sorted ascending; always empty when visibleToAllClients is true.
+          items:
+            type: integer
+            format: int64
         userCount:
           type: integer
           description: Number of users holding this role directly.
@@ -9880,9 +9922,26 @@ components:
         - updatedAt
         - roleIdentifier
         - description
+        - includeInIdToken
+        - includeInAccessToken
+        - visibleToAllClients
+        - clientIds
         - userCount
         - groupCount
         - clientCount
+
+    RoleVisibleClientResponse:
+      type: object
+      description: One client chosen for a restricted role's visibility.
+      properties:
+        id:
+          type: integer
+          format: int64
+        clientIdentifier:
+          type: string
+      required:
+        - id
+        - clientIdentifier
 
     RoleListItemResponse:
       allOf:
@@ -9920,6 +9979,21 @@ components:
           items:
             type: integer
             format: int64
+        includeInIdToken:
+          type: boolean
+          description: Whether to include this role in ID tokens and UserInfo responses. Defaults to true when omitted.
+        includeInAccessToken:
+          type: boolean
+          description: Whether to include this role in user access tokens. Defaults to true when omitted.
+        visibleToAllClients:
+          type: boolean
+          description: Whether any client may receive this role's identifier. Defaults to true when both visibility fields are omitted.
+        clientIds:
+          type: array
+          description: Chosen client IDs when visibleToAllClients is false (send [] for none). Must be empty when visibleToAllClients is true.
+          items:
+            type: integer
+            format: int64
 
     CreateRoleResponse:
       type: object
@@ -9953,9 +10027,15 @@ components:
           $ref: '#/components/schemas/RoleResponse'
         callerCan:
           $ref: '#/components/schemas/RoleCallerCanResponse'
+        visibleClients:
+          type: array
+          description: Chosen clients for a restricted role, sorted by clientIdentifier; empty when visibleToAllClients is true or no clients are chosen.
+          items:
+            $ref: '#/components/schemas/RoleVisibleClientResponse'
       required:
         - role
         - callerCan
+        - visibleClients
 
     UpdateRoleRequest:
       type: object
@@ -9967,6 +10047,27 @@ components:
         description:
           type: string
           description: At most 100 UTF-16 code units.
+        includeInIdToken:
+          type: boolean
+          description: Optional replacement for includeInIdToken; preserved when omitted.
+        includeInAccessToken:
+          type: boolean
+          description: Optional replacement for includeInAccessToken; preserved when omitted.
+        visibleToAllClients:
+          type: boolean
+          description: Optional replacement for client visibility mode. When provided (or when clientIds or expectedClientIds is provided), expectedClientIds is required; omit all three fields to keep stored visibility untouched.
+        clientIds:
+          type: array
+          description: Chosen client IDs when replacing visibility with visibleToAllClients false (send [] for none). Must be empty when visibleToAllClients is true.
+          items:
+            type: integer
+            format: int64
+        expectedClientIds:
+          type: array
+          description: The role's visible client IDs as last read ([] if there were none). Required whenever visibility is replaced.
+          items:
+            type: integer
+            format: int64
 
     UpdateRoleResponse:
       type: object

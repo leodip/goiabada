@@ -135,6 +135,36 @@ func TestFromScope_SingleAndCombinedScopeSets(t *testing.T) {
 		assert.True(t, FromScope("authserver:manage").Has(RolesWrite))
 	})
 
+	t.Run("lookup.clients includes manage-roles alongside previous callers without opening full client access", func(t *testing.T) {
+		for _, scope := range []string{
+			"authserver:admin-read",
+			"authserver:manage-settings",
+			"authserver:read-settings",
+			"authserver:manage-legal-documents",
+			"authserver:manage-clients",
+			"authserver:read-clients",
+			"authserver:manage-roles",
+			"authserver:manage",
+			"authserver:manage-users authserver:manage-clients",
+		} {
+			assert.True(t, FromScope(scope).Has(LookupClients), "scope %q must hold lookup.clients", scope)
+		}
+		for _, scope := range []string{
+			"authserver:manage-users",
+			"authserver:read-users",
+			"authserver:grant-permissions",
+			"authserver:manage-branding",
+		} {
+			assert.False(t, FromScope(scope).Has(LookupClients), "scope %q must not hold lookup.clients", scope)
+		}
+
+		manageRoles := FromScope("authserver:manage-roles")
+		assert.True(t, manageRoles.Has(LookupClients))
+		assert.False(t, manageRoles.Has(ClientsRead))
+		assert.False(t, manageRoles.Has(ClientsWrite))
+		assert.False(t, manageRoles.Has(ClientsSecret))
+	})
+
 	t.Run("authserver:manage holds every declared ability", func(t *testing.T) {
 		held := FromScope("authserver:manage")
 		for ability := range abilityScopeSets {

@@ -935,3 +935,63 @@ func TestWireJSON_PaginatedWrappers(t *testing.T) {
 		},
 	})
 }
+
+func TestWireJSON_RoleFamily(t *testing.T) {
+	restricted := &record.Role{
+		ID:                   9,
+		CreatedAt:            wireNullTime(wireCreated),
+		UpdatedAt:            wireNullTime(wireUpdated),
+		RoleIdentifier:       "payroll-approver",
+		Description:          "Approves payroll",
+		IncludeInIDToken:     true,
+		IncludeInAccessToken: false,
+		VisibleToAllClients:  false,
+	}
+	allClients := &record.Role{
+		ID:                   10,
+		RoleIdentifier:       "blog-editor",
+		IncludeInIDToken:     true,
+		IncludeInAccessToken: true,
+		VisibleToAllClients:  true,
+	}
+	const restrictedRoleFields = `"id":9,"createdAt":"2026-09-16T10:00:00Z","updatedAt":"2026-09-16T11:00:00Z",` +
+		`"roleIdentifier":"payroll-approver","description":"Approves payroll",` +
+		`"includeInIdToken":true,"includeInAccessToken":false,"visibleToAllClients":false,"clientIds":[10,30],` +
+		`"userCount":4,"groupCount":2,"clientCount":1`
+
+	runWireCases(t, []wireCase{
+		{
+			name:    "RoleResponse, restricted with chosen clients",
+			value:   ToRoleResponse(restricted, record.RoleHolderCounts{UserCount: 4, GroupCount: 2, ClientCount: 1}, []int64{30, 10}),
+			literal: `{` + restrictedRoleFields + `}`,
+		},
+		{
+			name:  "RoleResponse, all clients with NULL timestamps",
+			value: ToRoleResponse(allClients, record.RoleHolderCounts{}, nil),
+			literal: `{"id":10,"createdAt":null,"updatedAt":null,"roleIdentifier":"blog-editor","description":"",` +
+				`"includeInIdToken":true,"includeInAccessToken":true,"visibleToAllClients":true,"clientIds":[],` +
+				`"userCount":0,"groupCount":0,"clientCount":0}`,
+		},
+		{
+			name: "GetRoleResponse, restricted with visibleClients sorted by identifier",
+			value: api.GetRoleResponse{
+				Role:      *ToRoleResponse(restricted, record.RoleHolderCounts{UserCount: 4, GroupCount: 2, ClientCount: 1}, []int64{30, 10}),
+				CallerCan: api.RoleCallerCanResponse{Change: true},
+				VisibleClients: ToRoleVisibleClientResponses([]record.Client{
+					{ID: 30, ClientIdentifier: "payroll-web"},
+					{ID: 10, ClientIdentifier: "alpha-app"},
+				}),
+			},
+			literal: `{"role":{` + restrictedRoleFields + `},"callerCan":{"change":true},` +
+				`"visibleClients":[{"id":10,"clientIdentifier":"alpha-app"},{"id":30,"clientIdentifier":"payroll-web"}]}`,
+		},
+		{
+			name: "RoleListItemResponse",
+			value: api.RoleListItemResponse{
+				RoleResponse: *ToRoleResponse(restricted, record.RoleHolderCounts{UserCount: 4, GroupCount: 2, ClientCount: 1}, []int64{30, 10}),
+				CallerCan:    api.RoleCallerCanResponse{Change: false},
+			},
+			literal: `{` + restrictedRoleFields + `,"callerCan":{"change":false}}`,
+		},
+	})
+}
