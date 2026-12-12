@@ -211,7 +211,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   `panel`, `panel-body` (several, each under a `panel-title`, for a panel in sections),
   `panel-footer`; `button`, with `-primary` for a form's one main action, `-danger`, `-quiet`,
   `-sm`, `-icon` and `-block`; `field`, holding `field-label`, a `control`, `field-hint` and
-  `field-error`; `input-row` for a control and the button acting on it; `choice`, `switch`,
+  `field-error`; `input-row` for a control and the button acting on it; `choice`,
   `option-card` (whose content column is clamped to the card and whose `.choice-label` breaks
   inside a word as a last resort when a name is wider than the card), in an `option-grid` where
   cards reflow to their container's width at a 12rem column minimum, `check-list` of
@@ -277,7 +277,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   inline halves (`padding-block: 0.5rem; padding-inline: 1.25rem 0.75rem`). A side with no logical
   form inside the browser floor (`background-position`, a `translateX`, `float`) is a pair of
   rules, one under `:where([dir="ltr"])` and one under `:where([dir="rtl"])`, declaring the same
-  property: the select's chevron, the switch's thumb, the console's closed drawer and the brand
+  property: the select's chevron, the console's closed drawer and the brand
   preview's legends are written so. `:where()` keeps the rule's specificity what it was, so a
   later rule, the forced-colors block or a brand's custom CSS still overrides it; the pair follows
   the page's `dir`, not an element's own, since `:dir()` is outside the floor. The console's shell

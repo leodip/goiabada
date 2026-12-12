@@ -1118,42 +1118,6 @@
   .choice-label {
     font-weight: 500;
   }
-  .switch {
-    position: relative;
-    flex: none;
-    width: 2.75rem;
-    height: 1.5rem;
-    border: 1px solid transparent;
-    border-radius: 9999px;
-    background-color: var(--color-line-strong);
-    appearance: none;
-    cursor: pointer;
-    transition: background-color 0.15s;
-  }
-  .switch::before {
-    content: "";
-    position: absolute;
-    top: 0.125rem;
-    inset-inline-start: 0.125rem;
-    width: 1.125rem;
-    height: 1.125rem;
-    border-radius: 9999px;
-    background-color: var(--color-surface);
-    transition: transform 0.15s;
-  }
-  .switch:checked {
-    background-color: var(--color-brand);
-  }
-  :where([dir="ltr"]) .switch:checked::before {
-    transform: translateX(1.25rem);
-  }
-  :where([dir="rtl"]) .switch:checked::before {
-    transform: translateX(-1.25rem);
-  }
-  .switch:disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
-  }
   .option-card {
     display: flex;
     align-items: flex-start;
@@ -2724,20 +2688,6 @@
     letter-spacing: normal;
   }
   @media (forced-colors: active) {
-    .switch {
-      border-color: CanvasText;
-      background-color: Canvas;
-      forced-color-adjust: none;
-    }
-    .switch::before {
-      background-color: CanvasText;
-    }
-    .switch:checked {
-      background-color: Highlight;
-    }
-    .switch:checked::before {
-      background-color: HighlightText;
-    }
     .option-card:has(input:checked), .pager-item[aria-current="page"] {
       border-color: Highlight;
     }

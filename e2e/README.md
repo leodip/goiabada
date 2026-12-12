@@ -425,7 +425,7 @@ isolated values, is the Go tests'.
   they stand, since the walk compares it exactly.
 - `tests/accessibility/right-to-left-components.spec.ts` checks the components in every engine, in a
   browser asking for Arabic: the sidebar and its drawer at the right, the user menu inside the
-  window, the current page's marker, the pager's and a back link's arrows, a switch, a searchable
+  window, the current page's marker, the pager's and a back link's arrows, a searchable
   select, a wrapped tab bar, a stacked table, a left-to-right value in a cell and in a field, and the
   crop dialog, whose picture keeps its own left and right.
 - A check made for every language that names a side follows the page's direction: one box standing
