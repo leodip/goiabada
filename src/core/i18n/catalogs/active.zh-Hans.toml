@@ -1853,6 +1853,7 @@
 "adminconsole.admin_roles.details.no_visible_clients_notice_readonly" = "未选择任何客户端，因此此角色名称对任何客户端均不可见。"
 "adminconsole.admin_roles.details.error_invalid_visibility" = "请选择可以看到此角色的客户端，然后重试。"
 "adminconsole.admin_roles.details.error_identifier_changed" = "加载此页面后该角色的标识符已发生变化。未保存任何内容：请检查当前详情并重新应用更改。"
+"adminconsole.admin_roles.details.error_visibility_changed" = "加载此页面后该角色的客户端可见性已发生变化。未保存任何内容：请检查当前详情并重新应用更改。"
 "adminconsole.admin_roles.details.error_stale_form" = "此页面已过期或不完整。未保存任何内容：请检查当前详情并重新应用更改。"
 
 "adminconsole.admin_roles.permissions.created_successfully" = "角色已创建。"
@@ -2824,6 +2825,7 @@
 "handler.role.holders_changed" = "加载后该角色的持有者已发生变化。未保存任何内容：请检查当前持有者并重试。"
 "handler.role.reach_changed" = "加载后该角色的影响范围已发生变化。未保存任何内容：请检查受影响的账户并重试。"
 "handler.role.identifier_changed" = "加载后该角色的标识符已发生变化。未保存任何内容：请重新读取该角色、检查内容后重试。"
+"handler.role.visibility_changed" = "加载后该角色的客户端可见性已发生变化。未保存任何内容：请重新读取该角色、检查内容后重试。"
 "handler.role_user.already_holds" = "该用户已持有此角色。"
 "handler.role_user.not_holder" = "该用户未持有此角色。"
 "handler.role_group.already_holds" = "该群组已持有此角色。"

@@ -1848,6 +1848,7 @@
 "adminconsole.admin_roles.details.no_visible_clients_notice_readonly" = "クライアントが選択されていないため、このロール名はどのクライアントにも公開されません。"
 "adminconsole.admin_roles.details.error_invalid_visibility" = "このロールを公開するクライアントを選択して、もう一度お試しください。"
 "adminconsole.admin_roles.details.error_identifier_changed" = "このページを読み込んだ後にロール識別子が変更されました。何も保存されていません。現在の詳細を確認して、変更をやり直してください。"
+"adminconsole.admin_roles.details.error_visibility_changed" = "このページを読み込んだ後にこのロールのクライアント公開設定が変更されました。何も保存されていません。現在の詳細を確認して、変更をやり直してください。"
 "adminconsole.admin_roles.details.error_stale_form" = "このページは古いか不完全です。何も保存されていません。現在の詳細を確認して、変更をやり直してください。"
 
 "adminconsole.admin_roles.permissions.created_successfully" = "ロールを作成しました。"
@@ -2815,6 +2816,7 @@
 "handler.role.holders_changed" = "読み込んだ後にこのロールの割り当て先が変更されました。何も保存されていません。現在の割り当て先を確認してから、もう一度お試しください。"
 "handler.role.reach_changed" = "読み込んだ後にこのロールの適用対象が変更されました。何も保存されていません。現在の適用対象を確認してから、もう一度お試しください。"
 "handler.role.identifier_changed" = "読み込んだ後にこのロール識別子が変更されました。何も保存されていません。ロールを再度読み込み、確認してからもう一度お試しください。"
+"handler.role.visibility_changed" = "読み込んだ後にこのロールのクライアント公開設定が変更されました。何も保存されていません。ロールを再度読み込み、確認してからもう一度お試しください。"
 "handler.role_user.already_holds" = "ユーザーはすでにこのロールを持っています。"
 "handler.role_user.not_holder" = "ユーザーはこのロールを持っていません。"
 "handler.role_group.already_holds" = "グループはすでにこのロールを持っています。"

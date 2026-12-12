@@ -1836,6 +1836,7 @@
 "adminconsole.admin_roles.details.no_visible_clients_notice_readonly" = "No client is selected, so this role's name isn't visible to any client."
 "adminconsole.admin_roles.details.error_invalid_visibility" = "Choose who can see this role and try again."
 "adminconsole.admin_roles.details.error_identifier_changed" = "This role's identifier changed after this page loaded. Nothing was saved: review the current details and reapply your changes."
+"adminconsole.admin_roles.details.error_visibility_changed" = "This role's client visibility changed after this page loaded. Nothing was saved: review the current details and reapply your changes."
 "adminconsole.admin_roles.details.error_stale_form" = "This page is out of date or incomplete. Nothing was saved: review the current details and reapply your changes."
 
 "adminconsole.admin_roles.permissions.created_successfully" = "Role created."
@@ -2818,6 +2819,7 @@
 "handler.role.holders_changed" = "Who holds this role changed after it was loaded. Nothing was saved: review the current holders and try again."
 "handler.role.reach_changed" = "Who this role reaches changed after it was loaded. Nothing was saved: review who it reaches and try again."
 "handler.role.identifier_changed" = "This role's identifier changed after it was loaded. Nothing was saved: read the role again, review it and try again."
+"handler.role.visibility_changed" = "This role's client visibility changed after it was loaded. Nothing was saved: read the role again, review it and try again."
 "handler.role_user.already_holds" = "User already holds this role."
 "handler.role_user.not_holder" = "User does not hold this role."
 "handler.role_group.already_holds" = "Group already holds this role."

@@ -183,14 +183,15 @@ func TestAuthServerClient_CreateAndUpdateRoleReturnTheSavedRole(t *testing.T) {
 		empty := []int64{}
 		expected := []int64{}
 		_, err = client.UpdateRole(context.Background(), "an-access-token", 9, &api.UpdateRoleRequest{
-			RoleIdentifier:         "order-managers",
-			ExpectedRoleIdentifier: "old-order-managers",
-			Description:            "Desc",
-			IncludeInIDToken:       &f,
-			IncludeInAccessToken:   &f,
-			VisibleToAllClients:    &f,
-			ClientIDs:              &empty,
-			ExpectedClientIDs:      &expected,
+			RoleIdentifier:              "order-managers",
+			ExpectedRoleIdentifier:      "old-order-managers",
+			Description:                 "Desc",
+			IncludeInIDToken:            &f,
+			IncludeInAccessToken:        &f,
+			VisibleToAllClients:         &f,
+			ClientIDs:                   &empty,
+			ExpectedVisibleToAllClients: &f,
+			ExpectedClientIDs:           &expected,
 		})
 		require.NoError(t, err)
 
@@ -205,10 +206,11 @@ func TestAuthServerClient_CreateAndUpdateRoleReturnTheSavedRole(t *testing.T) {
 		assert.NotContains(t, omitted, "includeInAccessToken")
 		assert.NotContains(t, omitted, "visibleToAllClients")
 		assert.NotContains(t, omitted, "clientIds")
+		assert.NotContains(t, omitted, "expectedVisibleToAllClients")
 		assert.NotContains(t, omitted, "expectedClientIds")
 
 		assert.Equal(t,
-			`{"roleIdentifier":"order-managers","expectedRoleIdentifier":"old-order-managers","description":"Desc","includeInIdToken":false,"includeInAccessToken":false,"visibleToAllClients":false,"clientIds":[],"expectedClientIds":[]}`,
+			`{"roleIdentifier":"order-managers","expectedRoleIdentifier":"old-order-managers","description":"Desc","includeInIdToken":false,"includeInAccessToken":false,"visibleToAllClients":false,"clientIds":[],"expectedVisibleToAllClients":false,"expectedClientIds":[]}`,
 			sentBodies[1],
 		)
 	})

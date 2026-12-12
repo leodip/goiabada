@@ -1838,6 +1838,7 @@
 "adminconsole.admin_roles.details.no_visible_clients_notice_readonly" = "Kein Client ist ausgewählt, daher ist der Name dieser Rolle für keinen Client sichtbar."
 "adminconsole.admin_roles.details.error_invalid_visibility" = "Wählen Sie aus, wer diese Rolle sehen darf, und versuchen Sie es erneut."
 "adminconsole.admin_roles.details.error_identifier_changed" = "Die Kennung dieser Rolle hat sich nach dem Laden dieser Seite geändert. Es wurde nichts gespeichert: Prüfen Sie die aktuellen Angaben und wenden Sie Ihre Änderungen erneut an."
+"adminconsole.admin_roles.details.error_visibility_changed" = "Die Client-Sichtbarkeit dieser Rolle hat sich nach dem Laden dieser Seite geändert. Es wurde nichts gespeichert: Prüfen Sie die aktuellen Angaben und wenden Sie Ihre Änderungen erneut an."
 "adminconsole.admin_roles.details.error_stale_form" = "Diese Seite ist veraltet oder unvollständig. Es wurde nichts gespeichert: Prüfen Sie die aktuellen Angaben und wenden Sie Ihre Änderungen erneut an."
 
 "adminconsole.admin_roles.permissions.created_successfully" = "Rolle erstellt."
@@ -2820,6 +2821,7 @@
 "handler.role.holders_changed" = "Die Inhaber dieser Rolle haben sich nach dem Laden geändert. Es wurde nichts gespeichert. Prüfen Sie die aktuellen Inhaber und versuchen Sie es erneut."
 "handler.role.reach_changed" = "Wer von dieser Rolle erreicht wird, hat sich nach dem Laden geändert. Es wurde nichts gespeichert. Prüfen Sie die betroffenen Konten und versuchen Sie es erneut."
 "handler.role.identifier_changed" = "Die Kennung dieser Rolle hat sich nach dem Laden geändert. Es wurde nichts gespeichert: Lesen Sie die Rolle erneut, prüfen Sie sie und versuchen Sie es erneut."
+"handler.role.visibility_changed" = "Die Client-Sichtbarkeit dieser Rolle hat sich nach dem Laden geändert. Es wurde nichts gespeichert: Lesen Sie die Rolle erneut, prüfen Sie sie und versuchen Sie es erneut."
 "handler.role_user.already_holds" = "Das Konto hat diese Rolle bereits."
 "handler.role_user.not_holder" = "Das Konto hat diese Rolle nicht."
 "handler.role_group.already_holds" = "Die Gruppe hat diese Rolle bereits."

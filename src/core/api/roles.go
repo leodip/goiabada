@@ -64,14 +64,15 @@ type GetRoleResponse struct {
 }
 
 type UpdateRoleRequest struct {
-	RoleIdentifier         string   `json:"roleIdentifier"`
-	ExpectedRoleIdentifier string   `json:"expectedRoleIdentifier"`
-	Description            string   `json:"description"`
-	IncludeInIDToken       *bool    `json:"includeInIdToken,omitempty"`
-	IncludeInAccessToken   *bool    `json:"includeInAccessToken,omitempty"`
-	VisibleToAllClients    *bool    `json:"visibleToAllClients,omitempty"`
-	ClientIDs              *[]int64 `json:"clientIds,omitempty"`
-	ExpectedClientIDs      *[]int64 `json:"expectedClientIds,omitempty"`
+	RoleIdentifier              string   `json:"roleIdentifier"`
+	ExpectedRoleIdentifier      string   `json:"expectedRoleIdentifier"`
+	Description                 string   `json:"description"`
+	IncludeInIDToken            *bool    `json:"includeInIdToken,omitempty"`
+	IncludeInAccessToken        *bool    `json:"includeInAccessToken,omitempty"`
+	VisibleToAllClients         *bool    `json:"visibleToAllClients,omitempty"`
+	ClientIDs                   *[]int64 `json:"clientIds,omitempty"`
+	ExpectedVisibleToAllClients *bool    `json:"expectedVisibleToAllClients,omitempty"`
+	ExpectedClientIDs           *[]int64 `json:"expectedClientIds,omitempty"`
 }
 
 type UpdateRoleResponse struct {

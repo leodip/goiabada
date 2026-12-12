@@ -18,8 +18,9 @@
      field-error directly under that field and named first in its aria-describedby, with the field
      marked invalid and focused (#845). A refusal naming no field stays in #role-error at the top.
      The loaded role identifier goes back in expectedRoleIdentifier (shared with the rename dialog's
-     data-stored-value baseline) and the displayed visible-client list goes back in expectedClientId
-     so a save against a renamed role or changed list is refused with 409 CONCURRENT_UPDATE. */}}
+     data-stored-value baseline) and the displayed visibility mode and visible-client list go back
+     in expectedVisibility and expectedClientId so a save against a renamed role or changed
+     visibility is refused with 409 CONCURRENT_UPDATE. */}}
 <form class="panel" method="post" novalidate data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_roles.modal.save_title" }}">
   <input type="hidden" name="expectedRoleIdentifier" value="{{ .expectedRoleIdentifier }}">
   <input type="hidden" name="expectedIncludeInAccessToken" value="{{ if .expectedIncludeInAccessToken }}true{{ else }}false{{ end }}">

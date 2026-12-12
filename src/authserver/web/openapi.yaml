@@ -2697,15 +2697,18 @@ paths:
         identifier as last read in `expectedRoleIdentifier` alongside the desired
         `roleIdentifier`, even when keeping the identifier unchanged; `expectedRoleIdentifier` is
         compared case-sensitively without trimming under lock. Omitted switches keep their stored
-        values. Omitting all three visibility fields (`visibleToAllClients`, `clientIds`,
-        `expectedClientIds`) keeps the stored visibility untouched. Replacing visibility requires
-        all three fields: `visibleToAllClients`, `clientIds` (`[]` when `visibleToAllClients` is
-        `true`, or the chosen client IDs, or `[]` for none, when `false`), and `expectedClientIds`
-        (the client IDs as last read, or `[]` if none); `visibleToAllClients: true` clears any
+        values. Omitting all four visibility fields (`visibleToAllClients`, `clientIds`,
+        `expectedVisibleToAllClients`, `expectedClientIds`) keeps the stored visibility untouched.
+        Replacing visibility requires all four fields: `visibleToAllClients`, `clientIds` (`[]`
+        when `visibleToAllClients` is `true`, or the chosen client IDs, or `[]` for none, when
+        `false`), `expectedVisibleToAllClients` (the visibility mode as last read), and
+        `expectedClientIds` (`[]` when `expectedVisibleToAllClients` is `true`, or the client IDs
+        as last read, or `[]` if none, when `false`); `visibleToAllClients: true` clears any
         stored links. If the stored identifier differs from `expectedRoleIdentifier`, the stored
-        list differs from `expectedClientIds` as a set, or another write adds a conflicting link,
-        the request is answered `409 CONCURRENT_UPDATE` and nothing is saved. Only
-        `authserver:manage` may change a role that contains an administrative permission.
+        visibility mode differs from `expectedVisibleToAllClients`, the stored list differs from
+        `expectedClientIds` as a set, or another write adds a conflicting link, the request is
+        answered `409 CONCURRENT_UPDATE` and nothing is saved. Only `authserver:manage` may change
+        a role that contains an administrative permission.
 
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
@@ -2736,8 +2739,9 @@ paths:
         '409':
           description: |
             Another save changed the role's identifier after expectedRoleIdentifier was read, or
-            changed its visible clients after expectedClientIds was read. error_code is
-            CONCURRENT_UPDATE; nothing was saved. Read the role again, review it and retry.
+            changed its client visibility mode or visible clients after expectedVisibleToAllClients
+            and expectedClientIds were read. error_code is CONCURRENT_UPDATE; nothing was saved.
+            Read the role again, review it and retry.
           content:
             application/json:
               schema:
@@ -10655,16 +10659,19 @@ components:
           description: Optional replacement for includeInAccessToken; preserved when omitted.
         visibleToAllClients:
           type: boolean
-          description: Optional replacement for client visibility mode. When any visibility field is provided, visibleToAllClients, clientIds, and expectedClientIds are all required; omit all three fields to keep stored visibility untouched.
+          description: Optional replacement for client visibility mode. When any visibility field is provided, visibleToAllClients, clientIds, expectedVisibleToAllClients, and expectedClientIds are all required; omit all four fields to keep stored visibility untouched.
         clientIds:
           type: array
           description: "Required when replacing visibility: send [] when visibleToAllClients is true, or the chosen client IDs (or [] for none) when false."
           items:
             type: integer
             format: int64
+        expectedVisibleToAllClients:
+          type: boolean
+          description: The role's client visibility mode as last read. Required whenever visibility is replaced.
         expectedClientIds:
           type: array
-          description: The role's visible client IDs as last read ([] if there were none). Required whenever visibility is replaced.
+          description: "The role's visible client IDs as last read: send [] when expectedVisibleToAllClients is true, or the stored client IDs (or [] if there were none) when false. Required whenever visibility is replaced."
           items:
             type: integer
             format: int64

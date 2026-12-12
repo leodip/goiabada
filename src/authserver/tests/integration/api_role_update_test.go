@@ -64,14 +64,15 @@ func TestAPIRoleUpdate_TwoEditorsPreventStaleRenameAndRetryAfterReview(t *testin
 	// the old name while the other originals are still valid.
 	nameB := "role-b-" + strings.ToLower(fake.LetterN(8))
 	status, body, _ = roleAPICall(t, accessToken, http.MethodPut, rolePath, map[string]any{
-		"roleIdentifier":         nameB,
-		"expectedRoleIdentifier": oldName,
-		"description":            "Competing description",
-		"includeInIdToken":       false,
-		"includeInAccessToken":   false,
-		"visibleToAllClients":    false,
-		"clientIds":              []int64{client.ID},
-		"expectedClientIds":      []int64{},
+		"roleIdentifier":              nameB,
+		"expectedRoleIdentifier":      oldName,
+		"description":                 "Competing description",
+		"includeInIdToken":            false,
+		"includeInAccessToken":        false,
+		"visibleToAllClients":         false,
+		"clientIds":                   []int64{client.ID},
+		"expectedVisibleToAllClients": true,
+		"expectedClientIds":           []int64{},
 	})
 	require.Equal(t, http.StatusConflict, status, "%v", body)
 	assert.Equal(t, "CONCURRENT_UPDATE", body["error_code"])
@@ -90,13 +91,14 @@ func TestAPIRoleUpdate_TwoEditorsPreventStaleRenameAndRetryAfterReview(t *testin
 
 	// Editor B reviews the refreshed role and retries an intentional edit with the current originals.
 	status, body, _ = roleAPICall(t, accessToken, http.MethodPut, rolePath, map[string]any{
-		"roleIdentifier":         nameA,
-		"expectedRoleIdentifier": nameA,
-		"description":            "Reviewed description",
-		"includeInAccessToken":   false,
-		"visibleToAllClients":    false,
-		"clientIds":              []int64{client.ID},
-		"expectedClientIds":      []int64{},
+		"roleIdentifier":              nameA,
+		"expectedRoleIdentifier":      nameA,
+		"description":                 "Reviewed description",
+		"includeInAccessToken":        false,
+		"visibleToAllClients":         false,
+		"clientIds":                   []int64{client.ID},
+		"expectedVisibleToAllClients": true,
+		"expectedClientIds":           []int64{},
 	})
 	require.Equal(t, http.StatusOK, status, "%v", body)
 

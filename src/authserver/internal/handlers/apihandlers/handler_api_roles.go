@@ -38,6 +38,11 @@ var errRoleIdentifierTaken = errors.New("role identifier taken")
 // identifier read under the administrators' lock differs from expectedRoleIdentifier (#1151).
 var errRoleIdentifierChanged = errors.New("role identifier changed")
 
+// errRoleVisibilityChanged is returned from UpdateRole's transaction when the role's stored
+// visibility mode or visible-client set read under the administrators' lock differs from the
+// caller's expectedVisibleToAllClients or expectedClientIds (#1151).
+var errRoleVisibilityChanged = errors.New("role visibility changed")
+
 // errRoleHoldersChanged is returned from a role permissions save or role deletion transaction when
 // the direct holder counts read under the administrators' lock differ from the counts the caller
 // was shown (#1116 decision 17).
@@ -208,49 +213,58 @@ func validateExpectedRoleIdentifier(
 }
 
 func parseRoleDisclosureUpdate(w http.ResponseWriter, req *api.UpdateRoleRequest, keys map[string]json.RawMessage) (
-	replaceVisibility, visibleToAll bool, wantedClientIDs, expectedClientIDs []int64, ok bool,
+	replaceVisibility, visibleToAll, expectedVisibleToAll bool, wantedClientIDs, expectedClientIDs []int64, ok bool,
 ) {
 	if !validateRoleTokenSwitchKeys(w, req.IncludeInIDToken, req.IncludeInAccessToken, keys) {
-		return false, false, nil, nil, false
+		return false, false, false, nil, nil, false
 	}
 
 	hasVisible := hasJSONKey(keys, "visibleToAllClients")
 	rawClientIDs, hasClientIDs := getJSONKey(keys, "clientIds")
+	hasExpectedVisible := hasJSONKey(keys, "expectedVisibleToAllClients")
 	rawExpected, hasExpected := getJSONKey(keys, "expectedClientIds")
-	if !hasVisible && !hasClientIDs && !hasExpected {
-		return false, false, nil, nil, true
+	if !hasVisible && !hasClientIDs && !hasExpectedVisible && !hasExpected {
+		return false, false, false, nil, nil, true
 	}
 
 	if !hasVisible || req.VisibleToAllClients == nil {
 		writeJSONError(w, "visibleToAllClients is required when updating client visibility and must be a boolean.", "VALIDATION_ERROR", http.StatusBadRequest)
-		return false, false, nil, nil, false
+		return false, false, false, nil, nil, false
+	}
+	if !hasExpectedVisible || req.ExpectedVisibleToAllClients == nil {
+		writeJSONError(w, "expectedVisibleToAllClients is required when updating client visibility and must be a boolean.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false, false, false, nil, nil, false
 	}
 	if !hasExpected || req.ExpectedClientIDs == nil || *req.ExpectedClientIDs == nil {
-		writeJSONError(w, "expectedClientIds is required: send the client ids as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
-		return false, false, nil, nil, false
+		writeJSONError(w, "expectedClientIds is required when updating client visibility: send [] when expectedVisibleToAllClients is true, or the client ids as you last read them (or [] for none) when false.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false, false, false, nil, nil, false
 	}
 	if hasNullJSONArrayElement(rawExpected) {
 		writeJSONError(w, "expectedClientIds must not contain null elements.", "VALIDATION_ERROR", http.StatusBadRequest)
-		return false, false, nil, nil, false
+		return false, false, false, nil, nil, false
+	}
+	if *req.ExpectedVisibleToAllClients && len(*req.ExpectedClientIDs) > 0 {
+		writeJSONError(w, "expectedClientIds must be empty when expectedVisibleToAllClients is true.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false, false, false, nil, nil, false
 	}
 	if !hasClientIDs || req.ClientIDs == nil || *req.ClientIDs == nil {
 		writeJSONError(w, "clientIds is required when updating client visibility: send [] when visibleToAllClients is true, or the chosen client ids (or [] for none) when false.", "VALIDATION_ERROR", http.StatusBadRequest)
-		return false, false, nil, nil, false
+		return false, false, false, nil, nil, false
 	}
 	if hasNullJSONArrayElement(rawClientIDs) {
 		writeJSONError(w, "clientIds must not contain null elements.", "VALIDATION_ERROR", http.StatusBadRequest)
-		return false, false, nil, nil, false
+		return false, false, false, nil, nil, false
 	}
 
 	if *req.VisibleToAllClients {
 		if len(*req.ClientIDs) > 0 {
 			writeJSONError(w, "clientIds must be empty when visibleToAllClients is true.", "VALIDATION_ERROR", http.StatusBadRequest)
-			return false, false, nil, nil, false
+			return false, false, false, nil, nil, false
 		}
-		return true, true, []int64{}, *req.ExpectedClientIDs, true
+		return true, true, *req.ExpectedVisibleToAllClients, []int64{}, *req.ExpectedClientIDs, true
 	}
 
-	return true, false, firstOccurrences(*req.ClientIDs), *req.ExpectedClientIDs, true
+	return true, false, *req.ExpectedVisibleToAllClients, firstOccurrences(*req.ClientIDs), *req.ExpectedClientIDs, true
 }
 
 type roleVisibleClientsBatchReader interface {
@@ -645,7 +659,7 @@ func HandleRoleUpdatePut(
 			return
 		}
 
-		replaceVisibility, visibleToAll, wantedClientIDs, expectedClientIDs, ok := parseRoleDisclosureUpdate(w, &updateReq, keys)
+		replaceVisibility, visibleToAll, expectedVisibleToAll, wantedClientIDs, expectedClientIDs, ok := parseRoleDisclosureUpdate(w, &updateReq, keys)
 		if !ok {
 			return
 		}
@@ -694,12 +708,15 @@ func HandleRoleUpdatePut(
 			var removeRowIDs []int64
 			var txVisibleClientIDs []int64
 			if replaceVisibility {
+				if current.VisibleToAllClients != expectedVisibleToAll {
+					return errRoleVisibilityChanged
+				}
 				storedLinks, loadErr := database.GetRoleVisibleClientsByRoleID(r.Context(), tx, current.ID)
 				if loadErr != nil {
 					return errs.Wrap(loadErr, "database error loading role visible clients before update")
 				}
 				if !sameSet(storedLinks, visibleClientKey, expectedClientIDs) {
-					return errListChanged
+					return errRoleVisibilityChanged
 				}
 				insertIDs, removeRowIDs = replaceSet(storedLinks, visibleClientKey, visibleClientRowID, wantedClientIDs)
 				current.VisibleToAllClients = visibleToAll
@@ -769,6 +786,10 @@ func HandleRoleUpdatePut(
 		}
 		if errors.Is(err, errRoleIdentifierChanged) {
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.RoleIdentifierChanged, nil), "CONCURRENT_UPDATE", http.StatusConflict)
+			return
+		}
+		if errors.Is(err, errRoleVisibilityChanged) {
+			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.RoleVisibilityChanged, nil), "CONCURRENT_UPDATE", http.StatusConflict)
 			return
 		}
 		if roleIdentifierTaken(w, r, err) {

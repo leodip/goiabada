@@ -443,7 +443,7 @@ func HandleDetailsPost(
 			// Another save changed the visibility mode (for example between All clients and an
 			// empty restricted selection, where both ID lists are empty) after the page loaded.
 			// Require review of the fresh stored state before saving a visibility change.
-			redraw(roleResp, storedForm, i18n.T(r.Context(), "adminconsole.refusal.concurrent_update"), "")
+			redraw(roleResp, storedForm, i18n.T(r.Context(), "adminconsole.admin_roles.details.error_visibility_changed"), "")
 			return
 		}
 
@@ -465,6 +465,7 @@ func HandleDetailsPost(
 			}
 			updateReq.VisibleToAllClients = &visibleToAll
 			updateReq.ClientIDs = &clientIDs
+			updateReq.ExpectedVisibleToAllClients = &expectedVisibleToAll
 			updateReq.ExpectedClientIDs = &expectedClientIDs
 		}
 
