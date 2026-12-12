@@ -1014,3 +1014,88 @@ func TestClientBackchannelLogoutRefusals_AreInTheRequestsLanguage(t *testing.T) 
 		},
 	})
 }
+
+func TestClientGroupMembershipRefusals_AreInTheRequestsLanguage(t *testing.T) {
+	tooManyGroups := make([]string, maxGroupIDsPerRequest+1)
+	for i := range tooManyGroups {
+		tooManyGroups[i] = "1"
+	}
+
+	assertRefusalLanguages(t, []refusalCase{
+		{
+			name: "a client's groups saved with too many ids",
+			serve: func(t *testing.T, acceptLanguage string) *httptest.ResponseRecorder {
+				body := `{"groupIds":[` + strings.Join(tooManyGroups, ",") + `],"expectedGroupIds":[]}`
+				rr := httptest.NewRecorder()
+				HandleClientGroupsPut(datamocks.NewDatabase(t), handlersmocks.NewAuditLogger(t)).
+					ServeHTTP(rr, clientRefusalRequest(http.MethodPut, "/api/v1/admin/clients/7/groups", body, acceptLanguage))
+				return rr
+			},
+			status:     http.StatusBadRequest,
+			code:       "handler.client_groups.too_many",
+			english:    "Too many group ids",
+			portuguese: "Há IDs de grupo demais na requisição",
+		},
+		{
+			name: "a client's groups naming a missing group",
+			serve: func(t *testing.T, acceptLanguage string) *httptest.ResponseRecorder {
+				database := datamocks.NewDatabase(t)
+				database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).
+					Return(&record.Client{ID: 7, ClientIdentifier: "svc"}, nil).Once()
+				database.On("GetGroupsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{99}).
+					Return([]record.Group{}, nil).Once()
+				rr := httptest.NewRecorder()
+				HandleClientGroupsPut(database, handlersmocks.NewAuditLogger(t)).
+					ServeHTTP(rr, clientRefusalRequest(http.MethodPut, "/api/v1/admin/clients/7/groups", `{"groupIds":[99],"expectedGroupIds":[]}`, acceptLanguage))
+				return rr
+			},
+			status:     http.StatusBadRequest,
+			code:       "handler.client_groups.not_found",
+			english:    "One or more groups not found.",
+			portuguese: "Um ou mais grupos não foram encontrados.",
+		},
+		{
+			name: "adding a client already in the group",
+			serve: func(t *testing.T, acceptLanguage string) *httptest.ResponseRecorder {
+				database := datamocks.NewDatabase(t)
+				database.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), int64(5)).
+					Return(&record.Group{ID: 5, GroupIdentifier: "ops"}, nil).Once()
+				database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).
+					Return(&record.Client{ID: 7, ClientIdentifier: "svc"}, nil).Once()
+				database.On("GetClientGroupByClientIDAndGroupID", mock.Anything, (*sql.Tx)(nil), int64(7), int64(5)).
+					Return(&record.ClientGroup{ID: 9, ClientID: 7, GroupID: 5}, nil).Once()
+				req := inRequestLanguage(withPathValue(httptest.NewRequest(http.MethodPost, "/api/v1/admin/groups/5/client-members", strings.NewReader(`{"clientId":7}`)), "id", "5"), acceptLanguage)
+				rr := httptest.NewRecorder()
+				HandleGroupClientMemberAddPost(database, handlersmocks.NewAuditLogger(t)).ServeHTTP(rr, req)
+				return rr
+			},
+			status:     http.StatusBadRequest,
+			code:       "handler.group_client_member.already_member",
+			english:    "Client is already a member of this group.",
+			portuguese: "O cliente já é membro deste grupo.",
+		},
+		{
+			name: "removing a client not in the group",
+			serve: func(t *testing.T, acceptLanguage string) *httptest.ResponseRecorder {
+				database := datamocks.NewDatabase(t)
+				database.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), int64(5)).
+					Return(&record.Group{ID: 5, GroupIdentifier: "ops"}, nil).Once()
+				database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).
+					Return(&record.Client{ID: 7, ClientIdentifier: "svc"}, nil).Once()
+				database.On("GetClientGroupByClientIDAndGroupID", mock.Anything, (*sql.Tx)(nil), int64(7), int64(5)).
+					Return((*record.ClientGroup)(nil), nil).Once()
+				req := httptest.NewRequest(http.MethodDelete, "/api/v1/admin/groups/5/client-members/7", nil)
+				req.SetPathValue("id", "5")
+				req.SetPathValue("clientId", "7")
+				req = inRequestLanguage(req, acceptLanguage)
+				rr := httptest.NewRecorder()
+				HandleGroupClientMemberDelete(database, handlersmocks.NewAuditLogger(t)).ServeHTTP(rr, req)
+				return rr
+			},
+			status:     http.StatusBadRequest,
+			code:       "handler.group_client_member.not_member",
+			english:    "Client is not a member of this group.",
+			portuguese: "O cliente não é membro deste grupo.",
+		},
+	})
+}

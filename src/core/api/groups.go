@@ -70,6 +70,12 @@ type AddGroupMemberRequest struct {
 	UserID int64 `json:"userId"`
 }
 
+// AddGroupClientMemberRequest adds one client to a group on
+// POST /api/v1/admin/groups/{id}/client-members (#1120 decision 7).
+type AddGroupClientMemberRequest struct {
+	ClientID int64 `json:"clientId"`
+}
+
 type GetGroupMembersResponse struct {
 	Members []UserResponse `json:"members"`
 	Total   int            `json:"total"`

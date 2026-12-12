@@ -2706,6 +2706,8 @@
 "handler.role_client.not_holder" = "Client tidak memegang peran ini."
 "handler.group_member.already_member" = "Pengguna sudah menjadi anggota grup ini"
 "handler.group_member.not_member" = "Pengguna bukan anggota grup ini"
+"handler.group_client_member.already_member" = "Client sudah menjadi anggota grup ini."
+"handler.group_client_member.not_member" = "Client bukan anggota grup ini."
 "handler.group_attribute.group_id_required" = "ID grup wajib diisi"
 "handler.attribute.value_too_long" = "Nilai atribut tidak boleh lebih dari {{.max}} karakter"
 
@@ -2717,6 +2719,8 @@
 "handler.user.otp_enable_not_supported" = "Mengaktifkan OTP tidak didukung melalui endpoint ini"
 "handler.user.otp_not_enabled" = "OTP pengguna tidak aktif"
 "handler.user_groups.too_many" = "Terlalu banyak ID grup"
+"handler.client_groups.too_many" = "Terlalu banyak ID grup"
+"handler.client_groups.not_found" = "Satu atau beberapa grup tidak ditemukan."
 "handler.email_verification.account_changed" = "Akun diubah oleh permintaan lain saat kode sedang dikirim. Tidak ada yang dikirim: coba lagi."
 
 "handler.client.display_name_too_long" = "Nama tampilan tidak boleh lebih dari {{.max}} karakter."

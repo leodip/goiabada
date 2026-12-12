@@ -2739,6 +2739,8 @@
 "handler.role_client.not_holder" = "클라이언트가 이 역할을 보유하고 있지 않습니다."
 "handler.group_member.already_member" = "사용자가 이미 이 그룹의 구성원입니다."
 "handler.group_member.not_member" = "사용자가 이 그룹의 구성원이 아닙니다."
+"handler.group_client_member.already_member" = "클라이언트가 이미 이 그룹의 구성원입니다."
+"handler.group_client_member.not_member" = "클라이언트가 이 그룹의 구성원이 아닙니다."
 "handler.group_attribute.group_id_required" = "그룹 ID를 입력하세요."
 "handler.attribute.value_too_long" = "속성 값은 최대 {{.max}}자까지 입력할 수 있습니다."
 
@@ -2750,6 +2752,8 @@
 "handler.user.otp_enable_not_supported" = "이 endpoint에서는 OTP를 사용하도록 설정할 수 없습니다."
 "handler.user.otp_not_enabled" = "사용자가 OTP를 사용하고 있지 않습니다."
 "handler.user_groups.too_many" = "그룹 ID가 너무 많습니다."
+"handler.client_groups.too_many" = "그룹 ID가 너무 많습니다."
+"handler.client_groups.not_found" = "하나 이상의 그룹을 찾을 수 없습니다."
 "handler.email_verification.account_changed" = "코드를 보내는 동안 다른 요청으로 계정이 변경되었습니다. 아무것도 보내지 않았습니다. 다시 시도하세요."
 
 "handler.client.display_name_too_long" = "표시 이름은 최대 {{.max}}자까지 입력할 수 있습니다."

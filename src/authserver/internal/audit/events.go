@@ -225,6 +225,7 @@ const (
 	EventUpdatedResource            = "updated_resource"
 	EventCreatedResource            = "created_resource"
 	EventUserAddedToGroup           = "user_added_to_group"
+	EventClientAddedToGroup         = "client_added_to_group"
 	// The legal documents (#622), written by the admin API after each committed change, every row
 	// with legal_document_id, short_name and logged_in_user. created_legal_document adds kind and
 	// published_legal_document the version number it published. A draft save that only changed
@@ -239,6 +240,7 @@ const (
 	EventRestoredLegalDocument     = "restored_legal_document"
 	EventDeletedLegalDocument      = "deleted_legal_document"
 	EventUserRemovedFromGroup      = "user_removed_from_group"
+	EventClientRemovedFromGroup    = "client_removed_from_group"
 	EventCreatedGroup              = "created_group"
 	EventUpdatedGroup              = "updated_group"
 	EventDeletedGroup              = "deleted_group"
@@ -667,11 +669,12 @@ const (
 
 	// EventAdministrativePermissionChanged records a committed change to who is an administrator:
 	// an administrative permission granted to or revoked from a user, a group, a client or a role,
-	// a role containing one given to or taken from a user, a group or a client, a user joining or
-	// leaving a group that holds one (directly or through a role), or deleting an administrative
-	// group or role. It is written after the write's own records (added_user_permission and its
-	// siblings, updated_client_permissions, added_role_permission, added_user_role and its
-	// siblings, user_added_to_group, user_removed_from_group, deleted_group, deleted_role), never
+	// a role containing one given to or taken from a user, a group or a client, a user or client
+	// joining or leaving a group that holds one (directly or through a role), or deleting an
+	// administrative group or role. It is written after the write's own records
+	// (added_user_permission and its siblings, updated_client_permissions, added_role_permission,
+	// added_user_role and its siblings, user_added_to_group, user_removed_from_group,
+	// client_added_to_group, client_removed_from_group, deleted_group, deleted_role), never
 	// instead of them, so one filter or one alert rule sees every such change and a filter on those
 	// still sees every grant. Deleting an administrator user or client keeps its own deletion
 	// record and writes none of these (#402 decision 6, #1116 decision 23, #1120 decision 15).
@@ -865,6 +868,8 @@ var auditEventTypes = []string{
 	EventCancelledAdminConsoleClientSecretRotation,
 	EventCancelledOwnEmailChange,
 	EventChangedPassword,
+	EventClientAddedToGroup,
+	EventClientRemovedFromGroup,
 	EventCompletedAdminConsoleClientSecretRotation,
 	EventCreatedAuthCode,
 	EventCreatedBrand,

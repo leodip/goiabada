@@ -2724,6 +2724,8 @@
 "handler.role_client.not_holder" = "Il client non detiene questo ruolo."
 "handler.group_member.already_member" = "L'utente fa già parte di questo gruppo"
 "handler.group_member.not_member" = "L'utente non fa parte di questo gruppo"
+"handler.group_client_member.already_member" = "Il client fa già parte di questo gruppo."
+"handler.group_client_member.not_member" = "Il client non fa parte di questo gruppo."
 "handler.group_attribute.group_id_required" = "L'ID del gruppo è obbligatorio"
 "handler.attribute.value_too_long" = "Il valore dell'attributo non può superare {{.max}} caratteri"
 
@@ -2735,6 +2737,8 @@
 "handler.user.otp_enable_not_supported" = "Questo endpoint non supporta l'attivazione di OTP"
 "handler.user.otp_not_enabled" = "L'utente non ha OTP attivo"
 "handler.user_groups.too_many" = "Troppi ID gruppo"
+"handler.client_groups.too_many" = "Troppi ID gruppo"
+"handler.client_groups.not_found" = "Uno o più gruppi non trovati."
 "handler.email_verification.account_changed" = "L'account è stato modificato da un'altra richiesta durante l'invio del codice. Non è stato inviato nulla: riprova."
 
 "handler.client.display_name_too_long" = "Il nome visualizzato non può superare {{.max}} caratteri."

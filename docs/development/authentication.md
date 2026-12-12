@@ -1379,14 +1379,21 @@ have plain names, which section 2.2.2 allows.
     - a user holding one directly, through any of their roles, or through any of their groups (the
       groups' own permissions or the groups' roles) (`userIsAdministrator`);
     - a group holding one directly or through any of its roles (`administrativeGroups`), which
-      also governs moving a user into or out of such a group (`membershipCeilingAllows`,
-      `userGroupsCeilingAllows`) and deleting it (`groupDeletionCeilingAllows`); when a group gives
-      an administrative permission through roles, both `administrator_change_refused` and
-      `administrative_permission_changed` name those roles in `role_ids`. Group-target
+      also governs moving a user or client into or out of such a group (`membershipCeilingAllows`,
+      `userGroupsCeilingAllows`, `clientMembershipCeilingAllows`, `clientGroupsCeilingAllows`) and
+      deleting it (`groupDeletionCeilingAllows`); when a group gives an administrative permission
+      through roles, both `administrator_change_refused` and `administrative_permission_changed`
+      name those roles in `role_ids`. Client membership writes (`HandleClientGroupsPut`,
+      `HandleGroupClientMemberAddPost`, `HandleGroupClientMemberDelete`) also enforce
+      `clientTargetCeilingAllows` (and re-check both ceilings under `AcquireManagePermissionRow`,
+      without invoking the last-administrator guard), emitting `client_added_to_group` or
+      `client_removed_from_group` first and then client-target `administrative_permission_changed`
+      via `recordClientMembershipChanges` for each administrative group joined or left (#1120
+      decisions 5, 9 and 15). Group-target
       `administrative_permission_changed` records also include `user_count` and `client_count`
       collected under `AcquireManagePermissionRow`, and deleting an administrative group emits one
       group-target revocation after `deleted_group` with its pre-deletion counts, unique
-      `permission_identifiers` and contributing `role_ids` (#1120 decision 10).
+      `permission_identifiers` and contributing `role_ids` (#1120 decision 15).
     - a client holding one directly, through any of its roles, or through any of its groups (the
       groups' own permissions or the groups' roles) (`clientIsAdministrator`), whether its client
       credentials flow is on or off and whether it is public, plus the admin console's own client

@@ -2725,6 +2725,8 @@
 "handler.role_client.not_holder" = "该客户端未持有此角色。"
 "handler.group_member.already_member" = "该用户已是此群组的成员"
 "handler.group_member.not_member" = "该用户不是此群组的成员"
+"handler.group_client_member.already_member" = "该客户端已是此群组的成员。"
+"handler.group_client_member.not_member" = "该客户端不是此群组的成员。"
 "handler.group_attribute.group_id_required" = "群组 ID 为必填项"
 "handler.attribute.value_too_long" = "属性值不能超过{{.max}}个字符"
 
@@ -2736,6 +2738,8 @@
 "handler.user.otp_enable_not_supported" = "不支持通过此 endpoint 启用 OTP"
 "handler.user.otp_not_enabled" = "该用户未启用 OTP"
 "handler.user_groups.too_many" = "群组 ID 过多"
+"handler.client_groups.too_many" = "群组 ID 过多"
+"handler.client_groups.not_found" = "找不到一个或多个群组。"
 "handler.email_verification.account_changed" = "发送验证码期间，该账户已被另一个请求更改。未发送任何内容：请重试。"
 
 "handler.client.display_name_too_long" = "显示名称不能超过{{.max}}个字符。"

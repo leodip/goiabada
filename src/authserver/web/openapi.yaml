@@ -1820,6 +1820,81 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
+    post:
+      tags: [Group Members]
+      summary: Add group client member
+      description: |
+        Add a client to a group. Any client may join a group, including a public client or one with
+        the client credentials flow off; its group permissions and group roles count toward its own
+        tokens only while it is confidential with that flow on. Adding an administrator client, or
+        adding any client to a group holding an administrative permission (directly or through a
+        role), requires `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
+      operationId: addGroupClientMember
+      parameters:
+        - $ref: '#/components/parameters/GroupIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddGroupClientMemberRequest'
+      responses:
+        '201':
+          description: Client member added
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/groups/{id}/client-members/{clientId}:
+    delete:
+      tags: [Group Members]
+      summary: Remove group client member
+      description: |
+        Remove a client from a group. Removing an administrator client, or removing any client from
+        a group holding an administrative permission (directly or through a role), requires
+        `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
+      operationId: removeGroupClientMember
+      parameters:
+        - $ref: '#/components/parameters/GroupIdParam'
+        - name: clientId
+          in: path
+          required: true
+          description: Client ID to remove
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Client member removed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 
   /api/v1/admin/groups/{id}/permissions:
     get:
@@ -2926,6 +3001,52 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Clients]
+      summary: Set client groups
+      description: |
+        Replace all groups a client belongs to atomically and return the updated narrow group list.
+        Any client may belong to groups, including a public client or one with the client
+        credentials flow off. Changing an administrator client's groups, or joining or leaving any
+        group holding an administrative permission (directly or through a role), requires
+        `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
+
+        Requires a token with `authserver:manage-clients` or `authserver:manage`.
+      operationId: updateClientGroups
+      parameters:
+        - $ref: '#/components/parameters/ClientIdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateClientGroupsRequest'
+      responses:
+        '200':
+          description: Client groups updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetClientGroupsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Another save changed the client's groups after expectedGroupIds was read, or added the
+            same membership concurrently. error_code is CONCURRENT_UPDATE; nothing was saved. Read
+            them again and retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -8125,8 +8246,8 @@ components:
         the administrative scopes. Only `authserver:manage` creates an administrator, changes one,
         or changes what reaches one: another scope reaching an operation is still refused,
         with 403 MANAGE_SCOPE_REQUIRED, when the request grants or revokes an administrative
-        permission (directly, through a role, or by moving a user into or out of a group holding
-        one, directly or through a role, or by deleting such a group or role), writes to an
+        permission (directly, through a role, or by moving a user or client into or out of a group
+        holding one, directly or through a role, or by deleting such a group or role), writes to an
         administrator, switches whether a client may request the administrative scopes, reads an
         administrator client's secret, adds the `authserver` resource to a client's introspection
         resources, reads or sets the secret of a client listed for it, sets or changes a client's
@@ -8378,16 +8499,16 @@ components:
         client allowed to request the administrative scopes. Any scope other
         than `authserver:manage` is refused here when it:
           - grants or revokes an administrative permission, directly, through
-            a role, or by moving a user into or out of a group that holds one
+            a role, or by moving a user or client into or out of a group that holds one
             (directly or through a role), or deletes such a group or role;
           - writes to an administrator user (profile, credentials, enabled,
             sessions, consents, connected clients, attributes, memberships,
             permissions, roles, deletion), an administrative group (settings,
-            attributes, members, permissions, roles, deletion), an
+            attributes, members, client members, permissions, roles, deletion), an
             administrative role (identifier, description, permissions,
             deletion), or an administrator client (settings, authentication,
             flows, redirect URIs, sign-out redirect URIs, back-channel logout,
-            DPoP, brand, web origins, token settings, permissions, roles,
+            DPoP, brand, web origins, token settings, groups, permissions, roles,
             introspection resources, logo, deletion);
           - switches whether a client may request the administrative scopes,
             on or off, on any client;
@@ -9061,6 +9182,26 @@ components:
         expectedGroupIds:
           type: array
           description: The user's group ids as last read; [] if there were none.
+          items:
+            type: integer
+            format: int64
+
+    UpdateClientGroupsRequest:
+      type: object
+      required: [expectedGroupIds]
+      properties:
+        groupIds:
+          type: array
+          maxItems: 1000
+          description: >-
+            The complete set of groups the client belongs to after the call. An array naming more
+            than 1000 groups is refused with handler.client_groups.too_many, and nothing is written.
+          items:
+            type: integer
+            format: int64
+        expectedGroupIds:
+          type: array
+          description: The client's group ids as last read; [] if there were none.
           items:
             type: integer
             format: int64
@@ -10078,6 +10219,15 @@ components:
         - userId
       properties:
         userId:
+          type: integer
+          format: int64
+
+    AddGroupClientMemberRequest:
+      type: object
+      required:
+        - clientId
+      properties:
+        clientId:
           type: integer
           format: int64
 

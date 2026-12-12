@@ -280,6 +280,8 @@ type clientTargetWrite struct {
 	// expectReads registers the reads the route makes before the target ceiling judges it,
 	// including what the grant ceiling reads ahead of it.
 	expectReads func(database *datamocks.Database, client *record.Client)
+	// expectGranularReads registers grant-ceiling reads that run only for callers below manage.
+	expectGranularReads func(database *datamocks.Database)
 	// writes is every write the route makes, none of which a refusal may reach.
 	writes []string
 	// expectFirstWrite registers the route's first write past the ceiling, failing, so a route the
@@ -531,6 +533,65 @@ var clientTargetWrites = []clientTargetWrite{
 		expectFirstWrite: failingWrite("DeleteClientLogo", mock.Anything, (*sql.Tx)(nil), targetClientID),
 	},
 	{
+		name: "PUT /clients/{id}/groups joining an ordinary group",
+		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string, client *record.Client) *httptest.ResponseRecorder {
+			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/groups", `{"groupIds":[8],"expectedGroupIds":[]}`, scope)
+			rr := httptest.NewRecorder()
+			HandleClientGroupsPut(database, auditLogger).ServeHTTP(rr, r)
+			return rr
+		},
+		expectReads: func(database *datamocks.Database, _ *record.Client) {
+			database.On("GetGroupsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{ordinaryGroupID}).
+				Return([]record.Group{{ID: ordinaryGroupID, GroupIdentifier: "ordinary"}}, nil).Once()
+		},
+		expectGranularReads: func(database *datamocks.Database) {
+			expectGroupPermissions(database, ordinaryGroupID)
+			expectAuthServerPermissions(database)
+		},
+		writes:           []string{"RunInTransaction", "CreateClientGroup", "DeleteClientGroup"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
+	},
+	{
+		name: "POST /groups/{id}/client-members adding to an ordinary group",
+		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string, client *record.Client) *httptest.ResponseRecorder {
+			r := membershipRequest(http.MethodPost, "/api/v1/admin/groups/8/client-members", `{"clientId":58}`, scope, map[string]string{"id": "8"})
+			rr := httptest.NewRecorder()
+			HandleGroupClientMemberAddPost(database, auditLogger).ServeHTTP(rr, r)
+			return rr
+		},
+		expectReads: func(database *datamocks.Database, _ *record.Client) {
+			expectGroup(database, ordinaryGroupID)
+			database.On("GetClientGroupByClientIDAndGroupID", mock.Anything, (*sql.Tx)(nil), targetClientID, ordinaryGroupID).
+				Return((*record.ClientGroup)(nil), nil).Once()
+		},
+		expectGranularReads: func(database *datamocks.Database) {
+			expectGroupPermissions(database, ordinaryGroupID)
+			expectAuthServerPermissions(database)
+		},
+		writes:           []string{"RunInTransaction", "CreateClientGroup"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
+	},
+	{
+		name: "DELETE /groups/{id}/client-members/{clientId} removing from an ordinary group",
+		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string, client *record.Client) *httptest.ResponseRecorder {
+			r := membershipRequest(http.MethodDelete, "/api/v1/admin/groups/8/client-members/58", "", scope, map[string]string{"id": "8", "clientId": "58"})
+			rr := httptest.NewRecorder()
+			HandleGroupClientMemberDelete(database, auditLogger).ServeHTTP(rr, r)
+			return rr
+		},
+		expectReads: func(database *datamocks.Database, _ *record.Client) {
+			expectGroup(database, ordinaryGroupID)
+			database.On("GetClientGroupByClientIDAndGroupID", mock.Anything, (*sql.Tx)(nil), targetClientID, ordinaryGroupID).
+				Return(&record.ClientGroup{ID: ceilingMembershipRowID, ClientID: targetClientID, GroupID: ordinaryGroupID}, nil).Once()
+		},
+		expectGranularReads: func(database *datamocks.Database) {
+			expectGroupPermissions(database, ordinaryGroupID)
+			expectAuthServerPermissions(database)
+		},
+		writes:           []string{"RunInTransaction", "DeleteClientGroup"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
+	},
+	{
 		// Reading an administrator client's secret is signing in as it (#402 decision 8).
 		name: "GET /clients/{id}/secret",
 		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string, client *record.Client) *httptest.ResponseRecorder {
@@ -586,6 +647,9 @@ func serveClientCase(t *testing.T, c clientTargetCase, scope string, database *d
 	expectTheTargetClient(client)(database)
 	if c.write.expectReads != nil {
 		c.write.expectReads(database, client)
+	}
+	if scope != "authserver:manage" && c.write.expectGranularReads != nil {
+		c.write.expectGranularReads(database)
 	}
 	expectClientHolding(database, c.holding)
 	records := &[]loggedEvent{}
@@ -762,6 +826,9 @@ func TestClientTargetCeiling_AFailedPolicyReadIsOneFiveHundred(t *testing.T) {
 			expectTheTargetClient(client)(database)
 			if write.expectReads != nil {
 				write.expectReads(database, client)
+			}
+			if write.expectGranularReads != nil {
+				write.expectGranularReads(database)
 			}
 			database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).
 				Return(nil, errors.New("the read failed")).Once()

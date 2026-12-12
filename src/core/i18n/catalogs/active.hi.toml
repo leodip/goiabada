@@ -2768,6 +2768,8 @@
 "handler.role_client.not_holder" = "क्लाइंट के पास यह रोल नहीं है।"
 "handler.group_member.already_member" = "उपयोगकर्ता पहले से इस ग्रुप का सदस्य है।"
 "handler.group_member.not_member" = "उपयोगकर्ता इस ग्रुप का सदस्य नहीं है।"
+"handler.group_client_member.already_member" = "क्लाइंट पहले से इस ग्रुप का सदस्य है।"
+"handler.group_client_member.not_member" = "क्लाइंट इस ग्रुप का सदस्य नहीं है।"
 "handler.group_attribute.group_id_required" = "ग्रुप ID ज़रूरी है।"
 "handler.attribute.value_too_long" = "एट्रिब्यूट के मान में अधिकतम {{.max}} वर्ण हो सकते हैं।"
 
@@ -2779,6 +2781,8 @@
 "handler.user.otp_enable_not_supported" = "इस endpoint से टू-फ़ैक्टर ऑथेंटिकेशन चालू नहीं किया जा सकता।"
 "handler.user.otp_not_enabled" = "इस उपयोगकर्ता का टू-फ़ैक्टर ऑथेंटिकेशन चालू नहीं है।"
 "handler.user_groups.too_many" = "बहुत ज़्यादा ग्रुप ID हैं।"
+"handler.client_groups.too_many" = "बहुत ज़्यादा ग्रुप ID हैं।"
+"handler.client_groups.not_found" = "एक या ज़्यादा ग्रुप नहीं मिले।"
 "handler.email_verification.account_changed" = "कोड भेजे जाते समय खाता किसी दूसरे अनुरोध से बदल गया। कुछ भी नहीं भेजा गया: फिर से कोशिश करें।"
 
 "handler.client.display_name_too_long" = "दिखने वाले नाम में अधिकतम {{.max}} वर्ण हो सकते हैं।"

@@ -452,3 +452,115 @@ func TestAdministrativePermissionChanged_AFailedReadInTheUserGroupsSaveCommitsNo
 	database.AssertExpectations(t)
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }
+
+// A save of a client's groups that joins an ordinary group, an administrative group and a group
+// holding an administrative role, leaves another administrative group, and keeps an unchanged
+// administrative group writes client_added_to_group and client_removed_from_group first, then one
+// administrative_permission_changed per administrative group joined or left (never for the
+// unchanged group), naming target_kind "client" and role_ids when via roles (#1120 decision 15).
+func TestAdministrativePermissionChanged_AClientGroupsSaveRecordsEachAdministrativeGroupItChanges(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+
+	const keptAdminGroupID = int64(11)
+	expectClientMember(database)
+	database.On("GetGroupsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{keptAdminGroupID, ordinaryGroupID, administrativeGroupID, administrativeRoleGroupID}).
+		Return([]record.Group{
+			{ID: keptAdminGroupID, GroupIdentifier: "kept-admin"},
+			{ID: ordinaryGroupID, GroupIdentifier: "ord"},
+			{ID: administrativeGroupID, GroupIdentifier: "adm-direct"},
+			{ID: administrativeRoleGroupID, GroupIdentifier: "adm-role"},
+		}, nil).Once()
+
+	datamocks.ExpectRunInTransaction(database, clientGroupsTx)
+	expectAdministratorsLock(database, clientGroupsTx)
+	database.On("GetClientGroupsByClientID", mock.Anything, clientGroupsTx, ceilingClientMemberID).Return([]record.ClientGroup{
+		{ID: 30, ClientID: ceilingClientMemberID, GroupID: keptAdminGroupID},
+		{ID: ceilingMembershipRowID, ClientID: ceilingClientMemberID, GroupID: adminReadGroupID},
+	}, nil).Once()
+	database.On("DeleteClientGroup", mock.Anything, clientGroupsTx, ceilingMembershipRowID).Return(nil).Once()
+	database.On("CreateClientGroup", mock.Anything, clientGroupsTx, mock.Anything).Return(nil).Times(3)
+	expectGroupPermissionsOn(database, clientGroupsTx, ordinaryGroupID, administrativeGroupID, administrativeRoleGroupID, adminReadGroupID)
+	expectAuthServerPermissionsOn(database, clientGroupsTx)
+
+	database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), ceilingClientMemberID).Return([]record.ClientGroup{
+		{ID: 30, ClientID: ceilingClientMemberID, GroupID: keptAdminGroupID},
+		{ID: 32, ClientID: ceilingClientMemberID, GroupID: ordinaryGroupID},
+		{ID: 33, ClientID: ceilingClientMemberID, GroupID: administrativeGroupID},
+		{ID: 34, ClientID: ceilingClientMemberID, GroupID: administrativeRoleGroupID},
+	}, nil).Once()
+	database.On("GetGroupsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{keptAdminGroupID, ordinaryGroupID, administrativeGroupID, administrativeRoleGroupID}).
+		Return([]record.Group{
+			{ID: keptAdminGroupID, GroupIdentifier: "kept-admin"},
+			{ID: ordinaryGroupID, GroupIdentifier: "ord"},
+			{ID: administrativeGroupID, GroupIdentifier: "adm-direct"},
+			{ID: administrativeRoleGroupID, GroupIdentifier: "adm-role"},
+		}, nil).Once()
+	records := recordLoggedEvents(auditLogger)
+
+	body := `{"groupIds":[11,8,7,10],"expectedGroupIds":[11,9]}`
+	r := membershipRequest(http.MethodPut, "/api/v1/admin/clients/58/groups", body, "authserver:manage", map[string]string{"id": "58"})
+	rr := httptest.NewRecorder()
+	HandleClientGroupsPut(database, auditLogger).ServeHTTP(rr, r)
+
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	database.AssertExpectations(t)
+	assert.Equal(t, []string{
+		audit.EventClientAddedToGroup, audit.EventClientAddedToGroup, audit.EventClientAddedToGroup,
+		audit.EventClientRemovedFromGroup,
+		audit.EventAdministrativePermissionChanged, audit.EventAdministrativePermissionChanged, audit.EventAdministrativePermissionChanged,
+	}, eventNames(*records))
+	assert.Equal(t, []map[string]interface{}{
+		{
+			"change":                 "granted",
+			"target_kind":            "client",
+			"target_id":              ceilingClientMemberID,
+			"group_id":               administrativeGroupID,
+			"permission_identifiers": []string{"authserver:manage"},
+			"logged_in_user":         grantCaller,
+		},
+		{
+			"change":                 "granted",
+			"target_kind":            "client",
+			"target_id":              ceilingClientMemberID,
+			"group_id":               administrativeRoleGroupID,
+			"permission_identifiers": []string{"authserver:manage"},
+			"role_ids":               []int64{adminRoleID},
+			"logged_in_user":         grantCaller,
+		},
+		{
+			"change":                 "revoked",
+			"target_kind":            "client",
+			"target_id":              ceilingClientMemberID,
+			"group_id":               adminReadGroupID,
+			"permission_identifiers": []string{"authserver:admin-read"},
+			"logged_in_user":         grantCaller,
+		},
+	}, administrativeChanges(*records))
+}
+
+func TestAdministrativePermissionChanged_AFailedReadInTheClientGroupsSaveCommitsNothing(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+
+	expectClientMember(database)
+	database.On("GetGroupsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{administrativeGroupID}).
+		Return([]record.Group{{ID: administrativeGroupID}}, nil).Once()
+	stub := datamocks.ExpectRunInTransaction(database, clientGroupsTx)
+	expectAdministratorsLock(database, clientGroupsTx)
+	database.On("GetClientGroupsByClientID", mock.Anything, clientGroupsTx, ceilingClientMemberID).
+		Return([]record.ClientGroup{}, nil).Once()
+	database.On("CreateClientGroup", mock.Anything, clientGroupsTx, mock.Anything).Return(nil).Once()
+	readErr := errors.New("the read failed")
+	database.On("GetGroupPermissionsByGroupIDs", mock.Anything, clientGroupsTx, []int64{administrativeGroupID}).Return(nil, readErr).Once()
+
+	body := `{"groupIds":[7],"expectedGroupIds":[]}`
+	r := membershipRequest(http.MethodPut, "/api/v1/admin/clients/58/groups", body, "authserver:manage", map[string]string{"id": "58"})
+	rr := httptest.NewRecorder()
+	HandleClientGroupsPut(database, auditLogger).ServeHTTP(rr, r)
+
+	assert.Equal(t, http.StatusInternalServerError, rr.Code)
+	require.ErrorIs(t, stub.BodyErr, readErr)
+	database.AssertExpectations(t)
+	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+}

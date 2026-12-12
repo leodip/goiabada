@@ -362,3 +362,510 @@ func TestGroupMemberAdd_TwoAddsStoreOneMembership(t *testing.T) {
 		assert.Len(t, rows, 1, "one membership row stored, not two")
 	})
 }
+
+// parkedAfterClientGroupInsert parks HandleGroupClientMemberAddPost inside its transaction after
+// inserting the client membership and before committing, still holding AcquireManagePermissionRow.
+type parkedAfterClientGroupInsert struct {
+	data.Database
+	b *barrier
+}
+
+func (d *parkedAfterClientGroupInsert) CreateClientGroup(ctx context.Context, tx *sql.Tx, cg *record.ClientGroup) error {
+	err := d.Database.CreateClientGroup(ctx, tx, cg)
+	if err == nil && tx != nil {
+		d.b.arriveBefore(tx)
+	}
+	return err
+}
+
+// parkedAfterGroupPermInsert parks HandleGroupPermissionsPut inside its transaction after
+// inserting a group permission and before committing, still holding AcquireManagePermissionRow.
+type parkedAfterGroupPermInsert struct {
+	data.Database
+	b *barrier
+}
+
+func (d *parkedAfterGroupPermInsert) CreateGroupPermission(ctx context.Context, tx *sql.Tx, gp *record.GroupPermission) error {
+	err := d.Database.CreateGroupPermission(ctx, tx, gp)
+	if err == nil && tx != nil {
+		d.b.arriveBefore(tx)
+	}
+	return err
+}
+
+// Decision 9 (#1120): a client join beating a users-only group permission save refuses the
+// permission save with 403 INSUFFICIENT_SCOPE naming authserver:manage-clients and writes nothing.
+func TestClientGroupJoin_BeatsUsersOnlyGroupPermissionSave(t *testing.T) {
+	manageClientsScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageClientsPermissionIdentifier
+	manageUsersScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageUsersPermissionIdentifier
+
+	assertPermSaveRefused := func(t *testing.T, ctx context.Context, groupID int64, rr *httptest.ResponseRecorder) {
+		t.Helper()
+		require.Equal(t, http.StatusForbidden, rr.Code, "expected 403 INSUFFICIENT_SCOPE: %s", rr.Body.String())
+		var envelope struct {
+			ErrorCode string `json:"error_code"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &envelope))
+		assert.Equal(t, "INSUFFICIENT_SCOPE", envelope.ErrorCode)
+		assert.Contains(t, rr.Header().Get("WWW-Authenticate"), `scope="authserver:manage-clients"`)
+
+		perms, err := database.GetGroupPermissionsByGroupID(ctx, nil, groupID)
+		require.NoError(t, err)
+		assert.Empty(t, perms, "refused permission save must write nothing")
+	}
+
+	t.Run("concurrent on overlapping engines", func(t *testing.T) {
+		skipWhereRemovalsCannotOverlap(t)
+		ctx := context.Background()
+		other := secondDatabase(t)
+		managePermissionRow(t)
+
+		group := createTestGroup(t)
+		client := createTestClient(t)
+		res := createTestResource(t)
+		ordPerm := createTestPermission(t, res)
+
+		groupIDStr := strconv.FormatInt(group.ID, 10)
+		addBody, err := json.Marshal(map[string]int64{"clientId": client.ID})
+		require.NoError(t, err)
+		permBody, err := json.Marshal(map[string]any{
+			"permissionIds":         []int64{ordPerm.ID},
+			"expectedPermissionIds": []int64{},
+		})
+		require.NoError(t, err)
+
+		passedPreCheck := make(chan struct{})
+		joinParked := make(chan struct{})
+		parked := newBarrier(t, "the client join beating the users-only permission save")
+
+		var permReached func()
+		permDB := &beforeTxHook{
+			Database: other,
+			hook: func() {
+				close(passedPreCheck)
+				<-joinParked
+				permReached()
+			},
+		}
+
+		joinDone := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			<-passedPreCheck
+			joinDone <- serveAdminAPI(ctx,
+				apihandlers.HandleGroupClientMemberAddPost(&parkedAfterClientGroupInsert{Database: database, b: parked}, &recoveryAuditRecorder{}),
+				http.MethodPost, "/api/v1/admin/groups/"+groupIDStr+"/client-members",
+				map[string]string{"id": groupIDStr}, addBody, "client-admin", manageClientsScope)
+		}()
+
+		permDone := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			permDone <- serveAdminAPI(ctx,
+				apihandlers.HandleGroupPermissionsPut(permDB, &recoveryAuditRecorder{}),
+				http.MethodPut, "/api/v1/admin/groups/"+groupIDStr+"/permissions",
+				map[string]string{"id": groupIDStr}, permBody, "user-admin", manageUsersScope)
+		}()
+
+		holder := parked.awaitParked(t)
+		second := goBlocked(t, "the permission save waiting for the administrators' lock", holder, func(reached func()) *httptest.ResponseRecorder {
+			permReached = reached
+			close(joinParked)
+			return <-permDone
+		})
+		second.requireBlocked(t)
+		second.requireStillWaiting(t)
+
+		parked.releaseParked()
+		joinRR := awaitWorker(t, "the client join", joinDone)
+		require.Equal(t, http.StatusCreated, joinRR.Code, joinRR.Body.String())
+
+		permRR := second.await(t)
+		assertPermSaveRefused(t, ctx, group.ID, permRR)
+	})
+
+	t.Run("sequential on every engine", func(t *testing.T) {
+		ctx := context.Background()
+		managePermissionRow(t)
+
+		group := createTestGroup(t)
+		client := createTestClient(t)
+		res := createTestResource(t)
+		ordPerm := createTestPermission(t, res)
+
+		groupIDStr := strconv.FormatInt(group.ID, 10)
+		addBody, err := json.Marshal(map[string]int64{"clientId": client.ID})
+		require.NoError(t, err)
+		permBody, err := json.Marshal(map[string]any{
+			"permissionIds":         []int64{ordPerm.ID},
+			"expectedPermissionIds": []int64{},
+		})
+		require.NoError(t, err)
+
+		var joinRR *httptest.ResponseRecorder
+		permDB := &beforeTxHook{
+			Database: database,
+			hook: func() {
+				joinRR = serveAdminAPI(ctx,
+					apihandlers.HandleGroupClientMemberAddPost(database, &recoveryAuditRecorder{}),
+					http.MethodPost, "/api/v1/admin/groups/"+groupIDStr+"/client-members",
+					map[string]string{"id": groupIDStr}, addBody, "client-admin", manageClientsScope)
+			},
+		}
+
+		permRR := serveAdminAPI(ctx,
+			apihandlers.HandleGroupPermissionsPut(permDB, &recoveryAuditRecorder{}),
+			http.MethodPut, "/api/v1/admin/groups/"+groupIDStr+"/permissions",
+			map[string]string{"id": groupIDStr}, permBody, "user-admin", manageUsersScope)
+
+		require.True(t, permDB.fired)
+		require.NotNil(t, joinRR)
+		require.Equal(t, http.StatusCreated, joinRR.Code, joinRR.Body.String())
+		assertPermSaveRefused(t, ctx, group.ID, permRR)
+	})
+}
+
+// Decision 9 (#1120): the reverse order — when a group permission save commits first, an
+// authorized client join still succeeds after an ordinary grant, while a granular client join is
+// refused 403 MANAGE_SCOPE_REQUIRED after an administrative grant.
+func TestGroupPermissionSave_CommitsBeforeClientJoin_Decision9(t *testing.T) {
+	manageScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier
+	manageClientsScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageClientsPermissionIdentifier
+	manageUsersScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageUsersPermissionIdentifier
+
+	t.Run("ordinary grant first allows client join (concurrent)", func(t *testing.T) {
+		skipWhereRemovalsCannotOverlap(t)
+		ctx := context.Background()
+		other := secondDatabase(t)
+		managePermissionRow(t)
+
+		group := createTestGroup(t)
+		client := createTestClient(t)
+		res := createTestResource(t)
+		ordPerm := createTestPermission(t, res)
+
+		groupIDStr := strconv.FormatInt(group.ID, 10)
+		permBody, err := json.Marshal(map[string]any{"permissionIds": []int64{ordPerm.ID}, "expectedPermissionIds": []int64{}})
+		require.NoError(t, err)
+		addBody, err := json.Marshal(map[string]int64{"clientId": client.ID})
+		require.NoError(t, err)
+
+		passedPreCheck := make(chan struct{})
+		grantParked := make(chan struct{})
+		parked := newBarrier(t, "the ordinary group grant committing first")
+
+		var joinReached func()
+		joinDB := &beforeTxHook{
+			Database: other,
+			hook: func() {
+				close(passedPreCheck)
+				<-grantParked
+				joinReached()
+			},
+		}
+
+		grantDone := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			<-passedPreCheck
+			grantDone <- serveAdminAPI(ctx,
+				apihandlers.HandleGroupPermissionsPut(&parkedAfterGroupPermInsert{Database: database, b: parked}, &recoveryAuditRecorder{}),
+				http.MethodPut, "/api/v1/admin/groups/"+groupIDStr+"/permissions",
+				map[string]string{"id": groupIDStr}, permBody, "user-admin", manageUsersScope)
+		}()
+
+		joinDone := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			joinDone <- serveAdminAPI(ctx,
+				apihandlers.HandleGroupClientMemberAddPost(joinDB, &recoveryAuditRecorder{}),
+				http.MethodPost, "/api/v1/admin/groups/"+groupIDStr+"/client-members",
+				map[string]string{"id": groupIDStr}, addBody, "client-admin", manageClientsScope)
+		}()
+
+		holder := parked.awaitParked(t)
+		second := goBlocked(t, "the client join waiting for the administrators' lock", holder, func(reached func()) *httptest.ResponseRecorder {
+			joinReached = reached
+			close(grantParked)
+			return <-joinDone
+		})
+		second.requireBlocked(t)
+		second.requireStillWaiting(t)
+
+		parked.releaseParked()
+		grantRR := awaitWorker(t, "the ordinary grant", grantDone)
+		require.Equal(t, http.StatusOK, grantRR.Code, grantRR.Body.String())
+
+		joinRR := second.await(t)
+		require.Equal(t, http.StatusCreated, joinRR.Code, joinRR.Body.String())
+
+		rows, err := database.GetClientGroupsByClientID(ctx, nil, client.ID)
+		require.NoError(t, err)
+		assert.Len(t, rows, 1)
+	})
+
+	t.Run("ordinary grant first allows client join (sequential)", func(t *testing.T) {
+		ctx := context.Background()
+		managePermissionRow(t)
+
+		group := createTestGroup(t)
+		client := createTestClient(t)
+		res := createTestResource(t)
+		ordPerm := createTestPermission(t, res)
+
+		groupIDStr := strconv.FormatInt(group.ID, 10)
+		permBody, err := json.Marshal(map[string]any{"permissionIds": []int64{ordPerm.ID}, "expectedPermissionIds": []int64{}})
+		require.NoError(t, err)
+		addBody, err := json.Marshal(map[string]int64{"clientId": client.ID})
+		require.NoError(t, err)
+
+		var grantRR *httptest.ResponseRecorder
+		joinDB := &beforeTxHook{
+			Database: database,
+			hook: func() {
+				grantRR = serveAdminAPI(ctx,
+					apihandlers.HandleGroupPermissionsPut(database, &recoveryAuditRecorder{}),
+					http.MethodPut, "/api/v1/admin/groups/"+groupIDStr+"/permissions",
+					map[string]string{"id": groupIDStr}, permBody, "user-admin", manageUsersScope)
+			},
+		}
+
+		joinRR := serveAdminAPI(ctx,
+			apihandlers.HandleGroupClientMemberAddPost(joinDB, &recoveryAuditRecorder{}),
+			http.MethodPost, "/api/v1/admin/groups/"+groupIDStr+"/client-members",
+			map[string]string{"id": groupIDStr}, addBody, "client-admin", manageClientsScope)
+
+		require.True(t, joinDB.fired)
+		require.NotNil(t, grantRR)
+		require.Equal(t, http.StatusOK, grantRR.Code, grantRR.Body.String())
+		require.Equal(t, http.StatusCreated, joinRR.Code, joinRR.Body.String())
+		rows, err := database.GetClientGroupsByClientID(ctx, nil, client.ID)
+		require.NoError(t, err)
+		assert.Len(t, rows, 1)
+	})
+
+	assertJoinRefusedManage := func(t *testing.T, ctx context.Context, clientID, groupID, managePermID int64,
+		rr *httptest.ResponseRecorder, recorder *recoveryAuditRecorder) {
+		t.Helper()
+		require.Equal(t, http.StatusForbidden, rr.Code, "expected 403 MANAGE_SCOPE_REQUIRED: %s", rr.Body.String())
+		var envelope struct {
+			ErrorCode string `json:"error_code"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &envelope))
+		assert.Equal(t, "MANAGE_SCOPE_REQUIRED", envelope.ErrorCode)
+		assert.Contains(t, rr.Header().Get("WWW-Authenticate"), `scope="authserver:manage"`)
+
+		require.Equal(t, []string{audit.EventAdministratorChangeRefused}, recorder.events)
+		assert.Equal(t, "grant", recorder.details[0]["ceiling"])
+		assert.Equal(t, "client", recorder.details[0]["target_kind"])
+		assert.Equal(t, clientID, recorder.details[0]["target_id"])
+		assert.Equal(t, []int64{groupID}, recorder.details[0]["group_ids"])
+		assert.Equal(t, []int64{managePermID}, recorder.details[0]["permission_ids"])
+
+		rows, err := database.GetClientGroupsByClientID(ctx, nil, clientID)
+		require.NoError(t, err)
+		assert.Empty(t, rows, "refused join must store no membership")
+	}
+
+	t.Run("administrative grant first refuses granular client join (concurrent)", func(t *testing.T) {
+		skipWhereRemovalsCannotOverlap(t)
+		ctx := context.Background()
+		other := secondDatabase(t)
+		manage := managePermissionRow(t)
+
+		group := createTestGroup(t)
+		client := createTestClient(t)
+
+		groupIDStr := strconv.FormatInt(group.ID, 10)
+		permBody, err := json.Marshal(map[string]any{"permissionIds": []int64{manage.ID}, "expectedPermissionIds": []int64{}})
+		require.NoError(t, err)
+		addBody, err := json.Marshal(map[string]int64{"clientId": client.ID})
+		require.NoError(t, err)
+
+		passedPreCheck := make(chan struct{})
+		grantParked := make(chan struct{})
+		parked := newBarrier(t, "the administrative group grant committing first")
+
+		var joinReached func()
+		joinDB := &beforeTxHook{
+			Database: other,
+			hook: func() {
+				close(passedPreCheck)
+				<-grantParked
+				joinReached()
+			},
+		}
+
+		grantDone := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			<-passedPreCheck
+			grantDone <- serveAdminAPI(ctx,
+				apihandlers.HandleGroupPermissionsPut(&parkedAfterGroupPermInsert{Database: database, b: parked}, &recoveryAuditRecorder{}),
+				http.MethodPut, "/api/v1/admin/groups/"+groupIDStr+"/permissions",
+				map[string]string{"id": groupIDStr}, permBody, "full-admin", manageScope)
+		}()
+
+		joinAudit := &recoveryAuditRecorder{}
+		joinDone := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			joinDone <- serveAdminAPI(ctx,
+				apihandlers.HandleGroupClientMemberAddPost(joinDB, joinAudit),
+				http.MethodPost, "/api/v1/admin/groups/"+groupIDStr+"/client-members",
+				map[string]string{"id": groupIDStr}, addBody, "client-admin", manageClientsScope)
+		}()
+
+		holder := parked.awaitParked(t)
+		second := goBlocked(t, "the granular client join waiting for the administrators' lock", holder, func(reached func()) *httptest.ResponseRecorder {
+			joinReached = reached
+			close(grantParked)
+			return <-joinDone
+		})
+		second.requireBlocked(t)
+		second.requireStillWaiting(t)
+
+		parked.releaseParked()
+		grantRR := awaitWorker(t, "the administrative grant", grantDone)
+		require.Equal(t, http.StatusOK, grantRR.Code, grantRR.Body.String())
+
+		joinRR := second.await(t)
+		assertJoinRefusedManage(t, ctx, client.ID, group.ID, manage.ID, joinRR, joinAudit)
+	})
+
+	t.Run("administrative grant first refuses granular client join (sequential)", func(t *testing.T) {
+		ctx := context.Background()
+		manage := managePermissionRow(t)
+
+		group := createTestGroup(t)
+		client := createTestClient(t)
+
+		groupIDStr := strconv.FormatInt(group.ID, 10)
+		permBody, err := json.Marshal(map[string]any{"permissionIds": []int64{manage.ID}, "expectedPermissionIds": []int64{}})
+		require.NoError(t, err)
+		addBody, err := json.Marshal(map[string]int64{"clientId": client.ID})
+		require.NoError(t, err)
+
+		var grantRR *httptest.ResponseRecorder
+		joinDB := &beforeTxHook{
+			Database: database,
+			hook: func() {
+				grantRR = serveAdminAPI(ctx,
+					apihandlers.HandleGroupPermissionsPut(database, &recoveryAuditRecorder{}),
+					http.MethodPut, "/api/v1/admin/groups/"+groupIDStr+"/permissions",
+					map[string]string{"id": groupIDStr}, permBody, "full-admin", manageScope)
+			},
+		}
+
+		joinAudit := &recoveryAuditRecorder{}
+		joinRR := serveAdminAPI(ctx,
+			apihandlers.HandleGroupClientMemberAddPost(joinDB, joinAudit),
+			http.MethodPost, "/api/v1/admin/groups/"+groupIDStr+"/client-members",
+			map[string]string{"id": groupIDStr}, addBody, "client-admin", manageClientsScope)
+
+		require.True(t, joinDB.fired)
+		require.NotNil(t, grantRR)
+		require.Equal(t, http.StatusOK, grantRR.Code, grantRR.Body.String())
+		assertJoinRefusedManage(t, ctx, client.ID, group.ID, manage.ID, joinRR, joinAudit)
+	})
+}
+
+// Adding a client to a group checks existing membership and inserts inside one transaction under
+// AcquireManagePermissionRow, so two adds at once serialize and store one row (#1120 decision 9).
+func TestGroupClientMemberAdd_TwoAddsStoreOneMembership(t *testing.T) {
+	manageClientsScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageClientsPermissionIdentifier
+
+	t.Run("concurrent on overlapping engines", func(t *testing.T) {
+		skipWhereRemovalsCannotOverlap(t)
+		ctx := context.Background()
+		other := secondDatabase(t)
+		managePermissionRow(t)
+
+		client := createTestClient(t)
+		group := createTestGroup(t)
+		groupIDStr := strconv.FormatInt(group.ID, 10)
+		addBody, err := json.Marshal(map[string]int64{"clientId": client.ID})
+		require.NoError(t, err)
+
+		passedPreCheck := make(chan struct{})
+		firstParked := make(chan struct{})
+		parked := newBarrier(t, "the first group client member add")
+
+		var secondReached func()
+		secondDB := &beforeTxHook{
+			Database: other,
+			hook: func() {
+				close(passedPreCheck)
+				<-firstParked
+				secondReached()
+			},
+		}
+
+		firstDone := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			<-passedPreCheck
+			firstDone <- serveAdminAPI(ctx,
+				apihandlers.HandleGroupClientMemberAddPost(&parkedAfterClientGroupInsert{Database: database, b: parked}, &recoveryAuditRecorder{}),
+				http.MethodPost, "/api/v1/admin/groups/"+groupIDStr+"/client-members",
+				map[string]string{"id": groupIDStr}, addBody, "caller-1", manageClientsScope)
+		}()
+
+		secondDone := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			secondDone <- serveAdminAPI(ctx,
+				apihandlers.HandleGroupClientMemberAddPost(secondDB, &recoveryAuditRecorder{}),
+				http.MethodPost, "/api/v1/admin/groups/"+groupIDStr+"/client-members",
+				map[string]string{"id": groupIDStr}, addBody, "caller-2", manageClientsScope)
+		}()
+
+		holder := parked.awaitParked(t)
+		second := goBlocked(t, "the second group client member add waiting for the administrators' lock", holder, func(reached func()) *httptest.ResponseRecorder {
+			secondReached = reached
+			close(firstParked)
+			return <-secondDone
+		})
+		second.requireBlocked(t)
+		second.requireStillWaiting(t)
+
+		parked.releaseParked()
+		firstRR := awaitWorker(t, "the first group client member add", firstDone)
+		require.Equal(t, http.StatusCreated, firstRR.Code, firstRR.Body.String())
+
+		secondRR := second.await(t)
+		require.Equal(t, http.StatusBadRequest, secondRR.Code, secondRR.Body.String())
+
+		rows, err := database.GetClientGroupsByClientID(ctx, nil, client.ID)
+		require.NoError(t, err)
+		assert.Len(t, rows, 1, "one client membership row stored, not two")
+	})
+
+	t.Run("sequential on every engine", func(t *testing.T) {
+		ctx := context.Background()
+		managePermissionRow(t)
+
+		client := createTestClient(t)
+		group := createTestGroup(t)
+		groupIDStr := strconv.FormatInt(group.ID, 10)
+		addBody, err := json.Marshal(map[string]int64{"clientId": client.ID})
+		require.NoError(t, err)
+
+		var firstRR *httptest.ResponseRecorder
+		secondDB := &beforeTxHook{
+			Database: database,
+			hook: func() {
+				firstRR = serveAdminAPI(ctx,
+					apihandlers.HandleGroupClientMemberAddPost(database, &recoveryAuditRecorder{}),
+					http.MethodPost, "/api/v1/admin/groups/"+groupIDStr+"/client-members",
+					map[string]string{"id": groupIDStr}, addBody, "caller-1", manageClientsScope)
+			},
+		}
+
+		secondRR := serveAdminAPI(ctx,
+			apihandlers.HandleGroupClientMemberAddPost(secondDB, &recoveryAuditRecorder{}),
+			http.MethodPost, "/api/v1/admin/groups/"+groupIDStr+"/client-members",
+			map[string]string{"id": groupIDStr}, addBody, "caller-2", manageClientsScope)
+
+		require.True(t, secondDB.fired)
+		require.NotNil(t, firstRR)
+		require.Equal(t, http.StatusCreated, firstRR.Code, firstRR.Body.String())
+		require.Equal(t, http.StatusBadRequest, secondRR.Code, secondRR.Body.String())
+
+		rows, err := database.GetClientGroupsByClientID(ctx, nil, client.ID)
+		require.NoError(t, err)
+		assert.Len(t, rows, 1, "one client membership row stored, not two")
+	})
+}

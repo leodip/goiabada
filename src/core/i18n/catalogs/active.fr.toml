@@ -2721,6 +2721,8 @@
 "handler.role_client.not_holder" = "Le client ne possède pas ce rôle."
 "handler.group_member.already_member" = "L’utilisateur fait déjà partie de ce groupe."
 "handler.group_member.not_member" = "L’utilisateur ne fait pas partie de ce groupe."
+"handler.group_client_member.already_member" = "Le client fait déjà partie de ce groupe."
+"handler.group_client_member.not_member" = "Le client ne fait pas partie de ce groupe."
 "handler.group_attribute.group_id_required" = "L’identifiant du groupe est obligatoire."
 "handler.attribute.value_too_long" = "La valeur de l’attribut ne peut pas dépasser {{.max}} caractères."
 
@@ -2732,6 +2734,8 @@
 "handler.user.otp_enable_not_supported" = "Cet endpoint ne permet pas d’activer l’authentification à deux facteurs."
 "handler.user.otp_not_enabled" = "L’authentification à deux facteurs n’est pas activée pour cet utilisateur."
 "handler.user_groups.too_many" = "Trop d’identifiants de groupe."
+"handler.client_groups.too_many" = "Trop d’identifiants de groupe."
+"handler.client_groups.not_found" = "Un ou plusieurs groupes sont introuvables."
 "handler.email_verification.account_changed" = "Le compte a été modifié par une autre demande pendant l’envoi du code. Rien n’a été envoyé : réessayez."
 
 "handler.client.display_name_too_long" = "Le nom affiché ne peut pas dépasser {{.max}} caractères."

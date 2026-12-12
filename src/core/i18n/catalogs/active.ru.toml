@@ -2784,6 +2784,8 @@
 "handler.role_client.not_holder" = "Клиент не имеет этой роли."
 "handler.group_member.already_member" = "Пользователь уже состоит в этой группе"
 "handler.group_member.not_member" = "Пользователь не состоит в этой группе"
+"handler.group_client_member.already_member" = "Клиент уже состоит в этой группе."
+"handler.group_client_member.not_member" = "Клиент не состоит в этой группе."
 "handler.group_attribute.group_id_required" = "Укажите ID группы"
 "handler.attribute.value_too_long" = "Максимальное количество символов в значении атрибута: {{.max}}"
 
@@ -2795,6 +2797,8 @@
 "handler.user.otp_enable_not_supported" = "Включение OTP через этот endpoint не поддерживается"
 "handler.user.otp_not_enabled" = "У пользователя не включен OTP"
 "handler.user_groups.too_many" = "Слишком много ID групп"
+"handler.client_groups.too_many" = "Слишком много ID групп"
+"handler.client_groups.not_found" = "Одна или несколько групп не найдены."
 "handler.email_verification.account_changed" = "Пока отправлялся код, аккаунт был изменен другим запросом. Ничего не отправлено: повторите попытку."
 
 "handler.client.display_name_too_long" = "Максимальное количество символов в отображаемом имени: {{.max}}."

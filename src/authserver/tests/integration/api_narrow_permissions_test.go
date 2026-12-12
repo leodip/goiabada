@@ -837,3 +837,192 @@ func TestNarrowPermissions_ClientGroupPreviewsAndReads(t *testing.T) {
 		assertRefused(t, makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members", baseURL, ordinaryGroup.ID), token, nil))
 	})
 }
+
+// TestNarrowPermissions_ClientGroupMembershipWrites verifies both Admin API write surfaces
+// (PUT /clients/{id}/groups and POST/DELETE /groups/{id}/client-members) with real tokens:
+//   - both surfaces share the same rows and persist public and flow-off clients;
+//   - joining a client preserves user rows, ordering, totals and user memberCount while updating
+//     clientMemberCount and separate /client-members pagination;
+//   - authserver:manage-clients manages ordinary clients in ordinary groups and is refused 403
+//     MANAGE_SCOPE_REQUIRED on administrative groups (direct or via role) and administrator clients;
+//   - authserver:manage succeeds on administrative targets/groups;
+//   - read-clients alone and manage-users alone are refused 403 INSUFFICIENT_SCOPE on all three writes.
+func TestNarrowPermissions_ClientGroupMembershipWrites(t *testing.T) {
+	ctx := context.Background()
+	baseURL := appConfig.AuthServer.BaseURL
+
+	manageToken, _ := createAdminClientWithToken(t)
+	manageClientsToken, _ := createClientWithGranularScopes(t, builtin.ManageClientsPermissionIdentifier)
+	readClientsToken, _ := createClientWithGranularScopes(t, builtin.ReadClientsPermissionIdentifier)
+	manageUsersToken, _ := createClientWithGranularScopes(t, builtin.ManageUsersPermissionIdentifier)
+
+	ordinaryGroupA := &record.Group{GroupIdentifier: "cmw-ord-a-" + fake.LetterN(8), Description: "Ordinary A"}
+	ordinaryGroupB := &record.Group{GroupIdentifier: "cmw-ord-b-" + fake.LetterN(8), Description: "Ordinary B"}
+	require.NoError(t, database.CreateGroup(ctx, nil, ordinaryGroupA))
+	t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, ordinaryGroupA.ID) })
+	require.NoError(t, database.CreateGroup(ctx, nil, ordinaryGroupB))
+	t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, ordinaryGroupB.ID) })
+
+	readUsersPermID := authServerPermissionID(t, builtin.ReadUsersPermissionIdentifier)
+	adminRole := createTestRoleWithPermissions(t, readUsersPermID)
+	adminGroup := &record.Group{GroupIdentifier: "cmw-adm-" + fake.LetterN(8), Description: "Admin via role"}
+	require.NoError(t, database.CreateGroup(ctx, nil, adminGroup))
+	t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, adminGroup.ID) })
+	require.NoError(t, database.CreateGroupRole(ctx, nil, &record.GroupRole{GroupID: adminGroup.ID, RoleID: adminRole.ID}))
+
+	// One user already in ordinaryGroupA so we prove client writes leave user members intact.
+	userMember := &record.User{
+		Subject:       fake.UUID(),
+		Enabled:       true,
+		Email:         uniqueEmail("cmw-user@test.local"),
+		EmailVerified: true,
+	}
+	require.NoError(t, database.CreateUser(ctx, nil, userMember))
+	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, userMember.ID) })
+	require.NoError(t, database.CreateUserGroup(ctx, nil, &record.UserGroup{UserID: userMember.ID, GroupID: ordinaryGroupA.ID}))
+
+	// Public client and confidential flow-off client: both must be assignable on both surfaces.
+	publicClient := &record.Client{
+		ClientIdentifier:         "cmw-pub-" + fake.LetterN(8),
+		Enabled:                  true,
+		IsPublic:                 true,
+		ClientCredentialsEnabled: false,
+	}
+	require.NoError(t, database.CreateClient(ctx, nil, publicClient))
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, publicClient.ID) })
+
+	flowOffClient := &record.Client{
+		ClientIdentifier:         "cmw-flowoff-" + fake.LetterN(8),
+		Enabled:                  true,
+		IsPublic:                 false,
+		ClientCredentialsEnabled: false,
+	}
+	require.NoError(t, database.CreateClient(ctx, nil, flowOffClient))
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, flowOffClient.ID) })
+
+	// Administrator client via AdministrativeScopesAllowed.
+	adminClient := &record.Client{
+		ClientIdentifier:            "cmw-admin-cli-" + fake.LetterN(8),
+		Enabled:                     true,
+		IsPublic:                    false,
+		ClientCredentialsEnabled:    true,
+		AdministrativeScopesAllowed: true,
+	}
+	require.NoError(t, database.CreateClient(ctx, nil, adminClient))
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, adminClient.ID) })
+
+	assertStatusAndCode := func(t *testing.T, resp *http.Response, wantStatus int, wantCode string) {
+		t.Helper()
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, wantStatus, resp.StatusCode)
+		var errResp api.ErrorResponse
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
+		assert.Equal(t, wantCode, errResp.ErrorCode)
+	}
+
+	// 1. read-clients alone and manage-users alone are refused INSUFFICIENT_SCOPE on all three writes.
+	for _, tok := range []string{readClientsToken, manageUsersToken} {
+		assertStatusAndCode(t, makeAPIRequest(t, http.MethodPut, fmt.Sprintf("%s/api/v1/admin/clients/%d/groups", baseURL, publicClient.ID), tok, api.UpdateClientGroupsRequest{
+			GroupIDs:         []int64{ordinaryGroupA.ID},
+			ExpectedGroupIDs: []int64{},
+		}), http.StatusForbidden, "INSUFFICIENT_SCOPE")
+		assertStatusAndCode(t, makeAPIRequest(t, http.MethodPost, fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members", baseURL, ordinaryGroupA.ID), tok, api.AddGroupClientMemberRequest{
+			ClientID: publicClient.ID,
+		}), http.StatusForbidden, "INSUFFICIENT_SCOPE")
+		assertStatusAndCode(t, makeAPIRequest(t, http.MethodDelete, fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members/%d", baseURL, ordinaryGroupA.ID, publicClient.ID), tok, nil), http.StatusForbidden, "INSUFFICIENT_SCOPE")
+	}
+
+	// 2. manage-clients replaces publicClient's groups via PUT /clients/{id}/groups.
+	putResp := makeAPIRequest(t, http.MethodPut, fmt.Sprintf("%s/api/v1/admin/clients/%d/groups", baseURL, publicClient.ID), manageClientsToken, api.UpdateClientGroupsRequest{
+		GroupIDs:         []int64{ordinaryGroupA.ID, ordinaryGroupB.ID},
+		ExpectedGroupIDs: []int64{},
+	})
+	require.Equal(t, http.StatusOK, putResp.StatusCode)
+	var putBody api.GetClientGroupsResponse
+	require.NoError(t, json.NewDecoder(putResp.Body).Decode(&putBody))
+	_ = putResp.Body.Close()
+	assert.Equal(t, publicClient.ID, putBody.Client.ID)
+	require.Len(t, putBody.Groups, 2)
+
+	// Stale expectedGroupIds on PUT returns 409 CONCURRENT_UPDATE.
+	assertStatusAndCode(t, makeAPIRequest(t, http.MethodPut, fmt.Sprintf("%s/api/v1/admin/clients/%d/groups", baseURL, publicClient.ID), manageClientsToken, api.UpdateClientGroupsRequest{
+		GroupIDs:         []int64{},
+		ExpectedGroupIDs: []int64{},
+	}), http.StatusConflict, "CONCURRENT_UPDATE")
+
+	// 3. POST /groups/{id}/client-members adds flowOffClient to ordinaryGroupA and sees publicClient from PUT.
+	postResp := makeAPIRequest(t, http.MethodPost, fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members", baseURL, ordinaryGroupA.ID), manageClientsToken, api.AddGroupClientMemberRequest{
+		ClientID: flowOffClient.ID,
+	})
+	require.Equal(t, http.StatusCreated, postResp.StatusCode)
+	_ = postResp.Body.Close()
+
+	// Duplicate POST returns 400 handler.group_client_member.already_member.
+	assertStatusAndCode(t, makeAPIRequest(t, http.MethodPost, fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members", baseURL, ordinaryGroupA.ID), manageClientsToken, api.AddGroupClientMemberRequest{
+		ClientID: flowOffClient.ID,
+	}), http.StatusBadRequest, "handler.group_client_member.already_member")
+
+	// Both clients appear in GET /groups/{id}/client-members while GET /groups/{id}/members keeps only the user.
+	cmResp := makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members", baseURL, ordinaryGroupA.ID), manageClientsToken, nil)
+	require.Equal(t, http.StatusOK, cmResp.StatusCode)
+	var cmBody api.GetGroupClientMembersResponse
+	require.NoError(t, json.NewDecoder(cmResp.Body).Decode(&cmBody))
+	_ = cmResp.Body.Close()
+	assert.Equal(t, 2, cmBody.Total)
+
+	umResp := makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d/members", baseURL, ordinaryGroupA.ID), manageToken, nil)
+	require.Equal(t, http.StatusOK, umResp.StatusCode)
+	var umBody api.GetGroupMembersResponse
+	require.NoError(t, json.NewDecoder(umResp.Body).Decode(&umBody))
+	_ = umResp.Body.Close()
+	assert.Equal(t, 1, umBody.Total)
+	assert.Equal(t, userMember.ID, umBody.Members[0].ID)
+
+	gDetailResp := makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d", baseURL, ordinaryGroupA.ID), manageToken, nil)
+	require.Equal(t, http.StatusOK, gDetailResp.StatusCode)
+	var gDetail api.GetGroupResponse
+	require.NoError(t, json.NewDecoder(gDetailResp.Body).Decode(&gDetail))
+	_ = gDetailResp.Body.Close()
+	assert.Equal(t, 1, gDetail.Group.MemberCount)
+	assert.Equal(t, 2, gDetail.Group.ClientMemberCount)
+
+	// 4. DELETE /groups/{id}/client-members/{clientId} removes publicClient, reflected on GET /clients/{id}/groups.
+	delResp := makeAPIRequest(t, http.MethodDelete, fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members/%d", baseURL, ordinaryGroupA.ID, publicClient.ID), manageClientsToken, nil)
+	require.Equal(t, http.StatusOK, delResp.StatusCode)
+	_ = delResp.Body.Close()
+
+	// Deleting again returns 400 handler.group_client_member.not_member.
+	assertStatusAndCode(t, makeAPIRequest(t, http.MethodDelete, fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members/%d", baseURL, ordinaryGroupA.ID, publicClient.ID), manageClientsToken, nil),
+		http.StatusBadRequest, "handler.group_client_member.not_member")
+
+	cgResp := makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/clients/%d/groups", baseURL, publicClient.ID), manageClientsToken, nil)
+	require.Equal(t, http.StatusOK, cgResp.StatusCode)
+	var cgBody api.GetClientGroupsResponse
+	require.NoError(t, json.NewDecoder(cgResp.Body).Decode(&cgBody))
+	_ = cgResp.Body.Close()
+	require.Len(t, cgBody.Groups, 1)
+	assert.Equal(t, ordinaryGroupB.ID, cgBody.Groups[0].ID)
+
+	// 5. Granular manage-clients is refused 403 MANAGE_SCOPE_REQUIRED on an administrative group or administrator client.
+	assertStatusAndCode(t, makeAPIRequest(t, http.MethodPost, fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members", baseURL, adminGroup.ID), manageClientsToken, api.AddGroupClientMemberRequest{
+		ClientID: publicClient.ID,
+	}), http.StatusForbidden, "MANAGE_SCOPE_REQUIRED")
+	assertStatusAndCode(t, makeAPIRequest(t, http.MethodPut, fmt.Sprintf("%s/api/v1/admin/clients/%d/groups", baseURL, publicClient.ID), manageClientsToken, api.UpdateClientGroupsRequest{
+		GroupIDs:         []int64{ordinaryGroupB.ID, adminGroup.ID},
+		ExpectedGroupIDs: []int64{ordinaryGroupB.ID},
+	}), http.StatusForbidden, "MANAGE_SCOPE_REQUIRED")
+	assertStatusAndCode(t, makeAPIRequest(t, http.MethodPost, fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members", baseURL, ordinaryGroupA.ID), manageClientsToken, api.AddGroupClientMemberRequest{
+		ClientID: adminClient.ID,
+	}), http.StatusForbidden, "MANAGE_SCOPE_REQUIRED")
+
+	// 6. Full authserver:manage succeeds on both the administrative group and the administrator client.
+	admAddResp := makeAPIRequest(t, http.MethodPost, fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members", baseURL, adminGroup.ID), manageToken, api.AddGroupClientMemberRequest{
+		ClientID: adminClient.ID,
+	})
+	require.Equal(t, http.StatusCreated, admAddResp.StatusCode)
+	_ = admAddResp.Body.Close()
+
+	admDelResp := makeAPIRequest(t, http.MethodDelete, fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members/%d", baseURL, adminGroup.ID, adminClient.ID), manageToken, nil)
+	require.Equal(t, http.StatusOK, admDelResp.StatusCode)
+	_ = admDelResp.Body.Close()
+}

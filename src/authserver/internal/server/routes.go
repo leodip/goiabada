@@ -437,9 +437,12 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.route(http.MethodPost, "/groups/{id}/members", abilities.GroupsAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleGroupMemberAddPost(s.database, auditLogger))
 		admin.route(http.MethodDelete, "/groups/{id}/members/{userId}", abilities.GroupsAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleGroupMemberDelete(s.database, auditLogger))
 		admin.read("/groups/{id}/client-members", abilities.ClientsRead, apihandlers.HandleGroupClientMembersGet(s.database))
+		admin.route(http.MethodPost, "/groups/{id}/client-members", abilities.ClientsWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleGroupClientMemberAddPost(s.database, auditLogger))
+		admin.route(http.MethodDelete, "/groups/{id}/client-members/{clientId}", abilities.ClientsWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleGroupClientMemberDelete(s.database, auditLogger))
 		admin.read("/users/{id}/groups", abilities.UsersAccessRead, apihandlers.HandleUserGroupsGet(s.database))
 		admin.route(http.MethodPut, "/users/{id}/groups", abilities.UsersAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleUserGroupsPut(s.database, auditLogger))
 		admin.read("/clients/{id}/groups", abilities.ClientsRead, apihandlers.HandleClientGroupsGet(s.database))
+		admin.route(http.MethodPut, "/clients/{id}/groups", abilities.ClientsWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleClientGroupsPut(s.database, auditLogger))
 
 		// Group search
 		admin.read("/groups/search", abilities.GroupsRead, apihandlers.HandleGroupsSearchGet(s.database))

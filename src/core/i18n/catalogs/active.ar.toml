@@ -2862,6 +2862,8 @@
 "handler.role_client.not_holder" = "العميل لا يحمل هذا الدور."
 "handler.group_member.already_member" = "المستخدم عضو في هذه المجموعة بالفعل"
 "handler.group_member.not_member" = "المستخدم ليس عضوًا في هذه المجموعة"
+"handler.group_client_member.already_member" = "العميل عضو في هذه المجموعة بالفعل."
+"handler.group_client_member.not_member" = "العميل ليس عضوًا في هذه المجموعة."
 "handler.group_attribute.group_id_required" = "معرف المجموعة (Group ID) مطلوب"
 "handler.attribute.value_too_long" = "لا يمكن أن يتجاوز عدد أحرف قيمة السمة {{.max}}"
 
@@ -2873,6 +2875,8 @@
 "handler.user.otp_enable_not_supported" = "تفعيل المصادقة الثنائية (OTP) غير مدعوم عبر هذا الـ endpoint"
 "handler.user.otp_not_enabled" = "المصادقة الثنائية (OTP) غير مفعلة لدى المستخدم"
 "handler.user_groups.too_many" = "عدد معرفات المجموعات كبير جدًا"
+"handler.client_groups.too_many" = "عدد معرفات المجموعات كبير جدًا"
+"handler.client_groups.not_found" = "لم يتم العثور على مجموعة واحدة أو أكثر."
 "handler.email_verification.account_changed" = "تم تغيير الحساب بطلب آخر أثناء إرسال الرمز. لم يتم إرسال أي شيء: يرجى إعادة المحاولة."
 
 "handler.client.display_name_too_long" = "لا يمكن أن يتجاوز عدد أحرف الاسم المعروض {{.max}}."

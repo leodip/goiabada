@@ -62,7 +62,7 @@ const manageScopeRequiredDescription = "This operation requires the authserver:m
 const groupClientMembersScopeRequiredDescription = "This group has client members, so this operation also requires the authserver:manage-clients scope."
 
 // The ceiling a refusal names. The grant ceiling is granting or revoking an administrative
-// permission, directly or by moving a user into or out of a group that holds one, deleting such a
+// permission, directly or by moving a user or client into or out of a group that holds one, deleting such a
 // group, and listing the authserver resource on a client's introspection resources; the target
 // ceiling is any other write on an administrator, switching a client's allowance to request the
 // administrative scopes, and changing the description of an administrative permission; the settings
@@ -127,6 +127,13 @@ type administrativeGroupPolicyDatabase interface {
 type userGroupsPolicyDatabase interface {
 	administrativeGroupPolicyDatabase
 	GetUserGroupsByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserGroup, error)
+}
+
+// clientGroupsPolicyDatabase is what the policy reads to judge a save of a client's groups: beside
+// what the groups hold, the memberships the client has (#1120 decision 5).
+type clientGroupsPolicyDatabase interface {
+	administrativeGroupPolicyDatabase
+	GetClientGroupsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientGroup, error)
 }
 
 // userTargetPolicyDatabase is what the policy reads to judge a write on a user: the administrative
@@ -331,6 +338,18 @@ func membershipRefusal(userID int64, groups []administrativeGroup) administrator
 		ceiling:       ceilingGrant,
 		targetKind:    targetKindUser,
 		targetID:      userID,
+		permissionIDs: causes,
+		groupIDs:      causeGroups,
+		roleIDs:       causeRoles,
+	}
+}
+
+func clientMembershipRefusal(clientID int64, groups []administrativeGroup) administratorChangeRefusal {
+	causeGroups, causes, causeRoles := refusalCauses(groups)
+	return administratorChangeRefusal{
+		ceiling:       ceilingGrant,
+		targetKind:    targetKindClient,
+		targetID:      clientID,
 		permissionIDs: causes,
 		groupIDs:      causeGroups,
 		roleIDs:       causeRoles,
@@ -1091,6 +1110,28 @@ func recordMembershipChanges(r *http.Request, auditLogger AuditLogger, userID in
 	}
 }
 
+// recordClientMembershipChanges writes, after a committed change of a client's memberships and
+// after its own records, one administrative_permission_changed record per administrative group the
+// client joined (change granted) or left (change revoked), naming the client target, the group,
+// what the group holds of the set and, where the group gives it through roles, those roles (#1120
+// decision 15).
+func recordClientMembershipChanges(r *http.Request, auditLogger AuditLogger, clientID int64, change string, groups []administrativeGroup) {
+	for _, group := range groups {
+		details := map[string]interface{}{
+			"change":                 change,
+			"target_kind":            targetKindClient,
+			"target_id":              clientID,
+			"group_id":               group.id,
+			"permission_identifiers": group.identifiers,
+			"logged_in_user":         callerSubject(r),
+		}
+		if len(group.roleIDs) > 0 {
+			details["role_ids"] = group.roleIDs
+		}
+		auditLogger.Log(r.Context(), audit.EventAdministrativePermissionChanged, details)
+	}
+}
+
 // membershipCeilingAllows applies the grant ceiling to moving a user into or out of groups: joining
 // a group that holds an administrative permission (directly or through a role) grants it, and
 // leaving one revokes it. groupIDs is the groups the request joins or leaves. It reports whether
@@ -1167,6 +1208,77 @@ func userGroupsCeilingAllows(w http.ResponseWriter, r *http.Request, database us
 	}
 
 	return membershipCeilingAllows(w, r, database, auditLogger, userID, judged)
+}
+
+// clientMembershipCeilingAllows applies the grant ceiling to moving a client into or out of groups:
+// joining a group that holds an administrative permission (directly or through a role) grants it,
+// and leaving one revokes it (#1120 decision 5). Re-checked inside the transaction under
+// AcquireManagePermissionRow (#1120 decision 9).
+func clientMembershipCeilingAllows(w http.ResponseWriter, r *http.Request, database administrativeGroupPolicyDatabase, auditLogger AuditLogger,
+	clientID int64, groupIDs []int64) bool {
+	if len(groupIDs) == 0 || callerHoldsManage(r) {
+		return true
+	}
+
+	groups, err := administrativeGroups(r.Context(), database, nil, groupIDs)
+	if err != nil {
+		writeInternalServerError(w, r, err, "client_id", clientID, "group_ids", groupIDs)
+		return false
+	}
+	if len(groups) == 0 {
+		return true
+	}
+
+	refuseAdministratorChange(w, r, auditLogger, clientMembershipRefusal(clientID, groups))
+	return false
+}
+
+// checkClientMembershipCeilingTx re-checks the client membership grant ceiling on tx, under the
+// administrators' lock, returning *errAdministratorChangeRefused when any of groupIDs holds an
+// administrative permission directly or through a role (#1120 decisions 5 and 9).
+func checkClientMembershipCeilingTx(ctx context.Context, database administrativeGroupPolicyDatabase, tx *sql.Tx,
+	clientID int64, groupIDs []int64) error {
+	if len(groupIDs) == 0 {
+		return nil
+	}
+	groups, err := administrativeGroups(ctx, database, tx, groupIDs)
+	if err != nil {
+		return err
+	}
+	if len(groups) == 0 {
+		return nil
+	}
+	return &errAdministratorChangeRefused{refusal: clientMembershipRefusal(clientID, groups)}
+}
+
+// clientGroupsCeilingAllows applies the grant ceiling to a save replacing a client's groups with
+// wanted over expected: the groups it joins and the groups it leaves that the client actually
+// belongs to (#1120 decision 5).
+func clientGroupsCeilingAllows(w http.ResponseWriter, r *http.Request, database clientGroupsPolicyDatabase, auditLogger AuditLogger,
+	clientID int64, wanted, expected []int64) bool {
+	if callerHoldsManage(r) {
+		return true
+	}
+
+	judged, left := grantedAndRevoked(wanted, expected)
+	if len(left) > 0 {
+		stored, err := database.GetClientGroupsByClientID(r.Context(), nil, clientID)
+		if err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "unable to read the client's groups for the administrative policy"), "client_id", clientID)
+			return false
+		}
+		belongs := make(map[int64]bool, len(stored))
+		for _, membership := range stored {
+			belongs[membership.GroupID] = true
+		}
+		for _, groupID := range left {
+			if belongs[groupID] {
+				judged = append(judged, groupID)
+			}
+		}
+	}
+
+	return clientMembershipCeilingAllows(w, r, database, auditLogger, clientID, judged)
 }
 
 // callerCanChangeGroup reports whether the administrative policy lets r's caller change or delete
