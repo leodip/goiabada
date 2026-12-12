@@ -190,6 +190,26 @@ func TestAccessToken_PermissionRenamed_MarkedTokenCutoff(t *testing.T) {
 		assert.Equal(t, "authserver:read-clients", verdict.Scope)
 		assert.False(t, verdict.Revocable())
 	})
+
+	t.Run("an unrenamed scope listed first does not hide a renamed one", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		expectEnabledClient(database)
+		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
+		database.On("GetPermissionRenamesByOldIdentifiers", mock.Anything, (*sql.Tx)(nil), []string{"support-users", "read-users"}).
+			Return([]record.PermissionRename{renameRow}, nil).Once()
+
+		token := accessToken(map[string]interface{}{
+			"sub":                               clientIdentifier,
+			"scope":                             "authserver:support-users authserver:read-users",
+			"iat":                               float64(renamedAt.Unix()),
+			"authserver_permissions_generation": float64(1),
+		})
+		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
+
+		require.NoError(t, err)
+		assert.Equal(t, PermissionRenamed, verdict.Refusal)
+		assert.Equal(t, "authserver:read-users", verdict.Scope)
+	})
 }
 
 func TestAccessToken_PermissionRenamed_UnmarkedOrMalformedMarkerRefusedEvenWithLaterIAT(t *testing.T) {
