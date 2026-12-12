@@ -17,10 +17,10 @@
 {{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
      field-error directly under that field and named first in its aria-describedby, with the field
      marked invalid and focused (#845). A refusal naming no field stays in #role-error at the top.
-     The displayed visible-client list goes back with the save in expectedClientId so a save from
-     an outdated page is refused with 409 CONCURRENT_UPDATE. Renaming a role does not ask first
-     (#1117). */}}
-<form class="panel" method="post" novalidate>
+     The displayed visible-client list goes back with the save in expectedClientId so a visibility
+     replacement against a changed list is refused with 409 CONCURRENT_UPDATE. Renaming the role
+     asks first, against the role as stored. */}}
+<form class="panel" method="post" novalidate data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_roles.modal.save_title" }}">
   <input type="hidden" name="expectedIncludeInAccessToken" value="{{ if .expectedIncludeInAccessToken }}true{{ else }}false{{ end }}">
   <input type="hidden" name="expectedIncludeInIdToken" value="{{ if .expectedIncludeInIdToken }}true{{ else }}false{{ end }}">
   <input type="hidden" name="expectedVisibility" value="{{ if .expectedVisibleToAllClients }}all_clients{{ else }}selected_clients{{ end }}">
@@ -49,6 +49,7 @@
       <div class="field">
         <label class="field-label" for="roleIdentifier">{{ T $.ctx "adminconsole.admin_roles.details.field.identifier" }}</label>
         <input class="control control-mono" id="roleIdentifier" type="text" dir="ltr" name="roleIdentifier" value="{{ .roleIdentifier }}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="{{ if .error }}{{ if eq .errorField "roleIdentifier" }}roleIdentifier-error {{ end }}{{ end }}roleIdentifierHint"
+          data-confirm="{{ T $.ctx "adminconsole.admin_roles.details.identifier_change" }}" data-stored-value="{{ .storedRole.RoleIdentifier }}"
           {{- if .error }}{{ if eq .errorField "roleIdentifier" }} aria-invalid="true"{{ end }}{{ if ne .errorField "description" }} autofocus{{ end }}{{ end }}>
         {{ if .error }}{{ if eq .errorField "roleIdentifier" }}<p class="field-error" id="roleIdentifier-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="roleIdentifierHint">{{ T $.ctx "adminconsole.admin_roles.details.identifier_tooltip" }}</p>
@@ -66,16 +67,16 @@
       <legend class="field-label mb-2">{{ T $.ctx "adminconsole.admin_roles.details.tokens_legend" }}</legend>
       <div class="check-list">
         <label class="check-row" for="includeInAccessToken">
-          <input type="checkbox" id="includeInAccessToken" name="includeInAccessToken" aria-describedby="includeInAccessTokenHint"{{ if .includeInAccessToken }} checked{{ end }}>
+          <input type="checkbox" id="includeInAccessToken" name="includeInAccessToken" aria-labelledby="includeInAccessTokenLabel" aria-describedby="includeInAccessTokenHint"{{ if .includeInAccessToken }} checked{{ end }}>
           <span class="grid min-w-0 flex-1 gap-0.5">
-            <span class="choice-label">{{ T $.ctx "adminconsole.admin_roles.details.include_access" }}</span>
+            <span class="choice-label" id="includeInAccessTokenLabel">{{ T $.ctx "adminconsole.admin_roles.details.include_access" }}</span>
             <span class="field-hint" id="includeInAccessTokenHint">{{ T $.ctx "adminconsole.admin_roles.details.include_access_hint" }}</span>
           </span>
         </label>
         <label class="check-row" for="includeInIdToken">
-          <input type="checkbox" id="includeInIdToken" name="includeInIdToken" aria-describedby="includeInIdTokenHint"{{ if .includeInIdToken }} checked{{ end }}>
+          <input type="checkbox" id="includeInIdToken" name="includeInIdToken" aria-labelledby="includeInIdTokenLabel" aria-describedby="includeInIdTokenHint"{{ if .includeInIdToken }} checked{{ end }}>
           <span class="grid min-w-0 flex-1 gap-0.5">
-            <span class="choice-label">{{ T $.ctx "adminconsole.admin_roles.details.include_id" }}</span>
+            <span class="choice-label" id="includeInIdTokenLabel">{{ T $.ctx "adminconsole.admin_roles.details.include_id" }}</span>
             <span class="field-hint" id="includeInIdTokenHint">{{ T $.ctx "adminconsole.admin_roles.details.include_id_hint" }}</span>
           </span>
         </label>
@@ -110,9 +111,9 @@
       <div class="check-list" id="visibleClientsList">
         {{ range .clients }}
         <label class="check-row" for="visible-client-{{ .ID }}">
-          <input type="checkbox" id="visible-client-{{ .ID }}" name="clientId" value="{{ .ID }}"{{ if .Selected }} checked{{ end }}{{ if .Description }} aria-describedby="visible-client-{{ .ID }}-hint"{{ end }}>
+          <input type="checkbox" id="visible-client-{{ .ID }}" name="clientId" value="{{ .ID }}" aria-labelledby="visible-client-{{ .ID }}-label"{{ if .Description }} aria-describedby="visible-client-{{ .ID }}-hint"{{ end }}{{ if .Selected }} checked{{ end }}>
           <span class="grid min-w-0 flex-1 gap-0.5">
-            <span class="choice-label min-w-0 font-mono break-words"><bdi dir="ltr">{{ .Identifier }}</bdi></span>
+            <span class="choice-label min-w-0 font-mono break-words" id="visible-client-{{ .ID }}-label"><bdi dir="ltr">{{ .Identifier }}</bdi></span>
             {{ if .Description }}<span class="field-hint min-w-0 break-words" id="visible-client-{{ .ID }}-hint"><bdi>{{ .Description }}</bdi></span>{{ end }}
           </span>
         </label>
@@ -128,6 +129,8 @@
     <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_roles.save_button" }}</button>
   </div>
 </form>
+
+{{ template "modal_dialog" (args "confirmSave" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_roles.save_button") (T $.ctx "adminconsole.admin_roles.modal.save_title")) }}
 {{ else }}
 <div class="panel">
   <div class="panel-body stacked">

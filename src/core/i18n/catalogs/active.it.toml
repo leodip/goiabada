@@ -1795,6 +1795,7 @@
 "adminconsole.admin_roles.list.no_results" = "Nessun ruolo trovato."
 
 "adminconsole.admin_roles.save_button" = "Salva"
+"adminconsole.admin_roles.modal.save_title" = "Salvare queste modifiche?"
 
 "adminconsole.admin_roles.new.page_title" = "Nuovo ruolo"
 "adminconsole.admin_roles.new.lead" = "Un ruolo è un insieme di permessi con un nome. Assegnagli un identificatore e una descrizione."
@@ -1817,6 +1818,7 @@
 
 "adminconsole.admin_roles.details.field.identifier" = "Identificatore del ruolo"
 "adminconsole.admin_roles.details.identifier_tooltip" = "Inizia con una lettera e contiene lettere, cifre, trattini e trattini bassi."
+"adminconsole.admin_roles.details.identifier_change" = "Stai cambiando l'identificatore del ruolo. I client che si basano sul vecchio nome nel claim roles potrebbero non riconoscere quello nuovo nei nuovi token o nelle risposte UserInfo. I token già emessi potrebbero contenere ancora il vecchio nome."
 "adminconsole.admin_roles.details.field.description" = "Descrizione"
 "adminconsole.admin_roles.details.description_tooltip" = "Lo scopo del ruolo, mostrato solo nella console di amministrazione."
 "adminconsole.admin_roles.details.saved_successfully" = "Dettagli salvati."

@@ -1839,6 +1839,7 @@
 "adminconsole.admin_roles.list.no_results" = "कोई रोल नहीं मिला।"
 
 "adminconsole.admin_roles.save_button" = "सेव करें"
+"adminconsole.admin_roles.modal.save_title" = "क्या ये बदलाव सेव करने हैं?"
 
 "adminconsole.admin_roles.new.page_title" = "नया रोल"
 "adminconsole.admin_roles.new.lead" = "रोल अनुमतियों का एक नामित सेट होता है। इसे एक आइडेंटिफ़ायर और विवरण दें।"
@@ -1861,6 +1862,7 @@
 
 "adminconsole.admin_roles.details.field.identifier" = "रोल का आइडेंटिफ़ायर"
 "adminconsole.admin_roles.details.identifier_tooltip" = "यह किसी अक्षर से शुरू होता है और इसमें अक्षर, अंक, हाइफ़न और अंडरस्कोर होते हैं।"
+"adminconsole.admin_roles.details.identifier_change" = "रोल का आइडेंटिफ़ायर बदला जा रहा है। जो क्लाइंट roles claim में पुराने नाम पर निर्भर करते हैं, वे नए टोकन या UserInfo जवाबों में नया नाम शायद न पहचानें। पहले से जारी टोकन में अब भी पुराना नाम हो सकता है।"
 "adminconsole.admin_roles.details.field.description" = "विवरण"
 "adminconsole.admin_roles.details.description_tooltip" = "रोल किस लिए है, यह केवल एडमिन कंसोल में दिखाया जाता है।"
 "adminconsole.admin_roles.details.saved_successfully" = "विवरण सेव हो गया।"

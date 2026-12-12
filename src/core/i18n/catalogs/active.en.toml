@@ -1789,6 +1789,7 @@
 "adminconsole.admin_roles.list.no_results" = "No roles found."
 
 "adminconsole.admin_roles.save_button" = "Save"
+"adminconsole.admin_roles.modal.save_title" = "Save these changes?"
 
 "adminconsole.admin_roles.new.page_title" = "New role"
 "adminconsole.admin_roles.new.lead" = "A role is a named set of permissions. Give it an identifier and a description."
@@ -1811,6 +1812,7 @@
 
 "adminconsole.admin_roles.details.field.identifier" = "Role identifier"
 "adminconsole.admin_roles.details.identifier_tooltip" = "Starts with a letter and holds letters, digits, hyphens and underscores."
+"adminconsole.admin_roles.details.identifier_change" = "You're changing the role identifier. Clients that rely on the old name in the roles claim may not recognize the new one in new tokens or UserInfo responses. Tokens already issued may still contain the old name."
 "adminconsole.admin_roles.details.field.description" = "Description"
 "adminconsole.admin_roles.details.description_tooltip" = "What the role is for, shown in the admin console only."
 "adminconsole.admin_roles.details.saved_successfully" = "Details saved."
