@@ -216,7 +216,7 @@ func expectPermissionsExist(database *datamocks.Database, permissionIDs ...int64
 // revoke is manage, so the guard counts nothing.
 func (s grantSave) expectStored(database *datamocks.Database, rows ...grantRow) {
 	s.expectLock(database)
-	if s.kind == "group" {
+	if s.kind == "group" || s.kind == "client" {
 		database.On(s.ownerRead, mock.Anything, grantsTx, grantOwnerID).Return(s.owner, nil).Once()
 	}
 	database.On(s.readMethod, mock.Anything, grantsTx, grantOwnerID).Return(s.storedRows(rows), nil).Once()
@@ -420,7 +420,7 @@ func TestGrantListSaves_AFailedLoadIsAnsweredAsALoadFailure(t *testing.T) {
 				}
 				stub := datamocks.ExpectRunInTransaction(database, grantsTx)
 				save.expectLock(database)
-				if save.kind == "group" {
+				if save.kind == "group" || save.kind == "client" {
 					database.On(save.ownerRead, mock.Anything, grantsTx, grantOwnerID).Return(save.owner, nil).Once()
 				}
 				loadErr := errors.New("the read failed")
@@ -473,7 +473,7 @@ func TestGrantListSaves_ARerunAttemptAnswersAndAuditsOnce(t *testing.T) {
 			if save.locksAdministrators {
 				database.On("AcquireManagePermissionRow", mock.Anything, grantsTx).Return(permManage, nil).Twice()
 			}
-			if save.kind == "group" {
+			if save.kind == "group" || save.kind == "client" {
 				database.On(save.ownerRead, mock.Anything, grantsTx, grantOwnerID).Return(save.owner, nil).Twice()
 			}
 			database.On(save.readMethod, mock.Anything, grantsTx, grantOwnerID).

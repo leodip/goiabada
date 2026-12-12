@@ -45,19 +45,20 @@ func expectIntrospectionSaveReads(database *datamocks.Database) {
 		Return(&record.Resource{ID: introspectedResourceID, ResourceIdentifier: "product-api"}, nil).Once()
 }
 
-// A save adding a resource reads the client again under its row, which making it public takes
-// first: made public since the request read it, the client is refused as a public client is, and
-// nothing is listed.
+// A save takes the administrators' lock first and locks and reads the client via
+// GetClientByIDForUpdate before reading the list (#1135 decisions 2, 3 and 13). Made public since
+// the request read it, an addition is refused as a public client is, without touching updated_at
+// via AcquireClientRow, and nothing is listed.
 func TestHandleClientIntrospectionResourcesPut_AClientMadePublicMeanwhileIsRefusedUnderItsRow(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 	expectIntrospectionSaveReads(database)
 	stub := datamocks.ExpectRunInTransaction(database, introspectionTx)
+	expectAdministratorsLock(database, introspectionTx)
+	database.On("GetClientByIDForUpdate", mock.Anything, introspectionTx, targetClientID).
+		Return(&record.Client{ID: targetClientID, ClientIdentifier: "an-api-backend", IsPublic: true}, nil).Once()
 	database.On("GetClientIntrospectionResourcesByClientID", mock.Anything, introspectionTx, targetClientID).
 		Return([]record.ClientIntrospectionResource{}, nil).Once()
-	database.On("AcquireClientRow", mock.Anything, introspectionTx, targetClientID).Return(nil).Once()
-	database.On("GetClientByID", mock.Anything, introspectionTx, targetClientID).
-		Return(&record.Client{ID: targetClientID, ClientIdentifier: "an-api-backend", IsPublic: true}, nil).Once()
 
 	rr := serveIntrospectionResourcesPut(database, auditLogger, `{"resourceIds":[3],"expectedResourceIds":[]}`)
 
@@ -67,26 +68,30 @@ func TestHandleClientIntrospectionResourcesPut_AClientMadePublicMeanwhileIsRefus
 	assert.Equal(t, "A public client can't introspect tokens, so it can't list introspection resources.", description)
 	require.Error(t, stub.BodyErr, "the transaction was rolled back")
 	database.AssertExpectations(t)
-	assertNotAttemptedOnClientDatabase(t, database, "CreateClientIntrospectionResource", "DeleteClientIntrospectionResource")
+	assertNotAttemptedOnClientDatabase(t, database, "AcquireClientRow", "CreateClientIntrospectionResource", "DeleteClientIntrospectionResource")
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
-	// The row is taken before the client is read again, or the read could predate the commit that
-	// made the client public.
+	// The administrators' lock and locking client read come before the list read, so MySQL's
+	// snapshot is not fixed before waiting on the client row.
 	var underTheRow []string
 	for _, call := range database.Calls {
 		if len(call.Arguments) > 1 && call.Arguments.Get(1) == introspectionTx {
 			underTheRow = append(underTheRow, call.Method)
 		}
 	}
-	assert.Equal(t, []string{"GetClientIntrospectionResourcesByClientID", "AcquireClientRow", "GetClientByID"}, underTheRow)
+	assert.Equal(t, []string{"AcquireManagePermissionRow", "GetClientByIDForUpdate", "GetClientIntrospectionResourcesByClientID"}, underTheRow)
 }
 
-// A save that only removes adds nothing a public client could hold, so it takes no row lock.
+// A save that only removes still takes AcquireManagePermissionRow and GetClientByIDForUpdate early,
+// but skips AcquireClientRow so clients.updated_at moves only on additions (#1135 decision 13).
 func TestHandleClientIntrospectionResourcesPut_ASaveAddingNothingTakesNoRow(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
 		Return(&record.Client{ID: targetClientID, ClientIdentifier: "an-api-backend"}, nil).Once()
 	datamocks.ExpectRunInTransaction(database, introspectionTx)
+	expectAdministratorsLock(database, introspectionTx)
+	database.On("GetClientByIDForUpdate", mock.Anything, introspectionTx, targetClientID).
+		Return(&record.Client{ID: targetClientID, ClientIdentifier: "an-api-backend"}, nil).Once()
 	database.On("GetClientIntrospectionResourcesByClientID", mock.Anything, introspectionTx, targetClientID).
 		Return([]record.ClientIntrospectionResource{{ID: 90, ClientID: targetClientID, ResourceID: introspectedResourceID}}, nil).Once()
 	database.On("DeleteClientIntrospectionResource", mock.Anything, introspectionTx, int64(90)).Return(nil).Once()
@@ -106,11 +111,12 @@ func TestHandleClientIntrospectionResourcesPut_ACommittedSaveRecordsWhatItChange
 	expectIntrospectionSaveReads(database)
 	var order []string
 	datamocks.ExpectRunInTransaction(database, introspectionTx, func(step string) { order = append(order, step) })
+	expectAdministratorsLock(database, introspectionTx)
+	database.On("GetClientByIDForUpdate", mock.Anything, introspectionTx, targetClientID).
+		Return(&record.Client{ID: targetClientID, ClientIdentifier: "an-api-backend"}, nil).Once()
 	database.On("GetClientIntrospectionResourcesByClientID", mock.Anything, introspectionTx, targetClientID).
 		Return([]record.ClientIntrospectionResource{{ID: 91, ClientID: targetClientID, ResourceID: 8}}, nil).Once()
 	database.On("AcquireClientRow", mock.Anything, introspectionTx, targetClientID).Return(nil).Once()
-	database.On("GetClientByID", mock.Anything, introspectionTx, targetClientID).
-		Return(&record.Client{ID: targetClientID, ClientIdentifier: "an-api-backend"}, nil).Once()
 	database.On("DeleteClientIntrospectionResource", mock.Anything, introspectionTx, int64(91)).Return(nil).Once()
 	var created *record.ClientIntrospectionResource
 	database.On("CreateClientIntrospectionResource", mock.Anything, introspectionTx, mock.Anything).
@@ -143,11 +149,12 @@ func TestHandleClientIntrospectionResourcesPut_AFaultInTheTransactionIs500AndRec
 	auditLogger := handlersmocks.NewAuditLogger(t)
 	expectIntrospectionSaveReads(database)
 	datamocks.ExpectRunInTransaction(database, introspectionTx)
+	expectAdministratorsLock(database, introspectionTx)
+	database.On("GetClientByIDForUpdate", mock.Anything, introspectionTx, targetClientID).
+		Return(&record.Client{ID: targetClientID, ClientIdentifier: "an-api-backend"}, nil).Once()
 	database.On("GetClientIntrospectionResourcesByClientID", mock.Anything, introspectionTx, targetClientID).
 		Return([]record.ClientIntrospectionResource{}, nil).Once()
 	database.On("AcquireClientRow", mock.Anything, introspectionTx, targetClientID).Return(nil).Once()
-	database.On("GetClientByID", mock.Anything, introspectionTx, targetClientID).
-		Return(&record.Client{ID: targetClientID, ClientIdentifier: "an-api-backend"}, nil).Once()
 	database.On("CreateClientIntrospectionResource", mock.Anything, introspectionTx, mock.Anything).
 		Return(errors.New("connection reset")).Once()
 
@@ -175,13 +182,17 @@ func TestHandleClientIntrospectionResourcesPut_APublicClientIsRefusedBeforeTheTr
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }
 
-// A public client's empty list is its own: saved with no refusal.
+// A public client's empty list is its own: saved with no refusal, locking via GetClientByIDForUpdate
+// without calling AcquireClientRow.
 func TestHandleClientIntrospectionResourcesPut_APublicClientSavesItsEmptyList(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
 		Return(&record.Client{ID: targetClientID, ClientIdentifier: "a-spa", IsPublic: true}, nil).Once()
 	datamocks.ExpectRunInTransaction(database, introspectionTx)
+	expectAdministratorsLock(database, introspectionTx)
+	database.On("GetClientByIDForUpdate", mock.Anything, introspectionTx, targetClientID).
+		Return(&record.Client{ID: targetClientID, ClientIdentifier: "a-spa", IsPublic: true}, nil).Once()
 	database.On("GetClientIntrospectionResourcesByClientID", mock.Anything, introspectionTx, targetClientID).
 		Return([]record.ClientIntrospectionResource{}, nil).Once()
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientIntrospectionResources, mock.Anything).Return().Once()
@@ -189,6 +200,8 @@ func TestHandleClientIntrospectionResourcesPut_APublicClientSavesItsEmptyList(t 
 	rr := serveIntrospectionResourcesPut(database, auditLogger, `{"resourceIds":[],"expectedResourceIds":[]}`)
 
 	assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	database.AssertExpectations(t)
+	assertNotAttemptedOnClientDatabase(t, database, "AcquireClientRow")
 }
 
 // Making a client public clears its introspection resources inside the transaction that revokes

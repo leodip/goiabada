@@ -735,19 +735,23 @@ func expectWebOriginsClient(database *datamocks.Database) {
 		Return(&record.Client{ID: 7, AuthorizationCodeEnabled: false}, nil).Once()
 }
 
-// expectStoredWebOrigins registers the read of the stored list on the save's transaction,
-// answering the rows given.
+// expectStoredWebOrigins registers the administrators' lock, the client reload and the read of the
+// stored list on the save's transaction, answering the rows given.
 func expectStoredWebOrigins(database *datamocks.Database, rows ...record.WebOrigin) {
+	expectAdministratorsLock(database, clientUpdateTx)
+	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
+		Return(&record.Client{ID: 7, AuthorizationCodeEnabled: false}, nil).Once()
 	database.On("ClientLoadWebOrigins", mock.Anything, clientUpdateTx, mock.Anything).
 		Run(func(args mock.Arguments) {
 			args.Get(2).(*record.Client).WebOrigins = append([]record.WebOrigin(nil), rows...)
 		}).Return(nil).Once()
 }
 
-// The save is one transaction: the stored list is read on the transaction the writes use, compared
-// with the list the caller loaded, and replaced by exactly replaceSet's plan, deletes then inserts,
-// on that transaction, with no row acquisition before the read (#428). A wanted value is stored in
-// its canonical form, the exact string a browser sends in an Origin header (#250). The audit event
+// The save is one transaction: it takes the administrators' lock first, reloads the client under
+// it, reads the stored list on the transaction the writes use, compares it with the list the
+// caller loaded, and replaces it by exactly replaceSet's plan, deletes then inserts, on that
+// transaction, with no client row acquisition (#428, #1135). A wanted value is stored in its
+// canonical form, the exact string a browser sends in an Origin header (#250). The audit event
 // follows the commit.
 func TestHandleClientWebOriginsPut_SavesTheExactPlanInOneTransaction(t *testing.T) {
 	database := datamocks.NewDatabase(t)
@@ -846,6 +850,9 @@ func TestHandleClientWebOriginsPut_AFailedLoadIsAnsweredAsALoadFailure(t *testin
 
 			expectWebOriginsClient(database)
 			stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+			expectAdministratorsLock(database, clientUpdateTx)
+			database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
+				Return(&record.Client{ID: 7, AuthorizationCodeEnabled: false}, nil).Once()
 			loadErr := errors.New("the read failed")
 			database.On("ClientLoadWebOrigins", mock.Anything, clientUpdateTx, mock.Anything).Return(loadErr).Once()
 
@@ -895,7 +902,10 @@ func TestHandleClientWebOriginsPut_ARerunAttemptAnswersOnce(t *testing.T) {
 		}
 	}).Once()
 
-	// Both attempts read the list afresh.
+	// Both attempts take the administrators' lock, reload the client, and read the list afresh.
+	database.On("AcquireManagePermissionRow", mock.Anything, clientUpdateTx).Return(permManage, nil).Twice()
+	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
+		Return(&record.Client{ID: 7, AuthorizationCodeEnabled: false}, nil).Twice()
 	database.On("ClientLoadWebOrigins", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Twice()
 	// The first insert is the deadlock victim; the second lands.
 	database.On("CreateWebOrigin", mock.Anything, clientUpdateTx, mock.Anything).Return(deadlock).Once()
@@ -1015,11 +1025,9 @@ func TestHandleClientWebOriginsPut_AnOriginAtTheBoundIsStored(t *testing.T) {
 	database.AssertExpectations(t)
 }
 
-// Two saves of one client's list that both add the same origin at the same moment: no row lock
-// serializes them, so both pass their reads, and web_origins' unique key on (origin, client_id)
-// refuses the second insert. That whole save rolls back and answers 409 CONCURRENT_UPDATE, the
-// conflict an administrator resolves by reloading, rather than a 500 that says nothing; nothing is
-// audited (#428).
+// If CreateWebOrigin reports data.ErrUniqueViolation (web_origins' unique key on
+// (origin, client_id)), the save rolls back and answers 409 CONCURRENT_UPDATE via
+// writeListSaveFailure rather than a 500, and nothing is audited (#428, #1135).
 func TestHandleClientWebOriginsPut_AUniqueKeyRaceIsAConflict(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
@@ -1255,9 +1263,12 @@ func expectRedirectURIsClient(database *datamocks.Database) {
 		Return(&record.Client{ID: 7, AuthorizationCodeEnabled: true}, nil).Once()
 }
 
-// expectStoredRedirectURIs registers the read of the stored list on the save's transaction,
-// answering the rows given.
+// expectStoredRedirectURIs registers the administrators' lock, the client reload and the read of
+// the stored list on the save's transaction, answering the rows given.
 func expectStoredRedirectURIs(database *datamocks.Database, rows ...record.RedirectURI) {
+	expectAdministratorsLock(database, clientUpdateTx)
+	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
+		Return(&record.Client{ID: 7, AuthorizationCodeEnabled: true}, nil).Once()
 	database.On("ClientLoadRedirectURIs", mock.Anything, clientUpdateTx, mock.Anything).
 		Run(func(args mock.Arguments) {
 			args.Get(2).(*record.Client).RedirectURIs = append([]record.RedirectURI(nil), rows...)
@@ -1374,6 +1385,9 @@ func TestHandleClientRedirectURIsPut_AFailedStoredReadIsOneFiveHundred(t *testin
 
 			expectRedirectURIsClient(database)
 			stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+			expectAdministratorsLock(database, clientUpdateTx)
+			database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
+				Return(&record.Client{ID: 7, AuthorizationCodeEnabled: true}, nil).Once()
 			readErr := errors.New("the read failed")
 			database.On("ClientLoadRedirectURIs", mock.Anything, clientUpdateTx, mock.Anything).Return(readErr).Once()
 
@@ -1413,6 +1427,9 @@ func TestHandleClientRedirectURIsPut_ARerunAttemptAnswersOnce(t *testing.T) {
 			require.Less(t, attempts, 3, "the second attempt was scripted to succeed")
 		}
 	}).Once()
+	database.On("AcquireManagePermissionRow", mock.Anything, clientUpdateTx).Return(permManage, nil).Twice()
+	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
+		Return(&record.Client{ID: 7, AuthorizationCodeEnabled: true}, nil).Twice()
 	database.On("ClientLoadRedirectURIs", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Twice()
 	database.On("CreateRedirectURI", mock.Anything, clientUpdateTx, mock.Anything).Return(deadlock).Once()
 	database.On("CreateRedirectURI", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Once()

@@ -59,9 +59,12 @@ func codeFlowClient() *record.Client {
 	return &record.Client{ID: 7, AuthorizationCodeEnabled: true}
 }
 
-// expectStoredPostLogoutRedirectURIs registers the read of the stored list on the save's
-// transaction, answering the rows given.
+// expectStoredPostLogoutRedirectURIs registers the administrators' lock, the client reload and the
+// read of the stored list on the save's transaction, answering the rows given.
 func expectStoredPostLogoutRedirectURIs(database *datamocks.Database, rows ...record.PostLogoutRedirectURI) {
+	expectAdministratorsLock(database, clientUpdateTx)
+	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
+		Return(codeFlowClient(), nil).Once()
 	database.On("ClientLoadPostLogoutRedirectURIs", mock.Anything, clientUpdateTx, mock.Anything).
 		Run(func(args mock.Arguments) {
 			args.Get(2).(*record.Client).PostLogoutRedirectURIs = append([]record.PostLogoutRedirectURI(nil), rows...)
@@ -215,6 +218,8 @@ func TestHandleClientPostLogoutRedirectURIsPut_AFailedStoredReadIsOneFiveHundred
 
 			expectPostLogoutRedirectURIsClient(database, codeFlowClient())
 			stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+			expectAdministratorsLock(database, clientUpdateTx)
+			database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).Return(codeFlowClient(), nil).Once()
 			readErr := errors.New("the read failed")
 			database.On("ClientLoadPostLogoutRedirectURIs", mock.Anything, clientUpdateTx, mock.Anything).Return(readErr).Once()
 
@@ -251,6 +256,8 @@ func TestHandleClientPostLogoutRedirectURIsPut_ARerunAttemptAnswersOnce(t *testi
 			require.Less(t, attempts, 3, "the second attempt was scripted to succeed")
 		}
 	}).Once()
+	database.On("AcquireManagePermissionRow", mock.Anything, clientUpdateTx).Return(permManage, nil).Twice()
+	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).Return(codeFlowClient(), nil).Twice()
 	database.On("ClientLoadPostLogoutRedirectURIs", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Twice()
 	database.On("CreatePostLogoutRedirectURI", mock.Anything, clientUpdateTx, mock.Anything).Return(deadlock).Once()
 	database.On("CreatePostLogoutRedirectURI", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Once()

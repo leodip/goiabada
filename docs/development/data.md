@@ -107,12 +107,13 @@ Preserve the row locks that make security decisions atomic:
   enabled switch, deletion, profile, address, phone, email verification code issuance, attribute
   creation, update and deletion, profile picture upload and removal, session termination, consent
   withdrawal and connected-client removal, and a client's
-  settings, token settings, brand, DPoP, back-channel logout, authentication, OAuth2 flows and
-  deletion — take
+  settings, token settings, brand, DPoP, back-channel logout, logo upload and removal, permissions,
+  redirect URIs, sign-out redirect URIs, web origins, introspection resources, authentication,
+  OAuth2 flows and deletion — take
   `AcquireManagePermissionRow` first, then take the user's row (`GetUserByIDForUpdate`), the
   settings row (`AcquireSettingsRow` ahead of `GetClientByIDForUpdate` for brand assignment), or
-  the client's row (`AcquireClientRow`) where the write touches that row, before any ordinary read,
-  and
+  the client's row (`AcquireClientRow`, or `GetClientByIDForUpdate` for introspection resources)
+  where the write touches or locks that row, before any ordinary read, and
   then re-read what their ceilings and client-member count guard depend on (#1120 decision 9: a
   client join beating a users-only group permission save refuses the permission save
   `403 INSUFFICIENT_SCOPE`; the reverse order allows an authorized join after an ordinary grant and
@@ -149,6 +150,25 @@ Preserve the row locks that make security decisions atomic:
   untouched on an unchanged assignment), then callers below `authserver:manage` re-check the
   client's target ceiling ahead of `SetClientBrand` (which reacquires the already-held settings
   lock) while `authserver:manage` skips target-policy reads (#1135 decisions 2, 3, 5 and 12). For
+  a client's logo upload and removal (`POST`/`DELETE /api/v1/admin/clients/{id}/logo`), permissions
+  (`PUT /api/v1/admin/clients/{id}/permissions`), redirect URIs
+  (`PUT /api/v1/admin/clients/{id}/redirect-uris`), sign-out redirect URIs
+  (`PUT /api/v1/admin/clients/{id}/post-logout-redirect-uris`) and web origins
+  (`PUT /api/v1/admin/clients/{id}/web-origins`), every caller (including `authserver:manage`) takes
+  `AcquireManagePermissionRow` first on every attempt, reloads the client via `GetClientByID`
+  (returning `404 NOT_FOUND` without audit if it disappeared), and for callers below
+  `authserver:manage` re-checks the client's target ceiling ahead of deciding logo creation versus
+  replacement or reading the stored list (so a promotion refusal takes priority over a stale list
+  conflict), while `authserver:manage` skips target-policy reads (#1135 decisions 2, 3, 4 and 5).
+  For a client's introspection resources
+  (`PUT /api/v1/admin/clients/{id}/introspection-resources`), every caller (including
+  `authserver:manage`) takes `AcquireManagePermissionRow` first and `GetClientByIDForUpdate` second
+  before any ordinary read on every attempt (returning `404 NOT_FOUND` without audit if it
+  disappeared), callers below `authserver:manage` re-check the client's target ceiling ahead of
+  reading the stored list while `authserver:manage` skips target-policy reads, the locked client's
+  `IsPublic` is checked before any addition, and `AcquireClientRow` runs under that lock only when
+  inserting resources so `clients.updated_at` moves only on additions (#1135 decisions 2, 3, 4, 5
+  and 13). For
   administrative session termination (`HandleUserSessionDelete` via
   `revocation.TerminateUserSessionWithHooksTx`), every caller reads the user's subject outside as
   today, then on every attempt takes `AcquireManagePermissionRow` first, `AcquireUserSessionRow`
@@ -257,11 +277,14 @@ by an earlier write is repaired by the next save. A unique-key race answers the 
 failure writer `writeListSaveFailure` (on a role update, `UpdateRole`'s own unique-key race on
 `role_identifier` stays 400 `handler.role.identifier_in_use`, separate from a `roles_visible_clients`
 collision, and the list check runs under `AcquireManagePermissionRow` and the target ceiling
-recheck). List saves that affect administrative authority or group client-member guards take
+recheck). List saves guarded by the administrators' lock (user, group, client and role permissions,
+user and client groups, user, group and client roles, role visible clients, and a client's redirect
+URIs, sign-out redirect URIs, web origins and introspection resources) take
 `AcquireManagePermissionRow` first, so concurrent saves serialize and the second sees a stale
-expected set; unlocked list saves (redirect URIs, sign-out redirect URIs, web origins and resource
-permissions) merge item by item on overlap, as the data tier's `list_save_test.go` shows on MySQL,
-PostgreSQL and SQL Server. A row lock is for one row read, decided on and written
+expected set and returns `409 CONCURRENT_UPDATE` with nothing written, as the data tier's
+`list_save_test.go` shows for redirect URIs on MySQL, PostgreSQL and SQL Server (#1135 decision 2);
+a legal document's apps serialize under `AcquireLegalDocumentRow`, while resource permissions
+remain unlocked and merge item by item on overlap. A row lock is for one row read, decided on and written
 back with a security consequence, which today means #245's public/confidential switch
 (`AcquireClientRow`), #710's change of a client's identifier (`AcquireClientRow`):
 `SetClientIdentifier`, the column's one writer after creation, reads the identifier with
@@ -322,10 +345,13 @@ the normalized footer links, support contact and custom CSS against that locked 
 save, publish, retire, restore, delete and a change of apps each read the document again under its
 row and decide on that, so a publish clears only the draft it froze, a save cannot rename a document
 published meanwhile or undo a retirement, and the data tier's `legal_document_lifecycle_test.go`
-shows each order on every engine. One list save also takes a row for that reason: a save adding to a client's
-introspection resources takes the client's row (`AcquireClientRow`) and refuses a client it then
-finds public, because making a client public takes that row first and clears the list in the same
-transaction (#676)
+shows each order on every engine. One list save also locks the client row for that reason: every
+save of a client's introspection resources takes `AcquireManagePermissionRow` first and locks and
+reads the client with `GetClientByIDForUpdate` before any ordinary read, re-checks the client
+target ceiling ahead of reading the list for callers below `authserver:manage`, refuses an addition
+when the locked row is public (because making a client public takes that row first and clears the
+list in the same transaction), and calls `AcquireClientRow` under that lock only when inserting
+resources so `clients.updated_at` moves only on additions (#676, #1135 decision 13).
 
 ## Stored secrets and the re-encryption sweep
 
