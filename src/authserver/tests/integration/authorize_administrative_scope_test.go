@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
@@ -274,20 +276,34 @@ func TestAuthorize_AdministrativeScope_AnAllowedClientGetsTheCode(t *testing.T) 
 	assert.Empty(t, administrativeScopeRefusedRows(t, f.client.ClientIdentifier))
 }
 
-// The admin console's own client signs in exactly as it did: its usual scopes, the response mode it
-// uses, no consent screen, and a code carrying authserver:manage (#499 decisions 1 and 5). The user
-// holds manage-account too, as every user does from creation, and the code carries it with no
-// consent stored: the admin console's client is the one client the manage-account consent is not
-// owed to (#509 decision 2).
+// The admin console's own client signs in as the console does: every console scope the auth server
+// advertises plus the four every sign-in sends, the response mode it uses, no consent screen, and a
+// code narrowed to the administrative permission the person holds (#499, #1139). The user holds
+// manage-account too, as every user does from creation, and the code carries it with no consent
+// stored: the admin console's client is the one client the manage-account consent is not owed to
+// (#509 decision 2).
 func TestAuthorize_AdministrativeScope_TheAdminConsoleClientSignsInWithNoConsentScreen(t *testing.T) {
-	user, password := newSignInAdministrator(t)
+	password := fake.Password(10)
+	user := &record.User{Subject: fake.UUID(), Enabled: true, Email: fake.Email(), PasswordHash: hashTestPassword(t, password)}
+	require.NoError(t, database.CreateUser(context.Background(), nil, user))
+	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
+	assignPermissionToUser(t, user.ID, authServerPermissionID(t, builtin.SupportUsersPermissionIdentifier))
 	assignPermissionToUser(t, user.ID, authServerPermissionID(t, builtin.ManageAccountPermissionIdentifier))
 	browser := createHTTPClient(t)
 	callback := appConfig.AdminConsole.BaseURL + "/auth/callback"
 
-	// The admin console's request, as middleware_jwt.go's buildScopeString and auth_helper.go's
-	// RedirToAuthorize build it.
-	const scope = "authserver:manage authserver:manage-account email openid profile"
+	// The admin console's request, as its oauthclient.SignInScope builds it from the console scopes
+	// /api/public/settings advertises.
+	public, err := createHTTPClient(t).Get(appConfig.AuthServer.BaseURL + "/api/public/settings")
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, public.StatusCode)
+	var settings api.PublicSettingsResponse
+	require.NoError(t, json.NewDecoder(public.Body).Decode(&settings))
+	_ = public.Body.Close()
+	require.Contains(t, settings.AdminConsoleScopes, "authserver:support-users")
+	requested := append([]string{"authserver:manage-account", "email", "openid", "profile"}, settings.AdminConsoleScopes...)
+	sort.Strings(requested)
+	scope := strings.Join(requested, " ")
 	state := fake.LetterN(16)
 	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize?" + url.Values{
 		"client_id":             {builtin.AdminConsoleClientIdentifier},
@@ -338,8 +354,8 @@ func TestAuthorize_AdministrativeScope_TheAdminConsoleClientSignsInWithNoConsent
 
 	code := loadCodeFromDatabase(t, codeVal)
 	assert.Equal(t, builtin.AdminConsoleClientIdentifier, code.Client.ClientIdentifier)
-	assert.Contains(t, strings.Fields(code.Scope), "authserver:manage")
-	assert.Contains(t, strings.Fields(code.Scope), "authserver:manage-account")
+	assert.ElementsMatch(t, []string{"authserver:manage-account", "authserver:support-users", "email", "openid", "profile"},
+		strings.Fields(code.Scope))
 	assert.Equal(t, user.ID, code.User.ID)
 	consent, err := database.GetConsentByUserIDAndClientID(context.Background(), nil, user.ID, code.Client.ID)
 	require.NoError(t, err)

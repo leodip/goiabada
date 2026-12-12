@@ -441,4 +441,29 @@ func TestInitRoutes_SignInScopeComesFromPublicSettings(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("Sign in again computes scopes from the request's public settings", func(t *testing.T) {
+		for _, tc := range []struct {
+			name          string
+			consoleScopes []string
+			wantScope     string
+		}{
+			{"with sixteen console scopes", allSixteen, strings.Join(expectedWithList, " ")},
+			{"against older auth server listing no scopes", nil, strings.Join(expectedLegacy, " ")},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				s, cookies, authURL := newSignedInServerWithConsoleScopes(t, tc.consoleScopes)
+				rec := serveWithCookies(s, http.MethodPost, "/auth/sign-in-again", cookies, map[string]string{
+					"Origin":         "https://console.example.test",
+					"Sec-Fetch-Site": "same-origin",
+				})
+				require.Equal(t, http.StatusFound, rec.Code)
+				loc := rec.Header().Get("Location")
+				require.True(t, strings.HasPrefix(loc, authURL+"/auth/authorize?"), loc)
+				q, err := url.ParseQuery(strings.TrimPrefix(loc, authURL+"/auth/authorize?"))
+				require.NoError(t, err)
+				assert.Equal(t, tc.wantScope, q.Get("scope"))
+			})
+		}
+	})
 }
