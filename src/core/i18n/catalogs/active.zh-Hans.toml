@@ -1806,6 +1806,7 @@
 "adminconsole.admin_roles.list.no_results" = "未找到角色。"
 
 "adminconsole.admin_roles.save_button" = "保存"
+"adminconsole.admin_roles.modal.save_title" = "保存这些更改？"
 
 "adminconsole.admin_roles.new.page_title" = "新建角色"
 "adminconsole.admin_roles.new.lead" = "角色是一组命名的权限集合。请为其设置标识符和描述。"
@@ -1828,6 +1829,7 @@
 
 "adminconsole.admin_roles.details.field.identifier" = "角色标识符"
 "adminconsole.admin_roles.details.identifier_tooltip" = "以字母开头，可包含字母、数字、连字符和下划线。"
+"adminconsole.admin_roles.details.identifier_change" = "您正在更改角色标识符。在 roles claim 中依赖旧名称的客户端，可能无法在新 Token 或 UserInfo 响应中识别新名称。已签发的 Token 中可能仍包含旧名称。"
 "adminconsole.admin_roles.details.field.description" = "描述"
 "adminconsole.admin_roles.details.description_tooltip" = "角色的用途，仅在管理控制台中显示。"
 "adminconsole.admin_roles.details.saved_successfully" = "详细信息已保存。"
