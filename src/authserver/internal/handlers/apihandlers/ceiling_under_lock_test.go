@@ -1300,6 +1300,38 @@ func TestCeilingUnderLock_ClientMembershipRoutes(t *testing.T) {
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 		database.AssertExpectations(t)
 	})
+
+	t.Run("group client member delete already removed under lock returns 400 with no audit event", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		expectGroup(database, ordinaryGroupID)
+		expectClientMember(database)
+		database.On("GetClientGroupByClientIDAndGroupID", mock.Anything, (*sql.Tx)(nil), ceilingClientMemberID, ordinaryGroupID).
+			Return(&record.ClientGroup{ID: ceilingMembershipRowID, ClientID: ceilingClientMemberID, GroupID: ordinaryGroupID}, nil).Once()
+
+		stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+		expectAdministratorsLock(database, ceilingLockTx)
+		database.On("GetClientGroupByClientIDAndGroupID", mock.Anything, ceilingLockTx, ceilingClientMemberID, ordinaryGroupID).
+			Return((*record.ClientGroup)(nil), nil).Once()
+		database.On("GetGroupByID", mock.Anything, ceilingLockTx, ordinaryGroupID).
+			Return(&record.Group{ID: ordinaryGroupID, GroupIdentifier: "g"}, nil).Once()
+		database.On("GetClientByID", mock.Anything, ceilingLockTx, ceilingClientMemberID).
+			Return(&record.Client{ID: ceilingClientMemberID, ClientIdentifier: "svc-58"}, nil).Once()
+
+		r := membershipRequest(http.MethodDelete, "/api/v1/admin/groups/8/client-members/58", "", "authserver:manage",
+			map[string]string{"id": "8", "clientId": "58"})
+		rr := httptest.NewRecorder()
+		HandleGroupClientMemberDelete(database, auditLogger).ServeHTTP(rr, r)
+
+		assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		code, _ := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "handler.group_client_member.not_member", code)
+		require.Error(t, stub.BodyErr, "the transaction must roll back")
+		assertNotAttemptedOnClientDatabase(t, database, "DeleteClientGroup")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertExpectations(t)
+	})
 }
 
 // Profile, address, phone and email verification code writes take AcquireManagePermissionRow first
