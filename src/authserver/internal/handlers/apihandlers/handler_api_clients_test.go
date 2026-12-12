@@ -31,12 +31,13 @@ import (
 // This file did not exist before #245's final review. Its subject is one property that no other
 // tier can observe: which copy of the client row a write decides against.
 //
-// Every one of these endpoints loads the client at the top of the request and writes it back with
-// UpdateClient, which projects every mutable column. The copy it holds is therefore a snapshot,
-// and between the load and the write another request can change the row underneath it. Nothing
-// reachable over HTTP can produce that gap on its own, because each request reloads; the seam
-// where it is visible is the handler's own conversation with the database, which is exactly what
-// a strict mock reproduces. Final review finding 1.
+// Every one of these endpoints loads the client at the top of the request and later writes through
+// UpdateClient, which projects every mutable column. Between the initial load and the write
+// transaction another request can change the row underneath it, so each save acquires and re-reads
+// the row under its lock before applying its own section. Nothing reachable over HTTP can produce
+// that gap deterministically on its own, because each request reloads; the seam where it is visible
+// is the handler's own conversation with the database, which is exactly what a strict mock
+// reproduces. Final review finding 1 (#245, #1157).
 
 // clientUpdateTx is the transaction the mocked database hands back, matched by identity so a
 // write that reached a different one, or nil, fails.
@@ -81,13 +82,15 @@ func TestUpdateClientNotOwningAuthenticationMode_TakesTheModeFromTheRowNotTheCal
 	datamocks.ExpectRunInTransaction(database, clientUpdateTx)
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
-		Return(&record.Client{ID: 7, IsPublic: false, ClientSecretEncrypted: secret}, nil).Once()
+		Return(&record.Client{ID: 7, ClientIdentifier: "client-7", IsPublic: false, ClientSecretEncrypted: secret}, nil).Once()
+	database.On("SetClientIdentifier", mock.Anything, clientUpdateTx, int64(7), "client-7").Return(false, nil).Once()
 	var written *record.Client
 	database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).
 		Run(func(args mock.Arguments) { written = args.Get(2).(*record.Client) }).Return(nil).Once()
 
-	stale := &record.Client{ID: 7, IsPublic: true, ClientSecretEncrypted: nil, Description: "edited"}
-	saved, err := updateClientNotOwningAuthenticationMode(context.Background(), database, stale, clientSectionSave{tokens: &clientTokensSave{}}, false)
+	stale := &record.Client{ID: 7, ClientIdentifier: "client-7", IsPublic: true, ClientSecretEncrypted: nil, Description: "stale"}
+	settings := &clientSettingsSave{identifier: "client-7", description: "edited"}
+	saved, err := updateClientNotOwningAuthenticationMode(context.Background(), database, stale, clientSectionSave{settings: settings}, false)
 	require.NoError(t, err)
 	require.NotNil(t, saved)
 
@@ -123,8 +126,8 @@ func TestUpdateClientNotOwningAuthenticationMode_TakesTheModeFromTheRowNotTheCal
 // It is the round 2 finding as well as the round 1 one. Only the OAuth2 flows endpoint used to
 // carry these rules, so a general-settings or token-settings save that loaded the client while it
 // was confidential preserved the refreshed public mode and restored client credentials on and
-// PKCE off underneath it. The caller below is exactly that stale snapshot, and it goes through
-// the same helper the other two use, with nothing endpoint-specific handed in.
+// PKCE off underneath it. The caller below submits confidential flow values against a row that
+// became public since the load, and goes through the shared helper.
 func TestUpdateClientNotOwningAuthenticationMode_ReappliesThePublicInvariantsAgainstTheRefreshedMode(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 
@@ -146,7 +149,11 @@ func TestUpdateClientNotOwningAuthenticationMode_ReappliesThePublicInvariantsAga
 		PKCERequired:             &pkceOff,
 		ClientCredentialsEnabled: true,
 	}
-	saved, err := updateClientNotOwningAuthenticationMode(context.Background(), database, stale, clientSectionSave{tokens: &clientTokensSave{}}, false)
+	flows := &clientOAuth2FlowsSave{
+		clientCredentialsEnabled: true,
+		pkceRequired:             &pkceOff,
+	}
+	saved, err := updateClientNotOwningAuthenticationMode(context.Background(), database, stale, clientSectionSave{flows: flows}, false)
 	require.NoError(t, err)
 	require.NotNil(t, saved)
 
@@ -171,20 +178,25 @@ func TestUpdateClientNotOwningAuthenticationMode_ReappliesThePublicInvariantsAga
 func TestUpdateClientNotOwningAuthenticationMode_LeavesAConfidentialClientsFlowsAlone(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 
+	pkceOff := false
 	datamocks.ExpectRunInTransaction(database, clientUpdateTx)
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
-		Return(&record.Client{ID: 7, IsPublic: false}, nil).Once()
+		Return(&record.Client{
+			ID:                       7,
+			IsPublic:                 false,
+			PKCERequired:             &pkceOff,
+			ClientCredentialsEnabled: true,
+		}, nil).Once()
 	var written *record.Client
 	database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).
 		Run(func(args mock.Arguments) { written = args.Get(2).(*record.Client) }).Return(nil).Once()
 
-	pkceOff := false
 	client := &record.Client{
 		ID:                       7,
 		IsPublic:                 false,
-		PKCERequired:             &pkceOff,
-		ClientCredentialsEnabled: true,
+		PKCERequired:             nil,
+		ClientCredentialsEnabled: false,
 	}
 	saved, err := updateClientNotOwningAuthenticationMode(context.Background(), database, client, clientSectionSave{tokens: &clientTokensSave{}}, false)
 	require.NoError(t, err)
@@ -751,6 +763,7 @@ func TestHandleClientOAuth2FlowsPut_RetryAfterPublicAttemptKeepsSubmittedOverrid
 					ClientIdentifier:      "flows-client",
 					IsPublic:              false,
 					ClientSecretEncrypted: freshSecret,
+					UpdatedAt:             sql.NullTime{Time: t0, Valid: true},
 				}, nil).Once()
 			var secondEntryUpdatedAt sql.NullTime
 			var secondWritten record.Client
@@ -994,6 +1007,736 @@ func TestHandleClientAuthenticationPut_RolledBackAttemptDoesNotLeakTransitionOrS
 		assert.Equal(t, audit.EventUpdatedClientAuthentication, (*records)[0].event)
 		database.AssertExpectations(t)
 	})
+}
+
+// TestClientSectionSaves_PreserveUnownedLockedFields verifies that general settings, OAuth2 flows,
+// and tokens each apply only their own validated inputs onto the client row locked inside their
+// transaction, preserving newer edits in other sections and reply-only fields in both the write
+// and JSON response (#1157).
+func TestClientSectionSaves_PreserveUnownedLockedFields(t *testing.T) {
+	t.Parallel()
+
+	boolPtr := func(v bool) *bool { return &v }
+	createdAt := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	updatedAt := time.Date(2026, 11, 5, 14, 30, 0, 0, time.UTC)
+
+	t.Run("general settings preserves locked flows, tokens, auth and reply-only fields and applies explicit clears", func(t *testing.T) {
+		t.Parallel()
+
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		loaded := &record.Client{
+			ID:                                      7,
+			CreatedAt:                               sql.NullTime{Time: createdAt, Valid: true},
+			ClientIdentifier:                        "app-client",
+			IsPublic:                                false,
+			ClientSecretEncrypted:                   []byte("stale-secret"),
+			Description:                             "stale desc",
+			WebsiteURL:                              "https://stale.example",
+			PrivacyPolicyURL:                        "https://stale.example/privacy",
+			TermsOfServiceURL:                       "https://stale.example/terms",
+			DisplayName:                             "Stale App",
+			Enabled:                                 true,
+			ConsentRequired:                         true,
+			RememberConsent:                         true,
+			ShowLogo:                                true,
+			ShowDisplayName:                         true,
+			ShowDescription:                         true,
+			ShowWebsiteURL:                          true,
+			DefaultACRLevel:                         record.ACRLevel1,
+			AuthorizationCodeEnabled:                true,
+			ClientCredentialsEnabled:                true,
+			PKCERequired:                            boolPtr(false),
+			ImplicitGrantEnabled:                    boolPtr(true),
+			ResourceOwnerPasswordCredentialsEnabled: boolPtr(true),
+			TokenExpirationInSeconds:                100,
+			RefreshTokenOfflineIdleTimeoutInSeconds: 200,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 300,
+			IncludeOpenIDConnectClaimsInAccessToken: "on",
+			IncludeOpenIDConnectClaimsInIDToken:     "on",
+			BrandID:                                 sql.NullInt64{Int64: 10, Valid: true},
+			DPoPBoundAccessTokens:                   false,
+			BackchannelLogoutURI:                    "https://stale.example/logout",
+			BackchannelLogoutSessionRequired:        false,
+			AdministrativeScopesAllowed:             false,
+			TokenEndpointAuthMethod:                 "client_secret_post",
+		}
+		locked := &record.Client{
+			ID:                                      7,
+			CreatedAt:                               sql.NullTime{Time: createdAt, Valid: true},
+			ClientIdentifier:                        "app-client",
+			IsPublic:                                false,
+			ClientSecretEncrypted:                   []byte("locked-secret"),
+			Description:                             "other desc",
+			WebsiteURL:                              "https://other.example",
+			PrivacyPolicyURL:                        "https://other.example/privacy",
+			TermsOfServiceURL:                       "https://other.example/terms",
+			DisplayName:                             "Other App",
+			Enabled:                                 true,
+			ConsentRequired:                         true,
+			RememberConsent:                         true,
+			ShowLogo:                                true,
+			ShowDisplayName:                         true,
+			ShowDescription:                         true,
+			ShowWebsiteURL:                          true,
+			DefaultACRLevel:                         record.ACRLevel2Optional,
+			AuthorizationCodeEnabled:                true,
+			ClientCredentialsEnabled:                false,
+			PKCERequired:                            nil,
+			ImplicitGrantEnabled:                    boolPtr(false),
+			ResourceOwnerPasswordCredentialsEnabled: nil,
+			TokenExpirationInSeconds:                900,
+			RefreshTokenOfflineIdleTimeoutInSeconds: 1800,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 7200,
+			IncludeOpenIDConnectClaimsInAccessToken: "off",
+			IncludeOpenIDConnectClaimsInIDToken:     "default",
+			BrandID:                                 sql.NullInt64{Int64: 42, Valid: true},
+			DPoPBoundAccessTokens:                   true,
+			BackchannelLogoutURI:                    "https://locked.example/logout",
+			BackchannelLogoutSessionRequired:        true,
+			AdministrativeScopesAllowed:             true,
+			TokenEndpointAuthMethod:                 "client_secret_basic",
+		}
+
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(loaded, nil).Once()
+		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).Return(locked, nil).Once()
+		database.On("SetClientIdentifier", mock.Anything, clientUpdateTx, int64(7), "app-client").Return(false, nil).Once()
+		var written record.Client
+		database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).
+			Run(func(args mock.Arguments) {
+				c := args.Get(2).(*record.Client)
+				c.UpdatedAt = sql.NullTime{Time: updatedAt, Valid: true}
+				written = *c
+			}).Return(nil).Once()
+		stubClientResponseLoads(database)
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientSettings, mock.Anything).Return().Once()
+
+		body := `{
+			"clientIdentifier":"app-client",
+			"description":"",
+			"websiteUrl":"",
+			"privacyPolicyUrl":"",
+			"termsOfServiceUrl":"",
+			"displayName":"",
+			"enabled":false,
+			"consentRequired":false,
+			"showLogo":false,
+			"showDisplayName":false,
+			"showDescription":false,
+			"showWebsiteUrl":false,
+			"defaultAcrLevel":"urn:goiabada:level2_mandatory"
+		}`
+		r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/clients/7", strings.NewReader(body))
+		r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage"})
+		r = withPathValue(r, "id", "7")
+		rr := httptest.NewRecorder()
+		HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+		// Owned fields updated (including explicit clears).
+		assert.Empty(t, written.Description)
+		assert.Empty(t, written.WebsiteURL)
+		assert.Empty(t, written.PrivacyPolicyURL)
+		assert.Empty(t, written.TermsOfServiceURL)
+		assert.Empty(t, written.DisplayName)
+		assert.False(t, written.Enabled)
+		assert.False(t, written.ConsentRequired)
+		assert.False(t, written.ShowLogo)
+		assert.False(t, written.ShowDisplayName)
+		assert.False(t, written.ShowDescription)
+		assert.False(t, written.ShowWebsiteURL)
+		assert.Equal(t, record.ACRLevel2Mandatory, written.DefaultACRLevel)
+
+		// Unowned flows, tokens and authentication preserved from the locked row.
+		assert.Equal(t, []byte("locked-secret"), written.ClientSecretEncrypted)
+		assert.True(t, written.AuthorizationCodeEnabled)
+		assert.False(t, written.ClientCredentialsEnabled)
+		assert.Nil(t, written.PKCERequired)
+		require.NotNil(t, written.ImplicitGrantEnabled)
+		assert.False(t, *written.ImplicitGrantEnabled)
+		assert.Nil(t, written.ResourceOwnerPasswordCredentialsEnabled)
+		assert.Equal(t, 900, written.TokenExpirationInSeconds)
+		assert.Equal(t, 1800, written.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, 7200, written.RefreshTokenOfflineMaxLifetimeInSeconds)
+		assert.Equal(t, "off", written.IncludeOpenIDConnectClaimsInAccessToken)
+		assert.Equal(t, "default", written.IncludeOpenIDConnectClaimsInIDToken)
+
+		var resp api.UpdateClientResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		assert.Empty(t, resp.Client.Description)
+		assert.Empty(t, resp.Client.WebsiteURL)
+		assert.False(t, resp.Client.Enabled)
+		assert.Equal(t, "urn:goiabada:level2_mandatory", resp.Client.DefaultACRLevel)
+		assert.True(t, resp.Client.AuthorizationCodeEnabled)
+		assert.False(t, resp.Client.ClientCredentialsEnabled)
+		assert.Nil(t, resp.Client.PKCERequired)
+		require.NotNil(t, resp.Client.ImplicitGrantEnabled)
+		assert.False(t, *resp.Client.ImplicitGrantEnabled)
+		assert.Nil(t, resp.Client.ResourceOwnerPasswordCredentialsEnabled)
+		assert.Equal(t, 900, resp.Client.TokenExpirationInSeconds)
+		assert.Equal(t, 1800, resp.Client.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, 7200, resp.Client.RefreshTokenOfflineMaxLifetimeInSeconds)
+		assert.Equal(t, "off", resp.Client.IncludeOpenIDConnectClaimsInAccessToken)
+		assert.Equal(t, "default", resp.Client.IncludeOpenIDConnectClaimsInIDToken)
+		require.NotNil(t, resp.Client.BrandID)
+		assert.Equal(t, int64(42), *resp.Client.BrandID)
+		assert.True(t, resp.Client.DPoPBoundAccessTokens)
+		assert.Equal(t, "https://locked.example/logout", resp.Client.BackchannelLogoutURI)
+		assert.True(t, resp.Client.BackchannelLogoutSessionRequired)
+		assert.True(t, resp.Client.AdministrativeScopesAllowed)
+		assert.Equal(t, "client_secret_basic", resp.Client.TokenEndpointAuthMethod)
+		database.AssertExpectations(t)
+	})
+
+	t.Run("oauth2 flows preserves locked settings, tokens, auth and reply-only fields and applies false/inherited overrides", func(t *testing.T) {
+		t.Parallel()
+
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		loaded := &record.Client{
+			ID:                                      7,
+			ClientIdentifier:                        "stale-id",
+			IsPublic:                                false,
+			ClientSecretEncrypted:                   []byte("stale-secret"),
+			Description:                             "stale desc",
+			DisplayName:                             "Stale App",
+			WebsiteURL:                              "https://stale.example",
+			Enabled:                                 true,
+			ConsentRequired:                         false,
+			DefaultACRLevel:                         record.ACRLevel1,
+			AuthorizationCodeEnabled:                true,
+			ClientCredentialsEnabled:                true,
+			PKCERequired:                            boolPtr(true),
+			ImplicitGrantEnabled:                    boolPtr(true),
+			ResourceOwnerPasswordCredentialsEnabled: boolPtr(true),
+			TokenExpirationInSeconds:                100,
+			RefreshTokenOfflineIdleTimeoutInSeconds: 200,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 300,
+			IncludeOpenIDConnectClaimsInAccessToken: "default",
+			IncludeOpenIDConnectClaimsInIDToken:     "default",
+			BrandID:                                 sql.NullInt64{Int64: 11, Valid: true},
+			DPoPBoundAccessTokens:                   false,
+		}
+		locked := &record.Client{
+			ID:                                      7,
+			ClientIdentifier:                        "locked-id",
+			IsPublic:                                false,
+			ClientSecretEncrypted:                   []byte("locked-secret"),
+			Description:                             "locked desc",
+			DisplayName:                             "Locked App",
+			WebsiteURL:                              "https://locked.example",
+			PrivacyPolicyURL:                        "https://locked.example/privacy",
+			TermsOfServiceURL:                       "https://locked.example/terms",
+			Enabled:                                 false,
+			ConsentRequired:                         true,
+			RememberConsent:                         true,
+			ShowLogo:                                true,
+			ShowDisplayName:                         true,
+			ShowDescription:                         true,
+			ShowWebsiteURL:                          true,
+			DefaultACRLevel:                         record.ACRLevel2Mandatory,
+			AuthorizationCodeEnabled:                true,
+			ClientCredentialsEnabled:                true,
+			PKCERequired:                            boolPtr(true),
+			ImplicitGrantEnabled:                    boolPtr(true),
+			ResourceOwnerPasswordCredentialsEnabled: boolPtr(true),
+			TokenExpirationInSeconds:                600,
+			RefreshTokenOfflineIdleTimeoutInSeconds: 3600,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
+			IncludeOpenIDConnectClaimsInAccessToken: "on",
+			IncludeOpenIDConnectClaimsInIDToken:     "off",
+			BrandID:                                 sql.NullInt64{Int64: 55, Valid: true},
+			DPoPBoundAccessTokens:                   true,
+			BackchannelLogoutURI:                    "https://locked.example/bcl",
+			BackchannelLogoutSessionRequired:        true,
+			AdministrativeScopesAllowed:             true,
+		}
+
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(loaded, nil).Once()
+		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).Return(locked, nil).Once()
+		var written record.Client
+		database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).
+			Run(func(args mock.Arguments) {
+				c := args.Get(2).(*record.Client)
+				c.UpdatedAt = sql.NullTime{Time: updatedAt, Valid: true}
+				written = *c
+			}).Return(nil).Once()
+		stubClientResponseLoads(database)
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientOAuth2Flows, mock.Anything).Return().Once()
+
+		body := `{
+			"authorizationCodeEnabled":false,
+			"clientCredentialsEnabled":false,
+			"pkceRequired":null,
+			"implicitGrantEnabled":false,
+			"resourceOwnerPasswordCredentialsEnabled":null
+		}`
+		r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/clients/7/oauth2-flows", strings.NewReader(body))
+		r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage"})
+		r = withPathValue(r, "id", "7")
+		rr := httptest.NewRecorder()
+		HandleClientOAuth2FlowsPut(database, auditLogger).ServeHTTP(rr, r)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+		// Owned flow fields applied (including false and inherited nil overrides).
+		assert.False(t, written.AuthorizationCodeEnabled)
+		assert.False(t, written.ClientCredentialsEnabled)
+		assert.Nil(t, written.PKCERequired)
+		require.NotNil(t, written.ImplicitGrantEnabled)
+		assert.False(t, *written.ImplicitGrantEnabled)
+		assert.Nil(t, written.ResourceOwnerPasswordCredentialsEnabled)
+
+		// Unowned settings (including default ACR preserved when auth code is turned off), tokens, and auth preserved.
+		assert.Equal(t, "locked-id", written.ClientIdentifier)
+		assert.Equal(t, []byte("locked-secret"), written.ClientSecretEncrypted)
+		assert.Equal(t, "locked desc", written.Description)
+		assert.Equal(t, "Locked App", written.DisplayName)
+		assert.Equal(t, "https://locked.example", written.WebsiteURL)
+		assert.Equal(t, "https://locked.example/privacy", written.PrivacyPolicyURL)
+		assert.Equal(t, "https://locked.example/terms", written.TermsOfServiceURL)
+		assert.False(t, written.Enabled)
+		assert.True(t, written.ConsentRequired)
+		assert.True(t, written.ShowLogo)
+		assert.True(t, written.ShowDisplayName)
+		assert.True(t, written.ShowDescription)
+		assert.True(t, written.ShowWebsiteURL)
+		assert.Equal(t, record.ACRLevel2Mandatory, written.DefaultACRLevel)
+		assert.Equal(t, 600, written.TokenExpirationInSeconds)
+		assert.Equal(t, 3600, written.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, 86400, written.RefreshTokenOfflineMaxLifetimeInSeconds)
+		assert.Equal(t, "on", written.IncludeOpenIDConnectClaimsInAccessToken)
+		assert.Equal(t, "off", written.IncludeOpenIDConnectClaimsInIDToken)
+
+		var resp api.UpdateClientResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		assert.Equal(t, "locked-id", resp.Client.ClientIdentifier)
+		assert.Equal(t, "locked desc", resp.Client.Description)
+		assert.Equal(t, "urn:goiabada:level2_mandatory", resp.Client.DefaultACRLevel)
+		assert.False(t, resp.Client.AuthorizationCodeEnabled)
+		assert.False(t, resp.Client.ClientCredentialsEnabled)
+		assert.Nil(t, resp.Client.PKCERequired)
+		require.NotNil(t, resp.Client.ImplicitGrantEnabled)
+		assert.False(t, *resp.Client.ImplicitGrantEnabled)
+		assert.Nil(t, resp.Client.ResourceOwnerPasswordCredentialsEnabled)
+		assert.Equal(t, 600, resp.Client.TokenExpirationInSeconds)
+		require.NotNil(t, resp.Client.BrandID)
+		assert.Equal(t, int64(55), *resp.Client.BrandID)
+		assert.True(t, resp.Client.DPoPBoundAccessTokens)
+		assert.Equal(t, "https://locked.example/bcl", resp.Client.BackchannelLogoutURI)
+		assert.True(t, resp.Client.BackchannelLogoutSessionRequired)
+		assert.True(t, resp.Client.AdministrativeScopesAllowed)
+		database.AssertExpectations(t)
+	})
+
+	t.Run("tokens preserves locked settings, flows, auth and reply-only fields and applies zero inherited durations", func(t *testing.T) {
+		t.Parallel()
+
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		loaded := &record.Client{
+			ID:                                      7,
+			ClientIdentifier:                        "stale-id",
+			IsPublic:                                false,
+			ClientSecretEncrypted:                   []byte("stale-secret"),
+			Description:                             "stale desc",
+			Enabled:                                 true,
+			ConsentRequired:                         false,
+			DefaultACRLevel:                         record.ACRLevel1,
+			AuthorizationCodeEnabled:                false,
+			ClientCredentialsEnabled:                true,
+			PKCERequired:                            boolPtr(false),
+			ImplicitGrantEnabled:                    boolPtr(false),
+			ResourceOwnerPasswordCredentialsEnabled: boolPtr(true),
+			TokenExpirationInSeconds:                900,
+			RefreshTokenOfflineIdleTimeoutInSeconds: 1800,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 7200,
+			IncludeOpenIDConnectClaimsInAccessToken: "default",
+			IncludeOpenIDConnectClaimsInIDToken:     "default",
+			BrandID:                                 sql.NullInt64{Int64: 12, Valid: true},
+			DPoPBoundAccessTokens:                   false,
+		}
+		locked := &record.Client{
+			ID:                                      7,
+			ClientIdentifier:                        "locked-id",
+			IsPublic:                                false,
+			ClientSecretEncrypted:                   []byte("locked-secret"),
+			Description:                             "locked desc",
+			DisplayName:                             "Locked App",
+			Enabled:                                 false,
+			ConsentRequired:                         true,
+			RememberConsent:                         true,
+			ShowLogo:                                true,
+			DefaultACRLevel:                         record.ACRLevel2Mandatory,
+			AuthorizationCodeEnabled:                true,
+			ClientCredentialsEnabled:                false,
+			PKCERequired:                            nil,
+			ImplicitGrantEnabled:                    boolPtr(true),
+			ResourceOwnerPasswordCredentialsEnabled: boolPtr(false),
+			TokenExpirationInSeconds:                900,
+			RefreshTokenOfflineIdleTimeoutInSeconds: 1800,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 7200,
+			IncludeOpenIDConnectClaimsInAccessToken: "default",
+			IncludeOpenIDConnectClaimsInIDToken:     "default",
+			BrandID:                                 sql.NullInt64{Int64: 77, Valid: true},
+			DPoPBoundAccessTokens:                   true,
+			BackchannelLogoutURI:                    "https://locked.example/bcl",
+			BackchannelLogoutSessionRequired:        true,
+		}
+
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(loaded, nil).Once()
+		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).Return(locked, nil).Once()
+		var written record.Client
+		database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).
+			Run(func(args mock.Arguments) {
+				c := args.Get(2).(*record.Client)
+				c.UpdatedAt = sql.NullTime{Time: updatedAt, Valid: true}
+				written = *c
+			}).Return(nil).Once()
+		stubClientResponseLoads(database)
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientTokens, mock.Anything).Return().Once()
+
+		body := `{
+			"tokenExpirationInSeconds":0,
+			"refreshTokenOfflineIdleTimeoutInSeconds":0,
+			"refreshTokenOfflineMaxLifetimeInSeconds":0,
+			"includeOpenIDConnectClaimsInAccessToken":"off",
+			"includeOpenIDConnectClaimsInIdToken":"on"
+		}`
+		r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/clients/7/tokens", strings.NewReader(body))
+		r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
+		r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage"})
+		r = withPathValue(r, "id", "7")
+		rr := httptest.NewRecorder()
+		HandleClientTokensPut(database, auditLogger).ServeHTTP(rr, r)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+		// Owned token fields updated (including zero inherited durations).
+		assert.Equal(t, 0, written.TokenExpirationInSeconds)
+		assert.Equal(t, 0, written.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, 0, written.RefreshTokenOfflineMaxLifetimeInSeconds)
+		assert.Equal(t, "off", written.IncludeOpenIDConnectClaimsInAccessToken)
+		assert.Equal(t, "on", written.IncludeOpenIDConnectClaimsInIDToken)
+
+		// Unowned settings, flows and auth preserved from the locked row.
+		assert.Equal(t, "locked-id", written.ClientIdentifier)
+		assert.Equal(t, []byte("locked-secret"), written.ClientSecretEncrypted)
+		assert.Equal(t, "locked desc", written.Description)
+		assert.Equal(t, "Locked App", written.DisplayName)
+		assert.False(t, written.Enabled)
+		assert.True(t, written.ConsentRequired)
+		assert.True(t, written.ShowLogo)
+		assert.Equal(t, record.ACRLevel2Mandatory, written.DefaultACRLevel)
+		assert.True(t, written.AuthorizationCodeEnabled)
+		assert.False(t, written.ClientCredentialsEnabled)
+		assert.Nil(t, written.PKCERequired)
+		require.NotNil(t, written.ImplicitGrantEnabled)
+		assert.True(t, *written.ImplicitGrantEnabled)
+		require.NotNil(t, written.ResourceOwnerPasswordCredentialsEnabled)
+		assert.False(t, *written.ResourceOwnerPasswordCredentialsEnabled)
+
+		var resp api.UpdateClientResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		assert.Equal(t, "locked-id", resp.Client.ClientIdentifier)
+		assert.Equal(t, "locked desc", resp.Client.Description)
+		assert.False(t, resp.Client.Enabled)
+		assert.True(t, resp.Client.AuthorizationCodeEnabled)
+		assert.False(t, resp.Client.ClientCredentialsEnabled)
+		assert.Nil(t, resp.Client.PKCERequired)
+		assert.Equal(t, 0, resp.Client.TokenExpirationInSeconds)
+		assert.Equal(t, 0, resp.Client.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, 0, resp.Client.RefreshTokenOfflineMaxLifetimeInSeconds)
+		assert.Equal(t, "off", resp.Client.IncludeOpenIDConnectClaimsInAccessToken)
+		assert.Equal(t, "on", resp.Client.IncludeOpenIDConnectClaimsInIDToken)
+		require.NotNil(t, resp.Client.BrandID)
+		assert.Equal(t, int64(77), *resp.Client.BrandID)
+		assert.True(t, resp.Client.DPoPBoundAccessTokens)
+		assert.Equal(t, "https://locked.example/bcl", resp.Client.BackchannelLogoutURI)
+		assert.True(t, resp.Client.BackchannelLogoutSessionRequired)
+		database.AssertExpectations(t)
+	})
+}
+
+// TestHandleClientTokensPut_RetryAfterPublicAttemptUsesSuccessfulLockedRow verifies that a
+// deadlock retry on PUT /clients/{id}/tokens rebuilds from the successful attempt's locked row
+// rather than keeping stale initial flows or attempt 1's forced public-client overrides (#1157).
+func TestHandleClientTokensPut_RetryAfterPublicAttemptUsesSuccessfulLockedRow(t *testing.T) {
+	t.Parallel()
+
+	boolPtr := func(v bool) *bool { return &v }
+	t0 := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	t1 := time.Date(2026, 11, 1, 10, 1, 0, 0, time.UTC)
+	tLocked := time.Date(2026, 11, 1, 10, 1, 30, 0, time.UTC)
+	t2 := time.Date(2026, 11, 1, 10, 2, 0, 0, time.UTC)
+
+	database := datamocks.NewDatabase(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+
+	// Stale initial snapshot: confidential with client credentials on and PKCE explicitly optional.
+	loaded := &record.Client{
+		ID:                       7,
+		ClientIdentifier:         "tokens-client",
+		IsPublic:                 false,
+		ClientSecretEncrypted:    []byte("loaded-secret"),
+		Description:              "stale-desc",
+		AuthorizationCodeEnabled: false,
+		ClientCredentialsEnabled: true,
+		PKCERequired:             boolPtr(false),
+		UpdatedAt:                sql.NullTime{Time: t0, Valid: true},
+	}
+	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(loaded, nil).Once()
+
+	firstTx := &sql.Tx{}
+	secondTx := &sql.Tx{}
+	deadlock := errors.New("Error 1213: Deadlock found when trying to get lock")
+	database.EXPECT().RunInTransaction(mock.Anything, mock.Anything).RunAndReturn(
+		func(_ context.Context, fn func(tx *sql.Tx) error) error {
+			require.ErrorIs(t, fn(firstTx), deadlock)
+			return fn(secondTx)
+		}).Once()
+
+	// Attempt 1 sees a public row (forcing PKCE on and client credentials off), then deadlocks.
+	database.On("AcquireClientRow", mock.Anything, firstTx, int64(7)).Return(nil).Once()
+	database.On("GetClientByID", mock.Anything, firstTx, int64(7)).
+		Return(&record.Client{
+			ID:                       7,
+			ClientIdentifier:         "tokens-client",
+			IsPublic:                 true,
+			Description:              "attempt-1-desc",
+			AuthorizationCodeEnabled: true,
+			ClientCredentialsEnabled: false,
+			PKCERequired:             boolPtr(true),
+		}, nil).Once()
+	var firstWritten record.Client
+	database.On("UpdateClient", mock.Anything, firstTx, mock.Anything).
+		Run(func(args mock.Arguments) {
+			c := args.Get(2).(*record.Client)
+			c.UpdatedAt = sql.NullTime{Time: t1, Valid: true}
+			firstWritten = *c
+		}).Return(deadlock).Once()
+
+	// Attempt 2 sees a confidential row with client credentials disabled and PKCE inherited (nil).
+	attempt2Secret := []byte("attempt-2-secret")
+	database.On("AcquireClientRow", mock.Anything, secondTx, int64(7)).Return(nil).Once()
+	database.On("GetClientByID", mock.Anything, secondTx, int64(7)).
+		Return(&record.Client{
+			ID:                       7,
+			ClientIdentifier:         "tokens-client",
+			IsPublic:                 false,
+			ClientSecretEncrypted:    attempt2Secret,
+			Description:              "attempt-2-desc",
+			AuthorizationCodeEnabled: true,
+			ClientCredentialsEnabled: false,
+			PKCERequired:             nil,
+			BrandID:                  sql.NullInt64{Int64: 88, Valid: true},
+			DPoPBoundAccessTokens:    true,
+			UpdatedAt:                sql.NullTime{Time: tLocked, Valid: true},
+		}, nil).Once()
+	var secondEntryUpdatedAt sql.NullTime
+	var secondWritten record.Client
+	database.On("UpdateClient", mock.Anything, secondTx, mock.Anything).
+		Run(func(args mock.Arguments) {
+			c := args.Get(2).(*record.Client)
+			secondEntryUpdatedAt = c.UpdatedAt
+			c.UpdatedAt = sql.NullTime{Time: t2, Valid: true}
+			secondWritten = *c
+		}).Return(nil).Once()
+
+	stubClientResponseLoads(database)
+	records := recordLoggedEvents(auditLogger)
+
+	body := `{
+		"tokenExpirationInSeconds":900,
+		"refreshTokenOfflineIdleTimeoutInSeconds":1800,
+		"refreshTokenOfflineMaxLifetimeInSeconds":7200,
+		"includeOpenIDConnectClaimsInAccessToken":"on",
+		"includeOpenIDConnectClaimsInIdToken":"off"
+	}`
+	r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/clients/7/tokens", strings.NewReader(body))
+	r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
+	r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage", "sub": "tokens-admin"})
+	r = withPathValue(r, "id", "7")
+	rr := httptest.NewRecorder()
+	HandleClientTokensPut(database, auditLogger).ServeHTTP(rr, r)
+
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+	// Attempt 1 observed the public row before aborting.
+	assert.True(t, firstWritten.IsPublic)
+	assert.False(t, firstWritten.ClientCredentialsEnabled)
+	require.NotNil(t, firstWritten.PKCERequired)
+	assert.True(t, *firstWritten.PKCERequired)
+
+	// Attempt 2 wrote against its own locked confidential row (not loaded, not aborted attempt 1).
+	assert.True(t, secondEntryUpdatedAt.Valid && tLocked.Equal(secondEntryUpdatedAt.Time),
+		"attempt 2 must start from its own locked row timestamp, not attempt 1 or loaded")
+	assert.False(t, secondWritten.IsPublic)
+	assert.Equal(t, attempt2Secret, secondWritten.ClientSecretEncrypted)
+	assert.Equal(t, "attempt-2-desc", secondWritten.Description)
+	assert.True(t, secondWritten.AuthorizationCodeEnabled)
+	assert.False(t, secondWritten.ClientCredentialsEnabled,
+		"must keep locked row's disabled client credentials rather than stale loaded true")
+	assert.Nil(t, secondWritten.PKCERequired,
+		"must keep locked row's inherited PKCE rather than stale false or aborted public true")
+	assert.Equal(t, 900, secondWritten.TokenExpirationInSeconds)
+	assert.Equal(t, 1800, secondWritten.RefreshTokenOfflineIdleTimeoutInSeconds)
+	assert.Equal(t, 7200, secondWritten.RefreshTokenOfflineMaxLifetimeInSeconds)
+	assert.Equal(t, "on", secondWritten.IncludeOpenIDConnectClaimsInAccessToken)
+	assert.Equal(t, "off", secondWritten.IncludeOpenIDConnectClaimsInIDToken)
+
+	var resp api.UpdateClientResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	assert.False(t, resp.Client.IsPublic)
+	assert.Equal(t, "attempt-2-desc", resp.Client.Description)
+	assert.True(t, resp.Client.AuthorizationCodeEnabled)
+	assert.False(t, resp.Client.ClientCredentialsEnabled)
+	assert.Nil(t, resp.Client.PKCERequired)
+	assert.Equal(t, 900, resp.Client.TokenExpirationInSeconds)
+	require.NotNil(t, resp.Client.BrandID)
+	assert.Equal(t, int64(88), *resp.Client.BrandID)
+	assert.True(t, resp.Client.DPoPBoundAccessTokens)
+	require.NotNil(t, resp.Client.UpdatedAt)
+	assert.True(t, t2.Equal(*resp.Client.UpdatedAt))
+
+	require.Len(t, *records, 1, "committed tokens save audits once")
+	assert.Equal(t, audit.EventUpdatedClientTokens, (*records)[0].event)
+	database.AssertExpectations(t)
+}
+
+// TestHandleClientUpdatePut_DefaultACRRecheckedUnderLock verifies Decision 4: a nonblank
+// defaultAcrLevel valid at load is rechecked against the locked row's AuthorizationCodeEnabled and
+// refused with 400 handler.client.default_acr_not_applicable (rolling back without writing or
+// renaming), while an omitted or whitespace-only defaultAcrLevel retains the locked row's level.
+func TestHandleClientUpdatePut_DefaultACRRecheckedUnderLock(t *testing.T) {
+	t.Parallel()
+
+	t.Run("nonblank default ACR refused when authorization code switched off before lock, including proposed rename", func(t *testing.T) {
+		t.Parallel()
+
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).
+			Return(&record.Client{
+				ID:                       7,
+				ClientIdentifier:         "old-name",
+				AuthorizationCodeEnabled: true,
+				DefaultACRLevel:          record.ACRLevel1,
+			}, nil).Once()
+		stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
+			Return(&record.Client{
+				ID:                       7,
+				ClientIdentifier:         "old-name",
+				AuthorizationCodeEnabled: false,
+				DefaultACRLevel:          record.ACRLevel1,
+			}, nil).Once()
+
+		body := `{"clientIdentifier":"new-name","description":"edited","enabled":true,"defaultAcrLevel":"urn:goiabada:level2_mandatory"}`
+		r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/clients/7", strings.NewReader(body))
+		r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage"})
+		r = withPathValue(r, "id", "7")
+		rr := httptest.NewRecorder()
+		HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
+
+		require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		assert.Equal(t, "handler.client.default_acr_not_applicable", errorCodeOf(t, rr))
+		require.Error(t, stub.BodyErr, "refusal must roll back the transaction")
+		assertNotAttemptedOnClientDatabase(t, database,
+			"GetClientByClientIdentifier", "GetResourceByResourceIdentifier",
+			"SetClientIdentifier", "SetClientRememberConsent", "UpdateClient",
+			"RevokeCodesByClientID", "GetRefreshTokensByClientID")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertExpectations(t)
+	})
+
+	retainCases := []struct {
+		name               string
+		lockedAuthCodeOn   bool
+		defaultACRJSONPart string
+	}{
+		{
+			name:               "omitted default ACR retains changed locked value when authorization code is off",
+			lockedAuthCodeOn:   false,
+			defaultACRJSONPart: "",
+		},
+		{
+			name:               "whitespace-only default ACR retains changed locked value when authorization code is off",
+			lockedAuthCodeOn:   false,
+			defaultACRJSONPart: `,"defaultAcrLevel":"   "`,
+		},
+		{
+			name:               "omitted default ACR retains changed locked value when authorization code is on",
+			lockedAuthCodeOn:   true,
+			defaultACRJSONPart: "",
+		},
+	}
+
+	for _, tc := range retainCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).
+				Return(&record.Client{
+					ID:                       7,
+					ClientIdentifier:         "target-client",
+					AuthorizationCodeEnabled: true,
+					DefaultACRLevel:          record.ACRLevel1,
+				}, nil).Once()
+			datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+			database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
+			database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
+				Return(&record.Client{
+					ID:                       7,
+					ClientIdentifier:         "target-client",
+					AuthorizationCodeEnabled: tc.lockedAuthCodeOn,
+					DefaultACRLevel:          record.ACRLevel2Mandatory,
+				}, nil).Once()
+			database.On("SetClientIdentifier", mock.Anything, clientUpdateTx, int64(7), "target-client").Return(false, nil).Once()
+			var written record.Client
+			database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).
+				Run(func(args mock.Arguments) {
+					written = *args.Get(2).(*record.Client)
+				}).Return(nil).Once()
+			stubClientResponseLoads(database)
+			records := recordLoggedEvents(auditLogger)
+
+			body := `{"clientIdentifier":"target-client","description":"edited","enabled":true` + tc.defaultACRJSONPart + `}`
+			r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/clients/7", strings.NewReader(body))
+			r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage"})
+			r = withPathValue(r, "id", "7")
+			rr := httptest.NewRecorder()
+			HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			assert.Equal(t, record.ACRLevel2Mandatory, written.DefaultACRLevel)
+			assert.Equal(t, tc.lockedAuthCodeOn, written.AuthorizationCodeEnabled)
+
+			var resp api.UpdateClientResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+			assert.Equal(t, "urn:goiabada:level2_mandatory", resp.Client.DefaultACRLevel)
+			assert.Equal(t, tc.lockedAuthCodeOn, resp.Client.AuthorizationCodeEnabled)
+
+			require.Len(t, *records, 1)
+			assert.Equal(t, audit.EventUpdatedClientSettings, (*records)[0].event)
+			database.AssertExpectations(t)
+		})
+	}
 }
 
 // assertNotAttemptedOnClientDatabase fails naming the method, where the strict mock alone would

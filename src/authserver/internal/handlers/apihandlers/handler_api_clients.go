@@ -69,15 +69,6 @@ type clientsDatabase interface {
 	UpdateClient(ctx context.Context, tx *sql.Tx, client *record.Client) error
 }
 
-// consoleClientOwnedSwitches names which of the admin console client's three lockout-protected
-// switches (Enabled, AuthorizationCodeEnabled, ClientCredentialsEnabled) a whole-row save owns.
-// Any switch the save does not own is taken from the row re-read under its lock, so a save that
-// loaded the client before a recovery cannot write broken values back (#1033 decision 1).
-type consoleClientOwnedSwitches struct {
-	enabled bool
-	flows   bool
-}
-
 // clientSettingsSave carries the validated inputs of a general-settings save (PUT /clients/{id}).
 //
 // identifier is the client identifier as submitted. Its one writer after creation is
@@ -172,8 +163,8 @@ func (a *clientAuthenticationSave) apply(target *record.Client) {
 
 // clientSectionSave carries the immutable validated inputs of one non-authentication client
 // section save: general settings, OAuth2 flows, or token settings. Each transaction attempt builds
-// its own mutable copy from the loaded client and applies section onto it, so a rolled-back attempt
-// never contaminates a retry.
+// its own mutable copy from the client row locked in that attempt and applies only section onto it,
+// so concurrent edits in other sections survive and a rolled-back attempt never contaminates a retry.
 type clientSectionSave struct {
 	settings *clientSettingsSave
 	flows    *clientOAuth2FlowsSave
@@ -189,13 +180,6 @@ func (s clientSectionSave) apply(target *record.Client) {
 	}
 	if s.tokens != nil {
 		s.tokens.apply(target)
-	}
-}
-
-func (s clientSectionSave) ownedConsoleSwitches() consoleClientOwnedSwitches {
-	return consoleClientOwnedSwitches{
-		enabled: s.settings != nil,
-		flows:   s.flows != nil,
 	}
 }
 
@@ -228,21 +212,18 @@ func cloneClient(src *record.Client) *record.Client {
 	return &cp
 }
 
-// updateClientNotOwningAuthenticationMode writes a client through an endpoint that changes some
-// other part of it. Three of them exist (general settings, OAuth2 flows, token settings) and none
-// of them means to touch how the client authenticates, but UpdateClient writes every mutable
-// column, so each one silently carries is_public and client_secret_encrypted from the copy it
-// loaded at the top of the request back into the row.
+// updateClientNotOwningAuthenticationMode writes a client through one of the three non-authentication
+// section endpoints (general settings, OAuth2 flows, token settings). UpdateClient writes every
+// mutable column, so each attempt acquires the client row, re-reads it under that lock, clones the
+// locked row, and applies only section's validated inputs onto it before writing (#245, #1157).
 //
-// That is a lost update with a security consequence, which is why it is closed here rather than
-// left to the general concurrency of the endpoint. A save whose loaded copy said "public" and
-// whose row now says "confidential" restores public mode and deletes the newer secret, and the
-// handler doing it has no revocation of its own, so the client's outstanding grants stay
-// redeemable with nothing presented. The confidential-to-public flip is the only write allowed to
-// change this, and it revokes (#245, final review finding 1).
-//
-// So the row is ACQUIRED and then the two authentication-owned columns are re-read inside the
-// transaction and copied over whatever the caller is holding.
+// That closes two classes of lost updates at once:
+//   - Security-bearing authentication mode and secret: a save that loaded the client while public
+//     cannot restore public mode or erase a secret set meanwhile, and a save that loaded it while
+//     confidential cannot leave a newly public client with client credentials on or PKCE optional.
+//   - Independent section edits: a save of one section preserves newer committed edits in the other
+//     sections (and the admin console's lockout-protected switches, #1033 decision 1) and returns
+//     the locked row's full state, including dont-update columns such as brand_id and DPoP.
 //
 // THE ACQUISITION IS NOT DECORATION, and taking it out reopens the window rather than merely
 // slowing it down. A re-read is not atomic with the write that follows it: another transaction
@@ -254,47 +235,31 @@ func cloneClient(src *record.Client) *record.Client {
 // write. Measured on all four engines during #245's final review: a writer that re-read without
 // first acquiring the row restored public mode over a concurrent confidential flip (#245).
 //
-// REFRESHING THE MODE IS NOT ENOUGH ON ITS OWN, because two other columns are derived from it.
-// A public client must carry pkce_required true and client_credentials_enabled false, and every
-// one of these endpoints writes both columns from its own snapshot. So a save that loaded the
-// client while it was confidential, with PKCE optional and client credentials on, would preserve
-// the refreshed public mode and restore both forbidden values underneath it. The server would
-// still refuse client credentials and still require PKCE at runtime, because both rules are read
-// at the point of use, but the stored row, the admin API's response and the console would all
-// report the opposite of what the server does, which is the display lie #245 closed.
-// Client.ApplyPublicClientInvariants therefore runs on every caller's behalf, after the refresh
-// and before the write (#245).
+// Client.ApplyPublicClientInvariants runs on every attempt after section.apply and before the write
+// so a public client always stores client_credentials_enabled false and pkce_required true (#245).
 //
-// It does not close the lost update on the columns each endpoint DOES own: two concurrent saves
-// of the same section still last-write-wins, which is how every entity in this codebase behaves
-// and is a separate, wider question.
+// Two concurrent saves of the same section still last-write-wins for the fields that section owns.
 //
-// settings is the settings save's own writes, nil for every other caller. Its identifier is decided
-// here, against the row re-read under the lock, and never against the copy the request loaded,
-// which a rename committed since makes stale (#710 decision 4). One that differs from the row's is
-// held to the format, uniqueness and resource-name checks on this transaction, and refused, with
-// nothing written, when one fails; one that equals the row's, compared byte for byte with the value
-// as submitted, is not checked, which is what keeps a self-registered client's 40-character
-// identifier editable elsewhere on the form (#108 decision 17), and a row that holds an identifier
-// naming a resource from before #151. Then SetClientIdentifier writes it only when it differs, and
-// every caller answers with the identifier the row holds. A write that changed the identifier
-// revokes the client's grants in the same transaction: see saveClientNotOwningAuthenticationMode.
+// settings is the settings save's own writes, nil for every other caller. A submitted nonblank
+// defaultACRLevel is rechecked against the locked row's AuthorizationCodeEnabled before any rename
+// or write, refusing with handler.client.default_acr_not_applicable if authorization code was
+// switched off meanwhile (#1157 decision 4); an omitted or whitespace-only level keeps the locked
+// row's level. Its identifier is decided against the locked row, never against the copy loaded at
+// the top of the request (#710 decision 4): one that differs from the locked row's is held to the
+// format, uniqueness and resource-name checks on this transaction, and refused with nothing written
+// when one fails; one that equals the locked row's byte for byte is not checked, keeping a
+// self-registered client's 40-character identifier editable (#108 decision 17) and a row naming a
+// resource from before #151 editable. Then SetClientIdentifier writes it only when it differs, and
+// a write that changed the identifier revokes the client's grants in the same transaction.
 //
-// The settings save's Remember consent is nil for a save without it, which leaves the stored value
-// alone. A value is decided here,
-// against the row re-read under the lock, because it depends on the mode as the property above
-// does (#711 decisions 4 and 5): a confidential client is stored on whatever was sent; a public one
-// takes the value only when the request also loaded it public. A save that loaded the client while
-// it was confidential chose its value for a client that needed no vouching, so it never applies to
-// one made public since, which the switch left off.
+// The settings save's Remember consent is nil for a save without it, which leaves the locked value
+// alone. A supplied value is decided against the mode the locked row holds and the mode the request
+// originally loaded (#711 decisions 4 and 5): a confidential client is stored on whatever was sent;
+// a public one takes the value only when the request also loaded it public.
 //
-// For the admin console's own client, the three lockout-protected switches (Enabled,
-// AuthorizationCodeEnabled, ClientCredentialsEnabled) that this save does not own — derived from
-// section — are also copied from the row re-read under the lock, so a save loaded before a
-// recovery cannot write broken values back (#1033 decision 1).
-//
-// loaded is never mutated; each transaction attempt clones it, applies section onto the clone, and
-// returns the committed attempt's client on success.
+// loaded is never mutated; only its ID and original IsPublic mode are read before the transaction,
+// and each attempt clones the locked row, applies section onto it, and returns the committed
+// attempt's client on success.
 func updateClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, loaded *record.Client,
 	section clientSectionSave, recheckTargetCeiling bool) (*record.Client, error) {
 	result, err := saveClientNotOwningAuthenticationMode(ctx, database, loaded, section, recheckTargetCeiling)
@@ -337,23 +302,23 @@ type clientAuthenticationResult struct {
 // opens the transaction, so the rename and its sweep commit together or not at all.
 func saveClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, loaded *record.Client,
 	section clientSectionSave, recheckTargetCeiling bool) (clientSaveResult, error) {
-	// Taken before the transaction: each attempt builds from an immutable loaded snapshot and
+	// Taken before the transaction: each attempt builds from the row locked in that attempt and
 	// decides Remember consent against the mode the request originally loaded.
+	clientID := loaded.ID
 	loadedPublic := loaded.IsPublic
 
 	// Opened through RunInTransaction, so a deadlock reruns the acquisition, the re-read and the
-	// write together (#301). Safe to rerun: each attempt starts from a fresh clone of loaded with
-	// immutable section inputs, copies refreshed columns from the row read under this attempt's
-	// own lock, applies ApplyPublicClientInvariants, and publishes its result only on completion.
-	// The settings save's transaction is opened through revocation.RevokeClientGrantsTx, which also
-	// reruns it once after a unique violation: a family record lost to a containment, or an
-	// identifier another client took between this save's check and its write, which the rerun's
-	// check then refuses as in use.
+	// write together (#301). Safe to rerun: each attempt clones the row locked in that attempt,
+	// applies immutable section inputs and ApplyPublicClientInvariants, and publishes its result
+	// only on completion. The settings save's transaction is opened through
+	// revocation.RevokeClientGrantsTx, which also reruns it once after a unique violation: a family
+	// record lost to a containment, or an identifier another client took between this save's check
+	// and its write, which the rerun's check then refuses as in use.
 	if section.settings == nil {
 		var saved *record.Client
 		err := database.RunInTransaction(ctx, func(tx *sql.Tx) error {
 			saved = nil
-			attempt, _, writeErr := writeClientNotOwningAuthenticationMode(ctx, database, tx, loaded, section, loadedPublic, recheckTargetCeiling)
+			attempt, _, writeErr := writeClientNotOwningAuthenticationMode(ctx, database, tx, clientID, section, loadedPublic, recheckTargetCeiling)
 			if writeErr != nil {
 				return writeErr
 			}
@@ -368,11 +333,11 @@ func saveClientNotOwningAuthenticationMode(ctx context.Context, database clients
 
 	var saved *record.Client
 	var renamed bool
-	revokeResult, err := revocation.RevokeClientGrantsTx(ctx, database, loaded.ID, revocation.ReasonClientIdentifierChanged,
+	revokeResult, err := revocation.RevokeClientGrantsTx(ctx, database, clientID, revocation.ReasonClientIdentifierChanged,
 		func(tx *sql.Tx) (bool, error) {
 			saved = nil
 			renamed = false
-			attempt, attemptRenamed, writeErr := writeClientNotOwningAuthenticationMode(ctx, database, tx, loaded, section, loadedPublic, recheckTargetCeiling)
+			attempt, attemptRenamed, writeErr := writeClientNotOwningAuthenticationMode(ctx, database, tx, clientID, section, loadedPublic, recheckTargetCeiling)
 			if writeErr != nil {
 				return false, writeErr
 			}
@@ -391,23 +356,23 @@ func saveClientNotOwningAuthenticationMode(ctx context.Context, database clients
 }
 
 // writeClientNotOwningAuthenticationMode is the body of updateClientNotOwningAuthenticationMode's
-// transaction, on tx. It builds a fresh attempt client from loaded and section, returns it along
-// with whether the settings save's identifier write changed the identifier (false for every other
-// save), and never mutates loaded. When recheckTargetCeiling is true, it takes
-// AcquireManagePermissionRow ahead of AcquireClientRow and re-checks the client target ceiling
-// against the locked row (#1116 decision 15).
+// transaction, on tx. It locks the client row, builds a fresh attempt client from that locked row
+// and section's validated inputs, and returns it along with whether the settings save's identifier
+// write changed the identifier (false for every other save). When recheckTargetCeiling is true, it
+// takes AcquireManagePermissionRow ahead of AcquireClientRow and re-checks the client target
+// ceiling against the locked row (#1116 decision 15).
 func writeClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, tx *sql.Tx,
-	loaded *record.Client, section clientSectionSave, loadedPublic bool, recheckTargetCeiling bool) (*record.Client, bool, error) {
+	clientID int64, section clientSectionSave, loadedPublic bool, recheckTargetCeiling bool) (*record.Client, bool, error) {
 	if recheckTargetCeiling {
 		if _, err := database.AcquireManagePermissionRow(ctx, tx); err != nil {
 			return nil, false, errs.Wrap(err, "unable to take the administrators' lock")
 		}
 	}
-	if err := database.AcquireClientRow(ctx, tx, loaded.ID); err != nil {
+	if err := database.AcquireClientRow(ctx, tx, clientID); err != nil {
 		return nil, false, err
 	}
 
-	current, err := database.GetClientByID(ctx, tx, loaded.ID)
+	current, err := database.GetClientByID(ctx, tx, clientID)
 	if err != nil {
 		return nil, false, err
 	}
@@ -421,42 +386,16 @@ func writeClientNotOwningAuthenticationMode(ctx context.Context, database client
 	}
 
 	settings := section.settings
+	if settings != nil && settings.defaultACRLevel != nil && !current.AuthorizationCodeEnabled {
+		return nil, false, i18n.NewLocalizedError(i18n.ErrCodeClientDefaultACRNotApplicable, nil)
+	}
 	if settings != nil && settings.identifier != current.ClientIdentifier {
-		if err = checkClientIdentifierChange(ctx, database, tx, settings.identifierValidator, settings.identifier, loaded.ID); err != nil {
+		if err = checkClientIdentifierChange(ctx, database, tx, settings.identifierValidator, settings.identifier, clientID); err != nil {
 			return nil, false, err
 		}
 	}
 
-	attempt := cloneClient(loaded)
-	owned := section.ownedConsoleSwitches()
-
-	// UpdateClient never writes the identifier, and the answer takes the row's, as it does the
-	// mode: a rename committed since the load is what the client is now called (#710 decision 4).
-	attempt.ClientIdentifier = current.ClientIdentifier
-	attempt.IsPublic = current.IsPublic
-	attempt.ClientSecretEncrypted = bytes.Clone(current.ClientSecretEncrypted)
-	// UpdateClient never writes Remember consent, so none of these saves can write back the
-	// value it loaded. The copy it answers with takes the row's value too, so a save loaded
-	// while the client was confidential cannot answer on for a client made public since
-	// (#711 decision 5).
-	attempt.RememberConsent = current.RememberConsent
-	// UpdateClient never writes the token_endpoint_auth_method a self-registered client is
-	// held to either, and a switch to public committed since the load cleared it: the answer
-	// takes the row's value, as it does the mode (#708 decision 5).
-	attempt.TokenEndpointAuthMethod = current.TokenEndpointAuthMethod
-	// For the admin console's own client, any of the three lockout-protected switches this save
-	// does not own is taken from the row under its lock, so a concurrent save cannot write stale
-	// values back (#1033 decision 1).
-	if current.IsSystemLevelClient() {
-		if !owned.enabled {
-			attempt.Enabled = current.Enabled
-		}
-		if !owned.flows {
-			attempt.AuthorizationCodeEnabled = current.AuthorizationCodeEnabled
-			attempt.ClientCredentialsEnabled = current.ClientCredentialsEnabled
-		}
-	}
-
+	attempt := cloneClient(current)
 	section.apply(attempt)
 	attempt.ApplyPublicClientInvariants()
 
@@ -1189,7 +1128,9 @@ func HandleClientUpdatePut(
 		// resource-name check, skipped with it, keeps a row that already holds a collision, from
 		// before that check existed, editable everywhere else on this form (#151).
 
-		// ACR level validation depending on AuthorizationCodeEnabled
+		// ACR level validation depending on AuthorizationCodeEnabled. Also rechecked under the
+		// client row lock in writeClientNotOwningAuthenticationMode in case authorization code is
+		// switched off before the save opens its transaction (#1157 decision 4).
 		if !client.AuthorizationCodeEnabled && strings.TrimSpace(updateReq.DefaultACRLevel) != "" {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientDefaultACRNotApplicable, nil))
 			return

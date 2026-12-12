@@ -1563,11 +1563,11 @@ func TestAcquireClientRow(t *testing.T) {
 // endpoints that do not own how a client authenticates depend on, run against a real engine
 // rather than described.
 //
-// Those endpoints re-read is_public and client_secret_encrypted inside their write transaction
-// and copy them over whatever the request is holding, because UpdateClient projects every mutable
-// column and none of them means to change how the client authenticates. A re-read alone does not
-// hold: under MVCC it returns the last committed version WITHOUT WAITING, so another
-// administrator's save can commit confidential mode and a secret while this transaction is
+// Those endpoints re-read the client row inside their write transaction and apply only their own
+// section onto that locked row, because UpdateClient projects every mutable column and none of
+// them means to change how the client authenticates or overwrite other sections (#245, #1157). A
+// re-read alone does not hold: under MVCC it returns the last committed version WITHOUT WAITING, so
+// another administrator's save can commit confidential mode and a secret while this transaction is
 // between its read and its write, and this transaction then writes the public row it read.
 // The client goes back to public, the newer secret is deleted, and no revocation runs on that
 // path, so grants issued while a secret was required stay redeemable by a client that presents

@@ -223,11 +223,14 @@ func TestHandleClientUpdatePut_RolledBackRenameDoesNotAuditRevocationOrLeakAttem
 		database.On("AcquireClientRow", mock.Anything, secondTx, int64(7)).Return(nil).Once()
 		database.On("GetClientByID", mock.Anything, secondTx, int64(7)).
 			Return(&record.Client{
-				ID:                    7,
-				ClientIdentifier:      "new-name",
-				IsPublic:              false,
-				ClientSecretEncrypted: []byte("fresh-secret"),
-				RememberConsent:       false,
+				ID:                       7,
+				ClientIdentifier:         "new-name",
+				IsPublic:                 false,
+				ClientSecretEncrypted:    []byte("fresh-secret"),
+				ClientCredentialsEnabled: true,
+				PKCERequired:             &pkceOff,
+				RememberConsent:          false,
+				UpdatedAt:                sql.NullTime{Time: t0, Valid: true},
 			}, nil).Once()
 		database.On("SetClientIdentifier", mock.Anything, secondTx, int64(7), "new-name").Return(false, nil).Once()
 		database.On("SetClientRememberConsent", mock.Anything, secondTx, int64(7), true).Return(nil).Once()

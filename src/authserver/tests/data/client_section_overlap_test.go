@@ -1,0 +1,329 @@
+package datatests
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"testing"
+
+	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/handlers/apihandlers"
+	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/inputvalidation"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// beforeTransactionHookDB wraps a real data.Database and runs beforeTx once right before the first
+// RunInTransaction call. Handlers read the client before opening their transaction, so this hook
+// deterministically interleaves another committed save between the initial load and the write
+// transaction on every engine, SQLite's single connection included (#1157).
+type beforeTransactionHookDB struct {
+	data.Database
+	beforeTx func()
+	fired    bool
+}
+
+func (d *beforeTransactionHookDB) RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	if !d.fired && d.beforeTx != nil {
+		d.fired = true
+		d.beforeTx()
+	}
+	return d.Database.RunInTransaction(ctx, fn)
+}
+
+func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
+	ctx := context.Background()
+	boolPtr := func(v bool) *bool { return &v }
+	globalSettings := &record.Settings{
+		ID:                                      1,
+		RefreshTokenOfflineIdleTimeoutInSeconds: 2592000,
+		RefreshTokenOfflineMaxLifetimeInSeconds: 31536000,
+	}
+
+	seedClient := func(t *testing.T) *record.Client {
+		t.Helper()
+		client := &record.Client{
+			ClientIdentifier:                        "ov-" + fake.LetterN(10),
+			Description:                             "initial-desc",
+			WebsiteURL:                              "https://initial.example",
+			DisplayName:                             "Initial App",
+			Enabled:                                 true,
+			ConsentRequired:                         false,
+			RememberConsent:                         true,
+			IsPublic:                                false,
+			ClientSecretEncrypted:                   []byte("initial-encrypted-secret"),
+			DefaultACRLevel:                         record.ACRLevel1,
+			AuthorizationCodeEnabled:                true,
+			ClientCredentialsEnabled:                true,
+			PKCERequired:                            boolPtr(false),
+			ImplicitGrantEnabled:                    boolPtr(false),
+			ResourceOwnerPasswordCredentialsEnabled: boolPtr(false),
+			TokenExpirationInSeconds:                300,
+			RefreshTokenOfflineIdleTimeoutInSeconds: 1800,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 7200,
+			IncludeOpenIDConnectClaimsInAccessToken: record.ThreeStateSettingDefault.String(),
+			IncludeOpenIDConnectClaimsInIDToken:     record.ThreeStateSettingDefault.String(),
+		}
+		require.NoError(t, database.CreateClient(ctx, nil, client))
+		return client
+	}
+
+	putClientSection := func(t *testing.T, db data.Database, clientID int64, suffix string, body any,
+		handler func(data.Database) http.HandlerFunc) *httptest.ResponseRecorder {
+		t.Helper()
+		target := "/api/v1/admin/clients/" + strconv.FormatInt(clientID, 10) + suffix
+		req := adminRequest(t, http.MethodPut, target, body, globalSettings)
+		req.SetPathValue("id", strconv.FormatInt(clientID, 10))
+		rr := httptest.NewRecorder()
+		handler(db).ServeHTTP(rr, req)
+		return rr
+	}
+
+	decodeClientResponse := func(t *testing.T, rr *httptest.ResponseRecorder) api.ClientResponse {
+		t.Helper()
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var resp api.UpdateClientResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		return resp.Client
+	}
+
+	t.Run("nested flow save inside general settings save inside token save preserves all three", func(t *testing.T) {
+		client := seedClient(t)
+
+		var flowsResp api.ClientResponse
+		var settingsResp api.ClientResponse
+
+		settingsDB := &beforeTransactionHookDB{
+			Database: database,
+			beforeTx: func() {
+				rr := putClientSection(t, database, client.ID, "/oauth2-flows", api.UpdateClientOAuth2FlowsRequest{
+					AuthorizationCodeEnabled:                true,
+					ClientCredentialsEnabled:                false,
+					PKCERequired:                            nil,
+					ImplicitGrantEnabled:                    boolPtr(true),
+					ResourceOwnerPasswordCredentialsEnabled: boolPtr(true),
+				}, func(db data.Database) http.HandlerFunc {
+					return apihandlers.HandleClientOAuth2FlowsPut(db, &countingAuditLogger{})
+				})
+				flowsResp = decodeClientResponse(t, rr)
+			},
+		}
+
+		tokensDB := &beforeTransactionHookDB{
+			Database: database,
+			beforeTx: func() {
+				rr := putClientSection(t, settingsDB, client.ID, "", api.UpdateClientSettingsRequest{
+					ClientIdentifier: client.ClientIdentifier,
+					Description:      "updated-desc",
+					WebsiteURL:       "https://updated.example",
+					DisplayName:      "Updated App",
+					Enabled:          false,
+					ConsentRequired:  true,
+					ShowDisplayName:  true,
+					DefaultACRLevel:  string(record.ACRLevel2Mandatory),
+				}, func(db data.Database) http.HandlerFunc {
+					return apihandlers.HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), &countingAuditLogger{})
+				})
+				settingsResp = decodeClientResponse(t, rr)
+			},
+		}
+
+		rr := putClientSection(t, tokensDB, client.ID, "/tokens", api.UpdateClientTokensRequest{
+			TokenExpirationInSeconds:                900,
+			RefreshTokenOfflineIdleTimeoutInSeconds: 3600,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
+			IncludeOpenIDConnectClaimsInAccessToken: record.ThreeStateSettingOn.String(),
+			IncludeOpenIDConnectClaimsInIDToken:     record.ThreeStateSettingOff.String(),
+		}, func(db data.Database) http.HandlerFunc {
+			return apihandlers.HandleClientTokensPut(db, &countingAuditLogger{})
+		})
+		tokensResp := decodeClientResponse(t, rr)
+
+		require.True(t, tokensDB.fired, "settings save must run between tokens load and transaction")
+		require.True(t, settingsDB.fired, "flows save must run between settings load and transaction")
+
+		// Flows committed first: sees its own edits and initial settings/tokens.
+		assert.True(t, flowsResp.AuthorizationCodeEnabled)
+		assert.False(t, flowsResp.ClientCredentialsEnabled)
+		assert.Nil(t, flowsResp.PKCERequired)
+		require.NotNil(t, flowsResp.ImplicitGrantEnabled)
+		assert.True(t, *flowsResp.ImplicitGrantEnabled)
+		require.NotNil(t, flowsResp.ResourceOwnerPasswordCredentialsEnabled)
+		assert.True(t, *flowsResp.ResourceOwnerPasswordCredentialsEnabled)
+		assert.Equal(t, "initial-desc", flowsResp.Description)
+		assert.Equal(t, 300, flowsResp.TokenExpirationInSeconds)
+
+		// Settings committed second: sees its own edits plus the prior flows commit, and initial tokens.
+		assert.Equal(t, "updated-desc", settingsResp.Description)
+		assert.Equal(t, "https://updated.example", settingsResp.WebsiteURL)
+		assert.Equal(t, "Updated App", settingsResp.DisplayName)
+		assert.False(t, settingsResp.Enabled)
+		assert.True(t, settingsResp.ConsentRequired)
+		assert.True(t, settingsResp.ShowDisplayName)
+		assert.Equal(t, string(record.ACRLevel2Mandatory), settingsResp.DefaultACRLevel)
+		assert.True(t, settingsResp.AuthorizationCodeEnabled)
+		assert.False(t, settingsResp.ClientCredentialsEnabled)
+		assert.Nil(t, settingsResp.PKCERequired)
+		require.NotNil(t, settingsResp.ImplicitGrantEnabled)
+		assert.True(t, *settingsResp.ImplicitGrantEnabled)
+		assert.Equal(t, 300, settingsResp.TokenExpirationInSeconds)
+
+		// Tokens committed third: sees its own edits plus both prior commits.
+		assert.Equal(t, 900, tokensResp.TokenExpirationInSeconds)
+		assert.Equal(t, 3600, tokensResp.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, 86400, tokensResp.RefreshTokenOfflineMaxLifetimeInSeconds)
+		assert.Equal(t, record.ThreeStateSettingOn.String(), tokensResp.IncludeOpenIDConnectClaimsInAccessToken)
+		assert.Equal(t, record.ThreeStateSettingOff.String(), tokensResp.IncludeOpenIDConnectClaimsInIDToken)
+		assert.Equal(t, "updated-desc", tokensResp.Description)
+		assert.False(t, tokensResp.Enabled)
+		assert.Equal(t, string(record.ACRLevel2Mandatory), tokensResp.DefaultACRLevel)
+		assert.True(t, tokensResp.AuthorizationCodeEnabled)
+		assert.False(t, tokensResp.ClientCredentialsEnabled)
+		assert.Nil(t, tokensResp.PKCERequired)
+
+		// Independently read the final stored row and verify every edit survived.
+		stored, err := database.GetClientByID(ctx, nil, client.ID)
+		require.NoError(t, err)
+		require.NotNil(t, stored)
+		assert.Equal(t, client.ClientIdentifier, stored.ClientIdentifier)
+		assert.False(t, stored.IsPublic)
+		assert.Equal(t, []byte("initial-encrypted-secret"), stored.ClientSecretEncrypted)
+		assert.Equal(t, "updated-desc", stored.Description)
+		assert.Equal(t, "https://updated.example", stored.WebsiteURL)
+		assert.Equal(t, "Updated App", stored.DisplayName)
+		assert.False(t, stored.Enabled)
+		assert.True(t, stored.ConsentRequired)
+		assert.True(t, stored.ShowDisplayName)
+		assert.Equal(t, record.ACRLevel2Mandatory, stored.DefaultACRLevel)
+		assert.True(t, stored.AuthorizationCodeEnabled)
+		assert.False(t, stored.ClientCredentialsEnabled)
+		assert.Nil(t, stored.PKCERequired)
+		require.NotNil(t, stored.ImplicitGrantEnabled)
+		assert.True(t, *stored.ImplicitGrantEnabled)
+		require.NotNil(t, stored.ResourceOwnerPasswordCredentialsEnabled)
+		assert.True(t, *stored.ResourceOwnerPasswordCredentialsEnabled)
+		assert.Equal(t, 900, stored.TokenExpirationInSeconds)
+		assert.Equal(t, 3600, stored.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, 86400, stored.RefreshTokenOfflineMaxLifetimeInSeconds)
+		assert.Equal(t, record.ThreeStateSettingOn.String(), stored.IncludeOpenIDConnectClaimsInAccessToken)
+		assert.Equal(t, record.ThreeStateSettingOff.String(), stored.IncludeOpenIDConnectClaimsInIDToken)
+	})
+
+	t.Run("delayed oauth2 flows save preserves committed general settings and token edits", func(t *testing.T) {
+		client := seedClient(t)
+
+		flowsDB := &beforeTransactionHookDB{
+			Database: database,
+			beforeTx: func() {
+				rrSettings := putClientSection(t, database, client.ID, "", api.UpdateClientSettingsRequest{
+					ClientIdentifier: client.ClientIdentifier,
+					Description:      "settings-committed-first",
+					Enabled:          false,
+					ConsentRequired:  true,
+					DefaultACRLevel:  string(record.ACRLevel2Mandatory),
+				}, func(db data.Database) http.HandlerFunc {
+					return apihandlers.HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), &countingAuditLogger{})
+				})
+				decodeClientResponse(t, rrSettings)
+
+				rrTokens := putClientSection(t, database, client.ID, "/tokens", api.UpdateClientTokensRequest{
+					TokenExpirationInSeconds:                0,
+					RefreshTokenOfflineIdleTimeoutInSeconds: 0,
+					RefreshTokenOfflineMaxLifetimeInSeconds: 0,
+					IncludeOpenIDConnectClaimsInAccessToken: record.ThreeStateSettingOff.String(),
+					IncludeOpenIDConnectClaimsInIDToken:     record.ThreeStateSettingOn.String(),
+				}, func(db data.Database) http.HandlerFunc {
+					return apihandlers.HandleClientTokensPut(db, &countingAuditLogger{})
+				})
+				decodeClientResponse(t, rrTokens)
+			},
+		}
+
+		rr := putClientSection(t, flowsDB, client.ID, "/oauth2-flows", api.UpdateClientOAuth2FlowsRequest{
+			AuthorizationCodeEnabled:                false,
+			ClientCredentialsEnabled:                false,
+			PKCERequired:                            nil,
+			ImplicitGrantEnabled:                    boolPtr(false),
+			ResourceOwnerPasswordCredentialsEnabled: nil,
+		}, func(db data.Database) http.HandlerFunc {
+			return apihandlers.HandleClientOAuth2FlowsPut(db, &countingAuditLogger{})
+		})
+		flowsResp := decodeClientResponse(t, rr)
+		require.True(t, flowsDB.fired)
+
+		assert.False(t, flowsResp.AuthorizationCodeEnabled)
+		assert.False(t, flowsResp.ClientCredentialsEnabled)
+		assert.Nil(t, flowsResp.PKCERequired)
+		assert.Equal(t, "settings-committed-first", flowsResp.Description)
+		assert.False(t, flowsResp.Enabled)
+		assert.True(t, flowsResp.ConsentRequired)
+		assert.Equal(t, string(record.ACRLevel2Mandatory), flowsResp.DefaultACRLevel)
+		assert.Equal(t, 0, flowsResp.TokenExpirationInSeconds)
+		assert.Equal(t, record.ThreeStateSettingOff.String(), flowsResp.IncludeOpenIDConnectClaimsInAccessToken)
+		assert.Equal(t, record.ThreeStateSettingOn.String(), flowsResp.IncludeOpenIDConnectClaimsInIDToken)
+
+		stored, err := database.GetClientByID(ctx, nil, client.ID)
+		require.NoError(t, err)
+		require.NotNil(t, stored)
+		assert.False(t, stored.AuthorizationCodeEnabled)
+		assert.False(t, stored.ClientCredentialsEnabled)
+		assert.Nil(t, stored.PKCERequired)
+		assert.Nil(t, stored.ResourceOwnerPasswordCredentialsEnabled)
+		assert.Equal(t, "settings-committed-first", stored.Description)
+		assert.False(t, stored.Enabled)
+		assert.True(t, stored.ConsentRequired)
+		assert.Equal(t, record.ACRLevel2Mandatory, stored.DefaultACRLevel)
+		assert.Equal(t, 0, stored.TokenExpirationInSeconds)
+		assert.Equal(t, 0, stored.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, 0, stored.RefreshTokenOfflineMaxLifetimeInSeconds)
+		assert.Equal(t, record.ThreeStateSettingOff.String(), stored.IncludeOpenIDConnectClaimsInAccessToken)
+		assert.Equal(t, record.ThreeStateSettingOn.String(), stored.IncludeOpenIDConnectClaimsInIDToken)
+	})
+
+	t.Run("settings save submitting default ACR is refused after concurrent flow save disables authorization code", func(t *testing.T) {
+		client := seedClient(t)
+
+		settingsDB := &beforeTransactionHookDB{
+			Database: database,
+			beforeTx: func() {
+				rrFlows := putClientSection(t, database, client.ID, "/oauth2-flows", api.UpdateClientOAuth2FlowsRequest{
+					AuthorizationCodeEnabled: false,
+					ClientCredentialsEnabled: true,
+				}, func(db data.Database) http.HandlerFunc {
+					return apihandlers.HandleClientOAuth2FlowsPut(db, &countingAuditLogger{})
+				})
+				decodeClientResponse(t, rrFlows)
+			},
+		}
+
+		rr := putClientSection(t, settingsDB, client.ID, "", api.UpdateClientSettingsRequest{
+			ClientIdentifier: "should-not-rename-" + fake.LetterN(6),
+			Description:      "should-not-save",
+			Enabled:          false,
+			DefaultACRLevel:  string(record.ACRLevel2Mandatory),
+		}, func(db data.Database) http.HandlerFunc {
+			return apihandlers.HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), &countingAuditLogger{})
+		})
+		require.True(t, settingsDB.fired)
+		require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+
+		var errResp map[string]any
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+		assert.Equal(t, "handler.client.default_acr_not_applicable", errResp["error_code"])
+
+		stored, err := database.GetClientByID(ctx, nil, client.ID)
+		require.NoError(t, err)
+		require.NotNil(t, stored)
+		assert.False(t, stored.AuthorizationCodeEnabled, "concurrent flow edit must survive")
+		assert.Equal(t, client.ClientIdentifier, stored.ClientIdentifier, "refused settings save must not rename")
+		assert.Equal(t, "initial-desc", stored.Description, "refused settings save must not update description")
+		assert.True(t, stored.Enabled, "refused settings save must not update enabled")
+		assert.Equal(t, record.ACRLevel1, stored.DefaultACRLevel, "refused settings save must not change default ACR")
+	})
+}
