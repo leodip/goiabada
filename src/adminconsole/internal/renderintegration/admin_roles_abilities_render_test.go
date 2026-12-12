@@ -178,14 +178,33 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 	})
 
 	t.Run("role tabs show only open tabs and Details gates Save/Delete on roles.write and callerCan.change", func(t *testing.T) {
-		role := &api.RoleResponse{ID: 4, RoleIdentifier: "editors", Description: "Edit content"}
+		const visibilityHint = "This hides the role&#39;s name. Users keep the permissions the role gives them with every client."
+		role := &api.RoleResponse{
+			ID:                   4,
+			RoleIdentifier:       "editors",
+			Description:          "Edit content",
+			IncludeInAccessToken: true,
+			IncludeInIDToken:     false,
+			VisibleToAllClients:  false,
+			ClientIDs:            []int64{1, 6},
+		}
+		visible := []api.RoleVisibleClientResponse{
+			{ID: 1, ClientIdentifier: "admin-console-client"},
+			{ID: 6, ClientIdentifier: "payroll"},
+		}
 		bind := func(change bool) map[string]interface{} {
 			return map[string]interface{}{
-				"roleId":         role.ID,
-				"storedRole":     role,
-				"callerCan":      api.RoleCallerCanResponse{Change: change},
-				"roleIdentifier": role.RoleIdentifier,
-				"description":    role.Description,
+				"roleId":               role.ID,
+				"storedRole":           role,
+				"callerCan":            api.RoleCallerCanResponse{Change: change},
+				"roleIdentifier":       role.RoleIdentifier,
+				"description":          role.Description,
+				"includeInAccessToken": role.IncludeInAccessToken,
+				"includeInIdToken":     role.IncludeInIDToken,
+				"visibleToAllClients":  role.VisibleToAllClients,
+				"visibleClients":       visible,
+				"expectedClientIds":    role.ClientIDs,
+				"noVisibleClients":     false,
 			}
 		}
 
@@ -199,17 +218,31 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, rolesWriter, `/admin/roles/4/clients`)
 		assert.Contains(t, rolesWriter, `id="btnSave"`)
 		assert.Contains(t, rolesWriter, `/admin/roles/4/delete`)
+		assert.Contains(t, rolesWriter, `id="includeInAccessToken"`)
+		assert.Contains(t, rolesWriter, `id="includeInIdToken"`)
+		assert.Contains(t, rolesWriter, `id="visibilityAllClients"`)
+		assert.Contains(t, rolesWriter, `id="visibilitySelectedClients"`)
+		assert.Contains(t, rolesWriter, `name="expectedClientId" value="1"`)
+		assert.Contains(t, rolesWriter, `name="expectedClientId" value="6"`)
+		assert.Contains(t, rolesWriter, `/static/pages/role-details.js`)
+		assert.Contains(t, rolesWriter, visibilityHint)
 		assert.NotContains(t, rolesWriter, manageOnlySentence)
 
-		// manage-roles on an administrative role (callerCan.change false) sees manage-only notice and no Save/Delete.
+		// manage-roles on an administrative role (callerCan.change false) sees manage-only notice,
+		// read-only switches and stored visible client identifiers, and no Save/Delete or inputs.
 		rolesBlocked := renderPageWithScope(t, renderer, "/admin/roles/4/details", "/layouts/menu_layout.html", "/admin_roles_details.html",
 			bind(false), nil, "openid authserver:manage-roles", "en", settings)
 		assert.Contains(t, rolesBlocked, manageOnlySentence)
 		assert.NotContains(t, rolesBlocked, `id="btnSave"`)
 		assert.NotContains(t, rolesBlocked, `/admin/roles/4/delete`)
 		assert.NotContains(t, rolesBlocked, `<input `)
+		assert.NotContains(t, rolesBlocked, `role-details.js`)
+		assert.Contains(t, rolesBlocked, `<bdi dir="ltr">admin-console-client</bdi>`)
+		assert.Contains(t, rolesBlocked, `<bdi dir="ltr">payroll</bdi>`)
+		assert.Contains(t, rolesBlocked, visibilityHint)
 
-		// read-users sees Details, Permissions, Users, Groups (not Clients) and read-only details.
+		// read-users sees Details, Permissions, Users, Groups (not Clients) and read-only details
+		// with stored visible client identifiers even without lookup.clients.
 		userReader := renderPageWithScope(t, renderer, "/admin/roles/4/details", "/layouts/menu_layout.html", "/admin_roles_details.html",
 			bind(true), nil, "openid authserver:read-users", "en", settings)
 		assert.Contains(t, userReader, `/admin/roles/4/users`)
@@ -218,7 +251,27 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, userReader, `id="btnSave"`)
 		assert.NotContains(t, userReader, `/admin/roles/4/delete`)
 		assert.NotContains(t, userReader, `<input `)
+		assert.NotContains(t, userReader, `role-details.js`)
 		assert.NotContains(t, userReader, manageOnlySentence)
+		assert.Contains(t, userReader, `<bdi dir="ltr">admin-console-client</bdi>`)
+		assert.Contains(t, userReader, `<bdi dir="ltr">payroll</bdi>`)
+		assert.Contains(t, userReader, visibilityHint)
+
+		// read-users on a restricted role with no selected clients sees the empty-visibility notice.
+		emptyRole := &api.RoleResponse{ID: 4, RoleIdentifier: "editors", VisibleToAllClients: false, ClientIDs: []int64{}}
+		emptyBind := map[string]interface{}{
+			"roleId":              emptyRole.ID,
+			"storedRole":          emptyRole,
+			"callerCan":           api.RoleCallerCanResponse{Change: true},
+			"roleIdentifier":      emptyRole.RoleIdentifier,
+			"visibleToAllClients": false,
+			"visibleClients":      []api.RoleVisibleClientResponse{},
+			"noVisibleClients":    true,
+		}
+		emptyReader := renderPageWithScope(t, renderer, "/admin/roles/4/details", "/layouts/menu_layout.html", "/admin_roles_details.html",
+			emptyBind, nil, "openid authserver:read-users", "en", settings)
+		assert.Contains(t, emptyReader, `id="noVisibleClientsNotice"`)
+		assert.Contains(t, emptyReader, "No clients")
 
 		// read-clients sees Details, Permissions, Clients (not Users, Groups).
 		clientReader := renderPageWithScope(t, renderer, "/admin/roles/4/details", "/layouts/menu_layout.html", "/admin_roles_details.html",

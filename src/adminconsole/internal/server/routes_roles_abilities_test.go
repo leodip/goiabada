@@ -36,7 +36,9 @@ func TestInitRoutes_RolesRoutesOpenForDeclaredAbilities(t *testing.T) {
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"role":{"id":4,"roleIdentifier":"editors"}}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/roles/4":
-			_, _ = w.Write([]byte(`{"role":{"id":4,"roleIdentifier":"editors","description":"Editors","userCount":1,"groupCount":0,"clientCount":0},"callerCan":{"change":true}}`))
+			_, _ = w.Write([]byte(`{"role":{"id":4,"roleIdentifier":"editors","description":"Editors","includeInIdToken":true,"includeInAccessToken":true,"visibleToAllClients":false,"clientIds":[9],"userCount":1,"groupCount":0,"clientCount":0},"callerCan":{"change":true},"visibleClients":[{"id":9,"clientIdentifier":"orders-app"}]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/lookups/clients":
+			_, _ = w.Write([]byte(`{"clients":[{"id":1,"clientIdentifier":"admin-console-client","isSystemLevelClient":true},{"id":9,"clientIdentifier":"orders-app","description":"Orders"}]}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/roles/4":
 			_, _ = w.Write([]byte(`{"role":{"id":4,"roleIdentifier":"editors","description":"Updated"}}`))
 		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/admin/roles/4":
@@ -100,7 +102,7 @@ func TestInitRoutes_RolesRoutesOpenForDeclaredAbilities(t *testing.T) {
 		{"new role get via manage-users + manage-clients", http.MethodGet, "/admin/roles/new", "", "", "openid authserver:manage-users authserver:manage-clients", "openid authserver:manage-users", http.StatusOK, false},
 		{"new role post", http.MethodPost, "/admin/roles/new", "roleIdentifier=editors&description=Editors", "application/x-www-form-urlencoded", "openid authserver:manage-roles", "openid authserver:manage-clients", http.StatusFound, false},
 		{"details get", http.MethodGet, "/admin/roles/4/details", "", "", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},
-		{"details post", http.MethodPost, "/admin/roles/4/details", "roleIdentifier=editors&description=Updated", "application/x-www-form-urlencoded", "openid authserver:manage-roles", "openid authserver:read-users", http.StatusFound, false},
+		{"details post", http.MethodPost, "/admin/roles/4/details", "roleIdentifier=editors&description=Updated&visibility=all_clients&expectedClientId=9", "application/x-www-form-urlencoded", "openid authserver:manage-roles", "openid authserver:read-users", http.StatusFound, false},
 		{"permissions get", http.MethodGet, "/admin/roles/4/permissions", "", "", "openid authserver:read-clients", "openid authserver:support-users", http.StatusOK, false},
 		{"permissions draft post", http.MethodPost, "/admin/roles/4/permissions", `{"permissionIds":[201,202],"expectedPermissionIds":[201]}`, "application/json", "openid authserver:manage-roles", "openid authserver:read-users", http.StatusOK, true},
 		{"permissions confirm get (expired redirects to permissions)", http.MethodGet, "/admin/roles/4/permissions/confirm?draft=missing", "", "", "openid authserver:manage-roles", "openid authserver:read-users", http.StatusFound, false},
@@ -169,6 +171,47 @@ func TestInitRoutes_RolesRoutesOpenForDeclaredAbilities(t *testing.T) {
 			assert.False(t, called, "refused route must not call the Admin API")
 		})
 	}
+
+	t.Run("details tab reads lookups/clients for manage-roles and skips it for readers and protected roles", func(t *testing.T) {
+		var mu sync.Mutex
+		var paths []string
+		record := func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			paths = append(paths, r.URL.Path)
+			mu.Unlock()
+			apiStub(w, r)
+		}
+
+		sWrite, cookiesWrite := newSignedInConsole(t, "openid authserver:manage-roles", record)
+		recWrite := serveRouting(sWrite, http.MethodGet, "/admin/roles/4/details", nil, cookiesWrite...)
+		require.Equal(t, http.StatusOK, recWrite.Code)
+		mu.Lock()
+		assert.Contains(t, paths, "/api/v1/admin/roles/4")
+		assert.Contains(t, paths, "/api/v1/admin/lookups/clients")
+		assert.NotContains(t, paths, "/api/v1/admin/clients")
+		paths = nil
+		mu.Unlock()
+
+		sReadUsers, cookiesReadUsers := newSignedInConsole(t, "openid authserver:read-users", record)
+		recReadUsers := serveRouting(sReadUsers, http.MethodGet, "/admin/roles/4/details", nil, cookiesReadUsers...)
+		require.Equal(t, http.StatusOK, recReadUsers.Code)
+		assert.Contains(t, recReadUsers.Body.String(), "orders-app")
+		mu.Lock()
+		assert.Contains(t, paths, "/api/v1/admin/roles/4")
+		assert.NotContains(t, paths, "/api/v1/admin/lookups/clients")
+		assert.NotContains(t, paths, "/api/v1/admin/clients")
+		paths = nil
+		mu.Unlock()
+
+		sReadClients, cookiesReadClients := newSignedInConsole(t, "openid authserver:read-clients", record)
+		recReadClients := serveRouting(sReadClients, http.MethodGet, "/admin/roles/4/details", nil, cookiesReadClients...)
+		require.Equal(t, http.StatusOK, recReadClients.Code)
+		mu.Lock()
+		assert.Contains(t, paths, "/api/v1/admin/roles/4")
+		assert.NotContains(t, paths, "/api/v1/admin/lookups/clients")
+		assert.NotContains(t, paths, "/api/v1/admin/clients")
+		mu.Unlock()
+	})
 
 	t.Run("permissions tab reads GetRole and lookups/resources for manage-roles and skips lookup for read-users", func(t *testing.T) {
 		var mu sync.Mutex

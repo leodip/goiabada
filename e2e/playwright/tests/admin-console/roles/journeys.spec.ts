@@ -261,3 +261,55 @@ test("a person given an Access manager role can grant an application permission 
     if (roleId !== undefined) await deleteRole(page, roleId);
   }
 });
+
+test("changing a role's token switches and client visibility on Details persists across reloads and returns to all clients", async ({
+  page,
+  roles,
+  clients,
+}) => {
+  const role = await roles.create();
+  const payroll = await clients.create();
+  const blog = await clients.create();
+
+  await page.goto(roleUrl(role.id, "details"));
+  await expect(page.locator("#includeInAccessToken")).toBeChecked();
+  await expect(page.locator("#includeInIdToken")).toBeChecked();
+  await expect(page.locator("#visibilityAllClients")).toBeChecked();
+  await expect(page.locator("#visibleClientsSection")).toBeHidden();
+
+  // Turn both switches off and restrict visibility to payroll alone.
+  await page.locator("#includeInAccessToken").uncheck();
+  await page.locator("#includeInIdToken").uncheck();
+  await page.locator("#visibilitySelectedClients").check();
+  await expect(page.locator("#visibleClientsSection")).toBeVisible();
+  await page.locator(`#visible-client-${payroll.id}`).check();
+  await expect(page.locator(`#visible-client-${blog.id}`)).not.toBeChecked();
+  await page.locator("#btnSave").click();
+
+  await expect(page).toHaveURL(roleUrl(role.id, "details"));
+  await expect(page.getByText("Details saved.", { exact: true })).toBeVisible();
+
+  // Revisit Details and verify persistence.
+  await page.goto(roleUrl(role.id, "details"));
+  await expect(page.locator("#includeInAccessToken")).not.toBeChecked();
+  await expect(page.locator("#includeInIdToken")).not.toBeChecked();
+  await expect(page.locator("#visibilitySelectedClients")).toBeChecked();
+  await expect(page.locator("#visibleClientsSection")).toBeVisible();
+  await expect(page.locator(`#visible-client-${payroll.id}`)).toBeChecked();
+  await expect(page.locator(`#visible-client-${blog.id}`)).not.toBeChecked();
+
+  // Return to all clients and turn the ID token switch back on.
+  await page.locator("#visibilityAllClients").check();
+  await expect(page.locator("#visibleClientsSection")).toBeHidden();
+  await page.locator("#includeInIdToken").check();
+  await page.locator("#btnSave").click();
+
+  await expect(page).toHaveURL(roleUrl(role.id, "details"));
+  await expect(page.getByText("Details saved.", { exact: true })).toBeVisible();
+
+  await page.goto(roleUrl(role.id, "details"));
+  await expect(page.locator("#includeInAccessToken")).not.toBeChecked();
+  await expect(page.locator("#includeInIdToken")).toBeChecked();
+  await expect(page.locator("#visibilityAllClients")).toBeChecked();
+  await expect(page.locator("#visibleClientsSection")).toBeHidden();
+});

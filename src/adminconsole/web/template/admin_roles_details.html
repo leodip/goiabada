@@ -1,6 +1,10 @@
 {{define "title"}}{{ T $.ctx "adminconsole.role_tabs.details" }} – {{ Isolate $.ctx .storedRole.RoleIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
-{{define "head"}}{{end}}
+{{define "head"}}
+{{- if and (Can $.ctx "roles.write") .callerCan.Change }}
+<script src="{{ asset "/static/pages/role-details.js" }}" defer></script>
+{{- end }}
+{{end}}
 
 {{define "page"}}
 {{ template "role_header" (args "details" .roleId .storedRole.RoleIdentifier $.ctx) }}
@@ -13,8 +17,11 @@
 {{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
      field-error directly under that field and named first in its aria-describedby, with the field
      marked invalid and focused (#845). A refusal naming no field stays in #role-error at the top.
-     Renaming a role does not ask first (#1117). */}}
+     The displayed visible-client list goes back with the save in expectedClientId so a save from
+     an outdated page is refused with 409 CONCURRENT_UPDATE. Renaming a role does not ask first
+     (#1117). */}}
 <form class="panel" method="post" novalidate>
+  {{ range .expectedClientIds }}<input type="hidden" name="expectedClientId" value="{{ . }}">{{ end }}
   <div class="panel-body stacked">
     {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="role-error">
@@ -26,6 +33,12 @@
     <div class="notice notice-positive" role="status">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
       <p>{{ T $.ctx "adminconsole.admin_roles.details.saved_successfully" }}</p>
+    </div>
+    {{ end }}
+    {{ if .noVisibleClients }}
+    <div class="notice notice-caution" id="noVisibleClientsNotice">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_roles.details.no_visible_clients_notice" }}</p>
     </div>
     {{ end }}
 
@@ -45,6 +58,67 @@
         <p class="field-hint" id="descriptionHint">{{ T $.ctx "adminconsole.admin_roles.details.description_tooltip" }}</p>
       </div>
     </div>
+
+    <fieldset>
+      <legend class="field-label mb-2">{{ T $.ctx "adminconsole.admin_roles.details.tokens_legend" }}</legend>
+      <div class="check-list">
+        <label class="check-row" for="includeInAccessToken">
+          <input type="checkbox" id="includeInAccessToken" name="includeInAccessToken" aria-describedby="includeInAccessTokenHint"{{ if .includeInAccessToken }} checked{{ end }}>
+          <span class="grid min-w-0 flex-1 gap-0.5">
+            <span class="choice-label">{{ T $.ctx "adminconsole.admin_roles.details.include_access" }}</span>
+            <span class="field-hint" id="includeInAccessTokenHint">{{ T $.ctx "adminconsole.admin_roles.details.include_access_hint" }}</span>
+          </span>
+        </label>
+        <label class="check-row" for="includeInIdToken">
+          <input type="checkbox" id="includeInIdToken" name="includeInIdToken" aria-describedby="includeInIdTokenHint"{{ if .includeInIdToken }} checked{{ end }}>
+          <span class="grid min-w-0 flex-1 gap-0.5">
+            <span class="choice-label">{{ T $.ctx "adminconsole.admin_roles.details.include_id" }}</span>
+            <span class="field-hint" id="includeInIdTokenHint">{{ T $.ctx "adminconsole.admin_roles.details.include_id_hint" }}</span>
+          </span>
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend class="field-label mb-1">{{ T $.ctx "adminconsole.admin_roles.details.visibility_legend" }}</legend>
+      <p class="field-hint mb-3">{{ T $.ctx "adminconsole.admin_roles.details.visibility_hint" }}</p>
+      <div class="grid gap-3 md:grid-cols-2">
+        <label class="option-card">
+          <input type="radio" id="visibilityAllClients" name="visibility" value="all_clients"{{ if .visibleToAllClients }} checked{{ end }} aria-labelledby="visibility-name-all" aria-describedby="visibility-hint-all">
+          <span class="grid min-w-0 flex-1 gap-1">
+            <span class="choice-label" id="visibility-name-all">{{ T $.ctx "adminconsole.admin_roles.details.visibility_all_clients" }}</span>
+            <span class="field-hint" id="visibility-hint-all">{{ T $.ctx "adminconsole.admin_roles.details.visibility_all_clients_hint" }}</span>
+          </span>
+        </label>
+        <label class="option-card">
+          <input type="radio" id="visibilitySelectedClients" name="visibility" value="selected_clients"{{ if not .visibleToAllClients }} checked{{ end }} aria-labelledby="visibility-name-selected" aria-describedby="visibility-hint-selected">
+          <span class="grid min-w-0 flex-1 gap-1">
+            <span class="choice-label" id="visibility-name-selected">{{ T $.ctx "adminconsole.admin_roles.details.visibility_selected_clients" }}</span>
+            <span class="field-hint" id="visibility-hint-selected">{{ T $.ctx "adminconsole.admin_roles.details.visibility_selected_clients_hint" }}</span>
+          </span>
+        </label>
+      </div>
+    </fieldset>
+
+    <fieldset id="visibleClientsSection"{{ if .visibleToAllClients }} hidden{{ end }}>
+      <legend class="field-label mb-1">{{ T $.ctx "adminconsole.admin_roles.details.clients_legend" }}</legend>
+      <p class="field-hint mb-3">{{ T $.ctx "adminconsole.admin_roles.details.clients_hint" }}</p>
+      {{ if .clients }}
+      <div class="check-list" id="visibleClientsList">
+        {{ range .clients }}
+        <label class="check-row" for="visible-client-{{ .ID }}">
+          <input type="checkbox" id="visible-client-{{ .ID }}" name="clientId" value="{{ .ID }}"{{ if .Selected }} checked{{ end }}{{ if .Description }} aria-describedby="visible-client-{{ .ID }}-hint"{{ end }}>
+          <span class="grid min-w-0 flex-1 gap-0.5">
+            <span class="choice-label font-mono break-words"><bdi dir="ltr">{{ .Identifier }}</bdi></span>
+            {{ if .Description }}<span class="field-hint" id="visible-client-{{ .ID }}-hint"><bdi>{{ .Description }}</bdi></span>{{ end }}
+          </span>
+        </label>
+        {{ end }}
+      </div>
+      {{ else }}
+      <p class="panel empty-state">{{ T $.ctx "adminconsole.admin_roles.details.no_clients" }}</p>
+      {{ end }}
+    </fieldset>
   </div>
   <div class="panel-footer">
     <a class="text-link text-link-danger me-auto" href="/admin/roles/{{ .roleId }}/delete">{{ T $.ctx "adminconsole.admin_roles.details.delete_link" }}</a>
@@ -67,6 +141,12 @@
     </div>
     {{ end }}
     {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+    {{ if .noVisibleClients }}
+    <div class="notice notice-caution" id="noVisibleClientsNotice">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_roles.details.no_visible_clients_notice_readonly" }}</p>
+    </div>
+    {{ end }}
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_roles.details.field.identifier" }}</dt>
       <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .storedRole.RoleIdentifier }}</bdi></dd>
@@ -74,7 +154,28 @@
       <dt>{{ T $.ctx "adminconsole.admin_roles.details.field.description" }}</dt>
       <dd><bdi>{{ .storedRole.Description }}</bdi></dd>
       {{ end }}
+      <dt>{{ T $.ctx "adminconsole.admin_roles.details.include_access" }}</dt>
+      <dd>{{ if .storedRole.IncludeInAccessToken }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_roles.details.include_id" }}</dt>
+      <dd>{{ if .storedRole.IncludeInIDToken }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_roles.details.visibility_legend" }}</dt>
+      <dd>{{ if .storedRole.VisibleToAllClients }}{{ T $.ctx "adminconsole.admin_roles.details.visibility_all_clients" }}{{ else }}{{ T $.ctx "adminconsole.admin_roles.details.visibility_selected_clients" }}{{ end }}</dd>
+      {{ if not .storedRole.VisibleToAllClients }}
+      <dt>{{ T $.ctx "adminconsole.admin_roles.details.clients_legend" }}</dt>
+      <dd>
+        {{ if .visibleClients }}
+        <ul class="grid gap-1" id="visibleClientsList">
+          {{ range .visibleClients }}
+          <li class="font-mono text-sm break-words"><bdi dir="ltr">{{ .ClientIdentifier }}</bdi></li>
+          {{ end }}
+        </ul>
+        {{ else }}
+        {{ T $.ctx "adminconsole.admin_roles.details.visibility_no_clients_value" }}
+        {{ end }}
+      </dd>
+      {{ end }}
     </dl>
+    <p class="field-hint">{{ T $.ctx "adminconsole.admin_roles.details.visibility_hint" }}</p>
   </div>
 </div>
 {{ end }}

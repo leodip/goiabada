@@ -763,24 +763,57 @@ func TestHandleNewPost_RefusalsMapToFieldsAndKeepTypedValues(t *testing.T) {
 // ---- Details ----
 
 type roleDetailsFakeAPI struct {
-	stored    *api.RoleResponse
-	getErr    error
-	gotID     int64
-	gotUpdate *api.UpdateRoleRequest
-	updateErr error
+	stored         *api.RoleResponse
+	storedSeq      []*api.GetRoleResponse
+	callerCan      *api.RoleCallerCanResponse
+	visibleClients []api.RoleVisibleClientResponse
+	getRoleCalls   int
+	getErr         error
+	lookupClients  []api.LookupClientResponse
+	lookupCalls    int
+	lookupErr      error
+	gotID          int64
+	gotUpdate      *api.UpdateRoleRequest
+	updateCalls    int
+	updateErr      error
 }
 
 func (f *roleDetailsFakeAPI) GetRole(_ context.Context, _ string, _ int64) (*api.GetRoleResponse, error) {
+	callIdx := f.getRoleCalls
+	f.getRoleCalls++
 	if f.getErr != nil {
 		return nil, f.getErr
+	}
+	if len(f.storedSeq) > 0 {
+		if callIdx < len(f.storedSeq) {
+			return f.storedSeq[callIdx], nil
+		}
+		return f.storedSeq[len(f.storedSeq)-1], nil
 	}
 	if f.stored == nil {
 		return nil, nil
 	}
-	return &api.GetRoleResponse{Role: *f.stored, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
+	callerCan := api.RoleCallerCanResponse{Change: true}
+	if f.callerCan != nil {
+		callerCan = *f.callerCan
+	}
+	return &api.GetRoleResponse{
+		Role:           *f.stored,
+		CallerCan:      callerCan,
+		VisibleClients: f.visibleClients,
+	}, nil
+}
+
+func (f *roleDetailsFakeAPI) GetLookupClients(_ context.Context, _ string) ([]api.LookupClientResponse, error) {
+	f.lookupCalls++
+	if f.lookupErr != nil {
+		return nil, f.lookupErr
+	}
+	return f.lookupClients, nil
 }
 
 func (f *roleDetailsFakeAPI) UpdateRole(_ context.Context, _ string, roleID int64, req *api.UpdateRoleRequest) (*api.RoleResponse, error) {
+	f.updateCalls++
 	f.gotID = roleID
 	f.gotUpdate = req
 	if f.updateErr != nil {
@@ -789,99 +822,478 @@ func (f *roleDetailsFakeAPI) UpdateRole(_ context.Context, _ string, roleID int6
 	return f.stored, nil
 }
 
+func detailsLookupClients() []api.LookupClientResponse {
+	return []api.LookupClientResponse{
+		{ID: 6, ClientIdentifier: "payroll", Description: "Payroll app"},
+		{ID: 1, ClientIdentifier: builtin.AdminConsoleClientIdentifier, Description: "Admin console", IsSystemLevelClient: true},
+		{ID: 4, ClientIdentifier: "blog", Description: "Blog app"},
+	}
+}
+
 func TestHandleDetailsGet_BindsRoleAndConsumesFlash(t *testing.T) {
-	role := &api.RoleResponse{ID: 7, RoleIdentifier: "editors", Description: "Edit content"}
+	t.Run("editor with lookup binds switches, chosen clients including console client, and consumes flash", func(t *testing.T) {
+		role := &api.RoleResponse{
+			ID:                   7,
+			RoleIdentifier:       "editors",
+			Description:          "Edit content",
+			IncludeInAccessToken: true,
+			IncludeInIDToken:     false,
+			VisibleToAllClients:  false,
+			ClientIDs:            []int64{1, 6},
+		}
+		visible := []api.RoleVisibleClientResponse{
+			{ID: 6, ClientIdentifier: "payroll"},
+			{ID: 1, ClientIdentifier: builtin.AdminConsoleClientIdentifier},
+		}
 
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	handlertest.RefuseInternalServerError(t, httpHelper)
-	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
 
-	sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
-	sess.SetFlash("/admin/roles/7/details", "savedSuccessfully", "true")
-	sessStore := sessionstoremocks.NewStore(t)
-	sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
-	sessStore.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
+		sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+		sess.SetFlash("/admin/roles/7/details", "savedSuccessfully", "true")
+		sessStore := sessionstoremocks.NewStore(t)
+		sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+		sessStore.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
-	req := handlertest.Request(http.MethodGet, "/admin/roles/7/details",
-		handlertest.WithAccessToken(),
-		handlertest.WithPathValue("roleId", "7"),
-	)
-	HandleDetailsGet(httpHelper, sessStore, &roleDetailsFakeAPI{stored: role}).ServeHTTP(httptest.NewRecorder(), req)
+		apiClient := &roleDetailsFakeAPI{
+			stored:         role,
+			visibleClients: visible,
+			lookupClients:  detailsLookupClients(),
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/roles/7/details",
+			jwtWithScope("openid authserver:manage-roles"),
+			handlertest.WithPathValue("roleId", "7"),
+		)
+		HandleDetailsGet(httpHelper, sessStore, apiClient).ServeHTTP(httptest.NewRecorder(), req)
 
-	bind := handlertest.Bind(t, httpHelper)
-	assert.Equal(t, int64(7), bind["roleId"])
-	assert.Equal(t, role, bind["storedRole"])
-	assert.Equal(t, "editors", bind["roleIdentifier"])
-	assert.Equal(t, "Edit content", bind["description"])
-	assert.Equal(t, true, bind["savedSuccessfully"])
+		assert.Equal(t, 1, apiClient.lookupCalls, "authorized editor with lookup.clients should fetch client choices")
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, int64(7), bind["roleId"])
+		assert.Equal(t, role, bind["storedRole"])
+		assert.Equal(t, "editors", bind["roleIdentifier"])
+		assert.Equal(t, "Edit content", bind["description"])
+		assert.Equal(t, true, bind["includeInAccessToken"])
+		assert.Equal(t, false, bind["includeInIdToken"])
+		assert.Equal(t, false, bind["visibleToAllClients"])
+		assert.Equal(t, []int64{1, 6}, bind["expectedClientIds"])
+		assert.Equal(t, false, bind["noVisibleClients"])
+		assert.Equal(t, true, bind["savedSuccessfully"])
+		assert.Equal(t, []api.RoleVisibleClientResponse{
+			{ID: 1, ClientIdentifier: builtin.AdminConsoleClientIdentifier},
+			{ID: 6, ClientIdentifier: "payroll"},
+		}, bind["visibleClients"])
+
+		// Console client is eligible and choices are sorted by identifier with stored selections checked.
+		assert.Equal(t, []RoleVisibleClientChoice{
+			{ID: 1, Identifier: builtin.AdminConsoleClientIdentifier, Description: "Admin console", Selected: true},
+			{ID: 4, Identifier: "blog", Description: "Blog app", Selected: false},
+			{ID: 6, Identifier: "payroll", Description: "Payroll app", Selected: true},
+		}, bind["clients"])
+	})
+
+	t.Run("restricted role with empty selection flags noVisibleClients", func(t *testing.T) {
+		role := &api.RoleResponse{
+			ID:                  7,
+			RoleIdentifier:      "editors",
+			VisibleToAllClients: false,
+			ClientIDs:           []int64{},
+		}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
+
+		sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+		sessStore := sessionstoremocks.NewStore(t)
+		sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+
+		apiClient := &roleDetailsFakeAPI{stored: role, lookupClients: detailsLookupClients()}
+		req := handlertest.Request(http.MethodGet, "/admin/roles/7/details",
+			jwtWithScope("openid authserver:manage-roles"),
+			handlertest.WithPathValue("roleId", "7"),
+		)
+		HandleDetailsGet(httpHelper, sessStore, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, false, bind["visibleToAllClients"])
+		assert.Equal(t, true, bind["noVisibleClients"])
+		assert.Equal(t, []int64{}, bind["expectedClientIds"])
+	})
+
+	t.Run("readers and protected-role writers skip GetLookupClients and bind stored visibleClients", func(t *testing.T) {
+		cases := []struct {
+			name      string
+			scope     string
+			callerCan bool
+		}{
+			{"read-users without lookup", "openid authserver:read-users", true},
+			{"read-clients with lookup but no roles.write", "openid authserver:read-clients", true},
+			{"manage-roles on protected administrative role", "openid authserver:manage-roles", false},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				role := &api.RoleResponse{
+					ID:                   7,
+					RoleIdentifier:       "admins",
+					IncludeInAccessToken: false,
+					IncludeInIDToken:     false,
+					VisibleToAllClients:  false,
+					ClientIDs:            []int64{6},
+				}
+				visible := []api.RoleVisibleClientResponse{{ID: 6, ClientIdentifier: "payroll"}}
+
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
+
+				sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+				sessStore := sessionstoremocks.NewStore(t)
+				sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+
+				apiClient := &roleDetailsFakeAPI{
+					stored:         role,
+					callerCan:      &api.RoleCallerCanResponse{Change: tc.callerCan},
+					visibleClients: visible,
+					lookupClients:  detailsLookupClients(),
+				}
+				req := handlertest.Request(http.MethodGet, "/admin/roles/7/details",
+					jwtWithScope(tc.scope),
+					handlertest.WithPathValue("roleId", "7"),
+				)
+				HandleDetailsGet(httpHelper, sessStore, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+				assert.Zero(t, apiClient.lookupCalls, "read-only or blocked view must not call GetLookupClients")
+				bind := handlertest.Bind(t, httpHelper)
+				assert.Equal(t, visible, bind["visibleClients"])
+				assert.Empty(t, bind["clients"])
+			})
+		}
+	})
+
+	t.Run("lookup failure on GET fails cleanly without rendering an editable form", func(t *testing.T) {
+		role := &api.RoleResponse{ID: 7, RoleIdentifier: "editors", VisibleToAllClients: false, ClientIDs: []int64{6}}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		httpHelper.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).Once()
+
+		apiClient := &roleDetailsFakeAPI{
+			stored:    role,
+			lookupErr: &apiclient.APIError{Code: "INTERNAL", Message: "boom", StatusCode: http.StatusInternalServerError},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/roles/7/details",
+			jwtWithScope("openid authserver:manage-roles"),
+			handlertest.WithPathValue("roleId", "7"),
+		)
+		HandleDetailsGet(httpHelper, nil, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Equal(t, 1, apiClient.lookupCalls)
+		httpHelper.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
 }
 
 func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) {
-	role := &api.RoleResponse{ID: 7, RoleIdentifier: "editors", Description: "Old"}
+	t.Run("saves unchecked switches, chosen clients including console client, and submitted expectedClientIds", func(t *testing.T) {
+		// Stored role now has [99], but the page displayed [4] before someone edited;
+		// POST must forward the displayed expectedClientIds [4], not fresh [99].
+		role := &api.RoleResponse{ID: 7, RoleIdentifier: "editors", Description: "Old", VisibleToAllClients: false, ClientIDs: []int64{99}}
 
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	handlertest.RefuseInternalServerError(t, httpHelper)
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
 
-	sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
-	sessStore := sessionstoremocks.NewStore(t)
-	sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
-	sessStore.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
+		sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+		sessStore := sessionstoremocks.NewStore(t)
+		sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+		sessStore.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
 
-	apiClient := &roleDetailsFakeAPI{stored: role}
-	req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
-		handlertest.WithAccessToken(),
-		handlertest.WithPathValue("roleId", "7"),
-		handlertest.WithForm(url.Values{
-			"roleIdentifier": {"  content-editors  "},
-			"description":    {"  Manage articles  "},
-		}),
-	)
-	rec := httptest.NewRecorder()
+		apiClient := &roleDetailsFakeAPI{stored: role, lookupClients: detailsLookupClients()}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
+			jwtWithScope("openid authserver:manage-roles"),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"roleIdentifier":   {"  content-editors  "},
+				"description":      {"  Manage articles  "},
+				"visibility":       {"selected_clients"},
+				"clientId":         {"1", "6"},
+				"expectedClientId": {"4"},
+			}),
+		)
+		rec := httptest.NewRecorder()
 
-	HandleDetailsPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+		HandleDetailsPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
 
-	assert.Equal(t, int64(7), apiClient.gotID)
-	require.NotNil(t, apiClient.gotUpdate)
-	assert.Equal(t, "content-editors", apiClient.gotUpdate.RoleIdentifier)
-	assert.Equal(t, "Manage articles", apiClient.gotUpdate.Description)
-	assert.Equal(t, http.StatusFound, rec.Code)
-	assert.Equal(t, "https://console.example.com/admin/roles/7/details", rec.Header().Get("Location"))
+		assert.Equal(t, int64(7), apiClient.gotID)
+		require.NotNil(t, apiClient.gotUpdate)
+		assert.Equal(t, "content-editors", apiClient.gotUpdate.RoleIdentifier)
+		assert.Equal(t, "Manage articles", apiClient.gotUpdate.Description)
+		require.NotNil(t, apiClient.gotUpdate.IncludeInAccessToken)
+		assert.False(t, *apiClient.gotUpdate.IncludeInAccessToken)
+		require.NotNil(t, apiClient.gotUpdate.IncludeInIDToken)
+		assert.False(t, *apiClient.gotUpdate.IncludeInIDToken)
+		require.NotNil(t, apiClient.gotUpdate.VisibleToAllClients)
+		assert.False(t, *apiClient.gotUpdate.VisibleToAllClients)
+		require.NotNil(t, apiClient.gotUpdate.ClientIDs)
+		assert.Equal(t, []int64{1, 6}, *apiClient.gotUpdate.ClientIDs)
+		require.NotNil(t, apiClient.gotUpdate.ExpectedClientIDs)
+		assert.Equal(t, []int64{4}, *apiClient.gotUpdate.ExpectedClientIDs)
+		assert.Equal(t, http.StatusFound, rec.Code)
+		assert.Equal(t, "https://console.example.com/admin/roles/7/details", rec.Header().Get("Location"))
 
-	val, ok := sess.TakeFlash("/admin/roles/7/details", "savedSuccessfully")
-	assert.True(t, ok)
-	assert.Equal(t, "true", val)
+		val, ok := sess.TakeFlash("/admin/roles/7/details", "savedSuccessfully")
+		assert.True(t, ok)
+		assert.Equal(t, "true", val)
+	})
+
+	t.Run("selected clients with none ticked sends explicit empty slice", func(t *testing.T) {
+		role := &api.RoleResponse{ID: 7, RoleIdentifier: "editors", VisibleToAllClients: true, ClientIDs: []int64{}}
+
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+		sessStore := sessionstoremocks.NewStore(t)
+		sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+		sessStore.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
+
+		apiClient := &roleDetailsFakeAPI{stored: role}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
+			jwtWithScope("openid authserver:manage-roles"),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"roleIdentifier":       {"editors"},
+				"description":          {""},
+				"includeInAccessToken": {"on"},
+				"includeInIdToken":     {"on"},
+				"visibility":           {"selected_clients"},
+			}),
+		)
+		rec := httptest.NewRecorder()
+		HandleDetailsPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusFound, rec.Code)
+		require.NotNil(t, apiClient.gotUpdate)
+		assert.True(t, *apiClient.gotUpdate.IncludeInAccessToken)
+		assert.True(t, *apiClient.gotUpdate.IncludeInIDToken)
+		assert.False(t, *apiClient.gotUpdate.VisibleToAllClients)
+		require.NotNil(t, apiClient.gotUpdate.ClientIDs)
+		assert.NotNil(t, *apiClient.gotUpdate.ClientIDs)
+		assert.Empty(t, *apiClient.gotUpdate.ClientIDs)
+		require.NotNil(t, apiClient.gotUpdate.ExpectedClientIDs)
+		assert.NotNil(t, *apiClient.gotUpdate.ExpectedClientIDs)
+		assert.Empty(t, *apiClient.gotUpdate.ExpectedClientIDs)
+	})
+
+	t.Run("all clients clears any left-ticked clientId and sends empty clientIds", func(t *testing.T) {
+		role := &api.RoleResponse{ID: 7, RoleIdentifier: "editors", VisibleToAllClients: false, ClientIDs: []int64{4}}
+
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+		sessStore := sessionstoremocks.NewStore(t)
+		sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+		sessStore.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
+
+		apiClient := &roleDetailsFakeAPI{stored: role}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
+			jwtWithScope("openid authserver:manage-roles"),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"roleIdentifier":   {"editors"},
+				"description":      {""},
+				"visibility":       {"all_clients"},
+				"clientId":         {"4", "6"},
+				"expectedClientId": {"4"},
+			}),
+		)
+		rec := httptest.NewRecorder()
+		HandleDetailsPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusFound, rec.Code)
+		require.NotNil(t, apiClient.gotUpdate)
+		assert.True(t, *apiClient.gotUpdate.VisibleToAllClients)
+		assert.Equal(t, []int64{}, *apiClient.gotUpdate.ClientIDs)
+		assert.Equal(t, []int64{4}, *apiClient.gotUpdate.ExpectedClientIDs)
+	})
 }
 
 func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *testing.T) {
-	stored := &api.RoleResponse{ID: 7, RoleIdentifier: "editors", Description: "Old"}
+	t.Run("correctable validation error keeps submitted switches, visibility, clients and expectedClientIds", func(t *testing.T) {
+		stored := &api.RoleResponse{
+			ID:                   7,
+			RoleIdentifier:       "editors",
+			Description:          "Old",
+			IncludeInAccessToken: true,
+			IncludeInIDToken:     true,
+			VisibleToAllClients:  true,
+			ClientIDs:            []int64{},
+		}
 
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	handlertest.RefuseInternalServerError(t, httpHelper)
-	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
 
-	apiClient := &roleDetailsFakeAPI{
-		stored:    stored,
-		updateErr: &apiclient.APIError{Code: i18n.ErrCodeRoleIdentifierInUse, Message: "The role identifier is already in use.", StatusCode: http.StatusBadRequest},
-	}
-	req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
-		handlertest.WithAccessToken(),
-		handlertest.WithPathValue("roleId", "7"),
-		handlertest.WithForm(url.Values{
-			"roleIdentifier": {"admins"},
-			"description":    {"New description"},
-		}),
-	)
-	rec := httptest.NewRecorder()
+		apiClient := &roleDetailsFakeAPI{
+			stored:        stored,
+			lookupClients: detailsLookupClients(),
+			updateErr:     &apiclient.APIError{Code: i18n.ErrCodeRoleIdentifierInUse, Message: "The role identifier is already in use.", StatusCode: http.StatusBadRequest},
+		}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
+			jwtWithScope("openid authserver:manage-roles"),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"roleIdentifier":       {"admins"},
+				"description":          {"New description"},
+				"includeInAccessToken": {"on"},
+				"visibility":           {"selected_clients"},
+				"clientId":             {"6"},
+				"expectedClientId":     {"4"},
+			}),
+		)
+		rec := httptest.NewRecorder()
 
-	HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+		HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(rec, req)
 
-	assert.Empty(t, rec.Header().Get("Location"))
-	bind := handlertest.Bind(t, httpHelper)
-	assert.Equal(t, stored, bind["storedRole"])
-	assert.Equal(t, "admins", bind["roleIdentifier"])
-	assert.Equal(t, "New description", bind["description"])
-	assert.Equal(t, "roleIdentifier", bind["errorField"])
-	assert.Equal(t, "The role identifier is already in use.", bind["error"])
+		assert.Empty(t, rec.Header().Get("Location"))
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, stored, bind["storedRole"])
+		assert.Equal(t, "admins", bind["roleIdentifier"])
+		assert.Equal(t, "New description", bind["description"])
+		assert.Equal(t, true, bind["includeInAccessToken"])
+		assert.Equal(t, false, bind["includeInIdToken"])
+		assert.Equal(t, false, bind["visibleToAllClients"])
+		assert.Equal(t, []int64{4}, bind["expectedClientIds"])
+		assert.Equal(t, "roleIdentifier", bind["errorField"])
+		assert.Equal(t, "The role identifier is already in use.", bind["error"])
+	})
+
+	t.Run("malformed visibility or IDs refuses without calling UpdateRole and never widens visibility", func(t *testing.T) {
+		stored := &api.RoleResponse{
+			ID:                   7,
+			RoleIdentifier:       "editors",
+			Description:          "Old",
+			IncludeInAccessToken: true,
+			IncludeInIDToken:     false,
+			VisibleToAllClients:  false,
+			ClientIDs:            []int64{6},
+		}
+		cases := []struct {
+			name string
+			form url.Values
+		}{
+			{"missing visibility", url.Values{"roleIdentifier": {"editors"}, "description": {"Old"}, "expectedClientId": {"6"}}},
+			{"unknown visibility", url.Values{"roleIdentifier": {"editors"}, "visibility": {"everyone"}, "expectedClientId": {"6"}}},
+			{"malformed clientId", url.Values{"roleIdentifier": {"editors"}, "visibility": {"selected_clients"}, "clientId": {"abc"}, "expectedClientId": {"6"}}},
+			{"non-positive clientId", url.Values{"roleIdentifier": {"editors"}, "visibility": {"selected_clients"}, "clientId": {"0"}, "expectedClientId": {"6"}}},
+			{"malformed expectedClientId", url.Values{"roleIdentifier": {"editors"}, "visibility": {"selected_clients"}, "clientId": {"6"}, "expectedClientId": {"bad"}}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
+
+				apiClient := &roleDetailsFakeAPI{stored: stored, lookupClients: detailsLookupClients()}
+				req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
+					jwtWithScope("openid authserver:manage-roles"),
+					handlertest.WithPathValue("roleId", "7"),
+					handlertest.WithForm(tc.form),
+				)
+				HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+
+				assert.Zero(t, apiClient.updateCalls, "malformed form must not call UpdateRole")
+				bind := handlertest.Bind(t, httpHelper)
+				assert.NotEmpty(t, bind["error"])
+				assert.Empty(t, bind["errorField"])
+				assert.Equal(t, false, bind["visibleToAllClients"], "must never widen a restricted role to all clients")
+			})
+		}
+	})
+
+	t.Run("lookup failure on redraw fails cleanly without rendering an empty picker", func(t *testing.T) {
+		stored := &api.RoleResponse{ID: 7, RoleIdentifier: "editors", VisibleToAllClients: false, ClientIDs: []int64{6}}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		httpHelper.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).Once()
+
+		apiClient := &roleDetailsFakeAPI{
+			stored:    stored,
+			lookupErr: &apiclient.APIError{Code: "INTERNAL", Message: "boom", StatusCode: http.StatusInternalServerError},
+			updateErr: &apiclient.APIError{Code: i18n.ErrCodeRoleIdentifierInUse, Message: "The role identifier is already in use.", StatusCode: http.StatusBadRequest},
+		}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
+			jwtWithScope("openid authserver:manage-roles"),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"roleIdentifier":   {"admins"},
+				"visibility":       {"selected_clients"},
+				"clientId":         {"6"},
+				"expectedClientId": {"6"},
+			}),
+		)
+		HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Equal(t, 1, apiClient.lookupCalls)
+		httpHelper.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("409 CONCURRENT_UPDATE reloads fresh stored state so administrator reviews it before saving again", func(t *testing.T) {
+		initial := &api.GetRoleResponse{
+			Role: api.RoleResponse{
+				ID:                   7,
+				RoleIdentifier:       "editors",
+				Description:          "Old",
+				IncludeInAccessToken: true,
+				IncludeInIDToken:     true,
+				VisibleToAllClients:  false,
+				ClientIDs:            []int64{4},
+			},
+			CallerCan:      api.RoleCallerCanResponse{Change: true},
+			VisibleClients: []api.RoleVisibleClientResponse{{ID: 4, ClientIdentifier: "blog"}},
+		}
+		fresh := &api.GetRoleResponse{
+			Role: api.RoleResponse{
+				ID:                   7,
+				RoleIdentifier:       "editors-v2",
+				Description:          "Changed by another admin",
+				IncludeInAccessToken: false,
+				IncludeInIDToken:     true,
+				VisibleToAllClients:  false,
+				ClientIDs:            []int64{6},
+			},
+			CallerCan:      api.RoleCallerCanResponse{Change: true},
+			VisibleClients: []api.RoleVisibleClientResponse{{ID: 6, ClientIdentifier: "payroll"}},
+		}
+
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
+
+		apiClient := &roleDetailsFakeAPI{
+			storedSeq:     []*api.GetRoleResponse{initial, fresh},
+			lookupClients: detailsLookupClients(),
+			updateErr:     &apiclient.APIError{Code: "CONCURRENT_UPDATE", Message: "The list was changed by another save after it was loaded.", StatusCode: http.StatusConflict},
+		}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
+			jwtWithScope("openid authserver:manage-roles"),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"roleIdentifier":       {"my-typed-name"},
+				"description":          {"My typed description"},
+				"includeInAccessToken": {"on"},
+				"visibility":           {"all_clients"},
+				"expectedClientId":     {"4"},
+			}),
+		)
+		HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Equal(t, 2, apiClient.getRoleCalls, "conflict must reload fresh stored role")
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, "The list was changed by another save after it was loaded.", bind["error"])
+		assert.Empty(t, bind["errorField"])
+		assert.Equal(t, &fresh.Role, bind["storedRole"])
+		assert.Equal(t, "editors-v2", bind["roleIdentifier"])
+		assert.Equal(t, "Changed by another admin", bind["description"])
+		assert.Equal(t, false, bind["includeInAccessToken"])
+		assert.Equal(t, true, bind["includeInIdToken"])
+		assert.Equal(t, false, bind["visibleToAllClients"])
+		assert.Equal(t, []int64{6}, bind["expectedClientIds"])
+	})
 }
 
 // ---- Delete ----

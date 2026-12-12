@@ -102,6 +102,15 @@ type PermissionsDraftResult struct {
 	RedirectURL string `json:"redirectUrl"`
 }
 
+// RoleVisibleClientChoice is one client offered in a role's Details visibility picker. Unlike
+// legal documents, the admin console's own client is included because it can receive roles claims.
+type RoleVisibleClientChoice struct {
+	ID          int64
+	Identifier  string
+	Description string
+	Selected    bool
+}
+
 // NewAdminEntry is one user or client named on the role-permissions confirmation page as becoming
 // an administrator when the save adds an administrative permission (#1117 decision 7).
 type NewAdminEntry struct {

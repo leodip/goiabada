@@ -63,6 +63,24 @@ A role identifier is 3 to 38 characters long. It starts with a letter, ends with
 
 A description is at most 100 characters, and can't contain `<` or `>`.
 
+## Role names in tokens and `/userinfo`
+
+When an app asks for the `roles` [scope](/concepts/scopes/), Goiabada can include the identifiers of the user's roles (held directly or through a group) in a `roles` claim. On a role's **Details** tab, you control whether its name is included and which clients can see it:
+
+- **Include in the access token** includes the role's identifier in a user's access token.
+- **Include in the ID token** includes the role's identifier in a user's ID token and `/userinfo`.
+- **Visible to** chooses **All clients** (every client, including clients added later) or **Selected clients** (only the clients you tick, which can include the admin console client). With **Selected clients** chosen and no client ticked, the role's name isn't included for any client.
+
+New roles you create—including roles created from a preset—start with both switches on and **Visible to** set to **All clients**. The five [standard administrator roles](/reference/api/administrators/#standard-administrator-roles) start with both switches off.
+
+Deleting a client removes it from every role's chosen list. If that leaves a role's list empty, the role stays on **Selected clients** and is visible to no client. Renaming a client keeps its selection.
+
+Hiding a role's name doesn't hide its permissions: users keep the permissions the role gives them with every client. **Visible to** on **Details** controls only which clients see the role's name in a user's `roles` claim. The **Clients** tab is separate: it lists clients that hold the role directly for their own client credentials tokens.
+
+For example, suppose Ana holds `blog-editor` (visible to all clients) and `payroll-approver` (visible only to Payroll). When both apps ask for `openid roles`, Blog receives `["blog-editor"]` and Payroll receives `["blog-editor", "payroll-approver"]`. Either app can still request a permission such as `payroll-api:approve` for Ana.
+
+See [Tokens](/concepts/tokens/#role-claims) for token snapshots, refreshes and live permission checks.
+
 ## Changing a role's permissions
 
 Adding or removing a permission on a role changes what that role gives every holder, including every member of every group that holds it. Holders still keep a removed permission if they hold it directly, through another role, or through a group.
@@ -75,7 +93,7 @@ Access tokens already issued that carry a permission you removed stop working at
 
 ## Renaming and deleting
 
-Renaming a role on **Details** keeps its permissions and every holder it was given to.
+Renaming a role on **Details** keeps its permissions, every holder it was given to, and its client visibility list. New tokens and `/userinfo` responses carry the new identifier, while signed tokens already issued keep the old one until they expire.
 
 You delete a role from **Delete** on the roles list or **Delete role** on **Details**. The delete page shows how many users, groups and clients hold the role directly and asks you to type its identifier to confirm. If those holder counts change before you submit, the delete stops and shows the current counts.
 
