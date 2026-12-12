@@ -60,7 +60,9 @@ func serve(t *testing.T, h http.Handler, method, target string) response {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(method, target, nil))
-	return response{status: rec.Code, body: rec.Body.String(), header: rec.Header(), visited: rec.Header().Values("Visited")}
+	res := rec.Result()
+	defer func() { _ = res.Body.Close() }()
+	return response{status: res.StatusCode, body: rec.Body.String(), header: res.Header, visited: res.Header.Values("Visited")}
 }
 
 // newSite is the fixture: a root chain, a page branch carrying the not-found page and a page group,

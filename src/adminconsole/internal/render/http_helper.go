@@ -218,9 +218,9 @@ func (h *Renderer) renderToBuffer(r *http.Request, layoutName string, templateNa
 		return nil, reqctx.ErrNoSettings
 	}
 	// The layout's values are written into the caller's map rather than a copy, and
-	// TestRenderTemplate_Binds reads canOpenAdmin and adminMenu back out of it; a nil map is
-	// therefore allocated here rather than panicking on the first write below. No caller passes nil
-	// today, so this closes a latent panic, and the auth server's twin carries the same guard (#435).
+	// TestRenderTemplate_Binds reads canOpenAdmin and adminMenu back out of it; when a caller
+	// supplies no bind map (such as MethodNotAllowed), allocate one here rather than panicking on
+	// the first write below. The auth server's twin carries the same guard (#435).
 	if data == nil {
 		data = map[string]interface{}{}
 	}

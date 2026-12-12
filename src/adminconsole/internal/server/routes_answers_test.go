@@ -24,6 +24,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/metrics"
+	"github.com/leodip/goiabada/core/sessionstore/sessiontest"
 )
 
 // What the admin console answers as a router, pinned through the handler Start serves before the
@@ -313,8 +314,11 @@ func TestRegisterRoutes_AKnownPathByAnotherMethodIs405WithNoContent(t *testing.T
 	}
 
 	// Unrelated root, health and static mismatches skip the page middleware chain, so they keep
-	// answering bare 405 even when public settings cannot be loaded (#1153 decision 4).
-	failing := newStaticBranchTestServer(newFailingSettingsServer(t).URL, newTestSessionStore())
+	// answering bare 405 without loading public settings or sessions (#1153 decision 4).
+	backend := &countingBackend{MemoryBackend: sessiontest.NewMemoryBackend()}
+	store := newTestSessionStoreOver(backend)
+	cookie := seedSession(t, store)
+	failing := newStaticBranchTestServer(newFailingSettingsServer(t).URL, store)
 	failing.templateFS = web.TemplateFS()
 	failing.staticFS = web.StaticFS()
 	failing.registerRoutes()
@@ -327,7 +331,7 @@ func TestRegisterRoutes_AKnownPathByAnotherMethodIs405WithNoContent(t *testing.T
 		{http.MethodPost, "/", "GET"},
 	} {
 		t.Run("failing-settings "+request.method+" "+request.target, func(t *testing.T) {
-			rr := serveRouting(failing, request.method, request.target, nil)
+			rr := serveRouting(failing, request.method, request.target, nil, cookie)
 			res := rr.Result()
 			defer func() { _ = res.Body.Close() }()
 
@@ -335,6 +339,7 @@ func TestRegisterRoutes_AKnownPathByAnotherMethodIs405WithNoContent(t *testing.T
 			assert.Empty(t, rr.Body.String())
 			assert.Empty(t, res.Header.Get("Content-Type"))
 			assert.Equal(t, []string{request.allow}, res.Header.Values("Allow"))
+			assert.Zero(t, backend.loads.Load(), "bare 405 mismatch must not load a session")
 		})
 	}
 }
@@ -371,44 +376,42 @@ func TestRegisterRoutes_GetOnAPostOnlyAddressShowsTheLocalized405Page(t *testing
 	}
 
 	cases := []struct {
-		name    string
-		server  *Server
-		target  string
-		header  http.Header
-		cookies []*http.Cookie
+		name               string
+		server             *Server
+		target             string
+		header             http.Header
+		cookies            []*http.Cookie
+		checkObservability bool
 	}{
-		{"admin redrawing form", admin, "/admin/settings/new-user-defaults", nil, adminCookies},
-		{"admin parameterized action", admin, "/admin/users/7/export", nil, adminCookies},
-		{"admin reader without write ability on form", reader, "/admin/settings/new-user-defaults", nil, readerCookies},
-		{"admin reader without write ability on export", reader, "/admin/users/7/export", nil, readerCookies},
-		{"admin script-marked GET asking for JSON", admin, "/admin/settings/new-user-defaults", scriptJSON, adminCookies},
-		{"admin untrusted return_to ignored", admin, "/admin/settings/new-user-defaults?return_to=https://evil.example/phish", nil, adminCookies},
-		{"account email cancel pending", account, "/account/email-cancel-pending", nil, accountCookies},
-		{"account email send verification script JSON", account, "/account/email-send-verification", scriptJSON, accountCookies},
-		{"signed-out auth sign-in-again", signedOut, "/auth/sign-in-again?return_to=https://evil.example/phish", nil, nil},
-		{"root POST-only action outside groups", admin, "/probe/root-action", nil, adminCookies},
+		{"admin redrawing form", admin, "/admin/settings/new-user-defaults", nil, adminCookies, true},
+		{"admin parameterized action", admin, "/admin/users/7/export", nil, adminCookies, false},
+		{"admin reader without write ability on form", reader, "/admin/settings/new-user-defaults", nil, readerCookies, false},
+		{"admin reader without write ability on export", reader, "/admin/users/7/export", nil, readerCookies, false},
+		{"admin script-marked GET asking for JSON", admin, "/admin/settings/new-user-defaults", scriptJSON, adminCookies, false},
+		{"admin untrusted return_to ignored", admin, "/admin/settings/new-user-defaults?return_to=https://evil.example/phish", nil, adminCookies, false},
+		{"account email cancel pending", account, "/account/email-cancel-pending", nil, accountCookies, false},
+		{"account email send verification script JSON", account, "/account/email-send-verification", scriptJSON, accountCookies, false},
+		{"signed-out auth sign-in-again", signedOut, "/auth/sign-in-again?return_to=https://evil.example/phish", nil, nil, false},
+		{"root POST-only action outside groups", admin, "/probe/root-action", nil, adminCookies, false},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			var logged *logtest.SlogCapture
+			if tc.checkObservability {
+				logged = logtest.CaptureSlog(t)
+			}
 			rr := serveRouting(tc.server, http.MethodGet, tc.target, tc.header, tc.cookies...)
 			assertMethodNotAllowedPage(t, rr, enHeading, enBody, enHome)
 			assert.NotContains(t, rr.Body.String(), "evil.example")
+			if tc.checkObservability {
+				for _, rec := range logged.Records() {
+					assert.Less(t, rec.Level, slog.LevelWarn, "unexpected warning or error log: %s", rec.Message)
+				}
+				assert.Contains(t, scrape(t, tc.server), `goiabada_http_requests_total{route="unmatched",method="GET",status="405"} 1`+"\n")
+			}
 		})
 	}
-
-	t.Run("logs no warning and stays unmatched in metrics", func(t *testing.T) {
-		obs, obsCookies := newSignedInConsole(t, "openid authserver:manage", noUpstream(t))
-		logged := logtest.CaptureSlog(t)
-
-		rr := serveRouting(obs, http.MethodGet, "/admin/settings/new-user-defaults", nil, obsCookies...)
-		assertMethodNotAllowedPage(t, rr, enHeading, enBody, enHome)
-
-		for _, rec := range logged.Records() {
-			assert.Less(t, rec.Level, slog.LevelWarn, "unexpected warning or error log: %s", rec.Message)
-		}
-		assert.Contains(t, scrape(t, obs), `goiabada_http_requests_total{route="unmatched",method="GET",status="405"} 1`+"\n")
-	})
 }
 
 // A page stays GET-only: a HEAD of one is 405, with no content and an Allow that does not name

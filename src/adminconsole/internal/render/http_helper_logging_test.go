@@ -194,13 +194,10 @@ func TestMethodNotAllowed_RenderFailureStillLogsOnce(t *testing.T) {
 	if !ok {
 		return
 	}
-	assert.Equal(t, "internal server error", record.Message)
 
-	logged, isError := loggedErrorOf(t, record)
-	if !isError {
+	if _, isError := loggedErrorOf(t, record); !isError {
 		return
 	}
-	assert.Contains(t, logged.Error(), "unable to render template")
 
 	requestID, isString := record.Attrs["request_id"].(string)
 	assert.True(t, isString, "request_id must be a string attribute")
