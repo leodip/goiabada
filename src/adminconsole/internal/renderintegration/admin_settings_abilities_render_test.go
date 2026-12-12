@@ -41,6 +41,33 @@ func TestRender_AdminSettings_Abilities(t *testing.T) {
 		assert.Contains(t, writerGen, `<form`)
 		assert.Contains(t, writerGen, `id="btnSave"`)
 		assert.Contains(t, writerGen, `admin-settings-general.js`)
+		assert.Contains(t, writerGen, `id="newUserDefaultsPanel"`, "manage-settings alone sees New users read-only")
+		assert.NotContains(t, writerGen, `id="formNewUserDefaults"`, "manage-settings alone gets no New users form")
+		assert.NotContains(t, writerGen, `id="btnSaveNewUserDefaults"`, "manage-settings alone gets no New users Save")
+
+		// A reader who can independently browse roles and groups still sees read-only New users.
+		adminReadBind := generalBind()
+		adminReadBind["newUserDefaultRoles"] = []api.NewUserDefaultRoleResponse{{ID: 10, RoleIdentifier: "customer"}}
+		adminReadBind["newUserDefaultGroups"] = []api.NewUserDefaultGroupResponse{{ID: 30, GroupIdentifier: "everyone"}}
+		adminReaderGen := renderPageWithScope(t, renderer, "/admin/settings/general", "/layouts/menu_layout.html", "/admin_settings_general.html",
+			adminReadBind, nil, "openid authserver:admin-read", "en", settings)
+		assert.Contains(t, adminReaderGen, `<bdi dir="ltr">customer</bdi>`)
+		assert.Contains(t, adminReaderGen, `<bdi dir="ltr">everyone</bdi>`)
+		assert.NotContains(t, adminReaderGen, `id="formNewUserDefaults"`)
+		assert.NotContains(t, adminReaderGen, `id="btnSaveNewUserDefaults"`)
+
+		// A defaults writer sees both forms independently.
+		for _, writerScope := range []string{
+			"openid authserver:manage-settings authserver:manage-users",
+			"openid authserver:manage-settings authserver:grant-permissions",
+			"openid authserver:manage",
+		} {
+			defaultsWriterGen := renderPageWithScope(t, renderer, "/admin/settings/general", "/layouts/menu_layout.html", "/admin_settings_general.html",
+				generalBind(), nil, writerScope, "en", settings)
+			assert.Contains(t, defaultsWriterGen, `id="btnSave"`, writerScope)
+			assert.Contains(t, defaultsWriterGen, `id="formNewUserDefaults"`, writerScope)
+			assert.Contains(t, defaultsWriterGen, `id="btnSaveNewUserDefaults"`, writerScope)
+		}
 
 		sessionsBind := func() map[string]interface{} {
 			return map[string]interface{}{

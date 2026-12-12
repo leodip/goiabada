@@ -619,7 +619,7 @@ func HandleUserCreatePost(
 		}
 
 		// Create user using UserCreator
-		createdUser, err := userCreator.CreateUser(r.Context(), input)
+		created, err := userCreator.CreateUser(r.Context(), input)
 		if err != nil {
 			// The address check above answers the ordinary case; this is the race it cannot
 			// close, where a concurrent create takes the address between that read and this
@@ -636,6 +636,7 @@ func HandleUserCreatePost(
 			writeEmailTakenOrInternalServerError(w, r, errs.Wrap(err, "failed to create user"))
 			return
 		}
+		createdUser := created.User
 
 		// Get logged in user from access token
 		jwtToken, ok := reqctx.ValidatedTokenFrom(r.Context())
@@ -645,11 +646,9 @@ func HandleUserCreatePost(
 		}
 
 		// Log audit event
-		auditLogger.Log(r.Context(), audit.EventCreatedUser, map[string]interface{}{
-			"user_id":        createdUser.ID,
-			"email_digest":   hashutil.HashString(createdUser.Email),
-			"logged_in_user": loggedInUser,
-		})
+		auditDetails := created.AuditDetails()
+		auditDetails["logged_in_user"] = loggedInUser
+		auditLogger.Log(r.Context(), audit.EventCreatedUser, auditDetails)
 
 		response := api.CreateUserResponse{
 			User: *apimapping.ToUserResponse(createdUser),

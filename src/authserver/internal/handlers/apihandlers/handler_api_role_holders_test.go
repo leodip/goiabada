@@ -856,6 +856,66 @@ func TestHandleRoleGroupAddAndDelete(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	})
+
+	t.Run("add manage caller refused giving administrative role to a new-user default group under lock", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlermocks.NewAuditLogger(t)
+		database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(9)).Return(&record.Role{ID: 9}, nil).Once()
+		database.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Group{ID: 7}, nil).Once()
+		database.On("GetGroupRoleByGroupIDAndRoleID", mock.Anything, (*sql.Tx)(nil), int64(7), int64(9)).Return((*record.GroupRole)(nil), nil).Once()
+
+		tx := &sql.Tx{}
+		datamocks.ExpectRunInTransaction(database, tx)
+		database.On("AcquireManagePermissionRow", mock.Anything, tx).Return(permManage, nil).Once()
+		database.On("GetRoleByID", mock.Anything, tx, int64(9)).Return(&record.Role{ID: 9}, nil).Once()
+		database.On("GetGroupByID", mock.Anything, tx, int64(7)).Return(&record.Group{ID: 7}, nil).Once()
+		database.On("GetGroupRoleByGroupIDAndRoleID", mock.Anything, tx, int64(7), int64(9)).Return((*record.GroupRole)(nil), nil).Once()
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{9}).Return([]record.RolePermission{
+			{RoleID: 9, PermissionID: permManageUsers},
+		}, nil).Once()
+		expectAuthServerPermissionsOn(database, tx)
+		database.On("IsGroupInNewUserDefaults", mock.Anything, tx, int64(7)).Return(true, nil).Once()
+
+		rr := httptest.NewRecorder()
+		HandleRoleGroupAddPost(database, auditLogger).ServeHTTP(rr, inRequestLanguage(newRoleAPIRequest(t, http.MethodPost, "/api/v1/admin/roles/9/groups",
+			api.AddRoleGroupRequest{GroupID: 7}, roleTestManageScope, map[string]string{"id": "9"}), "pt-BR"))
+
+		require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		var errResp api.ErrorResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+		assert.Equal(t, i18n.ErrCodeGroupNewUserDefaultAdministrativeRole, errResp.ErrorCode)
+		assert.Contains(t, errResp.ErrorDescription, "novos usuários")
+		database.AssertNotCalled(t, "CreateGroupRole", mock.Anything, mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("add database error checking new-user default group under lock answers 500", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlermocks.NewAuditLogger(t)
+		database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(9)).Return(&record.Role{ID: 9}, nil).Once()
+		database.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Group{ID: 7}, nil).Once()
+		database.On("GetGroupRoleByGroupIDAndRoleID", mock.Anything, (*sql.Tx)(nil), int64(7), int64(9)).Return((*record.GroupRole)(nil), nil).Once()
+
+		tx := &sql.Tx{}
+		datamocks.ExpectRunInTransaction(database, tx)
+		database.On("AcquireManagePermissionRow", mock.Anything, tx).Return(permManage, nil).Once()
+		database.On("GetRoleByID", mock.Anything, tx, int64(9)).Return(&record.Role{ID: 9}, nil).Once()
+		database.On("GetGroupByID", mock.Anything, tx, int64(7)).Return(&record.Group{ID: 7}, nil).Once()
+		database.On("GetGroupRoleByGroupIDAndRoleID", mock.Anything, tx, int64(7), int64(9)).Return((*record.GroupRole)(nil), nil).Once()
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{9}).Return([]record.RolePermission{
+			{RoleID: 9, PermissionID: permManageUsers},
+		}, nil).Once()
+		expectAuthServerPermissionsOn(database, tx)
+		database.On("IsGroupInNewUserDefaults", mock.Anything, tx, int64(7)).Return(false, sql.ErrConnDone).Once()
+
+		rr := httptest.NewRecorder()
+		HandleRoleGroupAddPost(database, auditLogger).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodPost, "/api/v1/admin/roles/9/groups",
+			api.AddRoleGroupRequest{GroupID: 7}, roleTestManageScope, map[string]string{"id": "9"}))
+
+		require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+		database.AssertNotCalled(t, "CreateGroupRole", mock.Anything, mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
 }
 
 func TestHandleRoleClientAddAndDelete(t *testing.T) {

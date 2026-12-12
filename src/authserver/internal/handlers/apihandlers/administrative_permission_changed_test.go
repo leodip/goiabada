@@ -95,6 +95,7 @@ func TestAdministrativePermissionChanged_APermissionSaveRecordsWhatItGrantsAndRe
 			database.On(save.deleteMethod, mock.Anything, grantsTx, int64(21)).Return(nil).Once()
 			database.On(save.createMethod, mock.Anything, grantsTx, mock.Anything).Return(nil).Times(3)
 			if save.kind == targetKindGroup {
+				database.On("IsGroupInNewUserDefaults", mock.Anything, grantsTx, grantOwnerID).Return(false, nil).Once()
 				database.On("CountGroupMembers", mock.Anything, grantsTx, grantOwnerID).Return(4, nil).Once()
 				database.On("CountGroupClientMembers", mock.Anything, grantsTx, grantOwnerID).Return(2, nil).Once()
 			}

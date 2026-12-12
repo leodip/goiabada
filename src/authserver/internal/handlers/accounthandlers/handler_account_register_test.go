@@ -780,7 +780,13 @@ func TestHandleRegisterPost(t *testing.T) {
 
 		userCreator.On("CreateUser", mock.Anything, mock.MatchedBy(func(input *usercreation.Input) bool {
 			return input.Email == "test@example.com" && !input.EmailVerified
-		})).Return(&record.User{ID: 12, Email: "test@example.com"}, nil)
+		})).Return(&usercreation.Result{
+			User: &record.User{ID: 12, Email: "test@example.com"},
+			Defaults: record.NewUserDefaults{
+				Roles:  []record.NewUserDefaultRoleItem{{ID: 5, RoleIdentifier: "customer"}},
+				Groups: []record.NewUserDefaultGroupItem{{ID: 9, GroupIdentifier: "everyone"}},
+			},
+		}, nil)
 
 		var createdDetails map[string]interface{}
 		auditLogger.On("Log", mock.Anything, audit.EventCreatedUser, mock.Anything).
@@ -796,10 +802,16 @@ func TestHandleRegisterPost(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, rr.Code)
 		// The account is named by its id and its address by the digest, never the address itself
-		// (#779 decision 1).
+		// (#779 decision 1), alongside the direct default roles and groups granted (#1122 decision 6).
 		assert.Equal(t, map[string]interface{}{
 			"user_id":      int64(12),
 			"email_digest": lowercaseAddressDigest("test@example.com"),
+			"default_roles": []map[string]interface{}{
+				{"id": int64(5), "role_identifier": "customer"},
+			},
+			"default_groups": []map[string]interface{}{
+				{"id": int64(9), "group_identifier": "everyone"},
+			},
 		}, createdDetails)
 
 		database.AssertExpectations(t)
@@ -859,7 +871,13 @@ func TestHandleRegisterPost(t *testing.T) {
 
 		userCreator.On("CreateUser", mock.Anything, mock.MatchedBy(func(input *usercreation.Input) bool {
 			return input.Email == "test@example.com" && !input.EmailVerified
-		})).Return(&record.User{ID: 12, Email: "test@example.com"}, nil)
+		})).Return(&usercreation.Result{
+			User: &record.User{ID: 12, Email: "test@example.com"},
+			Defaults: record.NewUserDefaults{
+				Roles:  []record.NewUserDefaultRoleItem{{ID: 5, RoleIdentifier: "customer"}},
+				Groups: []record.NewUserDefaultGroupItem{{ID: 9, GroupIdentifier: "everyone"}},
+			},
+		}, nil)
 
 		var createdDetails map[string]interface{}
 		auditLogger.On("Log", mock.Anything, audit.EventCreatedUser, mock.Anything).
@@ -885,10 +903,16 @@ func TestHandleRegisterPost(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, rr.Code)
 		// The account is named by its id and its address by the digest, never the address itself
-		// (#779 decision 1).
+		// (#779 decision 1), alongside the direct default roles and groups granted (#1122 decision 6).
 		assert.Equal(t, map[string]interface{}{
 			"user_id":      int64(12),
 			"email_digest": lowercaseAddressDigest("test@example.com"),
+			"default_roles": []map[string]interface{}{
+				{"id": int64(5), "role_identifier": "customer"},
+			},
+			"default_groups": []map[string]interface{}{
+				{"id": int64(9), "group_identifier": "everyone"},
+			},
 		}, createdDetails)
 
 		database.AssertExpectations(t)
@@ -970,7 +994,7 @@ func TestHandleRegisterPost_TheWelcomeMailTakesThePageLanguage(t *testing.T) {
 			passwordValidator.On("ValidatePassword", record.PasswordPolicyHigh, "password123", mock.Anything).Return(nil)
 			userCreator.On("CreateUser", mock.Anything, mock.MatchedBy(func(input *usercreation.Input) bool {
 				return input.Email == "test@example.com" && !input.EmailVerified
-			})).Return(&record.User{}, nil)
+			})).Return(&usercreation.Result{User: &record.User{}}, nil)
 			auditLogger.On("Log", mock.Anything, audit.EventCreatedUser, mock.Anything).Return()
 
 			var mailReq *http.Request

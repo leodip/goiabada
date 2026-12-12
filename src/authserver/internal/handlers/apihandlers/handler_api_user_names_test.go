@@ -233,10 +233,10 @@ func TestHandleUserCreatePost_StoresAndAnswersOneSpellingPerName(t *testing.T) {
 			// The created row is the input the handler hands over, as the real creator stores it.
 			var stored *record.User
 			userCreator.EXPECT().CreateUser(mock.Anything, mock.Anything).
-				RunAndReturn(func(_ context.Context, input *usercreation.Input) (*record.User, error) {
+				RunAndReturn(func(_ context.Context, input *usercreation.Input) (*usercreation.Result, error) {
 					stored = &record.User{ID: 7, Email: input.Email, GivenName: input.GivenName,
 						MiddleName: input.MiddleName, FamilyName: input.FamilyName}
-					return stored, nil
+					return &usercreation.Result{User: stored}, nil
 				}).Once()
 			auditLogger.On("Log", mock.Anything, audit.EventCreatedUser, mock.Anything).Return().Once()
 

@@ -137,33 +137,66 @@ func TestHandleActivatePost_OnSQLite(t *testing.T) {
 	const code = "the-outstanding-activation-code"
 	const chosenPassword = "Chosen-At-Activation-1!"
 
-	// arrange writes what a seeded server and one registration leave: the auth server resource,
-	// its account permission, and the pending registration the link was mailed for.
-	arrange := func(t *testing.T, db *sqlitedb.Database) (*record.PreRegistration, string) {
+	// arrange writes what a seeded server and one registration leave: the singleton settings row,
+	// the auth server resource with its account and manage permissions, and the pending
+	// registration the link was mailed for.
+	arrange := func(t *testing.T, db *sqlitedb.Database) (*record.PreRegistration, string, int64) {
 		t.Helper()
 		ctx := context.Background()
+		settings := &record.Settings{
+			AppName:                "TestApp",
+			Issuer:                 "https://auth.example.com",
+			AESEncryptionKeyLegacy: []byte{},
+		}
+		require.NoError(t, db.CreateSettings(ctx, nil, settings))
 		resource := &record.Resource{ResourceIdentifier: builtin.AuthServerResourceIdentifier}
 		require.NoError(t, db.CreateResource(ctx, nil, resource))
 		require.NoError(t, db.CreatePermission(ctx, nil, &record.Permission{
 			PermissionIdentifier: builtin.ManageAccountPermissionIdentifier,
 			ResourceID:           resource.ID,
 		}))
+		require.NoError(t, db.CreatePermission(ctx, nil, &record.Permission{
+			PermissionIdentifier: builtin.ManagePermissionIdentifier,
+			ResourceID:           resource.ID,
+		}))
 		row, codeHash := preRegistrationWithCode(t, 0, activateTestEmail, code, time.Now().UTC())
 		require.NoError(t, db.CreatePreRegistration(ctx, nil, row))
-		return row, codeHash
+		return row, codeHash, settings.ID
 	}
 
-	t.Run("a completed activation commits the account and consumes the registration", func(t *testing.T) {
+	t.Run("a completed activation commits the account, applies defaults chosen after pre-registration, and consumes the registration", func(t *testing.T) {
 		db := newActivationSQLiteDB(t)
 		ctx := context.Background()
-		row, codeHash := arrange(t, db)
+		row, codeHash, settingsID := arrange(t, db)
+
+		// Configure defaults AFTER the pre-registration already exists: activation must apply
+		// the choices in effect at activation time, recording only direct grants (not roles
+		// inherited through a default group) (#1122 decisions 4 and 6).
+		directRole := &record.Role{RoleIdentifier: "customer", Description: "Customer", VisibleToAllClients: true}
+		require.NoError(t, db.CreateRole(ctx, nil, directRole))
+		inheritedRole := &record.Role{RoleIdentifier: "group-inherited", Description: "Inherited", VisibleToAllClients: true}
+		require.NoError(t, db.CreateRole(ctx, nil, inheritedRole))
+		defaultGroup := &record.Group{GroupIdentifier: "everyone", Description: "Everyone"}
+		require.NoError(t, db.CreateGroup(ctx, nil, defaultGroup))
+		require.NoError(t, db.CreateGroupRole(ctx, nil, &record.GroupRole{GroupID: defaultGroup.ID, RoleID: inheritedRole.ID}))
+		require.NoError(t, db.CreateNewUserDefaultRole(ctx, nil, &record.NewUserDefaultRole{SettingsID: settingsID, RoleID: directRole.ID}))
+		require.NoError(t, db.CreateNewUserDefaultGroup(ctx, nil, &record.NewUserDefaultGroup{SettingsID: settingsID, GroupID: defaultGroup.ID}))
 
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
 		passwordValidator.On("ValidatePassword", record.PasswordPolicyMedium, chosenPassword, mock.Anything).Return(nil).Once()
-		auditLogger.On("Log", mock.Anything, audit.EventCreatedUser, mock.Anything).Return().Once()
-		auditLogger.On("Log", mock.Anything, audit.EventActivatedAccount, mock.Anything).Return().Once()
+
+		var events []string
+		var createdDetails, activatedDetails map[string]interface{}
+		auditLogger.On("Log", mock.Anything, audit.EventCreatedUser, mock.Anything).Run(func(args mock.Arguments) {
+			events = append(events, audit.EventCreatedUser)
+			createdDetails = args.Get(2).(map[string]interface{})
+		}).Return().Once()
+		auditLogger.On("Log", mock.Anything, audit.EventActivatedAccount, mock.Anything).Run(func(args mock.Arguments) {
+			events = append(events, audit.EventActivatedAccount)
+			activatedDetails = args.Get(2).(map[string]interface{})
+		}).Return().Once()
 		pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html",
 			"/account_register_activation_result.html", mock.Anything).Return(nil).Once()
 
@@ -178,19 +211,50 @@ func TestHandleActivatePost_OnSQLite(t *testing.T) {
 		permissions, err := db.GetUserPermissionsByUserID(ctx, nil, user.ID)
 		require.NoError(t, err)
 		assert.Len(t, permissions, 1, "with its account permission")
+		userRoles, err := db.GetUserRolesByUserID(ctx, nil, user.ID)
+		require.NoError(t, err)
+		require.Len(t, userRoles, 1, "only the direct default role is stored on users_roles")
+		assert.Equal(t, directRole.ID, userRoles[0].RoleID)
+		userGroups, err := db.GetUserGroupsByUserID(ctx, nil, user.ID)
+		require.NoError(t, err)
+		require.Len(t, userGroups, 1, "the default group membership is stored on users_groups")
+		assert.Equal(t, defaultGroup.ID, userGroups[0].GroupID)
 		pending, err := db.GetPreRegistrationByID(ctx, nil, row.ID)
 		require.NoError(t, err)
 		assert.Nil(t, pending, "and the pending registration is consumed with it")
+
+		assert.Equal(t, []string{audit.EventCreatedUser, audit.EventActivatedAccount}, events)
+		assert.Equal(t, map[string]interface{}{
+			"user_id":      user.ID,
+			"email_digest": lowercaseAddressDigest("user+tag@example.com"),
+			"default_roles": []map[string]interface{}{
+				{"id": directRole.ID, "role_identifier": "customer"},
+			},
+			"default_groups": []map[string]interface{}{
+				{"id": defaultGroup.ID, "group_identifier": "everyone"},
+			},
+		}, createdDetails)
+		assert.Equal(t, map[string]interface{}{
+			"user_id":      user.ID,
+			"email_digest": lowercaseAddressDigest("user+tag@example.com"),
+		}, activatedDetails)
 		auditLogger.AssertExpectations(t)
 		pageRenderer.AssertExpectations(t)
 	})
 
 	// The account used to commit in its own transaction before the consumption, so a failure
 	// after it answered the 500 page over a verified, enabled account (docs/development/data.md, Multi-row writes and list saves).
-	t.Run("a consumption that fails after the account insert commits no account", func(t *testing.T) {
+	t.Run("a consumption that fails after the account insert commits no account or default links", func(t *testing.T) {
 		db := newActivationSQLiteDB(t)
 		ctx := context.Background()
-		row, codeHash := arrange(t, db)
+		row, codeHash, settingsID := arrange(t, db)
+
+		directRole := &record.Role{RoleIdentifier: "customer", Description: "Customer", VisibleToAllClients: true}
+		require.NoError(t, db.CreateRole(ctx, nil, directRole))
+		defaultGroup := &record.Group{GroupIdentifier: "everyone", Description: "Everyone"}
+		require.NoError(t, db.CreateGroup(ctx, nil, defaultGroup))
+		require.NoError(t, db.CreateNewUserDefaultRole(ctx, nil, &record.NewUserDefaultRole{SettingsID: settingsID, RoleID: directRole.ID}))
+		require.NoError(t, db.CreateNewUserDefaultGroup(ctx, nil, &record.NewUserDefaultGroup{SettingsID: settingsID, GroupID: defaultGroup.ID}))
 
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
@@ -209,6 +273,12 @@ func TestHandleActivatePost_OnSQLite(t *testing.T) {
 		var permissionRows int
 		require.NoError(t, db.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users_permissions").Scan(&permissionRows))
 		assert.Zero(t, permissionRows, "and no account permission")
+		var roleRows int
+		require.NoError(t, db.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users_roles").Scan(&roleRows))
+		assert.Zero(t, roleRows, "and no default role links")
+		var groupRows int
+		require.NoError(t, db.DB.QueryRowContext(ctx, "SELECT COUNT(*) FROM users_groups").Scan(&groupRows))
+		assert.Zero(t, groupRows, "and no default group links")
 		pending, err := db.GetPreRegistrationByID(ctx, nil, row.ID)
 		require.NoError(t, err)
 		require.NotNil(t, pending, "a failed activation must leave the pending registration")

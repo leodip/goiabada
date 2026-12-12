@@ -388,8 +388,9 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		admin.require(needs(abilities.UsersFind, abilities.UsersWrite)).Delete("/users/{userId}/picture", adminuserhandlers.HandleProfilePictureDelete(httpHelper, apiClient))
 
 		// Settings routes
-		admin.require(needs(abilities.SettingsRead)).Get("/settings/general", adminsettingshandlers.HandleGeneralGet(httpHelper, s.sessionStore, apiClient))
-		admin.require(needs(abilities.SettingsRead, abilities.SettingsWrite)).Post("/settings/general", adminsettingshandlers.HandleGeneralPost(httpHelper, s.sessionStore, apiClient, s.settingsCache, baseURL))
+		admin.require(needs(abilities.SettingsRead).uses(abilities.RolesRead, abilities.GroupsRead)).Get("/settings/general", adminsettingshandlers.HandleGeneralGet(httpHelper, s.sessionStore, apiClient))
+		admin.require(needs(abilities.SettingsRead, abilities.SettingsWrite).uses(abilities.RolesRead, abilities.GroupsRead)).Post("/settings/general", adminsettingshandlers.HandleGeneralPost(httpHelper, s.sessionStore, apiClient, s.settingsCache, baseURL))
+		admin.require(needs(abilities.SettingsRead, abilities.NewUserDefaultsWrite).uses(abilities.RolesRead, abilities.GroupsRead)).Post("/settings/new-user-defaults", adminsettingshandlers.HandleNewUserDefaultsPost(httpHelper, s.sessionStore, apiClient, baseURL))
 		admin.require(needs(abilities.BrandsRead)).Get("/settings/branding", adminsettingshandlers.HandleBrandingGet(httpHelper, apiClient))
 		admin.require(needs(abilities.BrandsRead, abilities.BrandsWrite)).Get("/settings/branding/new", adminsettingshandlers.HandleBrandNewGet(httpHelper, apiClient))
 		admin.require(needs(abilities.BrandsRead, abilities.BrandsWrite)).Post("/settings/branding/new", adminsettingshandlers.HandleBrandNewPost(httpHelper, apiClient, s.settingsCache, baseURL))

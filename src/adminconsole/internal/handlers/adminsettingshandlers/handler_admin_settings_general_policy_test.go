@@ -24,6 +24,18 @@ func (a *policyRecordingAPI) GetSettingsGeneral(context.Context, string) (*api.S
 	return &api.SettingsGeneralResponse{Issuer: "https://auth.example.test", PasswordPolicy: "low"}, nil
 }
 
+func (a *policyRecordingAPI) GetSettingsNewUserDefaults(context.Context, string) (*api.SettingsNewUserDefaultsResponse, error) {
+	panic("unexpected call to GetSettingsNewUserDefaults")
+}
+
+func (a *policyRecordingAPI) GetRoles(context.Context, string) ([]api.RoleListItemResponse, error) {
+	panic("unexpected call to GetRoles")
+}
+
+func (a *policyRecordingAPI) GetGroups(context.Context, string) ([]api.GroupListItemResponse, error) {
+	panic("unexpected call to GetGroups")
+}
+
 func (a *policyRecordingAPI) UpdateSettingsGeneral(_ context.Context, _ string, req *api.UpdateSettingsGeneralRequest) (*api.SettingsGeneralResponse, error) {
 	a.sent = req
 	return &api.SettingsGeneralResponse{Issuer: req.Issuer, PasswordPolicy: req.PasswordPolicy}, nil

@@ -203,9 +203,11 @@ paths:
       tags: [Users]
       summary: Create user
       description: |
-        Create a new user as admin. With email enabled and setPasswordType "email", the setup email
-        is sent while the request waits; a setup email that cannot be sent still answers 201 with
-        the user, and setupEmailSent says whether it went out.
+        Create a new user as admin. The new account receives `authserver:manage-account` and any
+        configured new-user default roles and groups when it is created. With email enabled and
+        setPasswordType "email", the setup email is sent while the request waits; a setup email
+        that cannot be sent still answers 201 with the user, and setupEmailSent says whether it
+        went out.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createUser
@@ -1494,9 +1496,11 @@ paths:
       tags: [Groups]
       summary: List groups
       description: |
-        Get all groups, each with its `memberCount` (users), `clientMemberCount` (clients), and
+        Get all groups, each with its `memberCount` (users), `clientMemberCount` (clients),
         `callerCan` reporting whether the caller may change the group (`change`), change its
-        permissions or roles (`changeHoldings`), or delete it (`delete`).
+        permissions or roles (`changeHoldings`), or delete it (`delete`), and
+        `eligibleForNewUserDefaults` reporting whether the group can be chosen as a default for new
+        users.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
@@ -1969,7 +1973,9 @@ paths:
         administrative permission or change permissions on an administrative group (`403
         MANAGE_SCOPE_REQUIRED`). When an ordinary group has any client member, saving permissions
         also requires `authserver:manage-clients` (or `authserver:manage`), otherwise `403
-        INSUFFICIENT_SCOPE`.
+        INSUFFICIENT_SCOPE`. Adding an administrative permission to a group selected in new-user
+        defaults is refused with `400` (`handler.group.new_user_default_administrative_permission`)
+        even for `authserver:manage`; create a new group for administrative access instead.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -2594,8 +2600,10 @@ paths:
       description: |
         Get all roles, each with its disclosure settings (`includeInIdToken`,
         `includeInAccessToken`, `visibleToAllClients`, `clientIds`), direct holder counts
-        (`userCount`, `groupCount`, `clientCount`), and `callerCan` reporting whether the
-        administrative policy lets the caller change or delete it.
+        (`userCount`, `groupCount`, `clientCount`), `callerCan` reporting whether the
+        administrative policy lets the caller change or delete it, and
+        `eligibleForNewUserDefaults` reporting whether the role can be chosen as a default for new
+        users.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage-clients`, `authserver:manage`, `authserver:read-users`,
@@ -2838,7 +2846,11 @@ paths:
       summary: Set role permissions
       description: |
         Replace all permissions contained in a role. Only `authserver:manage` may add or remove
-        an administrative permission, or change any permission on a role that contains one.
+        an administrative permission, or change any permission on a role that contains one. Adding
+        an administrative permission to a role selected in new-user defaults or held by a group
+        selected in new-user defaults is refused with `400`
+        (`handler.role.new_user_default_administrative_permission`) even for `authserver:manage`;
+        create a new role for administrative access instead.
 
         Carry `expectedPermissionIds` as last read, the three direct holder counts
         (`expectedUserCount`, `expectedGroupCount`, `expectedClientCount`), and—when adding an
@@ -3082,7 +3094,10 @@ paths:
         a role containing an administrative permission, or change any role on an administrative
         group (`403 MANAGE_SCOPE_REQUIRED`). When an ordinary group has any client member, saving
         roles also requires `authserver:manage-clients` (or `authserver:manage`), otherwise `403
-        INSUFFICIENT_SCOPE`.
+        INSUFFICIENT_SCOPE`. Assigning a role containing an administrative permission to a group
+        selected in new-user defaults is refused with `400`
+        (`handler.group.new_user_default_administrative_role`) even for `authserver:manage`; create
+        a new group for administrative access instead.
 
         Carry `expectedRoleIds` as last read (`[]` when none). If the stored set differs under the
         lock, the save is answered `409 CONCURRENT_UPDATE` with nothing written.
@@ -3435,7 +3450,11 @@ paths:
         an administrative permission, or give any role to an administrative group (`403
         MANAGE_SCOPE_REQUIRED`). When an ordinary group has any client member, assigning a role
         also requires `authserver:manage-clients` (or `authserver:manage`), otherwise `403
-        INSUFFICIENT_SCOPE`. Returns `400` if the group already holds the role.
+        INSUFFICIENT_SCOPE`. Assigning a role containing an administrative permission to a group
+        selected in new-user defaults is refused with `400`
+        (`handler.group.new_user_default_administrative_role`) even for `authserver:manage`; create
+        a new group for administrative access instead. Returns `400` if the group already holds the
+        role.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -6250,6 +6269,91 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/settings/new-user-defaults:
+    get:
+      tags: [Settings]
+      summary: Get new-user default roles and groups
+      description: |
+        Return the roles and groups selected for every newly created user, each as its ID and
+        identifier, sorted by identifier. Both arrays are empty when no defaults are configured.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, or `authserver:read-settings`.
+      operationId: getSettingsNewUserDefaults
+      responses:
+        '200':
+          description: Selected new-user default roles and groups
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsNewUserDefaultsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Settings]
+      summary: Replace new-user default roles and groups
+      description: |
+        Replace both sets of roles and groups given to every newly created user atomically, and
+        return the saved lists sorted by identifier. Existing accounts keep what they received
+        when either list changes.
+
+        More than 1,000 submitted `groupIds` (before deduplication) is refused `400` with
+        `handler.new_user_defaults.groups_too_many` before the expected sets are checked. Both
+        `expectedRoleIds` and `expectedGroupIds` are required (`[]` when a list was empty). For an
+        otherwise valid request, both are compared against current storage under the administrators'
+        lock before checking whether requested roles or groups exist: if either stored set changed
+        meanwhile (including removal when a selected role or group was deleted), the call answers
+        `409 CONCURRENT_UPDATE` and writes nothing.
+
+        When both expected sets match, an unknown requested role answers `400` with
+        `handler.new_user_defaults.role_not_found`, and an unknown requested group answers `400`
+        with `handler.new_user_defaults.group_not_found`. Selecting any role holding an
+        administrative permission on `authserver` answers `400` with
+        `handler.new_user_defaults.role_administrative`, and selecting any group holding an
+        administrative permission directly or through any of its roles answers `400` with
+        `handler.new_user_defaults.group_administrative`, even for `authserver:manage`.
+
+        A committed save records one `updated_new_user_defaults` audit event naming what was added
+        and removed in each list.
+
+        Requires a token with `authserver:manage`, both `authserver:manage-settings` and
+        `authserver:manage-users`, or both `authserver:manage-settings` and
+        `authserver:grant-permissions`.
+      operationId: updateSettingsNewUserDefaults
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSettingsNewUserDefaultsRequest'
+      responses:
+        '200':
+          description: Saved new-user default roles and groups
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsNewUserDefaultsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: |
+            Either stored default list changed after it was loaded (`CONCURRENT_UPDATE`). Nothing
+            was written; reload both lists and retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -10193,8 +10297,15 @@ components:
           properties:
             callerCan:
               $ref: '#/components/schemas/GroupCallerCanResponse'
+            eligibleForNewUserDefaults:
+              type: boolean
+              description: >-
+                Whether the group can be selected as a default for new users. False whenever the
+                group holds an administrative permission directly or through any of its roles,
+                regardless of the caller's scopes or whether clients belong to the group.
           required:
             - callerCan
+            - eligibleForNewUserDefaults
 
     GetGroupsResponse:
       type: object
@@ -10542,8 +10653,14 @@ components:
           properties:
             callerCan:
               $ref: '#/components/schemas/RoleCallerCanResponse'
+            eligibleForNewUserDefaults:
+              type: boolean
+              description: >-
+                Whether the role can be selected as a default for new users. False whenever the
+                role holds an administrative permission, regardless of the caller's scopes.
           required:
             - callerCan
+            - eligibleForNewUserDefaults
 
     GetRolesResponse:
       type: object
@@ -12770,6 +12887,88 @@ components:
         - implicitFlowEnabled
         - resourceOwnerPasswordCredentialsEnabled
         - accountDeletionEnabled
+
+    NewUserDefaultRoleResponse:
+      type: object
+      description: One role selected for every newly created user.
+      properties:
+        id:
+          type: integer
+          format: int64
+        roleIdentifier:
+          type: string
+      required:
+        - id
+        - roleIdentifier
+
+    NewUserDefaultGroupResponse:
+      type: object
+      description: One group selected for every newly created user.
+      properties:
+        id:
+          type: integer
+          format: int64
+        groupIdentifier:
+          type: string
+      required:
+        - id
+        - groupIdentifier
+
+    SettingsNewUserDefaultsResponse:
+      type: object
+      description: Roles and groups given to every newly created user.
+      properties:
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/NewUserDefaultRoleResponse'
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/NewUserDefaultGroupResponse'
+      required:
+        - roles
+        - groups
+
+    UpdateSettingsNewUserDefaultsRequest:
+      type: object
+      required:
+        - expectedRoleIds
+        - expectedGroupIds
+      properties:
+        roleIds:
+          type: array
+          nullable: true
+          description: >-
+            The complete set of role ids to assign to every newly created user. Repeated ids are
+            treated as one; omitted or null clears the role defaults.
+          items:
+            type: integer
+            format: int64
+        groupIds:
+          type: array
+          nullable: true
+          maxItems: 1000
+          description: >-
+            The complete set of group ids to assign to every newly created user. Repeated ids are
+            treated as one; omitted or null clears the group defaults. An array naming more than
+            1000 entries before deduplication is refused with
+            handler.new_user_defaults.groups_too_many.
+          items:
+            type: integer
+            format: int64
+        expectedRoleIds:
+          type: array
+          description: The default role ids as last read; [] if there were none.
+          items:
+            type: integer
+            format: int64
+        expectedGroupIds:
+          type: array
+          description: The default group ids as last read; [] if there were none.
+          items:
+            type: integer
+            format: int64
 
     UpdateSettingsGeneralRequest:
       type: object

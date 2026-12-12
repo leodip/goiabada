@@ -19,6 +19,17 @@ var generalErrorFields = map[string]string{
 	i18n.ErrCodeSettingsGeneralAccountDeletionEnabledRequired: "accountDeletionEnabled",
 }
 
+// newUserDefaultsErrorFields maps the new-user defaults' refusals to the picker group each is
+// about (#1122 decision 8). Conflicts and access refusals name neither group and stay in the top
+// notice of the New users form.
+var newUserDefaultsErrorFields = map[string]string{
+	i18n.ErrCodeNewUserDefaultsRoleNotFound:        "newUserDefaultRoles",
+	i18n.ErrCodeNewUserDefaultsRoleAdministrative:  "newUserDefaultRoles",
+	i18n.ErrCodeNewUserDefaultsGroupNotFound:       "newUserDefaultGroups",
+	i18n.ErrCodeNewUserDefaultsGroupAdministrative: "newUserDefaultGroups",
+	i18n.ErrCodeNewUserDefaultsGroupsTooMany:       "newUserDefaultGroups",
+}
+
 // sessionsErrorFields maps the session settings' refusals to the field each is about.
 var sessionsErrorFields = map[string]string{
 	i18n.ErrCodeSettingsSessionsIdleTimeoutNotPositive:                  "userSessionIdleTimeoutInSeconds",
@@ -178,6 +189,15 @@ type SettingsGeneral struct {
 	ResourceOwnerPasswordCredentialsEnabled bool
 	// AccountDeletionEnabled is "Let users delete their own account", under Account deletion (#783).
 	AccountDeletionEnabled bool
+}
+
+// NewUserDefaultChoice is one eligible role or group offered in the New users pickers on
+// Settings > General (#1122 decision 12).
+type NewUserDefaultChoice struct {
+	ID          int64
+	Identifier  string
+	Description string
+	Selected    bool
 }
 
 // SettingsKey is one signing key as the keys page lists it. The page also writes the list into its

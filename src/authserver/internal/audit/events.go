@@ -175,6 +175,14 @@ const (
 	// instance (#950 decisions 3 to 5).
 	EventRateLimitExceeded = "rate_limit_exceeded"
 
+	// EventCreatedUser records an account created by self-registration, activation, or an
+	// administrator through POST /api/v1/admin/users/create.
+	//
+	// Payload: user_id; email_digest; logged_in_user on admin creation; and default_roles and
+	// default_groups, the direct default roles ({id, role_identifier}) and group memberships
+	// ({id, group_identifier}) committed in the creation transaction (empty arrays when none were
+	// configured, excluding roles inherited through a default group and targets omitted by
+	// deletion) (#1122 decision 6).
 	EventCreatedUser              = "created_user"
 	EventActivatedAccount         = "activated_account"
 	EventDeletedUserSessionClient = "deleted_user_session_client"
@@ -250,25 +258,32 @@ const (
 	EventAddedGroupPermission      = "added_group_permission"
 	EventDeletedGroupPermission    = "deleted_group_permission"
 	// Roles, their permissions, and their holder assignments (#1116 decision 22).
-	EventCreatedRole              = "created_role"
-	EventUpdatedRole              = "updated_role"
-	EventDeletedRole              = "deleted_role"
-	EventAddedRolePermission      = "added_role_permission"
-	EventDeletedRolePermission    = "deleted_role_permission"
-	EventAddedUserRole            = "added_user_role"
-	EventDeletedUserRole          = "deleted_user_role"
-	EventAddedGroupRole           = "added_group_role"
-	EventDeletedGroupRole         = "deleted_group_role"
-	EventAddedClientRole          = "added_client_role"
-	EventDeletedClientRole        = "deleted_client_role"
-	EventAddedUserPermission      = "added_user_permission"
-	EventDeletedUserPermission    = "deleted_user_permission"
-	EventDeleteUserAttribute      = "deleted_user_attribute"
-	EventAddedUserAttribute       = "added_user_attribute"
-	EventUpdatedUserAttribute     = "updated_user_attribute"
-	EventDeletedUser              = "deleted_user"
-	EventUpdatedSMTPSettings      = "updated_smtp_settings"
-	EventUpdatedGeneralSettings   = "updated_general_settings"
+	EventCreatedRole            = "created_role"
+	EventUpdatedRole            = "updated_role"
+	EventDeletedRole            = "deleted_role"
+	EventAddedRolePermission    = "added_role_permission"
+	EventDeletedRolePermission  = "deleted_role_permission"
+	EventAddedUserRole          = "added_user_role"
+	EventDeletedUserRole        = "deleted_user_role"
+	EventAddedGroupRole         = "added_group_role"
+	EventDeletedGroupRole       = "deleted_group_role"
+	EventAddedClientRole        = "added_client_role"
+	EventDeletedClientRole      = "deleted_client_role"
+	EventAddedUserPermission    = "added_user_permission"
+	EventDeletedUserPermission  = "deleted_user_permission"
+	EventDeleteUserAttribute    = "deleted_user_attribute"
+	EventAddedUserAttribute     = "added_user_attribute"
+	EventUpdatedUserAttribute   = "updated_user_attribute"
+	EventDeletedUser            = "deleted_user"
+	EventUpdatedSMTPSettings    = "updated_smtp_settings"
+	EventUpdatedGeneralSettings = "updated_general_settings"
+	// EventUpdatedNewUserDefaults records a committed replacement of the new-user default roles and
+	// groups through PUT /api/v1/admin/settings/new-user-defaults (#1122 decision 6).
+	//
+	// Payload: logged_in_user, added_roles, removed_roles (each {id, role_identifier}),
+	// added_groups and removed_groups (each {id, group_identifier}), always non-nil arrays sorted
+	// by identifier ascending.
+	EventUpdatedNewUserDefaults   = "updated_new_user_defaults"
 	EventUpdatedSessionsSettings  = "updated_sessions_settings"
 	EventUpdatedTokensSettings    = "updated_tokens_settings"
 	EventUpdatedTurnstileSettings = "updated_turnstile_settings"
@@ -976,6 +991,7 @@ var auditEventTypes = []string{
 	EventUpdatedGroupAttribute,
 	EventUpdatedLegalDocumentApps,
 	EventUpdatedLegalDocumentDraft,
+	EventUpdatedNewUserDefaults,
 	EventUpdatedOwnAddress,
 	EventUpdatedOwnEmail,
 	EventUpdatedOwnPhone,

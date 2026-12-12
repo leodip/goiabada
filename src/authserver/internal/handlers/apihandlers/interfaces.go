@@ -71,9 +71,9 @@ type PasswordValidator interface {
 	ValidatePassword(policy record.PasswordPolicy, password string, words accountvalidation.AccountWords) error
 }
 
-// UserCreator creates the user row and its default permissions in one transaction.
+// UserCreator creates the user row and its default grants in one transaction.
 type UserCreator interface {
-	CreateUser(ctx context.Context, input *usercreation.Input) (*record.User, error)
+	CreateUser(ctx context.Context, input *usercreation.Input) (*usercreation.Result, error)
 }
 
 // CredentialFailureRecorder marks the credential check this request performed as failed, so

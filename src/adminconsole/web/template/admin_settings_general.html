@@ -7,6 +7,7 @@
 {{define "page"}}
 {{- $policy := .settings.PasswordPolicy }}
 {{- $canWrite := Can $.ctx "settings.write" }}
+{{- $canWriteDefaults := Can $.ctx "new-user-defaults.write" }}
 <div class="page-header">
   <div>
     <p class="page-eyebrow">{{ T $.ctx "adminconsole.admin_settings.common.page_title_root" }}</p>
@@ -24,7 +25,7 @@
      registration is on, and each caution while what it warns about holds, as
      admin-settings-general.js decides again as the boxes change; data-smtp-enabled is whether
      email is set up. */}}
-<form class="panel" method="post" novalidate data-smtp-enabled="{{ .smtpEnabled }}" data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_settings.modal.save_title" }}">
+<form class="panel" id="formGeneralSettings" method="post" action="/admin/settings/general" novalidate data-smtp-enabled="{{ .smtpEnabled }}" data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_settings.modal.save_title" }}">
   <div class="panel-body stacked">
     {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="general-error">
@@ -290,6 +291,122 @@
       <p>{{ T $.ctx "adminconsole.admin_settings.general.ropc_flow_warning" }}</p>
     </div>
     {{ end }}
+  </div>
+</div>
+{{ end }}
+
+{{ if $canWriteDefaults }}
+{{/* New users has its own stricter write ability (new-user-defaults.write) and submits both sets
+     together with the original sets loaded on the page so stale edits conflict rather than
+     overwriting concurrent changes (#1122 decisions 8 and 13). Keep the form action free of a
+     fragment target so a 400 redraw runs HTML autofocus on the refused list's first choice (or its
+     message when no choices remain) rather than skipping autofocus; the success and conflict
+     redirects keep #formNewUserDefaults. */}}
+<form class="panel mt-6" id="formNewUserDefaults" method="post" action="/admin/settings/new-user-defaults" novalidate>
+  {{ range .expectedDefaultRoleIds }}<input type="hidden" name="expectedRoleId" value="{{ . }}">{{ end }}
+  {{ range .expectedDefaultGroupIds }}<input type="hidden" name="expectedGroupId" value="{{ . }}">{{ end }}
+  <div class="panel-body stacked">
+    {{ if .newUserDefaultsError }}{{ if not .newUserDefaultsErrorField }}
+    <div class="notice notice-danger" role="alert" id="new-user-defaults-error" tabindex="-1" autofocus>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .newUserDefaultsError }}</p>
+    </div>
+    {{ end }}{{ end }}
+    {{ if .newUserDefaultsSaved }}
+    <div class="notice notice-positive" role="status">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_settings.general.new_users.saved_successfully" }}</p>
+    </div>
+    {{ end }}
+
+    <div>
+      <h2 class="panel-title" id="newUsersTitle">{{ T $.ctx "adminconsole.admin_settings.general.section_new_users" }}</h2>
+      <p class="field-hint mt-1">{{ T $.ctx "adminconsole.admin_settings.general.new_users_lead" }}</p>
+    </div>
+
+    <fieldset class="min-w-0" id="newUserDefaultRoles"{{ if and .newUserDefaultsError (eq .newUserDefaultsErrorField "newUserDefaultRoles") }} aria-describedby="newUserDefaultRoles-error"{{ end }}>
+      <legend class="field-label mb-2">{{ T $.ctx "adminconsole.admin_settings.general.new_users.roles_legend" }}</legend>
+      {{ if .newUserDefaultRoleChoices }}
+      <div class="check-list" id="newUserDefaultRolesList">
+        {{ range $i, $role := .newUserDefaultRoleChoices }}
+        <label class="check-row" for="default-role-{{ $role.ID }}">
+          <input type="checkbox" id="default-role-{{ $role.ID }}" name="roleId" value="{{ $role.ID }}"{{ if $role.Selected }} checked{{ end }}{{ if $role.Description }} aria-describedby="default-role-{{ $role.ID }}-hint"{{ end }}
+            {{- if and $.newUserDefaultsError (eq $.newUserDefaultsErrorField "newUserDefaultRoles") }} aria-invalid="true"{{ if eq $i 0 }} autofocus{{ end }}{{ end }}>
+          <span class="grid min-w-0 flex-1 gap-0.5">
+            <span class="choice-label min-w-0 font-mono break-words"><bdi dir="ltr">{{ $role.Identifier }}</bdi></span>
+            {{ if $role.Description }}<span class="field-hint min-w-0 break-words" id="default-role-{{ $role.ID }}-hint"><bdi>{{ $role.Description }}</bdi></span>{{ end }}
+          </span>
+        </label>
+        {{ end }}
+      </div>
+      {{ else }}
+      <p class="panel empty-state">{{ T $.ctx "adminconsole.admin_settings.general.new_users.no_eligible_roles" }}</p>
+      {{ end }}
+      {{ if and .newUserDefaultsError (eq .newUserDefaultsErrorField "newUserDefaultRoles") }}
+      <p class="field-error mt-2" id="newUserDefaultRoles-error"{{ if not .newUserDefaultRoleChoices }} tabindex="-1" autofocus{{ end }}>{{ .newUserDefaultsError }}</p>
+      {{ end }}
+    </fieldset>
+
+    <fieldset class="min-w-0" id="newUserDefaultGroups"{{ if and .newUserDefaultsError (eq .newUserDefaultsErrorField "newUserDefaultGroups") }} aria-describedby="newUserDefaultGroups-error"{{ end }}>
+      <legend class="field-label mb-2">{{ T $.ctx "adminconsole.admin_settings.general.new_users.groups_legend" }}</legend>
+      {{ if .newUserDefaultGroupChoices }}
+      <div class="check-list" id="newUserDefaultGroupsList">
+        {{ range $i, $group := .newUserDefaultGroupChoices }}
+        <label class="check-row" for="default-group-{{ $group.ID }}">
+          <input type="checkbox" id="default-group-{{ $group.ID }}" name="groupId" value="{{ $group.ID }}"{{ if $group.Selected }} checked{{ end }}{{ if $group.Description }} aria-describedby="default-group-{{ $group.ID }}-hint"{{ end }}
+            {{- if and $.newUserDefaultsError (eq $.newUserDefaultsErrorField "newUserDefaultGroups") }} aria-invalid="true"{{ if eq $i 0 }} autofocus{{ end }}{{ end }}>
+          <span class="grid min-w-0 flex-1 gap-0.5">
+            <span class="choice-label min-w-0 font-mono break-words"><bdi dir="ltr">{{ $group.Identifier }}</bdi></span>
+            {{ if $group.Description }}<span class="field-hint min-w-0 break-words" id="default-group-{{ $group.ID }}-hint"><bdi>{{ $group.Description }}</bdi></span>{{ end }}
+          </span>
+        </label>
+        {{ end }}
+      </div>
+      {{ else }}
+      <p class="panel empty-state">{{ T $.ctx "adminconsole.admin_settings.general.new_users.no_eligible_groups" }}</p>
+      {{ end }}
+      {{ if and .newUserDefaultsError (eq .newUserDefaultsErrorField "newUserDefaultGroups") }}
+      <p class="field-error mt-2" id="newUserDefaultGroups-error"{{ if not .newUserDefaultGroupChoices }} tabindex="-1" autofocus{{ end }}>{{ .newUserDefaultsError }}</p>
+      {{ end }}
+    </fieldset>
+  </div>
+  <div class="panel-footer">
+    <button id="btnSaveNewUserDefaults" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_settings.common.save_button" }}</button>
+  </div>
+</form>
+{{ else }}
+<div class="panel mt-6" id="newUserDefaultsPanel">
+  <div class="panel-body stacked">
+    <div>
+      <h2 class="panel-title" id="newUsersTitle">{{ T $.ctx "adminconsole.admin_settings.general.section_new_users" }}</h2>
+      <p class="field-hint mt-1">{{ T $.ctx "adminconsole.admin_settings.general.new_users_lead" }}</p>
+    </div>
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_settings.general.new_users.roles_legend" }}</dt>
+      <dd>
+        {{ if .newUserDefaultRoles }}
+        <ul class="grid min-w-0 gap-1" id="newUserDefaultRolesList">
+          {{ range .newUserDefaultRoles }}
+          <li class="min-w-0 font-mono text-sm break-words"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></li>
+          {{ end }}
+        </ul>
+        {{ else }}
+        {{ T $.ctx "adminconsole.admin_settings.general.new_users.no_roles_value" }}
+        {{ end }}
+      </dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.general.new_users.groups_legend" }}</dt>
+      <dd>
+        {{ if .newUserDefaultGroups }}
+        <ul class="grid min-w-0 gap-1" id="newUserDefaultGroupsList">
+          {{ range .newUserDefaultGroups }}
+          <li class="min-w-0 font-mono text-sm break-words"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></li>
+          {{ end }}
+        </ul>
+        {{ else }}
+        {{ T $.ctx "adminconsole.admin_settings.general.new_users.no_groups_value" }}
+        {{ end }}
+      </dd>
+    </dl>
   </div>
 </div>
 {{ end }}

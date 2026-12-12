@@ -541,6 +541,15 @@ type Database interface {
 	// A transaction is required: without one the statement autocommits and the row is released
 	// before the caller can count under it.
 	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
+	// AcquireManagePermissionRowForShare takes a shared lock on the authserver resource's manage
+	// permission row inside the caller's transaction, holds it until that transaction ends, and
+	// answers that permission's id. Account creation takes it as its transaction's first statement
+	// so concurrent sign-ups can overlap while waiting for and blocking exclusive holders
+	// (new-user default saves and role or group deletions) (#1122 decision 5).
+	//
+	// A database with no manage permission is an error rather than an acquisition of nothing. A
+	// transaction is required.
+	AcquireManagePermissionRowForShare(ctx context.Context, tx *sql.Tx) (int64, error)
 	// GetAllPermissionRenames answers every permission rename recorded by an upgrade, in id order,
 	// with RenamedAt in UTC (#1126 decision 16).
 	GetAllPermissionRenames(ctx context.Context, tx *sql.Tx) ([]record.PermissionRename, error)
@@ -613,6 +622,30 @@ type Database interface {
 	// This is what keeps the cleanup single-flight across instances and puts the
 	// schedule on the wall clock instead of one process's uptime.
 	TryClaimCleanupRun(ctx context.Context, tx *sql.Tx, now time.Time, claimableBefore time.Time) (bool, error)
+
+	// New-user default roles and groups (#1122 decisions 3 and 8).
+	CreateNewUserDefaultRole(ctx context.Context, tx *sql.Tx, link *record.NewUserDefaultRole) error
+	GetNewUserDefaultRolesBySettingsID(ctx context.Context, tx *sql.Tx, settingsID int64) ([]record.NewUserDefaultRole, error)
+	DeleteNewUserDefaultRole(ctx context.Context, tx *sql.Tx, id int64) error
+	CreateNewUserDefaultGroup(ctx context.Context, tx *sql.Tx, link *record.NewUserDefaultGroup) error
+	GetNewUserDefaultGroupsBySettingsID(ctx context.Context, tx *sql.Tx, settingsID int64) ([]record.NewUserDefaultGroup, error)
+	DeleteNewUserDefaultGroup(ctx context.Context, tx *sql.Tx, id int64) error
+	// GetNewUserDefaults reads both default sets and their live target identifiers sorted by
+	// identifier ascending (#1122 decision 8). Callers that need a coherent pair against concurrent
+	// saves on locking READ COMMITTED engines (such as SQL Server) run it inside a transaction
+	// after AcquireManagePermissionRowForShare.
+	GetNewUserDefaults(ctx context.Context, tx *sql.Tx, settingsID int64) (record.NewUserDefaults, error)
+	// IsGroupInNewUserDefaults reports whether groupID is currently selected in new_user_default_groups (#1122 decision 10).
+	IsGroupInNewUserDefaults(ctx context.Context, tx *sql.Tx, groupID int64) (bool, error)
+	// IsRoleInNewUserDefaults reports whether roleID is currently selected in new_user_default_roles
+	// or held by any group selected in new_user_default_groups (#1122 decision 10).
+	IsRoleInNewUserDefaults(ctx context.Context, tx *sql.Tx, roleID int64) (bool, error)
+	// ApplyNewUserDefaults inserts the live default roles and group memberships for userID inside
+	// tx, joining each default table to its surviving targets so a concurrent deletion omits a
+	// target cleanly, and returns the committed direct roles and groups sorted by identifier
+	// ascending (breaking ties by ID) (#1122 decisions 4, 5 and 6). Requires a non-nil tx and
+	// non-zero userID.
+	ApplyNewUserDefaults(ctx context.Context, tx *sql.Tx, userID int64) (record.NewUserDefaults, error)
 
 	// Brands (#810). A brand is a name, an appearance, a theme and a kit (#813); one is the default,
 	// the brand the settings row's DefaultBrandID points at. CreateBrand and UpdateBrand refuse a

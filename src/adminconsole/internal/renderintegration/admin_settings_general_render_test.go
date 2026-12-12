@@ -358,3 +358,145 @@ func TestRender_AdminSettingsGeneralAccountDeletionInPtBR(t *testing.T) {
 	assert.Contains(t, text, `<span class="choice-label" id="accountDeletionLabel">Permitir que os usuários excluam a própria conta</span>`)
 	assert.NotContains(t, out, "adminconsole.admin_settings.general.")
 }
+
+// New users is a separate panel on General with the owner's exact English sentence, offering
+// eligible role and group checkboxes and its own Save for writers, and identifying the affected
+// list on missing-selection or administrative refusals (#1122 decisions 8 and 13).
+func TestRender_AdminSettingsGeneralNewUsersPanel(t *testing.T) {
+	const exactLead = "Each new user gets these when their account is created. Changing this list doesn't change the users you already have."
+
+	t.Run("writer form renders pickers, hidden expectations, separate Save, and exact sentence", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{
+			"settings":       adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
+			"storedSettings": adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
+			"newUserDefaultRoleChoices": []adminsettingshandlers.NewUserDefaultChoice{
+				{ID: 10, Identifier: "customer", Description: "Standard customer", Selected: true},
+				{ID: 20, Identifier: "viewer", Selected: false},
+			},
+			"newUserDefaultGroupChoices": []adminsettingshandlers.NewUserDefaultChoice{
+				{ID: 30, Identifier: "everyone", Description: "All users", Selected: false},
+				{ID: 40, Identifier: "support", Selected: true},
+			},
+			"expectedDefaultRoleIds":  []int64{10},
+			"expectedDefaultGroupIds": []int64{40},
+			"newUserDefaultsSaved":    true,
+		}, "en", true)
+		text := html.UnescapeString(out)
+
+		assert.Contains(t, out, `action="/admin/settings/general"`)
+		assert.Contains(t, out, `id="btnSave"`)
+		assert.Contains(t, out, `<form class="panel mt-6" id="formNewUserDefaults" method="post" action="/admin/settings/new-user-defaults" novalidate>`)
+		assert.Contains(t, out, `id="btnSaveNewUserDefaults"`)
+		assert.Contains(t, text, `<h2 class="panel-title" id="newUsersTitle">New users</h2>`)
+		assert.Contains(t, text, exactLead)
+		assert.Contains(t, text, "New-user defaults saved.")
+		assert.Contains(t, out, `<input type="hidden" name="expectedRoleId" value="10">`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedGroupId" value="40">`)
+		assert.Contains(t, out, `<input type="checkbox" id="default-role-10" name="roleId" value="10" checked aria-describedby="default-role-10-hint">`)
+		assert.Contains(t, out, `<bdi dir="ltr">customer</bdi>`)
+		assert.Contains(t, out, `<bdi>Standard customer</bdi>`)
+		assert.Contains(t, out, `<input type="checkbox" id="default-group-40" name="groupId" value="40" checked>`)
+		assert.Contains(t, out, `<bdi dir="ltr">support</bdi>`)
+		assert.NotContains(t, out, "adminconsole.admin_settings.general.")
+	})
+
+	t.Run("missing role and missing group refusals identify the affected fieldset", func(t *testing.T) {
+		for _, tc := range []struct {
+			field     string
+			other     string
+			message   string
+			firstBox  string
+			secondBox string
+		}{
+			{
+				field:     "newUserDefaultRoles",
+				other:     "newUserDefaultGroups",
+				message:   "One or more selected roles were not found.",
+				firstBox:  "default-role-10",
+				secondBox: "default-role-20",
+			},
+			{
+				field:     "newUserDefaultGroups",
+				other:     "newUserDefaultRoles",
+				message:   "One or more selected groups were not found.",
+				firstBox:  "default-group-30",
+				secondBox: "default-group-40",
+			},
+		} {
+			t.Run(tc.field, func(t *testing.T) {
+				out := renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{
+					"settings":       adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
+					"storedSettings": adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
+					"newUserDefaultRoleChoices": []adminsettingshandlers.NewUserDefaultChoice{
+						{ID: 10, Identifier: "customer", Selected: true},
+						{ID: 20, Identifier: "viewer"},
+					},
+					"newUserDefaultGroupChoices": []adminsettingshandlers.NewUserDefaultChoice{
+						{ID: 30, Identifier: "everyone", Selected: true},
+						{ID: 40, Identifier: "support"},
+					},
+					"newUserDefaultsError":      tc.message,
+					"newUserDefaultsErrorField": tc.field,
+				}, "en", true)
+
+				assert.NotContains(t, out, `id="new-user-defaults-error"`)
+				assert.Contains(t, out, `<fieldset class="min-w-0" id="`+tc.field+`" aria-describedby="`+tc.field+`-error">`)
+				assert.Contains(t, out, `<p class="field-error mt-2" id="`+tc.field+`-error">`+tc.message+`</p>`)
+				assert.Contains(t, out, `<fieldset class="min-w-0" id="`+tc.other+`">`)
+				assert.Regexp(t, `<input type="checkbox" id="`+tc.firstBox+`"[^>]* aria-invalid="true" autofocus>`, out)
+				assert.Regexp(t, `<input type="checkbox" id="`+tc.secondBox+`"[^>]* aria-invalid="true">`, out)
+				assert.Equal(t, 1, strings.Count(out, `autofocus`))
+			})
+		}
+	})
+
+	t.Run("refused list with no choices left focuses its field-error message", func(t *testing.T) {
+		for _, tc := range []struct {
+			field   string
+			message string
+		}{
+			{field: "newUserDefaultRoles", message: "One or more selected roles were not found."},
+			{field: "newUserDefaultGroups", message: "One or more selected groups were not found."},
+		} {
+			t.Run(tc.field, func(t *testing.T) {
+				out := renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{
+					"settings":                  adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
+					"storedSettings":            adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
+					"newUserDefaultsError":      tc.message,
+					"newUserDefaultsErrorField": tc.field,
+				}, "en", true)
+
+				assert.NotContains(t, out, `id="new-user-defaults-error"`)
+				assert.Contains(t, out, `<fieldset class="min-w-0" id="`+tc.field+`" aria-describedby="`+tc.field+`-error">`)
+				assert.Contains(t, out, `<p class="field-error mt-2" id="`+tc.field+`-error" tabindex="-1" autofocus>`+tc.message+`</p>`)
+				assert.Equal(t, 1, strings.Count(out, `autofocus`))
+			})
+		}
+	})
+
+	t.Run("conflict refusal draws top notice on New users form without marking fieldsets invalid", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{
+			"settings":       adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
+			"storedSettings": adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
+			"newUserDefaultRoleChoices": []adminsettingshandlers.NewUserDefaultChoice{
+				{ID: 10, Identifier: "customer", Selected: true},
+			},
+			"newUserDefaultsError":      "The list was changed by another save after it was loaded.",
+			"newUserDefaultsErrorField": "",
+		}, "en", true)
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="new-user-defaults-error" tabindex="-1" autofocus>`)
+		assert.Contains(t, out, `The list was changed by another save after it was loaded.`)
+		assert.NotContains(t, out, `aria-invalid="true"`)
+		assert.NotContains(t, out, `class="field-error`)
+		assert.Equal(t, 1, strings.Count(out, `autofocus`))
+	})
+
+	t.Run("pt-BR renders New users without leaking catalog keys", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{
+			"settings":       adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
+			"storedSettings": adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
+		}, "pt-BR", true)
+		assert.NotContains(t, out, "adminconsole.admin_settings.general.")
+	})
+}

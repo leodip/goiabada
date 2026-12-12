@@ -10,7 +10,8 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// GetGroups retrieves all groups together with each group's callerCan permissions (#1127 D1).
+// GetGroups retrieves all groups together with each group's callerCan permissions and new-user
+// default eligibility (#1127 D1, #1122 decision 12).
 func (c *AuthServerClient) GetGroups(ctx context.Context, accessToken string) ([]api.GroupListItemResponse, error) {
 	// No Content-Type: this request carries no body and has never set the header.
 	response, err := execute[api.GetGroupsResponse](ctx, c, accessToken, apiRequest{

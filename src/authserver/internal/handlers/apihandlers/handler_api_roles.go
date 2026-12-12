@@ -358,7 +358,7 @@ func HandleRolesGet(database rolesDatabase) http.HandlerFunc {
 		}
 
 		var counts map[int64]record.RoleHolderCounts
-		var callerCans map[int64]api.RoleCallerCanResponse
+		var decisions map[int64]roleListDecision
 		var visibleClientIDs map[int64][]int64
 		if len(roles) > 0 {
 			counts, err = database.CountHoldersPerRole(r.Context(), nil)
@@ -370,7 +370,7 @@ func HandleRolesGet(database rolesDatabase) http.HandlerFunc {
 			for i := range roles {
 				roleIDs[i] = roles[i].ID
 			}
-			callerCans, err = rolesCallerCan(r, database, roleIDs)
+			decisions, err = rolesListDecisions(r, database, roleIDs)
 			if err != nil {
 				writeInternalServerError(w, r, err)
 				return
@@ -385,9 +385,11 @@ func HandleRolesGet(database rolesDatabase) http.HandlerFunc {
 		roleResponses := apimapping.ToRoleResponses(roles, counts, visibleClientIDs)
 		items := make([]api.RoleListItemResponse, len(roleResponses))
 		for i, roleResp := range roleResponses {
+			decision := decisions[roleResp.ID]
 			items[i] = api.RoleListItemResponse{
-				RoleResponse: roleResp,
-				CallerCan:    callerCans[roleResp.ID],
+				RoleResponse:               roleResp,
+				CallerCan:                  decision.callerCan,
+				EligibleForNewUserDefaults: decision.eligibleForNewUserDefaults,
 			}
 		}
 		writeJSON(w, r, http.StatusOK, api.GetRolesResponse{Roles: items})
