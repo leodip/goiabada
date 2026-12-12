@@ -36,7 +36,7 @@ The web app where you manage clients, users, groups, roles, resources, permissio
 
 ### Administrator
 
-A user, group or client holding one of the administrative permissions on the `authserver` resource, such as `authserver:manage`—directly, through a [role](#role), or, for a user, through a [group](#group)—and also the admin console's own client, and any client allowed to request the administrative scopes. Goiabada comes with five [standard administrator roles](/reference/api/administrators/#standard-administrator-roles), one for each wide administrative permission, starting with `authserver-administrator`. Only `authserver:manage` can make someone an administrator or change one. See [Administrators](/reference/api/administrators/).
+A user, group or client holding one of the administrative permissions on the `authserver` resource, such as `authserver:manage`—directly, through a [role](#role), or through a [group](#group)—and also the admin console's own client, and any client allowed to request the administrative scopes. Goiabada comes with five [standard administrator roles](/reference/api/administrators/#standard-administrator-roles), one for each wide administrative permission, starting with `authserver-administrator`. Only `authserver:manage` can make someone an administrator or change one. See [Administrators](/reference/api/administrators/).
 
 ### AMR
 
@@ -103,7 +103,7 @@ What one sign-in gives a client: its refresh token, every refresh token that one
 
 ### Group
 
-A set of users. Every user in a group holds the permissions given to the group, the permissions of every [role](#role) the group holds, and the group's attributes. See [Users and groups](/concepts/users-and-groups/).
+A set of users and clients. Every user and client in a group holds the permissions given to the group and the permissions of every [role](#role) the group holds. Every user in the group also carries the group's attributes. See [Users and groups](/concepts/users-and-groups/).
 
 ### ID token
 

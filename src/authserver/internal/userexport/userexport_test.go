@@ -325,7 +325,7 @@ const releasedAttributesDocument = `{
 	],
 	"groups": [
 		{"id": 5, "createdAt": null, "updatedAt": null, "groupIdentifier": "sales", "description": "Sales team",
-			"includeInIdToken": false, "includeInAccessToken": false, "memberCount": 0,
+			"includeInIdToken": false, "includeInAccessToken": false, "memberCount": 0, "clientMemberCount": 0,
 			"attributes": [
 				{"id": 31, "createdAt": null, "updatedAt": null, "key": "group_id_token_only", "value": "gi",
 					"includeInIdToken": true, "includeInAccessToken": false, "groupId": 5},
@@ -340,7 +340,7 @@ const releasedAttributesDocument = `{
 			],
 			"roles": []},
 		{"id": 8, "createdAt": null, "updatedAt": null, "groupIdentifier": "auditors", "description": "Auditors",
-			"includeInIdToken": false, "includeInAccessToken": false, "memberCount": 0,
+			"includeInIdToken": false, "includeInAccessToken": false, "memberCount": 0, "clientMemberCount": 0,
 			"attributes": [], "permissions": [], "roles": []}
 	],
 	"permissions": [
@@ -468,7 +468,7 @@ func TestBuild_IncludesDirectAndGroupRolesWithIdentifierDescriptionAndPermission
 	assert.JSONEq(t, `[
 		{
 			"id": 5, "createdAt": null, "updatedAt": null, "groupIdentifier": "sales", "description": "Sales team",
-			"includeInIdToken": false, "includeInAccessToken": false, "memberCount": 0,
+			"includeInIdToken": false, "includeInAccessToken": false, "memberCount": 0, "clientMemberCount": 0,
 			"attributes": [], "permissions": [],
 			"roles": [
 				{
@@ -493,7 +493,7 @@ func TestBuild_IncludesDirectAndGroupRolesWithIdentifierDescriptionAndPermission
 		},
 		{
 			"id": 8, "createdAt": null, "updatedAt": null, "groupIdentifier": "reviewers", "description": "Reviewers",
-			"includeInIdToken": false, "includeInAccessToken": false, "memberCount": 0,
+			"includeInIdToken": false, "includeInAccessToken": false, "memberCount": 0, "clientMemberCount": 0,
 			"attributes": [], "permissions": [], "roles": []
 		}
 	]`, string(fields["groups"]))

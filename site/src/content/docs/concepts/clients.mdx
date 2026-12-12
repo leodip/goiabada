@@ -64,7 +64,7 @@ A client you create in the admin console starts:
 - not allowed to request the administrative scopes;
 - on the default brand.
 
-The client's page has these tabs: **Settings**, **Logo**, **Tokens**, **Authentication**, **OAuth2 flows**, **Redirect URIs**, **Sign-out redirect URIs**, **Back-channel logout**, **Web origins**, **Sessions**, **Permissions**, **Roles**, **Introspection** for a confidential client, and **Legal documents**.
+The client's page has these tabs: **Settings**, **Logo**, **Tokens**, **Authentication**, **OAuth2 flows**, **Redirect URIs**, **Sign-out redirect URIs**, **Back-channel logout**, **Web origins**, **Sessions**, **Permissions**, **Roles**, **Groups**, **Introspection** for a confidential client, and **Legal documents**.
 
 ## Public and confidential clients
 
@@ -237,11 +237,13 @@ Each switch leaves an `updated_client_administrative_scopes` event in the [audit
 
 ## Permissions
 
-The **Permissions** tab shows and changes the permissions granted directly to the client, and the **Roles** tab shows and changes the [roles](/concepts/roles/) it holds directly, whatever the **Client credentials** switch says. A token the client gets for itself through the client credentials flow can carry those permissions and the permissions of the client's roles. They have no effect on tokens a client gets for a user, which carry the user's permissions. See [Resources and permissions](/concepts/resources-and-permissions/).
+The **Permissions** tab shows and changes the permissions granted directly to the client, the **Roles** tab shows and changes the [roles](/concepts/roles/) it holds directly, and the **Groups** tab shows and changes the [groups](/concepts/users-and-groups/) it belongs to, whatever the **Client credentials** switch says. Choosing a group on the **Groups** tab previews its permissions and roles before you add the client.
 
-While **Client credentials** is off, the client gets no new token carrying these permissions or the permissions of its roles. Turning the flow off keeps both on the client, and once the flow is on again, the client can get tokens carrying the permissions it holds then. For tokens already issued, see [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
+A token the client gets for itself through the client credentials flow can carry its direct permissions, the permissions of its direct roles, and the permissions of its groups and their roles. Group names, attributes and role names stay out of client tokens. None of these grants affect tokens a client gets for a user, which carry the user's permissions. See [Resources and permissions](/concepts/resources-and-permissions/).
 
-A public client can't use the client credentials flow, so its permissions and roles add no scopes to its own tokens.
+While **Client credentials** is off, the client gets no new token carrying these permissions. Turning the flow off keeps the client's permissions, roles and group memberships, and once the flow is on again, the client can get tokens carrying the permissions it holds then. For tokens already issued, see [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
+
+A public client can't use the client credentials flow, so its permissions, roles and groups add no scopes to its own tokens.
 
 ## Introspection resources
 
@@ -301,7 +303,7 @@ Through the Admin API, set it with [`PUT /api/v1/admin/clients/{id}/brand`](/ref
 
 Untick **Enabled** on the **Settings** tab to stop a client while keeping its settings. The authorization endpoint then shows an error page instead of signing users in, and the token endpoint answers 401 with `invalid_client`, so its refresh tokens stop working too. The auth server's own [`/userinfo`](/reference/endpoints/userinfo/) and its Admin and Account APIs refuse the client's access tokens while it stays disabled, and accept them again if you turn it back on before they expire. An API that [introspects](/reference/endpoints/introspect/) them gets `{"active": false}` for as long. An API that checks tokens by their signature alone accepts them until they expire.
 
-**Delete** on the list of clients removes the client with its redirect URIs, sign-out redirect URIs, web origins, permissions, roles, introspection resources, logo, unredeemed codes, refresh tokens and users' consents to it. The auth server's own endpoints refuse its access tokens from then on, even after a new client takes its identifier; an API that checks tokens by their signature alone accepts them until they expire.
+**Delete** on the list of clients removes the client with its redirect URIs, sign-out redirect URIs, web origins, permissions, roles, group memberships, introspection resources, logo, unredeemed codes, refresh tokens and users' consents to it. The auth server's own endpoints refuse its access tokens from then on, even after a new client takes its identifier; an API that checks tokens by their signature alone accepts them until they expire.
 
 ## The admin console's client
 

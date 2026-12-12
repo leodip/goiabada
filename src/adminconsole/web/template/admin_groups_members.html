@@ -1,7 +1,7 @@
 {{define "title"}}{{ T $.ctx "adminconsole.group_tabs.members" }} – {{ Isolate $.ctx .groupIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
-{{- if and (Can $.ctx "groups.access.write") .callerCan.Change }}
+{{- if and (or (Can $.ctx "groups.access.write") (Can $.ctx "clients.write")) .callerCan.Change }}
 <script src="{{ asset "/static/pages/row-actions.js" }}" defer></script>
 {{- end }}
 {{end}}
@@ -9,70 +9,156 @@
 {{define "page"}}
 {{ template "group_header" (args "members" .groupId .groupIdentifier $.ctx) }}
 
-{{- $hasWrite := Can $.ctx "groups.access.write" }}
-{{- $canAdd := and $hasWrite (Can $.ctx "users.access.read") .callerCan.Change }}
-{{- $canRemove := and $hasWrite .callerCan.Change }}
-{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+{{- $hasUserWrite := Can $.ctx "groups.access.write" }}
+{{- $canAddUsers := and $hasUserWrite (Can $.ctx "users.access.read") .callerCan.Change }}
+{{- $canRemoveUsers := and $hasUserWrite .callerCan.Change }}
 {{- $canViewUser := Can $.ctx "users.find" }}
+{{- $canReadClients := Can $.ctx "clients.read" }}
+{{- $hasClientWrite := Can $.ctx "clients.write" }}
+{{- $canAddClients := and $hasClientWrite $canReadClients .callerCan.Change }}
+{{- $canRemoveClients := and $hasClientWrite $canReadClients .callerCan.Change }}
+{{- $blockedByManage := and (or $hasUserWrite $hasClientWrite) (not .callerCan.Change) }}
 
 {{ if $blockedByManage }}
 <div class="mb-4">{{ template "manage_only_notice" (args $.ctx) }}</div>
 {{ end }}
 
-<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-  <p class="max-w-prose text-ink-muted">{{ T $.ctx "adminconsole.admin_groups.members.intro" }}{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.admin_common.next_sign_in_note" }}</p>
-  {{ if $canAdd }}
-  <a class="button button-primary" href="/admin/groups/{{ .groupId }}/members/add"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/></svg>{{ T $.ctx "adminconsole.admin_groups.members.add_button" }}</a>
-  {{ end }}
-</div>
-
-{{ if $canRemove }}
-<div class="not-empty:mb-4" id="row-actions-status" role="status" data-confirm-title="{{ T $.ctx "adminconsole.admin_groups.members.modal_remove_title" }}"></div>
+{{ if or $canRemoveUsers $canRemoveClients }}
+<div class="not-empty:mb-4" id="row-actions-status" role="status"></div>
 {{ end }}
 
-{{ if .pageResult.Users }}
-<div class="table-scroll" role="region" aria-labelledby="page-title" tabindex="0">
-  <table class="data-table data-table-stack" id="usersTable">
-    <thead>
-      <tr>
-        <th scope="col">{{ T $.ctx "adminconsole.admin_groups.members.col_member" }}</th>
-        <th scope="col">{{ T $.ctx "adminconsole.admin_groups.members.col_subject" }}</th>
-        {{ if $canRemove }}<th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_groups.members.col_actions" }}</span></th>{{ end }}
-      </tr>
-    </thead>
-    <tbody>
-      {{ range .pageResult.Users }}
-      <tr>
-        <td class="cell-wrap sm:whitespace-nowrap">
-          {{ if $canViewUser }}<a class="text-link" href="/admin/users/{{ .ID }}/details"><bdi dir="ltr">{{ .Email }}</bdi></a>{{ else }}<bdi dir="ltr">{{ .Email }}</bdi>{{ end }}
-          {{ $name := FullName .GivenName .MiddleName .FamilyName }}{{ if or $name .Username }}<span class="cell-secondary">{{ with $name }}<bdi>{{ . }}</bdi>{{ end }}{{ if .Username }}{{ if $name }} · {{ end }}<bdi dir="ltr">{{ .Username }}</bdi>{{ end }}</span>{{ end }}
-        </td>
-        <td class="cell-mono" data-label="{{ T $.ctx "adminconsole.admin_groups.members.col_subject" }}"><bdi dir="ltr">{{ .Subject }}</bdi></td>
-        {{ if $canRemove }}
-        <td class="cell-actions">
-          {{- if $.holderCanChange }}{{- if index $.holderCanChange .ID }}
-          <button class="button button-sm" type="button" data-action-url="/admin/groups/{{ $.groupId }}/members/remove/{{ .ID }}" data-dialog="removeMember"
-            data-confirm="{{ T $.ctx "adminconsole.admin_groups.members.remove_confirm" "user" .Email }}" data-done="{{ T $.ctx "adminconsole.admin_groups.members.removed" }}" data-done-label="{{ T $.ctx "adminconsole.admin_groups.members.removed_label" }}">{{ T $.ctx "adminconsole.admin_groups.members.remove_button" }}<span class="sr-only"> {{ .Email }}</span></button>
-          {{- end }}{{- end }}
-        </td>
+<section>
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h2 class="panel-title" id="usersSectionTitle">{{ T $.ctx "adminconsole.admin_groups.members.users_heading" }}</h2>
+      <p class="mt-1 max-w-prose text-ink-muted">{{ T $.ctx "adminconsole.admin_groups.members.intro" }}{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.admin_common.next_sign_in_note" }}</p>
+    </div>
+    {{ if $canAddUsers }}
+    <a class="button button-primary" href="/admin/groups/{{ .groupId }}/members/add"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/></svg>{{ T $.ctx "adminconsole.admin_groups.members.add_button" }}</a>
+    {{ end }}
+  </div>
+
+  {{ if .pageResult.Users }}
+  <div class="table-scroll" role="region" aria-labelledby="usersSectionTitle" tabindex="0">
+    <table class="data-table data-table-stack" id="usersTable">
+      <thead>
+        <tr>
+          <th scope="col">{{ T $.ctx "adminconsole.admin_groups.members.col_member" }}</th>
+          <th scope="col">{{ T $.ctx "adminconsole.admin_groups.members.col_subject" }}</th>
+          {{ if $canRemoveUsers }}<th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_groups.members.col_actions" }}</span></th>{{ end }}
+        </tr>
+      </thead>
+      <tbody>
+        {{ range .pageResult.Users }}
+        <tr>
+          <td class="cell-wrap sm:whitespace-nowrap">
+            {{ if $canViewUser }}<a class="text-link" href="/admin/users/{{ .ID }}/details"><bdi dir="ltr">{{ .Email }}</bdi></a>{{ else }}<bdi dir="ltr">{{ .Email }}</bdi>{{ end }}
+            {{ $name := FullName .GivenName .MiddleName .FamilyName }}{{ if or $name .Username }}<span class="cell-secondary">{{ with $name }}<bdi>{{ . }}</bdi>{{ end }}{{ if .Username }}{{ if $name }} · {{ end }}<bdi dir="ltr">{{ .Username }}</bdi>{{ end }}</span>{{ end }}
+          </td>
+          <td class="cell-mono" data-label="{{ T $.ctx "adminconsole.admin_groups.members.col_subject" }}"><bdi dir="ltr">{{ .Subject }}</bdi></td>
+          {{ if $canRemoveUsers }}
+          <td class="cell-actions">
+            {{- if $.holderCanChange }}{{- if index $.holderCanChange .ID }}
+            <button class="button button-sm" type="button" data-action-url="/admin/groups/{{ $.groupId }}/members/remove/{{ .ID }}" data-dialog="removeMember"
+              data-confirm-title="{{ T $.ctx "adminconsole.admin_groups.members.modal_remove_title" }}"
+              data-confirm="{{ T $.ctx "adminconsole.admin_groups.members.remove_confirm" "user" .Email }}" data-done="{{ T $.ctx "adminconsole.admin_groups.members.removed" }}" data-done-label="{{ T $.ctx "adminconsole.admin_groups.members.removed_label" }}">{{ T $.ctx "adminconsole.admin_groups.members.remove_button" }}<span class="sr-only"> {{ .Email }}</span></button>
+            {{- end }}{{- end }}
+          </td>
+          {{ end }}
+        </tr>
         {{ end }}
-      </tr>
-      {{ end }}
-    </tbody>
-  </table>
-</div>
-{{ if or .paginator.HasPrevious .paginator.HasNext }}
-<div class="mt-4 flex justify-end">
-  {{ template "paginator" (args .paginator (printf "/admin/groups/%v/members" .groupId) $.ctx) }}
-</div>
-{{ end }}
-{{ else }}
-<div class="panel">
-  <p class="empty-state">{{ T $.ctx "adminconsole.admin_groups.members.empty" }}</p>
-</div>
-{{ end }}
+      </tbody>
+    </table>
+  </div>
+  {{ if or .paginator.HasPrevious .paginator.HasNext }}
+  {{- $usersLink := .usersPaginatorLink }}
+  {{- if not $usersLink }}{{- $usersLink = printf "/admin/groups/%v/members" .groupId }}{{- end }}
+  <div class="mt-4 flex justify-end">
+    {{ template "paginator" (args .paginator $usersLink $.ctx "page" (T $.ctx "adminconsole.admin_groups.members.users_paginator_label")) }}
+  </div>
+  {{ end }}
+  {{ else }}
+  <div class="panel">
+    <p class="empty-state">{{ T $.ctx "adminconsole.admin_groups.members.empty" }}</p>
+  </div>
+  {{ end }}
+</section>
 
-{{ if $canRemove }}
+<section class="mt-8">
+  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <h2 class="panel-title" id="clientsSectionTitle">{{ T $.ctx "adminconsole.admin_groups.members.clients_heading" }}</h2>
+      {{ if $canReadClients }}
+      <p class="mt-1 max-w-prose text-ink-muted">{{ T $.ctx "adminconsole.admin_groups.common.client_members_tokens_note" }}</p>
+      {{ end }}
+    </div>
+    {{ if $canAddClients }}
+    <a class="button button-primary" href="/admin/groups/{{ .groupId }}/members/clients/add"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/></svg>{{ T $.ctx "adminconsole.admin_groups.members.clients_add_button" }}</a>
+    {{ end }}
+  </div>
+
+  {{ if $canReadClients }}
+    {{ if .clientsPageResult.Clients }}
+    <div class="table-scroll" role="region" aria-labelledby="clientsSectionTitle" tabindex="0">
+      <table class="data-table data-table-stack" id="clientsTable">
+        <thead>
+          <tr>
+            <th scope="col">{{ T $.ctx "adminconsole.admin_groups.members.clients_col_client" }}</th>
+            <th scope="col">{{ T $.ctx "adminconsole.admin_clients.list.col_public" }}</th>
+            {{ if $canRemoveClients }}<th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_groups.members.col_actions" }}</span></th>{{ end }}
+          </tr>
+        </thead>
+        <tbody>
+          {{ range .clientsPageResult.Clients }}
+          <tr>
+            <td class="cell-wrap">
+              <a class="text-link font-mono text-sm" href="/admin/clients/{{ .ID }}/settings"><bdi dir="ltr">{{ .ClientIdentifier }}</bdi></a>
+              {{ if .IsSystemLevelClient }}<span class="tag tag-note ms-1">{{ T $.ctx "adminconsole.admin_clients.list.system_tag" }}</span>{{ end }}
+              {{ if not .Enabled }}<span class="tag tag-caution ms-1">{{ T $.ctx "adminconsole.admin_clients.list.disabled" }}</span>{{ end }}
+              {{ if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
+            </td>
+            <td data-label="{{ T $.ctx "adminconsole.admin_clients.list.col_public" }}">
+              {{ if .IsPublic }}{{ T $.ctx "adminconsole.admin_clients.list.public" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.list.confidential" }}{{ end }}
+            </td>
+            {{ if $canRemoveClients }}
+            <td class="cell-actions">
+              {{- if $.clientHolderCanChange }}{{- if index $.clientHolderCanChange .ID }}
+              <button class="button button-sm" type="button" data-action-url="/admin/groups/{{ $.groupId }}/members/clients/remove/{{ .ID }}" data-dialog="removeClientMember"
+                data-confirm-title="{{ T $.ctx "adminconsole.admin_groups.members.clients_modal_remove_title" }}"
+                data-confirm="{{ T $.ctx "adminconsole.admin_groups.members.clients_remove_confirm" "client" .ClientIdentifier }}" data-done="{{ T $.ctx "adminconsole.admin_groups.members.clients_removed" }}" data-done-label="{{ T $.ctx "adminconsole.admin_groups.members.removed_label" }}">{{ T $.ctx "adminconsole.admin_groups.members.remove_button" }}<span class="sr-only"> {{ .ClientIdentifier }}</span></button>
+              {{- end }}{{- end }}
+            </td>
+            {{ end }}
+          </tr>
+          {{ end }}
+        </tbody>
+      </table>
+    </div>
+    {{ if .clientsPaginator }}{{ if or .clientsPaginator.HasPrevious .clientsPaginator.HasNext }}
+    {{- $clientsLink := .clientsPaginatorLink }}
+    {{- if not $clientsLink }}{{- $clientsLink = printf "/admin/groups/%v/members" .groupId }}{{- end }}
+    <div class="mt-4 flex justify-end">
+      {{ template "paginator" (args .clientsPaginator $clientsLink $.ctx "clientsPage" (T $.ctx "adminconsole.admin_groups.members.clients_paginator_label")) }}
+    </div>
+    {{ end }}{{ end }}
+    {{ else }}
+    <div class="panel">
+      <p class="empty-state">{{ T $.ctx "adminconsole.admin_groups.members.clients_empty" }}</p>
+    </div>
+    {{ end }}
+  {{ else }}
+  <div class="panel">
+    <div class="panel-body">
+      <p class="text-ink-muted" id="clientMembersCountOnly">{{ if not .clientMemberCount }}{{ T $.ctx "adminconsole.admin_groups.members.clients_count.none" }}{{ else }}{{ TCount $.ctx "adminconsole.admin_groups.members.clients_count" .clientMemberCount }}{{ end }}</p>
+    </div>
+  </div>
+  {{ end }}
+</section>
+
+{{ if $canRemoveUsers }}
 {{ template "modal_dialog" (args "removeMember" "confirm" $.ctx (T $.ctx "adminconsole.admin_groups.members.remove_dialog_button") (T $.ctx "adminconsole.admin_groups.members.modal_remove_title")) }}
+{{ end }}
+{{ if $canRemoveClients }}
+{{ template "modal_dialog" (args "removeClientMember" "confirm" $.ctx (T $.ctx "adminconsole.admin_groups.members.clients_remove_dialog_button") (T $.ctx "adminconsole.admin_groups.members.clients_modal_remove_title")) }}
 {{ end }}
 {{end}}

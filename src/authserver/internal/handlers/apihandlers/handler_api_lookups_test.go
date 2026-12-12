@@ -247,3 +247,59 @@ func TestHandleLookupBrandsGet_SortsByNameAndMarksDefault(t *testing.T) {
 		database.AssertExpectations(t)
 	})
 }
+
+func TestHandleLookupGroupsGet_SortsByIdentifierAndAnswersExactFields(t *testing.T) {
+	t.Parallel()
+
+	t.Run("sorts by groupIdentifier and omits settings, counts, and timestamps", func(t *testing.T) {
+		t.Parallel()
+
+		database := datamocks.NewDatabase(t)
+		database.On("GetAllGroups", mock.Anything, (*sql.Tx)(nil)).Return([]record.Group{
+			{ID: 30, GroupIdentifier: "zebra-team", Description: "Zebra team", IncludeInIDToken: true, IncludeInAccessToken: true},
+			{ID: 10, GroupIdentifier: "alpha-team", Description: "Alpha team", IncludeInIDToken: true},
+			{ID: 20, GroupIdentifier: "middle-team", Description: "Middle team"},
+		}, nil).Once()
+
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/lookups/groups", nil)
+		rr := httptest.NewRecorder()
+		HandleLookupGroupsGet(database).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+		var body map[string]any
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+		assert.Equal(t, []string{"groups"}, slices.Sorted(maps.Keys(body)))
+
+		rawItems, ok := body["groups"].([]any)
+		require.True(t, ok)
+		require.Len(t, rawItems, 3)
+
+		want := []map[string]any{
+			{"id": float64(10), "groupIdentifier": "alpha-team", "description": "Alpha team"},
+			{"id": float64(20), "groupIdentifier": "middle-team", "description": "Middle team"},
+			{"id": float64(30), "groupIdentifier": "zebra-team", "description": "Zebra team"},
+		}
+		for i, item := range rawItems {
+			entry, isMap := item.(map[string]any)
+			require.True(t, isMap)
+			assert.Equal(t, want[i], entry)
+		}
+		database.AssertExpectations(t)
+	})
+
+	t.Run("empty list marshals as empty JSON array", func(t *testing.T) {
+		t.Parallel()
+
+		database := datamocks.NewDatabase(t)
+		database.On("GetAllGroups", mock.Anything, (*sql.Tx)(nil)).Return(nil, nil).Once()
+
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/lookups/groups", nil)
+		rr := httptest.NewRecorder()
+		HandleLookupGroupsGet(database).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.JSONEq(t, `{"groups":[]}`, rr.Body.String())
+		database.AssertExpectations(t)
+	})
+}

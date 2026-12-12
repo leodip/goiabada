@@ -1,0 +1,62 @@
+{{define "title"}}{{ T $.ctx "adminconsole.admin_groups.client_members_add.page_title_prefix" }} – {{ Isolate $.ctx .groupIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "menu"}}{{ template "admin_menu" . }}{{end}}
+{{define "head"}}
+{{- if and (Can $.ctx "clients.write") .callerCan.Change }}
+<script src="{{ asset "/static/pages/row-actions.js" }}" defer></script>
+<script src="{{ asset "/static/pages/role-holder-search.js" }}" defer></script>
+{{- end }}
+{{end}}
+
+{{define "page"}}
+{{ template "group_header" (args "members" .groupId .groupIdentifier $.ctx) }}
+
+{{- $hasWrite := Can $.ctx "clients.write" }}
+{{- $canEdit := and $hasWrite .callerCan.Change }}
+{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+
+{{ if $canEdit }}
+{{/* role-holder-search.js draws what the search finds, each client with an Add to group button
+     that row-actions.js posts, with no dialog, since an addition is undone from the members tab
+     with one Remove. */}}
+<div class="panel">
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_groups.client_members_add.page_title_prefix" }}</h2>
+    <div class="not-empty:block hidden" id="row-actions-status" role="status"></div>
+    <form id="holderSearchForm" role="search" novalidate data-script-submit data-search-url="/admin/groups/{{ .groupId }}/members/clients/search" data-add-url="/admin/groups/{{ .groupId }}/members/clients/add?clientId={id}" data-detail-url="/admin/clients/{id}/settings" data-member-key="AddedToGroup" data-max-rows="10"
+      data-add-label="{{ T $.ctx "adminconsole.admin_groups.members_add.add_button" }}" data-member-label="{{ T $.ctx "adminconsole.admin_groups.members_add.in_group_label" }}" data-added="{{ T $.ctx "adminconsole.admin_groups.members_add.added" }}"
+      data-prompt="{{ T $.ctx "adminconsole.admin_groups.client_members_add.enter_search_term" }}" data-none="{{ T $.ctx "adminconsole.admin_groups.client_members_add.no_clients_found" }}" data-truncated="{{ T $.ctx "adminconsole.admin_groups.members_add.results_truncated" "max" 10 }}">
+      <div class="field max-w-xl">
+        <label class="field-label" for="search">{{ T $.ctx "adminconsole.admin_groups.client_members_add.field.search" }}</label>
+        <input class="control" id="search" type="search" name="search" value="" autocomplete="off" spellcheck="false" autofocus aria-describedby="searchHint">
+        <p class="field-hint" id="searchHint">{{ T $.ctx "adminconsole.admin_groups.client_members_add.search_tooltip" }}</p>
+      </div>
+    </form>
+    <p class="text-ink-muted" role="status" data-results-note>{{ T $.ctx "adminconsole.admin_groups.client_members_add.enter_search_term" }}</p>
+    <div class="table-scroll" role="region" aria-labelledby="resultsTitle" tabindex="0" hidden data-results-region>
+      <table class="data-table data-table-stack" id="clientsTable">
+        <thead>
+          <tr>
+            <th scope="col" id="resultsTitle">{{ T $.ctx "adminconsole.admin_groups.client_members_add.col_client" }}</th>
+            <th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_groups.members.col_actions" }}</span></th>
+          </tr>
+        </thead>
+        <tbody data-results-rows></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="panel-footer">
+    <a class="button" href="/admin/groups/{{ .groupId }}/members">{{ T $.ctx "adminconsole.admin_groups.members_add.back_to_members" }}</a>
+  </div>
+</div>
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_groups.client_members_add.page_title_prefix" }}</h2>
+    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+  </div>
+  <div class="panel-footer">
+    <a class="button" href="/admin/groups/{{ .groupId }}/members">{{ T $.ctx "adminconsole.admin_groups.members_add.back_to_members" }}</a>
+  </div>
+</div>
+{{ end }}
+{{end}}

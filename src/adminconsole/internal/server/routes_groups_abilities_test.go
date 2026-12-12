@@ -33,7 +33,7 @@ func TestInitRoutes_GroupsRoutesOpenForDeclaredAbilities(t *testing.T) {
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"group":{"id":7,"groupIdentifier":"staff","description":"Staff"}}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/groups/7":
-			_, _ = w.Write([]byte(`{"group":{"id":7,"groupIdentifier":"staff","description":"Staff"},"callerCan":{"change":true}}`))
+			_, _ = w.Write([]byte(`{"group":{"id":7,"groupIdentifier":"staff","description":"Staff"},"callerCan":{"change":true,"changeHoldings":true,"delete":true}}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/groups/7":
 			_, _ = w.Write([]byte(`{"group":{"id":7,"groupIdentifier":"staff","description":"Updated"}}`))
 		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/admin/groups/7":
@@ -51,6 +51,14 @@ func TestInitRoutes_GroupsRoutesOpenForDeclaredAbilities(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/groups/7/members":
 			_, _ = w.Write([]byte(`{"members":[],"total":0,"page":1,"size":10}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/groups/7/client-members":
+			_, _ = w.Write([]byte(`{"members":[],"total":0,"page":1,"size":10}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/admin/groups/7/client-members":
+			w.WriteHeader(http.StatusCreated)
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/admin/groups/7/client-members/9":
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/clients":
+			_, _ = w.Write([]byte(`{"clients":[]}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/search":
 			_, _ = w.Write([]byte(`{"users":[],"total":0,"page":1,"size":15}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/admin/groups/7/members":
@@ -101,6 +109,11 @@ func TestInitRoutes_GroupsRoutesOpenForDeclaredAbilities(t *testing.T) {
 		{"members search get", http.MethodGet, "/admin/groups/7/members/search?query=ada", "", "", "openid authserver:grant-permissions", "openid authserver:read-users", http.StatusOK, true},
 		{"members add post", http.MethodPost, "/admin/groups/7/members/add?userId=3", "", "", "openid authserver:grant-permissions", "openid authserver:read-users", http.StatusOK, true},
 		{"members remove post", http.MethodPost, "/admin/groups/7/members/remove/3", "", "", "openid authserver:grant-permissions", "openid authserver:read-users", http.StatusOK, true},
+		{"client members add get", http.MethodGet, "/admin/groups/7/members/clients/add", "", "", "openid authserver:read-users authserver:manage-clients", "openid authserver:read-users authserver:read-clients", http.StatusOK, false},
+		{"client members add get without groups.read", http.MethodGet, "/admin/groups/7/members/clients/add", "", "", "openid authserver:read-users authserver:manage-clients", "openid authserver:manage-clients", http.StatusOK, false},
+		{"client members search get", http.MethodGet, "/admin/groups/7/members/clients/search?query=sync", "", "", "openid authserver:read-users authserver:manage-clients", "openid authserver:read-users authserver:read-clients", http.StatusOK, true},
+		{"client members add post", http.MethodPost, "/admin/groups/7/members/clients/add?clientId=9", "", "", "openid authserver:read-users authserver:manage-clients", "openid authserver:manage-users", http.StatusOK, true},
+		{"client members remove post", http.MethodPost, "/admin/groups/7/members/clients/remove/9", "", "", "openid authserver:read-users authserver:manage-clients", "openid authserver:manage-users", http.StatusOK, true},
 		{"permissions get", http.MethodGet, "/admin/groups/7/permissions", "", "", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},
 		{"permissions post", http.MethodPost, "/admin/groups/7/permissions", `{"groupId":7,"assignedPermissionsIds":[],"expectedPermissionIds":[]}`, "application/json", "openid authserver:grant-permissions", "openid authserver:read-users", http.StatusOK, true},
 		{"roles get", http.MethodGet, "/admin/groups/7/roles", "", "", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},
@@ -211,6 +224,36 @@ func TestInitRoutes_GroupsRoutesOpenForDeclaredAbilities(t *testing.T) {
 		mu.Lock()
 		assert.Contains(t, paths, "/api/v1/admin/groups/7")
 		assert.NotContains(t, paths, "/api/v1/admin/roles")
+		mu.Unlock()
+	})
+
+	t.Run("members tab reads client-members only when clients.read is held", func(t *testing.T) {
+		var mu sync.Mutex
+		var paths []string
+		record := func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			paths = append(paths, r.URL.Path)
+			mu.Unlock()
+			apiStub(w, r)
+		}
+
+		sUsersOnly, cookiesUsersOnly := newSignedInConsole(t, "openid authserver:read-users", record)
+		recUsersOnly := serveRouting(sUsersOnly, http.MethodGet, "/admin/groups/7/members", nil, cookiesUsersOnly...)
+		require.Equal(t, http.StatusOK, recUsersOnly.Code)
+		mu.Lock()
+		assert.Contains(t, paths, "/api/v1/admin/groups/7")
+		assert.Contains(t, paths, "/api/v1/admin/groups/7/members")
+		assert.NotContains(t, paths, "/api/v1/admin/groups/7/client-members")
+		paths = nil
+		mu.Unlock()
+
+		sWithClients, cookiesWithClients := newSignedInConsole(t, "openid authserver:read-users authserver:read-clients", record)
+		recWithClients := serveRouting(sWithClients, http.MethodGet, "/admin/groups/7/members", nil, cookiesWithClients...)
+		require.Equal(t, http.StatusOK, recWithClients.Code)
+		mu.Lock()
+		assert.Contains(t, paths, "/api/v1/admin/groups/7")
+		assert.Contains(t, paths, "/api/v1/admin/groups/7/members")
+		assert.Contains(t, paths, "/api/v1/admin/groups/7/client-members")
 		mu.Unlock()
 	})
 }

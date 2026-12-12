@@ -62,6 +62,17 @@ func (c *AuthServerClient) GetGroup(ctx context.Context, accessToken string, gro
 	})
 }
 
+// GetGroupHoldings retrieves the limited holdings preview of one group: narrow group identity, its
+// own permissions, its roles, and callerCan.changeClientMembers (#1120 decisions 8 and 10).
+func (c *AuthServerClient) GetGroupHoldings(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupHoldingsResponse, error) {
+	return execute[api.GetGroupHoldingsResponse](ctx, c, accessToken, apiRequest{
+		method:        "GET",
+		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d/holdings", c.baseURL, groupID),
+		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsHoldingsRead},
+	})
+}
+
 // The member count used to be a second return value, because the record.Group this rebuilt did
 // not carry one. api.GroupResponse does, filled by the same handler from the same query, so the
 // delete page reads it off the response like every other field (#350).
@@ -144,6 +155,41 @@ func (c *AuthServerClient) RemoveUserFromGroup(ctx context.Context, accessToken 
 		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d/members/%d", c.baseURL, groupID, userID),
 		successStatus: http.StatusOK,
 		abilities:     []abilities.Ability{abilities.GroupsAccessWrite},
+	})
+	return err
+}
+
+func (c *AuthServerClient) GetGroupClientMembers(ctx context.Context, accessToken string, groupID int64, page, size int) ([]api.ClientResponse, int, error) {
+	response, err := execute[api.GetGroupClientMembersResponse](ctx, c, accessToken, apiRequest{
+		method:        "GET",
+		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members?page=%d&size=%d", c.baseURL, groupID, page, size),
+		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsRead},
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return response.Members, response.Total, nil
+}
+
+func (c *AuthServerClient) AddClientToGroup(ctx context.Context, accessToken string, groupID int64, clientID int64) error {
+	_, err := c.do(ctx, accessToken, apiRequest{
+		method:        "POST",
+		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members", c.baseURL, groupID),
+		jsonBody:      api.AddGroupClientMemberRequest{ClientID: clientID},
+		contentType:   contentTypeJSON,
+		successStatus: http.StatusCreated,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
+	})
+	return err
+}
+
+func (c *AuthServerClient) RemoveClientFromGroup(ctx context.Context, accessToken string, groupID int64, clientID int64) error {
+	_, err := c.do(ctx, accessToken, apiRequest{
+		method:        "DELETE",
+		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members/%d", c.baseURL, groupID, clientID),
+		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
 	})
 	return err
 }

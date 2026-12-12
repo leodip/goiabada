@@ -206,6 +206,66 @@ func TestRender_AdminClients_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, blocked, `id="btnSave"`)
 	})
 
+	t.Run("Groups shows holdings read-only for reader, picker and Remove per changeClientMembers for manage-clients, and manage-only notice when blocked", func(t *testing.T) {
+		bind := func(cc api.ClientCallerCanResponse) map[string]interface{} {
+			return map[string]interface{}{
+				"client": adminclienthandlers.ClientGroups{
+					ClientID:                 7,
+					ClientIdentifier:         "orders-app",
+					ClientCredentialsEnabled: true,
+					Groups: []adminclienthandlers.ClientGroupMembership{
+						{
+							ID:              5,
+							GroupIdentifier: "ops-team",
+							Description:     "Operations",
+							Permissions:     []adminclienthandlers.GroupPermission{{Scope: "orders:read"}},
+							Roles:           []adminclienthandlers.AssignedRole{{ID: 9, RoleIdentifier: "order-manager"}},
+							CanRemove:       true,
+						},
+						{
+							ID:              6,
+							GroupIdentifier: "sec-admins",
+							Description:     "Security admins",
+							Permissions:     []adminclienthandlers.GroupPermission{{Scope: "authserver:manage"}},
+							CanRemove:       false,
+						},
+					},
+				},
+				"callerCan":    cc,
+				"groupChoices": []render.Choice{{ID: 8, Identifier: "billing-team", Label: "billing-team", Description: "Billing"}},
+			}
+		}
+
+		reader := renderPageWithScope(t, renderer, "/admin/clients/7/groups", "/layouts/menu_layout.html", "/admin_clients_groups.html",
+			bind(api.ClientCallerCanResponse{Change: true}), nil, "openid authserver:read-clients", "en", settings)
+		assert.Contains(t, reader, `href="/admin/clients/7/groups" aria-current="page"`)
+		assert.Contains(t, reader, "ops-team")
+		assert.Contains(t, reader, "orders:read")
+		assert.Contains(t, reader, "order-manager")
+		assert.Contains(t, reader, `href="/admin/roles/9/details"`)
+		assert.NotContains(t, reader, `/admin/groups/5/settings`, "read-clients has no groups.read and must not link to group pages")
+		assert.NotContains(t, reader, `id="groupsSelect"`)
+		assert.NotContains(t, reader, `id="btnSave"`)
+		assert.NotContains(t, reader, manageOnlySentence)
+
+		manageClients := renderPageWithScope(t, renderer, "/admin/clients/7/groups", "/layouts/menu_layout.html", "/admin_clients_groups.html",
+			bind(api.ClientCallerCanResponse{Change: true}), nil, "openid authserver:manage-clients", "en", settings)
+		assert.Contains(t, manageClients, `id="groupsSelect"`)
+		assert.Contains(t, manageClients, `id="groupPreview"`)
+		assert.Contains(t, manageClients, `id="btnSave"`)
+		assert.Contains(t, manageClients, `<span class="sr-only"> ops-team</span>`, "removable group offers Remove")
+		assert.NotContains(t, manageClients, `<span class="sr-only"> sec-admins</span>`, "group with changeClientMembers=false omits Remove")
+		assert.NotContains(t, manageClients, `/admin/groups/5/settings`)
+
+		blocked := renderPageWithScope(t, renderer, "/admin/clients/7/groups", "/layouts/menu_layout.html", "/admin_clients_groups.html",
+			bind(api.ClientCallerCanResponse{Change: false}), nil, "openid authserver:manage-clients", "en", settings)
+		assert.Contains(t, blocked, manageOnlySentence)
+		assert.Contains(t, blocked, "ops-team")
+		assert.Contains(t, blocked, "orders:read")
+		assert.NotContains(t, blocked, `id="groupsSelect"`)
+		assert.NotContains(t, blocked, `id="btnSave"`)
+	})
+
 	t.Run("cross-section links on Tokens, OAuth2 flows, Introspection and Legal documents are gated on destination abilities", func(t *testing.T) {
 		tokensOut := renderPageWithScope(t, renderer, "/admin/clients/7/tokens", "/layouts/menu_layout.html", "/admin_clients_tokens.html",
 			map[string]interface{}{

@@ -98,9 +98,10 @@ func HandleRolesGet(
 			return assigned[i].RoleIdentifier < assigned[j].RoleIdentifier
 		})
 
-		// Read the role choices only when roles.read is held and the picker will be drawn.
+		// Read the role choices only when roles.read is held and the picker will be drawn
+		// (#1120 decision 11).
 		roleChoices := []render.Choice{}
-		if jwtInfo.HasAbility(abilities.RolesRead) && jwtInfo.HasAbility(abilities.GroupsAccessWrite) && groupResp.CallerCan.Change {
+		if jwtInfo.HasAbility(abilities.RolesRead) && jwtInfo.HasAbility(abilities.GroupsAccessWrite) && groupResp.CallerCan.ChangeHoldings {
 			allRoles, allRolesErr := apiClient.GetRoles(r.Context(), accessToken)
 			if allRolesErr != nil {
 				render.HandleAPIError(httpHelper, w, r, allRolesErr)

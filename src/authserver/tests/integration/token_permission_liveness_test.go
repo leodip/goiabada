@@ -17,10 +17,10 @@ import (
 )
 
 // An access token stops being live the moment its holder — the user (directly, through a role, or
-// through a group) or, for a client credentials token, the client (directly or through a role) —
-// lacks any resource:permission scope the token carries: custom resource permissions,
-// authserver:manage-account, operator-added authserver permissions, or administrative scopes (#969
-// decisions 1 to 4 and 6, #1116 decision 9).
+// through a group) or, for a client credentials token, the client (directly, through a role, or
+// through a group) — lacks any resource:permission scope the token carries: custom resource
+// permissions, authserver:manage-account, operator-added authserver permissions, or administrative
+// scopes (#969 decisions 1 to 4 and 6, #1116 decision 9, #1120 decision 4).
 //
 // Each test changes permissions through the Admin API with an independent administrator's token
 // and presents the same access token before and after the change.

@@ -16,6 +16,7 @@ export type ClientTab =
   | "user-sessions"
   | "permissions"
   | "roles"
+  | "groups"
   | "introspection"
   | "legal-documents"
   | "delete";
@@ -445,6 +446,15 @@ export async function addGroupMember(page: Page, groupId: number, email: string)
   const row = rowWithCell(page, email);
   await row.getByRole("button", { name: "Add to group" }).click();
   await expect(row.getByText("In group")).toBeVisible();
+}
+
+// Adds a client to a group from the group's Add clients page, which acts at once.
+export async function addGroupClientMember(page: Page, groupId: number, clientIdentifier: string) {
+  await page.goto(`${env.adminUrl}/admin/groups/${groupId}/members/clients/add`);
+  await page.locator("#search").pressSequentially(clientIdentifier);
+  const row = rowWithCell(page, clientIdentifier);
+  await row.getByRole("button", { name: `Add to group ${clientIdentifier}`, exact: true }).click();
+  await expect(row.getByText("In group", { exact: true })).toBeVisible();
 }
 
 export type RoleTab = "details" | "permissions" | "users" | "groups" | "clients" | "delete";

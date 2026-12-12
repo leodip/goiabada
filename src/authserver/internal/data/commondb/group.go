@@ -144,6 +144,51 @@ var countGroupMembers = statement{
 	mssql:    "SELECT count(*) FROM users_groups WHERE group_id = @p1",
 }
 
+// selectGroupClientMembersPage binds group id, page size, offset (offset before size on MSSQL).
+var selectGroupClientMembersPage = statement{
+	sqlite: "SELECT " + qualifiedClientColumns.sqlite + " FROM clients INNER JOIN clients_groups ON clients.id = clients_groups.client_id " +
+		"WHERE clients_groups.group_id = ? ORDER BY clients.client_identifier ASC, clients.id ASC LIMIT ? OFFSET ?",
+	mysql: "SELECT " + qualifiedClientColumns.mysql + " FROM clients INNER JOIN clients_groups ON clients.id = clients_groups.client_id " +
+		"WHERE clients_groups.group_id = ? ORDER BY clients.client_identifier ASC, clients.id ASC LIMIT ? OFFSET ?",
+	postgres: "SELECT " + qualifiedClientColumns.postgres + " FROM clients INNER JOIN clients_groups ON clients.id = clients_groups.client_id " +
+		"WHERE clients_groups.group_id = $1 ORDER BY clients.client_identifier ASC, clients.id ASC LIMIT $2 OFFSET $3",
+	mssql: "SELECT " + qualifiedClientColumns.mssql + " FROM clients INNER JOIN clients_groups ON clients.id = clients_groups.client_id " +
+		"WHERE clients_groups.group_id = @p1 ORDER BY clients.client_identifier ASC, clients.id ASC " +
+		"OFFSET @p3 ROWS FETCH NEXT @p2 ROWS ONLY",
+}
+
+var countGroupClientMembersJoined = statement{
+	sqlite: "SELECT count(*) FROM clients INNER JOIN clients_groups ON clients.id = clients_groups.client_id " +
+		"WHERE clients_groups.group_id = ?",
+	mysql: "SELECT count(*) FROM clients INNER JOIN clients_groups ON clients.id = clients_groups.client_id " +
+		"WHERE clients_groups.group_id = ?",
+	postgres: "SELECT count(*) FROM clients INNER JOIN clients_groups ON clients.id = clients_groups.client_id " +
+		"WHERE clients_groups.group_id = $1",
+	mssql: "SELECT count(*) FROM clients INNER JOIN clients_groups ON clients.id = clients_groups.client_id " +
+		"WHERE clients_groups.group_id = @p1",
+}
+
+var countGroupClientMembers = statement{
+	sqlite:   "SELECT count(*) FROM clients_groups WHERE group_id = ?",
+	mysql:    "SELECT count(*) FROM clients_groups WHERE group_id = ?",
+	postgres: "SELECT count(*) FROM clients_groups WHERE group_id = $1",
+	mssql:    "SELECT count(*) FROM clients_groups WHERE group_id = @p1",
+}
+
+var countGroupClientMembersByGroupIDsPrefix = statement{
+	sqlite:   "SELECT group_id, count(*) FROM clients_groups WHERE ",
+	mysql:    "SELECT group_id, count(*) FROM clients_groups WHERE ",
+	postgres: "SELECT group_id, count(*) FROM clients_groups WHERE ",
+	mssql:    "SELECT group_id, count(*) FROM clients_groups WHERE ",
+}
+
+var countGroupClientMembersByGroupIDsSuffix = statement{
+	sqlite:   " GROUP BY group_id",
+	mysql:    " GROUP BY group_id",
+	postgres: " GROUP BY group_id",
+	mssql:    " GROUP BY group_id",
+}
+
 var deleteGroup = statement{
 	sqlite:   `DELETE FROM "groups" WHERE id = ?`,
 	mysql:    "DELETE FROM `groups` WHERE id = ?",
@@ -439,6 +484,75 @@ func (d *Database) CountGroupMembers(ctx context.Context, tx *sql.Tx, groupID in
 	}
 
 	return 0, nil
+}
+
+func (d *Database) GetGroupClientMembersPaginated(ctx context.Context, tx *sql.Tx, groupID int64, page int, pageSize int) ([]record.Client, int, error) {
+	if groupID <= 0 {
+		return nil, 0, errs.New("group id must be greater than 0")
+	}
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 10
+	}
+
+	clients, err := queryAll(ctx, d, tx, nil, selectGroupClientMembersPage.text(d.Dialect),
+		[]any{groupID, pageSize, PageOffset(page, pageSize)}, scanClient, "client")
+	if err != nil {
+		return nil, 0, err
+	}
+
+	total, err := d.queryCount(ctx, tx, countGroupClientMembersJoined.text(d.Dialect), groupID)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return clients, total, nil
+}
+
+func (d *Database) CountGroupClientMembers(ctx context.Context, tx *sql.Tx, groupID int64) (int, error) {
+	if groupID <= 0 {
+		return 0, errs.New("group id must be greater than 0")
+	}
+
+	return d.queryCount(ctx, tx, countGroupClientMembers.text(d.Dialect), groupID)
+}
+
+func (d *Database) CountGroupClientMembersByGroupIDs(ctx context.Context, tx *sql.Tx, groupIDs []int64) (map[int64]int, error) {
+	counts := map[int64]int{}
+	if len(groupIDs) == 0 {
+		return counts, nil
+	}
+
+	err := forEachIDBatch(groupIDs, func(batch []int64) error {
+		query := countGroupClientMembersByGroupIDsPrefix.text(d.Dialect) +
+			inList(d.Dialect, "group_id", 1, len(batch)) +
+			countGroupClientMembersByGroupIDsSuffix.text(d.Dialect)
+		rows, err := d.QuerySQL(ctx, tx, query, int64Args(batch)...)
+		if err != nil {
+			return errs.Wrap(err, "unable to count client members per group")
+		}
+		defer func() { _ = rows.Close() }()
+
+		for rows.Next() {
+			var groupID int64
+			var count int
+			if err := rows.Scan(&groupID, &count); err != nil {
+				return errs.Wrap(err, "unable to scan client member count")
+			}
+			counts[groupID] = count
+		}
+		if err := rows.Err(); err != nil {
+			return errs.Wrap(err, "unable to read client member counts")
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return counts, nil
 }
 
 func (d *Database) DeleteGroup(ctx context.Context, tx *sql.Tx, groupID int64) error {

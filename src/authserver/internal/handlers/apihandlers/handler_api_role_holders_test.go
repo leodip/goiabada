@@ -46,6 +46,7 @@ func TestHandleRoleHoldersGet(t *testing.T) {
 			{ID: 7, GroupIdentifier: "ops"},
 		}, 1, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(4, nil).Once()
+		database.On("CountGroupClientMembersByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{7}).Return(map[int64]int{7: 3}, nil).Once()
 
 		rr := httptest.NewRecorder()
 		HandleRoleGroupsGet(database).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodGet, "/api/v1/admin/roles/9/groups", nil, "authserver:manage-users", map[string]string{"id": "9"}))
@@ -57,6 +58,7 @@ func TestHandleRoleHoldersGet(t *testing.T) {
 		require.Len(t, resp.Groups, 1)
 		assert.Equal(t, "ops", resp.Groups[0].GroupIdentifier)
 		assert.Equal(t, 4, resp.Groups[0].MemberCount)
+		assert.Equal(t, 3, resp.Groups[0].ClientMemberCount)
 	})
 
 	t.Run("role clients returns paginated clients", func(t *testing.T) {
@@ -642,6 +644,7 @@ func TestHandleRoleGroupAddAndDelete(t *testing.T) {
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{9}).Return([]record.RolePermission{}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{7}).Return([]record.GroupPermission{}, nil).Once()
 		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{7}).Return([]record.GroupRole{}, nil).Once()
+		database.On("CountGroupClientMembers", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(0, nil).Once()
 
 		tx := &sql.Tx{}
 		datamocks.ExpectRunInTransaction(database, tx)
@@ -678,6 +681,7 @@ func TestHandleRoleGroupAddAndDelete(t *testing.T) {
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{9}).Return([]record.RolePermission{}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{7}).Return([]record.GroupPermission{}, nil).Once()
 		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{7}).Return([]record.GroupRole{}, nil).Once()
+		database.On("CountGroupClientMembers", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(0, nil).Once()
 
 		tx := &sql.Tx{}
 		datamocks.ExpectRunInTransaction(database, tx)
@@ -688,6 +692,7 @@ func TestHandleRoleGroupAddAndDelete(t *testing.T) {
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{9}).Return([]record.RolePermission{}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, []int64{7}).Return([]record.GroupPermission{}, nil).Once()
 		database.On("GetGroupRolesByGroupIDs", mock.Anything, tx, []int64{7}).Return([]record.GroupRole{}, nil).Once()
+		database.On("CountGroupClientMembers", mock.Anything, tx, int64(7)).Return(0, nil).Once()
 		database.On("CreateGroupRole", mock.Anything, tx, mock.MatchedBy(func(gr *record.GroupRole) bool {
 			return gr.GroupID == 7 && gr.RoleID == 9
 		})).Return(nil).Once()
@@ -796,6 +801,7 @@ func TestHandleRoleGroupAddAndDelete(t *testing.T) {
 				database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{9}).Return([]record.RolePermission{}, nil).Once()
 				database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{7}).Return([]record.GroupPermission{}, nil).Once()
 				database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{7}).Return([]record.GroupRole{}, nil).Once()
+				database.On("CountGroupClientMembers", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(0, nil).Once()
 
 				tx := &sql.Tx{}
 				datamocks.ExpectRunInTransaction(database, tx)
@@ -831,6 +837,7 @@ func TestHandleRoleGroupAddAndDelete(t *testing.T) {
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{9}).Return([]record.RolePermission{}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{7}).Return([]record.GroupPermission{}, nil).Once()
 		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{7}).Return([]record.GroupRole{}, nil).Once()
+		database.On("CountGroupClientMembers", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(0, nil).Once()
 
 		tx := &sql.Tx{}
 		datamocks.ExpectRunInTransaction(database, tx)
@@ -839,6 +846,7 @@ func TestHandleRoleGroupAddAndDelete(t *testing.T) {
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{9}).Return([]record.RolePermission{}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, []int64{7}).Return([]record.GroupPermission{}, nil).Once()
 		database.On("GetGroupRolesByGroupIDs", mock.Anything, tx, []int64{7}).Return([]record.GroupRole{}, nil).Once()
+		database.On("CountGroupClientMembers", mock.Anything, tx, int64(7)).Return(0, nil).Once()
 		database.On("DeleteGroupRole", mock.Anything, tx, int64(88)).Return(nil).Once()
 		auditLogger.On("Log", mock.Anything, audit.EventDeletedGroupRole, mock.Anything).Once()
 
@@ -992,6 +1000,7 @@ func TestHandleRoleClientAddAndDelete(t *testing.T) {
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{9}).Return([]record.RolePermission{}, nil).Once()
 		database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientPermission{}, nil).Once()
 		database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientRole{{ClientID: 15, RoleID: 80}}, nil).Once()
+		database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientGroup{}, nil).Once()
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{80}).Return([]record.RolePermission{{RoleID: 80, PermissionID: permManage}}, nil).Once()
 		expectAuthServerPermissions(database)
 
@@ -1034,11 +1043,27 @@ func TestHandleRoleClientAddAndDelete(t *testing.T) {
 					database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{9}).Return([]record.RolePermission{}, nil).Once()
 					database.On("GetClientPermissionsByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientPermission{}, nil).Once()
 					database.On("GetClientRolesByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientRole{{ClientID: 15, RoleID: 80}}, nil).Once()
+					database.On("GetClientGroupsByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientGroup{}, nil).Once()
 					database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{80}).Return([]record.RolePermission{{RoleID: 80, PermissionID: permManage}}, nil).Once()
 					expectAuthServerPermissionsOn(database, tx)
 				},
 				wantCeiling: ceilingTarget,
 				wantRoles:   []int64{80},
+			},
+			{
+				name: "client became administrative through group role (target ceiling)",
+				setupTx: func(database *datamocks.Database, tx *sql.Tx) {
+					database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{9}).Return([]record.RolePermission{}, nil).Once()
+					database.On("GetClientPermissionsByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientPermission{}, nil).Once()
+					database.On("GetClientRolesByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientRole{}, nil).Once()
+					database.On("GetClientGroupsByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientGroup{{ClientID: 15, GroupID: 70}}, nil).Once()
+					database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, []int64{70}).Return([]record.GroupPermission{}, nil).Once()
+					database.On("GetGroupRolesByGroupIDs", mock.Anything, tx, []int64{70}).Return([]record.GroupRole{{GroupID: 70, RoleID: 81}}, nil).Once()
+					database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{81}).Return([]record.RolePermission{{RoleID: 81, PermissionID: permManage}}, nil).Once()
+					expectAuthServerPermissionsOn(database, tx)
+				},
+				wantCeiling: ceilingTarget,
+				wantRoles:   []int64{81},
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1050,6 +1075,7 @@ func TestHandleRoleClientAddAndDelete(t *testing.T) {
 				database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{9}).Return([]record.RolePermission{}, nil).Once()
 				database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientPermission{}, nil).Once()
 				database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientRole{}, nil).Once()
+				database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientGroup{}, nil).Once()
 
 				tx := &sql.Tx{}
 				datamocks.ExpectRunInTransaction(database, tx)
@@ -1087,6 +1113,7 @@ func TestHandleRoleClientAddAndDelete(t *testing.T) {
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{9}).Return([]record.RolePermission{}, nil).Once()
 		database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientPermission{}, nil).Once()
 		database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientRole{{ClientID: 15, RoleID: 80}}, nil).Once()
+		database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientGroup{}, nil).Once()
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{80}).Return([]record.RolePermission{{RoleID: 80, PermissionID: permManage}}, nil).Once()
 		expectAuthServerPermissions(database)
 
@@ -1129,11 +1156,27 @@ func TestHandleRoleClientAddAndDelete(t *testing.T) {
 					database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{9}).Return([]record.RolePermission{}, nil).Once()
 					database.On("GetClientPermissionsByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientPermission{}, nil).Once()
 					database.On("GetClientRolesByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientRole{{ClientID: 15, RoleID: 80}}, nil).Once()
+					database.On("GetClientGroupsByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientGroup{}, nil).Once()
 					database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{80}).Return([]record.RolePermission{{RoleID: 80, PermissionID: permManage}}, nil).Once()
 					expectAuthServerPermissionsOn(database, tx)
 				},
 				wantCeiling: ceilingTarget,
 				wantRoles:   []int64{80},
+			},
+			{
+				name: "client became administrative through group role (target ceiling)",
+				setupTx: func(database *datamocks.Database, tx *sql.Tx) {
+					database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{9}).Return([]record.RolePermission{}, nil).Once()
+					database.On("GetClientPermissionsByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientPermission{}, nil).Once()
+					database.On("GetClientRolesByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientRole{}, nil).Once()
+					database.On("GetClientGroupsByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientGroup{{ClientID: 15, GroupID: 70}}, nil).Once()
+					database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, []int64{70}).Return([]record.GroupPermission{}, nil).Once()
+					database.On("GetGroupRolesByGroupIDs", mock.Anything, tx, []int64{70}).Return([]record.GroupRole{{GroupID: 70, RoleID: 81}}, nil).Once()
+					database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{81}).Return([]record.RolePermission{{RoleID: 81, PermissionID: permManage}}, nil).Once()
+					expectAuthServerPermissionsOn(database, tx)
+				},
+				wantCeiling: ceilingTarget,
+				wantRoles:   []int64{81},
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1145,6 +1188,7 @@ func TestHandleRoleClientAddAndDelete(t *testing.T) {
 				database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{9}).Return([]record.RolePermission{}, nil).Once()
 				database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientPermission{}, nil).Once()
 				database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientRole{}, nil).Once()
+				database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientGroup{}, nil).Once()
 
 				tx := &sql.Tx{}
 				datamocks.ExpectRunInTransaction(database, tx)
@@ -1181,6 +1225,7 @@ func TestHandleRoleClientAddAndDelete(t *testing.T) {
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{9}).Return([]record.RolePermission{}, nil).Once()
 		database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientPermission{}, nil).Once()
 		database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientRole{}, nil).Once()
+		database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientGroup{}, nil).Once()
 
 		tx := &sql.Tx{}
 		datamocks.ExpectRunInTransaction(database, tx)
@@ -1190,6 +1235,7 @@ func TestHandleRoleClientAddAndDelete(t *testing.T) {
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{9}).Return([]record.RolePermission{}, nil).Once()
 		database.On("GetClientPermissionsByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientPermission{}, nil).Once()
 		database.On("GetClientRolesByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientRole{}, nil).Once()
+		database.On("GetClientGroupsByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientGroup{}, nil).Once()
 		database.On("DeleteClientRole", mock.Anything, tx, int64(91)).Return(nil).Once()
 		auditLogger.On("Log", mock.Anything, audit.EventDeletedClientRole, mock.Anything).Once()
 

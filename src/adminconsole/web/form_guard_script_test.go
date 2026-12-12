@@ -435,6 +435,7 @@ func runFormGuard(t *testing.T) formGuardResult {
 		{"pages/introspection-resources.js", "introspectionListForm", ""},
 		{"pages/resource-permissions.js", "resourcePermissionsForm", ""},
 		{"pages/user-groups.js", "groupListForm", ""},
+		{"pages/client-groups.js", "clientGroupListForm", ""},
 		{"pages/holder-roles.js", "roleListForm", ""},
 		{"pages/user-search.js", "userSearchForm", ""},
 		{"pages/role-holder-search.js", "holderSearchForm", ""},
@@ -539,7 +540,7 @@ func TestFormGuardJS_HoldsFormsUntilTakenOver(t *testing.T) {
 		{ID: "confirmSave", Title: "Save?", Messages: []string{"Are you sure?"}},
 	}, got.UtilsWithoutGuard.Dialogs, "setUpSaveConfirmations must still work if form-guard.js did not load")
 
-	require.Len(t, got.PageScriptTakeovers, 9)
+	require.Len(t, got.PageScriptTakeovers, 10)
 	for _, ps := range got.PageScriptTakeovers {
 		assert.Equal(t, formGuardSubmitResult{
 			DefaultPrevented: true,

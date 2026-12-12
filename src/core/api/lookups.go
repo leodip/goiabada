@@ -54,3 +54,18 @@ type LookupBrandResponse struct {
 type GetLookupBrandsResponse struct {
 	Brands []LookupBrandResponse `json:"brands"`
 }
+
+// LookupGroupResponse is one entry of GET /api/v1/admin/lookups/groups, of the narrow group
+// identity on GET /api/v1/admin/groups/{id}/holdings, and of GET /api/v1/admin/clients/{id}/groups:
+// only the fields a caller needs to identify or offer a group choice without reading settings,
+// attributes, or member counts (#1120 decisions 7 and 8).
+type LookupGroupResponse struct {
+	ID              int64  `json:"id"`
+	GroupIdentifier string `json:"groupIdentifier"`
+	Description     string `json:"description"`
+}
+
+// GetLookupGroupsResponse is the whole, sorted list answered by GET /api/v1/admin/lookups/groups.
+type GetLookupGroupsResponse struct {
+	Groups []LookupGroupResponse `json:"groups"`
+}

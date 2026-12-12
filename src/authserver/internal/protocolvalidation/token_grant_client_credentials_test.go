@@ -555,8 +555,9 @@ func TestValidateTokenRequest_ClientCredentials(t *testing.T) {
 	// permission_identifier is unique per resource, never globally, and the
 	// docs steer users toward generic names ("read", "write", "manage"). Held scopes
 	// from GetClientPermissionScopes are resource:permission strings across direct
-	// grants and roles, so holding "billing-api:read" does not grant "reports-api:read",
-	// and holding "billing-api:manage" does not reach "authserver:manage".
+	// grants, direct roles and groups, so holding "billing-api:read" does not grant
+	// "reports-api:read", and holding "billing-api:manage" does not reach
+	// "authserver:manage".
 	var (
 		billingRead      = record.Permission{ID: 10, PermissionIdentifier: "read", ResourceID: 1}
 		billingManage    = record.Permission{ID: 12, PermissionIdentifier: "manage", ResourceID: 1}
@@ -881,8 +882,9 @@ func TestValidateTokenRequest_ClientCredentials(t *testing.T) {
 }
 
 // TestValidateTokenRequest_ClientCredentials_NoScopeGiven covers omitting scope so the client gets
-// every scope it holds by any route (direct grants and roles) from one GetClientPermissionScopes
-// read, with no scope lookups, and refuses an empty default as invalid_scope (RFC 6749 §3.3).
+// every scope it holds by any route (direct grants, direct roles and groups) from one
+// GetClientPermissionScopes read, with no scope lookups, and refuses an empty default as
+// invalid_scope (RFC 6749 §3.3).
 func TestValidateTokenRequest_ClientCredentials_NoScopeGiven(t *testing.T) {
 	testCases := []struct {
 		name       string

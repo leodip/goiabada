@@ -56,10 +56,11 @@ func confidentialCodeFlowClient(uri string) *record.Client {
 }
 
 // expectOrdinaryClient registers the reads the target ceiling makes for a caller without
-// authserver:manage: client 7 holds no permission or role, so it is no administrator.
+// authserver:manage: client 7 holds no permission, role or group, so it is no administrator.
 func expectOrdinaryClient(database *datamocks.Database) {
 	database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return([]record.ClientPermission{}, nil).Once()
 	database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return([]record.ClientRole{}, nil).Once()
+	database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return([]record.ClientGroup{}, nil).Once()
 }
 
 // expectTheRowUnderTheLock registers the acquisition of client 7's row on tx and the read after it,

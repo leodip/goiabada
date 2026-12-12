@@ -658,7 +658,7 @@ func expectedExportParts(user *record.User, p exportedUserParts) string {
 		],
 		"groups": [
 			{"id": %d, "createdAt": %s, "updatedAt": %s, "groupIdentifier": %q, "description": "Test Group",
-				"includeInIdToken": true, "includeInAccessToken": false, "memberCount": 1,
+				"includeInIdToken": true, "includeInAccessToken": false, "memberCount": 1, "clientMemberCount": 0,
 				"attributes": [
 					{"id": %d, "createdAt": %s, "updatedAt": %s, "key": "region", "value": "south",
 						"includeInIdToken": true, "includeInAccessToken": false, "groupId": %d}

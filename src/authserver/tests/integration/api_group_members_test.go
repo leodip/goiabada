@@ -204,6 +204,88 @@ func TestAPIGroupMembersGet_Pagination(t *testing.T) {
 	assert.LessOrEqual(t, len(membersResponse.Members), 2)
 	assert.Equal(t, 1, membersResponse.Page)
 	assert.Equal(t, 2, membersResponse.Size)
+
+	// Adding client members to the same group must not alter /members rows, ordering, or totals,
+	// while /client-members pages those clients independently in stable clientIdentifier order
+	// without exposing secrets (#1120 decision 7).
+	var testClients []*record.Client
+	clientIDs := []string{"pag-svc-charlie", "pag-svc-alpha", "pag-svc-bravo"}
+	for _, ident := range clientIDs {
+		secretEnc, encErr := dataCipher.Encrypt("super-secret-" + ident)
+		require.NoError(t, encErr)
+		c := &record.Client{
+			ClientIdentifier:         ident + "-" + fake.LetterN(6),
+			Description:              "Service " + ident,
+			Enabled:                  true,
+			IsPublic:                 false,
+			ClientCredentialsEnabled: true,
+			ClientSecretEncrypted:    secretEnc,
+		}
+		require.NoError(t, database.CreateClient(context.Background(), nil, c))
+		testClients = append(testClients, c)
+		require.NoError(t, database.CreateClientGroup(context.Background(), nil, &record.ClientGroup{
+			ClientID: c.ID,
+			GroupID:  testGroup.ID,
+		}))
+	}
+	defer func() {
+		for _, c := range testClients {
+			_ = database.DeleteClient(context.Background(), nil, c.ID)
+		}
+	}()
+
+	// Re-check /members: users-only rows, order and total are unchanged by client memberships.
+	respAfter := makeAPIRequest(t, "GET", url, accessToken, nil)
+	defer func() { _ = respAfter.Body.Close() }()
+	require.Equal(t, http.StatusOK, respAfter.StatusCode)
+	var membersAfter api.GetGroupMembersResponse
+	require.NoError(t, json.NewDecoder(respAfter.Body).Decode(&membersAfter))
+	assert.Equal(t, 3, membersAfter.Total)
+	assert.Equal(t, membersResponse.Members, membersAfter.Members)
+
+	// Check /client-members pagination (page 1 of 2, size 2).
+	cmURL1 := appConfig.AuthServer.BaseURL + "/api/v1/admin/groups/" + strconv.FormatInt(testGroup.ID, 10) + "/client-members?page=1&size=2"
+	cmResp1 := makeAPIRequest(t, "GET", cmURL1, accessToken, nil)
+	defer func() { _ = cmResp1.Body.Close() }()
+	require.Equal(t, http.StatusOK, cmResp1.StatusCode)
+
+	var cmPage1 struct {
+		Members []map[string]any `json:"members"`
+		Total   int              `json:"total"`
+		Page    int              `json:"page"`
+		Size    int              `json:"size"`
+	}
+	require.NoError(t, json.NewDecoder(cmResp1.Body).Decode(&cmPage1))
+	assert.Equal(t, 3, cmPage1.Total)
+	assert.Equal(t, 1, cmPage1.Page)
+	assert.Equal(t, 2, cmPage1.Size)
+	require.Len(t, cmPage1.Members, 2)
+	assert.Equal(t, testClients[1].ClientIdentifier, cmPage1.Members[0]["clientIdentifier"])
+	assert.Equal(t, testClients[2].ClientIdentifier, cmPage1.Members[1]["clientIdentifier"])
+	for _, m := range cmPage1.Members {
+		assert.NotContains(t, m, "clientSecret")
+		assert.NotContains(t, m, "clientSecretEncrypted")
+	}
+
+	// Page 2 of /client-members returns the third client.
+	cmURL2 := appConfig.AuthServer.BaseURL + "/api/v1/admin/groups/" + strconv.FormatInt(testGroup.ID, 10) + "/client-members?page=2&size=2"
+	cmResp2 := makeAPIRequest(t, "GET", cmURL2, accessToken, nil)
+	defer func() { _ = cmResp2.Body.Close() }()
+	require.Equal(t, http.StatusOK, cmResp2.StatusCode)
+
+	var cmPage2 struct {
+		Members []map[string]any `json:"members"`
+		Total   int              `json:"total"`
+		Page    int              `json:"page"`
+		Size    int              `json:"size"`
+	}
+	require.NoError(t, json.NewDecoder(cmResp2.Body).Decode(&cmPage2))
+	assert.Equal(t, 3, cmPage2.Total)
+	assert.Equal(t, 2, cmPage2.Page)
+	assert.Equal(t, 2, cmPage2.Size)
+	require.Len(t, cmPage2.Members, 1)
+	assert.Equal(t, testClients[0].ClientIdentifier, cmPage2.Members[0]["clientIdentifier"])
+	assert.NotContains(t, cmPage2.Members[0], "clientSecret")
 }
 
 func TestAPIGroupMembersGet_GroupNotFound(t *testing.T) {

@@ -124,7 +124,7 @@ func TestRender_MenuLabelShowsTheLoggedInUser(t *testing.T) {
 	}
 
 	out := renderWithLayoutAs(t, "/layouts/menu_layout.html", "/admin_groups.html",
-		map[string]interface{}{"groups": []api.GroupResponse{}}, claims)
+		map[string]interface{}{"groups": []api.GroupListItemResponse{}}, claims)
 
 	label := menuLabel(t, out)
 	assert.Contains(t, label, "Alice Q Doe",
@@ -141,7 +141,7 @@ func TestRender_MenuLabelWithNoNameClaimsShowsTheEmailAlone(t *testing.T) {
 	}
 
 	out := renderWithLayoutAs(t, "/layouts/menu_layout.html", "/admin_groups.html",
-		map[string]interface{}{"groups": []api.GroupResponse{}}, claims)
+		map[string]interface{}{"groups": []api.GroupListItemResponse{}}, claims)
 
 	label := menuLabel(t, out)
 	assert.Contains(t, label, "bob@example.com")
@@ -158,7 +158,7 @@ func TestRender_MenuLabelWithSubjectOnlyIsBlankNotNoValue(t *testing.T) {
 	claims := jwt.MapClaims{"sub": "a5f0c6b4-0000-4000-8000-000000000003"}
 
 	out := renderWithLayoutAs(t, "/layouts/menu_layout.html", "/admin_groups.html",
-		map[string]interface{}{"groups": []api.GroupResponse{}}, claims)
+		map[string]interface{}{"groups": []api.GroupListItemResponse{}}, claims)
 
 	assert.NotContains(t, out, "no value", "a missing claim must not print a template placeholder")
 	assert.Empty(t, menuLabelText(t, out), "with only a subject there is nothing to show")
@@ -169,6 +169,6 @@ func TestRender_MenuLabelWithSubjectOnlyIsBlankNotNoValue(t *testing.T) {
 // in this package has, and saying so here is what keeps the next reader from reading those blanks
 // as a defect in the page.
 func TestRender_MenuLabelWithNoTokenIsBlank(t *testing.T) {
-	out := renderMenuPage(t, "/admin_groups.html", map[string]interface{}{"groups": []api.GroupResponse{}})
+	out := renderMenuPage(t, "/admin_groups.html", map[string]interface{}{"groups": []api.GroupListItemResponse{}})
 	assert.NotContains(t, out, "user-menu-who", "an anonymous render binds no user, so the user menu is not emitted")
 }

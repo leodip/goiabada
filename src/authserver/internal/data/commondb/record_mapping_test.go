@@ -191,6 +191,10 @@ func clientMapping() mappingCase {
 				clients, _, err := d.GetRoleClientsPaginated(ctx, nil, 1, 2, 10)
 				return firstOf(clients, err)
 			},
+			"GetGroupClientMembersPaginated": func(ctx context.Context, d *Database) (any, error) {
+				clients, _, err := d.GetGroupClientMembersPaginated(ctx, nil, 1, 2, 10)
+				return firstOf(clients, err)
+			},
 		},
 		insert: func(ctx context.Context, d *Database, rec any) error {
 			return d.CreateClient(ctx, nil, rec.(*record.Client))
@@ -573,6 +577,33 @@ func userGroupMapping() mappingCase {
 		},
 		update: func(ctx context.Context, d *Database, rec any) error {
 			return d.UpdateUserGroup(ctx, nil, rec.(*record.UserGroup))
+		},
+	}
+}
+
+// clientGroupMapping has no update: a client's group membership is created and deleted, never
+// rewritten.
+func clientGroupMapping() mappingCase {
+	return mappingCase{
+		name:   "client group",
+		table:  "clients_groups",
+		record: reflect.TypeOf(record.ClientGroup{}),
+		reads: map[string]func(ctx context.Context, d *Database) (any, error){
+			"GetClientGroupByID": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetClientGroupByID(ctx, nil, 1)
+			},
+			"GetClientGroupByClientIDAndGroupID": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetClientGroupByClientIDAndGroupID(ctx, nil, 1, 2)
+			},
+			"GetClientGroupsByClientID": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetClientGroupsByClientID(ctx, nil, 1))
+			},
+			"GetClientGroupsByClientIDs": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetClientGroupsByClientIDs(ctx, nil, []int64{1, 2}))
+			},
+		},
+		insert: func(ctx context.Context, d *Database, rec any) error {
+			return d.CreateClientGroup(ctx, nil, rec.(*record.ClientGroup))
 		},
 	}
 }
@@ -1312,7 +1343,7 @@ func TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine(t *testing.T) {
 		redirectURIMapping(), postLogoutRedirectURIMapping(), webOriginMapping(),
 		legalDocumentMapping(), legalDocumentVersionMapping(), legalDocumentClientMapping(),
 		legalDocumentAcceptanceMapping(),
-		groupMapping(), groupAttributeMapping(), groupPermissionMapping(), userGroupMapping(),
+		groupMapping(), groupAttributeMapping(), groupPermissionMapping(), userGroupMapping(), clientGroupMapping(),
 		roleMapping(), rolePermissionMapping(), userRoleMapping(), clientRoleMapping(), groupRoleMapping(), roleVisibleClientMapping(),
 		userMapping(), userAttributeMapping(), userPermissionMapping(), userProfilePictureMapping(),
 		codeMapping(), refreshTokenMapping(), parkedRequestMapping(), adminConsoleSecretRotationMapping(),

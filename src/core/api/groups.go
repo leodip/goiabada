@@ -13,6 +13,7 @@ type GroupResponse struct {
 	IncludeInIDToken     bool       `json:"includeInIdToken"`
 	IncludeInAccessToken bool       `json:"includeInAccessToken"`
 	MemberCount          int        `json:"memberCount"`
+	ClientMemberCount    int        `json:"clientMemberCount"`
 }
 
 // GroupListItemResponse is one group in GET /api/v1/admin/groups, carrying callerCan beside the
@@ -38,10 +39,15 @@ type CreateGroupResponse struct {
 	Group GroupResponse `json:"group"`
 }
 
-// GroupCallerCanResponse reports which guarded actions on a group the administrative policy lets
-// the caller take, returned on GET /api/v1/admin/groups and GET /api/v1/admin/groups/{id} (#1131, #1127 D1).
+// GroupCallerCanResponse reports which guarded actions on a group the caller may take, returned on
+// GET /api/v1/admin/groups and GET /api/v1/admin/groups/{id} (#1131, #1127 D1, #1120 decision 11).
+// Change keeps the administrative target ceiling alone (settings, attributes and user moves).
+// ChangeHoldings and Delete combine that ceiling with the route's write ability and, when the group
+// has client members, authserver:manage-clients.
 type GroupCallerCanResponse struct {
-	Change bool `json:"change"`
+	Change         bool `json:"change"`
+	ChangeHoldings bool `json:"changeHoldings"`
+	Delete         bool `json:"delete"`
 }
 
 type GetGroupResponse struct {
@@ -64,11 +70,45 @@ type AddGroupMemberRequest struct {
 	UserID int64 `json:"userId"`
 }
 
+// AddGroupClientMemberRequest adds one client to a group on
+// POST /api/v1/admin/groups/{id}/client-members (#1120 decision 7).
+type AddGroupClientMemberRequest struct {
+	ClientID int64 `json:"clientId"`
+}
+
 type GetGroupMembersResponse struct {
 	Members []UserResponse `json:"members"`
 	Total   int            `json:"total"`
 	Page    int            `json:"page"`
 	Size    int            `json:"size"`
+}
+
+// GetGroupClientMembersResponse returns a page of clients belonging to a group, separate from
+// user members on GET /api/v1/admin/groups/{id}/members (#1120 decision 7).
+type GetGroupClientMembersResponse struct {
+	Members []ClientResponse `json:"members"`
+	Total   int              `json:"total"`
+	Page    int              `json:"page"`
+	Size    int              `json:"size"`
+}
+
+// GroupHoldingsCallerCanResponse reports the single client-membership decision returned beside the
+// limited holdings preview on GET /api/v1/admin/groups/{id}/holdings (#1120 decision 10).
+// ChangeClientMembers is false only when the administrative policy would refuse moving clients on
+// this group with MANAGE_SCOPE_REQUIRED; combine it with the client's callerCan.change and the
+// clients.write ability.
+type GroupHoldingsCallerCanResponse struct {
+	ChangeClientMembers bool `json:"changeClientMembers"`
+}
+
+// GetGroupHoldingsResponse is the limited holdings preview answered by
+// GET /api/v1/admin/groups/{id}/holdings: narrow group identity, the group's own permissions, its
+// assigned roles, and the caller's single client-membership decision (#1120 decisions 8 and 10).
+type GetGroupHoldingsResponse struct {
+	Group       LookupGroupResponse            `json:"group"`
+	Permissions []PermissionResponse           `json:"permissions"`
+	Roles       []RoleResponse                 `json:"roles"`
+	CallerCan   GroupHoldingsCallerCanResponse `json:"callerCan"`
 }
 
 type GroupAttributeResponse struct {

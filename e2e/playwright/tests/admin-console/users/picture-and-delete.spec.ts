@@ -104,7 +104,7 @@ test("deleting a user shows what goes with them, emails them, and they can no lo
   const response = await page.goto(userUrl(user.id, "details"));
   expect(response?.status()).toBe(404);
   await page.goto(groupUrl(group.id, "members"));
-  await expect(page.getByText("No one is in this group yet.")).toBeVisible();
+  await expect(page.getByText("No users are in this group yet.")).toBeVisible();
   const answer = await passwordToken(request, client.identifier, secret, user.email, user.password, "openid");
   expect(answer.body.error).toBe("invalid_grant");
 });

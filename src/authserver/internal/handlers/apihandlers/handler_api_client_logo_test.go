@@ -445,6 +445,7 @@ func TestHandleClientLogoDelete_DatabaseError(t *testing.T) {
 	// No token: the target ceiling reads what the client holds, and an ordinary client's write goes on.
 	database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return([]record.ClientPermission{}, nil).Once()
 	database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return([]record.ClientRole{}, nil).Once()
+	database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return([]record.ClientGroup{}, nil).Once()
 	database.On("DeleteClientLogo", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(assert.AnError)
 
 	handler.ServeHTTP(rr, req)

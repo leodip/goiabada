@@ -12,8 +12,9 @@
 </div>
 
 {{- $hasWrite := Can $.ctx "groups.write" }}
-{{- $canDelete := and $hasWrite .callerCan.Change }}
+{{- $canDelete := and $hasWrite .callerCan.Delete }}
 {{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+{{- $blockedByClients := and $hasWrite .callerCan.Change (not .callerCan.Delete) }}
 
 {{ if $canDelete }}
 <form class="panel" method="post" novalidate>
@@ -49,6 +50,7 @@
     {{ end }}
     {{ template "group_delete_facts" . }}
     {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+    {{ if $blockedByClients }}{{ template "group_client_members_notice" (args $.ctx "adminconsole.admin_groups.client_members_delete_notice") }}{{ end }}
   </div>
   <div class="panel-footer">
     <a class="button button-quiet" href="/admin/groups">{{ T $.ctx "common.button.cancel" }}</a>
@@ -67,5 +69,7 @@
   {{ end }}
   <dt>{{ T $.ctx "adminconsole.admin_groups.delete.field.member_count" }}</dt>
   <dd>{{ .countOfUsers }}{{ if Can $.ctx "groups.read" }} <a class="text-link ms-2" href="/admin/groups/{{ .group.ID }}/members">{{ T $.ctx "adminconsole.admin_groups.delete.view_users_link" }}</a>{{ end }}</dd>
+  <dt>{{ T $.ctx "adminconsole.admin_groups.delete.field.client_count" }}</dt>
+  <dd>{{ .countOfClients }}</dd>
 </dl>
 {{end}}

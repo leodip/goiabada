@@ -44,7 +44,9 @@
         </td>
         {{ if $canWrite }}
         <td class="cell-actions">
+          {{ if .CallerCan.Delete }}
           <a class="text-link text-link-danger" href="/admin/groups/{{ .ID }}/delete">{{ T $.ctx "adminconsole.admin_groups.list.action_delete" }}<span class="sr-only"> {{ .GroupIdentifier }}</span></a>
+          {{ end }}
         </td>
         {{ end }}
       </tr>

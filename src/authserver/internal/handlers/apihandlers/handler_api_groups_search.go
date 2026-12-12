@@ -12,9 +12,10 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 )
 
-// groupsSearchDatabase is what the group search endpoint needs: one page of groups and the
-// permissions they carry.
+// groupsSearchDatabase is what the group search endpoint needs: one page of groups, their member
+// counts and the permissions they carry.
 type groupsSearchDatabase interface {
+	groupMemberCounter
 	GetAllGroupsPaginated(ctx context.Context, tx *sql.Tx, page int, pageSize int) ([]record.Group, int, error)
 	GetGroupPermissionsByGroupIDs(ctx context.Context, tx *sql.Tx, groupIDs []int64) ([]record.GroupPermission, error)
 	GetPermissionByID(ctx context.Context, tx *sql.Tx, permissionID int64) (*record.Permission, error)
@@ -95,9 +96,15 @@ func HandleGroupsSearchGet(
 				}
 			}
 
-			// Build annotated responses (MemberCount omitted as not needed here)
+			memberCounts, clientMemberCounts, err := countGroupMembers(r.Context(), database, groups)
+			if err != nil {
+				writeInternalServerError(w, r, err)
+				return
+			}
+
+			// Build annotated responses with user and client member counts for the returned page.
 			for i := range groups {
-				gr := apimapping.ToGroupResponse(&groups[i], 0)
+				gr := apimapping.ToGroupResponse(&groups[i], memberCounts[groups[i].ID], clientMemberCounts[groups[i].ID])
 				if gr == nil {
 					continue
 				}

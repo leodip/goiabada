@@ -108,6 +108,8 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 			expectAuthServerPermissions(database)
 		},
 		expectDecision: func(database *datamocks.Database) {
+			database.On("GetGroupByID", mock.Anything, grantsTx, grantOwnerID).
+				Return(&record.Group{ID: grantOwnerID, GroupIdentifier: "a-group"}, nil).Once()
 			database.On("GetGroupPermissionsByGroupID", mock.Anything, grantsTx, grantOwnerID).
 				Return([]record.GroupPermission{{ID: 21, GroupID: grantOwnerID, PermissionID: permManage}}, nil).Once()
 		},
@@ -160,9 +162,14 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 			membershipChanges[4].expectReads(database, administrativeGroupID, false)
 		},
 		expectDecision: func(database *datamocks.Database) {
-			expectDirectManageGroupPermissionsOn(database, guardTx, administrativeGroupID)
+			database.On("GetGroupByID", mock.Anything, guardTx, administrativeGroupID).
+				Return(&record.Group{ID: administrativeGroupID, GroupIdentifier: "group"}, nil).Once()
+			expectGroupPermissionsOn(database, guardTx, administrativeGroupID)
+			expectAuthServerPermissionsOn(database, guardTx)
 		},
 		expectWrite: func(database *datamocks.Database) {
+			database.On("CountGroupMembers", mock.Anything, guardTx, administrativeGroupID).Return(1, nil).Once()
+			database.On("CountGroupClientMembers", mock.Anything, guardTx, administrativeGroupID).Return(0, nil).Once()
 			database.On("DeleteGroup", mock.Anything, guardTx, administrativeGroupID).Return(nil).Once()
 		},
 		serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
@@ -343,9 +350,14 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 			membershipChanges[4].expectReads(database, administrativeRoleGroupID, false)
 		},
 		expectDecision: func(database *datamocks.Database) {
+			database.On("GetGroupByID", mock.Anything, guardTx, administrativeRoleGroupID).
+				Return(&record.Group{ID: administrativeRoleGroupID, GroupIdentifier: "group"}, nil).Once()
 			expectGroupPermissionsOn(database, guardTx, administrativeRoleGroupID)
+			expectAuthServerPermissionsOn(database, guardTx)
 		},
 		expectWrite: func(database *datamocks.Database) {
+			database.On("CountGroupMembers", mock.Anything, guardTx, administrativeRoleGroupID).Return(1, nil).Once()
+			database.On("CountGroupClientMembers", mock.Anything, guardTx, administrativeRoleGroupID).Return(0, nil).Once()
 			database.On("DeleteGroup", mock.Anything, guardTx, administrativeRoleGroupID).Return(nil).Once()
 		},
 		serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
@@ -432,6 +444,7 @@ func TestLastAdministrator_OneOfTwoHoldersIsRemoved(t *testing.T) {
 	expectHoldersCounted(database, removal.tx, 2, 1)
 	removal.expectWrite(database)
 	auditLogger.On("Log", mock.Anything, audit.EventDeletedGroup, mock.Anything).Return().Once()
+	auditLogger.On("Log", mock.Anything, audit.EventAdministrativePermissionChanged, mock.Anything).Return().Once()
 
 	rr := removal.serve(database, auditLogger)
 

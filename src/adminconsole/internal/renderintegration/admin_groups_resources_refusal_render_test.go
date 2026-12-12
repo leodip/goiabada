@@ -373,7 +373,7 @@ type groupDeleteRefusalAPI struct {
 }
 
 func (a *groupDeleteRefusalAPI) GetGroup(_ context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
-	return &api.GetGroupResponse{Group: *a.stored, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
+	return &api.GetGroupResponse{Group: *a.stored, CallerCan: api.GroupCallerCanResponse{Change: true, ChangeHoldings: true, Delete: true}}, nil
 }
 
 func (a *groupDeleteRefusalAPI) DeleteGroup(_ context.Context, _ string, _ int64) error {
@@ -536,7 +536,7 @@ func TestRender_AdminGroupsPermissions_ErrorUnderControlRowBeforeHelp(t *testing
 			GroupID         int64
 			GroupIdentifier string
 		}{GroupID: 5, GroupIdentifier: "admins"},
-		"callerCan":         api.GroupCallerCanResponse{Change: true},
+		"callerCan":         api.GroupCallerCanResponse{Change: true, ChangeHoldings: true},
 		"granted":           nil,
 		"resources":         []render.Choice{},
 		"savedSuccessfully": false,

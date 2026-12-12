@@ -101,6 +101,7 @@ type resourceAdminPermFlagStub struct {
 	annotatedGroups []api.GroupWithPermissionResponse
 	userCanChange   map[int64]bool
 	groupCanChange  map[int64]bool
+	groupCallerCan  map[int64]api.GroupCallerCanResponse
 }
 
 func (s *resourceAdminPermFlagStub) GetResourceByID(_ context.Context, _ string, _ int64) (*api.ResourceResponse, error) {
@@ -124,11 +125,16 @@ func (s *resourceAdminPermFlagStub) GetUser(_ context.Context, _ string, userID 
 }
 
 func (s *resourceAdminPermFlagStub) GetGroup(_ context.Context, _ string, groupID int64) (*api.GetGroupResponse, error) {
+	if s.groupCallerCan != nil {
+		if cc, ok := s.groupCallerCan[groupID]; ok {
+			return &api.GetGroupResponse{Group: api.GroupResponse{ID: groupID}, CallerCan: cc}, nil
+		}
+	}
 	change := true
 	if s.groupCanChange != nil {
 		change = s.groupCanChange[groupID]
 	}
-	return &api.GetGroupResponse{Group: api.GroupResponse{ID: groupID}, CallerCan: api.GroupCallerCanResponse{Change: change}}, nil
+	return &api.GetGroupResponse{Group: api.GroupResponse{ID: groupID}, CallerCan: api.GroupCallerCanResponse{Change: change, ChangeHoldings: change}}, nil
 }
 
 func (s *resourceAdminPermFlagStub) GetUserPermissions(_ context.Context, _ string, _ int64) (*api.UserResponse, []api.PermissionResponse, error) {
@@ -291,5 +297,31 @@ func TestWithPermissionHandlers_UseAffectedHoldersCallerCan(t *testing.T) {
 		got := helper.rendered[0].Data["holderCanChange"].(map[int64]bool)
 		assert.True(t, got[7])
 		assert.False(t, got[8])
+	})
+
+	t.Run("groups with permission list marks group with client members non-changeable when callerCan.changeHoldings is false", func(t *testing.T) {
+		stub := &resourceAdminPermFlagStub{
+			resource: orders,
+			perms:    perms,
+			annotatedGroups: []api.GroupWithPermissionResponse{
+				{GroupResponse: api.GroupResponse{ID: 7, GroupIdentifier: "staff"}, HasPermission: true},
+				{GroupResponse: api.GroupResponse{ID: 8, GroupIdentifier: "warehouse", ClientMemberCount: 1}, HasPermission: true},
+			},
+			groupCallerCan: map[int64]api.GroupCallerCanResponse{
+				7: {Change: true, ChangeHoldings: true},
+				8: {Change: true, ChangeHoldings: false},
+			},
+		}
+		helper := &recordingHTTPHelper{}
+		req := handlertest.Request(http.MethodGet, "/admin/resources/2/groups-with-permission?permission=10",
+			grantScope, handlertest.WithPathValue("resourceId", "2"))
+
+		HandleGroupsWithPermissionGet(helper, stub).ServeHTTP(httptest.NewRecorder(), req)
+
+		require.Len(t, helper.rendered, 1)
+		got := helper.rendered[0].Data["holderCanChange"].(map[int64]bool)
+		assert.True(t, got[7])
+		assert.False(t, got[8])
+		assert.Equal(t, true, helper.rendered[0].Data["hasClientBlockedGroups"])
 	})
 }

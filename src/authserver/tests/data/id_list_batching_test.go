@@ -468,6 +468,49 @@ func TestIDListLookups_MoreIDsThanOneStatementCanCarry(t *testing.T) {
 				return found
 			},
 		},
+		{
+			name: "GetClientGroupsByClientIDs",
+			rows: func(t *testing.T) []int64 {
+				group := createTestGroup(t)
+				return idsOfThree(func() int64 {
+					client := createTestClient(t)
+					addClientToGroup(t, database, client.ID, group.ID)
+					return client.ID
+				})
+			},
+			answered: func(t *testing.T, ids []int64) []int64 {
+				clientGroups, err := database.GetClientGroupsByClientIDs(context.Background(), nil, ids)
+				requireNoLookupError(t, err)
+				found := make([]int64, 0, len(clientGroups))
+				for _, cg := range clientGroups {
+					found = append(found, cg.ClientID)
+				}
+				return found
+			},
+		},
+		{
+			name: "CountGroupClientMembersByGroupIDs",
+			rows: func(t *testing.T) []int64 {
+				client := createTestClient(t)
+				return idsOfThree(func() int64 {
+					group := createTestGroup(t)
+					addClientToGroup(t, database, client.ID, group.ID)
+					return group.ID
+				})
+			},
+			answered: func(t *testing.T, ids []int64) []int64 {
+				counts, err := database.CountGroupClientMembersByGroupIDs(context.Background(), nil, ids)
+				requireNoLookupError(t, err)
+				found := make([]int64, 0, len(counts))
+				for groupID, count := range counts {
+					if count != 1 {
+						t.Errorf("group %d answered count %d, want 1", groupID, count)
+					}
+					found = append(found, groupID)
+				}
+				return found
+			},
+		},
 	}
 
 	for _, testCase := range testCases {

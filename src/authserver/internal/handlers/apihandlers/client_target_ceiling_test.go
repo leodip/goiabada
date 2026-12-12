@@ -19,14 +19,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The target ceiling on clients: a client holding an administrative permission (directly or through
-// any of its roles) is an administrator, and so is the admin console's own client, whatever it
-// holds, and any client allowed to request the administrative scopes. Only an authserver:manage
-// token writes to one in any way, or reads its secret. A granular token is refused 403
-// MANAGE_SCOPE_REQUIRED after the request's own 400 and 404 answers and before any write, with one
-// administrator_change_refused record under ceiling "target" naming the client, and keeps full
-// control of every client that is not an administrator (#402 decisions 1, 2, 4, 5 and 8, #1116
-// decision 11).
+// The target ceiling on clients: a client holding an administrative permission (directly, through
+// any of its roles, or through any of its groups — the group's own permissions or its roles) is an
+// administrator, and so is the admin console's own client, whatever it holds, and any client
+// allowed to request the administrative scopes. Only an authserver:manage token writes to one in
+// any way, or reads its secret. A granular token is refused 403 MANAGE_SCOPE_REQUIRED after the
+// request's own 400 and 404 answers and before any write, with one administrator_change_refused
+// record under ceiling "target" naming the client, and keeps full control of every client that is
+// not an administrator (#402 decisions 1, 2, 4, 5 and 8, #1116 decision 11, #1120 decision 5).
 
 const (
 	targetClientID = int64(58)
@@ -34,13 +34,14 @@ const (
 	targetClientSecret = "the-target-client-secret"
 )
 
-// clientHolding is what a target client is, as the policy reads it: its identifier, its grants and
-// its roles.
+// clientHolding is what a target client is, as the policy reads it: its identifier, its grants, its
+// roles, and its groups with what each holds directly and through its roles.
 type clientHolding struct {
 	name        string
 	identifier  string
 	grants      []int64
 	roles       []heldRole
+	groups      []heldGroup
 	wantRoleIDs []int64
 	// administrator is what the holding makes the client, written out rather than derived.
 	administrator bool
@@ -103,6 +104,59 @@ var (
 		clientCredentialsDisabled: true,
 		isPublic:                  true,
 	}
+	clientHoldingAdminGroup = clientHolding{
+		name:       "a client holding an administrative permission through a group",
+		identifier: "target-client",
+		grants:     []int64{6},
+		groups: []heldGroup{
+			{id: heldOrdinaryGroupID, permissionIDs: []int64{permCustomOnAuthServer}},
+			{id: heldAdminGroupID, permissionIDs: []int64{6, permBrowserSessions}},
+		},
+		administrator: true,
+	}
+	clientHoldingAdminGroupRole = clientHolding{
+		name:       "a client holding an administrative permission through a group's role",
+		identifier: "target-client",
+		grants:     []int64{6},
+		groups: []heldGroup{
+			{
+				id:            heldAdminRoleGroupID,
+				permissionIDs: []int64{permCustomOnAuthServer},
+				roles:         []heldRole{{id: heldGroupAdminRoleID, permissionIDs: []int64{6, permBrowserSessions}}},
+			},
+		},
+		wantRoleIDs:   []int64{heldGroupAdminRoleID},
+		administrator: true,
+	}
+	// A client inheriting an administrative permission through a group counts as an administrator
+	// whether its client credentials flow is on or off and whether it is public (#1120 decision 5).
+	clientHoldingAdminGroupFlowOff = clientHolding{
+		name:                      "a client holding an administrative permission through a group with client credentials off",
+		identifier:                "target-client",
+		groups:                    []heldGroup{{id: heldAdminGroupID, permissionIDs: []int64{permManage}}},
+		administrator:             true,
+		clientCredentialsDisabled: true,
+	}
+	publicClientHoldingAdminGroup = clientHolding{
+		name:                      "a public client holding an administrative permission through a group",
+		identifier:                "target-client",
+		groups:                    []heldGroup{{id: heldAdminGroupID, permissionIDs: []int64{permManage}}},
+		administrator:             true,
+		clientCredentialsDisabled: true,
+		isPublic:                  true,
+	}
+	publicClientHoldingAdminGroupRole = clientHolding{
+		name:       "a public client holding an administrative permission through a group's role",
+		identifier: "target-client",
+		groups: []heldGroup{{
+			id:    heldAdminRoleGroupID,
+			roles: []heldRole{{id: heldGroupAdminRoleID, permissionIDs: []int64{permManage}}},
+		}},
+		wantRoleIDs:               []int64{heldGroupAdminRoleID},
+		administrator:             true,
+		clientCredentialsDisabled: true,
+		isPublic:                  true,
+	}
 	// The admin console's own client is an administrator by what it is: it is the client every
 	// administrator signs in through, so holding nothing makes it no less one.
 	theConsoleClient = clientHolding{
@@ -126,6 +180,11 @@ var (
 		identifier: "target-client",
 		grants:     []int64{6, permManageAccount, permCustomOnAuthServer},
 		roles:      []heldRole{{id: heldOrdinaryRoleID, permissionIDs: []int64{6, permManageAccount}}},
+		groups: []heldGroup{{
+			id:            heldOrdinaryGroupID,
+			permissionIDs: []int64{permCustomOnAuthServer},
+			roles:         []heldRole{{id: heldOrdinaryRoleID, permissionIDs: []int64{6, permManageAccount}}},
+		}},
 	}
 )
 
@@ -153,8 +212,8 @@ func targetClient(t *testing.T, holding clientHolding) *record.Client {
 }
 
 // expectClientHolding registers the policy's reads of what the target client holds, outside any
-// transaction: its grants, its roles, what those roles hold and, when it holds any permission, the
-// administrative set.
+// transaction: its grants, its roles, its groups, what those hold and, when it holds any
+// permission by any route, the administrative set.
 func expectClientHolding(database *datamocks.Database, holding clientHolding) {
 	if holding.readsNothing {
 		return
@@ -167,19 +226,47 @@ func expectClientHolding(database *datamocks.Database, holding clientHolding) {
 
 	var roles []record.ClientRole
 	var roleIDs []int64
-	var roleGrants []record.RolePermission
+	rolePermMap := make(map[int64][]int64)
 	for _, role := range holding.roles {
 		roles = append(roles, record.ClientRole{ClientID: targetClientID, RoleID: role.id})
 		roleIDs = append(roleIDs, role.id)
-		for _, permissionID := range role.permissionIDs {
-			roleGrants = append(roleGrants, record.RolePermission{RoleID: role.id, PermissionID: permissionID})
-		}
+		rolePermMap[role.id] = role.permissionIDs
 	}
 	database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).Return(roles, nil).Once()
-	if len(roleIDs) > 0 {
-		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), firstOccurrences(roleIDs)).Return(roleGrants, nil).Once()
+
+	var memberships []record.ClientGroup
+	var groupIDs []int64
+	var groupGrants []record.GroupPermission
+	var groupRoles []record.GroupRole
+	for _, group := range holding.groups {
+		memberships = append(memberships, record.ClientGroup{ClientID: targetClientID, GroupID: group.id})
+		groupIDs = append(groupIDs, group.id)
+		for _, permissionID := range group.permissionIDs {
+			groupGrants = append(groupGrants, record.GroupPermission{GroupID: group.id, PermissionID: permissionID})
+		}
+		for _, role := range group.roles {
+			groupRoles = append(groupRoles, record.GroupRole{GroupID: group.id, RoleID: role.id})
+			roleIDs = append(roleIDs, role.id)
+			rolePermMap[role.id] = role.permissionIDs
+		}
 	}
-	if len(grants) > 0 || len(roleGrants) > 0 {
+	database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).Return(memberships, nil).Once()
+	if len(groupIDs) > 0 {
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), groupIDs).Return(groupGrants, nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), groupIDs).Return(groupRoles, nil).Once()
+	}
+
+	uniqueRoleIDs := firstOccurrences(roleIDs)
+	var roleGrants []record.RolePermission
+	for _, roleID := range uniqueRoleIDs {
+		for _, permissionID := range rolePermMap[roleID] {
+			roleGrants = append(roleGrants, record.RolePermission{RoleID: roleID, PermissionID: permissionID})
+		}
+	}
+	if len(uniqueRoleIDs) > 0 {
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), uniqueRoleIDs).Return(roleGrants, nil).Once()
+	}
+	if len(grants) > 0 || len(groupGrants) > 0 || len(roleGrants) > 0 {
 		expectAuthServerPermissions(database)
 	}
 }
@@ -193,6 +280,8 @@ type clientTargetWrite struct {
 	// expectReads registers the reads the route makes before the target ceiling judges it,
 	// including what the grant ceiling reads ahead of it.
 	expectReads func(database *datamocks.Database, client *record.Client)
+	// expectGranularReads registers grant-ceiling reads that run only for callers below manage.
+	expectGranularReads func(database *datamocks.Database)
 	// writes is every write the route makes, none of which a refusal may reach.
 	writes []string
 	// expectFirstWrite registers the route's first write past the ceiling, failing, so a route the
@@ -444,6 +533,65 @@ var clientTargetWrites = []clientTargetWrite{
 		expectFirstWrite: failingWrite("DeleteClientLogo", mock.Anything, (*sql.Tx)(nil), targetClientID),
 	},
 	{
+		name: "PUT /clients/{id}/groups joining an ordinary group",
+		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string, client *record.Client) *httptest.ResponseRecorder {
+			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/groups", `{"groupIds":[8],"expectedGroupIds":[]}`, scope)
+			rr := httptest.NewRecorder()
+			HandleClientGroupsPut(database, auditLogger).ServeHTTP(rr, r)
+			return rr
+		},
+		expectReads: func(database *datamocks.Database, _ *record.Client) {
+			database.On("GetGroupsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{ordinaryGroupID}).
+				Return([]record.Group{{ID: ordinaryGroupID, GroupIdentifier: "ordinary"}}, nil).Once()
+		},
+		expectGranularReads: func(database *datamocks.Database) {
+			expectGroupPermissions(database, ordinaryGroupID)
+			expectAuthServerPermissions(database)
+		},
+		writes:           []string{"RunInTransaction", "CreateClientGroup", "DeleteClientGroup"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
+	},
+	{
+		name: "POST /groups/{id}/client-members adding to an ordinary group",
+		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string, client *record.Client) *httptest.ResponseRecorder {
+			r := membershipRequest(http.MethodPost, "/api/v1/admin/groups/8/client-members", `{"clientId":58}`, scope, map[string]string{"id": "8"})
+			rr := httptest.NewRecorder()
+			HandleGroupClientMemberAddPost(database, auditLogger).ServeHTTP(rr, r)
+			return rr
+		},
+		expectReads: func(database *datamocks.Database, _ *record.Client) {
+			expectGroup(database, ordinaryGroupID)
+			database.On("GetClientGroupByClientIDAndGroupID", mock.Anything, (*sql.Tx)(nil), targetClientID, ordinaryGroupID).
+				Return((*record.ClientGroup)(nil), nil).Once()
+		},
+		expectGranularReads: func(database *datamocks.Database) {
+			expectGroupPermissions(database, ordinaryGroupID)
+			expectAuthServerPermissions(database)
+		},
+		writes:           []string{"RunInTransaction", "CreateClientGroup"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
+	},
+	{
+		name: "DELETE /groups/{id}/client-members/{clientId} removing from an ordinary group",
+		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string, client *record.Client) *httptest.ResponseRecorder {
+			r := membershipRequest(http.MethodDelete, "/api/v1/admin/groups/8/client-members/58", "", scope, map[string]string{"id": "8", "clientId": "58"})
+			rr := httptest.NewRecorder()
+			HandleGroupClientMemberDelete(database, auditLogger).ServeHTTP(rr, r)
+			return rr
+		},
+		expectReads: func(database *datamocks.Database, _ *record.Client) {
+			expectGroup(database, ordinaryGroupID)
+			database.On("GetClientGroupByClientIDAndGroupID", mock.Anything, (*sql.Tx)(nil), targetClientID, ordinaryGroupID).
+				Return(&record.ClientGroup{ID: ceilingMembershipRowID, ClientID: targetClientID, GroupID: ordinaryGroupID}, nil).Once()
+		},
+		expectGranularReads: func(database *datamocks.Database) {
+			expectGroupPermissions(database, ordinaryGroupID)
+			expectAuthServerPermissions(database)
+		},
+		writes:           []string{"RunInTransaction", "DeleteClientGroup"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
+	},
+	{
 		// Reading an administrator client's secret is signing in as it (#402 decision 8).
 		name: "GET /clients/{id}/secret",
 		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string, client *record.Client) *httptest.ResponseRecorder {
@@ -469,7 +617,15 @@ func (c clientTargetCase) name() string { return c.write.name + "/" + c.holding.
 func administratorClientTargets() []clientTargetCase {
 	var cases []clientTargetCase
 	for _, write := range clientTargetWrites {
-		for _, holding := range []clientHolding{clientHoldingManage, clientHoldingBrowserSessions, clientHoldingAdminRole, theConsoleClient, theAllowedClient} {
+		for _, holding := range []clientHolding{
+			clientHoldingManage,
+			clientHoldingBrowserSessions,
+			clientHoldingAdminRole,
+			clientHoldingAdminGroup,
+			clientHoldingAdminGroupRole,
+			theConsoleClient,
+			theAllowedClient,
+		} {
 			if holding.identifier == theConsoleClient.identifier && write.refusedEarlierForTheConsoleClient {
 				continue
 			}
@@ -492,6 +648,9 @@ func serveClientCase(t *testing.T, c clientTargetCase, scope string, database *d
 	if c.write.expectReads != nil {
 		c.write.expectReads(database, client)
 	}
+	if scope != "authserver:manage" && c.write.expectGranularReads != nil {
+		c.write.expectGranularReads(database)
+	}
 	expectClientHolding(database, c.holding)
 	records := &[]loggedEvent{}
 	auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).
@@ -507,6 +666,11 @@ func TestClientTargetCeiling_AGranularTokenWritingToAnAdministratorClientIsRefus
 		clientTargetCase{write: clientPermissionsOrdinaryGrantWrite, holding: clientHoldingAdminRoleFlowOff},
 		clientTargetCase{write: clientPermissionsOrdinaryGrantWrite, holding: publicClientHoldingAdminRole},
 		clientTargetCase{write: clientTargetWrites[0], holding: publicClientHoldingAdminRole},
+		clientTargetCase{write: clientPermissionsOrdinaryGrantWrite, holding: clientHoldingAdminGroupFlowOff},
+		clientTargetCase{write: clientTargetWrites[3], holding: clientHoldingAdminGroupFlowOff},
+		clientTargetCase{write: clientPermissionsOrdinaryGrantWrite, holding: publicClientHoldingAdminGroup},
+		clientTargetCase{write: clientTargetWrites[0], holding: publicClientHoldingAdminGroup},
+		clientTargetCase{write: clientTargetWrites[0], holding: publicClientHoldingAdminGroupRole},
 	)
 	for _, c := range cases {
 		t.Run(c.name(), func(t *testing.T) {
@@ -641,7 +805,7 @@ func TestClientTargetCeiling_AManageTokenWritesToAdministratorClientsAndReadsNot
 				assertReachedPastTheCeiling(t, write, rr, records)
 				database.AssertExpectations(t)
 				for _, call := range database.Calls {
-					if (call.Method == "GetClientPermissionsByClientID" || call.Method == "GetClientRolesByClientID") &&
+					if (call.Method == "GetClientPermissionsByClientID" || call.Method == "GetClientRolesByClientID" || call.Method == "GetClientGroupsByClientID") &&
 						call.Arguments.Get(1) == (*sql.Tx)(nil) {
 						t.Errorf("%s was read for the target ceiling", call.Method)
 					}
@@ -663,6 +827,9 @@ func TestClientTargetCeiling_AFailedPolicyReadIsOneFiveHundred(t *testing.T) {
 			if write.expectReads != nil {
 				write.expectReads(database, client)
 			}
+			if write.expectGranularReads != nil {
+				write.expectGranularReads(database)
+			}
 			database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).
 				Return(nil, errors.New("the read failed")).Once()
 
@@ -676,6 +843,69 @@ func TestClientTargetCeiling_AFailedPolicyReadIsOneFiveHundred(t *testing.T) {
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
+
+	groupReadFailures := []struct {
+		name  string
+		setup func(database *datamocks.Database)
+	}{
+		{
+			name: "client groups read fails",
+			setup: func(database *datamocks.Database) {
+				database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+					Return([]record.ClientPermission{}, nil).Once()
+				database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+					Return([]record.ClientRole{}, nil).Once()
+				database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+					Return(nil, errors.New("groups read failed")).Once()
+			},
+		},
+		{
+			name: "client groups permissions read fails",
+			setup: func(database *datamocks.Database) {
+				database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+					Return([]record.ClientPermission{}, nil).Once()
+				database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+					Return([]record.ClientRole{}, nil).Once()
+				database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+					Return([]record.ClientGroup{{ClientID: targetClientID, GroupID: heldAdminGroupID}}, nil).Once()
+				database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{heldAdminGroupID}).
+					Return(nil, errors.New("group permissions read failed")).Once()
+			},
+		},
+		{
+			name: "client groups roles read fails",
+			setup: func(database *datamocks.Database) {
+				database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+					Return([]record.ClientPermission{}, nil).Once()
+				database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+					Return([]record.ClientRole{}, nil).Once()
+				database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+					Return([]record.ClientGroup{{ClientID: targetClientID, GroupID: heldAdminGroupID}}, nil).Once()
+				database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{heldAdminGroupID}).
+					Return([]record.GroupPermission{}, nil).Once()
+				database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{heldAdminGroupID}).
+					Return(nil, errors.New("group roles read failed")).Once()
+			},
+		},
+	}
+	secretRead := clientTargetWrites[len(clientTargetWrites)-1]
+	for _, tc := range groupReadFailures {
+		t.Run("GET /clients/{id}/secret/"+tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			client := targetClient(t, ordinaryClient)
+			expectTheTargetClient(client)(database)
+			tc.setup(database)
+
+			rr := secretRead.serve(t, database, auditLogger, granularScopeOfClients, client)
+
+			assert.Equal(t, http.StatusInternalServerError, rr.Code)
+			assert.Equal(t, 1, strings.Count(rr.Body.String(), "INTERNAL_SERVER_ERROR"), "exactly one error response")
+			assert.NotContains(t, rr.Body.String(), targetClientSecret)
+			database.AssertExpectations(t)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
 }
 
 // The refusal comes after the request's 404 and 400 answers: a client that does not exist and a body
@@ -684,6 +914,7 @@ func TestClientTargetCeiling_TheRoutesAnswerTheirOwnFourHundredsFirst(t *testing
 	assertNoClientPolicyRead := func(t *testing.T, database *datamocks.Database) {
 		t.Helper()
 		assertNotAttemptedOnClientDatabase(t, database, "GetClientPermissionsByClientID", "GetClientRolesByClientID",
+			"GetClientGroupsByClientID", "GetGroupPermissionsByGroupIDs", "GetGroupRolesByGroupIDs",
 			"GetRolePermissionsByRoleIDs", "GetResourceByResourceIdentifier", "GetPermissionsByResourceID")
 	}
 

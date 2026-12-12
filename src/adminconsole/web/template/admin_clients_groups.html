@@ -1,0 +1,217 @@
+{{define "title"}}{{ T $.ctx "adminconsole.client_tabs.groups" }} – {{ Isolate $.ctx .client.ClientIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "menu"}}{{ template "admin_menu" . }}{{end}}
+{{define "head"}}
+{{- if and (Can $.ctx "clients.write") .callerCan.Change }}
+<script src="{{ asset "/static/pages/client-groups.js" }}" defer></script>
+{{- end }}
+{{end}}
+
+{{define "page"}}
+{{ template "client_header" (args "groups" .client.ClientID .client.ClientIdentifier .client.IsSystemLevelClient .client.IsPublic $.ctx) }}
+
+{{- $hasWrite := Can $.ctx "clients.write" }}
+{{- $canEdit := and $hasWrite .callerCan.Change }}
+{{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+{{- $canChoose := Can $.ctx "lookup.groups" }}
+{{- $canLinkGroups := Can $.ctx "groups.read" }}
+{{- $canLinkRoles := Can $.ctx "roles.read" }}
+
+{{ if $canEdit }}
+{{/* The groups and their holdings are drawn as stored; client-groups.js previews any chosen group
+     before it can be added, edits memberships in the page, and saves the set whole beside the set
+     as drawn, so the server refuses a save from an outdated page (#428, #1120 decision 12). */}}
+<form class="panel" id="clientGroupListForm" novalidate data-script-submit data-save-url="/admin/clients/{{ .client.ClientID }}/groups" data-holdings-url="/admin/clients/{{ .client.ClientID }}/groups/{groupId}/holdings" data-list-key="groupIds" data-expected-key="expectedGroupIds" data-can-link-groups="{{ $canLinkGroups }}" data-can-link-roles="{{ $canLinkRoles }}"
+  data-unchosen="{{ T $.ctx "adminconsole.admin_clients.groups.error_select_group" }}" data-duplicate="{{ T $.ctx "adminconsole.admin_clients.groups.error_already_in_list" }}"
+  data-added="{{ T $.ctx "adminconsole.admin_clients.groups.added" }}" data-removed="{{ T $.ctx "adminconsole.admin_clients.groups.removed" }}" data-remove-label="{{ T $.ctx "adminconsole.admin_clients.groups.remove_label" }}"
+  data-none-short="{{ T $.ctx "adminconsole.admin_clients.groups.none_short" }}" data-col-permissions="{{ T $.ctx "adminconsole.admin_clients.groups.col_permissions" }}" data-col-roles="{{ T $.ctx "adminconsole.admin_clients.groups.col_roles" }}"
+  data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_clients.modal.save_title" }}"{{ if .client.IsSystemLevelClient }} data-confirm-always="{{ T $.ctx "adminconsole.admin_clients.modal.system_save_warning" }}"{{ end }}>
+  <div class="panel-body stacked">
+    {{ if .savedSuccessfully }}
+    <div class="notice notice-positive" role="status">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_clients.groups.saved_successfully" }}</p>
+    </div>
+    {{ end }}
+    <div class="not-empty:block hidden" id="clientGroupListStatus" role="status"></div>
+    {{ if and .client.IsSystemLevelClient (not .client.ClientCredentialsEnabled) }}
+    <div class="notice notice-caution" id="clientCredentialsRecoverNotice">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_clients.groups.client_creds_recover" }}</p>
+    </div>
+    {{ else if .client.IsPublic }}
+    <div class="notice notice-note" id="publicClientGroupsNotice">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_clients.groups.public_client" }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/admin/clients/{{ .client.ClientID }}/authentication">{{ T $.ctx "adminconsole.admin_clients.groups.authentication_link" }}</a></p>
+    </div>
+    {{ else if not .client.ClientCredentialsEnabled }}
+    <div class="notice notice-note" id="clientCredentialsOffNotice">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_clients.groups.client_creds_off" }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/admin/clients/{{ .client.ClientID }}/oauth2-flows">{{ T $.ctx "adminconsole.admin_clients.groups.oauth2_flows_link" }}</a></p>
+    </div>
+    {{ end }}
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_clients.groups.lead" }}</p>
+
+    {{ if $canChoose }}
+    <div class="field max-w-2xl">
+      <label class="field-label" for="groupsSelect">{{ T $.ctx "adminconsole.admin_clients.groups.field.group" }}</label>
+      <div class="input-row">
+        <select class="control" id="groupsSelect" data-group-select aria-describedby="groupsSelect-error groupsSelect-description">
+          <option value="">{{ T $.ctx "adminconsole.admin_clients.groups.select_group" }}</option>
+          {{ range .groupChoices }}
+          <option value="{{ .ID }}" data-group-identifier="{{ .Identifier }}" data-description="{{ .Description }}">{{ Isolate $.ctx .Label }}</option>
+          {{ end }}
+        </select>
+        <button class="button" type="button" id="addGroupBtn" data-group-add>{{ T $.ctx "adminconsole.admin_clients.groups.add_button" }}</button>
+      </div>
+      <p class="field-error" id="groupsSelect-error" data-group-error hidden></p>
+      <p class="field-hint" id="groupsSelect-description" data-group-description aria-live="polite"></p>
+    </div>
+
+    <div class="panel max-w-2xl" id="groupPreview" data-group-preview hidden aria-live="polite">
+      <div class="panel-body stacked">
+        <p class="text-sm text-ink-muted" data-preview-loading hidden>{{ T $.ctx "adminconsole.admin_clients.groups.preview_loading" }}</p>
+        <div class="stacked" data-preview-content hidden>
+          <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_clients.groups.preview_title" }}</h2>
+          <dl class="detail-list">
+            <dt>{{ T $.ctx "adminconsole.admin_clients.groups.col_permissions" }}</dt>
+            <dd data-preview-permissions></dd>
+            <dt>{{ T $.ctx "adminconsole.admin_clients.groups.col_roles" }}</dt>
+            <dd data-preview-roles></dd>
+          </dl>
+          <div class="notice notice-note" id="groupPreviewBlockedNotice" data-preview-blocked hidden>
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
+            <p>{{ T $.ctx "adminconsole.admin_common.manage_only_change_notice" }}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    {{ end }}
+
+    <div>
+      <div class="table-scroll" role="region" aria-labelledby="groupListTitle" tabindex="0"{{ if not .client.Groups }} hidden{{ end }} data-list-region>
+        <table class="data-table data-table-stack" id="groupsTable">
+          <thead>
+            <tr>
+              <th scope="col" id="groupListTitle">{{ T $.ctx "adminconsole.admin_clients.groups.col_group" }}</th>
+              <th scope="col">{{ T $.ctx "adminconsole.admin_clients.groups.col_permissions" }}</th>
+              <th scope="col">{{ T $.ctx "adminconsole.admin_clients.groups.col_roles" }}</th>
+              <th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_clients.list.col_actions" }}</span></th>
+            </tr>
+          </thead>
+          <tbody data-list-rows>
+            {{ range .client.Groups }}
+            <tr data-id="{{ .ID }}">
+              <td class="cell-wrap">
+                {{- if $canLinkGroups }}
+                <a class="text-link font-mono text-sm" href="/admin/groups/{{ .ID }}/settings"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></a>
+                {{- else }}
+                <span class="font-mono text-sm"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></span>
+                {{- end }}
+                {{- if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
+              </td>
+              <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_clients.groups.col_permissions" }}">
+                {{- if .Permissions }}
+                <ul class="grid gap-1 font-mono text-[0.8125rem]">
+                  {{ range .Permissions }}<li class="break-words"><bdi dir="ltr">{{ .Scope }}</bdi></li>{{ end }}
+                </ul>
+                {{- else }}
+                <span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_clients.groups.none_short" }}</span>
+                {{- end }}
+              </td>
+              <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_clients.groups.col_roles" }}">
+                {{- if .Roles }}
+                <ul class="grid gap-1 font-mono text-[0.8125rem]">
+                  {{ range .Roles }}<li class="break-words">{{ if $canLinkRoles }}<a class="text-link" href="/admin/roles/{{ .ID }}/details"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></a>{{ else }}<bdi dir="ltr">{{ .RoleIdentifier }}</bdi>{{ end }}</li>{{ end }}
+                </ul>
+                {{- else }}
+                <span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_clients.groups.none_short" }}</span>
+                {{- end }}
+              </td>
+              <td class="cell-actions">{{ if .CanRemove }}<button class="button button-sm" type="button" data-list-remove>{{ T $.ctx "adminconsole.admin_clients.groups.remove_label" }}<span class="sr-only"> {{ .GroupIdentifier }}</span></button>{{ end }}</td>
+            </tr>
+            {{ end }}
+          </tbody>
+        </table>
+      </div>
+      <p class="panel empty-state" data-list-empty{{ if .client.Groups }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_clients.groups.none_yet" }}</p>
+    </div>
+    <p class="sr-only" role="status" data-list-announce></p>
+  </div>
+  <div class="panel-footer">
+    <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_clients.save_button" }}</button>
+  </div>
+</form>
+
+{{ template "modal_dialog" (args "confirmSave" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_clients.save_button") (T $.ctx "adminconsole.admin_clients.modal.save_title")) }}
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+    {{ if and .client.IsSystemLevelClient (not .client.ClientCredentialsEnabled) }}
+    <div class="notice notice-caution" id="clientCredentialsRecoverNotice">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_clients.groups.client_creds_recover" }}</p>
+    </div>
+    {{ else if .client.IsPublic }}
+    <div class="notice notice-note" id="publicClientGroupsNotice">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_clients.groups.public_client" }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/admin/clients/{{ .client.ClientID }}/authentication">{{ T $.ctx "adminconsole.admin_clients.groups.authentication_link" }}</a></p>
+    </div>
+    {{ else if not .client.ClientCredentialsEnabled }}
+    <div class="notice notice-note" id="clientCredentialsOffNotice">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_clients.groups.client_creds_off" }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/admin/clients/{{ .client.ClientID }}/oauth2-flows">{{ T $.ctx "adminconsole.admin_clients.groups.oauth2_flows_link" }}</a></p>
+    </div>
+    {{ end }}
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_clients.groups.lead" }}</p>
+    {{ if .client.Groups }}
+    <div class="table-scroll" role="region" aria-labelledby="groupListTitle" tabindex="0">
+      <table class="data-table data-table-stack" id="groupsTable">
+        <thead>
+          <tr>
+            <th scope="col" id="groupListTitle">{{ T $.ctx "adminconsole.admin_clients.groups.col_group" }}</th>
+            <th scope="col">{{ T $.ctx "adminconsole.admin_clients.groups.col_permissions" }}</th>
+            <th scope="col">{{ T $.ctx "adminconsole.admin_clients.groups.col_roles" }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{ range .client.Groups }}
+          <tr data-id="{{ .ID }}">
+            <td class="cell-wrap">
+              {{- if $canLinkGroups }}
+              <a class="text-link font-mono text-sm" href="/admin/groups/{{ .ID }}/settings"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></a>
+              {{- else }}
+              <span class="font-mono text-sm"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></span>
+              {{- end }}
+              {{- if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
+            </td>
+            <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_clients.groups.col_permissions" }}">
+              {{- if .Permissions }}
+              <ul class="grid gap-1 font-mono text-[0.8125rem]">
+                {{ range .Permissions }}<li class="break-words"><bdi dir="ltr">{{ .Scope }}</bdi></li>{{ end }}
+              </ul>
+              {{- else }}
+              <span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_clients.groups.none_short" }}</span>
+              {{- end }}
+            </td>
+            <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_clients.groups.col_roles" }}">
+              {{- if .Roles }}
+              <ul class="grid gap-1 font-mono text-[0.8125rem]">
+                {{ range .Roles }}<li class="break-words">{{ if $canLinkRoles }}<a class="text-link" href="/admin/roles/{{ .ID }}/details"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></a>{{ else }}<bdi dir="ltr">{{ .RoleIdentifier }}</bdi>{{ end }}</li>{{ end }}
+              </ul>
+              {{- else }}
+              <span class="text-ink-muted">{{ T $.ctx "adminconsole.admin_clients.groups.none_short" }}</span>
+              {{- end }}
+            </td>
+          </tr>
+          {{ end }}
+        </tbody>
+      </table>
+    </div>
+    {{ else }}
+    <p class="panel empty-state">{{ T $.ctx "adminconsole.admin_clients.groups.none_yet" }}</p>
+    {{ end }}
+  </div>
+</div>
+{{ end }}
+{{end}}

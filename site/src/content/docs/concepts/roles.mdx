@@ -9,7 +9,7 @@ This page helps you bundle permissions into roles, give them to users, groups an
 
 A **role** is a named set of [permissions](/concepts/resources-and-permissions/), from any resources, such as `order-manager` containing `orders-api:read` and `orders-api:write`. Every user, group and client that holds a role—and every member of a group that holds it—holds all of its permissions.
 
-A role is a set of permissions; a [group](/concepts/users-and-groups/) is a set of users. Put people in a group, bundle the permissions for a job into a role, and give the role to the group.
+A role is a set of permissions; a [group](/concepts/users-and-groups/) is a set of users and clients. Put the people or services that share a job in a group, bundle the permissions into a role, and give the role to the group.
 
 ## Create a role
 
@@ -20,7 +20,7 @@ A role is a set of permissions; a [group](/concepts/users-and-groups/) is a set 
 2. If you hold `authserver:manage`, choose a starting point under **Start from** or leave **Empty role** selected:
 
    - **User support** starts with `authserver:support-users` to find ordinary users, reset passwords, remove two-factor authentication, end sessions, and enable or disable accounts.
-   - **Access manager** starts with `authserver:grant-permissions` and `authserver:read-users` to read users, grant non-administrative permissions and roles to users and groups, and manage group membership.
+   - **Access manager** starts with `authserver:grant-permissions` and `authserver:read-users` to read users, grant non-administrative permissions and roles to users and to groups without clients, and manage user group membership.
 
    Each preset suggests a **Role identifier** (`user-support` or `access-manager`) and a **Description** that you can edit before saving. Other role writers see only the empty role form.
 
@@ -42,10 +42,10 @@ A role is a set of permissions; a [group](/concepts/users-and-groups/) is a set 
 A role's page has five tabs: **Details**, **Permissions**, **Users**, **Groups** and **Clients**.
 
 - **Users** hold the permissions of every role given to them directly, beside their own permissions and those of their groups.
-- **Groups** pass every role they hold to every member of the group. Give a role to a group when a team shares the job, so adding or removing someone on the group's **Members** tab updates what they hold.
+- **Groups** pass every role they hold to every user and client in the group. Give a role to a group when people or services share a job, so adding or removing them on the group's **Members** tab updates what they hold.
 - **Clients** get scopes from their roles only in tokens they request for themselves through the client credentials flow. A token a client gets for a user carries the user's permissions, never the client's. You can give roles to a client whatever the **Client credentials** switch says; its roles add scopes to its own tokens only while it's confidential and **Client credentials** is on.
 
-A role's **Users**, **Groups** and **Clients** tabs list direct holders only—members of a group that holds the role aren't listed on **Users**. Giving or removing a role from those tabs acts on one holder at a time. A user's, a group's or a client's **Roles** tab saves that holder's whole list of direct roles at once.
+A role's **Users**, **Groups** and **Clients** tabs list direct holders only—belonging to a group that holds the role doesn't add a user or client to **Users** or **Clients**. Giving or removing a role from those tabs acts on one holder at a time. A user's, a group's or a client's **Roles** tab saves that holder's whole list of direct roles at once.
 
 To find which roles contain a permission, open the resource and check its **Roles with permission** tab.
 
@@ -85,7 +85,7 @@ See [Tokens](/concepts/tokens/#role-claims) for token snapshots, refreshes and l
 
 Adding or removing a permission on a role changes what that role gives every holder, including every member of every group that holds it. Holders still keep a removed permission if they hold it directly, through another role, or through a group.
 
-Because one save can reach many people, **Save** on the **Permissions** tab opens a confirmation page before changing anything. It lists the permissions being added and removed and how many users, groups and clients hold the role directly, noting that every member of those groups is reached too. When the save adds an administrative permission, it also names any users (group members included) and clients who will become administrators, leaving out those who already are.
+Because one save can reach many holders, **Save** on the **Permissions** tab opens a confirmation page before changing anything. It lists the permissions being added and removed and how many users, groups and clients hold the role directly, noting that every member of those groups is reached too. When the save adds an administrative permission, it also names any users and clients (group members included) who will become administrators, leaving out those who already are.
 
 If the role's stored permissions, its direct holder counts, or—when adding an administrative permission—the users and clients it reaches change while you're reviewing, the save stops. When the holder counts or reach changed, the page shows the new numbers or list so you can check and confirm again; when the stored permissions changed, go back to **Permissions** to review what's saved before trying again.
 
@@ -115,7 +115,7 @@ Adding an administrative permission to a role makes every user, group member and
 
 <CardGrid>
   <LinkCard title="Resources and permissions" description="Define what your APIs protect and their permissions." href="/concepts/resources-and-permissions/" />
-  <LinkCard title="Users and groups" description="Put people in groups and give groups roles." href="/concepts/users-and-groups/" />
+  <LinkCard title="Users and groups" description="Put users and clients in groups and give groups roles." href="/concepts/users-and-groups/" />
   <LinkCard title="Protect an API" description="Check permission scopes in access tokens." href="/guides/protect-an-api/" />
   <LinkCard title="Administrators" description="Who counts as an administrator, and what only authserver:manage can do." href="/reference/api/administrators/" />
 </CardGrid>

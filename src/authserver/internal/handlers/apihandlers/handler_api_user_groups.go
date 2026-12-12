@@ -44,8 +44,8 @@ const maxGroupIDsPerRequest = 1000
 type userGroupsDatabase interface {
 	userTargetPolicyDatabase
 	userGroupsPolicyDatabase
+	groupMemberCounter
 	lastAdministratorDatabase
-	CountGroupMembers(ctx context.Context, tx *sql.Tx, groupID int64) (int, error)
 	CreateUserGroup(ctx context.Context, tx *sql.Tx, userGroup *record.UserGroup) error
 	DeleteUserGroup(ctx context.Context, tx *sql.Tx, userGroupID int64) error
 	GetGroupsByIDs(ctx context.Context, tx *sql.Tx, groupIDs []int64) ([]record.Group, error)
@@ -88,7 +88,7 @@ func HandleUserGroupsGet(
 			return
 		}
 
-		memberCounts, err := countGroupMembers(r.Context(), database, user.Groups)
+		memberCounts, clientMemberCounts, err := countGroupMembers(r.Context(), database, user.Groups)
 		if err != nil {
 			writeInternalServerError(w, r, err, "user_id", user.ID)
 			return
@@ -96,7 +96,7 @@ func HandleUserGroupsGet(
 
 		response := api.GetUserGroupsResponse{
 			User:   *apimapping.ToUserResponse(user),
-			Groups: apimapping.ToGroupResponses(user.Groups, memberCounts),
+			Groups: apimapping.ToGroupResponses(user.Groups, memberCounts, clientMemberCounts),
 		}
 
 		writeJSON(w, r, http.StatusOK, response)
@@ -189,13 +189,13 @@ func HandleUserGroupsPut(
 
 		// One transaction, so a failure part way through commits nothing and the 500 is true, where
 		// the autocommitted writes this replaced could leave a membership added, and audited, under
-		// a 500 (#406's shape, on the one list save no issue named). No row lock, as for every list
-		// save: two overlapping saves of one user's groups merge item by item, and users_groups has
-		// no unique key, so a membership the two both add is stored twice, which is harmless and
-		// collapsed by the next save's replaceSet. Opened through RunInTransaction, so a deadlock
-		// victim is rerun whole (#301). The body is safe to rerun: the plan is recomputed from the
-		// rows read on the transaction on every attempt, what is audited is assigned only by an
-		// attempt that reached its end, and nothing is written to the response inside it (#428).
+		// a 500 (#406's shape, on the one list save no issue named). The administrators' lock below
+		// serializes concurrent saves so a stale expected set answers 409 CONCURRENT_UPDATE, while
+		// replaceSet still collapses any pre-existing duplicate rows on users_groups. Opened
+		// through RunInTransaction, so a deadlock victim is rerun whole (#301). The body is safe to
+		// rerun: the plan is recomputed from the rows read on the transaction on every attempt,
+		// what is audited is assigned only by an attempt that reached its end, and nothing is
+		// written to the response inside it (#428).
 		//
 		// What the groups added and removed hold is read on the transaction too, after the writes,
 		// so the administrative_permission_changed records are written from what the committed
@@ -318,7 +318,7 @@ func HandleUserGroupsPut(
 
 		// The membership change above is already written and audited, so a failure here answers
 		// 500 for a request whose effect stands; a retry of the same set writes nothing new.
-		memberCounts, err := countGroupMembers(r.Context(), database, user.Groups)
+		memberCounts, clientMemberCounts, err := countGroupMembers(r.Context(), database, user.Groups)
 		if err != nil {
 			writeInternalServerError(w, r, err, "user_id", user.ID)
 			return
@@ -326,7 +326,7 @@ func HandleUserGroupsPut(
 
 		response := api.GetUserGroupsResponse{
 			User:   *apimapping.ToUserResponse(user),
-			Groups: apimapping.ToGroupResponses(user.Groups, memberCounts),
+			Groups: apimapping.ToGroupResponses(user.Groups, memberCounts, clientMemberCounts),
 		}
 
 		writeJSON(w, r, http.StatusOK, response)

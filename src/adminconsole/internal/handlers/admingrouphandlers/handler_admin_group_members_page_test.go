@@ -25,13 +25,15 @@ import (
 // bar always name the same page.
 
 type membersPagingAPIClient struct {
-	total int
-	asked []int
+	total        int
+	clientsTotal int
+	asked        []int
+	clientsAsked []int
 }
 
 func (c *membersPagingAPIClient) GetGroup(_ context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error) {
 	return &api.GetGroupResponse{
-		Group:     api.GroupResponse{ID: groupID, GroupIdentifier: "some-group"},
+		Group:     api.GroupResponse{ID: groupID, GroupIdentifier: "some-group", ClientMemberCount: c.clientsTotal},
 		CallerCan: api.GroupCallerCanResponse{Change: true},
 	}, nil
 }
@@ -43,11 +45,41 @@ func (c *membersPagingAPIClient) GetGroupMembers(_ context.Context, accessToken 
 	return membersOnPage(c.total, page, size), c.total, nil
 }
 
+func (c *membersPagingAPIClient) GetGroupClientMembers(_ context.Context, accessToken string, groupID int64,
+	page, size int) ([]api.ClientResponse, int, error) {
+
+	c.clientsAsked = append(c.clientsAsked, page)
+	return clientMembersOnPage(c.clientsTotal, page, size), c.clientsTotal, nil
+}
+
 func (c *membersPagingAPIClient) GetUser(_ context.Context, _ string, userID int64) (*api.GetUserResponse, error) {
 	return &api.GetUserResponse{
 		User:      api.UserResponse{ID: userID},
 		CallerCan: api.UserCallerCanResponse{Change: true},
 	}, nil
+}
+
+func (c *membersPagingAPIClient) GetClient(_ context.Context, _ string, clientID int64) (*api.GetClientResponse, error) {
+	return &api.GetClientResponse{
+		Client:    api.ClientResponse{ID: clientID},
+		CallerCan: api.ClientCallerCanResponse{Change: true},
+	}, nil
+}
+
+func clientMembersOnPage(total, page, pageSize int) []api.ClientResponse {
+	start := (page - 1) * pageSize
+	if start < 0 || start >= total {
+		return nil
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	clients := make([]api.ClientResponse, 0, end-start)
+	for i := start; i < end; i++ {
+		clients = append(clients, api.ClientResponse{ID: int64(i + 1)})
+	}
+	return clients
 }
 
 // membersOnPage is the slice of a list of total members that page holds, each
@@ -165,4 +197,33 @@ func currentPage(t *testing.T, p *pagination.Paginator) int {
 	}
 	require.NotZero(t, current, "the bar highlights nothing")
 	return current
+}
+
+func TestHandleMembersGet_ClientsPaginationIsIndependentOfUsersPagination(t *testing.T) {
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_groups_members.html").Once()
+
+	req := handlertest.Request(http.MethodGet, "/admin/groups/3/members?page=2&clientsPage=99",
+		jwtWithScope("openid authserver:read-users authserver:read-clients"),
+		handlertest.WithPathValue("groupId", "3"),
+	)
+
+	apiClient := &membersPagingAPIClient{total: 25, clientsTotal: 15}
+	HandleMembersGet(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+	assert.Equal(t, []int{2}, apiClient.asked)
+	assert.Equal(t, []int{99, 2}, apiClient.clientsAsked)
+
+	bind := handlertest.Bind(t, httpHelper)
+	usersResult := bind["pageResult"].(PageResult)
+	clientsResult := bind["clientsPageResult"].(ClientsPageResult)
+	assert.Equal(t, 2, usersResult.Page)
+	assert.Equal(t, 2, clientsResult.Page)
+	assert.Equal(t, membersOnPage(25, 2, 10), usersResult.Users)
+	assert.Equal(t, clientMembersOnPage(15, 2, 10), clientsResult.Clients)
+	assert.Equal(t, 2, currentPage(t, bind["paginator"].(*pagination.Paginator)))
+	assert.Equal(t, 2, currentPage(t, bind["clientsPaginator"].(*pagination.Paginator)))
+	assert.Equal(t, "/admin/groups/3/members?clientsPage=2", bind["usersPaginatorLink"])
+	assert.Equal(t, "/admin/groups/3/members?page=2", bind["clientsPaginatorLink"])
 }

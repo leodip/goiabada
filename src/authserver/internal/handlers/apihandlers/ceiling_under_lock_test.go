@@ -58,12 +58,14 @@ func expectUserAdminDirectlyOn(database *datamocks.Database, tx *sql.Tx, userID 
 }
 
 // expectClientOrdinaryBeforeTx registers the client target policy's pre-transaction reads for an
-// ordinary client with no grants or roles.
+// ordinary client with no grants, roles or groups.
 func expectClientOrdinaryBeforeTx(database *datamocks.Database, clientID int64, credentials bool) {
 	database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), clientID).
 		Return([]record.ClientPermission{}, nil).Once()
 	database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), clientID).
 		Return([]record.ClientRole{}, nil).Once()
+	database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), clientID).
+		Return([]record.ClientGroup{}, nil).Once()
 	if credentials {
 		database.On("GetClientIntrospectionResourcesByClientID", mock.Anything, (*sql.Tx)(nil), clientID).
 			Return([]record.ClientIntrospectionResource{}, nil).Once()
@@ -254,8 +256,11 @@ func TestCeilingUnderLock_MovingMembersAndGroupDeletionRefusedUnderLock(t *testi
 				change.expectReads(database, ordinaryGroupID, true)
 				expectGroupPermissions(database, ordinaryGroupID)
 				expectAuthServerPermissions(database)
-				if change.targetKind == targetKindUser {
+				switch change.targetKind {
+				case targetKindUser:
 					expectHoldsNothing(database, ceilingMemberID)
+				case targetKindGroup:
+					database.On("CountGroupClientMembers", mock.Anything, (*sql.Tx)(nil), ordinaryGroupID).Return(0, nil).Once()
 				}
 
 				// Inside the transaction, under the administrators' lock, the group now holds authserver:manage.
@@ -274,6 +279,9 @@ func TestCeilingUnderLock_MovingMembersAndGroupDeletionRefusedUnderLock(t *testi
 				case "DELETE /groups/{id}/members/{userId}":
 					database.On("GetUserGroupByUserIDAndGroupID", mock.Anything, ceilingLockTx, ceilingMemberID, ordinaryGroupID).
 						Return(&record.UserGroup{ID: ceilingMembershipRowID, UserID: ceilingMemberID, GroupID: ordinaryGroupID}, nil).Once()
+				case "DELETE /groups/{id}":
+					database.On("GetGroupByID", mock.Anything, ceilingLockTx, ordinaryGroupID).
+						Return(&record.Group{ID: ordinaryGroupID, GroupIdentifier: "group"}, nil).Once()
 				}
 				database.On("GetGroupPermissionsByGroupIDs", mock.Anything, ceilingLockTx, []int64{ordinaryGroupID}).
 					Return([]record.GroupPermission{{GroupID: ordinaryGroupID, PermissionID: permManage}}, nil).Once()
@@ -424,11 +432,15 @@ func TestCeilingUnderLock_PermissionSavesRefusedWhenTargetBecomesAdministratorUn
 			Return([]record.GroupPermission{}, nil).Once()
 		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
 			Return([]record.GroupRole{}, nil).Once()
+		database.On("CountGroupClientMembers", mock.Anything, (*sql.Tx)(nil), targetGroupID).
+			Return(0, nil).Once()
 
 		// Inside the transaction, under the administrators' lock, direct grants are still []
 		// (matching expectedPermissionIds), while the group now holds an administrative role.
 		stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
 		expectAdministratorsLock(database, ceilingLockTx)
+		database.On("GetGroupByID", mock.Anything, ceilingLockTx, targetGroupID).
+			Return(&record.Group{ID: targetGroupID, GroupIdentifier: "target-group"}, nil).Once()
 		database.On("GetGroupPermissionsByGroupID", mock.Anything, ceilingLockTx, targetGroupID).
 			Return([]record.GroupPermission{}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, ceilingLockTx, []int64{targetGroupID}).
@@ -600,9 +612,10 @@ func TestCeilingUnderLock_UserWritesRefusedWhenUserBecomesAdministratorUnderLock
 
 // Each client write that re-checks its ceiling inside its transaction takes
 // AcquireManagePermissionRow first, then AcquireClientRow, then reads the client row and re-checks
-// the ceiling; if the client became an administrator (by grant, role, or the administrative-scopes
-// switch) or, for rotating its secret, was listed for the authserver resource's tokens, the
-// transaction rolls back with nothing written and answers 403 MANAGE_SCOPE_REQUIRED.
+// the ceiling; if the client became an administrator (by grant, role, group, or the
+// administrative-scopes switch) or, for rotating its secret, was listed for the authserver
+// resource's tokens, the transaction rolls back with nothing written and answers 403
+// MANAGE_SCOPE_REQUIRED.
 func TestCeilingUnderLock_ClientWritesRefusedWhenClientBecomesAdministratorUnderLock(t *testing.T) {
 	cases := []struct {
 		name           string
@@ -677,6 +690,48 @@ func TestCeilingUnderLock_ClientWritesRefusedWhenClientBecomesAdministratorUnder
 					Return([]record.ClientPermission{{ClientID: targetClientID, PermissionID: permManage}}, nil).Once()
 				database.On("GetClientRolesByClientID", mock.Anything, ceilingLockTx, targetClientID).
 					Return([]record.ClientRole{}, nil).Once()
+				database.On("GetClientGroupsByClientID", mock.Anything, ceilingLockTx, targetClientID).
+					Return([]record.ClientGroup{}, nil).Once()
+				expectAuthServerPermissionsOn(database, ceilingLockTx)
+			},
+		},
+		{
+			name: "administrative group joined",
+			lockedRow: func() *record.Client {
+				return &record.Client{ID: targetClientID, ClientIdentifier: "target-client"}
+			},
+			expectPolicyReads: func(database *datamocks.Database) {
+				database.On("GetClientPermissionsByClientID", mock.Anything, ceilingLockTx, targetClientID).
+					Return([]record.ClientPermission{}, nil).Once()
+				database.On("GetClientRolesByClientID", mock.Anything, ceilingLockTx, targetClientID).
+					Return([]record.ClientRole{}, nil).Once()
+				database.On("GetClientGroupsByClientID", mock.Anything, ceilingLockTx, targetClientID).
+					Return([]record.ClientGroup{{ClientID: targetClientID, GroupID: heldAdminGroupID}}, nil).Once()
+				database.On("GetGroupPermissionsByGroupIDs", mock.Anything, ceilingLockTx, []int64{heldAdminGroupID}).
+					Return([]record.GroupPermission{{GroupID: heldAdminGroupID, PermissionID: permManage}}, nil).Once()
+				database.On("GetGroupRolesByGroupIDs", mock.Anything, ceilingLockTx, []int64{heldAdminGroupID}).
+					Return([]record.GroupRole{}, nil).Once()
+				expectAuthServerPermissionsOn(database, ceilingLockTx)
+			},
+		},
+		{
+			name: "administrative group role joined",
+			lockedRow: func() *record.Client {
+				return &record.Client{ID: targetClientID, ClientIdentifier: "target-client"}
+			},
+			expectPolicyReads: func(database *datamocks.Database) {
+				database.On("GetClientPermissionsByClientID", mock.Anything, ceilingLockTx, targetClientID).
+					Return([]record.ClientPermission{}, nil).Once()
+				database.On("GetClientRolesByClientID", mock.Anything, ceilingLockTx, targetClientID).
+					Return([]record.ClientRole{}, nil).Once()
+				database.On("GetClientGroupsByClientID", mock.Anything, ceilingLockTx, targetClientID).
+					Return([]record.ClientGroup{{ClientID: targetClientID, GroupID: heldAdminRoleGroupID}}, nil).Once()
+				database.On("GetGroupPermissionsByGroupIDs", mock.Anything, ceilingLockTx, []int64{heldAdminRoleGroupID}).
+					Return([]record.GroupPermission{}, nil).Once()
+				database.On("GetGroupRolesByGroupIDs", mock.Anything, ceilingLockTx, []int64{heldAdminRoleGroupID}).
+					Return([]record.GroupRole{{GroupID: heldAdminRoleGroupID, RoleID: heldGroupAdminRoleID}}, nil).Once()
+				database.On("GetRolePermissionsByRoleIDs", mock.Anything, ceilingLockTx, []int64{heldGroupAdminRoleID}).
+					Return([]record.RolePermission{{RoleID: heldGroupAdminRoleID, PermissionID: permManage}}, nil).Once()
 				expectAuthServerPermissionsOn(database, ceilingLockTx)
 			},
 		},
@@ -691,6 +746,8 @@ func TestCeilingUnderLock_ClientWritesRefusedWhenClientBecomesAdministratorUnder
 					Return([]record.ClientPermission{}, nil).Once()
 				database.On("GetClientRolesByClientID", mock.Anything, ceilingLockTx, targetClientID).
 					Return([]record.ClientRole{}, nil).Once()
+				database.On("GetClientGroupsByClientID", mock.Anything, ceilingLockTx, targetClientID).
+					Return([]record.ClientGroup{}, nil).Once()
 				database.On("GetClientIntrospectionResourcesByClientID", mock.Anything, ceilingLockTx, targetClientID).
 					Return([]record.ClientIntrospectionResource{{ClientID: targetClientID, ResourceID: ceilingResourceID}}, nil).Once()
 				database.On("GetResourceByResourceIdentifier", mock.Anything, ceilingLockTx, "authserver").
@@ -796,6 +853,7 @@ func TestCeilingUnderLock_RoleBasedTargetRefusalNamesCausingRoles(t *testing.T) 
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{9}).Return([]record.RolePermission{}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{7}).Return([]record.GroupPermission{}, nil).Once()
 		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{7}).Return([]record.GroupRole{}, nil).Once()
+		database.On("CountGroupClientMembers", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(0, nil).Once()
 
 		stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
 		expectAdministratorsLock(database, ceilingLockTx)
@@ -845,6 +903,7 @@ func TestCeilingUnderLock_RoleBasedTargetRefusalNamesCausingRoles(t *testing.T) 
 		database.On("GetClientPermissionsByClientID", mock.Anything, ceilingLockTx, targetClientID).Return([]record.ClientPermission{}, nil).Once()
 		database.On("GetClientRolesByClientID", mock.Anything, ceilingLockTx, targetClientID).
 			Return([]record.ClientRole{{ClientID: targetClientID, RoleID: heldAdminRoleID}}, nil).Once()
+		database.On("GetClientGroupsByClientID", mock.Anything, ceilingLockTx, targetClientID).Return([]record.ClientGroup{}, nil).Once()
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, ceilingLockTx, []int64{heldAdminRoleID}).
 			Return([]record.RolePermission{{RoleID: heldAdminRoleID, PermissionID: permManageClients}}, nil).Once()
 		expectAuthServerPermissionsOn(database, ceilingLockTx)
@@ -864,6 +923,241 @@ func TestCeilingUnderLock_RoleBasedTargetRefusalNamesCausingRoles(t *testing.T) 
 		assert.Equal(t, targetKindClient, refusal.details["target_kind"])
 		assert.Equal(t, targetClientID, refusal.details["target_id"])
 		assert.Equal(t, []int64{heldAdminRoleID}, refusal.details["role_ids"])
+		database.AssertExpectations(t)
+	})
+
+	t.Run("client target became administrative through a group's role under lock", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+			Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+		expectClientOrdinaryBeforeTx(database, targetClientID, false)
+
+		stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+		expectAdministratorsLock(database, ceilingLockTx)
+		database.On("AcquireClientRow", mock.Anything, ceilingLockTx, targetClientID).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, ceilingLockTx, targetClientID).
+			Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+		database.On("GetClientPermissionsByClientID", mock.Anything, ceilingLockTx, targetClientID).Return([]record.ClientPermission{}, nil).Once()
+		database.On("GetClientRolesByClientID", mock.Anything, ceilingLockTx, targetClientID).Return([]record.ClientRole{}, nil).Once()
+		database.On("GetClientGroupsByClientID", mock.Anything, ceilingLockTx, targetClientID).
+			Return([]record.ClientGroup{{ClientID: targetClientID, GroupID: heldAdminRoleGroupID}}, nil).Once()
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, ceilingLockTx, []int64{heldAdminRoleGroupID}).
+			Return([]record.GroupPermission{}, nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, ceilingLockTx, []int64{heldAdminRoleGroupID}).
+			Return([]record.GroupRole{{GroupID: heldAdminRoleGroupID, RoleID: heldGroupAdminRoleID}}, nil).Once()
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, ceilingLockTx, []int64{heldGroupAdminRoleID}).
+			Return([]record.RolePermission{{RoleID: heldGroupAdminRoleID, PermissionID: permManageClients}}, nil).Once()
+		expectAuthServerPermissionsOn(database, ceilingLockTx)
+		records := recordLoggedEvents(auditLogger)
+
+		r := clientRequest(http.MethodDelete, "/api/v1/admin/clients/58", "", granularScopeOfClients)
+		rr := httptest.NewRecorder()
+		HandleClientDelete(database, auditLogger).ServeHTTP(rr, r)
+
+		code, description := decodeErrorEnvelope(t, rr)
+		assertManageScopeRequired(t, rr, rr.Code, code, description)
+		require.Error(t, stub.BodyErr)
+		require.Len(t, *records, 1)
+		refusal := (*records)[0]
+		assert.Equal(t, audit.EventAdministratorChangeRefused, refusal.event)
+		assert.Equal(t, ceilingTarget, refusal.details["ceiling"])
+		assert.Equal(t, targetKindClient, refusal.details["target_kind"])
+		assert.Equal(t, targetClientID, refusal.details["target_id"])
+		assert.Equal(t, []int64{heldGroupAdminRoleID}, refusal.details["role_ids"])
+		database.AssertExpectations(t)
+	})
+}
+
+func TestCeilingUnderLock_ClientMembershipRoutes(t *testing.T) {
+	t.Run("grant ceiling refused under lock on client membership routes", func(t *testing.T) {
+		for _, change := range clientMembershipChanges {
+			t.Run(change.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+
+				change.expectReads(database, ordinaryGroupID, true)
+				expectGroupPermissions(database, ordinaryGroupID)
+				expectAuthServerPermissions(database)
+				expectClientOrdinaryBeforeTx(database, ceilingClientMemberID, false)
+
+				stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				switch change.name {
+				case "PUT /clients/{id}/groups joining":
+					database.On("GetClientByID", mock.Anything, ceilingLockTx, ceilingClientMemberID).
+						Return(&record.Client{ID: ceilingClientMemberID, ClientIdentifier: "svc-58"}, nil).Once()
+					database.On("GetClientGroupsByClientID", mock.Anything, ceilingLockTx, ceilingClientMemberID).
+						Return([]record.ClientGroup{}, nil).Once()
+					database.On("GetGroupsByIDs", mock.Anything, ceilingLockTx, []int64{ordinaryGroupID}).
+						Return([]record.Group{{ID: ordinaryGroupID, GroupIdentifier: "g"}}, nil).Once()
+				case "PUT /clients/{id}/groups leaving":
+					database.On("GetClientByID", mock.Anything, ceilingLockTx, ceilingClientMemberID).
+						Return(&record.Client{ID: ceilingClientMemberID, ClientIdentifier: "svc-58"}, nil).Once()
+					database.On("GetClientGroupsByClientID", mock.Anything, ceilingLockTx, ceilingClientMemberID).
+						Return([]record.ClientGroup{{ID: ceilingMembershipRowID, ClientID: ceilingClientMemberID, GroupID: ordinaryGroupID}}, nil).Once()
+				case "POST /groups/{id}/client-members":
+					database.On("GetGroupByID", mock.Anything, ceilingLockTx, ordinaryGroupID).
+						Return(&record.Group{ID: ordinaryGroupID, GroupIdentifier: "g"}, nil).Once()
+					database.On("GetClientByID", mock.Anything, ceilingLockTx, ceilingClientMemberID).
+						Return(&record.Client{ID: ceilingClientMemberID, ClientIdentifier: "svc-58"}, nil).Once()
+					database.On("GetClientGroupByClientIDAndGroupID", mock.Anything, ceilingLockTx, ceilingClientMemberID, ordinaryGroupID).
+						Return((*record.ClientGroup)(nil), nil).Once()
+				case "DELETE /groups/{id}/client-members/{clientId}":
+					database.On("GetClientGroupByClientIDAndGroupID", mock.Anything, ceilingLockTx, ceilingClientMemberID, ordinaryGroupID).
+						Return(&record.ClientGroup{ID: ceilingMembershipRowID, ClientID: ceilingClientMemberID, GroupID: ordinaryGroupID}, nil).Once()
+					database.On("GetClientByID", mock.Anything, ceilingLockTx, ceilingClientMemberID).
+						Return(&record.Client{ID: ceilingClientMemberID, ClientIdentifier: "svc-58"}, nil).Once()
+				}
+				database.On("GetGroupPermissionsByGroupIDs", mock.Anything, ceilingLockTx, []int64{ordinaryGroupID}).
+					Return([]record.GroupPermission{{GroupID: ordinaryGroupID, PermissionID: permManage}}, nil).Once()
+				database.On("GetGroupRolesByGroupIDs", mock.Anything, ceilingLockTx, []int64{ordinaryGroupID}).
+					Return([]record.GroupRole{}, nil).Once()
+				expectAuthServerPermissionsOn(database, ceilingLockTx)
+				records := recordLoggedEvents(auditLogger)
+
+				rr := change.serve(database, auditLogger, ordinaryGroupID, "authserver:manage-clients")
+
+				code, description := decodeErrorEnvelope(t, rr)
+				assertManageScopeRequired(t, rr, rr.Code, code, description)
+				require.Error(t, stub.BodyErr)
+				assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, ceilingLockTx))
+				assertNotAttemptedOnClientDatabase(t, database, "CreateClientGroup", "DeleteClientGroup")
+				require.Len(t, *records, 1)
+				refusal := (*records)[0]
+				assert.Equal(t, audit.EventAdministratorChangeRefused, refusal.event)
+				assert.Equal(t, ceilingGrant, refusal.details["ceiling"])
+				assert.Equal(t, targetKindClient, refusal.details["target_kind"])
+				assert.Equal(t, ceilingClientMemberID, refusal.details["target_id"])
+				assert.Equal(t, []int64{ordinaryGroupID}, refusal.details["group_ids"])
+				assert.Equal(t, []int64{permManage}, refusal.details["permission_ids"])
+				database.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("target ceiling refused under lock when client becomes administrative", func(t *testing.T) {
+		for _, change := range clientMembershipChanges {
+			t.Run(change.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+
+				change.expectReads(database, ordinaryGroupID, true)
+				expectGroupPermissions(database, ordinaryGroupID)
+				expectAuthServerPermissions(database)
+				expectClientOrdinaryBeforeTx(database, ceilingClientMemberID, false)
+
+				stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				// Reloaded client now has AdministrativeScopesAllowed = true.
+				allowedClient := &record.Client{ID: ceilingClientMemberID, ClientIdentifier: "svc-58", AdministrativeScopesAllowed: true}
+				switch change.name {
+				case "PUT /clients/{id}/groups joining":
+					database.On("GetClientByID", mock.Anything, ceilingLockTx, ceilingClientMemberID).Return(allowedClient, nil).Once()
+					database.On("GetClientGroupsByClientID", mock.Anything, ceilingLockTx, ceilingClientMemberID).
+						Return([]record.ClientGroup{}, nil).Once()
+					database.On("GetGroupsByIDs", mock.Anything, ceilingLockTx, []int64{ordinaryGroupID}).
+						Return([]record.Group{{ID: ordinaryGroupID, GroupIdentifier: "g"}}, nil).Once()
+				case "PUT /clients/{id}/groups leaving":
+					database.On("GetClientByID", mock.Anything, ceilingLockTx, ceilingClientMemberID).Return(allowedClient, nil).Once()
+					database.On("GetClientGroupsByClientID", mock.Anything, ceilingLockTx, ceilingClientMemberID).
+						Return([]record.ClientGroup{{ID: ceilingMembershipRowID, ClientID: ceilingClientMemberID, GroupID: ordinaryGroupID}}, nil).Once()
+				case "POST /groups/{id}/client-members":
+					database.On("GetGroupByID", mock.Anything, ceilingLockTx, ordinaryGroupID).
+						Return(&record.Group{ID: ordinaryGroupID, GroupIdentifier: "g"}, nil).Once()
+					database.On("GetClientByID", mock.Anything, ceilingLockTx, ceilingClientMemberID).Return(allowedClient, nil).Once()
+					database.On("GetClientGroupByClientIDAndGroupID", mock.Anything, ceilingLockTx, ceilingClientMemberID, ordinaryGroupID).
+						Return((*record.ClientGroup)(nil), nil).Once()
+				case "DELETE /groups/{id}/client-members/{clientId}":
+					database.On("GetClientGroupByClientIDAndGroupID", mock.Anything, ceilingLockTx, ceilingClientMemberID, ordinaryGroupID).
+						Return(&record.ClientGroup{ID: ceilingMembershipRowID, ClientID: ceilingClientMemberID, GroupID: ordinaryGroupID}, nil).Once()
+					database.On("GetClientByID", mock.Anything, ceilingLockTx, ceilingClientMemberID).Return(allowedClient, nil).Once()
+				}
+				expectGroupPermissionsOn(database, ceilingLockTx, ordinaryGroupID)
+				expectAuthServerPermissionsOn(database, ceilingLockTx)
+				records := recordLoggedEvents(auditLogger)
+
+				rr := change.serve(database, auditLogger, ordinaryGroupID, "authserver:manage-clients")
+
+				code, description := decodeErrorEnvelope(t, rr)
+				assertManageScopeRequired(t, rr, rr.Code, code, description)
+				require.Error(t, stub.BodyErr)
+				assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, ceilingLockTx))
+				assertNotAttemptedOnClientDatabase(t, database, "CreateClientGroup", "DeleteClientGroup")
+				require.Len(t, *records, 1)
+				refusal := (*records)[0]
+				assert.Equal(t, audit.EventAdministratorChangeRefused, refusal.event)
+				assert.Equal(t, ceilingTarget, refusal.details["ceiling"])
+				assert.Equal(t, targetKindClient, refusal.details["target_kind"])
+				assert.Equal(t, ceilingClientMemberID, refusal.details["target_id"])
+				assert.NotContains(t, refusal.details, "user_id")
+				database.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("group client member add checks existing membership under lock", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		expectGroup(database, ordinaryGroupID)
+		expectClientMember(database)
+		database.On("GetClientGroupByClientIDAndGroupID", mock.Anything, (*sql.Tx)(nil), ceilingClientMemberID, ordinaryGroupID).
+			Return((*record.ClientGroup)(nil), nil).Once()
+		expectGroupPermissions(database, ordinaryGroupID)
+		expectAuthServerPermissions(database)
+		expectClientOrdinaryBeforeTx(database, ceilingClientMemberID, false)
+
+		stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+		expectAdministratorsLock(database, ceilingLockTx)
+		database.On("GetGroupByID", mock.Anything, ceilingLockTx, ordinaryGroupID).
+			Return(&record.Group{ID: ordinaryGroupID, GroupIdentifier: "g"}, nil).Once()
+		database.On("GetClientByID", mock.Anything, ceilingLockTx, ceilingClientMemberID).
+			Return(&record.Client{ID: ceilingClientMemberID, ClientIdentifier: "svc-58"}, nil).Once()
+		database.On("GetClientGroupByClientIDAndGroupID", mock.Anything, ceilingLockTx, ceilingClientMemberID, ordinaryGroupID).
+			Return(&record.ClientGroup{ID: ceilingMembershipRowID, ClientID: ceilingClientMemberID, GroupID: ordinaryGroupID}, nil).Once()
+
+		r := membershipRequest(http.MethodPost, "/api/v1/admin/groups/8/client-members", `{"clientId":58}`, "authserver:manage-clients",
+			map[string]string{"id": "8"})
+		rr := httptest.NewRecorder()
+		HandleGroupClientMemberAddPost(database, auditLogger).ServeHTTP(rr, r)
+
+		assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		code, _ := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "handler.group_client_member.already_member", code)
+		require.Error(t, stub.BodyErr)
+		assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, ceilingLockTx))
+		assertNotAttemptedOnClientDatabase(t, database, "CreateClientGroup")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertExpectations(t)
+	})
+
+	t.Run("group client member delete reloads current row id under lock and detects already removed", func(t *testing.T) {
+		const refreshedRowID = int64(999)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		expectGroup(database, ordinaryGroupID)
+		expectClientMember(database)
+		database.On("GetClientGroupByClientIDAndGroupID", mock.Anything, (*sql.Tx)(nil), ceilingClientMemberID, ordinaryGroupID).
+			Return(&record.ClientGroup{ID: ceilingMembershipRowID, ClientID: ceilingClientMemberID, GroupID: ordinaryGroupID}, nil).Once()
+
+		datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+		expectAdministratorsLock(database, ceilingLockTx)
+		database.On("GetClientGroupByClientIDAndGroupID", mock.Anything, ceilingLockTx, ceilingClientMemberID, ordinaryGroupID).
+			Return(&record.ClientGroup{ID: refreshedRowID, ClientID: ceilingClientMemberID, GroupID: ordinaryGroupID}, nil).Once()
+		database.On("DeleteClientGroup", mock.Anything, ceilingLockTx, refreshedRowID).Return(nil).Once()
+		expectGroupPermissionsOn(database, ceilingLockTx, ordinaryGroupID)
+		expectAuthServerPermissionsOn(database, ceilingLockTx)
+		auditLogger.On("Log", mock.Anything, audit.EventClientRemovedFromGroup, mock.Anything).Return().Once()
+
+		r := membershipRequest(http.MethodDelete, "/api/v1/admin/groups/8/client-members/58", "", "authserver:manage",
+			map[string]string{"id": "8", "clientId": "58"})
+		rr := httptest.NewRecorder()
+		HandleGroupClientMemberDelete(database, auditLogger).ServeHTTP(rr, r)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 		database.AssertExpectations(t)
 	})
 }

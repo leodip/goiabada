@@ -83,21 +83,25 @@ Preserve the row locks that make security decisions atomic:
 - **Lock order under the administrators' lock (#1116 decision 15).** Admin API writes that make or
   unmake an administrator — user, group, client and role permission saves, role updates and
   deletions, giving or taking roles on users, groups and clients (both list saves and single-holder
-  routes), switching a client's administrative-scopes allowance, moving group members by either
-  route, deleting a group, deleting a client, and the last-administrator guarded writes — take
-  `AcquireManagePermissionRow` as their transaction's first statement. Adding a group member
-  (`HandleGroupMemberAddPost`) and giving a role to one holder (`HandleRoleUserAddPost`,
-  `HandleRoleGroupAddPost`, `HandleRoleClientAddPost`) check existing assignment and insert under
-  that lock so two overlapping adds serialize. Admin API writes that re-read their administrative
-  ceilings inside their transaction for callers below `authserver:manage` — giving or taking roles,
-  changing or deleting a role, moving group members (both routes), deleting a group, a user's
+  routes), switching a client's administrative-scopes allowance, moving user or client group members
+  by either route, deleting a group, deleting a client, and the last-administrator guarded writes —
+  take `AcquireManagePermissionRow` as their transaction's first statement. Adding a group member
+  (`HandleGroupMemberAddPost`, `HandleGroupClientMemberAddPost`) and giving a role to one holder
+  (`HandleRoleUserAddPost`, `HandleRoleGroupAddPost`, `HandleRoleClientAddPost`) check existing
+  assignment and insert under that lock so two overlapping adds serialize. Admin API writes that
+  re-read their administrative ceilings or client-member scope guard inside their transaction for
+  callers below `authserver:manage` — saving a group's permissions, giving or taking roles, changing
+  or deleting a role, moving user or client group members (both routes), deleting a group, a user's
   password, OTP removal, email, enabled switch and deletion, and a client's authentication, OAuth2
   flows and deletion — take `AcquireManagePermissionRow` first, then take the user's row
   (`GetUserByIDForUpdate`) or the client's row (`AcquireClientRow`) where the write touches that
-  row, before any ordinary read, and then re-read what their ceilings depend on. Keeping
-  `AcquireManagePermissionRow` ahead of the user's or client's row holds one lock order across these
-  writes (matching the deletions and the disable above) and, on MySQL, leaves the snapshot unfixed
-  until both locks are held (`ceiling_race_test.go`, `role_race_test.go`).
+  row, before any ordinary read, and then re-read what their ceilings and client-member count guard
+  depend on (#1120 decision 9: a client join beating a users-only group permission save refuses the
+  permission save `403 INSUFFICIENT_SCOPE`; the reverse order allows an authorized join after an
+  ordinary grant and refuses a granular join `403 MANAGE_SCOPE_REQUIRED` after an administrative
+  grant). Keeping `AcquireManagePermissionRow` ahead of the user's or client's row holds one lock
+  order across these writes (matching the deletions and the disable above) and, on MySQL, leaves the
+  snapshot unfixed until both locks are held (`ceiling_race_test.go`, `role_race_test.go`).
 - A disconnect (`revocation.DisconnectClientTx`) reads the client and the user's sessions before it
   sweeps, which on MySQL fixes the snapshot. So it reads the consent it deletes with
   `GetConsentByUserIDAndClientIDForUpdate`, and `GetRefreshTokensByUserIDAndClientID` is a
@@ -174,22 +178,24 @@ A request that writes more than one row validates the whole request first, bound
 included, so a refusal writes nothing; then writes in one `RunInTransaction` whose body reads what
 it needs on the transaction, returns each failure through `errs.Wrap` and writes no response, since
 a deadlock victim's body is rerun; then answers, audit events after the commit. A save replacing a
-whole list is the common case, and there are fifteen: a client's redirect URIs, sign-out redirect
+whole list is the common case: a client's redirect URIs, sign-out redirect
 URIs, web origins and introspection resources, user, group, client, role and resource permissions, a
-user's groups, a user's, a group's and a client's roles, a legal document's apps, and a role's
+user's and a client's groups, a user's, a group's and a client's roles, a legal document's apps, and a role's
 visible clients (when `PUT /api/v1/admin/roles/{id}` supplies visibility settings; omitting all
 three visibility fields leaves the stored list untouched). Each requires the list as its caller
 loaded it (`expectedRedirectURIs` and its siblings; absent or `null` is a 400, `[]` means an empty
 list was loaded), reads the stored rows on the transaction, and answers 409 `CONCURRENT_UPDATE` with
 nothing written when they differ from it as a set; otherwise it applies `replaceSet`'s plan, which
 deletes every row whose key is not wanted and every extra copy of one that is, so a duplicate left
-by an overlap is repaired by the next save. A unique-key race answers the same 409, through the one
+by an earlier write is repaired by the next save. A unique-key race answers the same 409, through the one
 failure writer `writeListSaveFailure` (on a role update, `UpdateRole`'s own unique-key race on
 `role_identifier` stays 400 `handler.role.identifier_in_use`, separate from a `roles_visible_clients`
 collision, and the list check runs under `AcquireManagePermissionRow` and the target ceiling
-recheck). No list
-save locks its list: overlapping saves merge item by item, and the data tier's `list_save_test.go`
-shows it on MySQL, PostgreSQL and SQL Server. A row lock is for one row read, decided on and written
+recheck). List saves that affect administrative authority or group client-member guards take
+`AcquireManagePermissionRow` first, so concurrent saves serialize and the second sees a stale
+expected set; unlocked list saves (redirect URIs, sign-out redirect URIs, web origins and resource
+permissions) merge item by item on overlap, as the data tier's `list_save_test.go` shows on MySQL,
+PostgreSQL and SQL Server. A row lock is for one row read, decided on and written
 back with a security consequence, which today means #245's public/confidential switch
 (`AcquireClientRow`), #710's change of a client's identifier (`AcquireClientRow`):
 `SetClientIdentifier`, the column's one writer after creation, reads the identifier with
@@ -393,7 +399,7 @@ name with `ALTER TABLE ... RENAME INDEX`, in a migration of the same number, as 
 
 The authserver internal tier runs `TestMigrationSource_TheFourCommittedDirectories` in
 `src/authserver/internal/data`, which holds the four `migrations/` directories to the rules
-decidable from the text alone: naming, pairing against `migrator.RollbackFloor` (`000107`; every
+decidable from the text alone: naming, pairing against `migrator.RollbackFloor` (`000108`; every
 migration above the floor requires a `.down.sql`, every `.down.sql` requires its `.up.sql`, and no
 `.down.sql` is allowed at or below the floor), one number meaning one change, the collation pins on
 MySQL and SQL Server, a named `CONSTRAINT` on every added SQL Server `DEFAULT` and a spelled-out

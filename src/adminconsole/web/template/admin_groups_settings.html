@@ -65,6 +65,7 @@
           </span>
         </label>
       </div>
+      <p class="field-hint mt-2">{{ T $.ctx "adminconsole.admin_groups.common.client_members_tokens_note" }}</p>
     </fieldset>
   </div>
   <div class="panel-footer">
@@ -101,6 +102,7 @@
       <dt>{{ T $.ctx "adminconsole.admin_groups.common.include_id" }}</dt>
       <dd>{{ if .storedGroup.IncludeInIDToken }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
     </dl>
+    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_groups.common.client_members_tokens_note" }}</p>
   </div>
 </div>
 {{ end }}

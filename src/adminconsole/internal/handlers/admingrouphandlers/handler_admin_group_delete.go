@@ -61,11 +61,13 @@ func HandleDeleteGet(
 		group := &groupResp.Group
 
 		countOfUsers := group.MemberCount
+		countOfClients := group.ClientMemberCount
 
 		bind := map[string]interface{}{
-			"group":        group,
-			"callerCan":    groupResp.CallerCan,
-			"countOfUsers": countOfUsers,
+			"group":          group,
+			"callerCan":      groupResp.CallerCan,
+			"countOfUsers":   countOfUsers,
+			"countOfClients": countOfClients,
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_groups_delete.html", bind)
@@ -115,6 +117,7 @@ func HandleDeletePost(
 		group := &groupResp.Group
 
 		countOfUsers := group.MemberCount
+		countOfClients := group.ClientMemberCount
 		groupIdentifier := r.FormValue("groupIdentifier")
 
 		renderError := func(message, errorField string) {
@@ -122,6 +125,7 @@ func HandleDeletePost(
 				"group":                group,
 				"callerCan":            groupResp.CallerCan,
 				"countOfUsers":         countOfUsers,
+				"countOfClients":       countOfClients,
 				"typedGroupIdentifier": groupIdentifier,
 				"error":                message,
 				"errorField":           errorField,

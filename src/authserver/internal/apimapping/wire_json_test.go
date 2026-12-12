@@ -465,10 +465,10 @@ func TestWireJSON_UserConsentFamily(t *testing.T) {
 // -----------------------------------------------------------------------------
 
 // wireGroupResponseFields is ToGroupResponse over wireGroupModel with a member
-// count of 3, brace-free for the annotated wrapper below.
+// count of 3 and client member count of 2, brace-free for the annotated wrapper below.
 const wireGroupResponseFields = `"id":2,"createdAt":"2026-09-16T10:00:00Z","updatedAt":"2026-09-16T11:00:00Z",` +
 	`"groupIdentifier":"admins","description":"administrators","includeInIdToken":true,` +
-	`"includeInAccessToken":false,"memberCount":3`
+	`"includeInAccessToken":false,"memberCount":3,"clientMemberCount":2`
 
 func TestWireJSON_GroupFamily(t *testing.T) {
 	group := wireGroupModel()
@@ -476,14 +476,59 @@ func TestWireJSON_GroupFamily(t *testing.T) {
 	runWireCases(t, []wireCase{
 		{
 			name:    "GroupResponse, populated",
-			value:   ToGroupResponse(&group, 3),
+			value:   ToGroupResponse(&group, 3, 2),
 			literal: "{" + wireGroupResponseFields + "}",
 		},
 		{
 			name:  "GroupResponse, NULL timestamps",
-			value: ToGroupResponse(&record.Group{ID: 2, GroupIdentifier: "admins"}, 0),
+			value: ToGroupResponse(&record.Group{ID: 2, GroupIdentifier: "admins"}, 0, 0),
 			literal: `{"id":2,"createdAt":null,"updatedAt":null,"groupIdentifier":"admins","description":"",` +
-				`"includeInIdToken":false,"includeInAccessToken":false,"memberCount":0}`,
+				`"includeInIdToken":false,"includeInAccessToken":false,"memberCount":0,"clientMemberCount":0}`,
+		},
+		{
+			name: "GetGroupResponse with distinct callerCan actions",
+			value: api.GetGroupResponse{
+				Group: *ToGroupResponse(&group, 3, 2),
+				CallerCan: api.GroupCallerCanResponse{
+					Change:         true,
+					ChangeHoldings: true,
+					Delete:         false,
+				},
+			},
+			literal: `{"group":{` + wireGroupResponseFields + `},"callerCan":{"change":true,"changeHoldings":true,"delete":false}}`,
+		},
+		{
+			name: "GroupListItemResponse with distinct callerCan actions",
+			value: api.GroupListItemResponse{
+				GroupResponse: *ToGroupResponse(&group, 3, 2),
+				CallerCan: api.GroupCallerCanResponse{
+					Change:         true,
+					ChangeHoldings: false,
+					Delete:         false,
+				},
+			},
+			literal: `{` + wireGroupResponseFields + `,"callerCan":{"change":true,"changeHoldings":false,"delete":false}}`,
+		},
+		{
+			name:    "LookupGroupResponse carries only narrow identity fields",
+			value:   ToLookupGroupResponse(&group),
+			literal: `{"id":2,"groupIdentifier":"admins","description":"administrators"}`,
+		},
+		{
+			name:    "GetLookupGroupsResponse empty slice marshals as empty array",
+			value:   api.GetLookupGroupsResponse{Groups: ToLookupGroupResponses(nil)},
+			literal: `{"groups":[]}`,
+		},
+		{
+			name: "GetGroupHoldingsResponse carries narrow group identity and single callerCan flag",
+			value: api.GetGroupHoldingsResponse{
+				Group:       *ToLookupGroupResponse(&group),
+				Permissions: []api.PermissionResponse{},
+				Roles:       []api.RoleResponse{},
+				CallerCan:   api.GroupHoldingsCallerCanResponse{ChangeClientMembers: true},
+			},
+			literal: `{"group":{"id":2,"groupIdentifier":"admins","description":"administrators"},` +
+				`"permissions":[],"roles":[],"callerCan":{"changeClientMembers":true}}`,
 		},
 		{
 			name: "GroupAttributeResponse",
@@ -732,7 +777,7 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 // is recorded anywhere else.
 func TestWireJSON_ListMapperNilShapes(t *testing.T) {
 	runWireCases(t, []wireCase{
-		{name: "ToGroupResponses", value: ToGroupResponses(nil, nil), literal: `[]`},
+		{name: "ToGroupResponses", value: ToGroupResponses(nil, nil, nil), literal: `[]`},
 		{name: "ToClientResponses", value: ToClientResponses(context.Background(), nil), literal: `[]`},
 		{name: "ToUserResponses", value: ToUserResponses(nil), literal: `null`},
 		{name: "ToSessionOwnerResponses", value: ToSessionOwnerResponses(nil), literal: `null`},
@@ -926,7 +971,7 @@ func TestWireJSON_PaginatedWrappers(t *testing.T) {
 			name: "SearchGroupsWithPermissionAnnotationResponse",
 			value: api.SearchGroupsWithPermissionAnnotationResponse{
 				Groups: []api.GroupWithPermissionResponse{
-					{GroupResponse: *ToGroupResponse(&group, 3), HasPermission: true},
+					{GroupResponse: *ToGroupResponse(&group, 3, 2), HasPermission: true},
 				},
 				Total: 1, Page: 1, Size: 10,
 			},

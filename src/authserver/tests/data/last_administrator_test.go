@@ -116,10 +116,12 @@ func TestCountEnabledUsersHoldingPermission(t *testing.T) {
 	giveRoleToUser(t, database, holdsAnotherPermission.ID, ordinaryRole.ID)
 	joinGroup(t, database, holdsAnotherPermission.ID, ordinaryRoleGroup.ID)
 
-	// Clients holding the permission directly or through a role never count.
+	// Clients holding the permission directly, through a role, or through a group never count.
 	client := createTestClient(t)
 	grantToClient(t, client.ID, held.ID)
 	giveRoleToClient(t, database, client.ID, givingRole.ID)
+	require.NoError(t, database.CreateClientGroup(ctx, nil, &record.ClientGroup{ClientID: client.ID, GroupID: giving.ID}))
+	require.NoError(t, database.CreateClientGroup(ctx, nil, &record.ClientGroup{ClientID: client.ID, GroupID: givingRoleGroup.ID}))
 
 	count, err := database.CountEnabledUsersHoldingPermission(ctx, nil, held.ID)
 	require.NoError(t, err)

@@ -110,6 +110,10 @@ func byIDReaders() []byIDReader {
 			v, err := database.GetUserGroupByID(context.Background(), tx, id)
 			return v != nil, err
 		}},
+		{"GetClientGroupByID", func(tx *sql.Tx, id int64) (bool, error) {
+			v, err := database.GetClientGroupByID(context.Background(), tx, id)
+			return v != nil, err
+		}},
 		{"GetGroupAttributeByID", func(tx *sql.Tx, id int64) (bool, error) {
 			v, err := database.GetGroupAttributeByID(context.Background(), tx, id)
 			return v != nil, err

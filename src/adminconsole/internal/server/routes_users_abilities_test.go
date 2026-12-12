@@ -330,7 +330,7 @@ func TestAssignmentTabs_FilterProtectedCandidatesWithoutPerItemDetailCalls(t *te
 				case "/api/v1/admin/users/7/groups":
 					_, _ = w.Write([]byte(`{"user":` + userJSON + `,"groups":[]}`))
 				case "/api/v1/admin/groups/7":
-					_, _ = w.Write([]byte(`{"group":` + groupJSON + `,"callerCan":{"change":true}}`))
+					_, _ = w.Write([]byte(`{"group":` + groupJSON + `,"callerCan":{"change":true,"changeHoldings":true}}`))
 				case "/api/v1/admin/groups/7/roles":
 					_, _ = w.Write([]byte(`{"group":` + groupJSON + `,"roles":[]}`))
 				case "/api/v1/admin/clients/7":

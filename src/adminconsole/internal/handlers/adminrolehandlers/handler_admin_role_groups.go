@@ -76,6 +76,7 @@ func HandleGroupsGet(
 		}
 
 		holderCanChange := make(map[int64]bool, len(groups))
+		hasClientBlockedGroups := false
 		if jwtInfo.HasAbility(abilities.GroupsAccessWrite) && roleResp.CallerCan.Change {
 			if jwtInfo.HasAbility(abilities.FullAdministrator) {
 				for _, g := range groups {
@@ -92,8 +93,12 @@ func HandleGroupsGet(
 						render.HandleAPIError(httpHelper, w, r, groupErr)
 						return
 					}
-					if groupResp != nil && groupResp.CallerCan.Change {
-						holderCanChange[g.ID] = true
+					if groupResp != nil {
+						if groupResp.CallerCan.ChangeHoldings {
+							holderCanChange[g.ID] = true
+						} else if groupResp.CallerCan.Change {
+							hasClientBlockedGroups = true
+						}
 					}
 				}
 			}
@@ -109,13 +114,14 @@ func HandleGroupsGet(
 		p := pagination.New(total, pageSize, pageInt, 5)
 
 		bind := map[string]interface{}{
-			"roleId":          role.ID,
-			"roleIdentifier":  role.RoleIdentifier,
-			"callerCan":       roleResp.CallerCan,
-			"holderCanChange": holderCanChange,
-			"pageResult":      pageResult,
-			"paginator":       p,
-			"description":     role.Description,
+			"roleId":                 role.ID,
+			"roleIdentifier":         role.RoleIdentifier,
+			"callerCan":              roleResp.CallerCan,
+			"holderCanChange":        holderCanChange,
+			"hasClientBlockedGroups": hasClientBlockedGroups,
+			"pageResult":             pageResult,
+			"paginator":              p,
+			"description":            role.Description,
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_roles_groups.html", bind)

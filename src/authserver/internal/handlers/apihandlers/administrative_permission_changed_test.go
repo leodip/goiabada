@@ -94,6 +94,10 @@ func TestAdministrativePermissionChanged_APermissionSaveRecordsWhatItGrantsAndRe
 			save.expectStored(database, grantRow{id: 21, permissionID: permManageUsers}, grantRow{id: 22, permissionID: 4})
 			database.On(save.deleteMethod, mock.Anything, grantsTx, int64(21)).Return(nil).Once()
 			database.On(save.createMethod, mock.Anything, grantsTx, mock.Anything).Return(nil).Times(3)
+			if save.kind == targetKindGroup {
+				database.On("CountGroupMembers", mock.Anything, grantsTx, grantOwnerID).Return(4, nil).Once()
+				database.On("CountGroupClientMembers", mock.Anything, grantsTx, grantOwnerID).Return(2, nil).Once()
+			}
 			records := recordLoggedEvents(auditLogger)
 
 			// Grants manage, admin-read and an ordinary permission, keeps another, and revokes
@@ -105,22 +109,27 @@ func TestAdministrativePermissionChanged_APermissionSaveRecordsWhatItGrantsAndRe
 			database.AssertExpectations(t)
 			want := append(save.existingEvents(3, 1), "administrative_permission_changed", "administrative_permission_changed")
 			assert.Equal(t, want, eventNames(*records), "beside the save's own records, after them, one per direction")
-			assert.Equal(t, []map[string]interface{}{
-				withUserIDOfAUserTarget(map[string]interface{}{
-					"change":                 "granted",
-					"target_kind":            save.kind,
-					"target_id":              grantOwnerID,
-					"permission_identifiers": []string{"authserver:manage", "authserver:admin-read"},
-					"logged_in_user":         grantCaller,
-				}, save.kind, grantOwnerID),
-				withUserIDOfAUserTarget(map[string]interface{}{
-					"change":                 "revoked",
-					"target_kind":            save.kind,
-					"target_id":              grantOwnerID,
-					"permission_identifiers": []string{"authserver:manage-users"},
-					"logged_in_user":         grantCaller,
-				}, save.kind, grantOwnerID),
-			}, administrativeChanges(*records))
+			wantGranted := withUserIDOfAUserTarget(map[string]interface{}{
+				"change":                 "granted",
+				"target_kind":            save.kind,
+				"target_id":              grantOwnerID,
+				"permission_identifiers": []string{"authserver:manage", "authserver:admin-read"},
+				"logged_in_user":         grantCaller,
+			}, save.kind, grantOwnerID)
+			wantRevoked := withUserIDOfAUserTarget(map[string]interface{}{
+				"change":                 "revoked",
+				"target_kind":            save.kind,
+				"target_id":              grantOwnerID,
+				"permission_identifiers": []string{"authserver:manage-users"},
+				"logged_in_user":         grantCaller,
+			}, save.kind, grantOwnerID)
+			if save.kind == targetKindGroup {
+				wantGranted["user_count"] = 4
+				wantGranted["client_count"] = 2
+				wantRevoked["user_count"] = 4
+				wantRevoked["client_count"] = 2
+			}
+			assert.Equal(t, []map[string]interface{}{wantGranted, wantRevoked}, administrativeChanges(*records))
 		})
 	}
 }
@@ -319,9 +328,10 @@ func TestAdministrativePermissionChanged_MovingAUserThroughAGroupWithAnAdministr
 	}
 }
 
-// Deleting an administrative group keeps its own deleted_group record, and is not doubled by an
-// administrative_permission_changed one; an authserver:manage deletion reads nothing for the policy.
-func TestAdministrativePermissionChanged_DeletingAnAdministrativeGroupKeepsItsOwnRecordAlone(t *testing.T) {
+// Deleting an administrative group writes its own deleted_group record followed by one
+// group-target administrative_permission_changed revocation naming what the group held and its
+// pre-deletion user and client counts (#1120 decision 15).
+func TestAdministrativePermissionChanged_DeletingAnAdministrativeGroupRecordsRevocation(t *testing.T) {
 	var deletion membershipChange
 	for _, change := range membershipChanges {
 		if change.targetKind == targetKindGroup {
@@ -333,14 +343,33 @@ func TestAdministrativePermissionChanged_DeletingAnAdministrativeGroupKeepsItsOw
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 	deletion.expectReads(database, administrativeGroupID, false)
-	deletion.expectWrite(t, database, auditLogger, administrativeGroupID, false)
+	datamocks.ExpectRunInTransaction(database, guardTx)
+	expectAdministratorsLock(database, guardTx)
+	database.On("GetGroupByID", mock.Anything, guardTx, administrativeGroupID).
+		Return(&record.Group{ID: administrativeGroupID, GroupIdentifier: "group"}, nil).Once()
+	expectGroupPermissionsOn(database, guardTx, administrativeGroupID)
+	expectAuthServerPermissionsOn(database, guardTx)
+	database.On("CountEnabledUsersHoldingPermission", mock.Anything, guardTx, permManage).Return(2, nil).Once()
+	database.On("CountGroupMembers", mock.Anything, guardTx, administrativeGroupID).Return(3, nil).Once()
+	database.On("CountGroupClientMembers", mock.Anything, guardTx, administrativeGroupID).Return(1, nil).Once()
+	database.On("DeleteGroup", mock.Anything, guardTx, administrativeGroupID).Return(nil).Once()
+	database.On("CountEnabledUsersHoldingPermission", mock.Anything, guardTx, permManage).Return(1, nil).Once()
+	records := recordLoggedEvents(auditLogger)
 
 	rr := deletion.serve(database, auditLogger, administrativeGroupID, "authserver:manage")
 
 	require.Less(t, rr.Code, 300, rr.Body.String())
 	database.AssertExpectations(t)
-	auditLogger.AssertExpectations(t)
-	assertNoPolicyRead(t, database)
+	assert.Equal(t, []string{audit.EventDeletedGroup, audit.EventAdministrativePermissionChanged}, eventNames(*records))
+	assert.Equal(t, []map[string]interface{}{{
+		"change":                 "revoked",
+		"target_kind":            "group",
+		"target_id":              administrativeGroupID,
+		"permission_identifiers": []string{"authserver:manage"},
+		"user_count":             3,
+		"client_count":           1,
+		"logged_in_user":         grantCaller,
+	}}, administrativeChanges(*records))
 }
 
 // A save of a user's groups that joins an ordinary and an administrative group and leaves another
@@ -422,6 +451,130 @@ func TestAdministrativePermissionChanged_AFailedReadInTheUserGroupsSaveCommitsNo
 	assert.Equal(t, http.StatusInternalServerError, rr.Code)
 	assert.Equal(t, 1, strings.Count(rr.Body.String(), "INTERNAL_SERVER_ERROR"), "exactly one error response")
 	require.ErrorIs(t, stub.BodyErr, readErr, "the body hands the error to the helper, which rolls back")
+	database.AssertExpectations(t)
+	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+}
+
+// A save of a client's groups that joins an ordinary group, an administrative group and a group
+// holding an administrative role, leaves another administrative group, and keeps an unchanged
+// administrative group writes client_added_to_group and client_removed_from_group first, then one
+// administrative_permission_changed per administrative group joined or left (never for the
+// unchanged group), naming target_kind "client" and role_ids when via roles (#1120 decision 15).
+func TestAdministrativePermissionChanged_AClientGroupsSaveRecordsEachAdministrativeGroupItChanges(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+
+	const keptAdminGroupID = int64(11)
+	expectClientMember(database)
+	database.On("GetGroupsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{keptAdminGroupID, ordinaryGroupID, administrativeGroupID, administrativeRoleGroupID}).
+		Return([]record.Group{
+			{ID: keptAdminGroupID, GroupIdentifier: "kept-admin"},
+			{ID: ordinaryGroupID, GroupIdentifier: "ord"},
+			{ID: administrativeGroupID, GroupIdentifier: "adm-direct"},
+			{ID: administrativeRoleGroupID, GroupIdentifier: "adm-role"},
+		}, nil).Once()
+
+	datamocks.ExpectRunInTransaction(database, clientGroupsTx)
+	expectAdministratorsLock(database, clientGroupsTx)
+	database.On("GetClientByID", mock.Anything, clientGroupsTx, ceilingClientMemberID).
+		Return(&record.Client{ID: ceilingClientMemberID, ClientIdentifier: "svc-58"}, nil).Once()
+	database.On("GetClientGroupsByClientID", mock.Anything, clientGroupsTx, ceilingClientMemberID).Return([]record.ClientGroup{
+		{ID: 30, ClientID: ceilingClientMemberID, GroupID: keptAdminGroupID},
+		{ID: ceilingMembershipRowID, ClientID: ceilingClientMemberID, GroupID: adminReadGroupID},
+	}, nil).Once()
+	database.On("GetGroupsByIDs", mock.Anything, clientGroupsTx, []int64{ordinaryGroupID, administrativeGroupID, administrativeRoleGroupID}).
+		Return([]record.Group{
+			{ID: ordinaryGroupID, GroupIdentifier: "ord"},
+			{ID: administrativeGroupID, GroupIdentifier: "adm-direct"},
+			{ID: administrativeRoleGroupID, GroupIdentifier: "adm-role"},
+		}, nil).Once()
+	database.On("DeleteClientGroup", mock.Anything, clientGroupsTx, ceilingMembershipRowID).Return(nil).Once()
+	database.On("CreateClientGroup", mock.Anything, clientGroupsTx, mock.Anything).Return(nil).Times(3)
+	expectGroupPermissionsOn(database, clientGroupsTx, ordinaryGroupID, administrativeGroupID, administrativeRoleGroupID, adminReadGroupID)
+	expectAuthServerPermissionsOn(database, clientGroupsTx)
+
+	database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), ceilingClientMemberID).Return([]record.ClientGroup{
+		{ID: 30, ClientID: ceilingClientMemberID, GroupID: keptAdminGroupID},
+		{ID: 32, ClientID: ceilingClientMemberID, GroupID: ordinaryGroupID},
+		{ID: 33, ClientID: ceilingClientMemberID, GroupID: administrativeGroupID},
+		{ID: 34, ClientID: ceilingClientMemberID, GroupID: administrativeRoleGroupID},
+	}, nil).Once()
+	database.On("GetGroupsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{keptAdminGroupID, ordinaryGroupID, administrativeGroupID, administrativeRoleGroupID}).
+		Return([]record.Group{
+			{ID: keptAdminGroupID, GroupIdentifier: "kept-admin"},
+			{ID: ordinaryGroupID, GroupIdentifier: "ord"},
+			{ID: administrativeGroupID, GroupIdentifier: "adm-direct"},
+			{ID: administrativeRoleGroupID, GroupIdentifier: "adm-role"},
+		}, nil).Once()
+	records := recordLoggedEvents(auditLogger)
+
+	body := `{"groupIds":[11,8,7,10],"expectedGroupIds":[11,9]}`
+	r := membershipRequest(http.MethodPut, "/api/v1/admin/clients/58/groups", body, "authserver:manage", map[string]string{"id": "58"})
+	rr := httptest.NewRecorder()
+	HandleClientGroupsPut(database, auditLogger).ServeHTTP(rr, r)
+
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	database.AssertExpectations(t)
+	assert.Equal(t, []string{
+		audit.EventClientAddedToGroup, audit.EventClientAddedToGroup, audit.EventClientAddedToGroup,
+		audit.EventClientRemovedFromGroup,
+		audit.EventAdministrativePermissionChanged, audit.EventAdministrativePermissionChanged, audit.EventAdministrativePermissionChanged,
+	}, eventNames(*records))
+	assert.Equal(t, []map[string]interface{}{
+		{
+			"change":                 "granted",
+			"target_kind":            "client",
+			"target_id":              ceilingClientMemberID,
+			"group_id":               administrativeGroupID,
+			"permission_identifiers": []string{"authserver:manage"},
+			"logged_in_user":         grantCaller,
+		},
+		{
+			"change":                 "granted",
+			"target_kind":            "client",
+			"target_id":              ceilingClientMemberID,
+			"group_id":               administrativeRoleGroupID,
+			"permission_identifiers": []string{"authserver:manage"},
+			"role_ids":               []int64{adminRoleID},
+			"logged_in_user":         grantCaller,
+		},
+		{
+			"change":                 "revoked",
+			"target_kind":            "client",
+			"target_id":              ceilingClientMemberID,
+			"group_id":               adminReadGroupID,
+			"permission_identifiers": []string{"authserver:admin-read"},
+			"logged_in_user":         grantCaller,
+		},
+	}, administrativeChanges(*records))
+}
+
+func TestAdministrativePermissionChanged_AFailedReadInTheClientGroupsSaveCommitsNothing(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+
+	expectClientMember(database)
+	database.On("GetGroupsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{administrativeGroupID}).
+		Return([]record.Group{{ID: administrativeGroupID}}, nil).Once()
+	stub := datamocks.ExpectRunInTransaction(database, clientGroupsTx)
+	expectAdministratorsLock(database, clientGroupsTx)
+	database.On("GetClientByID", mock.Anything, clientGroupsTx, ceilingClientMemberID).
+		Return(&record.Client{ID: ceilingClientMemberID, ClientIdentifier: "svc-58"}, nil).Once()
+	database.On("GetClientGroupsByClientID", mock.Anything, clientGroupsTx, ceilingClientMemberID).
+		Return([]record.ClientGroup{}, nil).Once()
+	database.On("GetGroupsByIDs", mock.Anything, clientGroupsTx, []int64{administrativeGroupID}).
+		Return([]record.Group{{ID: administrativeGroupID}}, nil).Once()
+	database.On("CreateClientGroup", mock.Anything, clientGroupsTx, mock.Anything).Return(nil).Once()
+	readErr := errors.New("the read failed")
+	database.On("GetGroupPermissionsByGroupIDs", mock.Anything, clientGroupsTx, []int64{administrativeGroupID}).Return(nil, readErr).Once()
+
+	body := `{"groupIds":[7],"expectedGroupIds":[]}`
+	r := membershipRequest(http.MethodPut, "/api/v1/admin/clients/58/groups", body, "authserver:manage", map[string]string{"id": "58"})
+	rr := httptest.NewRecorder()
+	HandleClientGroupsPut(database, auditLogger).ServeHTTP(rr, r)
+
+	assert.Equal(t, http.StatusInternalServerError, rr.Code)
+	require.ErrorIs(t, stub.BodyErr, readErr)
 	database.AssertExpectations(t)
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }

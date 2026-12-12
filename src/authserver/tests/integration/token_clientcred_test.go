@@ -180,11 +180,48 @@ func TestToken_ClientCred_InvalidScope(t *testing.T) {
 	}
 	err = database.CreateClient(context.Background(), nil, client)
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+
+	// Place the client in a group with token switches on, an attribute and a role so claim scopes
+	// (groups, attributes, roles) are exercised on an actual group member (#1120 decision 3).
+	memberGroup := &record.Group{
+		GroupIdentifier:      "cc-member-grp-" + fake.LetterN(8),
+		Description:          "Client credentials invalid scope group",
+		IncludeInIDToken:     true,
+		IncludeInAccessToken: true,
+	}
+	require.NoError(t, database.CreateGroup(context.Background(), nil, memberGroup))
+	t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, memberGroup.ID) })
+	require.NoError(t, database.CreateGroupAttribute(context.Background(), nil, &record.GroupAttribute{
+		GroupID:              memberGroup.ID,
+		Key:                  "tier",
+		Value:                "gold",
+		IncludeInIDToken:     true,
+		IncludeInAccessToken: true,
+	}))
+	memberRole := &record.Role{
+		RoleIdentifier:       "cc-member-role-" + fake.LetterN(8),
+		Description:          "Client credentials invalid scope role",
+		IncludeInIDToken:     true,
+		IncludeInAccessToken: true,
+		VisibleToAllClients:  true,
+	}
+	require.NoError(t, database.CreateRole(context.Background(), nil, memberRole))
+	t.Cleanup(func() { _ = database.DeleteRole(context.Background(), nil, memberRole.ID) })
+	require.NoError(t, database.CreateGroupRole(context.Background(), nil, &record.GroupRole{
+		GroupID: memberGroup.ID,
+		RoleID:  memberRole.ID,
+	}))
+	require.NoError(t, database.CreateClientGroup(context.Background(), nil, &record.ClientGroup{
+		ClientID: client.ID,
+		GroupID:  memberGroup.ID,
+	}))
 
 	// Create a resource and permission for the last test cases
 	resourceIdentifier := "backend-svcA-" + fake.LetterN(8)
 	permissionIdentifier := "read-product-" + fake.LetterN(8)
 	resource := createResourceWithID(t, resourceIdentifier)
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, resource.ID) })
 	createPermissionWithID(t, resource.ID, permissionIdentifier)
 
 	testCases := []struct {
@@ -201,6 +238,14 @@ func TestToken_ClientCred_InvalidScope(t *testing.T) {
 			scope:            "groups",
 			errorCode:        "invalid_scope",
 			errorDescription: "Id token scopes (such as 'groups') are not supported in the client credentials flow. Please use scopes in the format 'resource:permission' (e.g., 'backendA:read'). Multiple scopes can be specified, separated by spaces.",
+		},
+		{
+			scope:     "attributes",
+			errorCode: "invalid_scope",
+		},
+		{
+			scope:     "roles",
+			errorCode: "invalid_scope",
 		},
 		{
 			scope:            "aaa",
@@ -240,10 +285,17 @@ func TestToken_ClientCred_InvalidScope(t *testing.T) {
 				"client_secret": {clientSecret},
 				"scope":         {testCase.scope},
 			}
-			data := postToTokenEndpoint(t, httpClient, destURL, formData)
+			status, data, postErr := concurrentTokenPost(httpClient, destURL, formData)
+			require.NoError(t, postErr)
 
+			assert.Equal(t, http.StatusBadRequest, status, "body=%v", data)
 			assert.Equal(t, testCase.errorCode, data["error"])
-			assert.Equal(t, testCase.errorDescription, data["error_description"])
+			assert.Nil(t, data["access_token"])
+			if testCase.errorDescription != "" {
+				assert.Equal(t, testCase.errorDescription, data["error_description"])
+			} else {
+				assert.Contains(t, data["error_description"], testCase.scope)
+			}
 		})
 	}
 }

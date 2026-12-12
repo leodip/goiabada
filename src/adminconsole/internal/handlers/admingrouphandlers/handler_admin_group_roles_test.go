@@ -40,7 +40,7 @@ func (f *groupRolesFakeAPI) GetGroup(_ context.Context, _ string, _ int64) (*api
 	if f.group == nil {
 		return nil, nil
 	}
-	return &api.GetGroupResponse{Group: *f.group, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
+	return &api.GetGroupResponse{Group: *f.group, CallerCan: api.GroupCallerCanResponse{Change: true, ChangeHoldings: true}}, nil
 }
 
 func (f *groupRolesFakeAPI) GetGroupRoles(_ context.Context, _ string, _ int64) (*api.GroupResponse, []api.RoleResponse, error) {

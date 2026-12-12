@@ -47,6 +47,7 @@ func TestHandleGroupCreatePost_Success(t *testing.T) {
 	assert.Equal(t, reqData["includeInAccessToken"], group["includeInAccessToken"])
 	assert.NotZero(t, group["id"])
 	assert.InDelta(t, 0, group["memberCount"], 0, "New group should have 0 members")
+	assert.InDelta(t, 0, group["clientMemberCount"], 0, "New group should have 0 client members")
 
 	// Clean up - delete the created group
 	groupID := int64(group["id"].(float64))

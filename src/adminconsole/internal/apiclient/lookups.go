@@ -9,9 +9,9 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// The four names-only lookups (#1131 decision 6, #1127 decision 14): short lists for cross-area
-// choices, answering only the fields needed to pick an entry rather than opening another area's
-// full read.
+// The five names-only lookups (#1131 decision 6, #1127 decision 14, #1120 decision 8): short lists
+// for cross-area choices, answering only the fields needed to pick an entry rather than opening
+// another area's full read.
 
 // GetLookupResources reads the names-only resource list for permission and introspection pickers.
 func (c *AuthServerClient) GetLookupResources(ctx context.Context, accessToken string) ([]api.LookupResourceResponse, error) {
@@ -68,4 +68,19 @@ func (c *AuthServerClient) GetLookupBrands(ctx context.Context, accessToken stri
 		return nil, err
 	}
 	return response.Brands, nil
+}
+
+// GetLookupGroups reads the names-only, sorted group list for client group membership pickers
+// (#1120 decision 8).
+func (c *AuthServerClient) GetLookupGroups(ctx context.Context, accessToken string) ([]api.LookupGroupResponse, error) {
+	response, err := execute[api.GetLookupGroupsResponse](ctx, c, accessToken, apiRequest{
+		method:        "GET",
+		url:           fmt.Sprintf("%s/api/v1/admin/lookups/groups", c.baseURL),
+		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.LookupGroups},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return response.Groups, nil
 }

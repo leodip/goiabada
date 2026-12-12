@@ -242,13 +242,15 @@ const (
 	// Groups, their members and attributes, and a user's attributes. A group's and a user's attribute
 	// key is the console's own handler.attribute.key_required above, and the value bound is one
 	// sentence for both, whose codes differ (VALIDATION_ERROR and VALUE_TOO_LONG).
-	ErrCodeGroupIdentifierRequired       = "handler.group.identifier_required"
-	ErrCodeGroupDescriptionTooLong       = "handler.group.description_too_long" // Args: {"max": int}
-	ErrCodeGroupIdentifierInUse          = "handler.group.identifier_in_use"
-	ErrCodeGroupMemberAlreadyMember      = "handler.group_member.already_member"
-	ErrCodeGroupMemberNotMember          = "handler.group_member.not_member"
-	ErrCodeGroupAttributeGroupIDRequired = "handler.group_attribute.group_id_required"
-	ErrCodeAttributeValueTooLong         = "handler.attribute.value_too_long" // Args: {"max": int}
+	ErrCodeGroupIdentifierRequired        = "handler.group.identifier_required"
+	ErrCodeGroupDescriptionTooLong        = "handler.group.description_too_long" // Args: {"max": int}
+	ErrCodeGroupIdentifierInUse           = "handler.group.identifier_in_use"
+	ErrCodeGroupMemberAlreadyMember       = "handler.group_member.already_member"
+	ErrCodeGroupMemberNotMember           = "handler.group_member.not_member"
+	ErrCodeGroupClientMemberAlreadyMember = "handler.group_client_member.already_member"
+	ErrCodeGroupClientMemberNotMember     = "handler.group_client_member.not_member"
+	ErrCodeGroupAttributeGroupIDRequired  = "handler.group_attribute.group_id_required"
+	ErrCodeAttributeValueTooLong          = "handler.attribute.value_too_long" // Args: {"max": int}
 
 	// Roles (#1116 decisions 3 and 20).
 	ErrCodeRoleIdentifierRequired = "handler.role.identifier_required"
@@ -293,6 +295,8 @@ const (
 	ErrCodeClientTermsOfServiceURLInvalid       = "handler.client.terms_of_service_url_invalid"
 	ErrCodeClientTermsOfServiceURLSchemeInvalid = "handler.client.terms_of_service_url_scheme_invalid"
 	ErrCodeClientSecretInvalid                  = "handler.client.secret_invalid"
+	ErrCodeClientGroupsTooMany                  = "handler.client_groups.too_many"
+	ErrCodeClientGroupsNotFound                 = "handler.client_groups.not_found"
 
 	ErrCodeClientAuthenticationAdminConsolePublicNotAllowed       = "handler.client_authentication.admin_console_public_not_allowed"
 	ErrCodeClientAuthenticationAdminConsoleSecretRotationRequired = "handler.client_authentication.admin_console_secret_rotation_required"

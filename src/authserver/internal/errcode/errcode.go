@@ -28,15 +28,16 @@ const (
 	//
 	// Shared by several areas: the two conflicts of a list save, the email taken by a concurrent
 	// write, the last administrator, and the image upload's two refusals.
-	ListSaveChangedSinceLoaded  = "handler.list_save.changed_since_loaded"
-	ListSaveChangedConcurrently = "handler.list_save.changed_concurrently"
-	EmailAlreadyExists          = "handler.email.already_exists"
-	LastAdministrator           = "handler.administrators.last_administrator"
-	RoleHoldersChanged          = "handler.role.holders_changed"
-	RoleReachChanged            = "handler.role.reach_changed"
-	ImageUploadTooLarge         = "handler.image_upload.too_large"
-	ImageUploadNoFile           = "handler.image_upload.no_file"
-	BrandAssetUploadNoFile      = "handler.brand_asset.no_file"
+	ListSaveChangedSinceLoaded      = "handler.list_save.changed_since_loaded"
+	ListSaveChangedConcurrently     = "handler.list_save.changed_concurrently"
+	EmailAlreadyExists              = "handler.email.already_exists"
+	LastAdministrator               = "handler.administrators.last_administrator"
+	GroupClientMembersScopeRequired = "handler.group.client_members_scope_required"
+	RoleHoldersChanged              = "handler.role.holders_changed"
+	RoleReachChanged                = "handler.role.reach_changed"
+	ImageUploadTooLarge             = "handler.image_upload.too_large"
+	ImageUploadNoFile               = "handler.image_upload.no_file"
+	BrandAssetUploadNoFile          = "handler.brand_asset.no_file"
 
 	// Legal documents (#622).
 	LegalDocumentPublishedConcurrently = "handler.legal_document.published_concurrently"

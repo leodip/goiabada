@@ -65,7 +65,7 @@ func (a *renderGroupRolesAPI) GetGroup(context.Context, string, int64) (*api.Get
 	if a.group == nil {
 		return nil, nil
 	}
-	return &api.GetGroupResponse{Group: *a.group, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
+	return &api.GetGroupResponse{Group: *a.group, CallerCan: api.GroupCallerCanResponse{Change: true, ChangeHoldings: true}}, nil
 }
 
 func (a *renderGroupRolesAPI) GetGroupRoles(context.Context, string, int64) (*api.GroupResponse, []api.RoleResponse, error) {

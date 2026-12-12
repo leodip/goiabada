@@ -691,6 +691,16 @@ type Database interface {
 	GetAllGroupsPaginated(ctx context.Context, tx *sql.Tx, page int, pageSize int) ([]record.Group, int, error)
 	GetGroupMembersPaginated(ctx context.Context, tx *sql.Tx, groupID int64, page int, pageSize int) ([]record.User, int, error)
 	CountGroupMembers(ctx context.Context, tx *sql.Tx, groupID int64) (int, error)
+	// GetGroupClientMembersPaginated answers one page of the clients belonging to groupID, ordered
+	// by client_identifier ascending and then id ascending, together with the total client count on
+	// the same transaction (#1120 decision 7).
+	GetGroupClientMembersPaginated(ctx context.Context, tx *sql.Tx, groupID int64, page int, pageSize int) ([]record.Client, int, error)
+	// CountGroupClientMembers answers how many clients belong to groupID (#1120 decision 7).
+	CountGroupClientMembers(ctx context.Context, tx *sql.Tx, groupID int64) (int, error)
+	// CountGroupClientMembersByGroupIDs answers, by group id, how many clients belong to each
+	// named group. Groups with no client members and unknown ids are absent; an empty list issues
+	// no statement (#1120 decisions 7 and 11).
+	CountGroupClientMembersByGroupIDs(ctx context.Context, tx *sql.Tx, groupIDs []int64) (map[int64]int, error)
 	DeleteGroup(ctx context.Context, tx *sql.Tx, groupID int64) error
 	GroupsLoadAttributes(ctx context.Context, tx *sql.Tx, groups []record.Group) error
 	GroupsLoadPermissions(ctx context.Context, tx *sql.Tx, groups []record.Group) error
@@ -729,9 +739,10 @@ type Database interface {
 	GetClientPermissionsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientPermission, error)
 	DeleteClientPermission(ctx context.Context, tx *sql.Tx, clientPermissionID int64) error
 	// GetClientPermissionScopes returns the distinct permission scopes (resource:permission)
-	// clientID holds across all resources, directly or through any of its roles, in one indexed
-	// read. Read on tx, it sees what the transaction itself has written (#969 decision 5, #1116
-	// decision 7).
+	// clientID holds across all resources, directly, through any of its roles, or through any of
+	// its groups (the groups' own permissions or the groups' roles), in one indexed read. Read on
+	// tx, it sees what the transaction itself has written (#969 decision 5, #1116 decision 7,
+	// #1120 decision 3).
 	GetClientPermissionScopes(ctx context.Context, tx *sql.Tx, clientID int64) ([]string, error)
 
 	// The resources whose tokens a confidential client may introspect, one row per client and
@@ -1029,6 +1040,16 @@ type Database interface {
 	GetUserGroupsByUserIDs(ctx context.Context, tx *sql.Tx, userIDs []int64) ([]record.UserGroup, error)
 	DeleteUserGroup(ctx context.Context, tx *sql.Tx, userGroupID int64) error
 
+	// Client memberships in groups (#1120 decision 2). A client belongs to a group at most once,
+	// and a second row for the same pair is ErrUniqueViolation. Deleting either the client or the
+	// group removes the row.
+	CreateClientGroup(ctx context.Context, tx *sql.Tx, clientGroup *record.ClientGroup) error
+	GetClientGroupByID(ctx context.Context, tx *sql.Tx, clientGroupID int64) (*record.ClientGroup, error)
+	GetClientGroupByClientIDAndGroupID(ctx context.Context, tx *sql.Tx, clientID, groupID int64) (*record.ClientGroup, error)
+	GetClientGroupsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientGroup, error)
+	GetClientGroupsByClientIDs(ctx context.Context, tx *sql.Tx, clientIDs []int64) ([]record.ClientGroup, error)
+	DeleteClientGroup(ctx context.Context, tx *sql.Tx, clientGroupID int64) error
+
 	CreateGroupAttribute(ctx context.Context, tx *sql.Tx, groupAttribute *record.GroupAttribute) error
 	UpdateGroupAttribute(ctx context.Context, tx *sql.Tx, groupAttribute *record.GroupAttribute) error
 	GetGroupAttributeByID(ctx context.Context, tx *sql.Tx, groupAttributeID int64) (*record.GroupAttribute, error)
@@ -1065,7 +1086,8 @@ type Database interface {
 	// directly. A role with no direct holder is absent (#1116 decision 20).
 	CountHoldersPerRole(ctx context.Context, tx *sql.Tx) (map[int64]record.RoleHolderCounts, error)
 	// GetRoleReach answers the deduplicated, id-ordered sets of users (direct or through a group,
-	// disabled users included) and clients (direct) that roleID reaches (#1116 decision 18). Read
+	// disabled users included) and clients (direct or through a group, public, disabled and
+	// flow-off clients included) that roleID reaches (#1116 decision 18, #1120 decision 4). Read
 	// on tx, it sees what the transaction itself has written.
 	GetRoleReach(ctx context.Context, tx *sql.Tx, roleID int64) (record.RoleReach, error)
 

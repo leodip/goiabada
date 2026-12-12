@@ -164,7 +164,7 @@ func TestHandleUserGet_CallerCan(t *testing.T) {
 func TestHandleGroupGet_CallerCan(t *testing.T) {
 	t.Parallel()
 
-	wantKeys := []string{"change"}
+	wantKeys := []string{"change", "changeHoldings", "delete"}
 
 	t.Run("manage token gets change true without reading policy tables", func(t *testing.T) {
 		t.Parallel()
@@ -173,6 +173,8 @@ func TestHandleGroupGet_CallerCan(t *testing.T) {
 			Return(&record.Group{ID: targetGroupID, GroupIdentifier: "admins"}, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, (*sql.Tx)(nil), targetGroupID).
 			Return(2, nil).Once()
+		database.On("CountGroupClientMembersByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
+			Return(map[int64]int{targetGroupID: 1}, nil).Once()
 
 		req := targetRequest(http.MethodGet, "/api/v1/admin/groups/57", "", "authserver:manage", map[string]string{"id": strconv.FormatInt(targetGroupID, 10)})
 		rr := httptest.NewRecorder()
@@ -180,7 +182,7 @@ func TestHandleGroupGet_CallerCan(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 		got := decodeCallerCan(t, rr.Body.Bytes(), wantKeys)
-		assert.Equal(t, map[string]bool{"change": true}, got)
+		assert.Equal(t, map[string]bool{"change": true, "changeHoldings": true, "delete": true}, got)
 		database.AssertExpectations(t)
 	})
 
@@ -202,6 +204,8 @@ func TestHandleGroupGet_CallerCan(t *testing.T) {
 				Return(&record.Group{ID: targetGroupID, GroupIdentifier: "team"}, nil).Once()
 			database.On("CountGroupMembers", mock.Anything, (*sql.Tx)(nil), targetGroupID).
 				Return(1, nil).Once()
+			database.On("CountGroupClientMembersByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
+				Return(map[int64]int{}, nil).Once()
 			expectGroupHolding(database, tc.holding)
 
 			req := targetRequest(http.MethodGet, "/api/v1/admin/groups/57", "", "authserver:read-users", map[string]string{"id": strconv.FormatInt(targetGroupID, 10)})
@@ -210,7 +214,7 @@ func TestHandleGroupGet_CallerCan(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			got := decodeCallerCan(t, rr.Body.Bytes(), wantKeys)
-			assert.Equal(t, map[string]bool{"change": tc.wantChange}, got)
+			assert.Equal(t, map[string]bool{"change": tc.wantChange, "changeHoldings": false, "delete": false}, got)
 			database.AssertExpectations(t)
 		})
 	}
@@ -222,6 +226,8 @@ func TestHandleGroupGet_CallerCan(t *testing.T) {
 			Return(&record.Group{ID: targetGroupID, GroupIdentifier: "team"}, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, (*sql.Tx)(nil), targetGroupID).
 			Return(1, nil).Once()
+		database.On("CountGroupClientMembersByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
+			Return(map[int64]int{}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
 			Return(([]record.GroupPermission)(nil), errors.New("db down")).Once()
 
@@ -240,6 +246,8 @@ func TestHandleGroupGet_CallerCan(t *testing.T) {
 			Return([]record.Group{{ID: targetGroupID, GroupIdentifier: "team"}}, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, (*sql.Tx)(nil), targetGroupID).
 			Return(1, nil).Once()
+		database.On("CountGroupClientMembersByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
+			Return(map[int64]int{}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
 			Return(([]record.GroupPermission)(nil), nil).Once()
 		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
@@ -256,7 +264,83 @@ func TestHandleGroupGet_CallerCan(t *testing.T) {
 		var items []json.RawMessage
 		require.NoError(t, json.Unmarshal(top["groups"], &items))
 		require.Len(t, items, 1)
-		assert.Equal(t, map[string]bool{"change": true}, decodeCallerCan(t, items[0], wantKeys))
+		assert.Equal(t, map[string]bool{"change": true, "changeHoldings": false, "delete": false}, decodeCallerCan(t, items[0], wantKeys))
+		database.AssertExpectations(t)
+	})
+}
+
+func TestHandleGroupHoldingsGet_CallerCan(t *testing.T) {
+	t.Parallel()
+
+	wantKeys := []string{"changeClientMembers"}
+
+	stubEmptyHoldings := func(database *datamocks.Database) {
+		database.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), targetGroupID).
+			Return(&record.Group{ID: targetGroupID, GroupIdentifier: "team", Description: "Team"}, nil).Once()
+		database.On("GroupLoadPermissions", mock.Anything, (*sql.Tx)(nil), mock.AnythingOfType("*record.Group")).
+			Return(nil).Once()
+		database.On("GetGroupRolesByGroupID", mock.Anything, (*sql.Tx)(nil), targetGroupID).
+			Return(([]record.GroupRole)(nil), nil).Once()
+	}
+
+	t.Run("manage token gets changeClientMembers true without reading policy tables", func(t *testing.T) {
+		t.Parallel()
+		database := datamocks.NewDatabase(t)
+		stubEmptyHoldings(database)
+
+		req := targetRequest(http.MethodGet, "/api/v1/admin/groups/57/holdings", "", "authserver:manage", map[string]string{"id": strconv.FormatInt(targetGroupID, 10)})
+		rr := httptest.NewRecorder()
+		HandleGroupHoldingsGet(database).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		got := decodeCallerCan(t, rr.Body.Bytes(), wantKeys)
+		assert.Equal(t, map[string]bool{"changeClientMembers": true}, got)
+		database.AssertExpectations(t)
+	})
+
+	nonManageCases := []struct {
+		name      string
+		scope     string
+		holding   targetHolding
+		wantAllow bool
+	}{
+		{name: "manage-clients on ordinary group", scope: "authserver:manage-clients", holding: ordinaryTargetGroup, wantAllow: true},
+		{name: "manage-clients on administrative group directly", scope: "authserver:manage-clients", holding: administrativeTargetGroup, wantAllow: false},
+		{name: "manage-clients on administrative group through a role", scope: "authserver:manage-clients", holding: administrativeTargetGroupThroughARole, wantAllow: false},
+		{name: "read-clients on ordinary group", scope: "authserver:read-clients", holding: ordinaryTargetGroup, wantAllow: true},
+		{name: "read-clients on administrative group directly", scope: "authserver:read-clients", holding: administrativeTargetGroup, wantAllow: false},
+	}
+
+	for _, tc := range nonManageCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			database := datamocks.NewDatabase(t)
+			stubEmptyHoldings(database)
+			expectGroupHolding(database, tc.holding)
+
+			req := targetRequest(http.MethodGet, "/api/v1/admin/groups/57/holdings", "", tc.scope, map[string]string{"id": strconv.FormatInt(targetGroupID, 10)})
+			rr := httptest.NewRecorder()
+			HandleGroupHoldingsGet(database).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			got := decodeCallerCan(t, rr.Body.Bytes(), wantKeys)
+			assert.Equal(t, map[string]bool{"changeClientMembers": tc.wantAllow}, got)
+			database.AssertExpectations(t)
+		})
+	}
+
+	t.Run("policy read failure answers 500", func(t *testing.T) {
+		t.Parallel()
+		database := datamocks.NewDatabase(t)
+		stubEmptyHoldings(database)
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
+			Return(([]record.GroupPermission)(nil), errors.New("db down")).Once()
+
+		req := targetRequest(http.MethodGet, "/api/v1/admin/groups/57/holdings", "", "authserver:manage-clients", map[string]string{"id": strconv.FormatInt(targetGroupID, 10)})
+		rr := httptest.NewRecorder()
+		HandleGroupHoldingsGet(database).ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusInternalServerError, rr.Code)
 		database.AssertExpectations(t)
 	})
 }
@@ -508,6 +592,30 @@ func TestHandleClientGet_CallerCan(t *testing.T) {
 		{
 			name:              "client holding an administrative role",
 			holding:           clientHoldingAdminRole,
+			wantChange:        false,
+			wantReadOrReplace: false,
+		},
+		{
+			name:              "client holding an administrative permission through a group",
+			holding:           clientHoldingAdminGroup,
+			wantChange:        false,
+			wantReadOrReplace: false,
+		},
+		{
+			name:              "client holding an administrative permission through a group's role",
+			holding:           clientHoldingAdminGroupRole,
+			wantChange:        false,
+			wantReadOrReplace: false,
+		},
+		{
+			name:              "client with flow off holding an administrative permission through a group",
+			holding:           clientHoldingAdminGroupFlowOff,
+			wantChange:        false,
+			wantReadOrReplace: false,
+		},
+		{
+			name:              "public client holding an administrative permission through a group",
+			holding:           publicClientHoldingAdminGroup,
 			wantChange:        false,
 			wantReadOrReplace: false,
 		},

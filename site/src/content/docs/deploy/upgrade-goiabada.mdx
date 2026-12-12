@@ -178,7 +178,7 @@ The `migrate` command steps the schema without starting the server, against the 
 
 </Steps>
 
-`migrate to` refuses any version below `000107`. No migration reverses past that schema, so rolling back to an earlier release means restoring a database backup taken before the upgrade.
+`migrate to` refuses any version below `000108`. No migration reverses past that schema, so rolling back to an earlier release means restoring a database backup taken before the upgrade.
 
 `migrate to` stops cleanly, as [a stopped start](#a-start-thats-stopped) does, on Ctrl-C (SIGINT), SIGTERM, SIGQUIT (`Ctrl-\`) and SIGHUP, which closing the terminal or losing an SSH session sends: a migration file already running finishes, and no other starts. It then exits 1, since it didn't reach the version you asked for. Run the same command again to carry on. Don't end it with SIGKILL (`kill -9`): that stops it mid-file and leaves the schema dirty.
 

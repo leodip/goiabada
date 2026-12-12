@@ -61,3 +61,31 @@ func ToLookupBrandResponses(brands []record.Brand, defaultBrandID int64) []api.L
 	}
 	return responses
 }
+
+// ToLookupGroupResponse projects one group to its narrow identity shape (id, groupIdentifier,
+// description), carrying no settings, timestamps, attributes, or member counts (#1120 decisions 7
+// and 8).
+func ToLookupGroupResponse(group *record.Group) *api.LookupGroupResponse {
+	if group == nil {
+		return nil
+	}
+	return &api.LookupGroupResponse{
+		ID:              group.ID,
+		GroupIdentifier: group.GroupIdentifier,
+		Description:     group.Description,
+	}
+}
+
+// ToLookupGroupResponses projects groups to their narrow identity shape, always returning a
+// non-nil slice so an empty result marshals as [] rather than null (#1120 decisions 7 and 8).
+func ToLookupGroupResponses(groups []record.Group) []api.LookupGroupResponse {
+	responses := make([]api.LookupGroupResponse, 0, len(groups))
+	for i := range groups {
+		responses = append(responses, api.LookupGroupResponse{
+			ID:              groups[i].ID,
+			GroupIdentifier: groups[i].GroupIdentifier,
+			Description:     groups[i].Description,
+		})
+	}
+	return responses
+}

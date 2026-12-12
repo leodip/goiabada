@@ -33,6 +33,8 @@
 
 {{ if $blockedByManage }}
 <div class="mb-4">{{ template "manage_only_notice" (args $.ctx) }}</div>
+{{ else if and $canModify .hasClientBlockedGroups }}
+<div class="mb-4">{{ template "group_client_members_notice" (args $.ctx "adminconsole.admin_groups.client_members_list_holdings_notice") }}</div>
 {{ end }}
 
 {{ if $canModify }}

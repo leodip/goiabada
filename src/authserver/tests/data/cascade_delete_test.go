@@ -242,7 +242,7 @@ func TestDeleteUser_RemovesAllDependentRows(t *testing.T) {
 	assert.NotNil(t, survivingVersion, "deleting a user must not delete the version they accepted")
 }
 
-// TestDeleteClient_RemovesAllDependentRows covers all eleven tables that
+// TestDeleteClient_RemovesAllDependentRows covers all twelve tables that
 // reference clients(id) tested here.
 func TestDeleteClient_RemovesAllDependentRows(t *testing.T) {
 	user := createTestUser(t)
@@ -289,6 +289,9 @@ func TestDeleteClient_RemovesAllDependentRows(t *testing.T) {
 	}
 	require.NoError(t, database.CreateRole(context.Background(), nil, restrictedRole))
 	roleVisibleClient := makeRoleVisibleToClient(t, database, restrictedRole.ID, client.ID)
+
+	group := createTestGroup(t)
+	clientGroup := addClientToGroup(t, database, client.ID, group.ID)
 
 	require.NoError(t, database.DeleteClient(context.Background(), nil, client.ID), "DeleteClient")
 
@@ -349,7 +352,12 @@ func TestDeleteClient_RemovesAllDependentRows(t *testing.T) {
 	require.NoError(t, err, "GetRoleVisibleClientByID")
 	assert.Nil(t, deletedRoleVisibleClient, "roles_visible_clients must cascade from clients")
 
-	// The user, its session, the permission, the role and the legal document are independent of the client.
+	// clients_groups
+	deletedClientGroup, err := database.GetClientGroupByID(context.Background(), nil, clientGroup.ID)
+	require.NoError(t, err, "GetClientGroupByID")
+	assert.Nil(t, deletedClientGroup, "clients_groups must cascade from clients")
+
+	// The user, its session, the permission, the role, the group and the legal document are independent of the client.
 	survivingUser, err := database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err, "GetUserByID")
 	assert.NotNil(t, survivingUser, "deleting a client must not delete the user")
@@ -369,4 +377,7 @@ func TestDeleteClient_RemovesAllDependentRows(t *testing.T) {
 	survivingDocument, err := database.GetLegalDocumentByID(context.Background(), nil, legalDocument.ID)
 	require.NoError(t, err, "GetLegalDocumentByID")
 	assert.NotNil(t, survivingDocument, "deleting a client must not delete a legal document it was listed on")
+	survivingGroup, err := database.GetGroupByID(context.Background(), nil, group.ID)
+	require.NoError(t, err, "GetGroupByID")
+	assert.NotNil(t, survivingGroup, "deleting a client must not delete a group it belonged to")
 }

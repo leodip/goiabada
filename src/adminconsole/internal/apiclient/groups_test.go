@@ -27,7 +27,8 @@ const groupBodyFields = `
 	"description": "Administrators",
 	"includeInIdToken": true,
 	"includeInAccessToken": false,
-	"memberCount": 17`
+	"memberCount": 17,
+	"clientMemberCount": 4`
 
 // The member count used to arrive as a second return value beside a record.Group that did not
 // carry one. It is a field on the response now, filled by the same handler from the same query, so
@@ -50,6 +51,7 @@ func TestAuthServerClient_GetGroupByIDDecodesEveryFieldTheGroupPagesBind(t *test
 	assert.True(t, group.IncludeInIDToken)
 	assert.False(t, group.IncludeInAccessToken)
 	assert.Equal(t, 17, group.MemberCount, "the member count is a field on the group, not a return beside it")
+	assert.Equal(t, 4, group.ClientMemberCount, "the client member count is decoded beside memberCount")
 
 	require.NotNil(t, group.CreatedAt, "a present timestamp must arrive as a time, not as nil")
 	assert.Equal(t, time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), group.CreatedAt.UTC())
@@ -60,7 +62,7 @@ func TestAuthServerClient_GetGroupByIDDecodesEveryFieldTheGroupPagesBind(t *test
 // from the wrong row, or from nothing, is invisible in a one-row fixture.
 func TestAuthServerClient_GetAllGroupsDecodesEachRowsMemberCount(t *testing.T) {
 	client, recorded := serves(t, `{"groups":[{`+groupBodyFields+`},`+
-		`{"id":5,"groupIdentifier":"site-viewers","description":"Viewers","memberCount":3}]}`)
+		`{"id":5,"groupIdentifier":"site-viewers","description":"Viewers","memberCount":3,"clientMemberCount":1}]}`)
 
 	groups, err := client.GetAllGroups(context.Background(), "an-access-token")
 	require.NoError(t, err)
@@ -71,15 +73,17 @@ func TestAuthServerClient_GetAllGroupsDecodesEachRowsMemberCount(t *testing.T) {
 	require.Len(t, groups, 2)
 	assert.Equal(t, "admins", groups[0].GroupIdentifier)
 	assert.Equal(t, 17, groups[0].MemberCount)
+	assert.Equal(t, 4, groups[0].ClientMemberCount)
 	assert.Equal(t, int64(5), groups[1].ID)
 	assert.Equal(t, "site-viewers", groups[1].GroupIdentifier)
 	assert.Equal(t, "Viewers", groups[1].Description)
 	assert.Equal(t, 3, groups[1].MemberCount)
+	assert.Equal(t, 1, groups[1].ClientMemberCount)
 }
 
 func TestAuthServerClient_GetGroupsDecodesEachRowsCallerCan(t *testing.T) {
-	client, recorded := serves(t, `{"groups":[{`+groupBodyFields+`,"callerCan":{"change":false}},`+
-		`{"id":5,"groupIdentifier":"site-viewers","description":"Viewers","memberCount":3,"callerCan":{"change":true}}]}`)
+	client, recorded := serves(t, `{"groups":[{`+groupBodyFields+`,"callerCan":{"change":false,"changeHoldings":false,"delete":false}},`+
+		`{"id":5,"groupIdentifier":"site-viewers","description":"Viewers","memberCount":3,"clientMemberCount":2,"callerCan":{"change":true,"changeHoldings":true,"delete":false}}]}`)
 
 	groups, err := client.GetGroups(context.Background(), "an-access-token")
 	require.NoError(t, err)
@@ -90,8 +94,13 @@ func TestAuthServerClient_GetGroupsDecodesEachRowsCallerCan(t *testing.T) {
 	require.Len(t, groups, 2)
 	assert.Equal(t, "admins", groups[0].GroupIdentifier)
 	assert.False(t, groups[0].CallerCan.Change)
+	assert.False(t, groups[0].CallerCan.ChangeHoldings)
+	assert.False(t, groups[0].CallerCan.Delete)
 	assert.Equal(t, "site-viewers", groups[1].GroupIdentifier)
 	assert.True(t, groups[1].CallerCan.Change)
+	assert.True(t, groups[1].CallerCan.ChangeHoldings)
+	assert.False(t, groups[1].CallerCan.Delete)
+	assert.Equal(t, 2, groups[1].ClientMemberCount)
 }
 
 // One body carries the user and the memberships, and both halves are bound: the user by the page's

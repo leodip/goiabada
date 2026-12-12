@@ -892,11 +892,30 @@ func TestGetRoleReach(t *testing.T) {
 
 	clientA := createTestClient(t)
 	clientB := createTestClient(t)
+	groupOnlyClient := createTestClient(t)
+	publicGroupClient := createTestClient(t)
+	publicGroupClient.IsPublic = true
+	publicGroupClient.ClientCredentialsEnabled = false
+	require.NoError(t, database.UpdateClient(ctx, nil, publicGroupClient))
+	disabledGroupClient := createTestClient(t)
+	disabledGroupClient.Enabled = false
+	disabledGroupClient.ClientCredentialsEnabled = false
+	require.NoError(t, database.UpdateClient(ctx, nil, disabledGroupClient))
+	multiRouteClient := createTestClient(t)
 	unrelatedClient := createTestClient(t)
+	unrelatedGroupClient := createTestClient(t)
 
 	giveRoleToClient(t, database, clientB.ID, role.ID)
 	giveRoleToClient(t, database, clientA.ID, role.ID)
+	giveRoleToClient(t, database, multiRouteClient.ID, role.ID)
 	giveRoleToClient(t, database, unrelatedClient.ID, otherRole.ID)
+
+	require.NoError(t, database.CreateClientGroup(ctx, nil, &record.ClientGroup{ClientID: groupOnlyClient.ID, GroupID: groupA.ID}))
+	require.NoError(t, database.CreateClientGroup(ctx, nil, &record.ClientGroup{ClientID: publicGroupClient.ID, GroupID: groupB.ID}))
+	require.NoError(t, database.CreateClientGroup(ctx, nil, &record.ClientGroup{ClientID: disabledGroupClient.ID, GroupID: groupB.ID}))
+	require.NoError(t, database.CreateClientGroup(ctx, nil, &record.ClientGroup{ClientID: multiRouteClient.ID, GroupID: groupA.ID}))
+	require.NoError(t, database.CreateClientGroup(ctx, nil, &record.ClientGroup{ClientID: multiRouteClient.ID, GroupID: groupB.ID}))
+	require.NoError(t, database.CreateClientGroup(ctx, nil, &record.ClientGroup{ClientID: unrelatedGroupClient.ID, GroupID: unrelatedGroup.ID}))
 
 	wantUserIDs := []int64{
 		directUser.ID,
@@ -906,13 +925,34 @@ func TestGetRoleReach(t *testing.T) {
 		multiRouteUser.ID,
 	}
 	slices.Sort(wantUserIDs)
-	wantClientIDs := []int64{clientA.ID, clientB.ID}
+	wantClientIDs := []int64{
+		clientA.ID,
+		clientB.ID,
+		groupOnlyClient.ID,
+		publicGroupClient.ID,
+		disabledGroupClient.ID,
+		multiRouteClient.ID,
+	}
 	slices.Sort(wantClientIDs)
 
 	reach, err := database.GetRoleReach(ctx, nil, role.ID)
 	require.NoError(t, err)
 	assert.Equal(t, wantUserIDs, reach.UserIDs, "reached users must include direct, group, and disabled users, deduplicated and sorted ascending by id")
-	assert.Equal(t, wantClientIDs, reach.ClientIDs, "reached clients must be sorted ascending by id")
+	assert.Equal(t, wantClientIDs, reach.ClientIDs, "reached clients must include direct, group, public, and disabled clients, deduplicated and sorted ascending by id")
+
+	// Group membership alone never increases direct client holder counts or adds a client to the
+	// direct holders list (#1120 decision 4).
+	counts, err := database.CountRoleHolders(ctx, nil, role.ID)
+	require.NoError(t, err)
+	assert.Equal(t, record.RoleHolderCounts{UserCount: 3, GroupCount: 2, ClientCount: 3}, counts)
+	directClients, totalDirectClients, err := database.GetRoleClientsPaginated(ctx, nil, role.ID, 1, 20)
+	require.NoError(t, err)
+	assert.Equal(t, 3, totalDirectClients)
+	gotDirectClientIDs := make([]int64, len(directClients))
+	for i, c := range directClients {
+		gotDirectClientIDs[i] = c.ID
+	}
+	assert.ElementsMatch(t, []int64{clientA.ID, clientB.ID, multiRouteClient.ID}, gotDirectClientIDs)
 
 	t.Run("role with no holders has empty reach", func(t *testing.T) {
 		bare := createTestRole(t)
@@ -924,6 +964,7 @@ func TestGetRoleReach(t *testing.T) {
 
 	t.Run("on a transaction, reach sees uncommitted additions and removals", func(t *testing.T) {
 		extraUser := newHolder(t, database, true)
+		extraClient := createTestClient(t)
 		tx := beginTx(t)
 		require.NoError(t, database.CreateUserGroup(ctx, tx, &record.UserGroup{UserID: extraUser.ID, GroupID: groupA.ID}))
 		// Remove groupOnlyUser from groupA in tx so they leave the reach.
@@ -931,6 +972,13 @@ func TestGetRoleReach(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, ug)
 		require.NoError(t, database.DeleteUserGroup(ctx, tx, ug.ID))
+
+		// Add extraClient to groupA and remove groupOnlyClient from groupA in tx.
+		require.NoError(t, database.CreateClientGroup(ctx, tx, &record.ClientGroup{ClientID: extraClient.ID, GroupID: groupA.ID}))
+		cg, err := database.GetClientGroupByClientIDAndGroupID(ctx, tx, groupOnlyClient.ID, groupA.ID)
+		require.NoError(t, err)
+		require.NotNil(t, cg)
+		require.NoError(t, database.DeleteClientGroup(ctx, tx, cg.ID))
 
 		got, err := database.GetRoleReach(ctx, tx, role.ID)
 		require.NoError(t, err)
@@ -942,8 +990,17 @@ func TestGetRoleReach(t *testing.T) {
 			extraUser.ID,
 		}
 		slices.Sort(wantTxUsers)
+		wantTxClients := []int64{
+			clientA.ID,
+			clientB.ID,
+			publicGroupClient.ID,
+			disabledGroupClient.ID,
+			multiRouteClient.ID,
+			extraClient.ID,
+		}
+		slices.Sort(wantTxClients)
 		assert.Equal(t, wantTxUsers, got.UserIDs)
-		assert.Equal(t, wantClientIDs, got.ClientIDs)
+		assert.Equal(t, wantTxClients, got.ClientIDs)
 
 		require.NoError(t, database.RollbackTransaction(ctx, tx))
 	})

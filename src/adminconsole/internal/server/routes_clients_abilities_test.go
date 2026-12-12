@@ -74,6 +74,14 @@ func TestInitRoutes_ClientsRoutesOpenForDeclaredAbilities(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/roles":
 			_, _ = w.Write([]byte(`{"roles":[]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/clients/7/groups":
+			_, _ = w.Write([]byte(`{"client":` + clientJSON + `,"groups":[{"id":5,"groupIdentifier":"ops-team","description":"Operations"}]}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/clients/7/groups":
+			_, _ = w.Write([]byte(`{"client":` + clientJSON + `,"groups":[]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/groups/5/holdings":
+			_, _ = w.Write([]byte(`{"group":{"id":5,"groupIdentifier":"ops-team","description":"Operations"},"permissions":[{"id":11,"permissionIdentifier":"read","resource":{"id":2,"resourceIdentifier":"orders"}}],"roles":[{"id":3,"roleIdentifier":"viewer"}],"callerCan":{"changeClientMembers":true}}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/lookups/groups":
+			_, _ = w.Write([]byte(`{"groups":[{"id":5,"groupIdentifier":"ops-team","description":"Operations"}]}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/clients/7/introspection-resources":
 			_, _ = w.Write([]byte(`{"client":` + clientJSON + `,"resources":[]}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/clients/7/introspection-resources":
@@ -133,6 +141,9 @@ func TestInitRoutes_ClientsRoutesOpenForDeclaredAbilities(t *testing.T) {
 		{"permissions post", http.MethodPost, "/admin/clients/7/permissions", `{"clientId":7,"assignedPermissionsIds":[],"expectedPermissionIds":[]}`, "application/json", "openid authserver:manage-clients", "openid authserver:read-clients", http.StatusOK, true},
 		{"roles get", http.MethodGet, "/admin/clients/7/roles", "", "", "openid authserver:read-clients", "openid authserver:read-users", http.StatusOK, false},
 		{"roles post", http.MethodPost, "/admin/clients/7/roles", `{"roleIds":[],"expectedRoleIds":[]}`, "application/json", "openid authserver:manage-clients", "openid authserver:read-clients", http.StatusOK, true},
+		{"groups get", http.MethodGet, "/admin/clients/7/groups", "", "", "openid authserver:read-clients", "openid authserver:read-users", http.StatusOK, false},
+		{"groups holdings get", http.MethodGet, "/admin/clients/7/groups/5/holdings", "", "", "openid authserver:read-clients", "openid authserver:read-users", http.StatusOK, true},
+		{"groups post", http.MethodPost, "/admin/clients/7/groups", `{"groupIds":[],"expectedGroupIds":[]}`, "application/json", "openid authserver:manage-clients", "openid authserver:read-clients", http.StatusOK, true},
 		{"introspection get", http.MethodGet, "/admin/clients/7/introspection", "", "", "openid authserver:read-clients", "openid authserver:read-users", http.StatusOK, false},
 		{"introspection post", http.MethodPost, "/admin/clients/7/introspection", `{"resourceIds":[],"expectedResourceIds":[]}`, "application/json", "openid authserver:manage-clients", "openid authserver:read-clients", http.StatusOK, true},
 		{"legal documents get", http.MethodGet, "/admin/clients/7/legal-documents", "", "", "openid authserver:read-clients", "openid authserver:read-users", http.StatusOK, false},
@@ -213,6 +224,7 @@ func TestInitRoutes_ClientsRoutesOpenForDeclaredAbilities(t *testing.T) {
 			"/admin/clients/7/permissions",
 			"/admin/clients/7/introspection",
 			"/admin/clients/7/roles",
+			"/admin/clients/7/groups",
 		} {
 			rec := serveReq(sReader, http.MethodGet, path, "", "", cookiesReader, false)
 			require.Equal(t, http.StatusOK, rec.Code, path)
@@ -224,6 +236,8 @@ func TestInitRoutes_ClientsRoutesOpenForDeclaredAbilities(t *testing.T) {
 		mu.Unlock()
 
 		assert.Contains(t, gotReaderPaths, "GET /api/v1/admin/lookups/brands")
+		assert.Contains(t, gotReaderPaths, "GET /api/v1/admin/clients/7/groups")
+		assert.Contains(t, gotReaderPaths, "GET /api/v1/admin/groups/5/holdings")
 		for _, forbidden := range []string{
 			"GET /api/v1/admin/brands",
 			"GET /api/v1/admin/settings/general",
@@ -231,13 +245,17 @@ func TestInitRoutes_ClientsRoutesOpenForDeclaredAbilities(t *testing.T) {
 			"GET /api/v1/admin/clients/7/secret",
 			"GET /api/v1/admin/resources",
 			"GET /api/v1/admin/lookups/resources",
+			"GET /api/v1/admin/groups",
+			"GET /api/v1/admin/groups/5",
+			"GET /api/v1/admin/lookups/groups",
 		} {
 			assert.NotContains(t, gotReaderPaths, forbidden)
 		}
 
-		// manage-clients uses lookup resources on Permissions and Introspection (never /api/v1/admin/resources).
+		// manage-clients uses lookup resources on Permissions and Introspection (never /api/v1/admin/resources),
+		// and lookup groups on Groups (never /api/v1/admin/groups or /api/v1/admin/groups/5).
 		sWriter, cookiesWriter := newSignedInConsole(t, "openid authserver:manage-clients", recordAPI)
-		for _, path := range []string{"/admin/clients/7/permissions", "/admin/clients/7/introspection"} {
+		for _, path := range []string{"/admin/clients/7/permissions", "/admin/clients/7/introspection", "/admin/clients/7/groups"} {
 			rec := serveReq(sWriter, http.MethodGet, path, "", "", cookiesWriter, false)
 			require.Equal(t, http.StatusOK, rec.Code, path)
 		}
@@ -247,5 +265,8 @@ func TestInitRoutes_ClientsRoutesOpenForDeclaredAbilities(t *testing.T) {
 		mu.Unlock()
 		assert.Contains(t, gotWriterPaths, "GET /api/v1/admin/lookups/resources")
 		assert.NotContains(t, gotWriterPaths, "GET /api/v1/admin/resources")
+		assert.Contains(t, gotWriterPaths, "GET /api/v1/admin/lookups/groups")
+		assert.NotContains(t, gotWriterPaths, "GET /api/v1/admin/groups")
+		assert.NotContains(t, gotWriterPaths, "GET /api/v1/admin/groups/5")
 	})
 }

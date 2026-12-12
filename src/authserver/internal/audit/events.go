@@ -225,6 +225,7 @@ const (
 	EventUpdatedResource            = "updated_resource"
 	EventCreatedResource            = "created_resource"
 	EventUserAddedToGroup           = "user_added_to_group"
+	EventClientAddedToGroup         = "client_added_to_group"
 	// The legal documents (#622), written by the admin API after each committed change, every row
 	// with legal_document_id, short_name and logged_in_user. created_legal_document adds kind and
 	// published_legal_document the version number it published. A draft save that only changed
@@ -239,6 +240,7 @@ const (
 	EventRestoredLegalDocument     = "restored_legal_document"
 	EventDeletedLegalDocument      = "deleted_legal_document"
 	EventUserRemovedFromGroup      = "user_removed_from_group"
+	EventClientRemovedFromGroup    = "client_removed_from_group"
 	EventCreatedGroup              = "created_group"
 	EventUpdatedGroup              = "updated_group"
 	EventDeletedGroup              = "deleted_group"
@@ -666,20 +668,27 @@ const (
 	EventAdministratorChangeRefused = "administrator_change_refused"
 
 	// EventAdministrativePermissionChanged records a committed change to who is an administrator:
-	// an administrative permission granted to or revoked from a user, a group or a client, or a
-	// user joining or leaving a group that holds one. It is written after the write's own records
-	// (added_user_permission and its siblings, updated_client_permissions, user_added_to_group and
-	// user_removed_from_group), never instead of them, so one filter or one alert rule sees every
-	// such change and a filter on those still sees every grant. Deleting an administrator or an
-	// administrative group keeps its own deletion record and writes none of these (#402 decision
-	// 6).
+	// an administrative permission granted to or revoked from a user, a group, a client or a role,
+	// a role containing one given to or taken from a user, a group or a client, a user or client
+	// joining or leaving a group that holds one (directly or through a role), or deleting an
+	// administrative group or role. It is written after the write's own records
+	// (added_user_permission and its siblings, updated_client_permissions, added_role_permission,
+	// added_user_role and its siblings, user_added_to_group, user_removed_from_group,
+	// client_added_to_group, client_removed_from_group, deleted_group, deleted_role), never
+	// instead of them, so one filter or one alert rule sees every such change and a filter on those
+	// still sees every grant. Deleting an administrator user or client keeps its own deletion
+	// record and writes none of these (#402 decision 6, #1116 decision 23, #1120 decision 15).
 	//
-	// Payload: change, granted or revoked; target_kind and target_id, the user, group or client
-	// whose permissions changed, the user for a membership change; user_id, when the target is a
-	// user (#780 decision 5); permission_identifiers, the administrative permissions granted or
-	// revoked, as resource:permission; group_id, for a membership change, the group joined or left;
-	// and logged_in_user, or command for the `recover` subcommand's grant (#498). A permission save
-	// writes at most one per direction, a membership change one per administrative group.
+	// Payload: change, granted or revoked; target_kind and target_id, the user, group, client or
+	// role; user_id, when the target is a user (#780 decision 5); permission_identifiers, the
+	// administrative permissions granted or revoked, as resource:permission; group_id, for a
+	// membership change, the group joined or left; role_id, when a role was given or taken;
+	// role_ids, when a group gives an administrative permission through roles (on a membership
+	// change or administrative group deletion); user_count and client_count, when target_kind is
+	// group or role (plus group_count when target_kind is role); and logged_in_user, or command
+	// for the `recover` subcommand's grant (#498). A permission save writes at most one per
+	// direction, a membership change one per administrative group, a role assignment one per
+	// administrative role, and an administrative group or role deletion one revocation.
 	EventAdministrativePermissionChanged = "administrative_permission_changed"
 
 	// EventAdministrativeScopeRefused records an administrative authserver scope refused because
@@ -859,6 +868,8 @@ var auditEventTypes = []string{
 	EventCancelledAdminConsoleClientSecretRotation,
 	EventCancelledOwnEmailChange,
 	EventChangedPassword,
+	EventClientAddedToGroup,
+	EventClientRemovedFromGroup,
 	EventCompletedAdminConsoleClientSecretRotation,
 	EventCreatedAuthCode,
 	EventCreatedBrand,

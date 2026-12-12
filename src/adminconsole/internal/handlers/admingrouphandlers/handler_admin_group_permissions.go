@@ -100,9 +100,9 @@ func HandlePermissionsGet(
 		})
 
 		// Read the names-only resource lookup only when lookup.permissions is held and the picker
-		// will be drawn (#1127 decision 14).
+		// will be drawn (#1127 decision 14, #1120 decision 11).
 		resourceChoices := []render.Choice{}
-		if jwtInfo.HasAbility(abilities.LookupPermissions) && jwtInfo.HasAbility(abilities.GroupsAccessWrite) && groupResp.CallerCan.Change {
+		if jwtInfo.HasAbility(abilities.LookupPermissions) && jwtInfo.HasAbility(abilities.GroupsAccessWrite) && groupResp.CallerCan.ChangeHoldings {
 			resources, resourcesErr := apiClient.GetLookupResources(r.Context(), jwtInfo.TokenResponse.AccessToken)
 			if resourcesErr != nil {
 				render.HandleAPIError(httpHelper, w, r, resourcesErr)

@@ -165,6 +165,56 @@ func TestFromScope_SingleAndCombinedScopeSets(t *testing.T) {
 		assert.False(t, manageRoles.Has(ClientsSecret))
 	})
 
+	t.Run("lookup.groups and groups.holdings.read open limited group discovery and previews without widening groups.read", func(t *testing.T) {
+		assert.Equal(t, "lookup.groups", LookupGroups.String())
+		assert.Equal(t, "groups.holdings.read", GroupsHoldingsRead.String())
+		require.True(t, IsValid(LookupGroups), "lookup.groups must be a declared ability")
+		require.True(t, IsValid(GroupsHoldingsRead), "groups.holdings.read must be a declared ability")
+
+		// Everyone with groups.read plus manage-clients holds lookup.groups; read-clients alone does not.
+		for _, scope := range []string{
+			"authserver:admin-read",
+			"authserver:manage-users",
+			"authserver:manage-clients",
+			"authserver:manage",
+			"authserver:read-users",
+			"authserver:grant-permissions",
+		} {
+			assert.True(t, FromScope(scope).Has(LookupGroups), "scope %q must hold lookup.groups", scope)
+			assert.True(t, FromScope(scope).Has(GroupsHoldingsRead), "scope %q must hold groups.holdings.read", scope)
+		}
+
+		// read-clients holds groups.holdings.read, but not lookup.groups or groups.read.
+		readClients := FromScope("authserver:read-clients")
+		assert.True(t, readClients.Has(GroupsHoldingsRead))
+		assert.False(t, readClients.Has(LookupGroups))
+		assert.False(t, readClients.Has(GroupsRead))
+		assert.False(t, readClients.Has(GroupsAttributesRead))
+
+		// manage-clients holds both limited abilities without opening full group reads.
+		manageClients := FromScope("authserver:manage-clients")
+		assert.True(t, manageClients.Has(LookupGroups))
+		assert.True(t, manageClients.Has(GroupsHoldingsRead))
+		assert.False(t, manageClients.Has(GroupsRead))
+		assert.False(t, manageClients.Has(GroupsAttributesRead))
+
+		// Unrelated scopes hold neither ability.
+		for _, scope := range []string{
+			"authserver:manage-settings",
+			"authserver:read-settings",
+			"authserver:read-audit-log",
+			"authserver:support-users",
+			"authserver:manage-branding",
+			"authserver:manage-legal-documents",
+			"authserver:manage-resources",
+			"authserver:manage-keys",
+			"authserver:manage-roles",
+		} {
+			assert.False(t, FromScope(scope).Has(LookupGroups), "scope %q must not hold lookup.groups", scope)
+			assert.False(t, FromScope(scope).Has(GroupsHoldingsRead), "scope %q must not hold groups.holdings.read", scope)
+		}
+	})
+
 	t.Run("authserver:manage holds every declared ability", func(t *testing.T) {
 		held := FromScope("authserver:manage")
 		for ability := range abilityScopeSets {

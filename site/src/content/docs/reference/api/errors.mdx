@@ -25,7 +25,7 @@ Decide what to do from the HTTP status first: a `4xx` is something your request 
 - **`error_field`**, on a refusal of one member of the request body, is a JSON Pointer to it, such as `/palette/light/brand` or `/footerLinks/1/url`, for a brand or an email template. Its index counts from 0, while the sentence counts from 1. It's left out otherwise.
 - **`userCount`**, **`groupCount`** and **`clientCount`**, on `409 ROLE_HOLDERS_CHANGED`, carry the role's current direct holder counts. They're left out otherwise.
 
-A refusal of a value you sent, a `400` or `409` such as `VALIDATION_ERROR`, comes in the request's language: the `ui_locales` query parameter, or else the `Accept-Language` header, when the auth server has the sentence in that language. The rest are in English: a refused access token, a body that doesn't parse, a malformed id, and every other status. The refusal at the top of this page, sent with `Accept-Language: pt-BR`:
+A refusal of a value you sent, a `400` or `409` such as `VALIDATION_ERROR`, and the `403 INSUFFICIENT_SCOPE` refusal when changing holdings on or deleting a group with client members without `authserver:manage-clients`, come in the request's language: the `ui_locales` query parameter, or else the `Accept-Language` header, when the auth server has the sentence in that language. The rest—including `WWW-Authenticate` headers—are in English: a refused access token, a body that doesn't parse, a malformed id, and every other status. The refusal at the top of this page, sent with `Accept-Language: pt-BR`:
 
 ```json
 {
@@ -66,7 +66,7 @@ This is every `UPPER_SNAKE` code the two APIs answer.
 | `INVALID_DPOP_PROOF` | `401` | The token was sent with the `DPoP` scheme, and its proof is missing, sent twice, fails a [check](/concepts/dpop/#what-a-proof-must-say) or was already used. Make a new proof and retry. |
 | `INSUFFICIENT_USER_AUTHENTICATION` | `401` | The token's sign-in is too old, or below the level the operation needs. Downloading the account's data needs a sign-in in the last 300 seconds at `urn:goiabada:level2_optional` or above. Sign the user in again and retry with the new token. See [Authentication](/reference/api/authentication/#a-recent-sign-in). |
 | `INVALID_SESSION` | `401` | On `POST /api/v1/account/logout-request`: the token carries no session id (`sid`), its session is gone, or the token's client isn't part of that session. |
-| `INSUFFICIENT_SCOPE` | `403` | The token holds no complete alternative of the scopes the operation accepts (for example, only one half of a required pair), or lacks a scope the request itself needs (such as annotating a user search). The `WWW-Authenticate` header says `error="insufficient_scope"`. |
+| `INSUFFICIENT_SCOPE` | `403` | The token holds no complete alternative of the scopes the operation accepts (for example, only one half of a required pair), or lacks a scope the request itself needs (such as annotating a user search, or `authserver:manage-clients` when changing permissions or roles on, or deleting, an ordinary group with client members). The `WWW-Authenticate` header says `error="insufficient_scope"` (and names `scope="authserver:manage-clients"` for the client-members requirement). |
 | `USER_CONTEXT_REQUIRED` | `403` | An Account API call was made with a token that wasn't issued for a user, such as one from the client credentials flow, carrying `authserver:manage-account`. Without it, the answer is `INSUFFICIENT_SCOPE`. |
 | `CLIENT_NOT_ALLOWED` | `403` | The token was issued to a client other than the admin console's own, for a call only that client may make, whatever its scopes: deleting the account, downloading its data, starting an authenticator's enrollment, or turning two-factor authentication on. Turning it off is open to any client. The `WWW-Authenticate` header says `error="insufficient_scope"`. |
 | `ACCOUNT_DELETION_DISABLED` | `403` | The account can't be deleted by its user, because an administrator turned that off. An administrator can still delete it. |
@@ -86,7 +86,7 @@ This is every `UPPER_SNAKE` code the two APIs answer.
 
 ## Saving a whole list
 
-An operation that replaces a whole list, such as a client's redirect URIs, its sign-out redirect URIs or a user's groups, also takes the list as you last read it, in a field named `expected` and the list's name, such as `expectedRedirectURIs` or `expectedPostLogoutRedirectURIs`. When the stored list is no longer that one, because someone else saved it in between, the save is answered `409` with `CONCURRENT_UPDATE` and changes nothing. Read the list again, apply your change to it, and save again.
+An operation that replaces a whole list, such as a client's redirect URIs, its sign-out redirect URIs, a user's groups or a client's groups, also takes the list as you last read it, in a field named `expected` and the list's name, such as `expectedRedirectURIs` or `expectedGroupIds`. When the stored list is no longer that one, because someone else saved it in between, the save is answered `409` with `CONCURRENT_UPDATE` and changes nothing. Read the list again, apply your change to it, and save again.
 
 ## Next steps
 

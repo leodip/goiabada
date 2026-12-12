@@ -126,7 +126,7 @@ func TestRender_IconsThatPointCarryTheClassThatFlipsThem(t *testing.T) {
 	})
 	t.Run("the user menu", func(t *testing.T) {
 		out := renderRightToLeft(t, "/admin/groups", "/layouts/menu_layout.html", "/admin_groups.html",
-			map[string]interface{}{"groups": []api.GroupResponse{}},
+			map[string]interface{}{"groups": []api.GroupListItemResponse{}},
 			jwt.MapClaims{"sub": "a5f0c6b4-0000-4000-8000-000000000001", "email": "alice@example.com"})
 		assertEachFlips(t, out, signOutArrow, 1)
 		assert.Contains(t, out, `<a class="user-menu-link" href="/auth/logout"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="flip-in-rtl" aria-hidden="true">`)
