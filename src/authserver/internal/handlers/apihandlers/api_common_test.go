@@ -25,14 +25,15 @@ import (
 // The wrapped rows fail against the type switch this stage replaced; the bare rows are its
 // behaviour, kept so the As rewrite cannot quietly change which arm an unwrapped error takes.
 
-// decodeErrorEnvelope reads the admin/account API error body back off the recorder.
+// decodeErrorEnvelope reads the admin/account API error body back off the recorder without
+// draining it, so callers can inspect the raw response body afterward.
 func decodeErrorEnvelope(t *testing.T, rr *httptest.ResponseRecorder) (code string, description string) {
 	t.Helper()
 	var body struct {
 		ErrorCode        string `json:"error_code"`
 		ErrorDescription string `json:"error_description"`
 	}
-	require.NoError(t, json.NewDecoder(rr.Body).Decode(&body))
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	return body.ErrorCode, body.ErrorDescription
 }
 
@@ -90,6 +91,7 @@ func TestWriteValidationError(t *testing.T) {
 			code, description := decodeErrorEnvelope(t, rr)
 			assert.Equal(t, test.wantCode, code)
 			assert.Equal(t, test.wantDescription, description)
+			assert.Contains(t, rr.Body.String(), test.wantCode)
 		})
 	}
 }

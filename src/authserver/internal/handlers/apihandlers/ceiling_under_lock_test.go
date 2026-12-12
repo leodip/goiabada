@@ -1648,6 +1648,7 @@ func TestCeilingUnderLock_UserFieldAndVerificationCodeWrites(t *testing.T) {
 			var body api.UpdateUserResponse
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 			assert.Equal(t, "de", body.User.PageLanguage)
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "GetUserByIDForUpdate", "SetUserProfile"}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 		})
 
@@ -2100,6 +2101,7 @@ func TestCeilingUnderLock_UserAttributesAndProfilePictures(t *testing.T) {
 			var body api.CreateUserAttributeResponse
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 			assert.Equal(t, int64(702), body.Attribute.ID)
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "CreateUserAttribute"}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 			auditLogger.AssertExpectations(t)
 		})
@@ -2670,6 +2672,7 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 			var body api.CreateGroupAttributeResponse
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 			assert.Equal(t, int64(702), body.Attribute.ID)
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "CreateGroupAttribute"}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 			auditLogger.AssertExpectations(t)
 		})
@@ -2754,6 +2757,7 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 			HandleGroupAttributeDelete(database, auditLogger).ServeHTTP(rr, r)
 
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "GetGroupByID", "DeleteGroupAttribute"}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 			auditLogger.AssertExpectations(t)
 		})
@@ -3522,6 +3526,11 @@ func TestCeilingUnderLock_AdminSessionTerminationAndDisconnects(t *testing.T) {
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			assert.Equal(t, [][]backchannel.Delivery{specs[2].wantDeliveries}, logoutTokens.sent)
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventDeletedUserConsent, mock.Anything)
+			assert.Equal(t, []string{
+				"AcquireManagePermissionRow", "GetClientsByIDs", "GetUserByID",
+				"GetConsentByUserIDAndClientIDForUpdate", "RevokeUnusedCodesByUserIDAndClientID",
+				"GetRefreshTokensByUserIDAndClientID", "RecordRefreshTokenFamilyRevoked", "MarkRefreshTokenAsRevoked",
+			}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 			auditLogger.AssertExpectations(t)
 		})
@@ -3949,6 +3958,7 @@ func TestCeilingUnderLock_ClientSettingsAndTokens(t *testing.T) {
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			require.Len(t, *records, 1, "discarded attempt 1 must not leak revoked_client_grants")
 			assert.Equal(t, audit.EventUpdatedClientSettings, (*records)[0].event)
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "AcquireClientRow", "GetClientByID", "SetClientIdentifier", "UpdateClient"}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 		})
 
@@ -4013,6 +4023,7 @@ func TestCeilingUnderLock_ClientSettingsAndTokens(t *testing.T) {
 			assert.True(t, written.ClientCredentialsEnabled, "attempt 1 public invariants must not leak into attempt 2")
 			require.NotNil(t, written.PKCERequired)
 			assert.False(t, *written.PKCERequired, "attempt 1 PKCE override must not leak into attempt 2")
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "AcquireClientRow", "GetClientByID", "UpdateClient"}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 			auditLogger.AssertExpectations(t)
 		})
@@ -4576,6 +4587,7 @@ func TestCeilingUnderLock_ClientBrandDPoPAndBackchannelLogout(t *testing.T) {
 			assertManageScopeRequired(t, rr, rr.Code, code, description)
 			require.Len(t, *records, 1, "must record only the refusal, never updated_client_brand from attempt 1")
 			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "AcquireSettingsRow", "GetClientByIDForUpdate"}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 		})
 
@@ -4594,7 +4606,7 @@ func TestCeilingUnderLock_ClientBrandDPoPAndBackchannelLogout(t *testing.T) {
 					require.NoError(t, fn(tx2))
 				}).Return(nil).Once()
 
-			// Attempt 1 sets changed=true, loads brand, then fails to simulate commit deadlock.
+			// Attempt 1 sets changed=true, then GetBrandByID fails as a deadlock victim inside the body.
 			expectAdministratorsLock(database, tx1)
 			database.On("AcquireSettingsRow", mock.Anything, tx1, int64(1)).Return(nil).Once()
 			database.On("GetClientByIDForUpdate", mock.Anything, tx1, targetClientID).
@@ -4620,6 +4632,7 @@ func TestCeilingUnderLock_ClientBrandDPoPAndBackchannelLogout(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "AcquireSettingsRow", "GetClientByIDForUpdate", "SetClientBrand"}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 		})
 
@@ -4664,6 +4677,7 @@ func TestCeilingUnderLock_ClientBrandDPoPAndBackchannelLogout(t *testing.T) {
 			assertManageScopeRequired(t, rr, rr.Code, code, description)
 			require.Len(t, *records, 1)
 			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "AcquireClientRow", "GetClientByID"}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 		})
 
@@ -4710,6 +4724,7 @@ func TestCeilingUnderLock_ClientBrandDPoPAndBackchannelLogout(t *testing.T) {
 			assertManageScopeRequired(t, rr, rr.Code, code, description)
 			require.Len(t, *records, 1)
 			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "AcquireClientRow", "GetClientByID"}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 		})
 	})
@@ -5415,6 +5430,7 @@ func TestCeilingUnderLock_ClientLogosPermissionsAndLists(t *testing.T) {
 			assertManageScopeRequired(t, rr, rr.Code, code, description)
 			require.Len(t, *records, 1)
 			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "GetClientByID"}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 		})
 
@@ -5461,6 +5477,7 @@ func TestCeilingUnderLock_ClientLogosPermissionsAndLists(t *testing.T) {
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			assert.JSONEq(t, `{"success":true,"pictureUrl":"`+testBaseURL+`/client/logo/renamed-client"}`, rr.Body.String())
 			assert.Equal(t, "image/jpeg", existing.ContentType, "attempt 2 must not mutate the pointer returned by GetClientLogoByClientID")
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "GetClientByID", "GetClientLogoByClientID", "UpdateClientLogo"}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 			auditLogger.AssertExpectations(t)
 		})
@@ -5510,6 +5527,7 @@ func TestCeilingUnderLock_ClientLogosPermissionsAndLists(t *testing.T) {
 			assertManageScopeRequired(t, rr, rr.Code, code, description)
 			require.Len(t, *records, 1)
 			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "GetClientByIDForUpdate"}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 		})
 	})
