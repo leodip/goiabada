@@ -7,8 +7,10 @@ import {
   clientUrl,
   confirmDialog,
   deleteClient,
+  deleteRole,
   deleteUser,
   expectFieldRefusal,
+  expectGroupRefusal,
   idFromListLink,
   saveAndExpectSaved,
   submitNewUser,
@@ -351,6 +353,7 @@ test("new-user defaults on General save separately and grant the chosen role and
   groups,
 }) => {
   const role = await roles.create();
+  const deletedRole = await roles.create();
   const group = await groups.create();
   const email = `${uniqueIdentifier("u")}@example.com`;
   let createdUserId: number | undefined;
@@ -361,20 +364,31 @@ test("new-user defaults on General save separately and grant the chosen role and
       await fillSettingsForm(page, { selfRegistrationEnabled: true, selfRegistrationRequiresEmailVerification: false });
       await saveSettings(page);
 
-      // Open a second tab before saving so we can also verify a stale conflict reloads stored
-      // selections with the refusal notice in view.
+      // Open a second tab so we can delete a selected role before saving (verifying refusal focus
+      // and message visibility) and then hold a stale copy for the conflict check.
       const staleTab = await page.context().newPage();
       try {
-        await staleTab.goto(`${env.adminUrl}${general}`);
-        const staleForm = staleTab.locator("#formNewUserDefaults");
-        await expect(staleForm.locator(`#default-role-${role.id}`)).not.toBeChecked();
-
-        // Select the new role and group in the separate New users form and save it.
         const defaultsForm = page.locator("#formNewUserDefaults");
         await expect(defaultsForm.getByRole("heading", { name: "New users", level: 2 })).toBeVisible();
         await expect(defaultsForm).toContainText(
           "Each new user gets these when their account is created. Changing this list doesn't change the users you already have.",
         );
+
+        // Tick a role, delete it in the background, and save: the 400 redraw must focus the first
+        // remaining role checkbox and keep the field error in view.
+        await defaultsForm.locator(`#default-role-${deletedRole.id}`).check();
+        await deleteRole(staleTab, deletedRole.id);
+        deletedRole.markDeleted();
+        await defaultsForm.locator("#btnSaveNewUserDefaults").click();
+        const firstRoleBoxId = (await defaultsForm.locator('#newUserDefaultRolesList input[type="checkbox"]').first().getAttribute("id"))!;
+        await expectGroupRefusal(page, "newUserDefaultRoles-error", firstRoleBoxId, "One or more selected roles were not found.");
+        await expect(page.locator("#newUserDefaultRoles-error")).toBeInViewport();
+
+        await staleTab.goto(`${env.adminUrl}${general}`);
+        const staleForm = staleTab.locator("#formNewUserDefaults");
+        await expect(staleForm.locator(`#default-role-${role.id}`)).not.toBeChecked();
+
+        // Select the remaining role and group in the separate New users form and save it.
         await defaultsForm.locator(`#default-role-${role.id}`).check();
         await defaultsForm.locator(`#default-group-${group.id}`).check();
         await defaultsForm.locator("#btnSaveNewUserDefaults").click();

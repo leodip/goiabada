@@ -385,7 +385,7 @@ func TestRender_AdminSettingsGeneralNewUsersPanel(t *testing.T) {
 
 		assert.Contains(t, out, `action="/admin/settings/general"`)
 		assert.Contains(t, out, `id="btnSave"`)
-		assert.Contains(t, out, `<form class="panel mt-6" id="formNewUserDefaults" method="post" action="/admin/settings/new-user-defaults#formNewUserDefaults" novalidate>`)
+		assert.Contains(t, out, `<form class="panel mt-6" id="formNewUserDefaults" method="post" action="/admin/settings/new-user-defaults" novalidate>`)
 		assert.Contains(t, out, `id="btnSaveNewUserDefaults"`)
 		assert.Contains(t, text, `<h2 class="panel-title" id="newUsersTitle">New users</h2>`)
 		assert.Contains(t, text, exactLead)
@@ -450,6 +450,30 @@ func TestRender_AdminSettingsGeneralNewUsersPanel(t *testing.T) {
 		}
 	})
 
+	t.Run("refused list with no choices left focuses its field-error message", func(t *testing.T) {
+		for _, tc := range []struct {
+			field   string
+			message string
+		}{
+			{field: "newUserDefaultRoles", message: "One or more selected roles were not found."},
+			{field: "newUserDefaultGroups", message: "One or more selected groups were not found."},
+		} {
+			t.Run(tc.field, func(t *testing.T) {
+				out := renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{
+					"settings":                  adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
+					"storedSettings":            adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
+					"newUserDefaultsError":      tc.message,
+					"newUserDefaultsErrorField": tc.field,
+				}, "en", true)
+
+				assert.NotContains(t, out, `id="new-user-defaults-error"`)
+				assert.Contains(t, out, `<fieldset class="min-w-0" id="`+tc.field+`" aria-describedby="`+tc.field+`-error">`)
+				assert.Contains(t, out, `<p class="field-error mt-2" id="`+tc.field+`-error" tabindex="-1" autofocus>`+tc.message+`</p>`)
+				assert.Equal(t, 1, strings.Count(out, `autofocus`))
+			})
+		}
+	})
+
 	t.Run("conflict refusal draws top notice on New users form without marking fieldsets invalid", func(t *testing.T) {
 		out := renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{
 			"settings":       adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
@@ -461,10 +485,11 @@ func TestRender_AdminSettingsGeneralNewUsersPanel(t *testing.T) {
 			"newUserDefaultsErrorField": "",
 		}, "en", true)
 
-		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="new-user-defaults-error">`)
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="new-user-defaults-error" tabindex="-1" autofocus>`)
 		assert.Contains(t, out, `The list was changed by another save after it was loaded.`)
 		assert.NotContains(t, out, `aria-invalid="true"`)
 		assert.NotContains(t, out, `class="field-error`)
+		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
 	t.Run("pt-BR renders New users without leaking catalog keys", func(t *testing.T) {

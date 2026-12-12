@@ -298,13 +298,16 @@
 {{ if $canWriteDefaults }}
 {{/* New users has its own stricter write ability (new-user-defaults.write) and submits both sets
      together with the original sets loaded on the page so stale edits conflict rather than
-     overwriting concurrent changes (#1122 decisions 8 and 13). */}}
-<form class="panel mt-6" id="formNewUserDefaults" method="post" action="/admin/settings/new-user-defaults#formNewUserDefaults" novalidate>
+     overwriting concurrent changes (#1122 decisions 8 and 13). Keep the form action free of a
+     fragment target so a 400 redraw runs HTML autofocus on the refused list's first choice (or its
+     message when no choices remain) rather than skipping autofocus; the success and conflict
+     redirects keep #formNewUserDefaults. */}}
+<form class="panel mt-6" id="formNewUserDefaults" method="post" action="/admin/settings/new-user-defaults" novalidate>
   {{ range .expectedDefaultRoleIds }}<input type="hidden" name="expectedRoleId" value="{{ . }}">{{ end }}
   {{ range .expectedDefaultGroupIds }}<input type="hidden" name="expectedGroupId" value="{{ . }}">{{ end }}
   <div class="panel-body stacked">
     {{ if .newUserDefaultsError }}{{ if not .newUserDefaultsErrorField }}
-    <div class="notice notice-danger" role="alert" id="new-user-defaults-error">
+    <div class="notice notice-danger" role="alert" id="new-user-defaults-error" tabindex="-1" autofocus>
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
       <p>{{ .newUserDefaultsError }}</p>
     </div>
@@ -340,7 +343,7 @@
       <p class="panel empty-state">{{ T $.ctx "adminconsole.admin_settings.general.new_users.no_eligible_roles" }}</p>
       {{ end }}
       {{ if and .newUserDefaultsError (eq .newUserDefaultsErrorField "newUserDefaultRoles") }}
-      <p class="field-error mt-2" id="newUserDefaultRoles-error">{{ .newUserDefaultsError }}</p>
+      <p class="field-error mt-2" id="newUserDefaultRoles-error"{{ if not .newUserDefaultRoleChoices }} tabindex="-1" autofocus{{ end }}>{{ .newUserDefaultsError }}</p>
       {{ end }}
     </fieldset>
 
@@ -363,7 +366,7 @@
       <p class="panel empty-state">{{ T $.ctx "adminconsole.admin_settings.general.new_users.no_eligible_groups" }}</p>
       {{ end }}
       {{ if and .newUserDefaultsError (eq .newUserDefaultsErrorField "newUserDefaultGroups") }}
-      <p class="field-error mt-2" id="newUserDefaultGroups-error">{{ .newUserDefaultsError }}</p>
+      <p class="field-error mt-2" id="newUserDefaultGroups-error"{{ if not .newUserDefaultGroupChoices }} tabindex="-1" autofocus{{ end }}>{{ .newUserDefaultsError }}</p>
       {{ end }}
     </fieldset>
   </div>
