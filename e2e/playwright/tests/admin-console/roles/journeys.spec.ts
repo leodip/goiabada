@@ -1,4 +1,5 @@
 import {
+  addGroupClientMember,
   addGroupMember,
   addPermissionRow,
   confirmDialog,
@@ -6,8 +7,10 @@ import {
   detail,
   giveRoleToGroup,
   giveRoleToUser,
+  grantGroupPermission,
   grantUserPermission,
   groupUrl,
+  resourceUrl,
   roleIdFrom,
   roleUrl,
   rowWithCell,
@@ -312,4 +315,119 @@ test("changing a role's token switches and client visibility on Details persists
   await expect(page.locator("#includeInIdToken")).toBeChecked();
   await expect(page.locator("#visibilityAllClients")).toBeChecked();
   await expect(page.locator("#visibleClientsSection")).toBeHidden();
+});
+
+test("effective permissions and Everyone with permission trace every route for a user, group, and client", async ({
+  page,
+  resources,
+  roles,
+  groups,
+  users,
+  clients,
+}) => {
+  const ordersApi = await resources.create({ permissions: ["read", "write", "refund"] });
+  const stockApi = await resources.create({ permissions: ["read"] });
+  const blogApi = await resources.create({ permissions: ["write"] });
+  const orderManager = await roles.create({ description: "Order manager" });
+  const blogEditor = await roles.create({ description: "Blog editor" });
+  const fulfilment = await groups.create({ description: "Fulfilment team" });
+  const ana = await users.create();
+  const bo = await users.create();
+  const warehouseSync = await clients.create();
+
+  // Give order-manager orders-api read, write, and refund; give blog-editor blog-api write.
+  await page.goto(roleUrl(orderManager.id, "permissions"));
+  await addPermissionRow(page, ordersApi.identifier, "read");
+  await addPermissionRow(page, ordersApi.identifier, "write");
+  await addPermissionRow(page, ordersApi.identifier, "refund");
+  await page.locator("#btnSave").click();
+  await expect(page).toHaveURL(new RegExp(`^${env.adminUrl}/admin/roles/${orderManager.id}/permissions/confirm\\?draft=`));
+  await page.locator("#btnConfirm").click();
+  await expect(page).toHaveURL(roleUrl(orderManager.id, "permissions"));
+  await expect(page.getByText("Permissions saved.", { exact: true })).toBeVisible();
+
+  await page.goto(roleUrl(blogEditor.id, "permissions"));
+  await addPermissionRow(page, blogApi.identifier, "write");
+  await page.locator("#btnSave").click();
+  await expect(page).toHaveURL(new RegExp(`^${env.adminUrl}/admin/roles/${blogEditor.id}/permissions/confirm\\?draft=`));
+  await page.locator("#btnConfirm").click();
+  await expect(page).toHaveURL(roleUrl(blogEditor.id, "permissions"));
+  await expect(page.getByText("Permissions saved.", { exact: true })).toBeVisible();
+
+  // Give fulfilment the order-manager role and stock-api:read directly; add Ana, Bo and warehouse-sync.
+  await giveRoleToGroup(page, orderManager.id, fulfilment.identifier);
+  await grantGroupPermission(page, fulfilment.id, stockApi.identifier, "read");
+  await addGroupMember(page, fulfilment.id, ana.email);
+  await addGroupMember(page, fulfilment.id, bo.email);
+  await addGroupClientMember(page, fulfilment.id, warehouseSync.identifier);
+
+  // Give Ana blog-editor directly and orders-api:refund directly as well.
+  await giveRoleToUser(page, blogEditor.id, ana.email);
+  await grantUserPermission(page, ana.id, ordersApi.identifier, "refund");
+
+  // Read Ana's Permissions tab: refund appears once with both direct and group-role routes,
+  // while the separate direct-grants table lists only direct grants.
+  await page.goto(userUrl(ana.id, "permissions"));
+  const effectiveTable = page.locator("#effectivePermissionsTable");
+  const anaRefundRow = effectiveTable.locator("tbody tr").filter({
+    has: page.locator("td:first-child").getByText(`${ordersApi.identifier}:refund`, { exact: true }),
+  });
+  await expect(anaRefundRow).toHaveCount(1);
+  await expect(anaRefundRow).toContainText("Direct");
+  await expect(anaRefundRow).toContainText(orderManager.identifier);
+  await expect(anaRefundRow).toContainText(fulfilment.identifier);
+
+  const anaBlogRow = effectiveTable.locator("tbody tr").filter({
+    has: page.locator("td:first-child").getByText(`${blogApi.identifier}:write`, { exact: true }),
+  });
+  await expect(anaBlogRow).toHaveCount(1);
+  await expect(anaBlogRow).toContainText(blogEditor.identifier);
+
+  const anaStockRow = effectiveTable.locator("tbody tr").filter({
+    has: page.locator("td:first-child").getByText(`${stockApi.identifier}:read`, { exact: true }),
+  });
+  await expect(anaStockRow).toHaveCount(1);
+  await expect(anaStockRow).toContainText(fulfilment.identifier);
+
+  await expect(page.locator("#permissionsTable")).toContainText(`${ordersApi.identifier}:refund`);
+  await expect(page.locator("#permissionsTable")).not.toContainText(`${stockApi.identifier}:read`);
+  await expect(page.locator("#permissionsTable")).not.toContainText(`${blogApi.identifier}:write`);
+
+  // Trace the opposite direction on orders-api's Everyone with permission tab: select refund.
+  await page.goto(resourceUrl(ordersApi.id, "everyone-with-permission"));
+  await page.locator("#permissionSelect").selectOption({ label: "refund" });
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/resources/${ordersApi.id}/everyone-with-permission\\?permission=\\d+`));
+
+  const usersAndGroupsTable = page.locator("#usersAndGroupsTable");
+  const anaHolderRow = usersAndGroupsTable.locator("tbody tr").filter({
+    has: page.locator("td:first-child").getByText(ana.email, { exact: true }),
+  });
+  await expect(anaHolderRow).toHaveCount(1);
+  await expect(anaHolderRow).toContainText("Direct");
+  await expect(anaHolderRow).toContainText(orderManager.identifier);
+  await expect(anaHolderRow).toContainText(fulfilment.identifier);
+
+  const boHolderRow = usersAndGroupsTable.locator("tbody tr").filter({
+    has: page.locator("td:first-child").getByText(bo.email, { exact: true }),
+  });
+  await expect(boHolderRow).toHaveCount(1);
+  await expect(boHolderRow).not.toContainText("Direct");
+  await expect(boHolderRow).toContainText(orderManager.identifier);
+  await expect(boHolderRow).toContainText(fulfilment.identifier);
+
+  const fulfilmentHolderRow = usersAndGroupsTable.locator("tbody tr").filter({
+    has: page.locator("td:first-child").getByText(fulfilment.identifier, { exact: true }),
+  });
+  await expect(fulfilmentHolderRow).toHaveCount(1);
+  await expect(fulfilmentHolderRow).not.toContainText("Direct");
+  await expect(fulfilmentHolderRow).toContainText(orderManager.identifier);
+
+  const clientsTable = page.locator("#clientsTable");
+  const syncHolderRow = clientsTable.locator("tbody tr").filter({
+    has: page.locator("td:first-child").getByText(warehouseSync.identifier, { exact: true }),
+  });
+  await expect(syncHolderRow).toHaveCount(1);
+  await expect(syncHolderRow).toContainText(orderManager.identifier);
+  await expect(syncHolderRow).toContainText(fulfilment.identifier);
 });

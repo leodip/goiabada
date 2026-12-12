@@ -1111,6 +1111,17 @@ type Database interface {
 	// group, disabled, public and flow-off clients included) holding roleID with all of their
 	// distinct routes, plus the total distinct client count (#1121).
 	GetRoleClientHoldersPaginated(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.Holder, int, error)
+	// GetPermissionUserAndGroupHoldersPaginated returns one page of distinct users (direct,
+	// through a direct role, through a group's own permission, or through a group's role; disabled
+	// users included) and groups (direct or through a role; empty groups included) holding
+	// permissionID with all of their distinct routes, plus the combined total distinct user and
+	// group count (#1121).
+	GetPermissionUserAndGroupHoldersPaginated(ctx context.Context, tx *sql.Tx, permissionID int64, page int, pageSize int) ([]record.Holder, int, error)
+	// GetPermissionClientHoldersPaginated returns one page of distinct clients (direct, through a
+	// direct role, through a group's own permission, or through a group's role; disabled, public
+	// and flow-off clients included) holding permissionID with all of their distinct routes, plus
+	// the total distinct client count (#1121).
+	GetPermissionClientHoldersPaginated(ctx context.Context, tx *sql.Tx, permissionID int64, page int, pageSize int) ([]record.Holder, int, error)
 
 	CreateRolePermission(ctx context.Context, tx *sql.Tx, rolePermission *record.RolePermission) error
 	GetRolePermissionByID(ctx context.Context, tx *sql.Tx, rolePermissionID int64) (*record.RolePermission, error)

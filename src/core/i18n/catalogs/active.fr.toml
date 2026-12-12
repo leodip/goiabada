@@ -564,6 +564,7 @@
 "adminconsole.resource_tabs.groups_with_permission" = "Groupes autorisés"
 "adminconsole.resource_tabs.users_with_permission" = "Utilisateurs autorisés"
 "adminconsole.resource_tabs.roles_with_permission" = "Rôles avec permission"
+"adminconsole.resource_tabs.everyone_with_permission" = "Tous les détenteurs de la permission"
 
 "adminconsole.user_tabs.details" = "Détails"
 "adminconsole.user_tabs.profile" = "Profil"
@@ -2190,6 +2191,15 @@
 "adminconsole.admin_resources.roles_with_permission.col_role" = "Rôle"
 "adminconsole.admin_resources.roles_with_permission.empty" = "Aucun rôle ne contient cette permission."
 "adminconsole.admin_resources.roles_with_permission.no_permissions" = "Cette ressource n’a aucune permission pour le moment. Ajoutez-en dans l’onglet Permissions."
+
+"adminconsole.admin_resources.everyone_with_permission.lead" = "Chaque utilisateur, groupe et client qui détient la permission sélectionnée directement, via un rôle ou via un groupe, ainsi que la manière dont il l’obtient. Les modifications s’effectuent dans l’onglet Permissions ou Rôles de chaque détenteur, ou dans les onglets Utilisateurs, Groupes et Rôles avec permission."
+"adminconsole.admin_resources.everyone_with_permission.field.permission" = "Permission"
+"adminconsole.admin_resources.everyone_with_permission.show_button" = "Afficher"
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_empty" = "Aucun utilisateur ni groupe ne détient cette permission."
+"adminconsole.admin_resources.everyone_with_permission.clients_empty" = "Aucun client ne détient cette permission."
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_restricted" = "Des utilisateurs et groupes peuvent également détenir cette permission. Votre accès actuel n’inclut pas la lecture des utilisateurs et groupes."
+"adminconsole.admin_resources.everyone_with_permission.clients_restricted" = "Des clients peuvent également détenir cette permission. Votre accès actuel n’inclut pas la lecture des clients."
+"adminconsole.admin_resources.everyone_with_permission.no_permissions" = "Cette ressource n’a aucune permission pour le moment. Ajoutez-en dans l’onglet Permissions."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

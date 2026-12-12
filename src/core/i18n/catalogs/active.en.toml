@@ -561,6 +561,7 @@
 "adminconsole.resource_tabs.groups_with_permission" = "Groups with permission"
 "adminconsole.resource_tabs.users_with_permission" = "Users with permission"
 "adminconsole.resource_tabs.roles_with_permission" = "Roles with permission"
+"adminconsole.resource_tabs.everyone_with_permission" = "Everyone with permission"
 
 "adminconsole.user_tabs.details" = "Details"
 "adminconsole.user_tabs.profile" = "Profile"
@@ -2187,6 +2188,15 @@
 "adminconsole.admin_resources.roles_with_permission.col_role" = "Role"
 "adminconsole.admin_resources.roles_with_permission.empty" = "No role contains this permission."
 "adminconsole.admin_resources.roles_with_permission.no_permissions" = "This resource has no permissions yet. Add them on the Permissions tab."
+
+"adminconsole.admin_resources.everyone_with_permission.lead" = "Every user, group and client that holds the selected permission directly, through a role or through a group, and how each one gets it. Changes happen on each holder's Permissions or Roles tab, or on the Users, Groups and Roles with permission tabs."
+"adminconsole.admin_resources.everyone_with_permission.field.permission" = "Permission"
+"adminconsole.admin_resources.everyone_with_permission.show_button" = "Show"
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_empty" = "No users or groups hold this permission."
+"adminconsole.admin_resources.everyone_with_permission.clients_empty" = "No clients hold this permission."
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_restricted" = "Users and groups can also hold this permission. Your current access doesn't include reading users and groups."
+"adminconsole.admin_resources.everyone_with_permission.clients_restricted" = "Clients can also hold this permission. Your current access doesn't include reading clients."
+"adminconsole.admin_resources.everyone_with_permission.no_permissions" = "This resource has no permissions yet. Add them on the Permissions tab."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

@@ -561,6 +561,7 @@
 "adminconsole.resource_tabs.groups_with_permission" = "Grup dengan izin"
 "adminconsole.resource_tabs.users_with_permission" = "Pengguna dengan izin"
 "adminconsole.resource_tabs.roles_with_permission" = "Peran dengan izin"
+"adminconsole.resource_tabs.everyone_with_permission" = "Semua pemilik izin"
 
 "adminconsole.user_tabs.details" = "Detail"
 "adminconsole.user_tabs.profile" = "Profil"
@@ -2179,6 +2180,15 @@
 "adminconsole.admin_resources.roles_with_permission.col_role" = "Peran"
 "adminconsole.admin_resources.roles_with_permission.empty" = "Tidak ada peran yang memuat izin ini."
 "adminconsole.admin_resources.roles_with_permission.no_permissions" = "Sumber daya ini belum memiliki izin. Tambahkan di tab Izin."
+
+"adminconsole.admin_resources.everyone_with_permission.lead" = "Setiap pengguna, grup, dan client yang memiliki izin yang dipilih secara langsung, melalui peran, atau melalui grup, beserta asal masing-masing. Perubahan dilakukan di tab Izin atau Peran tiap pemilik, atau di tab Pengguna, Grup, dan Peran dengan izin."
+"adminconsole.admin_resources.everyone_with_permission.field.permission" = "Izin"
+"adminconsole.admin_resources.everyone_with_permission.show_button" = "Tampilkan"
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_empty" = "Tidak ada pengguna atau grup yang memiliki izin ini."
+"adminconsole.admin_resources.everyone_with_permission.clients_empty" = "Tidak ada client yang memiliki izin ini."
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_restricted" = "Pengguna dan grup juga dapat memiliki izin ini. Akses Anda saat ini tidak mencakup pembacaan pengguna dan grup."
+"adminconsole.admin_resources.everyone_with_permission.clients_restricted" = "Client juga dapat memiliki izin ini. Akses Anda saat ini tidak mencakup pembacaan client."
+"adminconsole.admin_resources.everyone_with_permission.no_permissions" = "Sumber daya ini belum memiliki izin. Tambahkan di tab Izin."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

@@ -2515,6 +2515,75 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/admin/permissions/{id}/holders:
+    get:
+      tags: [Resources]
+      summary: Get everyone holding a permission
+      description: |
+        List every user, group (including empty groups) and client holding a permission directly,
+        through a role, through a group's own grant, or through a group's role, with every distinct
+        route (`direct`, `role`, `group`, or `group_role`), status flags (`enabled`, `isPublic`,
+        `clientCredentialsEnabled`), and independent per-part totals.
+
+        The `usersAndGroups` part is returned only when the token carries `authserver:admin-read`,
+        `authserver:manage-users`, `authserver:manage`, `authserver:read-users`, or
+        `authserver:grant-permissions`. The `clients` part is returned only when the token carries
+        `authserver:admin-read`, `authserver:manage-clients`, `authserver:manage`, or
+        `authserver:read-clients`. Any unreadable part, including its total and paging metadata,
+        is omitted.
+
+        `page` (default 1) and `size` (default 10, max 200) page `usersAndGroups`, and page
+        `clients` as well when `clientsPage` is absent. When `clientsPage` is present, its
+        positive integer value pages `clients`, defaulting to 1 if empty or invalid (so `?page=3`
+        requests page 3 of both parts, whereas `?page=3&clientsPage=` requests page 3 of
+        `usersAndGroups` and page 1 of `clients`).
+
+        Requires a token with `authserver:admin-read`, `authserver:manage`, both
+        `authserver:manage-settings` and `authserver:manage-users`, both
+        `authserver:manage-settings` and `authserver:read-users`, both
+        `authserver:manage-settings` and `authserver:grant-permissions`, both
+        `authserver:manage-settings` and `authserver:manage-clients`, both
+        `authserver:manage-settings` and `authserver:read-clients`, both
+        `authserver:read-settings` and `authserver:manage-users`, both
+        `authserver:read-settings` and `authserver:read-users`, both
+        `authserver:read-settings` and `authserver:grant-permissions`, both
+        `authserver:read-settings` and `authserver:manage-clients`, both
+        `authserver:read-settings` and `authserver:read-clients`, both
+        `authserver:manage-resources` and `authserver:manage-users`, both
+        `authserver:manage-resources` and `authserver:read-users`, both
+        `authserver:manage-resources` and `authserver:grant-permissions`, both
+        `authserver:manage-resources` and `authserver:manage-clients`, or both
+        `authserver:manage-resources` and `authserver:read-clients`.
+      operationId: getPermissionHolders
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Permission ID
+          schema:
+            type: integer
+            format: int64
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/ClientsPageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: Authorized holder parts for the permission
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetHoldersResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   # =============================================================================
   # ADMIN API - ROLES
   # =============================================================================

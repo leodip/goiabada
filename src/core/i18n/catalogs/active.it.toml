@@ -567,6 +567,7 @@
 "adminconsole.resource_tabs.groups_with_permission" = "Gruppi con permesso"
 "adminconsole.resource_tabs.users_with_permission" = "Utenti con permesso"
 "adminconsole.resource_tabs.roles_with_permission" = "Ruoli con permesso"
+"adminconsole.resource_tabs.everyone_with_permission" = "Tutti con permesso"
 
 "adminconsole.user_tabs.details" = "Dettagli"
 "adminconsole.user_tabs.profile" = "Profilo"
@@ -2193,6 +2194,15 @@
 "adminconsole.admin_resources.roles_with_permission.col_role" = "Ruolo"
 "adminconsole.admin_resources.roles_with_permission.empty" = "Nessun ruolo contiene questo permesso."
 "adminconsole.admin_resources.roles_with_permission.no_permissions" = "Questa risorsa non ha ancora permessi. Aggiungili nella scheda Permessi."
+
+"adminconsole.admin_resources.everyone_with_permission.lead" = "Ogni utente, gruppo e client che possiede il permesso selezionato direttamente, tramite un ruolo o tramite un gruppo, e come lo ottiene. Le modifiche si fanno nella scheda Permessi o Ruoli di ciascun titolare, oppure nelle schede Utenti, Gruppi e Ruoli con permesso."
+"adminconsole.admin_resources.everyone_with_permission.field.permission" = "Permesso"
+"adminconsole.admin_resources.everyone_with_permission.show_button" = "Mostra"
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_empty" = "Nessun utente o gruppo possiede questo permesso."
+"adminconsole.admin_resources.everyone_with_permission.clients_empty" = "Nessun client possiede questo permesso."
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_restricted" = "Anche utenti e gruppi possono possedere questo permesso. Il tuo accesso attuale non include la lettura di utenti e gruppi."
+"adminconsole.admin_resources.everyone_with_permission.clients_restricted" = "Anche i client possono possedere questo permesso. Il tuo accesso attuale non include la lettura dei client."
+"adminconsole.admin_resources.everyone_with_permission.no_permissions" = "Questa risorsa non ha ancora permessi. Aggiungili nella scheda Permessi."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

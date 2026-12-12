@@ -657,6 +657,7 @@
 "adminconsole.resource_tabs.groups_with_permission" = "المجموعات ذات الإذن"
 "adminconsole.resource_tabs.users_with_permission" = "المستخدمون ذوو الإذن"
 "adminconsole.resource_tabs.roles_with_permission" = "الأدوار ذات الإذن"
+"adminconsole.resource_tabs.everyone_with_permission" = "جميع من يملك الإذن"
 
 "adminconsole.user_tabs.details" = "التفاصيل"
 "adminconsole.user_tabs.profile" = "الملف الشخصي"
@@ -2315,6 +2316,15 @@
 "adminconsole.admin_resources.roles_with_permission.col_role" = "الدور"
 "adminconsole.admin_resources.roles_with_permission.empty" = "لا يحتوي أي دور على هذا الإذن."
 "adminconsole.admin_resources.roles_with_permission.no_permissions" = "لا توجد أذونات لهذا المورد بعد. يمكن إضافتها في علامة تبويب الأذونات."
+
+"adminconsole.admin_resources.everyone_with_permission.lead" = "كل مستخدم ومجموعة وعميل يملك الإذن المحدد مباشرة أو عبر دور أو عبر مجموعة، وكيف يحصل كل منهم عليه. تجري التعديلات من تبويب الأذونات أو الأدوار لكل حامل، أو من تبويبات المستخدمين والمجموعات والأدوار ذات الإذن."
+"adminconsole.admin_resources.everyone_with_permission.field.permission" = "الإذن"
+"adminconsole.admin_resources.everyone_with_permission.show_button" = "عرض"
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_empty" = "لا يوجد مستخدمون أو مجموعات يملكون هذا الإذن."
+"adminconsole.admin_resources.everyone_with_permission.clients_empty" = "لا يوجد عملاء يملكون هذا الإذن."
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_restricted" = "يمكن للمستخدمين والمجموعات أيضا امتلاك هذا الإذن. صلاحياتك الحالية لا تشمل قراءة المستخدمين والمجموعات."
+"adminconsole.admin_resources.everyone_with_permission.clients_restricted" = "يمكن للعملاء أيضا امتلاك هذا الإذن. صلاحياتك الحالية لا تشمل قراءة العملاء."
+"adminconsole.admin_resources.everyone_with_permission.no_permissions" = "لا توجد أذونات لهذا المورد بعد. يمكن إضافتها في علامة تبويب الأذونات."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

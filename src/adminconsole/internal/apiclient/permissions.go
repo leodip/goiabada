@@ -113,3 +113,14 @@ func (c *AuthServerClient) SearchUsersWithPermissionAnnotation(ctx context.Conte
 	}
 	return response.Users, response.Total, nil
 }
+
+// GetPermissionHolders retrieves authorized holder parts (users and groups, and/or clients) for a
+// permission, always sending both page and clientsPage explicitly (#1121).
+func (c *AuthServerClient) GetPermissionHolders(ctx context.Context, accessToken string, permissionID int64, page, clientsPage, size int) (*api.GetHoldersResponse, error) {
+	return execute[api.GetHoldersResponse](ctx, c, accessToken, apiRequest{
+		method:        "GET",
+		url:           fmt.Sprintf("%s/api/v1/admin/permissions/%d/holders?page=%d&clientsPage=%d&size=%d", c.baseURL, permissionID, page, clientsPage, size),
+		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.PermissionsHoldersRead},
+	})
+}

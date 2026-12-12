@@ -2340,6 +2340,19 @@ func wireCharacterization() []wireCase {
 			successStatus: 200, reply: `{"usersAndGroups":{"holders":[],"total":5,"page":2,"size":10},"clients":{"holders":[],"total":4,"page":3,"size":10}}`,
 			want: []any{5, 4},
 		},
+		{
+			name: "GetPermissionHolders",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetPermissionHolders(ctx, charAccessToken, 15, 2, 3, 10)
+				if err != nil {
+					return nil, err
+				}
+				return []any{got.UsersAndGroups.Total, got.Clients.Total}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/permissions/15/holders", query: "page=2&clientsPage=3&size=10",
+			successStatus: 200, reply: `{"usersAndGroups":{"holders":[],"total":5,"page":2,"size":10},"clients":{"holders":[],"total":4,"page":3,"size":10}}`,
+			want: []any{5, 4},
+		},
 
 		// --- full-envelope entity reads (callerCan & globalSettings, #1127) ---------------
 		{

@@ -132,6 +132,7 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 	"GetPermissionsByResource":            {abilities.ResourcesRead},
 	"UpdateResourcePermissions":           {abilities.ResourcesWrite},
 	"GetUsersByPermission":                {abilities.UsersAccessRead},
+	"GetPermissionHolders":                {abilities.PermissionsHoldersRead},
 	"SearchUsersWithPermissionAnnotation": {abilities.UsersFind, abilities.UsersAccessRead},
 
 	// resources.go

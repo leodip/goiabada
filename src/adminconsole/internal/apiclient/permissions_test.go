@@ -145,3 +145,95 @@ func TestAuthServerClient_GetUserEffectivePermissionsDecodesPagedRoutes(t *testi
 	assert.Equal(t, int64(30), perm.Routes[3].GroupID)
 	assert.Equal(t, "fulfilment", perm.Routes[3].GroupIdentifier)
 }
+
+func TestAuthServerClient_GetPermissionHoldersDecodesPartsAndSendsBothPages(t *testing.T) {
+	var gotPath, gotQuery, gotAuth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotQuery = r.URL.RawQuery
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"usersAndGroups": {
+				"holders": [
+					{
+						"kind": "user",
+						"id": 7,
+						"email": "ana@example.com",
+						"username": "ana",
+						"givenName": "Ana",
+						"familyName": "Silva",
+						"enabled": false,
+						"routes": [
+							{"kind": "direct"},
+							{"kind": "group_role", "roleId": 12, "roleIdentifier": "order-manager", "groupId": 40, "groupIdentifier": "fulfilment"}
+						]
+					},
+					{
+						"kind": "group",
+						"id": 40,
+						"groupIdentifier": "fulfilment",
+						"description": "Fulfilment team",
+						"routes": [
+							{"kind": "role", "roleId": 12, "roleIdentifier": "order-manager"}
+						]
+					}
+				],
+				"total": 14,
+				"page": 3,
+				"size": 10
+			},
+			"clients": {
+				"holders": [
+					{
+						"kind": "client",
+						"id": 21,
+						"clientIdentifier": "warehouse-sync",
+						"description": "Sync worker",
+						"enabled": true,
+						"isPublic": false,
+						"clientCredentialsEnabled": false,
+						"routes": [
+							{"kind": "group_role", "roleId": 12, "roleIdentifier": "order-manager", "groupId": 40, "groupIdentifier": "fulfilment"}
+						]
+					}
+				],
+				"total": 4,
+				"page": 1,
+				"size": 10
+			}
+		}`))
+	}))
+	defer srv.Close()
+
+	client := NewAuthServerClient(srv.URL, nil, nil)
+	resp, err := client.GetPermissionHolders(context.Background(), "an-access-token", 15, 3, 1, 10)
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+
+	assert.Equal(t, "/api/v1/admin/permissions/15/holders", gotPath)
+	assert.Equal(t, "page=3&clientsPage=1&size=10", gotQuery)
+	assert.Equal(t, "Bearer an-access-token", gotAuth)
+
+	require.NotNil(t, resp.UsersAndGroups)
+	assert.Equal(t, 14, resp.UsersAndGroups.Total)
+	assert.Equal(t, 3, resp.UsersAndGroups.Page)
+	assert.Equal(t, 10, resp.UsersAndGroups.Size)
+	require.Len(t, resp.UsersAndGroups.Holders, 2)
+	assert.Equal(t, "ana@example.com", resp.UsersAndGroups.Holders[0].Email)
+	require.NotNil(t, resp.UsersAndGroups.Holders[0].Enabled)
+	assert.False(t, *resp.UsersAndGroups.Holders[0].Enabled)
+	require.Len(t, resp.UsersAndGroups.Holders[0].Routes, 2)
+	assert.Equal(t, "group", resp.UsersAndGroups.Holders[1].Kind)
+	assert.Equal(t, "fulfilment", resp.UsersAndGroups.Holders[1].GroupIdentifier)
+	require.Len(t, resp.UsersAndGroups.Holders[1].Routes, 1)
+	assert.Equal(t, "role", resp.UsersAndGroups.Holders[1].Routes[0].Kind)
+
+	require.NotNil(t, resp.Clients)
+	assert.Equal(t, 4, resp.Clients.Total)
+	assert.Equal(t, 1, resp.Clients.Page)
+	require.Len(t, resp.Clients.Holders, 1)
+	assert.Equal(t, "warehouse-sync", resp.Clients.Holders[0].ClientIdentifier)
+	require.NotNil(t, resp.Clients.Holders[0].ClientCredentialsEnabled)
+	assert.False(t, *resp.Clients.Holders[0].ClientCredentialsEnabled)
+}

@@ -463,9 +463,10 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.read("/groups/{id}/permissions", abilities.GroupsRead, apihandlers.HandleGroupPermissionsGet(s.database))
 		admin.route(http.MethodPut, "/groups/{id}/permissions", abilities.GroupsAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleGroupPermissionsPut(s.database, auditLogger))
 
-		// Users and roles with a permission
+		// Users, roles and all holders with a permission
 		admin.read("/permissions/{permissionId}/users", abilities.UsersAccessRead, apihandlers.HandlePermissionUsersGet(s.database))
 		admin.read("/permissions/{id}/roles", abilities.RolesRead, apihandlers.HandlePermissionRolesGet(s.database))
+		admin.read("/permissions/{id}/holders", abilities.PermissionsHoldersRead, apihandlers.HandlePermissionHoldersGet(s.database))
 
 		// Role management routes (#1116 decisions 13, 18, 20 and 21)
 		admin.read("/roles", abilities.RolesRead, apihandlers.HandleRolesGet(s.database))

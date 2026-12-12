@@ -603,6 +603,7 @@
 "adminconsole.resource_tabs.groups_with_permission" = "Группы с разрешением"
 "adminconsole.resource_tabs.users_with_permission" = "Пользователи с разрешением"
 "adminconsole.resource_tabs.roles_with_permission" = "Роли с разрешением"
+"adminconsole.resource_tabs.everyone_with_permission" = "Все обладатели разрешения"
 
 "adminconsole.user_tabs.details" = "Сведения"
 "adminconsole.user_tabs.profile" = "Профиль"
@@ -2245,6 +2246,15 @@
 "adminconsole.admin_resources.roles_with_permission.col_role" = "Роль"
 "adminconsole.admin_resources.roles_with_permission.empty" = "Ни одна роль не содержит этого разрешения."
 "adminconsole.admin_resources.roles_with_permission.no_permissions" = "У этого ресурса пока нет разрешений. Добавьте их на вкладке «Разрешения»."
+
+"adminconsole.admin_resources.everyone_with_permission.lead" = "Все пользователи, группы и клиенты, обладающие выбранным разрешением напрямую, через роль или через группу, и источник получения для каждого. Изменения выполняются на вкладке «Разрешения» или «Роли» нужного обладателя либо на вкладках «Пользователи», «Группы» и «Роли с разрешением»."
+"adminconsole.admin_resources.everyone_with_permission.field.permission" = "Разрешение"
+"adminconsole.admin_resources.everyone_with_permission.show_button" = "Показать"
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_empty" = "Ни один пользователь или группа не обладает этим разрешением."
+"adminconsole.admin_resources.everyone_with_permission.clients_empty" = "Ни один клиент не обладает этим разрешением."
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_restricted" = "Пользователи и группы также могут обладать этим разрешением. Ваш текущий доступ не включает чтение пользователей и групп."
+"adminconsole.admin_resources.everyone_with_permission.clients_restricted" = "Клиенты также могут обладать этим разрешением. Ваш текущий доступ не включает чтение клиентов."
+"adminconsole.admin_resources.everyone_with_permission.no_permissions" = "У этого ресурса пока нет разрешений. Добавьте их на вкладке «Разрешения»."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

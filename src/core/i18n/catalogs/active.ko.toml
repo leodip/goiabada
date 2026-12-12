@@ -594,6 +594,7 @@
 "adminconsole.resource_tabs.groups_with_permission" = "권한이 있는 그룹"
 "adminconsole.resource_tabs.users_with_permission" = "권한이 있는 사용자"
 "adminconsole.resource_tabs.roles_with_permission" = "권한이 있는 역할"
+"adminconsole.resource_tabs.everyone_with_permission" = "권한이 있는 모든 보유자"
 
 "adminconsole.user_tabs.details" = "세부 정보"
 "adminconsole.user_tabs.profile" = "프로필"
@@ -2212,6 +2213,15 @@
 "adminconsole.admin_resources.roles_with_permission.col_role" = "역할"
 "adminconsole.admin_resources.roles_with_permission.empty" = "이 권한을 포함하는 역할이 없습니다."
 "adminconsole.admin_resources.roles_with_permission.no_permissions" = "이 리소스에는 아직 권한이 없습니다. 권한 탭에서 추가하세요."
+
+"adminconsole.admin_resources.everyone_with_permission.lead" = "선택한 권한을 직접, 역할을 통해 또는 그룹을 통해 보유한 모든 사용자, 그룹, 클라이언트와 각 보유 경로입니다. 변경은 각 보유자의 권한 또는 역할 탭이나 권한이 있는 사용자, 그룹, 역할 탭에서 수행합니다."
+"adminconsole.admin_resources.everyone_with_permission.field.permission" = "권한"
+"adminconsole.admin_resources.everyone_with_permission.show_button" = "표시"
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_empty" = "이 권한을 보유한 사용자나 그룹이 없습니다."
+"adminconsole.admin_resources.everyone_with_permission.clients_empty" = "이 권한을 보유한 클라이언트가 없습니다."
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_restricted" = "사용자 및 그룹도 이 권한을 보유할 수 있습니다. 현재 권한에는 사용자 및 그룹 읽기가 포함되어 있지 않습니다."
+"adminconsole.admin_resources.everyone_with_permission.clients_restricted" = "클라이언트도 이 권한을 보유할 수 있습니다. 현재 권한에는 클라이언트 읽기가 포함되어 있지 않습니다."
+"adminconsole.admin_resources.everyone_with_permission.no_permissions" = "이 리소스에는 아직 권한이 없습니다. 권한 탭에서 추가하세요."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

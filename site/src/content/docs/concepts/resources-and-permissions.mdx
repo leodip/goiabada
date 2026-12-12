@@ -54,6 +54,8 @@ A **user** holds the permissions given to them, those of their [roles](/concepts
 
 A **client's** own permissions—those given to it directly, through its roles, or through every group it's in (the group's own permissions and its roles)—are for the client credentials flow alone, when the client gets a token for itself. Open the client's **Permissions** tab in the admin console, or call `GET /api/v1/admin/clients/{id}/effective-permissions`, to see every permission a client holds and where each one comes from. A token a client gets for a user carries the user's permissions, never the client's.
 
+To trace access in the other direction, open the resource's **Everyone with permission** tab, or call `GET /api/v1/admin/permissions/{id}/holders`. Choosing a permission lists every user, group (including empty groups) and client that holds it directly, through a role or through a group, with every route and notes for disabled users and clients that can't use the client credentials flow right now. You see only the parts—users and groups, or clients—that your access lets you read, and each accessible entry links to where its direct assignment can be changed.
+
 ## Renaming and deleting
 
 Renaming a resource or a permission changes its scope, so every app asking for the old one starts getting refused. The admin console asks you to confirm a renamed resource identifier.

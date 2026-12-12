@@ -548,6 +548,7 @@
 "adminconsole.resource_tabs.groups_with_permission" = "Grupos com permissão"
 "adminconsole.resource_tabs.users_with_permission" = "Usuários com permissão"
 "adminconsole.resource_tabs.roles_with_permission" = "Funções com permissão"
+"adminconsole.resource_tabs.everyone_with_permission" = "Todos com permissão"
 
 "adminconsole.user_tabs.details" = "Detalhes"
 "adminconsole.user_tabs.profile" = "Perfil"
@@ -2127,6 +2128,15 @@
 "adminconsole.admin_resources.roles_with_permission.col_role" = "Função"
 "adminconsole.admin_resources.roles_with_permission.empty" = "Nenhuma função contém esta permissão."
 "adminconsole.admin_resources.roles_with_permission.no_permissions" = "Este recurso ainda não tem permissões. Adicione-as na aba Permissões."
+
+"adminconsole.admin_resources.everyone_with_permission.lead" = "Cada usuário, grupo e cliente que possui a permissão selecionada diretamente, por meio de uma função ou por meio de um grupo, e como cada um a obtém. As alterações acontecem na aba Permissões ou Funções de cada titular, ou nas abas Usuários, Grupos e Funções com permissão."
+"adminconsole.admin_resources.everyone_with_permission.field.permission" = "Permissão"
+"adminconsole.admin_resources.everyone_with_permission.show_button" = "Mostrar"
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_empty" = "Nenhum usuário ou grupo possui esta permissão."
+"adminconsole.admin_resources.everyone_with_permission.clients_empty" = "Nenhum cliente possui esta permissão."
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_restricted" = "Usuários e grupos também podem possuir esta permissão. Seu acesso atual não inclui leitura de usuários e grupos."
+"adminconsole.admin_resources.everyone_with_permission.clients_restricted" = "Clientes também podem possuir esta permissão. Seu acesso atual não inclui leitura de clientes."
+"adminconsole.admin_resources.everyone_with_permission.no_permissions" = "Este recurso ainda não tem permissões. Adicione-as na aba Permissões."
 
 # === Adminconsole — configurações admin ======================================
 

@@ -611,6 +611,7 @@
 "adminconsole.resource_tabs.groups_with_permission" = "अनुमति वाले ग्रुप"
 "adminconsole.resource_tabs.users_with_permission" = "अनुमति वाले उपयोगकर्ता"
 "adminconsole.resource_tabs.roles_with_permission" = "अनुमति वाले रोल"
+"adminconsole.resource_tabs.everyone_with_permission" = "अनुमति के सभी धारक"
 
 "adminconsole.user_tabs.details" = "विवरण"
 "adminconsole.user_tabs.profile" = "प्रोफ़ाइल"
@@ -2237,6 +2238,15 @@
 "adminconsole.admin_resources.roles_with_permission.col_role" = "रोल"
 "adminconsole.admin_resources.roles_with_permission.empty" = "किसी रोल में यह अनुमति शामिल नहीं है।"
 "adminconsole.admin_resources.roles_with_permission.no_permissions" = "इस संसाधन की अभी कोई अनुमति नहीं है। अनुमतियां टैब पर उन्हें जोड़ें।"
+
+"adminconsole.admin_resources.everyone_with_permission.lead" = "हर उपयोगकर्ता, ग्रुप और क्लाइंट जिसके पास चुनी गई अनुमति सीधे, किसी रोल के माध्यम से या किसी ग्रुप के माध्यम से है, और यह हर एक को कैसे मिली है। बदलाव हर धारक के अनुमतियां या रोल टैब पर, या अनुमति वाले उपयोगकर्ता, ग्रुप और रोल टैब पर किए जाते हैं।"
+"adminconsole.admin_resources.everyone_with_permission.field.permission" = "अनुमति"
+"adminconsole.admin_resources.everyone_with_permission.show_button" = "दिखाएं"
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_empty" = "किसी भी उपयोगकर्ता या ग्रुप के पास यह अनुमति नहीं है।"
+"adminconsole.admin_resources.everyone_with_permission.clients_empty" = "किसी भी क्लाइंट के पास यह अनुमति नहीं है।"
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_restricted" = "उपयोगकर्ताओं और ग्रुप के पास भी यह अनुमति हो सकती है। आपकी वर्तमान पहुंच में उपयोगकर्ताओं और ग्रुप को पढ़ना शामिल नहीं है।"
+"adminconsole.admin_resources.everyone_with_permission.clients_restricted" = "क्लाइंट के पास भी यह अनुमति हो सकती है। आपकी वर्तमान पहुंच में क्लाइंट को पढ़ना शामिल नहीं है।"
+"adminconsole.admin_resources.everyone_with_permission.no_permissions" = "इस संसाधन की अभी कोई अनुमति नहीं है। अनुमतियां टैब पर उन्हें जोड़ें।"
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

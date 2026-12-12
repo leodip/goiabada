@@ -581,6 +581,7 @@
 "adminconsole.resource_tabs.groups_with_permission" = "拥有权限的群组"
 "adminconsole.resource_tabs.users_with_permission" = "拥有权限的用户"
 "adminconsole.resource_tabs.roles_with_permission" = "包含权限的角色"
+"adminconsole.resource_tabs.everyone_with_permission" = "此权限的所有持有者"
 
 "adminconsole.user_tabs.details" = "详细信息"
 "adminconsole.user_tabs.profile" = "个人资料"
@@ -2198,6 +2199,15 @@
 "adminconsole.admin_resources.roles_with_permission.col_role" = "角色"
 "adminconsole.admin_resources.roles_with_permission.empty" = "没有角色包含此权限。"
 "adminconsole.admin_resources.roles_with_permission.no_permissions" = "此资源还没有权限。请在“权限”标签页中添加。"
+
+"adminconsole.admin_resources.everyone_with_permission.lead" = "直接、通过角色或通过群组持有选定权限的所有用户、群组和客户端，以及各自的获取途径。更改请在各持有者的“权限”或“角色”标签页，或在“拥有权限的用户”“拥有权限的群组”和“包含权限的角色”标签页中进行。"
+"adminconsole.admin_resources.everyone_with_permission.field.permission" = "权限"
+"adminconsole.admin_resources.everyone_with_permission.show_button" = "显示"
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_empty" = "没有用户或群组持有此权限。"
+"adminconsole.admin_resources.everyone_with_permission.clients_empty" = "没有客户端持有此权限。"
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_restricted" = "用户与群组也可能持有此权限。您当前的权限不包含读取用户和群组。"
+"adminconsole.admin_resources.everyone_with_permission.clients_restricted" = "客户端也可能持有此权限。您当前的权限不包含读取客户端。"
+"adminconsole.admin_resources.everyone_with_permission.no_permissions" = "此资源还没有权限。请在“权限”标签页中添加。"
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

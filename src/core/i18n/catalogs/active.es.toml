@@ -563,6 +563,7 @@
 "adminconsole.resource_tabs.groups_with_permission" = "Grupos con permiso"
 "adminconsole.resource_tabs.users_with_permission" = "Usuarios con permiso"
 "adminconsole.resource_tabs.roles_with_permission" = "Roles con permiso"
+"adminconsole.resource_tabs.everyone_with_permission" = "Todos con permiso"
 
 "adminconsole.user_tabs.details" = "Detalles"
 "adminconsole.user_tabs.profile" = "Perfil"
@@ -2189,6 +2190,15 @@
 "adminconsole.admin_resources.roles_with_permission.col_role" = "Rol"
 "adminconsole.admin_resources.roles_with_permission.empty" = "Ningún rol contiene este permiso."
 "adminconsole.admin_resources.roles_with_permission.no_permissions" = "Este recurso todavía no tiene permisos. Añádelos en la pestaña Permisos."
+
+"adminconsole.admin_resources.everyone_with_permission.lead" = "Todos los usuarios, grupos y clientes que tienen el permiso seleccionado directamente, a través de un rol o a través de un grupo, y cómo lo obtiene cada uno. Los cambios se realizan en la pestaña Permisos o Roles de cada titular, o en las pestañas Usuarios, Grupos y Roles con permiso."
+"adminconsole.admin_resources.everyone_with_permission.field.permission" = "Permiso"
+"adminconsole.admin_resources.everyone_with_permission.show_button" = "Mostrar"
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_empty" = "Ningún usuario ni grupo tiene este permiso."
+"adminconsole.admin_resources.everyone_with_permission.clients_empty" = "Ningún cliente tiene este permiso."
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_restricted" = "Los usuarios y grupos también pueden tener este permiso. Tu acceso actual no incluye la lectura de usuarios y grupos."
+"adminconsole.admin_resources.everyone_with_permission.clients_restricted" = "Los clientes también pueden tener este permiso. Tu acceso actual no incluye la lectura de clientes."
+"adminconsole.admin_resources.everyone_with_permission.no_permissions" = "Este recurso todavía no tiene permisos. Añádelos en la pestaña Permisos."
 
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 

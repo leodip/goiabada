@@ -1,0 +1,36 @@
+{{define "title"}}{{ T $.ctx "adminconsole.resource_tabs.everyone_with_permission" }} – {{ Isolate $.ctx .resourceIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "menu"}}{{ template "admin_menu" . }}{{end}}
+{{define "head"}}{{end}}
+
+{{define "page"}}
+{{ template "resource_header" (args "everyone-with-permission" .resourceId .resourceIdentifier .isSystemLevelResource $.ctx) }}
+
+{{ if .permissions }}
+<p class="mb-5 max-w-prose text-ink-muted">{{ T $.ctx "adminconsole.admin_resources.everyone_with_permission.lead" }}</p>
+
+<form class="mb-6 flex flex-wrap items-end gap-3" method="get" action="/admin/resources/{{ .resourceId }}/everyone-with-permission">
+  <div class="field min-w-0 grow basis-72">
+    <label class="field-label" for="permissionSelect">{{ T $.ctx "adminconsole.admin_resources.everyone_with_permission.field.permission" }}</label>
+    <select class="control" id="permissionSelect" name="permission">
+      {{ range .permissionChoices }}
+      <option value="{{ .ID }}"{{ if eq $.selectedPermission .ID }} selected{{ end }}>{{ Isolate $.ctx .Label }}</option>
+      {{ end }}
+    </select>
+  </div>
+  <div class="flex flex-wrap items-center gap-3">
+    <button class="button" type="submit">{{ T $.ctx "adminconsole.admin_resources.everyone_with_permission.show_button" }}</button>
+  </div>
+</form>
+
+{{ template "holder_sections" (args .holdersState "permissions" $.ctx "adminconsole.admin_resources.everyone_with_permission.users_and_groups_empty" "adminconsole.admin_resources.everyone_with_permission.clients_empty" "adminconsole.admin_resources.everyone_with_permission.users_and_groups_restricted" "adminconsole.admin_resources.everyone_with_permission.clients_restricted") }}
+{{ else }}
+<div class="panel">
+  <div class="panel-body">
+    <div class="notice notice-note">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
+      <p>{{ if Can $.ctx "resources.write" }}{{ T $.ctx "adminconsole.admin_resources.everyone_with_permission.no_permissions" }}{{ else }}{{ T $.ctx "adminconsole.admin_resources.common.no_permissions_readonly" }}{{ end }}</p>
+    </div>
+  </div>
+</div>
+{{ end }}
+{{end}}

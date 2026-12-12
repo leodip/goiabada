@@ -6,11 +6,13 @@
 {{- $canGroups := and $canRead (Can $ctx "groups.read") }}
 {{- $canUsers := and $canRead (Can $ctx "users.access.read") }}
 {{- $canRoles := and $canRead (Can $ctx "roles.read") }}
+{{- $canEveryone := and $canRead (Can $ctx "permissions.holders.read") }}
 <nav class="tab-bar" aria-label="{{ T $ctx "adminconsole.tabs.label" }}">
   {{ if $canRead }}<a class="tab-item" href="/admin/resources/{{$id}}/settings"{{ if eq $type "settings" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.resource_tabs.settings" }}</a>{{ end }}
   {{ if $canRead }}<a class="tab-item" href="/admin/resources/{{$id}}/permissions"{{ if eq $type "permissions" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.resource_tabs.permissions" }}</a>{{ end }}
   {{ if $canGroups }}<a class="tab-item" href="/admin/resources/{{$id}}/groups-with-permission"{{ if eq $type "groups-with-permission" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.resource_tabs.groups_with_permission" }}</a>{{ end }}
   {{ if $canUsers }}<a class="tab-item" href="/admin/resources/{{$id}}/users-with-permission"{{ if eq $type "users-with-permission" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.resource_tabs.users_with_permission" }}</a>{{ end }}
   {{ if $canRoles }}<a class="tab-item" href="/admin/resources/{{$id}}/roles-with-permission"{{ if eq $type "roles-with-permission" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.resource_tabs.roles_with_permission" }}</a>{{ end }}
+  {{ if $canEveryone }}<a class="tab-item" href="/admin/resources/{{$id}}/everyone-with-permission"{{ if eq $type "everyone-with-permission" }} aria-current="page"{{ end }}>{{ T $ctx "adminconsole.resource_tabs.everyone_with_permission" }}</a>{{ end }}
 </nav>
 {{end}}

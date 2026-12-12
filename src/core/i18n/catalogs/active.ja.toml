@@ -576,6 +576,7 @@
 "adminconsole.resource_tabs.groups_with_permission" = "権限を持つグループ"
 "adminconsole.resource_tabs.users_with_permission" = "権限を持つユーザー"
 "adminconsole.resource_tabs.roles_with_permission" = "権限を持つロール"
+"adminconsole.resource_tabs.everyone_with_permission" = "権限の保持者一覧"
 
 "adminconsole.user_tabs.details" = "詳細"
 "adminconsole.user_tabs.profile" = "プロフィール"
@@ -2192,6 +2193,15 @@
 "adminconsole.admin_resources.roles_with_permission.col_role" = "ロール"
 "adminconsole.admin_resources.roles_with_permission.empty" = "この権限を含むロールはありません。"
 "adminconsole.admin_resources.roles_with_permission.no_permissions" = "このリソースにはまだ権限がありません。「権限」タブで追加してください。"
+
+"adminconsole.admin_resources.everyone_with_permission.lead" = "選択した権限を直接、ロール経由、またはグループ経由で持つすべてのユーザー、グループ、クライアントと、それぞれの付与元です。変更は各保持者の「権限」または「ロール」タブ、あるいは「権限を持つユーザー」「権限を持つグループ」「権限を持つロール」タブで行います。"
+"adminconsole.admin_resources.everyone_with_permission.field.permission" = "権限"
+"adminconsole.admin_resources.everyone_with_permission.show_button" = "表示"
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_empty" = "この権限を持つユーザーやグループはありません。"
+"adminconsole.admin_resources.everyone_with_permission.clients_empty" = "この権限を持つクライアントはありません。"
+"adminconsole.admin_resources.everyone_with_permission.users_and_groups_restricted" = "ユーザーやグループもこの権限を持つ場合があります。現在の権限ではユーザーとグループを閲覧できません。"
+"adminconsole.admin_resources.everyone_with_permission.clients_restricted" = "クライアントもこの権限を持つ場合があります。現在の権限ではクライアントを閲覧できません。"
+"adminconsole.admin_resources.everyone_with_permission.no_permissions" = "このリソースにはまだ権限がありません。「権限」タブで追加してください。"
 # --- Admin settings (general, branding, tokens, sessions) -------------------
 
 "adminconsole.admin_settings.common.page_title_root" = "設定"
