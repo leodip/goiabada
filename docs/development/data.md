@@ -289,11 +289,10 @@ user and client groups, user, group and client roles, role visible clients, and 
 URIs, sign-out redirect URIs, web origins and introspection resources) take
 `AcquireManagePermissionRow` first, so concurrent saves serialize: an otherwise permitted save whose
 expected set differs on reread after an earlier save commits returns `409 CONCURRENT_UPDATE` with
-nothing written (a promotion committed first returns `403 MANAGE_SCOPE_REQUIRED` ahead of list
-comparison, and a first save that left the stored set unchanged or only repaired duplicates leaves
+nothing written (a first save that left the stored set unchanged or only repaired duplicates leaves
 the expected set current), as the data tier's
-`list_save_test.go` shows for redirect URIs on MySQL, PostgreSQL and SQL Server (#1135 decisions 2
-and 4); a legal document's apps serialize under `AcquireLegalDocumentRow`, while resource
+`list_save_test.go` shows for redirect URIs on MySQL, PostgreSQL and SQL Server (#1135 decision 2);
+a legal document's apps serialize under `AcquireLegalDocumentRow`, while resource
 permissions remain unlocked and merge item by item on overlap. A row lock is for one row read, decided on and written
 back with a security consequence, which today means #245's public/confidential switch
 (`AcquireClientRow`), #710's change of a client's identifier (`AcquireClientRow`):

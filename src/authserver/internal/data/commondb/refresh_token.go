@@ -185,9 +185,10 @@ var selectRefreshTokensByFirstRefreshTokenJTI = statement{
 // MySQL's is a locking read (FOR UPDATE) so it answers the rows as last committed rather than from
 // an earlier REPEATABLE READ snapshot — for instance, after an administrative session termination's
 // policy check ran ordinary reads ahead of the sweep (#1135). Without an OF clause, InnoDB locks
-// both joined tables so neither is answered from an older snapshot. Both callers
-// (terminateUserSessionTx and RevokeUserAuthState) immediately update the returned refresh tokens
-// in the same transaction.
+// both joined tables so neither is answered from an older snapshot. Both callers run inside a
+// write transaction: terminateUserSessionTx records family revocations and revokes the live rows,
+// while RevokeUserAuthState exempts the returned rows from revocation and promotes their
+// generations after sweeping the non-preserved tokens.
 var selectRefreshTokensBySessionIdentifier = statement{
 	sqlite: "SELECT " + refreshTokenColumns.sqlite + " FROM refresh_tokens INNER JOIN codes ON codes.id = refresh_tokens.code_id " +
 		"WHERE codes.session_identifier = ?",

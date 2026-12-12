@@ -652,10 +652,10 @@ type TerminationResult struct {
 //     (#139). The deletion is also what makes the effect immediate for session-bound tokens: they
 //     stop validating once the row is gone.
 //  2. RevokeCodesBySessionIdentifier marks every code issued through this session revoked. This
-//     is the write that SURVIVES, and the only one that is a boundary. A refresh token can only
-//     descend from a code and a rotated child inherits its parent's code_id, so marking the code
-//     rejects every present and future descendant of the grant: a child inserted after this
-//     commit is born already rejected, because the fact predates its existence.
+//     is the durable boundary for refresh grants: a refresh token can only descend from a code and
+//     a rotated child inherits its parent's code_id, so marking the code rejects every present and
+//     future descendant of the grant at the refresh grant — a child inserted after this commit is
+//     born already rejected, because the fact predates its existence.
 //  3. The sid-scoped refresh-token sweep. GetRefreshTokensBySessionIdentifier matches
 //     codes.session_identifier through a join (a FOR UPDATE locking read on MySQL so it sees
 //     tokens committed after an earlier ordinary read such as an administrative policy check fixed
@@ -674,16 +674,18 @@ type TerminationResult struct {
 // codes.session_identifier and the refresh sweep joins refresh_tokens to codes, so neither reads
 // user_sessions, and codes carries no foreign key to it.
 //
-// Steps 1 and 3 are cleanup. Absence of a session row is never read as termination anywhere,
-// because the background worker reaps idle and expired sessions routinely while an offline grant
-// is designed to outlive that, which is why the durable fact has to be written down positively
-// (decision 4).
+// Deleting the session row (step 1) and revoking the individual refresh-token rows at the end of
+// step 3 are not the durable revocation boundary for offline grants: absence of a session row is
+// never read as termination anywhere, because the background worker reaps idle and expired
+// sessions routinely while an offline grant is designed to outlive that (decision 4). The durable
+// facts written down positively are the revoked codes in step 2 (for refresh grants) and the
+// family revocation records in step 3 (for grant access-token validation, #676 decision 1).
 //
 // It deliberately does NOT advance the user's authentication generation, and must not: that would
 // invalidate every other device the user has, which is the opposite of what ending one session
 // means and the whole reason #129 exists separately from #106.
 //
-// All of these steps share one transaction so the durable fact and the deletion cannot land
+// All of these steps share one transaction so the durable facts and the deletion cannot land
 // separately. On any error the returned result is the zero value rather than a partially
 // populated one: the code sweep can succeed and the transaction still roll back, and a caller
 // auditing that count would record a revocation that never happened.
