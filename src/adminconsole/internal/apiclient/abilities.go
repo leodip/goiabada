@@ -29,6 +29,10 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 	"UploadBrandAsset":  {abilities.BrandsWrite},
 	"GetBrandAssetByID": {abilities.BrandsRead},
 
+	// client_groups.go
+	"GetClientGroups":    {abilities.ClientsRead},
+	"UpdateClientGroups": {abilities.ClientsWrite},
+
 	// client_introspection_resources.go
 	"GetClientIntrospectionResources":    {abilities.ClientsRead},
 	"UpdateClientIntrospectionResources": {abilities.ClientsWrite},
@@ -83,6 +87,7 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 	"GetAllGroups":                         {abilities.GroupsRead},
 	"CreateGroup":                          {abilities.GroupsWrite},
 	"GetGroup":                             {abilities.GroupsRead},
+	"GetGroupHoldings":                     {abilities.GroupsHoldingsRead},
 	"GetGroupByID":                         {abilities.GroupsRead},
 	"UpdateGroup":                          {abilities.GroupsWrite},
 	"DeleteGroup":                          {abilities.GroupsWrite},
@@ -114,6 +119,7 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 	"GetLookupResourcePermissions": {abilities.LookupPermissions},
 	"GetLookupClients":             {abilities.LookupClients},
 	"GetLookupBrands":              {abilities.LookupBrands},
+	"GetLookupGroups":              {abilities.LookupGroups},
 
 	// permissions.go
 	"GetUserPermissions":                  {abilities.UsersAccessRead},

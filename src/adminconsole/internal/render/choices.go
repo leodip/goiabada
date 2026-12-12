@@ -68,6 +68,16 @@ func GroupChoices(groups []api.GroupResponse) []Choice {
 	return choices
 }
 
+// LookupGroupChoices maps names-only group lookup entries to the choices a list shows, in their
+// order (#1120 decisions 8 and 12).
+func LookupGroupChoices(groups []api.LookupGroupResponse) []Choice {
+	choices := make([]Choice, 0, len(groups))
+	for _, g := range groups {
+		choices = append(choices, choiceOf(g.ID, g.GroupIdentifier, g.Description))
+	}
+	return choices
+}
+
 // PermissionChoices maps one resource's permissions to the choices a list shows, in their order,
 // each named by its permission identifier alone.
 func PermissionChoices(permissions []api.ResourcePermissionResponse) []Choice {

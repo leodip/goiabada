@@ -42,14 +42,15 @@ var (
 		BackchannelLogoutSessionRequired: &charBCLRequired}
 	charUpdateClientOrig = &api.UpdateClientWebOriginsRequest{WebOrigins: []string{"https://app.example.com"},
 		ExpectedWebOrigins: []string{"https://old.example.com"}}
-	charUpdateClientToken = &api.UpdateClientTokensRequest{TokenExpirationInSeconds: 300}
-	charUpdateClientPerms = &api.UpdateClientPermissionsRequest{PermissionIDs: []int64{8}, ExpectedPermissionIDs: []int64{3}}
-	charUpdateClientIntro = &api.UpdateClientIntrospectionResourcesRequest{ResourceIDs: []int64{4}, ExpectedResourceIDs: []int64{2}}
-	charAllowed           = true
-	charUpdateClientAdmin = &api.UpdateClientAdministrativeScopesRequest{Allowed: &charAllowed}
-	charRequireDPoP       = false
-	charUpdateClientDPoP  = &api.UpdateClientDPoPRequest{DPoPBoundAccessTokens: &charRequireDPoP}
-	charUpdateClientBrand = &api.UpdateClientBrandRequest{BrandID: nil}
+	charUpdateClientToken  = &api.UpdateClientTokensRequest{TokenExpirationInSeconds: 300}
+	charUpdateClientPerms  = &api.UpdateClientPermissionsRequest{PermissionIDs: []int64{8}, ExpectedPermissionIDs: []int64{3}}
+	charUpdateClientGroups = &api.UpdateClientGroupsRequest{GroupIDs: []int64{5}, ExpectedGroupIDs: []int64{3}}
+	charUpdateClientIntro  = &api.UpdateClientIntrospectionResourcesRequest{ResourceIDs: []int64{4}, ExpectedResourceIDs: []int64{2}}
+	charAllowed            = true
+	charUpdateClientAdmin  = &api.UpdateClientAdministrativeScopesRequest{Allowed: &charAllowed}
+	charRequireDPoP        = false
+	charUpdateClientDPoP   = &api.UpdateClientDPoPRequest{DPoPBoundAccessTokens: &charRequireDPoP}
+	charUpdateClientBrand  = &api.UpdateClientBrandRequest{BrandID: nil}
 
 	charCreateGroupAttr = &api.CreateGroupAttributeRequest{Key: "department", Value: "sales"}
 	charUpdateGroupAttr = &api.UpdateGroupAttributeRequest{Key: "department", Value: "support"}
@@ -572,6 +573,35 @@ func wireCharacterization() []wireCase {
 			successStatus: 200, reply: `{}`,
 		},
 
+		// --- client_groups.go -------------------------------------------------------------
+		{
+			name: "GetClientGroups",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				client, groups, err := c.GetClientGroups(ctx, charAccessToken, 3)
+				if err != nil {
+					return nil, err
+				}
+				return []any{client.ID, groups[0].ID, groups[0].GroupIdentifier}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/clients/3/groups",
+			successStatus: 200, reply: `{"client":{"id":3},"groups":[{"id":5,"groupIdentifier":"ops-team","description":"Operations"}]}`,
+			want: []any{int64(3), int64(5), "ops-team"},
+		},
+		{
+			name: "UpdateClientGroups",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				client, groups, err := c.UpdateClientGroups(ctx, charAccessToken, 3, charUpdateClientGroups)
+				if err != nil {
+					return nil, err
+				}
+				return []any{client.ID, groups[0].ID}, nil
+			},
+			verb: "PUT", path: "/api/v1/admin/clients/3/groups", contentType: charJSON,
+			bodyOf:        charUpdateClientGroups,
+			successStatus: 200, reply: `{"client":{"id":3},"groups":[{"id":5,"groupIdentifier":"ops-team"}]}`,
+			want: []any{int64(3), int64(5)},
+		},
+
 		// --- client_permissions.go --------------------------------------------------------
 		{
 			name: "GetClientPermissions",
@@ -990,6 +1020,19 @@ func wireCharacterization() []wireCase {
 			verb: "GET", path: "/api/v1/admin/users/42/groups",
 			successStatus: 200, reply: `{"user":{"id":42},"groups":[{"id":5}]}`,
 			want: []any{int64(42), int64(5)},
+		},
+		{
+			name: "GetGroupHoldings",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetGroupHoldings(ctx, charAccessToken, 5)
+				if err != nil {
+					return nil, err
+				}
+				return []any{got.Group.ID, got.Permissions[0].ID, got.Roles[0].ID, got.CallerCan.ChangeClientMembers}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/groups/5/holdings",
+			successStatus: 200, reply: `{"group":{"id":5,"groupIdentifier":"ops-team"},"permissions":[{"id":11,"permissionIdentifier":"read","resource":{"id":2,"resourceIdentifier":"orders"}}],"roles":[{"id":9,"roleIdentifier":"viewer"}],"callerCan":{"changeClientMembers":true}}`,
+			want: []any{int64(5), int64(11), int64(9), true},
 		},
 		{
 			name: "GetGroupMembers",
@@ -2383,6 +2426,19 @@ func wireCharacterization() []wireCase {
 			verb: "GET", path: "/api/v1/admin/lookups/brands",
 			successStatus: 200, reply: `{"brands":[{"id":1,"name":"Default","isDefault":true}]}`,
 			want: []any{int64(1), "Default", true},
+		},
+		{
+			name: "GetLookupGroups",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetLookupGroups(ctx, charAccessToken)
+				if err != nil {
+					return nil, err
+				}
+				return []any{got[0].ID, got[0].GroupIdentifier, got[0].Description}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/lookups/groups",
+			successStatus: 200, reply: `{"groups":[{"id":5,"groupIdentifier":"ops-team","description":"Operations"}]}`,
+			want: []any{int64(5), "ops-team", "Operations"},
 		},
 	}
 }

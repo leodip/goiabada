@@ -103,6 +103,42 @@ type RolesPostInput struct {
 	RoleIdentifiers map[string]string `json:"roleIdentifiers"`
 }
 
+// GroupPermission is one direct permission scope shown inside a group's holdings on the client
+// Groups tab.
+type GroupPermission struct {
+	Scope string
+}
+
+// ClientGroupMembership is one group a client belongs to, together with the limited holdings
+// preview (its direct permissions, its roles, and whether the caller may change client memberships
+// on this group) shown on the client Groups tab (#1120 decisions 10 and 12).
+type ClientGroupMembership struct {
+	ID              int64
+	GroupIdentifier string
+	Description     string
+	Permissions     []GroupPermission
+	Roles           []AssignedRole
+	CanRemove       bool
+}
+
+// ClientGroups is what the client Groups tab is drawn from.
+type ClientGroups struct {
+	ClientID                 int64
+	ClientIdentifier         string
+	ClientCredentialsEnabled bool
+	IsSystemLevelClient      bool
+	IsPublic                 bool
+	Groups                   []ClientGroupMembership
+}
+
+// GroupsPostInput is the client Groups tab's save: the group IDs wanted and the group IDs as the
+// page loaded them, passed through unchanged so the auth server refuses a save from an outdated
+// page (#428, #1120 decision 7).
+type GroupsPostInput struct {
+	GroupIDs         []int64 `json:"groupIds"`
+	ExpectedGroupIDs []int64 `json:"expectedGroupIds"`
+}
+
 // listedResource is a resource on a client's introspection list, as its Introspection tab lists
 // it: the resource's id, which the save sends, and its identifier, which the row shows.
 type listedResource struct {

@@ -62,6 +62,17 @@ func (c *AuthServerClient) GetGroup(ctx context.Context, accessToken string, gro
 	})
 }
 
+// GetGroupHoldings retrieves the limited holdings preview of one group: narrow group identity, its
+// own permissions, its roles, and callerCan.changeClientMembers (#1120 decisions 8 and 10).
+func (c *AuthServerClient) GetGroupHoldings(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupHoldingsResponse, error) {
+	return execute[api.GetGroupHoldingsResponse](ctx, c, accessToken, apiRequest{
+		method:        "GET",
+		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d/holdings", c.baseURL, groupID),
+		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.GroupsHoldingsRead},
+	})
+}
+
 // The member count used to be a second return value, because the record.Group this rebuilt did
 // not carry one. api.GroupResponse does, filled by the same handler from the same query, so the
 // delete page reads it off the response like every other field (#350).

@@ -724,7 +724,7 @@ test("a user's account pages", async ({ page, browser, clients, users, legalDocu
   await context.close();
 });
 
-test("the clients' pages", async ({ page, clients, resources, roles }) => {
+test("the clients' pages", async ({ page, clients, groups, resources, roles }) => {
   const client = await clients.create();
   // The client credentials flow alone: its permissions tab holds a list, its redirect URIs tab a note.
   const machine = await clients.create({ authorizationCode: false, clientCredentials: true });
@@ -741,6 +741,7 @@ test("the clients' pages", async ({ page, clients, resources, roles }) => {
   await expect(page.getByText("OAuth2 flows saved.")).toBeVisible();
   const resource = await resources.create({ permissions: ["read"] });
   const role = await roles.create({ description: "Checked for accessibility" });
+  const group = await groups.create({ description: "Checked for accessibility" });
   const system = await clientIdFromList(page, "admin-console-client");
   const tab = (name: ClientTab) => clientUrl(client.id, name);
 
@@ -880,6 +881,29 @@ test("the clients' pages", async ({ page, clients, resources, roles }) => {
     }),
     asks(page, "the admin console's client's roles, whose every save asks first", async () => {
       await page.goto(clientUrl(system, "roles"));
+      await page.locator("#btnSave").click();
+    }),
+    at(page, "the groups of a client without the client credentials flow", tab("groups")),
+    at(page, "a client's groups, none yet", clientUrl(machine.id, "groups")),
+    refused(page, "a client's groups, Add with nothing chosen", "groupsSelect", () => page.locator("#addGroupBtn").click()),
+    {
+      name: "a client's groups, candidate group previewed",
+      reach: async () => {
+        await page.goto(clientUrl(machine.id, "groups"));
+        const previewLoaded = page.waitForResponse(
+          (r) => new URL(r.url()).pathname === `/admin/clients/${machine.id}/groups/${group.id}/holdings`,
+        );
+        await page.locator("#groupsSelect").selectOption(String(group.id));
+        await previewLoaded;
+        await expect(page.locator("#groupPreview")).toBeVisible();
+      },
+    },
+    saved(page, "a client's groups saved", async () => {
+      await page.locator("#addGroupBtn").click();
+      await page.locator("#btnSave").click();
+    }),
+    asks(page, "the admin console's client's groups, whose every save asks first", async () => {
+      await page.goto(clientUrl(system, "groups"));
       await page.locator("#btnSave").click();
     }),
     at(page, "a client's introspection resources, none yet", tab("introspection")),

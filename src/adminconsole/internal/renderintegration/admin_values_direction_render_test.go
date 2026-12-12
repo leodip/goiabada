@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminclienthandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
@@ -66,6 +67,30 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 			[]string{
 				`<a class="text-link" href="/admin/clients/7/settings"><bdi dir="ltr">orders-web</bdi></a>`,
 				`<span class="cell-secondary"><bdi>طلبات (الويب)</bdi></span>`,
+			}, nil},
+		{"a client's groups", "/admin/clients/7/groups", "/admin_clients_groups.html",
+			map[string]interface{}{
+				"client": adminclienthandlers.ClientGroups{
+					ClientID:                 7,
+					ClientIdentifier:         "orders-web",
+					ClientCredentialsEnabled: true,
+					Groups: []adminclienthandlers.ClientGroupMembership{{
+						ID:              5,
+						GroupIdentifier: "ops-team",
+						Description:     "فريق العمليات (v2)",
+						Permissions:     []adminclienthandlers.GroupPermission{{Scope: "orders-api:read"}},
+						Roles:           []adminclienthandlers.AssignedRole{{ID: 9, RoleIdentifier: "order-manager"}},
+						CanRemove:       true,
+					}},
+				},
+				"callerCan":    api.ClientCallerCanResponse{Change: true},
+				"groupChoices": []render.Choice{{ID: 8, Identifier: "billing-team", Label: "billing-team – الفوترة"}},
+			},
+			[]string{
+				`<a class="text-link font-mono text-sm" href="/admin/groups/5/settings"><bdi dir="ltr">ops-team</bdi></a>`,
+				`<span class="cell-secondary"><bdi>فريق العمليات (v2)</bdi></span>`,
+				`<li class="break-words"><bdi dir="ltr">orders-api:read</bdi></li>`,
+				`<a class="text-link" href="/admin/roles/9/details"><bdi dir="ltr">order-manager</bdi></a>`,
 			}, nil},
 		{"the users list", "/admin/users", "/admin_users.html",
 			map[string]interface{}{"pageResult": adminuserhandlers.PageResult{Users: []api.UserResponse{raniaNamed}, Total: 1, Page: 1, PageSize: 20},

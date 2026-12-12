@@ -217,6 +217,20 @@ snap(f.querySelector("[data-list-rows]"));`},
 f.querySelector("[data-group-select]").selectedOptions = [{ value: "7", dataset: { groupIdentifier: "site-admins" } }];
 f.querySelector("[data-group-add]").fire("click");
 snap(f.querySelector("[data-list-rows]"));`},
+		{Name: "client-groups.js", forms: map[string]map[string]string{"clientGroupListForm": {"removeLabel": "Remove", "added": "Added", "holdingsUrl": "/admin/clients/7/groups/{groupId}/holdings", "noneShort": "None"}},
+			Answers: []map[string]any{{
+				"id": 7, "groupIdentifier": "ops-team", "description": "عمليات (v2)",
+				"permissions":         []string{"orders-api:read"},
+				"roles":               []map[string]any{{"id": 9, "roleIdentifier": "order-manager"}},
+				"canChangeMembership": true,
+			}},
+			Steps: `const f = document.getElementById("clientGroupListForm");
+const select = f.querySelector("[data-group-select]");
+select.value = "7";
+select.selectedOptions = [{ value: "7", dataset: { groupIdentifier: "ops-team", description: "عمليات (v2)" } }];
+select.fire("change");
+f.querySelector("[data-group-add]").fire("click");
+snap(f.querySelector("[data-list-rows]"));`},
 		{Name: "holder-roles.js", forms: map[string]map[string]string{"roleListForm": {"removeLabel": "Remove", "added": "Added"}},
 			Steps: `const f = document.getElementById("roleListForm");
 f.querySelector("[data-role-select]").selectedOptions = [{ value: "9", dataset: { roleIdentifier: "order-managers" } }];
@@ -254,6 +268,9 @@ snap(rows);`},
 	for i, want := range [][]string{
 		{`<td class="cell-mono cell-wrap"><bdi dir="ltr">https://app.example.com/callback?next=/home</bdi></td>`},
 		{`<td class="cell-mono cell-wrap"><a class="text-link"><bdi dir="ltr">site-admins</bdi></a></td>`},
+		{`<td class="cell-wrap"><a class="text-link font-mono text-sm"><bdi dir="ltr">ops-team</bdi></a><span class="cell-secondary"><bdi>عمليات (v2)</bdi></span></td>` +
+			`<td class="cell-wrap"><ul class="grid gap-1 font-mono text-[0.8125rem]"><li class="break-words"><bdi dir="ltr">orders-api:read</bdi></li></ul></td>` +
+			`<td class="cell-wrap"><ul class="grid gap-1 font-mono text-[0.8125rem]"><li class="break-words"><a class="text-link"><bdi dir="ltr">order-manager</bdi></a></li></ul></td>`},
 		{`<td class="cell-mono cell-wrap"><a class="text-link"><bdi dir="ltr">order-managers</bdi></a></td>`},
 		{`<td class="cell-mono cell-wrap"><a class="text-link"><bdi dir="ltr">orders-api</bdi></a></td>`},
 		{`<td class="cell-mono cell-wrap"><bdi dir="ltr">orders-api:read</bdi></td>`},
@@ -375,6 +392,22 @@ snap(f.querySelector("[data-group-description]"));
 select.selectedOptions = [{ value: "", dataset: {} }];
 select.fire("change");
 snap(f.querySelector("[data-group-description]"));`},
+		{Name: "client-groups.js", Dir: "rtl",
+			forms: map[string]map[string]string{"clientGroupListForm": {"holdingsUrl": "/admin/clients/7/groups/{groupId}/holdings", "noneShort": "None"}},
+			Answers: []map[string]any{{
+				"id": 7, "groupIdentifier": "ops-team", "description": "Operations (v2)",
+				"permissions": []string{}, "roles": []map[string]any{}, "canChangeMembership": true,
+			}},
+			Steps: `const f = document.getElementById("clientGroupListForm");
+const select = f.querySelector("[data-group-select]");
+select.value = "7";
+select.selectedOptions = [{ value: "7", dataset: { description: "Operations (v2)" } }];
+select.fire("change");
+snap(f.querySelector("[data-group-description]"));
+select.value = "";
+select.selectedOptions = [{ value: "", dataset: {} }];
+select.fire("change");
+snap(f.querySelector("[data-group-description]"));`},
 		{Name: "holder-roles.js", Dir: "rtl", Steps: `const f = document.getElementById("roleListForm");
 const select = f.querySelector("[data-role-select]");
 select.selectedOptions = [{ value: "9", dataset: { description: "Manage orders (v2)" } }];
@@ -402,6 +435,7 @@ snap(f.querySelector("[data-resource-description]"));`},
 		{options("\u2068read-orders – قراءة الطلبات\u2069", "\u2066write-orders\u2069"), {"<bdi>Read orders (v2)</bdi>"}, {}},
 		{options("read-orders – قراءة الطلبات", "write-orders"), {"<bdi>Read orders (v2)</bdi>"}, {}},
 		{{"<bdi>Site admins (v2)</bdi>"}, {}},
+		{{"<bdi>Operations (v2)</bdi>"}, {}},
 		{{"<bdi>Manage orders (v2)</bdi>"}, {}},
 		{{"<bdi>واجهة الطلبات</bdi>"}, {}},
 	} {

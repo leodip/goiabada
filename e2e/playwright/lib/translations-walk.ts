@@ -77,7 +77,7 @@ export function walkPagesIn(translation: Translation) {
     const urls = [
       `${env.adminUrl}/`,
       ...["clients", "groups", "resources", "roles", "users"].flatMap((kind) => [`${env.adminUrl}/admin/${kind}`, `${env.adminUrl}/admin/${kind}/new`]),
-      ...(["settings", "logo", "tokens", "authentication", "oauth2-flows", "redirect-uris", "sign-out-redirect-uris", "backchannel-logout", "web-origins", "user-sessions", "permissions", "roles", "introspection", "legal-documents", "delete"] as const).map((tab) => clientUrl(client.id, tab)),
+      ...(["settings", "logo", "tokens", "authentication", "oauth2-flows", "redirect-uris", "sign-out-redirect-uris", "backchannel-logout", "web-origins", "user-sessions", "permissions", "roles", "groups", "introspection", "legal-documents", "delete"] as const).map((tab) => clientUrl(client.id, tab)),
       ...(["settings", "attributes", "members", "permissions", "roles", "delete"] as const).map((tab) => groupUrl(group.id, tab)),
       `${groupUrl(group.id, "attributes")}/add`, `${groupUrl(group.id, "members")}/add`, new URL(groupEdit!, env.adminUrl).href,
       ...(["details", "permissions", "users", "groups", "clients", "delete"] as const).map((tab) => roleUrl(role.id, tab)),

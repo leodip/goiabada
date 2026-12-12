@@ -28,6 +28,9 @@ type clientPagesAPI struct {
 	permissions   []api.PermissionResponse
 	roles         []api.RoleResponse
 	allRoles      []api.RoleResponse
+	groups        []api.LookupGroupResponse
+	groupHoldings map[int64]*api.GetGroupHoldingsResponse
+	lookupGroups  []api.LookupGroupResponse
 	resourcesRead int
 }
 
@@ -58,6 +61,33 @@ func (s *clientPagesAPI) GetClientPermissions(context.Context, string, int64) (*
 
 func (s *clientPagesAPI) GetClientRoles(context.Context, string, int64) (*api.ClientResponse, []api.RoleResponse, error) {
 	return s.client, s.roles, nil
+}
+
+func (s *clientPagesAPI) GetClientGroups(context.Context, string, int64) (*api.ClientResponse, []api.LookupGroupResponse, error) {
+	return s.client, s.groups, nil
+}
+
+func (s *clientPagesAPI) GetGroupHoldings(_ context.Context, _ string, groupID int64) (*api.GetGroupHoldingsResponse, error) {
+	if s.groupHoldings != nil {
+		if h, ok := s.groupHoldings[groupID]; ok {
+			return h, nil
+		}
+	}
+	return &api.GetGroupHoldingsResponse{
+		Group:       api.LookupGroupResponse{ID: groupID, GroupIdentifier: "group"},
+		Permissions: []api.PermissionResponse{},
+		Roles:       []api.RoleResponse{},
+		CallerCan:   api.GroupHoldingsCallerCanResponse{ChangeClientMembers: true},
+	}, nil
+}
+
+func (s *clientPagesAPI) GetLookupGroups(context.Context, string) ([]api.LookupGroupResponse, error) {
+	if s.lookupGroups != nil {
+		return s.lookupGroups, nil
+	}
+	return []api.LookupGroupResponse{
+		{ID: 5, GroupIdentifier: "ops-team", Description: "Operations"},
+	}, nil
 }
 
 func (s *clientPagesAPI) GetRoles(context.Context, string) ([]api.RoleListItemResponse, error) {
@@ -210,6 +240,7 @@ func clientTabs(t *testing.T, pages *clientPagesAPI) map[string]http.HandlerFunc
 		"user-sessions":          adminclienthandlers.HandleUserSessionsGet(h, pages),
 		"permissions":            adminclienthandlers.HandlePermissionsGet(h, newRenderSessionStore(t), pages),
 		"roles":                  adminclienthandlers.HandleRolesGet(h, newRenderSessionStore(t), pages),
+		"groups":                 adminclienthandlers.HandleGroupsGet(h, newRenderSessionStore(t), pages),
 		"introspection":          adminclienthandlers.HandleIntrospectionGet(h, newRenderSessionStore(t), pages),
 	}
 }

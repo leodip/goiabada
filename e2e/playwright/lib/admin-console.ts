@@ -16,6 +16,7 @@ export type ClientTab =
   | "user-sessions"
   | "permissions"
   | "roles"
+  | "groups"
   | "introspection"
   | "legal-documents"
   | "delete";

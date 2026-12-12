@@ -455,6 +455,18 @@ func TestRender_ListRemoveButtonsAreNamedForTheirRow(t *testing.T) {
 			"callerCan":   api.ClientCallerCanResponse{Change: true},
 			"roleChoices": []render.Choice{}},
 			"order-manager", "pages/holder-roles.js"},
+		{"/admin_clients_groups.html", map[string]interface{}{
+			"client": adminclienthandlers.ClientGroups{
+				ClientID:                 7,
+				ClientIdentifier:         "a-service",
+				ClientCredentialsEnabled: true,
+				Groups: []adminclienthandlers.ClientGroupMembership{
+					{ID: 5, GroupIdentifier: "ops-team", CanRemove: true},
+				},
+			},
+			"callerCan":    api.ClientCallerCanResponse{Change: true},
+			"groupChoices": []render.Choice{}},
+			"ops-team", "pages/client-groups.js"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.page, func(t *testing.T) {
@@ -470,4 +482,100 @@ func TestRender_ListRemoveButtonsAreNamedForTheirRow(t *testing.T) {
 			assert.Contains(t, string(script), `name.className = "sr-only";`)
 		})
 	}
+}
+
+// A client's Groups tab follows Roles (including for public clients), draws its form, preview box,
+// list with holdings and client-groups.js, and shows at most one flow-state notice in the same
+// precedence as Roles without claiming a group gives nothing (#1120 decision 12).
+func TestRender_ClientGroupsTab_NoticesPrecedenceAndLoadedList(t *testing.T) {
+	groups := []api.LookupGroupResponse{{ID: 5, GroupIdentifier: "ops-team", Description: "Operations"}}
+	holdings := map[int64]*api.GetGroupHoldingsResponse{
+		5: {
+			Group:       api.LookupGroupResponse{ID: 5, GroupIdentifier: "ops-team", Description: "Operations"},
+			Permissions: []api.PermissionResponse{{ID: 11, PermissionIdentifier: "read", Resource: api.ResourceResponse{ResourceIdentifier: "orders-api"}}},
+			Roles:       []api.RoleResponse{{ID: 9, RoleIdentifier: "order-manager"}},
+			CallerCan:   api.GroupHoldingsCallerCanResponse{ChangeClientMembers: true},
+		},
+	}
+
+	assertCommon := func(t *testing.T, out string) {
+		t.Helper()
+		rolesIdx := strings.Index(out, `href="/admin/clients/7/roles"`)
+		groupsIdx := strings.Index(out, `href="/admin/clients/7/groups" aria-current="page"`)
+		require.Positive(t, rolesIdx)
+		require.Greater(t, groupsIdx, rolesIdx, "Groups tab must follow Roles")
+		assert.Contains(t, out, `id="clientGroupListForm"`)
+		assert.Contains(t, out, `id="groupPreview"`)
+		assert.Contains(t, out, `id="btnSave"`)
+		assert.Contains(t, out, `data-list-key="groupIds" data-expected-key="expectedGroupIds"`)
+		assert.Contains(t, out, `src="/static/pages/client-groups.js`)
+		assert.Contains(t, out, `<tr data-id="5">`)
+		assert.Contains(t, out, `<bdi dir="ltr">ops-team</bdi>`)
+		assert.Contains(t, out, `<bdi dir="ltr">orders-api:read</bdi>`)
+		assert.Contains(t, out, `<bdi dir="ltr">order-manager</bdi>`)
+		unescaped := html.UnescapeString(out)
+		assert.Contains(t, unescaped, "own tokens")
+		assert.NotContains(t, strings.ToLower(unescaped), "give it nothing")
+	}
+
+	assertListScriptSendsTheLoadedList(t, "pages/client-groups.js", "loadedGroupIds", "memberOf()")
+
+	t.Run("confidential client with flow on shows no notice", func(t *testing.T) {
+		client := ordinaryConfidentialClient()
+		out := serveClientTab(t, clientTabs(t, &clientPagesAPI{client: client, groups: groups, groupHoldings: holdings})["groups"], "groups", "en")
+
+		assertCommon(t, out)
+		assert.NotContains(t, out, `id="clientCredentialsRecoverNotice"`)
+		assert.NotContains(t, out, `id="publicClientGroupsNotice"`)
+		assert.NotContains(t, out, `id="clientCredentialsOffNotice"`)
+		assert.NotContains(t, out, `data-confirm-always=`)
+	})
+
+	t.Run("confidential client with flow off shows flow-off notice linking to OAuth2 flows", func(t *testing.T) {
+		client := ordinaryConfidentialClient()
+		client.ClientCredentialsEnabled = false
+		out := serveClientTab(t, clientTabs(t, &clientPagesAPI{client: client, groups: groups, groupHoldings: holdings})["groups"], "groups", "en")
+
+		assertCommon(t, out)
+		notice := regexp.MustCompile(`(?s)<div class="notice notice-note" id="clientCredentialsOffNotice">.*?</div>`).FindString(out)
+		require.NotEmpty(t, notice)
+		assert.Contains(t, html.UnescapeString(notice), "own tokens")
+		assert.Contains(t, notice, `<a class="text-link" href="/admin/clients/7/oauth2-flows">OAuth2 flows</a>`)
+		assert.NotContains(t, out, `id="publicClientGroupsNotice"`)
+		assert.NotContains(t, out, `id="clientCredentialsRecoverNotice"`)
+	})
+
+	for _, flowOn := range []bool{false, true} {
+		name := "public client with flow off"
+		if flowOn {
+			name = "public client with flow on"
+		}
+		t.Run(name+" shows public notice linking to Authentication", func(t *testing.T) {
+			client := ordinaryConfidentialClient()
+			client.IsPublic = true
+			client.ClientCredentialsEnabled = flowOn
+			out := serveClientTab(t, clientTabs(t, &clientPagesAPI{client: client, groups: groups, groupHoldings: holdings})["groups"], "groups", "en")
+
+			assertCommon(t, out)
+			notice := regexp.MustCompile(`(?s)<div class="notice notice-note" id="publicClientGroupsNotice">.*?</div>`).FindString(out)
+			require.NotEmpty(t, notice)
+			assert.Contains(t, html.UnescapeString(notice), "own tokens")
+			assert.Contains(t, notice, `<a class="text-link" href="/admin/clients/7/authentication">Authentication</a>`)
+			assert.NotContains(t, out, `id="clientCredentialsOffNotice"`)
+			assert.NotContains(t, out, `id="clientCredentialsRecoverNotice"`)
+		})
+	}
+
+	t.Run("admin console client with flow off shows recovery caution and confirms every save", func(t *testing.T) {
+		client := healthyAdminConsoleClient()
+		client.ClientCredentialsEnabled = false
+		client.IsPublic = true
+		out := serveClientTab(t, clientTabs(t, &clientPagesAPI{client: client, groups: groups, groupHoldings: holdings})["groups"], "groups", "en")
+
+		assertCommon(t, out)
+		assert.Contains(t, out, `id="clientCredentialsRecoverNotice"`)
+		assert.Contains(t, out, `data-confirm-always=`)
+		assert.NotContains(t, out, `id="publicClientGroupsNotice"`)
+		assert.NotContains(t, out, `id="clientCredentialsOffNotice"`)
+	})
 }
