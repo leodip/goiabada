@@ -457,15 +457,16 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `RunInTransaction` reruns the one the engine rolls back (#301), and the audit events after the
   commit naming the command under `command`. The command in `cmd/goiabada-authserver` parses,
   refuses a schema other than its head, and prints; the data tier runs `Run` on every engine (#498)
-- `internal/reqctx/` - The ten request-scoped values (settings, session identifier and that
+- `internal/reqctx/` - The eleven request-scoped values (settings, session identifier and that
   session's user, bearer token, validated token, the credential reservation a failures-only rate-limit tier holds, the
-  acting user the session guard found live, which the audit logger records, the DPoP proof
-  the bearer guard accepted beside a token sent with the DPoP scheme, the client a page is
+  acting user the session guard found live, which the audit logger records, the validated client ID
+  the session guard bound from `liveness.AccessToken` for `/userinfo` role-visibility filtering, the
+  DPoP proof the bearer guard accepted beside a token sent with the DPoP scheme, the client a page is
   drawn for, which the code that learns it names, and the operator's brand safe-mode switch),
   each written by middleware and read through a typed accessor; services take theirs as
   parameters, and `forbidigo` in `.golangci.yml` refuses raw `context.WithValue` calls and `Value`
   calls on direct `context.Context` receivers (and type aliases) everywhere else in the module's
-  production code (including subdirectories of `internal/reqctx`) (#433, #439)
+  production code (including subdirectories of `internal/reqctx`) (#433, #439, #1119)
 - `internal/otpcredential/` - The stored TOTP credential: establish, remove, verify a stored or a
   supplied code, and the seed's encryption at rest. An establish also permanently revokes the user's
   live password-grant grants across every client in the same transaction via
@@ -481,13 +482,19 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   ASCII ones too, for a recovery code and a verification code. Each check keeps its own trimming
   and refusals around it (#662 decision 9)
 - `internal/userclaims/` - The one stored-user-to-OIDC-claims conversion, serving `/userinfo` and
-  issuance from the same mapper, and the one loader (`LoadGroupsAndAttributes`) deciding which group
-  and attribute rows a granted scope reads so the read half and the write half share their scope
-  tests (`groups` reads memberships, `attributes` reads memberships, the groups' attributes and the
-  user's attributes, and a scope with neither reads none; #912). The two places `/userinfo` and
+  issuance from the same mapper, and the one loader (`LoadGroupsAttributesAndRoles`) deciding which
+  group, attribute and role rows a granted scope reads so the read half and the write half share
+  their scope tests (`groups` reads memberships, `attributes` reads memberships, the groups'
+  attributes and the user's attributes, `roles` reads memberships, direct user roles, group roles,
+  role rows and restricted-role visibility rows, sharing the single membership read across any
+  combination and reading none when none of those scopes is present; #912, #1119). `AddRoleClaims`
+  filters direct and group roles by each role's destination switch and the validated issuing
+  client's visibility (`VisibleToAllClients` or membership in `VisibleClientIDs`), independent of
+  the global or per-client OIDC profile switches, deduplicating case-sensitively, sorting, and
+  omitting `roles` when empty. The two places `/userinfo` and
   issuance disagree — the base URLs, the auth server's that `picture` is built on and the admin
-  console's that `profile` is (#527), and which include flag filters groups and attributes — stay as
-  inputs rather than merged away. `updated_at` was a third until it turned out to be a defect: it
+  console's that `profile` is (#527), and which include flag filters groups, attributes and roles —
+  stay as inputs rather than merged away. `updated_at` was a third until it turned out to be a defect: it
   rides with the `profile` scope at every site now, which is what OIDC Core 5.4 and this
   repository's own docs site both say it is, where issuance used to emit it for any scope beyond a
   lone `openid` and, in an access token, for a lone `openid` too, because the audience loop extends

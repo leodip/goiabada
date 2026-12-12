@@ -25,6 +25,7 @@ type tokenGenerationInput struct {
 	// User and Client (always required)
 	User   *record.User
 	Client *record.Client
+	Roles  []userclaims.Role
 
 	// Scope
 	Scope string
@@ -81,11 +82,12 @@ type tokenGenerationInput struct {
 // FirstRefreshTokenJTI (#676 decision 1).
 //
 // dpopThumbprint binds the access token to the request's proof key, empty for a bearer token.
-func (t *TokenIssuer) generateAccessToken(ctx context.Context, tx *sql.Tx, settings *record.Settings, code *record.Code, scope string,
+func (t *TokenIssuer) generateAccessToken(ctx context.Context, tx *sql.Tx, settings *record.Settings, code *record.Code, roles []userclaims.Role, scope string,
 	now time.Time, signingKey *rsa.PrivateKey, keyIdentifier string,
 	parentRefreshToken *record.RefreshToken, grantID string, dpopThumbprint string) (string, error) {
 
 	input := t.createTokenInputFromCode(code)
+	input.Roles = roles
 	input.Scope = scope // Use the provided scope (may differ from code.Scope for refresh)
 	input.GrantID = grantID
 	input.DPoPThumbprint = dpopThumbprint
@@ -104,10 +106,11 @@ func (t *TokenIssuer) generateAccessToken(ctx context.Context, tx *sql.Tx, setti
 // generateIDToken builds an ID token for the authorization code flow. parentRefreshToken is nil on
 // the code exchange, the sign-in, whose ID token carries the code's nonce, and set when refreshing,
 // whose ID token has none (OpenID Connect Core 1.0 section 12.2, #710 decision 6).
-func (t *TokenIssuer) generateIDToken(ctx context.Context, tx *sql.Tx, settings *record.Settings, code *record.Code, scope string,
+func (t *TokenIssuer) generateIDToken(ctx context.Context, tx *sql.Tx, settings *record.Settings, code *record.Code, roles []userclaims.Role, scope string,
 	now time.Time, signingKey *rsa.PrivateKey, keyIdentifier string, parentRefreshToken *record.RefreshToken) (string, error) {
 
 	input := t.createTokenInputFromCode(code)
+	input.Roles = roles
 	input.Scope = scope // Use the provided scope (may differ from code.Scope for refresh)
 	if parentRefreshToken != nil {
 		input.Nonce = ""
@@ -229,10 +232,11 @@ func (t *TokenIssuer) generateAccessTokenCore(ctx context.Context, tx *sql.Tx, s
 		mapper.AddOpenIDConnectClaims(ctx, tx, claims, input.User, scopes)
 	}
 
-	// groups and attributes (using the IncludeInAccessToken filter), outside the OIDC claim
+	// groups, attributes and roles (using the IncludeInAccessToken filter), outside the OIDC claim
 	// settings above: a client that turned the OIDC claims off still receives these.
 	mapper.AddGroupClaims(claims, input.User, scopes)
 	mapper.AddAttributeClaims(claims, input.User, scopes)
+	mapper.AddRoleClaims(claims, input.Roles, input.Client.ID, scopes)
 
 	return finishAccessToken(claims, settings, input.Client, input.Scope, input.DPoPThumbprint, now, signingKey, keyIdentifier)
 }
@@ -349,10 +353,11 @@ func (t *TokenIssuer) generateIDTokenCore(ctx context.Context, tx *sql.Tx, setti
 		mapper.AddOpenIDConnectClaims(ctx, tx, claims, input.User, scopes)
 	}
 
-	// groups and attributes (using the IncludeInIDToken filter), outside the OIDC claim setting
-	// above, as they are in the access token.
+	// groups, attributes and roles (using the IncludeInIDToken filter), outside the OIDC claim
+	// setting above, as they are in the access token.
 	mapper.AddGroupClaims(claims, input.User, scopes)
 	mapper.AddAttributeClaims(claims, input.User, scopes)
+	mapper.AddRoleClaims(claims, input.Roles, input.Client.ID, scopes)
 
 	token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
 	token.Header["kid"] = keyIdentifier
@@ -439,11 +444,12 @@ func (t *TokenIssuer) calculateAtHash(accessToken string) string {
 //
 // ROPC grants are always offline, so no access token here ever carries sid. grantID is
 // generateAccessToken's.
-func (t *TokenIssuer) generateROPCAccessToken(ctx context.Context, tx *sql.Tx, settings *record.Settings, input *ROPCGrantInput, scope string,
+func (t *TokenIssuer) generateROPCAccessToken(ctx context.Context, tx *sql.Tx, settings *record.Settings, input *ROPCGrantInput, roles []userclaims.Role, scope string,
 	now time.Time, signingKey *rsa.PrivateKey, keyIdentifier string,
 	parentRefreshToken *record.RefreshToken, grantID string) (string, error) {
 
 	tokenInput := t.createTokenInputFromROPC(input)
+	tokenInput.Roles = roles
 	tokenInput.Scope = scope // Use the provided scope
 	tokenInput.GrantID = grantID
 	tokenInput.GrantIsOffline = true
@@ -458,10 +464,11 @@ func (t *TokenIssuer) generateROPCAccessToken(ctx context.Context, tx *sql.Tx, s
 }
 
 // generateROPCIDToken creates an id_token for ROPC flow.
-func (t *TokenIssuer) generateROPCIDToken(ctx context.Context, tx *sql.Tx, settings *record.Settings, input *ROPCGrantInput, scope string,
+func (t *TokenIssuer) generateROPCIDToken(ctx context.Context, tx *sql.Tx, settings *record.Settings, input *ROPCGrantInput, roles []userclaims.Role, scope string,
 	now time.Time, signingKey *rsa.PrivateKey, keyIdentifier string) (string, error) {
 
 	tokenInput := t.createTokenInputFromROPC(input)
+	tokenInput.Roles = roles
 	tokenInput.Scope = scope // Use the provided scope
 	return t.generateIDTokenCore(ctx, tx, settings, tokenInput, now, signingKey, keyIdentifier)
 }

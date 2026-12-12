@@ -52,6 +52,7 @@ func HandleWellKnownOIDCConfigGet(
 				"phone_number", "phone_number_verified", // phone
 				"groups",     // groups
 				"attributes", // attributes
+				"roles",      // roles
 			},
 			// none is a public client, which authenticates with its client_id alone (RFC 7591
 			// section 2) and which DCR registers.

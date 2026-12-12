@@ -2,23 +2,32 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// createTestRoleWithPermissions creates a role holding permIDs and registers cleanup.
+// createTestRoleWithPermissions creates an enabled, all-clients-visible role holding permIDs and
+// registers cleanup.
 func createTestRoleWithPermissions(t *testing.T, permIDs ...int64) *record.Role {
 	t.Helper()
 	ctx := context.Background()
 	role := &record.Role{
-		RoleIdentifier: "role-" + fake.LetterN(8),
-		Description:    "Integration test role",
+		RoleIdentifier:       "role-" + fake.LetterN(8),
+		Description:          "Integration test role",
+		IncludeInIDToken:     true,
+		IncludeInAccessToken: true,
+		VisibleToAllClients:  true,
 	}
 	require.NoError(t, database.CreateRole(ctx, nil, role))
 	t.Cleanup(func() { _ = database.DeleteRole(context.Background(), nil, role.ID) })
@@ -30,6 +39,100 @@ func createTestRoleWithPermissions(t *testing.T, permIDs ...int64) *record.Role 
 		}))
 	}
 	return role
+}
+
+func fetchUserinfoClaims(t *testing.T, accessToken string) map[string]interface{} {
+	t.Helper()
+	resp := userinfoGet(t, accessToken)
+	body, err := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode, "GET /userinfo: %s", string(body))
+	var claims map[string]interface{}
+	require.NoError(t, json.Unmarshal(body, &claims))
+	return claims
+}
+
+func toStringSlice(t *testing.T, raw interface{}) []string {
+	t.Helper()
+	arr, ok := raw.([]interface{})
+	require.True(t, ok, "expected JSON array, got %T (%v)", raw, raw)
+	out := make([]string, len(arr))
+	for i, v := range arr {
+		s, ok := v.(string)
+		require.True(t, ok, "expected string element at %d, got %T", i, v)
+		out[i] = s
+	}
+	return out
+}
+
+func signInForClient(t *testing.T, client *record.Client, redirectURI string, user *record.User, password string, scope string, approveConsent bool) (*http.Client, *record.Code) {
+	t.Helper()
+	httpClient := createHTTPClient(t)
+	requestCodeChallenge := oauth.GeneratePKCECodeChallenge(testCodeVerifier)
+	requestState := fake.LetterN(8)
+	requestNonce := fake.LetterN(8)
+
+	destURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
+		"&redirect_uri=" + url.QueryEscape(redirectURI) +
+		"&response_type=code" +
+		"&code_challenge_method=S256" +
+		"&code_challenge=" + requestCodeChallenge +
+		"&scope=" + url.QueryEscape(scope) +
+		"&state=" + requestState +
+		"&nonce=" + requestNonce
+
+	resp, err := httpClient.Get(destURL)
+	require.NoError(t, err)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	redirectLocation := assertRedirect(t, resp, "/auth/level1")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	redirectLocation = assertRedirect(t, resp, "/auth/pwd")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	resp = authenticateWithPassword(t, httpClient, redirectLocation, resp, user.Email, password)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	redirectLocation = assertRedirect(t, resp, "/auth/level1completed")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	redirectLocation = assertRedirect(t, resp, "/auth/level2")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	redirectLocation = assertRedirect(t, resp, "/auth/completed")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+	if approveConsent {
+		redirectLocation = assertRedirect(t, resp, "/auth/consent")
+		resp = loadPage(t, httpClient, redirectLocation)
+		defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+
+		n := len(strings.Fields(scope))
+		indices := make([]int, n)
+		for i := range indices {
+			indices[i] = i
+		}
+		resp = postConsent(t, httpClient, redirectLocation, resp, indices)
+		defer func(r *http.Response) { _ = r.Body.Close() }(resp)
+	}
+
+	redirectLocation = assertRedirect(t, resp, "/auth/issue")
+	resp = loadPage(t, httpClient, redirectLocation)
+	defer func() { _ = resp.Body.Close() }()
+
+	codeVal, stateVal := getCodeAndStateFromURL(t, resp)
+	assert.Equal(t, requestState, stateVal)
+
+	code := loadCodeFromDatabase(t, codeVal)
+	code.Code = codeVal
+	return httpClient, code
 }
 
 func createTestUserWithPassword(t *testing.T) (*record.User, string) {
@@ -133,6 +236,99 @@ func TestRolePermissions_SignInAndRefresh(t *testing.T) {
 	require.True(t, ok, "refresh with subset scope should succeed: %v", refreshedSubset)
 	assert.Equal(t, subsetScope, refreshedSubset["scope"])
 	assert.Equal(t, subsetScope, decodeJWTPayload(t, subsetAccessToken)["scope"])
+
+	t.Run("Blog and Payroll client-filtered roles, control without roles, and post-consent changes", func(t *testing.T) {
+		payrollRes := createResource(t)
+		t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, payrollRes.ID) })
+		approvePerm := createTestPermission(t, payrollRes.ID, "approve", "Approve payroll")
+		approveScope := payrollRes.ResourceIdentifier + ":" + approvePerm.PermissionIdentifier
+
+		blogRole := createTestRoleWithPermissions(t)
+		payrollRole := createTestRoleWithPermissions(t, approvePerm.ID)
+		laterRole := createTestRoleWithPermissions(t)
+
+		ana, anaPassword := createTestUserWithPassword(t)
+		require.NoError(t, database.CreateUserRole(ctx, nil, &record.UserRole{UserID: ana.ID, RoleID: blogRole.ID}))
+		require.NoError(t, database.CreateUserRole(ctx, nil, &record.UserRole{UserID: ana.ID, RoleID: payrollRole.ID}))
+
+		createApp := func(prefix string, consentRequired bool) (*record.Client, string, string) {
+			secret := fake.Password(32)
+			enc, err := dataCipher.Encrypt(secret)
+			require.NoError(t, err)
+			c := &record.Client{
+				ClientIdentifier:         prefix + "-" + fake.LetterN(8),
+				Enabled:                  true,
+				AuthorizationCodeEnabled: true,
+				ConsentRequired:          consentRequired,
+				DefaultACRLevel:          record.ACRLevel2Optional,
+				ClientSecretEncrypted:    enc,
+			}
+			require.NoError(t, database.CreateClient(ctx, nil, c))
+			t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, c.ID) })
+			ru := &record.RedirectURI{ClientID: c.ID, URI: fake.URL()}
+			require.NoError(t, database.CreateRedirectURI(ctx, nil, ru))
+			return c, ru.URI, secret
+		}
+
+		blogClient, blogRedirect, blogSecret := createApp("blog", true)
+		payrollClient, payrollRedirect, payrollSecret := createApp("payroll", false)
+
+		wantBoth := []string{blogRole.RoleIdentifier, payrollRole.RoleIdentifier}
+		slices.Sort(wantBoth)
+
+		// Control: openid without roles gets no roles claim.
+		ctrlHTTP, ctrlCode := signInForClient(t, payrollClient, payrollRedirect, ana, anaPassword, "openid", false)
+		ctrlTokens := redeemCode(t, ctrlHTTP, ctrlCode, payrollSecret)
+		assert.NotContains(t, decodeJWTPayload(t, ctrlTokens["access_token"].(string)), "roles")
+		assert.NotContains(t, decodeJWTPayload(t, ctrlTokens["id_token"].(string)), "roles")
+		assert.NotContains(t, fetchUserinfoClaims(t, ctrlTokens["access_token"].(string)), "roles")
+
+		// Both roles open to all clients: Blog (with consent) and Payroll both see both names.
+		reqScope := "openid roles " + approveScope
+		blogHTTP, blogCode := signInForClient(t, blogClient, blogRedirect, ana, anaPassword, reqScope, true)
+		blogTokens := redeemCode(t, blogHTTP, blogCode, blogSecret)
+		assert.Equal(t, wantBoth, toStringSlice(t, decodeJWTPayload(t, blogTokens["access_token"].(string))["roles"]))
+		assert.Equal(t, wantBoth, toStringSlice(t, decodeJWTPayload(t, blogTokens["id_token"].(string))["roles"]))
+		assert.Equal(t, wantBoth, toStringSlice(t, fetchUserinfoClaims(t, blogTokens["access_token"].(string))["roles"]))
+
+		payrollHTTP, payrollCode := signInForClient(t, payrollClient, payrollRedirect, ana, anaPassword, reqScope, false)
+		payrollTokens := redeemCode(t, payrollHTTP, payrollCode, payrollSecret)
+		assert.Equal(t, wantBoth, toStringSlice(t, decodeJWTPayload(t, payrollTokens["access_token"].(string))["roles"]))
+		assert.Equal(t, wantBoth, toStringSlice(t, decodeJWTPayload(t, payrollTokens["id_token"].(string))["roles"]))
+		assert.Equal(t, wantBoth, toStringSlice(t, fetchUserinfoClaims(t, payrollTokens["access_token"].(string))["roles"]))
+
+		// Restrict payrollRole to Payroll alone; also assign laterRole to Ana after consent.
+		payrollRole.VisibleToAllClients = false
+		require.NoError(t, database.UpdateRole(ctx, nil, payrollRole))
+		require.NoError(t, database.CreateRoleVisibleClient(ctx, nil, &record.RoleVisibleClient{
+			RoleID:   payrollRole.ID,
+			ClientID: payrollClient.ID,
+		}))
+		require.NoError(t, database.CreateUserRole(ctx, nil, &record.UserRole{UserID: ana.ID, RoleID: laterRole.ID}))
+
+		wantBlogNow := []string{blogRole.RoleIdentifier, laterRole.RoleIdentifier}
+		slices.Sort(wantBlogNow)
+		wantPayrollNow := []string{blogRole.RoleIdentifier, payrollRole.RoleIdentifier, laterRole.RoleIdentifier}
+		slices.Sort(wantPayrollNow)
+
+		// UserInfo sees the post-consent visibility and assignment changes live, without another approval.
+		assert.Equal(t, wantBlogNow, toStringSlice(t, fetchUserinfoClaims(t, blogTokens["access_token"].(string))["roles"]))
+		assert.Equal(t, wantPayrollNow, toStringSlice(t, fetchUserinfoClaims(t, payrollTokens["access_token"].(string))["roles"]))
+
+		// Refresh for Blog succeeds without re-consent, keeps approveScope, drops payrollRole name, includes laterRole.
+		blogRefStatus, blogRef := refreshAuthCodeGrant(t, blogHTTP, blogCode, blogSecret, blogTokens["refresh_token"].(string), "")
+		require.Equal(t, http.StatusOK, blogRefStatus, "blog refresh: %v", blogRef)
+		assert.Equal(t, reqScope, blogRef["scope"])
+		assert.Equal(t, wantBlogNow, toStringSlice(t, decodeJWTPayload(t, blogRef["access_token"].(string))["roles"]))
+		assert.Equal(t, wantBlogNow, toStringSlice(t, decodeJWTPayload(t, blogRef["id_token"].(string))["roles"]))
+		assert.NotContains(t, decodeJWTPayload(t, blogRef["refresh_token"].(string)), "roles")
+
+		// Refresh for Payroll sees all three names.
+		payrollRefStatus, payrollRef := refreshAuthCodeGrant(t, payrollHTTP, payrollCode, payrollSecret, payrollTokens["refresh_token"].(string), "")
+		require.Equal(t, http.StatusOK, payrollRefStatus, "payroll refresh: %v", payrollRef)
+		assert.Equal(t, wantPayrollNow, toStringSlice(t, decodeJWTPayload(t, payrollRef["access_token"].(string))["roles"]))
+		assert.Equal(t, wantPayrollNow, toStringSlice(t, decodeJWTPayload(t, payrollRef["id_token"].(string))["roles"]))
+	})
 }
 
 // TestRolePermissions_ClientCredentials verifies that client credentials tokens carry permissions
@@ -193,7 +389,9 @@ func TestRolePermissions_ClientCredentials(t *testing.T) {
 		accessToken, ok := data["access_token"].(string)
 		require.True(t, ok, "named role scope should issue a token: %v", data)
 		assert.Equal(t, writeScope, data["scope"])
-		assert.Equal(t, writeScope, decodeJWTPayload(t, accessToken)["scope"])
+		payload := decodeJWTPayload(t, accessToken)
+		assert.Equal(t, writeScope, payload["scope"])
+		assert.NotContains(t, payload, "roles", "client credentials access token never lists roles")
 	})
 
 	t.Run("omitted scope defaults to every direct and role scope once", func(t *testing.T) {
@@ -206,10 +404,27 @@ func TestRolePermissions_ClientCredentials(t *testing.T) {
 		require.True(t, ok, "default scope should issue a token: %v", data)
 
 		gotRespScopes := strings.Fields(data["scope"].(string))
-		gotTokenScopes := strings.Fields(decodeJWTPayload(t, accessToken)["scope"].(string))
+		payload := decodeJWTPayload(t, accessToken)
+		gotTokenScopes := strings.Fields(payload["scope"].(string))
 		wantScopes := []string{readScope, writeScope, directScope}
 		assert.ElementsMatch(t, wantScopes, gotRespScopes)
 		assert.ElementsMatch(t, wantScopes, gotTokenScopes)
+		assert.NotContains(t, payload, "roles", "client credentials default token never lists roles")
+	})
+
+	t.Run("explicit roles scope alone or mixed is refused with 400 invalid_scope", func(t *testing.T) {
+		for _, requested := range []string{"roles", writeScope + " roles"} {
+			status, body, err := concurrentTokenPost(httpClient, tokenEndpoint, url.Values{
+				"grant_type":    {"client_credentials"},
+				"client_id":     {client.ClientIdentifier},
+				"client_secret": {clientSecret},
+				"scope":         {requested},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, http.StatusBadRequest, status, "scope=%q body=%v", requested, body)
+			assert.Equal(t, "invalid_scope", body["error"], "scope=%q", requested)
+			assert.Nil(t, body["access_token"])
+		}
 	})
 }
 
@@ -360,6 +575,126 @@ func TestRolePermissions_UserTokenLiveness(t *testing.T) {
 		require.NoError(t, database.DeleteUserRole(ctx, nil, urB.ID))
 		assertUserinfoRefusesTheToken(t, userToken)
 		assertInactive(t, introspector.introspect(t, userToken))
+	})
+
+	t.Run("removing a role after openid roles keeps old token live, drops it from userinfo and refresh", func(t *testing.T) {
+		role := createTestRoleWithPermissions(t)
+		user, password := createTestUserWithPassword(t)
+		ur := &record.UserRole{UserID: user.ID, RoleID: role.ID}
+		require.NoError(t, database.CreateUserRole(ctx, nil, ur))
+
+		clientSecret := fake.LetterN(32)
+		httpClient, code := createAuthCode(t, clientSecret, "openid roles", authCodeOptions{
+			user:         user,
+			userPassword: password,
+		})
+		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, code.ClientID) })
+		tokens := redeemCode(t, httpClient, code, clientSecret)
+		oldAccess := tokens["access_token"].(string)
+		refreshToken := tokens["refresh_token"].(string)
+
+		assert.Equal(t, []string{role.RoleIdentifier}, toStringSlice(t, decodeJWTPayload(t, oldAccess)["roles"]))
+		assert.Equal(t, []string{role.RoleIdentifier}, toStringSlice(t, fetchUserinfoClaims(t, oldAccess)["roles"]))
+
+		// Remove the role: old token stays live (no permission scope lost), snapshot stays in JWT,
+		// UserInfo drops the name, and refreshed tokens omit the empty roles claim.
+		require.NoError(t, database.DeleteUserRole(ctx, nil, ur.ID))
+		assert.Equal(t, []string{role.RoleIdentifier}, toStringSlice(t, decodeJWTPayload(t, oldAccess)["roles"]))
+		uiClaims := fetchUserinfoClaims(t, oldAccess)
+		assert.Equal(t, user.Subject, uiClaims["sub"])
+		assert.NotContains(t, uiClaims, "roles")
+
+		status, refreshed := refreshAuthCodeGrant(t, httpClient, code, clientSecret, refreshToken, "")
+		require.Equal(t, http.StatusOK, status, "refresh: %v", refreshed)
+		assert.NotContains(t, decodeJWTPayload(t, refreshed["access_token"].(string)), "roles")
+		assert.NotContains(t, decodeJWTPayload(t, refreshed["id_token"].(string)), "roles")
+	})
+
+	t.Run("losing last permission route refuses userinfo and full refresh, allows narrower refresh with surviving role", func(t *testing.T) {
+		res := createResource(t)
+		t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, res.ID) })
+		refundPerm := createTestPermission(t, res.ID, "refund", "Refund orders")
+		refundScope := res.ResourceIdentifier + ":" + refundPerm.PermissionIdentifier
+
+		refundRole := createTestRoleWithPermissions(t, refundPerm.ID)
+		survivingRole := createTestRoleWithPermissions(t)
+		user, password := createTestUserWithPassword(t)
+		urRefund := &record.UserRole{UserID: user.ID, RoleID: refundRole.ID}
+		require.NoError(t, database.CreateUserRole(ctx, nil, urRefund))
+		require.NoError(t, database.CreateUserRole(ctx, nil, &record.UserRole{UserID: user.ID, RoleID: survivingRole.ID}))
+
+		fullScope := "openid roles " + refundScope
+		clientSecret := fake.LetterN(32)
+		httpClient, code := createAuthCode(t, clientSecret, fullScope, authCodeOptions{
+			user:         user,
+			userPassword: password,
+		})
+		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, code.ClientID) })
+		tokens := redeemCode(t, httpClient, code, clientSecret)
+		accessToken := tokens["access_token"].(string)
+		refreshToken := tokens["refresh_token"].(string)
+
+		wantBoth := []string{refundRole.RoleIdentifier, survivingRole.RoleIdentifier}
+		slices.Sort(wantBoth)
+		assert.Equal(t, wantBoth, toStringSlice(t, fetchUserinfoClaims(t, accessToken)["roles"]))
+
+		// Remove the role providing the only route to refundScope while keeping survivingRole.
+		require.NoError(t, database.DeleteUserRole(ctx, nil, urRefund.ID))
+
+		// UserInfo refuses the access token with 401 invalid_token.
+		assertUserinfoRefuses(t, accessToken, http.StatusUnauthorized, "invalid_token")
+
+		// Full/unscoped refresh refuses with 400 invalid_grant without spending the refresh token.
+		status, errBody := refreshAuthCodeGrant(t, httpClient, code, clientSecret, refreshToken, "")
+		assert.Equal(t, http.StatusBadRequest, status, "unscoped refresh: %v", errBody)
+		assert.Equal(t, "invalid_grant", errBody["error"])
+
+		// Narrower retry with the SAME refresh token succeeds with survivingRole and keeps original scope on rotated refresh token.
+		narrowStatus, narrowResp := refreshAuthCodeGrant(t, httpClient, code, clientSecret, refreshToken, "openid roles")
+		require.Equal(t, http.StatusOK, narrowStatus, "narrowed refresh: %v", narrowResp)
+		assert.Equal(t, "openid roles", narrowResp["scope"])
+		assert.Equal(t, []string{survivingRole.RoleIdentifier}, toStringSlice(t, decodeJWTPayload(t, narrowResp["access_token"].(string))["roles"]))
+		assert.Equal(t, []string{survivingRole.RoleIdentifier}, toStringSlice(t, decodeJWTPayload(t, narrowResp["id_token"].(string))["roles"]))
+		assert.Equal(t, []string{survivingRole.RoleIdentifier}, toStringSlice(t, fetchUserinfoClaims(t, narrowResp["access_token"].(string))["roles"]))
+		assert.Equal(t, fullScope, decodeJWTPayload(t, narrowResp["refresh_token"].(string))["scope"],
+			"rotated refresh token preserves the original grant scope")
+	})
+
+	t.Run("role removed between approval and code redemption updates names and checks lost permission on first use", func(t *testing.T) {
+		res := createResource(t)
+		t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, res.ID) })
+		refundPerm := createTestPermission(t, res.ID, "refund", "Refund orders")
+		refundScope := res.ResourceIdentifier + ":" + refundPerm.PermissionIdentifier
+
+		refundRole := createTestRoleWithPermissions(t, refundPerm.ID)
+		keptRole := createTestRoleWithPermissions(t)
+		user, password := createTestUserWithPassword(t)
+		urRefund := &record.UserRole{UserID: user.ID, RoleID: refundRole.ID}
+		require.NoError(t, database.CreateUserRole(ctx, nil, urRefund))
+		require.NoError(t, database.CreateUserRole(ctx, nil, &record.UserRole{UserID: user.ID, RoleID: keptRole.ID}))
+
+		approvedScope := "openid roles " + refundScope
+		clientSecret := fake.LetterN(32)
+		httpClient, code := createAuthCode(t, clientSecret, approvedScope, authCodeOptions{
+			user:         user,
+			userPassword: password,
+		})
+		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, code.ClientID) })
+
+		// Remove refundRole AFTER approval (code issued) and BEFORE code redemption.
+		require.NoError(t, database.DeleteUserRole(ctx, nil, urRefund.ID))
+
+		tokens := redeemCode(t, httpClient, code, clientSecret)
+		accessToken, ok := tokens["access_token"].(string)
+		require.True(t, ok, "code redemption should succeed: %v", tokens)
+		assert.Equal(t, approvedScope, tokens["scope"], "code's approved scope stays intact at redemption")
+		assert.Equal(t, []string{keptRole.RoleIdentifier}, toStringSlice(t, decodeJWTPayload(t, accessToken)["roles"]),
+			"access token reflects current roles at redemption")
+		assert.Equal(t, []string{keptRole.RoleIdentifier}, toStringSlice(t, decodeJWTPayload(t, tokens["id_token"].(string))["roles"]),
+			"ID token reflects current roles at redemption")
+
+		// First use of the access token carrying the lost permission is refused at /userinfo.
+		assertUserinfoRefuses(t, accessToken, http.StatusUnauthorized, "invalid_token")
 	})
 }
 

@@ -200,6 +200,7 @@
 "consent.scope.phone.description" = "電話番号と、その確認状況"
 "consent.scope.groups.description" = "所属しているグループ"
 "consent.scope.attributes.description" = "管理者があなたに割り当てた属性"
+"consent.scope.roles.description" = "あなたが持つロールのうち、このアプリケーションに閲覧が許可されているもの"
 "consent.scope.offline_access.description" = "あなたが利用していない間も、再確認せずにアクセスを維持"
 "consent.scope.permission_template" = "リソース {{.resource}} に対する権限 {{.permission}}"
 "consent.scope.authserver_manage_account.description" = "あなたに代わってアカウントを管理：プロフィール、電話番号、住所、画像の変更、セッションの確認とログアウト、アカウントに接続されたアプリケーションの確認と接続解除。メールアドレス、パスワード、二要素認証の変更には、引き続きパスワードが必要です。"

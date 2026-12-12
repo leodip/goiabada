@@ -17,10 +17,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Seam 3 of #912: every token-minting grant entry point delegates group and attribute reads to
-// userclaims.LoadGroupsAndAttributes on the transaction the grant already uses, decided by the
-// scope the new access and ID tokens carry (the narrowed scope on a refresh; the replacement
-// refresh token keeps the original scope and reads none of the rows).
+// Seam 3 of #912 (extended for roles in #1119): every token-minting grant entry point delegates
+// group, attribute and role reads to userclaims.LoadGroupsAttributesAndRoles on the transaction
+// the grant already uses, decided by the scope the new access and ID tokens carry (the narrowed
+// scope on a refresh; the replacement refresh token keeps the original scope and reads none of
+// the rows).
 
 func scopedLoadSettings(includeAccessOIDC, includeIDOIDC bool) *record.Settings {
 	return &record.Settings{
@@ -732,6 +733,193 @@ func TestScopedUserLoads_RefreshRerunAfterDeadlockReadsAfresh(t *testing.T) {
 		require.NoError(t, err)
 		assertAttributesWithoutGroupsTokenClaims(t, resp.AccessToken, publicKey, wantFresh)
 		assertAttributesWithoutGroupsTokenClaims(t, resp.IDToken, publicKey, wantFresh)
+		mockDB.AssertExpectations(t)
+	})
+}
+
+func armScopedRolesReads(mockDB *datamocks.Database, tx *sql.Tx, userID, clientID int64,
+	directIdent, restrictedIdent string) {
+
+	loadedGroups := []record.Group{
+		{ID: 10, GroupIdentifier: "hidden-group", IncludeInAccessToken: false, IncludeInIDToken: false},
+	}
+	userByID := mock.MatchedBy(func(u *record.User) bool { return u != nil && u.ID == userID })
+	mockDB.On("UserLoadGroups", mock.Anything, tx, userByID).
+		Run(func(args mock.Arguments) {
+			groupsCopy := make([]record.Group, len(loadedGroups))
+			copy(groupsCopy, loadedGroups)
+			args.Get(2).(*record.User).Groups = groupsCopy
+		}).
+		Return(nil).Once()
+	mockDB.On("GetUserRolesByUserID", mock.Anything, tx, userID).
+		Return([]record.UserRole{{ID: 1, UserID: userID, RoleID: 100}}, nil).Once()
+	mockDB.On("GetGroupRolesByGroupIDs", mock.Anything, tx, []int64{10}).
+		Return([]record.GroupRole{{ID: 2, GroupID: 10, RoleID: 101}}, nil).Once()
+	mockDB.On("GetRolesByIDs", mock.Anything, tx, []int64{100, 101}).
+		Return([]record.Role{
+			{ID: 100, RoleIdentifier: directIdent, IncludeInIDToken: true, IncludeInAccessToken: true, VisibleToAllClients: true},
+			{ID: 101, RoleIdentifier: restrictedIdent, IncludeInIDToken: true, IncludeInAccessToken: true, VisibleToAllClients: false},
+		}, nil).Once()
+	mockDB.On("GetRoleVisibleClientsByRoleIDs", mock.Anything, tx, []int64{101}).
+		Return([]record.RoleVisibleClient{{ID: 5, RoleID: 101, ClientID: clientID}}, nil).Once()
+}
+
+// Under openid roles, every user minting path reads memberships, direct and group roles, role rows
+// and visibility links on its own transaction, skips attribute reads, and emits client-filtered
+// roles into access and ID tokens without writing groups or attributes.
+func TestScopedUserLoads_RolesLoadsRolesWithoutAttributesAcrossAllUserGrants(t *testing.T) {
+	publicKey := getTestPublicKey(t)
+	now := time.Now().UTC()
+	wantRoles := []interface{}{"blog-editor", "payroll-approver"}
+
+	assertRolesOnly := func(t *testing.T, token string) {
+		t.Helper()
+		claims := verifyAndDecodeToken(t, token, publicKey)
+		assert.Equal(t, wantRoles, claims["roles"])
+		assert.NotContains(t, claims, "groups")
+		assert.NotContains(t, claims, "attributes")
+	}
+
+	t.Run("authorization code exchange", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		user := scopedLoadUser(61, "alice@example.com")
+		code := scopedLoadCode(now, "openid roles", user)
+
+		mockDB.On("MarkCodeAsUsed", mock.Anything, (*sql.Tx)(nil), code.ID).Return(true, nil).Once()
+		mockDB.On("CodeLoadClient", mock.Anything, (*sql.Tx)(nil), code).Return(nil).Once()
+		mockDB.On("GetCurrentSigningKey", mock.Anything, (*sql.Tx)(nil)).Return(scopedLoadSigningKey(t), nil).Once()
+		mockDB.On("CodeLoadUser", mock.Anything, (*sql.Tx)(nil), code).Return(nil).Once()
+		armScopedRolesReads(mockDB, nil, user.ID, code.Client.ID, "blog-editor", "payroll-approver")
+		mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), code.SessionIdentifier).
+			Return(&record.UserSession{ID: 1, UserID: user.ID, Started: now.Add(-10 * time.Minute)}, nil).Once()
+		mockDB.On("CreateRefreshToken", mock.Anything, (*sql.Tx)(nil), mock.AnythingOfType("*record.RefreshToken")).
+			Return(nil).Once()
+
+		resp, err := issuer.IssueAuthorizationCodeGrant(context.Background(), scopedLoadSettings(false, false), code, "")
+		require.NoError(t, err)
+		assertRolesOnly(t, resp.AccessToken)
+		assertRolesOnly(t, resp.IDToken)
+		mockDB.AssertExpectations(t)
+	})
+
+	t.Run("password grant", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		user := scopedLoadUser(62, "alice@example.com")
+		client := &record.Client{ID: 3, ClientIdentifier: "legacy-app"}
+
+		mockDB.On("GetCurrentSigningKey", mock.Anything, (*sql.Tx)(nil)).Return(scopedLoadSigningKey(t), nil).Once()
+		armScopedRolesReads(mockDB, nil, user.ID, client.ID, "blog-editor", "payroll-approver")
+		expectPasswordGrantClientRow(mockDB, client.ID, client)
+		mockDB.On("CreateRefreshToken", mock.Anything, passwordGrantTx, mock.AnythingOfType("*record.RefreshToken")).
+			Return(nil).Once()
+
+		resp, err := issuer.IssuePasswordGrant(context.Background(), scopedLoadSettings(false, false), &ROPCGrantInput{
+			Client: client,
+			User:   &user,
+			Scope:  "openid roles",
+		})
+		require.NoError(t, err)
+		assertRolesOnly(t, resp.AccessToken)
+		assertRolesOnly(t, resp.IDToken)
+		mockDB.AssertExpectations(t)
+	})
+
+	t.Run("implicit both tokens", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		user := scopedLoadUser(63, "alice@example.com")
+		input := &ImplicitGrantInput{
+			Client:            &record.Client{ID: 4, ClientIdentifier: "spa"},
+			User:              &user,
+			Scope:             "openid roles",
+			ACRLevel:          record.ACRLevel1,
+			AuthMethods:       "pwd",
+			SessionIdentifier: "sid-implicit-roles",
+			Nonce:             "nonce-1",
+			AuthenticatedAt:   now.Add(-time.Minute),
+		}
+
+		armImplicitTransaction(mockDB, input.SessionIdentifier)
+		mockDB.On("GetCurrentSigningKey", mock.Anything, issueTx).Return(scopedLoadSigningKey(t), nil).Once()
+		armScopedRolesReads(mockDB, issueTx, user.ID, input.Client.ID, "blog-editor", "payroll-approver")
+
+		resp, err := issuer.IssueImplicitTx(context.Background(), scopedLoadSettings(false, false), input, true, true)
+		require.NoError(t, err)
+		assertRolesOnly(t, resp.AccessToken)
+		assertRolesOnly(t, resp.IDToken)
+		mockDB.AssertExpectations(t)
+	})
+
+	t.Run("authorization code refresh", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		sessions := &fakeSessions{session: &record.UserSession{ID: 1, UserID: 64}}
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, sessions)
+		user := scopedLoadUser(64, "alice@example.com")
+		input := scopedLoadCodeRefreshInput(now, "openid roles", "", user)
+
+		armRotation(mockDB, input, true, false, func(string) {})
+		mockDB.On("CodeLoadClient", mock.Anything, rotationTx, mock.AnythingOfType("*record.Code")).Return(nil).Once()
+		mockDB.On("GetCurrentSigningKey", mock.Anything, rotationTx).Return(scopedLoadSigningKey(t), nil).Once()
+		mockDB.On("CodeLoadUser", mock.Anything, rotationTx, mock.AnythingOfType("*record.Code")).Return(nil).Once()
+		armScopedRolesReads(mockDB, rotationTx, user.ID, input.Client.ID, "blog-editor", "payroll-approver")
+		mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, rotationTx, input.RefreshToken.SessionIdentifier).
+			Return(&record.UserSession{ID: 1, UserID: user.ID, Started: now.Add(-10 * time.Minute)}, nil).Once()
+		mockDB.On("CreateRefreshToken", mock.Anything, rotationTx, mock.AnythingOfType("*record.RefreshToken")).
+			Return(nil).Once()
+
+		resp, _, err := issuer.IssueRefreshTokenGrant(context.Background(), scopedLoadSettings(false, false), input)
+		require.NoError(t, err)
+		assertRolesOnly(t, resp.AccessToken)
+		assertRolesOnly(t, resp.IDToken)
+		assert.NotContains(t, verifyAndDecodeToken(t, resp.RefreshToken, publicKey), "roles")
+		mockDB.AssertExpectations(t)
+	})
+
+	t.Run("password grant refresh", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil)
+		user := scopedLoadUser(65, "alice@example.com")
+		input := scopedLoadROPCRefreshInput(now, "openid roles", "", user)
+
+		armRotation(mockDB, input, true, false, func(string) {})
+		mockDB.On("RefreshTokenLoadUser", mock.Anything, rotationTx, mock.AnythingOfType("*record.RefreshToken")).Return(nil).Once()
+		mockDB.On("RefreshTokenLoadClient", mock.Anything, rotationTx, mock.AnythingOfType("*record.RefreshToken")).Return(nil).Once()
+		mockDB.On("GetCurrentSigningKey", mock.Anything, rotationTx).Return(scopedLoadSigningKey(t), nil).Once()
+		armScopedRolesReads(mockDB, rotationTx, user.ID, input.Client.ID, "blog-editor", "payroll-approver")
+		mockDB.On("CreateRefreshToken", mock.Anything, rotationTx, mock.AnythingOfType("*record.RefreshToken")).
+			Return(nil).Once()
+
+		resp, _, err := issuer.IssueRefreshTokenGrant(context.Background(), scopedLoadSettings(false, false), input)
+		require.NoError(t, err)
+		assertRolesOnly(t, resp.AccessToken)
+		assertRolesOnly(t, resp.IDToken)
+		assert.NotContains(t, verifyAndDecodeToken(t, resp.RefreshToken, publicKey), "roles")
+		mockDB.AssertExpectations(t)
+	})
+
+	t.Run("narrowed refresh dropping roles skips role reads", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		sessions := &fakeSessions{session: &record.UserSession{ID: 1, UserID: 66}}
+		issuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, sessions)
+		user := scopedLoadUser(66, "alice@example.com")
+		input := scopedLoadCodeRefreshInput(now, "openid roles", "openid", user)
+
+		armRotation(mockDB, input, true, false, func(string) {})
+		mockDB.On("CodeLoadClient", mock.Anything, rotationTx, mock.AnythingOfType("*record.Code")).Return(nil).Once()
+		mockDB.On("GetCurrentSigningKey", mock.Anything, rotationTx).Return(scopedLoadSigningKey(t), nil).Once()
+		mockDB.On("CodeLoadUser", mock.Anything, rotationTx, mock.AnythingOfType("*record.Code")).Return(nil).Once()
+		mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, rotationTx, input.RefreshToken.SessionIdentifier).
+			Return(&record.UserSession{ID: 1, UserID: user.ID, Started: now.Add(-10 * time.Minute)}, nil).Once()
+		mockDB.On("CreateRefreshToken", mock.Anything, rotationTx, mock.AnythingOfType("*record.RefreshToken")).
+			Return(nil).Once()
+
+		resp, _, err := issuer.IssueRefreshTokenGrant(context.Background(), scopedLoadSettings(false, false), input)
+		require.NoError(t, err)
+		assert.NotContains(t, verifyAndDecodeToken(t, resp.AccessToken, publicKey), "roles")
+		assert.NotContains(t, verifyAndDecodeToken(t, resp.IDToken, publicKey), "roles")
+		assert.Equal(t, "openid roles", verifyAndDecodeToken(t, resp.RefreshToken, publicKey)["scope"])
 		mockDB.AssertExpectations(t)
 	})
 }

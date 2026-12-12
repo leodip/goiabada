@@ -41,7 +41,7 @@ func expectedDiscoveryDocument() oidc.WellKnownConfig {
 			"sub", "name", "given_name", "middle_name", "family_name", "nickname", "preferred_username",
 			"profile", "picture", "website", "gender", "birthdate", "zoneinfo", "locale", "updated_at",
 			"email", "email_verified", "address", "phone_number", "phone_number_verified",
-			"groups", "attributes",
+			"groups", "attributes", "roles",
 		},
 		TokenEndpointAuthMethodsSupported:          []string{"client_secret_post", "client_secret_basic", "none"},
 		RevocationEndpoint:                         testBaseURL + "/auth/revoke",

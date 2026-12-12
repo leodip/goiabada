@@ -281,6 +281,7 @@
 "consent.scope.phone.description" = "رقم هاتفك، وما إذا كان قد تم التحقق منه"
 "consent.scope.groups.description" = "عضويتك في المجموعات"
 "consent.scope.attributes.description" = "السمات التي عينها لك أحد المسؤولين"
+"consent.scope.roles.description" = "أي أدوار لديك يسمح لهذا التطبيق برؤيتها"
 "consent.scope.offline_access.description" = "الاحتفاظ بالوصول أثناء غيابك، دون سؤالك مرة أخرى"
 "consent.scope.permission_template" = "الإذن {{.permission}} على المورد {{.resource}}"
 "consent.scope.authserver_manage_account.description" = "إدارة حسابك نيابة عنك: تغيير ملفك الشخصي وهاتفك وعنوانك وصورتك، وعرض جلساتك وتسجيل الخروج منها، وعرض التطبيقات المتصلة بحسابك وفصلها. لا يزال تغيير بريدك الإلكتروني أو كلمة المرور أو المصادقة الثنائية يتطلب كلمة المرور الخاصة بك."

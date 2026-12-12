@@ -185,6 +185,7 @@
 "consent.scope.phone.description" = "Nomor telepon Anda, dan apakah nomor itu sudah diverifikasi"
 "consent.scope.groups.description" = "Grup tempat Anda menjadi anggota"
 "consent.scope.attributes.description" = "Atribut yang diberikan administrator kepada Anda"
+"consent.scope.roles.description" = "Peran apa pun yang Anda miliki yang boleh dilihat oleh aplikasi ini"
 "consent.scope.offline_access.description" = "Tetap memiliki akses saat Anda tidak aktif, tanpa bertanya lagi"
 "consent.scope.permission_template" = "Izin {{.permission}} pada sumber daya {{.resource}}"
 "consent.scope.authserver_manage_account.description" = "Mengelola akun Anda atas nama Anda: mengubah profil, telepon, alamat, dan foto Anda, melihat dan mengakhiri sesi Anda, serta melihat dan memutuskan aplikasi yang terhubung ke akun Anda. Mengubah email, kata sandi, atau autentikasi dua faktor Anda tetap memerlukan kata sandi Anda."

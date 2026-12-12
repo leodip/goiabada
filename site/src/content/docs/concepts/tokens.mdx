@@ -105,7 +105,7 @@ An authorization code works once, for 60 seconds. [Refresh tokens](/concepts/ref
 | `auth_state_generation` | Reserved. See below |
 | `authserver_permissions_generation` | Reserved. See below |
 
-User claims, `groups` and `attributes` come on top, as [Scopes](/concepts/scopes/#where-the-claims-go) describes. A token from the client credentials flow names no user, so it carries none of `auth_time`, `acr`, `amr`, `sid`, `grant_id` or `auth_state_generation`.
+User claims, `groups`, `attributes` and `roles` come on top, as [Scopes](/concepts/scopes/#where-the-claims-go) describes. A token from the client credentials flow names no user, so it carries none of `auth_time`, `acr`, `amr`, `sid`, `grant_id`, `auth_state_generation` or `roles`.
 
 **`sid` isn't always there.** It's in an access token only when the grant it came from is tied to a session. A token from an `offline_access` grant has none, nor does one from the [password grant](/legacy-flows/ropc/): those grants are meant to outlive the browser session that started them. Don't treat a missing `sid` as an invalid token.
 
@@ -122,7 +122,7 @@ User claims, `groups` and `attributes` come on top, as [Scopes](/concepts/scopes
 Access tokens follow [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), the JWT profile for access tokens, in everything it requires. Two of its recommendations are left aside:
 
 - **One token for several APIs.** When the scopes your app asks for belong to more than one resource, it gets one token naming them all in `aud`. RFC 9068 recommends refusing that request with `invalid_scope`. Goiabada doesn't support the `resource` parameter of [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707). Each permission scope belongs to one resource in `aud`, so your API checks the scope it needs as usual.
-- **`groups` holds group identifiers,** an array of strings, rather than the objects RFC 9068 borrows from SCIM.
+- **`groups` and `roles` hold identifiers,** arrays of strings, rather than the objects RFC 9068 borrows from SCIM.
 
 ## The ID token
 
@@ -139,7 +139,20 @@ Access tokens follow [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), the JWT
 | `nonce` | The `nonce` of the authorization request, when it had one. A refreshed ID token has none |
 | `at_hash` | A hash of the access token issued beside it, in the [implicit flow](/legacy-flows/implicit/) only |
 
-User claims, `groups` and `attributes` come on top, as [Scopes](/concepts/scopes/#where-the-claims-go) describes. `auth_time` is never simply when the token was issued: a sign-in that reused a session, [`prompt=none`](/concepts/prompt/) included, keeps the time the user last signed in, which is what `max_age` is measured against.
+User claims, `groups`, `attributes` and `roles` come on top, as [Scopes](/concepts/scopes/#where-the-claims-go) describes. `auth_time` is never simply when the token was issued: a sign-in that reused a session, [`prompt=none`](/concepts/prompt/) included, keeps the time the user last signed in, which is what `max_age` is measured against.
+
+## Role claims
+
+When a user grant carries `roles`, the `roles` claim is an array of role identifier strings—each qualifying role listed once, whether held directly or through a group—and is left out when none qualify. A role is included only when its switch for that token kind is on and the role is visible to the client the token is issued to.
+
+An access token carrying `roles` has `authserver` in `aud` beside the resources of any permission scopes it carries. The same access token reaches every API named in `aud` and its contents can be read by the client that received it; clients should treat access tokens as opaque and read `roles` from the ID token or `/userinfo` instead.
+
+Role names are read when tokens are minted—at code redemption and on each refresh—and on each `/userinfo` call. A signed token keeps the snapshot of `roles` it carried at issuance until `exp`. An authorization code keeps the scope approved at sign-in, while redemption reads current role assignments and visibility; if the code's scope also holds a permission the user lost after approval, the resulting access token is refused on its first live check.
+
+- **If a role is removed after an `openid roles` grant:** the existing access token keeps working until `exp` with the `roles` it was issued with, while `/userinfo` and refreshed tokens drop the removed role (and leave out `roles` when none remain).
+- **If the user loses the last route to a permission the token also carries:** Goiabada refuses the access token (including at `/userinfo` with `401 invalid_token`) and refuses an unscoped refresh with `400 invalid_grant`. The refresh token remains usable, so your app can retry with a narrower `scope` that excludes the lost permission—receiving the user's current visible roles—or send the user to sign in again.
+
+A locally verified JWT still shows its old `scope` and `roles` until `exp`. For immediate enforcement when a role or permission is removed, an API should check the permission it needs and call [introspection](/reference/endpoints/introspect/) as an authorized caller for a live decision. Introspection reports `active` and `scope`, not a `roles` list.
 
 ## Which scopes a token gets
 

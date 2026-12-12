@@ -581,6 +581,151 @@ func TestHandleUserInfoGetPost(t *testing.T) {
 		database.AssertExpectations(t)
 		auditLogger.AssertExpectations(t)
 	})
+
+	t.Run("userinfo at scope=openid roles filters by IncludeInIDToken and validated client id, ignoring untrusted overrides", func(t *testing.T) {
+		jsonWriter := handlersmocks.NewJSONWriter(t)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+
+		sub := fake.UUID()
+		// Attempt every untrusted override: query param client_id, token client_id, token
+		// client_internal_id, and aud all point at Payroll (client 20), while the session guard
+		// validated Blog (client 10).
+		req, err := http.NewRequest("GET", "/userinfo?client_id=payroll-app", nil)
+		require.NoError(t, err)
+		jwtToken := oauth.JWTToken{
+			Claims: map[string]interface{}{
+				"sub":                sub,
+				"scope":              "openid roles",
+				"client_id":          "payroll-app",
+				"client_internal_id": float64(20),
+				"aud":                []interface{}{"authserver", "payroll-app"},
+			},
+		}
+		ctx := reqctx.WithValidatedToken(req.Context(), jwtToken)
+		ctx = reqctx.WithValidatedClientID(ctx, 10)
+		req = req.WithContext(ctx)
+		rr := httptest.NewRecorder()
+
+		user := &record.User{ID: 1, Subject: sub, Enabled: true}
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), sub).Return(user, nil).Once()
+		database.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.User).Groups = []record.Group{
+					{ID: 5, GroupIdentifier: "hidden-group", IncludeInIDToken: false, IncludeInAccessToken: false},
+				}
+			}).Return(nil).Once()
+		database.On("GetUserRolesByUserID", mock.Anything, (*sql.Tx)(nil), user.ID).
+			Return([]record.UserRole{
+				{ID: 1, UserID: user.ID, RoleID: 100},
+				{ID: 2, UserID: user.ID, RoleID: 101},
+			}, nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{5}).
+			Return([]record.GroupRole{
+				{ID: 3, GroupID: 5, RoleID: 102},
+				{ID: 4, GroupID: 5, RoleID: 103},
+			}, nil).Once()
+		database.On("GetRolesByIDs", mock.Anything, (*sql.Tx)(nil), []int64{100, 101, 102, 103}).
+			Return([]record.Role{
+				{ID: 100, RoleIdentifier: "blog-editor", IncludeInIDToken: true, IncludeInAccessToken: true, VisibleToAllClients: true},
+				{ID: 101, RoleIdentifier: "payroll-approver", IncludeInIDToken: true, IncludeInAccessToken: true, VisibleToAllClients: false},
+				{ID: 102, RoleIdentifier: "access-only-role", IncludeInIDToken: false, IncludeInAccessToken: true, VisibleToAllClients: true},
+				{ID: 103, RoleIdentifier: "blog-restricted", IncludeInIDToken: true, IncludeInAccessToken: false, VisibleToAllClients: false},
+			}, nil).Once()
+		database.On("GetRoleVisibleClientsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{101, 103}).
+			Return([]record.RoleVisibleClient{
+				{ID: 10, RoleID: 101, ClientID: 20},
+				{ID: 11, RoleID: 103, ClientID: 10},
+			}, nil).Once()
+
+		jsonWriter.On("EncodeJSON", rr, req, mock.MatchedBy(func(claims map[string]interface{}) bool {
+			assert.Equal(t, sub, claims["sub"])
+			assert.Equal(t, []string{"blog-editor", "blog-restricted"}, claims["roles"])
+			assert.NotContains(t, claims, "groups")
+			assert.NotContains(t, claims, "attributes")
+			return true
+		})).Return().Once()
+
+		handler.ServeHTTP(rr, req)
+
+		jsonWriter.AssertExpectations(t)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+	})
+
+	t.Run("userinfo with unknown validated client identity cannot disclose restricted roles", func(t *testing.T) {
+		jsonWriter := handlersmocks.NewJSONWriter(t)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+
+		sub := fake.UUID()
+		// Token claims client_internal_id 20, but ValidatedClientID is absent from context.
+		req, err := http.NewRequest("GET", "/userinfo", nil)
+		require.NoError(t, err)
+		jwtToken := oauth.JWTToken{
+			Claims: map[string]interface{}{
+				"sub":                sub,
+				"scope":              "openid roles",
+				"client_internal_id": float64(20),
+			},
+		}
+		req = req.WithContext(reqctx.WithValidatedToken(req.Context(), jwtToken))
+		rr := httptest.NewRecorder()
+
+		user := &record.User{ID: 1, Subject: sub, Enabled: true}
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), sub).Return(user, nil).Once()
+		database.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).Return(nil).Once()
+		database.On("GetUserRolesByUserID", mock.Anything, (*sql.Tx)(nil), user.ID).
+			Return([]record.UserRole{{ID: 1, UserID: user.ID, RoleID: 101}}, nil).Once()
+		database.On("GetRolesByIDs", mock.Anything, (*sql.Tx)(nil), []int64{101}).
+			Return([]record.Role{
+				{ID: 101, RoleIdentifier: "payroll-approver", IncludeInIDToken: true, VisibleToAllClients: false},
+			}, nil).Once()
+		database.On("GetRoleVisibleClientsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{101}).
+			Return([]record.RoleVisibleClient{{ID: 10, RoleID: 101, ClientID: 20}}, nil).Once()
+
+		jsonWriter.On("EncodeJSON", rr, req, mock.MatchedBy(func(claims map[string]interface{}) bool {
+			assert.Equal(t, sub, claims["sub"])
+			assert.NotContains(t, claims, "roles")
+			return true
+		})).Return().Once()
+
+		handler.ServeHTTP(rr, req)
+
+		jsonWriter.AssertExpectations(t)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+	})
+
+	t.Run("userinfo at scope=openid roles fails when role read fails without partial response", func(t *testing.T) {
+		jsonWriter := handlersmocks.NewJSONWriter(t)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		handler := HandleUserInfoGetPost(jsonWriter, database, auditLogger, testBaseURL, testAdminConsoleBaseURL)
+
+		sub := fake.UUID()
+		req := userInfoRequestForScopes(t, sub, "roles")
+		req = req.WithContext(reqctx.WithValidatedClientID(req.Context(), 10))
+		rr := httptest.NewRecorder()
+
+		readErr := errors.New("role read failed")
+		user := &record.User{ID: 1, Subject: sub, Enabled: true}
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), sub).Return(user, nil).Once()
+		database.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).Return(nil).Once()
+		database.On("GetUserRolesByUserID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(nil, readErr).Once()
+		jsonWriter.On("JSONError", rr, req, readErr).Return().Once()
+
+		handler.ServeHTTP(rr, req)
+
+		jsonWriter.AssertExpectations(t)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+	})
 }
 
 // userInfoRequestForScopes builds the /userinfo request the cases above drive, carrying a

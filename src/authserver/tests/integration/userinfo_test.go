@@ -235,7 +235,21 @@ func TestUserinfo_TokenWithoutOpenidIsRefused(t *testing.T) {
 // it. Each is issued with no ID token, reports the scope it asked for, and names authserver as an
 // audience. Keep this: scope=profile reached /userinfo with 200 before #449.
 func TestUserinfo_ClaimScopesWithoutOpenid(t *testing.T) {
-	assertClaimScopeToken := func(t *testing.T, data map[string]interface{}, scope string, groupIdentifier string) {
+	assignRoleCarriedInAccessToken := func(t *testing.T, user *record.User) string {
+		t.Helper()
+		role := &record.Role{
+			RoleIdentifier:       "userinfo-role-" + strings.ToLower(fake.LetterN(8)),
+			IncludeInIDToken:     true,
+			IncludeInAccessToken: true,
+			VisibleToAllClients:  true,
+		}
+		require.NoError(t, database.CreateRole(context.Background(), nil, role))
+		t.Cleanup(func() { _ = database.DeleteRole(context.Background(), nil, role.ID) })
+		require.NoError(t, database.CreateUserRole(context.Background(), nil, &record.UserRole{UserID: user.ID, RoleID: role.ID}))
+		return role.RoleIdentifier
+	}
+
+	assertClaimScopeToken := func(t *testing.T, data map[string]interface{}, scope string, groupIdentifier string, roleIdentifier string) {
 		t.Helper()
 		assert.Nil(t, data["id_token"], "no ID token without openid")
 		assert.Equal(t, scope, data["scope"])
@@ -246,28 +260,37 @@ func TestUserinfo_ClaimScopesWithoutOpenid(t *testing.T) {
 		if groupIdentifier != "" {
 			assert.Equal(t, []interface{}{groupIdentifier}, claims["groups"])
 		}
+		if roleIdentifier != "" {
+			assert.Equal(t, []interface{}{roleIdentifier}, claims["roles"])
+		}
 		assertUserinfoRefuses(t, accessToken, http.StatusForbidden, "insufficient_scope")
 	}
 
-	for _, scope := range []string{"profile", "groups"} {
+	for _, scope := range []string{"profile", "groups", "roles"} {
 		t.Run("authorization endpoint/"+scope, func(t *testing.T) {
-			var groupIdentifier string
+			var groupIdentifier, roleIdentifier string
 			data, _, _, _ := userTokenResponseWithScope(t, scope, func(user *record.User) {
-				if scope == "groups" {
+				switch scope {
+				case "groups":
 					groupIdentifier = joinGroupCarriedInAccessToken(t, user)
+				case "roles":
+					roleIdentifier = assignRoleCarriedInAccessToken(t, user)
 				}
 			})
-			assertClaimScopeToken(t, data, scope, groupIdentifier)
+			assertClaimScopeToken(t, data, scope, groupIdentifier, roleIdentifier)
 		})
 
 		t.Run("ROPC/"+scope, func(t *testing.T) {
-			var groupIdentifier string
+			var groupIdentifier, roleIdentifier string
 			data, _ := ropcTokenResponse(t, scope, func(user *record.User) {
-				if scope == "groups" {
+				switch scope {
+				case "groups":
 					groupIdentifier = joinGroupCarriedInAccessToken(t, user)
+				case "roles":
+					roleIdentifier = assignRoleCarriedInAccessToken(t, user)
 				}
 			})
-			assertClaimScopeToken(t, data, scope, groupIdentifier)
+			assertClaimScopeToken(t, data, scope, groupIdentifier, roleIdentifier)
 		})
 	}
 }

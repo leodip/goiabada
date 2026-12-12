@@ -283,7 +283,7 @@ func (val *TokenValidator) validateROPCScopes(ctx context.Context, scope string,
 		switch resolution.Outcome {
 		case permissions.ScopeMalformed:
 			return "", oauth.NewErrorDetailWithHTTPStatus("invalid_scope",
-				fmt.Sprintf("Invalid scope format: '%v'. Scopes must be either OIDC scopes (openid, profile, email, address, phone, groups, attributes) or resource-identifier:permission-identifier format.", scopeStr),
+				fmt.Sprintf("Invalid scope format: '%v'. Scopes must be either OIDC scopes (openid, profile, email, address, phone, groups, attributes, roles) or resource-identifier:permission-identifier format.", scopeStr),
 				http.StatusBadRequest)
 		case permissions.ScopeResourceUnknown:
 			return "", oauth.NewErrorDetailWithHTTPStatus("invalid_scope",

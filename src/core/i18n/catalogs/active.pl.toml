@@ -219,6 +219,7 @@
 "consent.scope.phone.description" = "Twój numer telefonu i informacja, czy jest zweryfikowany"
 "consent.scope.groups.description" = "Grupy, do których należysz"
 "consent.scope.attributes.description" = "Atrybuty przypisane ci przez administratora"
+"consent.scope.roles.description" = "Role, które posiadasz i które ta aplikacja może zobaczyć"
 "consent.scope.offline_access.description" = "Utrzymywanie dostępu pod twoją nieobecność, bez ponownego pytania"
 "consent.scope.permission_template" = "Uprawnienie {{.permission}} do zasobu {{.resource}}"
 "consent.scope.authserver_manage_account.description" = "Zarządzanie twoim kontem w twoim imieniu: zmiana profilu, telefonu, adresu i zdjęcia, przeglądanie i wylogowywanie sesji oraz przeglądanie i odłączanie aplikacji połączonych z twoim kontem. Zmiana adresu e-mail, hasła lub uwierzytelniania dwuskładnikowego nadal wymaga twojego hasła."

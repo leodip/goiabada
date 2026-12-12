@@ -347,6 +347,33 @@ func TestDecideSilentAuthentication(t *testing.T) {
 			wantReads: []silentFact{session, validity, scope, legal, consent},
 		},
 		{
+			name: "roles with consent off passes without reading consent",
+			world: with(func(w *silentWorld) {
+				w.effectiveScope = "openid roles"
+			}),
+			wantReads: []silentFact{session, validity, scope, legal},
+		},
+		{
+			name: "roles with consent required and previous approval lacking roles",
+			world: with(func(w *silentWorld) {
+				w.consentRequired = true
+				w.effectiveScope = "openid roles"
+				w.consentScope = scopes("openid")
+			}),
+			wantCode:        oidc.ErrorConsentRequired,
+			wantDescription: "Additional consent is required",
+			wantReads:       []silentFact{session, validity, scope, legal, consent},
+		},
+		{
+			name: "roles with consent required and previous approval covering roles passes",
+			world: with(func(w *silentWorld) {
+				w.consentRequired = true
+				w.effectiveScope = "openid roles"
+				w.consentScope = scopes("openid roles")
+			}),
+			wantReads: []silentFact{session, validity, scope, legal, consent},
+		},
+		{
 			name: "offline_access asks for consent on a client that does not require it",
 			world: with(func(w *silentWorld) {
 				w.effectiveScope = "openid offline_access"

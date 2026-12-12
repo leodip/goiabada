@@ -26,6 +26,7 @@ func present(ctx context.Context) map[string]bool {
 	_, dpopProof := DPoPProofFrom(ctx)
 	_, pageClient := PageClientFrom(ctx)
 	brandSafeMode := BrandSafeMode(ctx)
+	_, validatedClientID := ValidatedClientIDFrom(ctx)
 	return map[string]bool{
 		"settings":          settings,
 		"sessionIdentifier": sessionIdentifier,
@@ -37,6 +38,7 @@ func present(ctx context.Context) map[string]bool {
 		"dpopProof":         dpopProof,
 		"pageClient":        pageClient,
 		"brandSafeMode":     brandSafeMode,
+		"validatedClientID": validatedClientID,
 	}
 }
 
@@ -66,6 +68,12 @@ func TestReqctx_RoundTrip(t *testing.T) {
 		got, ok := ActingUserIDFrom(WithActingUserID(ctx, 42))
 		require.True(t, ok)
 		assert.Equal(t, int64(42), got)
+	})
+
+	t.Run("validated client id", func(t *testing.T) {
+		got, ok := ValidatedClientIDFrom(WithValidatedClientID(ctx, 99))
+		require.True(t, ok)
+		assert.Equal(t, int64(99), got)
 	})
 
 	t.Run("bearer token", func(t *testing.T) {
@@ -162,6 +170,7 @@ func TestReqctx_EachWriterSetsOnlyItsOwnValue(t *testing.T) {
 		"dpopProof":         WithDPoPProof(ctx, &dpop.Proof{}),
 		"pageClient":        WithPageClient(ctx, &PageClient{}),
 		"brandSafeMode":     WithBrandSafeMode(ctx),
+		"validatedClientID": WithValidatedClientID(ctx, 99),
 	}
 
 	for written, writtenCtx := range cases {

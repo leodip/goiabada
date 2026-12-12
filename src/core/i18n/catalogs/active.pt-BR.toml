@@ -186,6 +186,7 @@
 "consent.scope.phone.description" = "Seu número de telefone e se ele foi verificado"
 "consent.scope.groups.description" = "Os grupos aos quais você pertence"
 "consent.scope.attributes.description" = "Os atributos que um administrador atribuiu a você"
+"consent.scope.roles.description" = "Quaisquer funções que você tenha e que este aplicativo tenha permissão para ver"
 "consent.scope.offline_access.description" = "Manter o acesso enquanto você estiver ausente, sem pedir de novo"
 "consent.scope.permission_template" = "Permissão {{.permission}} no recurso {{.resource}}"
 "consent.scope.authserver_manage_account.description" = "Gerenciar sua conta por você: alterar seu perfil, telefone, endereço e foto, ver e encerrar suas sessões, e ver e desconectar os aplicativos conectados à sua conta. Alterar seu e-mail, senha ou autenticação de dois fatores ainda exige sua senha."

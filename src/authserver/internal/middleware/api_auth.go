@@ -143,8 +143,11 @@ func (m *BearerToken) RequireUserBoundToken() func(http.Handler) http.Handler {
 // The middleware also passes through when the request has no bearer token at all, since
 // enforcing "must be authenticated" belongs to a scope middleware running alongside this one.
 //
-// A live user's token puts that user's id on the context with reqctx.WithActingUserID, the user
-// the check has just read, so the audit logger records who acted without reading the user again.
+// A live token puts its client's database id on the context with reqctx.WithValidatedClientID, and
+// a live user's token puts that user's id on the context with reqctx.WithActingUserID, both from
+// the rows the check has just read, so /userinfo filters client-scoped claims against the verified
+// client identity (#1119 decision 4) and the audit logger records who acted without reading the
+// user again (#780 decision 2).
 //
 // Reads reqctx.BearerTokenFrom (set by JWTAuthorizationHeaderToContext),
 // not reqctx.ValidatedTokenFrom, so it works regardless of whether a scope
@@ -179,13 +182,18 @@ func (m *BearerToken) RequireValidSession(database liveness.Database) func(http.
 			sid := verdict.SessionIdentifier
 			switch verdict.Refusal {
 			case liveness.Live:
-				// The user the check found is the one whose token made the request, which the
-				// audit logger records as its logged_in_user_id; a client credentials token has
-				// none (#780 decision 2).
+				// The user and client the check found are the ones whose token made the request:
+				// the audit logger records the user as logged_in_user_id (a client credentials
+				// token has none; #780 decision 2), and /userinfo filters role claims against the
+				// verified client id (#1119 decision 4).
+				ctx := r.Context()
 				if verdict.User != nil {
-					r = r.WithContext(reqctx.WithActingUserID(r.Context(), verdict.User.ID))
+					ctx = reqctx.WithActingUserID(ctx, verdict.User.ID)
 				}
-				next.ServeHTTP(w, r)
+				if verdict.Client != nil {
+					ctx = reqctx.WithValidatedClientID(ctx, verdict.Client.ID)
+				}
+				next.ServeHTTP(w, r.WithContext(ctx))
 				return
 			case liveness.NotAnAccessTokenHeader:
 				slog.WarnContext(r.Context(), "rejecting bearer token: the header's typ is not at+jwt",

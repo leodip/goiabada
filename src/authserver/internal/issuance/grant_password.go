@@ -85,7 +85,7 @@ func (t *TokenIssuer) IssuePasswordGrant(ctx context.Context, settings *record.S
 	now := t.currentTime()
 
 	scopes := strings.Split(input.Scope, " ")
-	err = userclaims.LoadGroupsAndAttributes(ctx, t.database, nil, input.User, scopes)
+	roles, err := userclaims.LoadGroupsAttributesAndRoles(ctx, t.database, nil, input.User, scopes)
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +103,7 @@ func (t *TokenIssuer) IssuePasswordGrant(ctx context.Context, settings *record.S
 
 	// Generate access token
 	// nil parent: initial password grant, so the validated User snapshot is the source.
-	accessTokenStr, err := t.generateROPCAccessToken(ctx, nil, settings, input, input.Scope, now, privKey, keyIdentifier, nil, grantID)
+	accessTokenStr, err := t.generateROPCAccessToken(ctx, nil, settings, input, roles, input.Scope, now, privKey, keyIdentifier, nil, grantID)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +112,7 @@ func (t *TokenIssuer) IssuePasswordGrant(ctx context.Context, settings *record.S
 
 	// Generate id_token if openid scope is present
 	if slices.Contains(scopes, "openid") {
-		idTokenStr, idTokenErr := t.generateROPCIDToken(ctx, nil, settings, input, input.Scope, now, privKey, keyIdentifier)
+		idTokenStr, idTokenErr := t.generateROPCIDToken(ctx, nil, settings, input, roles, input.Scope, now, privKey, keyIdentifier)
 		if idTokenErr != nil {
 			return nil, idTokenErr
 		}

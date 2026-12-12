@@ -128,7 +128,7 @@ func TestROPC_OfflineAccessIsCaseSensitive(t *testing.T) {
 
 		assert.Equal(t, http.StatusBadRequest, status)
 		assert.Equal(t, "invalid_scope", body["error"])
-		assert.Equal(t, "Invalid scope format: 'OFFLINE_ACCESS'. Scopes must be either OIDC scopes (openid, profile, email, address, phone, groups, attributes) or resource-identifier:permission-identifier format.",
+		assert.Equal(t, "Invalid scope format: 'OFFLINE_ACCESS'. Scopes must be either OIDC scopes (openid, profile, email, address, phone, groups, attributes, roles) or resource-identifier:permission-identifier format.",
 			body["error_description"])
 		assert.Nil(t, body["refresh_token"])
 	})

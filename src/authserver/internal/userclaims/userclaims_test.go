@@ -494,6 +494,158 @@ func TestAttributeClaims_GroupPassWinsACollision(t *testing.T) {
 	assert.Equal(t, map[string]string{"shared": "from the group"}, claims["attributes"])
 }
 
+func TestRoleClaimsFollowInclusionAndClientVisibility(t *testing.T) {
+	const (
+		blogClientID    = int64(10)
+		payrollClientID = int64(20)
+		otherClientID   = int64(30)
+	)
+
+	roles := []Role{
+		{
+			Role: record.Role{
+				ID:                   1,
+				RoleIdentifier:       "blog-editor",
+				IncludeInIDToken:     true,
+				IncludeInAccessToken: true,
+				VisibleToAllClients:  true,
+			},
+		},
+		{
+			Role: record.Role{
+				ID:                   2,
+				RoleIdentifier:       "payroll-approver",
+				IncludeInIDToken:     true,
+				IncludeInAccessToken: true,
+				VisibleToAllClients:  false,
+			},
+			VisibleClientIDs: []int64{payrollClientID},
+		},
+		{
+			Role: record.Role{
+				ID:                   3,
+				RoleIdentifier:       "id-only-role",
+				IncludeInIDToken:     true,
+				IncludeInAccessToken: false,
+				VisibleToAllClients:  true,
+			},
+		},
+		{
+			Role: record.Role{
+				ID:                   4,
+				RoleIdentifier:       "access-only-role",
+				IncludeInIDToken:     false,
+				IncludeInAccessToken: true,
+				VisibleToAllClients:  true,
+			},
+		},
+		{
+			Role: record.Role{
+				ID:                   5,
+				RoleIdentifier:       "both-off-role",
+				IncludeInIDToken:     false,
+				IncludeInAccessToken: false,
+				VisibleToAllClients:  true,
+			},
+		},
+		{
+			Role: record.Role{
+				ID:                   6,
+				RoleIdentifier:       "empty-restricted-role",
+				IncludeInIDToken:     true,
+				IncludeInAccessToken: true,
+				VisibleToAllClients:  false,
+			},
+			VisibleClientIDs: nil,
+		},
+	}
+
+	t.Run("ID token filters by IncludeInIDToken and client visibility", func(t *testing.T) {
+		blogClaims := jwt.MapClaims{}
+		Mapper{Inclusion: InclusionIDToken}.AddRoleClaims(blogClaims, roles, blogClientID, []string{"openid", "roles"})
+		assert.Equal(t, []string{"blog-editor", "id-only-role"}, blogClaims["roles"])
+
+		payrollClaims := jwt.MapClaims{}
+		Mapper{Inclusion: InclusionIDToken}.AddRoleClaims(payrollClaims, roles, payrollClientID, []string{"openid", "roles"})
+		assert.Equal(t, []string{"blog-editor", "id-only-role", "payroll-approver"}, payrollClaims["roles"])
+
+		otherClaims := jwt.MapClaims{}
+		Mapper{Inclusion: InclusionIDToken}.AddRoleClaims(otherClaims, roles, otherClientID, []string{"openid", "roles"})
+		assert.Equal(t, []string{"blog-editor", "id-only-role"}, otherClaims["roles"])
+	})
+
+	t.Run("access token filters by IncludeInAccessToken and client visibility", func(t *testing.T) {
+		blogClaims := jwt.MapClaims{}
+		Mapper{Inclusion: InclusionAccessToken}.AddRoleClaims(blogClaims, roles, blogClientID, []string{"roles"})
+		assert.Equal(t, []string{"access-only-role", "blog-editor"}, blogClaims["roles"])
+
+		payrollClaims := jwt.MapClaims{}
+		Mapper{Inclusion: InclusionAccessToken}.AddRoleClaims(payrollClaims, roles, payrollClientID, []string{"roles"})
+		assert.Equal(t, []string{"access-only-role", "blog-editor", "payroll-approver"}, payrollClaims["roles"])
+	})
+
+	t.Run("zero value Inclusion defaults to ID token flag", func(t *testing.T) {
+		claims := jwt.MapClaims{}
+		var mapper Mapper
+		mapper.AddRoleClaims(claims, roles, payrollClientID, []string{"roles"})
+		assert.Equal(t, []string{"blog-editor", "id-only-role", "payroll-approver"}, claims["roles"])
+	})
+
+	t.Run("no roles scope omits claim", func(t *testing.T) {
+		claims := jwt.MapClaims{}
+		Mapper{Inclusion: InclusionIDToken}.AddRoleClaims(claims, roles, payrollClientID, []string{"openid", "groups", "attributes"})
+		assert.NotContains(t, claims, "roles")
+	})
+
+	t.Run("no matching roles omits claim rather than writing empty array", func(t *testing.T) {
+		onlyHidden := []Role{
+			{
+				Role:             record.Role{ID: 10, RoleIdentifier: "restricted-other", IncludeInIDToken: true, VisibleToAllClients: false},
+				VisibleClientIDs: []int64{payrollClientID},
+			},
+			{
+				Role: record.Role{ID: 11, RoleIdentifier: "empty-list", IncludeInIDToken: true, VisibleToAllClients: false},
+			},
+			{
+				Role: record.Role{ID: 12, RoleIdentifier: "switch-off", IncludeInIDToken: false, IncludeInAccessToken: true, VisibleToAllClients: true},
+			},
+		}
+		claims := jwt.MapClaims{}
+		Mapper{Inclusion: InclusionIDToken}.AddRoleClaims(claims, onlyHidden, blogClientID, []string{"openid", "roles"})
+		assert.NotContains(t, claims, "roles")
+	})
+
+	t.Run("unknown client identity cannot see restricted roles", func(t *testing.T) {
+		restricted := []Role{
+			{
+				Role:             record.Role{ID: 20, RoleIdentifier: "zero-listed", IncludeInIDToken: true, VisibleToAllClients: false},
+				VisibleClientIDs: []int64{0, payrollClientID},
+			},
+			{
+				Role: record.Role{ID: 21, RoleIdentifier: "open-role", IncludeInIDToken: true, VisibleToAllClients: true},
+			},
+		}
+		claims := jwt.MapClaims{}
+		Mapper{Inclusion: InclusionIDToken}.AddRoleClaims(claims, restricted, 0, []string{"openid", "roles"})
+		assert.Equal(t, []string{"open-role"}, claims["roles"])
+
+		negClaims := jwt.MapClaims{}
+		Mapper{Inclusion: InclusionIDToken}.AddRoleClaims(negClaims, restricted, -1, []string{"openid", "roles"})
+		assert.Equal(t, []string{"open-role"}, negClaims["roles"])
+	})
+
+	t.Run("case-sensitive identifiers preserved, duplicates collapsed, empty role qualifies", func(t *testing.T) {
+		entries := []Role{
+			{Role: record.Role{ID: 30, RoleIdentifier: "editor", IncludeInIDToken: true, VisibleToAllClients: true}},
+			{Role: record.Role{ID: 31, RoleIdentifier: "Editor", IncludeInIDToken: true, VisibleToAllClients: true}},
+			{Role: record.Role{ID: 30, RoleIdentifier: "editor", IncludeInIDToken: true, VisibleToAllClients: true}},
+		}
+		claims := jwt.MapClaims{}
+		Mapper{Inclusion: InclusionIDToken}.AddRoleClaims(claims, entries, blogClientID, []string{"roles"})
+		assert.Equal(t, []string{"Editor", "editor"}, claims["roles"])
+	})
+}
+
 // TestAddClaimIfNotEmpty came with the helper from issuance/token_issuer_test.go, where it drove
 // TokenIssuer.addClaimIfNotEmpty (#387).
 func TestAddClaimIfNotEmpty(t *testing.T) {
@@ -738,7 +890,9 @@ func TestAddOpenIDConnectClaims_PhoneNumberIsE164(t *testing.T) {
 
 // TestLoadGroupsAndAttributes_FollowsTheScopeRule holds the one read rule for every caller:
 // groups reads memberships, attributes reads memberships, the groups' attributes (for the
-// memberships just loaded) and the user's attributes, and neither reads none of them.
+// memberships just loaded) and the user's attributes, roles reads memberships, direct user roles,
+// group roles, role rows and visibility links for restricted roles, and none of the three reads
+// anything when its scope is absent. Membership is read once when several scopes need it.
 // Any read not allowed by a row's scopes is left unstubbed so asking for it fails the test.
 func TestLoadGroupsAndAttributes_FollowsTheScopeRule(t *testing.T) {
 	tests := []struct {
@@ -746,26 +900,34 @@ func TestLoadGroupsAndAttributes_FollowsTheScopeRule(t *testing.T) {
 		scopes             []string
 		wantGroups         bool
 		wantAttributesRead bool
+		wantRolesRead      bool
 	}{
-		{name: "openid alone", scopes: []string{"openid"}, wantGroups: false, wantAttributesRead: false},
-		{name: "openid email", scopes: []string{"openid", "email"}, wantGroups: false, wantAttributesRead: false},
-		{name: "profile", scopes: []string{"profile"}, wantGroups: false, wantAttributesRead: false},
-		{name: "resource scope", scopes: []string{"openid", "my-api:read"}, wantGroups: false, wantAttributesRead: false},
-		{name: "no scopes", scopes: []string{}, wantGroups: false, wantAttributesRead: false},
-		{name: "empty element from missing scope claim", scopes: []string{""}, wantGroups: false, wantAttributesRead: false},
-		{name: "groups alone", scopes: []string{"groups"}, wantGroups: true, wantAttributesRead: false},
-		{name: "openid groups", scopes: []string{"openid", "groups"}, wantGroups: true, wantAttributesRead: false},
+		{name: "openid alone", scopes: []string{"openid"}},
+		{name: "openid email", scopes: []string{"openid", "email"}},
+		{name: "profile", scopes: []string{"profile"}},
+		{name: "resource scope", scopes: []string{"openid", "my-api:read"}},
+		{name: "no scopes", scopes: []string{}},
+		{name: "empty element from missing scope claim", scopes: []string{""}},
+		{name: "groups alone", scopes: []string{"groups"}, wantGroups: true},
+		{name: "openid groups", scopes: []string{"openid", "groups"}, wantGroups: true},
 		{name: "attributes alone", scopes: []string{"attributes"}, wantGroups: true, wantAttributesRead: true},
 		{name: "openid attributes", scopes: []string{"openid", "attributes"}, wantGroups: true, wantAttributesRead: true},
 		{name: "groups and attributes", scopes: []string{"openid", "groups", "attributes"}, wantGroups: true, wantAttributesRead: true},
+		{name: "roles alone", scopes: []string{"roles"}, wantGroups: true, wantRolesRead: true},
+		{name: "openid roles", scopes: []string{"openid", "roles"}, wantGroups: true, wantRolesRead: true},
+		{name: "groups and roles reuses membership", scopes: []string{"openid", "groups", "roles"}, wantGroups: true, wantRolesRead: true},
+		{name: "attributes and roles reuses membership", scopes: []string{"openid", "attributes", "roles"}, wantGroups: true, wantAttributesRead: true, wantRolesRead: true},
+		{name: "groups attributes and roles reuses membership", scopes: []string{"openid", "groups", "attributes", "roles"}, wantGroups: true, wantAttributesRead: true, wantRolesRead: true},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			mockDB := datamocks.NewDatabase(t)
 			user := &record.User{ID: 7}
+			// Hidden group (both switches off) must still contribute its roles.
 			loadedGroups := []record.Group{
 				{ID: 10, GroupIdentifier: "engineering", IncludeInIDToken: true},
+				{ID: 11, GroupIdentifier: "hidden-group", IncludeInIDToken: false, IncludeInAccessToken: false},
 			}
 
 			var callOrder []string
@@ -790,21 +952,104 @@ func TestLoadGroupsAndAttributes_FollowsTheScopeRule(t *testing.T) {
 					}).
 					Return(nil).Once()
 			}
+			if tc.wantRolesRead {
+				mockDB.On("GetUserRolesByUserID", mock.Anything, (*sql.Tx)(nil), user.ID).
+					Run(func(args mock.Arguments) {
+						callOrder = append(callOrder, "GetUserRolesByUserID")
+					}).
+					Return([]record.UserRole{
+						{ID: 1, UserID: user.ID, RoleID: 100},
+						{ID: 2, UserID: user.ID, RoleID: 101},
+					}, nil).Once()
+				mockDB.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{10, 11}).
+					Run(func(args mock.Arguments) {
+						callOrder = append(callOrder, "GetGroupRolesByGroupIDs")
+					}).
+					Return([]record.GroupRole{
+						// Role 101 overlaps direct + group; role 102 comes from hidden group 11.
+						{ID: 3, GroupID: 10, RoleID: 101},
+						{ID: 4, GroupID: 11, RoleID: 102},
+					}, nil).Once()
+				mockDB.On("GetRolesByIDs", mock.Anything, (*sql.Tx)(nil), []int64{100, 101, 102}).
+					Run(func(args mock.Arguments) {
+						callOrder = append(callOrder, "GetRolesByIDs")
+					}).
+					Return([]record.Role{
+						{ID: 100, RoleIdentifier: "blog-editor", IncludeInIDToken: true, IncludeInAccessToken: true, VisibleToAllClients: true},
+						{ID: 101, RoleIdentifier: "payroll-approver", IncludeInIDToken: true, IncludeInAccessToken: true, VisibleToAllClients: false},
+						{ID: 102, RoleIdentifier: "hidden-group-role", IncludeInIDToken: true, IncludeInAccessToken: false, VisibleToAllClients: true},
+					}, nil).Once()
+				mockDB.On("GetRoleVisibleClientsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{101}).
+					Run(func(args mock.Arguments) {
+						callOrder = append(callOrder, "GetRoleVisibleClientsByRoleIDs")
+					}).
+					Return([]record.RoleVisibleClient{
+						{ID: 50, RoleID: 101, ClientID: 20},
+					}, nil).Once()
+			}
 
-			err := LoadGroupsAndAttributes(context.Background(), mockDB, nil, user, tc.scopes)
+			roles, err := LoadGroupsAttributesAndRoles(context.Background(), mockDB, nil, user, tc.scopes)
 			require.NoError(t, err)
 			mockDB.AssertExpectations(t)
 
-			switch {
-			case tc.wantAttributesRead:
-				assert.Equal(t, []string{"UserLoadGroups", "GroupsLoadAttributes", "UserLoadAttributes"}, callOrder)
-			case tc.wantGroups:
-				assert.Equal(t, []string{"UserLoadGroups"}, callOrder)
-			default:
+			var wantOrder []string
+			if tc.wantGroups {
+				wantOrder = append(wantOrder, "UserLoadGroups")
+			}
+			if tc.wantAttributesRead {
+				wantOrder = append(wantOrder, "GroupsLoadAttributes", "UserLoadAttributes")
+			}
+			if tc.wantRolesRead {
+				wantOrder = append(wantOrder, "GetUserRolesByUserID", "GetGroupRolesByGroupIDs", "GetRolesByIDs", "GetRoleVisibleClientsByRoleIDs")
+			}
+			if len(wantOrder) == 0 {
 				assert.Empty(t, callOrder)
+			} else {
+				assert.Equal(t, wantOrder, callOrder)
+			}
+
+			if tc.wantRolesRead {
+				require.Len(t, roles, 3)
+				claims := jwt.MapClaims{}
+				Mapper{Inclusion: InclusionIDToken}.AddRoleClaims(claims, roles, 20, tc.scopes)
+				assert.Equal(t, []string{"blog-editor", "hidden-group-role", "payroll-approver"}, claims["roles"])
+			} else {
+				assert.Empty(t, roles)
 			}
 		})
 	}
+
+	t.Run("roles skips group-role read when user has no groups", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		user := &record.User{ID: 8}
+		mockDB.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).Return(nil).Once()
+		mockDB.On("GetUserRolesByUserID", mock.Anything, (*sql.Tx)(nil), user.ID).
+			Return([]record.UserRole{{ID: 1, UserID: user.ID, RoleID: 100}}, nil).Once()
+		mockDB.On("GetRolesByIDs", mock.Anything, (*sql.Tx)(nil), []int64{100}).
+			Return([]record.Role{{ID: 100, RoleIdentifier: "blog-editor", IncludeInIDToken: true, VisibleToAllClients: true}}, nil).Once()
+
+		roles, err := LoadGroupsAttributesAndRoles(context.Background(), mockDB, nil, user, []string{"roles"})
+		require.NoError(t, err)
+		require.Len(t, roles, 1)
+		assert.Equal(t, "blog-editor", roles[0].Role.RoleIdentifier)
+		mockDB.AssertExpectations(t)
+	})
+
+	t.Run("roles skips role and visibility reads when user holds no roles", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		user := &record.User{ID: 9}
+		mockDB.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.User).Groups = []record.Group{{ID: 10, GroupIdentifier: "eng"}}
+			}).Return(nil).Once()
+		mockDB.On("GetUserRolesByUserID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(nil, nil).Once()
+		mockDB.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{10}).Return(nil, nil).Once()
+
+		roles, err := LoadGroupsAttributesAndRoles(context.Background(), mockDB, nil, user, []string{"roles"})
+		require.NoError(t, err)
+		assert.Empty(t, roles)
+		mockDB.AssertExpectations(t)
+	})
 }
 
 // TestLoadGroupsAndAttributes_CarriesTheCallersContextAndTransaction pins that every read runs
@@ -834,7 +1079,7 @@ func TestLoadGroupsAndAttributes_CarriesTheCallersContextAndTransaction(t *testi
 		mockDB.On("GroupsLoadAttributes", callersContext, sameTx(tx), loadedGroups).Return(nil).Once()
 		mockDB.On("UserLoadAttributes", callersContext, sameTx(tx), user).Return(nil).Once()
 
-		err := LoadGroupsAndAttributes(ctx, mockDB, tx, user, []string{"openid", "attributes"})
+		_, err := LoadGroupsAttributesAndRoles(ctx, mockDB, tx, user, []string{"openid", "attributes"})
 		require.NoError(t, err)
 		mockDB.AssertExpectations(t)
 	})
@@ -846,8 +1091,37 @@ func TestLoadGroupsAndAttributes_CarriesTheCallersContextAndTransaction(t *testi
 
 		mockDB.On("UserLoadGroups", callersContext, sameTx(tx), user).Return(nil).Once()
 
-		err := LoadGroupsAndAttributes(ctx, mockDB, tx, user, []string{"openid", "groups"})
+		_, err := LoadGroupsAttributesAndRoles(ctx, mockDB, tx, user, []string{"openid", "groups"})
 		require.NoError(t, err)
+		mockDB.AssertExpectations(t)
+	})
+
+	t.Run("roles on a transaction", func(t *testing.T) {
+		tx := &sql.Tx{}
+		mockDB := datamocks.NewDatabase(t)
+		user := &record.User{ID: 42}
+		loadedGroups := []record.Group{{ID: 11, GroupIdentifier: "ops"}}
+
+		mockDB.On("UserLoadGroups", callersContext, sameTx(tx), user).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.User).Groups = loadedGroups
+			}).
+			Return(nil).Once()
+		mockDB.On("GetUserRolesByUserID", callersContext, sameTx(tx), user.ID).
+			Return([]record.UserRole{{ID: 1, UserID: user.ID, RoleID: 5}}, nil).Once()
+		mockDB.On("GetGroupRolesByGroupIDs", callersContext, sameTx(tx), []int64{11}).
+			Return([]record.GroupRole{{ID: 2, GroupID: 11, RoleID: 6}}, nil).Once()
+		mockDB.On("GetRolesByIDs", callersContext, sameTx(tx), []int64{5, 6}).
+			Return([]record.Role{
+				{ID: 5, RoleIdentifier: "r1", IncludeInIDToken: true, VisibleToAllClients: true},
+				{ID: 6, RoleIdentifier: "r2", IncludeInIDToken: true, VisibleToAllClients: false},
+			}, nil).Once()
+		mockDB.On("GetRoleVisibleClientsByRoleIDs", callersContext, sameTx(tx), []int64{6}).
+			Return([]record.RoleVisibleClient{{ID: 3, RoleID: 6, ClientID: 9}}, nil).Once()
+
+		roles, err := LoadGroupsAttributesAndRoles(ctx, mockDB, tx, user, []string{"openid", "roles"})
+		require.NoError(t, err)
+		require.Len(t, roles, 2)
 		mockDB.AssertExpectations(t)
 	})
 
@@ -864,13 +1138,13 @@ func TestLoadGroupsAndAttributes_CarriesTheCallersContextAndTransaction(t *testi
 		mockDB.On("GroupsLoadAttributes", callersContext, (*sql.Tx)(nil), loadedGroups).Return(nil).Once()
 		mockDB.On("UserLoadAttributes", callersContext, (*sql.Tx)(nil), user).Return(nil).Once()
 
-		err := LoadGroupsAndAttributes(ctx, mockDB, nil, user, []string{"openid", "attributes"})
+		_, err := LoadGroupsAttributesAndRoles(ctx, mockDB, nil, user, []string{"openid", "attributes"})
 		require.NoError(t, err)
 		mockDB.AssertExpectations(t)
 	})
 }
 
-// TestLoadGroupsAndAttributes_ReturnsAFailingRead pins that a failure in any of the three reads
+// TestLoadGroupsAndAttributes_ReturnsAFailingRead pins that a failure in any read
 // stops immediately and returns that error without making subsequent reads.
 func TestLoadGroupsAndAttributes_ReturnsAFailingRead(t *testing.T) {
 	readErr := errors.New("database read failed")
@@ -880,7 +1154,7 @@ func TestLoadGroupsAndAttributes_ReturnsAFailingRead(t *testing.T) {
 		user := &record.User{ID: 5}
 		mockDB.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).Return(readErr).Once()
 
-		err := LoadGroupsAndAttributes(context.Background(), mockDB, nil, user, []string{"openid", "groups"})
+		_, err := LoadGroupsAttributesAndRoles(context.Background(), mockDB, nil, user, []string{"openid", "groups"})
 		require.ErrorIs(t, err, readErr)
 		mockDB.AssertExpectations(t)
 	})
@@ -890,7 +1164,7 @@ func TestLoadGroupsAndAttributes_ReturnsAFailingRead(t *testing.T) {
 		user := &record.User{ID: 5}
 		mockDB.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).Return(readErr).Once()
 
-		err := LoadGroupsAndAttributes(context.Background(), mockDB, nil, user, []string{"openid", "attributes"})
+		_, err := LoadGroupsAttributesAndRoles(context.Background(), mockDB, nil, user, []string{"openid", "attributes"})
 		require.ErrorIs(t, err, readErr)
 		mockDB.AssertExpectations(t)
 	})
@@ -906,7 +1180,7 @@ func TestLoadGroupsAndAttributes_ReturnsAFailingRead(t *testing.T) {
 			Return(nil).Once()
 		mockDB.On("GroupsLoadAttributes", mock.Anything, (*sql.Tx)(nil), loadedGroups).Return(readErr).Once()
 
-		err := LoadGroupsAndAttributes(context.Background(), mockDB, nil, user, []string{"openid", "attributes"})
+		_, err := LoadGroupsAttributesAndRoles(context.Background(), mockDB, nil, user, []string{"openid", "attributes"})
 		require.ErrorIs(t, err, readErr)
 		mockDB.AssertExpectations(t)
 	})
@@ -923,8 +1197,78 @@ func TestLoadGroupsAndAttributes_ReturnsAFailingRead(t *testing.T) {
 		mockDB.On("GroupsLoadAttributes", mock.Anything, (*sql.Tx)(nil), loadedGroups).Return(nil).Once()
 		mockDB.On("UserLoadAttributes", mock.Anything, (*sql.Tx)(nil), user).Return(readErr).Once()
 
-		err := LoadGroupsAndAttributes(context.Background(), mockDB, nil, user, []string{"openid", "attributes"})
+		_, err := LoadGroupsAttributesAndRoles(context.Background(), mockDB, nil, user, []string{"openid", "attributes"})
 		require.ErrorIs(t, err, readErr)
+		mockDB.AssertExpectations(t)
+	})
+
+	t.Run("UserLoadGroups fails under roles", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		user := &record.User{ID: 5}
+		mockDB.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).Return(readErr).Once()
+
+		roles, err := LoadGroupsAttributesAndRoles(context.Background(), mockDB, nil, user, []string{"openid", "roles"})
+		require.ErrorIs(t, err, readErr)
+		assert.Nil(t, roles)
+		mockDB.AssertExpectations(t)
+	})
+
+	t.Run("GetUserRolesByUserID fails under roles", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		user := &record.User{ID: 5}
+		mockDB.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).Return(nil).Once()
+		mockDB.On("GetUserRolesByUserID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(nil, readErr).Once()
+
+		roles, err := LoadGroupsAttributesAndRoles(context.Background(), mockDB, nil, user, []string{"openid", "roles"})
+		require.ErrorIs(t, err, readErr)
+		assert.Nil(t, roles)
+		mockDB.AssertExpectations(t)
+	})
+
+	t.Run("GetGroupRolesByGroupIDs fails under roles", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		user := &record.User{ID: 5}
+		mockDB.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.User).Groups = []record.Group{{ID: 22, GroupIdentifier: "eng"}}
+			}).
+			Return(nil).Once()
+		mockDB.On("GetUserRolesByUserID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(nil, nil).Once()
+		mockDB.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{22}).Return(nil, readErr).Once()
+
+		roles, err := LoadGroupsAttributesAndRoles(context.Background(), mockDB, nil, user, []string{"openid", "roles"})
+		require.ErrorIs(t, err, readErr)
+		assert.Nil(t, roles)
+		mockDB.AssertExpectations(t)
+	})
+
+	t.Run("GetRolesByIDs fails under roles", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		user := &record.User{ID: 5}
+		mockDB.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).Return(nil).Once()
+		mockDB.On("GetUserRolesByUserID", mock.Anything, (*sql.Tx)(nil), user.ID).
+			Return([]record.UserRole{{ID: 1, UserID: user.ID, RoleID: 99}}, nil).Once()
+		mockDB.On("GetRolesByIDs", mock.Anything, (*sql.Tx)(nil), []int64{99}).Return(nil, readErr).Once()
+
+		roles, err := LoadGroupsAttributesAndRoles(context.Background(), mockDB, nil, user, []string{"openid", "roles"})
+		require.ErrorIs(t, err, readErr)
+		assert.Nil(t, roles)
+		mockDB.AssertExpectations(t)
+	})
+
+	t.Run("GetRoleVisibleClientsByRoleIDs fails under roles", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		user := &record.User{ID: 5}
+		mockDB.On("UserLoadGroups", mock.Anything, (*sql.Tx)(nil), user).Return(nil).Once()
+		mockDB.On("GetUserRolesByUserID", mock.Anything, (*sql.Tx)(nil), user.ID).
+			Return([]record.UserRole{{ID: 1, UserID: user.ID, RoleID: 99}}, nil).Once()
+		mockDB.On("GetRolesByIDs", mock.Anything, (*sql.Tx)(nil), []int64{99}).
+			Return([]record.Role{{ID: 99, RoleIdentifier: "restricted", IncludeInIDToken: true, VisibleToAllClients: false}}, nil).Once()
+		mockDB.On("GetRoleVisibleClientsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{99}).Return(nil, readErr).Once()
+
+		roles, err := LoadGroupsAttributesAndRoles(context.Background(), mockDB, nil, user, []string{"openid", "roles"})
+		require.ErrorIs(t, err, readErr)
+		assert.Nil(t, roles)
 		mockDB.AssertExpectations(t)
 	})
 }

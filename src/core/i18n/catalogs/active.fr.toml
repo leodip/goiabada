@@ -189,6 +189,7 @@
 "consent.scope.phone.description" = "Votre numéro de téléphone et son état de vérification"
 "consent.scope.groups.description" = "Les groupes auxquels vous appartenez"
 "consent.scope.attributes.description" = "Les attributs qu’un administrateur vous a attribués"
+"consent.scope.roles.description" = "Les rôles que vous avez et que cette application est autorisée à voir"
 "consent.scope.offline_access.description" = "Conserver l’accès en votre absence, sans vous le redemander"
 "consent.scope.permission_template" = "Permission {{.permission}} sur la ressource {{.resource}}"
 "consent.scope.authserver_manage_account.description" = "Gérer votre compte pour vous : modifier votre profil, votre téléphone, votre adresse et votre photo, consulter et fermer vos sessions, et consulter et déconnecter les applications connectées à votre compte. Votre mot de passe reste nécessaire pour modifier votre adresse e-mail, votre mot de passe ou votre authentification à deux facteurs."

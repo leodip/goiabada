@@ -205,6 +205,7 @@
 "consent.scope.phone.description" = "您的电话号码，以及它是否已验证"
 "consent.scope.groups.description" = "您所属的群组"
 "consent.scope.attributes.description" = "管理员为您分配的属性"
+"consent.scope.roles.description" = "您拥有的且允许此应用查看的角色"
 "consent.scope.offline_access.description" = "在您离开期间保持访问，无需再次询问您"
 "consent.scope.permission_template" = "资源 {{.resource}} 上的权限 {{.permission}}"
 "consent.scope.authserver_manage_account.description" = "代您管理账户：更改您的个人资料、电话、地址和头像，查看您的会话并将其退出登录，查看与您账户连接的应用并断开连接。更改电子邮件地址、密码或双因素认证仍需要您的密码。"

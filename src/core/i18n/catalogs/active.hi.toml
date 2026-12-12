@@ -235,6 +235,7 @@
 "consent.scope.phone.description" = "आपका फ़ोन नंबर, और क्या उसकी पुष्टि हो चुकी है"
 "consent.scope.groups.description" = "आपके ग्रुप"
 "consent.scope.attributes.description" = "एडमिन द्वारा आपको दिए गए एट्रिब्यूट"
+"consent.scope.roles.description" = "आपके पास मौजूद वे रोल जिन्हें यह ऐप्लिकेशन देख सकता है"
 "consent.scope.offline_access.description" = "आपकी अनुपस्थिति में भी, आपसे दोबारा पूछे बिना, पहुंच बनाए रखना"
 "consent.scope.permission_template" = "संसाधन {{.resource}} पर अनुमति {{.permission}}"
 "consent.scope.authserver_manage_account.description" = "आपकी ओर से आपका खाता मैनेज करना: आपकी प्रोफ़ाइल, फ़ोन, पता और फ़ोटो बदलना, आपके सेशन देखना और उनसे लॉग आउट करना, और आपके खाते से जुड़े ऐप्लिकेशन देखना और उन्हें डिस्कनेक्ट करना। ईमेल, पासवर्ड या टू-फ़ैक्टर ऑथेंटिकेशन बदलने के लिए अब भी आपका पासवर्ड ज़रूरी है।"

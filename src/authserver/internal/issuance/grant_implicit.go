@@ -140,7 +140,7 @@ func (t *TokenIssuer) IssueImplicit(ctx context.Context, tx *sql.Tx, settings *r
 	now := t.currentTime()
 
 	scopes := strings.Split(input.Scope, " ")
-	err = userclaims.LoadGroupsAndAttributes(ctx, t.database, tx, input.User, scopes)
+	roles, err := userclaims.LoadGroupsAttributesAndRoles(ctx, t.database, tx, input.User, scopes)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +149,7 @@ func (t *TokenIssuer) IssueImplicit(ctx context.Context, tx *sql.Tx, settings *r
 
 	// Generate access token if requested (response_type contains "token")
 	if issueAccessToken {
-		accessToken, err := t.generateImplicitAccessToken(ctx, tx, settings, input, now, privKey, keyIdentifier)
+		accessToken, err := t.generateImplicitAccessToken(ctx, tx, settings, input, roles, now, privKey, keyIdentifier)
 		if err != nil {
 			return nil, err
 		}
@@ -159,7 +159,7 @@ func (t *TokenIssuer) IssueImplicit(ctx context.Context, tx *sql.Tx, settings *r
 	// Generate id_token if requested (response_type contains "id_token")
 	if issueIDToken {
 		// For id_token token response, include at_hash in id_token (OIDC Core 3.2.2.10)
-		idToken, err := t.generateImplicitIDToken(ctx, tx, settings, input, now, privKey, keyIdentifier, response.AccessToken)
+		idToken, err := t.generateImplicitIDToken(ctx, tx, settings, input, roles, now, privKey, keyIdentifier, response.AccessToken)
 		if err != nil {
 			return nil, err
 		}
@@ -171,18 +171,20 @@ func (t *TokenIssuer) IssueImplicit(ctx context.Context, tx *sql.Tx, settings *r
 
 // generateImplicitAccessToken creates an access token for implicit flow.
 func (t *TokenIssuer) generateImplicitAccessToken(ctx context.Context, tx *sql.Tx, settings *record.Settings,
-	input *ImplicitGrantInput, now time.Time, signingKey *rsa.PrivateKey, keyIdentifier string) (string, error) {
+	input *ImplicitGrantInput, roles []userclaims.Role, now time.Time, signingKey *rsa.PrivateKey, keyIdentifier string) (string, error) {
 
 	tokenInput := t.createTokenInputFromImplicit(input)
+	tokenInput.Roles = roles
 	return t.generateAccessTokenCore(ctx, tx, settings, tokenInput, now, signingKey, keyIdentifier)
 }
 
 // generateImplicitIDToken creates an id_token for implicit flow.
 // Per OIDC Core 3.2.2.10, at_hash is REQUIRED when id_token is issued alongside access_token.
 func (t *TokenIssuer) generateImplicitIDToken(ctx context.Context, tx *sql.Tx, settings *record.Settings,
-	input *ImplicitGrantInput, now time.Time, signingKey *rsa.PrivateKey, keyIdentifier string, accessToken string) (string, error) {
+	input *ImplicitGrantInput, roles []userclaims.Role, now time.Time, signingKey *rsa.PrivateKey, keyIdentifier string, accessToken string) (string, error) {
 
 	tokenInput := t.createTokenInputFromImplicit(input)
+	tokenInput.Roles = roles
 	tokenInput.AccessToken = accessToken // For at_hash claim
 	return t.generateIDTokenCore(ctx, tx, settings, tokenInput, now, signingKey, keyIdentifier)
 }

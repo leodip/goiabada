@@ -29,7 +29,7 @@ const (
 // profile rather than a resource permission, and that puts the userinfo audience in an access
 // token. It is the one definition the predicate, the consent descriptions and the discovery
 // document's scopes_supported all read, where each used to carry its own copy (#425).
-var claimScopes = []string{"openid", "profile", "email", "address", "phone", "groups", "attributes"}
+var claimScopes = []string{"openid", "profile", "email", "address", "phone", "groups", "attributes", "roles"}
 
 func IsClaimScope(scope string) bool {
 	return slices.Contains(claimScopes, scope)

@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/userclaims"
 	"github.com/leodip/goiabada/core/personname"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -381,10 +382,42 @@ func TestGenerateIDToken_IncludeOpenIDConnectClaimsInIDToken_GroupsAndAttributes
 			},
 		},
 		Client: &record.Client{
-			ClientIdentifier:                    "test-client",
-			IncludeOpenIDConnectClaimsInIDToken: record.ThreeStateSettingDefault.String(),
+			ID:                                      7,
+			ClientIdentifier:                        "test-client",
+			IncludeOpenIDConnectClaimsInIDToken:     record.ThreeStateSettingDefault.String(),
+			IncludeOpenIDConnectClaimsInAccessToken: record.ThreeStateSettingOff.String(),
 		},
-		Scope:             "openid profile email groups attributes",
+		Roles: []userclaims.Role{
+			{
+				Role: record.Role{
+					ID:                   1,
+					RoleIdentifier:       "blog-editor",
+					IncludeInIDToken:     true,
+					IncludeInAccessToken: true,
+					VisibleToAllClients:  true,
+				},
+			},
+			{
+				Role: record.Role{
+					ID:                   2,
+					RoleIdentifier:       "payroll-approver",
+					IncludeInIDToken:     true,
+					IncludeInAccessToken: true,
+					VisibleToAllClients:  false,
+				},
+				VisibleClientIDs: []int64{7},
+			},
+			{
+				Role: record.Role{
+					ID:                   3,
+					RoleIdentifier:       "hidden-role",
+					IncludeInIDToken:     false,
+					IncludeInAccessToken: false,
+					VisibleToAllClients:  true,
+				},
+			},
+		},
+		Scope:             "openid profile email groups attributes roles",
 		Nonce:             "test-nonce",
 		ACRLevel:          "urn:goiabada:pwd",
 		AuthMethods:       []string{"pwd"},
@@ -415,6 +448,18 @@ func TestGenerateIDToken_IncludeOpenIDConnectClaimsInIDToken_GroupsAndAttributes
 	assert.Equal(t, "value1", attributes["attr1"])
 	assert.Equal(t, "value2", attributes["attr2"])
 	assert.NotContains(t, attributes, "attr3")
+
+	roles, ok := claims["roles"].([]interface{})
+	assert.True(t, ok, "roles claim should be present even when OIDC profile claims are off")
+	assert.Equal(t, []interface{}{"blog-editor", "payroll-approver"}, roles)
+
+	// Access token with OIDC claims globally and per-client off still emits roles.
+	accessToken, err := tokenIssuer.generateAccessTokenCore(context.Background(), nil, settings, input, now, privKey, "test-key-id")
+	require.NoError(t, err)
+	accessClaims := verifyAndDecodeToken(t, accessToken, publicKeyBytes)
+	assert.NotContains(t, accessClaims, "name")
+	assert.NotContains(t, accessClaims, "email")
+	assert.Equal(t, []interface{}{"blog-editor", "payroll-approver"}, accessClaims["roles"])
 }
 
 func TestMintAuthorizationCodeTokens_IncludeOpenIDConnectClaimsInIDToken_FullFlow(t *testing.T) {

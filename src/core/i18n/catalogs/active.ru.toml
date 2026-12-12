@@ -227,6 +227,7 @@
 "consent.scope.phone.description" = "Ваш номер телефона и сведения о том, подтвержден ли он"
 "consent.scope.groups.description" = "Группы, в которых вы состоите"
 "consent.scope.attributes.description" = "Атрибуты, назначенные вам администратором"
+"consent.scope.roles.description" = "Роли, которые у вас есть и которые разрешено видеть этому приложению"
 "consent.scope.offline_access.description" = "Сохранять доступ, пока вас нет, не спрашивая вас снова"
 "consent.scope.permission_template" = "Разрешение {{.permission}} на ресурс {{.resource}}"
 "consent.scope.authserver_manage_account.description" = "Управлять аккаунтом от вашего имени: изменять профиль, телефон, адрес и фото, просматривать сеансы и завершать их, просматривать и отключать приложения, подключенные к аккаунту. Для изменения адреса электронной почты, пароля или двухфакторной аутентификации по-прежнему нужен ваш пароль."

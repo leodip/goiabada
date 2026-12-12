@@ -74,7 +74,7 @@ func TestGenerateAccessToken(t *testing.T) {
 
 	mockDB.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil)
 
-	accessToken, err := tokenIssuer.generateAccessToken(context.Background(), nil, settings, code, code.Scope, now, privKey, "test-key-id", nil, "", "")
+	accessToken, err := tokenIssuer.generateAccessToken(context.Background(), nil, settings, code, nil, code.Scope, now, privKey, "test-key-id", nil, "", "")
 	require.NoError(t, err)
 	assert.NotEmpty(t, accessToken)
 
@@ -152,7 +152,7 @@ func TestGenerateAccessToken_CustomScope(t *testing.T) {
 	code.Client = *client
 	code.User = *user
 
-	accessToken, err := tokenIssuer.generateAccessToken(context.Background(), nil, settings, code, code.Scope, now, privKey, "test-key-id", nil, "", "")
+	accessToken, err := tokenIssuer.generateAccessToken(context.Background(), nil, settings, code, nil, code.Scope, now, privKey, "test-key-id", nil, "", "")
 	require.NoError(t, err)
 	assert.NotEmpty(t, accessToken)
 
@@ -246,7 +246,7 @@ func TestGenerateAccessToken_WithGroupsAndAttributes(t *testing.T) {
 
 	mockDB.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil)
 
-	accessToken, err := tokenIssuer.generateAccessToken(context.Background(), nil, settings, code, code.Scope, now, privKey, "test-key-id", nil, "", "")
+	accessToken, err := tokenIssuer.generateAccessToken(context.Background(), nil, settings, code, nil, code.Scope, now, privKey, "test-key-id", nil, "", "")
 	require.NoError(t, err)
 	assert.NotEmpty(t, accessToken)
 
@@ -336,7 +336,7 @@ func TestGenerateAccessToken_InvalidScope(t *testing.T) {
 	code.Client = *client
 	code.User = *user
 
-	_, err = tokenIssuer.generateAccessToken(context.Background(), nil, settings, code, code.Scope, now, privKey, "test-key-id", nil, "", "")
+	_, err = tokenIssuer.generateAccessToken(context.Background(), nil, settings, code, nil, code.Scope, now, privKey, "test-key-id", nil, "", "")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid scope")
 }
@@ -418,7 +418,7 @@ func TestGenerateIDToken_FullScope(t *testing.T) {
 
 	mockDB.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil)
 
-	idToken, err := tokenIssuer.generateIDToken(context.Background(), nil, settings, code, code.Scope, now, privKey, "test-key-id", nil)
+	idToken, err := tokenIssuer.generateIDToken(context.Background(), nil, settings, code, nil, code.Scope, now, privKey, "test-key-id", nil)
 	require.NoError(t, err)
 	assert.NotEmpty(t, idToken)
 
@@ -517,7 +517,7 @@ func TestGenerateIDToken_MinimalScope(t *testing.T) {
 	code.Client = *client
 	code.User = *user
 
-	idToken, err := tokenIssuer.generateIDToken(context.Background(), nil, settings, code, code.Scope, now, privKey, "test-key-id", nil)
+	idToken, err := tokenIssuer.generateIDToken(context.Background(), nil, settings, code, nil, code.Scope, now, privKey, "test-key-id", nil)
 	require.NoError(t, err)
 	assert.NotEmpty(t, idToken)
 
@@ -599,7 +599,7 @@ func TestGenerateIDToken_ClientOverride(t *testing.T) {
 
 	mockDB.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil)
 
-	idToken, err := tokenIssuer.generateIDToken(context.Background(), nil, settings, code, code.Scope, now, privKey, "test-key-id", nil)
+	idToken, err := tokenIssuer.generateIDToken(context.Background(), nil, settings, code, nil, code.Scope, now, privKey, "test-key-id", nil)
 	require.NoError(t, err)
 	assert.NotEmpty(t, idToken)
 
@@ -2113,7 +2113,7 @@ func issueForScopeIsTheGrant(t *testing.T, flow string, grant string, storedRefr
 		ID:      1,
 		Subject: fake.UUID(),
 		Email:   "grant@example.com",
-		Groups:  []record.Group{{GroupIdentifier: "grant-group", IncludeInIDToken: true, IncludeInAccessToken: true}},
+		Groups:  []record.Group{{ID: 10, GroupIdentifier: "grant-group", IncludeInIDToken: true, IncludeInAccessToken: true}},
 	}
 	client := record.Client{ID: 1, ClientIdentifier: "grant-client"}
 
@@ -2122,12 +2122,26 @@ func issueForScopeIsTheGrant(t *testing.T, flow string, grant string, storedRefr
 		PrivateKeyPEM: encryptPEM(t, getTestPrivateKey(t)),
 	}, nil)
 	grantScopes := strings.Split(grant, " ")
-	if slices.Contains(grantScopes, "groups") || slices.Contains(grantScopes, "attributes") {
+	if slices.Contains(grantScopes, "groups") || slices.Contains(grantScopes, "attributes") || slices.Contains(grantScopes, "roles") {
 		mockDB.On("UserLoadGroups", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	}
 	if slices.Contains(grantScopes, "attributes") {
 		mockDB.On("GroupsLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
 		mockDB.On("UserLoadAttributes", mock.Anything, mock.Anything, mock.Anything).Return(nil)
+	}
+	if slices.Contains(grantScopes, "roles") {
+		mockDB.On("GetUserRolesByUserID", mock.Anything, mock.Anything, user.ID).
+			Return([]record.UserRole{{ID: 1, UserID: user.ID, RoleID: 50}}, nil)
+		mockDB.On("GetGroupRolesByGroupIDs", mock.Anything, mock.Anything, []int64{10}).
+			Return(nil, nil)
+		mockDB.On("GetRolesByIDs", mock.Anything, mock.Anything, []int64{50}).
+			Return([]record.Role{{
+				ID:                   50,
+				RoleIdentifier:       "grant-role",
+				IncludeInIDToken:     true,
+				IncludeInAccessToken: true,
+				VisibleToAllClients:  true,
+			}}, nil)
 	}
 	// Only a grant with the profile scope asks for the picture, and only a session-bound refresh
 	// token asks for the session: both depend on the grant, not the flow.
@@ -2257,6 +2271,8 @@ func TestGenerateTokenResponse_ScopeIsTheGrant(t *testing.T) {
 		"openid profile email resource1:read",
 		// A claim scope without openid, admitted as before (#449 decision 2).
 		"groups",
+		"roles",
+		"openid roles",
 		// No claim scope at all.
 		"resource1:read offline_access",
 	}
@@ -2269,7 +2285,7 @@ func TestGenerateTokenResponse_ScopeIsTheGrant(t *testing.T) {
 		// offline_access names authserver too, since the auth server is the one resource it means
 		// anything to (#676 decision 3).
 		namesAuthServer := slices.ContainsFunc(grantScopes, func(s string) bool {
-			return slices.Contains([]string{"openid", "profile", "email", "address", "phone", "groups", "attributes", "offline_access"}, s)
+			return slices.Contains([]string{"openid", "profile", "email", "address", "phone", "groups", "attributes", "roles", "offline_access"}, s)
 		})
 		for _, flow := range flows {
 			t.Run(flow+"/"+grant, func(t *testing.T) {
@@ -2288,15 +2304,25 @@ func TestGenerateTokenResponse_ScopeIsTheGrant(t *testing.T) {
 				if slices.Contains(grantScopes, "groups") {
 					assert.Equal(t, []interface{}{"grant-group"}, accessClaims["groups"])
 				}
+				if slices.Contains(grantScopes, "roles") {
+					assert.Equal(t, []interface{}{"grant-role"}, accessClaims["roles"])
+				} else {
+					assert.NotContains(t, accessClaims, "roles")
+				}
 
 				if flow != "implicit token" {
 					assert.Equal(t, slices.Contains(grantScopes, "openid"), issued.idToken != "",
 						"an ID token is issued exactly when the grant carries openid")
+					if issued.idToken != "" && slices.Contains(grantScopes, "roles") {
+						idClaims := verifyAndDecodeToken(t, issued.idToken, publicKeyBytes)
+						assert.Equal(t, []interface{}{"grant-role"}, idClaims["roles"])
+					}
 				}
 
 				if flow == "auth code exchange" {
 					refreshClaims := verifyAndDecodeToken(t, issued.refreshToken, publicKeyBytes)
 					assert.Equal(t, grant, refreshClaims["scope"], "refresh token scope claim")
+					assert.NotContains(t, refreshClaims, "roles")
 					require.NotNil(t, issued.storedRefresh)
 					assert.Equal(t, grant, issued.storedRefresh.Scope, "stored refresh token scope")
 				}
@@ -2307,13 +2333,17 @@ func TestGenerateTokenResponse_ScopeIsTheGrant(t *testing.T) {
 	// The two implicit response types that issue an ID token are reachable only with openid, so
 	// they run on the openid grants alone. The id_token row issues no access token: it is here
 	// because the reported scope's two assignments are one now.
-	for _, grant := range []string{"openid", "openid profile email resource1:read"} {
+	for _, grant := range []string{"openid", "openid roles", "openid profile email resource1:read"} {
 		for _, flow := range []string{"implicit id_token token", "implicit id_token"} {
 			t.Run(flow+"/"+grant, func(t *testing.T) {
 				issued := issueForScopeIsTheGrant(t, flow, grant, grant)
 
 				assert.Equal(t, grant, issued.reportedScope, "reported scope")
 				assert.NotEmpty(t, issued.idToken)
+				if slices.Contains(strings.Split(grant, " "), "roles") {
+					idClaims := verifyAndDecodeToken(t, issued.idToken, publicKeyBytes)
+					assert.Equal(t, []interface{}{"grant-role"}, idClaims["roles"])
+				}
 				if flow == "implicit id_token" {
 					assert.Empty(t, issued.accessToken)
 					return
@@ -2321,6 +2351,9 @@ func TestGenerateTokenResponse_ScopeIsTheGrant(t *testing.T) {
 				accessClaims := verifyAndDecodeToken(t, issued.accessToken, publicKeyBytes)
 				assert.Equal(t, grant, accessClaims["scope"], "access token scope claim")
 				assert.Contains(t, audienceOf(t, accessClaims), builtin.AuthServerResourceIdentifier)
+				if slices.Contains(strings.Split(grant, " "), "roles") {
+					assert.Equal(t, []interface{}{"grant-role"}, accessClaims["roles"])
+				}
 			})
 		}
 	}

@@ -19,6 +19,9 @@ func TestIsClaimScope(t *testing.T) {
 		{"Phone scope", "phone", true},
 		{"Groups scope", "groups", true},
 		{"Attributes scope", "attributes", true},
+		{"Roles scope", "roles", true},
+		{"Roles case differs", "ROLES", false},
+		{"Singular role is not a claim scope", "role", false},
 		{"offline_access is not a claim scope", "offline_access", false},
 		{"Non-OIDC scope", "custom_scope", false},
 		{"Case differs", "OPENID", false},
@@ -228,6 +231,8 @@ func TestScopeDescriptionKey(t *testing.T) {
 		{"phone", "consent.scope.phone.description"},
 		{"groups", "consent.scope.groups.description"},
 		{"attributes", "consent.scope.attributes.description"},
+		{"roles", "consent.scope.roles.description"},
+		{"ROLES", ""},
 		{"offline_access", "consent.scope.offline_access.description"},
 		{"OFFLINE_ACCESS", ""},
 		{"billing-api:read", ""},
@@ -245,7 +250,7 @@ func TestScopeDescriptionKey(t *testing.T) {
 // and the handler's test asserts equality with this function rather than repeating it.
 func TestSupportedScopes(t *testing.T) {
 	assert.Equal(t,
-		[]string{"openid", "profile", "email", "address", "phone", "groups", "attributes", "offline_access"},
+		[]string{"openid", "profile", "email", "address", "phone", "groups", "attributes", "roles", "offline_access"},
 		SupportedScopes())
 }
 

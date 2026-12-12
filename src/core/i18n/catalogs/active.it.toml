@@ -191,6 +191,7 @@
 "consent.scope.phone.description" = "Il tuo numero di telefono e il suo stato di verifica"
 "consent.scope.groups.description" = "I gruppi di cui fai parte"
 "consent.scope.attributes.description" = "Gli attributi che un amministratore ti ha assegnato"
+"consent.scope.roles.description" = "Tutti i ruoli che hai e che questa applicazione può vedere"
 "consent.scope.offline_access.description" = "Mantenere l'accesso quando non sei presente, senza chiederti di nuovo il consenso"
 "consent.scope.permission_template" = "Permesso {{.permission}} sulla risorsa {{.resource}}"
 "consent.scope.authserver_manage_account.description" = "Gestire il tuo account per te: modificare profilo, telefono, indirizzo e immagine, vedere e chiudere le tue sessioni, e vedere e disconnettere le applicazioni connesse al tuo account. Per cambiare email, password o autenticazione a due fattori serve comunque la tua password."

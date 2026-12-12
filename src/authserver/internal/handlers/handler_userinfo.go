@@ -20,7 +20,11 @@ import (
 // userinfoDatabase is what the userinfo endpoint needs: the caller's user row and the claims
 // hanging off it.
 type userinfoDatabase interface {
+	GetGroupRolesByGroupIDs(ctx context.Context, tx *sql.Tx, groupIDs []int64) ([]record.GroupRole, error)
+	GetRoleVisibleClientsByRoleIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RoleVisibleClient, error)
+	GetRolesByIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.Role, error)
 	GetUserBySubject(ctx context.Context, tx *sql.Tx, subject string) (*record.User, error)
+	GetUserRolesByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserRole, error)
 	GroupsLoadAttributes(ctx context.Context, tx *sql.Tx, groups []record.Group) error
 	UserHasProfilePicture(ctx context.Context, tx *sql.Tx, userID int64) (bool, error)
 	UserLoadAttributes(ctx context.Context, tx *sql.Tx, user *record.User) error
@@ -84,7 +88,8 @@ func HandleUserInfoGetPost(
 		// HasScope answers false for everything in that case.
 		scopes := strings.Split(jwtToken.StringClaim("scope"), " ")
 
-		if err := userclaims.LoadGroupsAndAttributes(r.Context(), database, nil, user, scopes); err != nil {
+		roles, err := userclaims.LoadGroupsAttributesAndRoles(r.Context(), database, nil, user, scopes)
+		if err != nil {
 			jsonWriter.JSONError(w, r, err)
 			return
 		}
@@ -94,11 +99,15 @@ func HandleUserInfoGetPost(
 
 		// The fields after the port are this endpoint's side of the two divergences userclaims
 		// keeps as inputs: the two base URLs are this handler's parameters, which routes.go
-		// supplies from the loaded configuration (#434), and are injected in issuance too, and all
-		// three filter sites read the ID token's include flag
-		// (#387 decision 5). updated_at was a third until it turned out to be a defect rather
-		// than a difference: it now rides with the profile scope at every site, which is what
-		// this endpoint already did.
+		// supplies from the loaded configuration (#434), and are injected in issuance too, and
+		// every filter site reads the ID token's include flag (#387 decision 5). updated_at was
+		// a third until it turned out to be a defect rather than a difference: it now rides with
+		// the profile scope at every site, which is what this endpoint already did.
+		//
+		// Client visibility for roles uses only the validated client id recorded by
+		// RequireValidSession (#1119 decision 4); unknown identity (0) never discloses a
+		// restricted role.
+		clientID, _ := reqctx.ValidatedClientIDFrom(r.Context())
 		mapper := userclaims.Mapper{
 			Database:            database,
 			BaseURL:             baseURL,
@@ -108,6 +117,7 @@ func HandleUserInfoGetPost(
 		mapper.AddOpenIDConnectClaims(r.Context(), nil, claims, user, scopes)
 		mapper.AddGroupClaims(claims, user, scopes)
 		mapper.AddAttributeClaims(claims, user, scopes)
+		mapper.AddRoleClaims(claims, roles, clientID, scopes)
 
 		jsonWriter.EncodeJSON(w, r, claims)
 	}

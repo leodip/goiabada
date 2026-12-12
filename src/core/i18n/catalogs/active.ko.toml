@@ -218,6 +218,7 @@
 "consent.scope.phone.description" = "전화번호 및 확인 여부"
 "consent.scope.groups.description" = "소속된 그룹"
 "consent.scope.attributes.description" = "관리자가 할당한 속성"
+"consent.scope.roles.description" = "보유한 역할 중 이 애플리케이션이 볼 수 있도록 허용된 역할"
 "consent.scope.offline_access.description" = "다시 묻지 않고 자리를 비운 동안에도 액세스 유지"
 "consent.scope.permission_template" = "{{.resource}} 리소스에 대한 {{.permission}} 권한"
 "consent.scope.authserver_manage_account.description" = "계정을 대신 관리: 프로필, 전화번호, 주소 및 프로필 사진 변경, 세션 확인 및 로그아웃, 계정에 연결된 애플리케이션 확인 및 연결 해제. 이메일 주소, 비밀번호 또는 2단계 인증을 변경하려면 여전히 비밀번호가 필요합니다."

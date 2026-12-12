@@ -185,6 +185,7 @@
 "consent.scope.phone.description" = "Your phone number, and whether it's verified"
 "consent.scope.groups.description" = "The groups you belong to"
 "consent.scope.attributes.description" = "The attributes an administrator has assigned to you"
+"consent.scope.roles.description" = "Any roles you have that this application is allowed to see"
 "consent.scope.offline_access.description" = "Keep access while you're away, without asking you again"
 "consent.scope.permission_template" = "Permission {{.permission}} on resource {{.resource}}"
 "consent.scope.authserver_manage_account.description" = "Manage your account for you: change your profile, phone, address and picture, see and sign out your sessions, and see and disconnect the applications connected to your account. Changing your email, password or two-factor authentication still needs your password."
