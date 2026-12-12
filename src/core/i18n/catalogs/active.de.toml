@@ -1791,6 +1791,7 @@
 "adminconsole.admin_roles.list.no_results" = "Keine Rollen gefunden."
 
 "adminconsole.admin_roles.save_button" = "Speichern"
+"adminconsole.admin_roles.modal.save_title" = "Diese Änderungen speichern?"
 
 "adminconsole.admin_roles.new.page_title" = "Neue Rolle"
 "adminconsole.admin_roles.new.lead" = "Eine Rolle ist eine benannte Gruppe von Berechtigungen. Geben Sie ihr eine Kennung und eine Beschreibung."
@@ -1813,6 +1814,7 @@
 
 "adminconsole.admin_roles.details.field.identifier" = "Rollenkennung"
 "adminconsole.admin_roles.details.identifier_tooltip" = "Beginnt mit einem Buchstaben und enthält Buchstaben, Ziffern, Bindestriche und Unterstriche."
+"adminconsole.admin_roles.details.identifier_change" = "Sie ändern die Rollenkennung. Clients, die sich auf den alten Namen im Claim roles verlassen, erkennen den neuen Namen in neuen Tokens oder UserInfo-Antworten möglicherweise nicht. Bereits ausgestellte Tokens können weiterhin den alten Namen enthalten."
 "adminconsole.admin_roles.details.field.description" = "Beschreibung"
 "adminconsole.admin_roles.details.description_tooltip" = "Der Zweck der Rolle. Wird nur in der Verwaltungskonsole angezeigt."
 "adminconsole.admin_roles.details.saved_successfully" = "Details gespeichert."

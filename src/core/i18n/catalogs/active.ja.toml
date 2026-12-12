@@ -1801,6 +1801,7 @@
 "adminconsole.admin_roles.list.no_results" = "一致するロールが見つかりません。"
 
 "adminconsole.admin_roles.save_button" = "保存"
+"adminconsole.admin_roles.modal.save_title" = "変更を保存しますか？"
 
 "adminconsole.admin_roles.new.page_title" = "新しいロール"
 "adminconsole.admin_roles.new.lead" = "ロールは権限のまとまりに名前を付けたものです。識別子と説明を入力してください。"
@@ -1823,6 +1824,7 @@
 
 "adminconsole.admin_roles.details.field.identifier" = "ロール識別子"
 "adminconsole.admin_roles.details.identifier_tooltip" = "先頭は英字で、英字、数字、ハイフン、アンダースコアを使用できます。"
+"adminconsole.admin_roles.details.identifier_change" = "ロール識別子を変更しようとしています。roles claim で古い名前に依存しているクライアントは、新しいトークンや UserInfo レスポンスで新しい名前を認識できない場合があります。すでに発行されたトークンには、古い名前が残っている場合があります。"
 "adminconsole.admin_roles.details.field.description" = "説明"
 "adminconsole.admin_roles.details.description_tooltip" = "ロールの用途です。管理コンソールにのみ表示されます。"
 "adminconsole.admin_roles.details.saved_successfully" = "詳細を保存しました。"

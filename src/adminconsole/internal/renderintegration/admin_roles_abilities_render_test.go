@@ -218,6 +218,10 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, rolesWriter, `/admin/roles/4/clients`)
 		assert.NotContains(t, rolesWriter, `/admin/roles/4/holders`)
 		assert.Contains(t, rolesWriter, `id="btnSave"`)
+		assert.Contains(t, rolesWriter, `data-confirm-dialog="confirmSave"`)
+		assert.Contains(t, rolesWriter, `data-confirm-title="Save these changes?"`)
+		assert.Contains(t, rolesWriter, `data-stored-value="editors"`)
+		assert.Contains(t, rolesWriter, `id="confirmSave_modalDialog"`)
 		assert.Contains(t, rolesWriter, `/admin/roles/4/delete`)
 		assert.Contains(t, rolesWriter, `id="includeInAccessToken"`)
 		assert.Contains(t, rolesWriter, `id="includeInIdToken"`)
@@ -230,7 +234,7 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, rolesWriter, manageOnlySentence)
 
 		// manage-roles on an administrative role (callerCan.change false) sees manage-only notice,
-		// read-only switches and stored visible client identifiers, and no Save/Delete or inputs.
+		// read-only switches and stored visible client identifiers, and no Save/Delete, inputs or rename dialog.
 		rolesBlocked := renderPageWithScope(t, renderer, "/admin/roles/4/details", "/layouts/menu_layout.html", "/admin_roles_details.html",
 			bind(false), nil, "openid authserver:manage-roles", "en", settings)
 		assert.Contains(t, rolesBlocked, manageOnlySentence)
@@ -238,12 +242,16 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, rolesBlocked, `/admin/roles/4/delete`)
 		assert.NotContains(t, rolesBlocked, `<input `)
 		assert.NotContains(t, rolesBlocked, `role-details.js`)
+		assert.NotContains(t, rolesBlocked, `data-confirm-dialog`)
+		assert.NotContains(t, rolesBlocked, `data-confirm=`)
+		assert.NotContains(t, rolesBlocked, `data-stored-value=`)
+		assert.NotContains(t, rolesBlocked, `confirmSave_modalDialog`)
 		assert.Contains(t, rolesBlocked, `<bdi dir="ltr">admin-console-client</bdi>`)
 		assert.Contains(t, rolesBlocked, `<bdi dir="ltr">payroll</bdi>`)
 		assert.Contains(t, rolesBlocked, visibilityHint)
 
 		// read-users sees Details, Permissions, Users, Groups (not Clients) and read-only details
-		// with stored visible client identifiers even without lookup.clients.
+		// with stored visible client identifiers even without lookup.clients, and no rename dialog.
 		userReader := renderPageWithScope(t, renderer, "/admin/roles/4/details", "/layouts/menu_layout.html", "/admin_roles_details.html",
 			bind(true), nil, "openid authserver:read-users", "en", settings)
 		assert.Contains(t, userReader, `/admin/roles/4/users`)
@@ -254,6 +262,10 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, userReader, `/admin/roles/4/delete`)
 		assert.NotContains(t, userReader, `<input `)
 		assert.NotContains(t, userReader, `role-details.js`)
+		assert.NotContains(t, userReader, `data-confirm-dialog`)
+		assert.NotContains(t, userReader, `data-confirm=`)
+		assert.NotContains(t, userReader, `data-stored-value=`)
+		assert.NotContains(t, userReader, `confirmSave_modalDialog`)
 		assert.NotContains(t, userReader, manageOnlySentence)
 		assert.Contains(t, userReader, `<bdi dir="ltr">admin-console-client</bdi>`)
 		assert.Contains(t, userReader, `<bdi dir="ltr">payroll</bdi>`)
@@ -275,13 +287,17 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.Contains(t, emptyReader, `id="noVisibleClientsNotice"`)
 		assert.Contains(t, emptyReader, html.EscapeString(i18n.T(i18n.WithLocale(t.Context(), false, "en"), "adminconsole.admin_roles.details.visibility_no_clients_value")))
 
-		// read-clients sees Details, Permissions, Clients (not Users, Groups).
+		// read-clients sees Details, Permissions, Clients (not Users, Groups) and no rename dialog.
 		clientReader := renderPageWithScope(t, renderer, "/admin/roles/4/details", "/layouts/menu_layout.html", "/admin_roles_details.html",
 			bind(true), nil, "openid authserver:read-clients", "en", settings)
 		assert.NotContains(t, clientReader, `/admin/roles/4/users`)
 		assert.NotContains(t, clientReader, `/admin/roles/4/groups`)
 		assert.Contains(t, clientReader, `/admin/roles/4/clients`)
 		assert.Contains(t, clientReader, `/admin/roles/4/holders`)
+		assert.NotContains(t, clientReader, `data-confirm-dialog`)
+		assert.NotContains(t, clientReader, `data-confirm=`)
+		assert.NotContains(t, clientReader, `data-stored-value=`)
+		assert.NotContains(t, clientReader, `confirmSave_modalDialog`)
 	})
 
 	t.Run("delete page shows manage-only sentence and no Delete button when callerCan.change is false", func(t *testing.T) {

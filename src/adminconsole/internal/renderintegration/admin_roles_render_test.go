@@ -248,7 +248,7 @@ func (a *roleDetailsRefusalAPI) UpdateRole(context.Context, string, int64, *api.
 	return nil, a.err
 }
 
-func TestRender_AdminRoleDetails_NoRenameConfirmHasDeleteLinkAndRefusalsUnderFields(t *testing.T) {
+func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFields(t *testing.T) {
 	editors := &api.RoleResponse{
 		ID:                   4,
 		RoleIdentifier:       "editors",
@@ -264,7 +264,9 @@ func TestRender_AdminRoleDetails_NoRenameConfirmHasDeleteLinkAndRefusalsUnderFie
 		{ID: 6, ClientIdentifier: "payroll", Description: "Payroll app"},
 	}
 
-	t.Run("fresh page has saved notice, delete link, disclosure controls, exact hint, and no rename confirmation", func(t *testing.T) {
+	const wantRenameWarning = "You&#39;re changing the role identifier. Clients that rely on the old name in the roles claim may not recognize the new one in new tokens or UserInfo responses. Tokens already issued may still contain the old name."
+
+	t.Run("fresh page has saved notice, delete link, disclosure controls, exact hint, and rename confirmation", func(t *testing.T) {
 		out := renderMenuPageIn(t, "/admin_roles_details.html", map[string]interface{}{
 			"roleId":               int64(4),
 			"storedRole":           editors,
@@ -278,7 +280,22 @@ func TestRender_AdminRoleDetails_NoRenameConfirmHasDeleteLinkAndRefusalsUnderFie
 			"savedSuccessfully":    true,
 		}, "en", true)
 
-		assert.NotContains(t, out, "data-confirm-dialog", "renaming a role on Details must not ask first")
+		assert.Contains(t, out, `<form class="panel" method="post" novalidate data-confirm-dialog="confirmSave" data-confirm-title="Save these changes?">`)
+		assert.NotContains(t, out, "data-confirm-always")
+		assert.Contains(t, out, `<dialog id="confirmSave_modalDialog"`)
+		assert.Contains(t, out, `<h2 class="dialog-title" id="confirmSave_modalDialogTitle">Save these changes?</h2>`)
+		assert.Contains(t, out, `<button id="confirmSave_btnModal1" class="button">Cancel</button>`)
+		assert.Contains(t, out, `<button id="confirmSave_btnModal2" class="button button-primary">Save</button>`)
+
+		roleIdentInput := inputRe("roleIdentifier").FindString(out)
+		require.NotEmpty(t, roleIdentInput)
+		assert.Contains(t, roleIdentInput, `value="editors"`)
+		assert.Contains(t, roleIdentInput, `data-stored-value="editors"`)
+		assert.Contains(t, roleIdentInput, `data-confirm="`+wantRenameWarning+`"`)
+		assert.Equal(t, 1, strings.Count(out, `data-confirm="`), "role identifier must be the only confirmation warning source")
+		assert.Equal(t, 1, strings.Count(out, `data-stored-value="`))
+		assert.NotContains(t, out, `data-stored-checked="`)
+
 		assert.Contains(t, out, `href="/admin/roles/4/permissions"`)
 		assert.Contains(t, out, `href="/admin/roles/4/delete"`)
 		assert.Contains(t, out, `notice-positive`)
@@ -291,7 +308,7 @@ func TestRender_AdminRoleDetails_NoRenameConfirmHasDeleteLinkAndRefusalsUnderFie
 		assert.Contains(t, out, "This hides the role&#39;s name. Users keep the permissions the role gives them with every client.")
 	})
 
-	t.Run("refusal draws under field and keeps stored heading, typed values, switches and chosen clients", func(t *testing.T) {
+	t.Run("refusal draws under field and keeps stored heading, baseline, typed values, switches and chosen clients", func(t *testing.T) {
 		restricted := &api.RoleResponse{
 			ID:                   4,
 			RoleIdentifier:       "editors",
@@ -326,7 +343,15 @@ func TestRender_AdminRoleDetails_NoRenameConfirmHasDeleteLinkAndRefusalsUnderFie
 		)
 
 		assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">editors</bdi></h1>`)
-		assert.Regexp(t, `<input [^>]*id="roleIdentifier"[^>]* value="admins"[^>]* aria-describedby="roleIdentifier-error roleIdentifierHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="roleIdentifier-error">The role identifier is already in use\.</p>`, out)
+		assert.Contains(t, out, `data-confirm-dialog="confirmSave"`)
+		assert.Contains(t, out, `id="confirmSave_modalDialog"`)
+		roleIdentInput := inputRe("roleIdentifier").FindString(out)
+		require.NotEmpty(t, roleIdentInput)
+		assert.Contains(t, roleIdentInput, `value="admins"`)
+		assert.Contains(t, roleIdentInput, `data-stored-value="editors"`, "rename confirmation must keep comparing against the stored identifier after a refusal")
+		assert.Contains(t, roleIdentInput, `data-confirm="`)
+		assert.NotContains(t, roleIdentInput, `adminconsole.admin_roles.details.identifier_change`)
+		assert.Regexp(t, `<input [^>]*id="roleIdentifier"[^>]* value="admins"[^>]* aria-describedby="roleIdentifier-error roleIdentifierHint"[^>]* aria-invalid="true" autofocus>\s*<p class="field-error" id="roleIdentifier-error">The role identifier is already in use\.</p>`, out)
 		assert.Contains(t, out, `name="description" value="Updated"`)
 		assert.Contains(t, out, `id="includeInAccessToken" name="includeInAccessToken" aria-describedby="includeInAccessTokenHint" checked`)
 		assert.NotContains(t, out, `id="includeInIdToken" name="includeInIdToken" aria-describedby="includeInIdTokenHint" checked`)
@@ -389,7 +414,10 @@ func TestRender_AdminRoleDetails_NoRenameConfirmHasDeleteLinkAndRefusalsUnderFie
 		assert.Contains(t, out, `id="role-error"`)
 		assert.Contains(t, out, "The list was changed by another save after it was loaded.")
 		assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">editors-fresh</bdi></h1>`)
-		assert.Contains(t, out, `name="roleIdentifier" value="editors-fresh"`)
+		roleIdentInput := inputRe("roleIdentifier").FindString(out)
+		require.NotEmpty(t, roleIdentInput)
+		assert.Contains(t, roleIdentInput, `value="editors-fresh"`)
+		assert.Contains(t, roleIdentInput, `data-stored-value="editors-fresh"`, "conflict redraw must update the rename baseline to the fresh stored identifier")
 		assert.Contains(t, out, `name="description" value="Fresh description"`)
 		assert.Contains(t, out, `id="visible-client-1" name="clientId" value="1" checked`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedIncludeInAccessToken" value="false">`)

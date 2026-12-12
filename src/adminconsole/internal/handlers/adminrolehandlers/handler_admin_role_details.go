@@ -302,8 +302,9 @@ func HandleDetailsPost(
 			return
 		}
 
-		// The role as stored, which a refused save keeps as the page title and header while the
-		// inputs hold what was typed.
+		// The role as stored, which a refused save keeps as the page title, header and the
+		// original identifier the rename question compares against, while the inputs hold what was
+		// typed.
 		roleResp, err := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)

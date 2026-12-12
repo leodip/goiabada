@@ -2,9 +2,11 @@ import {
   addGroupClientMember,
   addGroupMember,
   addPermissionRow,
+  cancelDialog,
   confirmDialog,
   deleteRole,
   detail,
+  expectFieldRefusal,
   giveRoleToGroup,
   giveRoleToUser,
   grantGroupPermission,
@@ -265,22 +267,30 @@ test("a person given an Access manager role can grant an application permission 
   }
 });
 
-test("changing a role's token switches and client visibility on Details persists across reloads and returns to all clients", async ({
+test("renaming a role on Details asks to confirm, keeps drafts on cancel and retries after refusal, while ordinary edits save directly", async ({
   page,
+  context,
   roles,
   clients,
 }) => {
-  const role = await roles.create();
+  const role = await roles.create({ description: "Initial role description" });
   const payroll = await clients.create();
   const blog = await clients.create();
+  const renamed = uniqueIdentifier("ro");
+  const renameWarning =
+    "You're changing the role identifier. Clients that rely on the old name in the roles claim may not recognize the new one in new tokens or UserInfo responses. Tokens already issued may still contain the old name.";
 
   await page.goto(roleUrl(role.id, "details"));
+  await expect(page.locator("#roleIdentifier")).toHaveValue(role.identifier);
+  await expect(page.locator("#description")).toHaveValue("Initial role description");
   await expect(page.locator("#includeInAccessToken")).toBeChecked();
   await expect(page.locator("#includeInIdToken")).toBeChecked();
   await expect(page.locator("#visibilityAllClients")).toBeChecked();
   await expect(page.locator("#visibleClientsSection")).toBeHidden();
 
-  // Turn both switches off and restrict visibility to payroll alone.
+  // Combine a rename with a changed description, both switches off and selected clients, then cancel.
+  await page.locator("#roleIdentifier").fill(renamed);
+  await page.locator("#description").fill("Updated role description");
   await page.locator("#includeInAccessToken").uncheck();
   await page.locator("#includeInIdToken").uncheck();
   await page.locator("#visibilitySelectedClients").check();
@@ -288,12 +298,11 @@ test("changing a role's token switches and client visibility on Details persists
   await page.locator(`#visible-client-${payroll.id}`).check();
   await expect(page.locator(`#visible-client-${blog.id}`)).not.toBeChecked();
   await page.locator("#btnSave").click();
+  await cancelDialog(page, renameWarning);
 
-  await expect(page).toHaveURL(roleUrl(role.id, "details"));
-  await expect(page.locator('.notice-positive[role="status"]')).toBeVisible();
-
-  // Revisit Details and verify persistence.
-  await page.goto(roleUrl(role.id, "details"));
+  // Cancel keeps the live draft in place without saving.
+  await expect(page.locator("#roleIdentifier")).toHaveValue(renamed);
+  await expect(page.locator("#description")).toHaveValue("Updated role description");
   await expect(page.locator("#includeInAccessToken")).not.toBeChecked();
   await expect(page.locator("#includeInIdToken")).not.toBeChecked();
   await expect(page.locator("#visibilitySelectedClients")).toBeChecked();
@@ -301,16 +310,65 @@ test("changing a role's token switches and client visibility on Details persists
   await expect(page.locator(`#visible-client-${payroll.id}`)).toBeChecked();
   await expect(page.locator(`#visible-client-${blog.id}`)).not.toBeChecked();
 
-  // Return to all clients and turn the ID token switch back on.
+  // Read the stored role separately without discarding the draft on this page.
+  const check = await context.newPage();
+  try {
+    await check.goto(roleUrl(role.id, "details"));
+    await expect(check.getByRole("heading", { level: 1, name: role.identifier, exact: true })).toBeVisible();
+    await expect(check.locator("#roleIdentifier")).toHaveValue(role.identifier);
+    await expect(check.locator("#description")).toHaveValue("Initial role description");
+    await expect(check.locator("#includeInAccessToken")).toBeChecked();
+    await expect(check.locator("#includeInIdToken")).toBeChecked();
+    await expect(check.locator("#visibilityAllClients")).toBeChecked();
+  } finally {
+    await check.close();
+  }
+
+  // Trigger a refused save with an invalid description; confirming submits and the refusal keeps the draft.
+  await page.locator("#description").fill("Invalid <description>");
+  await page.locator("#btnSave").click();
+  await confirmDialog(page, renameWarning);
+  await expectFieldRefusal(page, "description", "The description cannot contain the characters < or >.");
+  await expect(page.getByRole("heading", { level: 1, name: role.identifier, exact: true })).toBeVisible();
+  await expect(page.locator("#roleIdentifier")).toHaveValue(renamed);
+  await expect(page.locator("#includeInAccessToken")).not.toBeChecked();
+  await expect(page.locator("#includeInIdToken")).not.toBeChecked();
+  await expect(page.locator("#visibilitySelectedClients")).toBeChecked();
+  await expect(page.locator(`#visible-client-${payroll.id}`)).toBeChecked();
+
+  // Correct only the description and retry: the same rename asks again, then saves everything together.
+  await page.locator("#description").fill("Updated role description");
+  await page.locator("#btnSave").click();
+  await confirmDialog(page, renameWarning);
+
+  await expect(page).toHaveURL(roleUrl(role.id, "details"));
+  await expect(page.locator('.notice-positive[role="status"]')).toBeVisible();
+
+  // Reopen Details and verify the combined saved values.
+  await page.goto(roleUrl(role.id, "details"));
+  await expect(page.getByRole("heading", { level: 1, name: renamed, exact: true })).toBeVisible();
+  await expect(page.locator("#roleIdentifier")).toHaveValue(renamed);
+  await expect(page.locator("#description")).toHaveValue("Updated role description");
+  await expect(page.locator("#includeInAccessToken")).not.toBeChecked();
+  await expect(page.locator("#includeInIdToken")).not.toBeChecked();
+  await expect(page.locator("#visibilitySelectedClients")).toBeChecked();
+  await expect(page.locator("#visibleClientsSection")).toBeVisible();
+  await expect(page.locator(`#visible-client-${payroll.id}`)).toBeChecked();
+  await expect(page.locator(`#visible-client-${blog.id}`)).not.toBeChecked();
+
+  // Return to all clients and turn the ID token switch back on with the saved identifier: saves directly.
   await page.locator("#visibilityAllClients").check();
   await expect(page.locator("#visibleClientsSection")).toBeHidden();
   await page.locator("#includeInIdToken").check();
   await page.locator("#btnSave").click();
 
   await expect(page).toHaveURL(roleUrl(role.id, "details"));
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
   await expect(page.locator('.notice-positive[role="status"]')).toBeVisible();
 
   await page.goto(roleUrl(role.id, "details"));
+  await expect(page.locator("#roleIdentifier")).toHaveValue(renamed);
+  await expect(page.locator("#description")).toHaveValue("Updated role description");
   await expect(page.locator("#includeInAccessToken")).not.toBeChecked();
   await expect(page.locator("#includeInIdToken")).toBeChecked();
   await expect(page.locator("#visibilityAllClients")).toBeChecked();
