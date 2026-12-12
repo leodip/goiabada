@@ -3961,8 +3961,8 @@ func TestCeilingUnderLock_ClientSettingsAndTokens(t *testing.T) {
 					ID:                       targetClientID,
 					ClientIdentifier:         "target-client",
 					IsPublic:                 false,
-					ClientCredentialsEnabled: true,
-					PKCERequired:             &pkceOff,
+					ClientCredentialsEnabled: false,
+					PKCERequired:             nil,
 				}, nil).Once()
 
 			// Simulate a deadlock retry where RunInTransaction invokes the body twice on tx1 then tx2.
@@ -3984,11 +3984,19 @@ func TestCeilingUnderLock_ClientSettingsAndTokens(t *testing.T) {
 			database.On("UpdateClient", mock.Anything, tx1, mock.Anything).Return(errors.New("deadlock")).Once()
 
 			// Attempt 2 sees IsPublic=false (confidential); the written client must keep
-			// ClientCredentialsEnabled=true and PKCERequired=false from the pre-transaction snapshot.
+			// ClientCredentialsEnabled=true and PKCERequired=false from attempt 2's locked row,
+			// neither attempt 1's forced public invariants nor the stale pre-transaction snapshot.
 			expectAdministratorsLock(database, tx2)
 			database.On("AcquireClientRow", mock.Anything, tx2, targetClientID).Return(nil).Once()
 			database.On("GetClientByID", mock.Anything, tx2, targetClientID).
-				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client", IsPublic: false, ClientSecretEncrypted: []byte("sec")}, nil).Once()
+				Return(&record.Client{
+					ID:                       targetClientID,
+					ClientIdentifier:         "target-client",
+					IsPublic:                 false,
+					ClientSecretEncrypted:    []byte("sec"),
+					ClientCredentialsEnabled: true,
+					PKCERequired:             &pkceOff,
+				}, nil).Once()
 			var written *record.Client
 			database.On("UpdateClient", mock.Anything, tx2, mock.Anything).
 				Run(func(args mock.Arguments) {

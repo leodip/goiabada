@@ -635,7 +635,7 @@ func TestAdminConsoleClient_StaleSaveCrossingRecoveryTakesUnownedSwitchesFromLoc
 		assert.True(t, written.ClientCredentialsEnabled, "oauth2 flows save writes its own ClientCredentialsEnabled=true")
 	})
 
-	t.Run("ordinary client keeps its snapshot switches on token settings save", func(t *testing.T) {
+	t.Run("ordinary client takes unowned switches from locked row on token settings save", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		loaded := &record.Client{
@@ -672,8 +672,14 @@ func TestAdminConsoleClient_StaleSaveCrossingRecoveryTakesUnownedSwitchesFromLoc
 
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 		require.NotNil(t, written)
-		assert.False(t, written.Enabled)
-		assert.False(t, written.AuthorizationCodeEnabled)
-		assert.False(t, written.ClientCredentialsEnabled)
+		assert.True(t, written.Enabled, "token settings save preserves locked Enabled")
+		assert.True(t, written.AuthorizationCodeEnabled, "token settings save preserves locked AuthorizationCodeEnabled")
+		assert.True(t, written.ClientCredentialsEnabled, "token settings save preserves locked ClientCredentialsEnabled")
+
+		var resp api.UpdateClientResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		assert.True(t, resp.Client.Enabled)
+		assert.True(t, resp.Client.AuthorizationCodeEnabled)
+		assert.True(t, resp.Client.ClientCredentialsEnabled)
 	})
 }

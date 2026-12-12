@@ -4923,6 +4923,20 @@ paths:
       description: |
         Update client general settings.
 
+        Writes only the general settings fields (`clientIdentifier`, `description`, `websiteUrl`,
+        `privacyPolicyUrl`, `termsOfServiceUrl`, `displayName`, `enabled`, `consentRequired`,
+        `rememberConsent`, `showLogo`, `showDisplayName`, `showDescription`, `showWebsiteUrl`, and
+        `defaultAcrLevel`) onto the current client record, preserving concurrent edits made through
+        other client sections and returning the client settings as saved. Redirect URIs, sign-out
+        redirect URIs, and web origins are read separately and may reflect later changes. Two
+        overlapping saves to the same general settings field leave the last write committed.
+
+        A nonblank `defaultAcrLevel` requires the authorization code flow to be enabled on the
+        client when this save writes. If the flow is off — including when another save turned it off
+        meanwhile — the whole save is refused with 400 and
+        `handler.client.default_acr_not_applicable` and nothing is changed. Omitting
+        `defaultAcrLevel` or sending only whitespace keeps the stored level.
+
         Changing the client identifier also revokes every authorization code and refresh token
         the client holds, as part of the same save, so its users sign in again. A save whose
         identifier is the one the client already holds revokes nothing. The revocation is
@@ -4950,7 +4964,9 @@ paths:
           description: |
             error_code is VALIDATION_ERROR for a malformed client ID, INVALID_REQUEST_BODY for a
             body that will not parse, or a catalog key for a rejected field or protected setting.
-            Disabling the admin console's own client (`enabled: false`) is refused with
+            Sending a nonblank `defaultAcrLevel` while the authorization code flow is off is refused
+            with `handler.client.default_acr_not_applicable`. Disabling the admin console's own
+            client (`enabled: false`) is refused with
             `handler.client.admin_console_disable_not_allowed`, and renaming it with
             `handler.client.system_level_identifier_fixed`.
           content:
@@ -5046,12 +5062,22 @@ paths:
       description: |
         Update client public/confidential mode and secret.
 
-        Switching a confidential client to public also revokes every authorization code and
-        refresh token the client holds, in the same transaction as the write: after it the
-        client authenticates with nothing, so the grants issued on the understanding that
-        redeeming them took a secret are no longer honoured. It sets pkceRequired to true for
-        the same reason, and disables the client credentials flow. The reverse transition and a
-        secret rotation revoke nothing.
+        Writes only the authentication mode (`isPublic`), the client secret, and the mode's own
+        effects onto the current client record, preserving concurrent edits made through other
+        client sections and returning the client settings as saved (without the secret). Redirect
+        URIs, sign-out redirect URIs, and web origins are read separately and may reflect later
+        changes. Two overlapping authentication saves leave the last write committed.
+
+        Saving as public (`isPublic: true`) clears the client secret, sets `pkceRequired` to true,
+        disables `clientCredentialsEnabled`, and empties the client's introspection resources. When
+        the save switches a confidential client to public, it also turns `rememberConsent` off,
+        clears `tokenEndpointAuthMethod`, and revokes every authorization code and refresh token the
+        client holds in the same transaction: after it the client authenticates with nothing, so
+        grants issued while a secret was required are no longer honoured. Saving an already-public
+        client leaves `rememberConsent`, `tokenEndpointAuthMethod`, and existing grants alone.
+
+        Saving as confidential (`isPublic: false`) stores the new secret, turns `rememberConsent`
+        on, keeps the client's current OAuth2 flows, and revokes nothing.
 
         Only `authserver:manage` writes to an administrator client, or sets the secret of a client
         listed for the `authserver` resource among its introspection resources: whoever holds that
@@ -5104,7 +5130,17 @@ paths:
       tags: [Clients]
       summary: Update OAuth2 flows
       description: |
-        Enable/disable OAuth2 flows for a client
+        Update which OAuth2 flows and per-client flow overrides (`authorizationCodeEnabled`,
+        `clientCredentialsEnabled`, `pkceRequired`, `implicitGrantEnabled`, and
+        `resourceOwnerPasswordCredentialsEnabled`) are enabled for a client.
+
+        Writes only those OAuth2 flow fields onto the current client record, preserving concurrent
+        edits made through other client sections and returning the client settings as saved.
+        Redirect URIs, sign-out redirect URIs, and web origins are read separately and may reflect
+        later changes. For a public client, `clientCredentialsEnabled` is stored as false and
+        `pkceRequired` as true. Turning off `authorizationCodeEnabled` keeps the client's stored
+        `defaultAcrLevel`. Two overlapping saves to the same flow field leave the last write
+        committed.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientOAuth2Flows
@@ -5377,6 +5413,11 @@ paths:
         `includeOpenIDConnectClaimsInAccessToken` and `includeOpenIDConnectClaimsInIdToken` each take
         "on", "off" or "default". "default" follows the global setting of the same name in
         `updateSettingsTokens`.
+
+        Writes only these token fields onto the current client record, preserving concurrent edits
+        made through other client sections and returning the client settings as saved. Redirect
+        URIs, sign-out redirect URIs, and web origins are read separately and may reflect later
+        changes. Two overlapping saves to the same token field leave the last write committed.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientTokens

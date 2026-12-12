@@ -1,16 +1,21 @@
 package apihandlers
 
 import (
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/data"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -162,4 +167,156 @@ func TestHandleClientUpdatePut_AFailedRevocationRollsTheRenameBack(t *testing.T)
 	assert.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
 	require.EqualError(t, stub.BodyErr, "connection reset")
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+}
+
+// A rolled-back rename attempt must neither leak its mutated attempt state (such as public
+// invariants or UpdatedAt) into the retry nor cause a false revocation audit when the retry finds
+// the identifier already applied or refuses the rename.
+func TestHandleClientUpdatePut_RolledBackRenameDoesNotAuditRevocationOrLeakAttemptState(t *testing.T) {
+	t.Parallel()
+
+	t0 := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
+	t1 := time.Date(2026, 11, 3, 10, 1, 0, 0, time.UTC)
+	t2 := time.Date(2026, 11, 3, 10, 2, 0, 0, time.UTC)
+
+	t.Run("retry finding identifier already applied audits no revocation and drops failed public invariants", func(t *testing.T) {
+		t.Parallel()
+
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		pkceOff := false
+		loaded := &record.Client{
+			ID:                       7,
+			ClientIdentifier:         "old-name",
+			IsPublic:                 false,
+			ClientSecretEncrypted:    []byte("loaded-secret"),
+			ClientCredentialsEnabled: true,
+			PKCERequired:             &pkceOff,
+			RememberConsent:          true,
+			UpdatedAt:                sql.NullTime{Time: t0, Valid: true},
+		}
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(loaded, nil).Once()
+
+		firstTx := &sql.Tx{}
+		secondTx := &sql.Tx{}
+		require.NotSame(t, firstTx, secondTx)
+
+		// Attempt 1 sees a public row with old-name, renames it, forces public invariants, and hits a unique conflict during revocation.
+		datamocks.ExpectRunInTransaction(database, firstTx)
+		database.On("AcquireManagePermissionRow", mock.Anything, sameClientTx(firstTx)).Return(permManage, nil).Once()
+		database.On("AcquireClientRow", mock.Anything, sameClientTx(firstTx), int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, sameClientTx(firstTx), int64(7)).
+			Return(&record.Client{ID: 7, ClientIdentifier: "old-name", IsPublic: true, RememberConsent: false}, nil).Once()
+		database.On("GetClientByClientIdentifier", mock.Anything, sameClientTx(firstTx), "new-name").Return(nil, nil).Once()
+		database.On("GetResourceByResourceIdentifier", mock.Anything, sameClientTx(firstTx), "new-name").Return(nil, nil).Once()
+		database.On("SetClientIdentifier", mock.Anything, sameClientTx(firstTx), int64(7), "new-name").Return(true, nil).Once()
+		database.On("UpdateClient", mock.Anything, sameClientTx(firstTx), mock.Anything).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.Client).UpdatedAt = sql.NullTime{Time: t1, Valid: true}
+			}).Return(nil).Once()
+		database.On("RevokeCodesByClientID", mock.Anything, sameClientTx(firstTx), int64(7)).Return(int64(2), nil).Once()
+		database.On("GetRefreshTokensByClientID", mock.Anything, sameClientTx(firstTx), int64(7)).
+			Return([]*record.RefreshToken{{ID: 1, RefreshTokenJTI: "rt-1", FirstRefreshTokenJTI: "fam-1"}}, nil).Once()
+		database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, sameClientTx(firstTx), "fam-1", "client_identifier_changed").
+			Return(false, data.ErrUniqueViolation).Once()
+
+		// Attempt 2 sees a confidential row already renamed to new-name: no revocation runs and attempt 1's forced public state must not leak.
+		datamocks.ExpectRunInTransaction(database, secondTx)
+		database.On("AcquireManagePermissionRow", mock.Anything, sameClientTx(secondTx)).Return(permManage, nil).Once()
+		database.On("AcquireClientRow", mock.Anything, sameClientTx(secondTx), int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, sameClientTx(secondTx), int64(7)).
+			Return(&record.Client{
+				ID:                       7,
+				ClientIdentifier:         "new-name",
+				IsPublic:                 false,
+				ClientSecretEncrypted:    []byte("fresh-secret"),
+				ClientCredentialsEnabled: true,
+				PKCERequired:             &pkceOff,
+				RememberConsent:          false,
+				UpdatedAt:                sql.NullTime{Time: t0, Valid: true},
+			}, nil).Once()
+		database.On("SetClientIdentifier", mock.Anything, sameClientTx(secondTx), int64(7), "new-name").Return(false, nil).Once()
+		database.On("SetClientRememberConsent", mock.Anything, sameClientTx(secondTx), int64(7), true).Return(nil).Once()
+		var secondEntryUpdatedAt sql.NullTime
+		var secondWritten record.Client
+		database.On("UpdateClient", mock.Anything, sameClientTx(secondTx), mock.Anything).
+			Run(func(args mock.Arguments) {
+				c := args.Get(2).(*record.Client)
+				secondEntryUpdatedAt = c.UpdatedAt
+				c.UpdatedAt = sql.NullTime{Time: t2, Valid: true}
+				secondWritten = *c
+			}).Return(nil).Once()
+
+		stubClientResponseLoads(database)
+		records := recordLoggedEvents(auditLogger)
+
+		rr := serveRenamePut(database, auditLogger, `{"clientIdentifier":"new-name","description":"d","enabled":true,"rememberConsent":true}`)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.True(t, secondEntryUpdatedAt.Valid && t0.Equal(secondEntryUpdatedAt.Time),
+			"aborted attempt 1 timestamp must not leak into attempt 2")
+		assert.False(t, secondWritten.IsPublic)
+		assert.True(t, secondWritten.ClientCredentialsEnabled,
+			"aborted public attempt must not leave client credentials disabled on confidential retry")
+		require.NotNil(t, secondWritten.PKCERequired)
+		assert.False(t, *secondWritten.PKCERequired,
+			"aborted public attempt must not leave PKCE forced true on confidential retry")
+		assert.True(t, secondWritten.RememberConsent)
+
+		var response api.UpdateClientResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &response))
+		assert.Equal(t, "new-name", response.Client.ClientIdentifier)
+		assert.True(t, response.Client.RememberConsent)
+		require.NotNil(t, response.Client.UpdatedAt)
+		assert.True(t, t2.Equal(*response.Client.UpdatedAt))
+
+		require.Len(t, *records, 1, "rolled-back rename must not audit revocation")
+		assert.Equal(t, audit.EventUpdatedClientSettings, (*records)[0].event)
+		database.AssertExpectations(t)
+	})
+
+	t.Run("retry refused after rolled-back rename audits nothing", func(t *testing.T) {
+		t.Parallel()
+
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).
+			Return(&record.Client{ID: 7, ClientIdentifier: "old-name"}, nil).Once()
+
+		firstTx := &sql.Tx{}
+		secondTx := &sql.Tx{}
+		require.NotSame(t, firstTx, secondTx)
+
+		datamocks.ExpectRunInTransaction(database, firstTx)
+		database.On("AcquireManagePermissionRow", mock.Anything, sameClientTx(firstTx)).Return(permManage, nil).Once()
+		database.On("AcquireClientRow", mock.Anything, sameClientTx(firstTx), int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, sameClientTx(firstTx), int64(7)).
+			Return(&record.Client{ID: 7, ClientIdentifier: "old-name"}, nil).Once()
+		database.On("GetClientByClientIdentifier", mock.Anything, sameClientTx(firstTx), "new-name").Return(nil, nil).Once()
+		database.On("GetResourceByResourceIdentifier", mock.Anything, sameClientTx(firstTx), "new-name").Return(nil, nil).Once()
+		database.On("SetClientIdentifier", mock.Anything, sameClientTx(firstTx), int64(7), "new-name").Return(true, nil).Once()
+		database.On("UpdateClient", mock.Anything, sameClientTx(firstTx), mock.Anything).Return(nil).Once()
+		database.On("RevokeCodesByClientID", mock.Anything, sameClientTx(firstTx), int64(7)).Return(int64(2), nil).Once()
+		database.On("GetRefreshTokensByClientID", mock.Anything, sameClientTx(firstTx), int64(7)).
+			Return([]*record.RefreshToken{{ID: 1, RefreshTokenJTI: "rt-1", FirstRefreshTokenJTI: "fam-1"}}, nil).Once()
+		database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, sameClientTx(firstTx), "fam-1", "client_identifier_changed").
+			Return(false, data.ErrUniqueViolation).Once()
+
+		datamocks.ExpectRunInTransaction(database, secondTx)
+		database.On("AcquireManagePermissionRow", mock.Anything, sameClientTx(secondTx)).Return(permManage, nil).Once()
+		database.On("AcquireClientRow", mock.Anything, sameClientTx(secondTx), int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, sameClientTx(secondTx), int64(7)).
+			Return(&record.Client{ID: 7, ClientIdentifier: "old-name"}, nil).Once()
+		database.On("GetClientByClientIdentifier", mock.Anything, sameClientTx(secondTx), "new-name").
+			Return(&record.Client{ID: 99, ClientIdentifier: "new-name"}, nil).Once()
+
+		rr := serveRenamePut(database, auditLogger, renameBody)
+
+		require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		assert.Equal(t, "handler.client.identifier_in_use", errorCodeOf(t, rr))
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertExpectations(t)
+	})
 }

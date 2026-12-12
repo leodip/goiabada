@@ -447,9 +447,7 @@ func (d *Database) UpdateClient(ctx context.Context, tx *sql.Tx, client *record.
 
 // SetClientIdentifier gives a client a new identifier and reports whether it did. It is the
 // column's one writer after creation, and the settings save its one caller: UpdateClient leaves
-// the column out (dont-update), so the OAuth2 flows, tokens and authentication saves, which write
-// from a copy loaded earlier in their request, cannot write back an identifier renamed since
-// (#710 decision 4).
+// the column out (dont-update), keeping whole-row saves independent of renames (#710 decision 4).
 //
 // It takes the client's row with a locking read, GetClientByIDForUpdate, which waits out a
 // writer in flight and writes nothing, so an identifier the row already holds leaves the row
