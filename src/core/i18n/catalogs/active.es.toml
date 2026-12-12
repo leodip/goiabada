@@ -1837,6 +1837,8 @@
 "adminconsole.admin_roles.details.no_visible_clients_notice" = "No hay ningún cliente seleccionado, así que el nombre de este rol no es visible para ningún cliente. Selecciona clientes abajo o elige Todos los clientes."
 "adminconsole.admin_roles.details.no_visible_clients_notice_readonly" = "No hay ningún cliente seleccionado, así que el nombre de este rol no es visible para ningún cliente."
 "adminconsole.admin_roles.details.error_invalid_visibility" = "Elige quién puede ver este rol e inténtalo de nuevo."
+"adminconsole.admin_roles.details.error_identifier_changed" = "El identificador de este rol cambió después de cargar esta página. No se guardó nada: revisa los detalles actuales y vuelve a aplicar tus cambios."
+"adminconsole.admin_roles.details.error_stale_form" = "Esta página está desactualizada o incompleta. No se guardó nada: revisa los detalles actuales y vuelve a aplicar tus cambios."
 
 "adminconsole.admin_roles.permissions.created_successfully" = "Rol creado."
 "adminconsole.admin_roles.permissions.saved_successfully" = "Permisos guardados."
@@ -2817,6 +2819,7 @@
 "handler.role.identifier_in_use" = "El identificador del rol ya está en uso."
 "handler.role.holders_changed" = "Quienes tienen este rol cambiaron después de cargarlo. No se guardó nada: revisa los titulares actuales e inténtalo de nuevo."
 "handler.role.reach_changed" = "A quiénes alcanza este rol cambió después de cargarlo. No se guardó nada: revisa a quiénes alcanza e inténtalo de nuevo."
+"handler.role.identifier_changed" = "El identificador de este rol cambió después de cargarlo. No se guardó nada: vuelve a leer el rol, revísalo e inténtalo de nuevo."
 "handler.role_user.already_holds" = "El usuario ya tiene este rol."
 "handler.role_user.not_holder" = "El usuario no tiene este rol."
 "handler.role_group.already_holds" = "El grupo ya tiene este rol."

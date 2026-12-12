@@ -769,6 +769,7 @@ type roleDetailsFakeAPI struct {
 	visibleClients []api.RoleVisibleClientResponse
 	getRoleCalls   int
 	getErr         error
+	getErrSeq      []error
 	lookupClients  []api.LookupClientResponse
 	lookupCalls    int
 	lookupErr      error
@@ -781,6 +782,9 @@ type roleDetailsFakeAPI struct {
 func (f *roleDetailsFakeAPI) GetRole(_ context.Context, _ string, _ int64) (*api.GetRoleResponse, error) {
 	callIdx := f.getRoleCalls
 	f.getRoleCalls++
+	if callIdx < len(f.getErrSeq) && f.getErrSeq[callIdx] != nil {
+		return nil, f.getErrSeq[callIdx]
+	}
 	if f.getErr != nil {
 		return nil, f.getErr
 	}
@@ -872,6 +876,7 @@ func TestHandleDetailsGet_BindsRoleAndConsumesFlash(t *testing.T) {
 		assert.Equal(t, int64(7), bind["roleId"])
 		assert.Equal(t, role, bind["storedRole"])
 		assert.Equal(t, "editors", bind["roleIdentifier"])
+		assert.Equal(t, "editors", bind["expectedRoleIdentifier"])
 		assert.Equal(t, "Edit content", bind["description"])
 		assert.Equal(t, true, bind["includeInAccessToken"])
 		assert.Equal(t, false, bind["includeInIdToken"])
@@ -1013,6 +1018,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
 				"roleIdentifier":               {"  content-editors  "},
+				"expectedRoleIdentifier":       {"editors"},
 				"description":                  {"  Manage articles  "},
 				"visibility":                   {"selected_clients"},
 				"clientId":                     {"1", "6"},
@@ -1029,6 +1035,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 		assert.Equal(t, int64(7), apiClient.gotID)
 		require.NotNil(t, apiClient.gotUpdate)
 		assert.Equal(t, "content-editors", apiClient.gotUpdate.RoleIdentifier)
+		assert.Equal(t, "editors", apiClient.gotUpdate.ExpectedRoleIdentifier)
 		assert.Equal(t, "Manage articles", apiClient.gotUpdate.Description)
 		require.NotNil(t, apiClient.gotUpdate.IncludeInAccessToken)
 		assert.False(t, *apiClient.gotUpdate.IncludeInAccessToken)
@@ -1064,6 +1071,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
 				"roleIdentifier":               {"editors"},
+				"expectedRoleIdentifier":       {"editors"},
 				"description":                  {""},
 				"includeInAccessToken":         {"on"},
 				"includeInIdToken":             {"on"},
@@ -1078,6 +1086,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 
 		require.Equal(t, http.StatusFound, rec.Code)
 		require.NotNil(t, apiClient.gotUpdate)
+		assert.Equal(t, "editors", apiClient.gotUpdate.ExpectedRoleIdentifier)
 		assert.True(t, *apiClient.gotUpdate.IncludeInAccessToken)
 		assert.True(t, *apiClient.gotUpdate.IncludeInIDToken)
 		assert.False(t, *apiClient.gotUpdate.VisibleToAllClients)
@@ -1105,6 +1114,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
 				"roleIdentifier":               {"editors"},
+				"expectedRoleIdentifier":       {"editors"},
 				"description":                  {""},
 				"visibility":                   {"all_clients"},
 				"clientId":                     {"4", "6"},
@@ -1119,6 +1129,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 
 		require.Equal(t, http.StatusFound, rec.Code)
 		require.NotNil(t, apiClient.gotUpdate)
+		assert.Equal(t, "editors", apiClient.gotUpdate.ExpectedRoleIdentifier)
 		assert.Nil(t, apiClient.gotUpdate.IncludeInAccessToken, "unchanged switch must be omitted")
 		assert.Nil(t, apiClient.gotUpdate.IncludeInIDToken, "unchanged switch must be omitted")
 		require.NotNil(t, apiClient.gotUpdate.VisibleToAllClients)
@@ -1156,6 +1167,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
 				"roleIdentifier":               {"editors"},
+				"expectedRoleIdentifier":       {"editors"},
 				"description":                  {"Updated description"},
 				"includeInAccessToken":         {"on"},
 				"includeInIdToken":             {"on"},
@@ -1170,6 +1182,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 
 		require.Equal(t, http.StatusFound, rec.Code)
 		require.NotNil(t, apiClient.gotUpdate)
+		assert.Equal(t, "editors", apiClient.gotUpdate.ExpectedRoleIdentifier)
 		assert.Equal(t, "Updated description", apiClient.gotUpdate.Description)
 		assert.Nil(t, apiClient.gotUpdate.IncludeInAccessToken, "unchanged access switch must not undo concurrent switch-off")
 		assert.Nil(t, apiClient.gotUpdate.IncludeInIDToken, "unchanged ID switch must be omitted")
@@ -1201,6 +1214,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
 				"roleIdentifier":               {"editors"},
+				"expectedRoleIdentifier":       {"editors"},
 				"description":                  {""},
 				"includeInAccessToken":         {"on"},
 				"visibility":                   {"selected_clients"},
@@ -1216,6 +1230,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 
 		require.Equal(t, http.StatusFound, rec.Code)
 		require.NotNil(t, apiClient.gotUpdate)
+		assert.Equal(t, "editors", apiClient.gotUpdate.ExpectedRoleIdentifier)
 		assert.Nil(t, apiClient.gotUpdate.IncludeInAccessToken, "unchanged access switch must not undo concurrent switch-off")
 		require.NotNil(t, apiClient.gotUpdate.IncludeInIDToken)
 		assert.False(t, *apiClient.gotUpdate.IncludeInIDToken)
@@ -1234,7 +1249,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 			IncludeInAccessToken: true,
 			IncludeInIDToken:     true,
 			VisibleToAllClients:  false,
-			ClientIDs:            []int64{4},
+			ClientIDs:            []int64{99},
 		}
 
 		httpHelper := handlersmocks.NewHTTPHelper(t)
@@ -1251,6 +1266,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
 				"roleIdentifier":               {"admins"},
+				"expectedRoleIdentifier":       {"editors"},
 				"description":                  {"New description"},
 				"includeInAccessToken":         {"on"},
 				"visibility":                   {"selected_clients"},
@@ -1269,6 +1285,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 		bind := handlertest.Bind(t, httpHelper)
 		assert.Equal(t, stored, bind["storedRole"])
 		assert.Equal(t, "admins", bind["roleIdentifier"])
+		assert.Equal(t, "editors", bind["expectedRoleIdentifier"])
 		assert.Equal(t, "New description", bind["description"])
 		assert.Equal(t, true, bind["includeInAccessToken"])
 		assert.Equal(t, false, bind["includeInIdToken"])
@@ -1294,6 +1311,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 		baseExpect := func(extra url.Values) url.Values {
 			v := url.Values{
 				"roleIdentifier":               {"editors"},
+				"expectedRoleIdentifier":       {"editors"},
 				"description":                  {"Old"},
 				"expectedIncludeInAccessToken": {"true"},
 				"expectedIncludeInIdToken":     {"false"},
@@ -1405,6 +1423,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 					handlertest.WithPathValue("roleId", "7"),
 					handlertest.WithForm(url.Values{
 						"roleIdentifier":               {"editors"},
+						"expectedRoleIdentifier":       {"editors"},
 						"description":                  {"My edit"},
 						"includeInAccessToken":         {"on"},
 						"includeInIdToken":             {"on"},
@@ -1446,6 +1465,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
 				"roleIdentifier":               {"admins"},
+				"expectedRoleIdentifier":       {"editors"},
 				"visibility":                   {"selected_clients"},
 				"clientId":                     {"6"},
 				"expectedIncludeInAccessToken": {"false"},
@@ -1502,6 +1522,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
 				"roleIdentifier":               {"my-typed-name"},
+				"expectedRoleIdentifier":       {"editors"},
 				"description":                  {"My typed description"},
 				"includeInAccessToken":         {"on"},
 				"visibility":                   {"all_clients"},
@@ -1527,6 +1548,208 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 		assert.Equal(t, true, bind["expectedIncludeInIdToken"])
 		assert.Equal(t, false, bind["expectedVisibleToAllClients"])
 		assert.Equal(t, []int64{6}, bind["expectedClientIds"])
+		assert.Equal(t, "editors-v2", bind["expectedRoleIdentifier"])
+	})
+
+	t.Run("missing, repeated, malformed or query-only expectedRoleIdentifier refuses locally with current stored state", func(t *testing.T) {
+		stored := &api.RoleResponse{
+			ID:                   7,
+			RoleIdentifier:       "writers",
+			Description:          "Current description",
+			IncludeInAccessToken: false,
+			IncludeInIDToken:     true,
+			VisibleToAllClients:  false,
+			ClientIDs:            []int64{6},
+		}
+		baseForm := func(extra url.Values) url.Values {
+			v := url.Values{
+				"roleIdentifier":               {"editors"},
+				"description":                  {"Stale draft"},
+				"includeInAccessToken":         {"on"},
+				"visibility":                   {"all_clients"},
+				"expectedIncludeInAccessToken": {"true"},
+				"expectedIncludeInIdToken":     {"true"},
+				"expectedVisibility":           {"all_clients"},
+			}
+			for k, vals := range extra {
+				if vals == nil {
+					delete(v, k)
+				} else {
+					v[k] = vals
+				}
+			}
+			return v
+		}
+		cases := []struct {
+			name   string
+			target string
+			form   url.Values
+		}{
+			{"missing expectedRoleIdentifier (old tab)", "/admin/roles/7/details", baseForm(nil)},
+			{"query-only expectedRoleIdentifier ignored", "/admin/roles/7/details?expectedRoleIdentifier=writers", baseForm(nil)},
+			{"duplicate equal expectedRoleIdentifier", "/admin/roles/7/details", baseForm(url.Values{"expectedRoleIdentifier": {"writers", "writers"}})},
+			{"duplicate differing expectedRoleIdentifier", "/admin/roles/7/details", baseForm(url.Values{"expectedRoleIdentifier": {"editors", "writers"}})},
+			{"empty expectedRoleIdentifier", "/admin/roles/7/details", baseForm(url.Values{"expectedRoleIdentifier": {""}})},
+			{"padded expectedRoleIdentifier", "/admin/roles/7/details", baseForm(url.Values{"expectedRoleIdentifier": {" writers "}})},
+			{"too short expectedRoleIdentifier", "/admin/roles/7/details", baseForm(url.Values{"expectedRoleIdentifier": {"ab"}})},
+			{"invalid format expectedRoleIdentifier", "/admin/roles/7/details", baseForm(url.Values{"expectedRoleIdentifier": {"1bad"}})},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
+
+				apiClient := &roleDetailsFakeAPI{stored: stored, lookupClients: detailsLookupClients()}
+				req := handlertest.Request(http.MethodPost, tc.target,
+					jwtWithScope("openid authserver:manage-roles"),
+					handlertest.WithPathValue("roleId", "7"),
+					handlertest.WithForm(tc.form),
+				)
+				HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+
+				assert.Zero(t, apiClient.updateCalls, "malformed or missing original must not call UpdateRole")
+				bind := handlertest.Bind(t, httpHelper)
+				assert.Equal(t, "This page is out of date or incomplete. Nothing was saved: review the current details and reapply your changes.", bind["error"])
+				assert.Empty(t, bind["errorField"])
+				assert.Equal(t, stored, bind["storedRole"])
+				assert.Equal(t, "writers", bind["roleIdentifier"])
+				assert.Equal(t, "writers", bind["expectedRoleIdentifier"])
+				assert.Equal(t, "Current description", bind["description"])
+				assert.Equal(t, false, bind["includeInAccessToken"])
+				assert.Equal(t, true, bind["includeInIdToken"])
+				assert.Equal(t, false, bind["visibleToAllClients"])
+				assert.Equal(t, false, bind["expectedVisibleToAllClients"])
+				assert.Equal(t, []int64{6}, bind["expectedClientIds"])
+			})
+		}
+	})
+
+	t.Run("already renamed role detected on POST read refuses locally with current stored state", func(t *testing.T) {
+		stored := &api.RoleResponse{
+			ID:                   7,
+			RoleIdentifier:       "writers",
+			Description:          "Fresh from tab 1",
+			IncludeInAccessToken: false,
+			IncludeInIDToken:     true,
+			VisibleToAllClients:  false,
+			ClientIDs:            []int64{6},
+		}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
+
+		apiClient := &roleDetailsFakeAPI{stored: stored, lookupClients: detailsLookupClients()}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
+			jwtWithScope("openid authserver:manage-roles"),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"roleIdentifier":               {"editors"},
+				"expectedRoleIdentifier":       {"editors"},
+				"description":                  {"Description edit from stale tab"},
+				"includeInAccessToken":         {"on"},
+				"includeInIdToken":             {"on"},
+				"visibility":                   {"all_clients"},
+				"expectedIncludeInAccessToken": {"true"},
+				"expectedIncludeInIdToken":     {"true"},
+				"expectedVisibility":           {"all_clients"},
+			}),
+		)
+		HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Zero(t, apiClient.updateCalls, "already-renamed role must refuse locally before UpdateRole")
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, "This role's identifier changed after this page loaded. Nothing was saved: review the current details and reapply your changes.", bind["error"])
+		assert.Empty(t, bind["errorField"])
+		assert.Equal(t, stored, bind["storedRole"])
+		assert.Equal(t, "writers", bind["roleIdentifier"])
+		assert.Equal(t, "writers", bind["expectedRoleIdentifier"])
+		assert.Equal(t, "Fresh from tab 1", bind["description"])
+		assert.Equal(t, false, bind["includeInAccessToken"])
+		assert.Equal(t, true, bind["includeInIdToken"])
+		assert.Equal(t, false, bind["visibleToAllClients"])
+		assert.Equal(t, false, bind["expectedVisibleToAllClients"])
+		assert.Equal(t, []int64{6}, bind["expectedClientIds"])
+	})
+
+	t.Run("409 CONCURRENT_UPDATE reload returning restricted callerCan skips lookup and renders fresh read-only state", func(t *testing.T) {
+		initial := &api.GetRoleResponse{
+			Role:      api.RoleResponse{ID: 7, RoleIdentifier: "editors", Description: "Old", VisibleToAllClients: true, ClientIDs: []int64{}},
+			CallerCan: api.RoleCallerCanResponse{Change: true},
+		}
+		fresh := &api.GetRoleResponse{
+			Role:           api.RoleResponse{ID: 7, RoleIdentifier: "writers", Description: "Now admin", VisibleToAllClients: false, ClientIDs: []int64{6}},
+			CallerCan:      api.RoleCallerCanResponse{Change: false},
+			VisibleClients: []api.RoleVisibleClientResponse{{ID: 6, ClientIdentifier: "payroll"}},
+		}
+
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
+
+		apiClient := &roleDetailsFakeAPI{
+			storedSeq:     []*api.GetRoleResponse{initial, fresh},
+			lookupClients: detailsLookupClients(),
+			updateErr:     &apiclient.APIError{Code: "CONCURRENT_UPDATE", Message: "This role's identifier changed after it was loaded.", StatusCode: http.StatusConflict},
+		}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
+			jwtWithScope("openid authserver:manage-roles"),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"roleIdentifier":               {"editors"},
+				"expectedRoleIdentifier":       {"editors"},
+				"description":                  {"My edit"},
+				"visibility":                   {"all_clients"},
+				"expectedIncludeInAccessToken": {"false"},
+				"expectedIncludeInIdToken":     {"false"},
+				"expectedVisibility":           {"all_clients"},
+			}),
+		)
+		HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Equal(t, 2, apiClient.getRoleCalls)
+		assert.Zero(t, apiClient.lookupCalls, "restricted role after conflict must not call GetLookupClients")
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, "This role's identifier changed after it was loaded.", bind["error"])
+		assert.Empty(t, bind["errorField"])
+		assert.Equal(t, api.RoleCallerCanResponse{Change: false}, bind["callerCan"])
+		assert.Equal(t, &fresh.Role, bind["storedRole"])
+		assert.Equal(t, "writers", bind["roleIdentifier"])
+		assert.Equal(t, "writers", bind["expectedRoleIdentifier"])
+		assert.Equal(t, []api.RoleVisibleClientResponse{{ID: 6, ClientIdentifier: "payroll"}}, bind["visibleClients"])
+		assert.Empty(t, bind["clients"])
+	})
+
+	t.Run("409 CONCURRENT_UPDATE reload failure follows HandleAPIError", func(t *testing.T) {
+		initial := &api.GetRoleResponse{
+			Role:      api.RoleResponse{ID: 7, RoleIdentifier: "editors", Description: "Old", VisibleToAllClients: true, ClientIDs: []int64{}},
+			CallerCan: api.RoleCallerCanResponse{Change: true},
+		}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		httpHelper.On("NotFound", mock.Anything, mock.Anything).Once()
+
+		apiClient := &roleDetailsFakeAPI{
+			storedSeq: []*api.GetRoleResponse{initial},
+			getErrSeq: []error{nil, &apiclient.APIError{Code: "NOT_FOUND", Message: "Role not found", StatusCode: http.StatusNotFound}},
+			updateErr: &apiclient.APIError{Code: "CONCURRENT_UPDATE", Message: "This role's identifier changed.", StatusCode: http.StatusConflict},
+		}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
+			jwtWithScope("openid authserver:manage-roles"),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"roleIdentifier":               {"editors"},
+				"expectedRoleIdentifier":       {"editors"},
+				"description":                  {"My edit"},
+				"visibility":                   {"all_clients"},
+				"expectedIncludeInAccessToken": {"false"},
+				"expectedIncludeInIdToken":     {"false"},
+				"expectedVisibility":           {"all_clients"},
+			}),
+		)
+		HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Equal(t, 2, apiClient.getRoleCalls)
+		httpHelper.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	})
 }
 

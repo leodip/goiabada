@@ -1939,6 +1939,8 @@
 "adminconsole.admin_roles.details.no_visible_clients_notice" = "لم يتم تحديد أي عميل، لذا لا يظهر اسم هذا الدور لأي عميل. يرجى تحديد العملاء أدناه، أو اختيار كل العملاء."
 "adminconsole.admin_roles.details.no_visible_clients_notice_readonly" = "لم يتم تحديد أي عميل، لذا لا يظهر اسم هذا الدور لأي عميل."
 "adminconsole.admin_roles.details.error_invalid_visibility" = "يرجى اختيار من يمكنه رؤية هذا الدور والمحاولة مرة أخرى."
+"adminconsole.admin_roles.details.error_identifier_changed" = "تغير معرف هذا الدور بعد تحميل هذه الصفحة. لم يتم حفظ أي شيء: يرجى مراجعة التفاصيل الحالية وإعادة تطبيق تغييراتك."
+"adminconsole.admin_roles.details.error_stale_form" = "هذه الصفحة قديمة أو غير مكتملة. لم يتم حفظ أي شيء: يرجى مراجعة التفاصيل الحالية وإعادة تطبيق تغييراتك."
 
 "adminconsole.admin_roles.permissions.created_successfully" = "تم إنشاء الدور."
 "adminconsole.admin_roles.permissions.saved_successfully" = "تم حفظ الأذونات."
@@ -2963,6 +2965,7 @@
 "handler.role.identifier_in_use" = "معرف الدور مستخدم بالفعل."
 "handler.role.holders_changed" = "تغير من يحمل هذا الدور بعد تحميله. لم يتم حفظ أي شيء: يرجى مراجعة الحاملين الحاليين والمحاولة مرة أخرى."
 "handler.role.reach_changed" = "تغير من يصل إليهم هذا الدور بعد تحميله. لم يتم حفظ أي شيء: يرجى مراجعة من يصل إليهم والمحاولة مرة أخرى."
+"handler.role.identifier_changed" = "تغير معرف هذا الدور بعد تحميله. لم يتم حفظ أي شيء: يرجى قراءة الدور مرة أخرى ومراجعته والمحاولة مرة أخرى."
 "handler.role_user.already_holds" = "المستخدم يحمل هذا الدور بالفعل."
 "handler.role_user.not_holder" = "المستخدم لا يحمل هذا الدور."
 "handler.role_group.already_holds" = "المجموعة تحمل هذا الدور بالفعل."

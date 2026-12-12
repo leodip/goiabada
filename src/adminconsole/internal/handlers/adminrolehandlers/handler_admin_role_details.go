@@ -17,6 +17,7 @@ import (
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
@@ -42,6 +43,7 @@ type roleDetailsPostAPI interface {
 
 type roleDetailsForm struct {
 	roleIdentifier               string
+	expectedRoleIdentifier       string
 	description                  string
 	includeInAccessToken         bool
 	includeInIDToken             bool
@@ -62,6 +64,7 @@ func storedRoleDetailsForm(role *api.RoleResponse) roleDetailsForm {
 	copy(expected, role.ClientIDs)
 	return roleDetailsForm{
 		roleIdentifier:               role.RoleIdentifier,
+		expectedRoleIdentifier:       role.RoleIdentifier,
 		description:                  role.Description,
 		includeInAccessToken:         role.IncludeInAccessToken,
 		includeInIDToken:             role.IncludeInIDToken,
@@ -72,6 +75,16 @@ func storedRoleDetailsForm(role *api.RoleResponse) roleDetailsForm {
 		expectedVisibleToAllClients:  role.VisibleToAllClients,
 		expectedClientIDs:            expected,
 	}
+}
+
+func parsePostedExpectedRoleIdentifierStrict(values []string) (string, bool) {
+	if len(values) != 1 {
+		return "", false
+	}
+	if inputvalidation.NewIdentifierValidator().Validate(values[0], true) != nil {
+		return "", false
+	}
+	return values[0], true
 }
 
 func parsePostedVisibilityStrict(values []string) (bool, bool) {
@@ -193,6 +206,7 @@ func renderRoleDetails(
 		"storedRole":                   role,
 		"callerCan":                    roleResp.CallerCan,
 		"roleIdentifier":               form.roleIdentifier,
+		"expectedRoleIdentifier":       form.expectedRoleIdentifier,
 		"description":                  form.description,
 		"includeInAccessToken":         form.includeInAccessToken,
 		"includeInIdToken":             form.includeInIDToken,
@@ -302,9 +316,9 @@ func HandleDetailsPost(
 			return
 		}
 
-		// The role as stored, which a refused save keeps as the page title, header and the
-		// original identifier the rename question compares against, while the inputs hold what was
-		// typed.
+		// The role as stored, used for the page title, header, local stale-edit checks and
+		// conflict recovery; ordinary validation refusals keep what was typed together with its
+		// original expectations and rename baseline.
 		roleResp, err := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
@@ -342,6 +356,20 @@ func HandleDetailsPost(
 		}
 
 		storedForm := storedRoleDetailsForm(role)
+		expectedRoleIdentifier, expectedRoleIdentifierOK := parsePostedExpectedRoleIdentifierStrict(r.PostForm["expectedRoleIdentifier"])
+		if !expectedRoleIdentifierOK {
+			// Refuse missing, repeated or malformed original identifier locally without calling
+			// UpdateRole, showing the current stored state for review (#1151 decision 6).
+			redraw(roleResp, storedForm, i18n.T(r.Context(), "adminconsole.admin_roles.details.error_stale_form"), "")
+			return
+		}
+		if expectedRoleIdentifier != role.RoleIdentifier {
+			// Another save renamed the role after this tab loaded. Discard the stale draft and
+			// show the current stored details immediately without calling UpdateRole (#1151 decision 6).
+			redraw(roleResp, storedForm, i18n.T(r.Context(), "adminconsole.admin_roles.details.error_identifier_changed"), "")
+			return
+		}
+
 		visibleToAll, visibilityValid := parsePostedVisibilityStrict(r.PostForm["visibility"])
 		expectedVisibleToAll, expectedVisibilityOK := parsePostedVisibilityStrict(r.PostForm["expectedVisibility"])
 		expectedIncludeInAccessToken, expectedAccessOK := parsePostedBoolStrict(r.PostForm["expectedIncludeInAccessToken"])
@@ -365,6 +393,7 @@ func HandleDetailsPost(
 			// malformed input can never widen a restricted role's visibility.
 			safeForm := roleDetailsForm{
 				roleIdentifier:               rawIdentifier,
+				expectedRoleIdentifier:       expectedRoleIdentifier,
 				description:                  rawDescription,
 				includeInAccessToken:         includeInAccessToken,
 				includeInIDToken:             includeInIDToken,
@@ -393,6 +422,7 @@ func HandleDetailsPost(
 		}
 		submittedForm := roleDetailsForm{
 			roleIdentifier:               rawIdentifier,
+			expectedRoleIdentifier:       expectedRoleIdentifier,
 			description:                  rawDescription,
 			includeInAccessToken:         includeInAccessToken,
 			includeInIDToken:             includeInIDToken,
@@ -418,8 +448,9 @@ func HandleDetailsPost(
 		}
 
 		updateReq := &api.UpdateRoleRequest{
-			RoleIdentifier: roleIdentifier,
-			Description:    description,
+			RoleIdentifier:         roleIdentifier,
+			ExpectedRoleIdentifier: expectedRoleIdentifier,
+			Description:            description,
 		}
 		if idSwitchChanged {
 			updateReq.IncludeInIDToken = &includeInIDToken
@@ -442,8 +473,8 @@ func HandleDetailsPost(
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				var apiErr *apiclient.APIError
 				if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict && apiErr.Code == "CONCURRENT_UPDATE" {
-					// Reload fresh stored state after a visibility conflict so the administrator
-					// reviews the current settings before saving again.
+					// Reload fresh stored state after a concurrent-update conflict so the
+					// administrator reviews the current settings and edit permissions before saving again.
 					freshResp, reloadErr := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 					if reloadErr != nil {
 						render.HandleAPIError(httpHelper, w, r, reloadErr)

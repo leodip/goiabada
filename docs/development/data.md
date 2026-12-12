@@ -192,10 +192,13 @@ list was loaded), reads the stored rows on the transaction, and answers 409 `CON
 nothing written when they differ from it as a set; otherwise it applies `replaceSet`'s plan, which
 deletes every row whose key is not wanted and every extra copy of one that is, so a duplicate left
 by an earlier write is repaired by the next save. A unique-key race answers the same 409, through the one
-failure writer `writeListSaveFailure` (on a role update, `UpdateRole`'s own unique-key race on
-`role_identifier` stays 400 `handler.role.identifier_in_use`, separate from a `roles_visible_clients`
-collision, and the list check runs under `AcquireManagePermissionRow` and the target ceiling
-recheck). List saves that affect administrative authority or group client-member guards take
+failure writer `writeListSaveFailure` (on a role update, `AcquireManagePermissionRow` and the target
+ceiling recheck run first, then `expectedRoleIdentifier` is compared case-sensitively against the
+locked row, then the visibility list is checked when replacing visibility, and only after all
+supplied expectations pass does `GetRoleByRoleIdentifier` run on the transaction before any
+mutation; a stale `expectedRoleIdentifier` answers `409 CONCURRENT_UPDATE` before any name-in-use
+refusal, while a fresh collision or `UpdateRole`'s own unique-key race on `role_identifier` stays
+`400 handler.role.identifier_in_use`, separate from a `roles_visible_clients` collision). List saves that affect administrative authority or group client-member guards take
 `AcquireManagePermissionRow` first, so concurrent saves serialize and the second sees a stale
 expected set; unlocked list saves (redirect URIs, sign-out redirect URIs, web origins and resource
 permissions) merge item by item on overlap, as the data tier's `list_save_test.go` shows on MySQL,

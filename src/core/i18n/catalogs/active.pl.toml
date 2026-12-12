@@ -1873,6 +1873,8 @@
 "adminconsole.admin_roles.details.no_visible_clients_notice" = "Nie wybrano żadnego klienta, więc nazwa tej roli nie jest widoczna dla żadnego klienta. Wybierz klientów poniżej albo opcję „Wszystkich klientów”."
 "adminconsole.admin_roles.details.no_visible_clients_notice_readonly" = "Nie wybrano żadnego klienta, więc nazwa tej roli nie jest widoczna dla żadnego klienta."
 "adminconsole.admin_roles.details.error_invalid_visibility" = "Wybierz, kto może widzieć tę rolę, i spróbuj ponownie."
+"adminconsole.admin_roles.details.error_identifier_changed" = "Identyfikator tej roli zmienił się po wczytaniu tej strony. Niczego nie zapisano: sprawdź bieżące szczegóły i wprowadź zmiany ponownie."
+"adminconsole.admin_roles.details.error_stale_form" = "Ta strona jest nieaktualna lub niekompletna. Niczego nie zapisano: sprawdź bieżące szczegóły i wprowadź zmiany ponownie."
 
 "adminconsole.admin_roles.permissions.created_successfully" = "Utworzono rolę."
 "adminconsole.admin_roles.permissions.saved_successfully" = "Zapisano uprawnienia."
@@ -2875,6 +2877,7 @@
 "handler.role.identifier_in_use" = "Ten identyfikator roli jest już używany."
 "handler.role.holders_changed" = "Po wczytaniu zmieniła się lista posiadaczy tej roli. Niczego nie zapisano: sprawdź obecnych posiadaczy i spróbuj ponownie."
 "handler.role.reach_changed" = "Po wczytaniu zmienił się zasięg tej roli. Niczego nie zapisano: sprawdź, kogo obejmuje ta rola, i spróbuj ponownie."
+"handler.role.identifier_changed" = "Identyfikator tej roli zmienił się po jej wczytaniu. Niczego nie zapisano: wczytaj rolę ponownie, sprawdź ją i spróbuj ponownie."
 "handler.role_user.already_holds" = "Użytkownik ma już tę rolę."
 "handler.role_user.not_holder" = "Użytkownik nie ma tej roli."
 "handler.role_group.already_holds" = "Grupa ma już tę rolę."

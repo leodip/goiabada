@@ -323,14 +323,15 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 
 	t.Run("fresh page has saved notice, delete link, disclosure controls, exact hint, and rename confirmation", func(t *testing.T) {
 		out := renderMenuPageIn(t, "/admin_roles_details.html", map[string]interface{}{
-			"roleId":               int64(4),
-			"storedRole":           editors,
-			"callerCan":            api.RoleCallerCanResponse{Change: true},
-			"roleIdentifier":       "editors",
-			"description":          "Edit content",
-			"includeInAccessToken": true,
-			"includeInIdToken":     true,
-			"visibleToAllClients":  true,
+			"roleId":                 int64(4),
+			"storedRole":             editors,
+			"callerCan":              api.RoleCallerCanResponse{Change: true},
+			"roleIdentifier":         "editors",
+			"expectedRoleIdentifier": "editors",
+			"description":            "Edit content",
+			"includeInAccessToken":   true,
+			"includeInIdToken":       true,
+			"visibleToAllClients":    true,
 			"clients": []adminrolehandlers.RoleVisibleClientChoice{
 				{ID: 4, Identifier: "blog", Description: "Blog app", Selected: false},
 				{ID: 8, Identifier: "mobile", Selected: false},
@@ -350,6 +351,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 		require.NotEmpty(t, roleIdentInput)
 		assert.Regexp(t, `\svalue="editors"`, roleIdentInput)
 		assert.Contains(t, roleIdentInput, `data-stored-value="editors"`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedRoleIdentifier" value="editors">`)
 		assert.Contains(t, roleIdentInput, `data-confirm="`+wantRenameWarning+`"`)
 		assert.Equal(t, 1, strings.Count(out, `data-confirm="`), "role identifier must be the only confirmation warning source")
 		assert.Equal(t, 1, strings.Count(out, `data-stored-value="`))
@@ -424,6 +426,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 			"/admin/roles/4/details",
 			url.Values{
 				"roleIdentifier":               {"admins"},
+				"expectedRoleIdentifier":       {"editors"},
 				"description":                  {"Updated"},
 				"includeInAccessToken":         {"on"},
 				"visibility":                   {"selected_clients"},
@@ -511,6 +514,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 			labelContent: `<bdi dir="ltr">worker</bdi>`,
 			hintID:       "visible-client-9-hint",
 		})
+		assert.Contains(t, out, `<input type="hidden" name="expectedRoleIdentifier" value="editors">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedIncludeInAccessToken" value="false">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedIncludeInIdToken" value="true">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedVisibility" value="selected_clients">`)
@@ -555,6 +559,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 			"/admin/roles/4/details",
 			url.Values{
 				"roleIdentifier":               {"typed-name"},
+				"expectedRoleIdentifier":       {"editors"},
 				"description":                  {"Typed"},
 				"visibility":                   {"all_clients"},
 				"expectedIncludeInAccessToken": {"true"},
@@ -581,11 +586,55 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 		assert.Contains(t, client1, `value="1"`)
 		assert.True(t, hasAttr(client1, "checked"))
 		assert.False(t, hasAttr(inputRe("visible-client-4").FindString(out), "checked"))
+		assert.Contains(t, out, `<input type="hidden" name="expectedRoleIdentifier" value="editors-fresh">`)
+		assert.NotContains(t, out, `<input type="hidden" name="expectedRoleIdentifier" value="editors">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedIncludeInAccessToken" value="false">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedIncludeInIdToken" value="true">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedVisibility" value="selected_clients">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedClientId" value="1">`)
 		assert.NotContains(t, out, `<input type="hidden" name="expectedClientId" value="4">`)
+	})
+
+	t.Run("409 CONCURRENT_UPDATE redraws read-only view when role became administrative", func(t *testing.T) {
+		initial := &api.GetRoleResponse{
+			Role:      api.RoleResponse{ID: 4, RoleIdentifier: "editors", Description: "Edit content", VisibleToAllClients: true, ClientIDs: []int64{}},
+			CallerCan: api.RoleCallerCanResponse{Change: true},
+		}
+		fresh := &api.GetRoleResponse{
+			Role:           api.RoleResponse{ID: 4, RoleIdentifier: "editors-fresh", Description: "Now admin", VisibleToAllClients: false, ClientIDs: []int64{6}},
+			CallerCan:      api.RoleCallerCanResponse{Change: false},
+			VisibleClients: []api.RoleVisibleClientResponse{{ID: 6, ClientIdentifier: "payroll"}},
+		}
+		out := serveRefusal(t,
+			adminrolehandlers.HandleDetailsPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
+				&roleDetailsRefusalAPI{
+					storedSeq:     []*api.GetRoleResponse{initial, fresh},
+					lookupClients: lookupClients,
+					err: &apiclient.APIError{
+						Code: "CONCURRENT_UPDATE", Message: "This role's identifier changed after it was loaded.", StatusCode: http.StatusConflict,
+					},
+				}, "https://console.example"),
+			"/admin/roles/4/details",
+			url.Values{
+				"roleIdentifier":               {"editors"},
+				"expectedRoleIdentifier":       {"editors"},
+				"description":                  {"Typed"},
+				"visibility":                   {"all_clients"},
+				"expectedIncludeInAccessToken": {"false"},
+				"expectedIncludeInIdToken":     {"false"},
+				"expectedVisibility":           {"all_clients"},
+			},
+			handlertest.WithPathValue("roleId", "4"),
+		)
+
+		assert.Contains(t, out, `id="role-error"`)
+		assert.Contains(t, out, `role="alert"`)
+		assert.Contains(t, out, "This role&#39;s identifier changed after it was loaded.")
+		assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">editors-fresh</bdi></h1>`)
+		assert.Contains(t, out, `<bdi dir="ltr">payroll</bdi>`)
+		assert.NotContains(t, out, `<form `)
+		assert.NotContains(t, out, `expectedRoleIdentifier`)
+		assert.NotContains(t, out, `data-stored-value=`)
 	})
 }
 

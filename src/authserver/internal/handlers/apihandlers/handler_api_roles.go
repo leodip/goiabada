@@ -1,6 +1,7 @@
 package apihandlers
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -32,6 +33,10 @@ var errRoleNotFound = errors.New("role not found")
 // roles_visible_clients inside the same update transaction, so identifier races keep answering 400
 // handler.role.identifier_in_use while visibility-list races answer 409 CONCURRENT_UPDATE.
 var errRoleIdentifierTaken = errors.New("role identifier taken")
+
+// errRoleIdentifierChanged is returned from UpdateRole's transaction when the role's stored
+// identifier read under the administrators' lock differs from expectedRoleIdentifier (#1151).
+var errRoleIdentifierChanged = errors.New("role identifier changed")
 
 // errRoleHoldersChanged is returned from a role permissions save or role deletion transaction when
 // the direct holder counts read under the administrators' lock differ from the counts the caller
@@ -182,6 +187,24 @@ func parseRoleDisclosureCreate(w http.ResponseWriter, req *api.CreateRoleRequest
 	}
 
 	return includeInID, includeInAccess, false, firstOccurrences(*req.ClientIDs), true
+}
+
+func validateExpectedRoleIdentifier(
+	w http.ResponseWriter,
+	identifierValidator *inputvalidation.IdentifierValidator,
+	expectedRoleIdentifier string,
+	keys map[string]json.RawMessage,
+) bool {
+	raw, has := getJSONKey(keys, "expectedRoleIdentifier")
+	if !has || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		writeJSONError(w, "expectedRoleIdentifier is required.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false
+	}
+	if identifierValidator.Validate(expectedRoleIdentifier, true) != nil {
+		writeJSONError(w, "expectedRoleIdentifier must be a valid role identifier.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false
+	}
+	return true
 }
 
 func parseRoleDisclosureUpdate(w http.ResponseWriter, req *api.UpdateRoleRequest, keys map[string]json.RawMessage) (
@@ -618,18 +641,12 @@ func HandleRoleUpdatePut(
 			return
 		}
 
-		replaceVisibility, visibleToAll, wantedClientIDs, expectedClientIDs, ok := parseRoleDisclosureUpdate(w, &updateReq, keys)
-		if !ok {
+		if !validateExpectedRoleIdentifier(w, identifierValidator, updateReq.ExpectedRoleIdentifier, keys) {
 			return
 		}
 
-		existingRole, err := database.GetRoleByRoleIdentifier(r.Context(), nil, updateReq.RoleIdentifier)
-		if err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error checking role existence by identifier for update"), "role_identifier", updateReq.RoleIdentifier, "role_id", role.ID)
-			return
-		}
-		if existingRole != nil && existingRole.ID != role.ID {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeRoleIdentifierInUse, nil))
+		replaceVisibility, visibleToAll, wantedClientIDs, expectedClientIDs, ok := parseRoleDisclosureUpdate(w, &updateReq, keys)
+		if !ok {
 			return
 		}
 
@@ -667,6 +684,12 @@ func HandleRoleUpdatePut(
 				}
 			}
 
+			// Compare expected originals under the administrators' lock after rechecking
+			// authority and before looking up name availability (#1151 decisions 1 and 5).
+			if current.RoleIdentifier != updateReq.ExpectedRoleIdentifier {
+				return errRoleIdentifierChanged
+			}
+
 			var insertIDs []int64
 			var removeRowIDs []int64
 			var txVisibleClientIDs []int64
@@ -683,7 +706,16 @@ func HandleRoleUpdatePut(
 				txVisibleClientIDs = wantedClientIDs
 			}
 
-			current.RoleIdentifier = strings.TrimSpace(updateReq.RoleIdentifier)
+			targetIdentifier := strings.TrimSpace(updateReq.RoleIdentifier)
+			existingRole, lookupErr := database.GetRoleByRoleIdentifier(r.Context(), tx, targetIdentifier)
+			if lookupErr != nil {
+				return errs.Wrap(lookupErr, "database error checking role existence by identifier for update")
+			}
+			if existingRole != nil && existingRole.ID != current.ID {
+				return errRoleIdentifierTaken
+			}
+
+			current.RoleIdentifier = targetIdentifier
 			current.Description = strings.TrimSpace(updateReq.Description)
 			if updateReq.IncludeInIDToken != nil {
 				current.IncludeInIDToken = *updateReq.IncludeInIDToken
@@ -733,6 +765,10 @@ func HandleRoleUpdatePut(
 		}
 		if errors.Is(err, errRoleNotFound) {
 			writeJSONError(w, "Role not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, errRoleIdentifierChanged) {
+			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.RoleIdentifierChanged, nil), "CONCURRENT_UPDATE", http.StatusConflict)
 			return
 		}
 		if roleIdentifierTaken(w, r, err) {

@@ -194,17 +194,18 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		}
 		bind := func(change bool) map[string]interface{} {
 			return map[string]interface{}{
-				"roleId":               role.ID,
-				"storedRole":           role,
-				"callerCan":            api.RoleCallerCanResponse{Change: change},
-				"roleIdentifier":       role.RoleIdentifier,
-				"description":          role.Description,
-				"includeInAccessToken": role.IncludeInAccessToken,
-				"includeInIdToken":     role.IncludeInIDToken,
-				"visibleToAllClients":  role.VisibleToAllClients,
-				"visibleClients":       visible,
-				"expectedClientIds":    role.ClientIDs,
-				"noVisibleClients":     false,
+				"roleId":                 role.ID,
+				"storedRole":             role,
+				"callerCan":              api.RoleCallerCanResponse{Change: change},
+				"roleIdentifier":         role.RoleIdentifier,
+				"expectedRoleIdentifier": role.RoleIdentifier,
+				"description":            role.Description,
+				"includeInAccessToken":   role.IncludeInAccessToken,
+				"includeInIdToken":       role.IncludeInIDToken,
+				"visibleToAllClients":    role.VisibleToAllClients,
+				"visibleClients":         visible,
+				"expectedClientIds":      role.ClientIDs,
+				"noVisibleClients":       false,
 			}
 		}
 
@@ -221,6 +222,7 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.Contains(t, rolesWriter, `data-confirm-dialog="confirmSave"`)
 		assert.Contains(t, rolesWriter, `data-confirm-title="Save these changes?"`)
 		assert.Contains(t, rolesWriter, `data-stored-value="editors"`)
+		assert.Contains(t, rolesWriter, `<input type="hidden" name="expectedRoleIdentifier" value="editors">`)
 		assert.Contains(t, rolesWriter, `id="confirmSave_modalDialog"`)
 		assert.Contains(t, rolesWriter, `/admin/roles/4/delete`)
 		assert.Contains(t, rolesWriter, `id="includeInAccessToken"`)
@@ -245,6 +247,7 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, rolesBlocked, `data-confirm-dialog`)
 		assert.NotContains(t, rolesBlocked, `data-confirm=`)
 		assert.NotContains(t, rolesBlocked, `data-stored-value=`)
+		assert.NotContains(t, rolesBlocked, `expectedRoleIdentifier`)
 		assert.NotContains(t, rolesBlocked, `confirmSave_modalDialog`)
 		assert.Contains(t, rolesBlocked, `<bdi dir="ltr">admin-console-client</bdi>`)
 		assert.Contains(t, rolesBlocked, `<bdi dir="ltr">payroll</bdi>`)
@@ -265,6 +268,7 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, userReader, `data-confirm-dialog`)
 		assert.NotContains(t, userReader, `data-confirm=`)
 		assert.NotContains(t, userReader, `data-stored-value=`)
+		assert.NotContains(t, userReader, `expectedRoleIdentifier`)
 		assert.NotContains(t, userReader, `confirmSave_modalDialog`)
 		assert.NotContains(t, userReader, manageOnlySentence)
 		assert.Contains(t, userReader, `<bdi dir="ltr">admin-console-client</bdi>`)
@@ -297,6 +301,7 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, clientReader, `data-confirm-dialog`)
 		assert.NotContains(t, clientReader, `data-confirm=`)
 		assert.NotContains(t, clientReader, `data-stored-value=`)
+		assert.NotContains(t, clientReader, `expectedRoleIdentifier`)
 		assert.NotContains(t, clientReader, `confirmSave_modalDialog`)
 	})
 

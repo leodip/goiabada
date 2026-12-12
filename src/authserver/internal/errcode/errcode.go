@@ -35,6 +35,7 @@ const (
 	GroupClientMembersScopeRequired = "handler.group.client_members_scope_required"
 	RoleHoldersChanged              = "handler.role.holders_changed"
 	RoleReachChanged                = "handler.role.reach_changed"
+	RoleIdentifierChanged           = "handler.role.identifier_changed"
 	ImageUploadTooLarge             = "handler.image_upload.too_large"
 	ImageUploadNoFile               = "handler.image_upload.no_file"
 	BrandAssetUploadNoFile          = "handler.brand_asset.no_file"

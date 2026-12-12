@@ -139,8 +139,9 @@ func TestAuthServerClient_CreateAndUpdateRoleReturnTheSavedRole(t *testing.T) {
 		client, recorded := serves(t, `{"role":{`+roleBodyFields+`}}`)
 
 		role, err := client.UpdateRole(context.Background(), "an-access-token", 9, &api.UpdateRoleRequest{
-			RoleIdentifier: "order-managers",
-			Description:    "Manage customer orders",
+			RoleIdentifier:         "order-managers",
+			ExpectedRoleIdentifier: "order-managers",
+			Description:            "Manage customer orders",
 		})
 		require.NoError(t, err)
 		require.NotNil(t, role)
@@ -171,8 +172,9 @@ func TestAuthServerClient_CreateAndUpdateRoleReturnTheSavedRole(t *testing.T) {
 
 		// Omitted disclosure fields must not put null keys on the wire.
 		_, err := client.UpdateRole(context.Background(), "an-access-token", 9, &api.UpdateRoleRequest{
-			RoleIdentifier: "order-managers",
-			Description:    "Desc",
+			RoleIdentifier:         "order-managers",
+			ExpectedRoleIdentifier: "order-managers",
+			Description:            "Desc",
 		})
 		require.NoError(t, err)
 
@@ -181,17 +183,22 @@ func TestAuthServerClient_CreateAndUpdateRoleReturnTheSavedRole(t *testing.T) {
 		empty := []int64{}
 		expected := []int64{}
 		_, err = client.UpdateRole(context.Background(), "an-access-token", 9, &api.UpdateRoleRequest{
-			RoleIdentifier:       "order-managers",
-			Description:          "Desc",
-			IncludeInIDToken:     &f,
-			IncludeInAccessToken: &f,
-			VisibleToAllClients:  &f,
-			ClientIDs:            &empty,
-			ExpectedClientIDs:    &expected,
+			RoleIdentifier:         "order-managers",
+			ExpectedRoleIdentifier: "old-order-managers",
+			Description:            "Desc",
+			IncludeInIDToken:       &f,
+			IncludeInAccessToken:   &f,
+			VisibleToAllClients:    &f,
+			ClientIDs:              &empty,
+			ExpectedClientIDs:      &expected,
 		})
 		require.NoError(t, err)
 
 		require.Len(t, sentBodies, 2)
+		assert.Equal(t,
+			`{"roleIdentifier":"order-managers","expectedRoleIdentifier":"order-managers","description":"Desc"}`,
+			sentBodies[0],
+		)
 		var omitted map[string]any
 		require.NoError(t, json.Unmarshal([]byte(sentBodies[0]), &omitted))
 		assert.NotContains(t, omitted, "includeInIdToken")
@@ -201,7 +208,7 @@ func TestAuthServerClient_CreateAndUpdateRoleReturnTheSavedRole(t *testing.T) {
 		assert.NotContains(t, omitted, "expectedClientIds")
 
 		assert.Equal(t,
-			`{"roleIdentifier":"order-managers","description":"Desc","includeInIdToken":false,"includeInAccessToken":false,"visibleToAllClients":false,"clientIds":[],"expectedClientIds":[]}`,
+			`{"roleIdentifier":"order-managers","expectedRoleIdentifier":"old-order-managers","description":"Desc","includeInIdToken":false,"includeInAccessToken":false,"visibleToAllClients":false,"clientIds":[],"expectedClientIds":[]}`,
 			sentBodies[1],
 		)
 	})

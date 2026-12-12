@@ -1833,6 +1833,8 @@
 "adminconsole.admin_roles.details.no_visible_clients_notice" = "Tidak ada client yang dipilih, jadi nama peran ini tidak terlihat oleh client mana pun. Pilih client di bawah, atau pilih Semua client."
 "adminconsole.admin_roles.details.no_visible_clients_notice_readonly" = "Tidak ada client yang dipilih, jadi nama peran ini tidak terlihat oleh client mana pun."
 "adminconsole.admin_roles.details.error_invalid_visibility" = "Pilih siapa yang dapat melihat peran ini lalu coba lagi."
+"adminconsole.admin_roles.details.error_identifier_changed" = "Pengenal peran ini berubah setelah halaman ini dimuat. Tidak ada yang disimpan: tinjau detail saat ini dan terapkan kembali perubahan Anda."
+"adminconsole.admin_roles.details.error_stale_form" = "Halaman ini kedaluwarsa atau tidak lengkap. Tidak ada yang disimpan: tinjau detail saat ini dan terapkan kembali perubahan Anda."
 
 "adminconsole.admin_roles.permissions.created_successfully" = "Peran dibuat."
 "adminconsole.admin_roles.permissions.saved_successfully" = "Izin disimpan."
@@ -2802,6 +2804,7 @@
 "handler.role.identifier_in_use" = "Pengenal peran sudah digunakan."
 "handler.role.holders_changed" = "Pemegang peran ini berubah setelah dimuat. Tidak ada yang disimpan: tinjau pemegang saat ini dan coba lagi."
 "handler.role.reach_changed" = "Pihak yang dijangkau peran ini berubah setelah dimuat. Tidak ada yang disimpan: tinjau siapa yang dijangkau dan coba lagi."
+"handler.role.identifier_changed" = "Pengenal peran ini berubah setelah dimuat. Tidak ada yang disimpan: baca ulang peran ini, tinjau, lalu coba lagi."
 "handler.role_user.already_holds" = "Pengguna sudah memegang peran ini."
 "handler.role_user.not_holder" = "Pengguna tidak memegang peran ini."
 "handler.role_group.already_holds" = "Grup sudah memegang peran ini."
