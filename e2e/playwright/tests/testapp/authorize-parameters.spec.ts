@@ -48,6 +48,16 @@ test("prompt=consent shows the consent screen even when the client doesn't requi
   const { context, page: app } = await userBrowser(browser);
   await signInToWebApp(app, testapp.web, user, { prompt: "consent" });
   await expect(app).toHaveURL(/\/auth\/consent/);
+  for (const [label, scope] of [
+    ["Identify you by an ID unique to your account", "openid"],
+    ["Your email address, and whether it's verified", "email"],
+    ["Your profile: name, nickname, username, picture, website, gender, birth date, time zone and language", "profile"],
+  ] as const) {
+    const box = app.getByRole("checkbox", { name: label, exact: true });
+    await expect(box).toBeChecked();
+    await expect(box).toHaveAccessibleName(label);
+    await expect(box).toHaveAccessibleDescription(scope);
+  }
   await app.getByRole("button", { name: "Allow", exact: true }).click();
   await app.waitForURL(testapp.web.url);
   await expectResult(app, "Signed in");

@@ -23,12 +23,9 @@ import (
 )
 
 var (
-	enabledCheckboxRe    = regexp.MustCompile(`<input [^>]*id="enabledDisabled"[^>]*>`)
-	authCodeCheckboxRe   = regexp.MustCompile(`<input [^>]*id="authCodeEnabled"[^>]*>`)
-	clientCredCheckboxRe = regexp.MustCompile(`<input [^>]*id="clientCredentialsEnabled"[^>]*>`)
-	publicRadioRe        = regexp.MustCompile(`<input [^>]*id="publicClientRadio"[^>]*>`)
-	confidentialRadioRe  = regexp.MustCompile(`<input [^>]*id="confidentialClientRadio"[^>]*>`)
-	generateSecretBtnRe  = regexp.MustCompile(`<button [^>]*id="generateSecretBtn"[^>]*>`)
+	publicRadioRe       = regexp.MustCompile(`<input [^>]*id="publicClientRadio"[^>]*>`)
+	confidentialRadioRe = regexp.MustCompile(`<input [^>]*id="confidentialClientRadio"[^>]*>`)
+	generateSecretBtnRe = regexp.MustCompile(`<button [^>]*id="generateSecretBtn"[^>]*>`)
 )
 
 func healthyAdminConsoleClient() *api.ClientResponse {
@@ -76,6 +73,7 @@ func adminConsolePermissions() []api.PermissionResponse {
 // note; on another client it stays enabled (#1033 decisions 5 and 11).
 func TestRender_AdminConsoleGuard_SettingsEnabled(t *testing.T) {
 	const (
+		baseHint    = "A disabled client can't sign anyone in or get tokens."
 		healthyNote = "The admin console's client must stay enabled."
 		brokenNote  = "This client is disabled. The admin console's client must be enabled."
 	)
@@ -84,12 +82,19 @@ func TestRender_AdminConsoleGuard_SettingsEnabled(t *testing.T) {
 		pages := &clientPagesAPI{client: healthyAdminConsoleClient()}
 		out := serveClientTab(t, clientTabs(t, pages)["settings"], "settings", "en")
 
-		box := enabledCheckboxRe.FindString(out)
-		require.NotEmpty(t, box)
-		assert.True(t, hasAttr(box, "checked"))
-		assert.True(t, hasAttr(box, "disabled"))
-		assert.Contains(t, box, `aria-describedby="enabledHint"`)
-		assert.Contains(t, html.UnescapeString(out), healthyNote)
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "enabledDisabled",
+			name:      "enabled",
+			checked:   true,
+			disabled:  true,
+			labelID:   "enabledDisabledLabel",
+			labelText: "Enabled",
+			describedBy: []checkRowDescription{{
+				id:    "enabledHint",
+				class: "field-hint",
+				text:  baseHint + " " + healthyNote,
+			}},
+		})
 		assert.NotContains(t, out, "--enable-admin-console-client")
 	})
 
@@ -99,14 +104,21 @@ func TestRender_AdminConsoleGuard_SettingsEnabled(t *testing.T) {
 		pages := &clientPagesAPI{client: broken}
 		out := serveClientTab(t, clientTabs(t, pages)["settings"], "settings", "en")
 
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "enabledDisabled",
+			name:      "enabled",
+			checked:   false,
+			disabled:  true,
+			labelID:   "enabledDisabledLabel",
+			labelText: "Enabled",
+			describedBy: []checkRowDescription{{
+				id:    "enabledHint",
+				class: "field-hint",
+				text:  baseHint + " " + brokenNote,
+			}},
+		})
 		row := regexp.MustCompile(`(?s)<label class="check-row" for="enabledDisabled">.*?</label>`).FindString(out)
 		require.NotEmpty(t, row)
-		box := enabledCheckboxRe.FindString(row)
-		require.NotEmpty(t, box)
-		assert.False(t, hasAttr(box, "checked"), "the stored broken state is shown")
-		assert.True(t, hasAttr(box, "disabled"))
-		assert.Contains(t, box, `aria-describedby="enabledHint"`)
-		assert.Contains(t, html.UnescapeString(row), brokenNote)
 		assert.NotContains(t, row, "--enable-admin-console-client")
 		assert.NotContains(t, row, "--use-configured-admin-console-secret")
 		assert.NotContains(t, html.UnescapeString(out), healthyNote)
@@ -116,10 +128,19 @@ func TestRender_AdminConsoleGuard_SettingsEnabled(t *testing.T) {
 		pages := &clientPagesAPI{client: ordinaryConfidentialClient()}
 		out := serveClientTab(t, clientTabs(t, pages)["settings"], "settings", "en")
 
-		box := enabledCheckboxRe.FindString(out)
-		require.NotEmpty(t, box)
-		assert.True(t, hasAttr(box, "checked"))
-		assert.False(t, hasAttr(box, "disabled"))
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "enabledDisabled",
+			name:      "enabled",
+			checked:   true,
+			disabled:  false,
+			labelID:   "enabledDisabledLabel",
+			labelText: "Enabled",
+			describedBy: []checkRowDescription{{
+				id:    "enabledHint",
+				class: "field-hint",
+				text:  baseHint,
+			}},
+		})
 		assert.NotContains(t, html.UnescapeString(out), healthyNote)
 		assert.NotContains(t, out, "--enable-admin-console-client")
 	})
@@ -127,6 +148,9 @@ func TestRender_AdminConsoleGuard_SettingsEnabled(t *testing.T) {
 
 func TestRender_AdminConsoleGuard_OAuth2Flows(t *testing.T) {
 	const (
+		authCodeBaseHint      = "Signs users in, from a web, single-page or mobile app."
+		clientCredsBaseHint   = "For machine-to-machine calls, such as a backend service calling an API as itself with no user signed in."
+		clientCredsPublicHint = "Only a confidential client can use it. Change the type on the Authentication tab."
 		authCodeNote          = "The admin console's client needs the authorization code flow."
 		clientCredsNote       = "The admin console's client needs the client credentials flow."
 		authCodeBrokenNote    = "The authorization code flow is off on the admin console's client, which requires it to sign administrators in."
@@ -137,19 +161,32 @@ func TestRender_AdminConsoleGuard_OAuth2Flows(t *testing.T) {
 		pages := &clientPagesAPI{client: healthyAdminConsoleClient()}
 		out := serveClientTab(t, clientTabs(t, pages)["oauth2-flows"], "oauth2-flows", "en")
 
-		authBox := authCodeCheckboxRe.FindString(out)
-		credsBox := clientCredCheckboxRe.FindString(out)
-		require.NotEmpty(t, authBox)
-		require.NotEmpty(t, credsBox)
-		assert.True(t, hasAttr(authBox, "checked"))
-		assert.True(t, hasAttr(authBox, "disabled"))
-		assert.Contains(t, authBox, `aria-describedby="authCodeHint"`)
-		assert.True(t, hasAttr(credsBox, "checked"))
-		assert.True(t, hasAttr(credsBox, "disabled"))
-		assert.Contains(t, credsBox, `aria-describedby="clientCredentialsHint"`)
-		unescaped := html.UnescapeString(out)
-		assert.Contains(t, unescaped, authCodeNote)
-		assert.Contains(t, unescaped, clientCredsNote)
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "authCodeEnabled",
+			name:      "authCodeEnabled",
+			checked:   true,
+			disabled:  true,
+			labelID:   "authCodeEnabledLabel",
+			labelText: "Authorization code with PKCE",
+			describedBy: []checkRowDescription{{
+				id:    "authCodeHint",
+				class: "field-hint",
+				text:  authCodeBaseHint + " " + authCodeNote,
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "clientCredentialsEnabled",
+			name:      "clientCredentialsEnabled",
+			checked:   true,
+			disabled:  true,
+			labelID:   "clientCredentialsEnabledLabel",
+			labelText: "Client credentials",
+			describedBy: []checkRowDescription{{
+				id:    "clientCredentialsHint",
+				class: "field-hint",
+				text:  clientCredsBaseHint + " " + clientCredsNote,
+			}},
+		})
 		assert.NotContains(t, out, "--enable-admin-console-client")
 	})
 
@@ -159,17 +196,37 @@ func TestRender_AdminConsoleGuard_OAuth2Flows(t *testing.T) {
 		pages := &clientPagesAPI{client: broken}
 		out := serveClientTab(t, clientTabs(t, pages)["oauth2-flows"], "oauth2-flows", "en")
 
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "authCodeEnabled",
+			name:      "authCodeEnabled",
+			checked:   false,
+			disabled:  true,
+			labelID:   "authCodeEnabledLabel",
+			labelText: "Authorization code with PKCE",
+			describedBy: []checkRowDescription{{
+				id:    "authCodeHint",
+				class: "field-hint",
+				text:  authCodeBaseHint + " " + authCodeBrokenNote,
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "clientCredentialsEnabled",
+			name:      "clientCredentialsEnabled",
+			checked:   true,
+			disabled:  true,
+			labelID:   "clientCredentialsEnabledLabel",
+			labelText: "Client credentials",
+			describedBy: []checkRowDescription{{
+				id:    "clientCredentialsHint",
+				class: "field-hint",
+				text:  clientCredsBaseHint + " " + clientCredsNote,
+			}},
+		})
 		row := regexp.MustCompile(`(?s)<label class="check-row" for="authCodeEnabled">.*?</label>`).FindString(out)
 		require.NotEmpty(t, row)
-		authBox := authCodeCheckboxRe.FindString(row)
-		require.NotEmpty(t, authBox)
-		assert.False(t, hasAttr(authBox, "checked"))
-		assert.True(t, hasAttr(authBox, "disabled"))
-		assert.Contains(t, html.UnescapeString(row), authCodeBrokenNote)
 		assert.NotContains(t, row, "--enable-admin-console-client")
 		assert.NotContains(t, row, "--use-configured-admin-console-secret")
 		assert.NotContains(t, html.UnescapeString(out), authCodeNote)
-		assert.Contains(t, html.UnescapeString(out), clientCredsNote)
 	})
 
 	t.Run("broken client credentials off on confidential console client", func(t *testing.T) {
@@ -178,11 +235,19 @@ func TestRender_AdminConsoleGuard_OAuth2Flows(t *testing.T) {
 		pages := &clientPagesAPI{client: broken}
 		out := serveClientTab(t, clientTabs(t, pages)["oauth2-flows"], "oauth2-flows", "en")
 
-		credsBox := clientCredCheckboxRe.FindString(out)
-		require.NotEmpty(t, credsBox)
-		assert.False(t, hasAttr(credsBox, "checked"))
-		assert.True(t, hasAttr(credsBox, "disabled"))
-		assert.Contains(t, html.UnescapeString(out), clientCredsBrokenNote)
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "clientCredentialsEnabled",
+			name:      "clientCredentialsEnabled",
+			checked:   false,
+			disabled:  true,
+			labelID:   "clientCredentialsEnabledLabel",
+			labelText: "Client credentials",
+			describedBy: []checkRowDescription{{
+				id:    "clientCredentialsHint",
+				class: "field-hint",
+				text:  clientCredsBaseHint + " " + clientCredsBrokenNote,
+			}},
+		})
 		assert.NotContains(t, out, "--enable-admin-console-client")
 		assert.NotContains(t, html.UnescapeString(out), clientCredsNote)
 	})
@@ -191,13 +256,70 @@ func TestRender_AdminConsoleGuard_OAuth2Flows(t *testing.T) {
 		pages := &clientPagesAPI{client: ordinaryConfidentialClient()}
 		out := serveClientTab(t, clientTabs(t, pages)["oauth2-flows"], "oauth2-flows", "en")
 
-		authBox := authCodeCheckboxRe.FindString(out)
-		credsBox := clientCredCheckboxRe.FindString(out)
-		assert.False(t, hasAttr(authBox, "disabled"))
-		assert.False(t, hasAttr(credsBox, "disabled"))
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "authCodeEnabled",
+			name:      "authCodeEnabled",
+			checked:   true,
+			disabled:  false,
+			labelID:   "authCodeEnabledLabel",
+			labelText: "Authorization code with PKCE",
+			describedBy: []checkRowDescription{{
+				id:    "authCodeHint",
+				class: "field-hint",
+				text:  authCodeBaseHint,
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "clientCredentialsEnabled",
+			name:      "clientCredentialsEnabled",
+			checked:   true,
+			disabled:  false,
+			labelID:   "clientCredentialsEnabledLabel",
+			labelText: "Client credentials",
+			describedBy: []checkRowDescription{{
+				id:    "clientCredentialsHint",
+				class: "field-hint",
+				text:  clientCredsBaseHint,
+			}},
+		})
 		unescaped := html.UnescapeString(out)
 		assert.NotContains(t, unescaped, authCodeNote)
 		assert.NotContains(t, unescaped, clientCredsNote)
+	})
+
+	t.Run("public client disables client credentials with its explanation", func(t *testing.T) {
+		publicClient := ordinaryConfidentialClient()
+		publicClient.IsPublic = true
+		publicClient.ClientCredentialsEnabled = false
+		pages := &clientPagesAPI{client: publicClient}
+		out := serveClientTab(t, clientTabs(t, pages)["oauth2-flows"], "oauth2-flows", "en")
+
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "authCodeEnabled",
+			name:      "authCodeEnabled",
+			checked:   true,
+			disabled:  false,
+			labelID:   "authCodeEnabledLabel",
+			labelText: "Authorization code with PKCE",
+			describedBy: []checkRowDescription{{
+				id:    "authCodeHint",
+				class: "field-hint",
+				text:  authCodeBaseHint,
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "clientCredentialsEnabled",
+			name:      "clientCredentialsEnabled",
+			checked:   false,
+			disabled:  true,
+			labelID:   "clientCredentialsEnabledLabel",
+			labelText: "Client credentials",
+			describedBy: []checkRowDescription{{
+				id:    "clientCredentialsHint",
+				class: "field-hint",
+				text:  clientCredsPublicHint,
+			}},
+		})
 	})
 }
 

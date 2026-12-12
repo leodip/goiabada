@@ -34,16 +34,16 @@
 
     <div class="check-list">
       <label class="check-row" for="auditLogsInConsoleEnabled">
-        <input type="checkbox" id="auditLogsInConsoleEnabled" name="auditLogsInConsoleEnabled" aria-describedby="auditLogsInConsoleHint"{{ if .settings.AuditLogsInConsoleEnabled }} checked{{ end }}>
+        <input type="checkbox" id="auditLogsInConsoleEnabled" name="auditLogsInConsoleEnabled" aria-labelledby="auditLogsInConsoleEnabledLabel" aria-describedby="auditLogsInConsoleHint"{{ if .settings.AuditLogsInConsoleEnabled }} checked{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_settings.audit_logs.field.console_enabled" }}</span>
+          <span class="choice-label" id="auditLogsInConsoleEnabledLabel">{{ T $.ctx "adminconsole.admin_settings.audit_logs.field.console_enabled" }}</span>
           <span class="field-hint" id="auditLogsInConsoleHint">{{ T $.ctx "adminconsole.admin_settings.audit_logs.console_enabled_tooltip" }}</span>
         </span>
       </label>
       <label class="check-row" for="auditLogsInDatabaseEnabled">
-        <input type="checkbox" id="auditLogsInDatabaseEnabled" name="auditLogsInDatabaseEnabled" aria-describedby="auditLogsInDatabaseHint"{{ if .settings.AuditLogsInDatabaseEnabled }} checked{{ end }}>
+        <input type="checkbox" id="auditLogsInDatabaseEnabled" name="auditLogsInDatabaseEnabled" aria-labelledby="auditLogsInDatabaseEnabledLabel" aria-describedby="auditLogsInDatabaseHint"{{ if .settings.AuditLogsInDatabaseEnabled }} checked{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_settings.audit_logs.field.database_enabled" }}</span>
+          <span class="choice-label" id="auditLogsInDatabaseEnabledLabel">{{ T $.ctx "adminconsole.admin_settings.audit_logs.field.database_enabled" }}</span>
           <span class="field-hint" id="auditLogsInDatabaseHint">{{ T $.ctx "adminconsole.admin_settings.audit_logs.database_enabled_tooltip" }}</span>
         </span>
       </label>

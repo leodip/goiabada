@@ -569,9 +569,18 @@ func TestRender_AdminSettingsBrandingFormDrawsTheKitsChoices(t *testing.T) {
 	assert.NotContains(t, radioTag(t, form, "backgroundFit-cover"), " checked")
 
 	// The switch, on, with what it does said beside it.
-	assert.Regexp(t, `<label class="check-row" for="hideAppName">\s*<input type="checkbox" id="hideAppName" name="hideAppName" aria-describedby="hideAppNameHint" checked>\s*`+
-		`<span class="grid min-w-0 flex-1 gap-0\.5">\s*<span class="choice-label">Ocultar o nome do aplicativo</span>\s*`+
-		`<span class="field-hint" id="hideAppNameHint">Para um logotipo que já mostra o nome\. Uma marca sem logotipo sempre mostra o nome\.</span>`, form)
+	assertCheckRow(t, out, checkRowWant{
+		inputID:   "hideAppName",
+		name:      "hideAppName",
+		checked:   true,
+		labelID:   "hideAppNameLabel",
+		labelText: "Ocultar o nome do aplicativo",
+		describedBy: []checkRowDescription{{
+			id:    "hideAppNameHint",
+			class: "field-hint",
+			text:  "Para um logotipo que já mostra o nome. Uma marca sem logotipo sempre mostra o nome.",
+		}},
+	})
 }
 
 // A new brand's form holds the choices a brand nobody has changed is drawn in: rounded, System UI,
@@ -587,7 +596,18 @@ func TestRender_AdminSettingsBrandingNewFormHoldsTodaysLook(t *testing.T) {
 	assert.Contains(t, radioTag(t, out, "corners-rounded"), " checked")
 	assert.Equal(t, `<option value="system-ui" selected>`, optionTag(t, out, "system-ui"))
 	assert.Contains(t, radioTag(t, out, "backgroundFit-cover"), " checked")
-	assert.Regexp(t, `<input type="checkbox" id="hideAppName" name="hideAppName" aria-describedby="hideAppNameHint">`, out)
+	assertCheckRow(t, out, checkRowWant{
+		inputID:   "hideAppName",
+		name:      "hideAppName",
+		checked:   false,
+		labelID:   "hideAppNameLabel",
+		labelText: "Ocultar o nome do aplicativo",
+		describedBy: []checkRowDescription{{
+			id:    "hideAppNameHint",
+			class: "field-hint",
+			text:  "Para um logotipo que já mostra o nome. Uma marca sem logotipo sempre mostra o nome.",
+		}},
+	})
 }
 
 // A refusal about a kit choice is drawn directly under its field or options (#813 decision 10,

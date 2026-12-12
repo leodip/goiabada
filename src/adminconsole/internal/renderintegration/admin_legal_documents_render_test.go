@@ -369,21 +369,71 @@ func TestRender_AdminLegalDocumentApps(t *testing.T) {
 	}
 	shop := map[string]any{"id": int64(4), "identifier": "shop", "description": "A loja", "selected": true}
 	blog := map[string]any{"id": int64(6), "identifier": "blog", "description": "", "selected": false}
+	portal := map[string]any{"id": int64(9), "identifier": "portal", "description": "Portal interno", "selected": false}
+	mobile := map[string]any{"id": int64(12), "identifier": "mobile-app", "description": "", "selected": true}
 
 	t.Run("selected apps", func(t *testing.T) {
 		doc := legalDocumentAt(7, "terms-of-use", "must_accept", "Termos de uso", 2)
-		doc.AppliesTo, doc.ClientIDs = "selected_apps", []int64{4}
-		out := renderMenuPage(t, "/admin_legal_documents_apps.html", bind(doc, false, []map[string]any{blog, shop}))
+		doc.AppliesTo, doc.ClientIDs = "selected_apps", []int64{4, 12}
+		out := renderMenuPage(t, "/admin_legal_documents_apps.html", bind(doc, false, []map[string]any{blog, mobile, portal, shop}))
 
 		assert.Contains(t, out, `href="/admin/legal-documents/7/apps" aria-current="page">Aplica-se a</a>`, "the tab is current")
 		assert.Contains(t, out, `<form class="panel" id="appsForm" method="post" action="/admin/legal-documents/7/apps" novalidate>`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedClientId" value="4">`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedClientId" value="12">`)
 		assert.Contains(t, out, `name="appliesTo" value="all_apps" aria-labelledby`)
 		assert.Contains(t, out, `name="appliesTo" value="selected_apps" checked`)
 		assert.Contains(t, out, `<fieldset id="appsSection">`, "the apps show while Selected apps is chosen")
-		assert.Contains(t, out, `<input type="checkbox" id="app-4" name="clientId" value="4" checked aria-describedby="app-4-hint">`)
-		assert.Contains(t, out, `<input type="checkbox" id="app-6" name="clientId" value="6">`)
-		assert.Contains(t, out, `<span class="field-hint" id="app-4-hint"><bdi>A loja</bdi></span>`)
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "app-4",
+			name:      "clientId",
+			value:     "4",
+			checked:   true,
+			labelID:   "app-4-label",
+			labelText: "shop",
+			describedBy: []checkRowDescription{{
+				id:    "app-4-hint",
+				class: "field-hint",
+				text:  "A loja",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "app-6",
+			name:      "clientId",
+			value:     "6",
+			checked:   false,
+			labelID:   "app-6-label",
+			labelText: "blog",
+		})
+		assert.NotContains(t, out, `id="app-6-hint"`)
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "app-9",
+			name:      "clientId",
+			value:     "9",
+			checked:   false,
+			labelID:   "app-9-label",
+			labelText: "portal",
+			describedBy: []checkRowDescription{{
+				id:    "app-9-hint",
+				class: "field-hint",
+				text:  "Portal interno",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "app-12",
+			name:      "clientId",
+			value:     "12",
+			checked:   true,
+			labelID:   "app-12-label",
+			labelText: "mobile-app",
+		})
+		assert.NotContains(t, out, `id="app-12-hint"`)
+		assert.Contains(t, out, `<bdi dir="ltr">shop</bdi>`)
+		assert.Contains(t, out, `<bdi>A loja</bdi>`)
+		assert.Contains(t, out, `<bdi dir="ltr">blog</bdi>`)
+		assert.Contains(t, out, `<bdi dir="ltr">portal</bdi>`)
+		assert.Contains(t, out, `<bdi>Portal interno</bdi>`)
+		assert.Contains(t, out, `<bdi dir="ltr">mobile-app</bdi>`)
 		assert.Contains(t, out, `id="btnSaveApps"`)
 		assert.NotContains(t, out, `id="noAppsNotice"`)
 	})

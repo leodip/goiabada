@@ -48,18 +48,19 @@ func TestRender_AdminClientSettings_APublicClientShowsRememberConsent(t *testing
 
 		box := rememberConsentRe.FindString(out)
 		require.NotEmpty(t, box, "the checkbox is drawn for a public client")
-		assert.Contains(t, box, `type="checkbox"`)
-		assert.Contains(t, box, `name="rememberConsent"`)
 		assert.NotContains(t, box, `form=`, "it belongs to the settings form")
-		assert.Equal(t, remember, hasAttr(box, "checked"), "checked shows the stored value: %s", box)
-		assert.Contains(t, box, `aria-describedby="rememberConsentHint"`)
-
-		label := regexp.MustCompile(`<label class="check-row" for="rememberConsent">\s*<input[^>]*>\s*<span[^>]*>\s*<span class="choice-label">([^<]*)</span>`).FindStringSubmatch(out)
-		require.NotNil(t, label, "the checkbox is labelled")
-		assert.Equal(t, rememberConsentLabel, html.UnescapeString(label[1]))
-		hint := regexp.MustCompile(`<span class="field-hint" id="rememberConsentHint">([^<]*)</span>`).FindStringSubmatch(out)
-		require.NotNil(t, hint, "the hint is drawn")
-		assert.Equal(t, rememberConsentHint, html.UnescapeString(hint[1]))
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "rememberConsent",
+			name:      "rememberConsent",
+			checked:   remember,
+			labelID:   "rememberConsentLabel",
+			labelText: rememberConsentLabel,
+			describedBy: []checkRowDescription{{
+				id:    "rememberConsentHint",
+				class: "field-hint",
+				text:  rememberConsentHint,
+			}},
+		})
 
 		boxAt := strings.Index(out, `id="rememberConsent"`)
 		assert.Greater(t, boxAt, strings.Index(out, `id="consentRequired"`), "under Ask users for consent")

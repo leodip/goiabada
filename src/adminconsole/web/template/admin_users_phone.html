@@ -52,9 +52,9 @@
 
     <div class="check-list">
       <label class="check-row" for="phoneNumberVerified">
-        <input type="checkbox" id="phoneNumberVerified" name="phoneNumberVerified" aria-describedby="phoneNumberVerifiedHint"{{ if .phoneNumberVerified }} checked{{ end }}>
+        <input type="checkbox" id="phoneNumberVerified" name="phoneNumberVerified" aria-labelledby="phoneNumberVerifiedLabel" aria-describedby="phoneNumberVerifiedHint"{{ if .phoneNumberVerified }} checked{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_users.phone.field.verified" }}</span>
+          <span class="choice-label" id="phoneNumberVerifiedLabel">{{ T $.ctx "adminconsole.admin_users.phone.field.verified" }}</span>
           <span class="field-hint" id="phoneNumberVerifiedHint">{{ T $.ctx "adminconsole.admin_users.phone.field.verified_hint" }}</span>
         </span>
       </label>

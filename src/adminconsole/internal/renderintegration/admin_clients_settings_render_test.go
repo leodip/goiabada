@@ -380,17 +380,6 @@ func TestRender_AdminClientSettings_TheConsentTooltipSaysWhenUsersAreAskedRegard
 		"um cliente que não seja o do console de administração solicita authserver:manage-account.", html.UnescapeString(m[1]))
 }
 
-// The same sentence in English, which the render above cannot reach, since every page in this
-// package renders in pt-BR.
-func TestConsentRequiredTooltip_English(t *testing.T) {
-	ctx := i18n.WithLocale(context.Background(), true, "en")
-
-	assert.Equal(t, "After signing in, users choose which of the requested scopes the client gets. Users are asked "+
-		"anyway when a client requests offline_access or sends prompt=consent, and when a client other than the admin "+
-		"console's requests authserver:manage-account.",
-		i18n.T(ctx, "adminconsole.admin_clients.settings.field.consent_required_tooltip"))
-}
-
 // A refusal the auth server answers by its key draws a field-error directly under the field it is
 // about and before its help, names the error first in aria-describedby, marks the field invalid
 // and focuses it, with no top notice; a refusal naming no field keeps #client-error at the top
@@ -553,4 +542,158 @@ func TestRender_AdminClientSettings_ARefusedBrandIsShownOnTheSelect(t *testing.T
 	assert.True(t, hasAttr(tag, "autofocus"))
 	assert.Regexp(t, `(?s)<select [^>]*id="brandId"[^>]*>.*?</select>\s*<p class="field-error" id="brandId-error">A marca não existe\.</p>\s*<p class="field-hint" id="brandIdHint">`, out)
 	assert.Contains(t, out, `<div class="notice notice-positive" role="status">`, "the settings were saved")
+}
+
+func TestRender_AdminClientSettings_CheckboxRowsNameOnlyTheirVisibleLabels(t *testing.T) {
+	const consentRequiredHint = "After signing in, users choose which of the requested scopes the client gets. " +
+		"Users are asked anyway when a client requests offline_access or sends prompt=consent, and when a client " +
+		"other than the admin console's requests authserver:manage-account."
+
+	t.Run("initial checked states", func(t *testing.T) {
+		client := adminclienthandlers.ClientSettings{
+			ClientID:         7,
+			ClientIdentifier: "portal",
+			ShowDisplayName:  true,
+			ShowLogo:         false,
+			ShowDescription:  true,
+			ShowWebsiteURL:   false,
+			Enabled:          true,
+			ConsentRequired:  true,
+		}
+		out := renderClientSettingsIn(t, "en", client, client)
+
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "showDisplayName",
+			name:      "showDisplayName",
+			checked:   true,
+			labelID:   "showDisplayNameLabel",
+			labelText: "Display name",
+			describedBy: []checkRowDescription{{
+				id:    "showDisplayNameHint",
+				class: "field-hint",
+				text:  "Shown in place of the client identifier.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "showLogo",
+			name:      "showLogo",
+			checked:   false,
+			labelID:   "showLogoLabel",
+			labelText: "Logo",
+			describedBy: []checkRowDescription{{
+				id:    "showLogoHint",
+				class: "field-hint",
+				text:  "Upload it on the Logo tab.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "showDescription",
+			name:      "showDescription",
+			checked:   true,
+			labelID:   "showDescriptionLabel",
+			labelText: "Description",
+			describedBy: []checkRowDescription{{
+				id:    "showDescriptionHint",
+				class: "field-hint",
+				text:  "Shown under the client's name.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "showWebsiteUrl",
+			name:      "showWebsiteUrl",
+			checked:   false,
+			labelID:   "showWebsiteUrlLabel",
+			labelText: "Website URL",
+			describedBy: []checkRowDescription{{
+				id:    "showWebsiteUrlHint",
+				class: "field-hint",
+				text:  "Shown as a link.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "enabledDisabled",
+			name:      "enabled",
+			checked:   true,
+			labelID:   "enabledDisabledLabel",
+			labelText: "Enabled",
+			describedBy: []checkRowDescription{{
+				id:    "enabledHint",
+				class: "field-hint",
+				text:  "A disabled client can't sign anyone in or get tokens.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "consentRequired",
+			name:      "consentRequired",
+			checked:   true,
+			labelID:   "consentRequiredLabel",
+			labelText: "Ask users for consent",
+			describedBy: []checkRowDescription{{
+				id:    "consentRequiredHint",
+				class: "field-hint",
+				text:  consentRequiredHint,
+			}},
+		})
+	})
+
+	t.Run("alternate checked states", func(t *testing.T) {
+		client := adminclienthandlers.ClientSettings{
+			ClientID:         8,
+			ClientIdentifier: "spa",
+			ShowLogo:         true,
+			ShowWebsiteURL:   true,
+			Enabled:          false,
+			ConsentRequired:  false,
+		}
+		out := renderClientSettingsIn(t, "en", client, client)
+
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "showLogo",
+			name:      "showLogo",
+			checked:   true,
+			labelID:   "showLogoLabel",
+			labelText: "Logo",
+			describedBy: []checkRowDescription{{
+				id:    "showLogoHint",
+				class: "field-hint",
+				text:  "Upload it on the Logo tab.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "showWebsiteUrl",
+			name:      "showWebsiteUrl",
+			checked:   true,
+			labelID:   "showWebsiteUrlLabel",
+			labelText: "Website URL",
+			describedBy: []checkRowDescription{{
+				id:    "showWebsiteUrlHint",
+				class: "field-hint",
+				text:  "Shown as a link.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "enabledDisabled",
+			name:      "enabled",
+			checked:   false,
+			labelID:   "enabledDisabledLabel",
+			labelText: "Enabled",
+			describedBy: []checkRowDescription{{
+				id:    "enabledHint",
+				class: "field-hint",
+				text:  "A disabled client can't sign anyone in or get tokens.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "consentRequired",
+			name:      "consentRequired",
+			checked:   false,
+			labelID:   "consentRequiredLabel",
+			labelText: "Ask users for consent",
+			describedBy: []checkRowDescription{{
+				id:    "consentRequiredHint",
+				class: "field-hint",
+				text:  consentRequiredHint,
+			}},
+		})
+	})
 }

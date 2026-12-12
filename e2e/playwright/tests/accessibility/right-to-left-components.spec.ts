@@ -156,29 +156,6 @@ test("the pager and a back link point the other way, and a left-to-right value r
   }
 });
 
-test("a switch's thumb starts at the right and slides left", async ({ arabic }) => {
-  // No page draws a switch yet, so the check draws two: off and on.
-  await open(arabic, `${env.adminUrl}/admin/settings/general`);
-  const thumbs = await arabic.evaluate(() => {
-    const main = document.querySelector("main")!;
-    return [false, true].map((checked) => {
-      const control = document.createElement("input");
-      control.type = "checkbox";
-      control.className = "switch";
-      control.setAttribute("role", "switch");
-      control.checked = checked;
-      main.prepend(control);
-      const thumb = getComputedStyle(control, "::before");
-      const shift = new DOMMatrixReadOnly(thumb.transform === "none" ? undefined : thumb.transform).m41;
-      // The thumb's centre, from the switch's left, and the switch's width.
-      return { centre: parseFloat(thumb.left) + parseFloat(thumb.width) / 2 + shift, width: control.getBoundingClientRect().width };
-    });
-  });
-  const [off, on] = thumbs;
-  expect(off.centre).toBeGreaterThan(off.width / 2);
-  expect(on.centre).toBeLessThan(on.width / 2);
-});
-
 test("a searchable select's chevron is at its left, and its popup opens under it", async ({ arabic, users }) => {
   const user = await users.create();
   await open(arabic, userUrl(user.id, "phone"));

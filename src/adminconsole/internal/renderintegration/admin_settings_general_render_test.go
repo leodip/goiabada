@@ -392,35 +392,74 @@ func TestRender_AdminSettingsGeneralNewUsersPanel(t *testing.T) {
 		assert.Contains(t, text, "New-user defaults saved.")
 		assert.Contains(t, out, `<input type="hidden" name="expectedRoleId" value="10">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedGroupId" value="40">`)
-		assert.Contains(t, out, `<input type="checkbox" id="default-role-10" name="roleId" value="10" checked aria-describedby="default-role-10-hint">`)
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "default-role-10",
+			name:      "roleId",
+			value:     "10",
+			checked:   true,
+			labelID:   "default-role-10-label",
+			labelText: "customer",
+			describedBy: []checkRowDescription{{
+				id:    "default-role-10-hint",
+				class: "field-hint",
+				text:  "Standard customer",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "default-role-20",
+			name:      "roleId",
+			value:     "20",
+			checked:   false,
+			labelID:   "default-role-20-label",
+			labelText: "viewer",
+		})
+		assert.NotContains(t, out, `id="default-role-20-hint"`)
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "default-group-30",
+			name:      "groupId",
+			value:     "30",
+			checked:   false,
+			labelID:   "default-group-30-label",
+			labelText: "everyone",
+			describedBy: []checkRowDescription{{
+				id:    "default-group-30-hint",
+				class: "field-hint",
+				text:  "All users",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "default-group-40",
+			name:      "groupId",
+			value:     "40",
+			checked:   true,
+			labelID:   "default-group-40-label",
+			labelText: "support",
+		})
+		assert.NotContains(t, out, `id="default-group-40-hint"`)
 		assert.Contains(t, out, `<bdi dir="ltr">customer</bdi>`)
 		assert.Contains(t, out, `<bdi>Standard customer</bdi>`)
-		assert.Contains(t, out, `<input type="checkbox" id="default-group-40" name="groupId" value="40" checked>`)
+		assert.Contains(t, out, `<bdi dir="ltr">viewer</bdi>`)
+		assert.Contains(t, out, `<bdi dir="ltr">everyone</bdi>`)
+		assert.Contains(t, out, `<bdi>All users</bdi>`)
 		assert.Contains(t, out, `<bdi dir="ltr">support</bdi>`)
 		assert.NotContains(t, out, "adminconsole.admin_settings.general.")
 	})
 
 	t.Run("missing role and missing group refusals identify the affected fieldset", func(t *testing.T) {
 		for _, tc := range []struct {
-			field     string
-			other     string
-			message   string
-			firstBox  string
-			secondBox string
+			field   string
+			other   string
+			message string
 		}{
 			{
-				field:     "newUserDefaultRoles",
-				other:     "newUserDefaultGroups",
-				message:   "One or more selected roles were not found.",
-				firstBox:  "default-role-10",
-				secondBox: "default-role-20",
+				field:   "newUserDefaultRoles",
+				other:   "newUserDefaultGroups",
+				message: "One or more selected roles were not found.",
 			},
 			{
-				field:     "newUserDefaultGroups",
-				other:     "newUserDefaultRoles",
-				message:   "One or more selected groups were not found.",
-				firstBox:  "default-group-30",
-				secondBox: "default-group-40",
+				field:   "newUserDefaultGroups",
+				other:   "newUserDefaultRoles",
+				message: "One or more selected groups were not found.",
 			},
 		} {
 			t.Run(tc.field, func(t *testing.T) {
@@ -428,11 +467,11 @@ func TestRender_AdminSettingsGeneralNewUsersPanel(t *testing.T) {
 					"settings":       adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
 					"storedSettings": adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
 					"newUserDefaultRoleChoices": []adminsettingshandlers.NewUserDefaultChoice{
-						{ID: 10, Identifier: "customer", Selected: true},
+						{ID: 10, Identifier: "customer", Description: "Standard customer", Selected: true},
 						{ID: 20, Identifier: "viewer"},
 					},
 					"newUserDefaultGroupChoices": []adminsettingshandlers.NewUserDefaultChoice{
-						{ID: 30, Identifier: "everyone", Selected: true},
+						{ID: 30, Identifier: "everyone", Description: "All users", Selected: true},
 						{ID: 40, Identifier: "support"},
 					},
 					"newUserDefaultsError":      tc.message,
@@ -443,8 +482,58 @@ func TestRender_AdminSettingsGeneralNewUsersPanel(t *testing.T) {
 				assert.Contains(t, out, `<fieldset class="min-w-0" id="`+tc.field+`" aria-describedby="`+tc.field+`-error">`)
 				assert.Contains(t, out, `<p class="field-error mt-2" id="`+tc.field+`-error">`+tc.message+`</p>`)
 				assert.Contains(t, out, `<fieldset class="min-w-0" id="`+tc.other+`">`)
-				assert.Regexp(t, `<input type="checkbox" id="`+tc.firstBox+`"[^>]* aria-invalid="true" autofocus>`, out)
-				assert.Regexp(t, `<input type="checkbox" id="`+tc.secondBox+`"[^>]* aria-invalid="true">`, out)
+				rolesRefused := tc.field == "newUserDefaultRoles"
+				groupsRefused := tc.field == "newUserDefaultGroups"
+				assertCheckRow(t, out, checkRowWant{
+					inputID:   "default-role-10",
+					name:      "roleId",
+					value:     "10",
+					checked:   true,
+					invalid:   rolesRefused,
+					autofocus: rolesRefused,
+					labelID:   "default-role-10-label",
+					labelText: "customer",
+					describedBy: []checkRowDescription{{
+						id:    "default-role-10-hint",
+						class: "field-hint",
+						text:  "Standard customer",
+					}},
+				})
+				assertCheckRow(t, out, checkRowWant{
+					inputID:   "default-role-20",
+					name:      "roleId",
+					value:     "20",
+					checked:   false,
+					invalid:   rolesRefused,
+					autofocus: false,
+					labelID:   "default-role-20-label",
+					labelText: "viewer",
+				})
+				assertCheckRow(t, out, checkRowWant{
+					inputID:   "default-group-30",
+					name:      "groupId",
+					value:     "30",
+					checked:   true,
+					invalid:   groupsRefused,
+					autofocus: groupsRefused,
+					labelID:   "default-group-30-label",
+					labelText: "everyone",
+					describedBy: []checkRowDescription{{
+						id:    "default-group-30-hint",
+						class: "field-hint",
+						text:  "All users",
+					}},
+				})
+				assertCheckRow(t, out, checkRowWant{
+					inputID:   "default-group-40",
+					name:      "groupId",
+					value:     "40",
+					checked:   false,
+					invalid:   groupsRefused,
+					autofocus: false,
+					labelID:   "default-group-40-label",
+					labelText: "support",
+				})
 				assert.Equal(t, 1, strings.Count(out, `autofocus`))
 			})
 		}
@@ -499,4 +588,116 @@ func TestRender_AdminSettingsGeneralNewUsersPanel(t *testing.T) {
 		}, "pt-BR", true)
 		assert.NotContains(t, out, "adminconsole.admin_settings.general.")
 	})
+}
+
+func TestRender_AdminSettingsGeneralCheckboxRowsNameOnlyTheirVisibleLabels(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		settings adminsettingshandlers.SettingsGeneral
+	}{
+		{
+			name: "registration and flows mixed on",
+			settings: adminsettingshandlers.SettingsGeneral{
+				PasswordPolicy:                            "nist",
+				SelfRegistrationEnabled:                   true,
+				SelfRegistrationRequiresEmailVerification: true,
+				DynamicClientRegistrationEnabled:          false,
+				PKCERequired:                              true,
+				ImplicitFlowEnabled:                       false,
+				ResourceOwnerPasswordCredentialsEnabled:   true,
+			},
+		},
+		{
+			name: "registration off and alternate flow choices",
+			settings: adminsettingshandlers.SettingsGeneral{
+				PasswordPolicy:                            "nist",
+				SelfRegistrationEnabled:                   false,
+				SelfRegistrationRequiresEmailVerification: false,
+				DynamicClientRegistrationEnabled:          true,
+				PKCERequired:                              false,
+				ImplicitFlowEnabled:                       true,
+				ResourceOwnerPasswordCredentialsEnabled:   false,
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{
+				"settings":       tc.settings,
+				"storedSettings": tc.settings,
+			}, "en", true)
+
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "selfRegistrationEnabled",
+				name:      "selfRegistrationEnabled",
+				checked:   tc.settings.SelfRegistrationEnabled,
+				labelID:   "selfRegistrationEnabledLabel",
+				labelText: "User registration",
+				describedBy: []checkRowDescription{{
+					id:    "selfRegistrationHint",
+					class: "field-hint",
+					text:  `The sign-in page offers "Create an account", so people can register themselves. Turned off, only administrators create users.`,
+				}},
+			})
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "selfRegistrationRequiresEmailVerification",
+				name:      "selfRegistrationRequiresEmailVerification",
+				checked:   tc.settings.SelfRegistrationRequiresEmailVerification,
+				labelID:   "selfRegistrationRequiresEmailVerificationLabel",
+				labelText: "Require email verification",
+				describedBy: []checkRowDescription{{
+					id:    "emailVerificationHint",
+					class: "field-hint",
+					text:  "A new account is activated through a link sent to its email address. This needs email set up.",
+				}},
+			})
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "dynamicClientRegistrationEnabled",
+				name:      "dynamicClientRegistrationEnabled",
+				checked:   tc.settings.DynamicClientRegistrationEnabled,
+				labelID:   "dynamicClientRegistrationEnabledLabel",
+				labelText: "Dynamic client registration",
+				describedBy: []checkRowDescription{{
+					id:    "dynamicClientRegistrationHint",
+					class: "field-hint",
+					text:  "Clients can register themselves at /connect/register (RFC 7591), which the discovery document then advertises. Useful for MCP and other integrations that register as they run.",
+				}},
+			})
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "pkceRequired",
+				name:      "pkceRequired",
+				checked:   tc.settings.PKCERequired,
+				labelID:   "pkceRequiredLabel",
+				labelText: "Require PKCE",
+				describedBy: []checkRowDescription{{
+					id:    "pkceHint",
+					class: "field-hint",
+					text:  "Confidential clients using the authorization code flow must send PKCE, as OAuth 2.1 recommends. Public clients always must.",
+				}},
+			})
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "implicitFlowEnabled",
+				name:      "implicitFlowEnabled",
+				checked:   tc.settings.ImplicitFlowEnabled,
+				labelID:   "implicitFlowEnabledLabel",
+				labelText: "Implicit flow",
+				describedBy: []checkRowDescription{{
+					id:    "implicitFlowHint",
+					class: "field-hint",
+					text:  "Returns tokens straight from the authorization endpoint (RFC 6749 section 4.2). Deprecated in OAuth 2.1.",
+				}},
+			})
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "ropcFlowEnabled",
+				name:      "ropcFlowEnabled",
+				checked:   tc.settings.ResourceOwnerPasswordCredentialsEnabled,
+				labelID:   "ropcFlowEnabledLabel",
+				labelText: "Resource Owner Password Credentials (ROPC)",
+				describedBy: []checkRowDescription{{
+					id:    "ropcFlowHint",
+					class: "field-hint",
+					text:  "The client sends the user's username and password itself to get tokens (RFC 6749 section 4.3). Deprecated in OAuth 2.1.",
+				}},
+			})
+		})
+	}
 }

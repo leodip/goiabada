@@ -65,9 +65,11 @@ test("the step lists what is owed; Decline, an unticked box, and Accept each wor
   const { context, page: own } = await signIn(browser, client, user);
   await expect(own).toHaveURL(/\/auth\/legal-acceptance/);
   await expect(own.getByRole("heading", { level: 1, name: "Accept the terms" })).toBeVisible();
-  const box = own.getByRole("checkbox");
+  const box = own.getByRole("checkbox", { name: doc.title, exact: true });
   await expect(box).toHaveCount(1);
   await expect(box).not.toBeChecked();
+  await expect(box).toHaveAccessibleName(doc.title);
+  await expect(box).toHaveAccessibleDescription("Version 1");
   const docLink = own.locator("form").getByRole("link", { name: `${doc.title} (opens in a new tab)`, exact: true });
   // The link names the sign-in, so the document is drawn in the app's brand (#812).
   const ceremony = await own.locator('form input[name="ceremonyId"]').inputValue();
@@ -85,9 +87,15 @@ test("the step lists what is owed; Decline, an unticked box, and Accept each wor
 
   await accept(own);
   await expect(own.locator("#legal-acceptance-error")).toContainText("Tick the box beside every document");
-  await expect(own.getByRole("checkbox")).toHaveAttribute("aria-invalid", "true");
+  const invalidBox = own.getByRole("checkbox", { name: doc.title, exact: true });
+  await expect(invalidBox).toHaveAttribute("aria-invalid", "true");
+  await expect(invalidBox).toHaveAccessibleName(doc.title);
+  await expect(invalidBox).toHaveAccessibleDescription(
+    "Tick the box beside every document to accept them, or decline. Version 1",
+  );
+  await expect(own.locator("form").getByRole("link", { name: `${doc.title} (opens in a new tab)`, exact: true })).toBeVisible();
 
-  await own.getByRole("checkbox").check();
+  await invalidBox.check();
   await accept(own);
   await own.waitForURL((url) => url.href.startsWith(testRedirectUri));
   expect(backAtTheApp(own).get("code"), "the app gets its code").toBeTruthy();

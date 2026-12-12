@@ -101,3 +101,31 @@ func TestRender_AdminUserPhone_ARefusedSaveDrawsThePageWithItsUser(t *testing.T)
 	require.NotEmpty(t, verified)
 	assert.NotContains(t, verified, "checked", "the verified switch as submitted: off")
 }
+
+func TestRender_AdminUsersPhone_CheckboxRowNamesOnlyItsVisibleLabel(t *testing.T) {
+	for _, checked := range []bool{true, false} {
+		out := renderMenuPageIn(t, "/admin_users_phone.html", map[string]interface{}{
+			"user":                         &api.UserResponse{ID: 9, Email: "ana@example.com", PhoneNumberVerified: checked},
+			"callerCan":                    api.UserCallerCanResponse{Change: true},
+			"phoneCountries":               []api.PhoneCountryResponse{{UniqueID: "BRA_0", Alpha2: "BR", CallingCode: "+55", Name: "Brazil"}},
+			"selectedPhoneCountryUniqueId": "BRA_0",
+			"phoneNumber":                  "912345678",
+			"phoneNumberVerified":          checked,
+			"page":                         "1",
+			"query":                        "",
+		}, "en", true)
+
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "phoneNumberVerified",
+			name:      "phoneNumberVerified",
+			checked:   checked,
+			labelID:   "phoneNumberVerifiedLabel",
+			labelText: "Phone number verified",
+			describedBy: []checkRowDescription{{
+				id:    "phoneNumberVerifiedHint",
+				class: "field-hint",
+				text:  "Whether the user has shown they own this number. Clients receive it in the phone_number_verified claim.",
+			}},
+		})
+	}
+}

@@ -44,9 +44,9 @@
 
     <div class="check-list">
       <label class="check-row" for="emailVerified">
-        <input type="checkbox" id="emailVerified" name="emailVerified" aria-describedby="emailVerifiedHint"{{ if .emailVerified }} checked{{ end }}>
+        <input type="checkbox" id="emailVerified" name="emailVerified" aria-labelledby="emailVerifiedLabel" aria-describedby="emailVerifiedHint"{{ if .emailVerified }} checked{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_users.email.field.email_verified" }}</span>
+          <span class="choice-label" id="emailVerifiedLabel">{{ T $.ctx "adminconsole.admin_users.email.field.email_verified" }}</span>
           <span class="field-hint" id="emailVerifiedHint">{{ T $.ctx "adminconsole.admin_users.email.field.email_verified_hint" }}</span>
         </span>
       </label>

@@ -316,3 +316,49 @@ func TestRender_AdminSettingsAuditLogsRefusal(t *testing.T) {
 		assert.NotContains(t, out, `aria-invalid="true"`)
 	})
 }
+
+func TestRender_AdminSettingsAuditLogsCheckboxRowsNameOnlyTheirVisibleLabels(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		consoleEnabled  bool
+		databaseEnabled bool
+	}{
+		{"console on, database off", true, false},
+		{"console off, database on", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := renderMenuPageIn(t, "/admin_settings_audit_logs.html", map[string]interface{}{
+				"settings": adminsettingshandlers.SettingsAuditLogsGet{
+					AuditLogsInConsoleEnabled:  tc.consoleEnabled,
+					AuditLogsInDatabaseEnabled: tc.databaseEnabled,
+					AuditLogRetentionDays:      180,
+				},
+			}, "en", true)
+
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "auditLogsInConsoleEnabled",
+				name:      "auditLogsInConsoleEnabled",
+				checked:   tc.consoleEnabled,
+				labelID:   "auditLogsInConsoleEnabledLabel",
+				labelText: "Write audit events to the server's output",
+				describedBy: []checkRowDescription{{
+					id:    "auditLogsInConsoleHint",
+					class: "field-hint",
+					text:  "Each event is written as a structured record to the auth server's standard error (stderr), with its other log records, where a container runtime or log collector picks it up.",
+				}},
+			})
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "auditLogsInDatabaseEnabled",
+				name:      "auditLogsInDatabaseEnabled",
+				checked:   tc.databaseEnabled,
+				labelID:   "auditLogsInDatabaseEnabledLabel",
+				labelText: "Store audit events in the database",
+				describedBy: []checkRowDescription{{
+					id:    "auditLogsInDatabaseHint",
+					class: "field-hint",
+					text:  "Each event is saved in the audit_logs table, where the Audit log page shows it.",
+				}},
+			})
+		})
+	}
+}

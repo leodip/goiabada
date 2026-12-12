@@ -135,10 +135,41 @@ func TestRender_AdminClients_AbilitiesAndCallerCan(t *testing.T) {
 			bind(api.ClientCallerCanResponse{Change: true, SetBackchannelLogoutURI: false}), nil, "openid authserver:manage-clients", "en", settings)
 		assert.Contains(t, manageClients, "https://orders.example.com/bcl")
 		assert.NotContains(t, manageClients, `id="backchannelLogoutUri"`)
-		assert.Contains(t, manageClients, `id="backchannelLogoutSessionRequired"`)
+		assertCheckRow(t, manageClients, checkRowWant{
+			inputID:   "backchannelLogoutSessionRequired",
+			name:      "backchannelLogoutSessionRequired",
+			checked:   false,
+			labelID:   "backchannelLogoutSessionRequiredLabel",
+			labelText: "Require the session identifier",
+			describedBy: []checkRowDescription{{
+				id:    "backchannelLogoutSessionRequiredHint",
+				class: "field-hint",
+				text:  "Every token sent to this client names the session (sid). Turn it on when your app finds its sessions by sid alone.",
+			}},
+		})
 		assert.Contains(t, manageClients, `id="btnSave"`)
 		assert.Contains(t, manageClients, `id="btnClearUri"`)
 		assert.Contains(t, manageClients, `id="formClearBackchannelLogout"`)
+
+		checkedClient := client
+		checkedClient.BackchannelLogoutSessionRequired = true
+		manageClientsChecked := renderPageWithScope(t, renderer, "/admin/clients/7/backchannel-logout", "/layouts/menu_layout.html", "/admin_clients_backchannel_logout.html",
+			map[string]interface{}{
+				"client":    checkedClient,
+				"callerCan": api.ClientCallerCanResponse{Change: true, SetBackchannelLogoutURI: false},
+			}, nil, "openid authserver:manage-clients", "en", settings)
+		assertCheckRow(t, manageClientsChecked, checkRowWant{
+			inputID:   "backchannelLogoutSessionRequired",
+			name:      "backchannelLogoutSessionRequired",
+			checked:   true,
+			labelID:   "backchannelLogoutSessionRequiredLabel",
+			labelText: "Require the session identifier",
+			describedBy: []checkRowDescription{{
+				id:    "backchannelLogoutSessionRequiredHint",
+				class: "field-hint",
+				text:  "Every token sent to this client names the session (sid). Turn it on when your app finds its sessions by sid alone.",
+			}},
+		})
 
 		reader := renderPageWithScope(t, renderer, "/admin/clients/7/backchannel-logout", "/layouts/menu_layout.html", "/admin_clients_backchannel_logout.html",
 			bind(api.ClientCallerCanResponse{Change: true, SetBackchannelLogoutURI: false}), nil, "openid authserver:read-clients", "en", settings)

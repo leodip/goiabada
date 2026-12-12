@@ -43,17 +43,17 @@
     <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.recommended_legend" }}</h2>
     <div class="check-list">
       <label class="check-row" for="authCodeEnabled">
-        <input type="checkbox" id="authCodeEnabled" name="authCodeEnabled" aria-describedby="authCodeHint"{{ if .client.AuthorizationCodeEnabled }} checked{{ end }}{{ if .client.IsSystemLevelClient }} disabled{{ end }}>
+        <input type="checkbox" id="authCodeEnabled" name="authCodeEnabled" aria-labelledby="authCodeEnabledLabel" aria-describedby="authCodeHint"{{ if .client.AuthorizationCodeEnabled }} checked{{ end }}{{ if .client.IsSystemLevelClient }} disabled{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.auth_code_label" }}</span>
+          <span class="choice-label" id="authCodeEnabledLabel">{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.auth_code_label" }}</span>
           <span class="field-hint" id="authCodeHint">{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.auth_code_tooltip" }}
             {{- if .client.IsSystemLevelClient }} <span class="block font-semibold">{{ if .client.AuthorizationCodeEnabled }}{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.auth_code_required" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.auth_code_recover" }}{{ end }}</span>{{ end }}</span>
         </span>
       </label>
       <label class="check-row" for="clientCredentialsEnabled">
-        <input type="checkbox" id="clientCredentialsEnabled" name="clientCredentialsEnabled" aria-describedby="clientCredentialsHint"{{ if .client.ClientCredentialsEnabled }} checked{{ end }}{{ if or .client.IsPublic .client.IsSystemLevelClient }} disabled{{ end }}>
+        <input type="checkbox" id="clientCredentialsEnabled" name="clientCredentialsEnabled" aria-labelledby="clientCredentialsEnabledLabel" aria-describedby="clientCredentialsHint"{{ if .client.ClientCredentialsEnabled }} checked{{ end }}{{ if or .client.IsPublic .client.IsSystemLevelClient }} disabled{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.client_creds_label" }}</span>
+          <span class="choice-label" id="clientCredentialsEnabledLabel">{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.client_creds_label" }}</span>
           <span class="field-hint" id="clientCredentialsHint">{{ if .client.IsPublic }}{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.client_creds_public_warning" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.client_creds_tooltip" }}{{ end }}
             {{- if .client.IsSystemLevelClient }} <span class="block font-semibold">{{ if .client.ClientCredentialsEnabled }}{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.client_creds_required" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.oauth2_flows.client_creds_recover" }}{{ end }}</span>{{ end }}</span>
         </span>

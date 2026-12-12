@@ -136,6 +136,161 @@ func TestRender_AdminGroupAttributes(t *testing.T) {
 	})
 }
 
+func TestRender_AdminGroupsCheckboxRowsNameOnlyTheirVisibleLabels(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		access, idOK bool
+	}{
+		{name: "access only", access: true, idOK: false},
+		{name: "id only", access: false, idOK: true},
+	} {
+		t.Run("new group/"+tc.name, func(t *testing.T) {
+			out := renderMenuPageIn(t, "/admin_groups_new.html", map[string]interface{}{
+				"includeInAccessToken": tc.access,
+				"includeInIdToken":     tc.idOK,
+			}, "en", true)
+
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "includeInAccessToken",
+				name:      "includeInAccessToken",
+				checked:   tc.access,
+				labelID:   "includeInAccessTokenLabel",
+				labelText: "Include in the access token",
+				describedBy: []checkRowDescription{{
+					id:    "includeInAccessTokenHint",
+					class: "field-hint",
+					text:  "In the groups claim of its users' access tokens, when a client asks for the groups scope.",
+				}},
+			})
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "includeInIdToken",
+				name:      "includeInIdToken",
+				checked:   tc.idOK,
+				labelID:   "includeInIdTokenLabel",
+				labelText: "Include in the ID token",
+				describedBy: []checkRowDescription{{
+					id:    "includeInIdTokenHint",
+					class: "field-hint",
+					text:  "In the groups claim of its users' ID tokens and of /userinfo, when a client asks for the groups scope.",
+				}},
+			})
+		})
+
+		t.Run("group settings/"+tc.name, func(t *testing.T) {
+			out := renderMenuPageIn(t, "/admin_groups_settings.html", map[string]interface{}{
+				"groupId":              int64(2),
+				"storedGroup":          api.GroupResponse{ID: 2, GroupIdentifier: "admins"},
+				"callerCan":            api.GroupCallerCanResponse{Change: true},
+				"groupIdentifier":      "admins",
+				"includeInAccessToken": tc.access,
+				"includeInIdToken":     tc.idOK,
+			}, "en", true)
+
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "includeInAccessToken",
+				name:      "includeInAccessToken",
+				checked:   tc.access,
+				labelID:   "includeInAccessTokenLabel",
+				labelText: "Include in the access token",
+				describedBy: []checkRowDescription{{
+					id:    "includeInAccessTokenHint",
+					class: "field-hint",
+					text:  "In the groups claim of its users' access tokens, when a client asks for the groups scope.",
+				}},
+			})
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "includeInIdToken",
+				name:      "includeInIdToken",
+				checked:   tc.idOK,
+				labelID:   "includeInIdTokenLabel",
+				labelText: "Include in the ID token",
+				describedBy: []checkRowDescription{{
+					id:    "includeInIdTokenHint",
+					class: "field-hint",
+					text:  "In the groups claim of its users' ID tokens and of /userinfo, when a client asks for the groups scope.",
+				}},
+			})
+		})
+
+		t.Run("group attribute add/"+tc.name, func(t *testing.T) {
+			out := renderMenuPageIn(t, "/admin_groups_attributes_add.html", map[string]interface{}{
+				"groupId":              int64(2),
+				"groupIdentifier":      "admins",
+				"callerCan":            api.GroupCallerCanResponse{Change: true},
+				"includeInAccessToken": tc.access,
+				"includeInIdToken":     tc.idOK,
+			}, "en", true)
+
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "includeInAccessToken",
+				name:      "includeInAccessToken",
+				checked:   tc.access,
+				labelID:   "includeInAccessTokenLabel",
+				labelText: "Include in the access token",
+				describedBy: []checkRowDescription{{
+					id:    "includeInAccessTokenHint",
+					class: "field-hint",
+					text:  "In the attributes claim of its users' access tokens, when a client asks for the attributes scope.",
+				}},
+			})
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "includeInIdToken",
+				name:      "includeInIdToken",
+				checked:   tc.idOK,
+				labelID:   "includeInIdTokenLabel",
+				labelText: "Include in the ID token",
+				describedBy: []checkRowDescription{{
+					id:    "includeInIdTokenHint",
+					class: "field-hint",
+					text:  "In the attributes claim of its users' ID tokens and of /userinfo, when a client asks for the attributes scope.",
+				}},
+			})
+		})
+
+		t.Run("group attribute edit/"+tc.name, func(t *testing.T) {
+			attr := api.GroupAttributeResponse{
+				ID:                   7,
+				Key:                  "tier",
+				Value:                "gold",
+				GroupID:              2,
+				IncludeInAccessToken: tc.access,
+				IncludeInIDToken:     tc.idOK,
+			}
+			out := renderMenuPageIn(t, "/admin_groups_attributes_edit.html", map[string]interface{}{
+				"group":           api.GroupResponse{ID: 2, GroupIdentifier: "admins"},
+				"callerCan":       api.GroupCallerCanResponse{Change: true},
+				"storedAttribute": attr,
+				"attribute":       attr,
+			}, "en", true)
+
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "includeInAccessToken",
+				name:      "includeInAccessToken",
+				checked:   tc.access,
+				labelID:   "includeInAccessTokenLabel",
+				labelText: "Include in the access token",
+				describedBy: []checkRowDescription{{
+					id:    "includeInAccessTokenHint",
+					class: "field-hint",
+					text:  "In the attributes claim of its users' access tokens, when a client asks for the attributes scope.",
+				}},
+			})
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "includeInIdToken",
+				name:      "includeInIdToken",
+				checked:   tc.idOK,
+				labelID:   "includeInIdTokenLabel",
+				labelText: "Include in the ID token",
+				describedBy: []checkRowDescription{{
+					id:    "includeInIdTokenHint",
+					class: "field-hint",
+					text:  "In the attributes claim of its users' ID tokens and of /userinfo, when a client asks for the attributes scope.",
+				}},
+			})
+		})
+	}
+}
+
 // The two resource pages, which hold this change's last two families: admin_resources.html ranges
 // over the resource DTOs the API client now hands back untouched, and admin_resources_permissions
 // pushes each permission DTO into a JavaScript array by field. Both used to read a record.Resource

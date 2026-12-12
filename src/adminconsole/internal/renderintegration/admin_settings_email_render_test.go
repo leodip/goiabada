@@ -42,9 +42,25 @@ func TestRender_AdminSettingsEmailWithASavedPassword(t *testing.T) {
 
 	checkbox := clearCheckboxRe.FindString(out)
 	require.NotEmpty(t, checkbox, "the removal is offered")
-	assert.Contains(t, checkbox, `name="clearSmtpPassword"`)
-	assert.NotContains(t, checkbox, "checked")
-	assert.Contains(t, out, "Remover senha salva")
+	assertCheckRow(t, out, checkRowWant{
+		inputID:   "smtpEnabled",
+		name:      "smtpEnabled",
+		checked:   true,
+		labelID:   "smtpEnabledLabel",
+		labelText: "Enviar e-mail",
+		describedBy: []checkRowDescription{{
+			id:    "smtpEnabledHint",
+			class: "field-hint",
+			text:  "O servidor de autenticação envia os e-mails de redefinição de senha, de verificação de e-mail e de cadastro pelo servidor SMTP abaixo, e os avisos de que o endereço de e-mail, a senha, a autenticação de dois fatores ou os códigos de recuperação de uma conta foram alterados, ou de que um código de recuperação foi usado para entrar.",
+		}},
+	})
+	assertCheckRow(t, out, checkRowWant{
+		inputID:   "clearSmtpPassword",
+		name:      "clearSmtpPassword",
+		checked:   false,
+		labelID:   "clearSmtpPasswordLabel",
+		labelText: "Remover senha salva",
+	})
 
 	assert.Contains(t, out, `name="hasSmtpPassword" value="true"`)
 	assert.Contains(t, out, `name="savedHostOrIP" value="smtp.example.com"`)
@@ -67,6 +83,7 @@ func TestRender_AdminSettingsEmailWithNoSavedPassword(t *testing.T) {
 	require.NotEmpty(t, box, "the password box is rendered")
 	assert.NotContains(t, box, "placeholder=", "there is no saved password to keep")
 	assert.Empty(t, clearCheckboxRe.FindString(out), "there is nothing to remove")
+	assert.NotContains(t, out, `id="clearSmtpPasswordLabel"`, "there is nothing to remove")
 	assert.Contains(t, out, `name="hasSmtpPassword" value=""`)
 }
 
@@ -85,7 +102,13 @@ func TestRender_AdminSettingsEmailRedrawnAfterARefusedSave(t *testing.T) {
 	assert.Contains(t, out, "Enter the SMTP password again.")
 	assert.Contains(t, out, ">Salva</span>")
 	assert.Contains(t, passwordInputRe.FindString(out), `value="typed-secret"`)
-	assert.Contains(t, clearCheckboxRe.FindString(out), "checked")
+	assertCheckRow(t, out, checkRowWant{
+		inputID:   "clearSmtpPassword",
+		name:      "clearSmtpPassword",
+		checked:   true,
+		labelID:   "clearSmtpPasswordLabel",
+		labelText: "Remover senha salva",
+	})
 	assert.Contains(t, out, `name="hostOrIP" value="smtp.other.example"`)
 	assert.Contains(t, out, `name="savedHostOrIP" value="smtp.example.com"`)
 }
@@ -107,6 +130,18 @@ func TestRender_AdminSettingsEmailHidesTheServerWhileOffAndAsksBeforeTurningItOf
 		box := regexp.MustCompile(`<input type="checkbox" id="smtpEnabled"[^>]*>`).FindString(out)
 		require.NotEmpty(t, box)
 		assert.Contains(t, box, `data-confirm-when="unchecked" data-stored-checked="true"`)
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "smtpEnabled",
+			name:      "smtpEnabled",
+			checked:   enabled,
+			labelID:   "smtpEnabledLabel",
+			labelText: "Enviar e-mail",
+			describedBy: []checkRowDescription{{
+				id:    "smtpEnabledHint",
+				class: "field-hint",
+				text:  "O servidor de autenticação envia os e-mails de redefinição de senha, de verificação de e-mail e de cadastro pelo servidor SMTP abaixo, e os avisos de que o endereço de e-mail, a senha, a autenticação de dois fatores ou os códigos de recuperação de uma conta foram alterados, ou de que um código de recuperação foi usado para entrar.",
+			}},
+		})
 	}
 	assert.Contains(t, renderMenuPage(t, "/admin_settings_email.html", map[string]interface{}{
 		"settings": adminsettingshandlers.SettingsEmailGet{SMTPEncryption: "none"},

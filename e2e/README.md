@@ -338,7 +338,7 @@ tagged `@chromium-only`, while every engine still checks all 14 languages in the
 `tests/admin-console/branding/font-and-logo.spec.ts`, `tests/admin-console/branding/footer-languages.spec.ts`,
 `tests/admin-console/early-submit.spec.ts`, and the password sign-in journey in
 `tests/testapp/web-sign-in.spec.ts` (its other two tests tagged `@chromium-only`) run in Firefox and
-WebKit too, as the `firefox` and `webkit` projects (52 tests each). How a browser scrolls a focused
+WebKit too, as the `firefox` and `webkit` projects (51 tests each). How a browser scrolls a focused
 field into view, where focus lands after showing or hiding a control, how it restores a form after
 Back, how it parses scripts and fires submit events before deferred scripts run, how it reads a font
 and picks a picture's source, how it lays a page out right to left, and how a user signs in to a
@@ -425,7 +425,7 @@ isolated values, is the Go tests'.
   they stand, since the walk compares it exactly.
 - `tests/accessibility/right-to-left-components.spec.ts` checks the components in every engine, in a
   browser asking for Arabic: the sidebar and its drawer at the right, the user menu inside the
-  window, the current page's marker, the pager's and a back link's arrows, a switch, a searchable
+  window, the current page's marker, the pager's and a back link's arrows, a searchable
   select, a wrapped tab bar, a stacked table, a left-to-right value in a cell and in a field, and the
   crop dialog, whose picture keeps its own left and right.
 - A check made for every language that names a side follows the page's direction: one box standing
