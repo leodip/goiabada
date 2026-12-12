@@ -114,7 +114,11 @@ Preserve the row locks that make security decisions atomic:
   compares both `expectedRoleIds` and `expectedGroupIds` against current storage before validating
   requested targets, verifies non-administrative eligibility via `administrativeRoles` and
   `administrativeGroups` under the lock for every caller including `authserver:manage`, and replaces
-  both join tables atomically (#1122 decisions 8, 9 and 11). Account creation (`usercreation.Creator.CreateUser`
+  both join tables atomically (#1122 decisions 8, 9 and 11). Reading new-user defaults
+  (`HandleSettingsNewUserDefaultsGet`) runs in a transaction that takes
+  `AcquireManagePermissionRowForShare` first, so locking `READ COMMITTED` engines (SQL Server)
+  cannot interleave roles and groups across a concurrent save (`new_user_defaults_save_race_test.go`).
+  Account creation (`usercreation.Creator.CreateUser`
   and `CreateUserInTransaction`) takes the shared administrators' lock,
   `AcquireManagePermissionRowForShare`, as the first statement of every transaction attempt — before
   activation's account-permission reads can fix a MySQL snapshot — and then inserts the user row,

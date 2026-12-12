@@ -508,7 +508,7 @@ func HandleActivatePost(
 		}
 
 		// The body is safe to rerun after a deadlock: the inserts and the delete are rolled back
-		// with the attempt, and createdUser is assigned only once the body has done everything.
+		// with the attempt, and created is assigned only once the body has done everything.
 		var created *usercreation.Result
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			result, createUserErr := userCreator.CreateUserInTransaction(r.Context(), tx, &usercreation.Input{

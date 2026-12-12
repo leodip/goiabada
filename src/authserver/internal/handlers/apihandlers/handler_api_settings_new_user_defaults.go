@@ -26,10 +26,13 @@ var (
 	errNewUserDefaultsGroupAdministrative = errors.New("one or more new-user default groups include administrative permissions")
 )
 
-// settingsNewUserDefaultsReader is what GET /api/v1/admin/settings/new-user-defaults needs: a
-// single coherent read of the selected default role and group identifiers.
+// settingsNewUserDefaultsReader is what GET /api/v1/admin/settings/new-user-defaults needs: the
+// shared administrators' lock and a transactional read of both default sets so concurrent saves
+// cannot interleave roles and groups on locking READ COMMITTED engines (#1122 decisions 5, 8 and 11).
 type settingsNewUserDefaultsReader interface {
+	AcquireManagePermissionRowForShare(ctx context.Context, tx *sql.Tx) (int64, error)
 	GetNewUserDefaults(ctx context.Context, tx *sql.Tx, settingsID int64) (record.NewUserDefaults, error)
+	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 }
 
 // settingsNewUserDefaultsDatabase is what PUT /api/v1/admin/settings/new-user-defaults needs:
@@ -58,9 +61,21 @@ func HandleSettingsNewUserDefaultsGet(database settingsNewUserDefaultsReader) ht
 			return
 		}
 
-		defaults, err := database.GetNewUserDefaults(r.Context(), nil, settings.ID)
+		var defaults record.NewUserDefaults
+		err := database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			if _, lockErr := database.AcquireManagePermissionRowForShare(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the shared administrators' lock")
+			}
+
+			var readErr error
+			defaults, readErr = database.GetNewUserDefaults(r.Context(), tx, settings.ID)
+			if readErr != nil {
+				return errs.Wrap(readErr, "database error reading new user defaults")
+			}
+			return nil
+		})
 		if err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error reading new user defaults"))
+			writeInternalServerError(w, r, err)
 			return
 		}
 

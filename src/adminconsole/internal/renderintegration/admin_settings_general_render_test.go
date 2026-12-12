@@ -385,7 +385,7 @@ func TestRender_AdminSettingsGeneralNewUsersPanel(t *testing.T) {
 
 		assert.Contains(t, out, `action="/admin/settings/general"`)
 		assert.Contains(t, out, `id="btnSave"`)
-		assert.Contains(t, out, `<form class="panel mt-6" id="formNewUserDefaults" method="post" action="/admin/settings/new-user-defaults" novalidate>`)
+		assert.Contains(t, out, `<form class="panel mt-6" id="formNewUserDefaults" method="post" action="/admin/settings/new-user-defaults#formNewUserDefaults" novalidate>`)
 		assert.Contains(t, out, `id="btnSaveNewUserDefaults"`)
 		assert.Contains(t, text, `<h2 class="panel-title" id="newUsersTitle">New users</h2>`)
 		assert.Contains(t, text, exactLead)

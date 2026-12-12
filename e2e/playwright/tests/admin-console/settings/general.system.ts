@@ -361,18 +361,40 @@ test("new-user defaults on General save separately and grant the chosen role and
       await fillSettingsForm(page, { selfRegistrationEnabled: true, selfRegistrationRequiresEmailVerification: false });
       await saveSettings(page);
 
-      // Select the new role and group in the separate New users form and save it.
-      const defaultsForm = page.locator("#formNewUserDefaults");
-      await expect(defaultsForm.getByRole("heading", { name: "New users", level: 2 })).toBeVisible();
-      await expect(defaultsForm).toContainText(
-        "Each new user gets these when their account is created. Changing this list doesn't change the users you already have.",
-      );
-      await defaultsForm.locator(`#default-role-${role.id}`).check();
-      await defaultsForm.locator(`#default-group-${group.id}`).check();
-      await defaultsForm.locator("#btnSaveNewUserDefaults").click();
-      await expect(defaultsForm.getByText("New-user defaults saved.", { exact: true })).toBeVisible();
-      await expect(defaultsForm.locator(`#default-role-${role.id}`)).toBeChecked();
-      await expect(defaultsForm.locator(`#default-group-${group.id}`)).toBeChecked();
+      // Open a second tab before saving so we can also verify a stale conflict reloads stored
+      // selections with the refusal notice in view.
+      const staleTab = await page.context().newPage();
+      try {
+        await staleTab.goto(`${env.adminUrl}${general}`);
+        const staleForm = staleTab.locator("#formNewUserDefaults");
+        await expect(staleForm.locator(`#default-role-${role.id}`)).not.toBeChecked();
+
+        // Select the new role and group in the separate New users form and save it.
+        const defaultsForm = page.locator("#formNewUserDefaults");
+        await expect(defaultsForm.getByRole("heading", { name: "New users", level: 2 })).toBeVisible();
+        await expect(defaultsForm).toContainText(
+          "Each new user gets these when their account is created. Changing this list doesn't change the users you already have.",
+        );
+        await defaultsForm.locator(`#default-role-${role.id}`).check();
+        await defaultsForm.locator(`#default-group-${group.id}`).check();
+        await defaultsForm.locator("#btnSaveNewUserDefaults").click();
+        await expect(defaultsForm.getByText("New-user defaults saved.", { exact: true })).toBeInViewport();
+        await expect(defaultsForm.locator(`#default-role-${role.id}`)).toBeChecked();
+        await expect(defaultsForm.locator(`#default-group-${group.id}`)).toBeChecked();
+
+        // Submitting the stale tab conflicts, redirects to General at #formNewUserDefaults with
+        // the notice in view and the fresh stored selections loaded, and Reload stays clean.
+        await staleForm.locator(`#default-role-${role.id}`).check();
+        await staleForm.locator("#btnSaveNewUserDefaults").click();
+        await expect(staleTab).toHaveURL(new RegExp(`${general}#formNewUserDefaults$`));
+        await expect(staleTab.locator("#new-user-defaults-error")).toBeInViewport();
+        await expect(staleForm.locator(`#default-role-${role.id}`)).toBeChecked();
+        await expect(staleForm.locator(`#default-group-${group.id}`)).toBeChecked();
+        await staleTab.reload();
+        await expect(staleTab.locator("#new-user-defaults-error")).toHaveCount(0);
+      } finally {
+        await staleTab.close();
+      }
 
       // Register in a fresh browser session and verify the account gets the chosen role and group.
       const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
@@ -406,7 +428,7 @@ test("new-user defaults on General save separately and grant the chosen role and
         if (roleChecked) await roleBox.uncheck();
         if (groupChecked) await groupBox.uncheck();
         await defaultsForm.locator("#btnSaveNewUserDefaults").click();
-        await expect(defaultsForm.getByText("New-user defaults saved.", { exact: true })).toBeVisible();
+        await expect(defaultsForm.getByText("New-user defaults saved.", { exact: true })).toBeInViewport();
       }
       if (createdUserId !== undefined) {
         await deleteUser(page, createdUserId);

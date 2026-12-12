@@ -134,6 +134,22 @@ func (d *parkedAfterDefaultRoleInsert) CreateNewUserDefaultRole(ctx context.Cont
 	return err
 }
 
+// parkedAfterAcquireManageLock parks HandleSettingsNewUserDefaultsPut as soon as it holds the
+// exclusive administrators' lock (before touching either default table), proving a concurrent GET
+// blocks on AcquireManagePermissionRowForShare rather than reading across the save (#1122 decision 8).
+type parkedAfterAcquireManageLock struct {
+	data.Database
+	b *barrier
+}
+
+func (d *parkedAfterAcquireManageLock) AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error) {
+	id, err := d.Database.AcquireManagePermissionRow(ctx, tx)
+	if err == nil && tx != nil {
+		d.b.arriveBefore(tx)
+	}
+	return id, err
+}
+
 // TestNewUserDefaultsSave_RacesCreateUser exercises both orders of account creation against
 // replacing both default lists via HandleSettingsNewUserDefaultsPut on all four engines:
 // sequential on every engine (including SQLite) and overlapping on MySQL, PostgreSQL and SQL
@@ -546,4 +562,76 @@ func runDefaultsSaveRacesAdminRolePerm(t *testing.T, db data.Database, second fu
 		require.NoError(t, err)
 		assert.Empty(t, perms)
 	})
+}
+
+// TestNewUserDefaultsGet_RacesSave verifies that GET /api/v1/admin/settings/new-user-defaults
+// takes the shared administrators' lock inside a transaction so it waits for an overlapping PUT
+// and returns the complete new pair rather than interleaving roles and groups across the save on
+// locking READ COMMITTED engines like SQL Server (#1122 decision 8).
+func TestNewUserDefaultsGet_RacesSave(t *testing.T) {
+	skipWhereRemovalsCannotOverlap(t)
+	runNewUserDefaultsGetRacesSave(t, database, secondDatabase(t))
+}
+
+// TestNewUserDefaultsGet_RacesSave_RCSI runs the concurrent GET vs PUT race on SQL Server with
+// READ_COMMITTED_SNAPSHOT on. Skips on other engines.
+func TestNewUserDefaultsGet_RacesSave_RCSI(t *testing.T) {
+	f := rcsiDatabase(t)
+	runNewUserDefaultsGetRacesSave(t, f.primary, f.secondary)
+}
+
+func runNewUserDefaultsGetRacesSave(t *testing.T, db, other data.Database) {
+	ctx := context.Background()
+	manageScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier
+	readScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ReadSettingsPermissionIdentifier
+
+	settingsID := ensureCreationFixtures(t, db)
+	clearNewUserDefaultsOn(t, db, settingsID)
+	t.Cleanup(func() { clearNewUserDefaultsOn(t, db, settingsID) })
+
+	oldRole := createRoleOn(t, db, "get-old-role")
+	newRole := createRoleOn(t, db, "get-new-role")
+	oldGroup := createGroupOn(t, db, "get-old-group")
+	newGroup := createGroupOn(t, db, "get-new-group")
+
+	require.NoError(t, db.CreateNewUserDefaultRole(ctx, nil, &record.NewUserDefaultRole{SettingsID: settingsID, RoleID: oldRole.ID}))
+	require.NoError(t, db.CreateNewUserDefaultGroup(ctx, nil, &record.NewUserDefaultGroup{SettingsID: settingsID, GroupID: oldGroup.ID}))
+
+	saveBody, err := json.Marshal(api.UpdateSettingsNewUserDefaultsRequest{
+		RoleIDs:          []int64{newRole.ID},
+		GroupIDs:         []int64{newGroup.ID},
+		ExpectedRoleIDs:  []int64{oldRole.ID},
+		ExpectedGroupIDs: []int64{oldGroup.ID},
+	})
+	require.NoError(t, err)
+
+	parked := newBarrier(t, "defaults save holding exclusive administrators' lock")
+	saveDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		saveDone <- serveAdminAPIWithSettingsID(ctx, settingsID,
+			apihandlers.HandleSettingsNewUserDefaultsPut(&parkedAfterAcquireManageLock{Database: db, b: parked}, &recoveryAuditRecorder{}),
+			http.MethodPut, "/api/v1/admin/settings/new-user-defaults", nil, saveBody, "admin-1", manageScope)
+	}()
+
+	holder := parked.awaitParked(t)
+	getReq := goBlocked(t, "defaults GET waiting for save's exclusive administrators' lock", holder, func(reached func()) *httptest.ResponseRecorder {
+		reached()
+		return serveAdminAPIWithSettingsID(ctx, settingsID,
+			apihandlers.HandleSettingsNewUserDefaultsGet(other),
+			http.MethodGet, "/api/v1/admin/settings/new-user-defaults", nil, nil, "reader-1", readScope)
+	})
+	getReq.requireBlocked(t)
+	getReq.requireStillWaiting(t)
+
+	parked.releaseParked()
+	saveRR := awaitWorker(t, "defaults save", saveDone)
+	require.Equal(t, http.StatusOK, saveRR.Code, saveRR.Body.String())
+
+	getRR := getReq.await(t)
+	require.Equal(t, http.StatusOK, getRR.Code, getRR.Body.String())
+
+	var got api.SettingsNewUserDefaultsResponse
+	require.NoError(t, json.Unmarshal(getRR.Body.Bytes(), &got))
+	assert.Equal(t, []api.NewUserDefaultRoleResponse{{ID: newRole.ID, RoleIdentifier: newRole.RoleIdentifier}}, got.Roles)
+	assert.Equal(t, []api.NewUserDefaultGroupResponse{{ID: newGroup.ID, GroupIdentifier: newGroup.GroupIdentifier}}, got.Groups)
 }

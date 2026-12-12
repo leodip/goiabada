@@ -630,8 +630,10 @@ type Database interface {
 	CreateNewUserDefaultGroup(ctx context.Context, tx *sql.Tx, link *record.NewUserDefaultGroup) error
 	GetNewUserDefaultGroupsBySettingsID(ctx context.Context, tx *sql.Tx, settingsID int64) ([]record.NewUserDefaultGroup, error)
 	DeleteNewUserDefaultGroup(ctx context.Context, tx *sql.Tx, id int64) error
-	// GetNewUserDefaults reads both default sets and their live target identifiers in one
-	// statement so callers observe a coherent pair sorted by identifier ascending (#1122 decision 8).
+	// GetNewUserDefaults reads both default sets and their live target identifiers sorted by
+	// identifier ascending (#1122 decision 8). Callers that need a coherent pair against concurrent
+	// saves on locking READ COMMITTED engines (such as SQL Server) run it inside a transaction
+	// after AcquireManagePermissionRowForShare.
 	GetNewUserDefaults(ctx context.Context, tx *sql.Tx, settingsID int64) (record.NewUserDefaults, error)
 	// IsGroupInNewUserDefaults reports whether groupID is currently selected in new_user_default_groups (#1122 decision 10).
 	IsGroupInNewUserDefaults(ctx context.Context, tx *sql.Tx, groupID int64) (bool, error)

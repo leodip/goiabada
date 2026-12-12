@@ -299,7 +299,7 @@
 {{/* New users has its own stricter write ability (new-user-defaults.write) and submits both sets
      together with the original sets loaded on the page so stale edits conflict rather than
      overwriting concurrent changes (#1122 decisions 8 and 13). */}}
-<form class="panel mt-6" id="formNewUserDefaults" method="post" action="/admin/settings/new-user-defaults" novalidate>
+<form class="panel mt-6" id="formNewUserDefaults" method="post" action="/admin/settings/new-user-defaults#formNewUserDefaults" novalidate>
   {{ range .expectedDefaultRoleIds }}<input type="hidden" name="expectedRoleId" value="{{ . }}">{{ end }}
   {{ range .expectedDefaultGroupIds }}<input type="hidden" name="expectedGroupId" value="{{ . }}">{{ end }}
   <div class="panel-body stacked">

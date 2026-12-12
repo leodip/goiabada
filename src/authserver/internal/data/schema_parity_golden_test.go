@@ -117,7 +117,7 @@ func parityAllowlist() []parityRule {
 			Why: "The initial MySQL migration declared every primary key bigint unsigned and the " +
 				"other three declared theirs signed. It is a real difference in the range the " +
 				"column accepts, and it is one-directional: every value the signed three can " +
-				"hold fits here. Changing it would rebuild all 25 tables and their foreign keys " +
+				"hold fits here. Changing it would rebuild every table and its foreign keys " +
 				"to buy nothing an installation can observe.",
 			Count:  109,
 			Digest: "990ee4a16abf7b65",

@@ -1431,14 +1431,14 @@ have plain names, which section 2.2.2 allows.
       - Reading `GET /api/v1/admin/settings/new-user-defaults` requires `abilities.SettingsRead`;
         saving `PUT /api/v1/admin/settings/new-user-defaults` requires
         `abilities.NewUserDefaultsWrite` (`authserver:manage`, or `authserver:manage-settings`
-        paired with `authserver:manage-users` or `authserver:grant-permissions`). Under
-        `AcquireManagePermissionRow`, `HandleSettingsNewUserDefaultsPut` compares both required
-        `expectedRoleIds` and `expectedGroupIds` against current storage before checking target
-        existence (so a stale set — including a cascaded deletion — answers `409 CONCURRENT_UPDATE`
-        rather than being masked by a missing-target 400), checks `groupIds` against the 1,000-entry
-        cap before deduplication (`handler.new_user_defaults.groups_too_many`), answers unknown
-        requested targets with localized HTTP `400` (`handler.new_user_defaults.role_not_found` or
-        `handler.new_user_defaults.group_not_found`), refuses any administrative role or any group
+        paired with `authserver:manage-users` or `authserver:grant-permissions`). Before opening a
+        transaction, `HandleSettingsNewUserDefaultsPut` checks `groupIds` against the 1,000-entry
+        cap before deduplication (`handler.new_user_defaults.groups_too_many`) and requires both
+        `expectedRoleIds` and `expectedGroupIds`. Under `AcquireManagePermissionRow`, it compares
+        both expected sets against current storage before checking target existence (so a stale set
+        — including a cascaded deletion — answers `409 CONCURRENT_UPDATE` rather than being masked
+        by a missing-target 400), answers unknown requested targets with localized HTTP `400`
+        (`handler.new_user_defaults.role_not_found` or `handler.new_user_defaults.group_not_found`), refuses any administrative role or any group
         holding an administrative permission directly or through its roles for every caller
         including `authserver:manage` (`handler.new_user_defaults.role_administrative` or
         `handler.new_user_defaults.group_administrative`), replaces both sets atomically, and emits

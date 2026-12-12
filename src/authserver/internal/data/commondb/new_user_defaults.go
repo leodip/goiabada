@@ -91,8 +91,9 @@ var deleteNewUserDefaultGroup = statement{
 	mssql:    "DELETE FROM new_user_default_groups WHERE id = @p1",
 }
 
-// selectNewUserDefaults reads both default sets and their live target identifiers in one statement
-// so GET /api/v1/admin/settings/new-user-defaults observes a coherent pair (#1122 decision 8).
+// selectNewUserDefaults reads both default sets and their live target identifiers (#1122 decision 8).
+// Callers that need a coherent pair against concurrent saves on locking READ COMMITTED engines
+// (such as SQL Server) execute it inside a transaction after AcquireManagePermissionRowForShare.
 var selectNewUserDefaults = statement{
 	sqlite: "SELECT 'role' AS kind, roles.id AS target_id, roles.role_identifier AS identifier " +
 		"FROM new_user_default_roles " +

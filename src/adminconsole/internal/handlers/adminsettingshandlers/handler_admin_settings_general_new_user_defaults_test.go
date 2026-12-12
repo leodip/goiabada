@@ -318,7 +318,7 @@ func TestHandleNewUserDefaultsPost_SavesExplicitArraysAndFlashes(t *testing.T) {
 		HandleNewUserDefaultsPost(httpHelper, store, apiClient, consoleBaseURL).ServeHTTP(w, req)
 
 		require.Equal(t, http.StatusFound, w.Code)
-		assert.Equal(t, consoleBaseURL+"/admin/settings/general", w.Header().Get("Location"))
+		assert.Equal(t, consoleBaseURL+"/admin/settings/general#formNewUserDefaults", w.Header().Get("Location"))
 		require.NotNil(t, apiClient.sentDefaults)
 		assert.Equal(t, []int64{10, 20}, apiClient.sentDefaults.RoleIDs)
 		assert.Equal(t, []int64{30}, apiClient.sentDefaults.GroupIDs)
@@ -448,12 +448,14 @@ func TestHandleNewUserDefaultsPost_RefusalsIdentifyAffectedListAndKeepOriginalEx
 	}
 }
 
-// A 409 CONCURRENT_UPDATE shows the conflict notice on the New users form without silently
-// rebasing the original expected sets to the newly stored lists (#1122 decision 13).
+// A 409 CONCURRENT_UPDATE flashes the conflict notice and redirects to General (#formNewUserDefaults)
+// so the administrator sees the fresh stored selections and expected sets without silently rebasing
+// their stale edit, browser Reload fetches General cleanly, and a subsequent Save succeeds
+// (#1122 decisions 8 and 13).
 func TestHandleNewUserDefaultsPost_ConflictDoesNotSilentlyRebase(t *testing.T) {
+	store := newSettingsTestStore()
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	handlertest.RefuseInternalServerError(t, httpHelper)
-	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_settings_general.html").Once()
 
 	const conflictMsg = "The list was changed by another save after it was loaded. Nothing was saved: reload it and make the change again."
 	apiClient := &newUserDefaultsTestAPI{
@@ -477,22 +479,66 @@ func TestHandleNewUserDefaultsPost_ConflictDoesNotSilentlyRebase(t *testing.T) {
 			"groupId": {"30"},
 			// Original loaded lists were empty while another editor concurrently saved role 10 and group 40.
 		}))
-	HandleNewUserDefaultsPost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).
-		ServeHTTP(httptest.NewRecorder(), req)
+	w := httptest.NewRecorder()
+	HandleNewUserDefaultsPost(httpHelper, store, apiClient, consoleBaseURL).ServeHTTP(w, req)
 
-	bind := handlertest.Bind(t, httpHelper)
+	require.Equal(t, http.StatusFound, w.Code)
+	assert.Equal(t, consoleBaseURL+"/admin/settings/general#formNewUserDefaults", w.Header().Get("Location"))
+
+	// Follow the redirect to General GET: stored defaults and fresh expected sets are shown with
+	// the conflict notice, and the stale submission is dropped rather than rebased.
+	getHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, getHelper)
+	handlertest.ExpectRender(getHelper, "/layouts/menu_layout.html", "/admin_settings_general.html").Once()
+	getReq := handlertest.Request(http.MethodGet, "/admin/settings/general",
+		withScopeJWT("openid authserver:manage"))
+	for _, c := range w.Result().Cookies() {
+		getReq.AddCookie(c)
+	}
+	getW := httptest.NewRecorder()
+	HandleGeneralGet(getHelper, store, apiClient).ServeHTTP(getW, getReq)
+
+	bind := handlertest.Bind(t, getHelper)
 	assert.Equal(t, conflictMsg, bind["newUserDefaultsError"])
 	assert.Empty(t, bind["newUserDefaultsErrorField"])
-	assert.Equal(t, []int64{}, bind["expectedDefaultRoleIds"], "must not silently rebase expected roles to concurrent save")
-	assert.Equal(t, []int64{}, bind["expectedDefaultGroupIds"], "must not silently rebase expected groups to concurrent save")
+	assert.Equal(t, false, bind["newUserDefaultsSaved"])
+	assert.Equal(t, []int64{10}, bind["expectedDefaultRoleIds"], "fresh stored role expectations replace stale ones")
+	assert.Equal(t, []int64{40}, bind["expectedDefaultGroupIds"], "fresh stored group expectations replace stale ones")
 	assert.Equal(t, []NewUserDefaultChoice{
-		{ID: 10, Identifier: "customer", Description: "Standard customer", Selected: false},
-		{ID: 20, Identifier: "viewer", Description: "Read-only", Selected: true},
+		{ID: 10, Identifier: "customer", Description: "Standard customer", Selected: true},
+		{ID: 20, Identifier: "viewer", Description: "Read-only", Selected: false},
 	}, bind["newUserDefaultRoleChoices"])
 	assert.Equal(t, []NewUserDefaultChoice{
-		{ID: 30, Identifier: "everyone", Description: "All users", Selected: true},
-		{ID: 40, Identifier: "support", Description: "Support team", Selected: false},
+		{ID: 30, Identifier: "everyone", Description: "All users", Selected: false},
+		{ID: 40, Identifier: "support", Description: "Support team", Selected: true},
 	}, bind["newUserDefaultGroupChoices"])
+
+	// A subsequent Save using the fresh expected sets succeeds.
+	apiClient.updateDefErr = nil
+	apiClient.sentDefaults = nil
+	retryHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, retryHelper)
+	retryReq := handlertest.Request(http.MethodPost, "/admin/settings/new-user-defaults",
+		withScopeJWT("openid authserver:manage"),
+		handlertest.WithForm(url.Values{
+			"roleId":          {"10", "20"},
+			"groupId":         {"40"},
+			"expectedRoleId":  {"10"},
+			"expectedGroupId": {"40"},
+		}))
+	for _, c := range getW.Result().Cookies() {
+		retryReq.AddCookie(c)
+	}
+	retryW := httptest.NewRecorder()
+	HandleNewUserDefaultsPost(retryHelper, store, apiClient, consoleBaseURL).ServeHTTP(retryW, retryReq)
+
+	require.Equal(t, http.StatusFound, retryW.Code)
+	assert.Equal(t, consoleBaseURL+"/admin/settings/general#formNewUserDefaults", retryW.Header().Get("Location"))
+	require.NotNil(t, apiClient.sentDefaults)
+	assert.Equal(t, []int64{10, 20}, apiClient.sentDefaults.RoleIDs)
+	assert.Equal(t, []int64{40}, apiClient.sentDefaults.GroupIDs)
+	assert.Equal(t, []int64{10}, apiClient.sentDefaults.ExpectedRoleIDs)
+	assert.Equal(t, []int64{40}, apiClient.sentDefaults.ExpectedGroupIDs)
 }
 
 // Invalid submitted IDs are refused locally without calling UpdateSettingsNewUserDefaults,

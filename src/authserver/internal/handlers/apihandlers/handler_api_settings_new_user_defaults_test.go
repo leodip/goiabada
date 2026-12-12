@@ -27,7 +27,13 @@ import (
 
 func TestHandleSettingsNewUserDefaultsGet_EmptyReturnsEmptyArrays(t *testing.T) {
 	database := datamocks.NewDatabase(t)
-	database.On("GetNewUserDefaults", mock.Anything, (*sql.Tx)(nil), int64(1)).
+	datamocks.ExpectRunInTransaction(database, newUserDefaultsTx)
+	var order []string
+	database.On("AcquireManagePermissionRowForShare", mock.Anything, newUserDefaultsTx).
+		Run(func(mock.Arguments) { order = append(order, "lock") }).
+		Return(int64(1), nil).Once()
+	database.On("GetNewUserDefaults", mock.Anything, newUserDefaultsTx, int64(1)).
+		Run(func(mock.Arguments) { order = append(order, "read") }).
 		Return(record.NewUserDefaults{}, nil).Once()
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/settings/new-user-defaults", nil)
@@ -38,11 +44,16 @@ func TestHandleSettingsNewUserDefaultsGet_EmptyReturnsEmptyArrays(t *testing.T) 
 
 	require.Equal(t, http.StatusOK, rr.Code)
 	assert.JSONEq(t, `{"roles":[],"groups":[]}`, rr.Body.String())
+	assert.Equal(t, []string{"lock", "read"}, order)
+	database.AssertExpectations(t)
 }
 
 func TestHandleSettingsNewUserDefaultsGet_ReturnsSortedIDsAndIdentifiersOnly(t *testing.T) {
 	database := datamocks.NewDatabase(t)
-	database.On("GetNewUserDefaults", mock.Anything, (*sql.Tx)(nil), int64(7)).
+	datamocks.ExpectRunInTransaction(database, newUserDefaultsTx)
+	database.On("AcquireManagePermissionRowForShare", mock.Anything, newUserDefaultsTx).
+		Return(int64(1), nil).Once()
+	database.On("GetNewUserDefaults", mock.Anything, newUserDefaultsTx, int64(7)).
 		Return(record.NewUserDefaults{
 			Roles: []record.NewUserDefaultRoleItem{
 				{ID: 20, RoleIdentifier: "member"},
@@ -82,6 +93,7 @@ func TestHandleSettingsNewUserDefaultsGet_ReturnsSortedIDsAndIdentifiersOnly(t *
 		{ID: 30, GroupIdentifier: "everyone"},
 		{ID: 40, GroupIdentifier: "users"},
 	}, decoded.Groups)
+	database.AssertExpectations(t)
 }
 
 func TestHandleSettingsNewUserDefaultsGet_WithoutSettingsAnswers500(t *testing.T) {
@@ -103,27 +115,58 @@ func TestHandleSettingsNewUserDefaultsGet_WithoutSettingsAnswers500(t *testing.T
 }
 
 func TestHandleSettingsNewUserDefaultsGet_DatabaseErrorAnswers500(t *testing.T) {
-	capture := logtest.CaptureSlog(t)
-	database := datamocks.NewDatabase(t)
-	readErr := errors.New("connection lost")
-	database.On("GetNewUserDefaults", mock.Anything, (*sql.Tx)(nil), int64(1)).
-		Return(record.NewUserDefaults{}, readErr).Once()
+	t.Run("read failure", func(t *testing.T) {
+		capture := logtest.CaptureSlog(t)
+		database := datamocks.NewDatabase(t)
+		readErr := errors.New("connection lost")
+		datamocks.ExpectRunInTransaction(database, newUserDefaultsTx)
+		database.On("AcquireManagePermissionRowForShare", mock.Anything, newUserDefaultsTx).
+			Return(int64(1), nil).Once()
+		database.On("GetNewUserDefaults", mock.Anything, newUserDefaultsTx, int64(1)).
+			Return(record.NewUserDefaults{}, readErr).Once()
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/settings/new-user-defaults", nil)
-	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{ID: 1}))
-	rr := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/settings/new-user-defaults", nil)
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{ID: 1}))
+		rr := httptest.NewRecorder()
 
-	HandleSettingsNewUserDefaultsGet(database).ServeHTTP(rr, req)
+		HandleSettingsNewUserDefaultsGet(database).ServeHTTP(rr, req)
 
-	require.Equal(t, http.StatusInternalServerError, rr.Code)
-	code, description := decodeErrorEnvelope(t, rr)
-	assert.Equal(t, "INTERNAL_SERVER_ERROR", code)
-	assert.Contains(t, description, "Request ID:")
+		require.Equal(t, http.StatusInternalServerError, rr.Code)
+		code, description := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "INTERNAL_SERVER_ERROR", code)
+		assert.Contains(t, description, "Request ID:")
 
-	attrs := oneErrorRecord(t, capture)
-	logged, isError := attrs["error"].(error)
-	require.True(t, isError)
-	assert.ErrorIs(t, logged, readErr)
+		attrs := oneErrorRecord(t, capture)
+		logged, isError := attrs["error"].(error)
+		require.True(t, isError)
+		require.ErrorIs(t, logged, readErr)
+	})
+
+	t.Run("shared lock failure skips read", func(t *testing.T) {
+		capture := logtest.CaptureSlog(t)
+		database := datamocks.NewDatabase(t)
+		lockErr := errors.New("lock timeout")
+		datamocks.ExpectRunInTransaction(database, newUserDefaultsTx)
+		database.On("AcquireManagePermissionRowForShare", mock.Anything, newUserDefaultsTx).
+			Return(int64(0), lockErr).Once()
+
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/admin/settings/new-user-defaults", nil)
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{ID: 1}))
+		rr := httptest.NewRecorder()
+
+		HandleSettingsNewUserDefaultsGet(database).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusInternalServerError, rr.Code)
+		code, description := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "INTERNAL_SERVER_ERROR", code)
+		assert.Contains(t, description, "Request ID:")
+
+		attrs := oneErrorRecord(t, capture)
+		logged, isError := attrs["error"].(error)
+		require.True(t, isError)
+		require.ErrorIs(t, logged, lockErr)
+		database.AssertNotCalled(t, "GetNewUserDefaults", mock.Anything, mock.Anything, mock.Anything)
+	})
 }
 
 var newUserDefaultsTx = new(sql.Tx)
@@ -448,9 +491,9 @@ func TestHandleSettingsNewUserDefaultsPut_MissingTargetsAnswerLocalized400(t *te
 
 			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 			code, description := decodeErrorEnvelope(t, rr)
-			assert.Equal(t, i18n.ErrCodeNewUserDefaultsRoleNotFound, code)
+			assert.Equal(t, "handler.new_user_defaults.role_not_found", code)
 			assert.NotEmpty(t, description)
-			assert.NotEqual(t, i18n.ErrCodeNewUserDefaultsRoleNotFound, description)
+			assert.NotEqual(t, "handler.new_user_defaults.role_not_found", description)
 			if lang == "pt-BR" {
 				assert.NotEqual(t, i18n.NewLocalizedError(i18n.ErrCodeNewUserDefaultsRoleNotFound, nil).Localize(context.Background()), description)
 			}
@@ -474,9 +517,9 @@ func TestHandleSettingsNewUserDefaultsPut_MissingTargetsAnswerLocalized400(t *te
 
 			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 			code, description := decodeErrorEnvelope(t, rr)
-			assert.Equal(t, i18n.ErrCodeNewUserDefaultsGroupNotFound, code)
+			assert.Equal(t, "handler.new_user_defaults.group_not_found", code)
 			assert.NotEmpty(t, description)
-			assert.NotEqual(t, i18n.ErrCodeNewUserDefaultsGroupNotFound, description)
+			assert.NotEqual(t, "handler.new_user_defaults.group_not_found", description)
 			if lang == "pt-BR" {
 				assert.NotEqual(t, i18n.NewLocalizedError(i18n.ErrCodeNewUserDefaultsGroupNotFound, nil).Localize(context.Background()), description)
 			}

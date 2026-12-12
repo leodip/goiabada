@@ -3,12 +3,14 @@ package adminsettingshandlers
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
@@ -292,7 +294,8 @@ func HandleGeneralGet(
 
 		_, savedSuccessfully := sess.TakeFlash(r.URL.Path, "savedSuccessfully")
 		_, newUserDefaultsSaved := sess.TakeFlash(r.URL.Path, "newUserDefaultsSaved")
-		if savedSuccessfully || newUserDefaultsSaved {
+		newUserDefaultsError, hasNewUserDefaultsError := sess.TakeFlash(r.URL.Path, "newUserDefaultsError")
+		if savedSuccessfully || newUserDefaultsSaved || hasNewUserDefaultsError {
 			err = httpSession.Save(r, w, sess)
 			if err != nil {
 				httpHelper.InternalServerError(w, r, err)
@@ -305,6 +308,9 @@ func HandleGeneralGet(
 			"storedSettings":       settingsInfo,
 			"savedSuccessfully":    savedSuccessfully,
 			"newUserDefaultsSaved": newUserDefaultsSaved,
+		}
+		if hasNewUserDefaultsError {
+			bind["newUserDefaultsError"] = newUserDefaultsError
 		}
 		applyNewUserDefaultsBind(bind, defaultsView)
 
@@ -517,9 +523,28 @@ func HandleNewUserDefaultsPost(
 
 		if _, err := apiClient.UpdateSettingsNewUserDefaults(r.Context(), jwtInfo.TokenResponse.AccessToken, updateReq); err != nil {
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
-				// Keep the submitted selections and original expected sets through error redraws,
-				// including 409 CONCURRENT_UPDATE, so a stale edit is never silently rebased
-				// (#1122 decision 13).
+				var apiErr *apiclient.APIError
+				if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict && apiErr.Code == "CONCURRENT_UPDATE" {
+					// Redirect back to General with the conflict message flashed so the page reloads
+					// the current stored selections and fresh expected sets instead of keeping stale
+					// expectations at the POST-only URL (#1122 decisions 8 and 13).
+					sess, sessErr := httpSession.Get(r, builtin.AdminConsoleSessionName)
+					if sessErr != nil {
+						httpHelper.InternalServerError(w, r, sessErr)
+						return
+					}
+					pagePath := "/admin/settings/general"
+					sess.TakeFlash(pagePath, "newUserDefaultsSaved")
+					sess.SetFlash(pagePath, "newUserDefaultsError", message)
+					if sessErr = httpSession.Save(r, w, sess); sessErr != nil {
+						httpHelper.InternalServerError(w, r, sessErr)
+						return
+					}
+					http.Redirect(w, r, baseURL+pagePath+"#formNewUserDefaults", http.StatusFound)
+					return
+				}
+				// Keep the submitted selections and original expected sets for 400 refusals, where
+				// the stored sets matched.
 				redrawGeneral(&submittedForm, message, render.ErrorField(err, newUserDefaultsErrorFields))
 			})
 			return
@@ -532,12 +557,13 @@ func HandleNewUserDefaultsPost(
 		}
 
 		pagePath := "/admin/settings/general"
+		sess.TakeFlash(pagePath, "newUserDefaultsError")
 		sess.SetFlash(pagePath, "newUserDefaultsSaved", "true")
 		if err = httpSession.Save(r, w, sess); err != nil {
 			httpHelper.InternalServerError(w, r, err)
 			return
 		}
 
-		http.Redirect(w, r, baseURL+pagePath, http.StatusFound)
+		http.Redirect(w, r, baseURL+pagePath+"#formNewUserDefaults", http.StatusFound)
 	}
 }
