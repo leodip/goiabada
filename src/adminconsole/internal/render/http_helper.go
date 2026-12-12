@@ -405,6 +405,8 @@ func (h *Renderer) JSONError(w http.ResponseWriter, r *http.Request, err error) 
 
 func (h *Renderer) EncodeJSON(w http.ResponseWriter, r *http.Request, data interface{}) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
 	err := json.NewEncoder(w).Encode(data)
 	if err != nil {
 		h.JSONError(w, r, err)
