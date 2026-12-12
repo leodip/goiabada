@@ -120,6 +120,31 @@ var selectManagePermission = statement{
 		"WHERE permissions.permission_identifier = @p1 AND resources.resource_identifier = @p2",
 }
 
+// selectManagePermissionForShare takes a shared lock on the authserver resource's manage
+// permission row and holds it until the transaction ends (#1122 decision 5). On PostgreSQL it uses
+// FOR SHARE (not FOR KEY SHARE, which permits non-key updates such as AcquireManagePermissionRow's
+// self-assigning UPDATE). On MySQL FOR SHARE is a locking read that does not fix a REPEATABLE READ
+// snapshot for later ordinary reads. On SQL Server WITH (REPEATABLEREAD, ROWLOCK) acquires a
+// shared lock even with READ_COMMITTED_SNAPSHOT on and holds it to commit or rollback; selecting
+// permissions.updated_at (which is not in idx_permission_identifier_resource) forces a clustered
+// index key lookup so SQL Server takes the shared lock on the same clustered index row that
+// AcquireManagePermissionRow's UPDATE locks exclusively, rather than satisfying the query from the
+// covering non-clustered index alone. SQLite's pool has one connection, so a plain read suffices.
+var selectManagePermissionForShare = statement{
+	sqlite: "SELECT permissions.id, permissions.permission_identifier, resources.resource_identifier, permissions.updated_at FROM permissions " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE permissions.permission_identifier = ? AND resources.resource_identifier = ?",
+	mysql: "SELECT permissions.id, permissions.permission_identifier, resources.resource_identifier, permissions.updated_at FROM permissions " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE permissions.permission_identifier = ? AND resources.resource_identifier = ? FOR SHARE",
+	postgres: "SELECT permissions.id, permissions.permission_identifier, resources.resource_identifier, permissions.updated_at FROM permissions " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE permissions.permission_identifier = $1 AND resources.resource_identifier = $2 FOR SHARE OF permissions",
+	mssql: "SELECT permissions.id, permissions.permission_identifier, resources.resource_identifier, permissions.updated_at FROM permissions WITH (REPEATABLEREAD, ROWLOCK) " +
+		"INNER JOIN resources ON resources.id = permissions.resource_id " +
+		"WHERE permissions.permission_identifier = @p1 AND resources.resource_identifier = @p2",
+}
+
 func (d *Database) CreatePermission(ctx context.Context, tx *sql.Tx, permission *record.Permission) error {
 
 	if permission.ResourceID == 0 {
@@ -271,7 +296,25 @@ func (d *Database) AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (
 		return 0, errs.Wrap(err, "unable to acquire the manage permission row")
 	}
 
-	rows, err := d.QuerySQL(ctx, tx, selectManagePermission.text(d.Dialect),
+	return d.readExactManagePermissionRow(ctx, tx, selectManagePermission.text(d.Dialect), false)
+}
+
+// AcquireManagePermissionRowForShare takes a shared lock on the authserver resource's manage
+// permission row and holds it for the rest of the caller's transaction, answering the permission's
+// id after exact-identifier verification (#1122 decision 5). Concurrent account creations can hold
+// it together on multi-connection engines, while exclusive AcquireManagePermissionRow holders
+// (defaults saves and role or group deletions) wait for creation and creation waits for them.
+func (d *Database) AcquireManagePermissionRowForShare(ctx context.Context, tx *sql.Tx) (int64, error) {
+
+	if tx == nil {
+		return 0, errs.New("acquiring the manage permission row for share requires a transaction: an autocommitted read releases the row immediately")
+	}
+
+	return d.readExactManagePermissionRow(ctx, tx, selectManagePermissionForShare.text(d.Dialect), true)
+}
+
+func (d *Database) readExactManagePermissionRow(ctx context.Context, tx *sql.Tx, query string, scanUpdatedAt bool) (int64, error) {
+	rows, err := d.QuerySQL(ctx, tx, query,
 		builtin.ManagePermissionIdentifier, builtin.AuthServerResourceIdentifier)
 	if err != nil {
 		return 0, errs.Wrap(err, "unable to read the manage permission row")
@@ -282,8 +325,15 @@ func (d *Database) AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (
 	for rows.Next() {
 		var id int64
 		var permissionIdentifier, resourceIdentifier string
-		if err := rows.Scan(&id, &permissionIdentifier, &resourceIdentifier); err != nil {
-			return 0, errs.Wrap(err, "unable to scan the manage permission row")
+		var scanErr error
+		if scanUpdatedAt {
+			var updatedAt sql.NullTime
+			scanErr = rows.Scan(&id, &permissionIdentifier, &resourceIdentifier, &updatedAt)
+		} else {
+			scanErr = rows.Scan(&id, &permissionIdentifier, &resourceIdentifier)
+		}
+		if scanErr != nil {
+			return 0, errs.Wrap(scanErr, "unable to scan the manage permission row")
 		}
 		if engineFoldedTheMatch(permissionIdentifier, builtin.ManagePermissionIdentifier) ||
 			engineFoldedTheMatch(resourceIdentifier, builtin.AuthServerResourceIdentifier) {

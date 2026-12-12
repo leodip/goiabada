@@ -175,6 +175,14 @@ const (
 	// instance (#950 decisions 3 to 5).
 	EventRateLimitExceeded = "rate_limit_exceeded"
 
+	// EventCreatedUser records an account created by self-registration, activation, or an
+	// administrator through POST /api/v1/admin/users/create.
+	//
+	// Payload: user_id; email_digest; logged_in_user on admin creation; and default_roles and
+	// default_groups, the direct default roles ({id, role_identifier}) and group memberships
+	// ({id, group_identifier}) committed in the creation transaction (empty arrays when none were
+	// configured, excluding roles inherited through a default group and targets omitted by
+	// deletion) (#1122 decision 6).
 	EventCreatedUser              = "created_user"
 	EventActivatedAccount         = "activated_account"
 	EventDeletedUserSessionClient = "deleted_user_session_client"

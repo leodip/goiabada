@@ -203,9 +203,11 @@ paths:
       tags: [Users]
       summary: Create user
       description: |
-        Create a new user as admin. With email enabled and setPasswordType "email", the setup email
-        is sent while the request waits; a setup email that cannot be sent still answers 201 with
-        the user, and setupEmailSent says whether it went out.
+        Create a new user as admin. The new account receives `authserver:manage-account` and any
+        configured new-user default roles and groups when it is created. With email enabled and
+        setPasswordType "email", the setup email is sent while the request waits; a setup email
+        that cannot be sent still answers 201 with the user, and setupEmailSent says whether it
+        went out.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createUser

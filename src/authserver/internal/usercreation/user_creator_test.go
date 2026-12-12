@@ -2,13 +2,14 @@ package usercreation
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
+	"errors"
 	"testing"
 	"time"
 
-	"errors"
-
-	"github.com/leodip/goiabada/authserver/internal/data/mocks"
+	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/stretchr/testify/assert"
@@ -16,27 +17,27 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// These tests own Creator.CreateUser at the unit tier: the user row and its account
-// permission land in one transaction opened through RunInTransaction, the permission insert
-// names the id the user insert assigned, a failed insert hands its error to the helper and
-// inserts no permission, and a missing account permission is refused before any transaction
-// opens. What reaches the tables on a real engine is the registration and admin-create
-// integration paths' to show.
+// These tests own Creator.CreateUser and CreateUserInTransaction at the unit tier: the shared
+// administrators' lock opens every transaction attempt before writes (and before activation's
+// account-permission reads), the user row, its account permission and live default grants land in
+// one transaction with the assigned user ID, empty defaults add no links, failures propagate and
+// roll back, deadlock retries discard prior attempt results, and a missing account permission is
+// refused before any transaction opens in CreateUser. What reaches the tables on real engines is
+// the data and activation SQLite tests' to show.
 
 // txSentinel is the transaction the shared stub hands the body. It is non-nil and the mock
 // database never dereferences it, which is the whole of what it has to be: an expectation
 // written against txSentinel matches a call the body made and no call made before or after the
-// transaction, where the creator passes nil. A nil here -- which is what the BeginTransaction stubs
-// it replaced handed over, and what this package's own copy of the stub handed over until #198
-// -- makes those two indistinguishable, so a sweep moved back outside the transaction would
-// pass on call count alone. datamocks.ExpectRunInTransaction now refuses a nil outright, so
-// what was this package's convention is the shared stub's rule (#422).
+// transaction, where the creator passes nil.
 var txSentinel = &sql.Tx{}
 
-const accountPermissionID = int64(31)
+const (
+	accountPermissionID = int64(31)
+	managePermissionID  = int64(32)
+)
 
-// expectAccountPermissionLookup registers the two reads that precede the transaction: the
-// authserver resource and its permissions.
+// expectAccountPermissionLookup registers the two reads that precede the transaction in CreateUser:
+// the authserver resource and its permissions.
 func expectAccountPermissionLookup(db *datamocks.Database, permissions []record.Permission) {
 	db.On("GetResourceByResourceIdentifier", mock.Anything, (*sql.Tx)(nil), builtin.AuthServerResourceIdentifier).
 		Return(&record.Resource{ID: 3}, nil).Once()
@@ -51,43 +52,123 @@ func accountPermissions() []record.Permission {
 }
 
 func TestCreator_CreateUser_WritesTheUserAndItsAccountPermissionInOneTransaction(t *testing.T) {
+	t.Run("applies configured default roles and groups under the shared lock", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		expectAccountPermissionLookup(db, accountPermissions())
+
+		wantDefaults := record.NewUserDefaults{
+			Roles:  []record.NewUserDefaultRoleItem{{ID: 11, RoleIdentifier: "customer"}},
+			Groups: []record.NewUserDefaultGroupItem{{ID: 21, GroupIdentifier: "everyone"}},
+		}
+
+		var calls []string
+		stub := datamocks.ExpectRunInTransaction(db, txSentinel)
+		db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).
+			Run(func(mock.Arguments) { calls = append(calls, "shared lock") }).
+			Return(managePermissionID, nil).Once()
+		db.On("CreateUser", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
+			created := args.Get(2).(*record.User)
+			created.ID = 77 // stand in for the generated primary key
+			calls = append(calls, "user row")
+		}).Return(nil).Once()
+		db.On("CreateUserPermission", mock.Anything, txSentinel, mock.MatchedBy(func(up *record.UserPermission) bool {
+			return up.UserID == 77 && up.PermissionID == accountPermissionID
+		})).Run(func(mock.Arguments) { calls = append(calls, "permission row") }).Return(nil).Once()
+		db.On("ApplyNewUserDefaults", mock.Anything, txSentinel, int64(77)).
+			Run(func(mock.Arguments) { calls = append(calls, "apply defaults") }).
+			Return(wantDefaults, nil).Once()
+
+		result, err := New(db).CreateUser(context.Background(), &Input{
+			Email:         "ada@example.com",
+			EmailVerified: true,
+			PasswordHash:  "hash",
+			GivenName:     "Ada",
+			FamilyName:    "Lovelace",
+		})
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.NotNil(t, result.User)
+
+		assert.Equal(t, []string{"shared lock", "user row", "permission row", "apply defaults"}, calls,
+			"shared lock runs first, followed by user, account permission, and live defaults on the same transaction")
+		require.NoError(t, stub.BodyErr, "the body asked the helper to commit")
+		assert.Equal(t, int64(77), result.User.ID)
+		assert.True(t, result.User.Enabled)
+		assert.Equal(t, "ada@example.com", result.User.Email)
+		assert.True(t, result.User.EmailVerified)
+		assert.Equal(t, "hash", result.User.PasswordHash)
+		assert.Equal(t, "Ada", result.User.GivenName)
+		assert.Equal(t, "Lovelace", result.User.FamilyName)
+		assert.NotEmpty(t, result.User.Subject)
+		require.Len(t, result.User.Permissions, 1)
+		assert.Equal(t, accountPermissionID, result.User.Permissions[0].ID)
+		assert.Equal(t, wantDefaults, result.Defaults)
+
+		sum := sha256.Sum256([]byte("ada@example.com"))
+		assert.Equal(t, map[string]interface{}{
+			"user_id":      int64(77),
+			"email_digest": hex.EncodeToString(sum[:]),
+			"default_roles": []map[string]interface{}{
+				{"id": int64(11), "role_identifier": "customer"},
+			},
+			"default_groups": []map[string]interface{}{
+				{"id": int64(21), "group_identifier": "everyone"},
+			},
+		}, result.AuditDetails())
+	})
+
+	t.Run("empty defaults still hold the shared lock and yield empty slices", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		expectAccountPermissionLookup(db, accountPermissions())
+
+		emptyDefaults := record.NewUserDefaults{
+			Roles:  []record.NewUserDefaultRoleItem{},
+			Groups: []record.NewUserDefaultGroupItem{},
+		}
+		var calls []string
+		datamocks.ExpectRunInTransaction(db, txSentinel)
+		db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).
+			Run(func(mock.Arguments) { calls = append(calls, "shared lock") }).
+			Return(managePermissionID, nil).Once()
+		db.On("CreateUser", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
+			args.Get(2).(*record.User).ID = 79
+			calls = append(calls, "user row")
+		}).Return(nil).Once()
+		db.On("CreateUserPermission", mock.Anything, txSentinel, mock.Anything).
+			Run(func(mock.Arguments) { calls = append(calls, "permission row") }).Return(nil).Once()
+		db.On("ApplyNewUserDefaults", mock.Anything, txSentinel, int64(79)).
+			Run(func(mock.Arguments) { calls = append(calls, "apply defaults") }).
+			Return(emptyDefaults, nil).Once()
+
+		result, err := New(db).CreateUser(context.Background(), &Input{Email: "grace@example.com"})
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		assert.Equal(t, []string{"shared lock", "user row", "permission row", "apply defaults"}, calls)
+		assert.Empty(t, result.Defaults.Roles)
+		assert.Empty(t, result.Defaults.Groups)
+
+		details := result.AuditDetails()
+		assert.Equal(t, []map[string]interface{}{}, details["default_roles"])
+		assert.Equal(t, []map[string]interface{}{}, details["default_groups"])
+	})
+}
+
+func TestCreator_CreateUser_AFailedLockStopsBeforeAnyWrite(t *testing.T) {
 	db := datamocks.NewDatabase(t)
 	expectAccountPermissionLookup(db, accountPermissions())
 
-	var calls []string
+	boom := errors.New("manage permission missing")
 	stub := datamocks.ExpectRunInTransaction(db, txSentinel)
-	db.On("CreateUser", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
-		created := args.Get(2).(*record.User)
-		created.ID = 77 // stand in for the generated primary key
-		calls = append(calls, "user row")
-	}).Return(nil).Once()
-	db.On("CreateUserPermission", mock.Anything, txSentinel, mock.MatchedBy(func(up *record.UserPermission) bool {
-		return up.UserID == 77 && up.PermissionID == accountPermissionID
-	})).Run(func(mock.Arguments) { calls = append(calls, "permission row") }).Return(nil).Once()
+	db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).Return(int64(0), boom).Once()
 
-	user, err := New(db).CreateUser(context.Background(), &Input{
-		Email:         "ada@example.com",
-		EmailVerified: true,
-		PasswordHash:  "hash",
-		GivenName:     "Ada",
-		FamilyName:    "Lovelace",
-	})
-	require.NoError(t, err)
-	require.NotNil(t, user)
+	result, err := New(db).CreateUser(context.Background(), &Input{Email: "ada@example.com"})
 
-	assert.Equal(t, []string{"user row", "permission row"}, calls,
-		"the permission insert follows the user insert, inside the same transaction, and names the id it assigned")
-	require.NoError(t, stub.BodyErr, "the body asked the helper to commit")
-	assert.Equal(t, int64(77), user.ID)
-	assert.True(t, user.Enabled)
-	assert.Equal(t, "ada@example.com", user.Email)
-	assert.True(t, user.EmailVerified)
-	assert.Equal(t, "hash", user.PasswordHash)
-	assert.Equal(t, "Ada", user.GivenName)
-	assert.Equal(t, "Lovelace", user.FamilyName)
-	assert.NotEmpty(t, user.Subject)
-	require.Len(t, user.Permissions, 1)
-	assert.Equal(t, accountPermissionID, user.Permissions[0].ID)
+	require.ErrorIs(t, err, boom)
+	assert.Nil(t, result)
+	require.ErrorIs(t, stub.BodyErr, boom)
+	db.AssertNotCalled(t, "CreateUser", mock.Anything, mock.Anything, mock.Anything)
+	db.AssertNotCalled(t, "CreateUserPermission", mock.Anything, mock.Anything, mock.Anything)
+	db.AssertNotCalled(t, "ApplyNewUserDefaults", mock.Anything, mock.Anything, mock.Anything)
 }
 
 func TestCreator_CreateUser_AFailedUserInsertReachesTheHelperAndWritesNoPermission(t *testing.T) {
@@ -96,14 +177,36 @@ func TestCreator_CreateUser_AFailedUserInsertReachesTheHelperAndWritesNoPermissi
 
 	boom := errors.New("the engine refused the insert")
 	stub := datamocks.ExpectRunInTransaction(db, txSentinel)
+	db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).Return(managePermissionID, nil).Once()
 	db.On("CreateUser", mock.Anything, txSentinel, mock.Anything).Return(boom).Once()
 
-	user, err := New(db).CreateUser(context.Background(), &Input{Email: "ada@example.com"})
+	result, err := New(db).CreateUser(context.Background(), &Input{Email: "ada@example.com"})
 
 	require.ErrorIs(t, err, boom)
-	assert.Nil(t, user, "no user is returned alongside an error")
+	assert.Nil(t, result, "no result is returned alongside an error")
 	require.ErrorIs(t, stub.BodyErr, boom, "the body handed the failure to the helper, which rolls back")
 	db.AssertNotCalled(t, "CreateUserPermission", mock.Anything, mock.Anything, mock.Anything)
+	db.AssertNotCalled(t, "ApplyNewUserDefaults", mock.Anything, mock.Anything, mock.Anything)
+}
+
+func TestCreator_CreateUser_AFailedDefaultsApplyRollsBack(t *testing.T) {
+	db := datamocks.NewDatabase(t)
+	expectAccountPermissionLookup(db, accountPermissions())
+
+	boom := errors.New("defaults apply failed")
+	stub := datamocks.ExpectRunInTransaction(db, txSentinel)
+	db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).Return(managePermissionID, nil).Once()
+	db.On("CreateUser", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
+		args.Get(2).(*record.User).ID = 77
+	}).Return(nil).Once()
+	db.On("CreateUserPermission", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
+	db.On("ApplyNewUserDefaults", mock.Anything, txSentinel, int64(77)).Return(record.NewUserDefaults{}, boom).Once()
+
+	result, err := New(db).CreateUser(context.Background(), &Input{Email: "ada@example.com"})
+
+	require.ErrorIs(t, err, boom)
+	assert.Nil(t, result)
+	require.ErrorIs(t, stub.BodyErr, boom)
 }
 
 func TestCreator_CreateUser_ATransactionThatCannotOpenIsReported(t *testing.T) {
@@ -113,10 +216,11 @@ func TestCreator_CreateUser_ATransactionThatCannotOpenIsReported(t *testing.T) {
 	boom := errors.New("cannot begin")
 	datamocks.ExpectRunInTransactionRefused(db, boom)
 
-	user, err := New(db).CreateUser(context.Background(), &Input{Email: "ada@example.com"})
+	result, err := New(db).CreateUser(context.Background(), &Input{Email: "ada@example.com"})
 
 	require.ErrorIs(t, err, boom)
-	assert.Nil(t, user)
+	assert.Nil(t, result)
+	db.AssertNotCalled(t, "AcquireManagePermissionRowForShare", mock.Anything, mock.Anything)
 	db.AssertNotCalled(t, "CreateUser", mock.Anything, mock.Anything, mock.Anything)
 }
 
@@ -126,11 +230,11 @@ func TestCreator_CreateUser_RefusesWithoutTheAccountPermissionBeforeAnyTransacti
 		{ID: 30, PermissionIdentifier: "something-else"},
 	})
 
-	user, err := New(db).CreateUser(context.Background(), &Input{Email: "ada@example.com"})
+	result, err := New(db).CreateUser(context.Background(), &Input{Email: "ada@example.com"})
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unable to find the account permission")
-	assert.Nil(t, user)
+	assert.Nil(t, result)
 	db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
 }
 
@@ -142,60 +246,141 @@ func TestCreator_CreateUser_RefusesWhenTheAuthServerResourceIsMissing(t *testing
 	db.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, builtin.AuthServerResourceIdentifier).
 		Return(nil, nil).Once()
 
-	user, err := New(db).CreateUser(context.Background(), &Input{Email: "ada@example.com"})
+	result, err := New(db).CreateUser(context.Background(), &Input{Email: "ada@example.com"})
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "unable to find the "+builtin.AuthServerResourceIdentifier+" resource")
-	assert.Nil(t, user)
+	assert.Nil(t, result)
 	db.AssertNotCalled(t, "GetPermissionsByResourceID", mock.Anything, mock.Anything, mock.Anything)
 	db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
 }
 
 // TestCreator_CreateUser_TheBodyIsSafeToRerun is the property RunInTransaction relies on: a
-// second run of the body, as after a deadlock, inserts the user again and names the id THAT
-// insert assigned, not the one the rolled-back attempt left on the model.
+// second run of the body, as after a deadlock, takes the shared lock first again, inserts the user
+// again, names the id THAT insert assigned on both permission and default writes, and discards the
+// prior attempt's default results (#1122 decision 5).
 func TestCreator_CreateUser_TheBodyIsSafeToRerun(t *testing.T) {
-	db := datamocks.NewDatabase(t)
-	expectAccountPermissionLookup(db, accountPermissions())
+	t.Run("replaces prior attempt defaults with the winning attempt", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		expectAccountPermissionLookup(db, accountPermissions())
 
-	// A stub that runs the body twice, as the helper does after a deadlock on the first attempt.
-	// The shared stub in datamocks runs the body once, so this one stays local; it hands over
-	// txSentinel for the same reason the shared one refuses a nil.
-	db.EXPECT().RunInTransaction(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, fn func(tx *sql.Tx) error) error {
-		if err := fn(txSentinel); err != nil {
-			return err
+		tx1 := &sql.Tx{}
+		tx2 := &sql.Tx{}
+		db.EXPECT().RunInTransaction(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, fn func(tx *sql.Tx) error) error {
+			if err := fn(tx1); err != nil {
+				return err
+			}
+			return fn(tx2)
+		}).Once()
+
+		var steps []string
+		db.On("AcquireManagePermissionRowForShare", mock.Anything, tx1).
+			Run(func(mock.Arguments) { steps = append(steps, "tx1:lock") }).Return(managePermissionID, nil).Once()
+		db.On("CreateUser", mock.Anything, tx1, mock.Anything).Run(func(args mock.Arguments) {
+			args.Get(2).(*record.User).ID = 77
+			steps = append(steps, "tx1:user")
+		}).Return(nil).Once()
+		db.On("CreateUserPermission", mock.Anything, tx1, mock.MatchedBy(func(up *record.UserPermission) bool {
+			return up.UserID == 77 && up.PermissionID == accountPermissionID
+		})).Run(func(mock.Arguments) { steps = append(steps, "tx1:perm") }).Return(nil).Once()
+		db.On("ApplyNewUserDefaults", mock.Anything, tx1, int64(77)).
+			Run(func(mock.Arguments) { steps = append(steps, "tx1:defaults") }).
+			Return(record.NewUserDefaults{
+				Roles:  []record.NewUserDefaultRoleItem{{ID: 1, RoleIdentifier: "stale-role"}},
+				Groups: []record.NewUserDefaultGroupItem{{ID: 2, GroupIdentifier: "stale-group"}},
+			}, nil).Once()
+
+		freshDefaults := record.NewUserDefaults{
+			Roles:  []record.NewUserDefaultRoleItem{{ID: 3, RoleIdentifier: "fresh-role"}},
+			Groups: []record.NewUserDefaultGroupItem{{ID: 4, GroupIdentifier: "fresh-group"}},
 		}
-		return fn(txSentinel)
-	}).Once()
+		db.On("AcquireManagePermissionRowForShare", mock.Anything, tx2).
+			Run(func(mock.Arguments) { steps = append(steps, "tx2:lock") }).Return(managePermissionID, nil).Once()
+		db.On("CreateUser", mock.Anything, tx2, mock.Anything).Run(func(args mock.Arguments) {
+			args.Get(2).(*record.User).ID = 78
+			steps = append(steps, "tx2:user")
+		}).Return(nil).Once()
+		db.On("CreateUserPermission", mock.Anything, tx2, mock.MatchedBy(func(up *record.UserPermission) bool {
+			return up.UserID == 78 && up.PermissionID == accountPermissionID
+		})).Run(func(mock.Arguments) { steps = append(steps, "tx2:perm") }).Return(nil).Once()
+		db.On("ApplyNewUserDefaults", mock.Anything, tx2, int64(78)).
+			Run(func(mock.Arguments) { steps = append(steps, "tx2:defaults") }).
+			Return(freshDefaults, nil).Once()
 
-	ids := []int64{77, 78}
-	var permissionUserIDs []int64
-	db.On("CreateUser", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
-		args.Get(2).(*record.User).ID = ids[0]
-		ids = ids[1:]
-	}).Return(nil).Twice()
-	db.On("CreateUserPermission", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
-		permissionUserIDs = append(permissionUserIDs, args.Get(2).(*record.UserPermission).UserID)
-	}).Return(nil).Twice()
+		result, err := New(db).CreateUser(context.Background(), &Input{Email: "ada@example.com"})
+		require.NoError(t, err)
+		require.NotNil(t, result)
 
-	user, err := New(db).CreateUser(context.Background(), &Input{Email: "ada@example.com"})
-	require.NoError(t, err)
+		assert.Equal(t, []string{
+			"tx1:lock", "tx1:user", "tx1:perm", "tx1:defaults",
+			"tx2:lock", "tx2:user", "tx2:perm", "tx2:defaults",
+		}, steps)
+		assert.Equal(t, int64(78), result.User.ID, "the caller sees the id of the attempt that committed")
+		assert.Equal(t, freshDefaults, result.Defaults, "the caller sees only the winning attempt's defaults")
+	})
 
-	assert.Equal(t, []int64{77, 78}, permissionUserIDs,
-		"each attempt's permission row names the id that attempt's user insert assigned")
-	assert.Equal(t, int64(78), user.ID, "the caller sees the id of the attempt that committed")
+	t.Run("discards prior attempt defaults when retry commits with empty defaults", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		expectAccountPermissionLookup(db, accountPermissions())
+
+		tx1 := &sql.Tx{}
+		tx2 := &sql.Tx{}
+		db.EXPECT().RunInTransaction(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, fn func(tx *sql.Tx) error) error {
+			if err := fn(tx1); err != nil {
+				return err
+			}
+			return fn(tx2)
+		}).Once()
+
+		db.On("AcquireManagePermissionRowForShare", mock.Anything, tx1).Return(managePermissionID, nil).Once()
+		db.On("CreateUser", mock.Anything, tx1, mock.Anything).Run(func(args mock.Arguments) {
+			args.Get(2).(*record.User).ID = 77
+		}).Return(nil).Once()
+		db.On("CreateUserPermission", mock.Anything, tx1, mock.Anything).Return(nil).Once()
+		db.On("ApplyNewUserDefaults", mock.Anything, tx1, int64(77)).Return(record.NewUserDefaults{
+			Roles: []record.NewUserDefaultRoleItem{{ID: 1, RoleIdentifier: "stale-role"}},
+		}, nil).Once()
+
+		db.On("AcquireManagePermissionRowForShare", mock.Anything, tx2).Return(managePermissionID, nil).Once()
+		db.On("CreateUser", mock.Anything, tx2, mock.Anything).Run(func(args mock.Arguments) {
+			args.Get(2).(*record.User).ID = 78
+		}).Return(nil).Once()
+		db.On("CreateUserPermission", mock.Anything, tx2, mock.Anything).Return(nil).Once()
+		db.On("ApplyNewUserDefaults", mock.Anything, tx2, int64(78)).Return(record.NewUserDefaults{
+			Roles:  []record.NewUserDefaultRoleItem{},
+			Groups: []record.NewUserDefaultGroupItem{},
+		}, nil).Once()
+
+		result, err := New(db).CreateUser(context.Background(), &Input{Email: "ada@example.com"})
+		require.NoError(t, err)
+		assert.Equal(t, int64(78), result.User.ID)
+		assert.Empty(t, result.Defaults.Roles)
+		assert.Empty(t, result.Defaults.Groups)
+	})
 }
 
 // CreateUserInTransaction is for a caller that writes other rows beside the account and must
-// commit them together (activation, #207): every read and both inserts run on the caller's
-// transaction, and it opens none of its own, which would commit the account alone.
+// commit them together (activation, #207): the shared lock runs as the very first statement on
+// the caller's transaction, before account-permission reads can fix a MySQL snapshot, and every
+// read and write runs on tx with no nested transaction (#1122 decision 5).
 func TestCreator_CreateUserInTransaction_RunsEverythingOnTheCallersTransaction(t *testing.T) {
 	db := datamocks.NewDatabase(t)
-	db.On("GetResourceByResourceIdentifier", mock.Anything, txSentinel, builtin.AuthServerResourceIdentifier).
-		Return(&record.Resource{ID: 3}, nil).Once()
-	db.On("GetPermissionsByResourceID", mock.Anything, txSentinel, int64(3)).Return(accountPermissions(), nil).Once()
+
+	wantDefaults := record.NewUserDefaults{
+		Roles:  []record.NewUserDefaultRoleItem{{ID: 11, RoleIdentifier: "customer"}},
+		Groups: []record.NewUserDefaultGroupItem{{ID: 21, GroupIdentifier: "everyone"}},
+	}
 
 	var calls []string
+	db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).
+		Run(func(mock.Arguments) { calls = append(calls, "shared lock") }).
+		Return(managePermissionID, nil).Once()
+	db.On("GetResourceByResourceIdentifier", mock.Anything, txSentinel, builtin.AuthServerResourceIdentifier).
+		Run(func(mock.Arguments) { calls = append(calls, "resource lookup") }).
+		Return(&record.Resource{ID: 3}, nil).Once()
+	db.On("GetPermissionsByResourceID", mock.Anything, txSentinel, int64(3)).
+		Run(func(mock.Arguments) { calls = append(calls, "permissions lookup") }).
+		Return(accountPermissions(), nil).Once()
 	db.On("CreateUser", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
 		args.Get(2).(*record.User).ID = 77
 		calls = append(calls, "user row")
@@ -203,22 +388,34 @@ func TestCreator_CreateUserInTransaction_RunsEverythingOnTheCallersTransaction(t
 	db.On("CreateUserPermission", mock.Anything, txSentinel, mock.MatchedBy(func(up *record.UserPermission) bool {
 		return up.UserID == 77 && up.PermissionID == accountPermissionID
 	})).Run(func(mock.Arguments) { calls = append(calls, "permission row") }).Return(nil).Once()
+	db.On("ApplyNewUserDefaults", mock.Anything, txSentinel, int64(77)).
+		Run(func(mock.Arguments) { calls = append(calls, "apply defaults") }).
+		Return(wantDefaults, nil).Once()
 
-	user, err := New(db).CreateUserInTransaction(context.Background(), txSentinel, &Input{
+	result, err := New(db).CreateUserInTransaction(context.Background(), txSentinel, &Input{
 		Email:         "ada@example.com",
 		EmailVerified: true,
 		PasswordHash:  "hash",
 	})
 	require.NoError(t, err)
-	require.NotNil(t, user)
+	require.NotNil(t, result)
+	require.NotNil(t, result.User)
 
-	assert.Equal(t, []string{"user row", "permission row"}, calls)
-	assert.Equal(t, int64(77), user.ID)
-	assert.True(t, user.Enabled)
-	assert.True(t, user.EmailVerified)
-	assert.Equal(t, "hash", user.PasswordHash)
-	require.Len(t, user.Permissions, 1)
-	assert.Equal(t, accountPermissionID, user.Permissions[0].ID)
+	assert.Equal(t, []string{
+		"shared lock",
+		"resource lookup",
+		"permissions lookup",
+		"user row",
+		"permission row",
+		"apply defaults",
+	}, calls, "shared lock must precede account-permission reads on the caller's transaction")
+	assert.Equal(t, int64(77), result.User.ID)
+	assert.True(t, result.User.Enabled)
+	assert.True(t, result.User.EmailVerified)
+	assert.Equal(t, "hash", result.User.PasswordHash)
+	require.Len(t, result.User.Permissions, 1)
+	assert.Equal(t, accountPermissionID, result.User.Permissions[0].ID)
+	assert.Equal(t, wantDefaults, result.Defaults)
 	db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
 }
 
@@ -226,6 +423,7 @@ func TestCreator_CreateUserInTransaction_RunsEverythingOnTheCallersTransaction(t
 // is written.
 func TestCreator_CreateUserInTransaction_AFailedUserInsertIsReturnedAndWritesNoPermission(t *testing.T) {
 	db := datamocks.NewDatabase(t)
+	db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).Return(managePermissionID, nil).Once()
 	db.On("GetResourceByResourceIdentifier", mock.Anything, txSentinel, builtin.AuthServerResourceIdentifier).
 		Return(&record.Resource{ID: 3}, nil).Once()
 	db.On("GetPermissionsByResourceID", mock.Anything, txSentinel, int64(3)).Return(accountPermissions(), nil).Once()
@@ -233,11 +431,27 @@ func TestCreator_CreateUserInTransaction_AFailedUserInsertIsReturnedAndWritesNoP
 	boom := errors.New("the engine refused the insert")
 	db.On("CreateUser", mock.Anything, txSentinel, mock.Anything).Return(boom).Once()
 
-	user, err := New(db).CreateUserInTransaction(context.Background(), txSentinel, &Input{Email: "ada@example.com"})
+	result, err := New(db).CreateUserInTransaction(context.Background(), txSentinel, &Input{Email: "ada@example.com"})
 
 	require.ErrorIs(t, err, boom)
-	assert.Nil(t, user)
+	assert.Nil(t, result)
 	db.AssertNotCalled(t, "CreateUserPermission", mock.Anything, mock.Anything, mock.Anything)
+	db.AssertNotCalled(t, "ApplyNewUserDefaults", mock.Anything, mock.Anything, mock.Anything)
+	db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+}
+
+func TestCreator_CreateUserInTransaction_AFailedLockStopsBeforeResourceLookup(t *testing.T) {
+	db := datamocks.NewDatabase(t)
+	boom := errors.New("manage permission missing")
+	db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).Return(int64(0), boom).Once()
+
+	result, err := New(db).CreateUserInTransaction(context.Background(), txSentinel, &Input{Email: "ada@example.com"})
+
+	require.ErrorIs(t, err, boom)
+	assert.Nil(t, result)
+	db.AssertNotCalled(t, "GetResourceByResourceIdentifier", mock.Anything, mock.Anything, mock.Anything)
+	db.AssertNotCalled(t, "CreateUser", mock.Anything, mock.Anything, mock.Anything)
+	db.AssertNotCalled(t, "ApplyNewUserDefaults", mock.Anything, mock.Anything, mock.Anything)
 	db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
 }
 
@@ -246,12 +460,14 @@ func TestCreator_CreateUserInTransaction_AFailedUserInsertIsReturnedAndWritesNoP
 func TestCreator_CreateUserInTransaction_RefusesANilTransaction(t *testing.T) {
 	db := datamocks.NewDatabase(t)
 
-	user, err := New(db).CreateUserInTransaction(context.Background(), nil, &Input{Email: "ada@example.com"})
+	result, err := New(db).CreateUserInTransaction(context.Background(), nil, &Input{Email: "ada@example.com"})
 
 	require.Error(t, err)
-	assert.Nil(t, user)
+	assert.Nil(t, result)
+	db.AssertNotCalled(t, "AcquireManagePermissionRowForShare", mock.Anything, mock.Anything)
 	db.AssertNotCalled(t, "GetResourceByResourceIdentifier", mock.Anything, mock.Anything, mock.Anything)
 	db.AssertNotCalled(t, "CreateUser", mock.Anything, mock.Anything, mock.Anything)
+	db.AssertNotCalled(t, "ApplyNewUserDefaults", mock.Anything, mock.Anything, mock.Anything)
 	db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
 }
 
@@ -264,21 +480,29 @@ func TestCreator_CreateUser_InsertsTheResetCodeTheInputCarries(t *testing.T) {
 	issuedAt := time.Date(2026, 10, 6, 12, 30, 0, 0, time.UTC)
 	var inserted record.User
 	datamocks.ExpectRunInTransaction(db, txSentinel)
+	db.On("AcquireManagePermissionRowForShare", mock.Anything, txSentinel).Return(managePermissionID, nil).Once()
 	db.On("CreateUser", mock.Anything, txSentinel, mock.Anything).Run(func(args mock.Arguments) {
-		inserted = *args.Get(2).(*record.User)
+		u := args.Get(2).(*record.User)
+		u.ID = 88
+		inserted = *u
 	}).Return(nil).Once()
 	db.On("CreateUserPermission", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
+	db.On("ApplyNewUserDefaults", mock.Anything, txSentinel, int64(88)).Return(record.NewUserDefaults{
+		Roles:  []record.NewUserDefaultRoleItem{},
+		Groups: []record.NewUserDefaultGroupItem{},
+	}, nil).Once()
 
-	user, err := New(db).CreateUser(context.Background(), &Input{
+	result, err := New(db).CreateUser(context.Background(), &Input{
 		Email:                       "ada@example.com",
 		ForgotPasswordCodeEncrypted: []byte("ciphertext"),
 		ForgotPasswordCodeHash:      "the-code-hash",
 		ForgotPasswordCodeIssuedAt:  sql.NullTime{Time: issuedAt, Valid: true},
 	})
 	require.NoError(t, err)
+	require.NotNil(t, result)
 
 	assert.Equal(t, []byte("ciphertext"), inserted.ForgotPasswordCodeEncrypted)
 	assert.Equal(t, "the-code-hash", inserted.ForgotPasswordCodeHash)
 	assert.Equal(t, sql.NullTime{Time: issuedAt, Valid: true}, inserted.ForgotPasswordCodeIssuedAt)
-	assert.Equal(t, "the-code-hash", user.ForgotPasswordCodeHash, "the returned user is the row inserted")
+	assert.Equal(t, "the-code-hash", result.User.ForgotPasswordCodeHash, "the returned user is the row inserted")
 }

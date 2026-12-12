@@ -100,16 +100,16 @@ type PasswordValidator interface {
 	ValidatePassword(policy record.PasswordPolicy, password string, words accountvalidation.AccountWords) error
 }
 
-// UserCreator creates the user row and its default permissions in one transaction.
+// UserCreator creates the user row and its default grants in one transaction.
 type UserCreator interface {
-	CreateUser(ctx context.Context, input *usercreation.Input) (*record.User, error)
+	CreateUser(ctx context.Context, input *usercreation.Input) (*usercreation.Result, error)
 }
 
-// TransactionalUserCreator creates the user row and its default permissions on the caller's
+// TransactionalUserCreator creates the user row and its default grants on the caller's
 // transaction, so activation commits the account and the consumption of its pending registration
 // together or neither (#207).
 type TransactionalUserCreator interface {
-	CreateUserInTransaction(ctx context.Context, tx *sql.Tx, input *usercreation.Input) (*record.User, error)
+	CreateUserInTransaction(ctx context.Context, tx *sql.Tx, input *usercreation.Input) (*usercreation.Result, error)
 }
 
 // AfterResponse runs work a handler hands off so that its response does not wait for it. The job

@@ -396,7 +396,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.route(http.MethodPost, "/users/{id}/profile-picture", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserProfilePicturePost(s.database, auditLogger, baseURL, maxUploadBytes))
 		admin.route(http.MethodDelete, "/users/{id}/profile-picture", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserProfilePictureDelete(s.database, auditLogger))
 		admin.route(http.MethodPost, "/users/create", abilities.UsersWrite,
-			noCeiling("creates a user, granted only manage-account, which is not administrative: a new user is never an administrator"),
+			noCeiling("creates a user granted manage-account and the configured new-user default roles and groups, none of which can be administrative: a new user is never an administrator"),
 			apihandlers.HandleUserCreatePost(httpHelper, s.database, userCreator, emailValidator, profileValidator, passwordValidator, auditLogger, emailSender, s.dataCipher, baseURL))
 		admin.route(http.MethodDelete, "/users/{id}", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserDelete(s.database, auditLogger, notifier, logoutTokens))
 		admin.read("/users/{id}/export", abilities.UsersExport, apihandlers.HandleUserExportGet(s.database, auditLogger, baseURL))

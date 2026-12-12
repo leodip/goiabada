@@ -109,7 +109,22 @@ Preserve the row locks that make security decisions atomic:
   (covering direct rows in `new_user_default_roles` and roles held by groups in
   `new_user_default_groups`) or `IsGroupInNewUserDefaults` for every caller including
   `authserver:manage`, refusing to add an administrative permission or assign an administrative role
-  to a selected default (#1122 decisions 10 and 11). Keeping `AcquireManagePermissionRow` ahead of
+  to a selected default (#1122 decisions 10 and 11). Account creation (`usercreation.Creator.CreateUser`
+  and `CreateUserInTransaction`) takes the shared administrators' lock,
+  `AcquireManagePermissionRowForShare`, as the first statement of every transaction attempt — before
+  activation's account-permission reads can fix a MySQL snapshot — and then inserts the user row,
+  `authserver:manage-account`, and calls `ApplyNewUserDefaults` to insert direct `users_roles` and
+  `users_groups` rows from the live `new_user_default_roles` and `new_user_default_groups` tables
+  joined to surviving `roles` and `groups` (#1122 decisions 4 and 5). `AcquireManagePermissionRowForShare`
+  uses `FOR SHARE` on MySQL and `FOR SHARE OF permissions` on PostgreSQL (not `FOR KEY SHARE`, which
+  permits non-key updates), `WITH (REPEATABLEREAD, ROWLOCK)` on SQL Server (selecting the
+  non-indexed `updated_at` column so the query touches the clustered index row that
+  `AcquireManagePermissionRow` locks exclusively rather than stopping at the covering
+  `idx_permission_identifier_resource` index, holding the shared lock to transaction end even under
+  RCSI), and a plain read on SQLite's single connection: concurrent
+  account creations overlap on multi-connection engines while serializing against exclusive
+  `AcquireManagePermissionRow` holders such as defaults saves and role or group deletions
+  (`manage_permission_lock_test.go`, `new_user_defaults_creation_race_test.go`). Keeping `AcquireManagePermissionRow` ahead of
   the user's or client's row holds one lock
   order across these writes (matching the deletions and the disable above) and, on MySQL, leaves the
   snapshot unfixed until both locks are held (`ceiling_race_test.go`, `role_race_test.go`).

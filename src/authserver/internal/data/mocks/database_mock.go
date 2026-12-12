@@ -246,6 +246,72 @@ func (_c *Database_AcquireManagePermissionRow_Call) RunAndReturn(run func(ctx co
 	return _c
 }
 
+// AcquireManagePermissionRowForShare provides a mock function for the type Database
+func (_mock *Database) AcquireManagePermissionRowForShare(ctx context.Context, tx *sql.Tx) (int64, error) {
+	ret := _mock.Called(ctx, tx)
+
+	if len(ret) == 0 {
+		panic("no return value specified for AcquireManagePermissionRowForShare")
+	}
+
+	var r0 int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx) (int64, error)); ok {
+		return returnFunc(ctx, tx)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx) int64); ok {
+		r0 = returnFunc(ctx, tx)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx) error); ok {
+		r1 = returnFunc(ctx, tx)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_AcquireManagePermissionRowForShare_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'AcquireManagePermissionRowForShare'
+type Database_AcquireManagePermissionRowForShare_Call struct {
+	*mock.Call
+}
+
+// AcquireManagePermissionRowForShare is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+func (_e *Database_Expecter) AcquireManagePermissionRowForShare(ctx any, tx any) *Database_AcquireManagePermissionRowForShare_Call {
+	return &Database_AcquireManagePermissionRowForShare_Call{Call: _e.mock.On("AcquireManagePermissionRowForShare", ctx, tx)}
+}
+
+func (_c *Database_AcquireManagePermissionRowForShare_Call) Run(run func(ctx context.Context, tx *sql.Tx)) *Database_AcquireManagePermissionRowForShare_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_AcquireManagePermissionRowForShare_Call) Return(n int64, err error) *Database_AcquireManagePermissionRowForShare_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *Database_AcquireManagePermissionRowForShare_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx) (int64, error)) *Database_AcquireManagePermissionRowForShare_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // AcquireSettingsRow provides a mock function for the type Database
 func (_mock *Database) AcquireSettingsRow(ctx context.Context, tx *sql.Tx, settingsID int64) error {
 	ret := _mock.Called(ctx, tx, settingsID)
@@ -440,6 +506,78 @@ func (_c *Database_AcquireUserSessionRow_Call) Return(b bool, err error) *Databa
 }
 
 func (_c *Database_AcquireUserSessionRow_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (bool, error)) *Database_AcquireUserSessionRow_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ApplyNewUserDefaults provides a mock function for the type Database
+func (_mock *Database) ApplyNewUserDefaults(ctx context.Context, tx *sql.Tx, userID int64) (record.NewUserDefaults, error) {
+	ret := _mock.Called(ctx, tx, userID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ApplyNewUserDefaults")
+	}
+
+	var r0 record.NewUserDefaults
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (record.NewUserDefaults, error)); ok {
+		return returnFunc(ctx, tx, userID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) record.NewUserDefaults); ok {
+		r0 = returnFunc(ctx, tx, userID)
+	} else {
+		r0 = ret.Get(0).(record.NewUserDefaults)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, userID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_ApplyNewUserDefaults_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ApplyNewUserDefaults'
+type Database_ApplyNewUserDefaults_Call struct {
+	*mock.Call
+}
+
+// ApplyNewUserDefaults is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+func (_e *Database_Expecter) ApplyNewUserDefaults(ctx any, tx any, userID any) *Database_ApplyNewUserDefaults_Call {
+	return &Database_ApplyNewUserDefaults_Call{Call: _e.mock.On("ApplyNewUserDefaults", ctx, tx, userID)}
+}
+
+func (_c *Database_ApplyNewUserDefaults_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64)) *Database_ApplyNewUserDefaults_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_ApplyNewUserDefaults_Call) Return(newUserDefaults record.NewUserDefaults, err error) *Database_ApplyNewUserDefaults_Call {
+	_c.Call.Return(newUserDefaults, err)
+	return _c
+}
+
+func (_c *Database_ApplyNewUserDefaults_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64) (record.NewUserDefaults, error)) *Database_ApplyNewUserDefaults_Call {
 	_c.Call.Return(run)
 	return _c
 }

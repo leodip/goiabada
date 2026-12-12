@@ -211,16 +211,20 @@ func (d *Database) DeleteNewUserDefaultGroup(ctx context.Context, tx *sql.Tx, id
 }
 
 func (d *Database) GetNewUserDefaults(ctx context.Context, tx *sql.Tx, settingsID int64) (record.NewUserDefaults, error) {
-	result := record.NewUserDefaults{
-		Roles:  []record.NewUserDefaultRoleItem{},
-		Groups: []record.NewUserDefaultGroupItem{},
-	}
-
 	rows, err := d.QuerySQL(ctx, tx, selectNewUserDefaults.text(d.Dialect), settingsID, settingsID)
 	if err != nil {
 		return record.NewUserDefaults{}, errs.Wrap(err, "unable to read new user defaults")
 	}
 	defer func() { _ = rows.Close() }()
+
+	return scanNewUserDefaultsRows(rows)
+}
+
+func scanNewUserDefaultsRows(rows *sql.Rows) (record.NewUserDefaults, error) {
+	result := record.NewUserDefaults{
+		Roles:  []record.NewUserDefaultRoleItem{},
+		Groups: []record.NewUserDefaultGroupItem{},
+	}
 
 	for rows.Next() {
 		var kind string
@@ -323,4 +327,124 @@ func (d *Database) IsRoleInNewUserDefaults(ctx context.Context, tx *sql.Tx, role
 		return false, errs.Wrap(err, "unable to read new user default role check")
 	}
 	return false, nil
+}
+
+// insertUserRolesFromNewUserDefaults inserts the live default roles for a newly created user in
+// one statement joining the default table to surviving roles (#1122 decision 5).
+var insertUserRolesFromNewUserDefaults = statement{
+	sqlite: "INSERT INTO users_roles (created_at, updated_at, user_id, role_id) " +
+		"SELECT DISTINCT ?, ?, ?, roles.id FROM new_user_default_roles " +
+		"INNER JOIN roles ON roles.id = new_user_default_roles.role_id",
+	mysql: "INSERT INTO users_roles (created_at, updated_at, user_id, role_id) " +
+		"SELECT DISTINCT ?, ?, ?, roles.id FROM new_user_default_roles " +
+		"INNER JOIN roles ON roles.id = new_user_default_roles.role_id",
+	postgres: "INSERT INTO users_roles (created_at, updated_at, user_id, role_id) " +
+		"SELECT DISTINCT $1::timestamp, $2::timestamp, $3::bigint, roles.id FROM new_user_default_roles " +
+		"INNER JOIN roles ON roles.id = new_user_default_roles.role_id",
+	mssql: "INSERT INTO users_roles (created_at, updated_at, user_id, role_id) " +
+		"SELECT DISTINCT @p1, @p2, @p3, roles.id FROM new_user_default_roles " +
+		"INNER JOIN roles ON roles.id = new_user_default_roles.role_id",
+}
+
+// insertUserGroupsFromNewUserDefaults inserts the live default group memberships for a newly
+// created user in one statement joining the default table to surviving groups (#1122 decision 5).
+var insertUserGroupsFromNewUserDefaults = statement{
+	sqlite: "INSERT INTO users_groups (created_at, updated_at, user_id, group_id) " +
+		`SELECT DISTINCT ?, ?, ?, "groups".id FROM new_user_default_groups ` +
+		`INNER JOIN "groups" ON "groups".id = new_user_default_groups.group_id`,
+	mysql: "INSERT INTO users_groups (created_at, updated_at, user_id, group_id) " +
+		"SELECT DISTINCT ?, ?, ?, `groups`.id FROM new_user_default_groups " +
+		"INNER JOIN `groups` ON `groups`.id = new_user_default_groups.group_id",
+	postgres: "INSERT INTO users_groups (created_at, updated_at, user_id, group_id) " +
+		`SELECT DISTINCT $1::timestamp, $2::timestamp, $3::bigint, "groups".id FROM new_user_default_groups ` +
+		`INNER JOIN "groups" ON "groups".id = new_user_default_groups.group_id`,
+	mssql: "INSERT INTO users_groups (created_at, updated_at, user_id, group_id) " +
+		`SELECT DISTINCT @p1, @p2, @p3, "groups".id FROM new_user_default_groups ` +
+		`INNER JOIN "groups" ON "groups".id = new_user_default_groups.group_id`,
+}
+
+// selectAppliedUserDefaults reads the direct roles and group memberships written for a newly
+// created user on the creation transaction so created_user records the exact committed grants
+// (#1122 decision 6).
+var selectAppliedUserDefaults = statement{
+	sqlite: "SELECT 'role' AS kind, roles.id AS target_id, roles.role_identifier AS identifier " +
+		"FROM users_roles " +
+		"INNER JOIN roles ON roles.id = users_roles.role_id " +
+		"WHERE users_roles.user_id = ? " +
+		"UNION ALL " +
+		`SELECT 'group' AS kind, "groups".id AS target_id, "groups".group_identifier AS identifier ` +
+		"FROM users_groups " +
+		`INNER JOIN "groups" ON "groups".id = users_groups.group_id ` +
+		"WHERE users_groups.user_id = ?",
+	mysql: "SELECT 'role' AS kind, roles.id AS target_id, roles.role_identifier AS identifier " +
+		"FROM users_roles " +
+		"INNER JOIN roles ON roles.id = users_roles.role_id " +
+		"WHERE users_roles.user_id = ? " +
+		"UNION ALL " +
+		"SELECT 'group' AS kind, `groups`.id AS target_id, `groups`.group_identifier AS identifier " +
+		"FROM users_groups " +
+		"INNER JOIN `groups` ON `groups`.id = users_groups.group_id " +
+		"WHERE users_groups.user_id = ?",
+	postgres: "SELECT 'role' AS kind, roles.id AS target_id, roles.role_identifier AS identifier " +
+		"FROM users_roles " +
+		"INNER JOIN roles ON roles.id = users_roles.role_id " +
+		"WHERE users_roles.user_id = $1 " +
+		"UNION ALL " +
+		`SELECT 'group' AS kind, "groups".id AS target_id, "groups".group_identifier AS identifier ` +
+		"FROM users_groups " +
+		`INNER JOIN "groups" ON "groups".id = users_groups.group_id ` +
+		"WHERE users_groups.user_id = $2",
+	mssql: "SELECT 'role' AS kind, roles.id AS target_id, roles.role_identifier AS identifier " +
+		"FROM users_roles " +
+		"INNER JOIN roles ON roles.id = users_roles.role_id " +
+		"WHERE users_roles.user_id = @p1 " +
+		"UNION ALL " +
+		`SELECT 'group' AS kind, "groups".id AS target_id, "groups".group_identifier AS identifier ` +
+		"FROM users_groups " +
+		`INNER JOIN "groups" ON "groups".id = users_groups.group_id ` +
+		"WHERE users_groups.user_id = @p2",
+}
+
+func (d *Database) ApplyNewUserDefaults(ctx context.Context, tx *sql.Tx, userID int64) (record.NewUserDefaults, error) {
+	if tx == nil {
+		return record.NewUserDefaults{}, errs.New("applying new user defaults requires a transaction")
+	}
+	if userID == 0 {
+		return record.NewUserDefaults{}, errs.New("can't apply new user defaults with user_id 0")
+	}
+
+	now := sql.NullTime{Time: time.Now().UTC(), Valid: true}
+
+	roleRes, err := d.ExecSQL(ctx, tx, insertUserRolesFromNewUserDefaults.text(d.Dialect), now, now, userID)
+	if err != nil {
+		return record.NewUserDefaults{}, errs.Wrap(err, "unable to apply new user default roles")
+	}
+	rolesAffected, err := roleRes.RowsAffected()
+	if err != nil {
+		return record.NewUserDefaults{}, errs.Wrap(err, "unable to read applied new user default roles count")
+	}
+
+	groupRes, err := d.ExecSQL(ctx, tx, insertUserGroupsFromNewUserDefaults.text(d.Dialect), now, now, userID)
+	if err != nil {
+		return record.NewUserDefaults{}, errs.Wrap(err, "unable to apply new user default groups")
+	}
+	groupsAffected, err := groupRes.RowsAffected()
+	if err != nil {
+		return record.NewUserDefaults{}, errs.Wrap(err, "unable to read applied new user default groups count")
+	}
+
+	if rolesAffected == 0 && groupsAffected == 0 {
+		return record.NewUserDefaults{
+			Roles:  []record.NewUserDefaultRoleItem{},
+			Groups: []record.NewUserDefaultGroupItem{},
+		}, nil
+	}
+
+	rows, err := d.QuerySQL(ctx, tx, selectAppliedUserDefaults.text(d.Dialect), userID, userID)
+	if err != nil {
+		return record.NewUserDefaults{}, errs.Wrap(err, "unable to read applied new user defaults")
+	}
+	defer func() { _ = rows.Close() }()
+
+	return scanNewUserDefaultsRows(rows)
 }
