@@ -13,7 +13,7 @@ Your app gets up to three tokens from the [token endpoint](/reference/endpoints/
 - **An ID token**, which tells your app who signed in and how. Your app gets one only when it asks for the `openid` scope.
 - **A refresh token**, which your app trades for new tokens without asking the user to sign in again. See [Refresh tokens](/concepts/refresh-tokens/).
 
-Each one is a JWT (JSON Web Token): a set of claims, statements like "the user is `sub`", signed by the auth server. The access token and the ID token are for your app and your APIs to read. The refresh token is for the auth server alone, so treat it as an opaque string.
+Each one is a JWT (JSON Web Token): a set of claims, statements like "the user is `sub`", signed by the auth server. Your app reads the ID token, and your APIs read the access token. Your app must treat the access token and the refresh token as opaque strings.
 
 ## Check a token
 
@@ -145,14 +145,14 @@ User claims, `groups`, `attributes` and `roles` come on top, as [Scopes](/concep
 
 When a user grant carries `roles`, the `roles` claim is an array of role identifier strings—each qualifying role listed once, whether held directly or through a group—and is left out when none qualify. A role is included only when its switch for that token kind is on and the role is visible to the client the token is issued to.
 
-An access token carrying `roles` has `authserver` in `aud` beside the resources of any permission scopes it carries. The same access token reaches every API named in `aud` and its contents can be read by the client that received it; clients should treat access tokens as opaque and read `roles` from the ID token or `/userinfo` instead.
+An access token carrying `roles` has `authserver` in `aud` beside the resources of any permission scopes it carries. An API named in `aud` can read `roles` from an access token it has validated. The same access token reaches every API named in `aud`, and the client that received it can still see its contents. Clients must treat access tokens as opaque and read `roles` from the ID token or `/userinfo` instead.
 
 Role names are read when tokens are minted—at code redemption and on each refresh—and on each `/userinfo` call. A signed token keeps the snapshot of `roles` it carried at issuance until `exp`. An authorization code keeps the scope approved at sign-in, while redemption reads current role assignments and visibility; if the code's scope also holds a permission the user lost after approval, the resulting access token is refused on its first live check.
 
-- **If a role is removed after an `openid roles` grant:** the existing access token keeps working until `exp` with the `roles` it was issued with, while `/userinfo` and refreshed tokens drop the removed role (and leave out `roles` when none remain).
-- **If the user loses the last route to a permission the token also carries:** Goiabada refuses the access token (including at `/userinfo` with `401 invalid_token`) and refuses an unscoped refresh with `400 invalid_grant`. The refresh token remains usable, so your app can retry with a narrower `scope` that excludes the lost permission—receiving the user's current visible roles—or send the user to sign in again.
+- **If a role is removed after an `openid roles` grant:** removing the role alone leaves an otherwise valid access token usable with the `roles` it was issued with, while `/userinfo` and refreshed tokens drop the removed role (and leave out `roles` when none qualify).
+- **If the user loses the last route to a permission the token also carries:** Goiabada refuses the access token (including at `/userinfo` with `401 invalid_token`) and refuses an unscoped refresh with `400 invalid_grant`. The refresh token stays usable, so your app can retry with a narrower `scope` such as `openid roles` (excluding the lost permission)—receiving any roles that still qualify for that token and client—or send the user to sign in again.
 
-A locally verified JWT still shows its old `scope` and `roles` until `exp`. For immediate enforcement when a role or permission is removed, an API should check the permission it needs and call [introspection](/reference/endpoints/introspect/) as an authorized caller for a live decision. Introspection reports `active` and `scope`, not a `roles` list.
+A locally verified JWT still shows its old `scope` and `roles` until `exp`. For immediate enforcement when a role or permission is removed, an API should check the permission it needs and call [introspection](/reference/endpoints/introspect/) as an authorized caller for a live activity decision. Introspection never returns a `roles` list.
 
 ## Which scopes a token gets
 

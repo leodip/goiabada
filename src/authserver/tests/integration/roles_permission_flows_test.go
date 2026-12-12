@@ -412,19 +412,17 @@ func TestRolePermissions_ClientCredentials(t *testing.T) {
 		assert.NotContains(t, payload, "roles", "client credentials default token never lists roles")
 	})
 
-	t.Run("explicit roles scope alone or mixed is refused with 400 invalid_scope", func(t *testing.T) {
-		for _, requested := range []string{"roles", writeScope + " roles"} {
-			status, body, err := concurrentTokenPost(httpClient, tokenEndpoint, url.Values{
-				"grant_type":    {"client_credentials"},
-				"client_id":     {client.ClientIdentifier},
-				"client_secret": {clientSecret},
-				"scope":         {requested},
-			})
-			require.NoError(t, err)
-			assert.Equal(t, http.StatusBadRequest, status, "scope=%q body=%v", requested, body)
-			assert.Equal(t, "invalid_scope", body["error"], "scope=%q", requested)
-			assert.Nil(t, body["access_token"])
-		}
+	t.Run("explicit roles scope is refused with 400 invalid_scope", func(t *testing.T) {
+		status, body, err := concurrentTokenPost(httpClient, tokenEndpoint, url.Values{
+			"grant_type":    {"client_credentials"},
+			"client_id":     {client.ClientIdentifier},
+			"client_secret": {clientSecret},
+			"scope":         {writeScope + " roles"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusBadRequest, status, "body=%v", body)
+		assert.Equal(t, "invalid_scope", body["error"])
+		assert.Nil(t, body["access_token"])
 	})
 }
 

@@ -95,12 +95,33 @@ func decodeJSONBodyWithKeys(r *http.Request, dst any) (map[string]json.RawMessag
 	return keys, nil
 }
 
-func hasJSONKey(keys map[string]json.RawMessage, name string) bool {
-	if _, ok := keys[name]; ok {
-		return true
+func getJSONKey(keys map[string]json.RawMessage, name string) (json.RawMessage, bool) {
+	if raw, ok := keys[name]; ok {
+		return raw, true
 	}
-	for k := range keys {
+	for k, raw := range keys {
 		if strings.EqualFold(k, name) {
+			return raw, true
+		}
+	}
+	return nil, false
+}
+
+func hasJSONKey(keys map[string]json.RawMessage, name string) bool {
+	_, ok := getJSONKey(keys, name)
+	return ok
+}
+
+// hasNullJSONArrayElement reports whether raw (a decoded JSON integer array) contains a null
+// element. Go's encoding/json turns JSON null elements into 0 for []int64, so decoding into
+// []*int64 catches null elements before client lookup or set comparison.
+func hasNullJSONArrayElement(raw json.RawMessage) bool {
+	var ptrs []*int64
+	if err := json.Unmarshal(raw, &ptrs); err != nil {
+		return false
+	}
+	for _, p := range ptrs {
+		if p == nil {
 			return true
 		}
 	}
@@ -135,7 +156,7 @@ func parseRoleDisclosureCreate(w http.ResponseWriter, req *api.CreateRoleRequest
 	}
 
 	hasVisible := hasJSONKey(keys, "visibleToAllClients")
-	hasClientIDs := hasJSONKey(keys, "clientIds")
+	rawClientIDs, hasClientIDs := getJSONKey(keys, "clientIds")
 	if !hasVisible && !hasClientIDs {
 		return includeInID, includeInAccess, true, []int64{}, true
 	}
@@ -143,23 +164,23 @@ func parseRoleDisclosureCreate(w http.ResponseWriter, req *api.CreateRoleRequest
 		writeJSONError(w, "visibleToAllClients is required when clientIds is provided and must be a boolean.", "VALIDATION_ERROR", http.StatusBadRequest)
 		return false, false, false, nil, false
 	}
+	if !hasClientIDs || req.ClientIDs == nil || *req.ClientIDs == nil {
+		writeJSONError(w, "clientIds is required when visibleToAllClients is provided: send [] when visibleToAllClients is true, or the chosen client ids (or [] for none) when false.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false, false, false, nil, false
+	}
+	if hasNullJSONArrayElement(rawClientIDs) {
+		writeJSONError(w, "clientIds must not contain null elements.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false, false, false, nil, false
+	}
 
 	if *req.VisibleToAllClients {
-		if hasClientIDs && (req.ClientIDs == nil || *req.ClientIDs == nil) {
-			writeJSONError(w, "clientIds must be an array, not null.", "VALIDATION_ERROR", http.StatusBadRequest)
-			return false, false, false, nil, false
-		}
-		if req.ClientIDs != nil && len(*req.ClientIDs) > 0 {
+		if len(*req.ClientIDs) > 0 {
 			writeJSONError(w, "clientIds must be empty when visibleToAllClients is true.", "VALIDATION_ERROR", http.StatusBadRequest)
 			return false, false, false, nil, false
 		}
 		return includeInID, includeInAccess, true, []int64{}, true
 	}
 
-	if !hasClientIDs || req.ClientIDs == nil || *req.ClientIDs == nil {
-		writeJSONError(w, "clientIds is required when visibleToAllClients is false: send the chosen client ids, or [] for none.", "VALIDATION_ERROR", http.StatusBadRequest)
-		return false, false, false, nil, false
-	}
 	return includeInID, includeInAccess, false, firstOccurrences(*req.ClientIDs), true
 }
 
@@ -171,8 +192,8 @@ func parseRoleDisclosureUpdate(w http.ResponseWriter, req *api.UpdateRoleRequest
 	}
 
 	hasVisible := hasJSONKey(keys, "visibleToAllClients")
-	hasClientIDs := hasJSONKey(keys, "clientIds")
-	hasExpected := hasJSONKey(keys, "expectedClientIds")
+	rawClientIDs, hasClientIDs := getJSONKey(keys, "clientIds")
+	rawExpected, hasExpected := getJSONKey(keys, "expectedClientIds")
 	if !hasVisible && !hasClientIDs && !hasExpected {
 		return false, false, nil, nil, true
 	}
@@ -185,23 +206,27 @@ func parseRoleDisclosureUpdate(w http.ResponseWriter, req *api.UpdateRoleRequest
 		writeJSONError(w, "expectedClientIds is required: send the client ids as you last read them, or [] if there were none.", "VALIDATION_ERROR", http.StatusBadRequest)
 		return false, false, nil, nil, false
 	}
+	if hasNullJSONArrayElement(rawExpected) {
+		writeJSONError(w, "expectedClientIds must not contain null elements.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false, false, nil, nil, false
+	}
+	if !hasClientIDs || req.ClientIDs == nil || *req.ClientIDs == nil {
+		writeJSONError(w, "clientIds is required when updating client visibility: send [] when visibleToAllClients is true, or the chosen client ids (or [] for none) when false.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false, false, nil, nil, false
+	}
+	if hasNullJSONArrayElement(rawClientIDs) {
+		writeJSONError(w, "clientIds must not contain null elements.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false, false, nil, nil, false
+	}
 
 	if *req.VisibleToAllClients {
-		if hasClientIDs && (req.ClientIDs == nil || *req.ClientIDs == nil) {
-			writeJSONError(w, "clientIds must be an array, not null.", "VALIDATION_ERROR", http.StatusBadRequest)
-			return false, false, nil, nil, false
-		}
-		if req.ClientIDs != nil && len(*req.ClientIDs) > 0 {
+		if len(*req.ClientIDs) > 0 {
 			writeJSONError(w, "clientIds must be empty when visibleToAllClients is true.", "VALIDATION_ERROR", http.StatusBadRequest)
 			return false, false, nil, nil, false
 		}
 		return true, true, []int64{}, *req.ExpectedClientIDs, true
 	}
 
-	if !hasClientIDs || req.ClientIDs == nil || *req.ClientIDs == nil {
-		writeJSONError(w, "clientIds is required when visibleToAllClients is false: send the chosen client ids, or [] for none.", "VALIDATION_ERROR", http.StatusBadRequest)
-		return false, false, nil, nil, false
-	}
 	return true, false, firstOccurrences(*req.ClientIDs), *req.ExpectedClientIDs, true
 }
 

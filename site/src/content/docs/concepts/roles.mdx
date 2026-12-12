@@ -93,7 +93,7 @@ Access tokens already issued that carry a permission you removed stop working at
 
 ## Renaming and deleting
 
-Renaming a role on **Details** keeps its permissions, every holder it was given to, and its client visibility list. New tokens and `/userinfo` responses carry the new identifier, while signed tokens already issued keep the old one until they expire.
+Renaming a role on **Details** keeps its permissions, every holder it was given to, and its client visibility list. New `roles` claims in tokens and `/userinfo` that include the role carry the new identifier, while signed tokens already issued keep the old one until they expire.
 
 You delete a role from **Delete** on the roles list or **Delete role** on **Details**. The delete page shows how many users, groups and clients hold the role directly and asks you to type its identifier to confirm. If those holder counts change before you submit, the delete stops and shows the current counts.
 

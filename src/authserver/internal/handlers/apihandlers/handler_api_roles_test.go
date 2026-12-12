@@ -678,10 +678,13 @@ func TestHandleRoleCreatePost(t *testing.T) {
 			{"clientIds without visibleToAllClients", map[string]any{"roleIdentifier": "valid-role", "clientIds": []int64{10}}, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
 			{"empty clientIds without visibleToAllClients", map[string]any{"roleIdentifier": "valid-role", "clientIds": []int64{}}, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
 			{"null clientIds without visibleToAllClients", map[string]any{"roleIdentifier": "valid-role", "clientIds": nil}, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
+			{"all clients missing clientIds", map[string]any{"roleIdentifier": "valid-role", "visibleToAllClients": true}, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
 			{"all clients with non-empty clientIds", map[string]any{"roleIdentifier": "valid-role", "visibleToAllClients": true, "clientIds": []int64{10}}, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
 			{"all clients with null clientIds", map[string]any{"roleIdentifier": "valid-role", "visibleToAllClients": true, "clientIds": nil}, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
+			{"all clients with null element in clientIds", `{"roleIdentifier":"valid-role","visibleToAllClients":true,"clientIds":[null]}`, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
 			{"restricted missing clientIds", map[string]any{"roleIdentifier": "valid-role", "visibleToAllClients": false}, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
 			{"restricted null clientIds", map[string]any{"roleIdentifier": "valid-role", "visibleToAllClients": false, "clientIds": nil}, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
+			{"restricted clientIds with null element", `{"roleIdentifier":"valid-role","visibleToAllClients":false,"clientIds":[10,null]}`, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
 			{"wrong type for visibleToAllClients", `{"roleIdentifier":"valid-role","visibleToAllClients":"yes"}`, nil, http.StatusBadRequest, "INVALID_REQUEST_BODY"},
 			{"unknown client returns 404", map[string]any{"roleIdentifier": "valid-role", "visibleToAllClients": false, "clientIds": []int64{10, 404}}, func(db *datamocks.Database) {
 				db.On("GetRoleByRoleIdentifier", mock.Anything, (*sql.Tx)(nil), "valid-role").Return((*record.Role)(nil), nil).Once()
@@ -1122,10 +1125,15 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 			{"expectedClientIds without visibleToAllClients", map[string]any{"roleIdentifier": "payroll", "expectedClientIds": []int64{}}, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
 			{"clientIds without visibleToAllClients", map[string]any{"roleIdentifier": "payroll", "clientIds": []int64{10}, "expectedClientIds": []int64{}}, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
 			{"null visibleToAllClients", map[string]any{"roleIdentifier": "payroll", "visibleToAllClients": nil, "clientIds": []int64{}, "expectedClientIds": []int64{}}, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
+			{"all clients missing clientIds with non-empty expectedClientIds", map[string]any{"roleIdentifier": "payroll", "visibleToAllClients": true, "expectedClientIds": []int64{7}}, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
+			{"all clients missing clientIds with empty expectedClientIds", map[string]any{"roleIdentifier": "payroll", "visibleToAllClients": true, "expectedClientIds": []int64{}}, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
 			{"all clients with non-empty clientIds", map[string]any{"roleIdentifier": "payroll", "visibleToAllClients": true, "clientIds": []int64{10}, "expectedClientIds": []int64{}}, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
 			{"all clients with null clientIds", map[string]any{"roleIdentifier": "payroll", "visibleToAllClients": true, "clientIds": nil, "expectedClientIds": []int64{}}, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
+			{"all clients with null element in expectedClientIds", `{"roleIdentifier":"payroll","visibleToAllClients":true,"clientIds":[],"expectedClientIds":[7,null]}`, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
 			{"restricted missing clientIds", map[string]any{"roleIdentifier": "payroll", "visibleToAllClients": false, "expectedClientIds": []int64{}}, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
 			{"restricted null clientIds", map[string]any{"roleIdentifier": "payroll", "visibleToAllClients": false, "clientIds": nil, "expectedClientIds": []int64{}}, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
+			{"restricted clientIds with null element", `{"roleIdentifier":"payroll","visibleToAllClients":false,"clientIds":[10,null],"expectedClientIds":[]}`, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
+			{"restricted expectedClientIds with null element", `{"roleIdentifier":"payroll","visibleToAllClients":false,"clientIds":[10],"expectedClientIds":[null]}`, nil, http.StatusBadRequest, "VALIDATION_ERROR"},
 			{"unknown client returns 404", map[string]any{"roleIdentifier": "payroll", "visibleToAllClients": false, "clientIds": []int64{10, 404}, "expectedClientIds": []int64{}}, func(db *datamocks.Database) {
 				db.On("GetRoleByRoleIdentifier", mock.Anything, (*sql.Tx)(nil), "payroll").Return(&record.Role{ID: 5, RoleIdentifier: "payroll"}, nil).Once()
 				db.On("GetClientsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{10, 404}).Return([]record.Client{{ID: 10, ClientIdentifier: "app-a"}}, nil).Once()

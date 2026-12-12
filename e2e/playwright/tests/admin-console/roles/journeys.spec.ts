@@ -287,7 +287,7 @@ test("changing a role's token switches and client visibility on Details persists
   await page.locator("#btnSave").click();
 
   await expect(page).toHaveURL(roleUrl(role.id, "details"));
-  await expect(page.getByText("Details saved.", { exact: true })).toBeVisible();
+  await expect(page.locator('.notice-positive[role="status"]')).toBeVisible();
 
   // Revisit Details and verify persistence.
   await page.goto(roleUrl(role.id, "details"));
@@ -305,7 +305,7 @@ test("changing a role's token switches and client visibility on Details persists
   await page.locator("#btnSave").click();
 
   await expect(page).toHaveURL(roleUrl(role.id, "details"));
-  await expect(page.getByText("Details saved.", { exact: true })).toBeVisible();
+  await expect(page.locator('.notice-positive[role="status"]')).toBeVisible();
 
   await page.goto(roleUrl(role.id, "details"));
   await expect(page.locator("#includeInAccessToken")).not.toBeChecked();

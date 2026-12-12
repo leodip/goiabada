@@ -876,6 +876,9 @@ func TestHandleDetailsGet_BindsRoleAndConsumesFlash(t *testing.T) {
 		assert.Equal(t, true, bind["includeInAccessToken"])
 		assert.Equal(t, false, bind["includeInIdToken"])
 		assert.Equal(t, false, bind["visibleToAllClients"])
+		assert.Equal(t, true, bind["expectedIncludeInAccessToken"])
+		assert.Equal(t, false, bind["expectedIncludeInIdToken"])
+		assert.Equal(t, false, bind["expectedVisibleToAllClients"])
 		assert.Equal(t, []int64{1, 6}, bind["expectedClientIds"])
 		assert.Equal(t, false, bind["noVisibleClients"])
 		assert.Equal(t, true, bind["savedSuccessfully"])
@@ -1009,11 +1012,14 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 			jwtWithScope("openid authserver:manage-roles"),
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
-				"roleIdentifier":   {"  content-editors  "},
-				"description":      {"  Manage articles  "},
-				"visibility":       {"selected_clients"},
-				"clientId":         {"1", "6"},
-				"expectedClientId": {"4"},
+				"roleIdentifier":               {"  content-editors  "},
+				"description":                  {"  Manage articles  "},
+				"visibility":                   {"selected_clients"},
+				"clientId":                     {"1", "6"},
+				"expectedIncludeInAccessToken": {"true"},
+				"expectedIncludeInIdToken":     {"true"},
+				"expectedVisibility":           {"selected_clients"},
+				"expectedClientId":             {"4"},
 			}),
 		)
 		rec := httptest.NewRecorder()
@@ -1057,11 +1063,14 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 			jwtWithScope("openid authserver:manage-roles"),
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
-				"roleIdentifier":       {"editors"},
-				"description":          {""},
-				"includeInAccessToken": {"on"},
-				"includeInIdToken":     {"on"},
-				"visibility":           {"selected_clients"},
+				"roleIdentifier":               {"editors"},
+				"description":                  {""},
+				"includeInAccessToken":         {"on"},
+				"includeInIdToken":             {"on"},
+				"visibility":                   {"selected_clients"},
+				"expectedIncludeInAccessToken": {"false"},
+				"expectedIncludeInIdToken":     {"false"},
+				"expectedVisibility":           {"all_clients"},
 			}),
 		)
 		rec := httptest.NewRecorder()
@@ -1095,11 +1104,14 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 			jwtWithScope("openid authserver:manage-roles"),
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
-				"roleIdentifier":   {"editors"},
-				"description":      {""},
-				"visibility":       {"all_clients"},
-				"clientId":         {"4", "6"},
-				"expectedClientId": {"4"},
+				"roleIdentifier":               {"editors"},
+				"description":                  {""},
+				"visibility":                   {"all_clients"},
+				"clientId":                     {"4", "6"},
+				"expectedIncludeInAccessToken": {"false"},
+				"expectedIncludeInIdToken":     {"false"},
+				"expectedVisibility":           {"selected_clients"},
+				"expectedClientId":             {"4"},
 			}),
 		)
 		rec := httptest.NewRecorder()
@@ -1107,9 +1119,109 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 
 		require.Equal(t, http.StatusFound, rec.Code)
 		require.NotNil(t, apiClient.gotUpdate)
+		assert.Nil(t, apiClient.gotUpdate.IncludeInAccessToken, "unchanged switch must be omitted")
+		assert.Nil(t, apiClient.gotUpdate.IncludeInIDToken, "unchanged switch must be omitted")
+		require.NotNil(t, apiClient.gotUpdate.VisibleToAllClients)
 		assert.True(t, *apiClient.gotUpdate.VisibleToAllClients)
+		require.NotNil(t, apiClient.gotUpdate.ClientIDs)
 		assert.Equal(t, []int64{}, *apiClient.gotUpdate.ClientIDs)
+		require.NotNil(t, apiClient.gotUpdate.ExpectedClientIDs)
 		assert.Equal(t, []int64{4}, *apiClient.gotUpdate.ExpectedClientIDs)
+	})
+
+	t.Run("unrelated description edit omits unchanged switches and visibility so concurrent restriction and switch-off survive", func(t *testing.T) {
+		// Tab 1 opened on All clients with both switches on. Tab 2 then restricted the role to
+		// Selected clients with none checked and turned off includeInAccessToken. Tab 1 edits only
+		// the description and saves: unchanged disclosure fields must be omitted from UpdateRole.
+		role := &api.RoleResponse{
+			ID:                   7,
+			RoleIdentifier:       "editors",
+			Description:          "Old",
+			IncludeInAccessToken: false,
+			IncludeInIDToken:     true,
+			VisibleToAllClients:  false,
+			ClientIDs:            []int64{},
+		}
+
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+		sessStore := sessionstoremocks.NewStore(t)
+		sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+		sessStore.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
+
+		apiClient := &roleDetailsFakeAPI{stored: role}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
+			jwtWithScope("openid authserver:manage-roles"),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"roleIdentifier":               {"editors"},
+				"description":                  {"Updated description"},
+				"includeInAccessToken":         {"on"},
+				"includeInIdToken":             {"on"},
+				"visibility":                   {"all_clients"},
+				"expectedIncludeInAccessToken": {"true"},
+				"expectedIncludeInIdToken":     {"true"},
+				"expectedVisibility":           {"all_clients"},
+			}),
+		)
+		rec := httptest.NewRecorder()
+		HandleDetailsPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusFound, rec.Code)
+		require.NotNil(t, apiClient.gotUpdate)
+		assert.Equal(t, "Updated description", apiClient.gotUpdate.Description)
+		assert.Nil(t, apiClient.gotUpdate.IncludeInAccessToken, "unchanged access switch must not undo concurrent switch-off")
+		assert.Nil(t, apiClient.gotUpdate.IncludeInIDToken, "unchanged ID switch must be omitted")
+		assert.Nil(t, apiClient.gotUpdate.VisibleToAllClients, "unchanged visibility mode must not reopen restricted role")
+		assert.Nil(t, apiClient.gotUpdate.ClientIDs, "unchanged visibility must omit clientIds")
+		assert.Nil(t, apiClient.gotUpdate.ExpectedClientIDs, "unchanged visibility must omit expectedClientIds")
+	})
+
+	t.Run("changing only one switch sends that switch and omits the unchanged switch and visibility", func(t *testing.T) {
+		role := &api.RoleResponse{
+			ID:                   7,
+			RoleIdentifier:       "editors",
+			IncludeInAccessToken: false,
+			IncludeInIDToken:     true,
+			VisibleToAllClients:  false,
+			ClientIDs:            []int64{4},
+		}
+
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+		sessStore := sessionstoremocks.NewStore(t)
+		sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+		sessStore.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
+
+		apiClient := &roleDetailsFakeAPI{stored: role}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
+			jwtWithScope("openid authserver:manage-roles"),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"roleIdentifier":               {"editors"},
+				"description":                  {""},
+				"includeInAccessToken":         {"on"},
+				"visibility":                   {"selected_clients"},
+				"clientId":                     {"4"},
+				"expectedIncludeInAccessToken": {"true"},
+				"expectedIncludeInIdToken":     {"true"},
+				"expectedVisibility":           {"selected_clients"},
+				"expectedClientId":             {"4"},
+			}),
+		)
+		rec := httptest.NewRecorder()
+		HandleDetailsPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusFound, rec.Code)
+		require.NotNil(t, apiClient.gotUpdate)
+		assert.Nil(t, apiClient.gotUpdate.IncludeInAccessToken, "unchanged access switch must not undo concurrent switch-off")
+		require.NotNil(t, apiClient.gotUpdate.IncludeInIDToken)
+		assert.False(t, *apiClient.gotUpdate.IncludeInIDToken)
+		assert.Nil(t, apiClient.gotUpdate.VisibleToAllClients)
+		assert.Nil(t, apiClient.gotUpdate.ClientIDs)
+		assert.Nil(t, apiClient.gotUpdate.ExpectedClientIDs)
 	})
 }
 
@@ -1121,8 +1233,8 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 			Description:          "Old",
 			IncludeInAccessToken: true,
 			IncludeInIDToken:     true,
-			VisibleToAllClients:  true,
-			ClientIDs:            []int64{},
+			VisibleToAllClients:  false,
+			ClientIDs:            []int64{4},
 		}
 
 		httpHelper := handlersmocks.NewHTTPHelper(t)
@@ -1138,12 +1250,15 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 			jwtWithScope("openid authserver:manage-roles"),
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
-				"roleIdentifier":       {"admins"},
-				"description":          {"New description"},
-				"includeInAccessToken": {"on"},
-				"visibility":           {"selected_clients"},
-				"clientId":             {"6"},
-				"expectedClientId":     {"4"},
+				"roleIdentifier":               {"admins"},
+				"description":                  {"New description"},
+				"includeInAccessToken":         {"on"},
+				"visibility":                   {"selected_clients"},
+				"clientId":                     {"6"},
+				"expectedIncludeInAccessToken": {"false"},
+				"expectedIncludeInIdToken":     {"true"},
+				"expectedVisibility":           {"selected_clients"},
+				"expectedClientId":             {"4"},
 			}),
 		)
 		rec := httptest.NewRecorder()
@@ -1158,6 +1273,9 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 		assert.Equal(t, true, bind["includeInAccessToken"])
 		assert.Equal(t, false, bind["includeInIdToken"])
 		assert.Equal(t, false, bind["visibleToAllClients"])
+		assert.Equal(t, false, bind["expectedIncludeInAccessToken"])
+		assert.Equal(t, true, bind["expectedIncludeInIdToken"])
+		assert.Equal(t, false, bind["expectedVisibleToAllClients"])
 		assert.Equal(t, []int64{4}, bind["expectedClientIds"])
 		assert.Equal(t, "roleIdentifier", bind["errorField"])
 		assert.Equal(t, "The role identifier is already in use.", bind["error"])
@@ -1173,15 +1291,41 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 			VisibleToAllClients:  false,
 			ClientIDs:            []int64{6},
 		}
+		baseExpect := func(extra url.Values) url.Values {
+			v := url.Values{
+				"roleIdentifier":               {"editors"},
+				"description":                  {"Old"},
+				"expectedIncludeInAccessToken": {"true"},
+				"expectedIncludeInIdToken":     {"false"},
+				"expectedVisibility":           {"selected_clients"},
+				"expectedClientId":             {"6"},
+			}
+			for k, vals := range extra {
+				if vals == nil {
+					delete(v, k)
+				} else {
+					v[k] = vals
+				}
+			}
+			return v
+		}
 		cases := []struct {
 			name string
 			form url.Values
 		}{
-			{"missing visibility", url.Values{"roleIdentifier": {"editors"}, "description": {"Old"}, "expectedClientId": {"6"}}},
-			{"unknown visibility", url.Values{"roleIdentifier": {"editors"}, "visibility": {"everyone"}, "expectedClientId": {"6"}}},
-			{"malformed clientId", url.Values{"roleIdentifier": {"editors"}, "visibility": {"selected_clients"}, "clientId": {"abc"}, "expectedClientId": {"6"}}},
-			{"non-positive clientId", url.Values{"roleIdentifier": {"editors"}, "visibility": {"selected_clients"}, "clientId": {"0"}, "expectedClientId": {"6"}}},
-			{"malformed expectedClientId", url.Values{"roleIdentifier": {"editors"}, "visibility": {"selected_clients"}, "clientId": {"6"}, "expectedClientId": {"bad"}}},
+			{"missing visibility", baseExpect(nil)},
+			{"unknown visibility", baseExpect(url.Values{"visibility": {"everyone"}})},
+			{"duplicate conflicting visibility values all_clients first", baseExpect(url.Values{"visibility": {"all_clients", "selected_clients"}})},
+			{"duplicate conflicting visibility values selected_clients first", baseExpect(url.Values{"visibility": {"selected_clients", "all_clients"}})},
+			{"malformed clientId", baseExpect(url.Values{"visibility": {"selected_clients"}, "clientId": {"abc"}})},
+			{"non-positive clientId", baseExpect(url.Values{"visibility": {"selected_clients"}, "clientId": {"0"}})},
+			{"malformed expectedClientId in selected_clients", baseExpect(url.Values{"visibility": {"selected_clients"}, "clientId": {"6"}, "expectedClientId": {"bad"}})},
+			{"malformed expectedClientId with all_clients selected", baseExpect(url.Values{"visibility": {"all_clients"}, "expectedClientId": {"bad"}})},
+			{"missing expectedVisibility", baseExpect(url.Values{"visibility": {"all_clients"}, "expectedVisibility": nil})},
+			{"unknown expectedVisibility", baseExpect(url.Values{"visibility": {"all_clients"}, "expectedVisibility": {"everyone"}})},
+			{"contradictory all_clients expectedVisibility with expectedClientId", baseExpect(url.Values{"visibility": {"all_clients"}, "expectedVisibility": {"all_clients"}, "expectedClientId": {"6"}})},
+			{"malformed expectedIncludeInAccessToken", baseExpect(url.Values{"visibility": {"all_clients"}, "expectedIncludeInAccessToken": {"maybe"}})},
+			{"malformed expectedIncludeInIdToken", baseExpect(url.Values{"visibility": {"all_clients"}, "expectedIncludeInIdToken": {"maybe"}})},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1202,6 +1346,87 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 				assert.NotEmpty(t, bind["error"])
 				assert.Empty(t, bind["errorField"])
 				assert.Equal(t, false, bind["visibleToAllClients"], "must never widen a restricted role to all clients")
+				assert.Equal(t, false, bind["expectedVisibleToAllClients"], "redrawn expected mode must match stored visibility")
+				assert.Equal(t, []int64{6}, bind["expectedClientIds"], "redrawn expected client IDs must match stored visibility")
+				choices, ok := bind["clients"].([]RoleVisibleClientChoice)
+				require.True(t, ok)
+				var selectedIDs []int64
+				for _, c := range choices {
+					if c.Selected {
+						selectedIDs = append(selectedIDs, c.ID)
+					}
+				}
+				assert.Equal(t, []int64{6}, selectedIDs, "redrawn picker must preserve stored selected clients")
+			})
+		}
+	})
+
+	t.Run("stale visibility mode conflict refuses without UpdateRole and redraws fresh stored state", func(t *testing.T) {
+		cases := []struct {
+			name               string
+			storedVisibleAll   bool
+			expectedVisibility string
+			submittedMode      string
+			submittedClients   []string
+		}{
+			{
+				name:               "tab opened on all_clients while another tab saved empty selected_clients",
+				storedVisibleAll:   false,
+				expectedVisibility: "all_clients",
+				submittedMode:      "selected_clients",
+				submittedClients:   []string{"6"},
+			},
+			{
+				name:               "tab opened on empty selected_clients while another tab saved all_clients",
+				storedVisibleAll:   true,
+				expectedVisibility: "selected_clients",
+				submittedMode:      "selected_clients",
+				submittedClients:   []string{"6"},
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				stored := &api.RoleResponse{
+					ID:                   7,
+					RoleIdentifier:       "editors",
+					Description:          "Fresh from other tab",
+					IncludeInAccessToken: false,
+					IncludeInIDToken:     true,
+					VisibleToAllClients:  tc.storedVisibleAll,
+					ClientIDs:            []int64{},
+				}
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
+
+				apiClient := &roleDetailsFakeAPI{stored: stored, lookupClients: detailsLookupClients()}
+				req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
+					jwtWithScope("openid authserver:manage-roles"),
+					handlertest.WithPathValue("roleId", "7"),
+					handlertest.WithForm(url.Values{
+						"roleIdentifier":               {"editors"},
+						"description":                  {"My edit"},
+						"includeInAccessToken":         {"on"},
+						"includeInIdToken":             {"on"},
+						"visibility":                   {tc.submittedMode},
+						"clientId":                     tc.submittedClients,
+						"expectedIncludeInAccessToken": {"true"},
+						"expectedIncludeInIdToken":     {"true"},
+						"expectedVisibility":           {tc.expectedVisibility},
+					}),
+				)
+				HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+
+				assert.Zero(t, apiClient.updateCalls, "stale visibility mode must be refused before UpdateRole")
+				bind := handlertest.Bind(t, httpHelper)
+				assert.NotEmpty(t, bind["error"])
+				assert.Empty(t, bind["errorField"])
+				assert.Equal(t, "Fresh from other tab", bind["description"])
+				assert.Equal(t, false, bind["includeInAccessToken"])
+				assert.Equal(t, false, bind["expectedIncludeInAccessToken"])
+				assert.Equal(t, tc.storedVisibleAll, bind["visibleToAllClients"])
+				assert.Equal(t, tc.storedVisibleAll, bind["expectedVisibleToAllClients"])
+				assert.Equal(t, []int64{}, bind["expectedClientIds"])
 			})
 		}
 	})
@@ -1220,10 +1445,13 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 			jwtWithScope("openid authserver:manage-roles"),
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
-				"roleIdentifier":   {"admins"},
-				"visibility":       {"selected_clients"},
-				"clientId":         {"6"},
-				"expectedClientId": {"6"},
+				"roleIdentifier":               {"admins"},
+				"visibility":                   {"selected_clients"},
+				"clientId":                     {"6"},
+				"expectedIncludeInAccessToken": {"false"},
+				"expectedIncludeInIdToken":     {"false"},
+				"expectedVisibility":           {"selected_clients"},
+				"expectedClientId":             {"6"},
 			}),
 		)
 		HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
@@ -1273,11 +1501,14 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 			jwtWithScope("openid authserver:manage-roles"),
 			handlertest.WithPathValue("roleId", "7"),
 			handlertest.WithForm(url.Values{
-				"roleIdentifier":       {"my-typed-name"},
-				"description":          {"My typed description"},
-				"includeInAccessToken": {"on"},
-				"visibility":           {"all_clients"},
-				"expectedClientId":     {"4"},
+				"roleIdentifier":               {"my-typed-name"},
+				"description":                  {"My typed description"},
+				"includeInAccessToken":         {"on"},
+				"visibility":                   {"all_clients"},
+				"expectedIncludeInAccessToken": {"true"},
+				"expectedIncludeInIdToken":     {"true"},
+				"expectedVisibility":           {"selected_clients"},
+				"expectedClientId":             {"4"},
 			}),
 		)
 		HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
@@ -1292,6 +1523,9 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 		assert.Equal(t, false, bind["includeInAccessToken"])
 		assert.Equal(t, true, bind["includeInIdToken"])
 		assert.Equal(t, false, bind["visibleToAllClients"])
+		assert.Equal(t, false, bind["expectedIncludeInAccessToken"])
+		assert.Equal(t, true, bind["expectedIncludeInIdToken"])
+		assert.Equal(t, false, bind["expectedVisibleToAllClients"])
 		assert.Equal(t, []int64{6}, bind["expectedClientIds"])
 	})
 }

@@ -21,6 +21,9 @@
      an outdated page is refused with 409 CONCURRENT_UPDATE. Renaming a role does not ask first
      (#1117). */}}
 <form class="panel" method="post" novalidate>
+  <input type="hidden" name="expectedIncludeInAccessToken" value="{{ if .expectedIncludeInAccessToken }}true{{ else }}false{{ end }}">
+  <input type="hidden" name="expectedIncludeInIdToken" value="{{ if .expectedIncludeInIdToken }}true{{ else }}false{{ end }}">
+  <input type="hidden" name="expectedVisibility" value="{{ if .expectedVisibleToAllClients }}all_clients{{ else }}selected_clients{{ end }}">
   {{ range .expectedClientIds }}<input type="hidden" name="expectedClientId" value="{{ . }}">{{ end }}
   <div class="panel-body stacked">
     {{ if .error }}{{ if not .errorField }}
@@ -100,7 +103,7 @@
       </div>
     </fieldset>
 
-    <fieldset id="visibleClientsSection"{{ if .visibleToAllClients }} hidden{{ end }}>
+    <fieldset class="min-w-0" id="visibleClientsSection"{{ if .visibleToAllClients }} hidden{{ end }}>
       <legend class="field-label mb-1">{{ T $.ctx "adminconsole.admin_roles.details.clients_legend" }}</legend>
       <p class="field-hint mb-3">{{ T $.ctx "adminconsole.admin_roles.details.clients_hint" }}</p>
       {{ if .clients }}
@@ -109,8 +112,8 @@
         <label class="check-row" for="visible-client-{{ .ID }}">
           <input type="checkbox" id="visible-client-{{ .ID }}" name="clientId" value="{{ .ID }}"{{ if .Selected }} checked{{ end }}{{ if .Description }} aria-describedby="visible-client-{{ .ID }}-hint"{{ end }}>
           <span class="grid min-w-0 flex-1 gap-0.5">
-            <span class="choice-label font-mono break-words"><bdi dir="ltr">{{ .Identifier }}</bdi></span>
-            {{ if .Description }}<span class="field-hint" id="visible-client-{{ .ID }}-hint"><bdi>{{ .Description }}</bdi></span>{{ end }}
+            <span class="choice-label min-w-0 font-mono break-words"><bdi dir="ltr">{{ .Identifier }}</bdi></span>
+            {{ if .Description }}<span class="field-hint min-w-0 break-words" id="visible-client-{{ .ID }}-hint"><bdi>{{ .Description }}</bdi></span>{{ end }}
           </span>
         </label>
         {{ end }}
@@ -164,9 +167,9 @@
       <dt>{{ T $.ctx "adminconsole.admin_roles.details.clients_legend" }}</dt>
       <dd>
         {{ if .visibleClients }}
-        <ul class="grid gap-1" id="visibleClientsList">
+        <ul class="grid min-w-0 gap-1" id="visibleClientsList">
           {{ range .visibleClients }}
-          <li class="font-mono text-sm break-words"><bdi dir="ltr">{{ .ClientIdentifier }}</bdi></li>
+          <li class="min-w-0 font-mono text-sm break-words"><bdi dir="ltr">{{ .ClientIdentifier }}</bdi></li>
           {{ end }}
         </ul>
         {{ else }}

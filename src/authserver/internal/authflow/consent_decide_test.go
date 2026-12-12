@@ -362,16 +362,20 @@ func TestBuildScopeInfoArray(t *testing.T) {
 	})
 
 	t.Run("Roles scope with and without prior approval", func(t *testing.T) {
-		result := buildScopeInfoArray(context.Background(), "openid roles", &record.UserConsent{Scope: "openid"})
+		ctx := context.Background()
+		wantDesc := i18n.T(ctx, "consent.scope.roles.description")
+		assert.NotEqual(t, "consent.scope.roles.description", wantDesc)
+
+		result := buildScopeInfoArray(ctx, "openid roles", &record.UserConsent{Scope: "openid"})
 		assert.Len(t, result, 2)
 		assert.True(t, result[0].AlreadyConsented)
 		assert.Equal(t, ScopeInfo{
 			Scope:            "roles",
-			Description:      "Any roles you have that this application is allowed to see",
+			Description:      wantDesc,
 			AlreadyConsented: false,
 		}, result[1])
 
-		consented := buildScopeInfoArray(context.Background(), "openid roles", &record.UserConsent{Scope: "openid roles"})
+		consented := buildScopeInfoArray(ctx, "openid roles", &record.UserConsent{Scope: "openid roles"})
 		assert.Len(t, consented, 2)
 		assert.True(t, consented[1].AlreadyConsented)
 	})

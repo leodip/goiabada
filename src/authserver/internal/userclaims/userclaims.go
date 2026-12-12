@@ -199,7 +199,7 @@ func hasRolesScope(scopes []string) bool {
 	return slices.Contains(scopes, "roles")
 }
 
-// Inclusion names which of the two include flags a group or an attribute is filtered by. The zero
+// Inclusion names which of the two include flags a group, attribute or role is filtered by. The zero
 // value is the ID token's flag, which is what /userinfo and the ID token both read; only the
 // access token sets the other.
 type Inclusion int
@@ -249,7 +249,7 @@ type Mapper struct {
 	// AdminConsoleBaseURL is the admin console's public URL, which the profile claim is built
 	// from: the user's own profile page is the console's /account/profile (#527).
 	AdminConsoleBaseURL string
-	// Inclusion filters groups and attributes. The zero value is the ID token's flag.
+	// Inclusion filters groups, attributes and roles. The zero value is the ID token's flag.
 	Inclusion Inclusion
 }
 

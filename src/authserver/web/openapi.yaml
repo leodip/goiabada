@@ -2362,10 +2362,10 @@ paths:
       description: |
         Create a new role, optionally with its initial permissions, token inclusion switches, and
         client visibility selection in the same transaction. Omitted token switches and visibility
-        default to both switches on and visible to all clients. When `visibleToAllClients` is
-        `false`, `clientIds` is required (send `[]` for a restricted role visible to no client).
-        When `visibleToAllClients` is `true`, `clientIds` must be empty. Duplicate IDs are
-        collapsed. Only `authserver:manage` may create a role containing an administrative
+        default to both switches on and visible to all clients. Supplying visibility requires both
+        `visibleToAllClients` and `clientIds`: send `[]` when `visibleToAllClients` is `true`, or
+        the chosen client IDs (or `[]` for none) when `visibleToAllClients` is `false`. Duplicate
+        IDs are collapsed. Only `authserver:manage` may create a role containing an administrative
         permission.
 
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
@@ -2438,10 +2438,10 @@ paths:
         client visibility selection in one transaction. Omitted switches keep their stored values.
         Omitting all three visibility fields (`visibleToAllClients`, `clientIds`,
         `expectedClientIds`) keeps the stored visibility untouched. Replacing visibility requires
-        `visibleToAllClients` and `expectedClientIds` (the client IDs as last read, or `[]` if
-        none), plus `clientIds` when `visibleToAllClients` is `false` (send `[]` for a restricted
-        role visible to no client); `visibleToAllClients: true` requires an empty `clientIds` and
-        clears any stored links. If the stored list differs from `expectedClientIds` as a set or
+        all three fields: `visibleToAllClients`, `clientIds` (`[]` when `visibleToAllClients` is
+        `true`, or the chosen client IDs, or `[]` for none, when `false`), and `expectedClientIds`
+        (the client IDs as last read, or `[]` if none); `visibleToAllClients: true` clears any
+        stored links. If the stored list differs from `expectedClientIds` as a set or
         another write adds a conflicting link, the request is answered `409 CONCURRENT_UPDATE` and
         nothing is saved. Only `authserver:manage` may change a role that contains an
         administrative permission.
@@ -9987,10 +9987,10 @@ components:
           description: Whether to include this role in user access tokens. Defaults to true when omitted.
         visibleToAllClients:
           type: boolean
-          description: Whether any client may receive this role's identifier. Defaults to true when both visibility fields are omitted.
+          description: Whether any client may receive this role's identifier. Defaults to true when both visibility fields are omitted; when provided, clientIds is also required.
         clientIds:
           type: array
-          description: Chosen client IDs when visibleToAllClients is false (send [] for none). Must be empty when visibleToAllClients is true.
+          description: "Required when visibleToAllClients is provided: send [] when visibleToAllClients is true, or the chosen client IDs (or [] for none) when false."
           items:
             type: integer
             format: int64
@@ -10055,10 +10055,10 @@ components:
           description: Optional replacement for includeInAccessToken; preserved when omitted.
         visibleToAllClients:
           type: boolean
-          description: Optional replacement for client visibility mode. When provided (or when clientIds or expectedClientIds is provided), expectedClientIds is required; omit all three fields to keep stored visibility untouched.
+          description: Optional replacement for client visibility mode. When any visibility field is provided, visibleToAllClients, clientIds, and expectedClientIds are all required; omit all three fields to keep stored visibility untouched.
         clientIds:
           type: array
-          description: Chosen client IDs when replacing visibility with visibleToAllClients false (send [] for none). Must be empty when visibleToAllClients is true.
+          description: "Required when replacing visibility: send [] when visibleToAllClients is true, or the chosen client IDs (or [] for none) when false."
           items:
             type: integer
             format: int64

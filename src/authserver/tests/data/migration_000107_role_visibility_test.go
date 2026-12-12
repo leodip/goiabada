@@ -53,7 +53,7 @@ func TestMigration000107_RoleVisibility(t *testing.T) {
 	resID := seedResource(t, h, "m000107-api", "Migration 000107 API")
 	permID := seedPermission(t, h, resID, "approve", "Approve")
 
-	bothOnRoleID := seedRole000106(t, h, "blog-editor", "Blog editor", true, true)
+	bothOnRoleID := seedRole000106(t, h, "authserver-user-administrator", "Operator role taking a standard name", true, true)
 	idOnlyRoleID := seedRole000106(t, h, "id-only", "ID only", true, false)
 	accessOnlyRoleID := seedRole000106(t, h, "access-only", "Access only", false, true)
 	bothOffRoleID := seedRole000106(t, h, "authserver-administrator", "Standard admin", false, false)

@@ -271,7 +271,7 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		emptyReader := renderPageWithScope(t, renderer, "/admin/roles/4/details", "/layouts/menu_layout.html", "/admin_roles_details.html",
 			emptyBind, nil, "openid authserver:read-users", "en", settings)
 		assert.Contains(t, emptyReader, `id="noVisibleClientsNotice"`)
-		assert.Contains(t, emptyReader, "No clients")
+		assert.Contains(t, emptyReader, html.EscapeString(i18n.T(i18n.WithLocale(t.Context(), false, "en"), "adminconsole.admin_roles.details.visibility_no_clients_value")))
 
 		// read-clients sees Details, Permissions, Clients (not Users, Groups).
 		clientReader := renderPageWithScope(t, renderer, "/admin/roles/4/details", "/layouts/menu_layout.html", "/admin_roles_details.html",
