@@ -2714,11 +2714,17 @@ paths:
         request is answered `409 CONCURRENT_UPDATE` and nothing is saved. Only `authserver:manage`
         may change a role that contains an administrative permission.
 
-        On `400`, `error_code` is `INVALID_REQUEST_BODY` for malformed JSON or wrong JSON types,
-        `VALIDATION_ERROR` for an invalid role ID or missing, null, invalid, or incomplete
-        original or visibility fields, a catalog key for an invalid desired `roleIdentifier` or
-        `description`, or `handler.role.identifier_in_use` when all checked originals match and
-        another role already uses the desired `roleIdentifier`.
+        On `400` (aside from a malformed bearer request, `INVALID_REQUEST`), `error_code` is
+        `INVALID_REQUEST_BODY` for malformed JSON, a non-object body, or wrong non-null JSON
+        types. `error_code` is `VALIDATION_ERROR` for an invalid role ID, a missing, `null`, or
+        invalid `expectedRoleIdentifier`, an invalid `expectedDescription` or a missing or `null`
+        member of the `description`/`expectedDescription` pair, `null` token switches, or
+        incomplete, `null`, or inconsistent visibility fields. A missing, `null`, or invalid
+        desired `roleIdentifier` returns its catalog key; when both `description` and
+        `expectedDescription` are strings, a `description` failing length or angle-bracket
+        validation also returns its catalog key. When all checked expectations match and another
+        role already uses the desired `roleIdentifier`, `error_code` is
+        `handler.role.identifier_in_use`.
 
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
