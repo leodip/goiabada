@@ -438,9 +438,22 @@ var clientTargetWrites = []clientTargetWrite{
 			HandleClientDPoPPut(database, auditLogger).ServeHTTP(rr, r)
 			return rr
 		},
-		writes:                            []string{"SetClientDPoPBoundAccessTokens"},
-		expectFirstWrite:                  failingWrite("SetClientDPoPBoundAccessTokens", mock.Anything, (*sql.Tx)(nil), targetClientID, true),
+		writes:                            []string{"RunInTransaction", "SetClientDPoPBoundAccessTokens"},
+		expectFirstWrite:                  failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 		refusedEarlierForTheConsoleClient: true,
+	},
+	{
+		name: "PUT /clients/{id}/backchannel-logout",
+		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string, client *record.Client) *httptest.ResponseRecorder {
+			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/backchannel-logout",
+				`{"backchannelLogoutUri":"","backchannelLogoutSessionRequired":true}`, scope)
+			r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
+			rr := httptest.NewRecorder()
+			HandleClientBackchannelLogoutPut(database, auditLogger).ServeHTTP(rr, r)
+			return rr
+		},
+		writes:           []string{"RunInTransaction", "SetClientBackchannelLogout"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "PUT /clients/{id}/brand",

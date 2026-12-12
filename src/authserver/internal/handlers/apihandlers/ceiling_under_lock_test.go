@@ -762,6 +762,29 @@ func TestCeilingUnderLock_ClientWritesRefusedWhenClientBecomesAdministratorUnder
 			forbiddenCalls: []string{"UpdateClient"},
 		},
 		{
+			name: "PUT /clients/{id}/dpop",
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
+				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/dpop",
+					`{"dpopBoundAccessTokens":true}`, granularScopeOfClients)
+				rr := httptest.NewRecorder()
+				HandleClientDPoPPut(database, auditLogger).ServeHTTP(rr, r)
+				return rr
+			},
+			forbiddenCalls: []string{"SetClientDPoPBoundAccessTokens"},
+		},
+		{
+			name: "PUT /clients/{id}/backchannel-logout",
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
+				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/backchannel-logout",
+					`{"backchannelLogoutUri":"","backchannelLogoutSessionRequired":true}`, granularScopeOfClients)
+				r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
+				rr := httptest.NewRecorder()
+				HandleClientBackchannelLogoutPut(database, auditLogger).ServeHTTP(rr, r)
+				return rr
+			},
+			forbiddenCalls: []string{"SetClientBackchannelLogout"},
+		},
+		{
 			name: "PUT /clients/{id}/authentication making public",
 			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/authentication", `{"isPublic":true}`, granularScopeOfClients)
@@ -3986,6 +4009,702 @@ func TestCeilingUnderLock_ClientSettingsAndTokens(t *testing.T) {
 			assert.False(t, *written.PKCERequired, "attempt 1 PKCE override must not leak into attempt 2")
 			database.AssertExpectations(t)
 			auditLogger.AssertExpectations(t)
+		})
+	})
+}
+
+// Client brand (PUT /api/v1/admin/clients/{id}/brand), DPoP (PUT /api/v1/admin/clients/{id}/dpop)
+// and back-channel logout (PUT /api/v1/admin/clients/{id}/backchannel-logout) take
+// AcquireManagePermissionRow first on every attempt for every caller (#1135 decisions 2, 3, 4, 5
+// and 12). Brand assignment then locks settings row 1 and reads the client with
+// GetClientByIDForUpdate before any ordinary read, preserving settings-before-clients order and
+// leaving updated_at untouched on an unchanged assignment; DPoP and back-channel logout take
+// AcquireClientRow then GetClientByID. All three return 404 NOT_FOUND without audit if the client
+// disappeared before the locked read.
+func TestCeilingUnderLock_ClientBrandDPoPAndBackchannelLogout(t *testing.T) {
+	t.Run("brand assignment locks administrators, settings, then client via GetClientByIDForUpdate and refuses promoted client", func(t *testing.T) {
+		reasons := []struct {
+			name              string
+			lockedRow         func() *record.Client
+			expectPolicyReads func(database *datamocks.Database)
+			wantRoleIDs       []int64
+		}{
+			{
+				name: "administrative scopes switched on",
+				lockedRow: func() *record.Client {
+					return &record.Client{ID: targetClientID, ClientIdentifier: "target-client", AdministrativeScopesAllowed: true}
+				},
+			},
+			{
+				name: "administrative permission granted",
+				lockedRow: func() *record.Client {
+					return &record.Client{ID: targetClientID, ClientIdentifier: "target-client"}
+				},
+				expectPolicyReads: func(database *datamocks.Database) {
+					database.On("GetClientPermissionsByClientID", mock.Anything, ceilingLockTx, targetClientID).
+						Return([]record.ClientPermission{{ClientID: targetClientID, PermissionID: permManage}}, nil).Once()
+					database.On("GetClientRolesByClientID", mock.Anything, ceilingLockTx, targetClientID).
+						Return([]record.ClientRole{}, nil).Once()
+					database.On("GetClientGroupsByClientID", mock.Anything, ceilingLockTx, targetClientID).
+						Return([]record.ClientGroup{}, nil).Once()
+					expectAuthServerPermissionsOn(database, ceilingLockTx)
+				},
+			},
+			{
+				name: "administrative role granted",
+				lockedRow: func() *record.Client {
+					return &record.Client{ID: targetClientID, ClientIdentifier: "target-client"}
+				},
+				expectPolicyReads: func(database *datamocks.Database) {
+					database.On("GetClientPermissionsByClientID", mock.Anything, ceilingLockTx, targetClientID).
+						Return([]record.ClientPermission{}, nil).Once()
+					database.On("GetClientRolesByClientID", mock.Anything, ceilingLockTx, targetClientID).
+						Return([]record.ClientRole{{ClientID: targetClientID, RoleID: heldAdminRoleID}}, nil).Once()
+					database.On("GetClientGroupsByClientID", mock.Anything, ceilingLockTx, targetClientID).
+						Return([]record.ClientGroup{}, nil).Once()
+					database.On("GetRolePermissionsByRoleIDs", mock.Anything, ceilingLockTx, []int64{heldAdminRoleID}).
+						Return([]record.RolePermission{{RoleID: heldAdminRoleID, PermissionID: permManage}}, nil).Once()
+					expectAuthServerPermissionsOn(database, ceilingLockTx)
+				},
+				wantRoleIDs: []int64{heldAdminRoleID},
+			},
+			{
+				name: "administrative group role joined",
+				lockedRow: func() *record.Client {
+					return &record.Client{ID: targetClientID, ClientIdentifier: "target-client"}
+				},
+				expectPolicyReads: func(database *datamocks.Database) {
+					database.On("GetClientPermissionsByClientID", mock.Anything, ceilingLockTx, targetClientID).
+						Return([]record.ClientPermission{}, nil).Once()
+					database.On("GetClientRolesByClientID", mock.Anything, ceilingLockTx, targetClientID).
+						Return([]record.ClientRole{}, nil).Once()
+					database.On("GetClientGroupsByClientID", mock.Anything, ceilingLockTx, targetClientID).
+						Return([]record.ClientGroup{{ClientID: targetClientID, GroupID: heldAdminRoleGroupID}}, nil).Once()
+					database.On("GetGroupPermissionsByGroupIDs", mock.Anything, ceilingLockTx, []int64{heldAdminRoleGroupID}).
+						Return([]record.GroupPermission{}, nil).Once()
+					database.On("GetGroupRolesByGroupIDs", mock.Anything, ceilingLockTx, []int64{heldAdminRoleGroupID}).
+						Return([]record.GroupRole{{GroupID: heldAdminRoleGroupID, RoleID: heldGroupAdminRoleID}}, nil).Once()
+					database.On("GetRolePermissionsByRoleIDs", mock.Anything, ceilingLockTx, []int64{heldGroupAdminRoleID}).
+						Return([]record.RolePermission{{RoleID: heldGroupAdminRoleID, PermissionID: permManage}}, nil).Once()
+					expectAuthServerPermissionsOn(database, ceilingLockTx)
+				},
+				wantRoleIDs: []int64{heldGroupAdminRoleID},
+			},
+		}
+
+		for _, reason := range reasons {
+			t.Run(reason.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+
+				database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+					Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+				expectClientOrdinaryBeforeTx(database, targetClientID, false)
+
+				stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				database.On("AcquireSettingsRow", mock.Anything, ceilingLockTx, int64(1)).Return(nil).Once()
+				database.On("GetClientByIDForUpdate", mock.Anything, ceilingLockTx, targetClientID).
+					Return(reason.lockedRow(), nil).Once()
+				if reason.expectPolicyReads != nil {
+					reason.expectPolicyReads(database)
+				}
+				records := recordLoggedEvents(auditLogger)
+
+				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/brand", `{"brandId":7}`, granularScopeOfClients)
+				rr := httptest.NewRecorder()
+				HandleClientBrandPut(database, auditLogger).ServeHTTP(rr, r)
+
+				code, description := decodeErrorEnvelope(t, rr)
+				assertManageScopeRequired(t, rr, rr.Code, code, description)
+				require.Error(t, stub.BodyErr, "the transaction must roll back")
+				txCalls := callsOn(database, ceilingLockTx)
+				require.GreaterOrEqual(t, len(txCalls), 3)
+				assert.Equal(t, []string{"AcquireManagePermissionRow", "AcquireSettingsRow", "GetClientByIDForUpdate"}, txCalls[:3],
+					"lock order: administrators' lock first, settings row second, locking client read third")
+				assertNotAttemptedOnClientDatabase(t, database, "AcquireClientRow", "SetClientBrand", "GetBrandByID")
+				require.Len(t, *records, 1)
+				refusal := (*records)[0]
+				assert.Equal(t, audit.EventAdministratorChangeRefused, refusal.event)
+				assert.Equal(t, ceilingTarget, refusal.details["ceiling"])
+				assert.Equal(t, targetKindClient, refusal.details["target_kind"])
+				assert.Equal(t, targetClientID, refusal.details["target_id"])
+				if len(reason.wantRoleIDs) > 0 {
+					assert.Equal(t, reason.wantRoleIDs, refusal.details["role_ids"])
+				} else {
+					assert.NotContains(t, refusal.details, "role_ids")
+				}
+				database.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("brand assignment allowed callers lock in order, skip policy reads for manage, and keep unchanged brand quiet", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			scope       string
+			changed     bool
+			expectAudit bool
+		}{
+			{name: "manage-clients changed", scope: granularScopeOfClients, changed: true, expectAudit: true},
+			{name: "manage-clients unchanged", scope: granularScopeOfClients, changed: false, expectAudit: false},
+			{name: "manage changed skips policy reads", scope: "authserver:manage", changed: true, expectAudit: true},
+			{name: "manage unchanged skips policy reads", scope: "authserver:manage", changed: false, expectAudit: false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				var order []string
+				note := func(edge string) { order = append(order, edge) }
+
+				database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+					Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+				if tc.scope != "authserver:manage" {
+					expectClientOrdinaryBeforeTx(database, targetClientID, false)
+				}
+
+				stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx, note)
+				database.On("AcquireManagePermissionRow", mock.Anything, ceilingLockTx).
+					Run(func(mock.Arguments) { note("lock-manage") }).Return(permManage, nil).Once()
+				database.On("AcquireSettingsRow", mock.Anything, ceilingLockTx, int64(1)).
+					Run(func(mock.Arguments) { note("lock-settings") }).Return(nil).Once()
+				database.On("GetClientByIDForUpdate", mock.Anything, ceilingLockTx, targetClientID).
+					Run(func(mock.Arguments) { note("lock-client") }).
+					Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+				if tc.scope != "authserver:manage" {
+					expectClientHoldsNothingOn(database, ceilingLockTx, targetClientID)
+				}
+				database.On("SetClientBrand", mock.Anything, ceilingLockTx, targetClientID, sql.NullInt64{Int64: 7, Valid: true}).
+					Run(func(mock.Arguments) { note("set-brand") }).Return(tc.changed, nil).Once()
+				if tc.changed {
+					database.On("GetBrandByID", mock.Anything, ceilingLockTx, int64(7)).
+						Return(&record.Brand{ID: 7, Name: "Acme"}, nil).Once()
+				}
+				answered := &record.Client{ID: targetClientID, ClientIdentifier: "target-client", BrandID: sql.NullInt64{Int64: 7, Valid: true}}
+				database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).Return(answered, nil).Once()
+				stubClientResponseLoads(database)
+				if tc.expectAudit {
+					auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientBrand, map[string]interface{}{
+						"client_id":         targetClientID,
+						"client_identifier": "target-client",
+						"logged_in_user":    grantCaller,
+						"brand_id":          int64(7),
+						"brand_name":        "Acme",
+					}).Run(func(mock.Arguments) { note("audit") }).Return().Once()
+				}
+
+				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/brand", `{"brandId":7}`, tc.scope)
+				rr := httptest.NewRecorder()
+				HandleClientBrandPut(database, auditLogger).ServeHTTP(rr, r)
+
+				require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+				require.NoError(t, stub.BodyErr)
+				wantOrder := []string{"begin", "lock-manage", "lock-settings", "lock-client", "set-brand", "commit"}
+				if tc.expectAudit {
+					wantOrder = append(wantOrder, "audit")
+				}
+				assert.Equal(t, wantOrder, order)
+				assertNotAttemptedOnClientDatabase(t, database, "AcquireClientRow")
+				if tc.scope == "authserver:manage" {
+					assertNotAttemptedOnClientDatabase(t, database,
+						"GetClientPermissionsByClientID", "GetClientRolesByClientID", "GetClientGroupsByClientID", "GetResourceByResourceIdentifier")
+				}
+				if !tc.expectAudit {
+					auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+					database.AssertNotCalled(t, "GetBrandByID", mock.Anything, mock.Anything, mock.Anything)
+				}
+				database.AssertExpectations(t)
+				auditLogger.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("DPoP allowed narrower caller locks administrators then client and rechecks ceiling on tx", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		var order []string
+		note := func(edge string) { order = append(order, edge) }
+
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+			Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+		expectClientOrdinaryBeforeTx(database, targetClientID, false)
+
+		stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx, note)
+		database.On("AcquireManagePermissionRow", mock.Anything, ceilingLockTx).
+			Run(func(mock.Arguments) { note("lock-manage") }).Return(permManage, nil).Once()
+		database.On("AcquireClientRow", mock.Anything, ceilingLockTx, targetClientID).
+			Run(func(mock.Arguments) { note("acquire") }).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, ceilingLockTx, targetClientID).
+			Run(func(mock.Arguments) { note("read") }).
+			Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+		expectClientHoldsNothingOn(database, ceilingLockTx, targetClientID)
+		database.On("SetClientDPoPBoundAccessTokens", mock.Anything, ceilingLockTx, targetClientID, true).
+			Run(func(mock.Arguments) { note("write") }).Return(nil).Once()
+		answered := &record.Client{ID: targetClientID, ClientIdentifier: "target-client", DPoPBoundAccessTokens: true}
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).Return(answered, nil).Once()
+		stubClientResponseLoads(database)
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientDPoP, map[string]interface{}{
+			"client_id":                targetClientID,
+			"client_identifier":        "target-client",
+			"dpop_bound_access_tokens": true,
+			"logged_in_user":           grantCaller,
+		}).Run(func(mock.Arguments) { note("audit") }).Return().Once()
+
+		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/dpop", `{"dpopBoundAccessTokens":true}`, granularScopeOfClients)
+		rr := httptest.NewRecorder()
+		HandleClientDPoPPut(database, auditLogger).ServeHTTP(rr, r)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		require.NoError(t, stub.BodyErr)
+		assert.Equal(t, []string{"begin", "lock-manage", "acquire", "read", "write", "commit", "audit"}, order)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+	})
+
+	t.Run("missing client on locked reload returns 404 without audit", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			expectLocks func(database *datamocks.Database)
+			serve       func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder
+			forbidden   []string
+		}{
+			{
+				name: "PUT /clients/{id}/brand",
+				expectLocks: func(database *datamocks.Database) {
+					expectAdministratorsLock(database, ceilingLockTx)
+					database.On("AcquireSettingsRow", mock.Anything, ceilingLockTx, int64(1)).Return(nil).Once()
+					database.On("GetClientByIDForUpdate", mock.Anything, ceilingLockTx, targetClientID).Return(nil, nil).Once()
+				},
+				serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
+					r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/brand", `{"brandId":7}`, "authserver:manage")
+					rr := httptest.NewRecorder()
+					HandleClientBrandPut(database, auditLogger).ServeHTTP(rr, r)
+					return rr
+				},
+				forbidden: []string{"SetClientBrand", "GetBrandByID"},
+			},
+			{
+				name: "PUT /clients/{id}/dpop",
+				expectLocks: func(database *datamocks.Database) {
+					expectAdministratorsLock(database, ceilingLockTx)
+					database.On("AcquireClientRow", mock.Anything, ceilingLockTx, targetClientID).Return(nil).Once()
+					database.On("GetClientByID", mock.Anything, ceilingLockTx, targetClientID).Return(nil, nil).Once()
+				},
+				serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
+					r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/dpop", `{"dpopBoundAccessTokens":true}`, "authserver:manage")
+					rr := httptest.NewRecorder()
+					HandleClientDPoPPut(database, auditLogger).ServeHTTP(rr, r)
+					return rr
+				},
+				forbidden: []string{"SetClientDPoPBoundAccessTokens"},
+			},
+			{
+				name: "PUT /clients/{id}/backchannel-logout",
+				expectLocks: func(database *datamocks.Database) {
+					expectAdministratorsLock(database, ceilingLockTx)
+					database.On("AcquireClientRow", mock.Anything, ceilingLockTx, targetClientID).Return(nil).Once()
+					database.On("GetClientByID", mock.Anything, ceilingLockTx, targetClientID).Return(nil, nil).Once()
+				},
+				serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
+					r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/backchannel-logout",
+						`{"backchannelLogoutUri":"","backchannelLogoutSessionRequired":true}`, "authserver:manage")
+					r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
+					rr := httptest.NewRecorder()
+					HandleClientBackchannelLogoutPut(database, auditLogger).ServeHTTP(rr, r)
+					return rr
+				},
+				forbidden: []string{"SetClientBackchannelLogout"},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+					Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+				stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				tc.expectLocks(database)
+
+				rr := tc.serve(database, auditLogger)
+
+				assert.Equal(t, http.StatusNotFound, rr.Code)
+				code, _ := decodeErrorEnvelope(t, rr)
+				assert.Equal(t, "NOT_FOUND", code)
+				require.Error(t, stub.BodyErr)
+				assertNotAttemptedOnClientDatabase(t, database, tc.forbidden...)
+				auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+				database.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("back-channel logout target promotion takes priority over concurrent URI change and public flip", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			loadedURI string
+			locked    *record.Client
+		}{
+			{
+				name:      "promoted and URI changed concurrently",
+				loadedURI: "https://app.example.com/bcl",
+				locked: &record.Client{
+					ID:                          targetClientID,
+					ClientIdentifier:            "target-client",
+					AuthorizationCodeEnabled:    true,
+					BackchannelLogoutURI:        "https://other.example.com/bcl",
+					AdministrativeScopesAllowed: true,
+				},
+			},
+			{
+				name:      "promoted and made public with http URI concurrently",
+				loadedURI: "http://app.internal:3000/bcl",
+				locked: &record.Client{
+					ID:                          targetClientID,
+					ClientIdentifier:            "target-client",
+					AuthorizationCodeEnabled:    true,
+					IsPublic:                    true,
+					BackchannelLogoutURI:        "http://app.internal:3000/bcl",
+					AdministrativeScopesAllowed: true,
+				},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+
+				loaded := &record.Client{
+					ID:                       targetClientID,
+					ClientIdentifier:         "target-client",
+					AuthorizationCodeEnabled: true,
+					BackchannelLogoutURI:     tc.loadedURI,
+				}
+				database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).Return(loaded, nil).Once()
+				expectClientOrdinaryBeforeTx(database, targetClientID, false)
+
+				stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				database.On("AcquireClientRow", mock.Anything, ceilingLockTx, targetClientID).Return(nil).Once()
+				database.On("GetClientByID", mock.Anything, ceilingLockTx, targetClientID).Return(tc.locked, nil).Once()
+				records := recordLoggedEvents(auditLogger)
+
+				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/backchannel-logout",
+					backchannelLogoutBody(t, tc.loadedURI, true), granularScopeOfClients)
+				r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
+				rr := httptest.NewRecorder()
+				HandleClientBackchannelLogoutPut(database, auditLogger).ServeHTTP(rr, r)
+
+				code, description := decodeErrorEnvelope(t, rr)
+				assertManageScopeRequired(t, rr, rr.Code, code, description)
+				require.Error(t, stub.BodyErr)
+				require.Len(t, *records, 1)
+				assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+				assert.Equal(t, ceilingTarget, (*records)[0].details["ceiling"])
+				assertNotAttemptedOnClientDatabase(t, database, "SetClientBackchannelLogout")
+				database.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("lock and policy read failures fail closed as 500 without audit", func(t *testing.T) {
+		t.Run("brand AcquireManagePermissionRow fails", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+			datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+			database.On("AcquireManagePermissionRow", mock.Anything, ceilingLockTx).Return(int64(0), errors.New("lock error")).Once()
+
+			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/brand", `{"brandId":7}`, "authserver:manage")
+			rr := httptest.NewRecorder()
+			HandleClientBrandPut(database, auditLogger).ServeHTTP(rr, r)
+
+			assert.Equal(t, http.StatusInternalServerError, rr.Code)
+			assertNotAttemptedOnClientDatabase(t, database, "AcquireSettingsRow", "GetClientByIDForUpdate", "SetClientBrand")
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+
+		t.Run("brand AcquireSettingsRow fails", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+			datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+			expectAdministratorsLock(database, ceilingLockTx)
+			database.On("AcquireSettingsRow", mock.Anything, ceilingLockTx, int64(1)).Return(errors.New("settings lock error")).Once()
+
+			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/brand", `{"brandId":7}`, "authserver:manage")
+			rr := httptest.NewRecorder()
+			HandleClientBrandPut(database, auditLogger).ServeHTTP(rr, r)
+
+			assert.Equal(t, http.StatusInternalServerError, rr.Code)
+			assertNotAttemptedOnClientDatabase(t, database, "GetClientByIDForUpdate", "SetClientBrand")
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+
+		t.Run("brand policy read fails", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+			expectClientOrdinaryBeforeTx(database, targetClientID, false)
+			datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+			expectAdministratorsLock(database, ceilingLockTx)
+			database.On("AcquireSettingsRow", mock.Anything, ceilingLockTx, int64(1)).Return(nil).Once()
+			database.On("GetClientByIDForUpdate", mock.Anything, ceilingLockTx, targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+			database.On("GetClientPermissionsByClientID", mock.Anything, ceilingLockTx, targetClientID).
+				Return(nil, errors.New("policy read error")).Once()
+
+			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/brand", `{"brandId":7}`, granularScopeOfClients)
+			rr := httptest.NewRecorder()
+			HandleClientBrandPut(database, auditLogger).ServeHTTP(rr, r)
+
+			assert.Equal(t, http.StatusInternalServerError, rr.Code)
+			assertNotAttemptedOnClientDatabase(t, database, "SetClientBrand")
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+
+		t.Run("brand deleted for allowed narrower caller returns 400 without audit", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+			expectClientOrdinaryBeforeTx(database, targetClientID, false)
+			datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+			expectAdministratorsLock(database, ceilingLockTx)
+			database.On("AcquireSettingsRow", mock.Anything, ceilingLockTx, int64(1)).Return(nil).Once()
+			database.On("GetClientByIDForUpdate", mock.Anything, ceilingLockTx, targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+			expectClientHoldsNothingOn(database, ceilingLockTx, targetClientID)
+			database.On("SetClientBrand", mock.Anything, ceilingLockTx, targetClientID, sql.NullInt64{Int64: 7, Valid: true}).
+				Return(false, data.ErrBrandNotFound).Once()
+
+			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/brand", `{"brandId":7}`, granularScopeOfClients)
+			rr := httptest.NewRecorder()
+			HandleClientBrandPut(database, auditLogger).ServeHTTP(rr, r)
+
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+			code, _ := decodeErrorEnvelope(t, rr)
+			assert.Equal(t, "handler.client_brand.brand_not_found", code)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+
+		t.Run("DPoP AcquireManagePermissionRow fails", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+			datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+			database.On("AcquireManagePermissionRow", mock.Anything, ceilingLockTx).Return(int64(0), errors.New("lock error")).Once()
+
+			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/dpop", `{"dpopBoundAccessTokens":true}`, "authserver:manage")
+			rr := httptest.NewRecorder()
+			HandleClientDPoPPut(database, auditLogger).ServeHTTP(rr, r)
+
+			assert.Equal(t, http.StatusInternalServerError, rr.Code)
+			assertNotAttemptedOnClientDatabase(t, database, "AcquireClientRow", "SetClientDPoPBoundAccessTokens")
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+
+		t.Run("back-channel logout AcquireManagePermissionRow fails", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+			datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+			database.On("AcquireManagePermissionRow", mock.Anything, ceilingLockTx).Return(int64(0), errors.New("lock error")).Once()
+
+			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/backchannel-logout",
+				`{"backchannelLogoutUri":"","backchannelLogoutSessionRequired":true}`, "authserver:manage")
+			r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
+			rr := httptest.NewRecorder()
+			HandleClientBackchannelLogoutPut(database, auditLogger).ServeHTTP(rr, r)
+
+			assert.Equal(t, http.StatusInternalServerError, rr.Code)
+			assertNotAttemptedOnClientDatabase(t, database, "AcquireClientRow", "SetClientBackchannelLogout")
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+	})
+
+	t.Run("retries repeat locking and recheck and discard rolled-back attempt state", func(t *testing.T) {
+		t.Run("brand retry refuses when client is promoted on attempt 2", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+			expectClientOrdinaryBeforeTx(database, targetClientID, false)
+
+			var secondErr error
+			database.On("RunInTransaction", mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					fn := args.Get(1).(func(*sql.Tx) error)
+					require.Error(t, fn(tx1))
+					secondErr = fn(tx2)
+				}).Return(func(_ context.Context, _ func(*sql.Tx) error) error {
+				return secondErr
+			}).Once()
+
+			// Attempt 1 writes and fails at GetBrandByID (simulating deadlock rollback).
+			expectAdministratorsLock(database, tx1)
+			database.On("AcquireSettingsRow", mock.Anything, tx1, int64(1)).Return(nil).Once()
+			database.On("GetClientByIDForUpdate", mock.Anything, tx1, targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+			expectClientHoldsNothingOn(database, tx1, targetClientID)
+			database.On("SetClientBrand", mock.Anything, tx1, targetClientID, sql.NullInt64{Int64: 7, Valid: true}).
+				Return(true, nil).Once()
+			database.On("GetBrandByID", mock.Anything, tx1, int64(7)).Return(nil, errors.New("deadlock")).Once()
+
+			// Attempt 2 sees the client promoted and refuses.
+			expectAdministratorsLock(database, tx2)
+			database.On("AcquireSettingsRow", mock.Anything, tx2, int64(1)).Return(nil).Once()
+			database.On("GetClientByIDForUpdate", mock.Anything, tx2, targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client", AdministrativeScopesAllowed: true}, nil).Once()
+			records := recordLoggedEvents(auditLogger)
+
+			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/brand", `{"brandId":7}`, granularScopeOfClients)
+			rr := httptest.NewRecorder()
+			HandleClientBrandPut(database, auditLogger).ServeHTTP(rr, r)
+
+			code, description := decodeErrorEnvelope(t, rr)
+			assertManageScopeRequired(t, rr, rr.Code, code, description)
+			require.Len(t, *records, 1, "must record only the refusal, never updated_client_brand from attempt 1")
+			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			database.AssertExpectations(t)
+		})
+
+		t.Run("brand retry discards attempt 1 changed=true when attempt 2 is a no-op", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+
+			database.On("RunInTransaction", mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					fn := args.Get(1).(func(*sql.Tx) error)
+					require.Error(t, fn(tx1))
+					require.NoError(t, fn(tx2))
+				}).Return(nil).Once()
+
+			// Attempt 1 sets changed=true, loads brand, then fails to simulate commit deadlock.
+			expectAdministratorsLock(database, tx1)
+			database.On("AcquireSettingsRow", mock.Anything, tx1, int64(1)).Return(nil).Once()
+			database.On("GetClientByIDForUpdate", mock.Anything, tx1, targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+			database.On("SetClientBrand", mock.Anything, tx1, targetClientID, sql.NullInt64{Int64: 7, Valid: true}).
+				Return(true, nil).Once()
+			database.On("GetBrandByID", mock.Anything, tx1, int64(7)).Return(nil, errors.New("deadlock")).Once()
+
+			// Attempt 2 sees brand 7 already set, returns changed=false.
+			expectAdministratorsLock(database, tx2)
+			database.On("AcquireSettingsRow", mock.Anything, tx2, int64(1)).Return(nil).Once()
+			database.On("GetClientByIDForUpdate", mock.Anything, tx2, targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client", BrandID: sql.NullInt64{Int64: 7, Valid: true}}, nil).Once()
+			database.On("SetClientBrand", mock.Anything, tx2, targetClientID, sql.NullInt64{Int64: 7, Valid: true}).
+				Return(false, nil).Once()
+			answered := &record.Client{ID: targetClientID, ClientIdentifier: "target-client", BrandID: sql.NullInt64{Int64: 7, Valid: true}}
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).Return(answered, nil).Once()
+			stubClientResponseLoads(database)
+
+			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/brand", `{"brandId":7}`, "authserver:manage")
+			rr := httptest.NewRecorder()
+			HandleClientBrandPut(database, auditLogger).ServeHTTP(rr, r)
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+			database.AssertExpectations(t)
+		})
+
+		t.Run("DPoP retry refuses when client is promoted on attempt 2", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+			expectClientOrdinaryBeforeTx(database, targetClientID, false)
+
+			var secondErr error
+			database.On("RunInTransaction", mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					fn := args.Get(1).(func(*sql.Tx) error)
+					require.Error(t, fn(tx1))
+					secondErr = fn(tx2)
+				}).Return(func(_ context.Context, _ func(*sql.Tx) error) error {
+				return secondErr
+			}).Once()
+
+			expectAdministratorsLock(database, tx1)
+			database.On("AcquireClientRow", mock.Anything, tx1, targetClientID).Return(nil).Once()
+			database.On("GetClientByID", mock.Anything, tx1, targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+			expectClientHoldsNothingOn(database, tx1, targetClientID)
+			database.On("SetClientDPoPBoundAccessTokens", mock.Anything, tx1, targetClientID, true).
+				Return(errors.New("deadlock")).Once()
+
+			expectAdministratorsLock(database, tx2)
+			database.On("AcquireClientRow", mock.Anything, tx2, targetClientID).Return(nil).Once()
+			database.On("GetClientByID", mock.Anything, tx2, targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client", AdministrativeScopesAllowed: true}, nil).Once()
+			records := recordLoggedEvents(auditLogger)
+
+			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/dpop", `{"dpopBoundAccessTokens":true}`, granularScopeOfClients)
+			rr := httptest.NewRecorder()
+			HandleClientDPoPPut(database, auditLogger).ServeHTTP(rr, r)
+
+			code, description := decodeErrorEnvelope(t, rr)
+			assertManageScopeRequired(t, rr, rr.Code, code, description)
+			require.Len(t, *records, 1)
+			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			database.AssertExpectations(t)
+		})
+
+		t.Run("back-channel logout retry refuses when client is promoted on attempt 2", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+			expectClientOrdinaryBeforeTx(database, targetClientID, false)
+
+			var secondErr error
+			database.On("RunInTransaction", mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					fn := args.Get(1).(func(*sql.Tx) error)
+					require.Error(t, fn(tx1))
+					secondErr = fn(tx2)
+				}).Return(func(_ context.Context, _ func(*sql.Tx) error) error {
+				return secondErr
+			}).Once()
+
+			expectAdministratorsLock(database, tx1)
+			database.On("AcquireClientRow", mock.Anything, tx1, targetClientID).Return(nil).Once()
+			database.On("GetClientByID", mock.Anything, tx1, targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+			expectClientHoldsNothingOn(database, tx1, targetClientID)
+			database.On("SetClientBackchannelLogout", mock.Anything, tx1, targetClientID, "", true).
+				Return(errors.New("deadlock")).Once()
+
+			expectAdministratorsLock(database, tx2)
+			database.On("AcquireClientRow", mock.Anything, tx2, targetClientID).Return(nil).Once()
+			database.On("GetClientByID", mock.Anything, tx2, targetClientID).
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client", AdministrativeScopesAllowed: true}, nil).Once()
+			records := recordLoggedEvents(auditLogger)
+
+			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/backchannel-logout",
+				`{"backchannelLogoutUri":"","backchannelLogoutSessionRequired":true}`, granularScopeOfClients)
+			r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
+			rr := httptest.NewRecorder()
+			HandleClientBackchannelLogoutPut(database, auditLogger).ServeHTTP(rr, r)
+
+			code, description := decodeErrorEnvelope(t, rr)
+			assertManageScopeRequired(t, rr, rr.Code, code, description)
+			require.Len(t, *records, 1)
+			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			database.AssertExpectations(t)
 		})
 	})
 }

@@ -107,9 +107,12 @@ Preserve the row locks that make security decisions atomic:
   enabled switch, deletion, profile, address, phone, email verification code issuance, attribute
   creation, update and deletion, profile picture upload and removal, session termination, consent
   withdrawal and connected-client removal, and a client's
-  settings, token settings, authentication, OAuth2 flows and deletion — take
-  `AcquireManagePermissionRow` first, then take the user's row (`GetUserByIDForUpdate`) or the
-  client's row (`AcquireClientRow`) where the write touches that row, before any ordinary read, and
+  settings, token settings, brand, DPoP, back-channel logout, authentication, OAuth2 flows and
+  deletion — take
+  `AcquireManagePermissionRow` first, then take the user's row (`GetUserByIDForUpdate`), the
+  settings row (`AcquireSettingsRow` ahead of `GetClientByIDForUpdate` for brand assignment), or
+  the client's row (`AcquireClientRow`) where the write touches that row, before any ordinary read,
+  and
   then re-read what their ceilings and client-member count guard depend on (#1120 decision 9: a
   client join beating a users-only group permission save refuses the permission save
   `403 INSUFFICIENT_SCOPE`; the reverse order allows an authorized join after an ordinary grant and
@@ -129,7 +132,23 @@ Preserve the row locks that make security decisions atomic:
   shared client writer (and rename transaction for settings), re-reads the client under those locks
   (returning `404 NOT_FOUND` without audit if it disappeared), and re-checks the client's target
   ceiling for callers below `authserver:manage` ahead of any identifier checks or writes while
-  `authserver:manage` skips target-policy reads (#1135 decisions 2, 3 and 5). For
+  `authserver:manage` skips target-policy reads (#1135 decisions 2, 3 and 5). For a client's DPoP
+  (`PUT /api/v1/admin/clients/{id}/dpop`) and back-channel logout
+  (`PUT /api/v1/admin/clients/{id}/backchannel-logout`) settings, every caller (including
+  `authserver:manage`) takes `AcquireManagePermissionRow` first and `AcquireClientRow` second on
+  every attempt, re-reads the client with `GetClientByID` (returning `404 NOT_FOUND` without audit
+  if it disappeared), and for callers below `authserver:manage` re-checks the client's target
+  ceiling ahead of the write — and for back-channel logout, ahead of the locked-row HTTP,
+  URI-ceiling and RFC 3986 checks — while `authserver:manage` skips target-policy reads (#1135
+  decisions 2, 3, 4 and 5). For a client's brand assignment
+  (`PUT /api/v1/admin/clients/{id}/brand`), every caller (including `authserver:manage`) takes
+  `AcquireManagePermissionRow` first, `AcquireSettingsRow` on settings row 1 second (the same
+  singleton `DeleteBrand` locks, preserving settings-before-clients order and leaving MySQL's
+  snapshot unfixed across the wait), and `GetClientByIDForUpdate` third before any ordinary read
+  (returning `404 NOT_FOUND` without audit if it disappeared and leaving `clients.updated_at`
+  untouched on an unchanged assignment), then callers below `authserver:manage` re-check the
+  client's target ceiling ahead of `SetClientBrand` (which reacquires the already-held settings
+  lock) while `authserver:manage` skips target-policy reads (#1135 decisions 2, 3, 5 and 12). For
   administrative session termination (`HandleUserSessionDelete` via
   `revocation.TerminateUserSessionWithHooksTx`), every caller reads the user's subject outside as
   today, then on every attempt takes `AcquireManagePermissionRow` first, `AcquireUserSessionRow`
@@ -141,10 +160,10 @@ Preserve the row locks that make security decisions atomic:
   callers below `authserver:manage` re-check the owning user's target ceiling before collecting
   recipients, deleting any consent or sweeping grants, even when no consent exists, while
   `authserver:manage` skips target-policy reads (#1135 decision 6).
-  Keeping `AcquireManagePermissionRow` ahead of the user's, session's or client's row holds one
-  lock order across these writes (matching the deletions and the disable above) and, on MySQL,
-  leaves the snapshot unfixed until the required locks are held (`ceiling_race_test.go`,
-  `role_race_test.go`).
+  Keeping `AcquireManagePermissionRow` ahead of the user's, session's, settings or client's row
+  holds one lock order across these writes (matching the deletions and the disable above) and, on
+  MySQL, leaves the snapshot unfixed until the required locks are held (`ceiling_race_test.go`,
+  `role_race_test.go`, `client_brand_test.go`).
 - A disconnect (`revocation.DisconnectClientTx` for self-service;
   `revocation.DisconnectClientWithHooksTx` for administrative consent withdrawal and
   connected-client removal, which takes `AcquireManagePermissionRow` and re-checks the user target
@@ -283,12 +302,18 @@ read the settings row's `default_brand_id` under it: `MakeBrandDefault` then rea
 writes the pointer, and `DeleteBrand` refuses the brand the pointer names, so a deletion racing a
 change of default never leaves the pointer on a deleted brand, and the data tier's `brand_test.go`
 shows each order on every engine; `UpdateSettings`, which the section saves write through, leaves
-the pointer alone (`dont-update`), #812's client brand (`AcquireSettingsRow`): `SetClientBrand`
-reads the brand under it and writes `clients.brand_id`, and `DeleteBrand` puts the brand's clients
-back on the default under it before deleting, answering how many it moved, so an assignment racing
-a deletion is either moved and counted or refused as a brand that does not exist, which
-`client_brand_test.go` shows in each order on every engine; `UpdateClient` leaves the column alone
-(`dont-update`), #946's brand content update (`GetBrandByIDForUpdate`): `HandleBrandUpdatePut`
+the pointer alone (`dont-update`), #812's client brand (`AcquireSettingsRow`): `HandleClientBrandPut`
+takes `AcquireManagePermissionRow`, `AcquireSettingsRow` (settings row 1), and
+`GetClientByIDForUpdate` before any ordinary read — keeping settings ahead of clients, leaving
+MySQL's snapshot unfixed across the wait, returning `404 NOT_FOUND` if the client disappeared, and
+leaving `clients.updated_at` untouched on an unchanged assignment — and re-checks the client target
+ceiling for callers below `authserver:manage` before calling `SetClientBrand` (#1135 decision 12).
+`SetClientBrand` reacquires (or directly acquires) the settings lock, reads the brand under it and
+writes `clients.brand_id`, and `DeleteBrand` puts the brand's clients back on the default under it
+before deleting, answering how many it moved, so an assignment racing a deletion is either moved and
+counted or refused as a brand that does not exist, which `client_brand_test.go` shows in each order
+on every engine (including the Admin API handler racing a deletion and repeated handler assignments
+leaving `updated_at` unchanged); `UpdateClient` leaves the column alone (`dont-update`), #946's brand content update (`GetBrandByIDForUpdate`): `HandleBrandUpdatePut`
 takes the brand's row in its transaction and, for a token without `authserver:manage`, compares
 the normalized footer links, support contact and custom CSS against that locked row before
 `UpdateBrand`, rolling back with nothing saved when an administrator changed them meanwhile
