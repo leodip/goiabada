@@ -463,6 +463,7 @@ test("the pages reached with no session: errors, not found, and the console sign
     },
     // The callback's address opened on its own (405) draws the same sign_in_error.html template
     // (serverFault=false) already scanned above.
+    at(own, "a POST-only console address", `${env.adminUrl}/auth/sign-in-again`, 405),
     titled(own, "a sign-in request no longer active", "This request is no longer active", async () => {
       // The console sends the browser to sign in, which starts a request; this page names another.
       await own.goto(`${env.adminUrl}/account/profile`);

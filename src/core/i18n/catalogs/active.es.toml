@@ -667,6 +667,10 @@
 "adminconsole.not_found.title" = "Página no encontrada"
 "adminconsole.not_found.body" = "Puede que la dirección esté mal escrita o que la página haya cambiado de ubicación."
 
+"adminconsole.method_not_allowed.page_title" = "No puedes abrir esta dirección directamente"
+"adminconsole.method_not_allowed.title" = "No puedes abrir esta dirección directamente"
+"adminconsole.method_not_allowed.body" = "Esta dirección corresponde a una acción de la consola de administración. Ve a la página donde quieras realizar esa acción."
+
 "adminconsole.unauthorized.page_title" = "Acceso denegado"
 "adminconsole.unauthorized.title" = "Acceso denegado"
 "adminconsole.unauthorized.body" = "No tienes acceso a esta página. Si te dieron acceso después de iniciar sesión, vuelve a iniciar sesión."

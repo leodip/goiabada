@@ -699,6 +699,10 @@
 "adminconsole.not_found.title" = "Nie znaleziono strony"
 "adminconsole.not_found.body" = "Adres może zawierać literówkę albo strona została przeniesiona."
 
+"adminconsole.method_not_allowed.page_title" = "Nie można otworzyć tego adresu bezpośrednio"
+"adminconsole.method_not_allowed.title" = "Nie można otworzyć tego adresu bezpośrednio"
+"adminconsole.method_not_allowed.body" = "Ten adres służy do wykonania czynności w konsoli administracyjnej. Przejdź do strony, na której chcesz wykonać tę czynność."
+
 "adminconsole.unauthorized.page_title" = "Brak dostępu"
 "adminconsole.unauthorized.title" = "Brak dostępu"
 "adminconsole.unauthorized.body" = "Nie masz dostępu do tej strony. Jeśli dostęp przyznano ci po zalogowaniu, zaloguj się ponownie."

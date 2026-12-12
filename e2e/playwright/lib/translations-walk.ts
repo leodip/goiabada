@@ -90,12 +90,12 @@ export function walkPagesIn(translation: Translation) {
       ...["general", "branding", "branding/new", "sessions", "tokens", "keys", "email", "email/send-test-email", "email/templates", `email/templates/password_reset_link/${tag}`, "turnstile", "audit-logs", "audit-log-viewer"].map((tab) => `${env.adminUrl}/admin/settings/${tab}`),
       brandUrl(seededBrand.id, "edit"), brandUrl(seededBrand.id, "delete"),
       ...["profile", "picture", "email", "email-verification", "phone", "address", "change-password", "otp", "applications", "legal-documents", "sessions", "data", "delete", "deleted"].map((tab) => `${env.adminUrl}/account/${tab}`),
-      `${env.adminUrl}/${missingPage}`, `${env.adminUrl}/auth/callback`, `${env.adminUrl}/auth/logout`,
+      `${env.adminUrl}/${missingPage}`, `${env.adminUrl}/auth/callback`, `${env.adminUrl}/auth/sign-in-again`, `${env.adminUrl}/auth/logout`,
     ];
     for (const url of urls) {
       await test.step(url, async () => {
         const response = await page.goto(`${url}${url.includes("?") ? "&" : "?"}ui_locales=${tag}`);
-        expect(response?.status()).toBe(url.includes(missingPage) ? 404 : url.endsWith("/auth/callback") ? 405 : 200);
+        expect(response?.status()).toBe(url.includes(missingPage) ? 404 : url.endsWith("/auth/callback") || url.endsWith("/auth/sign-in-again") ? 405 : 200);
         await fitsIn(page, translation);
         if (url === confirmPlain) {
           expect(page.url()).toContain(`/admin/roles/${role.id}/permissions/confirm?draft=`);

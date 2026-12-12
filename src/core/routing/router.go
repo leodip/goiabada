@@ -1,14 +1,19 @@
 // Package routing is the router both servers register their routes on: the part of chi's surface
-// their two route tables use (Use, With, Route, the method verbs, NotFound and a walk), built on
-// net/http.ServeMux, which does the matching (#462 decision 1). What every route must follow is
-// decided here once rather than in each route table:
+// their two route tables use (Use, With, Route, the method verbs, NotFound, Walk and an opt-in
+// MethodNotAllowed), built on net/http.ServeMux, which does the matching (#462 decision 1). What
+// every route must follow is decided here once rather than in each route table:
 //
 //   - A request no route answers meets the middleware of the group its path falls under first, so
 //     a group's guards answer a made-up path as they answer a real one (decision 2).
 //   - Behind them it is a 404, answered by the not-found handler of the router the group was
 //     created from, or net/http's plain text where none was set (decision 2).
-//   - A path registered for other methods is a 405 with an empty body and an Allow naming every
-//     method registered for it, sorted, HEAD only where HEAD is registered (decision 3).
+//   - A path registered for other methods is, by default, a 405 with an empty body, no
+//     Content-Type, and an Allow naming every method registered for it, sorted, HEAD only where
+//     HEAD is registered (decision 3). MethodNotAllowed opts in to a custom response using the same
+//     inheritance, nearest override and middleware rules as NotFound: its selector decides from the
+//     request method and sorted allowed methods before any fallback-only With middleware runs, and
+//     a selected handler receives the single sorted Allow with an uncommitted response; without a
+//     registration, or when the nearest selector declines, the bare 405 stands (#1153 decision 4).
 //   - A path with an empty, "." or ".." segment matches no route and is a 404; ServeMux's cleaning
 //     redirect is never reached, nor its redirect from a subtree's bare prefix (decision 4).
 //   - A route is named as chi spelled it: the path alone, the group's prefix joined on, parameters
@@ -45,13 +50,16 @@ type Router struct {
 	// scope is the group this router registers into: the root's, or the one Route created.
 	scope *group
 	// parent is the router With or Route was called on, nil at the root. A group created from this
-	// router inherits the first not-found handler on the way up.
+	// router inherits the first not-found and method-not-allowed handlers on the way up.
 	parent *Router
 	// chain is the middleware With added since scope, which every route registered through this
 	// router runs behind, beneath its group's.
 	chain []func(http.Handler) http.Handler
 	// notFound is the handler NotFound was given on this router, bare.
 	notFound http.Handler
+	// methodNotAllowed is the selective 405 registration MethodNotAllowed was given on this
+	// router, with its handler bare so child groups do not run this router's With chain twice.
+	methodNotAllowed *methodNotAllowed
 }
 
 // table is what every router of one root shares.
@@ -72,8 +80,8 @@ type table struct {
 // group is a prefix with the middleware every request under it meets, matched or not.
 type group struct {
 	prefix string
-	// router is the router Route handed the group's function, so a NotFound set within the
-	// group is found from it.
+	// router is the router Route handed the group's function, so a NotFound or MethodNotAllowed
+	// set within the group is found from it.
 	router *Router
 	// chain is the group's whole middleware below the root's own: its parent group's, the chain of
 	// the router it was created from, and its own Use; handler is it composed over answer.
@@ -82,9 +90,20 @@ type group struct {
 	// notFound is a not-found handler set within the group, already behind the With chain of the
 	// router it was set on.
 	notFound http.Handler
+	// methodNotAllowed is a selective 405 registration set within the group, its handler already
+	// behind the With chain of the router it was set on.
+	methodNotAllowed *methodNotAllowed
 	// sealed is set once a route or a group is registered in the group, after which Use would
 	// leave them behind.
 	sealed bool
+}
+
+// methodNotAllowed is one opt-in MethodNotAllowed registration: selector decides on the rejected
+// method and sorted allowed methods before served (the handler, behind any fallback-only With
+// middleware) runs.
+type methodNotAllowed struct {
+	selector func(method string, allowed []string) bool
+	served   http.Handler
 }
 
 // endpoint is one path, with a route per method.
@@ -247,6 +266,40 @@ func (rt *Router) NotFound(handler http.HandlerFunc) {
 	h := nilOrHandler(handler)
 	rt.notFound = h
 	rt.scope.notFound = compose(rt.chain, h)
+}
+
+// MethodNotAllowed sets an opt-in handler that answers a matched path whose method is not
+// registered in this router's group, behind this router's With middleware, and in every group
+// created from this router, or from a router With or Route derives from it, that sets none of its
+// own.
+//
+// After the group's middleware, selector is called with the request method and a sorted copy of
+// the methods registered for the path, before any fallback-only With middleware runs. When
+// selector returns true, handler runs behind that middleware with the router's single, sorted
+// Allow header value (RFC 9110 sections 10.2.1 and 15.5.6) and an uncommitted response, so
+// middleware answering early or a handler failing before commitment never leaks Allow. When no
+// registration applies, or when the nearest registration's selector returns false, the router
+// skips any fallback-only middleware and writes the default bare 405 with Allow and an empty body.
+func (rt *Router) MethodNotAllowed(
+	selector func(method string, allowed []string) bool,
+	handler func(w http.ResponseWriter, r *http.Request, allow string),
+) {
+	if selector == nil {
+		panic("routing: a nil MethodNotAllowed selector")
+	}
+	if handler == nil {
+		panic("routing: a nil MethodNotAllowed handler")
+	}
+	base := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		m, _ := r.Context().Value(matchKey{}).(*match)
+		allow := ""
+		if m != nil && m.endpoint != nil {
+			allow = m.endpoint.allow()
+		}
+		handler(w, r, allow)
+	})
+	rt.methodNotAllowed = &methodNotAllowed{selector: selector, served: base}
+	rt.scope.methodNotAllowed = &methodNotAllowed{selector: selector, served: compose(rt.chain, base)}
 }
 
 // ServeHTTP routes the request through the root's middleware, then its group's, to its route, or
@@ -492,11 +545,29 @@ func (g *group) answer(w http.ResponseWriter, r *http.Request) {
 	case m != nil && m.route != nil:
 		m.endpoint.table.mux.ServeHTTP(w, r)
 	case m != nil && m.endpoint != nil:
+		if mna := g.methodNotAllowedHandler(); mna != nil && mna.selector(r.Method, m.endpoint.allowed()) {
+			mna.served.ServeHTTP(w, r)
+			return
+		}
 		w.Header().Set("Allow", m.endpoint.allow())
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	default:
 		g.notFoundHandler().ServeHTTP(w, r)
 	}
+}
+
+// methodNotAllowedHandler is the group's own selective 405 registration, else the first one set
+// on the way up from the router that created it, else nil for the default bare 405.
+func (g *group) methodNotAllowedHandler() *methodNotAllowed {
+	if g.methodNotAllowed != nil {
+		return g.methodNotAllowed
+	}
+	for rt := g.router.parent; rt != nil; rt = rt.parent {
+		if rt.methodNotAllowed != nil {
+			return rt.methodNotAllowed
+		}
+	}
+	return nil
 }
 
 // notFoundHandler is the group's own not-found handler, else the first one set on the way up from
@@ -527,11 +598,16 @@ func (ep *endpoint) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	m.route.served.ServeHTTP(w, r)
 }
 
-// allow is the Allow header of a 405 on the endpoint: every method registered for it, sorted.
-func (ep *endpoint) allow() string {
+// allowed is every method registered for the endpoint, sorted, as a fresh copy.
+func (ep *endpoint) allowed() []string {
 	methods := slices.Clone(ep.order)
 	slices.Sort(methods)
-	return strings.Join(methods, ", ")
+	return methods
+}
+
+// allow is the Allow header of a 405 on the endpoint: every method registered for it, sorted.
+func (ep *endpoint) allow() string {
+	return strings.Join(ep.allowed(), ", ")
 }
 
 // compose wraps handler in middlewares, the first outermost.

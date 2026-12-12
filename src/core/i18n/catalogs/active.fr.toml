@@ -668,6 +668,10 @@
 "adminconsole.not_found.title" = "Page introuvable"
 "adminconsole.not_found.body" = "L’adresse est peut-être incorrecte, ou la page a été déplacée."
 
+"adminconsole.method_not_allowed.page_title" = "Vous ne pouvez pas ouvrir cette adresse directement"
+"adminconsole.method_not_allowed.title" = "Vous ne pouvez pas ouvrir cette adresse directement"
+"adminconsole.method_not_allowed.body" = "Cette adresse sert à une action dans la console d’administration. Rendez-vous sur la page où vous souhaitez effectuer cette action."
+
 "adminconsole.unauthorized.page_title" = "Accès refusé"
 "adminconsole.unauthorized.title" = "Accès refusé"
 "adminconsole.unauthorized.body" = "Vous n’avez pas accès à cette page. Si l’accès vous a été accordé après votre connexion, reconnectez-vous."

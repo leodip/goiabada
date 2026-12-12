@@ -684,6 +684,10 @@
 "adminconsole.not_found.title" = "找不到页面"
 "adminconsole.not_found.body" = "地址可能输入有误，或页面可能已被移动。"
 
+"adminconsole.method_not_allowed.page_title" = "无法直接打开此地址"
+"adminconsole.method_not_allowed.title" = "无法直接打开此地址"
+"adminconsole.method_not_allowed.body" = "此地址用于管理控制台中的某项操作。请前往您要执行该操作的页面。"
+
 "adminconsole.unauthorized.page_title" = "无访问权限"
 "adminconsole.unauthorized.title" = "无访问权限"
 "adminconsole.unauthorized.body" = "您无权访问此页面。如果您在登录后获得了访问权限，请重新登录。"
