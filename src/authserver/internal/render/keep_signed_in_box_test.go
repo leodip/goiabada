@@ -172,35 +172,14 @@ func TestKeepSignedInNote_Units(t *testing.T) {
 	}
 }
 
-// KeepSignedInNote renders the default 30-day maximum lifetime in every built-in language,
-// choosing each language's plural forms and direction isolation (#1125 decision 1).
-func TestKeepSignedInNote_AllFourteenLanguages(t *testing.T) {
+// KeepSignedInNote isolates the rendered duration from the sentence around it, so a right-to-left
+// sentence keeps the number and its unit together (#1125 decision 1). The catalog tests hold the
+// other languages' sentences and plural forms.
+func TestKeepSignedInNote_IsolatesTheDurationInARightToLeftLanguage(t *testing.T) {
 	const (
 		fsi = "\u2068"
 		pdi = "\u2069"
 	)
-	for _, tc := range []struct {
-		lang string
-		want string
-	}{
-		{"en", "Uses a cookie on this browser for up to 30 days."},
-		{"ar", "يستخدم ملف تعريف ارتباط في هذا المتصفح لمدة تصل إلى " + fsi + "30 يومًا" + pdi + "."},
-		{"de", "Verwendet ein Cookie in diesem Browser für bis zu 30 Tage."},
-		{"es", "Usa una cookie en este navegador durante hasta 30 días."},
-		{"fr", "Utilise un cookie dans ce navigateur jusqu’à 30 jours."},
-		{"hi", "इस ब्राउज़र में 30 दिन तक एक कुकी का उपयोग किया जाता है।"},
-		{"id", "Menggunakan cookie di browser ini hingga 30 hari."},
-		{"it", "Usa un cookie in questo browser fino a 30 giorni."},
-		{"ja", "このブラウザーで Cookie を最長 30 日使用します。"},
-		{"ko", "이 브라우저에서 최대 30일 동안 쿠키를 사용합니다."},
-		{"pl", "Używa pliku cookie w tej przeglądarce przez maksymalnie 30 dni."},
-		{"pt-BR", "Usa um cookie neste navegador por até 30 dias."},
-		{"ru", "Использует файл cookie в этом браузере на срок до 30 дней."},
-		{"zh-Hans", "在此浏览器中使用 Cookie，最长30天。"},
-	} {
-		t.Run(tc.lang, func(t *testing.T) {
-			ctx := i18n.WithLocale(context.Background(), true, tc.lang)
-			assert.Equal(t, tc.want, KeepSignedInNote(ctx, 2592000))
-		})
-	}
+	ctx := i18n.WithLocale(context.Background(), true, "ar")
+	assert.Equal(t, "يستخدم ملف تعريف ارتباط في هذا المتصفح لمدة تصل إلى "+fsi+"30 يومًا"+pdi+".", KeepSignedInNote(ctx, 2592000))
 }
