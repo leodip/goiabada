@@ -278,15 +278,19 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   servers and the setup wizard (#712, #713). A standard-library leaf, for `adminpassword/`'s
   reason, held there by `depguard` in `.golangci.yml` (list `rfc3986`)
 - `routing/` - The router both servers register their routes on, built on `net/http.ServeMux`:
-  `Use`, `With`, `Route`, the method verbs, `NotFound` and `Walk`, as chi's route tables used them.
+  `Use`, `With`, `Route`, the method verbs, `NotFound`, `Walk`, and an opt-in `MethodNotAllowed`.
   It decides once what every route follows: a group's middleware meets an unmatched path under it
-  first, then the 404 of the router the group was created from, or a 405 with an empty body and an
-  `Allow` naming every registered method, HEAD only where registered; a non-canonical path is a 404,
-  never ServeMux's redirect; a route is named in chi's spelling, read by `RouteName` once reached
-  and by `RouteFor` before routing; a path's parameters have one name for every method registered on
-  it, and a method naming them otherwise, or in another order, panics at registration, as OpenAPI
-  requires of one path (#651). `metrics.HTTPRequests` and `httpmw.BodyLimit` read routes from it. It
-  replaced chi, which no module requires any more (#462)
+  first, then the 404 of the router the group was created from, or, by default, a 405 with an empty
+  body and a single sorted `Allow` naming every registered method, HEAD only where registered;
+  `MethodNotAllowed` opts in to a selective 405 handler with the same inheritance, nearest override
+  and middleware behavior as `NotFound`, selecting on the rejected method and sorted allowed methods
+  before fallback-only middleware runs and handing the computed `Allow` to the handler with an
+  uncommitted response while leaving `RouteFor`, `RouteName` and `Walk` unchanged (#1153); a
+  non-canonical path is a 404, never ServeMux's redirect; a route is named in chi's spelling, read
+  by `RouteName` once reached and by `RouteFor` before routing; a path's parameters have one name
+  for every method registered on it, and a method naming them otherwise, or in another order, panics
+  at registration, as OpenAPI requires of one path (#651). `metrics.HTTPRequests` and
+  `httpmw.BodyLimit` read routes from it. It replaced chi, which no module requires any more (#462)
 - `securerandom/` - Random strings over `crypto/rand`, drawn by rejection sampling so an alphabet
   whose length does not divide 256 introduces no modulo bias: `String(n)` over the alphabet ids,
   secrets and security tokens are minted over, `StringFromAlphabet(n, alphabet)` over one the caller

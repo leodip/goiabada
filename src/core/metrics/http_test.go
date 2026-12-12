@@ -287,3 +287,26 @@ func TestHTTPRequests_AnAnswerNamesItsRoute(t *testing.T) {
 		metrics.NameRoute(httptest.NewRequest(http.MethodOptions, "/preflight", nil), metrics.RoutePreflight)
 	})
 }
+
+func TestHTTPRequests_CustomMethodNotAllowedFallbackIsUnmatched(t *testing.T) {
+	reg := metrics.NewRegistry()
+	r := routing.New()
+	r.Use(metrics.HTTPRequests(reg, r))
+	r.MethodNotAllowed(
+		func(method string, allowed []string) bool {
+			return method == http.MethodGet && len(allowed) == 1 && allowed[0] == http.MethodPost
+		},
+		func(w http.ResponseWriter, _ *http.Request, allow string) {
+			w.Header().Set("Allow", allow)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		},
+	)
+	r.Post("/action", ok)
+
+	require.Equal(t, http.StatusMethodNotAllowed, serve(t, r, http.MethodGet, "/action"))
+
+	assert.Equal(t, []string{
+		`goiabada_http_requests_total{route="unmatched",method="GET",status="405"} 1`,
+	}, lines(scrape(t, reg), "goiabada_http_requests_total{"))
+	assert.Equal(t, []string{"/action", "preflight", "https_redirect", "unmatched"}, reg.Families()[1].Labels[0].Values())
+}

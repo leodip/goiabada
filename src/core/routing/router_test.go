@@ -396,6 +396,391 @@ func TestRouter_TheMethodNotAllowedAnswer(t *testing.T) {
 	assert.Empty(t, got.header.Get("Allow"))
 }
 
+// Opt-in MethodNotAllowed at root and in nested groups: follows NotFound inheritance through With
+// and Route, selects before fallback-only middleware, runs each applicable layer once, and leaves
+// unselected mismatches and sibling branches without a registration on the bare 405.
+func TestRouter_OptInMethodNotAllowedAtRootAndInheritedByGroups(t *testing.T) {
+	postOnlyGet := func(method string, allowed []string) bool {
+		return method == http.MethodGet && len(allowed) == 1 && allowed[0] == http.MethodPost
+	}
+	custom405 := func(label string) func(http.ResponseWriter, *http.Request, string) {
+		return func(w http.ResponseWriter, _ *http.Request, allow string) {
+			w.Header().Set("Allow", allow)
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			_, _ = fmt.Fprint(w, label)
+		}
+	}
+
+	root := routing.New()
+	root.Use(visits("root"))
+
+	app := root.With(visits("app"))
+	// Bare registration on app for groups created from it (which already carry app's chain);
+	// second registration puts fallback-only middleware in front for root-level paths alone.
+	app.MethodNotAllowed(postOnlyGet, custom405("custom 405"))
+	app.With(visits("fallback")).MethodNotAllowed(postOnlyGet, custom405("custom 405"))
+
+	app.Post("/root-action", answer("root-action"))
+	root.Get("/health", answer("health"))
+	root.Head("/health", answer("health head"))
+
+	app.With(visits("auth")).Route("/auth", func(g *routing.Router) {
+		g.Post("/sign-in-again", answer("sign-in-again"))
+		g.Get("/page", answer("page"))
+	})
+	app.Route("/admin", func(g *routing.Router) {
+		g.Use(visits("admin"))
+		g.Post("/save", answer("save"))
+		g.Route("/nested", func(n *routing.Router) {
+			n.Use(visits("nested"))
+			n.Post("/action", answer("nested-action"))
+		})
+	})
+
+	api := root.With(visits("api"))
+	api.Route("/api", func(g *routing.Router) {
+		g.Post("/item", answer("item"))
+	})
+
+	for _, tc := range []struct {
+		name    string
+		method  string
+		target  string
+		allow   string
+		body    string
+		ctype   string
+		cache   string
+		visited []string
+	}{
+		{
+			name:    "root POST-only selected runs fallback middleware once",
+			method:  http.MethodGet,
+			target:  "/root-action",
+			allow:   "POST",
+			body:    "custom 405",
+			ctype:   "text/html; charset=utf-8",
+			cache:   "no-store",
+			visited: []string{"root", "app", "fallback"},
+		},
+		{
+			name:    "root unselected skips fallback middleware and stays bare",
+			method:  http.MethodPost,
+			target:  "/health",
+			allow:   "GET, HEAD",
+			visited: []string{"root"},
+		},
+		{
+			name:    "root non-GET on POST-only skips fallback middleware and stays bare",
+			method:  http.MethodPut,
+			target:  "/root-action",
+			allow:   "POST",
+			visited: []string{"root"},
+		},
+		{
+			name:    "group via With inherits bare registration and runs each layer once",
+			method:  http.MethodGet,
+			target:  "/auth/sign-in-again",
+			allow:   "POST",
+			body:    "custom 405",
+			ctype:   "text/html; charset=utf-8",
+			cache:   "no-store",
+			visited: []string{"root", "app", "auth"},
+		},
+		{
+			name:    "group unselected retains bare 405",
+			method:  http.MethodPost,
+			target:  "/auth/page",
+			allow:   "GET",
+			visited: []string{"root", "app", "auth"},
+		},
+		{
+			name:    "group inherits bare registration without duplicating app middleware",
+			method:  http.MethodGet,
+			target:  "/admin/save",
+			allow:   "POST",
+			body:    "custom 405",
+			ctype:   "text/html; charset=utf-8",
+			cache:   "no-store",
+			visited: []string{"root", "app", "admin"},
+		},
+		{
+			name:    "nested group inherits through ancestor Route",
+			method:  http.MethodGet,
+			target:  "/admin/nested/action",
+			allow:   "POST",
+			body:    "custom 405",
+			ctype:   "text/html; charset=utf-8",
+			cache:   "no-store",
+			visited: []string{"root", "app", "admin", "nested"},
+		},
+		{
+			name:    "sibling branch without registration keeps bare 405",
+			method:  http.MethodGet,
+			target:  "/api/item",
+			allow:   "POST",
+			visited: []string{"root", "api"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := serve(t, root, tc.method, tc.target)
+			assert.Equal(t, http.StatusMethodNotAllowed, got.status)
+			assert.Equal(t, []string{tc.allow}, got.header.Values("Allow"))
+			assert.Equal(t, tc.body, got.body)
+			assert.Equal(t, tc.ctype, got.header.Get("Content-Type"))
+			assert.Equal(t, tc.cache, got.header.Get("Cache-Control"))
+			assert.Equal(t, tc.visited, got.visited)
+		})
+	}
+
+	// Normal dispatch and 404s remain intact.
+	ok := serve(t, root, http.MethodPost, "/root-action")
+	assert.Equal(t, http.StatusOK, ok.status)
+	assert.Equal(t, "root-action route=/root-action", ok.body)
+
+	missing := serve(t, root, http.MethodGet, "/nope")
+	assert.Equal(t, http.StatusNotFound, missing.status)
+	assert.Equal(t, "404 page not found\n", missing.body)
+}
+
+// Nearest override: a group's own MethodNotAllowed wins over its ancestor's, is inherited by
+// nested subgroups, and when the nearest registration declines a mismatch it falls back to the
+// bare 405 rather than an ancestor's registration.
+func TestRouter_AGroupsOwnMethodNotAllowedWins(t *testing.T) {
+	writeBody := func(body string) func(http.ResponseWriter, *http.Request, string) {
+		return func(w http.ResponseWriter, _ *http.Request, allow string) {
+			w.Header().Set("Allow", allow)
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			_, _ = fmt.Fprint(w, body)
+		}
+	}
+	anyMismatch := func(string, []string) bool { return true }
+	onlyGet := func(method string, _ []string) bool { return method == http.MethodGet }
+	onlyDelete := func(method string, _ []string) bool { return method == http.MethodDelete }
+
+	r := routing.New()
+	r.Use(visits("root"))
+	r.MethodNotAllowed(anyMismatch, writeBody("root's"))
+	r.Post("/root-post", answer("root-post"))
+
+	r.Route("/g", func(g *routing.Router) {
+		g.Use(visits("g"))
+		g.MethodNotAllowed(onlyGet, writeBody("group's"))
+		g.Post("/post", answer("g-post"))
+
+		g.Route("/inner", func(inner *routing.Router) {
+			inner.Use(visits("inner"))
+			inner.Post("/post", answer("inner-post"))
+
+			inner.Route("/leaf", func(leaf *routing.Router) {
+				leaf.Use(visits("leaf"))
+				leaf.With(visits("leaf-fallback")).MethodNotAllowed(onlyDelete, writeBody("leaf's"))
+				leaf.Post("/post", answer("leaf-post"))
+			})
+		})
+	})
+
+	r.Route("/h", func(h *routing.Router) {
+		h.Use(visits("h"))
+		h.Post("/post", answer("h-post"))
+	})
+
+	for _, tc := range []struct {
+		name    string
+		method  string
+		target  string
+		body    string
+		ctype   string
+		visited []string
+	}{
+		{"root handles root mismatch", http.MethodGet, "/root-post", "root's", "text/plain; charset=utf-8", []string{"root"}},
+		{"group override wins", http.MethodGet, "/g/post", "group's", "text/plain; charset=utf-8", []string{"root", "g"}},
+		{"group decline stays bare instead of falling back to root", http.MethodPut, "/g/post", "", "", []string{"root", "g"}},
+		{"nested group inherits nearest parent override", http.MethodGet, "/g/inner/post", "group's", "text/plain; charset=utf-8", []string{"root", "g", "inner"}},
+		{"nested group inherited decline stays bare", http.MethodPut, "/g/inner/post", "", "", []string{"root", "g", "inner"}},
+		{"leaf override runs its fallback middleware", http.MethodDelete, "/g/inner/leaf/post", "leaf's", "text/plain; charset=utf-8", []string{"root", "g", "inner", "leaf", "leaf-fallback"}},
+		{"leaf decline skips leaf fallback middleware and stays bare", http.MethodGet, "/g/inner/leaf/post", "", "", []string{"root", "g", "inner", "leaf"}},
+		{"sibling group inherits root", http.MethodGet, "/h/post", "root's", "text/plain; charset=utf-8", []string{"root", "h"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := serve(t, r, tc.method, tc.target)
+			assert.Equal(t, http.StatusMethodNotAllowed, got.status)
+			assert.Equal(t, []string{"POST"}, got.header.Values("Allow"))
+			assert.Equal(t, tc.body, got.body)
+			assert.Equal(t, tc.ctype, got.header.Get("Content-Type"))
+			assert.Equal(t, tc.visited, got.visited)
+		})
+	}
+}
+
+// Guards answer before selection without leaking Allow, fallback-only middleware answering early
+// never inherits Allow, the router computes a single sorted Allow from multi-method endpoints and
+// protects it from selector mutation, and the response stays uncommitted for custom headers or a
+// clean error response.
+func TestRouter_MethodNotAllowedGuardsAllowAndUncommittedResponse(t *testing.T) {
+	t.Run("group guard answers before selection with no Allow", func(t *testing.T) {
+		selectorCalled := false
+		r := routing.New()
+		r.Route("/guarded", func(g *routing.Router) {
+			g.Use(guard)
+			g.MethodNotAllowed(
+				func(string, []string) bool { selectorCalled = true; return true },
+				func(w http.ResponseWriter, _ *http.Request, allow string) {
+					w.Header().Set("Allow", allow)
+					w.WriteHeader(http.StatusMethodNotAllowed)
+				},
+			)
+			g.Post("/action", answer("action"))
+		})
+
+		got := serve(t, r, http.MethodGet, "/guarded/action")
+		assert.Equal(t, http.StatusUnauthorized, got.status)
+		assert.Empty(t, got.header.Values("Allow"))
+		assert.False(t, selectorCalled)
+	})
+
+	t.Run("fallback middleware answering before handler inherits no Allow", func(t *testing.T) {
+		handlerCalled := false
+		r := routing.New()
+		r.With(guard).MethodNotAllowed(
+			func(method string, _ []string) bool { return method == http.MethodGet },
+			func(w http.ResponseWriter, _ *http.Request, allow string) {
+				handlerCalled = true
+				w.Header().Set("Allow", allow)
+				w.WriteHeader(http.StatusMethodNotAllowed)
+			},
+		)
+		r.Post("/action", answer("action"))
+
+		selected := serve(t, r, http.MethodGet, "/action")
+		assert.Equal(t, http.StatusUnauthorized, selected.status)
+		assert.Empty(t, selected.header.Values("Allow"))
+		assert.False(t, handlerCalled)
+
+		unselected := serve(t, r, http.MethodPut, "/action")
+		assert.Equal(t, http.StatusMethodNotAllowed, unselected.status)
+		assert.Equal(t, []string{"POST"}, unselected.header.Values("Allow"))
+		assert.Empty(t, unselected.body)
+	})
+
+	t.Run("multi-method path passes single sorted Allow and uncommitted response", func(t *testing.T) {
+		var gotMethod string
+		var gotAllowed []string
+		var allowHeaderBeforeWrite []string
+
+		r := routing.New()
+		r.MethodNotAllowed(
+			func(method string, allowed []string) bool {
+				gotMethod = method
+				gotAllowed = append([]string(nil), allowed...)
+				// Mutating the slice handed to the selector must not corrupt endpoint state or Allow.
+				if len(allowed) > 0 {
+					allowed[0] = "CORRUPTED"
+				}
+				return method == http.MethodGet
+			},
+			func(w http.ResponseWriter, _ *http.Request, allow string) {
+				allowHeaderBeforeWrite = append([]string(nil), w.Header().Values("Allow")...)
+				w.Header().Set("Allow", allow)
+				w.Header().Set("Content-Type", "text/html; charset=UTF-8")
+				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("X-Custom-405", "yes")
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				_, _ = fmt.Fprint(w, "custom multi")
+			},
+		)
+		r.Post("/items/{id}", answer("post"))
+		r.Put("/items/{id}", answer("put"))
+		r.Delete("/items/{id}", answer("delete"))
+
+		got := serve(t, r, http.MethodGet, "/items/7")
+		assert.Equal(t, http.MethodGet, gotMethod)
+		assert.Equal(t, []string{"DELETE", "POST", "PUT"}, gotAllowed)
+		assert.Empty(t, allowHeaderBeforeWrite, "Allow must not be pre-set before the handler commits")
+		assert.Equal(t, http.StatusMethodNotAllowed, got.status)
+		assert.Equal(t, []string{"DELETE, POST, PUT"}, got.header.Values("Allow"))
+		assert.Equal(t, "text/html; charset=UTF-8", got.header.Get("Content-Type"))
+		assert.Equal(t, "no-store", got.header.Get("Cache-Control"))
+		assert.Equal(t, "yes", got.header.Get("X-Custom-405"))
+		assert.Equal(t, "custom multi", got.body)
+
+		// Subsequent bare 405 on the same endpoint still sees the uncorrupted sorted Allow.
+		bare := serve(t, r, http.MethodPatch, "/items/7")
+		assert.Equal(t, http.StatusMethodNotAllowed, bare.status)
+		assert.Equal(t, []string{"DELETE, POST, PUT"}, bare.header.Values("Allow"))
+	})
+
+	t.Run("handler error before commitment emits no stale Allow", func(t *testing.T) {
+		r := routing.New()
+		r.MethodNotAllowed(
+			func(string, []string) bool { return true },
+			func(w http.ResponseWriter, _ *http.Request, _ string) {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = fmt.Fprint(w, "render failed")
+			},
+		)
+		r.Post("/action", answer("action"))
+
+		got := serve(t, r, http.MethodGet, "/action")
+		assert.Equal(t, http.StatusInternalServerError, got.status)
+		assert.Empty(t, got.header.Values("Allow"))
+		assert.Equal(t, "render failed", got.body)
+	})
+}
+
+// A custom MethodNotAllowed fallback stays unmatched for RouteFor and RouteName (which metrics
+// reads) and adds no route to Walk.
+func TestRouter_MethodNotAllowedFallbackIsUnmatchedAndInvisibleToWalk(t *testing.T) {
+	var routeAfter string
+	var routeInside string
+	seenAfter := false
+
+	r := routing.New()
+	r.Use(func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			next.ServeHTTP(w, req)
+			routeAfter, seenAfter = routing.RouteName(req), true
+		})
+	})
+	r.MethodNotAllowed(
+		func(method string, _ []string) bool { return method == http.MethodGet },
+		func(w http.ResponseWriter, req *http.Request, allow string) {
+			routeInside = routing.RouteName(req)
+			w.Header().Set("Allow", allow)
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			_, _ = fmt.Fprint(w, "fallback")
+		},
+	)
+	r.Post("/a", answer("a"))
+	r.Route("/g", func(g *routing.Router) {
+		g.Post("/b", answer("b"))
+	})
+
+	assert.Equal(t, "/a", r.RouteFor(httptest.NewRequest(http.MethodPost, "/a", nil)))
+	assert.Empty(t, r.RouteFor(httptest.NewRequest(http.MethodGet, "/a", nil)))
+	assert.Empty(t, r.RouteFor(httptest.NewRequest(http.MethodGet, "/g/b", nil)))
+
+	for _, target := range []string{"/a", "/g/b"} {
+		seenAfter, routeAfter, routeInside = false, "set", "set"
+		got := serve(t, r, http.MethodGet, target)
+		require.Equal(t, http.StatusMethodNotAllowed, got.status, target)
+		require.Equal(t, "fallback", got.body, target)
+		require.True(t, seenAfter, target)
+		assert.Empty(t, routeInside, "%s: RouteName inside fallback", target)
+		assert.Empty(t, routeAfter, "%s: RouteName after fallback", target)
+	}
+
+	var walked []string
+	err := r.Walk(func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		walked = append(walked, method+" "+route)
+		return nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"POST /a", "POST /g/b"}, walked)
+}
+
 // A route registered for every method is never a 405.
 func TestRouter_ARouteForEveryMethodTakesAnyMethod(t *testing.T) {
 	site := newSite()
@@ -636,6 +1021,12 @@ func TestRouter_RefusesAtRegistration(t *testing.T) {
 			r.Route("/g", func(g *routing.Router) { g.Get("/a", answer("a")); g.Use(mwGroup) })
 		},
 		"Use on a With router": func(r *routing.Router) { r.With(mwWith).Use(mwRoot) },
+		"a nil MethodNotAllowed selector": func(r *routing.Router) {
+			r.MethodNotAllowed(nil, func(http.ResponseWriter, *http.Request, string) {})
+		},
+		"a nil MethodNotAllowed handler": func(r *routing.Router) {
+			r.MethodNotAllowed(func(string, []string) bool { return true }, nil)
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			assert.Panics(t, func() { register(routing.New()) })
