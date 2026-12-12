@@ -750,6 +750,12 @@ type Database interface {
 	// tx, it sees what the transaction itself has written (#969 decision 5, #1116 decision 7,
 	// #1120 decision 3).
 	GetClientPermissionScopes(ctx context.Context, tx *sql.Tx, clientID int64) ([]string, error)
+	// GetClientEffectivePermissionsPaginated returns one page of the distinct permissions clientID
+	// holds directly, through any of its roles, or through any of its groups (the groups' own
+	// permissions or the groups' roles), ordered by resource identifier, permission identifier and
+	// permission id, each carrying all of its distinct routes, together with the total distinct
+	// permission count (#1121).
+	GetClientEffectivePermissionsPaginated(ctx context.Context, tx *sql.Tx, clientID int64, page int, pageSize int) ([]record.EffectivePermission, int, error)
 
 	// The resources whose tokens a confidential client may introspect, one row per client and
 	// resource, removed with either side (#676 decisions 5 and 14). A second row of one pair is a

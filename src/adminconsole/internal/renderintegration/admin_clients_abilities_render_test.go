@@ -1,9 +1,11 @@
 package renderintegration
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminclienthandlers"
+	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/stretchr/testify/assert"
@@ -179,6 +181,7 @@ func TestRender_AdminClients_AbilitiesAndCallerCan(t *testing.T) {
 				"client": adminclienthandlers.ClientPermissions{
 					ClientID:                 7,
 					ClientIdentifier:         "orders-app",
+					Enabled:                  true,
 					ClientCredentialsEnabled: true,
 					Permissions: []adminclienthandlers.GrantedPermission{
 						{ID: 1, Scope: "authserver:read-users", IsAdministrative: true},
@@ -204,6 +207,131 @@ func TestRender_AdminClients_AbilitiesAndCallerCan(t *testing.T) {
 			bind(api.ClientCallerCanResponse{Change: false}), nil, "openid authserver:manage-clients", "en", settings)
 		assert.Contains(t, blocked, manageOnlySentence)
 		assert.NotContains(t, blocked, `id="btnSave"`)
+	})
+
+	t.Run("Permissions shows effective permissions above direct grants, gates route links, explains own tokens and disabled/flow states, and isolates direct rows", func(t *testing.T) {
+		effective := &api.GetEffectivePermissionsResponse{
+			Permissions: []api.EffectivePermissionResponse{
+				{
+					ID:                   101,
+					PermissionIdentifier: "refund",
+					Description:          "Refund orders",
+					ResourceID:           10,
+					ResourceIdentifier:   "orders-api",
+					Routes: []api.PermissionRouteResponse{
+						{Kind: api.PermissionRouteKindDirect},
+						{Kind: api.PermissionRouteKindGroupRole, RoleID: 20, RoleIdentifier: "order-manager", GroupID: 30, GroupIdentifier: "fulfilment"},
+					},
+				},
+				{
+					ID:                   102,
+					PermissionIdentifier: "sync",
+					ResourceID:           11,
+					ResourceIdentifier:   "warehouse-api",
+					Routes: []api.PermissionRouteResponse{
+						{Kind: api.PermissionRouteKindRole, RoleID: 21, RoleIdentifier: "sync-worker"},
+					},
+				},
+				{
+					ID:                   103,
+					PermissionIdentifier: "read",
+					ResourceID:           12,
+					ResourceIdentifier:   "stock-api",
+					Routes: []api.PermissionRouteResponse{
+						{Kind: api.PermissionRouteKindGroup, GroupID: 30, GroupIdentifier: "fulfilment"},
+					},
+				},
+			},
+			Total: 12,
+			Page:  1,
+			Size:  10,
+		}
+		bind := func(enabled, isPublic, clientCreds bool) map[string]interface{} {
+			return map[string]interface{}{
+				"client": adminclienthandlers.ClientPermissions{
+					ClientID:                 7,
+					ClientIdentifier:         "warehouse-sync",
+					Enabled:                  enabled,
+					IsPublic:                 isPublic,
+					ClientCredentialsEnabled: clientCreds,
+					Permissions: []adminclienthandlers.GrantedPermission{
+						{ID: 101, Scope: "orders-api:refund"},
+					},
+				},
+				"callerCan":              api.ClientCallerCanResponse{Change: true},
+				"effectivePermissions":   effective,
+				"effectivePaginator":     pagination.New(12, 10, 1, 5),
+				"effectivePaginatorLink": "/admin/clients/7/permissions",
+				"resources":              []render.Choice{{ID: 10, Identifier: "orders-api", Label: "orders-api"}},
+			}
+		}
+
+		// manage-clients has roles.read but NOT groups.read: role links appear, group identifiers are named as plain text with no group link.
+		writer := renderPageWithScope(t, renderer, "/admin/clients/7/permissions", "/layouts/menu_layout.html", "/admin_clients_permissions.html",
+			bind(true, false, true), nil, "openid authserver:manage-clients", "en", settings)
+		effIdx := strings.Index(writer, `id="effectivePermissionsTable"`)
+		formIdx := strings.Index(writer, `id="permissionListForm"`)
+		assert.Positive(t, effIdx, "effective permissions table must render")
+		assert.Greater(t, formIdx, effIdx, "effective permissions must appear above the direct form")
+		assert.Contains(t, writer, "client credentials flow")
+		assert.Contains(t, writer, "orders-api:refund")
+		assert.Contains(t, writer, "warehouse-api:sync")
+		assert.Contains(t, writer, "stock-api:read")
+		assert.Contains(t, writer, `href="/admin/roles/20/permissions"`)
+		assert.Contains(t, writer, `href="/admin/roles/21/permissions"`)
+		assert.Contains(t, writer, "fulfilment", "client-only reader still sees the named group identifier")
+		assert.NotContains(t, writer, `/admin/groups/30/`, "manage-clients has no groups.read and must not link to group pages")
+		assert.Contains(t, writer, `effectivePage=2`, "effective paginator uses effectivePage")
+		assert.NotContains(t, writer, `id="disabledClientEffectiveNotice"`)
+		assert.NotContains(t, writer, `id="publicClientPermissionsNotice"`)
+		assert.NotContains(t, writer, `id="clientCredentialsOffNotice"`)
+
+		// Direct form rows contain only direct grants (101), never inherited permissions (102, 103).
+		formHTML := writer[formIdx:]
+		assert.Contains(t, formHTML, `<tr data-id="101">`)
+		assert.NotContains(t, formHTML, `data-id="102"`)
+		assert.NotContains(t, formHTML, `data-id="103"`)
+
+		// admin-read has both roles.read and groups.read: both role and group links appear above the read-only direct list.
+		adminReader := renderPageWithScope(t, renderer, "/admin/clients/7/permissions", "/layouts/menu_layout.html", "/admin_clients_permissions.html",
+			bind(true, false, true), nil, "openid authserver:admin-read", "en", settings)
+		effIdxReader := strings.Index(adminReader, `id="effectivePermissionsTable"`)
+		directIdxReader := strings.Index(adminReader, `id="permissionsTable"`)
+		assert.Positive(t, effIdxReader)
+		assert.Greater(t, directIdxReader, effIdxReader)
+		assert.Contains(t, adminReader, `href="/admin/roles/20/permissions"`)
+		assert.Contains(t, adminReader, `href="/admin/groups/30/roles"`)
+		assert.Contains(t, adminReader, `href="/admin/groups/30/permissions"`)
+
+		// Disabled confidential client with client credentials off shows both disabled and flow-off notices independently.
+		disabledFlowOff := renderPageWithScope(t, renderer, "/admin/clients/7/permissions", "/layouts/menu_layout.html", "/admin_clients_permissions.html",
+			bind(false, false, false), nil, "openid authserver:read-clients", "en", settings)
+		assert.Contains(t, disabledFlowOff, `id="disabledClientEffectiveNotice"`)
+		assert.Contains(t, disabledFlowOff, `id="clientCredentialsOffNotice"`)
+		assert.NotContains(t, disabledFlowOff, `id="publicClientPermissionsNotice"`)
+
+		// Disabled public client shows both disabled and public notices independently.
+		disabledPublic := renderPageWithScope(t, renderer, "/admin/clients/7/permissions", "/layouts/menu_layout.html", "/admin_clients_permissions.html",
+			bind(false, true, false), nil, "openid authserver:read-clients", "en", settings)
+		assert.Contains(t, disabledPublic, `id="disabledClientEffectiveNotice"`)
+		assert.Contains(t, disabledPublic, `id="publicClientPermissionsNotice"`)
+		assert.NotContains(t, disabledPublic, `id="clientCredentialsOffNotice"`)
+
+		// Empty effective permissions state is distinct from the direct form's empty state.
+		emptyBind := bind(true, false, true)
+		emptyBind["client"] = adminclienthandlers.ClientPermissions{
+			ClientID:                 7,
+			ClientIdentifier:         "warehouse-sync",
+			Enabled:                  true,
+			ClientCredentialsEnabled: true,
+		}
+		emptyBind["effectivePermissions"] = &api.GetEffectivePermissionsResponse{Permissions: []api.EffectivePermissionResponse{}, Total: 0, Page: 1, Size: 10}
+		emptyBind["effectivePaginator"] = pagination.New(0, 10, 1, 5)
+		emptyPage := renderPageWithScope(t, renderer, "/admin/clients/7/permissions", "/layouts/menu_layout.html", "/admin_clients_permissions.html",
+			emptyBind, nil, "openid authserver:manage-clients", "en", settings)
+		assert.NotContains(t, emptyPage, `id="effectivePermissionsTable"`)
+		assert.Contains(t, emptyPage, "This client holds no permissions.")
+		assert.Contains(t, emptyPage, "No permissions granted yet.")
 	})
 
 	t.Run("Groups shows holdings read-only for reader, picker and Remove per changeClientMembers for manage-clients, and manage-only notice when blocked", func(t *testing.T) {

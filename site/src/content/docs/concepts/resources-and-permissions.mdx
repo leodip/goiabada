@@ -52,7 +52,7 @@ So reusing short names like `read`, `write` and `delete` on every resource is no
 
 A **user** holds the permissions given to them, those of their [roles](/concepts/roles/), and those of every group they're in (the group's own permissions and its roles). Open the user's **Permissions** tab in the admin console, or call `GET /api/v1/admin/users/{id}/effective-permissions`, to see every permission a user holds and where each one comes from. When your app signs a user in, the token carries only the permissions the user holds out of those it asked for. The others are left out without an error, unless no scope is left other than `offline_access`: then the request is refused with `access_denied`, as [invalid_scope](/troubleshooting/invalid-scope/#the-user-doesnt-hold-it) explains.
 
-A **client's** own permissions—those given to it directly, through its roles, or through every group it's in (the group's own permissions and its roles)—are for the client credentials flow alone, when the client gets a token for itself. A token a client gets for a user carries the user's permissions, never the client's.
+A **client's** own permissions—those given to it directly, through its roles, or through every group it's in (the group's own permissions and its roles)—are for the client credentials flow alone, when the client gets a token for itself. Open the client's **Permissions** tab in the admin console, or call `GET /api/v1/admin/clients/{id}/effective-permissions`, to see every permission a client holds and where each one comes from. A token a client gets for a user carries the user's permissions, never the client's.
 
 ## Renaming and deleting
 

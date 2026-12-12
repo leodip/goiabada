@@ -26,6 +26,7 @@ type clientPagesAPI struct {
 	client        *api.ClientResponse
 	listed        []api.ResourceResponse
 	permissions   []api.PermissionResponse
+	effective     *api.GetEffectivePermissionsResponse
 	roles         []api.RoleResponse
 	allRoles      []api.RoleResponse
 	groups        []api.LookupGroupResponse
@@ -57,6 +58,21 @@ func (s *clientPagesAPI) GetClientIntrospectionResources(context.Context, string
 
 func (s *clientPagesAPI) GetClientPermissions(context.Context, string, int64) (*api.ClientResponse, []api.PermissionResponse, error) {
 	return s.client, s.permissions, nil
+}
+
+func (s *clientPagesAPI) GetClientEffectivePermissions(_ context.Context, _ string, _ int64, page, size int) (*api.GetEffectivePermissionsResponse, error) {
+	if s.effective != nil {
+		resp := *s.effective
+		resp.Page = page
+		resp.Size = size
+		return &resp, nil
+	}
+	return &api.GetEffectivePermissionsResponse{
+		Permissions: []api.EffectivePermissionResponse{},
+		Total:       0,
+		Page:        page,
+		Size:        size,
+	}, nil
 }
 
 func (s *clientPagesAPI) GetClientRoles(context.Context, string, int64) (*api.ClientResponse, []api.RoleResponse, error) {

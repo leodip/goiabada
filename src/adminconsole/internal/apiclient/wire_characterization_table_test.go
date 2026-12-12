@@ -617,6 +617,20 @@ func wireCharacterization() []wireCase {
 			want: []any{int64(3), int64(8)},
 		},
 		{
+			name: "GetClientEffectivePermissions",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				resp, err := c.GetClientEffectivePermissions(ctx, charAccessToken, 3, 2, 10)
+				if err != nil {
+					return nil, err
+				}
+				return []any{resp.Total, resp.Permissions[0].ID}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/clients/3/effective-permissions", query: "page=2&size=10",
+			contentType:   charJSON,
+			successStatus: 200, reply: `{"permissions":[{"id":8,"permissionIdentifier":"read","resourceId":1,"resourceIdentifier":"orders","routes":[{"kind":"direct"}]}],"total":12,"page":2,"size":10}`,
+			want: []any{12, int64(8)},
+		},
+		{
 			name: "UpdateClientPermissions",
 			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
 				return nil, c.UpdateClientPermissions(ctx, charAccessToken, 3, charUpdateClientPerms)

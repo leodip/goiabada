@@ -707,6 +707,11 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		allEleven: true,
 	},
 	{
+		route:     "GET /api/v1/admin/clients/{id}/effective-permissions",
+		alone:     []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage, scopeTableReadClients},
+		allEleven: true,
+	},
+	{
 		route: "PUT /api/v1/admin/clients/{id}/permissions",
 		alone: []string{scopeTableManageClients, scopeTableManage},
 	},

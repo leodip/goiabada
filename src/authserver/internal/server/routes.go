@@ -561,6 +561,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.route(http.MethodPut, "/clients/{id}/web-origins", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientWebOriginsPut(s.database, auditLogger))
 		admin.route(http.MethodPut, "/clients/{id}/tokens", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientTokensPut(s.database, auditLogger))
 		admin.read("/clients/{id}/permissions", abilities.ClientsRead, apihandlers.HandleClientPermissionsGet(s.database))
+		admin.read("/clients/{id}/effective-permissions", abilities.ClientsRead, apihandlers.HandleClientEffectivePermissionsGet(s.database))
 		admin.route(http.MethodPut, "/clients/{id}/permissions", abilities.ClientsWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleClientPermissionsPut(s.database, auditLogger))
 		admin.read("/clients/{id}/introspection-resources", abilities.ClientsRead, apihandlers.HandleClientIntrospectionResourcesGet(s.database))
 		// Listing the authserver resource for introspection is held where granting an administrative

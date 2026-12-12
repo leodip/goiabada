@@ -5334,6 +5334,47 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/admin/clients/{id}/effective-permissions:
+    get:
+      tags: [Clients]
+      summary: List a client's effective permissions
+      description: |
+        Get every distinct permission a client holds — directly, through a direct role, through a
+        group's own permission, or through a group's role — together with every distinct route
+        by which the client holds it, paged by distinct permission with `page` (default `1`) and
+        `size` (default `10`, maximum `200`). Invalid `page` or `size` values fall back to their
+        defaults independently.
+
+        These permissions apply only to tokens the client gets for itself through the client
+        credentials flow while it is enabled, confidential, and has that flow on. Reading effective
+        permissions still returns every assigned grant regardless of the client's enabled, public,
+        or client credentials flow state.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
+        `authserver:manage`, or `authserver:read-clients`.
+      operationId: getClientEffectivePermissions
+      parameters:
+        - $ref: '#/components/parameters/ClientIdParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: Paged effective permissions for the client with all routes for each entry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetEffectivePermissionsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/admin/clients/{id}/introspection-resources:
     get:
       tags: [Clients]

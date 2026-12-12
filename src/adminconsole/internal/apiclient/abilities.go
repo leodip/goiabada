@@ -38,8 +38,9 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 	"UpdateClientIntrospectionResources": {abilities.ClientsWrite},
 
 	// client_permissions.go
-	"GetClientPermissions":    {abilities.ClientsRead},
-	"UpdateClientPermissions": {abilities.ClientsWrite},
+	"GetClientPermissions":          {abilities.ClientsRead},
+	"GetClientEffectivePermissions": {abilities.ClientsRead},
+	"UpdateClientPermissions":       {abilities.ClientsWrite},
 
 	// clients.go
 	"GetAllClients":                      {abilities.ClientsRead},

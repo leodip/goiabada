@@ -79,6 +79,10 @@ func (s *ctxRecordingAPIClient) GetClientPermissions(ctx context.Context, _ stri
 	return &api.ClientResponse{ID: clientID, ClientIdentifier: "a-client"}, nil, nil
 }
 
+func (s *ctxRecordingAPIClient) GetClientEffectivePermissions(ctx context.Context, _ string, _ int64, _, _ int) (*api.GetEffectivePermissionsResponse, error) {
+	return nil, s.record(ctx)
+}
+
 func (s *ctxRecordingAPIClient) GetLookupResourcePermissions(ctx context.Context, _ string, _ int64) ([]api.LookupPermissionResponse, error) {
 	return nil, s.record(ctx)
 }

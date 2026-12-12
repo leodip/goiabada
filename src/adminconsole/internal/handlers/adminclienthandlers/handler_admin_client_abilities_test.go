@@ -227,10 +227,13 @@ func TestHandleBackchannelLogoutPost_KeepURIFieldForRestrictedWriters(t *testing
 }
 
 type abilityPermissionsAPI struct {
-	envelope    *api.GetClientResponse
-	perms       []api.PermissionResponse
-	lookupRes   []api.LookupResourceResponse
-	lookupCalls int
+	envelope       *api.GetClientResponse
+	perms          []api.PermissionResponse
+	effectiveResp  *api.GetEffectivePermissionsResponse
+	effectiveErr   error
+	effectivePages []int
+	lookupRes      []api.LookupResourceResponse
+	lookupCalls    int
 }
 
 func (a *abilityPermissionsAPI) GetClient(context.Context, string, int64) (*api.GetClientResponse, error) {
@@ -239,6 +242,25 @@ func (a *abilityPermissionsAPI) GetClient(context.Context, string, int64) (*api.
 
 func (a *abilityPermissionsAPI) GetClientPermissions(context.Context, string, int64) (*api.ClientResponse, []api.PermissionResponse, error) {
 	return &a.envelope.Client, a.perms, nil
+}
+
+func (a *abilityPermissionsAPI) GetClientEffectivePermissions(_ context.Context, _ string, _ int64, page, size int) (*api.GetEffectivePermissionsResponse, error) {
+	a.effectivePages = append(a.effectivePages, page)
+	if a.effectiveErr != nil {
+		return nil, a.effectiveErr
+	}
+	if a.effectiveResp != nil {
+		resp := *a.effectiveResp
+		resp.Page = page
+		resp.Size = size
+		return &resp, nil
+	}
+	return &api.GetEffectivePermissionsResponse{
+		Permissions: []api.EffectivePermissionResponse{},
+		Total:       0,
+		Page:        page,
+		Size:        size,
+	}, nil
 }
 
 func (a *abilityPermissionsAPI) GetLookupResources(context.Context, string) ([]api.LookupResourceResponse, error) {
