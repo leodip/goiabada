@@ -199,29 +199,30 @@ func TestHandleClientUpdatePut_RolledBackRenameDoesNotAuditRevocationOrLeakAttem
 
 		firstTx := &sql.Tx{}
 		secondTx := &sql.Tx{}
+		require.NotSame(t, firstTx, secondTx)
 
 		// Attempt 1 sees a public row with old-name, renames it, forces public invariants, and hits a unique conflict during revocation.
 		datamocks.ExpectRunInTransaction(database, firstTx)
-		database.On("AcquireClientRow", mock.Anything, firstTx, int64(7)).Return(nil).Once()
-		database.On("GetClientByID", mock.Anything, firstTx, int64(7)).
+		database.On("AcquireClientRow", mock.Anything, sameClientTx(firstTx), int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, sameClientTx(firstTx), int64(7)).
 			Return(&record.Client{ID: 7, ClientIdentifier: "old-name", IsPublic: true, RememberConsent: false}, nil).Once()
-		database.On("GetClientByClientIdentifier", mock.Anything, firstTx, "new-name").Return(nil, nil).Once()
-		database.On("GetResourceByResourceIdentifier", mock.Anything, firstTx, "new-name").Return(nil, nil).Once()
-		database.On("SetClientIdentifier", mock.Anything, firstTx, int64(7), "new-name").Return(true, nil).Once()
-		database.On("UpdateClient", mock.Anything, firstTx, mock.Anything).
+		database.On("GetClientByClientIdentifier", mock.Anything, sameClientTx(firstTx), "new-name").Return(nil, nil).Once()
+		database.On("GetResourceByResourceIdentifier", mock.Anything, sameClientTx(firstTx), "new-name").Return(nil, nil).Once()
+		database.On("SetClientIdentifier", mock.Anything, sameClientTx(firstTx), int64(7), "new-name").Return(true, nil).Once()
+		database.On("UpdateClient", mock.Anything, sameClientTx(firstTx), mock.Anything).
 			Run(func(args mock.Arguments) {
 				args.Get(2).(*record.Client).UpdatedAt = sql.NullTime{Time: t1, Valid: true}
 			}).Return(nil).Once()
-		database.On("RevokeCodesByClientID", mock.Anything, firstTx, int64(7)).Return(int64(2), nil).Once()
-		database.On("GetRefreshTokensByClientID", mock.Anything, firstTx, int64(7)).
+		database.On("RevokeCodesByClientID", mock.Anything, sameClientTx(firstTx), int64(7)).Return(int64(2), nil).Once()
+		database.On("GetRefreshTokensByClientID", mock.Anything, sameClientTx(firstTx), int64(7)).
 			Return([]*record.RefreshToken{{ID: 1, RefreshTokenJTI: "rt-1", FirstRefreshTokenJTI: "fam-1"}}, nil).Once()
-		database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, firstTx, "fam-1", "client_identifier_changed").
+		database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, sameClientTx(firstTx), "fam-1", "client_identifier_changed").
 			Return(false, data.ErrUniqueViolation).Once()
 
 		// Attempt 2 sees a confidential row already renamed to new-name: no revocation runs and attempt 1's forced public state must not leak.
 		datamocks.ExpectRunInTransaction(database, secondTx)
-		database.On("AcquireClientRow", mock.Anything, secondTx, int64(7)).Return(nil).Once()
-		database.On("GetClientByID", mock.Anything, secondTx, int64(7)).
+		database.On("AcquireClientRow", mock.Anything, sameClientTx(secondTx), int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, sameClientTx(secondTx), int64(7)).
 			Return(&record.Client{
 				ID:                       7,
 				ClientIdentifier:         "new-name",
@@ -232,11 +233,11 @@ func TestHandleClientUpdatePut_RolledBackRenameDoesNotAuditRevocationOrLeakAttem
 				RememberConsent:          false,
 				UpdatedAt:                sql.NullTime{Time: t0, Valid: true},
 			}, nil).Once()
-		database.On("SetClientIdentifier", mock.Anything, secondTx, int64(7), "new-name").Return(false, nil).Once()
-		database.On("SetClientRememberConsent", mock.Anything, secondTx, int64(7), true).Return(nil).Once()
+		database.On("SetClientIdentifier", mock.Anything, sameClientTx(secondTx), int64(7), "new-name").Return(false, nil).Once()
+		database.On("SetClientRememberConsent", mock.Anything, sameClientTx(secondTx), int64(7), true).Return(nil).Once()
 		var secondEntryUpdatedAt sql.NullTime
 		var secondWritten record.Client
-		database.On("UpdateClient", mock.Anything, secondTx, mock.Anything).
+		database.On("UpdateClient", mock.Anything, sameClientTx(secondTx), mock.Anything).
 			Run(func(args mock.Arguments) {
 				c := args.Get(2).(*record.Client)
 				secondEntryUpdatedAt = c.UpdatedAt
@@ -283,26 +284,27 @@ func TestHandleClientUpdatePut_RolledBackRenameDoesNotAuditRevocationOrLeakAttem
 
 		firstTx := &sql.Tx{}
 		secondTx := &sql.Tx{}
+		require.NotSame(t, firstTx, secondTx)
 
 		datamocks.ExpectRunInTransaction(database, firstTx)
-		database.On("AcquireClientRow", mock.Anything, firstTx, int64(7)).Return(nil).Once()
-		database.On("GetClientByID", mock.Anything, firstTx, int64(7)).
+		database.On("AcquireClientRow", mock.Anything, sameClientTx(firstTx), int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, sameClientTx(firstTx), int64(7)).
 			Return(&record.Client{ID: 7, ClientIdentifier: "old-name"}, nil).Once()
-		database.On("GetClientByClientIdentifier", mock.Anything, firstTx, "new-name").Return(nil, nil).Once()
-		database.On("GetResourceByResourceIdentifier", mock.Anything, firstTx, "new-name").Return(nil, nil).Once()
-		database.On("SetClientIdentifier", mock.Anything, firstTx, int64(7), "new-name").Return(true, nil).Once()
-		database.On("UpdateClient", mock.Anything, firstTx, mock.Anything).Return(nil).Once()
-		database.On("RevokeCodesByClientID", mock.Anything, firstTx, int64(7)).Return(int64(2), nil).Once()
-		database.On("GetRefreshTokensByClientID", mock.Anything, firstTx, int64(7)).
+		database.On("GetClientByClientIdentifier", mock.Anything, sameClientTx(firstTx), "new-name").Return(nil, nil).Once()
+		database.On("GetResourceByResourceIdentifier", mock.Anything, sameClientTx(firstTx), "new-name").Return(nil, nil).Once()
+		database.On("SetClientIdentifier", mock.Anything, sameClientTx(firstTx), int64(7), "new-name").Return(true, nil).Once()
+		database.On("UpdateClient", mock.Anything, sameClientTx(firstTx), mock.Anything).Return(nil).Once()
+		database.On("RevokeCodesByClientID", mock.Anything, sameClientTx(firstTx), int64(7)).Return(int64(2), nil).Once()
+		database.On("GetRefreshTokensByClientID", mock.Anything, sameClientTx(firstTx), int64(7)).
 			Return([]*record.RefreshToken{{ID: 1, RefreshTokenJTI: "rt-1", FirstRefreshTokenJTI: "fam-1"}}, nil).Once()
-		database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, firstTx, "fam-1", "client_identifier_changed").
+		database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, sameClientTx(firstTx), "fam-1", "client_identifier_changed").
 			Return(false, data.ErrUniqueViolation).Once()
 
 		datamocks.ExpectRunInTransaction(database, secondTx)
-		database.On("AcquireClientRow", mock.Anything, secondTx, int64(7)).Return(nil).Once()
-		database.On("GetClientByID", mock.Anything, secondTx, int64(7)).
+		database.On("AcquireClientRow", mock.Anything, sameClientTx(secondTx), int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, sameClientTx(secondTx), int64(7)).
 			Return(&record.Client{ID: 7, ClientIdentifier: "old-name"}, nil).Once()
-		database.On("GetClientByClientIdentifier", mock.Anything, secondTx, "new-name").
+		database.On("GetClientByClientIdentifier", mock.Anything, sameClientTx(secondTx), "new-name").
 			Return(&record.Client{ID: 99, ClientIdentifier: "new-name"}, nil).Once()
 
 		rr := serveRenamePut(database, auditLogger, renameBody)

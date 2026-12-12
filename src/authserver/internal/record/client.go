@@ -11,9 +11,9 @@ type Client struct {
 	CreatedAt sql.NullTime `db:"created_at" fieldtag:"dont-update"`
 	UpdatedAt sql.NullTime `db:"updated_at"`
 	// ClientIdentifier is the client_id the client sends. Tagged dont-update, so the whole-row
-	// UpdateClient never writes it: the other client saves read the row earlier in their request,
-	// and would write back an identifier renamed since. CreateClient writes it, and after that only
-	// SetClientIdentifier, which the settings save uses (#710 decision 4).
+	// UpdateClient never writes it: CreateClient writes it, and after that only
+	// SetClientIdentifier, which the settings save uses (#710 decision 4). Keeping it out of
+	// UpdateClient ensures no whole-row save can touch the identifier.
 	ClientIdentifier      string `db:"client_identifier" fieldtag:"dont-update"`
 	ClientSecretEncrypted []byte `db:"client_secret_encrypted"`
 	Description           string `db:"description"`
@@ -35,9 +35,9 @@ type Client struct {
 	// AdministrativeScopesAllowed is the stored half of a client's allowance to request the
 	// administrative authserver scopes on a user's behalf (#499). A decision goes through
 	// MayRequestAdministrativeScopes rather than this field: the admin console's client is allowed
-	// whatever this holds. Tagged dont-update so the whole-row UpdateClient never writes it: every
-	// client save reads the row earlier in its request and a manage-clients token can make each
-	// one, so a save racing an operator's switch would otherwise write back the value it read.
+	// whatever this holds. Tagged dont-update so the whole-row UpdateClient never writes it: only
+	// its dedicated setter writes it, keeping this authserver:manage-only column out of
+	// manage-clients section saves.
 	AdministrativeScopesAllowed bool `db:"administrative_scopes_allowed" fieldtag:"dont-update"`
 	// RememberConsent is the stored half of whether a user's earlier approval may skip the consent
 	// screen for this client (#711). A decision goes through RemembersConsent rather than this field:
@@ -52,18 +52,16 @@ type Client struct {
 	// was on ends (OpenID Connect Back-Channel Logout 1.0 section 2.2), empty for none, and
 	// BackchannelLogoutSessionRequired whether the client needs the session identifier in every
 	// one (#784 decision 14). Both are tagged dont-update, so the whole-row UpdateClient never
-	// writes them: the other client saves read the row earlier in their request, and a
-	// manage-clients token can make each one, so a save racing a change of the URI would write back
-	// the one it read, which only an authserver:manage token may set (#784 decision 15).
-	// CreateClient and SetClientBackchannelLogout write them.
+	// writes them: CreateClient and SetClientBackchannelLogout are their only writers, keeping
+	// these authserver:manage-only columns out of manage-clients section saves (#784 decision 15).
 	BackchannelLogoutURI             string `db:"backchannel_logout_uri" fieldtag:"dont-update"`
 	BackchannelLogoutSessionRequired bool   `db:"backchannel_logout_session_required" fieldtag:"dont-update"`
 	// DPoPBoundAccessTokens is "Require DPoP for token requests", RFC 9449 section 5.2's
 	// dpop_bound_access_tokens: while it is on, a token request from this client without a DPoP
 	// proof is refused, and the authorization endpoint refuses it the response types that return an
 	// access token (#42 decisions 12 and 13). Tagged dont-update, so the whole-row UpdateClient never
-	// writes it: the other client saves read the row earlier in their request, and would write back a
-	// setting switched since. CreateClient and SetClientDPoPBoundAccessTokens write it.
+	// writes it: CreateClient and SetClientDPoPBoundAccessTokens are its only writers, keeping it
+	// independent of whole-row section saves.
 	DPoPBoundAccessTokens bool `db:"dpop_bound_access_tokens" fieldtag:"dont-update"`
 	// TokenEndpointAuthMethod is the token_endpoint_auth_method a confidential client registered
 	// through dynamic client registration, client_secret_basic or client_secret_post, and empty for

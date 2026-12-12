@@ -28,20 +28,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// This file did not exist before #245's final review. Its subject is one property that no other
-// tier can observe: which copy of the client row a write decides against.
-//
-// Every one of these endpoints loads the client at the top of the request and later writes through
-// UpdateClient, which projects every mutable column. Between the initial load and the write
-// transaction another request can change the row underneath it, so each save acquires and re-reads
-// the row under its lock before applying its own section. Nothing reachable over HTTP can produce
-// that gap deterministically on its own, because each request reloads; the seam where it is visible
-// is the handler's own conversation with the database, which is exactly what a strict mock
-// reproduces. Final review finding 1 (#245, #1157).
+// This file checks how the four client save handlers talk to the database: lock acquisition, call
+// order, retry isolation, and which fields each save builds from the locked row versus its own
+// request inputs. Every endpoint loads the client at the top of the request and later acquires and
+// re-reads the row under its lock before writing through UpdateClient. Strict mocks make exact
+// call ordering and per-attempt retry decisions observable here, while
+// tests/data/client_section_overlap_test.go verifies the committed values after overlapping
+// real-storage saves (#245, #1157).
 
-// clientUpdateTx is the transaction the mocked database hands back, matched by identity so a
-// write that reached a different one, or nil, fails.
+// clientUpdateTx is the transaction the mocked database hands back for single-attempt tests.
 var clientUpdateTx = &sql.Tx{}
+
+// sameClientTx matches a *sql.Tx mock argument by pointer identity rather than reflect.DeepEqual,
+// since distinct zero-valued &sql.Tx{} pointers otherwise compare deeply equal in testify/mock.
+func sameClientTx(want *sql.Tx) any {
+	return mock.MatchedBy(func(got *sql.Tx) bool { return got == want })
+}
 
 // authenticationPutRequest builds the PUT with its path value and body.
 func authenticationPutRequest(t *testing.T, id string, req api.UpdateClientAuthenticationRequest) *http.Request {
@@ -369,10 +371,8 @@ func TestHandleClientAuthenticationPut_ClassifiesTheFlipAgainstTheRow(t *testing
 	assert.Equal(t, int64(2), revokedPayload["revoked_code_count"])
 
 	// The classification has to run BEFORE the client write, and the order is asserted rather
-	// than left to reading. UpdateClient projects every mutable column from the caller's copy,
-	// which says public, so a SetClientPublic placed after it would find the row already public
-	// and report false on every flip there has ever been. The revocation would then never run
-	// and nothing else in this file would notice.
+	// than left to reading. UpdateClient writes the public mode, so a SetClientPublic placed after
+	// it would find the row already public and report false on every flip, skipping revocation.
 	assert.Less(t, callIndex(t, database, "SetClientPublic"), callIndex(t, database, "UpdateClient"))
 }
 
@@ -741,6 +741,7 @@ func TestHandleClientOAuth2FlowsPut_RetryAfterPublicAttemptKeepsSubmittedOverrid
 
 			firstTx := &sql.Tx{}
 			secondTx := &sql.Tx{}
+			require.NotSame(t, firstTx, secondTx)
 			deadlock := errors.New("Error 1213: Deadlock found when trying to get lock")
 			database.EXPECT().RunInTransaction(mock.Anything, mock.Anything).RunAndReturn(
 				func(_ context.Context, fn func(tx *sql.Tx) error) error {
@@ -749,11 +750,11 @@ func TestHandleClientOAuth2FlowsPut_RetryAfterPublicAttemptKeepsSubmittedOverrid
 				}).Once()
 
 			// Attempt 1 sees a public row: public invariants force client credentials off and PKCE on, then deadlocks.
-			database.On("AcquireClientRow", mock.Anything, firstTx, int64(7)).Return(nil).Once()
-			database.On("GetClientByID", mock.Anything, firstTx, int64(7)).
+			database.On("AcquireClientRow", mock.Anything, sameClientTx(firstTx), int64(7)).Return(nil).Once()
+			database.On("GetClientByID", mock.Anything, sameClientTx(firstTx), int64(7)).
 				Return(&record.Client{ID: 7, ClientIdentifier: "flows-client", IsPublic: true}, nil).Once()
 			var firstWritten record.Client
-			database.On("UpdateClient", mock.Anything, firstTx, mock.Anything).
+			database.On("UpdateClient", mock.Anything, sameClientTx(firstTx), mock.Anything).
 				Run(func(args mock.Arguments) {
 					c := args.Get(2).(*record.Client)
 					firstWritten = *c
@@ -762,8 +763,8 @@ func TestHandleClientOAuth2FlowsPut_RetryAfterPublicAttemptKeepsSubmittedOverrid
 
 			// Attempt 2 sees a confidential row: must apply original submitted overrides, not attempt 1's forced public state.
 			freshSecret := []byte("fresh-secret")
-			database.On("AcquireClientRow", mock.Anything, secondTx, int64(7)).Return(nil).Once()
-			database.On("GetClientByID", mock.Anything, secondTx, int64(7)).
+			database.On("AcquireClientRow", mock.Anything, sameClientTx(secondTx), int64(7)).Return(nil).Once()
+			database.On("GetClientByID", mock.Anything, sameClientTx(secondTx), int64(7)).
 				Return(&record.Client{
 					ID:                    7,
 					ClientIdentifier:      "flows-client",
@@ -773,7 +774,7 @@ func TestHandleClientOAuth2FlowsPut_RetryAfterPublicAttemptKeepsSubmittedOverrid
 				}, nil).Once()
 			var secondEntryUpdatedAt sql.NullTime
 			var secondWritten record.Client
-			database.On("UpdateClient", mock.Anything, secondTx, mock.Anything).
+			database.On("UpdateClient", mock.Anything, sameClientTx(secondTx), mock.Anything).
 				Run(func(args mock.Arguments) {
 					c := args.Get(2).(*record.Client)
 					secondEntryUpdatedAt = c.UpdatedAt
@@ -873,11 +874,12 @@ func TestHandleClientAuthenticationPut_RolledBackAttemptDoesNotLeakTransitionOrS
 
 		firstTx := &sql.Tx{}
 		secondTx := &sql.Tx{}
+		require.NotSame(t, firstTx, secondTx)
 		// Attempt 1 hits a unique violation during grant revocation so RevokeClientGrantsTx retries on secondTx.
 		datamocks.ExpectRunInTransaction(database, firstTx)
-		database.On("SetClientPublic", mock.Anything, firstTx, int64(7)).Return(true, nil).Once()
-		database.On("DeleteClientIntrospectionResourcesByClientID", mock.Anything, firstTx, int64(7)).Return(nil).Once()
-		database.On("GetClientByID", mock.Anything, firstTx, int64(7)).
+		database.On("SetClientPublic", mock.Anything, sameClientTx(firstTx), int64(7)).Return(true, nil).Once()
+		database.On("DeleteClientIntrospectionResourcesByClientID", mock.Anything, sameClientTx(firstTx), int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, sameClientTx(firstTx), int64(7)).
 			Return(&record.Client{
 				ID:                       7,
 				ClientIdentifier:         "attempt-1-name",
@@ -891,22 +893,22 @@ func TestHandleClientAuthenticationPut_RolledBackAttemptDoesNotLeakTransitionOrS
 				TokenExpirationInSeconds: 500,
 				UpdatedAt:                sql.NullTime{Time: t0, Valid: true},
 			}, nil).Once()
-		database.On("UpdateClient", mock.Anything, firstTx, mock.Anything).
+		database.On("UpdateClient", mock.Anything, sameClientTx(firstTx), mock.Anything).
 			Run(func(args mock.Arguments) {
 				args.Get(2).(*record.Client).UpdatedAt = sql.NullTime{Time: t1, Valid: true}
 			}).Return(nil).Once()
-		database.On("RevokeCodesByClientID", mock.Anything, firstTx, int64(7)).Return(int64(2), nil).Once()
-		database.On("GetRefreshTokensByClientID", mock.Anything, firstTx, int64(7)).
+		database.On("RevokeCodesByClientID", mock.Anything, sameClientTx(firstTx), int64(7)).Return(int64(2), nil).Once()
+		database.On("GetRefreshTokensByClientID", mock.Anything, sameClientTx(firstTx), int64(7)).
 			Return([]*record.RefreshToken{{ID: 1, RefreshTokenJTI: "rt-1", FirstRefreshTokenJTI: "fam-1"}}, nil).Once()
-		database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, firstTx, "fam-1", "client_became_public").
+		database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, sameClientTx(firstTx), "fam-1", "client_became_public").
 			Return(false, data.ErrUniqueViolation).Once()
 
 		// Attempt 2 finds the client already public with newer locked fields: no revocation runs
 		// and no revocation event may be audited.
 		datamocks.ExpectRunInTransaction(database, secondTx)
-		database.On("SetClientPublic", mock.Anything, secondTx, int64(7)).Return(false, nil).Once()
-		database.On("DeleteClientIntrospectionResourcesByClientID", mock.Anything, secondTx, int64(7)).Return(nil).Once()
-		database.On("GetClientByID", mock.Anything, secondTx, int64(7)).
+		database.On("SetClientPublic", mock.Anything, sameClientTx(secondTx), int64(7)).Return(false, nil).Once()
+		database.On("DeleteClientIntrospectionResourcesByClientID", mock.Anything, sameClientTx(secondTx), int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, sameClientTx(secondTx), int64(7)).
 			Return(&record.Client{
 				ID:                       7,
 				ClientIdentifier:         "attempt-2-name",
@@ -923,7 +925,7 @@ func TestHandleClientAuthenticationPut_RolledBackAttemptDoesNotLeakTransitionOrS
 			}, nil).Once()
 		var secondEntryUpdatedAt sql.NullTime
 		var secondWritten record.Client
-		database.On("UpdateClient", mock.Anything, secondTx, mock.Anything).
+		database.On("UpdateClient", mock.Anything, sameClientTx(secondTx), mock.Anything).
 			Run(func(args mock.Arguments) {
 				c := args.Get(2).(*record.Client)
 				secondEntryUpdatedAt = c.UpdatedAt
@@ -995,6 +997,7 @@ func TestHandleClientAuthenticationPut_RolledBackAttemptDoesNotLeakTransitionOrS
 
 		firstTx := &sql.Tx{}
 		secondTx := &sql.Tx{}
+		require.NotSame(t, firstTx, secondTx)
 		deadlock := errors.New("Error 1213: Deadlock found when trying to get lock")
 		database.EXPECT().RunInTransaction(mock.Anything, mock.Anything).RunAndReturn(
 			func(_ context.Context, fn func(tx *sql.Tx) error) error {
@@ -1003,8 +1006,8 @@ func TestHandleClientAuthenticationPut_RolledBackAttemptDoesNotLeakTransitionOrS
 			}).Once()
 
 		// Attempt 1 writes SetClientRememberConsent, then deadlocks on UpdateClient after mutating UpdatedAt to t1.
-		database.On("AcquireClientRow", mock.Anything, firstTx, int64(7)).Return(nil).Once()
-		database.On("GetClientByID", mock.Anything, firstTx, int64(7)).
+		database.On("AcquireClientRow", mock.Anything, sameClientTx(firstTx), int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, sameClientTx(firstTx), int64(7)).
 			Return(&record.Client{
 				ID:                       7,
 				ClientIdentifier:         "attempt-1-name",
@@ -1017,15 +1020,15 @@ func TestHandleClientAuthenticationPut_RolledBackAttemptDoesNotLeakTransitionOrS
 				TokenExpirationInSeconds: 500,
 				UpdatedAt:                sql.NullTime{Time: t0, Valid: true},
 			}, nil).Once()
-		database.On("SetClientRememberConsent", mock.Anything, firstTx, int64(7), true).Return(nil).Once()
-		database.On("UpdateClient", mock.Anything, firstTx, mock.Anything).
+		database.On("SetClientRememberConsent", mock.Anything, sameClientTx(firstTx), int64(7), true).Return(nil).Once()
+		database.On("UpdateClient", mock.Anything, sameClientTx(firstTx), mock.Anything).
 			Run(func(args mock.Arguments) {
 				args.Get(2).(*record.Client).UpdatedAt = sql.NullTime{Time: t1, Valid: true}
 			}).Return(deadlock).Once()
 
 		// Attempt 2 starts clean from its own locked row and commits with t2.
-		database.On("AcquireClientRow", mock.Anything, secondTx, int64(7)).Return(nil).Once()
-		database.On("GetClientByID", mock.Anything, secondTx, int64(7)).
+		database.On("AcquireClientRow", mock.Anything, sameClientTx(secondTx), int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, sameClientTx(secondTx), int64(7)).
 			Return(&record.Client{
 				ID:                       7,
 				ClientIdentifier:         "attempt-2-name",
@@ -1038,10 +1041,10 @@ func TestHandleClientAuthenticationPut_RolledBackAttemptDoesNotLeakTransitionOrS
 				TokenExpirationInSeconds: 900,
 				UpdatedAt:                sql.NullTime{Time: t0, Valid: true},
 			}, nil).Once()
-		database.On("SetClientRememberConsent", mock.Anything, secondTx, int64(7), true).Return(nil).Once()
+		database.On("SetClientRememberConsent", mock.Anything, sameClientTx(secondTx), int64(7), true).Return(nil).Once()
 		var secondEntryUpdatedAt sql.NullTime
 		var secondWritten record.Client
-		database.On("UpdateClient", mock.Anything, secondTx, mock.Anything).
+		database.On("UpdateClient", mock.Anything, sameClientTx(secondTx), mock.Anything).
 			Run(func(args mock.Arguments) {
 				c := args.Get(2).(*record.Client)
 				secondEntryUpdatedAt = c.UpdatedAt
@@ -1681,7 +1684,8 @@ func TestHandleClientAuthenticationPut_PreservesUnownedLockedFields(t *testing.T
 // TestHandleClientAuthenticationPut_AnswersTheTimestampOfItsLastWrite mirrors
 // TestHandleClientUpdatePut_AnswersTheTimestampOfItsLastWrite: confidential Authentication writes
 // SetClientRememberConsent before UpdateClient so UpdateClient is the last write setting
-// updated_at and the row holds the exact timestamp the save answers (#1157 decision 6).
+// updated_at and the reply carries the timestamp supplied to that final write (with storage
+// subject to database precision, #1157 decision 6).
 func TestHandleClientAuthenticationPut_AnswersTheTimestampOfItsLastWrite(t *testing.T) {
 	t.Parallel()
 
@@ -2248,6 +2252,7 @@ func TestHandleClientTokensPut_RetryAfterPublicAttemptUsesSuccessfulLockedRow(t 
 
 	firstTx := &sql.Tx{}
 	secondTx := &sql.Tx{}
+	require.NotSame(t, firstTx, secondTx)
 	deadlock := errors.New("Error 1213: Deadlock found when trying to get lock")
 	database.EXPECT().RunInTransaction(mock.Anything, mock.Anything).RunAndReturn(
 		func(_ context.Context, fn func(tx *sql.Tx) error) error {
@@ -2256,8 +2261,8 @@ func TestHandleClientTokensPut_RetryAfterPublicAttemptUsesSuccessfulLockedRow(t 
 		}).Once()
 
 	// Attempt 1 sees a public row (forcing PKCE on and client credentials off), then deadlocks.
-	database.On("AcquireClientRow", mock.Anything, firstTx, int64(7)).Return(nil).Once()
-	database.On("GetClientByID", mock.Anything, firstTx, int64(7)).
+	database.On("AcquireClientRow", mock.Anything, sameClientTx(firstTx), int64(7)).Return(nil).Once()
+	database.On("GetClientByID", mock.Anything, sameClientTx(firstTx), int64(7)).
 		Return(&record.Client{
 			ID:                       7,
 			ClientIdentifier:         "tokens-client",
@@ -2268,7 +2273,7 @@ func TestHandleClientTokensPut_RetryAfterPublicAttemptUsesSuccessfulLockedRow(t 
 			PKCERequired:             boolPtr(true),
 		}, nil).Once()
 	var firstWritten record.Client
-	database.On("UpdateClient", mock.Anything, firstTx, mock.Anything).
+	database.On("UpdateClient", mock.Anything, sameClientTx(firstTx), mock.Anything).
 		Run(func(args mock.Arguments) {
 			c := args.Get(2).(*record.Client)
 			c.UpdatedAt = sql.NullTime{Time: t1, Valid: true}
@@ -2277,8 +2282,8 @@ func TestHandleClientTokensPut_RetryAfterPublicAttemptUsesSuccessfulLockedRow(t 
 
 	// Attempt 2 sees a confidential row with client credentials disabled and PKCE inherited (nil).
 	attempt2Secret := []byte("attempt-2-secret")
-	database.On("AcquireClientRow", mock.Anything, secondTx, int64(7)).Return(nil).Once()
-	database.On("GetClientByID", mock.Anything, secondTx, int64(7)).
+	database.On("AcquireClientRow", mock.Anything, sameClientTx(secondTx), int64(7)).Return(nil).Once()
+	database.On("GetClientByID", mock.Anything, sameClientTx(secondTx), int64(7)).
 		Return(&record.Client{
 			ID:                       7,
 			ClientIdentifier:         "tokens-client",
@@ -2294,7 +2299,7 @@ func TestHandleClientTokensPut_RetryAfterPublicAttemptUsesSuccessfulLockedRow(t 
 		}, nil).Once()
 	var secondEntryUpdatedAt sql.NullTime
 	var secondWritten record.Client
-	database.On("UpdateClient", mock.Anything, secondTx, mock.Anything).
+	database.On("UpdateClient", mock.Anything, sameClientTx(secondTx), mock.Anything).
 		Run(func(args mock.Arguments) {
 			c := args.Get(2).(*record.Client)
 			secondEntryUpdatedAt = c.UpdatedAt

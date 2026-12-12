@@ -4927,8 +4927,9 @@ paths:
         `privacyPolicyUrl`, `termsOfServiceUrl`, `displayName`, `enabled`, `consentRequired`,
         `rememberConsent`, `showLogo`, `showDisplayName`, `showDescription`, `showWebsiteUrl`, and
         `defaultAcrLevel`) onto the current client record, preserving concurrent edits made through
-        other client sections and returning the client as of this write. Two overlapping saves to
-        the same general settings field leave the last write committed.
+        other client sections and returning the client settings as saved. Redirect URIs, sign-out
+        redirect URIs, and web origins are read separately and may reflect later changes. Two
+        overlapping saves to the same general settings field leave the last write committed.
 
         A nonblank `defaultAcrLevel` requires the authorization code flow to be enabled on the
         client when this save writes. If the flow is off — including when another save turned it off
@@ -5063,8 +5064,9 @@ paths:
 
         Writes only the authentication mode (`isPublic`), the client secret, and the mode's own
         effects onto the current client record, preserving concurrent edits made through other
-        client sections and returning the client as of this write (without the secret). Two
-        overlapping authentication saves leave the last write committed.
+        client sections and returning the client settings as saved (without the secret). Redirect
+        URIs, sign-out redirect URIs, and web origins are read separately and may reflect later
+        changes. Two overlapping authentication saves leave the last write committed.
 
         Saving as public (`isPublic: true`) clears the client secret, sets `pkceRequired` to true,
         disables `clientCredentialsEnabled`, and empties the client's introspection resources. When
@@ -5133,10 +5135,12 @@ paths:
         `resourceOwnerPasswordCredentialsEnabled`) are enabled for a client.
 
         Writes only those OAuth2 flow fields onto the current client record, preserving concurrent
-        edits made through other client sections and returning the client as of this write. For a
-        public client, `clientCredentialsEnabled` is stored as false and `pkceRequired` as true.
-        Turning off `authorizationCodeEnabled` keeps the client's stored `defaultAcrLevel`. Two
-        overlapping saves to the same flow field leave the last write committed.
+        edits made through other client sections and returning the client settings as saved.
+        Redirect URIs, sign-out redirect URIs, and web origins are read separately and may reflect
+        later changes. For a public client, `clientCredentialsEnabled` is stored as false and
+        `pkceRequired` as true. Turning off `authorizationCodeEnabled` keeps the client's stored
+        `defaultAcrLevel`. Two overlapping saves to the same flow field leave the last write
+        committed.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientOAuth2Flows
@@ -5411,8 +5415,9 @@ paths:
         `updateSettingsTokens`.
 
         Writes only these token fields onto the current client record, preserving concurrent edits
-        made through other client sections and returning the client as of this write. Two
-        overlapping saves to the same token field leave the last write committed.
+        made through other client sections and returning the client settings as saved. Redirect
+        URIs, sign-out redirect URIs, and web origins are read separately and may reflect later
+        changes. Two overlapping saves to the same token field leave the last write committed.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientTokens

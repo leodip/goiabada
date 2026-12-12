@@ -345,8 +345,9 @@ without overwriting concurrent edits committed in other sections:
   under the lock before `UpdateClient`; on public authentication, `SetClientPublic` (which alone
   decides whether to revoke grants in the same transaction) and
   `DeleteClientIntrospectionResourcesByClientID` run before reading the locked row and calling
-  `UpdateClient`. In every case `UpdateClient` is the final write setting `updated_at`, so the row
-  holds the timestamp returned in the reply.
+  `UpdateClient`. In every case `UpdateClient` is the final write setting `updated_at`, so
+  `updatedAt` in the reply carries the timestamp supplied to that final write (with storage
+  subject to database precision).
 - **Retry isolation:** Deadlock and unique-violation retries rebuild from immutable section inputs
   onto each attempt's freshly locked row and publish the committed client, rename or
   public-transition flag and revocation outcome only on completion, so an aborted attempt leaks no

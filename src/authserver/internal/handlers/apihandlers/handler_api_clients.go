@@ -505,8 +505,8 @@ func saveClientAuthentication(ctx context.Context, database clientsDatabase, cli
 	// mode, because UpdateClient leaves the column out: written apart, a switch to public
 	// committed between the two would be left with Remember consent on (#711 decision 4).
 	// SetClientRememberConsent runs before UpdateClient so UpdateClient is the last write
-	// setting updated_at and the row holds the exact timestamp returned in the reply (#1157
-	// decision 6).
+	// setting updated_at; the reply carries the timestamp supplied to that final write, with
+	// storage subject to database precision (#1157 decision 6).
 	//
 	// For callers below authserver:manage, AcquireManagePermissionRow comes ahead of
 	// AcquireClientRow and the credentials ceiling is re-checked against the locked row
