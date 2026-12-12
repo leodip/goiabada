@@ -310,54 +310,90 @@ test("renaming a role on Details asks to confirm, keeps drafts on cancel and ret
   await expect(page.locator(`#visible-client-${payroll.id}`)).toBeChecked();
   await expect(page.locator(`#visible-client-${blog.id}`)).not.toBeChecked();
 
-  // Read the stored role separately without discarding the draft on this page.
-  const check = await context.newPage();
+  // Open a second tab before the rename confirms to verify the live draft wasn't saved yet,
+  // and leave it open across the confirmed rename to exercise stale-tab recovery.
+  const staleTab = await context.newPage();
   try {
-    await check.goto(roleUrl(role.id, "details"));
-    await expect(check.getByRole("heading", { level: 1, name: role.identifier, exact: true })).toBeVisible();
-    await expect(check.locator("#roleIdentifier")).toHaveValue(role.identifier);
-    await expect(check.locator("#description")).toHaveValue("Initial role description");
-    await expect(check.locator("#includeInAccessToken")).toBeChecked();
-    await expect(check.locator("#includeInIdToken")).toBeChecked();
-    await expect(check.locator("#visibilityAllClients")).toBeChecked();
+    await staleTab.goto(roleUrl(role.id, "details"));
+    await expect(staleTab.getByRole("heading", { level: 1, name: role.identifier, exact: true })).toBeVisible();
+    await expect(staleTab.locator("#roleIdentifier")).toHaveValue(role.identifier);
+    await expect(staleTab.locator("#description")).toHaveValue("Initial role description");
+    await expect(staleTab.locator("#includeInAccessToken")).toBeChecked();
+    await expect(staleTab.locator("#includeInIdToken")).toBeChecked();
+    await expect(staleTab.locator("#visibilityAllClients")).toBeChecked();
+
+    // Trigger a refused save with an invalid description; confirming submits and the refusal keeps the draft.
+    await page.locator("#description").fill("Invalid <description>");
+    await page.locator("#btnSave").click();
+    await confirmDialog(page, renameWarning);
+    await expectFieldRefusal(page, "description", "The description cannot contain the characters < or >.");
+    await page.waitForLoadState();
+    await expect(page.getByRole("heading", { level: 1, name: role.identifier, exact: true })).toBeVisible();
+    await expect(page.locator("#roleIdentifier")).toHaveValue(renamed);
+    await expect(page.locator("#includeInAccessToken")).not.toBeChecked();
+    await expect(page.locator("#includeInIdToken")).not.toBeChecked();
+    await expect(page.locator("#visibilitySelectedClients")).toBeChecked();
+    await expect(page.locator(`#visible-client-${payroll.id}`)).toBeChecked();
+
+    // Correct only the description and retry: the same rename asks again, then saves everything together.
+    await page.locator("#description").fill("Updated role description");
+    await page.locator("#btnSave").click();
+    await confirmDialog(page, renameWarning);
+
+    await expect(page).toHaveURL(roleUrl(role.id, "details"));
+    await expect(page.locator('.notice-positive[role="status"]')).toBeVisible();
+
+    // Reopen Details and verify the combined saved values.
+    await page.goto(roleUrl(role.id, "details"));
+    await expect(page.getByRole("heading", { level: 1, name: renamed, exact: true })).toBeVisible();
+    await expect(page.locator("#roleIdentifier")).toHaveValue(renamed);
+    await expect(page.locator("#description")).toHaveValue("Updated role description");
+    await expect(page.locator("#includeInAccessToken")).not.toBeChecked();
+    await expect(page.locator("#includeInIdToken")).not.toBeChecked();
+    await expect(page.locator("#visibilitySelectedClients")).toBeChecked();
+    await expect(page.locator("#visibleClientsSection")).toBeVisible();
+    await expect(page.locator(`#visible-client-${payroll.id}`)).toBeChecked();
+    await expect(page.locator(`#visible-client-${blog.id}`)).not.toBeChecked();
+
+    // From the second tab left open before the rename, edit only the description and save:
+    // the stale tab refuses without reverting the name, shows the alert and current Details,
+    // and reapplying the description saves directly with no rename dialog.
+    await staleTab.locator("#description").fill("Second tab description");
+    await staleTab.locator("#btnSave").click();
+    await expect(staleTab.locator("dialog[open]")).toHaveCount(0);
+    await expect(staleTab.locator('#role-error[role="alert"]')).toHaveText(
+      "This role's identifier changed after this page loaded. Nothing was saved: review the current details and reapply your changes.",
+    );
+    await expect(staleTab.getByRole("heading", { level: 1, name: renamed, exact: true })).toBeVisible();
+    await expect(staleTab.locator("#roleIdentifier")).toHaveValue(renamed);
+    await expect(staleTab.locator("#description")).toHaveValue("Updated role description");
+    await expect(staleTab.locator("#includeInAccessToken")).not.toBeChecked();
+    await expect(staleTab.locator("#includeInIdToken")).not.toBeChecked();
+    await expect(staleTab.locator("#visibilitySelectedClients")).toBeChecked();
+    await expect(staleTab.locator(`#visible-client-${payroll.id}`)).toBeChecked();
+    await expect(staleTab.locator(`#visible-client-${blog.id}`)).not.toBeChecked();
+
+    await staleTab.locator("#description").fill("Second tab description");
+    await staleTab.locator("#btnSave").click();
+    await expect(staleTab).toHaveURL(roleUrl(role.id, "details"));
+    await expect(staleTab.locator("dialog[open]")).toHaveCount(0);
+    await expect(staleTab.locator('.notice-positive[role="status"]')).toBeVisible();
+
+    await staleTab.goto(roleUrl(role.id, "details"));
+    await expect(staleTab.getByRole("heading", { level: 1, name: renamed, exact: true })).toBeVisible();
+    await expect(staleTab.locator("#roleIdentifier")).toHaveValue(renamed);
+    await expect(staleTab.locator("#description")).toHaveValue("Second tab description");
+    await expect(staleTab.locator("#includeInAccessToken")).not.toBeChecked();
+    await expect(staleTab.locator("#includeInIdToken")).not.toBeChecked();
+    await expect(staleTab.locator("#visibilitySelectedClients")).toBeChecked();
+    await expect(staleTab.locator(`#visible-client-${payroll.id}`)).toBeChecked();
+    await expect(staleTab.locator(`#visible-client-${blog.id}`)).not.toBeChecked();
   } finally {
-    await check.close();
+    await staleTab.close();
   }
 
-  // Trigger a refused save with an invalid description; confirming submits and the refusal keeps the draft.
-  await page.locator("#description").fill("Invalid <description>");
-  await page.locator("#btnSave").click();
-  await confirmDialog(page, renameWarning);
-  await expectFieldRefusal(page, "description", "The description cannot contain the characters < or >.");
-  await page.waitForLoadState();
-  await expect(page.getByRole("heading", { level: 1, name: role.identifier, exact: true })).toBeVisible();
-  await expect(page.locator("#roleIdentifier")).toHaveValue(renamed);
-  await expect(page.locator("#includeInAccessToken")).not.toBeChecked();
-  await expect(page.locator("#includeInIdToken")).not.toBeChecked();
-  await expect(page.locator("#visibilitySelectedClients")).toBeChecked();
-  await expect(page.locator(`#visible-client-${payroll.id}`)).toBeChecked();
-
-  // Correct only the description and retry: the same rename asks again, then saves everything together.
-  await page.locator("#description").fill("Updated role description");
-  await page.locator("#btnSave").click();
-  await confirmDialog(page, renameWarning);
-
-  await expect(page).toHaveURL(roleUrl(role.id, "details"));
-  await expect(page.locator('.notice-positive[role="status"]')).toBeVisible();
-
-  // Reopen Details and verify the combined saved values.
-  await page.goto(roleUrl(role.id, "details"));
-  await expect(page.getByRole("heading", { level: 1, name: renamed, exact: true })).toBeVisible();
-  await expect(page.locator("#roleIdentifier")).toHaveValue(renamed);
-  await expect(page.locator("#description")).toHaveValue("Updated role description");
-  await expect(page.locator("#includeInAccessToken")).not.toBeChecked();
-  await expect(page.locator("#includeInIdToken")).not.toBeChecked();
-  await expect(page.locator("#visibilitySelectedClients")).toBeChecked();
-  await expect(page.locator("#visibleClientsSection")).toBeVisible();
-  await expect(page.locator(`#visible-client-${payroll.id}`)).toBeChecked();
-  await expect(page.locator(`#visible-client-${blog.id}`)).not.toBeChecked();
-
   // Return to all clients and turn the ID token switch back on with the saved identifier: saves directly.
+  await page.goto(roleUrl(role.id, "details"));
   await page.locator("#visibilityAllClients").check();
   await expect(page.locator("#visibleClientsSection")).toBeHidden();
   await page.locator("#includeInIdToken").check();
@@ -369,7 +405,7 @@ test("renaming a role on Details asks to confirm, keeps drafts on cancel and ret
 
   await page.goto(roleUrl(role.id, "details"));
   await expect(page.locator("#roleIdentifier")).toHaveValue(renamed);
-  await expect(page.locator("#description")).toHaveValue("Updated role description");
+  await expect(page.locator("#description")).toHaveValue("Second tab description");
   await expect(page.locator("#includeInAccessToken")).not.toBeChecked();
   await expect(page.locator("#includeInIdToken")).toBeChecked();
   await expect(page.locator("#visibilityAllClients")).toBeChecked();

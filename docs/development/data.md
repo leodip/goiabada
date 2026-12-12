@@ -221,16 +221,23 @@ groups (`PUT /api/v1/admin/settings/new-user-defaults`, carrying both `expectedR
 `expectedGroupIds` and comparing both under `AcquireManagePermissionRow` before checking target
 existence), a legal document's apps, and a role's
 visible clients (when `PUT /api/v1/admin/roles/{id}` supplies visibility settings; omitting all
-three visibility fields leaves the stored list untouched). Each requires the list as its caller
+four visibility fields — `visibleToAllClients`, `clientIds`, `expectedVisibleToAllClients` and
+`expectedClientIds` — leaves the stored visibility untouched). Each requires the list as its caller
 loaded it (`expectedRedirectURIs` and its siblings; absent or `null` is a 400, `[]` means an empty
 list was loaded), reads the stored rows on the transaction, and answers 409 `CONCURRENT_UPDATE` with
 nothing written when they differ from it as a set; otherwise it applies `replaceSet`'s plan, which
 deletes every row whose key is not wanted and every extra copy of one that is, so a duplicate left
 by an earlier write is repaired by the next save. A unique-key race answers the same 409, through the one
-failure writer `writeListSaveFailure` (on a role update, `UpdateRole`'s own unique-key race on
-`role_identifier` stays 400 `handler.role.identifier_in_use`, separate from a `roles_visible_clients`
-collision, and the list check runs under `AcquireManagePermissionRow` and the target ceiling
-recheck). List saves that affect administrative authority or group client-member guards take
+failure writer `writeListSaveFailure` (on a role update, `AcquireManagePermissionRow` and the target
+ceiling recheck run first, then `expectedRoleIdentifier` is compared case-sensitively against the
+locked row, then `expectedDescription` is compared without trimming against the locked row when
+replacing description — omitting both `description` and `expectedDescription` leaves the stored
+description untouched — then `expectedVisibleToAllClients` and `expectedClientIds` are checked together against
+the locked row and its visible-client rows when replacing visibility, and only after all
+supplied expectations pass does `GetRoleByRoleIdentifier` run on the transaction before any
+mutation; a stale `expectedRoleIdentifier`, `expectedDescription`, `expectedVisibleToAllClients` or `expectedClientIds`
+answers `409 CONCURRENT_UPDATE` before any name-in-use refusal, while a fresh collision or `UpdateRole`'s own unique-key race on `role_identifier` stays
+`400 handler.role.identifier_in_use`, separate from a `roles_visible_clients` collision). List saves that affect administrative authority or group client-member guards take
 `AcquireManagePermissionRow` first, so concurrent saves serialize and the second sees a stale
 expected set; unlocked list saves (redirect URIs, sign-out redirect URIs, web origins and resource
 permissions) merge item by item on overlap, as the data tier's `list_save_test.go` shows on MySQL,

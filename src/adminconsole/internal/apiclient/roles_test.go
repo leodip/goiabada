@@ -140,9 +140,13 @@ func TestAuthServerClient_CreateAndUpdateRoleReturnTheSavedRole(t *testing.T) {
 	t.Run("update", func(t *testing.T) {
 		client, recorded := serves(t, `{"role":{`+roleBodyFields+`}}`)
 
+		desc := "Manage customer orders"
+		expectedDesc := "Old description"
 		role, err := client.UpdateRole(context.Background(), "an-access-token", 9, &api.UpdateRoleRequest{
-			RoleIdentifier: "order-managers",
-			Description:    "Manage customer orders",
+			RoleIdentifier:         "order-managers",
+			ExpectedRoleIdentifier: "order-managers",
+			Description:            &desc,
+			ExpectedDescription:    &expectedDesc,
 		})
 		require.NoError(t, err)
 		require.NotNil(t, role)
@@ -157,7 +161,7 @@ func TestAuthServerClient_CreateAndUpdateRoleReturnTheSavedRole(t *testing.T) {
 		assert.Equal(t, []int64{10, 30}, role.ClientIDs)
 	})
 
-	t.Run("update encodes explicit false and empty slices while omitting absent optional fields", func(t *testing.T) {
+	t.Run("update encodes explicit empty strings, false and empty slices while omitting absent optional fields", func(t *testing.T) {
 		var sentBodies []string
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			raw, readErr := io.ReadAll(r.Body)
@@ -171,39 +175,51 @@ func TestAuthServerClient_CreateAndUpdateRoleReturnTheSavedRole(t *testing.T) {
 
 		client := NewAuthServerClient(server.URL, nil, nil)
 
-		// Omitted disclosure fields must not put null keys on the wire.
+		// Omitted description and disclosure fields must not put null keys on the wire.
 		_, err := client.UpdateRole(context.Background(), "an-access-token", 9, &api.UpdateRoleRequest{
-			RoleIdentifier: "order-managers",
-			Description:    "Desc",
+			RoleIdentifier:         "order-managers",
+			ExpectedRoleIdentifier: "order-managers",
 		})
 		require.NoError(t, err)
 
-		// Explicit false switches and explicit empty arrays must remain present on the wire.
+		// Explicit empty description strings, false switches and empty arrays must remain present on the wire.
+		emptyDesc := ""
+		expectedDesc := "Old"
 		f := false
 		empty := []int64{}
 		expected := []int64{}
 		_, err = client.UpdateRole(context.Background(), "an-access-token", 9, &api.UpdateRoleRequest{
-			RoleIdentifier:       "order-managers",
-			Description:          "Desc",
-			IncludeInIDToken:     &f,
-			IncludeInAccessToken: &f,
-			VisibleToAllClients:  &f,
-			ClientIDs:            &empty,
-			ExpectedClientIDs:    &expected,
+			RoleIdentifier:              "order-managers",
+			ExpectedRoleIdentifier:      "old-order-managers",
+			Description:                 &emptyDesc,
+			ExpectedDescription:         &expectedDesc,
+			IncludeInIDToken:            &f,
+			IncludeInAccessToken:        &f,
+			VisibleToAllClients:         &f,
+			ClientIDs:                   &empty,
+			ExpectedVisibleToAllClients: &f,
+			ExpectedClientIDs:           &expected,
 		})
 		require.NoError(t, err)
 
 		require.Len(t, sentBodies, 2)
+		assert.Equal(t,
+			`{"roleIdentifier":"order-managers","expectedRoleIdentifier":"order-managers"}`,
+			sentBodies[0],
+		)
 		var omitted map[string]any
 		require.NoError(t, json.Unmarshal([]byte(sentBodies[0]), &omitted))
+		assert.NotContains(t, omitted, "description")
+		assert.NotContains(t, omitted, "expectedDescription")
 		assert.NotContains(t, omitted, "includeInIdToken")
 		assert.NotContains(t, omitted, "includeInAccessToken")
 		assert.NotContains(t, omitted, "visibleToAllClients")
 		assert.NotContains(t, omitted, "clientIds")
+		assert.NotContains(t, omitted, "expectedVisibleToAllClients")
 		assert.NotContains(t, omitted, "expectedClientIds")
 
 		assert.Equal(t,
-			`{"roleIdentifier":"order-managers","description":"Desc","includeInIdToken":false,"includeInAccessToken":false,"visibleToAllClients":false,"clientIds":[],"expectedClientIds":[]}`,
+			`{"roleIdentifier":"order-managers","expectedRoleIdentifier":"old-order-managers","description":"","expectedDescription":"Old","includeInIdToken":false,"includeInAccessToken":false,"visibleToAllClients":false,"clientIds":[],"expectedVisibleToAllClients":false,"expectedClientIds":[]}`,
 			sentBodies[1],
 		)
 	})
