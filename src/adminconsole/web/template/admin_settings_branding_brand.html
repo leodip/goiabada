@@ -266,9 +266,9 @@
 
     <div class="check-list">
       <label class="check-row" for="hideAppName">
-        <input type="checkbox" id="hideAppName" name="hideAppName" aria-describedby="hideAppNameHint"{{ if .brand.HideAppName }} checked{{ end }}>
+        <input type="checkbox" id="hideAppName" name="hideAppName" aria-labelledby="hideAppNameLabel" aria-describedby="hideAppNameHint"{{ if .brand.HideAppName }} checked{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_branding.brand.field.hide_app_name" }}</span>
+          <span class="choice-label" id="hideAppNameLabel">{{ T $.ctx "adminconsole.admin_branding.brand.field.hide_app_name" }}</span>
           <span class="field-hint" id="hideAppNameHint">{{ T $.ctx "adminconsole.admin_branding.brand.hide_app_name_hint" }}</span>
         </span>
       </label>

@@ -65,16 +65,16 @@
     <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.tokens.section_claims" }}</h2>
     <div class="check-list">
       <label class="check-row" for="includeOpenIDConnectClaimsInAccessToken">
-        <input type="checkbox" id="includeOpenIDConnectClaimsInAccessToken" name="includeOpenIDConnectClaimsInAccessToken" aria-describedby="includeClaimsInAccessHint"{{ if .settings.IncludeOpenIDConnectClaimsInAccessToken }} checked{{ end }}>
+        <input type="checkbox" id="includeOpenIDConnectClaimsInAccessToken" name="includeOpenIDConnectClaimsInAccessToken" aria-labelledby="includeOpenIDConnectClaimsInAccessTokenLabel" aria-describedby="includeClaimsInAccessHint"{{ if .settings.IncludeOpenIDConnectClaimsInAccessToken }} checked{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_settings.tokens.field.include_oidc_in_access_token" }}</span>
+          <span class="choice-label" id="includeOpenIDConnectClaimsInAccessTokenLabel">{{ T $.ctx "adminconsole.admin_settings.tokens.field.include_oidc_in_access_token" }}</span>
           <span class="field-hint" id="includeClaimsInAccessHint">{{ T $.ctx "adminconsole.admin_settings.tokens.include_oidc_in_access_token_tooltip" }}</span>
         </span>
       </label>
       <label class="check-row" for="includeOpenIDConnectClaimsInIdToken">
-        <input type="checkbox" id="includeOpenIDConnectClaimsInIdToken" name="includeOpenIDConnectClaimsInIdToken" aria-describedby="includeClaimsInIdHint"{{ if .settings.IncludeOpenIDConnectClaimsInIDToken }} checked{{ end }}>
+        <input type="checkbox" id="includeOpenIDConnectClaimsInIdToken" name="includeOpenIDConnectClaimsInIdToken" aria-labelledby="includeOpenIDConnectClaimsInIdTokenLabel" aria-describedby="includeClaimsInIdHint"{{ if .settings.IncludeOpenIDConnectClaimsInIDToken }} checked{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_settings.tokens.field.include_oidc_in_id_token" }}</span>
+          <span class="choice-label" id="includeOpenIDConnectClaimsInIdTokenLabel">{{ T $.ctx "adminconsole.admin_settings.tokens.field.include_oidc_in_id_token" }}</span>
           <span class="field-hint" id="includeClaimsInIdHint">{{ T $.ctx "adminconsole.admin_settings.tokens.include_oidc_in_id_token_tooltip" }}</span>
         </span>
       </label>

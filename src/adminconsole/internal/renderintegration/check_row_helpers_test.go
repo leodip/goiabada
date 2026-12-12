@@ -11,9 +11,10 @@ import (
 )
 
 type checkRowDescription struct {
-	id    string
-	class string
-	text  string
+	id         string
+	class      string
+	text       string
+	outsideRow bool
 }
 
 type checkRowWant struct {
@@ -22,6 +23,8 @@ type checkRowWant struct {
 	value       string
 	checked     bool
 	disabled    bool
+	invalid     bool
+	autofocus   bool
 	labelID     string
 	labelText   string
 	describedBy []checkRowDescription
@@ -53,6 +56,12 @@ func assertCheckRow(t *testing.T, out string, want checkRowWant) {
 	}
 	assert.Equal(t, want.checked, input.hasAttr["checked"], "checked state for %s: %s", want.inputID, input.startTag)
 	assert.Equal(t, want.disabled, input.hasAttr["disabled"], "disabled state for %s: %s", want.inputID, input.startTag)
+	if want.invalid {
+		assert.Equal(t, "true", input.attrs["aria-invalid"], "checkbox %s must carry aria-invalid=true: %s", want.inputID, input.startTag)
+	} else {
+		assert.False(t, input.hasAttr["aria-invalid"], "checkbox %s must not carry aria-invalid: %s", want.inputID, input.startTag)
+	}
+	assert.Equal(t, want.autofocus, input.hasAttr["autofocus"], "autofocus state for %s: %s", want.inputID, input.startTag)
 
 	require.True(t, input.hasAttr["aria-labelledby"], "checkbox %s must carry aria-labelledby: %s", want.inputID, input.startTag)
 	assert.Equal(t, []string{want.labelID}, strings.Fields(input.attrs["aria-labelledby"]), "checkbox %s must name only its visible label", want.inputID)
@@ -79,10 +88,22 @@ func assertCheckRow(t *testing.T, out string, want checkRowWant) {
 
 	for _, d := range want.describedBy {
 		assert.Equal(t, 1, countIDInHTML(out, d.id), "description id %s must be unique in the page", d.id)
-		targets := findHTMLElements(row, func(el htmlElement) bool {
+		scope := row
+		location := "inside the check-row label for " + want.inputID
+		if d.outsideRow {
+			scope = out
+			location = "in the page for " + want.inputID
+		}
+		targets := findHTMLElements(scope, func(el htmlElement) bool {
 			return el.attrs["id"] == d.id
 		})
-		require.Len(t, targets, 1, "description target %s must sit inside the check-row label for %s", d.id, want.inputID)
+		require.Len(t, targets, 1, "description target %s must sit %s", d.id, location)
+		if d.outsideRow {
+			inside := findHTMLElements(row, func(el htmlElement) bool {
+				return el.attrs["id"] == d.id
+			})
+			assert.Empty(t, inside, "external description target %s must stay outside the check-row label for %s", d.id, want.inputID)
+		}
 		if d.class != "" {
 			assert.True(t, hasClassToken(targets[0].attrs["class"], d.class), "description target %s must carry %s", d.id, d.class)
 		}

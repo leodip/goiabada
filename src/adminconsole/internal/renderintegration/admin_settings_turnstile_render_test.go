@@ -58,9 +58,25 @@ func TestRender_AdminSettingsTurnstileWithASavedSecretKey(t *testing.T) {
 
 	checkbox := turnstileClearBoxRe.FindString(out)
 	require.NotEmpty(t, checkbox, "the removal is offered")
-	assert.Contains(t, checkbox, `name="clearTurnstileSecretKey"`)
-	assert.NotRegexp(t, checkedRe, checkbox)
-	assert.Contains(t, out, "Remover chave secreta salva")
+	assertCheckRow(t, out, checkRowWant{
+		inputID:   "turnstileEnabled",
+		name:      "turnstileEnabled",
+		checked:   true,
+		labelID:   "turnstileEnabledLabel",
+		labelText: "Exigir o desafio",
+		describedBy: []checkRowDescription{{
+			id:    "turnstileEnabledHint",
+			class: "field-hint",
+			text:  "Os três formulários exibem o widget da Cloudflare, que precisa de JavaScript, e um envio só é aceito depois que a Cloudflare o verifica.",
+		}},
+	})
+	assertCheckRow(t, out, checkRowWant{
+		inputID:   "clearTurnstileSecretKey",
+		name:      "clearTurnstileSecretKey",
+		checked:   false,
+		labelID:   "clearTurnstileSecretKeyLabel",
+		labelText: "Remover chave secreta salva",
+	})
 	assert.Regexp(t, `<div class="notice notice-caution" id="clearTurnstileSecretKeyNotice" hidden>`, out)
 
 	assert.Contains(t, out, `name="hasTurnstileSecretKey" value="true"`)
@@ -82,6 +98,19 @@ func TestRender_AdminSettingsTurnstileWithNoSavedSecretKey(t *testing.T) {
 	assert.NotContains(t, box, "placeholder=", "there is no saved secret key to keep")
 	assert.NotContains(t, out, "A chave secreta salva nunca é exibida.")
 	assert.Empty(t, turnstileClearBoxRe.FindString(out), "there is nothing to remove")
+	assert.NotContains(t, out, `id="clearTurnstileSecretKeyLabel"`, "there is nothing to remove")
+	assertCheckRow(t, out, checkRowWant{
+		inputID:   "turnstileEnabled",
+		name:      "turnstileEnabled",
+		checked:   false,
+		labelID:   "turnstileEnabledLabel",
+		labelText: "Exigir o desafio",
+		describedBy: []checkRowDescription{{
+			id:    "turnstileEnabledHint",
+			class: "field-hint",
+			text:  "Os três formulários exibem o widget da Cloudflare, que precisa de JavaScript, e um envio só é aceito depois que a Cloudflare o verifica.",
+		}},
+	})
 	assert.Contains(t, out, `name="hasTurnstileSecretKey" value=""`)
 	assert.NotRegexp(t, rawKeyRe, out)
 }
@@ -189,6 +218,21 @@ func TestRender_AdminSettingsTurnstileRedrawnAfterARefusedSave(t *testing.T) {
 			if tc.settings.ClearTurnstileSecretKey {
 				assert.Regexp(t, checkedRe, turnstileClearBoxRe.FindString(out))
 				assert.Regexp(t, `<div class="notice notice-caution" id="clearTurnstileSecretKeyNotice">`, out)
+				assertCheckRow(t, out, checkRowWant{
+					inputID:   "clearTurnstileSecretKey",
+					name:      "clearTurnstileSecretKey",
+					checked:   true,
+					invalid:   tc.field == "clearTurnstileSecretKey",
+					autofocus: tc.field == "clearTurnstileSecretKey",
+					labelID:   "clearTurnstileSecretKeyLabel",
+					labelText: "Remover chave secreta salva",
+					describedBy: []checkRowDescription{{
+						id:         "clearTurnstileSecretKey-error",
+						class:      "field-error",
+						text:       "The refusal & its <reason>.",
+						outsideRow: true,
+					}},
+				})
 			}
 		})
 	}

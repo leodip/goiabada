@@ -39,10 +39,10 @@
 
     <div class="check-list">
       <label class="check-row" for="smtpEnabled">
-        <input type="checkbox" id="smtpEnabled" name="smtpEnabled" aria-describedby="smtpEnabledHint"{{ if .settings.SMTPEnabled }} checked{{ end }}
+        <input type="checkbox" id="smtpEnabled" name="smtpEnabled" aria-labelledby="smtpEnabledLabel" aria-describedby="smtpEnabledHint"{{ if .settings.SMTPEnabled }} checked{{ end }}
           data-confirm="{{ T $.ctx "adminconsole.admin_settings.email.disable_warning" }}" data-confirm-when="unchecked" data-stored-checked="{{ if .settings.SavedSMTPHost }}true{{ else }}false{{ end }}">
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_settings.email.field.smtp_enabled" }}</span>
+          <span class="choice-label" id="smtpEnabledLabel">{{ T $.ctx "adminconsole.admin_settings.email.field.smtp_enabled" }}</span>
           <span class="field-hint" id="smtpEnabledHint">{{ T $.ctx "adminconsole.admin_settings.email.smtp_enabled_tooltip" }}</span>
         </span>
       </label>
@@ -121,8 +121,8 @@
     {{ if .settings.HasSMTPPassword }}
     <div class="check-list">
       <label class="check-row" for="clearSmtpPassword">
-        <input type="checkbox" id="clearSmtpPassword" name="clearSmtpPassword"{{ if .settings.ClearSMTPPassword }} checked{{ end }}>
-        <span class="choice-label">{{ T $.ctx "adminconsole.admin_settings.email.clear_password" }}</span>
+        <input type="checkbox" id="clearSmtpPassword" name="clearSmtpPassword" aria-labelledby="clearSmtpPasswordLabel"{{ if .settings.ClearSMTPPassword }} checked{{ end }}>
+        <span class="choice-label" id="clearSmtpPasswordLabel">{{ T $.ctx "adminconsole.admin_settings.email.clear_password" }}</span>
       </label>
     </div>
     <div class="notice notice-caution" id="clearSmtpPasswordNotice"{{ if not .settings.ClearSMTPPassword }} hidden{{ end }}>

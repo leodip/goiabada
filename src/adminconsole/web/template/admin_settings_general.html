@@ -113,16 +113,16 @@
     <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.general.section_registration" }}</h2>
     <div class="check-list">
       <label class="check-row" for="selfRegistrationEnabled">
-        <input type="checkbox" id="selfRegistrationEnabled" name="selfRegistrationEnabled" aria-describedby="selfRegistrationHint"{{ if .settings.SelfRegistrationEnabled }} checked{{ end }}>
+        <input type="checkbox" id="selfRegistrationEnabled" name="selfRegistrationEnabled" aria-labelledby="selfRegistrationEnabledLabel" aria-describedby="selfRegistrationHint"{{ if .settings.SelfRegistrationEnabled }} checked{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_settings.general.field.self_registration_enabled" }}</span>
+          <span class="choice-label" id="selfRegistrationEnabledLabel">{{ T $.ctx "adminconsole.admin_settings.general.field.self_registration_enabled" }}</span>
           <span class="field-hint" id="selfRegistrationHint">{{ T $.ctx "adminconsole.admin_settings.general.self_registration_enabled_tooltip" }}</span>
         </span>
       </label>
       <label class="check-row" for="selfRegistrationRequiresEmailVerification" id="emailVerificationRow"{{ if not .settings.SelfRegistrationEnabled }} hidden{{ end }}>
-        <input type="checkbox" id="selfRegistrationRequiresEmailVerification" name="selfRegistrationRequiresEmailVerification" aria-describedby="emailVerificationHint"{{ if .settings.SelfRegistrationRequiresEmailVerification }} checked{{ end }}>
+        <input type="checkbox" id="selfRegistrationRequiresEmailVerification" name="selfRegistrationRequiresEmailVerification" aria-labelledby="selfRegistrationRequiresEmailVerificationLabel" aria-describedby="emailVerificationHint"{{ if .settings.SelfRegistrationRequiresEmailVerification }} checked{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_settings.general.field.self_registration_email_verification" }}</span>
+          <span class="choice-label" id="selfRegistrationRequiresEmailVerificationLabel">{{ T $.ctx "adminconsole.admin_settings.general.field.self_registration_email_verification" }}</span>
           <span class="field-hint" id="emailVerificationHint">{{ T $.ctx "adminconsole.admin_settings.general.self_registration_email_verification_tooltip" }}</span>
         </span>
       </label>
@@ -133,9 +133,9 @@
     </div>
     <div class="check-list">
       <label class="check-row" for="dynamicClientRegistrationEnabled">
-        <input type="checkbox" id="dynamicClientRegistrationEnabled" name="dynamicClientRegistrationEnabled" aria-describedby="dynamicClientRegistrationHint"{{ if .settings.DynamicClientRegistrationEnabled }} checked{{ end }}>
+        <input type="checkbox" id="dynamicClientRegistrationEnabled" name="dynamicClientRegistrationEnabled" aria-labelledby="dynamicClientRegistrationEnabledLabel" aria-describedby="dynamicClientRegistrationHint"{{ if .settings.DynamicClientRegistrationEnabled }} checked{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_settings.general.field.dynamic_client_registration" }}</span>
+          <span class="choice-label" id="dynamicClientRegistrationEnabledLabel">{{ T $.ctx "adminconsole.admin_settings.general.field.dynamic_client_registration" }}</span>
           <span class="field-hint" id="dynamicClientRegistrationHint">{{ T $.ctx "adminconsole.admin_settings.general.dynamic_client_registration_tooltip" }}</span>
         </span>
       </label>
@@ -164,23 +164,23 @@
     </div>
     <div class="check-list">
       <label class="check-row" for="pkceRequired">
-        <input type="checkbox" id="pkceRequired" name="pkceRequired" aria-describedby="pkceHint"{{ if .settings.PKCERequired }} checked{{ end }}>
+        <input type="checkbox" id="pkceRequired" name="pkceRequired" aria-labelledby="pkceRequiredLabel" aria-describedby="pkceHint"{{ if .settings.PKCERequired }} checked{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_settings.general.field.pkce_required" }}</span>
+          <span class="choice-label" id="pkceRequiredLabel">{{ T $.ctx "adminconsole.admin_settings.general.field.pkce_required" }}</span>
           <span class="field-hint" id="pkceHint">{{ T $.ctx "adminconsole.admin_settings.general.pkce_required_tooltip" }}</span>
         </span>
       </label>
       <label class="check-row" for="implicitFlowEnabled">
-        <input type="checkbox" id="implicitFlowEnabled" name="implicitFlowEnabled" aria-describedby="implicitFlowHint"{{ if .settings.ImplicitFlowEnabled }} checked{{ end }}>
+        <input type="checkbox" id="implicitFlowEnabled" name="implicitFlowEnabled" aria-labelledby="implicitFlowEnabledLabel" aria-describedby="implicitFlowHint"{{ if .settings.ImplicitFlowEnabled }} checked{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_settings.general.field.implicit_flow_enabled" }}</span>
+          <span class="choice-label" id="implicitFlowEnabledLabel">{{ T $.ctx "adminconsole.admin_settings.general.field.implicit_flow_enabled" }}</span>
           <span class="field-hint" id="implicitFlowHint">{{ T $.ctx "adminconsole.admin_settings.general.implicit_flow_tooltip" }}</span>
         </span>
       </label>
       <label class="check-row" for="ropcFlowEnabled">
-        <input type="checkbox" id="ropcFlowEnabled" name="ropcFlowEnabled" aria-describedby="ropcFlowHint"{{ if .settings.ResourceOwnerPasswordCredentialsEnabled }} checked{{ end }}>
+        <input type="checkbox" id="ropcFlowEnabled" name="ropcFlowEnabled" aria-labelledby="ropcFlowEnabledLabel" aria-describedby="ropcFlowHint"{{ if .settings.ResourceOwnerPasswordCredentialsEnabled }} checked{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_settings.general.field.ropc_flow_enabled" }}</span>
+          <span class="choice-label" id="ropcFlowEnabledLabel">{{ T $.ctx "adminconsole.admin_settings.general.field.ropc_flow_enabled" }}</span>
           <span class="field-hint" id="ropcFlowHint">{{ T $.ctx "adminconsole.admin_settings.general.ropc_flow_tooltip" }}</span>
         </span>
       </label>
@@ -330,10 +330,10 @@
       <div class="check-list" id="newUserDefaultRolesList">
         {{ range $i, $role := .newUserDefaultRoleChoices }}
         <label class="check-row" for="default-role-{{ $role.ID }}">
-          <input type="checkbox" id="default-role-{{ $role.ID }}" name="roleId" value="{{ $role.ID }}"{{ if $role.Selected }} checked{{ end }}{{ if $role.Description }} aria-describedby="default-role-{{ $role.ID }}-hint"{{ end }}
+          <input type="checkbox" id="default-role-{{ $role.ID }}" name="roleId" value="{{ $role.ID }}" aria-labelledby="default-role-{{ $role.ID }}-label"{{ if $role.Selected }} checked{{ end }}{{ if $role.Description }} aria-describedby="default-role-{{ $role.ID }}-hint"{{ end }}
             {{- if and $.newUserDefaultsError (eq $.newUserDefaultsErrorField "newUserDefaultRoles") }} aria-invalid="true"{{ if eq $i 0 }} autofocus{{ end }}{{ end }}>
           <span class="grid min-w-0 flex-1 gap-0.5">
-            <span class="choice-label min-w-0 font-mono break-words"><bdi dir="ltr">{{ $role.Identifier }}</bdi></span>
+            <span class="choice-label min-w-0 font-mono break-words" id="default-role-{{ $role.ID }}-label"><bdi dir="ltr">{{ $role.Identifier }}</bdi></span>
             {{ if $role.Description }}<span class="field-hint min-w-0 break-words" id="default-role-{{ $role.ID }}-hint"><bdi>{{ $role.Description }}</bdi></span>{{ end }}
           </span>
         </label>
@@ -353,10 +353,10 @@
       <div class="check-list" id="newUserDefaultGroupsList">
         {{ range $i, $group := .newUserDefaultGroupChoices }}
         <label class="check-row" for="default-group-{{ $group.ID }}">
-          <input type="checkbox" id="default-group-{{ $group.ID }}" name="groupId" value="{{ $group.ID }}"{{ if $group.Selected }} checked{{ end }}{{ if $group.Description }} aria-describedby="default-group-{{ $group.ID }}-hint"{{ end }}
+          <input type="checkbox" id="default-group-{{ $group.ID }}" name="groupId" value="{{ $group.ID }}" aria-labelledby="default-group-{{ $group.ID }}-label"{{ if $group.Selected }} checked{{ end }}{{ if $group.Description }} aria-describedby="default-group-{{ $group.ID }}-hint"{{ end }}
             {{- if and $.newUserDefaultsError (eq $.newUserDefaultsErrorField "newUserDefaultGroups") }} aria-invalid="true"{{ if eq $i 0 }} autofocus{{ end }}{{ end }}>
           <span class="grid min-w-0 flex-1 gap-0.5">
-            <span class="choice-label min-w-0 font-mono break-words"><bdi dir="ltr">{{ $group.Identifier }}</bdi></span>
+            <span class="choice-label min-w-0 font-mono break-words" id="default-group-{{ $group.ID }}-label"><bdi dir="ltr">{{ $group.Identifier }}</bdi></span>
             {{ if $group.Description }}<span class="field-hint min-w-0 break-words" id="default-group-{{ $group.ID }}-hint"><bdi>{{ $group.Description }}</bdi></span>{{ end }}
           </span>
         </label>

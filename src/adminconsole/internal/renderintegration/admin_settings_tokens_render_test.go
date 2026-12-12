@@ -59,3 +59,51 @@ func TestRender_AdminSettingsTokensRefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `aria-invalid="true"`)
 	})
 }
+
+func TestRender_AdminSettingsTokensCheckboxRowsNameOnlyTheirVisibleLabels(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		accessChecked bool
+		idChecked     bool
+	}{
+		{"access on, id off", true, false},
+		{"access off, id on", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := renderMenuPageIn(t, "/admin_settings_tokens.html", map[string]interface{}{
+				"settings": adminsettingshandlers.SettingsTokenPost{
+					TokenExpirationInSeconds:                "300",
+					RefreshTokenOfflineIdleTimeoutInSeconds: "3600",
+					RefreshTokenOfflineMaxLifetimeInSeconds: "86400",
+					IncludeOpenIDConnectClaimsInAccessToken: tc.accessChecked,
+					IncludeOpenIDConnectClaimsInIDToken:     tc.idChecked,
+				},
+			}, "en", true)
+
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "includeOpenIDConnectClaimsInAccessToken",
+				name:      "includeOpenIDConnectClaimsInAccessToken",
+				checked:   tc.accessChecked,
+				labelID:   "includeOpenIDConnectClaimsInAccessTokenLabel",
+				labelText: "Include OpenID Connect claims in the access token",
+				describedBy: []checkRowDescription{{
+					id:    "includeClaimsInAccessHint",
+					class: "field-hint",
+					text:  "Claims such as email or profile, from the scopes the token was granted. Without them, a resource server reads them from /userinfo.",
+				}},
+			})
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "includeOpenIDConnectClaimsInIdToken",
+				name:      "includeOpenIDConnectClaimsInIdToken",
+				checked:   tc.idChecked,
+				labelID:   "includeOpenIDConnectClaimsInIdTokenLabel",
+				labelText: "Include OpenID Connect claims in the ID token",
+				describedBy: []checkRowDescription{{
+					id:    "includeClaimsInIdHint",
+					class: "field-hint",
+					text:  "Leave them out for clients that must pass the OpenID Connect conformance tests or want small ID tokens; include them for clients that read user claims from the ID token.",
+				}},
+			})
+		})
+	}
+}
