@@ -2696,23 +2696,29 @@ paths:
         client visibility selection in one transaction. Every request must send the role's
         identifier as last read in `expectedRoleIdentifier` alongside the desired
         `roleIdentifier`, even when keeping the identifier unchanged; `expectedRoleIdentifier` is
-        compared case-sensitively without trimming under lock. Omitting both `description` and
+        compared case-sensitively without trimming. Omitting both `description` and
         `expectedDescription` keeps the stored description untouched; replacing it requires both
         fields (`""` clears the text or matches an empty stored description), with
-        `expectedDescription` compared without trimming under lock. Omitted switches keep their
-        stored values. Omitting all four visibility fields (`visibleToAllClients`, `clientIds`,
+        `expectedDescription` compared without trimming. Omitted switches keep their stored
+        values. Omitting all four visibility fields (`visibleToAllClients`, `clientIds`,
         `expectedVisibleToAllClients`, `expectedClientIds`) keeps the stored visibility untouched.
         Replacing visibility requires all four fields: `visibleToAllClients`, `clientIds` (`[]`
         when `visibleToAllClients` is `true`, or the chosen client IDs, or `[]` for none, when
         `false`), `expectedVisibleToAllClients` (the visibility mode as last read), and
         `expectedClientIds` (`[]` when `expectedVisibleToAllClients` is `true`, or the client IDs
         as last read, or `[]` if none, when `false`); `visibleToAllClients: true` clears any
-        stored links. If the stored identifier differs from `expectedRoleIdentifier`, the stored
-        description differs from `expectedDescription`, the stored visibility mode differs from
-        `expectedVisibleToAllClients`, the stored list differs from `expectedClientIds` as a set,
-        or another write adds a conflicting link, the request is answered `409 CONCURRENT_UPDATE`
-        and nothing is saved. Only `authserver:manage` may change a role that contains an
-        administrative permission.
+        stored links. For an otherwise valid, authorized request, if the stored identifier differs
+        from `expectedRoleIdentifier`, the stored description differs from `expectedDescription`,
+        the stored visibility mode differs from `expectedVisibleToAllClients`, the stored list
+        differs from `expectedClientIds` as a set, or another write adds a conflicting link, the
+        request is answered `409 CONCURRENT_UPDATE` and nothing is saved. Only `authserver:manage`
+        may change a role that contains an administrative permission.
+
+        On `400`, `error_code` is `INVALID_REQUEST_BODY` for malformed JSON or wrong JSON types,
+        `VALIDATION_ERROR` for an invalid role ID or missing, null, invalid, or incomplete
+        original or visibility fields, a catalog key for an invalid desired `roleIdentifier` or
+        `description`, or `handler.role.identifier_in_use` when all checked originals match and
+        another role already uses the desired `roleIdentifier`.
 
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
@@ -2742,11 +2748,11 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            Another save changed the role's identifier after expectedRoleIdentifier was read,
-            changed its description after expectedDescription was read, or changed its client
-            visibility mode or visible clients after expectedVisibleToAllClients and
-            expectedClientIds were read. error_code is CONCURRENT_UPDATE; nothing was saved. Read
-            the role again, review it and retry.
+            The stored role identifier differs from expectedRoleIdentifier, the stored description
+            differs from expectedDescription, the stored client visibility mode or visible clients
+            differ from expectedVisibleToAllClients and expectedClientIds, or another write added a
+            conflicting link. error_code is CONCURRENT_UPDATE; nothing was saved. Read the role
+            again, review it and retry.
           content:
             application/json:
               schema:

@@ -1034,9 +1034,10 @@ func TestHandleDetailsGet_BindsRoleAndConsumesFlash(t *testing.T) {
 
 func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) {
 	t.Run("saves unchecked switches, chosen clients including console client, and submitted expectedClientIds", func(t *testing.T) {
-		// Stored role now has [99], but the page displayed [4] before someone edited;
-		// POST must forward the displayed expectedClientIds [4], not fresh [99].
-		role := &api.RoleResponse{ID: 7, RoleIdentifier: "editors", Description: "Old", VisibleToAllClients: false, ClientIDs: []int64{99}}
+		// Stored role now has a newer description and [99], while the page displayed "Old" and [4]
+		// before someone edited; POST must forward the displayed expectedDescription ("Old") and
+		// expectedClientIds [4], not the fresh POST-read values.
+		role := &api.RoleResponse{ID: 7, RoleIdentifier: "editors", Description: "Changed concurrently", VisibleToAllClients: false, ClientIDs: []int64{99}}
 
 		httpHelper := handlersmocks.NewHTTPHelper(t)
 		handlertest.RefuseInternalServerError(t, httpHelper)
@@ -1317,7 +1318,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 			},
 			{
 				name:            "editing description sends exact decoded bare LF original",
-				storedDesc:      "a\nb",
+				storedDesc:      "Newer from another tab",
 				postedDesc:      "  Updated single line  ",
 				expectedEncoded: "YQpi",
 				wantDesc:        "Updated single line",
@@ -1428,6 +1429,9 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 		HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(rec, req)
 
 		assert.Empty(t, rec.Header().Get("Location"))
+		require.NotNil(t, apiClient.gotUpdate)
+		require.NotNil(t, apiClient.gotUpdate.ExpectedDescription)
+		assert.Equal(t, "a\nb", *apiClient.gotUpdate.ExpectedDescription, "UpdateRole must receive decoded form original, not POST-read description")
 		bind := handlertest.Bind(t, httpHelper)
 		assert.Equal(t, stored, bind["storedRole"])
 		assert.Equal(t, "admins", bind["roleIdentifier"])
@@ -1719,6 +1723,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 			v := url.Values{
 				"roleIdentifier":               {"editors"},
 				"description":                  {"Stale draft"},
+				"expectedDescription":          {"Q3VycmVudCBkZXNjcmlwdGlvbg"},
 				"includeInAccessToken":         {"on"},
 				"visibility":                   {"all_clients"},
 				"expectedIncludeInAccessToken": {"true"},
@@ -1770,6 +1775,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 				assert.Equal(t, "writers", bind["roleIdentifier"])
 				assert.Equal(t, "writers", bind["expectedRoleIdentifier"])
 				assert.Equal(t, "Current description", bind["description"])
+				assert.Equal(t, "Q3VycmVudCBkZXNjcmlwdGlvbg", bind["expectedDescription"])
 				assert.Equal(t, false, bind["includeInAccessToken"])
 				assert.Equal(t, true, bind["includeInIdToken"])
 				assert.Equal(t, false, bind["visibleToAllClients"])

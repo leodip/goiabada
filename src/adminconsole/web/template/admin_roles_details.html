@@ -20,8 +20,10 @@
      The loaded role identifier goes back in expectedRoleIdentifier (shared with the rename dialog's
      data-stored-value baseline), the loaded description goes back as unpadded base64url of UTF-8
      in expectedDescription, and the displayed visibility mode and visible-client list go back
-     in expectedVisibility and expectedClientId so a save against a renamed role or changed
-     description or visibility is refused with 409 CONCURRENT_UPDATE. */}}
+     in expectedVisibility and expectedClientId. Details omits unchanged description or visibility
+     fields on save; otherwise, a changed identifier or visibility mode is refused locally when
+     detected on POST, and any remaining mismatch against stored values is refused by the API with
+     409 CONCURRENT_UPDATE. */}}
 <form class="panel" method="post" novalidate data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_roles.modal.save_title" }}">
   <input type="hidden" name="expectedRoleIdentifier" value="{{ .expectedRoleIdentifier }}">
   <input type="hidden" name="expectedDescription" value="{{ .expectedDescription }}">
