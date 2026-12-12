@@ -14,6 +14,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/i18n"
 )
 
 // errClientNotFound is returned inside a client role write transaction when the client vanished
@@ -45,6 +46,7 @@ type groupRolesDatabase interface {
 	GetGroupRolesByGroupID(ctx context.Context, tx *sql.Tx, groupID int64) ([]record.GroupRole, error)
 	GetRolesByIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.Role, error)
 	GetRoleVisibleClientsByRoleIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RoleVisibleClient, error)
+	IsGroupInNewUserDefaults(ctx context.Context, tx *sql.Tx, groupID int64) (bool, error)
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 }
 
@@ -465,6 +467,7 @@ func HandleGroupRolesPut(database groupRolesDatabase, auditLogger AuditLogger) h
 
 			insert, remove := replaceSet(stored, roleKey, rowID, wanted)
 			attemptRemoved := revokedKeys(stored, roleKey, wanted)
+			var attemptGranted, attemptRevoked []administrativeRole
 			if !holdsManage {
 				changed := append(append([]int64{}, insert...), attemptRemoved...)
 				if ceilingErr := checkRoleAssignmentCeilingTx(r.Context(), database, tx, targetKindGroup, group.ID, changed); ceilingErr != nil {
@@ -479,6 +482,24 @@ func HandleGroupRolesPut(database groupRolesDatabase, auditLogger AuditLogger) h
 					}
 				}
 			} else {
+				// Even authserver:manage cannot assign an administrative role to a group in
+				// new-user defaults under the administrators' lock (#1122 decisions 10 and 11).
+				if len(insert) > 0 {
+					var readErr error
+					attemptGranted, readErr = administrativeRoles(r.Context(), database, tx, insert)
+					if readErr != nil {
+						return readErr
+					}
+					if len(attemptGranted) > 0 {
+						inDefaults, defaultErr := database.IsGroupInNewUserDefaults(r.Context(), tx, group.ID)
+						if defaultErr != nil {
+							return errs.Wrap(defaultErr, "database error checking new-user default groups under lock")
+						}
+						if inDefaults {
+							return errGroupNewUserDefaultAdministrativeRole
+						}
+					}
+				}
 				removesManage, guardReadErr := administrators.rolesGiveManage(r.Context(), attemptRemoved)
 				if guardReadErr != nil {
 					return guardReadErr
@@ -502,21 +523,23 @@ func HandleGroupRolesPut(database groupRolesDatabase, auditLogger AuditLogger) h
 				}
 			}
 
-			var attemptGranted, attemptRevoked []administrativeRole
 			var attemptUserCount, attemptClientCount int
 			if holdsManage {
 				if guardErr := administrators.leavesAnAdministrator(r.Context()); guardErr != nil {
 					return guardErr
 				}
-				var readErr error
-				attemptGranted, attemptRevoked, readErr = partitionChangedAdministrativeRoles(r.Context(), database, tx, insert, attemptRemoved)
-				if readErr != nil {
-					return readErr
-				}
-				if len(attemptGranted) > 0 || len(attemptRevoked) > 0 {
-					attemptUserCount, attemptClientCount, readErr = countGroupMembersTx(r.Context(), database, tx, group.ID)
+				if len(attemptRemoved) > 0 {
+					var readErr error
+					attemptRevoked, readErr = administrativeRoles(r.Context(), database, tx, attemptRemoved)
 					if readErr != nil {
 						return readErr
+					}
+				}
+				if len(attemptGranted) > 0 || len(attemptRevoked) > 0 {
+					var countErr error
+					attemptUserCount, attemptClientCount, countErr = countGroupMembersTx(r.Context(), database, tx, group.ID)
+					if countErr != nil {
+						return countErr
 					}
 				}
 			}
@@ -533,6 +556,10 @@ func HandleGroupRolesPut(database groupRolesDatabase, auditLogger AuditLogger) h
 		}
 		if errors.Is(err, errGroupNotFound) {
 			writeJSONError(w, "Group not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, errGroupNewUserDefaultAdministrativeRole) {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeGroupNewUserDefaultAdministrativeRole, nil))
 			return
 		}
 		if errors.Is(err, errLastAdministrator) {

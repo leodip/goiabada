@@ -261,10 +261,17 @@ func TestHandleGroupGet_CallerCan(t *testing.T) {
 		var top map[string]json.RawMessage
 		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &top))
 		assert.NotContains(t, top, "callerCan", "list envelope must not carry a top-level callerCan")
+		assert.NotContains(t, top, "eligibleForNewUserDefaults", "list envelope must not carry a top-level eligibleForNewUserDefaults")
 		var items []json.RawMessage
 		require.NoError(t, json.Unmarshal(top["groups"], &items))
 		require.Len(t, items, 1)
 		assert.Equal(t, map[string]bool{"change": true, "changeHoldings": false, "delete": false}, decodeCallerCan(t, items[0], wantKeys))
+		var item struct {
+			EligibleForNewUserDefaults *bool `json:"eligibleForNewUserDefaults"`
+		}
+		require.NoError(t, json.Unmarshal(items[0], &item))
+		require.NotNil(t, item.EligibleForNewUserDefaults)
+		assert.True(t, *item.EligibleForNewUserDefaults)
 		database.AssertExpectations(t)
 	})
 }
@@ -462,10 +469,17 @@ func TestHandleRoleGet_CallerCan(t *testing.T) {
 		var top map[string]json.RawMessage
 		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &top))
 		assert.NotContains(t, top, "callerCan", "list envelope must not carry a top-level callerCan")
+		assert.NotContains(t, top, "eligibleForNewUserDefaults", "list envelope must not carry a top-level eligibleForNewUserDefaults")
 		var items []json.RawMessage
 		require.NoError(t, json.Unmarshal(top["roles"], &items))
 		require.Len(t, items, 1)
 		assert.Equal(t, map[string]bool{"change": true}, decodeCallerCan(t, items[0], wantKeys))
+		var item struct {
+			EligibleForNewUserDefaults *bool `json:"eligibleForNewUserDefaults"`
+		}
+		require.NoError(t, json.Unmarshal(items[0], &item))
+		require.NotNil(t, item.EligibleForNewUserDefaults)
+		assert.True(t, *item.EligibleForNewUserDefaults)
 		database.AssertExpectations(t)
 	})
 }

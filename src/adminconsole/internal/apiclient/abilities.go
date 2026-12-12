@@ -185,6 +185,10 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 	"GetSettingsGeneral":    {abilities.SettingsRead},
 	"UpdateSettingsGeneral": {abilities.SettingsWrite},
 
+	// settings_new_user_defaults.go
+	"GetSettingsNewUserDefaults":    {abilities.SettingsRead},
+	"UpdateSettingsNewUserDefaults": {abilities.NewUserDefaultsWrite},
+
 	// settings_keys.go
 	"GetSettingsKeys":    {abilities.KeysRead},
 	"RotateSettingsKeys": {abilities.KeysWrite},

@@ -509,7 +509,7 @@ func HandleRegisterPost(
 			return
 		}
 
-		user, err = userCreator.CreateUser(r.Context(), &usercreation.Input{
+		created, err := userCreator.CreateUser(r.Context(), &usercreation.Input{
 			Email:         email,
 			EmailVerified: false,
 			PasswordHash:  passwordHash,
@@ -518,11 +518,9 @@ func HandleRegisterPost(
 			pageRenderer.InternalServerError(w, r, err)
 			return
 		}
+		user = created.User
 
-		auditLogger.Log(r.Context(), audit.EventCreatedUser, map[string]interface{}{
-			"user_id":      user.ID,
-			"email_digest": hashutil.HashString(user.Email),
-		})
+		auditLogger.Log(r.Context(), audit.EventCreatedUser, created.AuditDetails())
 
 		// The welcome email goes out in a job once the response is written, deferred so it is handed
 		// over on either answer below: a relay that is down, or a render that fails, is one Error

@@ -1273,3 +1273,32 @@ func TestToRoleVisibleClientResponses_SortsByIdentifier(t *testing.T) {
 		{ID: 30, ClientIdentifier: "payroll-web"},
 	}, got)
 }
+
+func TestToSettingsNewUserDefaultsResponse_SortsByIdentifierAndReturnsEmptyArrays(t *testing.T) {
+	empty := ToSettingsNewUserDefaultsResponse(record.NewUserDefaults{})
+	assert.NotNil(t, empty.Roles)
+	assert.NotNil(t, empty.Groups)
+	assert.Empty(t, empty.Roles)
+	assert.Empty(t, empty.Groups)
+
+	got := ToSettingsNewUserDefaultsResponse(record.NewUserDefaults{
+		Roles: []record.NewUserDefaultRoleItem{
+			{ID: 20, RoleIdentifier: "member"},
+			{ID: 10, RoleIdentifier: "customer"},
+		},
+		Groups: []record.NewUserDefaultGroupItem{
+			{ID: 40, GroupIdentifier: "users"},
+			{ID: 30, GroupIdentifier: "everyone"},
+		},
+	})
+	assert.Equal(t, api.SettingsNewUserDefaultsResponse{
+		Roles: []api.NewUserDefaultRoleResponse{
+			{ID: 10, RoleIdentifier: "customer"},
+			{ID: 20, RoleIdentifier: "member"},
+		},
+		Groups: []api.NewUserDefaultGroupResponse{
+			{ID: 30, GroupIdentifier: "everyone"},
+			{ID: 40, GroupIdentifier: "users"},
+		},
+	}, got)
+}

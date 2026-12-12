@@ -48,6 +48,7 @@ const (
 	ClientsSecret          Ability = "clients.secret"
 	SettingsRead           Ability = "settings.read"
 	SettingsWrite          Ability = "settings.write"
+	NewUserDefaultsWrite   Ability = "new-user-defaults.write"
 	BrandsRead             Ability = "brands.read"
 	BrandsWrite            Ability = "brands.write"
 	KeysRead               Ability = "keys.read"
@@ -284,6 +285,11 @@ var (
 		SettingsWrite: {
 			{scopeManageSettings},
 			{scopeManage},
+		},
+		NewUserDefaultsWrite: {
+			{scopeManage},
+			{scopeManageSettings, scopeManageUsers},
+			{scopeManageSettings, scopeGrantPermissions},
 		},
 		BrandsRead: {
 			{scopeAdminRead},

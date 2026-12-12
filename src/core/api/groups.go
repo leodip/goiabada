@@ -16,12 +16,13 @@ type GroupResponse struct {
 	ClientMemberCount    int        `json:"clientMemberCount"`
 }
 
-// GroupListItemResponse is one group in GET /api/v1/admin/groups, carrying callerCan beside the
-// group fields so list and assignment-picker callers can judge administrative groups without a
-// detail call per row (#1127 D1).
+// GroupListItemResponse is one group in GET /api/v1/admin/groups, carrying callerCan and
+// eligibleForNewUserDefaults beside the group fields so list and picker callers can judge
+// administrative groups without a detail call per row (#1127 D1, #1122 decision 12).
 type GroupListItemResponse struct {
 	GroupResponse
-	CallerCan GroupCallerCanResponse `json:"callerCan"`
+	CallerCan                  GroupCallerCanResponse `json:"callerCan"`
+	EligibleForNewUserDefaults bool                   `json:"eligibleForNewUserDefaults"`
 }
 
 type GetGroupsResponse struct {

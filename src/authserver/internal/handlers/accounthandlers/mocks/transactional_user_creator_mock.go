@@ -13,7 +13,6 @@ import (
 	"context"
 	"database/sql"
 
-	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/usercreation"
 	mock "github.com/stretchr/testify/mock"
 )
@@ -55,23 +54,23 @@ func (_m *TransactionalUserCreator) EXPECT() *TransactionalUserCreator_Expecter 
 }
 
 // CreateUserInTransaction provides a mock function for the type TransactionalUserCreator
-func (_mock *TransactionalUserCreator) CreateUserInTransaction(ctx context.Context, tx *sql.Tx, input *usercreation.Input) (*record.User, error) {
+func (_mock *TransactionalUserCreator) CreateUserInTransaction(ctx context.Context, tx *sql.Tx, input *usercreation.Input) (*usercreation.Result, error) {
 	ret := _mock.Called(ctx, tx, input)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CreateUserInTransaction")
 	}
 
-	var r0 *record.User
+	var r0 *usercreation.Result
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *usercreation.Input) (*record.User, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *usercreation.Input) (*usercreation.Result, error)); ok {
 		return returnFunc(ctx, tx, input)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *usercreation.Input) *record.User); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *usercreation.Input) *usercreation.Result); ok {
 		r0 = returnFunc(ctx, tx, input)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*record.User)
+			r0 = ret.Get(0).(*usercreation.Result)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, *usercreation.Input) error); ok {
@@ -118,12 +117,12 @@ func (_c *TransactionalUserCreator_CreateUserInTransaction_Call) Run(run func(ct
 	return _c
 }
 
-func (_c *TransactionalUserCreator_CreateUserInTransaction_Call) Return(user *record.User, err error) *TransactionalUserCreator_CreateUserInTransaction_Call {
-	_c.Call.Return(user, err)
+func (_c *TransactionalUserCreator_CreateUserInTransaction_Call) Return(result *usercreation.Result, err error) *TransactionalUserCreator_CreateUserInTransaction_Call {
+	_c.Call.Return(result, err)
 	return _c
 }
 
-func (_c *TransactionalUserCreator_CreateUserInTransaction_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, input *usercreation.Input) (*record.User, error)) *TransactionalUserCreator_CreateUserInTransaction_Call {
+func (_c *TransactionalUserCreator_CreateUserInTransaction_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, input *usercreation.Input) (*usercreation.Result, error)) *TransactionalUserCreator_CreateUserInTransaction_Call {
 	_c.Call.Return(run)
 	return _c
 }

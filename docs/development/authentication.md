@@ -1425,6 +1425,38 @@ have plain names, which section 2.2.2 allows.
       transaction and again under `AcquireManagePermissionRow`. `GroupCallerCanResponse` surfaces
       separate `change`, `changeHoldings` and `delete` flags on both group detail and group list
       responses (#1120 decision 11).
+    - **New-user default guards** (`handler_api_settings_new_user_defaults.go`,
+      `handler_api_role_permissions.go`, `handler_api_group_permissions.go`,
+      `handler_api_holder_roles.go`, `handler_api_role_holders.go`, #1122 decisions 6 to 11):
+      - Reading `GET /api/v1/admin/settings/new-user-defaults` requires `abilities.SettingsRead`;
+        saving `PUT /api/v1/admin/settings/new-user-defaults` requires
+        `abilities.NewUserDefaultsWrite` (`authserver:manage`, or `authserver:manage-settings`
+        paired with `authserver:manage-users` or `authserver:grant-permissions`). Before opening a
+        transaction, `HandleSettingsNewUserDefaultsPut` checks `groupIds` against the 1,000-entry
+        cap before deduplication (`handler.new_user_defaults.groups_too_many`) and requires both
+        `expectedRoleIds` and `expectedGroupIds`. Under `AcquireManagePermissionRow`, it compares
+        both expected sets against current storage before checking target existence (so a stale set
+        — including a cascaded deletion — answers `409 CONCURRENT_UPDATE` rather than being masked
+        by a missing-target 400), answers unknown requested targets with localized HTTP `400`
+        (`handler.new_user_defaults.role_not_found` or `handler.new_user_defaults.group_not_found`), refuses any administrative role or any group
+        holding an administrative permission directly or through its roles for every caller
+        including `authserver:manage` (`handler.new_user_defaults.role_administrative` or
+        `handler.new_user_defaults.group_administrative`), replaces both sets atomically, and emits
+        one `updated_new_user_defaults` audit event after commit naming what was added and removed
+        by kind.
+      - In reverse, even an `authserver:manage` token cannot add any of the seventeen
+        administrative permissions on `authserver` to a role selected in `new_user_default_roles`,
+        a group selected in `new_user_default_groups`, or a role held by a group selected in
+        `new_user_default_groups`, nor assign a role containing an administrative permission to a
+        selected default group via `PUT /groups/{id}/roles` or `POST /roles/{id}/groups`. Each route
+        checks `IsRoleInNewUserDefaults` or `IsGroupInNewUserDefaults` inside its transaction under
+        `AcquireManagePermissionRow` after its optimistic concurrency checks and refuses with
+        localized HTTP `400` (`handler.role.new_user_default_administrative_permission`,
+        `handler.group.new_user_default_administrative_permission`, or
+        `handler.group.new_user_default_administrative_role`), leaving storage unchanged and
+        emitting no audit event. Ordinary edits, removals, same-named permissions on other
+        resources, `authserver:manage-account`, and former defaults no longer reached by either table
+        stay under the ordinary scope, client-member, conflict, and last-administrator rules.
   - **Last-administrator guard** (`apihandlers/last_administrator.go`): every write that can remove
     a holder of `authserver:manage` opens its transaction with `AcquireManagePermissionRow`, decides
     under that lock whether it removes a holder via `userHoldsManage` (direct grant, direct roles,

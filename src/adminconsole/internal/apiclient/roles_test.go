@@ -102,8 +102,8 @@ func TestAuthServerClient_GetAllRolesDecodesEachRowsFields(t *testing.T) {
 }
 
 func TestAuthServerClient_GetRolesDecodesEachRowsCallerCan(t *testing.T) {
-	client, recorded := serves(t, `{"roles":[{`+roleBodyFields+`,"callerCan":{"change":true}},`+
-		`{"id":10,"roleIdentifier":"settings-reader","description":"Reads settings","userCount":0,"groupCount":1,"clientCount":0,"callerCan":{"change":false}}]}`)
+	client, recorded := serves(t, `{"roles":[{`+roleBodyFields+`,"callerCan":{"change":true},"eligibleForNewUserDefaults":true},`+
+		`{"id":10,"roleIdentifier":"settings-reader","description":"Reads settings","userCount":0,"groupCount":1,"clientCount":0,"callerCan":{"change":true},"eligibleForNewUserDefaults":false}]}`)
 
 	roles, err := client.GetRoles(context.Background(), "an-access-token")
 	require.NoError(t, err)
@@ -114,8 +114,10 @@ func TestAuthServerClient_GetRolesDecodesEachRowsCallerCan(t *testing.T) {
 	require.Len(t, roles, 2)
 	assert.Equal(t, "order-managers", roles[0].RoleIdentifier)
 	assert.True(t, roles[0].CallerCan.Change)
+	assert.True(t, roles[0].EligibleForNewUserDefaults)
 	assert.Equal(t, "settings-reader", roles[1].RoleIdentifier)
-	assert.False(t, roles[1].CallerCan.Change)
+	assert.True(t, roles[1].CallerCan.Change)
+	assert.False(t, roles[1].EligibleForNewUserDefaults)
 }
 
 func TestAuthServerClient_CreateAndUpdateRoleReturnTheSavedRole(t *testing.T) {

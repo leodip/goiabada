@@ -40,17 +40,18 @@ func migratedIsolatedDB(t *testing.T) *isolatedDB {
 }
 
 // authServerPermissionDescriptions is the full set of eighteen built-in permissions on the
-// authserver resource and their seeded descriptions: the seven boundary descriptions from #402
-// (migration 000058) plus the eleven narrower administrative permissions from #1126. Both the seed
-// test and the #1126 migration test read this table so the two cannot drift;
-// boundaryDescriptions000058 stays as the historical record of what 000058 wrote.
+// authserver resource and their seeded descriptions: the boundary descriptions from #402
+// (migration 000058), the eleven narrower administrative permissions from #1126, and the updated
+// manage-settings wording from #1122 (migration 000109). Both the seed test and the #1126
+// migration test read this table so the two cannot drift; boundaryDescriptions000058 stays as the
+// historical record of what 000058 wrote.
 var authServerPermissionDescriptions = map[string]string{
 	"manage-account":         "View and update user account data for the current user",
 	"manage":                 "Full administration, including administrators and administrative permissions",
 	"admin-read":             "Read-only access to all admin API endpoints",
 	"manage-users":           "Manage users and groups that are not administrators, and their non-administrative permissions",
 	"manage-clients":         "Manage OAuth2 clients that are not administrators",
-	"manage-settings":        "Manage system settings, except email and audit logging, and signing keys",
+	"manage-settings":        "Manage system settings and signing keys, except email, audit logging and new-user defaults",
 	"browser-sessions":       "Read and write admin console browser sessions",
 	"read-users":             "Read users, groups, memberships, attributes, sessions and consents",
 	"read-clients":           "Read clients, without their secrets",
@@ -263,6 +264,21 @@ func TestSeed_FreshInstallation(t *testing.T) {
 
 		migrateToHead000065(t, h)
 		assert.Emptyf(t, uiThemeOf000065(t, h, 1), "and keeps it on the next start on %s", dbType())
+	})
+
+	t.Run("new-user defaults start empty", func(t *testing.T) {
+		defaults, err := h.DB.GetNewUserDefaults(ctx, nil, 1)
+		require.NoError(t, err)
+		assert.Emptyf(t, defaults.Roles, "fresh installation must have no default roles on %s", dbType())
+		assert.Emptyf(t, defaults.Groups, "fresh installation must have no default groups on %s", dbType())
+
+		roleLinks, err := h.DB.GetNewUserDefaultRolesBySettingsID(ctx, nil, 1)
+		require.NoError(t, err)
+		assert.Empty(t, roleLinks)
+
+		groupLinks, err := h.DB.GetNewUserDefaultGroupsBySettingsID(ctx, nil, 1)
+		require.NoError(t, err)
+		assert.Empty(t, groupLinks)
 	})
 }
 

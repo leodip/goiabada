@@ -25,12 +25,13 @@ type RoleVisibleClientResponse struct {
 	ClientIdentifier string `json:"clientIdentifier"`
 }
 
-// RoleListItemResponse is one role in GET /api/v1/admin/roles, carrying callerCan beside the role
-// fields so list and assignment-picker callers can judge administrative roles without a detail call
-// per row (#1127 D1).
+// RoleListItemResponse is one role in GET /api/v1/admin/roles, carrying callerCan and
+// eligibleForNewUserDefaults beside the role fields so list and picker callers can judge
+// administrative roles without a detail call per row (#1127 D1, #1122 decision 12).
 type RoleListItemResponse struct {
 	RoleResponse
-	CallerCan RoleCallerCanResponse `json:"callerCan"`
+	CallerCan                  RoleCallerCanResponse `json:"callerCan"`
+	EligibleForNewUserDefaults bool                  `json:"eligibleForNewUserDefaults"`
 }
 
 type GetRolesResponse struct {

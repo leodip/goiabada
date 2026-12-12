@@ -103,7 +103,39 @@ Preserve the row locks that make security decisions atomic:
   depend on (#1120 decision 9: a client join beating a users-only group permission save refuses the
   permission save `403 INSUFFICIENT_SCOPE`; the reverse order allows an authorized join after an
   ordinary grant and refuses a granular join `403 MANAGE_SCOPE_REQUIRED` after an administrative
-  grant). Keeping `AcquireManagePermissionRow` ahead of the user's or client's row holds one lock
+  grant). Under the same `AcquireManagePermissionRow` lock, role and group permission saves
+  (`HandleRolePermissionsPut`, `HandleGroupPermissionsPut`) and both directions of group role
+  assignment (`HandleGroupRolesPut`, `HandleRoleGroupAddPost`) also check `IsRoleInNewUserDefaults`
+  (covering direct rows in `new_user_default_roles` and roles held by groups in
+  `new_user_default_groups`) or `IsGroupInNewUserDefaults` for every caller including
+  `authserver:manage`, refusing to add an administrative permission or assign an administrative role
+  to a selected default (#1122 decisions 10 and 11). Saving new-user defaults
+  (`HandleSettingsNewUserDefaultsPut`) takes the same exclusive `AcquireManagePermissionRow` first,
+  compares both `expectedRoleIds` and `expectedGroupIds` against current storage before validating
+  requested targets, verifies non-administrative eligibility via `administrativeRoles` and
+  `administrativeGroups` under the lock for every caller including `authserver:manage`, and replaces
+  both join tables atomically (#1122 decisions 8, 9 and 11). Reading new-user defaults
+  (`HandleSettingsNewUserDefaultsGet`) runs in a transaction that takes
+  `AcquireManagePermissionRowForShare` first, so locking `READ COMMITTED` engines (SQL Server)
+  cannot interleave roles and groups across a concurrent save (`new_user_defaults_save_race_test.go`).
+  Account creation (`usercreation.Creator.CreateUser`
+  and `CreateUserInTransaction`) takes the shared administrators' lock,
+  `AcquireManagePermissionRowForShare`, as the first statement of every transaction attempt — before
+  activation's account-permission reads can fix a MySQL snapshot — and then inserts the user row,
+  `authserver:manage-account`, and calls `ApplyNewUserDefaults` to insert direct `users_roles` and
+  `users_groups` rows from the live `new_user_default_roles` and `new_user_default_groups` tables
+  joined to surviving `roles` and `groups` (#1122 decisions 4 and 5). `AcquireManagePermissionRowForShare`
+  uses `FOR SHARE` on MySQL and `FOR SHARE OF permissions` on PostgreSQL (not `FOR KEY SHARE`, which
+  permits non-key updates), `WITH (REPEATABLEREAD, ROWLOCK)` on SQL Server (selecting the
+  non-indexed `updated_at` column so the query touches the clustered index row that
+  `AcquireManagePermissionRow` locks exclusively rather than stopping at the covering
+  `idx_permission_identifier_resource` index, holding the shared lock to transaction end even under
+  RCSI), and a plain read on SQLite's single connection: concurrent
+  account creations overlap on multi-connection engines while serializing against exclusive
+  `AcquireManagePermissionRow` holders such as defaults saves and role or group deletions
+  (`manage_permission_lock_test.go`, `new_user_defaults_creation_race_test.go`,
+  `new_user_defaults_save_race_test.go`). Keeping `AcquireManagePermissionRow` ahead of
+  the user's or client's row holds one lock
   order across these writes (matching the deletions and the disable above) and, on MySQL, leaves the
   snapshot unfixed until both locks are held (`ceiling_race_test.go`, `role_race_test.go`).
 - A disconnect (`revocation.DisconnectClientTx`) reads the client and the user's sessions before it
@@ -184,7 +216,10 @@ it needs on the transaction, returns each failure through `errs.Wrap` and writes
 a deadlock victim's body is rerun; then answers, audit events after the commit. A save replacing a
 whole list is the common case: a client's redirect URIs, sign-out redirect
 URIs, web origins and introspection resources, user, group, client, role and resource permissions, a
-user's and a client's groups, a user's, a group's and a client's roles, a legal document's apps, and a role's
+user's and a client's groups, a user's, a group's and a client's roles, new-user default roles and
+groups (`PUT /api/v1/admin/settings/new-user-defaults`, carrying both `expectedRoleIds` and
+`expectedGroupIds` and comparing both under `AcquireManagePermissionRow` before checking target
+existence), a legal document's apps, and a role's
 visible clients (when `PUT /api/v1/admin/roles/{id}` supplies visibility settings; omitting all
 four visibility fields — `visibleToAllClients`, `clientIds`, `expectedVisibleToAllClients` and
 `expectedClientIds` — leaves the stored visibility untouched). Each requires the list as its caller
@@ -410,7 +445,7 @@ name with `ALTER TABLE ... RENAME INDEX`, in a migration of the same number, as 
 
 The authserver internal tier runs `TestMigrationSource_TheFourCommittedDirectories` in
 `src/authserver/internal/data`, which holds the four `migrations/` directories to the rules
-decidable from the text alone: naming, pairing against `migrator.RollbackFloor` (`000108`; every
+decidable from the text alone: naming, pairing against `migrator.RollbackFloor` (`000109`; every
 migration above the floor requires a `.down.sql`, every `.down.sql` requires its `.up.sql`, and no
 `.down.sql` is allowed at or below the floor), one number meaning one change, the collation pins on
 MySQL and SQL Server, a named `CONSTRAINT` on every added SQL Server `DEFAULT` and a spelled-out

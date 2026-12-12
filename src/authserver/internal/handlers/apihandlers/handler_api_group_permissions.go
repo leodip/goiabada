@@ -14,10 +14,17 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/i18n"
+)
+
+var (
+	errGroupNewUserDefaultAdministrativePermission = errors.New("cannot add an administrative permission to a group given to new users")
+	errGroupNewUserDefaultAdministrativeRole       = errors.New("cannot assign an administrative role to a group given to new users")
 )
 
 // groupPermissionsDatabase is what the group permission endpoints need: the group's grants and
-// the catalogue they are granted from, and what the administrative policy reads to judge a save.
+// the catalogue they are granted from, and what the administrative policy and new-user default
+// guard read to judge a save.
 type groupPermissionsDatabase interface {
 	administrativeGroupPolicyDatabase
 	groupClientMembersPolicyDatabase
@@ -30,6 +37,7 @@ type groupPermissionsDatabase interface {
 	GetPermissionByID(ctx context.Context, tx *sql.Tx, permissionID int64) (*record.Permission, error)
 	GetResourceByID(ctx context.Context, tx *sql.Tx, resourceID int64) (*record.Resource, error)
 	GroupLoadPermissions(ctx context.Context, tx *sql.Tx, group *record.Group) error
+	IsGroupInNewUserDefaults(ctx context.Context, tx *sql.Tx, groupID int64) (bool, error)
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 }
 
@@ -221,6 +229,17 @@ func HandleGroupPermissionsPut(
 					}
 				}
 			} else {
+				// Even authserver:manage cannot promote a group in new-user defaults under the
+				// administrators' lock (#1122 decisions 10 and 11).
+				if containsAnyAdministrative(insert, administrative) {
+					inDefaults, defaultErr := database.IsGroupInNewUserDefaults(r.Context(), tx, group.ID)
+					if defaultErr != nil {
+						return errs.Wrap(defaultErr, "database error checking new-user default groups under lock")
+					}
+					if inDefaults {
+						return errGroupNewUserDefaultAdministrativePermission
+					}
+				}
 				if decideErr := administrators.decide(r.Context(), slices.Contains(attemptRevoked, administrators.manageID)); decideErr != nil {
 					return decideErr
 				}
@@ -263,6 +282,10 @@ func HandleGroupPermissionsPut(
 		}
 		if errors.Is(err, errGroupNotFound) {
 			writeJSONError(w, "Group not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, errGroupNewUserDefaultAdministrativePermission) {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeGroupNewUserDefaultAdministrativePermission, nil))
 			return
 		}
 		if errors.Is(err, errLastAdministrator) {

@@ -51,6 +51,14 @@ func TestInitRoutes_SettingsRoutesOpenForDeclaredAbilities(t *testing.T) {
 			_, _ = w.Write([]byte(`{"appName":"Goiabada","issuer":"https://auth.example.test","passwordPolicy":"nist","pkceRequired":true}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/settings/general":
 			_, _ = w.Write([]byte(`{"appName":"Goiabada","issuer":"https://auth.example.test","passwordPolicy":"nist","pkceRequired":true}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/settings/new-user-defaults":
+			_, _ = w.Write([]byte(`{"roles":[],"groups":[]}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/settings/new-user-defaults":
+			_, _ = w.Write([]byte(`{"roles":[],"groups":[]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/roles":
+			_, _ = w.Write([]byte(`{"roles":[]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/groups":
+			_, _ = w.Write([]byte(`{"groups":[]}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/settings/sessions":
 			_, _ = w.Write([]byte(`{"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":86400,"maxUserSessionsPerUser":5,"keepSignedIn":"ask","keepSignedInIdleTimeoutInSeconds":86400,"keepSignedInMaxLifetimeInSeconds":604800}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/settings/sessions":
@@ -148,6 +156,9 @@ func TestInitRoutes_SettingsRoutesOpenForDeclaredAbilities(t *testing.T) {
 	}{
 		{"general get", http.MethodGet, "/admin/settings/general", nil, "", "openid authserver:read-settings", "openid authserver:read-users", http.StatusOK, false},
 		{"general post", http.MethodPost, "/admin/settings/general", []byte("appName=Goiabada&issuer=https%3A%2F%2Fauth.example.test&passwordPolicy=nist&pkceRequired=on"), "application/x-www-form-urlencoded", "openid authserver:manage-settings", "openid authserver:read-settings", http.StatusFound, false},
+		{"new-user-defaults post (manage-settings + manage-users)", http.MethodPost, "/admin/settings/new-user-defaults", []byte(""), "application/x-www-form-urlencoded", "openid authserver:manage-settings authserver:manage-users", "openid authserver:manage-settings", http.StatusFound, false},
+		{"new-user-defaults post (manage-settings + grant-permissions)", http.MethodPost, "/admin/settings/new-user-defaults", []byte(""), "application/x-www-form-urlencoded", "openid authserver:manage-settings authserver:grant-permissions", "openid authserver:read-settings authserver:manage-users", http.StatusFound, false},
+		{"new-user-defaults post (manage)", http.MethodPost, "/admin/settings/new-user-defaults", []byte(""), "application/x-www-form-urlencoded", "openid authserver:manage", "openid authserver:grant-permissions", http.StatusFound, false},
 		{"sessions get", http.MethodGet, "/admin/settings/sessions", nil, "", "openid authserver:read-settings", "openid authserver:read-users", http.StatusOK, false},
 		{"sessions post", http.MethodPost, "/admin/settings/sessions", []byte("userSessionIdleTimeoutInSeconds=3600&userSessionMaxLifetimeInSeconds=86400&maxUserSessionsPerUser=5&keepSignedIn=ask&keepSignedInIdleTimeoutInSeconds=86400&keepSignedInMaxLifetimeInSeconds=604800"), "application/x-www-form-urlencoded", "openid authserver:manage-settings", "openid authserver:read-settings", http.StatusFound, false},
 		{"tokens get", http.MethodGet, "/admin/settings/tokens", nil, "", "openid authserver:read-settings", "openid authserver:read-users", http.StatusOK, false},
@@ -247,4 +258,35 @@ func TestInitRoutes_SettingsRoutesOpenForDeclaredAbilities(t *testing.T) {
 			assert.False(t, called, "refused route must not call the Admin API")
 		})
 	}
+
+	t.Run("general GET fetches role and group pickers only for new-user-defaults writers", func(t *testing.T) {
+		for _, tc := range []struct {
+			scope       string
+			wantPickers bool
+		}{
+			{"openid authserver:read-settings", false},
+			{"openid authserver:admin-read", false},
+			{"openid authserver:manage-settings", false},
+			{"openid authserver:manage-settings authserver:manage-users", true},
+		} {
+			t.Run(tc.scope, func(t *testing.T) {
+				var seenPaths []string
+				s, cookies := newSignedInConsole(t, tc.scope, func(w http.ResponseWriter, r *http.Request) {
+					seenPaths = append(seenPaths, r.URL.Path)
+					apiStub(w, r)
+				})
+				rec := serveReq(s, http.MethodGet, "/admin/settings/general", nil, "", cookies, false)
+				require.Equal(t, http.StatusOK, rec.Code)
+				assert.Contains(t, seenPaths, "/api/v1/admin/settings/general")
+				assert.Contains(t, seenPaths, "/api/v1/admin/settings/new-user-defaults")
+				if tc.wantPickers {
+					assert.Contains(t, seenPaths, "/api/v1/admin/roles")
+					assert.Contains(t, seenPaths, "/api/v1/admin/groups")
+				} else {
+					assert.NotContains(t, seenPaths, "/api/v1/admin/roles")
+					assert.NotContains(t, seenPaths, "/api/v1/admin/groups")
+				}
+			})
+		}
+	})
 }

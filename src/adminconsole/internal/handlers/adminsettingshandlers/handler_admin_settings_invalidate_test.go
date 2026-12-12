@@ -35,6 +35,18 @@ func (a settingsSaveAPI) GetSettingsGeneral(context.Context, string) (*api.Setti
 	return &api.SettingsGeneralResponse{Issuer: "https://issuer.example"}, nil
 }
 
+func (a settingsSaveAPI) GetSettingsNewUserDefaults(context.Context, string) (*api.SettingsNewUserDefaultsResponse, error) {
+	return &api.SettingsNewUserDefaultsResponse{Roles: []api.NewUserDefaultRoleResponse{}, Groups: []api.NewUserDefaultGroupResponse{}}, nil
+}
+
+func (a settingsSaveAPI) GetRoles(context.Context, string) ([]api.RoleListItemResponse, error) {
+	panic("unexpected call to GetRoles")
+}
+
+func (a settingsSaveAPI) GetGroups(context.Context, string) ([]api.GroupListItemResponse, error) {
+	panic("unexpected call to GetGroups")
+}
+
 func (a settingsSaveAPI) UpdateSettingsGeneral(context.Context, string, *api.UpdateSettingsGeneralRequest) (*api.SettingsGeneralResponse, error) {
 	if a.saveErr != nil {
 		return nil, a.saveErr

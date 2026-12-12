@@ -184,7 +184,7 @@ for (const viewport of viewports) {
       const user = await users.create();
       await page.setViewportSize(size);
 
-      const pages: { url: string; form?: string }[] = [
+      const pages: { url: string; form?: string; forms?: string[] }[] = [
         { url: `${env.adminUrl}/` },
         { url: `${env.adminUrl}/admin/clients` },
         { url: clientUrl(client.id, "settings"), form: "#formClientSettings" },
@@ -196,18 +196,25 @@ for (const viewport of viewports) {
         { url: userUrl(user.id, "profile"), form: "main form.panel" },
         { url: `${env.adminUrl}/admin/groups` },
         { url: `${env.adminUrl}/admin/resources` },
-        { url: `${env.adminUrl}/admin/settings/general`, form: "main form.panel" },
+        // General holds two independent forms: ordinary general settings and New users defaults.
+        { url: `${env.adminUrl}/admin/settings/general`, forms: ["#formGeneralSettings", "#formNewUserDefaults"] },
         // The brand editor: its fields and the preview, two panes collapsing into one (#811).
         { url: newBrandUrl, form: "main .brand-editor" },
         { url: `${env.adminUrl}/admin/settings/keys` },
         { url: `${env.adminUrl}/admin/settings/audit-log-viewer` },
         { url: `${env.adminUrl}/account/profile`, form: "main form.panel" },
       ];
-      for (const { url, form } of pages) {
+      for (const { url, form, forms } of pages) {
         await test.step(url, async () => {
           await page.goto(url);
           expect.soft(await sidewaysScroll(page), `${url} scrolls sideways by`).toBeLessThanOrEqual(0);
-          if (form) expect.soft(await controlsPastTheEdge(page.locator(form)), `the fields and buttons past the screen's edge on ${url}`).toEqual([]);
+          const formSelectors = forms ?? (form ? [form] : []);
+          for (const selector of formSelectors) {
+            expect.soft(
+              await controlsPastTheEdge(page.locator(selector)),
+              `the fields and buttons past the screen's edge on ${url} (${selector})`,
+            ).toEqual([]);
+          }
         });
       }
 

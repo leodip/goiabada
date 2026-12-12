@@ -69,6 +69,7 @@ var (
 	charUpdateEmailSettings    = &api.UpdateSettingsEmailRequest{SMTPHost: "smtp.example.com"}
 	charSendTestEmail          = &api.SendTestEmailRequest{To: "jane@example.com"}
 	charUpdateGeneralSettings  = &api.UpdateSettingsGeneralRequest{AppName: "Goiabada"}
+	charUpdateNewUserDefaults  = &api.UpdateSettingsNewUserDefaultsRequest{RoleIDs: []int64{4}, GroupIDs: []int64{7}, ExpectedRoleIDs: []int64{}, ExpectedGroupIDs: []int64{2}}
 	charUpdateSessionsSettings = &api.UpdateSettingsSessionsRequest{UserSessionIdleTimeoutInSeconds: 900}
 	charUpdateTokensSettings   = &api.UpdateSettingsTokensRequest{TokenExpirationInSeconds: 300}
 	charUpdateTurnstile        = &api.UpdateSettingsTurnstileRequest{TurnstileSiteKey: "1x00000000000000000000AA"}
@@ -1423,6 +1424,43 @@ func wireCharacterization() []wireCase {
 			successStatus: 200, reply: `{"appName":"Goiabada"}`, want: "Goiabada",
 		},
 
+		// --- settings_new_user_defaults.go ------------------------------------------------
+		{
+			name: "GetSettingsNewUserDefaults",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetSettingsNewUserDefaults(ctx, charAccessToken)
+				if err != nil {
+					return nil, err
+				}
+				return got, nil
+			},
+			verb: "GET", path: "/api/v1/admin/settings/new-user-defaults", contentType: charJSON,
+			successStatus: 200,
+			reply:         `{"roles":[{"id":4,"roleIdentifier":"customer"}],"groups":[{"id":7,"groupIdentifier":"everyone"}]}`,
+			want: &api.SettingsNewUserDefaultsResponse{
+				Roles:  []api.NewUserDefaultRoleResponse{{ID: 4, RoleIdentifier: "customer"}},
+				Groups: []api.NewUserDefaultGroupResponse{{ID: 7, GroupIdentifier: "everyone"}},
+			},
+		},
+		{
+			name: "UpdateSettingsNewUserDefaults",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.UpdateSettingsNewUserDefaults(ctx, charAccessToken, charUpdateNewUserDefaults)
+				if err != nil {
+					return nil, err
+				}
+				return got, nil
+			},
+			verb: "PUT", path: "/api/v1/admin/settings/new-user-defaults", contentType: charJSON,
+			bodyOf:        charUpdateNewUserDefaults,
+			successStatus: 200,
+			reply:         `{"roles":[{"id":4,"roleIdentifier":"customer"}],"groups":[{"id":7,"groupIdentifier":"everyone"}]}`,
+			want: &api.SettingsNewUserDefaultsResponse{
+				Roles:  []api.NewUserDefaultRoleResponse{{ID: 4, RoleIdentifier: "customer"}},
+				Groups: []api.NewUserDefaultGroupResponse{{ID: 7, GroupIdentifier: "everyone"}},
+			},
+		},
+
 		// --- settings_keys.go -------------------------------------------------------------
 		{
 			name: "GetSettingsKeys",
@@ -2377,11 +2415,11 @@ func wireCharacterization() []wireCase {
 				if err != nil {
 					return nil, err
 				}
-				return []any{got[0].ID, got[0].ClientMemberCount, got[0].CallerCan.Change, got[0].CallerCan.ChangeHoldings, got[0].CallerCan.Delete}, nil
+				return []any{got[0].ID, got[0].ClientMemberCount, got[0].CallerCan.Change, got[0].CallerCan.ChangeHoldings, got[0].CallerCan.Delete, got[0].EligibleForNewUserDefaults}, nil
 			},
 			verb: "GET", path: "/api/v1/admin/groups",
-			successStatus: 200, reply: `{"groups":[{"id":4,"clientMemberCount":2,"callerCan":{"change":true,"changeHoldings":true,"delete":false}}]}`,
-			want: []any{int64(4), 2, true, true, false},
+			successStatus: 200, reply: `{"groups":[{"id":4,"clientMemberCount":2,"callerCan":{"change":true,"changeHoldings":true,"delete":false},"eligibleForNewUserDefaults":true}]}`,
+			want: []any{int64(4), 2, true, true, false, true},
 		},
 		{
 			name: "GetGroup",
@@ -2403,11 +2441,11 @@ func wireCharacterization() []wireCase {
 				if err != nil {
 					return nil, err
 				}
-				return []any{got[0].ID, got[0].CallerCan.Change}, nil
+				return []any{got[0].ID, got[0].CallerCan.Change, got[0].EligibleForNewUserDefaults}, nil
 			},
 			verb: "GET", path: "/api/v1/admin/roles",
-			successStatus: 200, reply: `{"roles":[{"id":9,"callerCan":{"change":true}}]}`,
-			want: []any{int64(9), true},
+			successStatus: 200, reply: `{"roles":[{"id":9,"callerCan":{"change":true},"eligibleForNewUserDefaults":false}]}`,
+			want: []any{int64(9), true, false},
 		},
 		{
 			name: "GetRole",
