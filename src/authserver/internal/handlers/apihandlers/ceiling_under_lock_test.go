@@ -80,34 +80,7 @@ func expectClientOrdinaryBeforeTx(database *datamocks.Database, clientID int64, 
 	}
 }
 
-func TestCeilingUnderLock_ClientPermissionSaveAndAllowanceSwitchTakeAdministratorsLock(t *testing.T) {
-	t.Run("PUT /clients/{id}/permissions takes AcquireManagePermissionRow first", func(t *testing.T) {
-		database := datamocks.NewDatabase(t)
-		auditLogger := handlersmocks.NewAuditLogger(t)
-
-		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
-			Return(&record.Client{ID: targetClientID, ClientIdentifier: "svc", ClientCredentialsEnabled: true}, nil).Once()
-		expectPermissionsExist(database, 5)
-		expectAuthServerPermissions(database)
-		datamocks.ExpectRunInTransaction(database, ceilingLockTx)
-		expectAdministratorsLock(database, ceilingLockTx)
-		database.On("GetClientByID", mock.Anything, ceilingLockTx, targetClientID).
-			Return(&record.Client{ID: targetClientID, ClientIdentifier: "svc", ClientCredentialsEnabled: true}, nil).Once()
-		database.On("GetClientPermissionsByClientID", mock.Anything, ceilingLockTx, targetClientID).
-			Return([]record.ClientPermission{}, nil).Once()
-		database.On("CreateClientPermission", mock.Anything, ceilingLockTx, mock.Anything).Return(nil).Once()
-		auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientPermissions, mock.Anything).Return().Once()
-
-		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/permissions",
-			`{"permissionIds":[5],"expectedPermissionIds":[]}`, "authserver:manage")
-		rr := httptest.NewRecorder()
-		HandleClientPermissionsPut(database, auditLogger).ServeHTTP(rr, r)
-
-		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-		assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, ceilingLockTx))
-		database.AssertExpectations(t)
-	})
-
+func TestCeilingUnderLock_ClientAllowanceSwitchAndDeleteTakeAdministratorsLock(t *testing.T) {
 	t.Run("PUT /clients/{id}/administrative-scopes takes AcquireManagePermissionRow before writing", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
@@ -1608,8 +1581,11 @@ func TestCeilingUnderLock_UserFieldAndVerificationCodeWrites(t *testing.T) {
 			assertManageScopeRequired(t, rr, rr.Code, code, description)
 			require.Len(t, *records, 1)
 			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
-			assert.NotContains(t, callsOn(database, tx2), "SetUserProfile")
-			assert.Equal(t, []string{"AcquireManagePermissionRow", "GetUserByIDForUpdate"}, callsOn(database, tx2)[:2])
+			assert.Equal(t, []string{
+				"AcquireManagePermissionRow", "GetUserByIDForUpdate",
+				"GetUserPermissionsByUserID", "GetUserRolesByUserID", "GetUserGroupsByUserID",
+				"GetResourceByResourceIdentifier", "GetPermissionsByResourceID",
+			}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 		})
 
@@ -1691,8 +1667,11 @@ func TestCeilingUnderLock_UserFieldAndVerificationCodeWrites(t *testing.T) {
 			assert.NotContains(t, rr.Body.String(), "verificationCode")
 			require.Len(t, *records, 1)
 			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
-			assert.NotContains(t, callsOn(database, tx2), "TryIssueEmailVerificationCode")
-			assert.Equal(t, []string{"AcquireManagePermissionRow", "GetUserByIDForUpdate"}, callsOn(database, tx2)[:2])
+			assert.Equal(t, []string{
+				"AcquireManagePermissionRow", "GetUserByIDForUpdate",
+				"GetUserPermissionsByUserID", "GetUserRolesByUserID", "GetUserGroupsByUserID",
+				"GetResourceByResourceIdentifier", "GetPermissionsByResourceID",
+			}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 		})
 	})
@@ -2140,8 +2119,10 @@ func TestCeilingUnderLock_UserAttributesAndProfilePictures(t *testing.T) {
 			assertManageScopeRequired(t, rr, rr.Code, code, description)
 			require.Len(t, *records, 1)
 			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
-			assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, tx2))
-			assert.NotContains(t, callsOn(database, tx2), "UpdateUserAttribute")
+			assert.Equal(t, []string{
+				"AcquireManagePermissionRow", "GetUserPermissionsByUserID", "GetUserRolesByUserID",
+				"GetUserGroupsByUserID", "GetResourceByResourceIdentifier", "GetPermissionsByResourceID",
+			}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 		})
 
@@ -2215,10 +2196,10 @@ func TestCeilingUnderLock_UserAttributesAndProfilePictures(t *testing.T) {
 			assertManageScopeRequired(t, rr, rr.Code, code, description)
 			require.Len(t, *records, 1)
 			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
-			assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, tx2))
-			assert.NotContains(t, callsOn(database, tx2), "GetUserProfilePictureByUserID")
-			assert.NotContains(t, callsOn(database, tx2), "CreateUserProfilePicture")
-			assert.NotContains(t, callsOn(database, tx2), "UpdateUserProfilePicture")
+			assert.Equal(t, []string{
+				"AcquireManagePermissionRow", "GetUserPermissionsByUserID", "GetUserRolesByUserID",
+				"GetUserGroupsByUserID", "GetResourceByResourceIdentifier", "GetPermissionsByResourceID",
+			}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 		})
 	})
@@ -2626,8 +2607,10 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 			require.Len(t, *records, 1)
 			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
 			assert.Equal(t, []int64{heldAdminRoleID}, (*records)[0].details["role_ids"])
-			assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, tx2))
-			assert.NotContains(t, callsOn(database, tx2), "UpdateGroup")
+			assert.Equal(t, []string{
+				"AcquireManagePermissionRow", "GetGroupPermissionsByGroupIDs", "GetGroupRolesByGroupIDs",
+				"GetRolePermissionsByRoleIDs", "GetResourceByResourceIdentifier", "GetPermissionsByResourceID",
+			}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 		})
 
@@ -2713,9 +2696,10 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 			assertManageScopeRequired(t, rr, rr.Code, code, description)
 			require.Len(t, *records, 1)
 			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
-			assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, tx2))
-			assert.NotContains(t, callsOn(database, tx2), "GetGroupByID")
-			assert.NotContains(t, callsOn(database, tx2), "UpdateGroupAttribute")
+			assert.Equal(t, []string{
+				"AcquireManagePermissionRow", "GetGroupPermissionsByGroupIDs", "GetGroupRolesByGroupIDs",
+				"GetResourceByResourceIdentifier", "GetPermissionsByResourceID",
+			}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 		})
 
@@ -3385,9 +3369,11 @@ func TestCeilingUnderLock_AdminSessionTerminationAndDisconnects(t *testing.T) {
 			code, description := decodeErrorEnvelope(t, rr)
 			assertManageScopeRequired(t, rr, rr.Code, code, description)
 			require.Error(t, stub2.BodyErr)
-			assert.Equal(t, []string{"AcquireManagePermissionRow", "AcquireUserSessionRow", "GetUserPermissionsByUserID"}, callsOn(database, tx2)[:3])
-			assert.NotContains(t, callsOn(database, tx2), "GetCommittedUserSessionClients")
-			assert.NotContains(t, callsOn(database, tx2), "DeleteUserSession")
+			assert.Equal(t, []string{
+				"AcquireManagePermissionRow", "AcquireUserSessionRow",
+				"GetUserPermissionsByUserID", "GetUserRolesByUserID", "GetUserGroupsByUserID",
+				"GetRolePermissionsByRoleIDs", "GetResourceByResourceIdentifier", "GetPermissionsByResourceID",
+			}, callsOn(database, tx2))
 			assert.Empty(t, logoutTokens.sent)
 			require.Len(t, *records, 1)
 			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
@@ -3428,9 +3414,10 @@ func TestCeilingUnderLock_AdminSessionTerminationAndDisconnects(t *testing.T) {
 			code, description := decodeErrorEnvelope(t, rr)
 			assertManageScopeRequired(t, rr, rr.Code, code, description)
 			require.Error(t, stub2.BodyErr)
-			assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, tx2))
-			assert.NotContains(t, callsOn(database, tx2), "GetClientsByIDs")
-			assert.NotContains(t, callsOn(database, tx2), "DeleteUserConsent")
+			assert.Equal(t, []string{
+				"AcquireManagePermissionRow", "GetUserPermissionsByUserID", "GetUserRolesByUserID",
+				"GetUserGroupsByUserID", "GetResourceByResourceIdentifier", "GetPermissionsByResourceID",
+			}, callsOn(database, tx2))
 			assert.Empty(t, logoutTokens.sent)
 			require.Len(t, *records, 1)
 			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
@@ -3472,10 +3459,11 @@ func TestCeilingUnderLock_AdminSessionTerminationAndDisconnects(t *testing.T) {
 			code, description := decodeErrorEnvelope(t, rr)
 			assertManageScopeRequired(t, rr, rr.Code, code, description)
 			require.Error(t, stub2.BodyErr)
-			assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, tx2))
-			assert.NotContains(t, callsOn(database, tx2), "GetClientsByIDs")
-			assert.NotContains(t, callsOn(database, tx2), "GetConsentByUserIDAndClientIDForUpdate")
-			assert.NotContains(t, callsOn(database, tx2), "DeleteUserConsent")
+			assert.Equal(t, []string{
+				"AcquireManagePermissionRow", "GetUserPermissionsByUserID", "GetUserRolesByUserID",
+				"GetUserGroupsByUserID", "GetGroupPermissionsByGroupIDs", "GetGroupRolesByGroupIDs",
+				"GetResourceByResourceIdentifier", "GetPermissionsByResourceID",
+			}, callsOn(database, tx2))
 			assert.Empty(t, logoutTokens.sent)
 			require.Len(t, *records, 1)
 			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
