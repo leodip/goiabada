@@ -230,6 +230,23 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   with an `image-preview` (`-square` for a logo), cropped in the `crop_dialog` partial: a
   `crop-area` the cropper draws in, and `crop-controls` whose `crop-slider`s do what dragging does,
   so a crop needs neither a pointer nor a drag.
+  A `check-row` wraps its checkbox in a native `<label class="check-row" for="…">` matching the
+  input's `id`, preserving the full row as a click target, hover and dimming, and sets
+  `aria-labelledby` on the input to the unique `id` of its visible label element alone (usually
+  `.choice-label`), even on a plain row without a hint, so the accessible name holds only the label
+  text rather than repeating a hint or extra detail (#1130). Associate any hint or secondary detail
+  (a `field-hint` or `code-hint`) once through `aria-describedby` when present, and omit both the
+  hint element and `aria-describedby` when a row has no description (such as a plain row or a list
+  item whose description is empty). When a row also carries a refusal or warning (`field-error`, a
+  form refusal notice such as `legal-acceptance-error`, or an inline warning), list its `id` before
+  the hint or version `id` in `aria-describedby` and mark a refused box `aria-invalid="true"`. When
+  a row's label is a link (such as a legal document title opening in a new tab), point
+  `aria-labelledby` to the isolated title element inside the link rather than the link itself, so
+  the link keeps its own `sr-only` new-tab announcement and opens independently of the wrapping
+  label. The password page's standalone "Keep me signed in" control (`auth_pwd.html`) is the
+  exception: it uses `.choice` with a sibling `<label class="choice-label" for="keepSignedIn">` and
+  keeps its note paragraph (`#keep-signed-in-note`, referenced by `aria-describedby`) outside the
+  label so tapping the cookie explanation does not toggle consent (#1125).
 - **Styling contract**: what CSS written for the pages can rely on from release to release (#816),
   published on the docs' Styling contract page, which `stylingcontract_docs_test.go` holds to the
   lists in `core/stylingcontract`: 28 variables, a `data-page` value per page and 46 hook classes,

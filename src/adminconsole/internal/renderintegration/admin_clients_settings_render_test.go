@@ -554,3 +554,169 @@ func TestRender_AdminClientSettings_ARefusedBrandIsShownOnTheSelect(t *testing.T
 	assert.Regexp(t, `(?s)<select [^>]*id="brandId"[^>]*>.*?</select>\s*<p class="field-error" id="brandId-error">A marca não existe\.</p>\s*<p class="field-hint" id="brandIdHint">`, out)
 	assert.Contains(t, out, `<div class="notice notice-positive" role="status">`, "the settings were saved")
 }
+
+func TestRender_AdminClientSettings_CheckboxRowsNameOnlyTheirVisibleLabels(t *testing.T) {
+	t.Run("confidential client", func(t *testing.T) {
+		client := adminclienthandlers.ClientSettings{
+			ClientID:         7,
+			ClientIdentifier: "portal",
+			ShowDisplayName:  true,
+			ShowLogo:         false,
+			ShowDescription:  true,
+			ShowWebsiteURL:   false,
+			Enabled:          true,
+			ConsentRequired:  true,
+		}
+		out := renderClientSettingsIn(t, "en", client, client)
+
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "showDisplayName",
+			name:      "showDisplayName",
+			checked:   true,
+			labelID:   "showDisplayNameLabel",
+			labelText: "Display name",
+			describedBy: []checkRowDescription{{
+				id:    "showDisplayNameHint",
+				class: "field-hint",
+				text:  "Shown in place of the client identifier.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "showLogo",
+			name:      "showLogo",
+			checked:   false,
+			labelID:   "showLogoLabel",
+			labelText: "Logo",
+			describedBy: []checkRowDescription{{
+				id:    "showLogoHint",
+				class: "field-hint",
+				text:  "Upload it on the Logo tab.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "showDescription",
+			name:      "showDescription",
+			checked:   true,
+			labelID:   "showDescriptionLabel",
+			labelText: "Description",
+			describedBy: []checkRowDescription{{
+				id:    "showDescriptionHint",
+				class: "field-hint",
+				text:  "Shown under the client's name.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "showWebsiteUrl",
+			name:      "showWebsiteUrl",
+			checked:   false,
+			labelID:   "showWebsiteUrlLabel",
+			labelText: "Website URL",
+			describedBy: []checkRowDescription{{
+				id:    "showWebsiteUrlHint",
+				class: "field-hint",
+				text:  "Shown as a link.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "enabledDisabled",
+			name:      "enabled",
+			checked:   true,
+			labelID:   "enabledDisabledLabel",
+			labelText: "Enabled",
+			describedBy: []checkRowDescription{{
+				id:    "enabledHint",
+				class: "field-hint",
+				text:  "A disabled client can't sign anyone in or get tokens.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "consentRequired",
+			name:      "consentRequired",
+			checked:   true,
+			labelID:   "consentRequiredLabel",
+			labelText: "Ask users for consent",
+			describedBy: []checkRowDescription{{
+				id:    "consentRequiredHint",
+				class: "field-hint",
+				text:  "After signing in, users choose which of the requested scopes the client gets. Users are asked anyway when a client requests offline_access or sends prompt=consent, and when a client other than the admin console's requests authserver:manage-account.",
+			}},
+		})
+		assert.NotContains(t, out, `id="rememberConsent"`, "confidential clients omit Remember consent")
+		assert.NotContains(t, out, `id="rememberConsentLabel"`, "confidential clients omit Remember consent label")
+	})
+
+	t.Run("public client includes Remember consent", func(t *testing.T) {
+		client := adminclienthandlers.ClientSettings{
+			ClientID:         8,
+			ClientIdentifier: "spa",
+			IsPublic:         true,
+			ShowLogo:         true,
+			ShowWebsiteURL:   true,
+			Enabled:          false,
+			ConsentRequired:  false,
+			RememberConsent:  true,
+		}
+		out := renderClientSettingsIn(t, "en", client, client)
+
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "showLogo",
+			name:      "showLogo",
+			checked:   true,
+			labelID:   "showLogoLabel",
+			labelText: "Logo",
+			describedBy: []checkRowDescription{{
+				id:    "showLogoHint",
+				class: "field-hint",
+				text:  "Upload it on the Logo tab.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "showWebsiteUrl",
+			name:      "showWebsiteUrl",
+			checked:   true,
+			labelID:   "showWebsiteUrlLabel",
+			labelText: "Website URL",
+			describedBy: []checkRowDescription{{
+				id:    "showWebsiteUrlHint",
+				class: "field-hint",
+				text:  "Shown as a link.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "enabledDisabled",
+			name:      "enabled",
+			checked:   false,
+			labelID:   "enabledDisabledLabel",
+			labelText: "Enabled",
+			describedBy: []checkRowDescription{{
+				id:    "enabledHint",
+				class: "field-hint",
+				text:  "A disabled client can't sign anyone in or get tokens.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "consentRequired",
+			name:      "consentRequired",
+			checked:   false,
+			labelID:   "consentRequiredLabel",
+			labelText: "Ask users for consent",
+			describedBy: []checkRowDescription{{
+				id:    "consentRequiredHint",
+				class: "field-hint",
+				text:  "After signing in, users choose which of the requested scopes the client gets. Users are asked anyway when a client requests offline_access or sends prompt=consent, and when a client other than the admin console's requests authserver:manage-account.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "rememberConsent",
+			name:      "rememberConsent",
+			checked:   true,
+			labelID:   "rememberConsentLabel",
+			labelText: rememberConsentLabel,
+			describedBy: []checkRowDescription{{
+				id:    "rememberConsentHint",
+				class: "field-hint",
+				text:  rememberConsentHint,
+			}},
+		})
+	})
+}

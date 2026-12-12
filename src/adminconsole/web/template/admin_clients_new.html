@@ -45,16 +45,16 @@
       <legend class="field-label mb-2">{{ T $.ctx "adminconsole.admin_clients.new.flows_legend" }}</legend>
       <div class="check-list">
         <label class="check-row" for="authorizationCodeEnabled">
-          <input type="checkbox" id="authorizationCodeEnabled" name="authorizationCodeEnabled" aria-describedby="authorizationCodeHint"{{ if .authorizationCodeEnabled }} checked{{ end }}>
+          <input type="checkbox" id="authorizationCodeEnabled" name="authorizationCodeEnabled" aria-labelledby="authorizationCodeEnabledLabel" aria-describedby="authorizationCodeHint"{{ if .authorizationCodeEnabled }} checked{{ end }}>
           <span class="grid min-w-0 flex-1 gap-0.5">
-            <span class="choice-label">{{ T $.ctx "adminconsole.admin_clients.new.toggle.auth_code" }}</span>
+            <span class="choice-label" id="authorizationCodeEnabledLabel">{{ T $.ctx "adminconsole.admin_clients.new.toggle.auth_code" }}</span>
             <span class="field-hint" id="authorizationCodeHint">{{ T $.ctx "adminconsole.admin_clients.new.toggle.auth_code_hint" }}</span>
           </span>
         </label>
         <label class="check-row" for="clientCredentialsEnabled">
-          <input type="checkbox" id="clientCredentialsEnabled" name="clientCredentialsEnabled" aria-describedby="clientCredentialsHint"{{ if .clientCredentialsEnabled }} checked{{ end }}>
+          <input type="checkbox" id="clientCredentialsEnabled" name="clientCredentialsEnabled" aria-labelledby="clientCredentialsEnabledLabel" aria-describedby="clientCredentialsHint"{{ if .clientCredentialsEnabled }} checked{{ end }}>
           <span class="grid min-w-0 flex-1 gap-0.5">
-            <span class="choice-label">{{ T $.ctx "adminconsole.admin_clients.new.toggle.client_creds" }}</span>
+            <span class="choice-label" id="clientCredentialsEnabledLabel">{{ T $.ctx "adminconsole.admin_clients.new.toggle.client_creds" }}</span>
             <span class="field-hint" id="clientCredentialsHint">{{ T $.ctx "adminconsole.admin_clients.new.toggle.client_creds_hint" }}</span>
           </span>
         </label>

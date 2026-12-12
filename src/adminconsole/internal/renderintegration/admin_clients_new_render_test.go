@@ -112,3 +112,84 @@ func TestRender_AdminClientNew_RefusedFieldsAndNoField(t *testing.T) {
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 }
+
+func TestRender_AdminClientNew_CheckboxRowsNameOnlyTheirVisibleLabels(t *testing.T) {
+	t.Run("initial form", func(t *testing.T) {
+		req := handlertest.Request(http.MethodGet, "/admin/clients/new",
+			handlertest.WithAccessToken(),
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}))
+		req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))
+		rec := httptest.NewRecorder()
+
+		adminclienthandlers.HandleNewGet(render.New(web.TemplateFS(), web.StaticFS())).ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code)
+		out := rec.Body.String()
+
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "authorizationCodeEnabled",
+			name:      "authorizationCodeEnabled",
+			checked:   true,
+			labelID:   "authorizationCodeEnabledLabel",
+			labelText: "Authorization code with PKCE",
+			describedBy: []checkRowDescription{{
+				id:    "authorizationCodeHint",
+				class: "field-hint",
+				text:  "Signs users in, from a web, single-page or mobile app.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "clientCredentialsEnabled",
+			name:      "clientCredentialsEnabled",
+			checked:   false,
+			labelID:   "clientCredentialsEnabledLabel",
+			labelText: "Client credentials",
+			describedBy: []checkRowDescription{{
+				id:    "clientCredentialsHint",
+				class: "field-hint",
+				text:  "For machine-to-machine calls, such as a backend service calling an API as itself with no user signed in.",
+			}},
+		})
+	})
+
+	t.Run("refused submission preserves submitted checkbox state", func(t *testing.T) {
+		req := handlertest.Request(http.MethodPost, "/admin/clients/new",
+			handlertest.WithAccessToken(),
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
+			handlertest.WithForm(url.Values{
+				"clientIdentifier":         {""},
+				"clientCredentialsEnabled": {"on"},
+			}))
+		req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))
+		rec := httptest.NewRecorder()
+
+		adminclienthandlers.HandleNewPost(render.New(web.TemplateFS(), web.StaticFS()), &newClientTabAPI{}, "https://console.example").
+			ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code)
+		out := rec.Body.String()
+
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "authorizationCodeEnabled",
+			name:      "authorizationCodeEnabled",
+			checked:   false,
+			labelID:   "authorizationCodeEnabledLabel",
+			labelText: "Authorization code with PKCE",
+			describedBy: []checkRowDescription{{
+				id:    "authorizationCodeHint",
+				class: "field-hint",
+				text:  "Signs users in, from a web, single-page or mobile app.",
+			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "clientCredentialsEnabled",
+			name:      "clientCredentialsEnabled",
+			checked:   true,
+			labelID:   "clientCredentialsEnabledLabel",
+			labelText: "Client credentials",
+			describedBy: []checkRowDescription{{
+				id:    "clientCredentialsHint",
+				class: "field-hint",
+				text:  "For machine-to-machine calls, such as a backend service calling an API as itself with no user signed in.",
+			}},
+		})
+	})
+}

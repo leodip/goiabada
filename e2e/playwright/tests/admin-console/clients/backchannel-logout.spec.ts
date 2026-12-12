@@ -7,7 +7,8 @@ import { expect, test } from "../../../lib/fixtures";
 test("the tab follows Sign-out redirect URIs, and saves, shows and clears both settings", async ({ page, clients }) => {
   const client = await clients.create();
   const uri = page.locator("#backchannelLogoutUri");
-  const sessionRequired = page.getByRole("checkbox", { name: "Require the session identifier" });
+  const sessionRequired = page.getByRole("checkbox", { name: "Require the session identifier", exact: true });
+  const sessionRequiredHint = page.locator("#backchannelLogoutSessionRequiredHint");
 
   await page.goto(clientUrl(client.id, "sign-out-redirect-uris"));
   const tabs = page.locator("nav.tab-bar a.tab-item");
@@ -17,6 +18,16 @@ test("the tab follows Sign-out redirect URIs, and saves, shows and clears both s
   await expect(page).toHaveURL(clientUrl(client.id, "backchannel-logout"));
   await expect(page.locator('nav.tab-bar a[aria-current="page"]')).toHaveText("Back-channel logout");
   await expect(uri).toHaveValue("");
+  await expect(sessionRequired).not.toBeChecked();
+  await expect(sessionRequired).toHaveAccessibleName("Require the session identifier");
+  await expect(sessionRequired).toHaveAccessibleDescription(
+    "Every token sent to this client names the session (sid). Turn it on when your app finds its sessions by sid alone."
+  );
+
+  // Clicking the hint inside the wrapping row label toggles the checkbox.
+  await sessionRequiredHint.click();
+  await expect(sessionRequired).toBeChecked();
+  await sessionRequiredHint.click();
   await expect(sessionRequired).not.toBeChecked();
 
   // A query is kept exactly as entered.

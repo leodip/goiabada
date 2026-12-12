@@ -73,12 +73,18 @@ func TestRender_AdminClientBackchannelLogout_AClientThatSignsUsersIn(t *testing.
 	assert.Contains(t, uri, `value="https://app.example.com/backchannel-logout?tenant=a&amp;x=1"`, "the URI as stored, query included")
 	assert.NotContains(t, uri, `aria-invalid`, "nothing is refused on a first draw")
 
-	checkbox := sessionRequiredRe.FindString(out)
-	require.NotEmpty(t, checkbox, "the session identifier is a checkbox")
-	assert.Contains(t, checkbox, `type="checkbox"`)
-	assert.Contains(t, checkbox, `name="backchannelLogoutSessionRequired"`)
-	assert.True(t, hasAttr(checkbox, "checked"), "ticked as stored: %s", checkbox)
-	assert.Contains(t, out, `Require the session identifier`)
+	assertCheckRow(t, out, checkRowWant{
+		inputID:   "backchannelLogoutSessionRequired",
+		name:      "backchannelLogoutSessionRequired",
+		checked:   true,
+		labelID:   "backchannelLogoutSessionRequiredLabel",
+		labelText: "Require the session identifier",
+		describedBy: []checkRowDescription{{
+			id:    "backchannelLogoutSessionRequiredHint",
+			class: "field-hint",
+			text:  "Every token sent to this client names the session (sid). Turn it on when your app finds its sessions by sid alone.",
+		}},
+	})
 
 	assert.Equal(t, 1, strings.Count(out, `id="btnSave"`))
 	assert.NotContains(t, out, `data-confirm-always=`, "an ordinary client's save asks nothing")
