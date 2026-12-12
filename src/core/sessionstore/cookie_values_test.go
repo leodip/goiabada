@@ -37,6 +37,12 @@ func TestCookieValues_RoundTrip(t *testing.T) {
 	again, err := store.SealCookieValues(valuesTestName, valuesTestValues())
 	require.NoError(t, err)
 	assert.NotEqual(t, sealed, again, "every seal draws a fresh nonce")
+
+	sealedNil, err := store.SealCookieValues(valuesTestName, nil)
+	require.NoError(t, err)
+	openedNil, err := store.OpenCookieValues(valuesTestName, sealedNil)
+	require.NoError(t, err)
+	assert.Nil(t, openedNil)
 }
 
 // What every refusal shares is that nothing opens: a value the store did not seal under this
@@ -92,12 +98,12 @@ func TestCookieValues_OpensNothingElse(t *testing.T) {
 	// These open and seal under the other keys directly, under the same name, so only the key
 	// separates them.
 	t.Run("the values key is neither the cookie key nor the data key", func(t *testing.T) {
+		plaintext, err := open(store.current.values, valuesTestName, sealed)
+		require.NoError(t, err)
 		for purpose, aead := range map[string]cipher.AEAD{"cookie": store.current.cookie, "data": store.current.data} {
 			_, err := open(aead, valuesTestName, sealed)
 			require.Error(t, err, "a values cookie opens under the %s key", purpose)
 
-			plaintext, err := json.Marshal(valuesTestValues())
-			require.NoError(t, err)
 			forged, err := seal(rand.Reader, aead, valuesTestName, plaintext)
 			require.NoError(t, err)
 			opened, err := store.OpenCookieValues(valuesTestName, forged)

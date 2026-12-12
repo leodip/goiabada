@@ -25,6 +25,14 @@ const MaxCookieValuesBytes = 3072
 // A sentinel on stdlib errors.New for the reason ErrNotFound states.
 var ErrCookieValuesTooLong = errors.New("the sealed cookie values are too long")
 
+// cookieValuesEnvelope is the plaintext sealed inside a values cookie. Carrying IssuedAt inside the
+// authenticated payload enforces PreAuthLifetime on OpenCookieValues even when a caller replays a
+// cookie past its Max-Age (#951).
+type cookieValuesEnvelope struct {
+	IssuedAt int64             `json:"issuedAt"`
+	Values   map[string]string `json:"values"`
+}
+
 // SealCookieValues seals values into a cookie value under the logical name, for a short-lived
 // state a browser carries itself rather than a row it names: the admin console's sign-in
 // handshake, which lives from the authorize redirect to the callback and so needs no row, where
@@ -41,14 +49,6 @@ var ErrCookieValuesTooLong = errors.New("the sealed cookie values are too long")
 // then costs at most two in the encoding (\" and \\), a byte of invalid UTF-8 three (its
 // replacement rune), and only a control character, which no request target carries, six
 // (\u0001). A seal past the bound is still refused, with ErrCookieValuesTooLong.
-// cookieValuesEnvelope is the plaintext sealed inside a values cookie. Carrying IssuedAt inside the
-// authenticated payload enforces PreAuthLifetime on OpenCookieValues even when a caller replays a
-// cookie past its Max-Age (#951).
-type cookieValuesEnvelope struct {
-	IssuedAt int64             `json:"issuedAt"`
-	Values   map[string]string `json:"values"`
-}
-
 func (s *ServerSideStore) SealCookieValues(name string, values map[string]string) (string, error) {
 	var buf bytes.Buffer
 	encoder := json.NewEncoder(&buf)
@@ -75,8 +75,10 @@ func (s *ServerSideStore) SealCookieValues(name string, values map[string]string
 }
 
 // OpenCookieValues reverses SealCookieValues, with the current keys and then the previous ones,
-// so a key rotation does not break a sign-in in flight. Every failure is one error, and the
-// caller's answer to all of them is the same: the browser did not bring the values back.
+// so a key rotation does not break a sign-in in flight. It enforces PreAuthLifetime against the
+// sealed issued-at timestamp, refusing values that are missing one or have expired (#951). Every
+// failure is one error, and the caller's answer to all of them is the same: the browser did not
+// bring the values back.
 func (s *ServerSideStore) OpenCookieValues(name, value string) (map[string]string, error) {
 	if len(value) > MaxCookieValuesBytes {
 		return nil, errs.Errorf("the sealed cookie values are too long (%d bytes, ceiling %d)",
@@ -98,9 +100,6 @@ func (s *ServerSideStore) OpenCookieValues(name, value string) (map[string]strin
 	expiresAt := time.Unix(0, envelope.IssuedAt).Add(PreAuthLifetime)
 	if !expiresAt.After(s.now()) {
 		return nil, errs.New("the sealed cookie values have expired")
-	}
-	if envelope.Values == nil {
-		return make(map[string]string), nil
 	}
 	return envelope.Values, nil
 }
