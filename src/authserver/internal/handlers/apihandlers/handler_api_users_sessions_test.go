@@ -137,6 +137,7 @@ func TestHandleUserSessionDelete_TerminatesAndAuditsBothEvents(t *testing.T) {
 	database.On("GetUserSessionByID", mock.Anything, (*sql.Tx)(nil), int64(100)).Return(userSession, nil).Once()
 	// One live token and one already revoked, so the JTI list below proves the payload reports what
 	// this call TRANSITIONED rather than what the session held.
+	expectAdministratorsLock(database, apiTerminateTx)
 	stubTermination(database, userSession, 3, []*record.RefreshToken{
 		{ID: 1, RefreshTokenJTI: "rt-live"},
 		{ID: 2, RefreshTokenJTI: "rt-already-gone", Revoked: true},
@@ -210,9 +211,11 @@ func TestHandleUserSessionDelete_NoTokenAuditsAnEmptySubject(t *testing.T) {
 	userSession := liveSessionOf(100, "sid-terminated", 42)
 
 	database.On("GetUserSessionByID", mock.Anything, (*sql.Tx)(nil), int64(100)).Return(userSession, nil).Once()
-	// No token holds no authority, so the target ceiling reads what the user holds; an ordinary
-	// user's session is terminated as before.
+	// No token holds no authority, so the target ceiling reads what the user holds before and
+	// under the administrators' lock; an ordinary user's session is terminated as before.
 	expectHoldsNothing(database, 42)
+	expectAdministratorsLock(database, apiTerminateTx)
+	expectHoldsNothingOn(database, apiTerminateTx, 42)
 	stubTermination(database, userSession, 0, []*record.RefreshToken{})
 
 	var payloads []map[string]interface{}
@@ -249,6 +252,7 @@ func TestHandleUserSessionDelete_TerminationFailureIsA500(t *testing.T) {
 
 	database.On("GetUserSessionByID", mock.Anything, (*sql.Tx)(nil), int64(100)).Return(userSession, nil).Once()
 	// The deletion, which since #139 is the first write inside the termination transaction.
+	expectAdministratorsLock(database, apiTerminateTx)
 	stub := stubTerminationOpening(database, userSession)
 	database.On("DeleteUserSession", mock.Anything, apiTerminateTx, userSession.ID).
 		Return(errors.New("the session delete failed")).Once()

@@ -458,20 +458,29 @@ A user, or an administrator acting for them, ends everything the user holds with
   `DELETE /api/v1/account/consents/{id}` and `DELETE /api/v1/admin/user-consents/{id}`, is a
   disconnect of the consent's client (#135 decisions 1 and 2). The two `GET .../connected-clients`
   list the clients a user holds a stored consent or a live refresh token with (decision 4)
-- Operation: `revocation.DisconnectClientTx`, in one transaction: the consent's deletion when the
-  caller passes one (`DeleteUserConsent` reports whether this call deleted the row), the user's
-  unredeemed codes with the client marked revoked, each family of the user's refresh tokens with the
-  client recorded under `client_disconnected`, and the live ones revoked, session-bound, offline
-  and password grant alike. Sessions, the generation and the user's other clients are untouched
+- Operation: `revocation.DisconnectClientTx` for self-service (`DELETE /api/v1/account/...`) and
+  `revocation.DisconnectClientWithHooksTx` for administrative routes (`DELETE /api/v1/admin/...`),
+  in one transaction: administrative disconnects take `AcquireManagePermissionRow` first on every
+  attempt for every caller and, for callers below `authserver:manage`, re-check the owning user's
+  target ceiling before collecting logout recipients, deleting any consent or sweeping grants
+  (even when no consent exists), rolling back with `403 MANAGE_SCOPE_REQUIRED`, one
+  `administrator_change_refused` audit entry and no sweep or delivery when the user became an
+  administrator (`authserver:manage` skips target-policy reads; #1135 decisions 2, 4 and 6). Then:
+  the consent's deletion when the caller passes one (`DeleteUserConsent` reports whether this call
+  deleted the row), the user's unredeemed codes with the client marked revoked, each family of the
+  user's refresh tokens with the client recorded under `client_disconnected`, and the live ones
+  revoked, session-bound, offline and password grant alike. Sessions, the generation and the
+  user's other clients are untouched
 - Answer: from what the transaction changed, `DisconnectResult.Changed`: the consent deleted, a
   code marked, a token moved from live to revoked or a family newly recorded. A call that changed
   nothing, such as a repeat or a consent another request deleted first with nothing left to end,
   answers 404 `NOT_FOUND` and writes no audit entry. Otherwise `disconnected_client` is written
   after the commit, with `deleted_own_user_consent` or `deleted_user_consent` beside it only when
   this call deleted the consent (#135 decisions 2 and 6)
-- Telling the client: the transaction reads its logout tokens first, before any write
-  (`disconnectDeliveries`), and `DisconnectResult.LogoutDeliveries` carries them only when the call
-  changed something; the caller sends them after the commit. See Back-channel logout below
+- Telling the client: after any administrative `BeforeDisconnect` hook, the transaction reads its
+  logout tokens before any write (`disconnectDeliveries`), and `DisconnectResult.LogoutDeliveries`
+  carries them only when the call changed something; the caller sends them after the commit. See
+  Back-channel logout below
 - Gap: a code exchange that claimed its code before the commit and writes its first refresh token
   after it finishes, and its grant is live (#135 decision 11)
 - Not reached: implicit-flow access tokens, which belong to no grant for a disconnect to revoke
@@ -562,8 +571,9 @@ The auth server tells an app that a session it was on ended, by POSTing a logout
 client's back-channel logout URI (#784).
 - Triggers: an end of a session still valid when it ended, judged by the idle timeout and maximum
   lifetime, never `max_age`. Expiry tells nobody (decision 1). Today these are:
-  - the account and admin session ends and the cross-user handover at `/auth/completed`, through
-    `revocation.TerminateUserSessionTx`, whose `live` argument is the caller's judgement;
+  - the account session end and the cross-user handover at `/auth/completed` through
+    `revocation.TerminateUserSessionTx`, and the admin session end through
+    `revocation.TerminateUserSessionWithHooksTx`, whose `live` argument is the caller's judgement;
   - a sign-in's removals in `usersession.StartNewUserSession` (`replaced_by_sign_in`,
     `same_device`, `session_cap`), each `Removal` carrying its `LogoutDeliveries`;
   - a sign-out at `/auth/logout`: a confirmed hint tells only the hint's client, for its part of the
@@ -575,10 +585,12 @@ client's back-channel logout URI (#784).
   - a disconnect, which ends no session (#135 decision 3): the client alone, with a `sub`-only
     token, or, when it has `backchannel_logout_session_required`, a `sub`+`sid` token per valid
     session of the user it is on and nothing when it is on none. `revocation.DisconnectClientTx`
-    reads the client, the user and, for `sid`, the sessions and their apps with ordinary reads before
-    its first write and takes no session row: it deletes nothing to hold them for, and a read made
-    after the sweep could wait, on SQL Server, for a termination that waits for the tokens the sweep
-    holds. The client's row on each session stays
+    (and `revocation.DisconnectClientWithHooksTx`, after its `BeforeDisconnect` hook takes
+    `AcquireManagePermissionRow` and re-checks the user target ceiling for callers below
+    `authserver:manage`) reads the client, the user and, for `sid`, the sessions and their apps
+    with ordinary reads before its first write and takes no session row: it deletes nothing to
+    hold them for, and a read made after the sweep could wait, on SQL Server, for a termination
+    that waits for the tokens the sweep holds. The client's row on each session stays
 - Two shapes (decision 3). A user-wide end (`LogoutNotice.UserWide`: disabling or deleting the
   user, a password reset, an administrator setting the password) sends one `sub`-only token to each
   app with a URI on any stored session of the user, valid or not, or holding an unrevoked, unexpired
@@ -599,8 +611,14 @@ client's back-channel logout URI (#784).
   (`AcquireUserSessionRow`), before the deletion cascades the session's apps away. The apps and their
   clients are read with `GetCommittedUserSessionClients`, a locking read on MySQL, so a sign-in that
   added an app after the transaction's first read is still told; an ordinary read there answers
-  InnoDB's snapshot. A row already gone names nobody. A termination and both sign-outs take that
-  session's row first and hold no users row: the subject is read before the transaction. A sign-in takes each session it removes after its own writes, and after the user's
+  InnoDB's snapshot. A row already gone names nobody. Self-service and handover terminations and
+  both sign-outs take that session's row first and hold no users row; an administrative
+  termination (`HandleUserSessionDelete` via `revocation.TerminateUserSessionWithHooksTx`) takes
+  `AcquireManagePermissionRow` first, then `AcquireUserSessionRow` (even without a subject, so
+  MySQL's snapshot is not fixed before the wait), and for callers below `authserver:manage`
+  re-checks the owning user's target ceiling before reading recipients or deleting and sweeping,
+  still holding no users row: the subject is read before the transaction (#1135 decision 6). A
+  sign-in takes each session it removes after its own writes, and after the user's
   row when it rechecks an OTP claim. A user-wide end and a credential change take the
   user's row first (the generation increment, or `GetUserByIDForUpdate` for a deletion and the
   administrator's disable), then each of the user's sessions in id order, as the

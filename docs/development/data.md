@@ -62,12 +62,19 @@ operations below hold this today.
 
 Preserve the row locks that make security decisions atomic:
 
-- A termination takes the session row first: it deletes it, or, for a session whose apps it tells,
-  takes it with `AcquireUserSessionRow` and reads the apps before the deletion cascades them away.
-  Issuance takes that row before inserting its code or signing implicit tokens in the same
-  transaction, so neither slips past a termination's sweep before its commit (#139), and a sign-in
-  adding an app to the session is either read by the termination or finds the session gone (#784).
-  The termination reads the apps with `GetCommittedUserSessionClients`, which takes `FOR SHARE` on
+- A self-service or handover termination (`revocation.TerminateUserSessionTx`) takes the session row
+  first: it deletes it, or, for a session whose apps it tells, takes it with `AcquireUserSessionRow`
+  and reads the apps before the deletion cascades them away. An administrative termination
+  (`HandleUserSessionDelete` through `revocation.TerminateUserSessionWithHooksTx`) reads the
+  user's subject outside as today, then takes `AcquireManagePermissionRow` first on every attempt
+  for every caller, takes the session row with `AcquireUserSessionRow` even when there is no
+  subject (so MySQL's snapshot is not fixed before the session wait), and for callers below
+  `authserver:manage` re-checks the owning user's target ceiling with no user-row lock before
+  reading logout recipients or deleting and sweeping (#1135 decision 6). Issuance takes that
+  session row before inserting its code or signing implicit tokens in the same transaction, so
+  neither slips past a termination's sweep before its commit (#139), and a sign-in adding an app
+  to the session is either read by the termination or finds the session gone (#784). The
+  termination reads the apps with `GetCommittedUserSessionClients`, which takes `FOR SHARE` on
   MySQL, so it sees the app that sign-in added (see "MySQL snapshots" above).
   A credential change and a user's deletion that tell apps take each of the user's session rows
   this way, in id order, after the user's row: the deletion takes it with `GetUserByIDForUpdate`.
@@ -98,7 +105,8 @@ Preserve the row locks that make security decisions atomic:
   creation, update and deletion, giving or taking roles, changing or deleting a role, moving user
   or client group members (both routes), deleting a group, a user's password, OTP removal, email,
   enabled switch, deletion, profile, address, phone, email verification code issuance, attribute
-  creation, update and deletion, and profile picture upload and removal, and a client's
+  creation, update and deletion, profile picture upload and removal, session termination, consent
+  withdrawal and connected-client removal, and a client's
   authentication, OAuth2 flows and deletion — take
   `AcquireManagePermissionRow` first, then take the user's row (`GetUserByIDForUpdate`) or the
   client's row (`AcquireClientRow`) where the write touches that row, before any ordinary read, and
@@ -114,12 +122,28 @@ Preserve the row locks that make security decisions atomic:
   caller (including `authserver:manage`) takes `AcquireManagePermissionRow` first with no extra
   parent-row lock, checks user or group holdings by the owning target's ID on child-addressed
   attribute updates and deletes, decides picture creation or replacement on the same transaction,
-  and skips target-policy reads for `authserver:manage` (#1135 decisions 2 and 3).
-  Keeping `AcquireManagePermissionRow` ahead of the user's or client's row holds one lock order
-  across these writes (matching the deletions and the disable above) and, on MySQL, leaves the
-  snapshot unfixed until both locks are held (`ceiling_race_test.go`, `role_race_test.go`).
-- A disconnect (`revocation.DisconnectClientTx`) reads the client and the user's sessions before it
-  sweeps, which on MySQL fixes the snapshot. So it reads the consent it deletes with
+  and skips target-policy reads for `authserver:manage` (#1135 decisions 2 and 3). For
+  administrative session termination (`HandleUserSessionDelete` via
+  `revocation.TerminateUserSessionWithHooksTx`), every caller reads the user's subject outside as
+  today, then on every attempt takes `AcquireManagePermissionRow` first, `AcquireUserSessionRow`
+  second (even without a subject) and no user-row lock, re-checking the owning user's target
+  ceiling before recipient reads or destructive work for callers below `authserver:manage`; for
+  administrative consent withdrawal (`HandleUserConsentDelete`) and connected-client removal
+  (`HandleUserConnectedClientDelete`), both via `revocation.DisconnectClientWithHooksTx`, every
+  caller takes `AcquireManagePermissionRow` first on every attempt with no user-row lock and
+  callers below `authserver:manage` re-check the owning user's target ceiling before collecting
+  recipients, deleting any consent or sweeping grants, even when no consent exists, while
+  `authserver:manage` skips target-policy reads (#1135 decision 6).
+  Keeping `AcquireManagePermissionRow` ahead of the user's, session's or client's row holds one
+  lock order across these writes (matching the deletions and the disable above) and, on MySQL,
+  leaves the snapshot unfixed until the required locks are held (`ceiling_race_test.go`,
+  `role_race_test.go`).
+- A disconnect (`revocation.DisconnectClientTx` for self-service;
+  `revocation.DisconnectClientWithHooksTx` for administrative consent withdrawal and
+  connected-client removal, which takes `AcquireManagePermissionRow` and re-checks the user target
+  ceiling for callers below `authserver:manage` before collecting recipients) reads the client and
+  the user's sessions before it sweeps, which on MySQL fixes the snapshot. So it reads the consent
+  it deletes with
   `GetConsentByUserIDAndClientIDForUpdate`, and `GetRefreshTokensByUserIDAndClientID` is a
   `FOR UPDATE` read on MySQL, of the tokens and the codes it joins through: a grant or a consent
   committed after the first read is ended too. It and the hinted sign-out flip tokens with

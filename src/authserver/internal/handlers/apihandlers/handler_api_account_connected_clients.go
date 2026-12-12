@@ -121,6 +121,25 @@ func connectedClientsOf(ctx context.Context, database connectedClientsDatabase, 
 	return connected, nil
 }
 
+// deleteUserClientConsent builds the consent-deletion callback shared by self-service and
+// administrative connected-client disconnects. The consent is read inside the transaction with a
+// locking read so a consent given between the request's reads and its sweep is deleted with the
+// rest: on MySQL an ordinary read would answer the snapshot the transaction's earlier read of the
+// client fixed (#135 decision 1). The body can run again after a deadlock or conflict, so *consentID
+// is reset on each attempt.
+func deleteUserClientConsent(ctx context.Context, database connectedClientsDatabase, userID int64,
+	clientID int64, consentID *int64) func(tx *sql.Tx) (bool, error) {
+	return func(tx *sql.Tx) (bool, error) {
+		*consentID = 0
+		consent, getErr := database.GetConsentByUserIDAndClientIDForUpdate(ctx, tx, userID, clientID)
+		if getErr != nil || consent == nil {
+			return false, getErr
+		}
+		*consentID = consent.ID
+		return database.DeleteUserConsent(ctx, tx, consent.ID)
+	}
+}
+
 // disconnectClient disconnects the client from the user: revocation.DisconnectClientTx, the
 // operation a consent withdrawal runs, deleting the user's consent to the client when there is one
 // (#135 decisions 1 and 2). It answers what the transaction changed and the id of the consent it
@@ -128,20 +147,27 @@ func connectedClientsOf(ctx context.Context, database connectedClientsDatabase, 
 func disconnectClient(ctx context.Context, database connectedClientsDatabase, userID int64, clientID int64,
 	settings *record.Settings) (revocation.DisconnectResult, int64, error) {
 
-	// The consent is read inside the transaction, with a locking read, so a consent given between
-	// the request's reads and its sweep is deleted with the rest: on MySQL an ordinary read would
-	// answer the snapshot the transaction's earlier read of the client fixed (#135 decision 1). The
-	// body can run again after a deadlock, so the id is set afresh on each attempt.
 	var consentID int64
 	result, err := revocation.DisconnectClientTx(ctx, database, userID, clientID,
-		sessionLive(settings), func(tx *sql.Tx) (bool, error) {
-			consentID = 0
-			consent, getErr := database.GetConsentByUserIDAndClientIDForUpdate(ctx, tx, userID, clientID)
-			if getErr != nil || consent == nil {
-				return false, getErr
-			}
-			consentID = consent.ID
-			return database.DeleteUserConsent(ctx, tx, consent.ID)
+		sessionLive(settings), deleteUserClientConsent(ctx, database, userID, clientID, &consentID))
+	if err != nil || !result.ConsentDeleted {
+		consentID = 0
+	}
+	return result, consentID, err
+}
+
+// disconnectClientWithBeforeHook is disconnectClient through revocation.DisconnectClientWithHooksTx
+// so administrative callers can lock and re-check policy before recipient reads, consent deletion
+// and grant sweeps (#1135 decision 6).
+func disconnectClientWithBeforeHook(ctx context.Context, database connectedClientsDatabase, userID int64,
+	clientID int64, settings *record.Settings,
+	beforeDisconnect func(tx *sql.Tx) error) (revocation.DisconnectResult, int64, error) {
+
+	var consentID int64
+	result, err := revocation.DisconnectClientWithHooksTx(ctx, database, userID, clientID,
+		sessionLive(settings), revocation.DisconnectHooks{
+			BeforeDisconnect: beforeDisconnect,
+			DeleteConsent:    deleteUserClientConsent(ctx, database, userID, clientID, &consentID),
 		})
 	if err != nil || !result.ConsentDeleted {
 		consentID = 0

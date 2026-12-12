@@ -13,15 +13,18 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/errs"
 )
 
 // userConnectedClientsDatabase is what the administrator's connected clients of a user need: the
-// user, beside what any user's connected clients need, and what the administrative policy reads
-// to judge whether the user is an administrator (#135 decision 2).
+// user, beside what any user's connected clients need, what the administrative policy reads to
+// judge whether the user is an administrator, and the administrators' lock taken inside the
+// disconnect transaction (#135 decision 2, #1135 decision 6).
 type userConnectedClientsDatabase interface {
 	connectedClientsDatabase
 	userTargetPolicyDatabase
 
+	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 }
 
@@ -133,9 +136,13 @@ func HandleUserConnectedClientDelete(
 			return
 		}
 
+		// Only authserver:manage writes to an administrator (#402 decision 1). Re-checked inside
+		// the disconnect transaction under the administrators' lock before reading logout
+		// recipients or mutating anything (#1135 decisions 2, 3, 4 and 6).
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		settings, ok := reqctx.SettingsFrom(r.Context())
 		if !ok {
@@ -143,7 +150,21 @@ func HandleUserConnectedClientDelete(
 			return
 		}
 
-		result, consentID, err := disconnectClient(r.Context(), database, user.ID, client.ID, settings)
+		result, consentID, err := disconnectClientWithBeforeHook(r.Context(), database, user.ID, client.ID, settings,
+			func(tx *sql.Tx) error {
+				if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+					return errs.Wrap(lockErr, "unable to take the administrators' lock")
+				}
+				if !holdsManage {
+					if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
+						return ceilingErr
+					}
+				}
+				return nil
+			})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return

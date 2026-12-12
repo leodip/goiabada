@@ -11,19 +11,23 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/errs"
 )
 
 // usersSessionsDatabase is what the administrator's user session endpoints need: one user's
 // sessions.
 //
 // It embeds the row builder's port because the listing is built by buildSessionDetails, and the
-// revocation port because terminating a session goes through revocation.TerminateUserSessionTx.
-// It embeds what the administrative policy reads to judge whether the user is an administrator.
+// revocation port because terminating a session goes through
+// revocation.TerminateUserSessionWithHooksTx. It embeds what the administrative policy reads to
+// judge whether the user is an administrator and takes the administrators' lock inside the
+// termination transaction.
 type usersSessionsDatabase interface {
 	userTargetPolicyDatabase
 	sessionDetailsDatabase
 	revocation.Database
 
+	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	GetUserSessionByID(ctx context.Context, tx *sql.Tx, userSessionID int64) (*record.UserSession, error)
 	GetUserSessionsByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserSession, error)
@@ -151,18 +155,43 @@ func HandleUserSessionDelete(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator (#402 decision 1).
+		// Only authserver:manage writes to an administrator (#402 decision 1). Re-checked inside
+		// the termination transaction under the administrators' lock after acquiring the session
+		// row (#1135 decisions 2, 3, 4 and 6).
 		if !userTargetCeilingAllows(w, r, database, auditLogger, userSession.UserID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		// Terminate the session rather than merely deleting it: this is the explicit
 		// administrative "end this session" action, so it also marks the codes issued through the
 		// session revoked and sweeps the refresh tokens those grants produced, all in one
 		// transaction (#129 decision 5). The 404s above answer first, so a missing or dead session
 		// never opens one. The session is live, as the check above found, so its apps are told (#784
-		// decision 1).
-		result, err := revocation.TerminateUserSessionTx(r.Context(), database, userSession, true)
+		// decision 1). Each attempt takes AcquireManagePermissionRow first, acquires the session
+		// row (even without a subject, so MySQL's snapshot is not fixed before the wait), and for
+		// callers below authserver:manage re-checks the user's target ceiling before reading logout
+		// recipients or performing any destructive work, taking no user-row lock (#1135 decision 6).
+		result, err := revocation.TerminateUserSessionWithHooksTx(r.Context(), database, userSession, true,
+			revocation.TerminationHooks{
+				BeforeSessionLock: func(tx *sql.Tx) error {
+					if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+						return errs.Wrap(lockErr, "unable to take the administrators' lock")
+					}
+					return nil
+				},
+				AfterSessionLock: func(tx *sql.Tx) error {
+					if !holdsManage {
+						if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, userSession.UserID); ceilingErr != nil {
+							return ceilingErr
+						}
+					}
+					return nil
+				},
+			})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return

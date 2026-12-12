@@ -147,6 +147,7 @@ func TestHandleUserConsentDelete_Success(t *testing.T) {
 	// expected on exactly this user and client, so a sweep that reached for any other user's
 	// tokens would fail as an unexpected call.
 	datamocks.ExpectRunInTransaction(database, consentWithdrawalTx)
+	expectAdministratorsLock(database, consentWithdrawalTx)
 	expectWithdrawnClientTellsNobody(database)
 	database.On("DeleteUserConsent", mock.Anything, consentWithdrawalTx, int64(5)).Return(true, nil).Once()
 	database.On("RevokeUnusedCodesByUserIDAndClientID", mock.Anything, consentWithdrawalTx, int64(7), int64(3)).
@@ -213,12 +214,15 @@ func TestHandleUserConsentDelete_DeleteFails_JSON500(t *testing.T) {
 
 	database.On("GetUserConsentByID", mock.Anything, (*sql.Tx)(nil), int64(5)).
 		Return(&record.UserConsent{ID: 5, UserID: 7, ClientID: 3}, nil)
-	// No token: the target ceiling reads what the user holds, and an ordinary user's write goes on.
+	// No token: the target ceiling reads what the user holds before and under the administrators'
+	// lock, and an ordinary user's write goes on.
 	expectHoldsNothing(database, 7)
-	// The delete runs as the withdrawal's own write, first inside the transaction, and its
-	// failure is what the handler reports: nothing after it, neither the enumeration nor the
-	// sweep, runs (#622).
+	// The delete runs as the withdrawal's own write, first inside the transaction after the lock,
+	// ceiling check and recipient reads, and its failure is what the handler reports: nothing
+	// after it, neither the enumeration nor the sweep, runs (#622).
 	datamocks.ExpectRunInTransaction(database, consentWithdrawalTx)
+	expectAdministratorsLock(database, consentWithdrawalTx)
+	expectHoldsNothingOn(database, consentWithdrawalTx, 7)
 	expectWithdrawnClientTellsNobody(database)
 	database.On("DeleteUserConsent", mock.Anything, consentWithdrawalTx, int64(5)).Return(false, assert.AnError).Once()
 
@@ -239,6 +243,7 @@ func adminConsentDeleteRaced(database *datamocks.Database) *http.Request {
 	database.On("GetUserConsentByID", mock.Anything, (*sql.Tx)(nil), int64(5)).
 		Return(&record.UserConsent{ID: 5, UserID: 7, ClientID: 3}, nil).Once()
 	datamocks.ExpectRunInTransaction(database, consentWithdrawalTx)
+	expectAdministratorsLock(database, consentWithdrawalTx)
 	expectWithdrawnClientTellsNobody(database)
 	database.On("DeleteUserConsent", mock.Anything, consentWithdrawalTx, int64(5)).Return(false, nil).Once()
 	database.On("RevokeUnusedCodesByUserIDAndClientID", mock.Anything, consentWithdrawalTx, int64(7), int64(3)).
@@ -302,6 +307,7 @@ func TestHandleUserConsentDelete_TellsTheClientAfterTheCommit(t *testing.T) {
 	database.On("GetUserConsentByID", mock.Anything, (*sql.Tx)(nil), int64(5)).
 		Return(&record.UserConsent{ID: 5, UserID: 7, ClientID: 3}, nil).Once()
 	datamocks.ExpectRunInTransaction(database, consentWithdrawalTx)
+	expectAdministratorsLock(database, consentWithdrawalTx)
 	client := record.Client{ID: 3, ClientIdentifier: "web", BackchannelLogoutURI: "https://web.example/bc",
 		BackchannelLogoutSessionRequired: true}
 	database.On("GetClientsByIDs", mock.Anything, consentWithdrawalTx, []int64{3}).Return([]record.Client{client}, nil).Once()
@@ -347,6 +353,7 @@ func TestHandleUserConsentDelete_A404TellsNobody(t *testing.T) {
 	database.On("GetUserConsentByID", mock.Anything, (*sql.Tx)(nil), int64(5)).
 		Return(&record.UserConsent{ID: 5, UserID: 7, ClientID: 3}, nil).Once()
 	datamocks.ExpectRunInTransaction(database, consentWithdrawalTx)
+	expectAdministratorsLock(database, consentWithdrawalTx)
 	database.On("GetClientsByIDs", mock.Anything, consentWithdrawalTx, []int64{3}).
 		Return([]record.Client{{ID: 3, ClientIdentifier: "web", BackchannelLogoutURI: "https://web.example/bc"}}, nil).Once()
 	database.On("GetUserByID", mock.Anything, consentWithdrawalTx, int64(7)).

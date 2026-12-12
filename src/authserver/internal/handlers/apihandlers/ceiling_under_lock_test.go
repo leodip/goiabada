@@ -12,9 +12,13 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/backchannel"
+	"github.com/leodip/goiabada/authserver/internal/data"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/stretchr/testify/assert"
@@ -2701,5 +2705,814 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 			database.AssertExpectations(t)
 			auditLogger.AssertExpectations(t)
 		})
+	})
+}
+
+// Administrative session termination (DELETE /api/v1/admin/user-sessions/{id}), consent withdrawal
+// (DELETE /api/v1/admin/user-consents/{id}) and connected-client removal
+// (DELETE /api/v1/admin/users/{id}/connected-clients/{clientId}) run their lock and target-ceiling
+// checks inside the shared retrying revocation transactions (#1135 decisions 2, 3, 4 and 6).
+//
+// Admin session termination reads the subject outside, then takes AcquireManagePermissionRow first,
+// AcquireUserSessionRow second (even without a subject, so MySQL's snapshot is not fixed before
+// the session wait) and re-checks the user's target ceiling without taking a user-row lock before
+// recipient reads or destructive work. Both admin disconnects take AcquireManagePermissionRow first
+// and re-check the user's target ceiling before collecting recipients, deleting any consent or
+// sweeping grants, even when no consent exists. Full authserver:manage callers still take the lock
+// first and skip target-policy reads. Self-service account routes stay unguarded.
+func TestCeilingUnderLock_AdminSessionTerminationAndDisconnects(t *testing.T) {
+	const disconnectClientID = int64(3)
+	const connectedConsentID = int64(77)
+
+	expectUserAdminThroughRoleOn := func(database *datamocks.Database, tx *sql.Tx, userID int64) {
+		database.On("GetUserPermissionsByUserID", mock.Anything, tx, userID).Return([]record.UserPermission{}, nil).Once()
+		database.On("GetUserRolesByUserID", mock.Anything, tx, userID).
+			Return([]record.UserRole{{UserID: userID, RoleID: heldAdminRoleID}}, nil).Once()
+		database.On("GetUserGroupsByUserID", mock.Anything, tx, userID).Return([]record.UserGroup{}, nil).Once()
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{heldAdminRoleID}).
+			Return([]record.RolePermission{{RoleID: heldAdminRoleID, PermissionID: permAdminRead}}, nil).Once()
+		expectAuthServerPermissionsOn(database, tx)
+	}
+
+	expectUserAdminThroughGroupOn := func(database *datamocks.Database, tx *sql.Tx, userID int64) {
+		database.On("GetUserPermissionsByUserID", mock.Anything, tx, userID).Return([]record.UserPermission{}, nil).Once()
+		database.On("GetUserRolesByUserID", mock.Anything, tx, userID).Return([]record.UserRole{}, nil).Once()
+		database.On("GetUserGroupsByUserID", mock.Anything, tx, userID).
+			Return([]record.UserGroup{{UserID: userID, GroupID: administrativeGroupID}}, nil).Once()
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, []int64{administrativeGroupID}).
+			Return([]record.GroupPermission{{GroupID: administrativeGroupID, PermissionID: permManage}}, nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, tx, []int64{administrativeGroupID}).
+			Return([]record.GroupRole{}, nil).Once()
+		expectAuthServerPermissionsOn(database, tx)
+	}
+
+	sessionOfTarget := func() *record.UserSession {
+		return liveSessionOf(targetSessionID, "sid-91", targetUserID)
+	}
+
+	disconnectLogoutClient := record.Client{
+		ID:                   disconnectClientID,
+		ClientIdentifier:     "app-3",
+		BackchannelLogoutURI: "https://app-3.example/bc",
+	}
+
+	type adminRevocationSpec struct {
+		name                 string
+		expectPreReads       func(database *datamocks.Database)
+		expectBeforePolicy   func(database *datamocks.Database, tx *sql.Tx)
+		expectAdminUnderLock func(database *datamocks.Database, tx *sql.Tx, userID int64)
+		wantRoleIDs          []int64
+		wantRefusalPrefix    []string
+		forbiddenTxCalls     []string
+		expectSuccessTxOps   func(database *datamocks.Database, tx *sql.Tx)
+		wantManageTxCalls    []string
+		wantGranularTail     []string
+		expectAuditEvents    func(auditLogger *handlersmocks.AuditLogger)
+		wantDeliveries       []backchannel.Delivery
+		serve                func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, logoutTokens *recordingLogoutTokens, scope string) *httptest.ResponseRecorder
+	}
+
+	specs := []adminRevocationSpec{
+		{
+			name: "DELETE /user-sessions/{id}",
+			expectPreReads: func(database *datamocks.Database) {
+				database.On("GetUserSessionByID", mock.Anything, (*sql.Tx)(nil), targetSessionID).
+					Return(sessionOfTarget(), nil).Once()
+				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), targetUserID).
+					Return(&record.User{ID: targetUserID, Subject: "subject-of-session-user"}, nil).Once()
+			},
+			expectBeforePolicy: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("AcquireUserSessionRow", mock.Anything, tx, "sid-91").Return(true, nil).Once()
+			},
+			expectAdminUnderLock: expectUserAdminDirectlyOn,
+			wantRefusalPrefix:    []string{"AcquireManagePermissionRow", "AcquireUserSessionRow", "GetUserPermissionsByUserID"},
+			forbiddenTxCalls: []string{
+				"GetUserByIDForUpdate",
+				"GetCommittedUserSessionClients",
+				"DeleteUserSession",
+				"RevokeCodesBySessionIdentifier",
+				"GetRefreshTokensBySessionIdentifier",
+				"RecordRefreshTokenFamilyRevoked",
+				"UpdateRefreshToken",
+			},
+			expectSuccessTxOps: func(database *datamocks.Database, tx *sql.Tx) {
+				session := sessionOfTarget()
+				database.On("GetCommittedUserSessionClients", mock.Anything, tx, session.ID).
+					Return([]record.UserSessionClient{
+						{ID: 1, UserSessionID: session.ID, ClientID: toldClient.ID, Client: toldClient},
+					}, nil).Once()
+				database.On("DeleteUserSession", mock.Anything, tx, session.ID).Return(nil).Once()
+				database.On("RevokeCodesBySessionIdentifier", mock.Anything, tx, session.SessionIdentifier).
+					Return(int64(1), nil).Once()
+				database.On("GetRefreshTokensBySessionIdentifier", mock.Anything, tx, session.SessionIdentifier).
+					Return([]*record.RefreshToken{{ID: 11, RefreshTokenJTI: "rt-1", FirstRefreshTokenJTI: "rt-first"}}, nil).Once()
+				database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx, "rt-first", revocation.ReasonSessionTerminated).
+					Return(true, nil).Once()
+				database.On("UpdateRefreshToken", mock.Anything, tx, mock.MatchedBy(func(rt *record.RefreshToken) bool {
+					return rt.ID == 11 && rt.Revoked
+				})).Return(nil).Once()
+			},
+			wantManageTxCalls: []string{
+				"AcquireManagePermissionRow",
+				"AcquireUserSessionRow",
+				"GetCommittedUserSessionClients",
+				"DeleteUserSession",
+				"RevokeCodesBySessionIdentifier",
+				"GetRefreshTokensBySessionIdentifier",
+				"RecordRefreshTokenFamilyRevoked",
+				"UpdateRefreshToken",
+			},
+			wantGranularTail: []string{
+				"GetCommittedUserSessionClients",
+				"DeleteUserSession",
+				"RevokeCodesBySessionIdentifier",
+				"GetRefreshTokensBySessionIdentifier",
+				"RecordRefreshTokenFamilyRevoked",
+				"UpdateRefreshToken",
+			},
+			expectAuditEvents: func(auditLogger *handlersmocks.AuditLogger) {
+				auditLogger.On("Log", mock.Anything, audit.EventDeletedUserSession, mock.Anything).Return().Once()
+				auditLogger.On("Log", mock.Anything, audit.EventTerminatedUserSession, mock.Anything).Return().Once()
+			},
+			wantDeliveries: []backchannel.Delivery{toldDelivery(sessionOfTarget())},
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, logoutTokens *recordingLogoutTokens, scope string) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodDelete, "/api/v1/admin/user-sessions/91", "", scope, map[string]string{"id": "91"})
+				r = r.WithContext(reqctx.WithSettings(r.Context(), sessionSettings))
+				rr := httptest.NewRecorder()
+				HandleUserSessionDelete(database, auditLogger, logoutTokens).ServeHTTP(rr, r)
+				return rr
+			},
+		},
+		{
+			name: "DELETE /user-consents/{id}",
+			expectPreReads: func(database *datamocks.Database) {
+				database.On("GetUserConsentByID", mock.Anything, (*sql.Tx)(nil), targetConsentID).
+					Return(&record.UserConsent{ID: targetConsentID, UserID: targetUserID, ClientID: disconnectClientID}, nil).Once()
+			},
+			expectAdminUnderLock: expectUserAdminThroughRoleOn,
+			wantRoleIDs:          []int64{heldAdminRoleID},
+			wantRefusalPrefix:    []string{"AcquireManagePermissionRow", "GetUserPermissionsByUserID"},
+			forbiddenTxCalls: []string{
+				"GetUserByIDForUpdate",
+				"GetClientsByIDs",
+				"GetUserByID",
+				"GetUserSessionsByUserID",
+				"GetUserSessionClientsByUserSessionIDs",
+				"DeleteUserConsent",
+				"RevokeUnusedCodesByUserIDAndClientID",
+				"GetRefreshTokensByUserIDAndClientID",
+				"RecordRefreshTokenFamilyRevoked",
+				"MarkRefreshTokenAsRevoked",
+			},
+			expectSuccessTxOps: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("GetClientsByIDs", mock.Anything, tx, []int64{disconnectClientID}).
+					Return([]record.Client{disconnectLogoutClient}, nil).Once()
+				database.On("GetUserByID", mock.Anything, tx, targetUserID).
+					Return(&record.User{ID: targetUserID, Subject: "subject-of-52"}, nil).Once()
+				database.On("DeleteUserConsent", mock.Anything, tx, targetConsentID).Return(true, nil).Once()
+				database.On("RevokeUnusedCodesByUserIDAndClientID", mock.Anything, tx, targetUserID, disconnectClientID).
+					Return(int64(1), nil).Once()
+				database.On("GetRefreshTokensByUserIDAndClientID", mock.Anything, tx, targetUserID, disconnectClientID).
+					Return([]*record.RefreshToken{{ID: 21, RefreshTokenJTI: "rt-c1", FirstRefreshTokenJTI: "rt-cfirst"}}, nil).Once()
+				database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx, "rt-cfirst", revocation.ReasonClientDisconnected).
+					Return(true, nil).Once()
+				database.On("MarkRefreshTokenAsRevoked", mock.Anything, tx, int64(21)).Return(true, nil).Once()
+			},
+			wantManageTxCalls: []string{
+				"AcquireManagePermissionRow",
+				"GetClientsByIDs",
+				"GetUserByID",
+				"DeleteUserConsent",
+				"RevokeUnusedCodesByUserIDAndClientID",
+				"GetRefreshTokensByUserIDAndClientID",
+				"RecordRefreshTokenFamilyRevoked",
+				"MarkRefreshTokenAsRevoked",
+			},
+			wantGranularTail: []string{
+				"GetClientsByIDs",
+				"GetUserByID",
+				"DeleteUserConsent",
+				"RevokeUnusedCodesByUserIDAndClientID",
+				"GetRefreshTokensByUserIDAndClientID",
+				"RecordRefreshTokenFamilyRevoked",
+				"MarkRefreshTokenAsRevoked",
+			},
+			expectAuditEvents: func(auditLogger *handlersmocks.AuditLogger) {
+				auditLogger.On("Log", mock.Anything, audit.EventDeletedUserConsent, mock.Anything).Return().Once()
+				auditLogger.On("Log", mock.Anything, audit.EventDisconnectedClient, mock.Anything).Return().Once()
+			},
+			wantDeliveries: []backchannel.Delivery{{
+				ClientID:         disconnectClientID,
+				ClientIdentifier: "app-3",
+				URI:              "https://app-3.example/bc",
+				UserID:           targetUserID,
+				Subject:          "subject-of-52",
+			}},
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, logoutTokens *recordingLogoutTokens, scope string) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodDelete, "/api/v1/admin/user-consents/92", "", scope, map[string]string{"id": "92"})
+				rr := httptest.NewRecorder()
+				HandleUserConsentDelete(database, auditLogger, logoutTokens).ServeHTTP(rr, withSessionSettings(r))
+				return rr
+			},
+		},
+		{
+			name: "DELETE /users/{id}/connected-clients/{clientId}",
+			expectPreReads: func(database *datamocks.Database) {
+				expectTargetUser(database, nil)
+				database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), disconnectClientID).
+					Return(&record.Client{ID: disconnectClientID, ClientIdentifier: "app-3"}, nil).Once()
+			},
+			expectAdminUnderLock: expectUserAdminThroughGroupOn,
+			wantRefusalPrefix:    []string{"AcquireManagePermissionRow", "GetUserPermissionsByUserID"},
+			forbiddenTxCalls: []string{
+				"GetUserByIDForUpdate",
+				"GetClientsByIDs",
+				"GetUserByID",
+				"GetUserSessionsByUserID",
+				"GetUserSessionClientsByUserSessionIDs",
+				"GetConsentByUserIDAndClientIDForUpdate",
+				"DeleteUserConsent",
+				"RevokeUnusedCodesByUserIDAndClientID",
+				"GetRefreshTokensByUserIDAndClientID",
+				"RecordRefreshTokenFamilyRevoked",
+				"MarkRefreshTokenAsRevoked",
+			},
+			expectSuccessTxOps: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("GetClientsByIDs", mock.Anything, tx, []int64{disconnectClientID}).
+					Return([]record.Client{disconnectLogoutClient}, nil).Once()
+				database.On("GetUserByID", mock.Anything, tx, targetUserID).
+					Return(&record.User{ID: targetUserID, Subject: "subject-of-52"}, nil).Once()
+				database.On("GetConsentByUserIDAndClientIDForUpdate", mock.Anything, tx, targetUserID, disconnectClientID).
+					Return(&record.UserConsent{ID: connectedConsentID, UserID: targetUserID, ClientID: disconnectClientID}, nil).Once()
+				database.On("DeleteUserConsent", mock.Anything, tx, connectedConsentID).Return(true, nil).Once()
+				database.On("RevokeUnusedCodesByUserIDAndClientID", mock.Anything, tx, targetUserID, disconnectClientID).
+					Return(int64(1), nil).Once()
+				database.On("GetRefreshTokensByUserIDAndClientID", mock.Anything, tx, targetUserID, disconnectClientID).
+					Return([]*record.RefreshToken{{ID: 31, RefreshTokenJTI: "rt-k1", FirstRefreshTokenJTI: "rt-kfirst"}}, nil).Once()
+				database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx, "rt-kfirst", revocation.ReasonClientDisconnected).
+					Return(true, nil).Once()
+				database.On("MarkRefreshTokenAsRevoked", mock.Anything, tx, int64(31)).Return(true, nil).Once()
+			},
+			wantManageTxCalls: []string{
+				"AcquireManagePermissionRow",
+				"GetClientsByIDs",
+				"GetUserByID",
+				"GetConsentByUserIDAndClientIDForUpdate",
+				"DeleteUserConsent",
+				"RevokeUnusedCodesByUserIDAndClientID",
+				"GetRefreshTokensByUserIDAndClientID",
+				"RecordRefreshTokenFamilyRevoked",
+				"MarkRefreshTokenAsRevoked",
+			},
+			wantGranularTail: []string{
+				"GetClientsByIDs",
+				"GetUserByID",
+				"GetConsentByUserIDAndClientIDForUpdate",
+				"DeleteUserConsent",
+				"RevokeUnusedCodesByUserIDAndClientID",
+				"GetRefreshTokensByUserIDAndClientID",
+				"RecordRefreshTokenFamilyRevoked",
+				"MarkRefreshTokenAsRevoked",
+			},
+			expectAuditEvents: func(auditLogger *handlersmocks.AuditLogger) {
+				auditLogger.On("Log", mock.Anything, audit.EventDeletedUserConsent, mock.MatchedBy(func(details map[string]interface{}) bool {
+					return details["user_id"] == targetUserID && details["consent_id"] == connectedConsentID
+				})).Return().Once()
+				auditLogger.On("Log", mock.Anything, audit.EventDisconnectedClient, mock.Anything).Return().Once()
+			},
+			wantDeliveries: []backchannel.Delivery{{
+				ClientID:         disconnectClientID,
+				ClientIdentifier: "app-3",
+				URI:              "https://app-3.example/bc",
+				UserID:           targetUserID,
+				Subject:          "subject-of-52",
+			}},
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, logoutTokens *recordingLogoutTokens, scope string) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodDelete, "/api/v1/admin/users/52/connected-clients/3", "", scope,
+					map[string]string{"id": "52", "clientId": "3"})
+				rr := httptest.NewRecorder()
+				HandleUserConnectedClientDelete(database, auditLogger, logoutTokens).ServeHTTP(rr, withSessionSettings(r))
+				return rr
+			},
+		},
+	}
+
+	t.Run("refused under lock before recipients, revocation or delivery", func(t *testing.T) {
+		for _, spec := range specs {
+			t.Run(spec.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				logoutTokens := &recordingLogoutTokens{}
+
+				spec.expectPreReads(database)
+				expectHoldsNothing(database, targetUserID)
+
+				stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				if spec.expectBeforePolicy != nil {
+					spec.expectBeforePolicy(database, ceilingLockTx)
+				}
+				spec.expectAdminUnderLock(database, ceilingLockTx, targetUserID)
+				records := recordLoggedEvents(auditLogger)
+
+				rr := spec.serve(t, database, auditLogger, logoutTokens, granularScopeOfTarget)
+
+				code, description := decodeErrorEnvelope(t, rr)
+				assertManageScopeRequired(t, rr, rr.Code, code, description)
+				require.Error(t, stub.BodyErr, "the transaction must roll back")
+				txCalls := callsOn(database, ceilingLockTx)
+				require.GreaterOrEqual(t, len(txCalls), len(spec.wantRefusalPrefix))
+				assert.Equal(t, spec.wantRefusalPrefix, txCalls[:len(spec.wantRefusalPrefix)])
+				for _, m := range spec.forbiddenTxCalls {
+					assert.NotContains(t, txCalls, m)
+				}
+				assert.Empty(t, logoutTokens.sent, "refusal must send no back-channel logout tokens")
+				require.Len(t, *records, 1)
+				refusal := (*records)[0]
+				assert.Equal(t, audit.EventAdministratorChangeRefused, refusal.event)
+				assert.Equal(t, grantCaller, refusal.details["logged_in_user"])
+				assert.Contains(t, refusal.details, "method")
+				assert.Contains(t, refusal.details, "route")
+				assert.Equal(t, ceilingTarget, refusal.details["ceiling"])
+				assert.Equal(t, targetKindUser, refusal.details["target_kind"])
+				assert.Equal(t, targetUserID, refusal.details["target_id"])
+				assert.Equal(t, targetUserID, refusal.details["user_id"])
+				if len(spec.wantRoleIDs) > 0 {
+					assert.Equal(t, spec.wantRoleIDs, refusal.details["role_ids"])
+				} else {
+					assert.NotContains(t, refusal.details, "role_ids")
+				}
+				database.AssertExpectations(t)
+			})
+		}
+
+		t.Run("DELETE /user-sessions/{id} acquires session row even without subject before target check", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			logoutTokens := &recordingLogoutTokens{}
+
+			database.On("GetUserSessionByID", mock.Anything, (*sql.Tx)(nil), targetSessionID).
+				Return(sessionOfTarget(), nil).Once()
+			expectHoldsNothing(database, targetUserID)
+			// User deleted before TerminateUserSessionWithHooksTx reads subject: subject is empty,
+			// yet AcquireUserSessionRow must still run before the target check so MySQL's snapshot
+			// is not fixed ahead of the session wait.
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), targetUserID).Return(nil, nil).Once()
+
+			stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+			expectAdministratorsLock(database, ceilingLockTx)
+			database.On("AcquireUserSessionRow", mock.Anything, ceilingLockTx, "sid-91").Return(false, nil).Once()
+			expectUserAdminDirectlyOn(database, ceilingLockTx, targetUserID)
+			records := recordLoggedEvents(auditLogger)
+
+			rr := specs[0].serve(t, database, auditLogger, logoutTokens, granularScopeOfTarget)
+
+			code, description := decodeErrorEnvelope(t, rr)
+			assertManageScopeRequired(t, rr, rr.Code, code, description)
+			require.Error(t, stub.BodyErr)
+			txCalls := callsOn(database, ceilingLockTx)
+			require.GreaterOrEqual(t, len(txCalls), 3)
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "AcquireUserSessionRow", "GetUserPermissionsByUserID"}, txCalls[:3])
+			assert.NotContains(t, txCalls, "GetUserByIDForUpdate")
+			assert.NotContains(t, txCalls, "GetCommittedUserSessionClients")
+			assert.NotContains(t, txCalls, "DeleteUserSession")
+			assert.Empty(t, logoutTokens.sent)
+			require.Len(t, *records, 1)
+			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			database.AssertExpectations(t)
+		})
+	})
+
+	t.Run("authserver:manage takes lock first, skips policy reads, and commits on tx", func(t *testing.T) {
+		for _, spec := range specs {
+			t.Run(spec.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				logoutTokens := &recordingLogoutTokens{}
+
+				spec.expectPreReads(database)
+				datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				if spec.expectBeforePolicy != nil {
+					spec.expectBeforePolicy(database, ceilingLockTx)
+				}
+				spec.expectSuccessTxOps(database, ceilingLockTx)
+				spec.expectAuditEvents(auditLogger)
+
+				rr := spec.serve(t, database, auditLogger, logoutTokens, "authserver:manage")
+
+				require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+				assert.Equal(t, spec.wantManageTxCalls, callsOn(database, ceilingLockTx))
+				assertNotAttemptedOnClientDatabase(t, database,
+					"GetUserPermissionsByUserID", "GetUserRolesByUserID", "GetUserGroupsByUserID", "GetUserByIDForUpdate")
+				assert.Equal(t, [][]backchannel.Delivery{spec.wantDeliveries}, logoutTokens.sent)
+				database.AssertExpectations(t)
+				auditLogger.AssertExpectations(t)
+			})
+		}
+
+		t.Run("DELETE /users/{id}/connected-clients/{clientId} without consent still locks first and disconnects", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			logoutTokens := &recordingLogoutTokens{}
+
+			expectTargetUser(database, nil)
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), disconnectClientID).
+				Return(&record.Client{ID: disconnectClientID, ClientIdentifier: "app-3"}, nil).Once()
+
+			datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+			expectAdministratorsLock(database, ceilingLockTx)
+			database.On("GetClientsByIDs", mock.Anything, ceilingLockTx, []int64{disconnectClientID}).
+				Return([]record.Client{disconnectLogoutClient}, nil).Once()
+			database.On("GetUserByID", mock.Anything, ceilingLockTx, targetUserID).
+				Return(&record.User{ID: targetUserID, Subject: "subject-of-52"}, nil).Once()
+			database.On("GetConsentByUserIDAndClientIDForUpdate", mock.Anything, ceilingLockTx, targetUserID, disconnectClientID).
+				Return((*record.UserConsent)(nil), nil).Once()
+			database.On("RevokeUnusedCodesByUserIDAndClientID", mock.Anything, ceilingLockTx, targetUserID, disconnectClientID).
+				Return(int64(0), nil).Once()
+			database.On("GetRefreshTokensByUserIDAndClientID", mock.Anything, ceilingLockTx, targetUserID, disconnectClientID).
+				Return([]*record.RefreshToken{{ID: 31, RefreshTokenJTI: "rt-k1", FirstRefreshTokenJTI: "rt-kfirst"}}, nil).Once()
+			database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, ceilingLockTx, "rt-kfirst", revocation.ReasonClientDisconnected).
+				Return(true, nil).Once()
+			database.On("MarkRefreshTokenAsRevoked", mock.Anything, ceilingLockTx, int64(31)).Return(true, nil).Once()
+			auditLogger.On("Log", mock.Anything, audit.EventDisconnectedClient, mock.Anything).Return().Once()
+
+			rr := specs[2].serve(t, database, auditLogger, logoutTokens, "authserver:manage")
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, ceilingLockTx))
+			assertNotAttemptedOnClientDatabase(t, database,
+				"DeleteUserConsent", "GetUserPermissionsByUserID", "GetUserRolesByUserID", "GetUserGroupsByUserID")
+			assert.Equal(t, [][]backchannel.Delivery{specs[2].wantDeliveries}, logoutTokens.sent)
+			database.AssertExpectations(t)
+			auditLogger.AssertExpectations(t)
+		})
+	})
+
+	t.Run("granular caller on ordinary user re-checks under lock and commits on tx", func(t *testing.T) {
+		for _, spec := range specs {
+			t.Run(spec.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				logoutTokens := &recordingLogoutTokens{}
+
+				spec.expectPreReads(database)
+				expectHoldsNothing(database, targetUserID)
+				datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				if spec.expectBeforePolicy != nil {
+					spec.expectBeforePolicy(database, ceilingLockTx)
+				}
+				expectHoldsNothingOn(database, ceilingLockTx, targetUserID)
+				spec.expectSuccessTxOps(database, ceilingLockTx)
+				spec.expectAuditEvents(auditLogger)
+
+				rr := spec.serve(t, database, auditLogger, logoutTokens, granularScopeOfTarget)
+
+				require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+				txCalls := callsOn(database, ceilingLockTx)
+				require.GreaterOrEqual(t, len(txCalls), len(spec.wantRefusalPrefix)+len(spec.wantGranularTail))
+				assert.Equal(t, spec.wantRefusalPrefix, txCalls[:len(spec.wantRefusalPrefix)])
+				assert.Equal(t, spec.wantGranularTail, txCalls[len(txCalls)-len(spec.wantGranularTail):])
+				assert.NotContains(t, txCalls, "GetUserByIDForUpdate")
+				assert.Equal(t, [][]backchannel.Delivery{spec.wantDeliveries}, logoutTokens.sent)
+				database.AssertExpectations(t)
+				auditLogger.AssertExpectations(t)
+			})
+		}
+
+		t.Run("DELETE /users/{id}/connected-clients/{clientId} with nothing to end still locks and returns 404", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			logoutTokens := &recordingLogoutTokens{}
+
+			expectTargetUser(database, nil)
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), disconnectClientID).
+				Return(&record.Client{ID: disconnectClientID, ClientIdentifier: "app-3"}, nil).Once()
+			expectHoldsNothing(database, targetUserID)
+
+			datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+			expectAdministratorsLock(database, ceilingLockTx)
+			expectHoldsNothingOn(database, ceilingLockTx, targetUserID)
+			database.On("GetClientsByIDs", mock.Anything, ceilingLockTx, []int64{disconnectClientID}).
+				Return([]record.Client{disconnectLogoutClient}, nil).Once()
+			database.On("GetUserByID", mock.Anything, ceilingLockTx, targetUserID).
+				Return(&record.User{ID: targetUserID, Subject: "subject-of-52"}, nil).Once()
+			database.On("GetConsentByUserIDAndClientIDForUpdate", mock.Anything, ceilingLockTx, targetUserID, disconnectClientID).
+				Return((*record.UserConsent)(nil), nil).Once()
+			database.On("RevokeUnusedCodesByUserIDAndClientID", mock.Anything, ceilingLockTx, targetUserID, disconnectClientID).
+				Return(int64(0), nil).Once()
+			database.On("GetRefreshTokensByUserIDAndClientID", mock.Anything, ceilingLockTx, targetUserID, disconnectClientID).
+				Return([]*record.RefreshToken{}, nil).Once()
+
+			rr := specs[2].serve(t, database, auditLogger, logoutTokens, granularScopeOfTarget)
+
+			require.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
+			assert.Equal(t, "NOT_FOUND", decodeAPIError(t, rr))
+			assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, ceilingLockTx))
+			assert.Empty(t, logoutTokens.sent)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+			database.AssertExpectations(t)
+		})
+	})
+
+	t.Run("lock and tx policy read failures fail closed with 500", func(t *testing.T) {
+		for _, spec := range specs {
+			t.Run(spec.name+"/AcquireManagePermissionRow fails", func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				logoutTokens := &recordingLogoutTokens{}
+
+				spec.expectPreReads(database)
+				expectHoldsNothing(database, targetUserID)
+				stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				database.On("AcquireManagePermissionRow", mock.Anything, ceilingLockTx).
+					Return(int64(0), errors.New("lock timeout")).Once()
+
+				rr := spec.serve(t, database, auditLogger, logoutTokens, granularScopeOfTarget)
+
+				require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+				require.Error(t, stub.BodyErr)
+				for _, m := range spec.forbiddenTxCalls {
+					assert.NotContains(t, callsOn(database, ceilingLockTx), m)
+				}
+				assert.Empty(t, logoutTokens.sent)
+				auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+				database.AssertExpectations(t)
+			})
+
+			t.Run(spec.name+"/tx policy read fails", func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				logoutTokens := &recordingLogoutTokens{}
+
+				spec.expectPreReads(database)
+				expectHoldsNothing(database, targetUserID)
+				stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				if spec.expectBeforePolicy != nil {
+					spec.expectBeforePolicy(database, ceilingLockTx)
+				}
+				database.On("GetUserPermissionsByUserID", mock.Anything, ceilingLockTx, targetUserID).
+					Return(nil, errors.New("policy read failed")).Once()
+
+				rr := spec.serve(t, database, auditLogger, logoutTokens, granularScopeOfTarget)
+
+				require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+				require.Error(t, stub.BodyErr)
+				for _, m := range spec.forbiddenTxCalls {
+					assert.NotContains(t, callsOn(database, ceilingLockTx), m)
+				}
+				assert.Empty(t, logoutTokens.sent)
+				auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+				database.AssertExpectations(t)
+			})
+		}
+
+		t.Run("DELETE /user-sessions/{id}/AcquireUserSessionRow fails before policy check", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			logoutTokens := &recordingLogoutTokens{}
+
+			specs[0].expectPreReads(database)
+			expectHoldsNothing(database, targetUserID)
+			stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+			expectAdministratorsLock(database, ceilingLockTx)
+			database.On("AcquireUserSessionRow", mock.Anything, ceilingLockTx, "sid-91").
+				Return(false, errors.New("session lock failed")).Once()
+
+			rr := specs[0].serve(t, database, auditLogger, logoutTokens, granularScopeOfTarget)
+
+			require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+			require.Error(t, stub.BodyErr)
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "AcquireUserSessionRow"}, callsOn(database, ceilingLockTx))
+			assert.Empty(t, logoutTokens.sent)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+			database.AssertExpectations(t)
+		})
+	})
+
+	t.Run("conflict retry refuses on promotion and discards earlier attempt state", func(t *testing.T) {
+		t.Run("DELETE /user-sessions/{id} refuses when user promoted before retry", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			logoutTokens := &recordingLogoutTokens{}
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+			session := sessionOfTarget()
+
+			specs[0].expectPreReads(database)
+			expectHoldsNothing(database, targetUserID)
+
+			datamocks.ExpectRunInTransaction(database, tx1)
+			expectAdministratorsLock(database, tx1)
+			database.On("AcquireUserSessionRow", mock.Anything, tx1, session.SessionIdentifier).Return(true, nil).Once()
+			expectHoldsNothingOn(database, tx1, targetUserID)
+			database.On("GetCommittedUserSessionClients", mock.Anything, tx1, session.ID).
+				Return([]record.UserSessionClient{
+					{ID: 1, UserSessionID: session.ID, ClientID: toldClient.ID, Client: toldClient},
+				}, nil).Once()
+			database.On("DeleteUserSession", mock.Anything, tx1, session.ID).Return(nil).Once()
+			database.On("RevokeCodesBySessionIdentifier", mock.Anything, tx1, session.SessionIdentifier).Return(int64(1), nil).Once()
+			database.On("GetRefreshTokensBySessionIdentifier", mock.Anything, tx1, session.SessionIdentifier).
+				Return([]*record.RefreshToken{{ID: 11, RefreshTokenJTI: "rt-1", FirstRefreshTokenJTI: "rt-first"}}, nil).Once()
+			database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx1, "rt-first", revocation.ReasonSessionTerminated).
+				Return(false, data.ErrUniqueViolation).Once()
+
+			stub2 := datamocks.ExpectRunInTransaction(database, tx2)
+			expectAdministratorsLock(database, tx2)
+			database.On("AcquireUserSessionRow", mock.Anything, tx2, session.SessionIdentifier).Return(true, nil).Once()
+			expectUserAdminThroughRoleOn(database, tx2, targetUserID)
+			records := recordLoggedEvents(auditLogger)
+
+			rr := specs[0].serve(t, database, auditLogger, logoutTokens, granularScopeOfTarget)
+
+			code, description := decodeErrorEnvelope(t, rr)
+			assertManageScopeRequired(t, rr, rr.Code, code, description)
+			require.Error(t, stub2.BodyErr)
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "AcquireUserSessionRow", "GetUserPermissionsByUserID"}, callsOn(database, tx2)[:3])
+			assert.NotContains(t, callsOn(database, tx2), "GetCommittedUserSessionClients")
+			assert.NotContains(t, callsOn(database, tx2), "DeleteUserSession")
+			assert.Empty(t, logoutTokens.sent)
+			require.Len(t, *records, 1)
+			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			assert.Equal(t, []int64{heldAdminRoleID}, (*records)[0].details["role_ids"])
+			database.AssertExpectations(t)
+		})
+
+		t.Run("DELETE /user-consents/{id} refuses when user promoted before retry", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			logoutTokens := &recordingLogoutTokens{}
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			specs[1].expectPreReads(database)
+			expectHoldsNothing(database, targetUserID)
+
+			datamocks.ExpectRunInTransaction(database, tx1)
+			expectAdministratorsLock(database, tx1)
+			expectHoldsNothingOn(database, tx1, targetUserID)
+			database.On("GetClientsByIDs", mock.Anything, tx1, []int64{disconnectClientID}).
+				Return([]record.Client{disconnectLogoutClient}, nil).Once()
+			database.On("GetUserByID", mock.Anything, tx1, targetUserID).
+				Return(&record.User{ID: targetUserID, Subject: "subject-of-52"}, nil).Once()
+			database.On("DeleteUserConsent", mock.Anything, tx1, targetConsentID).Return(true, nil).Once()
+			database.On("RevokeUnusedCodesByUserIDAndClientID", mock.Anything, tx1, targetUserID, disconnectClientID).Return(int64(1), nil).Once()
+			database.On("GetRefreshTokensByUserIDAndClientID", mock.Anything, tx1, targetUserID, disconnectClientID).
+				Return([]*record.RefreshToken{{ID: 21, RefreshTokenJTI: "rt-c1", FirstRefreshTokenJTI: "rt-cfirst"}}, nil).Once()
+			database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx1, "rt-cfirst", revocation.ReasonClientDisconnected).
+				Return(false, data.ErrUniqueViolation).Once()
+
+			stub2 := datamocks.ExpectRunInTransaction(database, tx2)
+			expectAdministratorsLock(database, tx2)
+			expectUserAdminDirectlyOn(database, tx2, targetUserID)
+			records := recordLoggedEvents(auditLogger)
+
+			rr := specs[1].serve(t, database, auditLogger, logoutTokens, granularScopeOfTarget)
+
+			code, description := decodeErrorEnvelope(t, rr)
+			assertManageScopeRequired(t, rr, rr.Code, code, description)
+			require.Error(t, stub2.BodyErr)
+			assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, tx2))
+			assert.NotContains(t, callsOn(database, tx2), "GetClientsByIDs")
+			assert.NotContains(t, callsOn(database, tx2), "DeleteUserConsent")
+			assert.Empty(t, logoutTokens.sent)
+			require.Len(t, *records, 1)
+			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			database.AssertExpectations(t)
+		})
+
+		t.Run("DELETE /users/{id}/connected-clients/{clientId} refuses on retry and resets consent state", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			logoutTokens := &recordingLogoutTokens{}
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			specs[2].expectPreReads(database)
+			expectHoldsNothing(database, targetUserID)
+
+			datamocks.ExpectRunInTransaction(database, tx1)
+			expectAdministratorsLock(database, tx1)
+			expectHoldsNothingOn(database, tx1, targetUserID)
+			database.On("GetClientsByIDs", mock.Anything, tx1, []int64{disconnectClientID}).
+				Return([]record.Client{disconnectLogoutClient}, nil).Once()
+			database.On("GetUserByID", mock.Anything, tx1, targetUserID).
+				Return(&record.User{ID: targetUserID, Subject: "subject-of-52"}, nil).Once()
+			database.On("GetConsentByUserIDAndClientIDForUpdate", mock.Anything, tx1, targetUserID, disconnectClientID).
+				Return(&record.UserConsent{ID: connectedConsentID, UserID: targetUserID, ClientID: disconnectClientID}, nil).Once()
+			database.On("DeleteUserConsent", mock.Anything, tx1, connectedConsentID).Return(true, nil).Once()
+			database.On("RevokeUnusedCodesByUserIDAndClientID", mock.Anything, tx1, targetUserID, disconnectClientID).Return(int64(0), nil).Once()
+			database.On("GetRefreshTokensByUserIDAndClientID", mock.Anything, tx1, targetUserID, disconnectClientID).
+				Return([]*record.RefreshToken{{ID: 31, RefreshTokenJTI: "rt-k1", FirstRefreshTokenJTI: "rt-kfirst"}}, nil).Once()
+			database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx1, "rt-kfirst", revocation.ReasonClientDisconnected).
+				Return(false, data.ErrUniqueViolation).Once()
+
+			stub2 := datamocks.ExpectRunInTransaction(database, tx2)
+			expectAdministratorsLock(database, tx2)
+			expectUserAdminThroughGroupOn(database, tx2, targetUserID)
+			records := recordLoggedEvents(auditLogger)
+
+			rr := specs[2].serve(t, database, auditLogger, logoutTokens, granularScopeOfTarget)
+
+			code, description := decodeErrorEnvelope(t, rr)
+			assertManageScopeRequired(t, rr, rr.Code, code, description)
+			require.Error(t, stub2.BodyErr)
+			assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, tx2))
+			assert.NotContains(t, callsOn(database, tx2), "GetClientsByIDs")
+			assert.NotContains(t, callsOn(database, tx2), "GetConsentByUserIDAndClientIDForUpdate")
+			assert.NotContains(t, callsOn(database, tx2), "DeleteUserConsent")
+			assert.Empty(t, logoutTokens.sent)
+			require.Len(t, *records, 1)
+			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			database.AssertExpectations(t)
+		})
+
+		t.Run("DELETE /users/{id}/connected-clients/{clientId} retry uses committing attempt consent state", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			logoutTokens := &recordingLogoutTokens{}
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			specs[2].expectPreReads(database)
+			datamocks.ExpectRunInTransaction(database, tx1)
+			expectAdministratorsLock(database, tx1)
+			database.On("GetClientsByIDs", mock.Anything, tx1, []int64{disconnectClientID}).
+				Return([]record.Client{disconnectLogoutClient}, nil).Once()
+			database.On("GetUserByID", mock.Anything, tx1, targetUserID).
+				Return(&record.User{ID: targetUserID, Subject: "subject-of-52"}, nil).Once()
+			database.On("GetConsentByUserIDAndClientIDForUpdate", mock.Anything, tx1, targetUserID, disconnectClientID).
+				Return(&record.UserConsent{ID: connectedConsentID, UserID: targetUserID, ClientID: disconnectClientID}, nil).Once()
+			database.On("DeleteUserConsent", mock.Anything, tx1, connectedConsentID).Return(true, nil).Once()
+			database.On("RevokeUnusedCodesByUserIDAndClientID", mock.Anything, tx1, targetUserID, disconnectClientID).Return(int64(0), nil).Once()
+			database.On("GetRefreshTokensByUserIDAndClientID", mock.Anything, tx1, targetUserID, disconnectClientID).
+				Return([]*record.RefreshToken{{ID: 31, RefreshTokenJTI: "rt-k1", FirstRefreshTokenJTI: "rt-kfirst"}}, nil).Once()
+			database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx1, "rt-kfirst", revocation.ReasonClientDisconnected).
+				Return(false, data.ErrUniqueViolation).Once()
+
+			datamocks.ExpectRunInTransaction(database, tx2)
+			expectAdministratorsLock(database, tx2)
+			database.On("GetClientsByIDs", mock.Anything, tx2, []int64{disconnectClientID}).
+				Return([]record.Client{disconnectLogoutClient}, nil).Once()
+			database.On("GetUserByID", mock.Anything, tx2, targetUserID).
+				Return(&record.User{ID: targetUserID, Subject: "subject-of-52"}, nil).Once()
+			database.On("GetConsentByUserIDAndClientIDForUpdate", mock.Anything, tx2, targetUserID, disconnectClientID).
+				Return((*record.UserConsent)(nil), nil).Once()
+			database.On("RevokeUnusedCodesByUserIDAndClientID", mock.Anything, tx2, targetUserID, disconnectClientID).Return(int64(0), nil).Once()
+			database.On("GetRefreshTokensByUserIDAndClientID", mock.Anything, tx2, targetUserID, disconnectClientID).
+				Return([]*record.RefreshToken{{ID: 31, RefreshTokenJTI: "rt-k1", FirstRefreshTokenJTI: "rt-kfirst"}}, nil).Once()
+			database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx2, "rt-kfirst", revocation.ReasonClientDisconnected).
+				Return(false, nil).Once()
+			database.On("MarkRefreshTokenAsRevoked", mock.Anything, tx2, int64(31)).Return(true, nil).Once()
+
+			auditLogger.On("Log", mock.Anything, audit.EventDisconnectedClient, mock.Anything).Return().Once()
+
+			rr := specs[2].serve(t, database, auditLogger, logoutTokens, "authserver:manage")
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			assert.Equal(t, [][]backchannel.Delivery{specs[2].wantDeliveries}, logoutTokens.sent)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventDeletedUserConsent, mock.Anything)
+			database.AssertExpectations(t)
+			auditLogger.AssertExpectations(t)
+		})
+	})
+
+	t.Run("self-service account connected-client disconnect stays unguarded", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		logoutTokens := &recordingLogoutTokens{}
+
+		const subject = "self-service-user"
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).
+			Return(&record.User{ID: targetUserID, Subject: subject, Enabled: true}, nil).Once()
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), disconnectClientID).
+			Return(&record.Client{ID: disconnectClientID, ClientIdentifier: "app-3"}, nil).Once()
+
+		datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+		database.On("GetClientsByIDs", mock.Anything, ceilingLockTx, []int64{disconnectClientID}).
+			Return([]record.Client{disconnectLogoutClient}, nil).Once()
+		database.On("GetUserByID", mock.Anything, ceilingLockTx, targetUserID).
+			Return(&record.User{ID: targetUserID, Subject: subject}, nil).Once()
+		database.On("GetConsentByUserIDAndClientIDForUpdate", mock.Anything, ceilingLockTx, targetUserID, disconnectClientID).
+			Return(&record.UserConsent{ID: connectedConsentID, UserID: targetUserID, ClientID: disconnectClientID}, nil).Once()
+		database.On("DeleteUserConsent", mock.Anything, ceilingLockTx, connectedConsentID).Return(true, nil).Once()
+		database.On("RevokeUnusedCodesByUserIDAndClientID", mock.Anything, ceilingLockTx, targetUserID, disconnectClientID).
+			Return(int64(0), nil).Once()
+		database.On("GetRefreshTokensByUserIDAndClientID", mock.Anything, ceilingLockTx, targetUserID, disconnectClientID).
+			Return([]*record.RefreshToken{}, nil).Once()
+
+		auditLogger.On("Log", mock.Anything, audit.EventDeletedOwnUserConsent, mock.Anything).Return().Once()
+		auditLogger.On("Log", mock.Anything, audit.EventDisconnectedClient, mock.Anything).Return().Once()
+
+		r := httptest.NewRequest(http.MethodDelete, "/api/v1/account/connected-clients/3", nil)
+		r.SetPathValue("clientId", "3")
+		r = withSessionSettings(setTokenContextWithClaims(r, map[string]interface{}{"sub": subject}))
+		rr := httptest.NewRecorder()
+		HandleAccountConnectedClientDelete(database, auditLogger, logoutTokens).ServeHTTP(rr, r)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.Equal(t, "GetClientsByIDs", firstCallOn(database, ceilingLockTx))
+		assertNotAttemptedOnClientDatabase(t, database,
+			"AcquireManagePermissionRow", "GetUserPermissionsByUserID", "GetUserRolesByUserID", "GetUserGroupsByUserID")
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
 	})
 }
