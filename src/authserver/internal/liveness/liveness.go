@@ -640,8 +640,8 @@ func flowAccessToken(token oauth.JWTToken, settings *record.Settings, grantFamil
 //
 // For a client's own token (client credentials, verdict.User == nil), the allowance switch does
 // not apply, and one query (GetClientPermissionScopes) reads every permission scope the client
-// holds directly or through a role. In both cases every permission scope the token carries must
-// appear in the held set.
+// holds directly, through a role, or through a group (its own permissions or its roles). In both
+// cases every permission scope the token carries must appear in the held set.
 func permissionAccessToken(ctx context.Context, database Database, token oauth.JWTToken, verdict Verdict) (Verdict, error) {
 	required := permissionScopes(token)
 	if len(required) == 0 {

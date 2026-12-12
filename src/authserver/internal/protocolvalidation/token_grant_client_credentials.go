@@ -46,7 +46,8 @@ func (val *TokenValidator) validateClientCredentialsGrant(ctx context.Context, c
 	if len(input.Scope) == 0 {
 		// RFC 6749 section 3.3 says a request that omits scope is processed with a pre-defined
 		// default or failed as invalid_scope. The default is every permission the client holds
-		// (direct grants and roles), so a client holding none has nothing to grant.
+		// (direct grants, direct roles, and groups' own grants and roles), so a client holding
+		// none has nothing to grant.
 		if len(heldScopes) == 0 {
 			return nil, oauth.NewErrorDetailWithHTTPStatus("invalid_scope",
 				"The client holds no permissions, so a request without a scope has nothing to grant.",
@@ -85,8 +86,9 @@ func (val *TokenValidator) validateClientCredentialsScopes(ctx context.Context, 
 				http.StatusBadRequest)
 		}
 
-		// A scope in the client's held set (direct grants and roles) exists and is granted:
-		// accept it without resolving the resource or permission rows (#906, #1116 decision 8).
+		// A scope in the client's held set (direct grants, direct roles, and groups' own grants
+		// and roles) exists and is granted: accept it without resolving the resource or permission
+		// rows (#906, #1116 decision 8, #1120 decision 3).
 		if _, ok := held[scopeStr]; ok {
 			continue
 		}

@@ -739,9 +739,10 @@ type Database interface {
 	GetClientPermissionsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientPermission, error)
 	DeleteClientPermission(ctx context.Context, tx *sql.Tx, clientPermissionID int64) error
 	// GetClientPermissionScopes returns the distinct permission scopes (resource:permission)
-	// clientID holds across all resources, directly or through any of its roles, in one indexed
-	// read. Read on tx, it sees what the transaction itself has written (#969 decision 5, #1116
-	// decision 7).
+	// clientID holds across all resources, directly, through any of its roles, or through any of
+	// its groups (the groups' own permissions or the groups' roles), in one indexed read. Read on
+	// tx, it sees what the transaction itself has written (#969 decision 5, #1116 decision 7,
+	// #1120 decision 3).
 	GetClientPermissionScopes(ctx context.Context, tx *sql.Tx, clientID int64) ([]string, error)
 
 	// The resources whose tokens a confidential client may introspect, one row per client and

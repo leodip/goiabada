@@ -50,10 +50,12 @@ Server-to-server auth. No user context, client authenticates directly for access
   or the client is public (#968)
 - Auth methods: `client_secret_basic` (Authorization header) or `client_secret_post` (form body)
 - Scope check: `validateClientCredentialsGrant` reads `GetClientPermissionScopes` once per request
-  (direct grants and roles) after checking `ClientCredentialsEnabled` and `!IsPublic`. When `scope`
-  is omitted, every held scope is granted (empty default refused `invalid_scope`). When `scope` is
-  named, scopes in the held set pass with no scope lookup; only a scope outside the held set is
-  resolved via `permissions.ResolveScope` to word its refusal (#906, #1116 decision 8).
+  (direct grants, direct roles, and groups' own grants and roles) after checking
+  `ClientCredentialsEnabled` and `!IsPublic`. When `scope` is omitted, every held scope is granted
+  (empty default refused `invalid_scope`). When `scope` is named, claim scopes (including `groups`,
+  `attributes` and `roles`) and `offline_access` are refused `invalid_scope`, scopes in the held
+  set pass with no scope lookup, and only a scope outside the held set is resolved via
+  `permissions.ResolveScope` to word its refusal (#906, #1116 decision 8, #1120 decision 3).
 - Implementation: `handler_token_client_credentials.go`,
   `protocolvalidation/token_grant_client_credentials.go`, `issuance/grant_client_credentials.go`
 
@@ -127,8 +129,9 @@ Every access token, from every grant, is an RFC 9068 JWT access token.
   `grant_id`
 - Claim scopes (`oidc.claimScopes`: `openid`, `profile`, `email`, `address`, `phone`, `groups`,
   `attributes`, `roles`) and `offline_access` name `authserver` in `aud` (RFC 9068 section 2.2.3).
-  `roles` is refused on client credentials (`invalid_scope`) and never emitted on client
-  credentials tokens, refresh tokens or introspection responses (#1119)
+  `groups`, `attributes` and `roles` (and every other claim scope) are refused on client
+  credentials (`invalid_scope`) and never emitted on client credentials tokens; `roles` is also
+  never emitted on refresh tokens or introspection responses (#1119, #1120 decision 3)
 - Shared user-claims load and disclosure rule (`userclaims.LoadGroupsAttributesAndRoles` and
   `userclaims.Mapper`): all five user grant paths (`issuance`) and `/userinfo` read group
   memberships once when any of `groups`, `attributes` or `roles` is in the effective granted scope,
@@ -322,9 +325,11 @@ One check decides whether an access token is one under RFC 9068 and still stands
   `groups_roles` and `roles_permissions`; refusing with `PermissionNotHeld`). `permissions.Checker`
   reads the same single query for sign-in, refresh and password-grant checks (#1116 decision 7). For
   a client's own token (client credentials), the allowance switch does not apply and the client must
-  still hold every `resource:permission` scope the token carries, directly or through a role
-  (`GetClientPermissionScopes`, one indexed read across `clients_permissions`, `clients_roles` and
-  `roles_permissions`; refusing with `PermissionNotHeld`). A token carrying no
+  still hold every `resource:permission` scope the token carries, directly, through a role, or
+  through a group (the group's own permissions or its roles) (`GetClientPermissionScopes`, one
+  indexed read across `clients_permissions`, `clients_groups`, `groups_permissions`,
+  `clients_roles`, `groups_roles` and `roles_permissions`; refusing with `PermissionNotHeld`,
+  #1120 decisions 3 and 4). A token carrying no
   `resource:permission` scope (OpenID Connect scopes including `roles`, or `offline_access` only, or
   an empty scope) pays no extra read: removing a role alone leaves an `openid roles` access token
   live until expiry (while `/userinfo` and refresh drop the name), whereas losing the last route to
