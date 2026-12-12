@@ -66,6 +66,8 @@ func TestInitRoutes_ClientsRoutesOpenForDeclaredAbilities(t *testing.T) {
 			_, _ = w.Write([]byte(`{"success":true}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/clients/7/permissions":
 			_, _ = w.Write([]byte(`{"client":` + clientJSON + `,"permissions":[]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/clients/7/effective-permissions":
+			_, _ = w.Write([]byte(`{"permissions":[],"total":0,"page":1,"size":10}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/clients/7/permissions":
 			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/clients/7/roles":
@@ -236,6 +238,7 @@ func TestInitRoutes_ClientsRoutesOpenForDeclaredAbilities(t *testing.T) {
 		mu.Unlock()
 
 		assert.Contains(t, gotReaderPaths, "GET /api/v1/admin/lookups/brands")
+		assert.Contains(t, gotReaderPaths, "GET /api/v1/admin/clients/7/effective-permissions")
 		assert.Contains(t, gotReaderPaths, "GET /api/v1/admin/clients/7/groups")
 		assert.Contains(t, gotReaderPaths, "GET /api/v1/admin/groups/5/holdings")
 		for _, forbidden := range []string{
@@ -264,6 +267,7 @@ func TestInitRoutes_ClientsRoutesOpenForDeclaredAbilities(t *testing.T) {
 		gotWriterPaths := append([]string(nil), paths...)
 		mu.Unlock()
 		assert.Contains(t, gotWriterPaths, "GET /api/v1/admin/lookups/resources")
+		assert.Contains(t, gotWriterPaths, "GET /api/v1/admin/clients/7/effective-permissions")
 		assert.NotContains(t, gotWriterPaths, "GET /api/v1/admin/resources")
 		assert.Contains(t, gotWriterPaths, "GET /api/v1/admin/lookups/groups")
 		assert.NotContains(t, gotWriterPaths, "GET /api/v1/admin/groups")

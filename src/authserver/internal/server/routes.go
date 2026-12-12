@@ -456,15 +456,17 @@ func (s *Server) initRoutes(branches appBranches) {
 
 		// User permissions routes
 		admin.read("/users/{id}/permissions", abilities.UsersAccessRead, apihandlers.HandleUserPermissionsGet(s.database))
+		admin.read("/users/{id}/effective-permissions", abilities.UsersAccessRead, apihandlers.HandleUserEffectivePermissionsGet(s.database))
 		admin.route(http.MethodPut, "/users/{id}/permissions", abilities.UsersAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleUserPermissionsPut(s.database, auditLogger))
 
 		// Group permissions routes
 		admin.read("/groups/{id}/permissions", abilities.GroupsRead, apihandlers.HandleGroupPermissionsGet(s.database))
 		admin.route(http.MethodPut, "/groups/{id}/permissions", abilities.GroupsAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleGroupPermissionsPut(s.database, auditLogger))
 
-		// Users and roles with a permission
+		// Users, roles and all holders with a permission
 		admin.read("/permissions/{permissionId}/users", abilities.UsersAccessRead, apihandlers.HandlePermissionUsersGet(s.database))
 		admin.read("/permissions/{id}/roles", abilities.RolesRead, apihandlers.HandlePermissionRolesGet(s.database))
+		admin.read("/permissions/{id}/holders", abilities.PermissionsHoldersRead, apihandlers.HandlePermissionHoldersGet(s.database))
 
 		// Role management routes (#1116 decisions 13, 18, 20 and 21)
 		admin.read("/roles", abilities.RolesRead, apihandlers.HandleRolesGet(s.database))
@@ -475,6 +477,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.read("/roles/{id}/permissions", abilities.RolesRead, apihandlers.HandleRolePermissionsGet(s.database))
 		admin.route(http.MethodPut, "/roles/{id}/permissions", abilities.RolesWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRolePermissionsPut(s.database, auditLogger))
 		admin.read("/roles/{id}/reach", abilities.RolesReachRead, apihandlers.HandleRoleReachGet(s.database))
+		admin.read("/roles/{id}/holders", abilities.RolesHoldersRead, apihandlers.HandleRoleHoldersGet(s.database))
 
 		// Role assignments: holder list saves and role direct holders (#1116 decisions 13, 16, 20 and 21)
 		admin.read("/users/{id}/roles", abilities.UsersAccessRead, apihandlers.HandleUserRolesGet(s.database))
@@ -560,6 +563,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.route(http.MethodPut, "/clients/{id}/web-origins", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientWebOriginsPut(s.database, auditLogger))
 		admin.route(http.MethodPut, "/clients/{id}/tokens", abilities.ClientsWrite, withCeilings(ceilingTarget), apihandlers.HandleClientTokensPut(s.database, auditLogger))
 		admin.read("/clients/{id}/permissions", abilities.ClientsRead, apihandlers.HandleClientPermissionsGet(s.database))
+		admin.read("/clients/{id}/effective-permissions", abilities.ClientsRead, apihandlers.HandleClientEffectivePermissionsGet(s.database))
 		admin.route(http.MethodPut, "/clients/{id}/permissions", abilities.ClientsWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleClientPermissionsPut(s.database, auditLogger))
 		admin.read("/clients/{id}/introspection-resources", abilities.ClientsRead, apihandlers.HandleClientIntrospectionResourcesGet(s.database))
 		// Listing the authserver resource for introspection is held where granting an administrative

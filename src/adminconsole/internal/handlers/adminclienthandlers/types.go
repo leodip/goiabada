@@ -64,6 +64,7 @@ type GrantedPermission struct {
 type ClientPermissions struct {
 	ClientID                 int64
 	ClientIdentifier         string
+	Enabled                  bool
 	ClientCredentialsEnabled bool
 	Permissions              []GrantedPermission
 	IsSystemLevelClient      bool

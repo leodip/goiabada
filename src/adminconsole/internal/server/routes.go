@@ -265,6 +265,7 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		admin.require(needs(abilities.ResourcesRead, abilities.GroupsRead, abilities.GroupsAccessWrite)).Post("/resources/{resourceId}/groups-with-permission/add/{groupId}/{permissionId}", adminresourcehandlers.HandleGroupsWithPermissionAddPermissionPost(httpHelper, apiClient))
 		admin.require(needs(abilities.ResourcesRead, abilities.GroupsRead, abilities.GroupsAccessWrite)).Post("/resources/{resourceId}/groups-with-permission/remove/{groupId}/{permissionId}", adminresourcehandlers.HandleGroupsWithPermissionRemovePermissionPost(httpHelper, apiClient))
 		admin.require(needs(abilities.ResourcesRead, abilities.RolesRead)).Get("/resources/{resourceId}/roles-with-permission", adminresourcehandlers.HandleRolesWithPermissionGet(httpHelper, apiClient))
+		admin.require(needs(abilities.ResourcesRead, abilities.PermissionsHoldersRead).uses(abilities.UsersAccessRead, abilities.ClientsRead)).Get("/resources/{resourceId}/everyone-with-permission", adminresourcehandlers.HandleEveryoneWithPermissionGet(httpHelper, apiClient))
 		admin.require(needs(abilities.ResourcesRead, abilities.ResourcesWrite)).Get("/resources/{resourceId}/delete", adminresourcehandlers.HandleDeleteGet(httpHelper, apiClient))
 		admin.require(needs(abilities.ResourcesRead, abilities.ResourcesWrite)).Post("/resources/{resourceId}/delete", adminresourcehandlers.HandleDeletePost(httpHelper, apiClient, baseURL))
 		admin.require(needs(abilities.ResourcesWrite)).Get("/resources/new", adminresourcehandlers.HandleNewGet(httpHelper))
@@ -323,6 +324,7 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		admin.require(needs(abilities.RolesRead, abilities.ClientsRead, abilities.ClientsWrite)).Post("/roles/{roleId}/clients/add", adminrolehandlers.HandleClientsAddPost(httpHelper, apiClient))
 		admin.require(needs(abilities.RolesRead, abilities.ClientsRead, abilities.ClientsWrite)).Post("/roles/{roleId}/clients/remove/{clientId}", adminrolehandlers.HandleClientsRemovePost(httpHelper, apiClient))
 		admin.require(needs(abilities.RolesRead, abilities.ClientsRead, abilities.ClientsWrite)).Get("/roles/{roleId}/clients/search", adminrolehandlers.HandleClientsSearchGet(httpHelper, apiClient))
+		admin.require(needs(abilities.RolesRead, abilities.RolesHoldersRead).uses(abilities.UsersAccessRead, abilities.ClientsRead)).Get("/roles/{roleId}/holders", adminrolehandlers.HandleHoldersGet(httpHelper, apiClient))
 		admin.require(needs(abilities.RolesRead, abilities.RolesWrite)).Get("/roles/{roleId}/delete", adminrolehandlers.HandleDeleteGet(httpHelper, apiClient))
 		admin.require(needs(abilities.RolesRead, abilities.RolesWrite)).Post("/roles/{roleId}/delete", adminrolehandlers.HandleDeletePost(httpHelper, apiClient, baseURL))
 

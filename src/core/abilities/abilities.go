@@ -21,43 +21,45 @@ func (a Ability) String() string {
 }
 
 const (
-	UsersFind            Ability = "users.find"
-	UsersSessionsRead    Ability = "users.sessions.read"
-	UsersRecordsRead     Ability = "users.records.read"
-	UsersAccessRead      Ability = "users.access.read"
-	UsersSupport         Ability = "users.support"
-	UsersAccessWrite     Ability = "users.access.write"
-	UsersWrite           Ability = "users.write"
-	UsersExport          Ability = "users.export"
-	GroupsRead           Ability = "groups.read"
-	GroupsHoldingsRead   Ability = "groups.holdings.read"
-	GroupsAttributesRead Ability = "groups.attributes.read"
-	GroupsAccessWrite    Ability = "groups.access.write"
-	GroupsWrite          Ability = "groups.write"
-	RolesRead            Ability = "roles.read"
-	RolesWrite           Ability = "roles.write"
-	RolesReachRead       Ability = "roles.reach.read"
-	ResourcesRead        Ability = "resources.read"
-	ResourcesWrite       Ability = "resources.write"
-	LegalDocumentsRead   Ability = "legal-documents.read"
-	LegalDocumentsWrite  Ability = "legal-documents.write"
-	ClientsRead          Ability = "clients.read"
-	ClientsWrite         Ability = "clients.write"
-	ClientsSecret        Ability = "clients.secret"
-	SettingsRead         Ability = "settings.read"
-	SettingsWrite        Ability = "settings.write"
-	BrandsRead           Ability = "brands.read"
-	BrandsWrite          Ability = "brands.write"
-	KeysRead             Ability = "keys.read"
-	KeysWrite            Ability = "keys.write"
-	AuditLogSettingsRead Ability = "audit-log.settings.read"
-	AuditLogRead         Ability = "audit-log.read"
-	ReferenceRead        Ability = "reference.read"
-	LookupPermissions    Ability = "lookup.permissions"
-	LookupClients        Ability = "lookup.clients"
-	LookupBrands         Ability = "lookup.brands"
-	LookupGroups         Ability = "lookup.groups"
-	FullAdministrator    Ability = "full-administrator"
+	UsersFind              Ability = "users.find"
+	UsersSessionsRead      Ability = "users.sessions.read"
+	UsersRecordsRead       Ability = "users.records.read"
+	UsersAccessRead        Ability = "users.access.read"
+	UsersSupport           Ability = "users.support"
+	UsersAccessWrite       Ability = "users.access.write"
+	UsersWrite             Ability = "users.write"
+	UsersExport            Ability = "users.export"
+	GroupsRead             Ability = "groups.read"
+	GroupsHoldingsRead     Ability = "groups.holdings.read"
+	GroupsAttributesRead   Ability = "groups.attributes.read"
+	GroupsAccessWrite      Ability = "groups.access.write"
+	GroupsWrite            Ability = "groups.write"
+	RolesRead              Ability = "roles.read"
+	RolesWrite             Ability = "roles.write"
+	RolesReachRead         Ability = "roles.reach.read"
+	RolesHoldersRead       Ability = "roles.holders.read"
+	ResourcesRead          Ability = "resources.read"
+	ResourcesWrite         Ability = "resources.write"
+	PermissionsHoldersRead Ability = "permissions.holders.read"
+	LegalDocumentsRead     Ability = "legal-documents.read"
+	LegalDocumentsWrite    Ability = "legal-documents.write"
+	ClientsRead            Ability = "clients.read"
+	ClientsWrite           Ability = "clients.write"
+	ClientsSecret          Ability = "clients.secret"
+	SettingsRead           Ability = "settings.read"
+	SettingsWrite          Ability = "settings.write"
+	BrandsRead             Ability = "brands.read"
+	BrandsWrite            Ability = "brands.write"
+	KeysRead               Ability = "keys.read"
+	KeysWrite              Ability = "keys.write"
+	AuditLogSettingsRead   Ability = "audit-log.settings.read"
+	AuditLogRead           Ability = "audit-log.read"
+	ReferenceRead          Ability = "reference.read"
+	LookupPermissions      Ability = "lookup.permissions"
+	LookupClients          Ability = "lookup.clients"
+	LookupBrands           Ability = "lookup.brands"
+	LookupGroups           Ability = "lookup.groups"
+	FullAdministrator      Ability = "full-administrator"
 )
 
 func authServerScope(perm string) string {
@@ -207,6 +209,15 @@ var (
 		RolesReachRead: {
 			{scopeManage},
 		},
+		RolesHoldersRead: {
+			{scopeAdminRead},
+			{scopeManageUsers},
+			{scopeManageClients},
+			{scopeManage},
+			{scopeReadUsers},
+			{scopeReadClients},
+			{scopeGrantPermissions},
+		},
 		ResourcesRead: {
 			{scopeAdminRead},
 			{scopeManageSettings},
@@ -218,6 +229,25 @@ var (
 			{scopeManageSettings},
 			{scopeManage},
 			{scopeManageResources},
+		},
+		PermissionsHoldersRead: {
+			{scopeAdminRead},
+			{scopeManage},
+			{scopeManageSettings, scopeManageUsers},
+			{scopeManageSettings, scopeReadUsers},
+			{scopeManageSettings, scopeGrantPermissions},
+			{scopeManageSettings, scopeManageClients},
+			{scopeManageSettings, scopeReadClients},
+			{scopeReadSettings, scopeManageUsers},
+			{scopeReadSettings, scopeReadUsers},
+			{scopeReadSettings, scopeGrantPermissions},
+			{scopeReadSettings, scopeManageClients},
+			{scopeReadSettings, scopeReadClients},
+			{scopeManageResources, scopeManageUsers},
+			{scopeManageResources, scopeReadUsers},
+			{scopeManageResources, scopeGrantPermissions},
+			{scopeManageResources, scopeManageClients},
+			{scopeManageResources, scopeReadClients},
 		},
 		LegalDocumentsRead: {
 			{scopeAdminRead},

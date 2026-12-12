@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 
+	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/abilities"
@@ -17,10 +19,11 @@ import (
 )
 
 // userPermissionsGetAPI is what the user permissions page GET needs: the user with callerCan,
-// their granted permissions, and the names-only resource lookup when held (#1127 decisions 13, 14).
+// their direct and effective permissions, and the names-only resource lookup when held (#1127 decisions 13, 14, #1121).
 type userPermissionsGetAPI interface {
 	GetLookupResources(ctx context.Context, accessToken string) ([]api.LookupResourceResponse, error)
 	GetUser(ctx context.Context, accessToken string, userID int64) (*api.GetUserResponse, error)
+	GetUserEffectivePermissions(ctx context.Context, accessToken string, userID int64, page, size int) (*api.GetEffectivePermissionsResponse, error)
 	GetUserPermissions(ctx context.Context, accessToken string, userID int64) (*api.UserResponse, []api.PermissionResponse, error)
 }
 
@@ -78,6 +81,36 @@ func HandlePermissionsGet(
 			return
 		}
 
+		const effectivePageSize = 10
+		effectivePage := pagination.ParsePage(r.URL.Query().Get("effectivePage"))
+		effectivePermissions, err := apiClient.GetUserEffectivePermissions(r.Context(), accessToken, id, effectivePage, effectivePageSize)
+		if err != nil {
+			render.HandleAPIError(httpHelper, w, r, err)
+			return
+		}
+		if clamped := pagination.ClampPage(effectivePermissions.Total, effectivePageSize, effectivePage); clamped != effectivePage {
+			effectivePage = clamped
+			effectivePermissions, err = apiClient.GetUserEffectivePermissions(r.Context(), accessToken, id, effectivePage, effectivePageSize)
+			if err != nil {
+				render.HandleAPIError(httpHelper, w, r, err)
+				return
+			}
+		}
+
+		listPage := r.URL.Query().Get("page")
+		listQuery := r.URL.Query().Get("query")
+		effectivePaginatorLink := "/admin/users/" + strconv.FormatInt(user.ID, 10) + "/permissions"
+		linkParams := url.Values{}
+		if listPage != "" {
+			linkParams.Set("page", listPage)
+		}
+		if listQuery != "" {
+			linkParams.Set("query", listQuery)
+		}
+		if encoded := linkParams.Encode(); encoded != "" {
+			effectivePaginatorLink += "?" + encoded
+		}
+
 		// The permissions the user holds, in the order the tab lists them: by scope.
 		granted := make([]grantedPermission, 0, len(userPermissions))
 		for _, permission := range userPermissions {
@@ -118,13 +151,16 @@ func HandlePermissionsGet(
 		}
 
 		bind := map[string]interface{}{
-			"user":              user,
-			"callerCan":         userResp.CallerCan,
-			"granted":           granted,
-			"resources":         resourceChoices,
-			"page":              r.URL.Query().Get("page"),
-			"query":             r.URL.Query().Get("query"),
-			"savedSuccessfully": savedSuccessfully,
+			"user":                   user,
+			"callerCan":              userResp.CallerCan,
+			"granted":                granted,
+			"effectivePermissions":   effectivePermissions,
+			"effectivePaginator":     pagination.New(effectivePermissions.Total, effectivePageSize, effectivePage, 5),
+			"effectivePaginatorLink": effectivePaginatorLink,
+			"resources":              resourceChoices,
+			"page":                   listPage,
+			"query":                  listQuery,
+			"savedSuccessfully":      savedSuccessfully,
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_users_permissions.html", bind)

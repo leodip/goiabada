@@ -13,6 +13,7 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/core/api"
 )
@@ -286,5 +287,126 @@ func TestHandlePermissionsPost_KeepsBrowserSessionsOnAdminConsoleClient(t *testi
 
 		require.NotNil(t, stub.sent)
 		assert.Equal(t, []int64{5, 9}, stub.sent.PermissionIDs)
+	})
+}
+
+func TestHandlePermissionsGet_EffectivePermissionsPagingAndClamping(t *testing.T) {
+	t.Run("reads effectivePage, passes enabled flag, and keeps direct grants separate from inherited rows", func(t *testing.T) {
+		stub := &abilityPermissionsAPI{
+			envelope: &api.GetClientResponse{
+				Client: api.ClientResponse{
+					ID:                       7,
+					ClientIdentifier:         "warehouse-sync",
+					Enabled:                  false,
+					ClientCredentialsEnabled: true,
+				},
+				CallerCan: api.ClientCallerCanResponse{Change: true},
+			},
+			perms: []api.PermissionResponse{
+				{ID: 1, PermissionIdentifier: "refund", Resource: api.ResourceResponse{ResourceIdentifier: "orders-api"}},
+			},
+			effectiveResp: &api.GetEffectivePermissionsResponse{
+				Permissions: []api.EffectivePermissionResponse{
+					{
+						ID:                   1,
+						PermissionIdentifier: "refund",
+						ResourceID:           10,
+						ResourceIdentifier:   "orders-api",
+						Routes: []api.PermissionRouteResponse{
+							{Kind: api.PermissionRouteKindDirect},
+							{Kind: api.PermissionRouteKindGroupRole, RoleID: 20, RoleIdentifier: "order-manager", GroupID: 30, GroupIdentifier: "fulfilment"},
+						},
+					},
+					{
+						ID:                   2,
+						PermissionIdentifier: "read",
+						ResourceID:           11,
+						ResourceIdentifier:   "stock-api",
+						Routes: []api.PermissionRouteResponse{
+							{Kind: api.PermissionRouteKindGroup, GroupID: 30, GroupIdentifier: "fulfilment"},
+						},
+					},
+				},
+				Total: 25,
+			},
+		}
+
+		httpHelper := &stubHTTPHelper{}
+		req := handlertest.Request(http.MethodGet, "/admin/clients/7/permissions?effectivePage=2",
+			withTestScope("openid authserver:read-clients"),
+			handlertest.WithPathValue("clientId", "7"),
+		)
+
+		HandlePermissionsGet(httpHelper, newTestSessionStore(), stub).ServeHTTP(httptest.NewRecorder(), req)
+
+		require.NoError(t, httpHelper.err)
+		assert.Equal(t, []int{2}, stub.effectivePages)
+		assert.Equal(t, "/admin/clients/7/permissions", httpHelper.bind["effectivePaginatorLink"])
+
+		effective, ok := httpHelper.bind["effectivePermissions"].(*api.GetEffectivePermissionsResponse)
+		require.True(t, ok, "expected effectivePermissions in bind")
+		assert.Equal(t, 25, effective.Total)
+		assert.Equal(t, 2, effective.Page)
+		require.Len(t, effective.Permissions, 2)
+
+		p, ok := httpHelper.bind["effectivePaginator"].(*pagination.Paginator)
+		require.True(t, ok, "expected effectivePaginator in bind")
+		assert.True(t, p.HasPrevious)
+		assert.True(t, p.HasNext)
+
+		bound := httpHelper.bind["client"].(ClientPermissions)
+		assert.False(t, bound.Enabled, "disabled status must reach the template")
+		assert.Equal(t, []GrantedPermission{
+			{ID: 1, Scope: "orders-api:refund", IsAdministrative: false},
+		}, bound.Permissions, "direct grants stay separate from inherited effective permissions")
+	})
+
+	t.Run("clamps out-of-range effectivePage and reloads at the last page", func(t *testing.T) {
+		stub := &abilityPermissionsAPI{
+			envelope: &api.GetClientResponse{
+				Client:    api.ClientResponse{ID: 7, ClientIdentifier: "warehouse-sync", Enabled: true, ClientCredentialsEnabled: true},
+				CallerCan: api.ClientCallerCanResponse{Change: true},
+			},
+			effectiveResp: &api.GetEffectivePermissionsResponse{
+				Permissions: []api.EffectivePermissionResponse{
+					{ID: 2, PermissionIdentifier: "read", ResourceID: 11, ResourceIdentifier: "stock-api", Routes: []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindDirect}}},
+				},
+				Total: 15, // 2 pages of 10
+			},
+		}
+
+		httpHelper := &stubHTTPHelper{}
+		req := handlertest.Request(http.MethodGet, "/admin/clients/7/permissions?effectivePage=9",
+			withTestScope("openid authserver:read-clients"),
+			handlertest.WithPathValue("clientId", "7"),
+		)
+
+		HandlePermissionsGet(httpHelper, newTestSessionStore(), stub).ServeHTTP(httptest.NewRecorder(), req)
+
+		require.NoError(t, httpHelper.err)
+		assert.Equal(t, []int{9, 2}, stub.effectivePages)
+		effective, ok := httpHelper.bind["effectivePermissions"].(*api.GetEffectivePermissionsResponse)
+		require.True(t, ok)
+		assert.Equal(t, 2, effective.Page)
+	})
+
+	t.Run("classifies effective permissions API errors", func(t *testing.T) {
+		stub := &abilityPermissionsAPI{
+			envelope: &api.GetClientResponse{
+				Client:    api.ClientResponse{ID: 7, ClientIdentifier: "warehouse-sync", Enabled: true, ClientCredentialsEnabled: true},
+				CallerCan: api.ClientCallerCanResponse{Change: true},
+			},
+			effectiveErr: &apiclient.APIError{Code: "INTERNAL_SERVER_ERROR", Message: "boom", StatusCode: http.StatusInternalServerError},
+		}
+
+		httpHelper := &stubHTTPHelper{}
+		req := handlertest.Request(http.MethodGet, "/admin/clients/7/permissions",
+			withTestScope("openid authserver:read-clients"),
+			handlertest.WithPathValue("clientId", "7"),
+		)
+
+		HandlePermissionsGet(httpHelper, newTestSessionStore(), stub).ServeHTTP(httptest.NewRecorder(), req)
+
+		require.Error(t, httpHelper.err)
 	})
 }

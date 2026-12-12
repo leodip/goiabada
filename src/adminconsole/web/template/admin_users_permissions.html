@@ -15,101 +15,158 @@
 {{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
 {{- $fullAdmin := Can $.ctx "full-administrator" }}
 
-{{ if $canEdit }}
-{{/* The permissions are drawn as stored; permission-list.js edits them in the page and saves the
-     set whole, with the set as drawn, so the server refuses a save from an outdated page (#428). */}}
-<form class="panel" id="permissionListForm" novalidate data-script-submit data-save-url="/admin/users/{{ .user.ID }}/permissions" data-reload-url="/admin/users/{{ .user.ID }}/permissions?page={{ .page }}{{ if .query }}&query={{ .query }}{{ end }}" data-list-key="assignedPermissionsIds" data-expected-key="expectedPermissionIds"
-  data-choose-permission="{{ T $.ctx "adminconsole.admin_users.permissions.select_permission" }}" data-unchosen="{{ T $.ctx "adminconsole.admin_users.permissions.error_select_permission" }}" data-duplicate="{{ T $.ctx "adminconsole.admin_users.permissions.error_already_in_list" }}"
-  data-added="{{ T $.ctx "adminconsole.admin_users.permissions.added" }}" data-removed="{{ T $.ctx "adminconsole.admin_users.permissions.removed" }}" data-remove-label="{{ T $.ctx "adminconsole.admin_users.permissions.remove_label" }}">
-  <div class="panel-body stacked">
-    {{ if .savedSuccessfully }}
-    <div class="notice notice-positive" role="status">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
-      <p>{{ T $.ctx "adminconsole.admin_users.permissions.saved_successfully" }}</p>
-    </div>
-    {{ end }}
-    <div class="not-empty:block hidden" id="permissionListStatus" role="status"></div>
-    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.permissions.lead" }}{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.admin_common.next_sign_in_note" }}</p>
+<section aria-labelledby="effectivePermissionsTitle">
+  <div class="mb-4">
+    <h2 class="panel-title" id="effectivePermissionsTitle">{{ T $.ctx "adminconsole.admin_users.permissions.effective_heading" }}</h2>
+    <p class="mt-1 max-w-prose text-ink-muted">{{ T $.ctx "adminconsole.admin_users.permissions.effective_lead" }}</p>
+  </div>
 
-    {{ if $canChoose }}
-    <div class="form-grid">
-      <div class="field">
-        <label class="field-label" for="resourcesSelect">{{ T $.ctx "adminconsole.admin_users.permissions.field.resource" }}</label>
-        <select class="control" id="resourcesSelect" data-resource-select aria-describedby="resourcesSelect-description">
-          <option value="">{{ T $.ctx "adminconsole.admin_users.permissions.select_resource" }}</option>
-          {{ range .resources }}
-          <option value="{{ .ID }}" data-resource-identifier="{{ .Identifier }}" data-description="{{ .Description }}">{{ Isolate $.ctx .Label }}</option>
-          {{ end }}
-        </select>
-        <p class="field-hint" id="resourcesSelect-description" data-choice-description-for="resourcesSelect" aria-live="polite"></p>
+  {{ if not .user.Enabled }}
+  <div class="notice notice-caution mb-4" id="disabledUserEffectiveNotice">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+    <p>{{ T $.ctx "adminconsole.admin_users.permissions.disabled_user_notice" }}</p>
+  </div>
+  {{ end }}
+
+  {{ if and .effectivePermissions .effectivePermissions.Permissions }}
+  <div class="table-scroll" role="region" aria-labelledby="effectivePermissionsTitle" tabindex="0">
+    <table class="data-table data-table-stack" id="effectivePermissionsTable">
+      <thead>
+        <tr>
+          <th scope="col">{{ T $.ctx "adminconsole.admin_users.permissions.col_permission" }}</th>
+          <th scope="col">{{ T $.ctx "adminconsole.admin_users.permissions.col_sources" }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{ range .effectivePermissions.Permissions }}
+        <tr>
+          <td class="cell-wrap">
+            <span class="font-mono text-sm"><bdi dir="ltr">{{ .ResourceIdentifier }}:{{ .PermissionIdentifier }}</bdi></span>
+            {{ if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
+          </td>
+          <td data-label="{{ T $.ctx "adminconsole.admin_users.permissions.col_sources" }}">
+            {{ template "permission_routes" (args .Routes $.ctx) }}
+          </td>
+        </tr>
+        {{ end }}
+      </tbody>
+    </table>
+  </div>
+  {{ if .effectivePaginator }}{{ if or .effectivePaginator.HasPrevious .effectivePaginator.HasNext }}
+  {{- $effectiveLink := .effectivePaginatorLink }}
+  {{- if not $effectiveLink }}{{- $effectiveLink = printf "/admin/users/%v/permissions" .user.ID }}{{- end }}
+  <div class="mt-4 flex justify-end">
+    {{ template "paginator" (args .effectivePaginator $effectiveLink $.ctx "effectivePage" (T $.ctx "adminconsole.admin_users.permissions.effective_paginator_label")) }}
+  </div>
+  {{ end }}{{ end }}
+  {{ else }}
+  <div class="panel">
+    <p class="empty-state">{{ T $.ctx "adminconsole.admin_users.permissions.effective_empty" }}</p>
+  </div>
+  {{ end }}
+</section>
+
+<section class="mt-8" aria-labelledby="directPermissionsTitle">
+  <div class="mb-4">
+    <h2 class="panel-title" id="directPermissionsTitle">{{ T $.ctx "adminconsole.admin_users.permissions.direct_heading" }}</h2>
+  </div>
+
+  {{ if $canEdit }}
+  {{/* The permissions are drawn as stored; permission-list.js edits them in the page and saves the
+       set whole, with the set as drawn, so the server refuses a save from an outdated page (#428). */}}
+  <form class="panel" id="permissionListForm" novalidate data-script-submit data-save-url="/admin/users/{{ .user.ID }}/permissions" data-reload-url="/admin/users/{{ .user.ID }}/permissions?page={{ .page }}{{ if .query }}&query={{ .query }}{{ end }}" data-list-key="assignedPermissionsIds" data-expected-key="expectedPermissionIds"
+    data-choose-permission="{{ T $.ctx "adminconsole.admin_users.permissions.select_permission" }}" data-unchosen="{{ T $.ctx "adminconsole.admin_users.permissions.error_select_permission" }}" data-duplicate="{{ T $.ctx "adminconsole.admin_users.permissions.error_already_in_list" }}"
+    data-added="{{ T $.ctx "adminconsole.admin_users.permissions.added" }}" data-removed="{{ T $.ctx "adminconsole.admin_users.permissions.removed" }}" data-remove-label="{{ T $.ctx "adminconsole.admin_users.permissions.remove_label" }}">
+    <div class="panel-body stacked">
+      {{ if .savedSuccessfully }}
+      <div class="notice notice-positive" role="status">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+        <p>{{ T $.ctx "adminconsole.admin_users.permissions.saved_successfully" }}</p>
       </div>
-      <div class="field">
-        <label class="field-label" for="permissionsSelect">{{ T $.ctx "adminconsole.admin_users.permissions.field.permission" }}</label>
-        <div class="input-row">
-          <select class="control" id="permissionsSelect" disabled data-permission-select aria-describedby="permissionsSelect-error permissionsSelect-description">
-            <option value="">{{ T $.ctx "adminconsole.admin_users.permissions.select_permission" }}</option>
+      {{ end }}
+      <div class="not-empty:block hidden" id="permissionListStatus" role="status"></div>
+      <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.permissions.lead" }}{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.admin_common.next_sign_in_note" }}</p>
+
+      {{ if $canChoose }}
+      <div class="form-grid">
+        <div class="field">
+          <label class="field-label" for="resourcesSelect">{{ T $.ctx "adminconsole.admin_users.permissions.field.resource" }}</label>
+          <select class="control" id="resourcesSelect" data-resource-select aria-describedby="resourcesSelect-description">
+            <option value="">{{ T $.ctx "adminconsole.admin_users.permissions.select_resource" }}</option>
+            {{ range .resources }}
+            <option value="{{ .ID }}" data-resource-identifier="{{ .Identifier }}" data-description="{{ .Description }}">{{ Isolate $.ctx .Label }}</option>
+            {{ end }}
           </select>
-          <button class="button" type="button" id="grantPermissionBtn" data-permission-grant>{{ T $.ctx "adminconsole.admin_users.permissions.grant_button" }}</button>
+          <p class="field-hint" id="resourcesSelect-description" data-choice-description-for="resourcesSelect" aria-live="polite"></p>
         </div>
-        <p class="field-error" id="permissionsSelect-error" data-permission-error hidden></p>
-        <p class="field-hint" id="permissionsSelect-description" data-choice-description-for="permissionsSelect" aria-live="polite"></p>
+        <div class="field">
+          <label class="field-label" for="permissionsSelect">{{ T $.ctx "adminconsole.admin_users.permissions.field.permission" }}</label>
+          <div class="input-row">
+            <select class="control" id="permissionsSelect" disabled data-permission-select aria-describedby="permissionsSelect-error permissionsSelect-description">
+              <option value="">{{ T $.ctx "adminconsole.admin_users.permissions.select_permission" }}</option>
+            </select>
+            <button class="button" type="button" id="grantPermissionBtn" data-permission-grant>{{ T $.ctx "adminconsole.admin_users.permissions.grant_button" }}</button>
+          </div>
+          <p class="field-error" id="permissionsSelect-error" data-permission-error hidden></p>
+          <p class="field-hint" id="permissionsSelect-description" data-choice-description-for="permissionsSelect" aria-live="polite"></p>
+        </div>
       </div>
-    </div>
-    {{ end }}
+      {{ end }}
 
-    <div>
-      <div class="table-scroll" role="region" aria-labelledby="permissionListTitle" tabindex="0"{{ if not .granted }} hidden{{ end }} data-list-region>
+      <div>
+        <div class="table-scroll" role="region" aria-labelledby="permissionListTitle" tabindex="0"{{ if not .granted }} hidden{{ end }} data-list-region>
+          <table class="data-table" id="permissionsTable">
+            <thead>
+              <tr>
+                <th scope="col" id="permissionListTitle">{{ T $.ctx "adminconsole.admin_users.permissions.col_granted" }}</th>
+                <th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_users.attributes.col_actions" }}</span></th>
+              </tr>
+            </thead>
+            <tbody data-list-rows>
+              {{ range .granted }}
+              <tr data-id="{{ .ID }}">
+                <td class="cell-mono cell-wrap"><bdi dir="ltr">{{ .Scope }}</bdi></td>
+                <td class="cell-actions">{{ if or (not .IsAdministrative) $fullAdmin }}<button class="button button-sm" type="button" data-list-remove>{{ T $.ctx "adminconsole.admin_users.permissions.remove_label" }}<span class="sr-only"> {{ .Scope }}</span></button>{{ end }}</td>
+              </tr>
+              {{ end }}
+            </tbody>
+          </table>
+        </div>
+        <p class="panel empty-state" data-list-empty{{ if .granted }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_users.permissions.none_yet" }}</p>
+      </div>
+      <p class="sr-only" role="status" data-list-announce></p>
+    </div>
+    <div class="panel-footer">
+      <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_users.save_button" }}</button>
+    </div>
+  </form>
+  {{ else }}
+  <div class="panel">
+    <div class="panel-body stacked">
+      {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+      <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.permissions.lead" }}{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.admin_common.next_sign_in_note" }}</p>
+      {{ if .granted }}
+      <div class="table-scroll" role="region" aria-labelledby="permissionListTitle" tabindex="0">
         <table class="data-table" id="permissionsTable">
           <thead>
             <tr>
               <th scope="col" id="permissionListTitle">{{ T $.ctx "adminconsole.admin_users.permissions.col_granted" }}</th>
-              <th scope="col"><span class="sr-only">{{ T $.ctx "adminconsole.admin_users.attributes.col_actions" }}</span></th>
             </tr>
           </thead>
-          <tbody data-list-rows>
+          <tbody>
             {{ range .granted }}
             <tr data-id="{{ .ID }}">
               <td class="cell-mono cell-wrap"><bdi dir="ltr">{{ .Scope }}</bdi></td>
-              <td class="cell-actions">{{ if or (not .IsAdministrative) $fullAdmin }}<button class="button button-sm" type="button" data-list-remove>{{ T $.ctx "adminconsole.admin_users.permissions.remove_label" }}<span class="sr-only"> {{ .Scope }}</span></button>{{ end }}</td>
             </tr>
             {{ end }}
           </tbody>
         </table>
       </div>
-      <p class="panel empty-state" data-list-empty{{ if .granted }} hidden{{ end }}>{{ T $.ctx "adminconsole.admin_users.permissions.none_yet" }}</p>
+      {{ else }}
+      <p class="panel empty-state">{{ T $.ctx "adminconsole.admin_users.permissions.none_yet" }}</p>
+      {{ end }}
     </div>
-    <p class="sr-only" role="status" data-list-announce></p>
   </div>
-  <div class="panel-footer">
-    <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_users.save_button" }}</button>
-  </div>
-</form>
-{{ else }}
-<div class="panel">
-  <div class="panel-body stacked">
-    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
-    <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.permissions.lead" }}{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.admin_common.next_sign_in_note" }}</p>
-    {{ if .granted }}
-    <div class="table-scroll" role="region" aria-labelledby="permissionListTitle" tabindex="0">
-      <table class="data-table" id="permissionsTable">
-        <thead>
-          <tr>
-            <th scope="col" id="permissionListTitle">{{ T $.ctx "adminconsole.admin_users.permissions.col_granted" }}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {{ range .granted }}
-          <tr data-id="{{ .ID }}">
-            <td class="cell-mono cell-wrap"><bdi dir="ltr">{{ .Scope }}</bdi></td>
-          </tr>
-          {{ end }}
-        </tbody>
-      </table>
-    </div>
-    {{ else }}
-    <p class="panel empty-state">{{ T $.ctx "adminconsole.admin_users.permissions.none_yet" }}</p>
-    {{ end }}
-  </div>
-</div>
-{{ end }}
+  {{ end }}
+</section>
 {{end}}

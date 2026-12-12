@@ -19,7 +19,11 @@ method on their own receiver.
   the shared implementation's file for its resource, and the handle's `Dialect` field
   (`data.Dialect`) picks the version that runs, so the text in the source is the text the engine
   receives. Every `statement` and `columnList` literal keys all four engines with non-empty text;
-  an IN list is written by `inList`, inside `forEachIDBatch` (#644)
+  an IN list is written by `inList`, inside `forEachIDBatch` (#644). The sole exception is a
+  mixed-kind page lookup (`GetPermissionUserAndGroupHoldersPaginated`) that binds two separately
+  keyed, distinct ID lists in one statement when their combined count fits `maxIDsPerStatement`
+  and falls back to `forEachIDBatch` per kind above it, because passing both lists through the
+  integer-only helper would deduplicate equal numeric IDs across kinds (#1121)
 - Each record's read column list and whole-row INSERT and UPDATE are written out per engine in
   `commondb/`, with a shared explicit scan function. The `db`, `fieldtag` and `fieldopt` tags stay
   on the records as the column contract: a `dont-update` column is protected by its absence from the

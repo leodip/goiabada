@@ -201,6 +201,7 @@ func TestRender_AdminClientsPermissions_SendsTheLoadedList(t *testing.T) {
 		"client": adminclienthandlers.ClientPermissions{
 			ClientID:                 7,
 			ClientIdentifier:         "a-service",
+			Enabled:                  true,
 			ClientCredentialsEnabled: true,
 			Permissions: []adminclienthandlers.GrantedPermission{
 				{ID: 3, Scope: "some-resource:read"},
@@ -321,6 +322,7 @@ func TestRender_AdminClientsPermissions_ErrorDirectlyUnderControlBeforeHint(t *t
 		"client": adminclienthandlers.ClientPermissions{
 			ClientID:                 7,
 			ClientIdentifier:         "a-service",
+			Enabled:                  true,
 			ClientCredentialsEnabled: true,
 		},
 		"resources":         []api.ResourceResponse{},
@@ -378,6 +380,7 @@ func TestRender_ListRemoveButtonsAreNamedForTheirRow(t *testing.T) {
 		{"/admin_clients_permissions.html", map[string]interface{}{"client": adminclienthandlers.ClientPermissions{
 			ClientID:                 7,
 			ClientIdentifier:         "a-service",
+			Enabled:                  true,
 			ClientCredentialsEnabled: true,
 			Permissions:              []adminclienthandlers.GrantedPermission{{ID: 3, Scope: "some-resource:read"}},
 		},

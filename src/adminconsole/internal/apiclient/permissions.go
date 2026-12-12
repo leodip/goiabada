@@ -26,6 +26,18 @@ func (c *AuthServerClient) GetUserPermissions(ctx context.Context, accessToken s
 	return &response.User, response.Permissions, nil
 }
 
+// GetUserEffectivePermissions retrieves a paged list of every permission a user holds together
+// with every route through which each permission is held (#1121).
+func (c *AuthServerClient) GetUserEffectivePermissions(ctx context.Context, accessToken string, userID int64, page, size int) (*api.GetEffectivePermissionsResponse, error) {
+	return execute[api.GetEffectivePermissionsResponse](ctx, c, accessToken, apiRequest{
+		method:        "GET",
+		url:           fmt.Sprintf("%s/api/v1/admin/users/%d/effective-permissions?page=%d&size=%d", c.baseURL, userID, page, size),
+		contentType:   contentTypeJSON,
+		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.UsersAccessRead},
+	})
+}
+
 // UpdateUserPermissions updates user permissions via the auth server
 func (c *AuthServerClient) UpdateUserPermissions(ctx context.Context, accessToken string, userID int64, request *api.UpdateUserPermissionsRequest) error {
 	_, err := c.do(ctx, accessToken, apiRequest{
@@ -100,4 +112,15 @@ func (c *AuthServerClient) SearchUsersWithPermissionAnnotation(ctx context.Conte
 		return nil, 0, err
 	}
 	return response.Users, response.Total, nil
+}
+
+// GetPermissionHolders retrieves authorized holder parts (users and groups, and/or clients) for a
+// permission, always sending both page and clientsPage explicitly (#1121).
+func (c *AuthServerClient) GetPermissionHolders(ctx context.Context, accessToken string, permissionID int64, page, clientsPage, size int) (*api.GetHoldersResponse, error) {
+	return execute[api.GetHoldersResponse](ctx, c, accessToken, apiRequest{
+		method:        "GET",
+		url:           fmt.Sprintf("%s/api/v1/admin/permissions/%d/holders?page=%d&clientsPage=%d&size=%d", c.baseURL, permissionID, page, clientsPage, size),
+		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.PermissionsHoldersRead},
+	})
 }

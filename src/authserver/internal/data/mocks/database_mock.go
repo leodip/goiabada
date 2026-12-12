@@ -9919,6 +9919,98 @@ func (_c *Database_GetClientByIDForUpdate_Call) RunAndReturn(run func(ctx contex
 	return _c
 }
 
+// GetClientEffectivePermissionsPaginated provides a mock function for the type Database
+func (_mock *Database) GetClientEffectivePermissionsPaginated(ctx context.Context, tx *sql.Tx, clientID int64, page int, pageSize int) ([]record.EffectivePermission, int, error) {
+	ret := _mock.Called(ctx, tx, clientID, page, pageSize)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetClientEffectivePermissionsPaginated")
+	}
+
+	var r0 []record.EffectivePermission
+	var r1 int
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) ([]record.EffectivePermission, int, error)); ok {
+		return returnFunc(ctx, tx, clientID, page, pageSize)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) []record.EffectivePermission); ok {
+		r0 = returnFunc(ctx, tx, clientID, page, pageSize)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.EffectivePermission)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, int, int) int); ok {
+		r1 = returnFunc(ctx, tx, clientID, page, pageSize)
+	} else {
+		r1 = ret.Get(1).(int)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *sql.Tx, int64, int, int) error); ok {
+		r2 = returnFunc(ctx, tx, clientID, page, pageSize)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// Database_GetClientEffectivePermissionsPaginated_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetClientEffectivePermissionsPaginated'
+type Database_GetClientEffectivePermissionsPaginated_Call struct {
+	*mock.Call
+}
+
+// GetClientEffectivePermissionsPaginated is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientID int64
+//   - page int
+//   - pageSize int
+func (_e *Database_Expecter) GetClientEffectivePermissionsPaginated(ctx any, tx any, clientID any, page any, pageSize any) *Database_GetClientEffectivePermissionsPaginated_Call {
+	return &Database_GetClientEffectivePermissionsPaginated_Call{Call: _e.mock.On("GetClientEffectivePermissionsPaginated", ctx, tx, clientID, page, pageSize)}
+}
+
+func (_c *Database_GetClientEffectivePermissionsPaginated_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientID int64, page int, pageSize int)) *Database_GetClientEffectivePermissionsPaginated_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetClientEffectivePermissionsPaginated_Call) Return(effectivePermissions []record.EffectivePermission, n int, err error) *Database_GetClientEffectivePermissionsPaginated_Call {
+	_c.Call.Return(effectivePermissions, n, err)
+	return _c
+}
+
+func (_c *Database_GetClientEffectivePermissionsPaginated_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientID int64, page int, pageSize int) ([]record.EffectivePermission, int, error)) *Database_GetClientEffectivePermissionsPaginated_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetClientGroupByClientIDAndGroupID provides a mock function for the type Database
 func (_mock *Database) GetClientGroupByClientIDAndGroupID(ctx context.Context, tx *sql.Tx, clientID int64, groupID int64) (*record.ClientGroup, error) {
 	ret := _mock.Called(ctx, tx, clientID, groupID)
@@ -14381,6 +14473,98 @@ func (_c *Database_GetPermissionByID_Call) RunAndReturn(run func(ctx context.Con
 	return _c
 }
 
+// GetPermissionClientHoldersPaginated provides a mock function for the type Database
+func (_mock *Database) GetPermissionClientHoldersPaginated(ctx context.Context, tx *sql.Tx, permissionID int64, page int, pageSize int) ([]record.Holder, int, error) {
+	ret := _mock.Called(ctx, tx, permissionID, page, pageSize)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetPermissionClientHoldersPaginated")
+	}
+
+	var r0 []record.Holder
+	var r1 int
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) ([]record.Holder, int, error)); ok {
+		return returnFunc(ctx, tx, permissionID, page, pageSize)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) []record.Holder); ok {
+		r0 = returnFunc(ctx, tx, permissionID, page, pageSize)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.Holder)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, int, int) int); ok {
+		r1 = returnFunc(ctx, tx, permissionID, page, pageSize)
+	} else {
+		r1 = ret.Get(1).(int)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *sql.Tx, int64, int, int) error); ok {
+		r2 = returnFunc(ctx, tx, permissionID, page, pageSize)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// Database_GetPermissionClientHoldersPaginated_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetPermissionClientHoldersPaginated'
+type Database_GetPermissionClientHoldersPaginated_Call struct {
+	*mock.Call
+}
+
+// GetPermissionClientHoldersPaginated is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - permissionID int64
+//   - page int
+//   - pageSize int
+func (_e *Database_Expecter) GetPermissionClientHoldersPaginated(ctx any, tx any, permissionID any, page any, pageSize any) *Database_GetPermissionClientHoldersPaginated_Call {
+	return &Database_GetPermissionClientHoldersPaginated_Call{Call: _e.mock.On("GetPermissionClientHoldersPaginated", ctx, tx, permissionID, page, pageSize)}
+}
+
+func (_c *Database_GetPermissionClientHoldersPaginated_Call) Run(run func(ctx context.Context, tx *sql.Tx, permissionID int64, page int, pageSize int)) *Database_GetPermissionClientHoldersPaginated_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetPermissionClientHoldersPaginated_Call) Return(holders []record.Holder, n int, err error) *Database_GetPermissionClientHoldersPaginated_Call {
+	_c.Call.Return(holders, n, err)
+	return _c
+}
+
+func (_c *Database_GetPermissionClientHoldersPaginated_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, permissionID int64, page int, pageSize int) ([]record.Holder, int, error)) *Database_GetPermissionClientHoldersPaginated_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetPermissionRenamesByOldIdentifiers provides a mock function for the type Database
 func (_mock *Database) GetPermissionRenamesByOldIdentifiers(ctx context.Context, tx *sql.Tx, oldIdentifiers []string) ([]record.PermissionRename, error) {
 	ret := _mock.Called(ctx, tx, oldIdentifiers)
@@ -14451,6 +14635,98 @@ func (_c *Database_GetPermissionRenamesByOldIdentifiers_Call) Return(permissionR
 }
 
 func (_c *Database_GetPermissionRenamesByOldIdentifiers_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, oldIdentifiers []string) ([]record.PermissionRename, error)) *Database_GetPermissionRenamesByOldIdentifiers_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetPermissionUserAndGroupHoldersPaginated provides a mock function for the type Database
+func (_mock *Database) GetPermissionUserAndGroupHoldersPaginated(ctx context.Context, tx *sql.Tx, permissionID int64, page int, pageSize int) ([]record.Holder, int, error) {
+	ret := _mock.Called(ctx, tx, permissionID, page, pageSize)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetPermissionUserAndGroupHoldersPaginated")
+	}
+
+	var r0 []record.Holder
+	var r1 int
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) ([]record.Holder, int, error)); ok {
+		return returnFunc(ctx, tx, permissionID, page, pageSize)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) []record.Holder); ok {
+		r0 = returnFunc(ctx, tx, permissionID, page, pageSize)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.Holder)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, int, int) int); ok {
+		r1 = returnFunc(ctx, tx, permissionID, page, pageSize)
+	} else {
+		r1 = ret.Get(1).(int)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *sql.Tx, int64, int, int) error); ok {
+		r2 = returnFunc(ctx, tx, permissionID, page, pageSize)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// Database_GetPermissionUserAndGroupHoldersPaginated_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetPermissionUserAndGroupHoldersPaginated'
+type Database_GetPermissionUserAndGroupHoldersPaginated_Call struct {
+	*mock.Call
+}
+
+// GetPermissionUserAndGroupHoldersPaginated is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - permissionID int64
+//   - page int
+//   - pageSize int
+func (_e *Database_Expecter) GetPermissionUserAndGroupHoldersPaginated(ctx any, tx any, permissionID any, page any, pageSize any) *Database_GetPermissionUserAndGroupHoldersPaginated_Call {
+	return &Database_GetPermissionUserAndGroupHoldersPaginated_Call{Call: _e.mock.On("GetPermissionUserAndGroupHoldersPaginated", ctx, tx, permissionID, page, pageSize)}
+}
+
+func (_c *Database_GetPermissionUserAndGroupHoldersPaginated_Call) Run(run func(ctx context.Context, tx *sql.Tx, permissionID int64, page int, pageSize int)) *Database_GetPermissionUserAndGroupHoldersPaginated_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetPermissionUserAndGroupHoldersPaginated_Call) Return(holders []record.Holder, n int, err error) *Database_GetPermissionUserAndGroupHoldersPaginated_Call {
+	_c.Call.Return(holders, n, err)
+	return _c
+}
+
+func (_c *Database_GetPermissionUserAndGroupHoldersPaginated_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, permissionID int64, page int, pageSize int) ([]record.Holder, int, error)) *Database_GetPermissionUserAndGroupHoldersPaginated_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -16255,6 +16531,98 @@ func (_c *Database_GetRoleByRoleIdentifier_Call) RunAndReturn(run func(ctx conte
 	return _c
 }
 
+// GetRoleClientHoldersPaginated provides a mock function for the type Database
+func (_mock *Database) GetRoleClientHoldersPaginated(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.Holder, int, error) {
+	ret := _mock.Called(ctx, tx, roleID, page, pageSize)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRoleClientHoldersPaginated")
+	}
+
+	var r0 []record.Holder
+	var r1 int
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) ([]record.Holder, int, error)); ok {
+		return returnFunc(ctx, tx, roleID, page, pageSize)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) []record.Holder); ok {
+		r0 = returnFunc(ctx, tx, roleID, page, pageSize)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.Holder)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, int, int) int); ok {
+		r1 = returnFunc(ctx, tx, roleID, page, pageSize)
+	} else {
+		r1 = ret.Get(1).(int)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *sql.Tx, int64, int, int) error); ok {
+		r2 = returnFunc(ctx, tx, roleID, page, pageSize)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// Database_GetRoleClientHoldersPaginated_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRoleClientHoldersPaginated'
+type Database_GetRoleClientHoldersPaginated_Call struct {
+	*mock.Call
+}
+
+// GetRoleClientHoldersPaginated is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleID int64
+//   - page int
+//   - pageSize int
+func (_e *Database_Expecter) GetRoleClientHoldersPaginated(ctx any, tx any, roleID any, page any, pageSize any) *Database_GetRoleClientHoldersPaginated_Call {
+	return &Database_GetRoleClientHoldersPaginated_Call{Call: _e.mock.On("GetRoleClientHoldersPaginated", ctx, tx, roleID, page, pageSize)}
+}
+
+func (_c *Database_GetRoleClientHoldersPaginated_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int)) *Database_GetRoleClientHoldersPaginated_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRoleClientHoldersPaginated_Call) Return(holders []record.Holder, n int, err error) *Database_GetRoleClientHoldersPaginated_Call {
+	_c.Call.Return(holders, n, err)
+	return _c
+}
+
+func (_c *Database_GetRoleClientHoldersPaginated_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.Holder, int, error)) *Database_GetRoleClientHoldersPaginated_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetRoleClientsPaginated provides a mock function for the type Database
 func (_mock *Database) GetRoleClientsPaginated(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.Client, int, error) {
 	ret := _mock.Called(ctx, tx, roleID, page, pageSize)
@@ -16809,6 +17177,98 @@ func (_c *Database_GetRoleReach_Call) Return(roleReach record.RoleReach, err err
 }
 
 func (_c *Database_GetRoleReach_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleID int64) (record.RoleReach, error)) *Database_GetRoleReach_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRoleUserAndGroupHoldersPaginated provides a mock function for the type Database
+func (_mock *Database) GetRoleUserAndGroupHoldersPaginated(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.Holder, int, error) {
+	ret := _mock.Called(ctx, tx, roleID, page, pageSize)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRoleUserAndGroupHoldersPaginated")
+	}
+
+	var r0 []record.Holder
+	var r1 int
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) ([]record.Holder, int, error)); ok {
+		return returnFunc(ctx, tx, roleID, page, pageSize)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) []record.Holder); ok {
+		r0 = returnFunc(ctx, tx, roleID, page, pageSize)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.Holder)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, int, int) int); ok {
+		r1 = returnFunc(ctx, tx, roleID, page, pageSize)
+	} else {
+		r1 = ret.Get(1).(int)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *sql.Tx, int64, int, int) error); ok {
+		r2 = returnFunc(ctx, tx, roleID, page, pageSize)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// Database_GetRoleUserAndGroupHoldersPaginated_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRoleUserAndGroupHoldersPaginated'
+type Database_GetRoleUserAndGroupHoldersPaginated_Call struct {
+	*mock.Call
+}
+
+// GetRoleUserAndGroupHoldersPaginated is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleID int64
+//   - page int
+//   - pageSize int
+func (_e *Database_Expecter) GetRoleUserAndGroupHoldersPaginated(ctx any, tx any, roleID any, page any, pageSize any) *Database_GetRoleUserAndGroupHoldersPaginated_Call {
+	return &Database_GetRoleUserAndGroupHoldersPaginated_Call{Call: _e.mock.On("GetRoleUserAndGroupHoldersPaginated", ctx, tx, roleID, page, pageSize)}
+}
+
+func (_c *Database_GetRoleUserAndGroupHoldersPaginated_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int)) *Database_GetRoleUserAndGroupHoldersPaginated_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRoleUserAndGroupHoldersPaginated_Call) Return(holders []record.Holder, n int, err error) *Database_GetRoleUserAndGroupHoldersPaginated_Call {
+	_c.Call.Return(holders, n, err)
+	return _c
+}
+
+func (_c *Database_GetRoleUserAndGroupHoldersPaginated_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.Holder, int, error)) *Database_GetRoleUserAndGroupHoldersPaginated_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -18343,6 +18803,98 @@ func (_c *Database_GetUserConsentByID_Call) Return(userConsent *record.UserConse
 }
 
 func (_c *Database_GetUserConsentByID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userConsentID int64) (*record.UserConsent, error)) *Database_GetUserConsentByID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetUserEffectivePermissionsPaginated provides a mock function for the type Database
+func (_mock *Database) GetUserEffectivePermissionsPaginated(ctx context.Context, tx *sql.Tx, userID int64, page int, pageSize int) ([]record.EffectivePermission, int, error) {
+	ret := _mock.Called(ctx, tx, userID, page, pageSize)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetUserEffectivePermissionsPaginated")
+	}
+
+	var r0 []record.EffectivePermission
+	var r1 int
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) ([]record.EffectivePermission, int, error)); ok {
+		return returnFunc(ctx, tx, userID, page, pageSize)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) []record.EffectivePermission); ok {
+		r0 = returnFunc(ctx, tx, userID, page, pageSize)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.EffectivePermission)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, int, int) int); ok {
+		r1 = returnFunc(ctx, tx, userID, page, pageSize)
+	} else {
+		r1 = ret.Get(1).(int)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *sql.Tx, int64, int, int) error); ok {
+		r2 = returnFunc(ctx, tx, userID, page, pageSize)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// Database_GetUserEffectivePermissionsPaginated_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetUserEffectivePermissionsPaginated'
+type Database_GetUserEffectivePermissionsPaginated_Call struct {
+	*mock.Call
+}
+
+// GetUserEffectivePermissionsPaginated is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+//   - page int
+//   - pageSize int
+func (_e *Database_Expecter) GetUserEffectivePermissionsPaginated(ctx any, tx any, userID any, page any, pageSize any) *Database_GetUserEffectivePermissionsPaginated_Call {
+	return &Database_GetUserEffectivePermissionsPaginated_Call{Call: _e.mock.On("GetUserEffectivePermissionsPaginated", ctx, tx, userID, page, pageSize)}
+}
+
+func (_c *Database_GetUserEffectivePermissionsPaginated_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64, page int, pageSize int)) *Database_GetUserEffectivePermissionsPaginated_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetUserEffectivePermissionsPaginated_Call) Return(effectivePermissions []record.EffectivePermission, n int, err error) *Database_GetUserEffectivePermissionsPaginated_Call {
+	_c.Call.Return(effectivePermissions, n, err)
+	return _c
+}
+
+func (_c *Database_GetUserEffectivePermissionsPaginated_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, page int, pageSize int) ([]record.EffectivePermission, int, error)) *Database_GetUserEffectivePermissionsPaginated_Call {
 	_c.Call.Return(run)
 	return _c
 }

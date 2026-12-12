@@ -38,6 +38,10 @@ func (s *ctxRecordingAPIClient) GetUserPermissions(ctx context.Context, _ string
 	return nil, nil, s.record(ctx)
 }
 
+func (s *ctxRecordingAPIClient) GetUserEffectivePermissions(ctx context.Context, _ string, _ int64, _, _ int) (*api.GetEffectivePermissionsResponse, error) {
+	return nil, s.record(ctx)
+}
+
 func (s *ctxRecordingAPIClient) UpdateUserPermissions(ctx context.Context, _ string, _ int64, _ *api.UpdateUserPermissionsRequest) error {
 	return s.record(ctx)
 }

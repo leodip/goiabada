@@ -63,6 +63,8 @@ func TestInitRoutes_ResourcesRoutesOpenForDeclaredAbilities(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/permissions/10/roles":
 			_, _ = w.Write([]byte(`{"roles":[{"id":9,"roleIdentifier":"editors","description":"Editors"}],"total":1,"page":1,"size":10}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/permissions/10/holders":
+			_, _ = w.Write([]byte(`{"usersAndGroups":{"holders":[],"total":0,"page":1,"size":10},"clients":{"holders":[],"total":0,"page":1,"size":10}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -97,6 +99,9 @@ func TestInitRoutes_ResourcesRoutesOpenForDeclaredAbilities(t *testing.T) {
 		{"groups with permission add post", http.MethodPost, "/admin/resources/2/groups-with-permission/add/7/10", "", "", "openid authserver:read-settings authserver:grant-permissions", "openid authserver:admin-read", http.StatusOK, true},
 		{"groups with permission remove post", http.MethodPost, "/admin/resources/2/groups-with-permission/remove/8/10", "", "", "openid authserver:read-settings authserver:grant-permissions", "openid authserver:admin-read", http.StatusOK, true},
 		{"roles with permission get", http.MethodGet, "/admin/resources/2/roles-with-permission", "", "", "openid authserver:read-settings authserver:read-clients", "openid authserver:manage-resources", http.StatusOK, false},
+		{"everyone with permission get (users-only reader)", http.MethodGet, "/admin/resources/2/everyone-with-permission", "", "", "openid authserver:read-settings authserver:read-users", "openid authserver:manage-resources", http.StatusOK, false},
+		{"everyone with permission get (clients-only reader)", http.MethodGet, "/admin/resources/2/everyone-with-permission", "", "", "openid authserver:manage-resources authserver:read-clients", "openid authserver:read-users", http.StatusOK, false},
+		{"everyone with permission get (support-users rejected)", http.MethodGet, "/admin/resources/2/everyone-with-permission", "", "", "openid authserver:admin-read", "openid authserver:read-settings authserver:support-users", http.StatusOK, false},
 		{"delete get", http.MethodGet, "/admin/resources/2/delete", "", "", "openid authserver:manage-resources", "openid authserver:read-settings", http.StatusOK, false},
 		{"delete post", http.MethodPost, "/admin/resources/2/delete", "resourceIdentifier=orders-api", "application/x-www-form-urlencoded", "openid authserver:manage-resources", "openid authserver:read-settings", http.StatusFound, false},
 	}

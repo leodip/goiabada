@@ -59,6 +59,7 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		assert.NotContains(t, reader, `/admin/resources/2/groups-with-permission`)
 		assert.NotContains(t, reader, `/admin/resources/2/users-with-permission`)
 		assert.NotContains(t, reader, `/admin/resources/2/roles-with-permission`)
+		assert.NotContains(t, reader, `/admin/resources/2/everyone-with-permission`)
 		assert.Contains(t, reader, "orders-api")
 		assert.Contains(t, reader, "Orders API")
 		assert.NotContains(t, reader, `id="btnSave"`)
@@ -67,6 +68,7 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		rolesReader := renderPageWithScope(t, renderer, "/admin/resources/2/settings", "/layouts/menu_layout.html", "/admin_resources_settings.html",
 			bind(), nil, "openid authserver:read-settings authserver:read-clients", "en", settings)
 		assert.Contains(t, rolesReader, `/admin/resources/2/roles-with-permission`)
+		assert.Contains(t, rolesReader, `/admin/resources/2/everyone-with-permission`)
 		assert.NotContains(t, rolesReader, `/admin/resources/2/groups-with-permission`)
 		assert.NotContains(t, rolesReader, `/admin/resources/2/users-with-permission`)
 
@@ -75,6 +77,7 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		assert.Contains(t, allReader, `/admin/resources/2/groups-with-permission`)
 		assert.Contains(t, allReader, `/admin/resources/2/users-with-permission`)
 		assert.Contains(t, allReader, `/admin/resources/2/roles-with-permission`)
+		assert.Contains(t, allReader, `/admin/resources/2/everyone-with-permission`)
 		assert.NotContains(t, allReader, `id="btnSave"`)
 
 		writer := renderPageWithScope(t, renderer, "/admin/resources/2/settings", "/layouts/menu_layout.html", "/admin_resources_settings.html",
@@ -82,6 +85,7 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		assert.Contains(t, writer, `id="btnSave"`)
 		assert.Contains(t, writer, `id="resourceIdentifier"`)
 		assert.NotContains(t, writer, `/admin/resources/2/users-with-permission`)
+		assert.NotContains(t, writer, `/admin/resources/2/everyone-with-permission`)
 	})
 
 	t.Run("custom resource Permissions tab is read-only without resources.write", func(t *testing.T) {
@@ -347,5 +351,189 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		assert.NotContains(t, reader, nextSignInNote)
 		assert.Contains(t, reader, "This resource has no permissions yet.")
 		assert.NotContains(t, reader, "Add them on the Permissions tab.")
+	})
+
+	t.Run("Everyone with permission shows authorized parts, destination-gated links, status reasons, independent pagers preserving permission, notices without hidden counts, and empty resource state", func(t *testing.T) {
+		bTrue := true
+		bFalse := false
+		perms := []api.ResourcePermissionResponse{
+			{PermissionResponse: api.PermissionResponse{ID: 10, PermissionIdentifier: "read"}},
+			{PermissionResponse: api.PermissionResponse{ID: 11, PermissionIdentifier: "refund"}},
+		}
+		choices := []render.Choice{{ID: 10, Label: "read"}, {ID: 11, Label: "refund"}}
+		fullResp := &api.GetHoldersResponse{
+			UsersAndGroups: &api.HolderPartResponse{
+				Holders: []api.HolderResponse{
+					{
+						Kind:       api.HolderKindUser,
+						ID:         7,
+						Email:      "ana@example.com",
+						Username:   "ana",
+						GivenName:  "Ana",
+						FamilyName: "Silva",
+						Enabled:    &bFalse,
+						Routes: []api.PermissionRouteResponse{
+							{Kind: api.PermissionRouteKindDirect},
+							{Kind: api.PermissionRouteKindRole, RoleID: 12, RoleIdentifier: "blog-editor"},
+							{Kind: api.PermissionRouteKindGroup, GroupID: 40, GroupIdentifier: "fulfilment"},
+							{Kind: api.PermissionRouteKindGroupRole, RoleID: 13, RoleIdentifier: "order-manager", GroupID: 40, GroupIdentifier: "fulfilment"},
+						},
+					},
+					{
+						Kind:            api.HolderKindGroup,
+						ID:              40,
+						GroupIdentifier: "fulfilment",
+						Description:     "Fulfilment team",
+						Routes: []api.PermissionRouteResponse{
+							{Kind: api.PermissionRouteKindDirect},
+							{Kind: api.PermissionRouteKindRole, RoleID: 13, RoleIdentifier: "order-manager"},
+						},
+					},
+				},
+				Total: 15, Page: 1, Size: 10,
+			},
+			Clients: &api.HolderPartResponse{
+				Holders: []api.HolderResponse{
+					{
+						Kind:                     api.HolderKindClient,
+						ID:                       21,
+						ClientIdentifier:         "disabled-public-spa",
+						Enabled:                  &bFalse,
+						IsPublic:                 &bTrue,
+						ClientCredentialsEnabled: &bFalse,
+						Routes:                   []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindDirect}},
+					},
+					{
+						Kind:                     api.HolderKindClient,
+						ID:                       22,
+						ClientIdentifier:         "disabled-flow-off-worker",
+						Enabled:                  &bFalse,
+						IsPublic:                 &bFalse,
+						ClientCredentialsEnabled: &bFalse,
+						Routes:                   []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindGroup, GroupID: 40, GroupIdentifier: "fulfilment"}},
+					},
+					{
+						Kind:                     api.HolderKindClient,
+						ID:                       23,
+						ClientIdentifier:         "warehouse-sync",
+						Description:              "Sync worker",
+						Enabled:                  &bTrue,
+						IsPublic:                 &bFalse,
+						ClientCredentialsEnabled: &bTrue,
+						Routes: []api.PermissionRouteResponse{
+							{Kind: api.PermissionRouteKindGroupRole, RoleID: 13, RoleIdentifier: "order-manager", GroupID: 40, GroupIdentifier: "fulfilment"},
+						},
+					},
+				},
+				Total: 14, Page: 1, Size: 10,
+			},
+		}
+
+		baseURL := "/admin/resources/2/everyone-with-permission?permission=11"
+		makeBind := func(state render.HoldersPageState) map[string]interface{} {
+			return map[string]interface{}{
+				"resourceId":                   int64(2),
+				"resourceIdentifier":           "orders-api",
+				"isSystemLevelResource":        false,
+				"permissions":                  perms,
+				"permissionChoices":            choices,
+				"selectedPermission":           int64(11),
+				"selectedPermissionIdentifier": "refund",
+				"holdersState":                 state,
+			}
+		}
+
+		// Both parts visible (admin-read): all links open, all status reasons present, explicit pager params preserving permission=11.
+		bothState := render.BuildHoldersPageState(true, true, baseURL, 1, 1, fullResp)
+		bothOut := renderPageWithScope(t, renderer, "/admin/resources/2/everyone-with-permission", "/layouts/menu_layout.html", "/admin_resources_everyone_with_permission.html",
+			makeBind(bothState), nil, "openid authserver:admin-read", "en", settings)
+		assert.Contains(t, bothOut, `href="/admin/resources/2/everyone-with-permission" aria-current="page"`)
+		assert.Contains(t, bothOut, `id="usersAndGroupsTotal">15</span>`)
+		assert.Contains(t, bothOut, `id="clientsTotal">14</span>`)
+		assert.Contains(t, bothOut, `href="/admin/users/7/permissions"`)
+		assert.Contains(t, bothOut, `href="/admin/groups/40/permissions"`)
+		assert.Contains(t, bothOut, `href="/admin/groups/40/roles"`)
+		assert.Contains(t, bothOut, `href="/admin/roles/12/permissions"`)
+		assert.Contains(t, bothOut, `href="/admin/roles/13/permissions"`)
+		assert.Contains(t, bothOut, `href="/admin/clients/21/permissions"`)
+		userRow := tableRowContaining(t, bothOut, `href="/admin/users/7/permissions"`)
+		assert.Contains(t, userRow, enEscapedText(t, "adminconsole.holders.reason.user_disabled"))
+		disabledPublicRow := tableRowContaining(t, bothOut, `href="/admin/clients/21/permissions"`)
+		assert.Contains(t, disabledPublicRow, enEscapedText(t, "adminconsole.holders.reason.client_disabled"))
+		assert.Contains(t, disabledPublicRow, enEscapedText(t, "adminconsole.holders.reason.client_public"))
+		assert.NotContains(t, disabledPublicRow, enEscapedText(t, "adminconsole.holders.reason.client_creds_off"))
+		disabledFlowOffRow := tableRowContaining(t, bothOut, `href="/admin/clients/22/permissions"`)
+		assert.Contains(t, disabledFlowOffRow, enEscapedText(t, "adminconsole.holders.reason.client_disabled"))
+		assert.Contains(t, disabledFlowOffRow, enEscapedText(t, "adminconsole.holders.reason.client_creds_off"))
+		assert.NotContains(t, disabledFlowOffRow, enEscapedText(t, "adminconsole.holders.reason.client_public"))
+		activeClientRow := tableRowContaining(t, bothOut, `href="/admin/clients/23/permissions"`)
+		assert.NotContains(t, activeClientRow, enEscapedText(t, "adminconsole.holders.reason.client_disabled"))
+		assert.NotContains(t, activeClientRow, enEscapedText(t, "adminconsole.holders.reason.client_public"))
+		assert.NotContains(t, activeClientRow, enEscapedText(t, "adminconsole.holders.reason.client_creds_off"))
+		assertDistinctPagerLabels(t, bothOut,
+			`href="/admin/resources/2/everyone-with-permission?clientsPage=1&amp;page=2&amp;permission=11"`,
+			`href="/admin/resources/2/everyone-with-permission?clientsPage=2&amp;page=1&amp;permission=11"`,
+		)
+		assert.NotContains(t, bothOut, `id="usersAndGroupsRestrictedNotice"`)
+		assert.NotContains(t, bothOut, `id="clientsRestrictedNotice"`)
+
+		// Users-only reader (read-settings + read-users): sees users and groups, sees clients restricted notice with no count or client link.
+		usersOnlyState := render.BuildHoldersPageState(true, false, baseURL, 1, 1, &api.GetHoldersResponse{
+			UsersAndGroups: fullResp.UsersAndGroups,
+		})
+		usersOnlyOut := renderPageWithScope(t, renderer, "/admin/resources/2/everyone-with-permission", "/layouts/menu_layout.html", "/admin_resources_everyone_with_permission.html",
+			makeBind(usersOnlyState), nil, "openid authserver:read-settings authserver:read-users", "en", settings)
+		assert.Contains(t, usersOnlyOut, `id="usersAndGroupsTable"`)
+		assert.Contains(t, usersOnlyOut, `id="clientsRestrictedNotice"`)
+		assert.NotContains(t, usersOnlyOut, `id="clientsTable"`)
+		assert.NotContains(t, usersOnlyOut, `id="clientsTotal"`)
+		assert.NotContains(t, usersOnlyOut, `/admin/clients/`)
+
+		// Clients-only reader (read-settings + read-clients): sees clients with named group as plain text (NO group link!),
+		// role link still opens (read-clients holds roles.read), and users-and-groups restricted notice shows no count or user/group link.
+		clientsOnlyState := render.BuildHoldersPageState(false, true, baseURL, 1, 1, &api.GetHoldersResponse{
+			Clients: fullResp.Clients,
+		})
+		clientsOnlyOut := renderPageWithScope(t, renderer, "/admin/resources/2/everyone-with-permission", "/layouts/menu_layout.html", "/admin_resources_everyone_with_permission.html",
+			makeBind(clientsOnlyState), nil, "openid authserver:read-settings authserver:read-clients", "en", settings)
+		assert.Contains(t, clientsOnlyOut, `id="usersAndGroupsRestrictedNotice"`)
+		assert.NotContains(t, clientsOnlyOut, `id="usersAndGroupsTable"`)
+		assert.NotContains(t, clientsOnlyOut, `id="usersAndGroupsTotal"`)
+		assert.NotContains(t, clientsOnlyOut, `/admin/users/`)
+		assert.NotContains(t, clientsOnlyOut, `/admin/groups/`)
+		assert.Contains(t, clientsOnlyOut, `id="clientsTable"`)
+		assert.Contains(t, clientsOnlyOut, `href="/admin/clients/23/permissions"`)
+		assert.Contains(t, clientsOnlyOut, `href="/admin/roles/13/permissions"`)
+		assert.Contains(t, clientsOnlyOut, `><bdi dir="ltr">fulfilment</bdi></span>`)
+
+		// Empty permitted parts show zero total and empty-state text.
+		emptyState := render.BuildHoldersPageState(true, true, baseURL, 1, 1, &api.GetHoldersResponse{
+			UsersAndGroups: &api.HolderPartResponse{Holders: []api.HolderResponse{}, Total: 0, Page: 1, Size: 10},
+			Clients:        &api.HolderPartResponse{Holders: []api.HolderResponse{}, Total: 0, Page: 1, Size: 10},
+		})
+		emptyOut := renderPageWithScope(t, renderer, "/admin/resources/2/everyone-with-permission", "/layouts/menu_layout.html", "/admin_resources_everyone_with_permission.html",
+			makeBind(emptyState), nil, "openid authserver:admin-read", "en", settings)
+		assert.Contains(t, emptyOut, `id="usersAndGroupsTotal">0</span>`)
+		assert.Contains(t, emptyOut, `id="clientsTotal">0</span>`)
+		assert.NotContains(t, emptyOut, `id="usersAndGroupsTable"`)
+		assert.NotContains(t, emptyOut, `id="clientsTable"`)
+		assert.Contains(t, emptyOut, enEscapedText(t, "adminconsole.admin_resources.everyone_with_permission.users_and_groups_empty"))
+		assert.Contains(t, emptyOut, enEscapedText(t, "adminconsole.admin_resources.everyone_with_permission.clients_empty"))
+
+		// Resource with no permissions omits write-only hint for readers and shows it for writers.
+		noPermsBind := map[string]interface{}{
+			"resourceId":            int64(2),
+			"resourceIdentifier":    "orders-api",
+			"isSystemLevelResource": false,
+			"permissions":           []api.ResourcePermissionResponse{},
+		}
+		noPermsReader := renderPageWithScope(t, renderer, "/admin/resources/2/everyone-with-permission", "/layouts/menu_layout.html", "/admin_resources_everyone_with_permission.html",
+			noPermsBind, nil, "openid authserver:admin-read", "en", settings)
+		assert.Contains(t, noPermsReader, enEscapedText(t, "adminconsole.admin_resources.common.no_permissions_readonly"))
+		assert.NotContains(t, noPermsReader, enEscapedText(t, "adminconsole.admin_resources.everyone_with_permission.no_permissions"))
+
+		noPermsWriter := renderPageWithScope(t, renderer, "/admin/resources/2/everyone-with-permission", "/layouts/menu_layout.html", "/admin_resources_everyone_with_permission.html",
+			noPermsBind, nil, "openid authserver:manage-resources authserver:read-users", "en", settings)
+		assert.Contains(t, noPermsWriter, enEscapedText(t, "adminconsole.admin_resources.everyone_with_permission.no_permissions"))
 	})
 }

@@ -64,8 +64,10 @@ type rowScanner interface {
 // inList writes the predicate `column IN (…)` with n placeholders in the dialect's style, the
 // first of them numbered first on the two engines that number theirs, so the IN list can follow
 // other arguments in the same statement. It is how every statement in this package spells an IN
-// list; callers issue it inside forEachIDBatch so no list grows past the parameters one statement
-// may carry (#373).
+// list; single-kind callers issue it inside forEachIDBatch, and a mixed-kind lookup binding two
+// separately keyed lists in one statement checks their combined length against maxIDsPerStatement
+// and falls back to forEachIDBatch per kind above it, so no statement grows past the parameters
+// one statement may carry (#373, #1121).
 //
 // An empty list is `0 = 1`, which matches nothing on every engine, where `IN ()` is a syntax
 // error on all four. forEachIDBatch never hands over an empty batch; this is what such a list

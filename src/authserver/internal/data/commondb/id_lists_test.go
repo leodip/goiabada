@@ -8,10 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// forEachIDBatch is the one place the statement budget lives, and every id-list lookup in the
-// package is correct only if it is. The data tier proves each lookup returns its rows against four
-// real engines; these are the properties that are the helper's own, where a fixture of 2,101 rows
-// would prove them more slowly and no more clearly (#373).
+// forEachIDBatch is the one place the statement budget lives, and every single-kind id-list lookup
+// in the package is correct only if it is. The data tier proves each lookup returns its rows
+// against four real engines; these are the properties that are the helper's own, where a fixture
+// of 2,101 rows would prove them more slowly and no more clearly (#373).
 
 // The split itself, at the three lengths where an off-by-one lives: one short of the budget, the
 // budget exactly, and one past it. A helper that used <= where it needs < issues an empty second

@@ -81,6 +81,8 @@ func TestInitRoutes_UsersRoutesOpenForDeclaredAbilities(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/7/permissions":
 			_, _ = w.Write([]byte(`{"user":` + userJSON + `,"permissions":[]}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/7/effective-permissions":
+			_, _ = w.Write([]byte(`{"permissions":[],"total":0,"page":1,"size":10}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/users/7/permissions":
 			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/lookups/resources":
@@ -224,6 +226,7 @@ func TestInitRoutes_UsersRoutesOpenForDeclaredAbilities(t *testing.T) {
 		mu.Lock()
 		assert.Contains(t, paths, "/api/v1/admin/lookups/resources")
 		assert.Contains(t, paths, "/api/v1/admin/users/7")
+		assert.Contains(t, paths, "/api/v1/admin/users/7/effective-permissions")
 		assert.NotContains(t, paths, "/api/v1/admin/resources")
 		paths = nil
 		mu.Unlock()
@@ -233,6 +236,7 @@ func TestInitRoutes_UsersRoutesOpenForDeclaredAbilities(t *testing.T) {
 		require.Equal(t, http.StatusOK, recRead.Code)
 		mu.Lock()
 		assert.Contains(t, paths, "/api/v1/admin/users/7")
+		assert.Contains(t, paths, "/api/v1/admin/users/7/effective-permissions")
 		assert.NotContains(t, paths, "/api/v1/admin/lookups/resources")
 		assert.NotContains(t, paths, "/api/v1/admin/resources")
 		mu.Unlock()

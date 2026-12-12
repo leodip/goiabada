@@ -39,7 +39,7 @@ A role is a set of permissions; a [group](/concepts/users-and-groups/) is a set 
 
 ## Who to give a role to
 
-A role's page has five tabs: **Details**, **Permissions**, **Users**, **Groups** and **Clients**.
+Depending on your access, a role's page shows **Details**, **Permissions**, **Users**, **Groups**, **Clients** and **Everyone with this role**.
 
 - **Users** hold the permissions of every role given to them directly, beside their own permissions and those of their groups.
 - **Groups** pass every role they hold to every user and client in the group. Give a role to a group when people or services share a job, so adding or removing them on the group's **Members** tab updates what they hold.
@@ -47,7 +47,9 @@ A role's page has five tabs: **Details**, **Permissions**, **Users**, **Groups**
 
 A role's **Users**, **Groups** and **Clients** tabs list direct holders only—belonging to a group that holds the role doesn't add a user or client to **Users** or **Clients**. Giving or removing a role from those tabs acts on one holder at a time. A user's, a group's or a client's **Roles** tab saves that holder's whole list of direct roles at once.
 
-To find which roles contain a permission, open the resource and check its **Roles with permission** tab.
+**Everyone with this role** is a read-only view of direct holders (including empty groups) together with every user and client that holds the role through a group, showing every route and noting disabled users and clients that can't use the client credentials flow right now. You see only the parts—users and groups, or clients—that your access lets you read, and each accessible entry links to where its direct role assignment can be changed.
+
+To find which roles contain a permission, open the resource and check its **Roles with permission** tab; to see every user, group and client holding that permission across direct grants, roles and groups, check **Everyone with permission**.
 
 ## Where the line is
 

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/abilities"
@@ -18,10 +19,11 @@ import (
 )
 
 // clientPermissionsGetAPI is what the client permissions page needs on GET: the client envelope
-// with callerCan, the client's own set, and the names-only resource lookup when held (#1127
-// decisions 13 and 14).
+// with callerCan, the client's direct and effective permissions, and the names-only resource lookup
+// when held (#1127 decisions 13 and 14, #1121).
 type clientPermissionsGetAPI interface {
 	GetClient(ctx context.Context, accessToken string, clientID int64) (*api.GetClientResponse, error)
+	GetClientEffectivePermissions(ctx context.Context, accessToken string, clientID int64, page, size int) (*api.GetEffectivePermissionsResponse, error)
 	GetClientPermissions(ctx context.Context, accessToken string, clientID int64) (*api.ClientResponse, []api.PermissionResponse, error)
 	GetLookupResources(ctx context.Context, accessToken string) ([]api.LookupResourceResponse, error)
 }
@@ -111,9 +113,26 @@ func HandlePermissionsGet(
 			return
 		}
 
+		const effectivePageSize = 10
+		effectivePage := pagination.ParsePage(r.URL.Query().Get("effectivePage"))
+		effectivePermissions, err := apiClient.GetClientEffectivePermissions(r.Context(), jwtInfo.TokenResponse.AccessToken, id, effectivePage, effectivePageSize)
+		if err != nil {
+			render.HandleAPIError(httpHelper, w, r, err)
+			return
+		}
+		if clamped := pagination.ClampPage(effectivePermissions.Total, effectivePageSize, effectivePage); clamped != effectivePage {
+			effectivePage = clamped
+			effectivePermissions, err = apiClient.GetClientEffectivePermissions(r.Context(), jwtInfo.TokenResponse.AccessToken, id, effectivePage, effectivePageSize)
+			if err != nil {
+				render.HandleAPIError(httpHelper, w, r, err)
+				return
+			}
+		}
+
 		adminClientPermissions := ClientPermissions{
 			ClientID:                 clientResp.ID,
 			ClientIdentifier:         clientResp.ClientIdentifier,
+			Enabled:                  clientResp.Enabled,
 			ClientCredentialsEnabled: clientResp.ClientCredentialsEnabled,
 			Permissions:              make([]GrantedPermission, 0, len(perms)),
 			IsSystemLevelClient:      clientResp.IsSystemLevelClient,
@@ -165,10 +184,13 @@ func HandlePermissionsGet(
 		}
 
 		bind := map[string]interface{}{
-			"client":            adminClientPermissions,
-			"callerCan":         clientEnvelope.CallerCan,
-			"resources":         resourceChoices,
-			"savedSuccessfully": savedSuccessfully,
+			"client":                 adminClientPermissions,
+			"callerCan":              clientEnvelope.CallerCan,
+			"effectivePermissions":   effectivePermissions,
+			"effectivePaginator":     pagination.New(effectivePermissions.Total, effectivePageSize, effectivePage, 5),
+			"effectivePaginatorLink": "/admin/clients/" + strconv.FormatInt(clientResp.ID, 10) + "/permissions",
+			"resources":              resourceChoices,
+			"savedSuccessfully":      savedSuccessfully,
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_clients_permissions.html", bind)

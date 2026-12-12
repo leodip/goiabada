@@ -38,8 +38,9 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 	"UpdateClientIntrospectionResources": {abilities.ClientsWrite},
 
 	// client_permissions.go
-	"GetClientPermissions":    {abilities.ClientsRead},
-	"UpdateClientPermissions": {abilities.ClientsWrite},
+	"GetClientPermissions":          {abilities.ClientsRead},
+	"GetClientEffectivePermissions": {abilities.ClientsRead},
+	"UpdateClientPermissions":       {abilities.ClientsWrite},
 
 	// clients.go
 	"GetAllClients":                      {abilities.ClientsRead},
@@ -126,10 +127,12 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 
 	// permissions.go
 	"GetUserPermissions":                  {abilities.UsersAccessRead},
+	"GetUserEffectivePermissions":         {abilities.UsersAccessRead},
 	"UpdateUserPermissions":               {abilities.UsersAccessWrite},
 	"GetPermissionsByResource":            {abilities.ResourcesRead},
 	"UpdateResourcePermissions":           {abilities.ResourcesWrite},
 	"GetUsersByPermission":                {abilities.UsersAccessRead},
+	"GetPermissionHolders":                {abilities.PermissionsHoldersRead},
 	"SearchUsersWithPermissionAnnotation": {abilities.UsersFind, abilities.UsersAccessRead},
 
 	// resources.go
@@ -166,6 +169,7 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 	"GetRolePermissions":    {abilities.RolesRead},
 	"UpdateRolePermissions": {abilities.RolesWrite},
 	"GetRoleReach":          {abilities.RolesReachRead},
+	"GetRoleHolders":        {abilities.RolesHoldersRead},
 
 	// sessions.go
 	"GetUserSessionsByUserID":     {abilities.UsersSessionsRead},

@@ -384,6 +384,11 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		allEleven: true,
 	},
 	{
+		route:     "GET /api/v1/admin/users/{id}/effective-permissions",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableGrantPermissions},
+		allEleven: true,
+	},
+	{
 		route:     "PUT /api/v1/admin/users/{id}/permissions",
 		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableGrantPermissions},
 		allEleven: true,
@@ -408,6 +413,28 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 	{
 		route:     "GET /api/v1/admin/permissions/{id}/roles",
 		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManageClients, scopeTableManage, scopeTableReadUsers, scopeTableReadClients, scopeTableGrantPermissions, scopeTableManageRoles},
+		allEleven: true,
+	},
+	{
+		route: "GET /api/v1/admin/permissions/{id}/holders",
+		alone: []string{scopeTableAdminRead, scopeTableManage},
+		pairs: [][]string{
+			{scopeTableManageSettings, scopeTableManageUsers},
+			{scopeTableManageSettings, scopeTableReadUsers},
+			{scopeTableManageSettings, scopeTableGrantPermissions},
+			{scopeTableManageSettings, scopeTableManageClients},
+			{scopeTableManageSettings, scopeTableReadClients},
+			{scopeTableReadSettings, scopeTableManageUsers},
+			{scopeTableReadSettings, scopeTableReadUsers},
+			{scopeTableReadSettings, scopeTableGrantPermissions},
+			{scopeTableReadSettings, scopeTableManageClients},
+			{scopeTableReadSettings, scopeTableReadClients},
+			{scopeTableManageResources, scopeTableManageUsers},
+			{scopeTableManageResources, scopeTableReadUsers},
+			{scopeTableManageResources, scopeTableGrantPermissions},
+			{scopeTableManageResources, scopeTableManageClients},
+			{scopeTableManageResources, scopeTableReadClients},
+		},
 		allEleven: true,
 	},
 
@@ -462,6 +489,19 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 	{
 		route: "GET /api/v1/admin/roles/{id}/reach",
 		alone: []string{scopeTableManage},
+	},
+	{
+		route: "GET /api/v1/admin/roles/{id}/holders",
+		alone: []string{
+			scopeTableAdminRead,
+			scopeTableManageUsers,
+			scopeTableManageClients,
+			scopeTableManage,
+			scopeTableReadUsers,
+			scopeTableReadClients,
+			scopeTableGrantPermissions,
+		},
+		allEleven: true,
 	},
 
 	// Role assignments
@@ -698,6 +738,11 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 	},
 	{
 		route:     "GET /api/v1/admin/clients/{id}/permissions",
+		alone:     []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage, scopeTableReadClients},
+		allEleven: true,
+	},
+	{
+		route:     "GET /api/v1/admin/clients/{id}/effective-permissions",
 		alone:     []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage, scopeTableReadClients},
 		allEleven: true,
 	},

@@ -146,6 +146,210 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 				`"><bdi dir="ltr">203.0.113.7</bdi></td>`,
 			},
 			[]string{`"><bdi dir="ltr">[^<]*2026[^<]*</bdi><span class="cell-secondary cell-since">`}},
+		{"a user's permissions", "/admin/users/9/permissions", "/admin_users_permissions.html",
+			map[string]interface{}{
+				"user":      &rania,
+				"callerCan": api.UserCallerCanResponse{Change: true},
+				"effectivePermissions": &api.GetEffectivePermissionsResponse{
+					Permissions: []api.EffectivePermissionResponse{{
+						ID:                   101,
+						PermissionIdentifier: "refund",
+						Description:          "استرداد الطلبات (v2)",
+						ResourceID:           10,
+						ResourceIdentifier:   "orders-api",
+						Routes: []api.PermissionRouteResponse{
+							{Kind: api.PermissionRouteKindDirect},
+							{Kind: api.PermissionRouteKindGroupRole, RoleID: 20, RoleIdentifier: "order-manager", GroupID: 30, GroupIdentifier: "fulfilment"},
+						},
+					}},
+					Total: 1, Page: 1, Size: 10,
+				},
+				"effectivePaginator":     pagination.New(1, 10, 1, 5),
+				"effectivePaginatorLink": "/admin/users/9/permissions",
+				"granted": []struct {
+					ID               int64
+					Scope            string
+					IsAdministrative bool
+				}{{ID: 101, Scope: "orders-api:refund"}},
+				"resources": []render.Choice{},
+				"page":      "1",
+				"query":     "",
+			},
+			[]string{
+				`<bdi dir="ltr">orders-api:refund</bdi>`,
+				`<bdi>استرداد الطلبات (v2)</bdi>`,
+				`href="/admin/roles/20/permissions"><bdi dir="ltr">order-manager</bdi></a>`,
+				`href="/admin/groups/30/roles"><bdi dir="ltr">fulfilment</bdi></a>`,
+			}, nil},
+		{"a client's permissions", "/admin/clients/9/permissions", "/admin_clients_permissions.html",
+			map[string]interface{}{
+				"client": adminclienthandlers.ClientPermissions{
+					ClientID:                 9,
+					ClientIdentifier:         "warehouse-sync",
+					Enabled:                  true,
+					ClientCredentialsEnabled: true,
+					Permissions:              []adminclienthandlers.GrantedPermission{{ID: 101, Scope: "orders-api:refund"}},
+				},
+				"callerCan": api.ClientCallerCanResponse{Change: true},
+				"effectivePermissions": &api.GetEffectivePermissionsResponse{
+					Permissions: []api.EffectivePermissionResponse{{
+						ID:                   101,
+						PermissionIdentifier: "refund",
+						Description:          "استرداد الطلبات (v2)",
+						ResourceID:           10,
+						ResourceIdentifier:   "orders-api",
+						Routes: []api.PermissionRouteResponse{
+							{Kind: api.PermissionRouteKindDirect},
+							{Kind: api.PermissionRouteKindGroupRole, RoleID: 20, RoleIdentifier: "order-manager", GroupID: 30, GroupIdentifier: "fulfilment"},
+						},
+					}},
+					Total: 1, Page: 1, Size: 10,
+				},
+				"effectivePaginator":     pagination.New(1, 10, 1, 5),
+				"effectivePaginatorLink": "/admin/clients/9/permissions",
+				"resources":              []render.Choice{},
+			},
+			[]string{
+				`<bdi dir="ltr">orders-api:refund</bdi>`,
+				`<bdi>استرداد الطلبات (v2)</bdi>`,
+				`href="/admin/roles/20/permissions"><bdi dir="ltr">order-manager</bdi></a>`,
+				`href="/admin/groups/30/roles"><bdi dir="ltr">fulfilment</bdi></a>`,
+			}, nil},
+		{"everyone with a role", "/admin/roles/4/holders", "/admin_roles_holders.html",
+			func() map[string]interface{} {
+				bTrue := true
+				bFalse := false
+				state := render.BuildHoldersPageState(true, true, "/admin/roles/4/holders", 1, 1, &api.GetHoldersResponse{
+					UsersAndGroups: &api.HolderPartResponse{
+						Holders: []api.HolderResponse{
+							{
+								Kind:       api.HolderKindUser,
+								ID:         7,
+								Email:      "ana@example.com",
+								Username:   "ana_user",
+								GivenName:  "فاطمة",
+								FamilyName: "أحمد",
+								Enabled:    &bFalse,
+								Routes: []api.PermissionRouteResponse{
+									{Kind: api.PermissionRouteKindDirect},
+									{Kind: api.PermissionRouteKindGroup, GroupID: 30, GroupIdentifier: "fulfilment"},
+								},
+							},
+							{
+								Kind:            api.HolderKindGroup,
+								ID:              30,
+								GroupIdentifier: "fulfilment",
+								Description:     "فريق التجهيز",
+								Routes:          []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindDirect}},
+							},
+						},
+						Total: 2, Page: 1, Size: 10,
+					},
+					Clients: &api.HolderPartResponse{
+						Holders: []api.HolderResponse{
+							{
+								Kind:                     api.HolderKindClient,
+								ID:                       21,
+								ClientIdentifier:         "warehouse-sync",
+								Description:              "مزامنة المستودع",
+								Enabled:                  &bTrue,
+								IsPublic:                 &bFalse,
+								ClientCredentialsEnabled: &bTrue,
+								Routes: []api.PermissionRouteResponse{
+									{Kind: api.PermissionRouteKindGroup, GroupID: 30, GroupIdentifier: "fulfilment"},
+								},
+							},
+						},
+						Total: 1, Page: 1, Size: 10,
+					},
+				})
+				return map[string]interface{}{
+					"roleId":         int64(4),
+					"roleIdentifier": "order-manager",
+					"holdersState":   state,
+				}
+			}(),
+			[]string{
+				`href="/admin/users/7/roles"><bdi dir="ltr">ana@example.com</bdi></a>`,
+				`<bdi dir="ltr">ana_user</bdi>`,
+				`<bdi>فاطمة أحمد</bdi>`,
+				`href="/admin/groups/30/roles"><bdi dir="ltr">fulfilment</bdi></a>`,
+				`<bdi>فريق التجهيز</bdi>`,
+				`href="/admin/clients/21/roles"><bdi dir="ltr">warehouse-sync</bdi></a>`,
+				`<bdi>مزامنة المستودع</bdi>`,
+			}, nil},
+		{"everyone with a permission", "/admin/resources/2/everyone-with-permission", "/admin_resources_everyone_with_permission.html",
+			func() map[string]interface{} {
+				bTrue := true
+				bFalse := false
+				state := render.BuildHoldersPageState(true, true, "/admin/resources/2/everyone-with-permission?permission=11", 1, 1, &api.GetHoldersResponse{
+					UsersAndGroups: &api.HolderPartResponse{
+						Holders: []api.HolderResponse{
+							{
+								Kind:       api.HolderKindUser,
+								ID:         7,
+								Email:      "ana@example.com",
+								Username:   "ana_user",
+								GivenName:  "فاطمة",
+								FamilyName: "أحمد",
+								Enabled:    &bFalse,
+								Routes: []api.PermissionRouteResponse{
+									{Kind: api.PermissionRouteKindDirect},
+									{Kind: api.PermissionRouteKindGroupRole, RoleID: 20, RoleIdentifier: "order-manager", GroupID: 30, GroupIdentifier: "fulfilment"},
+								},
+							},
+							{
+								Kind:            api.HolderKindGroup,
+								ID:              30,
+								GroupIdentifier: "fulfilment",
+								Description:     "فريق التجهيز",
+								Routes: []api.PermissionRouteResponse{
+									{Kind: api.PermissionRouteKindRole, RoleID: 20, RoleIdentifier: "order-manager"},
+								},
+							},
+						},
+						Total: 2, Page: 1, Size: 10,
+					},
+					Clients: &api.HolderPartResponse{
+						Holders: []api.HolderResponse{
+							{
+								Kind:                     api.HolderKindClient,
+								ID:                       21,
+								ClientIdentifier:         "warehouse-sync",
+								Description:              "مزامنة المستودع",
+								Enabled:                  &bTrue,
+								IsPublic:                 &bFalse,
+								ClientCredentialsEnabled: &bTrue,
+								Routes: []api.PermissionRouteResponse{
+									{Kind: api.PermissionRouteKindGroupRole, RoleID: 20, RoleIdentifier: "order-manager", GroupID: 30, GroupIdentifier: "fulfilment"},
+								},
+							},
+						},
+						Total: 1, Page: 1, Size: 10,
+					},
+				})
+				return map[string]interface{}{
+					"resourceId":                   int64(2),
+					"resourceIdentifier":           "orders-api",
+					"isSystemLevelResource":        false,
+					"permissions":                  []api.ResourcePermissionResponse{{PermissionResponse: api.PermissionResponse{ID: 11, PermissionIdentifier: "refund"}}},
+					"permissionChoices":            []render.Choice{{ID: 11, Label: "refund"}},
+					"selectedPermission":           int64(11),
+					"selectedPermissionIdentifier": "refund",
+					"holdersState":                 state,
+				}
+			}(),
+			[]string{
+				`href="/admin/users/7/permissions"><bdi dir="ltr">ana@example.com</bdi></a>`,
+				`<bdi dir="ltr">ana_user</bdi>`,
+				`<bdi>فاطمة أحمد</bdi>`,
+				`href="/admin/groups/30/permissions"><bdi dir="ltr">fulfilment</bdi></a>`,
+				`<bdi>فريق التجهيز</bdi>`,
+				`href="/admin/clients/21/permissions"><bdi dir="ltr">warehouse-sync</bdi></a>`,
+				`<bdi>مزامنة المستودع</bdi>`,
+				`href="/admin/roles/20/permissions"><bdi dir="ltr">order-manager</bdi></a>`,
+				`href="/admin/groups/30/roles"><bdi dir="ltr">fulfilment</bdi></a>`,
+			}, nil},
 		{"the signing keys", "/admin/settings/keys", "/admin_settings_keys.html",
 			map[string]interface{}{"keys": []adminsettingshandlers.SettingsKey{{ID: 1, CreatedAt: &at, State: "current",
 				KeyIdentifier: "c0ffee-1", Type: "RSA", Algorithm: "RS256"}}},

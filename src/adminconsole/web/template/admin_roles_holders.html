@@ -1,0 +1,11 @@
+{{define "title"}}{{ T $.ctx "adminconsole.role_tabs.holders" }} – {{ Isolate $.ctx .roleIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "menu"}}{{ template "admin_menu" . }}{{end}}
+{{define "head"}}{{end}}
+
+{{define "page"}}
+{{ template "role_header" (args "holders" .roleId .roleIdentifier $.ctx) }}
+
+<p class="mb-6 max-w-prose text-ink-muted">{{ T $.ctx "adminconsole.admin_roles.holders.lead" }}</p>
+
+{{ template "holder_sections" (args .holdersState "roles" $.ctx "adminconsole.admin_roles.holders.users_and_groups_empty" "adminconsole.admin_roles.holders.clients_empty" "adminconsole.admin_roles.holders.users_and_groups_restricted" "adminconsole.admin_roles.holders.clients_restricted") }}
+{{end}}

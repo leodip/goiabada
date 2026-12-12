@@ -1,6 +1,7 @@
 package renderintegration
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
@@ -152,6 +153,104 @@ func TestRender_AdminUsers_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, reader, `id="btnSave"`)
 		assert.NotContains(t, reader, `id="resourcesSelect"`)
 		assert.NotContains(t, reader, `data-list-remove`)
+	})
+
+	t.Run("permissions tab shows effective permissions above direct grants, gates route links, explains disabled user, and isolates direct rows", func(t *testing.T) {
+		effective := &api.GetEffectivePermissionsResponse{
+			Permissions: []api.EffectivePermissionResponse{
+				{
+					ID:                   101,
+					PermissionIdentifier: "refund",
+					Description:          "Refund orders",
+					ResourceID:           10,
+					ResourceIdentifier:   "orders-api",
+					Routes: []api.PermissionRouteResponse{
+						{Kind: api.PermissionRouteKindDirect},
+						{Kind: api.PermissionRouteKindGroupRole, RoleID: 20, RoleIdentifier: "order-manager", GroupID: 30, GroupIdentifier: "fulfilment"},
+					},
+				},
+				{
+					ID:                   102,
+					PermissionIdentifier: "write",
+					ResourceID:           11,
+					ResourceIdentifier:   "blog-api",
+					Routes: []api.PermissionRouteResponse{
+						{Kind: api.PermissionRouteKindRole, RoleID: 21, RoleIdentifier: "blog-editor"},
+					},
+				},
+				{
+					ID:                   103,
+					PermissionIdentifier: "read",
+					ResourceID:           12,
+					ResourceIdentifier:   "stock-api",
+					Routes: []api.PermissionRouteResponse{
+						{Kind: api.PermissionRouteKindGroup, GroupID: 30, GroupIdentifier: "fulfilment"},
+					},
+				},
+			},
+			Total: 12,
+			Page:  1,
+			Size:  10,
+		}
+		bind := func(enabled bool) map[string]interface{} {
+			return map[string]interface{}{
+				"user":      &api.UserResponse{ID: 7, Email: "ana@example.com", Enabled: enabled},
+				"callerCan": api.UserCallerCanResponse{Change: true},
+				"granted": []struct {
+					ID               int64
+					Scope            string
+					IsAdministrative bool
+				}{
+					{ID: 101, Scope: "orders-api:refund", IsAdministrative: false},
+				},
+				"effectivePermissions":   effective,
+				"effectivePaginator":     pagination.New(12, 10, 1, 5),
+				"effectivePaginatorLink": "/admin/users/7/permissions?page=2&query=ana",
+				"resources":              []render.Choice{{ID: 10, Identifier: "orders-api", Label: "orders-api"}},
+				"page":                   "2",
+				"query":                  "ana",
+			}
+		}
+
+		// Writer with users.access.read + groups.read + roles.read sees effective section above direct form and all route links.
+		writer := renderPageWithScope(t, renderer, "/admin/users/7/permissions", "/layouts/menu_layout.html", "/admin_users_permissions.html",
+			bind(true), nil, "openid authserver:grant-permissions", "en", settings)
+		effIdx := strings.Index(writer, `id="effectivePermissionsTable"`)
+		formIdx := strings.Index(writer, `id="permissionListForm"`)
+		assert.Positive(t, effIdx, "effective permissions table must render")
+		assert.Greater(t, formIdx, effIdx, "effective permissions must appear above the direct form")
+		assert.Contains(t, writer, `orders-api:refund`)
+		assert.Contains(t, writer, `blog-api:write`)
+		assert.Contains(t, writer, `stock-api:read`)
+		assert.Contains(t, writer, `href="/admin/roles/20/permissions"`)
+		assert.Contains(t, writer, `href="/admin/roles/21/permissions"`)
+		assert.Contains(t, writer, `href="/admin/groups/30/permissions"`)
+		assert.Contains(t, writer, `href="/admin/groups/30/roles"`)
+		assert.Contains(t, writer, `effectivePage=2`)
+		assert.Contains(t, writer, `page=2`)
+		assert.Contains(t, writer, `query=ana`)
+		// Only the direct grant (101) may carry data-id in the direct table; inherited rows (102, 103) must never enter the form.
+		assert.Contains(t, writer, `<tr data-id="101">`)
+		assert.NotContains(t, writer, `data-id="102"`)
+		assert.NotContains(t, writer, `data-id="103"`)
+		assert.NotContains(t, writer, `id="disabledUserEffectiveNotice"`)
+
+		// Disabled user still lists effective permissions and explains why they cannot be used right now.
+		disabled := renderPageWithScope(t, renderer, "/admin/users/7/permissions", "/layouts/menu_layout.html", "/admin_users_permissions.html",
+			bind(false), nil, "openid authserver:read-users", "en", settings)
+		assert.Contains(t, disabled, `id="disabledUserEffectiveNotice"`)
+		assert.Contains(t, disabled, `id="effectivePermissionsTable"`)
+		assert.Greater(t, strings.Index(disabled, `id="permissionsTable"`), strings.Index(disabled, `id="effectivePermissionsTable"`),
+			"effective permissions must appear above the direct list for readers too")
+
+		// A caller lacking groups.read and roles.read sees identifiers as plain text with no links.
+		noLinks := renderPageWithScope(t, renderer, "/admin/users/7/permissions", "/layouts/menu_layout.html", "/admin_users_permissions.html",
+			bind(true), nil, "openid authserver:support-users", "en", settings)
+		assert.Contains(t, noLinks, "order-manager")
+		assert.Contains(t, noLinks, "fulfilment")
+		assert.NotContains(t, noLinks, `href="/admin/roles/20/permissions"`)
+		assert.NotContains(t, noLinks, `href="/admin/groups/30/permissions"`)
+		assert.NotContains(t, noLinks, `href="/admin/groups/30/roles"`)
 	})
 
 	t.Run("groups and roles tabs show next-sign-in note and gate links", func(t *testing.T) {

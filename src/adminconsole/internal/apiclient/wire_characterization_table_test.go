@@ -617,6 +617,20 @@ func wireCharacterization() []wireCase {
 			want: []any{int64(3), int64(8)},
 		},
 		{
+			name: "GetClientEffectivePermissions",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				resp, err := c.GetClientEffectivePermissions(ctx, charAccessToken, 3, 2, 10)
+				if err != nil {
+					return nil, err
+				}
+				return []any{resp.Total, resp.Permissions[0].ID}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/clients/3/effective-permissions", query: "page=2&size=10",
+			contentType:   charJSON,
+			successStatus: 200, reply: `{"permissions":[{"id":8,"permissionIdentifier":"read","resourceId":1,"resourceIdentifier":"orders","routes":[{"kind":"direct"}]}],"total":12,"page":2,"size":10}`,
+			want: []any{12, int64(8)},
+		},
+		{
 			name: "UpdateClientPermissions",
 			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
 				return nil, c.UpdateClientPermissions(ctx, charAccessToken, 3, charUpdateClientPerms)
@@ -1150,6 +1164,20 @@ func wireCharacterization() []wireCase {
 			verb: "GET", path: "/api/v1/admin/users/42/permissions", contentType: charJSON,
 			successStatus: 200, reply: `{"user":{"id":42},"permissions":[{"id":8}]}`,
 			want: []any{int64(42), int64(8)},
+		},
+		{
+			name: "GetUserEffectivePermissions",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				resp, err := c.GetUserEffectivePermissions(ctx, charAccessToken, 42, 2, 10)
+				if err != nil {
+					return nil, err
+				}
+				return []any{resp.Total, resp.Permissions[0].ID}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/users/42/effective-permissions", query: "page=2&size=10",
+			contentType:   charJSON,
+			successStatus: 200, reply: `{"permissions":[{"id":8,"permissionIdentifier":"read","resourceId":1,"resourceIdentifier":"orders","routes":[{"kind":"direct"}]}],"total":12,"page":2,"size":10}`,
+			want: []any{12, int64(8)},
 		},
 		{
 			name: "UpdateUserPermissions",
@@ -2298,6 +2326,32 @@ func wireCharacterization() []wireCase {
 			verb: "GET", path: "/api/v1/admin/roles/9/reach", query: "page=1&size=200",
 			successStatus: 200, reply: `{"users":[],"userTotal":3,"clients":[],"clientTotal":0,"page":1,"size":200,"fingerprint":"fp-1"}`,
 			want: []any{3, "fp-1"},
+		},
+		{
+			name: "GetRoleHolders",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetRoleHolders(ctx, charAccessToken, 9, 2, 3, 10)
+				if err != nil {
+					return nil, err
+				}
+				return []any{got.UsersAndGroups.Total, got.Clients.Total}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/roles/9/holders", query: "page=2&clientsPage=3&size=10",
+			successStatus: 200, reply: `{"usersAndGroups":{"holders":[],"total":5,"page":2,"size":10},"clients":{"holders":[],"total":4,"page":3,"size":10}}`,
+			want: []any{5, 4},
+		},
+		{
+			name: "GetPermissionHolders",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetPermissionHolders(ctx, charAccessToken, 15, 2, 3, 10)
+				if err != nil {
+					return nil, err
+				}
+				return []any{got.UsersAndGroups.Total, got.Clients.Total}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/permissions/15/holders", query: "page=2&clientsPage=3&size=10",
+			successStatus: 200, reply: `{"usersAndGroups":{"holders":[],"total":5,"page":2,"size":10},"clients":{"holders":[],"total":4,"page":3,"size":10}}`,
+			want: []any{5, 4},
 		},
 
 		// --- full-envelope entity reads (callerCan & globalSettings, #1127) ---------------
