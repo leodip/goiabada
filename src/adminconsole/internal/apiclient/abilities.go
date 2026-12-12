@@ -168,6 +168,7 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 	"GetRolePermissions":    {abilities.RolesRead},
 	"UpdateRolePermissions": {abilities.RolesWrite},
 	"GetRoleReach":          {abilities.RolesReachRead},
+	"GetRoleHolders":        {abilities.RolesHoldersRead},
 
 	// sessions.go
 	"GetUserSessionsByUserID":     {abilities.UsersSessionsRead},

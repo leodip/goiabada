@@ -569,4 +569,67 @@ func TestAuthServerClient_RolePermissionsAndReachEndpoints(t *testing.T) {
 		assert.Equal(t, "orders-api", reach.Clients[0].ClientIdentifier)
 		assert.False(t, reach.Clients[0].IsAdministrator)
 	})
+
+	t.Run("GetRoleHolders sends explicit page, clientsPage and size and decodes full and partial responses", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, http.MethodGet, r.Method)
+			assert.Equal(t, "/api/v1/admin/roles/9/holders", r.URL.Path)
+			assert.Equal(t, "page=3&clientsPage=1&size=10", r.URL.RawQuery)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{
+				"usersAndGroups":{
+					"holders":[
+						{"kind":"user","id":7,"email":"ana@example.com","givenName":"Ana","familyName":"Silva","enabled":false,"routes":[{"kind":"direct"},{"kind":"group","groupId":40,"groupIdentifier":"fulfilment"}]},
+						{"kind":"group","id":40,"groupIdentifier":"fulfilment","description":"Fulfilment team","routes":[{"kind":"direct"}]}
+					],
+					"total":12,"page":3,"size":10
+				},
+				"clients":{
+					"holders":[
+						{"kind":"client","id":21,"clientIdentifier":"warehouse-sync","description":"Sync","enabled":true,"isPublic":false,"clientCredentialsEnabled":false,"routes":[{"kind":"group","groupId":40,"groupIdentifier":"fulfilment"}]}
+					],
+					"total":1,"page":1,"size":10
+				}
+			}`))
+		}))
+		t.Cleanup(server.Close)
+
+		client := NewAuthServerClient(server.URL, nil, nil)
+		resp, err := client.GetRoleHolders(context.Background(), "an-access-token", 9, 3, 1, 10)
+		require.NoError(t, err)
+		require.NotNil(t, resp)
+		require.NotNil(t, resp.UsersAndGroups)
+		assert.Equal(t, 12, resp.UsersAndGroups.Total)
+		assert.Equal(t, 3, resp.UsersAndGroups.Page)
+		assert.Equal(t, 10, resp.UsersAndGroups.Size)
+		require.Len(t, resp.UsersAndGroups.Holders, 2)
+		assert.Equal(t, api.HolderKindUser, resp.UsersAndGroups.Holders[0].Kind)
+		assert.Equal(t, "ana@example.com", resp.UsersAndGroups.Holders[0].Email)
+		require.NotNil(t, resp.UsersAndGroups.Holders[0].Enabled)
+		assert.False(t, *resp.UsersAndGroups.Holders[0].Enabled)
+		assert.Equal(t, api.HolderKindGroup, resp.UsersAndGroups.Holders[1].Kind)
+		assert.Equal(t, "fulfilment", resp.UsersAndGroups.Holders[1].GroupIdentifier)
+		assert.Nil(t, resp.UsersAndGroups.Holders[1].Enabled)
+
+		require.NotNil(t, resp.Clients)
+		assert.Equal(t, 1, resp.Clients.Total)
+		assert.Equal(t, 1, resp.Clients.Page)
+		require.Len(t, resp.Clients.Holders, 1)
+		assert.Equal(t, "warehouse-sync", resp.Clients.Holders[0].ClientIdentifier)
+		require.NotNil(t, resp.Clients.Holders[0].ClientCredentialsEnabled)
+		assert.False(t, *resp.Clients.Holders[0].ClientCredentialsEnabled)
+	})
+
+	t.Run("GetRoleHolders decodes partial response with omitted part as nil", func(t *testing.T) {
+		client, recorded := serves(t, `{"clients":{"holders":[],"total":0,"page":1,"size":10}}`)
+		resp, err := client.GetRoleHolders(context.Background(), "an-access-token", 9, 1, 2, 10)
+		require.NoError(t, err)
+		gotPath, _ := recorded()
+		assert.Equal(t, "/api/v1/admin/roles/9/holders", gotPath)
+		assert.Nil(t, resp.UsersAndGroups)
+		require.NotNil(t, resp.Clients)
+		assert.Empty(t, resp.Clients.Holders)
+		assert.Equal(t, 0, resp.Clients.Total)
+	})
 }

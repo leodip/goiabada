@@ -208,7 +208,7 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 			}
 		}
 
-		// manage-roles sees Details and Permissions only (not Users, Groups, Clients), and can edit.
+		// manage-roles sees Details and Permissions only (not Users, Groups, Clients, Everyone with this role), and can edit.
 		rolesWriter := renderPageWithScope(t, renderer, "/admin/roles/4/details", "/layouts/menu_layout.html", "/admin_roles_details.html",
 			bind(true), nil, "openid authserver:manage-roles", "en", settings)
 		assert.Contains(t, rolesWriter, `/admin/roles/4/details`)
@@ -216,6 +216,7 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, rolesWriter, `/admin/roles/4/users`)
 		assert.NotContains(t, rolesWriter, `/admin/roles/4/groups`)
 		assert.NotContains(t, rolesWriter, `/admin/roles/4/clients`)
+		assert.NotContains(t, rolesWriter, `/admin/roles/4/holders`)
 		assert.Contains(t, rolesWriter, `id="btnSave"`)
 		assert.Contains(t, rolesWriter, `/admin/roles/4/delete`)
 		assert.Contains(t, rolesWriter, `id="includeInAccessToken"`)
@@ -248,6 +249,7 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.Contains(t, userReader, `/admin/roles/4/users`)
 		assert.Contains(t, userReader, `/admin/roles/4/groups`)
 		assert.NotContains(t, userReader, `/admin/roles/4/clients`)
+		assert.Contains(t, userReader, `/admin/roles/4/holders`)
 		assert.NotContains(t, userReader, `id="btnSave"`)
 		assert.NotContains(t, userReader, `/admin/roles/4/delete`)
 		assert.NotContains(t, userReader, `<input `)
@@ -279,6 +281,7 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, clientReader, `/admin/roles/4/users`)
 		assert.NotContains(t, clientReader, `/admin/roles/4/groups`)
 		assert.Contains(t, clientReader, `/admin/roles/4/clients`)
+		assert.Contains(t, clientReader, `/admin/roles/4/holders`)
 	})
 
 	t.Run("delete page shows manage-only sentence and no Delete button when callerCan.change is false", func(t *testing.T) {
@@ -558,5 +561,147 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.Contains(t, clientsAdd, manageOnlySentence)
 		assert.NotContains(t, clientsAdd, `id="holderSearchForm"`)
 		assert.NotContains(t, clientsAdd, `role-holder-search.js`)
+	})
+
+	t.Run("Everyone with this role shows authorized parts, destination-gated links, status reasons, independent pagers, and notices without hidden counts", func(t *testing.T) {
+		bTrue := true
+		bFalse := false
+		fullResp := &api.GetHoldersResponse{
+			UsersAndGroups: &api.HolderPartResponse{
+				Holders: []api.HolderResponse{
+					{
+						Kind:       api.HolderKindUser,
+						ID:         7,
+						Email:      "ana@example.com",
+						Username:   "ana",
+						GivenName:  "Ana",
+						FamilyName: "Silva",
+						Enabled:    &bFalse,
+						Routes: []api.PermissionRouteResponse{
+							{Kind: api.PermissionRouteKindDirect},
+							{Kind: api.PermissionRouteKindGroup, GroupID: 40, GroupIdentifier: "fulfilment"},
+						},
+					},
+					{
+						Kind:            api.HolderKindGroup,
+						ID:              40,
+						GroupIdentifier: "fulfilment",
+						Description:     "Fulfilment team",
+						Routes:          []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindDirect}},
+					},
+				},
+				Total: 15, Page: 1, Size: 10,
+			},
+			Clients: &api.HolderPartResponse{
+				Holders: []api.HolderResponse{
+					{
+						Kind:                     api.HolderKindClient,
+						ID:                       21,
+						ClientIdentifier:         "disabled-public-spa",
+						Enabled:                  &bFalse,
+						IsPublic:                 &bTrue,
+						ClientCredentialsEnabled: &bFalse,
+						Routes:                   []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindDirect}},
+					},
+					{
+						Kind:                     api.HolderKindClient,
+						ID:                       22,
+						ClientIdentifier:         "disabled-flow-off-worker",
+						Enabled:                  &bFalse,
+						IsPublic:                 &bFalse,
+						ClientCredentialsEnabled: &bFalse,
+						Routes:                   []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindGroup, GroupID: 40, GroupIdentifier: "fulfilment"}},
+					},
+					{
+						Kind:                     api.HolderKindClient,
+						ID:                       23,
+						ClientIdentifier:         "warehouse-sync",
+						Description:              "Sync worker",
+						Enabled:                  &bTrue,
+						IsPublic:                 &bFalse,
+						ClientCredentialsEnabled: &bTrue,
+						Routes:                   []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindGroup, GroupID: 40, GroupIdentifier: "fulfilment"}},
+					},
+				},
+				Total: 14, Page: 1, Size: 10,
+			},
+		}
+
+		// Both parts visible (admin-read): all links open, all status reasons present, explicit pager params even for page 1.
+		bothState := render.BuildHoldersPageState(true, true, "/admin/roles/4/holders", 1, 1, fullResp)
+		bothOut := renderPageWithScope(t, renderer, "/admin/roles/4/holders", "/layouts/menu_layout.html", "/admin_roles_holders.html",
+			map[string]interface{}{
+				"roleId":         int64(4),
+				"roleIdentifier": "order-manager",
+				"holdersState":   bothState,
+			}, nil, "openid authserver:admin-read", "en", settings)
+		assert.Contains(t, bothOut, `href="/admin/roles/4/holders" aria-current="page"`)
+		assert.Contains(t, bothOut, `id="usersAndGroupsTotal">15</span>`)
+		assert.Contains(t, bothOut, `id="clientsTotal">14</span>`)
+		assert.Contains(t, bothOut, `href="/admin/users/7/roles"`)
+		assert.Contains(t, bothOut, `href="/admin/groups/40/roles"`)
+		assert.Contains(t, bothOut, `href="/admin/clients/21/roles"`)
+		assert.Contains(t, bothOut, `Account is disabled and can&#39;t sign in.`)
+		assert.Contains(t, bothOut, `Client is disabled and can&#39;t get tokens.`)
+		assert.Equal(t, 1, strings.Count(bothOut, `Public clients can&#39;t use the client credentials flow.`), "only the public client gets the public-client reason")
+		assert.Equal(t, 1, strings.Count(bothOut, `Client credentials flow is off.`), "public client must not also get the confidential flow-off reason")
+		assert.Contains(t, bothOut, `href="/admin/roles/4/holders?clientsPage=1&amp;page=2"`)
+		assert.Contains(t, bothOut, `href="/admin/roles/4/holders?clientsPage=2&amp;page=1"`)
+		assert.Contains(t, bothOut, `aria-label="Users and groups pagination"`)
+		assert.Contains(t, bothOut, `aria-label="Clients pagination"`)
+		assert.NotContains(t, bothOut, `id="usersAndGroupsRestrictedNotice"`)
+		assert.NotContains(t, bothOut, `id="clientsRestrictedNotice"`)
+
+		// Users-only reader: sees users and groups, sees clients restricted notice with no count or client link.
+		usersOnlyState := render.BuildHoldersPageState(true, false, "/admin/roles/4/holders", 1, 1, &api.GetHoldersResponse{
+			UsersAndGroups: fullResp.UsersAndGroups,
+		})
+		usersOnlyOut := renderPageWithScope(t, renderer, "/admin/roles/4/holders", "/layouts/menu_layout.html", "/admin_roles_holders.html",
+			map[string]interface{}{
+				"roleId":         int64(4),
+				"roleIdentifier": "order-manager",
+				"holdersState":   usersOnlyState,
+			}, nil, "openid authserver:read-users", "en", settings)
+		assert.Contains(t, usersOnlyOut, `id="usersAndGroupsTable"`)
+		assert.Contains(t, usersOnlyOut, `id="clientsRestrictedNotice"`)
+		assert.NotContains(t, usersOnlyOut, `id="clientsTable"`)
+		assert.NotContains(t, usersOnlyOut, `id="clientsTotal"`)
+		assert.NotContains(t, usersOnlyOut, `/admin/clients/`)
+
+		// Clients-only reader: sees clients with named group identifier as plain text (NO group link!),
+		// and sees users-and-groups restricted notice with no count or user/group link.
+		clientsOnlyState := render.BuildHoldersPageState(false, true, "/admin/roles/4/holders", 1, 1, &api.GetHoldersResponse{
+			Clients: fullResp.Clients,
+		})
+		clientsOnlyOut := renderPageWithScope(t, renderer, "/admin/roles/4/holders", "/layouts/menu_layout.html", "/admin_roles_holders.html",
+			map[string]interface{}{
+				"roleId":         int64(4),
+				"roleIdentifier": "order-manager",
+				"holdersState":   clientsOnlyState,
+			}, nil, "openid authserver:read-clients", "en", settings)
+		assert.Contains(t, clientsOnlyOut, `id="usersAndGroupsRestrictedNotice"`)
+		assert.NotContains(t, clientsOnlyOut, `id="usersAndGroupsTable"`)
+		assert.NotContains(t, clientsOnlyOut, `id="usersAndGroupsTotal"`)
+		assert.NotContains(t, clientsOnlyOut, `/admin/users/`)
+		assert.NotContains(t, clientsOnlyOut, `/admin/groups/`)
+		assert.Contains(t, clientsOnlyOut, `id="clientsTable"`)
+		assert.Contains(t, clientsOnlyOut, `href="/admin/clients/23/roles"`)
+		assert.Contains(t, clientsOnlyOut, `<span class="font-mono text-sm cell-wrap"><bdi dir="ltr">fulfilment</bdi></span>`)
+
+		// Empty permitted parts show zero total and empty-state text.
+		emptyState := render.BuildHoldersPageState(true, true, "/admin/roles/4/holders", 1, 1, &api.GetHoldersResponse{
+			UsersAndGroups: &api.HolderPartResponse{Holders: []api.HolderResponse{}, Total: 0, Page: 1, Size: 10},
+			Clients:        &api.HolderPartResponse{Holders: []api.HolderResponse{}, Total: 0, Page: 1, Size: 10},
+		})
+		emptyOut := renderPageWithScope(t, renderer, "/admin/roles/4/holders", "/layouts/menu_layout.html", "/admin_roles_holders.html",
+			map[string]interface{}{
+				"roleId":         int64(4),
+				"roleIdentifier": "order-manager",
+				"holdersState":   emptyState,
+			}, nil, "openid authserver:admin-read", "en", settings)
+		assert.Contains(t, emptyOut, `id="usersAndGroupsTotal">0</span>`)
+		assert.Contains(t, emptyOut, `id="clientsTotal">0</span>`)
+		assert.Contains(t, emptyOut, `No users or groups hold this role.`)
+		assert.Contains(t, emptyOut, `No clients hold this role.`)
 	})
 }

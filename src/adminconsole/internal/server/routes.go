@@ -323,6 +323,7 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		admin.require(needs(abilities.RolesRead, abilities.ClientsRead, abilities.ClientsWrite)).Post("/roles/{roleId}/clients/add", adminrolehandlers.HandleClientsAddPost(httpHelper, apiClient))
 		admin.require(needs(abilities.RolesRead, abilities.ClientsRead, abilities.ClientsWrite)).Post("/roles/{roleId}/clients/remove/{clientId}", adminrolehandlers.HandleClientsRemovePost(httpHelper, apiClient))
 		admin.require(needs(abilities.RolesRead, abilities.ClientsRead, abilities.ClientsWrite)).Get("/roles/{roleId}/clients/search", adminrolehandlers.HandleClientsSearchGet(httpHelper, apiClient))
+		admin.require(needs(abilities.RolesRead, abilities.RolesHoldersRead).uses(abilities.UsersAccessRead, abilities.ClientsRead)).Get("/roles/{roleId}/holders", adminrolehandlers.HandleHoldersGet(httpHelper, apiClient))
 		admin.require(needs(abilities.RolesRead, abilities.RolesWrite)).Get("/roles/{roleId}/delete", adminrolehandlers.HandleDeleteGet(httpHelper, apiClient))
 		admin.require(needs(abilities.RolesRead, abilities.RolesWrite)).Post("/roles/{roleId}/delete", adminrolehandlers.HandleDeletePost(httpHelper, apiClient, baseURL))
 

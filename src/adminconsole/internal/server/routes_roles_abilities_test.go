@@ -49,6 +49,8 @@ func TestInitRoutes_RolesRoutesOpenForDeclaredAbilities(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/roles/4/reach":
 			_, _ = w.Write([]byte(`{"users":[],"userTotal":0,"clients":[],"clientTotal":0,"page":1,"size":200,"fingerprint":"fp-1"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/roles/4/holders":
+			_, _ = w.Write([]byte(`{"usersAndGroups":{"holders":[],"total":0,"page":1,"size":10},"clients":{"holders":[],"total":0,"page":1,"size":10}}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/lookups/resources":
 			_, _ = w.Write([]byte(`{"resources":[{"id":1,"resourceIdentifier":"authserver","description":"Auth server"},{"id":2,"resourceIdentifier":"orders-api","description":"Orders"}]}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/lookups/resources/1/permissions":
@@ -122,6 +124,8 @@ func TestInitRoutes_RolesRoutesOpenForDeclaredAbilities(t *testing.T) {
 		{"clients search get", http.MethodGet, "/admin/roles/4/clients/search?query=orders", "", "", "openid authserver:manage-clients", "openid authserver:read-clients", http.StatusOK, true},
 		{"clients add post", http.MethodPost, "/admin/roles/4/clients/add?clientId=9", "{}", "application/json", "openid authserver:manage-clients", "openid authserver:read-clients", http.StatusOK, true},
 		{"clients remove post", http.MethodPost, "/admin/roles/4/clients/remove/9", "", "", "openid authserver:manage-clients", "openid authserver:read-clients", http.StatusOK, true},
+		{"holders get via read-users", http.MethodGet, "/admin/roles/4/holders", "", "", "openid authserver:read-users", "openid authserver:manage-roles", http.StatusOK, false},
+		{"holders get via read-clients", http.MethodGet, "/admin/roles/4/holders", "", "", "openid authserver:read-clients", "openid authserver:support-users", http.StatusOK, false},
 		{"delete get", http.MethodGet, "/admin/roles/4/delete", "", "", "openid authserver:manage-roles", "openid authserver:read-users", http.StatusOK, false},
 		{"delete post", http.MethodPost, "/admin/roles/4/delete", "roleIdentifier=editors&expectedUserCount=1&expectedGroupCount=0&expectedClientCount=0", "application/x-www-form-urlencoded", "openid authserver:manage-roles", "openid authserver:read-users", http.StatusFound, false},
 	}

@@ -1102,6 +1102,15 @@ type Database interface {
 	// flow-off clients included) that roleID reaches (#1116 decision 18, #1120 decision 4). Read
 	// on tx, it sees what the transaction itself has written.
 	GetRoleReach(ctx context.Context, tx *sql.Tx, roleID int64) (record.RoleReach, error)
+	// GetRoleUserAndGroupHoldersPaginated returns one page of distinct users (direct or through a
+	// group, disabled users included) and groups (direct, empty groups included) holding roleID
+	// with all of their distinct routes, plus the combined total distinct user and group count
+	// (#1121).
+	GetRoleUserAndGroupHoldersPaginated(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.Holder, int, error)
+	// GetRoleClientHoldersPaginated returns one page of distinct clients (direct or through a
+	// group, disabled, public and flow-off clients included) holding roleID with all of their
+	// distinct routes, plus the total distinct client count (#1121).
+	GetRoleClientHoldersPaginated(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.Holder, int, error)
 
 	CreateRolePermission(ctx context.Context, tx *sql.Tx, rolePermission *record.RolePermission) error
 	GetRolePermissionByID(ctx context.Context, tx *sql.Tx, rolePermissionID int64) (*record.RolePermission, error)

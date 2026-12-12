@@ -37,6 +37,7 @@ const (
 	RolesRead            Ability = "roles.read"
 	RolesWrite           Ability = "roles.write"
 	RolesReachRead       Ability = "roles.reach.read"
+	RolesHoldersRead     Ability = "roles.holders.read"
 	ResourcesRead        Ability = "resources.read"
 	ResourcesWrite       Ability = "resources.write"
 	LegalDocumentsRead   Ability = "legal-documents.read"
@@ -206,6 +207,15 @@ var (
 		},
 		RolesReachRead: {
 			{scopeManage},
+		},
+		RolesHoldersRead: {
+			{scopeAdminRead},
+			{scopeManageUsers},
+			{scopeManageClients},
+			{scopeManage},
+			{scopeReadUsers},
+			{scopeReadClients},
+			{scopeGrantPermissions},
 		},
 		ResourcesRead: {
 			{scopeAdminRead},

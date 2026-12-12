@@ -1038,5 +1038,67 @@ func TestWireJSON_RoleFamily(t *testing.T) {
 			},
 			literal: `{` + restrictedRoleFields + `,"callerCan":{"change":false}}`,
 		},
+		{
+			name: "GetHoldersResponse with both parts, flags, and routes",
+			value: api.GetHoldersResponse{
+				UsersAndGroups: &api.HolderPartResponse{
+					Holders: ToHolderResponses([]record.Holder{
+						{
+							Kind:       record.HolderKindUser,
+							ID:         7,
+							Email:      "ana@example.com",
+							Username:   "ana",
+							GivenName:  "Ana",
+							FamilyName: "Silva",
+							Enabled:    false,
+							Routes: []record.PermissionRoute{
+								{Kind: record.PermissionRouteKindDirect},
+								{Kind: record.PermissionRouteKindGroup, GroupID: 40, GroupIdentifier: "fulfilment"},
+							},
+						},
+						{
+							Kind:            record.HolderKindGroup,
+							ID:              40,
+							GroupIdentifier: "fulfilment",
+							Description:     "Fulfilment team",
+							Routes:          []record.PermissionRoute{{Kind: record.PermissionRouteKindDirect}},
+						},
+					}),
+					Total: 2, Page: 1, Size: 10,
+				},
+				Clients: &api.HolderPartResponse{
+					Holders: ToHolderResponses([]record.Holder{
+						{
+							Kind:                     record.HolderKindClient,
+							ID:                       21,
+							ClientIdentifier:         "warehouse-sync",
+							Description:              "Sync",
+							Enabled:                  true,
+							IsPublic:                 false,
+							ClientCredentialsEnabled: false,
+							Routes:                   []record.PermissionRoute{{Kind: record.PermissionRouteKindGroup, GroupID: 40, GroupIdentifier: "fulfilment"}},
+						},
+					}),
+					Total: 1, Page: 2, Size: 10,
+				},
+			},
+			literal: `{"usersAndGroups":{"holders":[` +
+				`{"kind":"user","id":7,"email":"ana@example.com","username":"ana","givenName":"Ana","familyName":"Silva","enabled":false,"routes":[{"kind":"direct"},{"kind":"group","groupId":40,"groupIdentifier":"fulfilment"}]},` +
+				`{"kind":"group","id":40,"groupIdentifier":"fulfilment","description":"Fulfilment team","routes":[{"kind":"direct"}]}` +
+				`],"total":2,"page":1,"size":10},` +
+				`"clients":{"holders":[` +
+				`{"kind":"client","id":21,"clientIdentifier":"warehouse-sync","description":"Sync","enabled":true,"isPublic":false,"clientCredentialsEnabled":false,"routes":[{"kind":"group","groupId":40,"groupIdentifier":"fulfilment"}]}` +
+				`],"total":1,"page":2,"size":10}}`,
+		},
+		{
+			name: "GetHoldersResponse partial with empty clients array omits usersAndGroups",
+			value: api.GetHoldersResponse{
+				Clients: &api.HolderPartResponse{
+					Holders: ToHolderResponses(nil),
+					Total:   0, Page: 1, Size: 10,
+				},
+			},
+			literal: `{"clients":{"holders":[],"total":0,"page":1,"size":10}}`,
+		},
 	})
 }

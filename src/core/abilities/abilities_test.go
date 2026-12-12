@@ -215,6 +215,39 @@ func TestFromScope_SingleAndCombinedScopeSets(t *testing.T) {
 		}
 	})
 
+	t.Run("roles.holders.read requires roles.read and at least one of users.access.read or clients.read", func(t *testing.T) {
+		assert.Equal(t, "roles.holders.read", RolesHoldersRead.String())
+		require.True(t, IsValid(RolesHoldersRead), "roles.holders.read must be a declared ability")
+
+		for _, scope := range []string{
+			"authserver:admin-read",
+			"authserver:manage-users",
+			"authserver:manage-clients",
+			"authserver:manage",
+			"authserver:read-users",
+			"authserver:read-clients",
+			"authserver:grant-permissions",
+		} {
+			assert.True(t, FromScope(scope).Has(RolesHoldersRead), "scope %q must hold roles.holders.read", scope)
+		}
+
+		for _, scope := range []string{
+			"authserver:manage-roles",
+			"authserver:support-users",
+			"authserver:manage-settings",
+			"authserver:read-settings",
+			"authserver:read-audit-log",
+			"authserver:manage-branding",
+			"authserver:manage-legal-documents",
+			"authserver:manage-resources",
+			"authserver:manage-keys",
+			"authserver:manage-account",
+			"authserver:browser-sessions",
+		} {
+			assert.False(t, FromScope(scope).Has(RolesHoldersRead), "scope %q must not hold roles.holders.read", scope)
+		}
+	})
+
 	t.Run("authserver:manage holds every declared ability", func(t *testing.T) {
 		held := FromScope("authserver:manage")
 		for ability := range abilityScopeSets {

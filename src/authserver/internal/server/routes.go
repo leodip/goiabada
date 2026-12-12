@@ -476,6 +476,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.read("/roles/{id}/permissions", abilities.RolesRead, apihandlers.HandleRolePermissionsGet(s.database))
 		admin.route(http.MethodPut, "/roles/{id}/permissions", abilities.RolesWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleRolePermissionsPut(s.database, auditLogger))
 		admin.read("/roles/{id}/reach", abilities.RolesReachRead, apihandlers.HandleRoleReachGet(s.database))
+		admin.read("/roles/{id}/holders", abilities.RolesHoldersRead, apihandlers.HandleRoleHoldersGet(s.database))
 
 		// Role assignments: holder list saves and role direct holders (#1116 decisions 13, 16, 20 and 21)
 		admin.read("/users/{id}/roles", abilities.UsersAccessRead, apihandlers.HandleUserRolesGet(s.database))

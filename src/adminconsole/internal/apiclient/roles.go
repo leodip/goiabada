@@ -324,3 +324,12 @@ func (c *AuthServerClient) GetRoleReach(ctx context.Context, accessToken string,
 	}
 	return response, nil
 }
+
+func (c *AuthServerClient) GetRoleHolders(ctx context.Context, accessToken string, roleID int64, page, clientsPage, size int) (*api.GetHoldersResponse, error) {
+	return execute[api.GetHoldersResponse](ctx, c, accessToken, apiRequest{
+		method:        "GET",
+		url:           fmt.Sprintf("%s/api/v1/admin/roles/%d/holders?page=%d&clientsPage=%d&size=%d", c.baseURL, roleID, page, clientsPage, size),
+		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.RolesHoldersRead},
+	})
+}

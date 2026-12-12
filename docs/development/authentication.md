@@ -1350,6 +1350,14 @@ have plain names, which section 2.2.2 allows.
     `annotatePermissionId` query parameter therefore requires `users.access.read` and is refused
     with the gate's `403 INSUFFICIENT_SCOPE` and `insufficient_scope` challenge before the handler
     validates parameters (including sending both marks) or reads the database.
+  - **Combined holder gates** (`routes.go`, `core/abilities`, #1121 decisions 6 and 10):
+    `GET /api/v1/admin/roles/{id}/holders` is registered under `abilities.RolesHoldersRead` (the
+    complete single-scope alternatives for `roles.read` plus at least one of `users.access.read` or
+    `clients.read`), so tokens lacking a qualifying holder part (including `authserver:manage-roles`
+    alone) are refused `403 INSUFFICIENT_SCOPE` before ID validation or role lookup. Inside
+    `HandleRoleHoldersGet`, each part is gated on `callerHasAbility`: `usersAndGroups` is queried
+    and returned only under `users.access.read`, and `clients` only under `clients.read`, omitting
+    any unreadable part (including its totals and paging metadata) without fetching it.
   - **Three `authserver` permission and scope sets** (`core/builtin` and `core/abilities`, #1126
     decision 5, #1131 decision 11): kept apart and shared by the auth server and the admin console:
     - **Built-in permissions** (`builtin.AuthServerPermissionIdentifiers`, 18 names, each at most 22

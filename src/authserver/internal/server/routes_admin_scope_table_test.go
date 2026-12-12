@@ -468,6 +468,19 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		route: "GET /api/v1/admin/roles/{id}/reach",
 		alone: []string{scopeTableManage},
 	},
+	{
+		route: "GET /api/v1/admin/roles/{id}/holders",
+		alone: []string{
+			scopeTableAdminRead,
+			scopeTableManageUsers,
+			scopeTableManageClients,
+			scopeTableManage,
+			scopeTableReadUsers,
+			scopeTableReadClients,
+			scopeTableGrantPermissions,
+		},
+		allEleven: true,
+	},
 
 	// Role assignments
 	{

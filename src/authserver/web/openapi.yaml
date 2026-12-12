@@ -2849,6 +2849,55 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/admin/roles/{id}/holders:
+    get:
+      tags: [Roles]
+      summary: Get everyone holding a role
+      description: |
+        List every user, group (including empty groups) and client holding a role directly or
+        through any group, with every distinct route (`direct` or `group`), status flags
+        (`enabled`, `isPublic`, `clientCredentialsEnabled`), and independent per-part totals.
+
+        The `usersAndGroups` part is returned only when the token carries `authserver:admin-read`,
+        `authserver:manage-users`, `authserver:manage`, `authserver:read-users`, or
+        `authserver:grant-permissions`. The `clients` part is returned only when the token carries
+        `authserver:admin-read`, `authserver:manage-clients`, `authserver:manage`, or
+        `authserver:read-clients`. Any unreadable part, including its total and paging metadata,
+        is omitted.
+
+        `page` (default 1) and `size` (default 10, max 200) page `usersAndGroups`, and page
+        `clients` as well when `clientsPage` is absent. When `clientsPage` is present, its
+        positive integer value pages `clients`, defaulting to 1 if empty or invalid (so `?page=3`
+        requests page 3 of both parts, whereas `?page=3&clientsPage=` requests page 3 of
+        `usersAndGroups` and page 1 of `clients`).
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage-clients`, `authserver:manage`, `authserver:read-users`,
+        `authserver:read-clients`, or `authserver:grant-permissions`.
+      operationId: getRoleHolders
+      parameters:
+        - $ref: '#/components/parameters/RoleIdParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/ClientsPageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: Authorized holder parts for the role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetHoldersResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/admin/users/{id}/roles:
     get:
       tags: [Roles]
@@ -8462,6 +8511,15 @@ components:
       schema:
         type: integer
         default: 1
+    ClientsPageParam:
+      name: clientsPage
+      in: query
+      description: >-
+        Optional page number for the `clients` part. When omitted, `clients` uses `page`. When
+        present, a positive integer pages `clients`, and an empty or invalid value defaults to 1.
+      schema:
+        type: integer
+        default: 1
     SizeParam:
       name: size
       in: query
@@ -11371,6 +11429,80 @@ components:
         - total
         - page
         - size
+
+    HolderResponse:
+      type: object
+      description: >-
+        One distinct user, group or client holding a role or permission, with its display
+        identity, applicable status flags (`enabled` for users and clients; `isPublic` and
+        `clientCredentialsEnabled` for clients), and every distinct route.
+      properties:
+        kind:
+          type: string
+          enum: [user, group, client]
+        id:
+          type: integer
+          format: int64
+        email:
+          type: string
+        username:
+          type: string
+        givenName:
+          type: string
+        middleName:
+          type: string
+        familyName:
+          type: string
+        groupIdentifier:
+          type: string
+        clientIdentifier:
+          type: string
+        description:
+          type: string
+        enabled:
+          type: boolean
+        isPublic:
+          type: boolean
+        clientCredentialsEnabled:
+          type: boolean
+        routes:
+          type: array
+          items:
+            $ref: '#/components/schemas/PermissionRouteResponse'
+      required:
+        - kind
+        - id
+        - routes
+
+    HolderPartResponse:
+      type: object
+      properties:
+        holders:
+          type: array
+          items:
+            $ref: '#/components/schemas/HolderResponse'
+        total:
+          type: integer
+        page:
+          type: integer
+        size:
+          type: integer
+      required:
+        - holders
+        - total
+        - page
+        - size
+
+    GetHoldersResponse:
+      type: object
+      description: >-
+        Authorized holder parts. `usersAndGroups` is present only when the token can read user
+        access, and `clients` is present only when the token can read clients.
+      properties:
+        usersAndGroups:
+          $ref: '#/components/schemas/HolderPartResponse'
+        clients:
+          $ref: '#/components/schemas/HolderPartResponse'
 
     GetResourcesResponse:
       type: object
