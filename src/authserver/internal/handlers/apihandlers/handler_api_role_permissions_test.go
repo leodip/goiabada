@@ -398,6 +398,7 @@ func TestHandleRolePermissionsPut_LastAdminAndAudit(t *testing.T) {
 		reachDB.On("GetClientsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{20}).Return([]record.Client{{ID: 20, ClientIdentifier: "svc"}}, nil).Once()
 		reachDB.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(20)).Return([]record.ClientPermission{}, nil).Once()
 		reachDB.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(20)).Return([]record.ClientRole{}, nil).Once()
+		reachDB.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(20)).Return([]record.ClientGroup{}, nil).Once()
 
 		reachRR := httptest.NewRecorder()
 		HandleRoleReachGet(reachDB).ServeHTTP(reachRR, newRoleAPIRequest(t, http.MethodGet, "/api/v1/admin/roles/9/reach", nil, roleTestManageScope, map[string]string{"id": "9"}))

@@ -556,6 +556,7 @@ func TestHandleClientRolesPut(t *testing.T) {
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{holderRoleOrdinary1}).Return([]record.RolePermission{}, nil).Once()
 		database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientPermission{}, nil).Once()
 		database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientRole{}, nil).Once()
+		database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientGroup{}, nil).Once()
 
 		tx := &sql.Tx{}
 		datamocks.ExpectRunInTransaction(database, tx)
@@ -564,6 +565,7 @@ func TestHandleClientRolesPut(t *testing.T) {
 		database.On("GetClientRolesByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientRole{}, nil).Twice()
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{holderRoleOrdinary1}).Return([]record.RolePermission{}, nil).Once()
 		database.On("GetClientPermissionsByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientPermission{}, nil).Once()
+		database.On("GetClientGroupsByClientID", mock.Anything, tx, int64(15)).Return([]record.ClientGroup{}, nil).Once()
 		database.On("CreateClientRole", mock.Anything, tx, mock.MatchedBy(func(cr *record.ClientRole) bool {
 			return cr.ClientID == 15 && cr.RoleID == holderRoleOrdinary1
 		})).Return(nil).Once()
@@ -589,6 +591,7 @@ func TestHandleClientRolesPut(t *testing.T) {
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{holderRoleOrdinary1}).Return([]record.RolePermission{}, nil).Once()
 		database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientPermission{}, nil).Once()
 		database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientRole{}, nil).Once()
+		database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return([]record.ClientGroup{}, nil).Once()
 
 		tx := &sql.Tx{}
 		datamocks.ExpectRunInTransaction(database, tx)

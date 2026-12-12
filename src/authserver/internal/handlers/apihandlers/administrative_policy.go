@@ -1546,30 +1546,33 @@ func checkGroupTargetCeilingTx(ctx context.Context, database administrativeGroup
 }
 
 // clientTargetPolicyDatabase is what the policy reads to judge a write on a client: the
-// administrative set and the permissions the client holds, directly or through its roles.
+// administrative set and the permissions the client holds, directly, through its roles, or through
+// its groups (the groups' own permissions and the groups' roles).
 type clientTargetPolicyDatabase interface {
-	administrativePolicyDatabase
+	administrativeGroupPolicyDatabase
+	GetClientGroupsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientGroup, error)
 	GetClientPermissionsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientPermission, error)
 	GetClientRolesByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientRole, error)
-	GetRolePermissionsByRoleIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RolePermission, error)
 }
 
 // clientAdministrativeStatus reports whether the client is an administrator: the admin console's own
 // client, whatever it holds, a client allowed to request the administrative scopes, or a client
-// holding an administrative permission directly or through any of its roles (whether its client
-// credentials flow is on or off and whether it is public), together with the ids of the
-// administrative roles it holds. The admin console's client is one by what it is, the client every
+// holding an administrative permission directly, through any of its roles, or through any of its
+// groups (the groups' own permissions or the groups' roles), whether its client credentials flow is
+// on or off and whether it is public, together with the ids of the administrative roles it holds
+// directly or through its groups. The admin console's client is one by what it is, the client every
 // administrator signs in through, so that editing its redirect URIs, its flows or its secret stays
 // authserver:manage's however its grants are changed. An allowed client is one by what it can
 // obtain: an administrator's token for itself, with one link, at any redirect URI it is given, so a
 // token that could add one or read its secret could take that authority (#499 decision 4, #1116
-// decision 11). Read on tx, or outside any transaction when tx is nil; the admin console's client,
-// an allowed client and a client holding no permission by any route read nothing more.
+// decision 11, #1120 decision 5). Read on tx, or outside any transaction when tx is nil; the admin
+// console's client, an allowed client and a client holding no permission by any route read nothing
+// more.
 func clientAdministrativeStatus(ctx context.Context, database clientTargetPolicyDatabase, tx *sql.Tx, client *record.Client) (bool, []int64, error) {
 	if client.IsSystemLevelClient() || client.MayRequestAdministrativeScopes() {
 		return true, nil, nil
 	}
-	grants, err := database.GetClientPermissionsByClientID(ctx, tx, client.ID)
+	direct, err := database.GetClientPermissionsByClientID(ctx, tx, client.ID)
 	if err != nil {
 		return false, nil, errs.Wrap(err, "unable to read the client's permissions for the administrative policy")
 	}
@@ -1577,21 +1580,48 @@ func clientAdministrativeStatus(ctx context.Context, database clientTargetPolicy
 	if err != nil {
 		return false, nil, errs.Wrap(err, "unable to read the client's roles for the administrative policy")
 	}
-	var uniqueRoleIDs []int64
-	var roleGrants []record.RolePermission
-	if len(clientRoles) > 0 {
-		roleIDs := make([]int64, 0, len(clientRoles))
-		for _, cr := range clientRoles {
-			roleIDs = append(roleIDs, cr.RoleID)
+	memberships, err := database.GetClientGroupsByClientID(ctx, tx, client.ID)
+	if err != nil {
+		return false, nil, errs.Wrap(err, "unable to read the client's groups for the administrative policy")
+	}
+	nonRoleHeld := make([]int64, 0, len(direct))
+	for _, grant := range direct {
+		nonRoleHeld = append(nonRoleHeld, grant.PermissionID)
+	}
+	roleIDs := make([]int64, 0, len(clientRoles))
+	for _, cr := range clientRoles {
+		roleIDs = append(roleIDs, cr.RoleID)
+	}
+	if len(memberships) > 0 {
+		groupIDs := make([]int64, 0, len(memberships))
+		for _, membership := range memberships {
+			groupIDs = append(groupIDs, membership.GroupID)
 		}
-		uniqueRoleIDs = firstOccurrences(roleIDs)
+		grants, groupErr := database.GetGroupPermissionsByGroupIDs(ctx, tx, groupIDs)
+		if groupErr != nil {
+			return false, nil, errs.Wrap(groupErr, "unable to read the client's groups' permissions for the administrative policy")
+		}
+		for _, grant := range grants {
+			nonRoleHeld = append(nonRoleHeld, grant.PermissionID)
+		}
+		groupRoles, groupRoleErr := database.GetGroupRolesByGroupIDs(ctx, tx, groupIDs)
+		if groupRoleErr != nil {
+			return false, nil, errs.Wrap(groupRoleErr, "unable to read the client's groups' roles for the administrative policy")
+		}
+		for _, gr := range groupRoles {
+			roleIDs = append(roleIDs, gr.RoleID)
+		}
+	}
+	uniqueRoleIDs := firstOccurrences(roleIDs)
+	var roleGrants []record.RolePermission
+	if len(uniqueRoleIDs) > 0 {
 		var roleErr error
 		roleGrants, roleErr = database.GetRolePermissionsByRoleIDs(ctx, tx, uniqueRoleIDs)
 		if roleErr != nil {
 			return false, nil, errs.Wrap(roleErr, "unable to read the client's roles' permissions for the administrative policy")
 		}
 	}
-	if len(grants) == 0 && len(roleGrants) == 0 {
+	if len(nonRoleHeld) == 0 && len(roleGrants) == 0 {
 		return false, nil, nil
 	}
 
@@ -1599,10 +1629,10 @@ func clientAdministrativeStatus(ctx context.Context, database clientTargetPolicy
 	if err != nil {
 		return false, nil, err
 	}
-	hasDirect := false
-	for _, grant := range grants {
-		if administrative[grant.PermissionID] != "" {
-			hasDirect = true
+	hasDirectOrGroup := false
+	for _, permissionID := range nonRoleHeld {
+		if administrative[permissionID] != "" {
+			hasDirectOrGroup = true
 			break
 		}
 	}
@@ -1618,11 +1648,11 @@ func clientAdministrativeStatus(ctx context.Context, database clientTargetPolicy
 			causeRoles = append(causeRoles, roleID)
 		}
 	}
-	return hasDirect || len(causeRoles) > 0, causeRoles, nil
+	return hasDirectOrGroup || len(causeRoles) > 0, causeRoles, nil
 }
 
 // clientIsAdministrator reports whether the client is an administrator (#499 decision 4, #1116
-// decision 11).
+// decision 11, #1120 decision 5).
 func clientIsAdministrator(ctx context.Context, database clientTargetPolicyDatabase, tx *sql.Tx, client *record.Client) (bool, error) {
 	administrator, _, err := clientAdministrativeStatus(ctx, database, tx, client)
 	return administrator, err

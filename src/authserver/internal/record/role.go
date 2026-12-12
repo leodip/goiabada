@@ -22,7 +22,8 @@ type RoleHolderCounts struct {
 }
 
 // RoleReach is the deduplicated, id-ordered sets of users (held directly or through a group,
-// disabled users included) and clients (held directly) that a role reaches (#1116 decision 18).
+// disabled users included) and clients (held directly or through a group, public, disabled and
+// flow-off clients included) that a role reaches (#1116 decision 18, #1120 decision 4).
 type RoleReach struct {
 	UserIDs   []int64
 	ClientIDs []int64

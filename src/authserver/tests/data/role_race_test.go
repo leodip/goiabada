@@ -270,6 +270,111 @@ func TestRolePermissionsSave_ReachFingerprintRace(t *testing.T) {
 		assert.Equal(t, adminRead.ID, storedPerms[0].PermissionID)
 	})
 
+	t.Run("sequential on every engine: indirect client join, then equal-size swap, then retry with new fingerprint", func(t *testing.T) {
+		ctx := context.Background()
+		adminRead := authServerPermissionRow(t, builtin.AdminReadPermissionIdentifier)
+
+		role := createTestRole(t)
+		group := createTestGroup(t)
+		clientA := createTestClient(t)
+		clientB := createTestClient(t)
+		require.NoError(t, database.CreateGroupRole(ctx, nil, &record.GroupRole{GroupID: group.ID, RoleID: role.ID}))
+
+		roleIDStr := strconv.FormatInt(role.ID, 10)
+
+		// 1. Read reach while group has no clients; clientA joins the group before the save's
+		// transaction. Direct holder counts remain unchanged (0 users, 1 group, 0 direct clients).
+		fpEmpty := fetchRoleReachFingerprint(t, ctx, role.ID)
+		saveBody1, err := json.Marshal(map[string]any{
+			"permissionIds":            []int64{adminRead.ID},
+			"expectedPermissionIds":    []int64{},
+			"expectedUserCount":        0,
+			"expectedGroupCount":       1,
+			"expectedClientCount":      0,
+			"expectedReachFingerprint": fpEmpty,
+		})
+		require.NoError(t, err)
+
+		saveDB1 := &beforeTxHook{
+			Database: database,
+			hook: func() {
+				require.NoError(t, database.CreateClientGroup(ctx, nil, &record.ClientGroup{ClientID: clientA.ID, GroupID: group.ID}))
+			},
+		}
+
+		rr1 := serveAdminAPI(ctx, apihandlers.HandleRolePermissionsPut(saveDB1, &recoveryAuditRecorder{}),
+			http.MethodPut, "/api/v1/admin/roles/"+roleIDStr+"/permissions",
+			map[string]string{"id": roleIDStr}, saveBody1, "admin-1", manageScope)
+
+		require.True(t, saveDB1.fired)
+		require.Equal(t, http.StatusConflict, rr1.Code, rr1.Body.String())
+		var errResp1 api.ErrorResponse
+		require.NoError(t, json.Unmarshal(rr1.Body.Bytes(), &errResp1))
+		assert.Equal(t, "ROLE_REACH_CHANGED", errResp1.ErrorCode)
+
+		// 2. Read reach with [clientA]; clientA leaves and clientB joins (equal-size swap: total
+		// reached clients stays 1 and direct client count stays 0).
+		fpClientA := fetchRoleReachFingerprint(t, ctx, role.ID)
+		assert.NotEqual(t, fpEmpty, fpClientA)
+		saveBody2, err := json.Marshal(map[string]any{
+			"permissionIds":            []int64{adminRead.ID},
+			"expectedPermissionIds":    []int64{},
+			"expectedUserCount":        0,
+			"expectedGroupCount":       1,
+			"expectedClientCount":      0,
+			"expectedReachFingerprint": fpClientA,
+		})
+		require.NoError(t, err)
+
+		saveDB2 := &beforeTxHook{
+			Database: database,
+			hook: func() {
+				cg, getErr := database.GetClientGroupByClientIDAndGroupID(ctx, nil, clientA.ID, group.ID)
+				require.NoError(t, getErr)
+				require.NotNil(t, cg)
+				require.NoError(t, database.DeleteClientGroup(ctx, nil, cg.ID))
+				require.NoError(t, database.CreateClientGroup(ctx, nil, &record.ClientGroup{ClientID: clientB.ID, GroupID: group.ID}))
+			},
+		}
+
+		rr2 := serveAdminAPI(ctx, apihandlers.HandleRolePermissionsPut(saveDB2, &recoveryAuditRecorder{}),
+			http.MethodPut, "/api/v1/admin/roles/"+roleIDStr+"/permissions",
+			map[string]string{"id": roleIDStr}, saveBody2, "admin-1", manageScope)
+
+		require.True(t, saveDB2.fired)
+		require.Equal(t, http.StatusConflict, rr2.Code, rr2.Body.String())
+		var errResp2 api.ErrorResponse
+		require.NoError(t, json.Unmarshal(rr2.Body.Bytes(), &errResp2))
+		assert.Equal(t, "ROLE_REACH_CHANGED", errResp2.ErrorCode)
+
+		storedPerms, err := database.GetRolePermissionsByRoleID(ctx, nil, role.ID)
+		require.NoError(t, err)
+		assert.Empty(t, storedPerms, "nothing written when indirect client reach changed")
+
+		// 3. Read new fingerprint (now [clientB]) and save again -> succeeds.
+		fpClientB := fetchRoleReachFingerprint(t, ctx, role.ID)
+		assert.NotEqual(t, fpClientA, fpClientB)
+		saveBody3, err := json.Marshal(map[string]any{
+			"permissionIds":            []int64{adminRead.ID},
+			"expectedPermissionIds":    []int64{},
+			"expectedUserCount":        0,
+			"expectedGroupCount":       1,
+			"expectedClientCount":      0,
+			"expectedReachFingerprint": fpClientB,
+		})
+		require.NoError(t, err)
+
+		rr3 := serveAdminAPI(ctx, apihandlers.HandleRolePermissionsPut(database, &recoveryAuditRecorder{}),
+			http.MethodPut, "/api/v1/admin/roles/"+roleIDStr+"/permissions",
+			map[string]string{"id": roleIDStr}, saveBody3, "admin-1", manageScope)
+		require.Equal(t, http.StatusOK, rr3.Code, rr3.Body.String())
+
+		storedPerms, err = database.GetRolePermissionsByRoleID(ctx, nil, role.ID)
+		require.NoError(t, err)
+		require.Len(t, storedPerms, 1)
+		assert.Equal(t, adminRead.ID, storedPerms[0].PermissionID)
+	})
+
 	t.Run("concurrent on overlapping engines: group member join parked on administrators lock beats administrative role save", func(t *testing.T) {
 		skipWhereRemovalsCannotOverlap(t)
 		ctx := context.Background()

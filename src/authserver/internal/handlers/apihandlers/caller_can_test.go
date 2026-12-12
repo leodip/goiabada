@@ -511,6 +511,30 @@ func TestHandleClientGet_CallerCan(t *testing.T) {
 			wantChange:        false,
 			wantReadOrReplace: false,
 		},
+		{
+			name:              "client holding an administrative permission through a group",
+			holding:           clientHoldingAdminGroup,
+			wantChange:        false,
+			wantReadOrReplace: false,
+		},
+		{
+			name:              "client holding an administrative permission through a group's role",
+			holding:           clientHoldingAdminGroupRole,
+			wantChange:        false,
+			wantReadOrReplace: false,
+		},
+		{
+			name:              "client with flow off holding an administrative permission through a group",
+			holding:           clientHoldingAdminGroupFlowOff,
+			wantChange:        false,
+			wantReadOrReplace: false,
+		},
+		{
+			name:              "public client holding an administrative permission through a group",
+			holding:           publicClientHoldingAdminGroup,
+			wantChange:        false,
+			wantReadOrReplace: false,
+		},
 	}
 
 	for _, tc := range nonManageCases {

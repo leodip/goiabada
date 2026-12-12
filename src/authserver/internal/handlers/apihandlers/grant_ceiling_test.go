@@ -75,6 +75,8 @@ func expectOrdinaryOwner(database *datamocks.Database, save grantSave) {
 			Return([]record.ClientPermission{}, nil).Once()
 		database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), grantOwnerID).
 			Return([]record.ClientRole{}, nil).Once()
+		database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), grantOwnerID).
+			Return([]record.ClientGroup{}, nil).Once()
 	}
 }
 

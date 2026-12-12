@@ -1086,7 +1086,8 @@ type Database interface {
 	// directly. A role with no direct holder is absent (#1116 decision 20).
 	CountHoldersPerRole(ctx context.Context, tx *sql.Tx) (map[int64]record.RoleHolderCounts, error)
 	// GetRoleReach answers the deduplicated, id-ordered sets of users (direct or through a group,
-	// disabled users included) and clients (direct) that roleID reaches (#1116 decision 18). Read
+	// disabled users included) and clients (direct or through a group, public, disabled and
+	// flow-off clients included) that roleID reaches (#1116 decision 18, #1120 decision 4). Read
 	// on tx, it sees what the transaction itself has written.
 	GetRoleReach(ctx context.Context, tx *sql.Tx, roleID int64) (record.RoleReach, error)
 

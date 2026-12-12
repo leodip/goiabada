@@ -253,13 +253,34 @@ var selectRoleReachUserIDs = statement{
 		"ORDER BY user_id ASC",
 }
 
-// selectRoleReachClientIDs reads the ascending client ids holding one role directly (#1116
-// decision 18). clients_roles is unique on (client_id, role_id), so each client appears once.
+// selectRoleReachClientIDs reads the deduplicated, ascending client ids reached by one role
+// directly or through any of its groups, including public, disabled and flow-off clients (#1116
+// decision 18, #1120 decision 4).
 var selectRoleReachClientIDs = statement{
-	sqlite:   "SELECT client_id FROM clients_roles WHERE role_id = ? ORDER BY client_id ASC",
-	mysql:    "SELECT client_id FROM clients_roles WHERE role_id = ? ORDER BY client_id ASC",
-	postgres: "SELECT client_id FROM clients_roles WHERE role_id = $1 ORDER BY client_id ASC",
-	mssql:    "SELECT client_id FROM clients_roles WHERE role_id = @p1 ORDER BY client_id ASC",
+	sqlite: "SELECT client_id FROM clients_roles WHERE role_id = ? " +
+		"UNION " +
+		"SELECT clients_groups.client_id FROM groups_roles " +
+		"INNER JOIN clients_groups ON clients_groups.group_id = groups_roles.group_id " +
+		"WHERE groups_roles.role_id = ? " +
+		"ORDER BY client_id ASC",
+	mysql: "SELECT client_id FROM clients_roles WHERE role_id = ? " +
+		"UNION " +
+		"SELECT clients_groups.client_id FROM groups_roles " +
+		"INNER JOIN clients_groups ON clients_groups.group_id = groups_roles.group_id " +
+		"WHERE groups_roles.role_id = ? " +
+		"ORDER BY client_id ASC",
+	postgres: "SELECT client_id FROM clients_roles WHERE role_id = $1 " +
+		"UNION " +
+		"SELECT clients_groups.client_id FROM groups_roles " +
+		"INNER JOIN clients_groups ON clients_groups.group_id = groups_roles.group_id " +
+		"WHERE groups_roles.role_id = $2 " +
+		"ORDER BY client_id ASC",
+	mssql: "SELECT client_id FROM clients_roles WHERE role_id = @p1 " +
+		"UNION " +
+		"SELECT clients_groups.client_id FROM groups_roles " +
+		"INNER JOIN clients_groups ON clients_groups.group_id = groups_roles.group_id " +
+		"WHERE groups_roles.role_id = @p2 " +
+		"ORDER BY client_id ASC",
 }
 
 func (d *Database) CreateRole(ctx context.Context, tx *sql.Tx, role *record.Role) error {
@@ -612,7 +633,7 @@ func (d *Database) GetRoleReach(ctx context.Context, tx *sql.Tx, roleID int64) (
 	}
 
 	clientIDs, err := queryAll(ctx, d, tx, nil, selectRoleReachClientIDs.text(d.Dialect),
-		[]any{roleID}, scanInt64, "role reach client id")
+		[]any{roleID, roleID}, scanInt64, "role reach client id")
 	if err != nil {
 		return record.RoleReach{}, err
 	}

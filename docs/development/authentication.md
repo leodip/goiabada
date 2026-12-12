@@ -1383,9 +1383,10 @@ have plain names, which section 2.2.2 allows.
       `userGroupsCeilingAllows`) and deleting it (`groupDeletionCeilingAllows`); when a group gives
       an administrative permission through roles, both `administrator_change_refused` and
       `administrative_permission_changed` name those roles in `role_ids`;
-    - a client holding one directly or through any of its roles (`clientIsAdministrator`), whether
-      its client credentials flow is on or off and whether it is public, plus the admin console's
-      own client and any client allowed to request the administrative scopes.
+    - a client holding one directly, through any of its roles, or through any of its groups (the
+      groups' own permissions or the groups' roles) (`clientIsAdministrator`), whether its client
+      credentials flow is on or off and whether it is public, plus the admin console's own client
+      and any client allowed to request the administrative scopes (#1120 decision 5).
   - **Last-administrator guard** (`apihandlers/last_administrator.go`): every write that can remove
     a holder of `authserver:manage` opens its transaction with `AcquireManagePermissionRow`, decides
     under that lock whether it removes a holder via `userHoldsManage` (direct grant, direct roles,

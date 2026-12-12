@@ -44,9 +44,10 @@ func TestHandleRoleReachGet(t *testing.T) {
 			{ID: 21, ClientIdentifier: "plain-svc"},
 		}, nil).Once()
 		// Client 20 has AdministrativeScopesAllowed -> administrator without extra reads.
-		// Client 21 has no grants/roles -> ordinary.
+		// Client 21 has no grants/roles/groups -> ordinary.
 		database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(21)).Return([]record.ClientPermission{}, nil).Once()
 		database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(21)).Return([]record.ClientRole{}, nil).Once()
+		database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(21)).Return([]record.ClientGroup{}, nil).Once()
 
 		rr := httptest.NewRecorder()
 		HandleRoleReachGet(database).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodGet, "/api/v1/admin/roles/5/reach?page=1&size=2", nil, roleTestManageScope, map[string]string{"id": "5"}))
@@ -74,6 +75,60 @@ func TestHandleRoleReachGet(t *testing.T) {
 		assert.False(t, resp.Clients[1].IsAdministrator)
 	})
 
+	t.Run("marks clients inheriting administrative permissions through groups as administrators", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Role{ID: 5, RoleIdentifier: "support"}, nil).Once()
+		database.On("GetRoleReach", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(record.RoleReach{
+			ClientIDs: []int64{30, 31, 32},
+		}, nil).Once()
+		database.On("GetClientsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{30, 31, 32}).Return([]record.Client{
+			{ID: 30, ClientIdentifier: "group-admin-svc", IsPublic: true},
+			{ID: 31, ClientIdentifier: "group-role-admin-svc", ClientCredentialsEnabled: false},
+			{ID: 32, ClientIdentifier: "group-ordinary-svc"},
+		}, nil).Once()
+
+		// Client 30 is an administrator through a group's own permission (even though public).
+		database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(30)).Return([]record.ClientPermission{}, nil).Once()
+		database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(30)).Return([]record.ClientRole{}, nil).Once()
+		database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(30)).Return([]record.ClientGroup{{ClientID: 30, GroupID: heldAdminGroupID}}, nil).Once()
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{heldAdminGroupID}).Return([]record.GroupPermission{{GroupID: heldAdminGroupID, PermissionID: permManage}}, nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{heldAdminGroupID}).Return([]record.GroupRole{}, nil).Once()
+		expectAuthServerPermissions(database)
+
+		// Client 31 is an administrator through a group's role (even with client credentials off).
+		database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(31)).Return([]record.ClientPermission{}, nil).Once()
+		database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(31)).Return([]record.ClientRole{}, nil).Once()
+		database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(31)).Return([]record.ClientGroup{{ClientID: 31, GroupID: heldAdminRoleGroupID}}, nil).Once()
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{heldAdminRoleGroupID}).Return([]record.GroupPermission{}, nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{heldAdminRoleGroupID}).Return([]record.GroupRole{{GroupID: heldAdminRoleGroupID, RoleID: heldGroupAdminRoleID}}, nil).Once()
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{heldGroupAdminRoleID}).Return([]record.RolePermission{{RoleID: heldGroupAdminRoleID, PermissionID: permAdminRead}}, nil).Once()
+		expectAuthServerPermissions(database)
+
+		// Client 32 belongs only to an ordinary group -> not an administrator.
+		database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(32)).Return([]record.ClientPermission{}, nil).Once()
+		database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(32)).Return([]record.ClientRole{}, nil).Once()
+		database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(32)).Return([]record.ClientGroup{{ClientID: 32, GroupID: heldOrdinaryGroupID}}, nil).Once()
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{heldOrdinaryGroupID}).Return([]record.GroupPermission{{GroupID: heldOrdinaryGroupID, PermissionID: permCustomOnAuthServer}}, nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{heldOrdinaryGroupID}).Return([]record.GroupRole{}, nil).Once()
+		expectAuthServerPermissions(database)
+
+		rr := httptest.NewRecorder()
+		HandleRoleReachGet(database).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodGet, "/api/v1/admin/roles/5/reach?page=1&size=10", nil, roleTestManageScope, map[string]string{"id": "5"}))
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		var resp api.GetRoleReachResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		assert.Equal(t, 3, resp.ClientTotal)
+		require.Len(t, resp.Clients, 3)
+		assert.Equal(t, int64(30), resp.Clients[0].ID)
+		assert.True(t, resp.Clients[0].IsAdministrator)
+		assert.Equal(t, int64(31), resp.Clients[1].ID)
+		assert.True(t, resp.Clients[1].IsAdministrator)
+		assert.Equal(t, int64(32), resp.Clients[2].ID)
+		assert.False(t, resp.Clients[2].IsAdministrator)
+		database.AssertExpectations(t)
+	})
+
 	t.Run("fingerprint distinguishes user ID from same numeric client ID", func(t *testing.T) {
 		reachUser := func() string {
 			db := datamocks.NewDatabase(t)
@@ -95,6 +150,7 @@ func TestHandleRoleReachGet(t *testing.T) {
 			db.On("GetClientsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{42}).Return([]record.Client{{ID: 42}}, nil).Once()
 			db.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(42)).Return([]record.ClientPermission{}, nil).Once()
 			db.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(42)).Return([]record.ClientRole{}, nil).Once()
+			db.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(42)).Return([]record.ClientGroup{}, nil).Once()
 			rr := httptest.NewRecorder()
 			HandleRoleReachGet(db).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodGet, "/api/v1/admin/roles/5/reach", nil, roleTestManageScope, map[string]string{"id": "5"}))
 			require.Equal(t, http.StatusOK, rr.Code)
@@ -150,6 +206,7 @@ func TestHandleRoleReachGet(t *testing.T) {
 		}, nil).Once()
 		database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(21)).Return([]record.ClientPermission{}, nil).Once()
 		database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(21)).Return([]record.ClientRole{}, nil).Once()
+		database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(21)).Return([]record.ClientGroup{}, nil).Once()
 
 		rr := httptest.NewRecorder()
 		HandleRoleReachGet(database).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodGet, "/api/v1/admin/roles/5/reach?page=1&size=10", nil, roleTestManageScope, map[string]string{"id": "5"}))

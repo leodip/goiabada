@@ -45,7 +45,7 @@ A role's page has five tabs: **Details**, **Permissions**, **Users**, **Groups**
 - **Groups** pass every role they hold to every member of the group. Give a role to a group when a team shares the job, so adding or removing someone on the group's **Members** tab updates what they hold.
 - **Clients** get scopes from their roles only in tokens they request for themselves through the client credentials flow. A token a client gets for a user carries the user's permissions, never the client's. You can give roles to a client whatever the **Client credentials** switch says; its roles add scopes to its own tokens only while it's confidential and **Client credentials** is on.
 
-A role's **Users**, **Groups** and **Clients** tabs list direct holders only—members of a group that holds the role aren't listed on **Users**. Giving or removing a role from those tabs acts on one holder at a time. A user's, a group's or a client's **Roles** tab saves that holder's whole list of direct roles at once.
+A role's **Users**, **Groups** and **Clients** tabs list direct holders only—members of a group that holds the role aren't listed on **Users** or **Clients**. Giving or removing a role from those tabs acts on one holder at a time. A user's, a group's or a client's **Roles** tab saves that holder's whole list of direct roles at once.
 
 To find which roles contain a permission, open the resource and check its **Roles with permission** tab.
 
@@ -85,7 +85,7 @@ See [Tokens](/concepts/tokens/#role-claims) for token snapshots, refreshes and l
 
 Adding or removing a permission on a role changes what that role gives every holder, including every member of every group that holds it. Holders still keep a removed permission if they hold it directly, through another role, or through a group.
 
-Because one save can reach many people, **Save** on the **Permissions** tab opens a confirmation page before changing anything. It lists the permissions being added and removed and how many users, groups and clients hold the role directly, noting that every member of those groups is reached too. When the save adds an administrative permission, it also names any users (group members included) and clients who will become administrators, leaving out those who already are.
+Because one save can reach many people, **Save** on the **Permissions** tab opens a confirmation page before changing anything. It lists the permissions being added and removed and how many users, groups and clients hold the role directly, noting that every member of those groups is reached too. When the save adds an administrative permission, it also names any users and clients (group members included) who will become administrators, leaving out those who already are.
 
 If the role's stored permissions, its direct holder counts, or—when adding an administrative permission—the users and clients it reaches change while you're reviewing, the save stops. When the holder counts or reach changed, the page shows the new numbers or list so you can check and confirm again; when the stored permissions changed, go back to **Permissions** to review what's saved before trying again.
 

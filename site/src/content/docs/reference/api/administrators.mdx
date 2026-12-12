@@ -21,7 +21,7 @@ An administrator is a user, group or client holding any of the seventeen adminis
 
 - A **user** is one when they hold one of them directly, through any of their roles, or through any of their groups (the group's own permissions or its roles).
 - A **group** is one when it holds one of them directly or through any of its roles.
-- A **client** is one when it holds one of them directly or through any of its roles (whether its client credentials flow is on or off and whether it's public), when it's the admin console's own client, whatever it holds, or when it's [allowed to request the administrative scopes](/reference/api/scopes/#administrative-scopes-on-a-users-behalf).
+- A **client** is one when it holds one of them directly, through any of its roles, or through any of its groups (the group's own permissions or its roles), whether its client credentials flow is on or off and whether it's public, when it's the admin console's own client, whatever it holds, or when it's [allowed to request the administrative scopes](/reference/api/scopes/#administrative-scopes-on-a-users-behalf).
 
 `manage-account` and any existing custom permissions on the `authserver` resource aren't administrative. [Resources and permissions](/concepts/resources-and-permissions/#the-authserver-resource) lists the built-in permissions.
 

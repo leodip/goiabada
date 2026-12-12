@@ -2631,10 +2631,10 @@ paths:
       tags: [Roles]
       summary: Get role reach
       description: |
-        Get the users a role reaches (directly and through its groups, disabled users included)
-        and the clients that hold it directly, each list paged with `page` and `size` and marked
-        with whether each entry is already an administrator by any route, together with an opaque
-        `fingerprint` of the full set.
+        Get the users and clients a role reaches (directly and through its groups, disabled users
+        and public, disabled or flow-off clients included), each list paged with `page` and `size`
+        and marked with whether each entry is already an administrator by any route, together with
+        an opaque `fingerprint` of the full set.
 
         Requires a token with `authserver:manage`.
       operationId: getRoleReach
@@ -4566,7 +4566,8 @@ paths:
       description: |
         Get a client's secret, decrypted. This is the one operation that answers a
         client secret. The secret of an administrator client (one holding an
-        administrative permission directly or through a role, the admin console's
+        administrative permission directly, through a role, or through a group —
+        the group's own permissions or its roles — the admin console's
         own client, or one allowed to request the administrative scopes) is read with
         `authserver:manage` alone, and `authserver:manage-clients` is refused it
         with MANAGE_SCOPE_REQUIRED. So is the secret of a client listed for the
@@ -7974,8 +7975,9 @@ components:
         `manage-branding`, `manage-legal-documents`, `manage-resources`, `manage-keys`,
         `manage-roles`): a user directly, through any of their roles, or through any of their
         groups (the group's own permissions or its roles); a group directly or through any of its
-        roles; a client directly or through any of its roles (whatever its client credentials flow
-        or type), the admin console's own client whatever it holds, or a client allowed to request
+        roles; a client directly, through any of its roles, or through any of its groups (the
+        group's own permissions or its roles), whatever its client credentials flow
+        or type, the admin console's own client whatever it holds, or a client allowed to request
         the administrative scopes. Only `authserver:manage` creates an administrator, changes one,
         or changes what reaches one: another scope reaching an operation is still refused,
         with 403 MANAGE_SCOPE_REQUIRED, when the request grants or revokes an administrative
@@ -8226,8 +8228,9 @@ components:
         roles, or
         through any of their groups (the group's own permissions or its
         roles); a group directly or through any of its roles; a client
-        directly or through any of its roles (whatever its client credentials
-        flow or type), the admin console's own client whatever it holds, or a
+        directly, through any of its roles, or through any of its groups (the
+        group's own permissions or its roles), whatever its client credentials
+        flow or type, the admin console's own client whatever it holds, or a
         client allowed to request the administrative scopes. Any scope other
         than `authserver:manage` is refused here when it:
           - grants or revokes an administrative permission, directly, through
@@ -11412,8 +11415,9 @@ components:
           type: boolean
           description: >-
             Whether the administrative policy lets the caller write to this client. False when the
-            client is an administrator (holding an administrative permission directly or through a
-            role, the admin console's own client, or allowed to request the administrative scopes)
+            client is an administrator (holding an administrative permission directly, through a
+            role, or through a group — the group's own permissions or its roles — the admin
+            console's own client, or allowed to request the administrative scopes)
             and the token lacks `authserver:manage`.
         readOrReplaceSecret:
           type: boolean
