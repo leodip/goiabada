@@ -380,17 +380,6 @@ func TestRender_AdminClientSettings_TheConsentTooltipSaysWhenUsersAreAskedRegard
 		"um cliente que não seja o do console de administração solicita authserver:manage-account.", html.UnescapeString(m[1]))
 }
 
-// The same sentence in English, which the render above cannot reach, since every page in this
-// package renders in pt-BR.
-func TestConsentRequiredTooltip_English(t *testing.T) {
-	ctx := i18n.WithLocale(context.Background(), true, "en")
-
-	assert.Equal(t, "After signing in, users choose which of the requested scopes the client gets. Users are asked "+
-		"anyway when a client requests offline_access or sends prompt=consent, and when a client other than the admin "+
-		"console's requests authserver:manage-account.",
-		i18n.T(ctx, "adminconsole.admin_clients.settings.field.consent_required_tooltip"))
-}
-
 // A refusal the auth server answers by its key draws a field-error directly under the field it is
 // about and before its help, names the error first in aria-describedby, marks the field invalid
 // and focuses it, with no top notice; a refusal naming no field keeps #client-error at the top
@@ -556,7 +545,11 @@ func TestRender_AdminClientSettings_ARefusedBrandIsShownOnTheSelect(t *testing.T
 }
 
 func TestRender_AdminClientSettings_CheckboxRowsNameOnlyTheirVisibleLabels(t *testing.T) {
-	t.Run("confidential client", func(t *testing.T) {
+	const consentRequiredHint = "After signing in, users choose which of the requested scopes the client gets. " +
+		"Users are asked anyway when a client requests offline_access or sends prompt=consent, and when a client " +
+		"other than the admin console's requests authserver:manage-account."
+
+	t.Run("initial checked states", func(t *testing.T) {
 		client := adminclienthandlers.ClientSettings{
 			ClientID:         7,
 			ClientIdentifier: "portal",
@@ -638,23 +631,19 @@ func TestRender_AdminClientSettings_CheckboxRowsNameOnlyTheirVisibleLabels(t *te
 			describedBy: []checkRowDescription{{
 				id:    "consentRequiredHint",
 				class: "field-hint",
-				text:  "After signing in, users choose which of the requested scopes the client gets. Users are asked anyway when a client requests offline_access or sends prompt=consent, and when a client other than the admin console's requests authserver:manage-account.",
+				text:  consentRequiredHint,
 			}},
 		})
-		assert.NotContains(t, out, `id="rememberConsent"`, "confidential clients omit Remember consent")
-		assert.NotContains(t, out, `id="rememberConsentLabel"`, "confidential clients omit Remember consent label")
 	})
 
-	t.Run("public client includes Remember consent", func(t *testing.T) {
+	t.Run("alternate checked states", func(t *testing.T) {
 		client := adminclienthandlers.ClientSettings{
 			ClientID:         8,
 			ClientIdentifier: "spa",
-			IsPublic:         true,
 			ShowLogo:         true,
 			ShowWebsiteURL:   true,
 			Enabled:          false,
 			ConsentRequired:  false,
-			RememberConsent:  true,
 		}
 		out := renderClientSettingsIn(t, "en", client, client)
 
@@ -703,19 +692,7 @@ func TestRender_AdminClientSettings_CheckboxRowsNameOnlyTheirVisibleLabels(t *te
 			describedBy: []checkRowDescription{{
 				id:    "consentRequiredHint",
 				class: "field-hint",
-				text:  "After signing in, users choose which of the requested scopes the client gets. Users are asked anyway when a client requests offline_access or sends prompt=consent, and when a client other than the admin console's requests authserver:manage-account.",
-			}},
-		})
-		assertCheckRow(t, out, checkRowWant{
-			inputID:   "rememberConsent",
-			name:      "rememberConsent",
-			checked:   true,
-			labelID:   "rememberConsentLabel",
-			labelText: rememberConsentLabel,
-			describedBy: []checkRowDescription{{
-				id:    "rememberConsentHint",
-				class: "field-hint",
-				text:  rememberConsentHint,
+				text:  consentRequiredHint,
 			}},
 		})
 	})

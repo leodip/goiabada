@@ -30,10 +30,15 @@ type checkRowWant struct {
 	describedBy []checkRowDescription
 }
 
+type checkRowTestingT interface {
+	require.TestingT
+	Helper()
+}
+
 // assertCheckRow verifies that a check-row checkbox keeps its native wrapping label targeting the
 // checkbox, unique IDs across the rendered page, a single aria-labelledby naming reference pointing
 // to the visible label text alone, and ordered aria-describedby targets with exact visible text.
-func assertCheckRow(t *testing.T, out string, want checkRowWant) {
+func assertCheckRow(t checkRowTestingT, out string, want checkRowWant) {
 	t.Helper()
 
 	labels := findHTMLElements(out, func(el htmlElement) bool {
@@ -51,9 +56,11 @@ func assertCheckRow(t *testing.T, out string, want checkRowWant) {
 	input := inputs[0]
 	assert.Equal(t, "checkbox", input.attrs["type"], "input %s must be a checkbox", want.inputID)
 	assert.Equal(t, want.name, input.attrs["name"], "input %s name", want.inputID)
-	if want.value != "" {
-		assert.Equal(t, want.value, input.attrs["value"], "input %s value", want.inputID)
+	wantValue := want.value
+	if wantValue == "" {
+		wantValue = "on"
 	}
+	assert.Equal(t, wantValue, checkboxSubmittedValue(input), "input %s value", want.inputID)
 	assert.Equal(t, want.checked, input.hasAttr["checked"], "checked state for %s: %s", want.inputID, input.startTag)
 	assert.Equal(t, want.disabled, input.hasAttr["disabled"], "disabled state for %s: %s", want.inputID, input.startTag)
 	if want.invalid {
@@ -117,6 +124,13 @@ type htmlElement struct {
 	innerHTML string
 	attrs     map[string]string
 	hasAttr   map[string]bool
+}
+
+func checkboxSubmittedValue(input htmlElement) string {
+	if !input.hasAttr["value"] {
+		return "on"
+	}
+	return input.attrs["value"]
 }
 
 func hasClassToken(classAttr, want string) bool {
@@ -195,9 +209,23 @@ func findHTMLElements(doc string, match func(htmlElement) bool) []htmlElement {
 			i = gt + 1
 			continue
 		}
+		el := htmlElement{
+			tag:      tag,
+			startTag: startTag,
+			attrs:    attrs,
+			hasAttr:  hasAttrMap,
+		}
 		if tag == "script" || tag == "style" {
 			closeTag := "</" + tag
 			closeIdx := indexFoldASCII(doc[gt+1:], closeTag)
+			if match(el) {
+				if closeIdx >= 0 {
+					el.innerHTML = doc[gt+1 : gt+1+closeIdx]
+				} else {
+					el.innerHTML = doc[gt+1:]
+				}
+				results = append(results, el)
+			}
 			if closeIdx < 0 {
 				break
 			}
@@ -207,13 +235,6 @@ func findHTMLElements(doc string, match func(htmlElement) bool) []htmlElement {
 			}
 			i = closeEnd + 1
 			continue
-		}
-
-		el := htmlElement{
-			tag:      tag,
-			startTag: startTag,
-			attrs:    attrs,
-			hasAttr:  hasAttrMap,
 		}
 		if match(el) {
 			if !isVoidHTMLTag(tag) && !strings.HasSuffix(strings.TrimSpace(startTag[:len(startTag)-1]), "/") {
@@ -377,4 +398,39 @@ func isHTMLSpace(b byte) bool {
 
 func indexFoldASCII(s, substr string) int {
 	return strings.Index(strings.ToLower(s), strings.ToLower(substr))
+}
+
+type checkRowFailureRecorder struct {
+	failed bool
+}
+
+func (r *checkRowFailureRecorder) Errorf(string, ...interface{}) { r.failed = true }
+func (r *checkRowFailureRecorder) FailNow()                      { r.failed = true }
+func (r *checkRowFailureRecorder) Helper()                       {}
+
+func TestCheckRowHelpers_DefaultValueAndScriptStyleIDs(t *testing.T) {
+	rowHTML := func(valueAttr string) string {
+		return `<label class="check-row" for="flag">` +
+			`<input type="checkbox" id="flag" name="flag"` + valueAttr + ` aria-labelledby="flagLabel">` +
+			`<span class="choice-label" id="flagLabel">Flag</span>` +
+			`</label>`
+	}
+	want := checkRowWant{inputID: "flag", name: "flag", labelID: "flagLabel", labelText: "Flag"}
+
+	assertCheckRow(t, rowHTML(""), want)
+	assertCheckRow(t, rowHTML(` value="on"`), want)
+
+	for _, badAttr := range []string{` value="true"`, ` value=""`} {
+		rec := &checkRowFailureRecorder{}
+		assertCheckRow(rec, rowHTML(badAttr), want)
+		assert.True(t, rec.failed, "omitted expected value must reject %s", badAttr)
+	}
+
+	doc := `<script id="js-i18n">const s = '<span id="js-i18n"></span><span id="inside-script"></span>';</script>` +
+		`<style id="page-style">/* <span id="page-style"></span><span id="inside-style"></span> */</style>` +
+		`<input id="js-i18n">`
+	assert.Equal(t, 2, countIDInHTML(doc, "js-i18n"))
+	assert.Equal(t, 1, countIDInHTML(doc, "page-style"))
+	assert.Equal(t, 0, countIDInHTML(doc, "inside-script"))
+	assert.Equal(t, 0, countIDInHTML(doc, "inside-style"))
 }

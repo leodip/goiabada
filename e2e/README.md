@@ -338,7 +338,7 @@ tagged `@chromium-only`, while every engine still checks all 14 languages in the
 `tests/admin-console/branding/font-and-logo.spec.ts`, `tests/admin-console/branding/footer-languages.spec.ts`,
 `tests/admin-console/early-submit.spec.ts`, and the password sign-in journey in
 `tests/testapp/web-sign-in.spec.ts` (its other two tests tagged `@chromium-only`) run in Firefox and
-WebKit too, as the `firefox` and `webkit` projects (52 tests each). How a browser scrolls a focused
+WebKit too, as the `firefox` and `webkit` projects (51 tests each). How a browser scrolls a focused
 field into view, where focus lands after showing or hiding a control, how it restores a form after
 Back, how it parses scripts and fires submit events before deferred scripts run, how it reads a font
 and picks a picture's source, how it lays a page out right to left, and how a user signs in to a
