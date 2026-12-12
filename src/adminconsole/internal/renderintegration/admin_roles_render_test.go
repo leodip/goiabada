@@ -248,6 +248,59 @@ func (a *roleDetailsRefusalAPI) UpdateRole(context.Context, string, int64, *api.
 	return nil, a.err
 }
 
+type roleDetailsCheckRowWant struct {
+	inputID      string
+	name         string
+	value        string
+	checked      bool
+	labelID      string
+	labelContent string
+	hintID       string
+	hintContent  string
+}
+
+func assertRoleDetailsCheckRow(t *testing.T, out string, want roleDetailsCheckRowWant) {
+	t.Helper()
+
+	rowRe := regexp.MustCompile(`(?s)(<label\b[^>]*\bfor="` + regexp.QuoteMeta(want.inputID) + `"[^>]*>)(.*?)</label>`)
+	rows := rowRe.FindAllStringSubmatch(out, -1)
+	require.Len(t, rows, 1, "expected one row label targeting %s", want.inputID)
+	assert.Regexp(t, `\bcheck-row\b`, rows[0][1])
+	row := rows[0][2]
+
+	assert.Equal(t, 1, strings.Count(out, `id="`+want.inputID+`"`), "checkbox id %s must be unique", want.inputID)
+	inputTag := inputRe(want.inputID).FindString(row)
+	require.NotEmpty(t, inputTag, "checkbox %s must sit inside its check-row label", want.inputID)
+	assert.Contains(t, inputTag, `type="checkbox"`)
+	assert.Contains(t, inputTag, `name="`+want.name+`"`)
+	if want.value != "" {
+		assert.Contains(t, inputTag, `value="`+want.value+`"`)
+	}
+	assert.Equal(t, want.checked, hasAttr(inputTag, "checked"), "checked state for %s: %s", want.inputID, inputTag)
+	assert.Contains(t, inputTag, `aria-labelledby="`+want.labelID+`"`)
+
+	assert.Equal(t, 1, strings.Count(out, `id="`+want.labelID+`"`), "label id %s must be unique", want.labelID)
+	labelRe := regexp.MustCompile(`(?s)(<span\b[^>]*\bid="` + regexp.QuoteMeta(want.labelID) + `"[^>]*>)(.*?)</span>`)
+	labelMatches := labelRe.FindAllStringSubmatch(row, -1)
+	require.Len(t, labelMatches, 1, "label target %s must sit inside the check-row label for %s", want.labelID, want.inputID)
+	assert.Regexp(t, `\bchoice-label\b`, labelMatches[0][1])
+	assert.Equal(t, want.labelContent, labelMatches[0][2])
+
+	if want.hintContent != "" {
+		assert.Contains(t, inputTag, `aria-describedby="`+want.hintID+`"`)
+		assert.Equal(t, 1, strings.Count(out, `id="`+want.hintID+`"`), "hint id %s must be unique", want.hintID)
+		hintRe := regexp.MustCompile(`(?s)(<span\b[^>]*\bid="` + regexp.QuoteMeta(want.hintID) + `"[^>]*>)(.*?)</span>`)
+		hintMatches := hintRe.FindAllStringSubmatch(row, -1)
+		require.Len(t, hintMatches, 1, "hint target %s must sit inside the check-row label for %s", want.hintID, want.inputID)
+		assert.Regexp(t, `\bfield-hint\b`, hintMatches[0][1])
+		assert.Equal(t, want.hintContent, hintMatches[0][2])
+	} else {
+		assert.NotContains(t, inputTag, `aria-describedby=`, "checkbox %s without hint must not carry aria-describedby", want.inputID)
+		assert.NotContains(t, out, `id="`+want.hintID+`"`, "checkbox %s without hint must not render hint target", want.inputID)
+		assert.NotContains(t, row, `field-hint`, "checkbox %s without hint must not render hint element", want.inputID)
+	}
+}
+
 func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFields(t *testing.T) {
 	editors := &api.RoleResponse{
 		ID:                   4,
@@ -262,6 +315,8 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 		{ID: 1, ClientIdentifier: "admin-console-client", Description: "Admin console", IsSystemLevelClient: true},
 		{ID: 4, ClientIdentifier: "blog", Description: "Blog app"},
 		{ID: 6, ClientIdentifier: "payroll", Description: "Payroll app"},
+		{ID: 8, ClientIdentifier: "mobile"},
+		{ID: 9, ClientIdentifier: "worker"},
 	}
 
 	const wantRenameWarning = "You&#39;re changing the role identifier. Clients that rely on the old name in the roles claim may not recognize the new one in new tokens or UserInfo responses. Tokens already issued may still contain the old name."
@@ -276,8 +331,12 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 			"includeInAccessToken": true,
 			"includeInIdToken":     true,
 			"visibleToAllClients":  true,
-			"expectedClientIds":    []int64{},
-			"savedSuccessfully":    true,
+			"clients": []adminrolehandlers.RoleVisibleClientChoice{
+				{ID: 4, Identifier: "blog", Description: "Blog app", Selected: false},
+				{ID: 8, Identifier: "mobile", Selected: false},
+			},
+			"expectedClientIds": []int64{},
+			"savedSuccessfully": true,
 		}, "en", true)
 
 		assert.Contains(t, out, `<form class="panel" method="post" novalidate data-confirm-dialog="confirmSave" data-confirm-title="Save these changes?">`)
@@ -300,8 +359,43 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 		assert.Contains(t, out, `href="/admin/roles/4/delete"`)
 		assert.Contains(t, out, `notice-positive`)
 		assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">editors</bdi></h1>`)
-		assert.Contains(t, out, `id="includeInAccessToken"`)
-		assert.Contains(t, out, `id="includeInIdToken"`)
+		assertRoleDetailsCheckRow(t, out, roleDetailsCheckRowWant{
+			inputID:      "includeInAccessToken",
+			name:         "includeInAccessToken",
+			checked:      true,
+			labelID:      "includeInAccessTokenLabel",
+			labelContent: "Include in the access token",
+			hintID:       "includeInAccessTokenHint",
+			hintContent:  "In the roles claim of a user&#39;s access token, when the client asks for the roles scope and can see this role.",
+		})
+		assertRoleDetailsCheckRow(t, out, roleDetailsCheckRowWant{
+			inputID:      "includeInIdToken",
+			name:         "includeInIdToken",
+			checked:      true,
+			labelID:      "includeInIdTokenLabel",
+			labelContent: "Include in the ID token",
+			hintID:       "includeInIdTokenHint",
+			hintContent:  "In the roles claim of a user&#39;s ID token and of /userinfo, when the client asks for the roles scope and can see this role.",
+		})
+		assertRoleDetailsCheckRow(t, out, roleDetailsCheckRowWant{
+			inputID:      "visible-client-4",
+			name:         "clientId",
+			value:        "4",
+			checked:      false,
+			labelID:      "visible-client-4-label",
+			labelContent: `<bdi dir="ltr">blog</bdi>`,
+			hintID:       "visible-client-4-hint",
+			hintContent:  `<bdi>Blog app</bdi>`,
+		})
+		assertRoleDetailsCheckRow(t, out, roleDetailsCheckRowWant{
+			inputID:      "visible-client-8",
+			name:         "clientId",
+			value:        "8",
+			checked:      false,
+			labelID:      "visible-client-8-label",
+			labelContent: `<bdi dir="ltr">mobile</bdi>`,
+			hintID:       "visible-client-8-hint",
+		})
 		assert.Contains(t, out, `id="visibilityAllClients"`)
 		assert.Contains(t, out, `id="visibilitySelectedClients"`)
 		assert.Contains(t, out, `id="visibleClientsSection" hidden`)
@@ -333,7 +427,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 				"description":                  {"Updated"},
 				"includeInAccessToken":         {"on"},
 				"visibility":                   {"selected_clients"},
-				"clientId":                     {"6"},
+				"clientId":                     {"6", "9"},
 				"expectedIncludeInAccessToken": {"false"},
 				"expectedIncludeInIdToken":     {"true"},
 				"expectedVisibility":           {"selected_clients"},
@@ -353,10 +447,70 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 		assert.NotContains(t, roleIdentInput, `adminconsole.admin_roles.details.identifier_change`)
 		assert.Regexp(t, `<input [^>]*id="roleIdentifier"[^>]* value="admins"[^>]* aria-describedby="roleIdentifier-error roleIdentifierHint"[^>]* aria-invalid="true" autofocus>\s*<p class="field-error" id="roleIdentifier-error">The role identifier is already in use\.</p>`, out)
 		assert.Contains(t, out, `name="description" value="Updated"`)
-		assert.Contains(t, out, `id="includeInAccessToken" name="includeInAccessToken" aria-describedby="includeInAccessTokenHint" checked`)
-		assert.NotContains(t, out, `id="includeInIdToken" name="includeInIdToken" aria-describedby="includeInIdTokenHint" checked`)
-		assert.Contains(t, out, `id="visibilitySelectedClients" name="visibility" value="selected_clients" checked`)
-		assert.Contains(t, out, `id="visible-client-6" name="clientId" value="6" checked`)
+		assertRoleDetailsCheckRow(t, out, roleDetailsCheckRowWant{
+			inputID:      "includeInAccessToken",
+			name:         "includeInAccessToken",
+			checked:      true,
+			labelID:      "includeInAccessTokenLabel",
+			labelContent: "Incluir no access token",
+			hintID:       "includeInAccessTokenHint",
+			hintContent:  "Na claim roles do access token de um usuário, quando o cliente pede o scope roles e pode ver esta função.",
+		})
+		assertRoleDetailsCheckRow(t, out, roleDetailsCheckRowWant{
+			inputID:      "includeInIdToken",
+			name:         "includeInIdToken",
+			checked:      false,
+			labelID:      "includeInIdTokenLabel",
+			labelContent: "Incluir no ID token",
+			hintID:       "includeInIdTokenHint",
+			hintContent:  "Na claim roles do ID token de um usuário e do /userinfo, quando o cliente pede o scope roles e pode ver esta função.",
+		})
+		visAll := inputRe("visibilityAllClients").FindString(out)
+		require.NotEmpty(t, visAll)
+		assert.False(t, hasAttr(visAll, "checked"))
+		visSelected := inputRe("visibilitySelectedClients").FindString(out)
+		require.NotEmpty(t, visSelected)
+		assert.Contains(t, visSelected, `name="visibility"`)
+		assert.Contains(t, visSelected, `value="selected_clients"`)
+		assert.True(t, hasAttr(visSelected, "checked"))
+		assertRoleDetailsCheckRow(t, out, roleDetailsCheckRowWant{
+			inputID:      "visible-client-4",
+			name:         "clientId",
+			value:        "4",
+			checked:      false,
+			labelID:      "visible-client-4-label",
+			labelContent: `<bdi dir="ltr">blog</bdi>`,
+			hintID:       "visible-client-4-hint",
+			hintContent:  `<bdi>Blog app</bdi>`,
+		})
+		assertRoleDetailsCheckRow(t, out, roleDetailsCheckRowWant{
+			inputID:      "visible-client-6",
+			name:         "clientId",
+			value:        "6",
+			checked:      true,
+			labelID:      "visible-client-6-label",
+			labelContent: `<bdi dir="ltr">payroll</bdi>`,
+			hintID:       "visible-client-6-hint",
+			hintContent:  `<bdi>Payroll app</bdi>`,
+		})
+		assertRoleDetailsCheckRow(t, out, roleDetailsCheckRowWant{
+			inputID:      "visible-client-8",
+			name:         "clientId",
+			value:        "8",
+			checked:      false,
+			labelID:      "visible-client-8-label",
+			labelContent: `<bdi dir="ltr">mobile</bdi>`,
+			hintID:       "visible-client-8-hint",
+		})
+		assertRoleDetailsCheckRow(t, out, roleDetailsCheckRowWant{
+			inputID:      "visible-client-9",
+			name:         "clientId",
+			value:        "9",
+			checked:      true,
+			labelID:      "visible-client-9-label",
+			labelContent: `<bdi dir="ltr">worker</bdi>`,
+			hintID:       "visible-client-9-hint",
+		})
 		assert.Contains(t, out, `<input type="hidden" name="expectedIncludeInAccessToken" value="false">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedIncludeInIdToken" value="true">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedVisibility" value="selected_clients">`)
@@ -419,7 +573,14 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 		assert.Contains(t, roleIdentInput, `value="editors-fresh"`)
 		assert.Contains(t, roleIdentInput, `data-stored-value="editors-fresh"`, "conflict redraw must update the rename baseline to the fresh stored identifier")
 		assert.Contains(t, out, `name="description" value="Fresh description"`)
-		assert.Contains(t, out, `id="visible-client-1" name="clientId" value="1" checked`)
+		assert.False(t, hasAttr(inputRe("includeInAccessToken").FindString(out), "checked"))
+		assert.True(t, hasAttr(inputRe("includeInIdToken").FindString(out), "checked"))
+		client1 := inputRe("visible-client-1").FindString(out)
+		require.NotEmpty(t, client1)
+		assert.Contains(t, client1, `name="clientId"`)
+		assert.Contains(t, client1, `value="1"`)
+		assert.True(t, hasAttr(client1, "checked"))
+		assert.False(t, hasAttr(inputRe("visible-client-4").FindString(out), "checked"))
 		assert.Contains(t, out, `<input type="hidden" name="expectedIncludeInAccessToken" value="false">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedIncludeInIdToken" value="true">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedVisibility" value="selected_clients">`)

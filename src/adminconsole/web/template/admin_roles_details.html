@@ -67,16 +67,16 @@
       <legend class="field-label mb-2">{{ T $.ctx "adminconsole.admin_roles.details.tokens_legend" }}</legend>
       <div class="check-list">
         <label class="check-row" for="includeInAccessToken">
-          <input type="checkbox" id="includeInAccessToken" name="includeInAccessToken" aria-describedby="includeInAccessTokenHint"{{ if .includeInAccessToken }} checked{{ end }}>
+          <input type="checkbox" id="includeInAccessToken" name="includeInAccessToken" aria-labelledby="includeInAccessTokenLabel" aria-describedby="includeInAccessTokenHint"{{ if .includeInAccessToken }} checked{{ end }}>
           <span class="grid min-w-0 flex-1 gap-0.5">
-            <span class="choice-label">{{ T $.ctx "adminconsole.admin_roles.details.include_access" }}</span>
+            <span class="choice-label" id="includeInAccessTokenLabel">{{ T $.ctx "adminconsole.admin_roles.details.include_access" }}</span>
             <span class="field-hint" id="includeInAccessTokenHint">{{ T $.ctx "adminconsole.admin_roles.details.include_access_hint" }}</span>
           </span>
         </label>
         <label class="check-row" for="includeInIdToken">
-          <input type="checkbox" id="includeInIdToken" name="includeInIdToken" aria-describedby="includeInIdTokenHint"{{ if .includeInIdToken }} checked{{ end }}>
+          <input type="checkbox" id="includeInIdToken" name="includeInIdToken" aria-labelledby="includeInIdTokenLabel" aria-describedby="includeInIdTokenHint"{{ if .includeInIdToken }} checked{{ end }}>
           <span class="grid min-w-0 flex-1 gap-0.5">
-            <span class="choice-label">{{ T $.ctx "adminconsole.admin_roles.details.include_id" }}</span>
+            <span class="choice-label" id="includeInIdTokenLabel">{{ T $.ctx "adminconsole.admin_roles.details.include_id" }}</span>
             <span class="field-hint" id="includeInIdTokenHint">{{ T $.ctx "adminconsole.admin_roles.details.include_id_hint" }}</span>
           </span>
         </label>
@@ -111,9 +111,9 @@
       <div class="check-list" id="visibleClientsList">
         {{ range .clients }}
         <label class="check-row" for="visible-client-{{ .ID }}">
-          <input type="checkbox" id="visible-client-{{ .ID }}" name="clientId" value="{{ .ID }}"{{ if .Selected }} checked{{ end }}{{ if .Description }} aria-describedby="visible-client-{{ .ID }}-hint"{{ end }}>
+          <input type="checkbox" id="visible-client-{{ .ID }}" name="clientId" value="{{ .ID }}" aria-labelledby="visible-client-{{ .ID }}-label"{{ if .Description }} aria-describedby="visible-client-{{ .ID }}-hint"{{ end }}{{ if .Selected }} checked{{ end }}>
           <span class="grid min-w-0 flex-1 gap-0.5">
-            <span class="choice-label min-w-0 font-mono break-words"><bdi dir="ltr">{{ .Identifier }}</bdi></span>
+            <span class="choice-label min-w-0 font-mono break-words" id="visible-client-{{ .ID }}-label"><bdi dir="ltr">{{ .Identifier }}</bdi></span>
             {{ if .Description }}<span class="field-hint min-w-0 break-words" id="visible-client-{{ .ID }}-hint"><bdi>{{ .Description }}</bdi></span>{{ end }}
           </span>
         </label>
