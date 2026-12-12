@@ -36,7 +36,8 @@ import (
 // new starts, the start says so and the process exits 0 with the schema clean.
 //
 // The child is the real main over a fresh SQLite file it migrates and seeds, signalled with SIGTERM,
-// what a container runtime sends, the moment it writes the record each case names. Each record
+// what a container runtime sends, the moment it writes the record each case names. A case signalled
+// after the migrations starts from a migrated copy instead (signalledAfterTheMigrations). Each record
 // marks a phase: the open, the migrations, the step after them, the seed, and the running server,
 // where the existing drain answers. What every case asserts holds whichever step the signal
 // actually lands in, so the cases do not depend on timing; what each phase adds is asserted when
@@ -51,6 +52,9 @@ func TestMain_AShutdownSignalDuringStartupStopsCleanly(t *testing.T) {
 	} {
 		t.Run("signalled at "+at, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "s.db")
+			if signalledAfterTheMigrations(at) {
+				sqlitedbtest.WriteMigrated(t, path)
+			}
 
 			// Keep a listening HTTP port (serial, via freePort) so that even if the parent's
 			// SIGTERM arrives after seeding finishes, the child stays up waiting for the signal
@@ -115,6 +119,9 @@ func TestMain_AStopLeavesTheSQLiteDatabaseInOneFile(t *testing.T) {
 	} {
 		t.Run("signalled at "+at, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "s.db")
+			if signalledAfterTheMigrations(at) {
+				sqlitedbtest.WriteMigrated(t, path)
+			}
 
 			// Keep a listening HTTP port (serial, via freePort) so that even if the parent's
 			// SIGTERM arrives after seeding finishes, the child stays up waiting for the signal
@@ -205,6 +212,8 @@ func TestMain_ASignalDuringALegacyBootstrapStillSaysTheServerStopped(t *testing.
 	path := filepath.Join(dir, "s.db")
 	outFile := filepath.Join(dir, "bootstrap.env")
 	at := "database is empty, performing initial bootstrap"
+	// The signal lands in the seed, after the migrations (signalledAfterTheMigrations).
+	sqlitedbtest.WriteMigrated(t, path)
 
 	code, records := runMainSignalledAtNoListener(t, path, at, []string{
 		"GOIABADA_AUTHSERVER_BOOTSTRAP_ENV_OUTFILE=" + outFile,
@@ -222,10 +231,17 @@ func TestMain_ASignalDuringALegacyBootstrapStillSaysTheServerStopped(t *testing.
 
 	_, statErr := os.Stat(outFile)
 	require.NoError(t, statErr, "the bootstrap file holding the generated credentials is in place")
-	version, dirty, versionErr := schemaVersion(t, path)
+	_, dirty, versionErr := schemaVersion(t, path)
 	require.NoError(t, versionErr)
 	assert.False(t, dirty, "the schema is left clean")
-	assert.Positive(t, version, "the database was migrated before it was seeded")
+}
+
+// signalledAfterTheMigrations says whether a case's signal lands after the migrations, so that it
+// can start from a migrated copy: migrating from empty is some 300 synced commits, which a runner
+// with slow disk writes can stretch past the child's 30 s bound. A case signalled at the migrations,
+// or at "database migrated", which a database already at head never writes, runs them.
+func signalledAfterTheMigrations(at string) bool {
+	return at == "database is empty, performing initial bootstrap" || at == "starting the http listener"
 }
 
 // singleStepEnv is the configuration that selects the single-step seed and lets the server start
