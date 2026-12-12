@@ -2819,6 +2819,7 @@
 "handler.role.holders_changed" = "Who holds this role changed after it was loaded. Nothing was saved: review the current holders and try again."
 "handler.role.reach_changed" = "Who this role reaches changed after it was loaded. Nothing was saved: review who it reaches and try again."
 "handler.role.identifier_changed" = "This role's identifier changed after it was loaded. Nothing was saved: read the role again, review it and try again."
+"handler.role.description_changed" = "This role's description changed after it was loaded. Nothing was saved: read the role again, review it and try again."
 "handler.role.visibility_changed" = "This role's client visibility changed after it was loaded. Nothing was saved: read the role again, review it and try again."
 "handler.role_user.already_holds" = "User already holds this role."
 "handler.role_user.not_holder" = "User does not hold this role."

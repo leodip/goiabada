@@ -2806,6 +2806,7 @@
 "handler.role.holders_changed" = "Pemegang peran ini berubah setelah dimuat. Tidak ada yang disimpan: tinjau pemegang saat ini dan coba lagi."
 "handler.role.reach_changed" = "Pihak yang dijangkau peran ini berubah setelah dimuat. Tidak ada yang disimpan: tinjau siapa yang dijangkau dan coba lagi."
 "handler.role.identifier_changed" = "Pengenal peran ini berubah setelah dimuat. Tidak ada yang disimpan: baca ulang peran ini, tinjau, lalu coba lagi."
+"handler.role.description_changed" = "Deskripsi peran ini berubah setelah dimuat. Tidak ada yang disimpan: baca ulang peran ini, tinjau, lalu coba lagi."
 "handler.role.visibility_changed" = "Visibilitas client peran ini berubah setelah dimuat. Tidak ada yang disimpan: baca ulang peran ini, tinjau, lalu coba lagi."
 "handler.role_user.already_holds" = "Pengguna sudah memegang peran ini."
 "handler.role_user.not_holder" = "Pengguna tidak memegang peran ini."

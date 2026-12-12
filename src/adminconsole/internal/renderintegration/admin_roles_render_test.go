@@ -3,6 +3,7 @@ package renderintegration
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
@@ -224,6 +225,7 @@ type roleDetailsRefusalAPI struct {
 	storedSeq     []*api.GetRoleResponse
 	getRoleCalls  int
 	lookupClients []api.LookupClientResponse
+	gotUpdate     *api.UpdateRoleRequest
 	err           error
 }
 
@@ -244,8 +246,12 @@ func (a *roleDetailsRefusalAPI) GetLookupClients(context.Context, string) ([]api
 	return a.lookupClients, nil
 }
 
-func (a *roleDetailsRefusalAPI) UpdateRole(context.Context, string, int64, *api.UpdateRoleRequest) (*api.RoleResponse, error) {
-	return nil, a.err
+func (a *roleDetailsRefusalAPI) UpdateRole(_ context.Context, _ string, _ int64, req *api.UpdateRoleRequest) (*api.RoleResponse, error) {
+	a.gotUpdate = req
+	if a.err != nil {
+		return nil, a.err
+	}
+	return a.stored, nil
 }
 
 type roleDetailsCheckRowWant struct {
@@ -329,6 +335,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 			"roleIdentifier":         "editors",
 			"expectedRoleIdentifier": "editors",
 			"description":            "Edit content",
+			"expectedDescription":    "RWRpdCBjb250ZW50",
 			"includeInAccessToken":   true,
 			"includeInIdToken":       true,
 			"visibleToAllClients":    true,
@@ -352,6 +359,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 		assert.Regexp(t, `\svalue="editors"`, roleIdentInput)
 		assert.Contains(t, roleIdentInput, `data-stored-value="editors"`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedRoleIdentifier" value="editors">`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedDescription" value="RWRpdCBjb250ZW50">`)
 		assert.Contains(t, roleIdentInput, `data-confirm="`+wantRenameWarning+`"`)
 		assert.Equal(t, 1, strings.Count(out, `data-confirm="`), "role identifier must be the only confirmation warning source")
 		assert.Equal(t, 1, strings.Count(out, `data-stored-value="`))
@@ -428,6 +436,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 				"roleIdentifier":               {"admins"},
 				"expectedRoleIdentifier":       {"editors"},
 				"description":                  {"Updated"},
+				"expectedDescription":          {"YQpi"},
 				"includeInAccessToken":         {"on"},
 				"visibility":                   {"selected_clients"},
 				"clientId":                     {"6", "9"},
@@ -515,6 +524,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 			hintID:       "visible-client-9-hint",
 		})
 		assert.Contains(t, out, `<input type="hidden" name="expectedRoleIdentifier" value="editors">`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedDescription" value="YQpi">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedIncludeInAccessToken" value="false">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedIncludeInIdToken" value="true">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedVisibility" value="selected_clients">`)
@@ -561,6 +571,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 				"roleIdentifier":               {"typed-name"},
 				"expectedRoleIdentifier":       {"editors"},
 				"description":                  {"Typed"},
+				"expectedDescription":          {"RWRpdCBjb250ZW50"},
 				"visibility":                   {"all_clients"},
 				"expectedIncludeInAccessToken": {"true"},
 				"expectedIncludeInIdToken":     {"true"},
@@ -588,6 +599,8 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 		assert.False(t, hasAttr(inputRe("visible-client-4").FindString(out), "checked"))
 		assert.Contains(t, out, `<input type="hidden" name="expectedRoleIdentifier" value="editors-fresh">`)
 		assert.NotContains(t, out, `<input type="hidden" name="expectedRoleIdentifier" value="editors">`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedDescription" value="RnJlc2ggZGVzY3JpcHRpb24">`)
+		assert.NotContains(t, out, `<input type="hidden" name="expectedDescription" value="RWRpdCBjb250ZW50">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedIncludeInAccessToken" value="false">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedIncludeInIdToken" value="true">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedVisibility" value="selected_clients">`)
@@ -619,6 +632,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 				"roleIdentifier":               {"editors"},
 				"expectedRoleIdentifier":       {"editors"},
 				"description":                  {"Typed"},
+				"expectedDescription":          {"RWRpdCBjb250ZW50"},
 				"visibility":                   {"all_clients"},
 				"expectedIncludeInAccessToken": {"false"},
 				"expectedIncludeInIdToken":     {"false"},
@@ -634,7 +648,83 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 		assert.Contains(t, out, `<bdi dir="ltr">payroll</bdi>`)
 		assert.NotContains(t, out, `<form `)
 		assert.NotContains(t, out, `expectedRoleIdentifier`)
+		assert.NotContains(t, out, `expectedDescription`)
 		assert.NotContains(t, out, `data-stored-value=`)
+	})
+
+	t.Run("bare LF stored description renders literal YQpi and round-trips through edit, clear and unchanged display", func(t *testing.T) {
+		bareLFRole := &api.RoleResponse{
+			ID:                   4,
+			RoleIdentifier:       "editors",
+			Description:          "a\nb",
+			IncludeInAccessToken: false,
+			IncludeInIDToken:     false,
+			VisibleToAllClients:  true,
+			ClientIDs:            []int64{},
+		}
+		renderer := render.New(web.TemplateFS(), web.StaticFS())
+		store := newRenderSessionStore(t)
+
+		getAPI := &roleDetailsRefusalAPI{stored: bareLFRole, lookupClients: lookupClients}
+		rendered := servePage(t,
+			adminrolehandlers.HandleDetailsGet(renderer, store, getAPI),
+			http.MethodGet, "/admin/roles/4/details",
+			handlertest.WithPathValue("roleId", "4"),
+		)
+
+		hiddenMatch := regexp.MustCompile(`<input type="hidden" name="expectedDescription" value="([^"]*)">`).FindStringSubmatch(rendered)
+		require.Len(t, hiddenMatch, 2, "rendered editable form must contain hidden expectedDescription")
+		encodedFromForm := hiddenMatch[1]
+		assert.Equal(t, "YQpi", encodedFromForm)
+
+		postWithRenderedOriginal := func(postedDesc string) *api.UpdateRoleRequest {
+			t.Helper()
+			postAPI := &roleDetailsRefusalAPI{stored: bareLFRole, lookupClients: lookupClients}
+			req := handlertest.Request(http.MethodPost, "/admin/roles/4/details",
+				handlertest.WithJWTInfo(oauthclient.JWTInfo{
+					TokenResponse: oauth.TokenResponse{
+						AccessToken: handlertest.AccessToken,
+						Scope:       "openid authserver:manage",
+					},
+				}),
+				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
+				handlertest.WithPathValue("roleId", "4"),
+				handlertest.WithForm(url.Values{
+					"roleIdentifier":               {"editors"},
+					"expectedRoleIdentifier":       {"editors"},
+					"description":                  {postedDesc},
+					"expectedDescription":          {encodedFromForm},
+					"visibility":                   {"all_clients"},
+					"expectedIncludeInAccessToken": {"false"},
+					"expectedIncludeInIdToken":     {"false"},
+					"expectedVisibility":           {"all_clients"},
+				}),
+			)
+			rec := httptest.NewRecorder()
+			adminrolehandlers.HandleDetailsPost(renderer, store, postAPI, "https://console.example").ServeHTTP(rec, req)
+			require.Equal(t, http.StatusFound, rec.Code, rec.Body.String())
+			require.NotNil(t, postAPI.gotUpdate)
+			return postAPI.gotUpdate
+		}
+
+		// Edited description carries the exact lone LF in expectedDescription.
+		edited := postWithRenderedOriginal("Edited text")
+		require.NotNil(t, edited.Description)
+		assert.Equal(t, "Edited text", *edited.Description)
+		require.NotNil(t, edited.ExpectedDescription)
+		assert.Equal(t, "a\nb", *edited.ExpectedDescription)
+
+		// Cleared description carries "" and the exact lone LF in expectedDescription.
+		cleared := postWithRenderedOriginal("")
+		require.NotNil(t, cleared.Description)
+		assert.Empty(t, *cleared.Description)
+		require.NotNil(t, cleared.ExpectedDescription)
+		assert.Equal(t, "a\nb", *cleared.ExpectedDescription)
+
+		// Unchanged single-line browser display "ab" omits both fields.
+		unchanged := postWithRenderedOriginal("ab")
+		assert.Nil(t, unchanged.Description)
+		assert.Nil(t, unchanged.ExpectedDescription)
 	})
 }
 

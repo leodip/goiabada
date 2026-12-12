@@ -2825,6 +2825,7 @@
 "handler.role.holders_changed" = "Chi detiene questo ruolo è cambiato dopo il caricamento. Non è stato salvato nulla: controlla i titolari attuali e riprova."
 "handler.role.reach_changed" = "Chi raggiunge questo ruolo è cambiato dopo il caricamento. Non è stato salvato nulla: controlla chi raggiunge e riprova."
 "handler.role.identifier_changed" = "L'identificatore di questo ruolo è cambiato dopo il caricamento. Non è stato salvato nulla: leggi di nuovo il ruolo, controllalo e riprova."
+"handler.role.description_changed" = "La descrizione di questo ruolo è cambiata dopo il caricamento. Non è stato salvato nulla: leggi di nuovo il ruolo, controllalo e riprova."
 "handler.role.visibility_changed" = "La visibilità per i client di questo ruolo è cambiata dopo il caricamento. Non è stato salvato nulla: leggi di nuovo il ruolo, controllalo e riprova."
 "handler.role_user.already_holds" = "L'utente detiene già questo ruolo."
 "handler.role_user.not_holder" = "L'utente non detiene questo ruolo."

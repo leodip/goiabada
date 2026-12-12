@@ -50,15 +50,15 @@ func TestAPIRoleUpdate_TwoEditorsPreventStaleRenameAndRetryAfterReview(t *testin
 	require.Equal(t, true, initialA["visibleToAllClients"])
 	require.Equal(t, []any{}, initialA["clientIds"])
 
-	// Editor A renames the role, keeping description, switches and visibility untouched.
+	// Editor A renames the role, omitting description, switches and visibility so they stay untouched.
 	nameA := "role-a-" + strings.ToLower(fake.LetterN(8))
 	status, body, _ := roleAPICall(t, accessToken, http.MethodPut, rolePath, map[string]any{
 		"roleIdentifier":         nameA,
 		"expectedRoleIdentifier": oldName,
-		"description":            initialA["description"],
 	})
 	require.Equal(t, http.StatusOK, status, "%v", body)
 	assert.Equal(t, nameA, body["role"].(map[string]any)["roleIdentifier"])
+	assert.Equal(t, "Integration test role", body["role"].(map[string]any)["description"])
 
 	// Editor B submits a competing rename with description, switch and visibility changes against
 	// the old name while the other originals are still valid.
@@ -67,6 +67,7 @@ func TestAPIRoleUpdate_TwoEditorsPreventStaleRenameAndRetryAfterReview(t *testin
 		"roleIdentifier":              nameB,
 		"expectedRoleIdentifier":      oldName,
 		"description":                 "Competing description",
+		"expectedDescription":         initialB["description"],
 		"includeInIdToken":            false,
 		"includeInAccessToken":        false,
 		"visibleToAllClients":         false,
@@ -94,6 +95,7 @@ func TestAPIRoleUpdate_TwoEditorsPreventStaleRenameAndRetryAfterReview(t *testin
 		"roleIdentifier":              nameA,
 		"expectedRoleIdentifier":      nameA,
 		"description":                 "Reviewed description",
+		"expectedDescription":         afterConflict["description"],
 		"includeInAccessToken":        false,
 		"visibleToAllClients":         false,
 		"clientIds":                   []int64{client.ID},

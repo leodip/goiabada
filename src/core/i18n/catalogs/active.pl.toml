@@ -2879,6 +2879,7 @@
 "handler.role.holders_changed" = "Po wczytaniu zmieniła się lista posiadaczy tej roli. Niczego nie zapisano: sprawdź obecnych posiadaczy i spróbuj ponownie."
 "handler.role.reach_changed" = "Po wczytaniu zmienił się zasięg tej roli. Niczego nie zapisano: sprawdź, kogo obejmuje ta rola, i spróbuj ponownie."
 "handler.role.identifier_changed" = "Identyfikator tej roli zmienił się po jej wczytaniu. Niczego nie zapisano: wczytaj rolę ponownie, sprawdź ją i spróbuj ponownie."
+"handler.role.description_changed" = "Opis tej roli zmienił się po jej wczytaniu. Niczego nie zapisano: wczytaj rolę ponownie, sprawdź ją i spróbuj ponownie."
 "handler.role.visibility_changed" = "Widoczność tej roli dla klientów zmieniła się po jej wczytaniu. Niczego nie zapisano: wczytaj rolę ponownie, sprawdź ją i spróbuj ponownie."
 "handler.role_user.already_holds" = "Użytkownik ma już tę rolę."
 "handler.role_user.not_holder" = "Użytkownik nie ma tej roli."

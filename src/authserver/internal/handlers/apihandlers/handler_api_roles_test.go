@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -805,7 +806,8 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 		req := newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/roles/5", api.UpdateRoleRequest{
 			RoleIdentifier:         "ops-renamed",
 			ExpectedRoleIdentifier: "ops-admin",
-			Description:            "Renamed",
+			Description:            strPtr("Renamed"),
+			ExpectedDescription:    strPtr(""),
 		}, roleTestGranularScopes, map[string]string{"id": "5"})
 		rr := httptest.NewRecorder()
 		HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
@@ -841,7 +843,8 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 		req := newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/roles/5", api.UpdateRoleRequest{
 			RoleIdentifier:         "renamed",
 			ExpectedRoleIdentifier: "ordinary",
-			Description:            "Updated",
+			Description:            strPtr("Updated"),
+			ExpectedDescription:    strPtr(""),
 		}, roleTestGranularScopes, map[string]string{"id": "5"})
 		rr := httptest.NewRecorder()
 		HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
@@ -884,7 +887,8 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 		req := newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/roles/5", api.UpdateRoleRequest{
 			RoleIdentifier:         "renamed",
 			ExpectedRoleIdentifier: "ordinary",
-			Description:            "  New description  ",
+			Description:            strPtr("  New description  "),
+			ExpectedDescription:    strPtr("Old"),
 		}, roleTestGranularScopes, map[string]string{"id": "5"})
 		rr := httptest.NewRecorder()
 		HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
@@ -933,6 +937,7 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 			"roleIdentifier":         "payroll-v2",
 			"expectedRoleIdentifier": "payroll",
 			"description":            "Updated",
+			"expectedDescription":    "Old",
 		}, "authserver:manage-roles", map[string]string{"id": "5"})
 		rr := httptest.NewRecorder()
 		HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
@@ -996,6 +1001,7 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 			"roleIdentifier":              "payroll",
 			"expectedRoleIdentifier":      "payroll",
 			"description":                 "Updated",
+			"expectedDescription":         "",
 			"includeInIdToken":            false,
 			"includeInAccessToken":        false,
 			"visibleToAllClients":         false,
@@ -1559,7 +1565,7 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 			{"trailing dash expectedRoleIdentifier", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll-"}, "VALIDATION_ERROR"},
 			{"invalid desired roleIdentifier keeps its own code", map[string]any{"roleIdentifier": "1bad", "expectedRoleIdentifier": "payroll"}, i18n.ErrCodeIdentifierInvalidFormat},
 			{"empty desired roleIdentifier keeps its own code", map[string]any{"roleIdentifier": "", "expectedRoleIdentifier": "payroll"}, i18n.ErrCodeRoleIdentifierRequired},
-			{"angle brackets in desired description keeps its own code", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll", "description": "<bad>"}, i18n.ErrCodeDescriptionAngleBrackets},
+			{"angle brackets in desired description keeps its own code", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll", "description": "<bad>", "expectedDescription": ""}, i18n.ErrCodeDescriptionAngleBrackets},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1598,6 +1604,7 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 				"roleIdentifier":         "editors",
 				"expectedRoleIdentifier": "editors",
 				"description":            "Updated description",
+				"expectedDescription":    "Old",
 			}, roleTestManageScope, map[string]string{"id": "5"})
 			rr := httptest.NewRecorder()
 			HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
@@ -1629,6 +1636,7 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 				"roleIdentifier":         "editors",
 				"expectedRoleIdentifier": "editors",
 				"description":            "Updated",
+				"expectedDescription":    "",
 			}, roleTestManageScope, map[string]string{"id": "5"})
 			req = inRequestLanguage(req, "pt-BR")
 			rr := httptest.NewRecorder()
@@ -1657,6 +1665,7 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 				"roleIdentifier":         "editors",
 				"expectedRoleIdentifier": "editors",
 				"description":            "Description-only edit from stale read",
+				"expectedDescription":    "",
 			}, roleTestManageScope, map[string]string{"id": "5"})
 			rr := httptest.NewRecorder()
 			HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
@@ -1686,6 +1695,7 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 				"roleIdentifier":         "editors",
 				"expectedRoleIdentifier": "writers",
 				"description":            "Fresh rename to taken name",
+				"expectedDescription":    "",
 			}, roleTestManageScope, map[string]string{"id": "5"})
 			rr := httptest.NewRecorder()
 			HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
@@ -1718,6 +1728,7 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 				"roleIdentifier":         "editors",
 				"expectedRoleIdentifier": "editors",
 				"description":            "Updated",
+				"expectedDescription":    "",
 			}, roleTestManageScope, map[string]string{"id": "5"})
 			rr := httptest.NewRecorder()
 			HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
@@ -1739,6 +1750,7 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 				"roleIdentifier":         "editors",
 				"expectedRoleIdentifier": "editors",
 				"description":            "Updated",
+				"expectedDescription":    "",
 			}, roleTestManageScope, map[string]string{"id": "5"})
 			rr := httptest.NewRecorder()
 			HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
@@ -1766,6 +1778,7 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 				"roleIdentifier":         "writers",
 				"expectedRoleIdentifier": "editors",
 				"description":            "Updated",
+				"expectedDescription":    "",
 			}, roleTestManageScope, map[string]string{"id": "5"})
 			rr := httptest.NewRecorder()
 			HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
@@ -1835,6 +1848,7 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 				"roleIdentifier":         "editors",
 				"expectedRoleIdentifier": "editors",
 				"description":            "Updated",
+				"expectedDescription":    "",
 			}, roleTestGranularScopes, map[string]string{"id": "5"})
 			rr := httptest.NewRecorder()
 			HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
@@ -1843,6 +1857,293 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 			assert.Equal(t, ceilingTarget, refusalDetails["ceiling"])
 			assert.Equal(t, targetKindRole, refusalDetails["target_kind"])
 			assert.Equal(t, int64(5), refusalDetails["target_id"])
+			database.AssertNotCalled(t, "GetRoleByRoleIdentifier", mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "UpdateRole", mock.Anything, mock.Anything, mock.Anything)
+		})
+	})
+
+	t.Run("description pair validation refusals write nothing and emit no audit", func(t *testing.T) {
+		over100ASCII := strings.Repeat("a", 101)
+		over100Astral := strings.Repeat("\U0001F600", 51) // 51 surrogate pairs = 102 UTF-16 code units
+		cases := []struct {
+			name    string
+			body    any
+			wantErr string
+		}{
+			{"description without expectedDescription", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll", "description": "New"}, "VALIDATION_ERROR"},
+			{"empty description without expectedDescription", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll", "description": ""}, "VALIDATION_ERROR"},
+			{"expectedDescription without description", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll", "expectedDescription": "Old"}, "VALIDATION_ERROR"},
+			{"empty expectedDescription without description", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll", "expectedDescription": ""}, "VALIDATION_ERROR"},
+			{"null description alone", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll", "description": nil}, "VALIDATION_ERROR"},
+			{"null expectedDescription alone", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll", "expectedDescription": nil}, "VALIDATION_ERROR"},
+			{"null description with expectedDescription", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll", "description": nil, "expectedDescription": "Old"}, "VALIDATION_ERROR"},
+			{"description with null expectedDescription", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll", "description": "New", "expectedDescription": nil}, "VALIDATION_ERROR"},
+			{"both description and expectedDescription null", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll", "description": nil, "expectedDescription": nil}, "VALIDATION_ERROR"},
+			{"number description", `{"roleIdentifier":"payroll","expectedRoleIdentifier":"payroll","description":123,"expectedDescription":"Old"}`, "INVALID_REQUEST_BODY"},
+			{"bool description", `{"roleIdentifier":"payroll","expectedRoleIdentifier":"payroll","description":true,"expectedDescription":"Old"}`, "INVALID_REQUEST_BODY"},
+			{"array description", `{"roleIdentifier":"payroll","expectedRoleIdentifier":"payroll","description":["New"],"expectedDescription":"Old"}`, "INVALID_REQUEST_BODY"},
+			{"object description", `{"roleIdentifier":"payroll","expectedRoleIdentifier":"payroll","description":{},"expectedDescription":"Old"}`, "INVALID_REQUEST_BODY"},
+			{"number expectedDescription", `{"roleIdentifier":"payroll","expectedRoleIdentifier":"payroll","description":"New","expectedDescription":123}`, "INVALID_REQUEST_BODY"},
+			{"bool expectedDescription", `{"roleIdentifier":"payroll","expectedRoleIdentifier":"payroll","description":"New","expectedDescription":false}`, "INVALID_REQUEST_BODY"},
+			{"array expectedDescription", `{"roleIdentifier":"payroll","expectedRoleIdentifier":"payroll","description":"New","expectedDescription":["Old"]}`, "INVALID_REQUEST_BODY"},
+			{"object expectedDescription", `{"roleIdentifier":"payroll","expectedRoleIdentifier":"payroll","description":"New","expectedDescription":{}}`, "INVALID_REQUEST_BODY"},
+			{"expectedDescription over 100 ASCII units", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll", "description": "New", "expectedDescription": over100ASCII}, "VALIDATION_ERROR"},
+			{"expectedDescription over 100 UTF-16 astral units", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll", "description": "New", "expectedDescription": over100Astral}, "VALIDATION_ERROR"},
+			{"expectedDescription with opening angle bracket", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll", "description": "New", "expectedDescription": "a < b"}, "VALIDATION_ERROR"},
+			{"expectedDescription with closing angle bracket", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll", "description": "New", "expectedDescription": "a > b"}, "VALIDATION_ERROR"},
+			{"too long desired description keeps its own code", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll", "description": over100ASCII, "expectedDescription": "Old"}, i18n.ErrCodeRoleDescriptionTooLong},
+			{"angle brackets in desired description with valid expectedDescription keeps its own code", map[string]any{"roleIdentifier": "payroll", "expectedRoleIdentifier": "payroll", "description": "<bad>", "expectedDescription": "Old"}, i18n.ErrCodeDescriptionAngleBrackets},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlermocks.NewAuditLogger(t)
+				database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Role{ID: 5, RoleIdentifier: "payroll", Description: "Old"}, nil).Once()
+
+				req := newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/roles/5", tc.body, "authserver:manage-roles", map[string]string{"id": "5"})
+				rr := httptest.NewRecorder()
+				HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
+
+				assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+				var errResp api.ErrorResponse
+				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+				assert.Equal(t, tc.wantErr, errResp.ErrorCode)
+				database.AssertNotCalled(t, "GetRoleByRoleIdentifier", mock.Anything, mock.Anything, mock.Anything)
+				database.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+				database.AssertNotCalled(t, "UpdateRole", mock.Anything, mock.Anything, mock.Anything)
+				auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+			})
+		}
+	})
+
+	t.Run("description omission preserves stored text, clearing and untrimmed original comparison work under lock", func(t *testing.T) {
+		t.Run("omitting both description fields preserves stored text including bare LF", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlermocks.NewAuditLogger(t)
+			tx := &sql.Tx{}
+
+			stored := &record.Role{ID: 5, RoleIdentifier: "editors", Description: "a\nb", VisibleToAllClients: true}
+			database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(stored, nil).Once()
+			datamocks.ExpectRunInTransaction(database, tx)
+			expectAdministratorsLock(database, tx)
+			reloaded := *stored
+			database.On("GetRoleByID", mock.Anything, tx, int64(5)).Return(&reloaded, nil).Once()
+			database.On("GetRoleByRoleIdentifier", mock.Anything, tx, "writers").Return((*record.Role)(nil), nil).Once()
+			var saved *record.Role
+			database.On("UpdateRole", mock.Anything, tx, mock.AnythingOfType("*record.Role")).Run(func(args mock.Arguments) {
+				saved = args.Get(2).(*record.Role)
+			}).Return(nil).Once()
+			database.On("CountRoleHolders", mock.Anything, tx, int64(5)).Return(record.RoleHolderCounts{}, nil).Once()
+			auditLogger.On("Log", mock.Anything, audit.EventUpdatedRole, mock.Anything).Once()
+
+			req := newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/roles/5", map[string]any{
+				"roleIdentifier":         "writers",
+				"expectedRoleIdentifier": "editors",
+			}, roleTestManageScope, map[string]string{"id": "5"})
+			rr := httptest.NewRecorder()
+			HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			require.NotNil(t, saved)
+			assert.Equal(t, "writers", saved.RoleIdentifier)
+			assert.Equal(t, "a\nb", saved.Description, "omitted description pair must preserve stored text untouched")
+			var resp api.UpdateRoleResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+			assert.Equal(t, "a\nb", resp.Role.Description)
+		})
+
+		t.Run("explicit empty description clears stored text and empty expectedDescription replaces empty", func(t *testing.T) {
+			cases := []struct {
+				name     string
+				stored   string
+				expected string
+				desired  string
+				want     string
+			}{
+				{"clear non-empty description", "Old text", "Old text", "", ""},
+				{"set from empty description", "", "", "  Added text  ", "Added text"},
+				{"100 UTF-16 unit original with bare LF", strings.Repeat("a", 98) + "\nb", strings.Repeat("a", 98) + "\nb", "Short", "Short"},
+				{"exact untrimmed original with surrounding spaces", " Old ", " Old ", "  New  ", "New"},
+			}
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					database := datamocks.NewDatabase(t)
+					auditLogger := handlermocks.NewAuditLogger(t)
+					tx := &sql.Tx{}
+
+					stored := &record.Role{ID: 5, RoleIdentifier: "editors", Description: tc.stored, VisibleToAllClients: true}
+					database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(stored, nil).Once()
+					datamocks.ExpectRunInTransaction(database, tx)
+					expectAdministratorsLock(database, tx)
+					reloaded := *stored
+					database.On("GetRoleByID", mock.Anything, tx, int64(5)).Return(&reloaded, nil).Once()
+					database.On("GetRoleByRoleIdentifier", mock.Anything, tx, "editors").Return(&reloaded, nil).Once()
+					var saved *record.Role
+					database.On("UpdateRole", mock.Anything, tx, mock.AnythingOfType("*record.Role")).Run(func(args mock.Arguments) {
+						saved = args.Get(2).(*record.Role)
+					}).Return(nil).Once()
+					database.On("CountRoleHolders", mock.Anything, tx, int64(5)).Return(record.RoleHolderCounts{}, nil).Once()
+					auditLogger.On("Log", mock.Anything, audit.EventUpdatedRole, mock.Anything).Once()
+
+					req := newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/roles/5", map[string]any{
+						"roleIdentifier":         "editors",
+						"expectedRoleIdentifier": "editors",
+						"description":            tc.desired,
+						"expectedDescription":    tc.expected,
+					}, roleTestManageScope, map[string]string{"id": "5"})
+					rr := httptest.NewRecorder()
+					HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
+
+					require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+					require.NotNil(t, saved)
+					assert.Equal(t, tc.want, saved.Description)
+				})
+			}
+		})
+
+		t.Run("locked stale description returns 409 CONCURRENT_UPDATE without leaking current text or running visibility or name lookup", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlermocks.NewAuditLogger(t)
+			tx := &sql.Tx{}
+
+			// Initial read still sees "Old"; under lock another editor saved "Secret newer text".
+			database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Role{ID: 5, RoleIdentifier: "editors", Description: "Old", VisibleToAllClients: true}, nil).Once()
+			database.On("GetClientsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{10}).Return([]record.Client{{ID: 10, ClientIdentifier: "app-a"}}, nil).Once()
+			datamocks.ExpectRunInTransaction(database, tx)
+			expectAdministratorsLock(database, tx)
+			database.On("GetRoleByID", mock.Anything, tx, int64(5)).Return(&record.Role{ID: 5, RoleIdentifier: "editors", Description: "Secret newer text", VisibleToAllClients: false}, nil).Once()
+
+			req := newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/roles/5", map[string]any{
+				"roleIdentifier":              "taken-by-other",
+				"expectedRoleIdentifier":      "editors",
+				"description":                 "Secret newer text",
+				"expectedDescription":         "Old",
+				"visibleToAllClients":         false,
+				"clientIds":                   []int64{10},
+				"expectedVisibleToAllClients": true,
+				"expectedClientIds":           []int64{},
+			}, roleTestManageScope, map[string]string{"id": "5"})
+			rr := httptest.NewRecorder()
+			HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+			var errResp api.ErrorResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+			assert.Equal(t, "CONCURRENT_UPDATE", errResp.ErrorCode)
+			assert.Equal(t, "This role's description changed after it was loaded. Nothing was saved: read the role again, review it and try again.", errResp.ErrorDescription)
+			assert.NotContains(t, rr.Body.String(), "Secret newer text")
+			database.AssertNotCalled(t, "GetRoleVisibleClientsByRoleID", mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "GetRoleByRoleIdentifier", mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "UpdateRole", mock.Anything, mock.Anything, mock.Anything)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+
+		t.Run("expectedDescription is compared without trimming", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlermocks.NewAuditLogger(t)
+			tx := &sql.Tx{}
+
+			database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Role{ID: 5, RoleIdentifier: "editors", Description: "Old"}, nil).Once()
+			datamocks.ExpectRunInTransaction(database, tx)
+			expectAdministratorsLock(database, tx)
+			database.On("GetRoleByID", mock.Anything, tx, int64(5)).Return(&record.Role{ID: 5, RoleIdentifier: "editors", Description: "Old"}, nil).Once()
+
+			req := newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/roles/5", map[string]any{
+				"roleIdentifier":         "editors",
+				"expectedRoleIdentifier": "editors",
+				"description":            "Updated",
+				"expectedDescription":    " Old ",
+			}, roleTestManageScope, map[string]string{"id": "5"})
+			rr := httptest.NewRecorder()
+			HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+			var errResp api.ErrorResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+			assert.Equal(t, "CONCURRENT_UPDATE", errResp.ErrorCode)
+			assert.Equal(t, "This role's description changed after it was loaded. Nothing was saved: read the role again, review it and try again.", errResp.ErrorDescription)
+			database.AssertNotCalled(t, "GetRoleByRoleIdentifier", mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "UpdateRole", mock.Anything, mock.Anything, mock.Anything)
+		})
+
+		t.Run("localized description conflict respects Accept-Language", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlermocks.NewAuditLogger(t)
+			tx := &sql.Tx{}
+
+			database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Role{ID: 5, RoleIdentifier: "editors", Description: "Old"}, nil).Once()
+			datamocks.ExpectRunInTransaction(database, tx)
+			expectAdministratorsLock(database, tx)
+			database.On("GetRoleByID", mock.Anything, tx, int64(5)).Return(&record.Role{ID: 5, RoleIdentifier: "editors", Description: "Changed"}, nil).Once()
+
+			req := newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/roles/5", map[string]any{
+				"roleIdentifier":         "editors",
+				"expectedRoleIdentifier": "editors",
+				"description":            "Updated",
+				"expectedDescription":    "Old",
+			}, roleTestManageScope, map[string]string{"id": "5"})
+			req = inRequestLanguage(req, "pt-BR")
+			rr := httptest.NewRecorder()
+			HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+			var errResp api.ErrorResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+			assert.Equal(t, "CONCURRENT_UPDATE", errResp.ErrorCode)
+			assert.Equal(t, "A descrição desta função mudou depois de ser carregada. Nada foi salvo: leia a função novamente, revise e tente novamente.", errResp.ErrorDescription)
+		})
+
+		t.Run("changed-back description matching only at locked read succeeds", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlermocks.NewAuditLogger(t)
+			tx := &sql.Tx{}
+
+			database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Role{ID: 5, RoleIdentifier: "editors", Description: "Intermediate", VisibleToAllClients: true}, nil).Once()
+			datamocks.ExpectRunInTransaction(database, tx)
+			expectAdministratorsLock(database, tx)
+			reloaded := &record.Role{ID: 5, RoleIdentifier: "editors", Description: "Original", VisibleToAllClients: true}
+			database.On("GetRoleByID", mock.Anything, tx, int64(5)).Return(reloaded, nil).Once()
+			database.On("GetRoleByRoleIdentifier", mock.Anything, tx, "editors").Return(reloaded, nil).Once()
+			database.On("UpdateRole", mock.Anything, tx, mock.AnythingOfType("*record.Role")).Return(nil).Once()
+			database.On("CountRoleHolders", mock.Anything, tx, int64(5)).Return(record.RoleHolderCounts{}, nil).Once()
+			auditLogger.On("Log", mock.Anything, audit.EventUpdatedRole, mock.Anything).Once()
+
+			req := newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/roles/5", map[string]any{
+				"roleIdentifier":         "editors",
+				"expectedRoleIdentifier": "editors",
+				"description":            "Final",
+				"expectedDescription":    "Original",
+			}, roleTestManageScope, map[string]string{"id": "5"})
+			rr := httptest.NewRecorder()
+			HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		})
+
+		t.Run("identifier conflict takes precedence over stale description", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlermocks.NewAuditLogger(t)
+			tx := &sql.Tx{}
+
+			database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(&record.Role{ID: 5, RoleIdentifier: "editors", Description: "Old"}, nil).Once()
+			datamocks.ExpectRunInTransaction(database, tx)
+			expectAdministratorsLock(database, tx)
+			database.On("GetRoleByID", mock.Anything, tx, int64(5)).Return(&record.Role{ID: 5, RoleIdentifier: "writers", Description: "Changed"}, nil).Once()
+
+			req := newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/roles/5", map[string]any{
+				"roleIdentifier":         "editors",
+				"expectedRoleIdentifier": "editors",
+				"description":            "Updated",
+				"expectedDescription":    "Old",
+			}, roleTestManageScope, map[string]string{"id": "5"})
+			rr := httptest.NewRecorder()
+			HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+			var errResp api.ErrorResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+			assert.Equal(t, "CONCURRENT_UPDATE", errResp.ErrorCode)
+			assert.Equal(t, "This role's identifier changed after it was loaded. Nothing was saved: read the role again, review it and try again.", errResp.ErrorDescription)
 			database.AssertNotCalled(t, "GetRoleByRoleIdentifier", mock.Anything, mock.Anything, mock.Anything)
 			database.AssertNotCalled(t, "UpdateRole", mock.Anything, mock.Anything, mock.Anything)
 		})
@@ -2016,7 +2317,8 @@ func TestHandleRoleDelete(t *testing.T) {
 	})
 }
 
-func intPtr(v int) *int { return &v }
+func intPtr(v int) *int       { return &v }
+func strPtr(v string) *string { return &v }
 
 func assertRoleManageScopeRequired(t *testing.T, rr *httptest.ResponseRecorder) {
 	t.Helper()

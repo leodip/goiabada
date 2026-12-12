@@ -195,10 +195,12 @@ deletes every row whose key is not wanted and every extra copy of one that is, s
 by an earlier write is repaired by the next save. A unique-key race answers the same 409, through the one
 failure writer `writeListSaveFailure` (on a role update, `AcquireManagePermissionRow` and the target
 ceiling recheck run first, then `expectedRoleIdentifier` is compared case-sensitively against the
-locked row, then `expectedVisibleToAllClients` and `expectedClientIds` are checked together against
+locked row, then `expectedDescription` is compared without trimming against the locked row when
+replacing description — omitting both `description` and `expectedDescription` leaves the stored
+description untouched — then `expectedVisibleToAllClients` and `expectedClientIds` are checked together against
 the locked row and its visible-client rows when replacing visibility, and only after all
 supplied expectations pass does `GetRoleByRoleIdentifier` run on the transaction before any
-mutation; a stale `expectedRoleIdentifier`, `expectedVisibleToAllClients` or `expectedClientIds`
+mutation; a stale `expectedRoleIdentifier`, `expectedDescription`, `expectedVisibleToAllClients` or `expectedClientIds`
 answers `409 CONCURRENT_UPDATE` before any name-in-use refusal, while a fresh collision or `UpdateRole`'s own unique-key race on `role_identifier` stays
 `400 handler.role.identifier_in_use`, separate from a `roles_visible_clients` collision). List saves that affect administrative authority or group client-member guards take
 `AcquireManagePermissionRow` first, so concurrent saves serialize and the second sees a stale

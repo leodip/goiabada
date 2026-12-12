@@ -38,6 +38,10 @@ var errRoleIdentifierTaken = errors.New("role identifier taken")
 // identifier read under the administrators' lock differs from expectedRoleIdentifier (#1151).
 var errRoleIdentifierChanged = errors.New("role identifier changed")
 
+// errRoleDescriptionChanged is returned from UpdateRole's transaction when the role's stored
+// description read under the administrators' lock differs from expectedDescription (#1151).
+var errRoleDescriptionChanged = errors.New("role description changed")
+
 // errRoleVisibilityChanged is returned from UpdateRole's transaction when the role's stored
 // visibility mode or visible-client set read under the administrators' lock differs from the
 // caller's expectedVisibleToAllClients or expectedClientIds (#1151).
@@ -194,6 +198,8 @@ func parseRoleDisclosureCreate(w http.ResponseWriter, req *api.CreateRoleRequest
 	return includeInID, includeInAccess, false, firstOccurrences(*req.ClientIDs), true
 }
 
+const maxLengthRoleDescription = 100
+
 func validateExpectedRoleIdentifier(
 	w http.ResponseWriter,
 	identifierValidator *inputvalidation.IdentifierValidator,
@@ -210,6 +216,39 @@ func validateExpectedRoleIdentifier(
 		return false
 	}
 	return true
+}
+
+func parseRoleDescriptionUpdate(
+	w http.ResponseWriter,
+	r *http.Request,
+	req *api.UpdateRoleRequest,
+	keys map[string]json.RawMessage,
+) (replaceDescription bool, desiredDescription, expectedDescription string, ok bool) {
+	hasDescription := hasJSONKey(keys, "description")
+	hasExpected := hasJSONKey(keys, "expectedDescription")
+	if !hasDescription && !hasExpected {
+		return false, "", "", true
+	}
+	if !hasDescription || req.Description == nil {
+		writeJSONError(w, "description is required when expectedDescription is provided and must be a string.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false, "", "", false
+	}
+	if !hasExpected || req.ExpectedDescription == nil {
+		writeJSONError(w, "expectedDescription is required when updating description and must be a string.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false, "", "", false
+	}
+	if !validateRoleDescriptionField(w, r, *req.Description) {
+		return false, "", "", false
+	}
+	if inputvalidation.TextLength(*req.ExpectedDescription) > maxLengthRoleDescription {
+		writeJSONError(w, "expectedDescription must be at most 100 characters.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false, "", "", false
+	}
+	if inputvalidation.ContainsAngleBrackets(*req.ExpectedDescription) {
+		writeJSONError(w, "expectedDescription must not contain angle brackets.", "VALIDATION_ERROR", http.StatusBadRequest)
+		return false, "", "", false
+	}
+	return true, *req.Description, *req.ExpectedDescription, true
 }
 
 func parseRoleDisclosureUpdate(w http.ResponseWriter, req *api.UpdateRoleRequest, keys map[string]json.RawMessage) (
@@ -323,6 +362,34 @@ func validateVisibleClientsExist(w http.ResponseWriter, r *http.Request, databas
 	return true
 }
 
+func validateRoleDescriptionField(w http.ResponseWriter, r *http.Request, description string) bool {
+	if inputvalidation.TextLength(description) > maxLengthRoleDescription {
+		writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeRoleDescriptionTooLong, map[string]any{"max": maxLengthRoleDescription}))
+		return false
+	}
+
+	if err := accountvalidation.ValidateNoAngleBrackets(description, i18n.ErrCodeDescriptionAngleBrackets); err != nil {
+		writeValidationError(w, r, err)
+		return false
+	}
+
+	return true
+}
+
+func validateRoleIdentifierField(w http.ResponseWriter, r *http.Request, identifierValidator *inputvalidation.IdentifierValidator, roleIdentifier string) bool {
+	if strings.TrimSpace(roleIdentifier) == "" {
+		writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeRoleIdentifierRequired, nil))
+		return false
+	}
+
+	if err := identifierValidator.Validate(roleIdentifier, true); err != nil {
+		writeValidationError(w, r, err)
+		return false
+	}
+
+	return true
+}
+
 func validateRoleFields(w http.ResponseWriter, r *http.Request, identifierValidator *inputvalidation.IdentifierValidator,
 	roleIdentifier, description string) bool {
 	if strings.TrimSpace(roleIdentifier) == "" {
@@ -330,14 +397,7 @@ func validateRoleFields(w http.ResponseWriter, r *http.Request, identifierValida
 		return false
 	}
 
-	const maxLengthDescription = 100
-	if inputvalidation.TextLength(description) > maxLengthDescription {
-		writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeRoleDescriptionTooLong, map[string]any{"max": maxLengthDescription}))
-		return false
-	}
-
-	if err := accountvalidation.ValidateNoAngleBrackets(description, i18n.ErrCodeDescriptionAngleBrackets); err != nil {
-		writeValidationError(w, r, err)
+	if !validateRoleDescriptionField(w, r, description) {
 		return false
 	}
 
@@ -651,11 +711,16 @@ func HandleRoleUpdatePut(
 			return
 		}
 
-		if !validateRoleFields(w, r, identifierValidator, updateReq.RoleIdentifier, updateReq.Description) {
+		if !validateRoleIdentifierField(w, r, identifierValidator, updateReq.RoleIdentifier) {
 			return
 		}
 
 		if !validateExpectedRoleIdentifier(w, identifierValidator, updateReq.ExpectedRoleIdentifier, keys) {
+			return
+		}
+
+		replaceDescription, desiredDescription, expectedDescription, ok := parseRoleDescriptionUpdate(w, r, &updateReq, keys)
+		if !ok {
 			return
 		}
 
@@ -699,9 +764,12 @@ func HandleRoleUpdatePut(
 			}
 
 			// Compare expected originals under the administrators' lock after rechecking
-			// authority and before looking up name availability (#1151 decisions 1 and 5).
+			// authority and before looking up name availability (#1151 decisions 1, 2, 3 and 5).
 			if current.RoleIdentifier != updateReq.ExpectedRoleIdentifier {
 				return errRoleIdentifierChanged
+			}
+			if replaceDescription && current.Description != expectedDescription {
+				return errRoleDescriptionChanged
 			}
 
 			var insertIDs []int64
@@ -733,7 +801,9 @@ func HandleRoleUpdatePut(
 			}
 
 			current.RoleIdentifier = targetIdentifier
-			current.Description = strings.TrimSpace(updateReq.Description)
+			if replaceDescription {
+				current.Description = strings.TrimSpace(desiredDescription)
+			}
 			if updateReq.IncludeInIDToken != nil {
 				current.IncludeInIDToken = *updateReq.IncludeInIDToken
 			}
@@ -786,6 +856,10 @@ func HandleRoleUpdatePut(
 		}
 		if errors.Is(err, errRoleIdentifierChanged) {
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.RoleIdentifierChanged, nil), "CONCURRENT_UPDATE", http.StatusConflict)
+			return
+		}
+		if errors.Is(err, errRoleDescriptionChanged) {
+			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.RoleDescriptionChanged, nil), "CONCURRENT_UPDATE", http.StatusConflict)
 			return
 		}
 		if errors.Is(err, errRoleVisibilityChanged) {

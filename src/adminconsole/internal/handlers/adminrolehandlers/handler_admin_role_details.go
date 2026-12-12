@@ -2,12 +2,14 @@ package adminrolehandlers
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
@@ -24,6 +26,7 @@ import (
 const (
 	roleVisibilityAllClients      = "all_clients"
 	roleVisibilitySelectedClients = "selected_clients"
+	maxRoleDescriptionLength      = 100
 )
 
 // roleDetailsGetAPI is what the role details page GET needs: the role with callerCan and
@@ -45,6 +48,7 @@ type roleDetailsForm struct {
 	roleIdentifier               string
 	expectedRoleIdentifier       string
 	description                  string
+	expectedDescription          string
 	includeInAccessToken         bool
 	includeInIDToken             bool
 	visibleToAllClients          bool
@@ -66,6 +70,7 @@ func storedRoleDetailsForm(role *api.RoleResponse) roleDetailsForm {
 		roleIdentifier:               role.RoleIdentifier,
 		expectedRoleIdentifier:       role.RoleIdentifier,
 		description:                  role.Description,
+		expectedDescription:          role.Description,
 		includeInAccessToken:         role.IncludeInAccessToken,
 		includeInIDToken:             role.IncludeInIDToken,
 		visibleToAllClients:          role.VisibleToAllClients,
@@ -75,6 +80,40 @@ func storedRoleDetailsForm(role *api.RoleResponse) roleDetailsForm {
 		expectedVisibleToAllClients:  role.VisibleToAllClients,
 		expectedClientIDs:            expected,
 	}
+}
+
+func encodeExpectedRoleDescription(description string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(description))
+}
+
+func parsePostedExpectedDescriptionStrict(values []string) (string, bool) {
+	if len(values) != 1 {
+		return "", false
+	}
+	raw := values[0]
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(raw)
+	if err != nil {
+		return "", false
+	}
+	// Re-encoding rejects whitespace (including \r and \n ignored by encoding/base64), padding, and
+	// any non-canonical representation under RFC 4648 sections 3.2, 3.5 and 5 (#1151 decision 8).
+	if base64.RawURLEncoding.EncodeToString(decoded) != raw {
+		return "", false
+	}
+	if !utf8.Valid(decoded) {
+		return "", false
+	}
+	text := string(decoded)
+	if inputvalidation.TextLength(text) > maxRoleDescriptionLength || inputvalidation.ContainsAngleBrackets(text) {
+		return "", false
+	}
+	return text, true
+}
+
+// stripHTMLTextNewlines mirrors HTML's value sanitization algorithm for <input type="text">,
+// stripping U+000A LF and U+000D CR so an untouched single-line input preserves stored line breaks.
+func stripHTMLTextNewlines(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r", ""), "\n", "")
 }
 
 func parsePostedExpectedRoleIdentifierStrict(values []string) (string, bool) {
@@ -208,6 +247,7 @@ func renderRoleDetails(
 		"roleIdentifier":               form.roleIdentifier,
 		"expectedRoleIdentifier":       form.expectedRoleIdentifier,
 		"description":                  form.description,
+		"expectedDescription":          encodeExpectedRoleDescription(form.expectedDescription),
 		"includeInAccessToken":         form.includeInAccessToken,
 		"includeInIdToken":             form.includeInIDToken,
 		"visibleToAllClients":          form.visibleToAllClients,
@@ -336,9 +376,7 @@ func HandleDetailsPost(
 		}
 
 		rawIdentifier := r.PostFormValue("roleIdentifier")
-		rawDescription := r.PostFormValue("description")
 		roleIdentifier := strings.TrimSpace(rawIdentifier)
-		description := strings.TrimSpace(rawDescription)
 		includeInAccessToken := r.PostFormValue("includeInAccessToken") == "on"
 		includeInIDToken := r.PostFormValue("includeInIdToken") == "on"
 
@@ -363,6 +401,16 @@ func HandleDetailsPost(
 			redraw(roleResp, storedForm, i18n.T(r.Context(), "adminconsole.admin_roles.details.error_stale_form"), "")
 			return
 		}
+		expectedDescription, expectedDescriptionOK := parsePostedExpectedDescriptionStrict(r.PostForm["expectedDescription"])
+		descValues := r.PostForm["description"]
+		if !expectedDescriptionOK || len(descValues) != 1 {
+			// Refuse missing, repeated or malformed original description or missing/repeated
+			// submitted description locally without calling UpdateRole (#1151 decisions 6 and 8).
+			redraw(roleResp, storedForm, i18n.T(r.Context(), "adminconsole.admin_roles.details.error_stale_form"), "")
+			return
+		}
+		rawDescription := descValues[0]
+		description := strings.TrimSpace(rawDescription)
 		if expectedRoleIdentifier != role.RoleIdentifier {
 			// Another save renamed the role after this tab loaded. Discard the stale draft and
 			// show the current stored details immediately without calling UpdateRole (#1151 decision 6).
@@ -395,6 +443,7 @@ func HandleDetailsPost(
 				roleIdentifier:               rawIdentifier,
 				expectedRoleIdentifier:       expectedRoleIdentifier,
 				description:                  rawDescription,
+				expectedDescription:          expectedDescription,
 				includeInAccessToken:         includeInAccessToken,
 				includeInIDToken:             includeInIDToken,
 				visibleToAllClients:          storedForm.visibleToAllClients,
@@ -424,6 +473,7 @@ func HandleDetailsPost(
 			roleIdentifier:               rawIdentifier,
 			expectedRoleIdentifier:       expectedRoleIdentifier,
 			description:                  rawDescription,
+			expectedDescription:          expectedDescription,
 			includeInAccessToken:         includeInAccessToken,
 			includeInIDToken:             includeInIDToken,
 			visibleToAllClients:          visibleToAll,
@@ -434,6 +484,7 @@ func HandleDetailsPost(
 			expectedClientIDs:            expectedClientIDs,
 		}
 
+		descriptionChanged := rawDescription != stripHTMLTextNewlines(expectedDescription)
 		accessSwitchChanged := includeInAccessToken != expectedIncludeInAccessToken
 		idSwitchChanged := includeInIDToken != expectedIncludeInIDToken
 		visibilityChanged := visibleToAll != expectedVisibleToAll ||
@@ -450,7 +501,10 @@ func HandleDetailsPost(
 		updateReq := &api.UpdateRoleRequest{
 			RoleIdentifier:         roleIdentifier,
 			ExpectedRoleIdentifier: expectedRoleIdentifier,
-			Description:            description,
+		}
+		if descriptionChanged {
+			updateReq.Description = &description
+			updateReq.ExpectedDescription = &expectedDescription
 		}
 		if idSwitchChanged {
 			updateReq.IncludeInIDToken = &includeInIDToken

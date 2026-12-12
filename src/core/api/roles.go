@@ -66,7 +66,8 @@ type GetRoleResponse struct {
 type UpdateRoleRequest struct {
 	RoleIdentifier              string   `json:"roleIdentifier"`
 	ExpectedRoleIdentifier      string   `json:"expectedRoleIdentifier"`
-	Description                 string   `json:"description"`
+	Description                 *string  `json:"description,omitempty"`
+	ExpectedDescription         *string  `json:"expectedDescription,omitempty"`
 	IncludeInIDToken            *bool    `json:"includeInIdToken,omitempty"`
 	IncludeInAccessToken        *bool    `json:"includeInAccessToken,omitempty"`
 	VisibleToAllClients         *bool    `json:"visibleToAllClients,omitempty"`

@@ -2692,12 +2692,15 @@ paths:
       tags: [Roles]
       summary: Update role
       description: |
-        Update a role's identifier, description, and optionally its token inclusion switches and
+        Update a role's identifier and optionally its description, token inclusion switches, and
         client visibility selection in one transaction. Every request must send the role's
         identifier as last read in `expectedRoleIdentifier` alongside the desired
         `roleIdentifier`, even when keeping the identifier unchanged; `expectedRoleIdentifier` is
-        compared case-sensitively without trimming under lock. Omitted switches keep their stored
-        values. Omitting all four visibility fields (`visibleToAllClients`, `clientIds`,
+        compared case-sensitively without trimming under lock. Omitting both `description` and
+        `expectedDescription` keeps the stored description untouched; replacing it requires both
+        fields (`""` clears the text or matches an empty stored description), with
+        `expectedDescription` compared without trimming under lock. Omitted switches keep their
+        stored values. Omitting all four visibility fields (`visibleToAllClients`, `clientIds`,
         `expectedVisibleToAllClients`, `expectedClientIds`) keeps the stored visibility untouched.
         Replacing visibility requires all four fields: `visibleToAllClients`, `clientIds` (`[]`
         when `visibleToAllClients` is `true`, or the chosen client IDs, or `[]` for none, when
@@ -2705,10 +2708,11 @@ paths:
         `expectedClientIds` (`[]` when `expectedVisibleToAllClients` is `true`, or the client IDs
         as last read, or `[]` if none, when `false`); `visibleToAllClients: true` clears any
         stored links. If the stored identifier differs from `expectedRoleIdentifier`, the stored
-        visibility mode differs from `expectedVisibleToAllClients`, the stored list differs from
-        `expectedClientIds` as a set, or another write adds a conflicting link, the request is
-        answered `409 CONCURRENT_UPDATE` and nothing is saved. Only `authserver:manage` may change
-        a role that contains an administrative permission.
+        description differs from `expectedDescription`, the stored visibility mode differs from
+        `expectedVisibleToAllClients`, the stored list differs from `expectedClientIds` as a set,
+        or another write adds a conflicting link, the request is answered `409 CONCURRENT_UPDATE`
+        and nothing is saved. Only `authserver:manage` may change a role that contains an
+        administrative permission.
 
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
@@ -2738,10 +2742,11 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            Another save changed the role's identifier after expectedRoleIdentifier was read, or
-            changed its client visibility mode or visible clients after expectedVisibleToAllClients
-            and expectedClientIds were read. error_code is CONCURRENT_UPDATE; nothing was saved.
-            Read the role again, review it and retry.
+            Another save changed the role's identifier after expectedRoleIdentifier was read,
+            changed its description after expectedDescription was read, or changed its client
+            visibility mode or visible clients after expectedVisibleToAllClients and
+            expectedClientIds were read. error_code is CONCURRENT_UPDATE; nothing was saved. Read
+            the role again, review it and retry.
           content:
             application/json:
               schema:
@@ -10650,7 +10655,10 @@ components:
           description: The role's identifier as last read (3 to 38 characters, matching the role identifier format). Required on every update, including when the identifier is unchanged; compared case-sensitively without trimming.
         description:
           type: string
-          description: At most 100 UTF-16 code units.
+          description: Optional replacement for the role's description (at most 100 UTF-16 code units, no angle brackets; send "" to clear it). Must be sent together with expectedDescription; omit both fields to keep the stored description untouched.
+        expectedDescription:
+          type: string
+          description: The role's description as last read (at most 100 UTF-16 code units, no angle brackets; "" if previously empty). Required whenever description is sent; compared without trimming.
         includeInIdToken:
           type: boolean
           description: Optional replacement for includeInIdToken; preserved when omitted.
