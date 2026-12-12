@@ -665,6 +665,10 @@
 "adminconsole.not_found.title" = "Halaman tidak ditemukan"
 "adminconsole.not_found.body" = "Alamatnya mungkin salah ketik, atau halamannya sudah dipindahkan."
 
+"adminconsole.method_not_allowed.page_title" = "Anda tidak dapat membuka alamat ini secara langsung"
+"adminconsole.method_not_allowed.title" = "Anda tidak dapat membuka alamat ini secara langsung"
+"adminconsole.method_not_allowed.body" = "Alamat ini untuk sebuah tindakan di konsol admin. Buka halaman tempat Anda ingin melakukan tindakan tersebut."
+
 "adminconsole.unauthorized.page_title" = "Akses ditolak"
 "adminconsole.unauthorized.title" = "Akses ditolak"
 "adminconsole.unauthorized.body" = "Anda tidak memiliki akses ke halaman ini. Jika Anda diberi akses setelah masuk, masuk lagi."

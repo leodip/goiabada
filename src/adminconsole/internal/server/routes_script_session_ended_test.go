@@ -38,6 +38,8 @@ func TestInitRoutes_AScriptsRequestAfterTheSignInEndedIsToldSo(t *testing.T) {
 		{http.MethodPost, "/account/picture"},
 		{http.MethodDelete, "/account/picture"},
 		{http.MethodPost, "/admin/users/7/sessions"},
+		{http.MethodGet, "/admin/settings/new-user-defaults"},
+		{http.MethodGet, "/account/email-cancel-pending"},
 	} {
 		t.Run(route.method+" "+route.path, func(t *testing.T) {
 			rec := serveWithCookies(s, route.method, route.path, cookies, script)
@@ -46,6 +48,7 @@ func TestInitRoutes_AScriptsRequestAfterTheSignInEndedIsToldSo(t *testing.T) {
 			assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
 			assert.JSONEq(t, `{"error":"session_ended","error_description":"Your sign-in has ended. Sign in again."}`, rec.Body.String())
 			assert.Empty(t, rec.Result().Cookies(), "no sign-in is sealed")
+			assert.Empty(t, rec.Result().Header.Values("Allow"), "guard refusal must not leak Allow")
 		})
 	}
 

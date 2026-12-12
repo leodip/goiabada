@@ -136,6 +136,31 @@ func (h *Renderer) NotFound(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// MethodNotAllowed renders the 405 page with the router's Allow header, and logs nothing (#1153
+// decision 3).
+//
+// Like NotFound, it buffers the rendered page before touching the response headers or status: a
+// render failure falls through to InternalServerError without leaving a stale Allow header on the
+// 500 response. On success it sends Content-Type, Cache-Control: no-store, Pragma: no-cache (RFC
+// 9110 section 15.5.6 and RFC 9111 sections 4.2.2 and 5.2.2.5) and Allow before committing 405.
+func (h *Renderer) MethodNotAllowed(w http.ResponseWriter, r *http.Request, allow string) {
+	buf, err := h.renderToBuffer(r, "/layouts/no_menu_layout.html", "/method_not_allowed.html", nil)
+	if err != nil {
+		h.InternalServerError(w, r, err)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=UTF-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	if allow != "" {
+		w.Header().Set("Allow", allow)
+	}
+	w.WriteHeader(http.StatusMethodNotAllowed)
+
+	_, _ = buf.WriteTo(w)
+}
+
 func (h *Renderer) RenderTemplate(w http.ResponseWriter, r *http.Request, layoutName string, templateName string,
 	data map[string]interface{}) error {
 

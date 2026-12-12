@@ -665,6 +665,10 @@
 "adminconsole.not_found.title" = "Page not found"
 "adminconsole.not_found.body" = "The address may be mistyped, or the page may have moved."
 
+"adminconsole.method_not_allowed.page_title" = "You can't open this address directly"
+"adminconsole.method_not_allowed.title" = "You can't open this address directly"
+"adminconsole.method_not_allowed.body" = "This address is for an action in the admin console. Go to the page where you want to take that action."
+
 "adminconsole.unauthorized.page_title" = "Access denied"
 "adminconsole.unauthorized.title" = "Access denied"
 "adminconsole.unauthorized.body" = "You don't have access to this page. If you were given access after you signed in, sign in again."

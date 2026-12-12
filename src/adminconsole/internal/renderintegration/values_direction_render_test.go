@@ -381,7 +381,7 @@ var titleBinds = map[string]map[string]interface{}{
 
 func layoutOf(page string) string {
 	switch page {
-	case "/index.html", "/error.html", "/not_found.html", "/unauthorized.html", "/sign_in_error.html",
+	case "/index.html", "/error.html", "/not_found.html", "/method_not_allowed.html", "/unauthorized.html", "/sign_in_error.html",
 		"/account_deleted.html", "/account_logout_confirm.html", "/account_logout_form_post.html":
 		return "/layouts/no_menu_layout.html"
 	}

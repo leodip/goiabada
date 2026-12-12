@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The contract's three lists are the sizes #816 decision 7 and #845 decision 7 publish: 28
-// variables, 44 data-page values (23 on the auth server, 14 Account pages and 7 console cards) and
-// 46 hook classes, with no entry twice.
+// The contract's three lists are the sizes #816 decision 7, #845 decision 7 and #1153 decision 7
+// publish: 28 variables, 45 data-page values (23 on the auth server, 14 Account pages and 8
+// console cards) and 46 hook classes, with no entry twice.
 func TestStylingContract_TheListsAreTheSizesTheContractPublishes(t *testing.T) {
 	assert.Len(t, Variables(), 28)
 	assert.Len(t, distinct(Variables()), 28, "a variable is listed twice")
@@ -21,11 +21,11 @@ func TestStylingContract_TheListsAreTheSizesTheContractPublishes(t *testing.T) {
 		sizes[g.Name] = len(g.Pages)
 		pages = append(pages, g.Pages...)
 	}
-	assert.Equal(t, map[string]int{"Auth server pages": 23, "Account pages": 14, "Other console pages": 7}, sizes)
-	assert.Len(t, pages, 44)
-	assert.Len(t, distinct(pages), 44, "a data-page value is listed twice")
+	assert.Equal(t, map[string]int{"Auth server pages": 23, "Account pages": 14, "Other console pages": 8}, sizes)
+	assert.Len(t, pages, 45)
+	assert.Len(t, distinct(pages), 45, "a data-page value is listed twice")
 	assert.Len(t, PagesOn(AuthServer), 23)
-	assert.Len(t, PagesOn(AdminConsole), 21)
+	assert.Len(t, PagesOn(AdminConsole), 22)
 
 	var classes []string
 	for _, g := range classGroups {

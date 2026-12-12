@@ -667,6 +667,10 @@
 "adminconsole.not_found.title" = "Seite nicht gefunden"
 "adminconsole.not_found.body" = "Die Adresse wurde möglicherweise falsch eingegeben oder die Seite wurde verschoben."
 
+"adminconsole.method_not_allowed.page_title" = "Sie können diese Adresse nicht direkt öffnen"
+"adminconsole.method_not_allowed.title" = "Sie können diese Adresse nicht direkt öffnen"
+"adminconsole.method_not_allowed.body" = "Diese Adresse gehört zu einer Aktion in der Verwaltungskonsole. Öffnen Sie die Seite, auf der Sie diese Aktion ausführen möchten."
+
 "adminconsole.unauthorized.page_title" = "Zugriff verweigert"
 "adminconsole.unauthorized.title" = "Zugriff verweigert"
 "adminconsole.unauthorized.body" = "Sie haben keinen Zugriff auf diese Seite. Wenn Sie den Zugriff nach Ihrer Anmeldung erhalten haben, melden Sie sich erneut an."

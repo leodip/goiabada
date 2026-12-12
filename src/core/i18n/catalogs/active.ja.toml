@@ -680,6 +680,10 @@
 "adminconsole.not_found.title" = "ページが見つかりません"
 "adminconsole.not_found.body" = "アドレスが間違っているか、ページが移動した可能性があります。"
 
+"adminconsole.method_not_allowed.page_title" = "このアドレスは直接開けません"
+"adminconsole.method_not_allowed.title" = "このアドレスは直接開けません"
+"adminconsole.method_not_allowed.body" = "このアドレスは管理コンソールでの操作用です。その操作を行うページへ移動してください。"
+
 "adminconsole.unauthorized.page_title" = "アクセス権がありません"
 "adminconsole.unauthorized.title" = "アクセス権がありません"
 "adminconsole.unauthorized.body" = "このページへのアクセス権がありません。ログイン後にアクセス権が付与された場合は、もう一度ログインしてください。"

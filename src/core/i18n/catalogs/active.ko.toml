@@ -698,6 +698,10 @@
 "adminconsole.not_found.title" = "페이지를 찾을 수 없습니다"
 "adminconsole.not_found.body" = "주소를 잘못 입력했거나 페이지가 이동되었을 수 있습니다."
 
+"adminconsole.method_not_allowed.page_title" = "이 주소는 직접 열 수 없습니다"
+"adminconsole.method_not_allowed.title" = "이 주소는 직접 열 수 없습니다"
+"adminconsole.method_not_allowed.body" = "이 주소는 관리 콘솔의 작업을 위한 주소입니다. 해당 작업을 수행할 페이지로 이동하세요."
+
 "adminconsole.unauthorized.page_title" = "접근 거부됨"
 "adminconsole.unauthorized.title" = "접근 거부됨"
 "adminconsole.unauthorized.body" = "이 페이지에 접근할 권한이 없습니다. 로그인한 후에 권한을 부여받았다면 다시 로그인하세요."

@@ -761,6 +761,10 @@
 "adminconsole.not_found.title" = "الصفحة غير موجودة"
 "adminconsole.not_found.body" = "قد يكون العنوان مكتوبًا بشكل خاطئ، أو ربما تم نقل الصفحة."
 
+"adminconsole.method_not_allowed.page_title" = "لا يمكن فتح هذا العنوان مباشرة"
+"adminconsole.method_not_allowed.title" = "لا يمكن فتح هذا العنوان مباشرة"
+"adminconsole.method_not_allowed.body" = "هذا العنوان مخصص لإجراء في لوحة الإدارة. يرجى الانتقال إلى الصفحة الخاصة بذلك الإجراء."
+
 "adminconsole.unauthorized.page_title" = "تم رفض الوصول"
 "adminconsole.unauthorized.title" = "تم رفض الوصول"
 "adminconsole.unauthorized.body" = "ليس لديك حق الوصول إلى هذه الصفحة. إذا حصلت على حق الوصول بعد تسجيل الدخول، فسجل الدخول مجددًا."

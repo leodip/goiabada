@@ -715,6 +715,10 @@
 "adminconsole.not_found.title" = "पेज नहीं मिला"
 "adminconsole.not_found.body" = "हो सकता है कि पता गलत टाइप किया गया हो, या पेज कहीं और चला गया हो।"
 
+"adminconsole.method_not_allowed.page_title" = "इस पते को सीधे नहीं खोला जा सकता"
+"adminconsole.method_not_allowed.title" = "इस पते को सीधे नहीं खोला जा सकता"
+"adminconsole.method_not_allowed.body" = "यह पता एडमिन कंसोल में किसी कार्रवाई के लिए है। उस पेज पर जाएं जहां से यह कार्रवाई करनी है।"
+
 "adminconsole.unauthorized.page_title" = "ऐक्सेस नहीं है"
 "adminconsole.unauthorized.title" = "ऐक्सेस नहीं है"
 "adminconsole.unauthorized.body" = "आपके पास इस पेज का ऐक्सेस नहीं है। यदि आपको लॉग इन करने के बाद ऐक्सेस दिया गया है, तो फिर से लॉग इन करें।"

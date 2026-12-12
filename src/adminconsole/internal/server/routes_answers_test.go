@@ -159,9 +159,11 @@ func TestRegisterRoutes_AnUnmatchedPathMeetsTheApplicationChainFirst(t *testing.
 }
 
 // Under /admin and /account an anonymous visitor is sent to sign in whatever the path, a made-up
-// one included, and whatever the method, so nobody signed out can tell a real route from a made-up
-// one. Behind the guards a made-up path is the console's 404 page, under /auth for anyone and under
-// /admin and /account for a signed-in visitor, where chi answered plain text (#462 decision 2).
+// one or a POST-only submission address included, and whatever the method, so nobody signed out
+// can tell a real route from a made-up one. Behind the guards a made-up path is the console's 404
+// page, under /auth for anyone and under /admin and /account for a signed-in visitor, where chi
+// answered plain text (#462 decision 2). A guard refusal never leaks an Allow header from a 405
+// fallback (#1153 decision 4).
 func TestRegisterRoutes_AnUnmatchedPathUnderAGroupMeetsItsGuardsFirst(t *testing.T) {
 	s, authServerURL := newRoutingTestServer(t)
 
@@ -175,12 +177,16 @@ func TestRegisterRoutes_AnUnmatchedPathUnderAGroupMeetsItsGuardsFirst(t *testing
 		// A real path by a method it does not take, ahead of any 405.
 		{http.MethodPost, "/admin/clients"},
 		{http.MethodDelete, "/account/profile"},
+		// Protected POST-only submission addresses by GET, ahead of the localized 405 page.
+		{http.MethodGet, "/admin/settings/new-user-defaults"},
+		{http.MethodGet, "/account/email-cancel-pending"},
 	} {
 		t.Run(request.method+" "+request.target, func(t *testing.T) {
 			rr := serveRouting(s, request.method, request.target, nil)
 
 			assert.Equal(t, http.StatusFound, rr.Code)
 			assert.True(t, strings.HasPrefix(rr.Header().Get("Location"), authServerURL+"/auth/authorize?"), rr.Header().Get("Location"))
+			assert.Empty(t, rr.Result().Header.Values("Allow"))
 		})
 	}
 
@@ -191,10 +197,22 @@ func TestRegisterRoutes_AnUnmatchedPathUnderAGroupMeetsItsGuardsFirst(t *testing
 	})
 	assertNotFoundPage(t, serveRouting(admin, http.MethodGet, "/admin/no/such/page", nil, adminCookies...))
 
+	// Signed in with admin scope alone: /account's guard refuses a POST-only address without leaking Allow.
+	forbiddenAccount := serveRouting(admin, http.MethodGet, "/account/email-cancel-pending", nil, adminCookies...)
+	assert.Equal(t, http.StatusFound, forbiddenAccount.Code)
+	assert.True(t, strings.HasPrefix(forbiddenAccount.Header().Get("Location"), "/unauthorized"), forbiddenAccount.Header().Get("Location"))
+	assert.Empty(t, forbiddenAccount.Result().Header.Values("Allow"))
+
 	account, accountCookies := newSignedInConsole(t, "openid authserver:manage-account", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
 	assertNotFoundPage(t, serveRouting(account, http.MethodGet, "/account/no/such/page", nil, accountCookies...))
+
+	// Signed in with account scope alone: /admin's guard refuses a POST-only address without leaking Allow.
+	forbiddenAdmin := serveRouting(account, http.MethodGet, "/admin/settings/new-user-defaults", nil, accountCookies...)
+	assert.Equal(t, http.StatusFound, forbiddenAdmin.Code)
+	assert.True(t, strings.HasPrefix(forbiddenAdmin.Header().Get("Location"), "/unauthorized"), forbiddenAdmin.Header().Get("Location"))
+	assert.Empty(t, forbiddenAdmin.Result().Header.Values("Allow"))
 }
 
 // assertNotFoundPage holds a response to the console's 404 page.
@@ -205,12 +223,40 @@ func assertNotFoundPage(t *testing.T, rr *httptest.ResponseRecorder) {
 	assert.Contains(t, rr.Body.String(), notFoundPage)
 }
 
-// A path that exists, by a method it does not take, is 405 with no content and no Content-Type,
-// and an Allow naming every method the path takes, sorted, HEAD only where HEAD is registered,
-// where chi named only some of them (#462 decision 3). A method no route defines anywhere is
-// answered the same, where chi left Allow empty.
+// assertMethodNotAllowedPage holds a response to the console's localized 405 page for GET on a
+// POST-only address (#1153): committed headers, status, styling name, localized heading and
+// explanation, no redirect, and the full-width home link anchor.
+func assertMethodNotAllowedPage(t *testing.T, rr *httptest.ResponseRecorder, heading, explanation, homeLabel string) {
+	t.Helper()
+	res := rr.Result()
+	defer func() { _ = res.Body.Close() }()
+
+	assert.Equal(t, http.StatusMethodNotAllowed, res.StatusCode)
+	assert.Equal(t, []string{http.MethodPost}, res.Header.Values("Allow"))
+	assert.Equal(t, "text/html; charset=UTF-8", res.Header.Get("Content-Type"))
+	assert.Equal(t, "no-store", res.Header.Get("Cache-Control"))
+	assert.Equal(t, "no-cache", res.Header.Get("Pragma"))
+	assert.Empty(t, res.Header.Get("Location"))
+
+	body := rr.Body.String()
+	assert.Contains(t, body, `<body data-page="console-method-not-allowed">`)
+	assert.Contains(t, body, `<h1 class="auth-title">`+heading+`</h1>`)
+	assert.Contains(t, body, `<p>`+explanation+`</p>`)
+	assert.Contains(t, body, `<a class="button button-block" href="/">`+homeLabel+`</a>`)
+}
+
+// A known path by a disallowed method — other than a GET on a POST-only address, which draws the
+// localized 405 page — is 405 with no content and no Content-Type, and an Allow naming every method
+// the path takes, sorted, HEAD only where HEAD is registered (#462 decision 3, #1153 decision 2).
+// A method no route defines anywhere is answered the same.
 func TestRegisterRoutes_AKnownPathByAnotherMethodIs405WithNoContent(t *testing.T) {
 	s, _ := newRoutingTestServer(t)
+	s.router.Post("/probe/post-and-put", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	s.router.Put("/probe/post-and-put", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
 
 	for _, request := range []struct {
 		method, target string
@@ -225,26 +271,144 @@ func TestRegisterRoutes_AKnownPathByAnotherMethodIs405WithNoContent(t *testing.T
 		{http.MethodPut, "/static/main.css", "GET, HEAD"},
 		{http.MethodPut, "/auth/logout", "GET, POST"},
 		{http.MethodHead, "/auth/session-ended", "GET"},
+		// Non-GET on a POST-only address keeps the bare 405.
+		{http.MethodPut, "/auth/sign-in-again", "POST"},
+		{http.MethodHead, "/auth/sign-in-again", "POST"},
+		// GET on a path allowing POST plus another method (but not GET) keeps the bare 405.
+		{http.MethodGet, "/probe/post-and-put", "POST, PUT"},
 	} {
 		t.Run(request.method+" "+request.target, func(t *testing.T) {
 			rr := serveRouting(s, request.method, request.target, nil)
+			res := rr.Result()
+			defer func() { _ = res.Body.Close() }()
 
-			assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
+			assert.Equal(t, http.StatusMethodNotAllowed, res.StatusCode)
 			assert.Empty(t, rr.Body.String())
-			assert.Empty(t, rr.Header().Get("Content-Type"))
-			assert.Equal(t, []string{request.allow}, rr.Header().Values("Allow"))
+			assert.Empty(t, res.Header.Get("Content-Type"))
+			assert.Equal(t, []string{request.allow}, res.Header.Values("Allow"))
 		})
 	}
 
 	// Under a guarded group the 405 is answered behind the guards, so it names the methods to a
-	// signed-in visitor only.
-	signedIn, cookies := newSignedInConsole(t, "openid authserver:manage-account", func(w http.ResponseWriter, _ *http.Request) {
+	// signed-in visitor only; non-GET on a POST-only admin action stays bare 405 too.
+	signedIn, cookies := newSignedInConsole(t, "openid authserver:manage authserver:manage-account", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	})
-	rr := serveRouting(signedIn, http.MethodPut, "/account/picture", nil, cookies...)
-	assert.Equal(t, http.StatusMethodNotAllowed, rr.Code)
-	assert.Empty(t, rr.Body.String())
-	assert.Equal(t, []string{"DELETE, GET, POST"}, rr.Header().Values("Allow"))
+	for _, request := range []struct {
+		method, target, allow string
+	}{
+		{http.MethodPut, "/account/picture", "DELETE, GET, POST"},
+		{http.MethodPut, "/admin/settings/new-user-defaults", "POST"},
+	} {
+		t.Run(request.method+" "+request.target, func(t *testing.T) {
+			rr := serveRouting(signedIn, request.method, request.target, nil, cookies...)
+			res := rr.Result()
+			defer func() { _ = res.Body.Close() }()
+
+			assert.Equal(t, http.StatusMethodNotAllowed, res.StatusCode)
+			assert.Empty(t, rr.Body.String())
+			assert.Empty(t, res.Header.Get("Content-Type"))
+			assert.Equal(t, []string{request.allow}, res.Header.Values("Allow"))
+		})
+	}
+
+	// Unrelated root, health and static mismatches skip the page middleware chain, so they keep
+	// answering bare 405 even when public settings cannot be loaded (#1153 decision 4).
+	failing := newStaticBranchTestServer(newFailingSettingsServer(t).URL, newTestSessionStore())
+	failing.templateFS = web.TemplateFS()
+	failing.staticFS = web.StaticFS()
+	failing.registerRoutes()
+	for _, request := range []struct {
+		method, target, allow string
+	}{
+		{http.MethodDelete, "/health", "GET, HEAD"},
+		{http.MethodPost, "/favicon.ico", "GET, HEAD"},
+		{http.MethodPut, "/static/main.css", "GET, HEAD"},
+		{http.MethodPost, "/", "GET"},
+	} {
+		t.Run("failing-settings "+request.method+" "+request.target, func(t *testing.T) {
+			rr := serveRouting(failing, request.method, request.target, nil)
+			res := rr.Result()
+			defer func() { _ = res.Body.Close() }()
+
+			assert.Equal(t, http.StatusMethodNotAllowed, res.StatusCode)
+			assert.Empty(t, rr.Body.String())
+			assert.Empty(t, res.Header.Get("Content-Type"))
+			assert.Equal(t, []string{request.allow}, res.Header.Values("Allow"))
+		})
+	}
+}
+
+// Opening a POST-only console address by GET after the group checks pass draws the localized
+// no-menu 405 card with Allow: POST, no-store cache headers, and a fixed link home (#1153).
+// The POST handler and upstream API never run, query values are not echoed, no warning is logged,
+// and request metrics keep the refusal unmatched.
+func TestRegisterRoutes_GetOnAPostOnlyAddressShowsTheLocalized405Page(t *testing.T) {
+	const (
+		enHeading = "You can&#39;t open this address directly"
+		enBody    = "This address is for an action in the admin console. Go to the page where you want to take that action."
+		enHome    = "Go to the home page"
+	)
+
+	noUpstream := func(t *testing.T) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			t.Errorf("GET on a POST-only address must never call the upstream API: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}
+
+	admin, adminCookies := newSignedInConsole(t, "openid authserver:manage", noUpstream(t))
+	admin.router.Post("/probe/root-action", func(http.ResponseWriter, *http.Request) {
+		t.Error("POST handler must never run on GET")
+	})
+	reader, readerCookies := newSignedInConsole(t, "openid authserver:admin-read", noUpstream(t))
+	account, accountCookies := newSignedInConsole(t, "openid authserver:manage-account", noUpstream(t))
+	signedOut, _ := newRoutingTestServer(t)
+
+	scriptJSON := http.Header{
+		"X-Requested-With": {"XMLHttpRequest"},
+		"Accept":           {"application/json"},
+	}
+
+	cases := []struct {
+		name    string
+		server  *Server
+		target  string
+		header  http.Header
+		cookies []*http.Cookie
+	}{
+		{"admin redrawing form", admin, "/admin/settings/new-user-defaults", nil, adminCookies},
+		{"admin parameterized action", admin, "/admin/users/7/export", nil, adminCookies},
+		{"admin reader without write ability on form", reader, "/admin/settings/new-user-defaults", nil, readerCookies},
+		{"admin reader without write ability on export", reader, "/admin/users/7/export", nil, readerCookies},
+		{"admin script-marked GET asking for JSON", admin, "/admin/settings/new-user-defaults", scriptJSON, adminCookies},
+		{"admin untrusted return_to ignored", admin, "/admin/settings/new-user-defaults?return_to=https://evil.example/phish", nil, adminCookies},
+		{"account email cancel pending", account, "/account/email-cancel-pending", nil, accountCookies},
+		{"account email send verification script JSON", account, "/account/email-send-verification", scriptJSON, accountCookies},
+		{"signed-out auth sign-in-again", signedOut, "/auth/sign-in-again?return_to=https://evil.example/phish", nil, nil},
+		{"root POST-only action outside groups", admin, "/probe/root-action", nil, adminCookies},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rr := serveRouting(tc.server, http.MethodGet, tc.target, tc.header, tc.cookies...)
+			assertMethodNotAllowedPage(t, rr, enHeading, enBody, enHome)
+			assert.NotContains(t, rr.Body.String(), "evil.example")
+		})
+	}
+
+	t.Run("logs no warning and stays unmatched in metrics", func(t *testing.T) {
+		obs, obsCookies := newSignedInConsole(t, "openid authserver:manage", noUpstream(t))
+		logged := logtest.CaptureSlog(t)
+
+		rr := serveRouting(obs, http.MethodGet, "/admin/settings/new-user-defaults", nil, obsCookies...)
+		assertMethodNotAllowedPage(t, rr, enHeading, enBody, enHome)
+
+		for _, rec := range logged.Records() {
+			assert.Less(t, rec.Level, slog.LevelWarn, "unexpected warning or error log: %s", rec.Message)
+		}
+		assert.Contains(t, scrape(t, obs), `goiabada_http_requests_total{route="unmatched",method="GET",status="405"} 1`+"\n")
+	})
 }
 
 // A page stays GET-only: a HEAD of one is 405, with no content and an Allow that does not name

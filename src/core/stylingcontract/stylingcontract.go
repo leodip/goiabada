@@ -79,7 +79,7 @@ var pageGroups = []pageGroup{
 	}},
 	{Name: "Other console pages", Server: AdminConsole, Pages: []string{
 		"console-home", "console-sign-out", "console-sign-out-form-post", "console-sign-in-error",
-		"console-unauthorized", "console-error", "console-not-found",
+		"console-unauthorized", "console-error", "console-not-found", "console-method-not-allowed",
 	}},
 }
 

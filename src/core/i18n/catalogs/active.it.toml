@@ -671,6 +671,10 @@
 "adminconsole.not_found.title" = "Pagina non trovata"
 "adminconsole.not_found.body" = "L'indirizzo potrebbe essere errato oppure la pagina potrebbe essere stata spostata."
 
+"adminconsole.method_not_allowed.page_title" = "Non puoi aprire questo indirizzo direttamente"
+"adminconsole.method_not_allowed.title" = "Non puoi aprire questo indirizzo direttamente"
+"adminconsole.method_not_allowed.body" = "Questo indirizzo serve per un'azione nella console di amministrazione. Vai alla pagina in cui vuoi eseguire quell'azione."
+
 "adminconsole.unauthorized.page_title" = "Accesso negato"
 "adminconsole.unauthorized.title" = "Accesso negato"
 "adminconsole.unauthorized.body" = "Non hai accesso a questa pagina. Se ti è stato concesso l'accesso dopo aver eseguito l'accesso, accedi di nuovo."

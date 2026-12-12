@@ -121,6 +121,34 @@ func TestNotFound(t *testing.T) {
 	assert.NotContains(t, w.Body.String(), "not-a-number")
 }
 
+// MethodNotAllowed owns the 405 page for GET on a POST-only address: committed headers (Content-Type,
+// Cache-Control, Pragma, Allow), 405 status and body (#1153 decision 3). Its silence and clean 500
+// on render failure are pinned in http_helper_logging_test.go.
+func TestMethodNotAllowed(t *testing.T) {
+	httpHelper := New(fstest.MapFS{
+		"layouts/no_menu_layout.html": {Data: []byte("<html>{{template \"content\" .}}</html>")},
+		"method_not_allowed.html":     {Data: []byte("{{define \"content\"}}Method not allowed{{end}}")},
+	}, nil)
+
+	r := routing.New()
+	r.Use(requestid.Middleware)
+	r.Get("/admin/settings/new-user-defaults", func(w http.ResponseWriter, r *http.Request) {
+		httpHelper.MethodNotAllowed(w, r, http.MethodPost)
+	})
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, newRequest("GET", "/admin/settings/new-user-defaults", nil))
+
+	res := w.Result()
+	defer func() { _ = res.Body.Close() }()
+
+	assert.Equal(t, http.StatusMethodNotAllowed, res.StatusCode)
+	assert.Equal(t, "<html>Method not allowed</html>", w.Body.String())
+	assert.Equal(t, "text/html; charset=UTF-8", res.Header.Get("Content-Type"))
+	assertNoStore(t, res.Header)
+	assert.Equal(t, []string{http.MethodPost}, res.Header.Values("Allow"))
+}
+
 func TestRenderTemplate(t *testing.T) {
 	templateFS := fstest.MapFS{
 		"layouts/layout.html": {Data: []byte("<html>{{template \"content\" .}}</html>")},
