@@ -89,6 +89,14 @@ func notFoundPageHelper() *Renderer {
 
 }
 
+func methodNotAllowedPageHelper() *Renderer {
+	return New(fstest.MapFS{
+		"layouts/no_menu_layout.html": {Data: []byte("<html>{{template \"content\" .}}</html>")},
+		"method_not_allowed.html":     {Data: []byte("{{define \"content\"}}Method not allowed{{end}}")},
+		"error.html":                  {Data: []byte("{{define \"content\"}}Error: {{.requestId}}{{end}}")},
+	}, nil)
+}
+
 // Decision 11's other half, and the half no status assertion can see. The console reaches NotFound
 // from 203 sites that used to answer 500, and every one of them wrote a log record with a stack: if
 // this method logged, the change would trade one page for the same volume of noise, and an operator
@@ -137,6 +145,59 @@ func TestNotFound_RenderFailureStillLogsOnce(t *testing.T) {
 		return
 	}
 	assert.Contains(t, logged.Error(), "unable to render template")
+
+	requestID, isString := record.Attrs["request_id"].(string)
+	assert.True(t, isString, "request_id must be a string attribute")
+	assert.Contains(t, w.Body.String(), "Error: "+requestID)
+}
+
+// Like NotFound, a rendered 405 logs nothing on its own (#1153 decision 3).
+func TestMethodNotAllowed_LogsNothing(t *testing.T) {
+	logs := logtest.CaptureSlog(t)
+	httpHelper := methodNotAllowedPageHelper()
+
+	router := errorRouter(func(w http.ResponseWriter, r *http.Request) {
+		httpHelper.MethodNotAllowed(w, r, http.MethodPost)
+	})
+
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, newRequest("GET", "/", nil))
+
+	res := w.Result()
+	defer func() { _ = res.Body.Close() }()
+	require.Equal(t, http.StatusMethodNotAllowed, res.StatusCode)
+	assert.Equal(t, []string{http.MethodPost}, res.Header.Values("Allow"))
+	assert.Empty(t, logs.Records(), "opening a POST-only address is not a warning or error to log")
+}
+
+// A render failure inside MethodNotAllowed falls through to InternalServerError without leaving
+// a stale Allow header on the 500 response, and logs the single ERROR record with request id
+// (#1153 decision 3). errorPageHelper has no method_not_allowed.html, so ParseFS fails before
+// commitment.
+func TestMethodNotAllowed_RenderFailureStillLogsOnce(t *testing.T) {
+	logs := logtest.CaptureSlog(t)
+	httpHelper := errorPageHelper()
+
+	router := errorRouter(func(w http.ResponseWriter, r *http.Request) {
+		httpHelper.MethodNotAllowed(w, r, http.MethodPost)
+	})
+
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, newRequest("GET", "/", nil))
+
+	res := w.Result()
+	defer func() { _ = res.Body.Close() }()
+	require.Equal(t, http.StatusInternalServerError, res.StatusCode)
+	assert.Empty(t, res.Header.Values("Allow"), "a pre-commitment render failure must not leak Allow onto the 500")
+
+	record, ok := theOneErrorRecord(t, logs)
+	if !ok {
+		return
+	}
+
+	if _, isError := loggedErrorOf(t, record); !isError {
+		return
+	}
 
 	requestID, isString := record.Attrs["request_id"].(string)
 	assert.True(t, isString, "request_id must be a string attribute")

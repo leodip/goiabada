@@ -86,10 +86,12 @@ var (
 	charInt2             = 2
 	charBoolFalse        = false
 	charBoolTrue         = true
+	charRoleDesc         = "Updated role"
+	charRoleExpectedDesc = "Old role"
 	charRoleClientIDs    = []int64{3, 4}
 	charRoleExpectedIDs  = []int64{3}
 	charCreateRole       = &api.CreateRoleRequest{RoleIdentifier: "a-new-role", Description: "A new role", IncludeInIDToken: &charBoolTrue, IncludeInAccessToken: &charBoolFalse, VisibleToAllClients: &charBoolFalse, ClientIDs: &charRoleClientIDs}
-	charUpdateRole       = &api.UpdateRoleRequest{RoleIdentifier: "a-role", Description: "Updated role", IncludeInIDToken: &charBoolFalse, IncludeInAccessToken: &charBoolTrue, VisibleToAllClients: &charBoolFalse, ClientIDs: &charRoleClientIDs, ExpectedClientIDs: &charRoleExpectedIDs}
+	charUpdateRole       = &api.UpdateRoleRequest{RoleIdentifier: "a-role", ExpectedRoleIdentifier: "old-role", Description: &charRoleDesc, ExpectedDescription: &charRoleExpectedDesc, IncludeInIDToken: &charBoolFalse, IncludeInAccessToken: &charBoolTrue, VisibleToAllClients: &charBoolFalse, ClientIDs: &charRoleClientIDs, ExpectedVisibleToAllClients: &charBoolFalse, ExpectedClientIDs: &charRoleExpectedIDs}
 	charUpdateRolePerms  = &api.UpdateRolePermissionsRequest{PermissionIDs: []int64{8}, ExpectedPermissionIDs: []int64{}, ExpectedUserCount: &charInt1, ExpectedGroupCount: &charInt2, ExpectedClientCount: &charInt0, ExpectedReachFingerprint: "fp-1"}
 	charUpdateUserRoles  = &api.UpdateUserRolesRequest{RoleIDs: []int64{9}, ExpectedRoleIDs: []int64{4}}
 	charUpdateGroupRoles = &api.UpdateGroupRolesRequest{RoleIDs: []int64{9}, ExpectedRoleIDs: []int64{4}}

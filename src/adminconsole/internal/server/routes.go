@@ -113,6 +113,14 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 	notFound := handlers.HandleNotFoundGet(httpHelper)
 	root.NotFound(notFound)
 	root.With(baseAuth...).NotFound(notFound)
+	// Opening a POST-only console address by GET draws the localized 405 card after any group's
+	// checks pass; every other method mismatch skips fallback-only middleware and keeps the
+	// router's bare 405 (#1153 decisions 2 and 4). Registered in the same two-step shape as
+	// NotFound so groups inherit the bare handler behind their own chain while root-level POST-only
+	// actions run behind applicationChain + baseAuth.
+	methodNotAllowed := handlers.HandleMethodNotAllowed(httpHelper)
+	root.MethodNotAllowed(selectPostOnlyGet, methodNotAllowed)
+	root.With(baseAuth...).MethodNotAllowed(selectPostOnlyGet, methodNotAllowed)
 	root.With(baseAuth...).Get("/", handlers.HandleIndexGet(authHelper, httpHelper, s.sessionStore, s.cfg.AuthServer.BaseURL))
 	// /unauthorized is reached by authenticated-but-forbidden users via the
 	// redirect in middleware_jwt's RequiresScope path. Wrapping it through
@@ -440,4 +448,10 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		signedInNotFound = baseAuth[i](signedInNotFound)
 	}
 	return signedInNotFound
+}
+
+// selectPostOnlyGet selects the console's localized 405 page only when a GET reaches a route whose
+// sole registered method is POST (#1153 decision 2).
+func selectPostOnlyGet(method string, allowed []string) bool {
+	return method == http.MethodGet && len(allowed) == 1 && allowed[0] == http.MethodPost
 }

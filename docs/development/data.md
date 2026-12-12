@@ -304,30 +304,39 @@ groups (`PUT /api/v1/admin/settings/new-user-defaults`, carrying both `expectedR
 `expectedGroupIds` and comparing both under `AcquireManagePermissionRow` before checking target
 existence), a legal document's apps, and a role's
 visible clients (when `PUT /api/v1/admin/roles/{id}` supplies visibility settings; omitting all
-three visibility fields leaves the stored list untouched). Each requires the list as its caller
+four visibility fields — `visibleToAllClients`, `clientIds`, `expectedVisibleToAllClients` and
+`expectedClientIds` — leaves the stored visibility untouched). Each requires the list as its caller
 loaded it (`expectedRedirectURIs` and its siblings; absent or `null` is a 400, `[]` means an empty
 list was loaded), reads the stored rows on the transaction, and answers 409 `CONCURRENT_UPDATE` with
 nothing written when they differ from it as a set; otherwise, the set-based list saves apply
 `replaceSet`'s plan, which deletes every row whose key is not wanted and every extra copy of one
 that is, so a historical duplicate left by an earlier version or seeded directly is repaired by the
 next save, while resource permissions (`handler_api_permissions.go`) build their own
-create/update/delete plan from the stored rows by ID. A unique-key
-violation (`data.ErrUniqueViolation`) answers the same 409 through the one failure writer
+create/update/delete plan from the stored rows by ID. A unique-key violation
+(`data.ErrUniqueViolation`) answers the same 409 through the one failure writer
 `writeListSaveFailure` — hit on an unlocked unique-key race such as resource permissions, and kept
-as a defensive conflict mapping for locked list saves (on a role update, `UpdateRole`'s own
-unique-key race on `role_identifier` against `CreateRole` stays 400 `handler.role.identifier_in_use`,
-separate from any `roles_visible_clients` unique-key failure, and the list check runs under
-`AcquireManagePermissionRow` and the target ceiling recheck). List saves guarded by the administrators' lock (user, group, client and role permissions,
-user and client groups, user, group and client roles, new-user default roles and groups, role
-visible clients, and a client's redirect URIs, sign-out redirect URIs, web origins and
-introspection resources) take
-`AcquireManagePermissionRow` first, so concurrent saves serialize: an otherwise permitted save whose
-expected set differs on reread after an earlier save commits returns `409 CONCURRENT_UPDATE` with
-nothing written (a first save that left the stored set unchanged or only repaired duplicates leaves
-the expected set current), as the data tier's
-`list_save_test.go` shows for redirect URIs on MySQL, PostgreSQL and SQL Server (#1135 decision 2);
-a legal document's apps serialize under `AcquireLegalDocumentRow`, while resource
-permissions remain unlocked and merge item by item on overlap. A row lock is for one row read, decided on and written
+as a defensive conflict mapping for locked list saves (on a role update,
+`AcquireManagePermissionRow` and the target ceiling recheck run first, then `expectedRoleIdentifier`
+is compared case-sensitively against the locked row, then `expectedDescription` is compared without
+trimming against the locked row when replacing description — omitting both `description` and
+`expectedDescription` leaves the stored description untouched — then `expectedVisibleToAllClients`
+and `expectedClientIds` are checked together against the locked row and its visible-client rows when
+replacing visibility, and only after all supplied expectations pass does `GetRoleByRoleIdentifier`
+run on the transaction before any mutation; a stale `expectedRoleIdentifier`,
+`expectedDescription`, `expectedVisibleToAllClients` or `expectedClientIds` answers
+`409 CONCURRENT_UPDATE` before any name-in-use refusal, while a fresh collision or `UpdateRole`'s
+own unique-key race on `role_identifier` against `CreateRole` stays
+`400 handler.role.identifier_in_use`, separate from any `roles_visible_clients` unique-key failure).
+List saves guarded by the administrators' lock (user, group, client and role permissions, user and
+client groups, user, group and client roles, new-user default roles and groups, role visible
+clients, and a client's redirect URIs, sign-out redirect URIs, web origins and introspection
+resources) take `AcquireManagePermissionRow` first, so concurrent saves serialize: an otherwise
+permitted save whose expected set differs on reread after an earlier save commits returns
+`409 CONCURRENT_UPDATE` with nothing written (a first save that left the stored set unchanged or
+only repaired duplicates leaves the expected set current), as the data tier's `list_save_test.go`
+shows for redirect URIs on MySQL, PostgreSQL and SQL Server (#1135 decision 2); a legal document's
+apps serialize under `AcquireLegalDocumentRow`, while resource permissions remain unlocked and merge
+item by item on overlap. A row lock is for one row read, decided on and written
 back with a security consequence, which today means #245's public/confidential switch
 (`AcquireClientRow`), #710's change of a client's identifier (`AcquireClientRow`):
 `SetClientIdentifier`, the column's one writer after creation, reads the identifier with

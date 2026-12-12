@@ -2,12 +2,14 @@ package adminrolehandlers
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
@@ -17,12 +19,14 @@ import (
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
 const (
 	roleVisibilityAllClients      = "all_clients"
 	roleVisibilitySelectedClients = "selected_clients"
+	maxRoleDescriptionLength      = 100
 )
 
 // roleDetailsGetAPI is what the role details page GET needs: the role with callerCan and
@@ -42,7 +46,9 @@ type roleDetailsPostAPI interface {
 
 type roleDetailsForm struct {
 	roleIdentifier               string
+	expectedRoleIdentifier       string
 	description                  string
+	expectedDescription          string
 	includeInAccessToken         bool
 	includeInIDToken             bool
 	visibleToAllClients          bool
@@ -62,7 +68,9 @@ func storedRoleDetailsForm(role *api.RoleResponse) roleDetailsForm {
 	copy(expected, role.ClientIDs)
 	return roleDetailsForm{
 		roleIdentifier:               role.RoleIdentifier,
+		expectedRoleIdentifier:       role.RoleIdentifier,
 		description:                  role.Description,
+		expectedDescription:          role.Description,
 		includeInAccessToken:         role.IncludeInAccessToken,
 		includeInIDToken:             role.IncludeInIDToken,
 		visibleToAllClients:          role.VisibleToAllClients,
@@ -72,6 +80,50 @@ func storedRoleDetailsForm(role *api.RoleResponse) roleDetailsForm {
 		expectedVisibleToAllClients:  role.VisibleToAllClients,
 		expectedClientIDs:            expected,
 	}
+}
+
+func encodeExpectedRoleDescription(description string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(description))
+}
+
+func parsePostedExpectedDescriptionStrict(values []string) (string, bool) {
+	if len(values) != 1 {
+		return "", false
+	}
+	raw := values[0]
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(raw)
+	if err != nil {
+		return "", false
+	}
+	// Re-encoding rejects whitespace (including \r and \n ignored by encoding/base64), padding, and
+	// any non-canonical representation under RFC 4648 sections 3.2, 3.5 and 5 (#1151 decision 8).
+	if base64.RawURLEncoding.EncodeToString(decoded) != raw {
+		return "", false
+	}
+	if !utf8.Valid(decoded) {
+		return "", false
+	}
+	text := string(decoded)
+	if inputvalidation.TextLength(text) > maxRoleDescriptionLength || inputvalidation.ContainsAngleBrackets(text) {
+		return "", false
+	}
+	return text, true
+}
+
+// stripHTMLTextNewlines mirrors HTML's value sanitization algorithm for <input type="text">,
+// stripping U+000A LF and U+000D CR so an untouched single-line input preserves stored line breaks.
+func stripHTMLTextNewlines(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r", ""), "\n", "")
+}
+
+func parsePostedExpectedRoleIdentifierStrict(values []string) (string, bool) {
+	if len(values) != 1 {
+		return "", false
+	}
+	if inputvalidation.NewIdentifierValidator().Validate(values[0], true) != nil {
+		return "", false
+	}
+	return values[0], true
 }
 
 func parsePostedVisibilityStrict(values []string) (bool, bool) {
@@ -193,7 +245,9 @@ func renderRoleDetails(
 		"storedRole":                   role,
 		"callerCan":                    roleResp.CallerCan,
 		"roleIdentifier":               form.roleIdentifier,
+		"expectedRoleIdentifier":       form.expectedRoleIdentifier,
 		"description":                  form.description,
+		"expectedDescription":          encodeExpectedRoleDescription(form.expectedDescription),
 		"includeInAccessToken":         form.includeInAccessToken,
 		"includeInIdToken":             form.includeInIDToken,
 		"visibleToAllClients":          form.visibleToAllClients,
@@ -302,9 +356,9 @@ func HandleDetailsPost(
 			return
 		}
 
-		// The role as stored, which a refused save keeps as the page title, header and the
-		// original identifier the rename question compares against, while the inputs hold what was
-		// typed.
+		// The role as stored, used for the page title, header, local stale-edit checks and
+		// conflict recovery; ordinary validation refusals keep what was typed together with its
+		// original expectations and rename baseline.
 		roleResp, err := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
@@ -322,9 +376,7 @@ func HandleDetailsPost(
 		}
 
 		rawIdentifier := r.PostFormValue("roleIdentifier")
-		rawDescription := r.PostFormValue("description")
 		roleIdentifier := strings.TrimSpace(rawIdentifier)
-		description := strings.TrimSpace(rawDescription)
 		includeInAccessToken := r.PostFormValue("includeInAccessToken") == "on"
 		includeInIDToken := r.PostFormValue("includeInIdToken") == "on"
 
@@ -342,6 +394,30 @@ func HandleDetailsPost(
 		}
 
 		storedForm := storedRoleDetailsForm(role)
+		expectedRoleIdentifier, expectedRoleIdentifierOK := parsePostedExpectedRoleIdentifierStrict(r.PostForm["expectedRoleIdentifier"])
+		if !expectedRoleIdentifierOK {
+			// Refuse missing, repeated or malformed original identifier locally without calling
+			// UpdateRole, showing the current stored state for review (#1151 decision 6).
+			redraw(roleResp, storedForm, i18n.T(r.Context(), "adminconsole.admin_roles.details.error_stale_form"), "")
+			return
+		}
+		expectedDescription, expectedDescriptionOK := parsePostedExpectedDescriptionStrict(r.PostForm["expectedDescription"])
+		descValues := r.PostForm["description"]
+		if !expectedDescriptionOK || len(descValues) != 1 {
+			// Refuse missing, repeated or malformed original description or missing/repeated
+			// submitted description locally without calling UpdateRole (#1151 decisions 6 and 8).
+			redraw(roleResp, storedForm, i18n.T(r.Context(), "adminconsole.admin_roles.details.error_stale_form"), "")
+			return
+		}
+		rawDescription := descValues[0]
+		description := strings.TrimSpace(rawDescription)
+		if expectedRoleIdentifier != role.RoleIdentifier {
+			// Another save renamed the role after this tab loaded. Discard the stale draft and
+			// show the current stored details immediately without calling UpdateRole (#1151 decision 6).
+			redraw(roleResp, storedForm, i18n.T(r.Context(), "adminconsole.admin_roles.details.error_identifier_changed"), "")
+			return
+		}
+
 		visibleToAll, visibilityValid := parsePostedVisibilityStrict(r.PostForm["visibility"])
 		expectedVisibleToAll, expectedVisibilityOK := parsePostedVisibilityStrict(r.PostForm["expectedVisibility"])
 		expectedIncludeInAccessToken, expectedAccessOK := parsePostedBoolStrict(r.PostForm["expectedIncludeInAccessToken"])
@@ -365,7 +441,9 @@ func HandleDetailsPost(
 			// malformed input can never widen a restricted role's visibility.
 			safeForm := roleDetailsForm{
 				roleIdentifier:               rawIdentifier,
+				expectedRoleIdentifier:       expectedRoleIdentifier,
 				description:                  rawDescription,
+				expectedDescription:          expectedDescription,
 				includeInAccessToken:         includeInAccessToken,
 				includeInIDToken:             includeInIDToken,
 				visibleToAllClients:          storedForm.visibleToAllClients,
@@ -393,7 +471,9 @@ func HandleDetailsPost(
 		}
 		submittedForm := roleDetailsForm{
 			roleIdentifier:               rawIdentifier,
+			expectedRoleIdentifier:       expectedRoleIdentifier,
 			description:                  rawDescription,
+			expectedDescription:          expectedDescription,
 			includeInAccessToken:         includeInAccessToken,
 			includeInIDToken:             includeInIDToken,
 			visibleToAllClients:          visibleToAll,
@@ -404,6 +484,7 @@ func HandleDetailsPost(
 			expectedClientIDs:            expectedClientIDs,
 		}
 
+		descriptionChanged := rawDescription != stripHTMLTextNewlines(expectedDescription)
 		accessSwitchChanged := includeInAccessToken != expectedIncludeInAccessToken
 		idSwitchChanged := includeInIDToken != expectedIncludeInIDToken
 		visibilityChanged := visibleToAll != expectedVisibleToAll ||
@@ -413,13 +494,17 @@ func HandleDetailsPost(
 			// Another save changed the visibility mode (for example between All clients and an
 			// empty restricted selection, where both ID lists are empty) after the page loaded.
 			// Require review of the fresh stored state before saving a visibility change.
-			redraw(roleResp, storedForm, i18n.T(r.Context(), "adminconsole.refusal.concurrent_update"), "")
+			redraw(roleResp, storedForm, i18n.T(r.Context(), "adminconsole.admin_roles.details.error_visibility_changed"), "")
 			return
 		}
 
 		updateReq := &api.UpdateRoleRequest{
-			RoleIdentifier: roleIdentifier,
-			Description:    description,
+			RoleIdentifier:         roleIdentifier,
+			ExpectedRoleIdentifier: expectedRoleIdentifier,
+		}
+		if descriptionChanged {
+			updateReq.Description = &description
+			updateReq.ExpectedDescription = &expectedDescription
 		}
 		if idSwitchChanged {
 			updateReq.IncludeInIDToken = &includeInIDToken
@@ -434,6 +519,7 @@ func HandleDetailsPost(
 			}
 			updateReq.VisibleToAllClients = &visibleToAll
 			updateReq.ClientIDs = &clientIDs
+			updateReq.ExpectedVisibleToAllClients = &expectedVisibleToAll
 			updateReq.ExpectedClientIDs = &expectedClientIDs
 		}
 
@@ -442,8 +528,8 @@ func HandleDetailsPost(
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				var apiErr *apiclient.APIError
 				if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict && apiErr.Code == "CONCURRENT_UPDATE" {
-					// Reload fresh stored state after a visibility conflict so the administrator
-					// reviews the current settings before saving again.
+					// Reload fresh stored state after a concurrent-update conflict so the
+					// administrator reviews the current settings and edit permissions before saving again.
 					freshResp, reloadErr := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 					if reloadErr != nil {
 						render.HandleAPIError(httpHelper, w, r, reloadErr)

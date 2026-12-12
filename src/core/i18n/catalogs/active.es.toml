@@ -667,6 +667,10 @@
 "adminconsole.not_found.title" = "Página no encontrada"
 "adminconsole.not_found.body" = "Puede que la dirección esté mal escrita o que la página haya cambiado de ubicación."
 
+"adminconsole.method_not_allowed.page_title" = "No puedes abrir esta dirección directamente"
+"adminconsole.method_not_allowed.title" = "No puedes abrir esta dirección directamente"
+"adminconsole.method_not_allowed.body" = "Esta dirección corresponde a una acción de la consola de administración. Ve a la página donde quieras realizar esa acción."
+
 "adminconsole.unauthorized.page_title" = "Acceso denegado"
 "adminconsole.unauthorized.title" = "Acceso denegado"
 "adminconsole.unauthorized.body" = "No tienes acceso a esta página. Si te dieron acceso después de iniciar sesión, vuelve a iniciar sesión."
@@ -1837,6 +1841,9 @@
 "adminconsole.admin_roles.details.no_visible_clients_notice" = "No hay ningún cliente seleccionado, así que el nombre de este rol no es visible para ningún cliente. Selecciona clientes abajo o elige Todos los clientes."
 "adminconsole.admin_roles.details.no_visible_clients_notice_readonly" = "No hay ningún cliente seleccionado, así que el nombre de este rol no es visible para ningún cliente."
 "adminconsole.admin_roles.details.error_invalid_visibility" = "Elige quién puede ver este rol e inténtalo de nuevo."
+"adminconsole.admin_roles.details.error_identifier_changed" = "El identificador de este rol cambió después de cargar esta página. No se guardó nada: revisa los detalles actuales y vuelve a aplicar tus cambios."
+"adminconsole.admin_roles.details.error_visibility_changed" = "La visibilidad de clientes de este rol cambió después de cargar esta página. No se guardó nada: revisa los detalles actuales y vuelve a aplicar tus cambios."
+"adminconsole.admin_roles.details.error_stale_form" = "Esta página está desactualizada o incompleta. No se guardó nada: revisa los detalles actuales y vuelve a aplicar tus cambios."
 
 "adminconsole.admin_roles.permissions.created_successfully" = "Rol creado."
 "adminconsole.admin_roles.permissions.saved_successfully" = "Permisos guardados."
@@ -2830,6 +2837,9 @@
 "handler.role.new_user_default_administrative_permission" = "Los roles asignados a los nuevos usuarios, directamente o a través de un grupo predeterminado, no pueden incluir permisos administrativos. Quitar un rol o un grupo de los valores predeterminados para nuevos usuarios no se lo retira a quienes ya lo recibieron, por lo que hacer administrativo este rol después podría darles acceso administrativo. Crea un rol nuevo para el acceso administrativo en su lugar."
 "handler.role.holders_changed" = "Quienes tienen este rol cambiaron después de cargarlo. No se guardó nada: revisa los titulares actuales e inténtalo de nuevo."
 "handler.role.reach_changed" = "A quiénes alcanza este rol cambió después de cargarlo. No se guardó nada: revisa a quiénes alcanza e inténtalo de nuevo."
+"handler.role.identifier_changed" = "El identificador de este rol cambió después de cargarlo. No se guardó nada: vuelve a leer el rol, revísalo e inténtalo de nuevo."
+"handler.role.description_changed" = "La descripción de este rol cambió después de cargarlo. No se guardó nada: vuelve a leer el rol, revísalo e inténtalo de nuevo."
+"handler.role.visibility_changed" = "La visibilidad de clientes de este rol cambió después de cargarlo. No se guardó nada: vuelve a leer el rol, revísalo e inténtalo de nuevo."
 "handler.role_user.already_holds" = "El usuario ya tiene este rol."
 "handler.role_user.not_holder" = "El usuario no tiene este rol."
 "handler.role_group.already_holds" = "El grupo ya tiene este rol."

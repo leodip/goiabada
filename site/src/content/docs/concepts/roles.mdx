@@ -97,7 +97,9 @@ Access tokens already issued that carry a permission you removed stop working at
 
 Renaming a role on **Details** keeps its permissions, every holder it was given to, and its client visibility list. New `roles` claims in tokens and `/userinfo` that include the role carry the new identifier, while signed tokens already issued keep the old one until they expire.
 
-When you change **Role identifier** on **Details** and click **Save**, the admin console asks you to confirm before saving. Click **Save** in the dialog to apply your changes, or click **Cancel** (or press Escape) to return to the form with your edits intact. Other edits on **Details** save directly when **Role identifier** is unchanged.
+When **Role identifier** on **Details** differs from the name the form loaded with and you click **Save**, the admin console asks you to confirm before saving. Click **Save** in the dialog to apply your changes, or click **Cancel** (or press Escape) to return to the form with your edits intact. Other edits on **Details** save directly without that confirmation while **Role identifier** still matches the name the form loaded with.
+
+When you save an otherwise valid, authorized edit, if the role's current identifier—or the current description or client visibility when you're changing that setting—still differs from what the page loaded with, your save stops without changing anything and reloads the current details for review. Reapply your changes there: keeping the reloaded identifier saves directly, and changing it again asks to confirm.
 
 You delete a role from **Delete** on the roles list or **Delete role** on **Details**. The delete page shows how many users, groups and clients hold the role directly and asks you to type its identifier to confirm. If those holder counts change before you submit, the delete stops and shows the current counts.
 
