@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/data"
@@ -86,7 +87,9 @@ func TestUpdateClientNotOwningAuthenticationMode_TakesTheModeFromTheRowNotTheCal
 		Run(func(args mock.Arguments) { written = args.Get(2).(*record.Client) }).Return(nil).Once()
 
 	stale := &record.Client{ID: 7, IsPublic: true, ClientSecretEncrypted: nil, Description: "edited"}
-	require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, stale, nil, consoleClientOwnedSwitches{}))
+	saved, err := updateClientNotOwningAuthenticationMode(context.Background(), database, stale, clientSectionSave{tokens: &clientTokensSave{}}, false)
+	require.NoError(t, err)
+	require.NotNil(t, saved)
 
 	require.NotNil(t, written)
 	assert.False(t, written.IsPublic, "the write must carry the row's authentication mode")
@@ -94,6 +97,10 @@ func TestUpdateClientNotOwningAuthenticationMode_TakesTheModeFromTheRowNotTheCal
 	// The field this endpoint does own still lands, or the helper would be protecting the row by
 	// discarding the request.
 	assert.Equal(t, "edited", written.Description)
+	assert.False(t, saved.IsPublic)
+	assert.Equal(t, secret, saved.ClientSecretEncrypted)
+	assert.True(t, stale.IsPublic, "the loaded snapshot must not be mutated")
+	assert.Nil(t, stale.ClientSecretEncrypted, "the loaded snapshot must not be mutated")
 
 	// The read is inside the transaction that writes. Reading it before RunInTransaction, which
 	// the mock records at entry before the body runs, would leave exactly the gap this helper
@@ -139,7 +146,9 @@ func TestUpdateClientNotOwningAuthenticationMode_ReappliesThePublicInvariantsAga
 		PKCERequired:             &pkceOff,
 		ClientCredentialsEnabled: true,
 	}
-	require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, stale, nil, consoleClientOwnedSwitches{}))
+	saved, err := updateClientNotOwningAuthenticationMode(context.Background(), database, stale, clientSectionSave{tokens: &clientTokensSave{}}, false)
+	require.NoError(t, err)
+	require.NotNil(t, saved)
 
 	require.NotNil(t, written)
 	assert.True(t, written.IsPublic, "the write must carry the row's authentication mode")
@@ -149,6 +158,9 @@ func TestUpdateClientNotOwningAuthenticationMode_ReappliesThePublicInvariantsAga
 		"a public client must not be stored with a nil pkce_required: it renders as inherit")
 	assert.True(t, *written.PKCERequired,
 		"a public client must not be stored with pkce_required false")
+	assert.True(t, stale.ClientCredentialsEnabled, "the loaded snapshot must not be mutated")
+	require.NotNil(t, stale.PKCERequired)
+	assert.False(t, *stale.PKCERequired, "the loaded snapshot must not be mutated")
 }
 
 // TestUpdateClientNotOwningAuthenticationMode_LeavesAConfidentialClientsFlowsAlone is the boundary
@@ -174,7 +186,9 @@ func TestUpdateClientNotOwningAuthenticationMode_LeavesAConfidentialClientsFlows
 		PKCERequired:             &pkceOff,
 		ClientCredentialsEnabled: true,
 	}
-	require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, client, nil, consoleClientOwnedSwitches{}))
+	saved, err := updateClientNotOwningAuthenticationMode(context.Background(), database, client, clientSectionSave{tokens: &clientTokensSave{}}, false)
+	require.NoError(t, err)
+	require.NotNil(t, saved)
 
 	require.NotNil(t, written)
 	assert.True(t, written.ClientCredentialsEnabled,
@@ -193,8 +207,9 @@ func TestUpdateClientNotOwningAuthenticationMode_ADisappearedClientIsAnErrorNotA
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).Return(nil, nil).Once()
 
-	err := updateClientNotOwningAuthenticationMode(context.Background(), database, &record.Client{ID: 7}, nil, consoleClientOwnedSwitches{})
+	saved, err := updateClientNotOwningAuthenticationMode(context.Background(), database, &record.Client{ID: 7}, clientSectionSave{tokens: &clientTokensSave{}}, false)
 	require.Error(t, err)
+	assert.Nil(t, saved)
 	assert.Equal(t, err, stub.BodyErr, "the body hands its error to the helper, which rolls back")
 	assertNotAttemptedOnClientDatabase(t, database, "UpdateClient")
 }
@@ -211,8 +226,9 @@ func TestUpdateClientNotOwningAuthenticationMode_AFailedAcquisitionDoesNotWrite(
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).
 		Return(errors.New("deadlock found when trying to get lock")).Once()
 
-	err := updateClientNotOwningAuthenticationMode(context.Background(), database, &record.Client{ID: 7, IsPublic: true}, nil, consoleClientOwnedSwitches{})
+	saved, err := updateClientNotOwningAuthenticationMode(context.Background(), database, &record.Client{ID: 7, IsPublic: true}, clientSectionSave{tokens: &clientTokensSave{}}, false)
 	require.Error(t, err)
+	assert.Nil(t, saved)
 	assert.Equal(t, err, stub.BodyErr, "the body hands its error to the helper unchanged, which is what lets a real deadlock be rerun")
 	assertNotAttemptedOnClientDatabase(t, database, "GetClientByID", "UpdateClient")
 }
@@ -273,9 +289,12 @@ func TestUpdateClientNotOwningAuthenticationMode_RememberConsent(t *testing.T) {
 			// answer taken from the stale copy shows.
 			client := &record.Client{ID: 7, ClientIdentifier: "a-client", IsPublic: tc.loadedPublic, RememberConsent: !tc.rowRemember}
 			settings := &clientSettingsSave{identifier: "a-client", rememberConsent: tc.sent}
-			require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, client, settings, consoleClientOwnedSwitches{enabled: true}))
+			saved, err := updateClientNotOwningAuthenticationMode(context.Background(), database, client, clientSectionSave{settings: settings}, false)
+			require.NoError(t, err)
+			require.NotNil(t, saved)
 
-			assert.Equal(t, tc.wantAnswer, client.RememberConsent, "the value the save answers with")
+			assert.Equal(t, tc.wantAnswer, saved.RememberConsent, "the value the save answers with")
+			assert.Equal(t, !tc.rowRemember, client.RememberConsent, "the loaded snapshot must not be mutated")
 			if tc.wantWrite == nil {
 				assertNotAttemptedOnClientDatabase(t, database, "SetClientRememberConsent")
 			} else {
@@ -477,10 +496,13 @@ func TestUpdateClientNotOwningAuthenticationMode_AnswersRememberConsentFromTheRo
 	database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Once()
 
 	stale := &record.Client{ID: 7, IsPublic: false, RememberConsent: true}
-	require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, stale, nil, consoleClientOwnedSwitches{}))
+	saved, err := updateClientNotOwningAuthenticationMode(context.Background(), database, stale, clientSectionSave{tokens: &clientTokensSave{}}, false)
+	require.NoError(t, err)
+	require.NotNil(t, saved)
 
-	assert.False(t, stale.RememberConsent,
+	assert.False(t, saved.RememberConsent,
 		"a save loaded while the client was confidential must not answer Remember consent on for a public client")
+	assert.True(t, stale.RememberConsent, "the loaded snapshot must not be mutated")
 }
 
 // TestHandleClientAuthenticationPut_SwitchToConfidentialTurnsRememberConsentOn: a confidential
@@ -649,6 +671,329 @@ func TestHandleClientUpdatePut_AnswersTheMethodTheLockedRowHolds(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &response))
 	assert.True(t, response.Client.IsPublic)
 	assert.Empty(t, response.Client.TokenEndpointAuthMethod)
+}
+
+// TestHandleClientOAuth2FlowsPut_RetryAfterPublicAttemptKeepsSubmittedOverrides verifies that a
+// deadlock retry on PUT /clients/{id}/oauth2-flows starts each attempt from the original validated
+// overrides rather than state mutated by an aborted attempt. Attempt 1 sees a public row and forces
+// PKCE on and client credentials off, then aborts; attempt 2 sees a confidential row and must write
+// and answer the original submitted overrides.
+func TestHandleClientOAuth2FlowsPut_RetryAfterPublicAttemptKeepsSubmittedOverrides(t *testing.T) {
+	t.Parallel()
+
+	boolPtr := func(v bool) *bool { return &v }
+	t0 := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	t1 := time.Date(2026, 11, 1, 10, 1, 0, 0, time.UTC)
+	t2 := time.Date(2026, 11, 1, 10, 2, 0, 0, time.UTC)
+
+	cases := []struct {
+		name             string
+		body             string
+		wantPKCERequired *bool
+	}{
+		{
+			name:             "explicit PKCE false override survives failed public attempt",
+			body:             `{"authorizationCodeEnabled":true,"clientCredentialsEnabled":true,"pkceRequired":false,"implicitGrantEnabled":true,"resourceOwnerPasswordCredentialsEnabled":false}`,
+			wantPKCERequired: boolPtr(false),
+		},
+		{
+			name:             "inherited PKCE nil override survives failed public attempt",
+			body:             `{"authorizationCodeEnabled":true,"clientCredentialsEnabled":true,"pkceRequired":null,"implicitGrantEnabled":true,"resourceOwnerPasswordCredentialsEnabled":false}`,
+			wantPKCERequired: nil,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+
+			loaded := &record.Client{
+				ID:                       7,
+				ClientIdentifier:         "flows-client",
+				IsPublic:                 false,
+				ClientSecretEncrypted:    []byte("loaded-secret"),
+				AuthorizationCodeEnabled: false,
+				ClientCredentialsEnabled: false,
+				UpdatedAt:                sql.NullTime{Time: t0, Valid: true},
+			}
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(loaded, nil).Once()
+
+			firstTx := &sql.Tx{}
+			secondTx := &sql.Tx{}
+			deadlock := errors.New("Error 1213: Deadlock found when trying to get lock")
+			database.EXPECT().RunInTransaction(mock.Anything, mock.Anything).RunAndReturn(
+				func(_ context.Context, fn func(tx *sql.Tx) error) error {
+					require.ErrorIs(t, fn(firstTx), deadlock)
+					return fn(secondTx)
+				}).Once()
+
+			// Attempt 1 sees a public row: public invariants force client credentials off and PKCE on, then deadlocks.
+			database.On("AcquireClientRow", mock.Anything, firstTx, int64(7)).Return(nil).Once()
+			database.On("GetClientByID", mock.Anything, firstTx, int64(7)).
+				Return(&record.Client{ID: 7, ClientIdentifier: "flows-client", IsPublic: true}, nil).Once()
+			var firstWritten record.Client
+			database.On("UpdateClient", mock.Anything, firstTx, mock.Anything).
+				Run(func(args mock.Arguments) {
+					c := args.Get(2).(*record.Client)
+					firstWritten = *c
+					c.UpdatedAt = sql.NullTime{Time: t1, Valid: true}
+				}).Return(deadlock).Once()
+
+			// Attempt 2 sees a confidential row: must apply original submitted overrides, not attempt 1's forced public state.
+			freshSecret := []byte("fresh-secret")
+			database.On("AcquireClientRow", mock.Anything, secondTx, int64(7)).Return(nil).Once()
+			database.On("GetClientByID", mock.Anything, secondTx, int64(7)).
+				Return(&record.Client{
+					ID:                    7,
+					ClientIdentifier:      "flows-client",
+					IsPublic:              false,
+					ClientSecretEncrypted: freshSecret,
+				}, nil).Once()
+			var secondEntryUpdatedAt sql.NullTime
+			var secondWritten record.Client
+			database.On("UpdateClient", mock.Anything, secondTx, mock.Anything).
+				Run(func(args mock.Arguments) {
+					c := args.Get(2).(*record.Client)
+					secondEntryUpdatedAt = c.UpdatedAt
+					c.UpdatedAt = sql.NullTime{Time: t2, Valid: true}
+					secondWritten = *c
+				}).Return(nil).Once()
+
+			stubClientResponseLoads(database)
+			records := recordLoggedEvents(auditLogger)
+
+			r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/clients/7/oauth2-flows", strings.NewReader(tc.body))
+			r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage", "sub": "flows-admin"})
+			r = withPathValue(r, "id", "7")
+			rr := httptest.NewRecorder()
+			HandleClientOAuth2FlowsPut(database, auditLogger).ServeHTTP(rr, r)
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+			// Attempt 1 observed the public-client overrides before aborting.
+			assert.True(t, firstWritten.IsPublic)
+			assert.False(t, firstWritten.ClientCredentialsEnabled)
+			require.NotNil(t, firstWritten.PKCERequired)
+			assert.True(t, *firstWritten.PKCERequired)
+
+			// Attempt 2 started clean and wrote the original submitted overrides.
+			assert.True(t, secondEntryUpdatedAt.Valid && t0.Equal(secondEntryUpdatedAt.Time),
+				"aborted attempt 1 timestamp must not leak into attempt 2")
+			assert.False(t, secondWritten.IsPublic)
+			assert.Equal(t, freshSecret, secondWritten.ClientSecretEncrypted)
+			assert.True(t, secondWritten.AuthorizationCodeEnabled)
+			assert.True(t, secondWritten.ClientCredentialsEnabled)
+			if tc.wantPKCERequired == nil {
+				assert.Nil(t, secondWritten.PKCERequired)
+			} else {
+				require.NotNil(t, secondWritten.PKCERequired)
+				assert.Equal(t, *tc.wantPKCERequired, *secondWritten.PKCERequired)
+			}
+			require.NotNil(t, secondWritten.ImplicitGrantEnabled)
+			assert.True(t, *secondWritten.ImplicitGrantEnabled)
+			require.NotNil(t, secondWritten.ResourceOwnerPasswordCredentialsEnabled)
+			assert.False(t, *secondWritten.ResourceOwnerPasswordCredentialsEnabled)
+
+			var response api.UpdateClientResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &response))
+			assert.False(t, response.Client.IsPublic)
+			assert.True(t, response.Client.AuthorizationCodeEnabled)
+			assert.True(t, response.Client.ClientCredentialsEnabled)
+			if tc.wantPKCERequired == nil {
+				assert.Nil(t, response.Client.PKCERequired)
+			} else {
+				require.NotNil(t, response.Client.PKCERequired)
+				assert.Equal(t, *tc.wantPKCERequired, *response.Client.PKCERequired)
+			}
+			require.NotNil(t, response.Client.UpdatedAt)
+			assert.True(t, t2.Equal(*response.Client.UpdatedAt))
+
+			require.Len(t, *records, 1)
+			assert.Equal(t, audit.EventUpdatedClientOAuth2Flows, (*records)[0].event)
+			database.AssertExpectations(t)
+		})
+	}
+}
+
+// TestHandleClientAuthenticationPut_RolledBackAttemptDoesNotLeakTransitionOrState verifies that an
+// aborted transaction attempt in PUT /clients/{id}/authentication supplies neither transition flags
+// nor mutated fields or timestamps to a retry.
+func TestHandleClientAuthenticationPut_RolledBackAttemptDoesNotLeakTransitionOrState(t *testing.T) {
+	t.Parallel()
+
+	t0 := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
+	t1 := time.Date(2026, 11, 2, 10, 1, 0, 0, time.UTC)
+	t2 := time.Date(2026, 11, 2, 10, 2, 0, 0, time.UTC)
+
+	t.Run("rolled-back transition to public does not audit revocation when retry sees already public", func(t *testing.T) {
+		t.Parallel()
+
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		loaded := &record.Client{
+			ID:                    7,
+			ClientIdentifier:      "loaded-name",
+			IsPublic:              false,
+			ClientSecretEncrypted: []byte("old-secret"),
+			RememberConsent:       true,
+			UpdatedAt:             sql.NullTime{Time: t0, Valid: true},
+		}
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(loaded, nil).Once()
+
+		firstTx := &sql.Tx{}
+		secondTx := &sql.Tx{}
+		// Attempt 1 hits a unique violation during grant revocation so RevokeClientGrantsTx retries on secondTx.
+		datamocks.ExpectRunInTransaction(database, firstTx)
+		database.On("SetClientPublic", mock.Anything, firstTx, int64(7)).Return(true, nil).Once()
+		database.On("DeleteClientIntrospectionResourcesByClientID", mock.Anything, firstTx, int64(7)).Return(nil).Once()
+		database.On("UpdateClient", mock.Anything, firstTx, mock.Anything).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.Client).UpdatedAt = sql.NullTime{Time: t1, Valid: true}
+			}).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, firstTx, int64(7)).
+			Return(&record.Client{
+				ID:               7,
+				ClientIdentifier: "attempt-1-name",
+				IsPublic:         true,
+				RememberConsent:  false,
+			}, nil).Once()
+		database.On("RevokeCodesByClientID", mock.Anything, firstTx, int64(7)).Return(int64(2), nil).Once()
+		database.On("GetRefreshTokensByClientID", mock.Anything, firstTx, int64(7)).
+			Return([]*record.RefreshToken{{ID: 1, RefreshTokenJTI: "rt-1", FirstRefreshTokenJTI: "fam-1"}}, nil).Once()
+		database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, firstTx, "fam-1", "client_became_public").
+			Return(false, data.ErrUniqueViolation).Once()
+
+		// Attempt 2 finds the client already public: no revocation runs and no revocation event may be audited.
+		datamocks.ExpectRunInTransaction(database, secondTx)
+		database.On("SetClientPublic", mock.Anything, secondTx, int64(7)).Return(false, nil).Once()
+		database.On("DeleteClientIntrospectionResourcesByClientID", mock.Anything, secondTx, int64(7)).Return(nil).Once()
+		var secondEntryUpdatedAt sql.NullTime
+		database.On("UpdateClient", mock.Anything, secondTx, mock.Anything).
+			Run(func(args mock.Arguments) {
+				c := args.Get(2).(*record.Client)
+				secondEntryUpdatedAt = c.UpdatedAt
+				c.UpdatedAt = sql.NullTime{Time: t2, Valid: true}
+			}).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, secondTx, int64(7)).
+			Return(&record.Client{
+				ID:               7,
+				ClientIdentifier: "attempt-2-name",
+				IsPublic:         true,
+				RememberConsent:  true,
+			}, nil).Once()
+
+		stubClientResponseLoads(database)
+		records := recordLoggedEvents(auditLogger)
+
+		rr := httptest.NewRecorder()
+		HandleClientAuthenticationPut(database, auditLogger, testDataCipher).
+			ServeHTTP(rr, authenticationPutRequest(t, "7", api.UpdateClientAuthenticationRequest{IsPublic: true}))
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.True(t, secondEntryUpdatedAt.Valid && t0.Equal(secondEntryUpdatedAt.Time),
+			"aborted attempt 1 timestamp must not leak into attempt 2")
+
+		var response api.UpdateClientResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &response))
+		assert.True(t, response.Client.IsPublic)
+		assert.Equal(t, "attempt-2-name", response.Client.ClientIdentifier)
+		assert.True(t, response.Client.RememberConsent)
+		require.NotNil(t, response.Client.UpdatedAt)
+		assert.True(t, t2.Equal(*response.Client.UpdatedAt))
+
+		require.Len(t, *records, 1, "rolled-back transition must not audit revocation")
+		assert.Equal(t, audit.EventUpdatedClientAuthentication, (*records)[0].event)
+		database.AssertExpectations(t)
+	})
+
+	t.Run("rolled-back confidential attempt does not leak timestamp or fields into retry", func(t *testing.T) {
+		t.Parallel()
+
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		loaded := &record.Client{
+			ID:               7,
+			ClientIdentifier: "loaded-name",
+			IsPublic:         true,
+			RememberConsent:  false,
+			UpdatedAt:        sql.NullTime{Time: t0, Valid: true},
+		}
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(loaded, nil).Once()
+
+		firstTx := &sql.Tx{}
+		secondTx := &sql.Tx{}
+		deadlock := errors.New("Error 1213: Deadlock found when trying to get lock")
+		database.EXPECT().RunInTransaction(mock.Anything, mock.Anything).RunAndReturn(
+			func(_ context.Context, fn func(tx *sql.Tx) error) error {
+				require.ErrorIs(t, fn(firstTx), deadlock)
+				return fn(secondTx)
+			}).Once()
+
+		// Attempt 1 writes UpdateClient with t1, then deadlocks on SetClientRememberConsent.
+		database.On("AcquireClientRow", mock.Anything, firstTx, int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, firstTx, int64(7)).
+			Return(&record.Client{
+				ID:                      7,
+				ClientIdentifier:        "attempt-1-name",
+				IsPublic:                true,
+				TokenEndpointAuthMethod: "client_secret_post",
+			}, nil).Once()
+		database.On("UpdateClient", mock.Anything, firstTx, mock.Anything).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.Client).UpdatedAt = sql.NullTime{Time: t1, Valid: true}
+			}).Return(nil).Once()
+		database.On("SetClientRememberConsent", mock.Anything, firstTx, int64(7), true).Return(deadlock).Once()
+
+		// Attempt 2 starts clean from the loaded snapshot and commits with t2.
+		database.On("AcquireClientRow", mock.Anything, secondTx, int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, secondTx, int64(7)).
+			Return(&record.Client{
+				ID:                      7,
+				ClientIdentifier:        "attempt-2-name",
+				IsPublic:                true,
+				TokenEndpointAuthMethod: "",
+			}, nil).Once()
+		var secondEntryUpdatedAt sql.NullTime
+		database.On("UpdateClient", mock.Anything, secondTx, mock.Anything).
+			Run(func(args mock.Arguments) {
+				c := args.Get(2).(*record.Client)
+				secondEntryUpdatedAt = c.UpdatedAt
+				c.UpdatedAt = sql.NullTime{Time: t2, Valid: true}
+			}).Return(nil).Once()
+		database.On("SetClientRememberConsent", mock.Anything, secondTx, int64(7), true).Return(nil).Once()
+
+		stubClientResponseLoads(database)
+		records := recordLoggedEvents(auditLogger)
+
+		rr := httptest.NewRecorder()
+		HandleClientAuthenticationPut(database, auditLogger, testDataCipher).
+			ServeHTTP(rr, authenticationPutRequest(t, "7", api.UpdateClientAuthenticationRequest{
+				IsPublic:     false,
+				ClientSecret: strings.Repeat("Ab3", 20),
+			}))
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.True(t, secondEntryUpdatedAt.Valid && t0.Equal(secondEntryUpdatedAt.Time),
+			"aborted attempt 1 timestamp must not leak into attempt 2")
+
+		var response api.UpdateClientResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &response))
+		assert.False(t, response.Client.IsPublic)
+		assert.Equal(t, "attempt-2-name", response.Client.ClientIdentifier)
+		assert.Empty(t, response.Client.TokenEndpointAuthMethod)
+		assert.True(t, response.Client.RememberConsent)
+		require.NotNil(t, response.Client.UpdatedAt)
+		assert.True(t, t2.Equal(*response.Client.UpdatedAt))
+
+		require.Len(t, *records, 1)
+		assert.Equal(t, audit.EventUpdatedClientAuthentication, (*records)[0].event)
+		database.AssertExpectations(t)
+	})
 }
 
 // assertNotAttemptedOnClientDatabase fails naming the method, where the strict mock alone would

@@ -249,9 +249,12 @@ func TestUpdateClientNotOwningAuthenticationMode_TheOtherSavesNeverWriteTheIdent
 	database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Once()
 
 	stale := &record.Client{ID: 7, ClientIdentifier: "loaded-name"}
-	require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, stale, nil, consoleClientOwnedSwitches{}))
+	saved, err := updateClientNotOwningAuthenticationMode(context.Background(), database, stale, clientSectionSave{tokens: &clientTokensSave{}}, false)
+	require.NoError(t, err)
+	require.NotNil(t, saved)
 
-	assert.Equal(t, "renamed-meanwhile", stale.ClientIdentifier, "the answer takes the row's identifier")
+	assert.Equal(t, "renamed-meanwhile", saved.ClientIdentifier, "the answer takes the row's identifier")
+	assert.Equal(t, "loaded-name", stale.ClientIdentifier, "the loaded snapshot must not be mutated")
 	assertNotAttemptedOnClientDatabase(t, database, "SetClientIdentifier", "GetClientByClientIdentifier")
 }
 
