@@ -49,6 +49,8 @@ func TestNarrowPermissions_EachOpensItsRoutesAndRefusesAdjacent(t *testing.T) {
 	ordinaryPerm := createPermission(t, ordinaryRes.ID)
 
 	ordinaryRole := createTestRoleWithPermissions(t, ordinaryPerm.ID)
+	require.NoError(t, database.CreateUserRole(ctx, nil, &record.UserRole{UserID: ordinaryUser.ID, RoleID: ordinaryRole.ID}))
+	require.NoError(t, database.CreateClientRole(ctx, nil, &record.ClientRole{ClientID: ordinaryClient.ID, RoleID: ordinaryRole.ID}))
 
 	assertRefusedScope := func(t *testing.T, resp *http.Response) {
 		t.Helper()
@@ -69,6 +71,16 @@ func TestNarrowPermissions_EachOpensItsRoutesAndRefusesAdjacent(t *testing.T) {
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
 
 		assertRefusedScope(t, makeAPIRequest(t, http.MethodPut, fmt.Sprintf("%s/api/v1/admin/users/%d/enabled", baseURL, ordinaryUser.ID), token, api.UpdateUserEnabledRequest{Enabled: false}))
+
+		// The role's holders open on their real route, with only the users and groups part.
+		holders := getRoleHolders(t, token, ordinaryRole.ID)
+		assert.Nil(t, holders.Clients, "read-users does not open the clients part")
+		require.NotNil(t, holders.UsersAndGroups)
+		require.Len(t, holders.UsersAndGroups.Holders, 1)
+		holder := holders.UsersAndGroups.Holders[0]
+		assert.Equal(t, api.HolderKindUser, holder.Kind)
+		assert.Equal(t, ordinaryUser.ID, holder.ID)
+		assert.Equal(t, []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindDirect}}, holder.Routes)
 	})
 
 	t.Run(builtin.ReadClientsPermissionIdentifier, func(t *testing.T) {
@@ -80,6 +92,16 @@ func TestNarrowPermissions_EachOpensItsRoutesAndRefusesAdjacent(t *testing.T) {
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
 
 		assertRefusedScope(t, makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/clients/%d/secret", baseURL, ordinaryClient.ID), token, nil))
+
+		// The role's holders open on their real route, with only the clients part.
+		holders := getRoleHolders(t, token, ordinaryRole.ID)
+		assert.Nil(t, holders.UsersAndGroups, "read-clients does not open the users and groups part")
+		require.NotNil(t, holders.Clients)
+		require.Len(t, holders.Clients.Holders, 1)
+		holder := holders.Clients.Holders[0]
+		assert.Equal(t, api.HolderKindClient, holder.Kind)
+		assert.Equal(t, ordinaryClient.ID, holder.ID)
+		assert.Equal(t, ordinaryClient.ClientIdentifier, holder.ClientIdentifier)
 	})
 
 	t.Run(builtin.ReadSettingsPermissionIdentifier, func(t *testing.T) {
@@ -229,7 +251,19 @@ func TestNarrowPermissions_EachOpensItsRoutesAndRefusesAdjacent(t *testing.T) {
 		t.Cleanup(func() { _ = database.DeleteRole(context.Background(), nil, created.Role.ID) })
 
 		assertRefusedScope(t, makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/roles/%d/reach", baseURL, ordinaryRole.ID), token, nil))
+		assertRefusedScope(t, makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/roles/%d/holders", baseURL, ordinaryRole.ID), token, nil))
 	})
+}
+
+// getRoleHolders reads GET /api/v1/admin/roles/{id}/holders and requires 200 OK.
+func getRoleHolders(t *testing.T, token string, roleID int64) api.GetHoldersResponse {
+	t.Helper()
+	resp := makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/roles/%d/holders", appConfig.AuthServer.BaseURL, roleID), token, nil)
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	var holders api.GetHoldersResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&holders))
+	return holders
 }
 
 // TestNarrowPermissions_CeilingsAndExcludedRoutes verifies the administrative ceilings and excluded
