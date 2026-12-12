@@ -507,6 +507,84 @@ func TestHandlePermissionsConfirmGet_AddingAdminPermissionReadsWholeReachExclude
 	})
 }
 
+// The reach is paged by the larger of the two totals: a role reaching one user and 201 clients is
+// read to page 2, and the one client there that is not yet an administrator is named.
+func TestHandlePermissionsConfirmGet_AddingAdminPermissionReadsClientPagesPastTheUsers(t *testing.T) {
+	role, resources, permsByRes := testRolePermissionsFixtures()
+
+	page1Clients := make([]api.RoleReachClientResponse, 200)
+	for i := range page1Clients {
+		page1Clients[i] = api.RoleReachClientResponse{
+			ClientResponse:  api.ClientResponse{ID: int64(i + 1), ClientIdentifier: fmt.Sprintf("admin-cli-%03d", i+1)},
+			IsAdministrator: true,
+		}
+	}
+	apiClient := &rolePermissionsFakeAPI{
+		role:            role,
+		rolePerms:       []api.PermissionResponse{permsByRes[2][0]},
+		resources:       resources,
+		permsByResource: permsByRes,
+		reachFunc: func(_ int, page, size int) (*api.GetRoleReachResponse, error) {
+			if page == 1 {
+				return &api.GetRoleReachResponse{
+					Users: []api.RoleReachUserResponse{{
+						UserResponse:    api.UserResponse{ID: 1, Email: "admin@example.com"},
+						IsAdministrator: true,
+					}},
+					UserTotal:   1,
+					Clients:     page1Clients,
+					ClientTotal: 201,
+					Page:        1,
+					Size:        size,
+					Fingerprint: "fp-clients",
+				}, nil
+			}
+			return &api.GetRoleReachResponse{
+				UserTotal: 1,
+				Clients: []api.RoleReachClientResponse{{
+					ClientResponse:  api.ClientResponse{ID: 201, ClientIdentifier: "late-cli"},
+					IsAdministrator: false,
+				}},
+				ClientTotal: 201,
+				Page:        2,
+				Size:        size,
+				Fingerprint: "fp-clients",
+			}, nil
+		},
+	}
+
+	sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+	draftID := postDraftHelper(t, sess, 7, PermissionsPostInput{
+		PermissionIDs:         []int64{201, 102}, // adding authserver:admin-read (administrative)
+		ExpectedPermissionIDs: []int64{201},
+	})
+
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_permissions_confirm.html").Once()
+
+	sessStore := sessionstoremocks.NewStore(t)
+	sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+
+	req := handlertest.Request(http.MethodGet, "/admin/roles/7/permissions/confirm?draft="+draftID,
+		jwtWithScope("openid authserver:manage"),
+		handlertest.WithPathValue("roleId", "7"),
+	)
+	HandlePermissionsConfirmGet(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+
+	require.Equal(t, []reachCall{
+		{RoleID: 7, Page: 1, Size: 200},
+		{RoleID: 7, Page: 2, Size: 200},
+	}, apiClient.reachCalls)
+	bind := handlertest.Bind(t, httpHelper)
+	assert.Equal(t, "This 1 client will become an administrator.", bind["newAdministratorsSentence"])
+	entries, ok := bind["newAdmins"].([]NewAdminEntry)
+	require.True(t, ok)
+	require.Len(t, entries, 1)
+	assert.Equal(t, "client", entries[0].Kind)
+	assert.Equal(t, "late-cli", entries[0].Primary)
+}
+
 func TestHandlePermissionsConfirmGet_AddingAdminPermissionWithZeroHoldersStillReadsReachForFingerprint(t *testing.T) {
 	role, resources, permsByRes := testRolePermissionsFixtures()
 	role.UserCount, role.GroupCount, role.ClientCount = 0, 0, 0
