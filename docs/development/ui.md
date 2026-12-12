@@ -703,7 +703,12 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   write ability (`admin_settings_general.html`'s **New users**, gated on `new-user-defaults.write`
   and posting to `/admin/settings/new-user-defaults`), it sits in its own `panel` with its own
   form, Save button and notices, while the primary form declares its own `action` so a redraw of
-  one form never redirects the other's submit. An action on the whole page that changes what is stored
+  one form never redirects the other's submit. Its success and conflict answers redirect to the page
+  at `#formNewUserDefaults` so their notices open in view at the bottom of the page, while its form
+  `action` carries no fragment because a page opened at a fragment skips `autofocus`. On a refusal
+  redraw that has no control to focus (a refused list with no choices left, or a refusal about no
+  field), its message takes `tabindex="-1"` and `autofocus` so it takes focus and opens in view. An
+  action on the whole page that changes what is stored
   (`admin_settings_keys.html`, Rotate keys) is a form posted from `page-actions`, asked first in a
   `confirm_change` dialog, which answers with the page again. A choice among a few options
   (`admin_settings_branding_brand.html`, its appearance): `option-card`s in a fieldset with a legend; several of many
