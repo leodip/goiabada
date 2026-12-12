@@ -1,7 +1,10 @@
 package apihandlers
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -479,11 +482,14 @@ func TestCeilingUnderLock_PermissionSavesRefusedWhenTargetBecomesAdministratorUn
 // with nothing written and answers 403 MANAGE_SCOPE_REQUIRED with administrator_change_refused.
 func TestCeilingUnderLock_UserWritesRefusedWhenUserBecomesAdministratorUnderLock(t *testing.T) {
 	cases := []struct {
-		name           string
-		serve          func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder
-		expectPreReads func(database *datamocks.Database)
-		lockedUser     *record.User
-		forbiddenCalls []string
+		name                 string
+		serve                func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder
+		expectPreReads       func(database *datamocks.Database)
+		lockedUser           *record.User
+		expectAdminUnderLock func(database *datamocks.Database)
+		wantRoleIDs          []int64
+		assertBody           func(t *testing.T, rr *httptest.ResponseRecorder)
+		forbiddenCalls       []string
 	}{
 		{
 			name: "PUT /users/{id}/password",
@@ -571,6 +577,97 @@ func TestCeilingUnderLock_UserWritesRefusedWhenUserBecomesAdministratorUnderLock
 			lockedUser:     &record.User{ID: targetUserID, Subject: "sub-52", Enabled: true},
 			forbiddenCalls: []string{"DeleteUser"},
 		},
+		{
+			name: "PUT /users/{id}/profile",
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/profile",
+					`{"givenName":"Ann","familyName":"Lovelace"}`, granularScopeOfTarget, map[string]string{"id": "52"})
+				rr := httptest.NewRecorder()
+				HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger).ServeHTTP(rr, r)
+				return rr
+			},
+			expectPreReads: func(database *datamocks.Database) { expectTargetUser(database, nil) },
+			lockedUser:     &record.User{ID: targetUserID, Subject: "sub-52", Email: "target@example.com", Enabled: true},
+			forbiddenCalls: []string{"SetUserProfile"},
+		},
+		{
+			name: "PUT /users/{id}/address",
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/address",
+					`{"addressLine1":"1 Long Road"}`, granularScopeOfTarget, map[string]string{"id": "52"})
+				rr := httptest.NewRecorder()
+				HandleUserAddressPut(database, accountvalidation.NewAddressValidator(), auditLogger).ServeHTTP(rr, r)
+				return rr
+			},
+			expectPreReads: func(database *datamocks.Database) { expectTargetUser(database, nil) },
+			lockedUser:     &record.User{ID: targetUserID, Subject: "sub-52", Email: "target@example.com", Enabled: true},
+			expectAdminUnderLock: func(database *datamocks.Database) {
+				database.On("GetUserPermissionsByUserID", mock.Anything, ceilingLockTx, targetUserID).Return([]record.UserPermission{}, nil).Once()
+				database.On("GetUserRolesByUserID", mock.Anything, ceilingLockTx, targetUserID).Return([]record.UserRole{}, nil).Once()
+				database.On("GetUserGroupsByUserID", mock.Anything, ceilingLockTx, targetUserID).
+					Return([]record.UserGroup{{UserID: targetUserID, GroupID: heldAdminGroupID}}, nil).Once()
+				database.On("GetGroupPermissionsByGroupIDs", mock.Anything, ceilingLockTx, []int64{heldAdminGroupID}).
+					Return([]record.GroupPermission{{GroupID: heldAdminGroupID, PermissionID: permManage}}, nil).Once()
+				database.On("GetGroupRolesByGroupIDs", mock.Anything, ceilingLockTx, []int64{heldAdminGroupID}).
+					Return([]record.GroupRole{}, nil).Once()
+				expectAuthServerPermissionsOn(database, ceilingLockTx)
+			},
+			forbiddenCalls: []string{"SetUserAddress"},
+		},
+		{
+			name: "PUT /users/{id}/phone",
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/phone",
+					`{"phoneCountryUniqueId":"PRT_0","phoneNumber":"912 345 678","phoneNumberVerified":true}`, granularScopeOfTarget, map[string]string{"id": "52"})
+				rr := httptest.NewRecorder()
+				HandleUserPhonePut(database, accountvalidation.NewPhoneValidator(), auditLogger).ServeHTTP(rr, r)
+				return rr
+			},
+			expectPreReads: func(database *datamocks.Database) { expectTargetUser(database, nil) },
+			lockedUser:     &record.User{ID: targetUserID, Subject: "sub-52", Email: "target@example.com", Enabled: true},
+			expectAdminUnderLock: func(database *datamocks.Database) {
+				database.On("GetUserPermissionsByUserID", mock.Anything, ceilingLockTx, targetUserID).Return([]record.UserPermission{}, nil).Once()
+				database.On("GetUserRolesByUserID", mock.Anything, ceilingLockTx, targetUserID).
+					Return([]record.UserRole{{UserID: targetUserID, RoleID: heldAdminRoleID}}, nil).Once()
+				database.On("GetUserGroupsByUserID", mock.Anything, ceilingLockTx, targetUserID).Return([]record.UserGroup{}, nil).Once()
+				database.On("GetRolePermissionsByRoleIDs", mock.Anything, ceilingLockTx, []int64{heldAdminRoleID}).
+					Return([]record.RolePermission{{RoleID: heldAdminRoleID, PermissionID: permAdminRead}}, nil).Once()
+				expectAuthServerPermissionsOn(database, ceilingLockTx)
+			},
+			wantRoleIDs:    []int64{heldAdminRoleID},
+			forbiddenCalls: []string{"SetUserPhone"},
+		},
+		{
+			name: "POST /users/{id}/email/verification-code",
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodPost, "/api/v1/admin/users/52/email/verification-code",
+					"", granularScopeOfTarget, map[string]string{"id": "52"})
+				rr := httptest.NewRecorder()
+				HandleUserEmailVerificationCodePost(database, auditLogger, testDataCipher).ServeHTTP(rr, r)
+				return rr
+			},
+			expectPreReads: func(database *datamocks.Database) { expectTargetUser(database, nil) },
+			// Email also moved before the lock: the target-ceiling refusal takes priority over 409.
+			lockedUser: &record.User{ID: targetUserID, Subject: "sub-52", Email: "moved@example.com", Enabled: true},
+			expectAdminUnderLock: func(database *datamocks.Database) {
+				database.On("GetUserPermissionsByUserID", mock.Anything, ceilingLockTx, targetUserID).Return([]record.UserPermission{}, nil).Once()
+				database.On("GetUserRolesByUserID", mock.Anything, ceilingLockTx, targetUserID).Return([]record.UserRole{}, nil).Once()
+				database.On("GetUserGroupsByUserID", mock.Anything, ceilingLockTx, targetUserID).
+					Return([]record.UserGroup{{UserID: targetUserID, GroupID: heldAdminRoleGroupID}}, nil).Once()
+				database.On("GetGroupPermissionsByGroupIDs", mock.Anything, ceilingLockTx, []int64{heldAdminRoleGroupID}).
+					Return([]record.GroupPermission{}, nil).Once()
+				database.On("GetGroupRolesByGroupIDs", mock.Anything, ceilingLockTx, []int64{heldAdminRoleGroupID}).
+					Return([]record.GroupRole{{GroupID: heldAdminRoleGroupID, RoleID: heldGroupAdminRoleID}}, nil).Once()
+				database.On("GetRolePermissionsByRoleIDs", mock.Anything, ceilingLockTx, []int64{heldGroupAdminRoleID}).
+					Return([]record.RolePermission{{RoleID: heldGroupAdminRoleID, PermissionID: permManage}}, nil).Once()
+				expectAuthServerPermissionsOn(database, ceilingLockTx)
+			},
+			wantRoleIDs: []int64{heldGroupAdminRoleID},
+			assertBody: func(t *testing.T, rr *httptest.ResponseRecorder) {
+				assert.NotContains(t, rr.Body.String(), "verificationCode")
+			},
+			forbiddenCalls: []string{"TryIssueEmailVerificationCode"},
+		},
 	}
 
 	for _, tc := range cases {
@@ -585,13 +682,20 @@ func TestCeilingUnderLock_UserWritesRefusedWhenUserBecomesAdministratorUnderLock
 			expectAdministratorsLock(database, ceilingLockTx)
 			database.On("GetUserByIDForUpdate", mock.Anything, ceilingLockTx, targetUserID).
 				Return(tc.lockedUser, nil).Once()
-			expectUserAdminDirectlyOn(database, ceilingLockTx, targetUserID)
+			if tc.expectAdminUnderLock != nil {
+				tc.expectAdminUnderLock(database)
+			} else {
+				expectUserAdminDirectlyOn(database, ceilingLockTx, targetUserID)
+			}
 			records := recordLoggedEvents(auditLogger)
 
 			rr := tc.serve(t, database, auditLogger)
 
 			code, description := decodeErrorEnvelope(t, rr)
 			assertManageScopeRequired(t, rr, rr.Code, code, description)
+			if tc.assertBody != nil {
+				tc.assertBody(t, rr)
+			}
 			require.Error(t, stub.BodyErr, "the transaction must roll back")
 			txCalls := callsOn(database, ceilingLockTx)
 			require.GreaterOrEqual(t, len(txCalls), 2)
@@ -601,10 +705,16 @@ func TestCeilingUnderLock_UserWritesRefusedWhenUserBecomesAdministratorUnderLock
 			require.Len(t, *records, 1)
 			refusal := (*records)[0]
 			assert.Equal(t, audit.EventAdministratorChangeRefused, refusal.event)
+			assert.Equal(t, grantCaller, refusal.details["logged_in_user"])
+			assert.Contains(t, refusal.details, "method")
+			assert.Contains(t, refusal.details, "route")
 			assert.Equal(t, ceilingTarget, refusal.details["ceiling"])
 			assert.Equal(t, targetKindUser, refusal.details["target_kind"])
 			assert.Equal(t, targetUserID, refusal.details["target_id"])
 			assert.Equal(t, targetUserID, refusal.details["user_id"])
+			if len(tc.wantRoleIDs) > 0 {
+				assert.Equal(t, tc.wantRoleIDs, refusal.details["role_ids"])
+			}
 			database.AssertExpectations(t)
 		})
 	}
@@ -1159,5 +1269,373 @@ func TestCeilingUnderLock_ClientMembershipRoutes(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 		database.AssertExpectations(t)
+	})
+}
+
+// Profile, address, phone and email verification code writes take AcquireManagePermissionRow first
+// and GetUserByIDForUpdate second on every caller's transaction, including authserver:manage
+// (#1135 decisions 2-5). authserver:manage skips target-policy reads; narrower callers re-check
+// the target ceiling on tx. A disappeared user rolls back and answers 404 NOT_FOUND for the three
+// field saves and 409 CONCURRENT_UPDATE for verification-code issuance, lock and policy read errors
+// fail closed with 500, and deadlock retries re-run locking, reads and decisions with attempt-local
+// state.
+func TestCeilingUnderLock_UserFieldAndVerificationCodeWrites(t *testing.T) {
+	type userWriteSpec struct {
+		name         string
+		writeMethod  string
+		auditEvent   string
+		missingCode  int
+		missingErr   string
+		expectWrite  func(database *datamocks.Database, tx *sql.Tx)
+		serve        func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder
+		assertNoLeak func(t *testing.T, rr *httptest.ResponseRecorder)
+	}
+
+	specs := []userWriteSpec{
+		{
+			name:        "PUT /users/{id}/profile",
+			writeMethod: "SetUserProfile",
+			auditEvent:  audit.EventUpdatedUserProfile,
+			missingCode: http.StatusNotFound,
+			missingErr:  "NOT_FOUND",
+			expectWrite: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("SetUserProfile", mock.Anything, tx, mock.Anything, false).Return(nil).Once()
+			},
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/profile",
+					`{"givenName":"Ann","familyName":"Lovelace"}`, scope, map[string]string{"id": "52"})
+				rr := httptest.NewRecorder()
+				HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger).ServeHTTP(rr, r)
+				return rr
+			},
+		},
+		{
+			name:        "PUT /users/{id}/address",
+			writeMethod: "SetUserAddress",
+			auditEvent:  audit.EventUpdatedUserAddress,
+			missingCode: http.StatusNotFound,
+			missingErr:  "NOT_FOUND",
+			expectWrite: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("SetUserAddress", mock.Anything, tx, mock.Anything).Return(nil).Once()
+			},
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/address",
+					`{"addressLine1":"1 Long Road"}`, scope, map[string]string{"id": "52"})
+				rr := httptest.NewRecorder()
+				HandleUserAddressPut(database, accountvalidation.NewAddressValidator(), auditLogger).ServeHTTP(rr, r)
+				return rr
+			},
+		},
+		{
+			name:        "PUT /users/{id}/phone",
+			writeMethod: "SetUserPhone",
+			auditEvent:  audit.EventUpdatedUserPhone,
+			missingCode: http.StatusNotFound,
+			missingErr:  "NOT_FOUND",
+			expectWrite: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("SetUserPhone", mock.Anything, tx, mock.Anything).Return(nil).Once()
+			},
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/phone",
+					`{"phoneCountryUniqueId":"PRT_0","phoneNumber":"912 345 678","phoneNumberVerified":true}`, scope, map[string]string{"id": "52"})
+				rr := httptest.NewRecorder()
+				HandleUserPhonePut(database, accountvalidation.NewPhoneValidator(), auditLogger).ServeHTTP(rr, r)
+				return rr
+			},
+		},
+		{
+			name:        "POST /users/{id}/email/verification-code",
+			writeMethod: "TryIssueEmailVerificationCode",
+			auditEvent:  audit.EventGeneratedEmailVerificationCode,
+			missingCode: http.StatusConflict,
+			missingErr:  "CONCURRENT_UPDATE",
+			expectWrite: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("TryIssueEmailVerificationCode", mock.Anything, tx, targetUserID, "target@example.com",
+					mock.Anything, mock.Anything).Return(true, nil).Once()
+			},
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodPost, "/api/v1/admin/users/52/email/verification-code",
+					"", scope, map[string]string{"id": "52"})
+				rr := httptest.NewRecorder()
+				HandleUserEmailVerificationCodePost(database, auditLogger, testDataCipher).ServeHTTP(rr, r)
+				return rr
+			},
+			assertNoLeak: func(t *testing.T, rr *httptest.ResponseRecorder) {
+				assert.NotContains(t, rr.Body.String(), "verificationCode")
+			},
+		},
+	}
+
+	t.Run("authserver:manage takes lock and row lock on tx and skips policy reads", func(t *testing.T) {
+		for _, spec := range specs {
+			t.Run(spec.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+
+				expectTargetUser(database, nil)
+				datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				database.On("GetUserByIDForUpdate", mock.Anything, ceilingLockTx, targetUserID).
+					Return(&record.User{ID: targetUserID, Subject: "sub-52", Email: "target@example.com", Enabled: true}, nil).Once()
+				spec.expectWrite(database, ceilingLockTx)
+				auditLogger.On("Log", mock.Anything, spec.auditEvent, mock.Anything).Return().Once()
+
+				rr := spec.serve(t, database, auditLogger, "authserver:manage")
+
+				require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+				assert.Equal(t, []string{"AcquireManagePermissionRow", "GetUserByIDForUpdate", spec.writeMethod}, callsOn(database, ceilingLockTx))
+				assertNotAttemptedOnClientDatabase(t, database, "GetUserPermissionsByUserID", "GetUserRolesByUserID", "GetUserGroupsByUserID")
+				database.AssertExpectations(t)
+				auditLogger.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("granular caller on ordinary user re-checks under lock and commits on tx", func(t *testing.T) {
+		for _, spec := range specs {
+			t.Run(spec.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+
+				expectTargetUser(database, nil)
+				expectHoldsNothing(database, targetUserID)
+				datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				database.On("GetUserByIDForUpdate", mock.Anything, ceilingLockTx, targetUserID).
+					Return(&record.User{ID: targetUserID, Subject: "sub-52", Email: "target@example.com", Enabled: true}, nil).Once()
+				expectHoldsNothingOn(database, ceilingLockTx, targetUserID)
+				spec.expectWrite(database, ceilingLockTx)
+				auditLogger.On("Log", mock.Anything, spec.auditEvent, mock.Anything).Return().Once()
+
+				rr := spec.serve(t, database, auditLogger, granularScopeOfTarget)
+
+				require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+				txCalls := callsOn(database, ceilingLockTx)
+				require.GreaterOrEqual(t, len(txCalls), 3)
+				assert.Equal(t, []string{"AcquireManagePermissionRow", "GetUserByIDForUpdate"}, txCalls[:2])
+				assert.Equal(t, spec.writeMethod, txCalls[len(txCalls)-1])
+				database.AssertExpectations(t)
+				auditLogger.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("missing user under lock rolls back without audit", func(t *testing.T) {
+		for _, spec := range specs {
+			t.Run(spec.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+
+				expectTargetUser(database, nil)
+				expectHoldsNothing(database, targetUserID)
+				stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				database.On("GetUserByIDForUpdate", mock.Anything, ceilingLockTx, targetUserID).
+					Return((*record.User)(nil), nil).Once()
+
+				rr := spec.serve(t, database, auditLogger, granularScopeOfTarget)
+
+				require.Equal(t, spec.missingCode, rr.Code, rr.Body.String())
+				code, _ := decodeErrorEnvelope(t, rr)
+				assert.Equal(t, spec.missingErr, code)
+				require.Error(t, stub.BodyErr, "the transaction must roll back when the user is gone")
+				if spec.missingCode == http.StatusNotFound {
+					require.ErrorIs(t, stub.BodyErr, errAccountGone)
+				}
+				if spec.assertNoLeak != nil {
+					spec.assertNoLeak(t, rr)
+				}
+				assert.Equal(t, []string{"AcquireManagePermissionRow", "GetUserByIDForUpdate"}, callsOn(database, ceilingLockTx))
+				assertNotAttemptedOnClientDatabase(t, database, spec.writeMethod)
+				auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+				database.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("lock, row-read and tx policy failures fail closed with 500", func(t *testing.T) {
+		failures := []struct {
+			name   string
+			expect func(database *datamocks.Database)
+		}{
+			{
+				name: "AcquireManagePermissionRow fails",
+				expect: func(database *datamocks.Database) {
+					database.On("AcquireManagePermissionRow", mock.Anything, ceilingLockTx).
+						Return(int64(0), errors.New("lock timeout")).Once()
+				},
+			},
+			{
+				name: "GetUserByIDForUpdate fails",
+				expect: func(database *datamocks.Database) {
+					expectAdministratorsLock(database, ceilingLockTx)
+					database.On("GetUserByIDForUpdate", mock.Anything, ceilingLockTx, targetUserID).
+						Return((*record.User)(nil), errors.New("row read failed")).Once()
+				},
+			},
+			{
+				name: "tx policy read fails",
+				expect: func(database *datamocks.Database) {
+					expectAdministratorsLock(database, ceilingLockTx)
+					database.On("GetUserByIDForUpdate", mock.Anything, ceilingLockTx, targetUserID).
+						Return(&record.User{ID: targetUserID, Subject: "sub-52", Email: "target@example.com", Enabled: true}, nil).Once()
+					database.On("GetUserPermissionsByUserID", mock.Anything, ceilingLockTx, targetUserID).
+						Return(nil, errors.New("policy read failed")).Once()
+				},
+			},
+		}
+
+		for _, spec := range specs {
+			for _, f := range failures {
+				t.Run(spec.name+"/"+f.name, func(t *testing.T) {
+					database := datamocks.NewDatabase(t)
+					auditLogger := handlersmocks.NewAuditLogger(t)
+
+					expectTargetUser(database, nil)
+					expectHoldsNothing(database, targetUserID)
+					stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+					f.expect(database)
+
+					rr := spec.serve(t, database, auditLogger, granularScopeOfTarget)
+
+					require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+					require.Error(t, stub.BodyErr)
+					if spec.assertNoLeak != nil {
+						spec.assertNoLeak(t, rr)
+					}
+					assertNotAttemptedOnClientDatabase(t, database, spec.writeMethod)
+					auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+					database.AssertExpectations(t)
+				})
+			}
+		}
+	})
+
+	t.Run("deadlock retry refuses on promotion and discards earlier attempt state", func(t *testing.T) {
+		t.Run("profile retry sees promotion on second attempt", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			expectTargetUser(database, nil)
+			expectHoldsNothing(database, targetUserID)
+			database.On("RunInTransaction", mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					fn := args.Get(1).(func(*sql.Tx) error)
+					require.NoError(t, fn(tx1))
+				}).
+				Return(func(_ context.Context, fn func(*sql.Tx) error) error {
+					return fn(tx2)
+				}).Once()
+
+			// Attempt 1 succeeds up to commit deadlock.
+			expectAdministratorsLock(database, tx1)
+			database.On("GetUserByIDForUpdate", mock.Anything, tx1, targetUserID).
+				Return(&record.User{ID: targetUserID, Subject: "sub-52", Email: "target@example.com"}, nil).Once()
+			expectHoldsNothingOn(database, tx1, targetUserID)
+			database.On("SetUserProfile", mock.Anything, tx1, mock.Anything, false).Return(nil).Once()
+
+			// Attempt 2 sees user promoted to administrator.
+			expectAdministratorsLock(database, tx2)
+			database.On("GetUserByIDForUpdate", mock.Anything, tx2, targetUserID).
+				Return(&record.User{ID: targetUserID, Subject: "sub-52", Email: "target@example.com"}, nil).Once()
+			expectUserAdminDirectlyOn(database, tx2, targetUserID)
+			records := recordLoggedEvents(auditLogger)
+
+			r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/profile",
+				`{"givenName":"Ann","familyName":"Lovelace"}`, granularScopeOfTarget, map[string]string{"id": "52"})
+			rr := httptest.NewRecorder()
+			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger).ServeHTTP(rr, r)
+
+			code, description := decodeErrorEnvelope(t, rr)
+			assertManageScopeRequired(t, rr, rr.Code, code, description)
+			require.Len(t, *records, 1)
+			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			assert.NotContains(t, callsOn(database, tx2), "SetUserProfile")
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "GetUserByIDForUpdate"}, callsOn(database, tx2)[:2])
+			database.AssertExpectations(t)
+		})
+
+		t.Run("profile retry returns the committed attempt's locked row", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			expectTargetUser(database, nil)
+			database.On("RunInTransaction", mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					fn := args.Get(1).(func(*sql.Tx) error)
+					require.NoError(t, fn(tx1))
+				}).
+				Return(func(_ context.Context, fn func(*sql.Tx) error) error {
+					return fn(tx2)
+				}).Once()
+
+			expectAdministratorsLock(database, tx1)
+			database.On("GetUserByIDForUpdate", mock.Anything, tx1, targetUserID).
+				Return(&record.User{ID: targetUserID, Subject: "sub-52", PageLanguage: "fr"}, nil).Once()
+			database.On("SetUserProfile", mock.Anything, tx1, mock.Anything, false).Return(nil).Once()
+
+			expectAdministratorsLock(database, tx2)
+			database.On("GetUserByIDForUpdate", mock.Anything, tx2, targetUserID).
+				Return(&record.User{ID: targetUserID, Subject: "sub-52", PageLanguage: "de"}, nil).Once()
+			database.On("SetUserProfile", mock.Anything, tx2, mock.Anything, false).Return(nil).Once()
+			auditLogger.On("Log", mock.Anything, audit.EventUpdatedUserProfile, mock.Anything).Return().Once()
+
+			r := targetRequest(http.MethodPut, "/api/v1/admin/users/52/profile",
+				`{"givenName":"Ann","familyName":"Lovelace"}`, "authserver:manage", map[string]string{"id": "52"})
+			rr := httptest.NewRecorder()
+			HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger).ServeHTTP(rr, r)
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			var body api.UpdateUserResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+			assert.Equal(t, "de", body.User.PageLanguage)
+			database.AssertExpectations(t)
+		})
+
+		t.Run("verification-code retry sees promotion on second attempt and discloses no code", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			expectTargetUser(database, nil)
+			expectHoldsNothing(database, targetUserID)
+			database.On("RunInTransaction", mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					fn := args.Get(1).(func(*sql.Tx) error)
+					require.NoError(t, fn(tx1))
+				}).
+				Return(func(_ context.Context, fn func(*sql.Tx) error) error {
+					return fn(tx2)
+				}).Once()
+
+			expectAdministratorsLock(database, tx1)
+			database.On("GetUserByIDForUpdate", mock.Anything, tx1, targetUserID).
+				Return(&record.User{ID: targetUserID, Subject: "sub-52", Email: "target@example.com"}, nil).Once()
+			expectHoldsNothingOn(database, tx1, targetUserID)
+			database.On("TryIssueEmailVerificationCode", mock.Anything, tx1, targetUserID, "target@example.com",
+				mock.Anything, mock.Anything).Return(true, nil).Once()
+
+			expectAdministratorsLock(database, tx2)
+			database.On("GetUserByIDForUpdate", mock.Anything, tx2, targetUserID).
+				Return(&record.User{ID: targetUserID, Subject: "sub-52", Email: "target@example.com"}, nil).Once()
+			expectUserAdminDirectlyOn(database, tx2, targetUserID)
+			records := recordLoggedEvents(auditLogger)
+
+			r := targetRequest(http.MethodPost, "/api/v1/admin/users/52/email/verification-code",
+				"", granularScopeOfTarget, map[string]string{"id": "52"})
+			rr := httptest.NewRecorder()
+			HandleUserEmailVerificationCodePost(database, auditLogger, testDataCipher).ServeHTTP(rr, r)
+
+			code, description := decodeErrorEnvelope(t, rr)
+			assertManageScopeRequired(t, rr, rr.Code, code, description)
+			assert.NotContains(t, rr.Body.String(), "verificationCode")
+			require.Len(t, *records, 1)
+			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			assert.NotContains(t, callsOn(database, tx2), "TryIssueEmailVerificationCode")
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "GetUserByIDForUpdate"}, callsOn(database, tx2)[:2])
+			database.AssertExpectations(t)
+		})
 	})
 }

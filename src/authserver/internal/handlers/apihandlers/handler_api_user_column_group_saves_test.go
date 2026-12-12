@@ -75,22 +75,34 @@ func columnGroupAdminRequest(t *testing.T, path string, body any) *http.Request 
 	return setTokenContextWithClaims(req, map[string]interface{}{"scope": "authserver:manage", "sub": adminSubject})
 }
 
-// expectNarrowSave stubs the one write the route may make and returns where it records the user
-// it was handed.
+// expectNarrowSave stubs the one write the route may make outside a transaction and returns where
+// it records the user it was handed.
 func expectNarrowSave(database *datamocks.Database, method string) **record.User {
+	return expectNarrowSaveOn(database, (*sql.Tx)(nil), method)
+}
+
+// expectNarrowSaveOn stubs the one write the route may make on tx and returns where it records the
+// user it was handed.
+func expectNarrowSaveOn(database *datamocks.Database, tx *sql.Tx, method string) **record.User {
 	var saved *record.User
-	database.On(method, mock.Anything, mock.Anything, mock.Anything).
+	database.On(method, mock.Anything, tx, mock.Anything).
 		Run(func(args mock.Arguments) { saved = args.Get(2).(*record.User) }).
 		Return(nil).Once()
 	return &saved
 }
 
-// expectProfileSave stubs the profile's narrow write, which also says whether to write the page
-// language, and captures both.
+// expectProfileSave stubs the profile's narrow write outside a transaction, which also says whether
+// to write the page language, and captures both.
 func expectProfileSave(database *datamocks.Database) (**record.User, *bool) {
+	return expectProfileSaveOn(database, (*sql.Tx)(nil))
+}
+
+// expectProfileSaveOn stubs the profile's narrow write on tx and captures both the user and
+// whether to write the page language.
+func expectProfileSaveOn(database *datamocks.Database, tx *sql.Tx) (**record.User, *bool) {
 	var saved *record.User
 	var withPageLanguage bool
-	database.On("SetUserProfile", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+	database.On("SetUserProfile", mock.Anything, tx, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
 			saved = args.Get(2).(*record.User)
 			withPageLanguage = args.Get(3).(bool)
@@ -167,10 +179,12 @@ func TestHandleAccountProfilePut_SavesTheProfileColumnsNarrowly(t *testing.T) {
 func TestHandleUserProfilePut_SavesTheProfileColumnsNarrowly(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
+	tx := &sql.Tx{}
 
-	database.On("GetUserByID", mock.Anything, mock.Anything, columnGroupUserID).Return(columnGroupStoredUser(), nil).Once()
+	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), columnGroupUserID).Return(columnGroupStoredUser(), nil).Once()
 	expectProfileValidatorReads(database, columnGroupStoredUser())
-	saved, _ := expectProfileSave(database)
+	expectUserWriteTx(database, tx, columnGroupStoredUser())
+	saved, _ := expectProfileSaveOn(database, tx)
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedUserProfile, mock.Anything).Return().Once()
 
 	rr := httptest.NewRecorder()
@@ -179,6 +193,7 @@ func TestHandleUserProfilePut_SavesTheProfileColumnsNarrowly(t *testing.T) {
 
 	resp := requireSavedNarrowly(t, database, rr, *saved)
 	assertProfileSaved(t, *saved, resp)
+	database.AssertExpectations(t)
 }
 
 var columnGroupAddressRequest = api.UpdateUserAddressRequest{
@@ -222,9 +237,11 @@ func TestHandleAccountAddressPut_SavesTheAddressColumnsNarrowly(t *testing.T) {
 func TestHandleUserAddressPut_SavesTheAddressColumnsNarrowly(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
+	tx := &sql.Tx{}
 
-	database.On("GetUserByID", mock.Anything, mock.Anything, columnGroupUserID).Return(columnGroupStoredUser(), nil).Once()
-	saved := expectNarrowSave(database, "SetUserAddress")
+	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), columnGroupUserID).Return(columnGroupStoredUser(), nil).Once()
+	expectUserWriteTx(database, tx, columnGroupStoredUser())
+	saved := expectNarrowSaveOn(database, tx, "SetUserAddress")
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedUserAddress, mock.Anything).Return().Once()
 
 	rr := httptest.NewRecorder()
@@ -233,6 +250,7 @@ func TestHandleUserAddressPut_SavesTheAddressColumnsNarrowly(t *testing.T) {
 
 	resp := requireSavedNarrowly(t, database, rr, *saved)
 	assertAddressSaved(t, *saved, resp)
+	database.AssertExpectations(t)
 }
 
 // The self-service phone save always unverifies, whatever the row held; the administrator's keeps
@@ -289,9 +307,11 @@ func TestPhonePuts_SaveThePhoneColumnsNarrowly(t *testing.T) {
 		t.Run("administrator, "+tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx := &sql.Tx{}
 
-			database.On("GetUserByID", mock.Anything, mock.Anything, columnGroupUserID).Return(columnGroupStoredUser(), nil).Once()
-			saved := expectNarrowSave(database, "SetUserPhone")
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), columnGroupUserID).Return(columnGroupStoredUser(), nil).Once()
+			expectUserWriteTx(database, tx, columnGroupStoredUser())
+			saved := expectNarrowSaveOn(database, tx, "SetUserPhone")
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedUserPhone, mock.Anything).Return().Once()
 
 			rr := httptest.NewRecorder()
@@ -302,6 +322,7 @@ func TestPhonePuts_SaveThePhoneColumnsNarrowly(t *testing.T) {
 
 			resp := requireSavedNarrowly(t, database, rr, *saved)
 			assertPhoneSaved(t, tc, *saved, resp)
+			database.AssertExpectations(t)
 		})
 	}
 }

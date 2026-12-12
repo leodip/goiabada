@@ -96,15 +96,19 @@ Preserve the row locks that make security decisions atomic:
   re-read their administrative ceilings or client-member scope guard inside their transaction for
   callers below `authserver:manage` — saving a group's permissions, giving or taking roles, changing
   or deleting a role, moving user or client group members (both routes), deleting a group, a user's
-  password, OTP removal, email, enabled switch and deletion, and a client's authentication, OAuth2
-  flows and deletion — take `AcquireManagePermissionRow` first, then take the user's row
-  (`GetUserByIDForUpdate`) or the client's row (`AcquireClientRow`) where the write touches that
-  row, before any ordinary read, and then re-read what their ceilings and client-member count guard
-  depend on (#1120 decision 9: a client join beating a users-only group permission save refuses the
-  permission save `403 INSUFFICIENT_SCOPE`; the reverse order allows an authorized join after an
-  ordinary grant and refuses a granular join `403 MANAGE_SCOPE_REQUIRED` after an administrative
-  grant). Keeping `AcquireManagePermissionRow` ahead of the user's or client's row holds one lock
-  order across these writes (matching the deletions and the disable above) and, on MySQL, leaves the
+  password, OTP removal, email, enabled switch, deletion, profile, address, phone and email
+  verification code issuance, and a client's authentication, OAuth2 flows and deletion — take
+  `AcquireManagePermissionRow` first, then take the user's row (`GetUserByIDForUpdate`) or the
+  client's row (`AcquireClientRow`) where the write touches that row, before any ordinary read, and
+  then re-read what their ceilings and client-member count guard depend on (#1120 decision 9: a
+  client join beating a users-only group permission save refuses the permission save
+  `403 INSUFFICIENT_SCOPE`; the reverse order allows an authorized join after an ordinary grant and
+  refuses a granular join `403 MANAGE_SCOPE_REQUIRED` after an administrative grant). For a user's
+  profile, address, phone and email verification code issuance, every caller (including
+  `authserver:manage`) takes `AcquireManagePermissionRow` then `GetUserByIDForUpdate` on every
+  attempt, skipping only the target-policy reads for `authserver:manage` (#1135 decisions 2 and 3).
+  Keeping `AcquireManagePermissionRow` ahead of the user's or client's row holds one lock order
+  across these writes (matching the deletions and the disable above) and, on MySQL, leaves the
   snapshot unfixed until both locks are held (`ceiling_race_test.go`, `role_race_test.go`).
 - A disconnect (`revocation.DisconnectClientTx`) reads the client and the user's sessions before it
   sweeps, which on MySQL fixes the snapshot. So it reads the consent it deletes with

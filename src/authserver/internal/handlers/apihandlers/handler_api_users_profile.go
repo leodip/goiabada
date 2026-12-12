@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -15,14 +16,19 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/errs"
 )
 
 // usersProfileDatabase is what the administrator's user profile and address endpoints need: the
-// user row, and the narrow writes of its profile and its address columns. It embeds what the
-// administrative policy reads to judge whether the user is an administrator.
+// user row, the administrators' lock, a transaction, and the narrow writes of its profile and
+// address columns. It embeds what the administrative policy reads to judge whether the user is an
+// administrator.
 type usersProfileDatabase interface {
 	userTargetPolicyDatabase
+	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
+	GetUserByIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
+	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 	SetUserProfile(ctx context.Context, tx *sql.Tx, user *record.User, withPageLanguage bool) error
 	SetUserAddress(ctx context.Context, tx *sql.Tx, user *record.User) error
 }
@@ -95,53 +101,83 @@ func HandleUserProfilePut(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator (#402 decision 1).
+		// Only authserver:manage writes to an administrator (#402 decision 1). Re-checked inside
+		// the transaction under the administrators' lock (#1135 decisions 2-5).
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
-		// Update user fields
-		user.Username = input.Username
-		user.GivenName = input.GivenName
-		user.MiddleName = input.MiddleName
-		user.FamilyName = input.FamilyName
-		user.Nickname = input.Nickname
-		user.Website = input.Website
-
-		// Handle gender
+		var gender string
 		if len(input.Gender) > 0 {
 			if g, ok := accountvalidation.ParseGender(input.Gender); ok {
-				user.Gender = g.String()
+				gender = g.String()
 			}
-		} else {
-			user.Gender = ""
 		}
 
-		// Handle date of birth
+		var birthDate sql.NullTime
 		if len(input.DateOfBirth) > 0 {
 			layout := "2006-01-02"
 			parsedTime, parseErr := time.Parse(layout, input.DateOfBirth)
 			if parseErr == nil {
-				user.BirthDate = sql.NullTime{Time: parsedTime, Valid: true}
+				birthDate = sql.NullTime{Time: parsedTime, Valid: true}
 			}
-		} else {
-			user.BirthDate = sql.NullTime{Valid: false}
 		}
 
-		user.ZoneInfoCountryName = input.ZoneInfoCountryName
-		user.ZoneInfo = input.ZoneInfo
-		user.Locale = input.Locale
-		// Left out, the page language is not written: the column keeps what the row holds when the
-		// save runs, so a client that does not know the field neither resets the user to Automatic
-		// nor undoes a choice saved since the read above (#631 decisions 8 and 9).
-		if input.PageLanguage != nil {
-			user.PageLanguage = *input.PageLanguage
-		}
+		var savedUser *record.User
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			savedUser = nil
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			locked, lockedErr := database.GetUserByIDForUpdate(r.Context(), tx, user.ID)
+			if lockedErr != nil {
+				return errs.Wrap(lockedErr, "unable to read the user under its lock")
+			}
+			if locked == nil {
+				return errAccountGone
+			}
+			if !holdsManage {
+				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
 
-		// Only the profile columns: writing back the row read above would undo a disable, a
-		// password change or an OTP change made since, and could write enabled back past the
-		// last-administrator guard (#471).
-		err = database.SetUserProfile(r.Context(), nil, user, input.PageLanguage != nil)
+			updated := *locked
+			updated.Username = input.Username
+			updated.GivenName = input.GivenName
+			updated.MiddleName = input.MiddleName
+			updated.FamilyName = input.FamilyName
+			updated.Nickname = input.Nickname
+			updated.Website = input.Website
+			updated.Gender = gender
+			updated.BirthDate = birthDate
+			updated.ZoneInfoCountryName = input.ZoneInfoCountryName
+			updated.ZoneInfo = input.ZoneInfo
+			updated.Locale = input.Locale
+			// Left out, the page language is not written: the column keeps what the row holds when
+			// the save runs, so a client that does not know the field neither resets the user to
+			// Automatic nor undoes a choice saved since the read above (#631 decisions 8 and 9).
+			if input.PageLanguage != nil {
+				updated.PageLanguage = *input.PageLanguage
+			}
+
+			// Only the profile columns: writing back the whole row would undo a disable, a
+			// password change or an OTP change made since, and could write enabled back past the
+			// last-administrator guard (#471).
+			if writeErr := database.SetUserProfile(r.Context(), tx, &updated, input.PageLanguage != nil); writeErr != nil {
+				return writeErr
+			}
+			savedUser = &updated
+			return nil
+		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
+		if errors.Is(err, errAccountGone) {
+			writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
@@ -156,13 +192,13 @@ func HandleUserProfilePut(
 
 		// Log audit event
 		auditLogger.Log(r.Context(), audit.EventUpdatedUserProfile, map[string]interface{}{
-			"user_id":        user.ID,
+			"user_id":        savedUser.ID,
 			"logged_in_user": loggedInUser,
 		})
 
 		// Create response
 		response := api.UpdateUserResponse{
-			User: *apimapping.ToUserResponse(user),
+			User: *apimapping.ToUserResponse(savedUser),
 		}
 
 		// Set content type and encode response
@@ -227,21 +263,54 @@ func HandleUserAddressPut(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator (#402 decision 1).
+		// Only authserver:manage writes to an administrator (#402 decision 1). Re-checked inside
+		// the transaction under the administrators' lock (#1135 decisions 2-5).
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
-		// Update user address fields
-		user.AddressLine1 = input.AddressLine1
-		user.AddressLine2 = input.AddressLine2
-		user.AddressLocality = input.AddressLocality
-		user.AddressRegion = input.AddressRegion
-		user.AddressPostalCode = input.AddressPostalCode
-		user.AddressCountry = input.AddressCountry
+		var savedUser *record.User
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			savedUser = nil
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			locked, lockedErr := database.GetUserByIDForUpdate(r.Context(), tx, user.ID)
+			if lockedErr != nil {
+				return errs.Wrap(lockedErr, "unable to read the user under its lock")
+			}
+			if locked == nil {
+				return errAccountGone
+			}
+			if !holdsManage {
+				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
 
-		// Only the address columns, for the profile save's reason (#471).
-		err = database.SetUserAddress(r.Context(), nil, user)
+			updated := *locked
+			updated.AddressLine1 = input.AddressLine1
+			updated.AddressLine2 = input.AddressLine2
+			updated.AddressLocality = input.AddressLocality
+			updated.AddressRegion = input.AddressRegion
+			updated.AddressPostalCode = input.AddressPostalCode
+			updated.AddressCountry = input.AddressCountry
+
+			// Only the address columns, for the profile save's reason (#471).
+			if writeErr := database.SetUserAddress(r.Context(), tx, &updated); writeErr != nil {
+				return writeErr
+			}
+			savedUser = &updated
+			return nil
+		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
+		if errors.Is(err, errAccountGone) {
+			writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
@@ -256,13 +325,13 @@ func HandleUserAddressPut(
 
 		// Log audit event
 		auditLogger.Log(r.Context(), audit.EventUpdatedUserAddress, map[string]interface{}{
-			"user_id":        user.ID,
+			"user_id":        savedUser.ID,
 			"logged_in_user": loggedInUser,
 		})
 
 		// Create response
 		response := api.UpdateUserResponse{
-			User: *apimapping.ToUserResponse(user),
+			User: *apimapping.ToUserResponse(savedUser),
 		}
 
 		// Set content type and encode response

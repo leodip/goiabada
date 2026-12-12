@@ -869,3 +869,173 @@ func TestGroupClientMemberAdd_TwoAddsStoreOneMembership(t *testing.T) {
 		assert.Len(t, rows, 1, "one client membership row stored, not two")
 	})
 }
+
+func assertProfileRefusedAndUnchanged(t *testing.T, ctx context.Context, db data.Database, userID, managePermID int64,
+	wantGivenName, wantFamilyName string, rr *httptest.ResponseRecorder, recorder *recoveryAuditRecorder) {
+	t.Helper()
+	require.Equal(t, http.StatusForbidden, rr.Code, "expected 403 MANAGE_SCOPE_REQUIRED: %s", rr.Body.String())
+	var envelope struct {
+		ErrorCode string `json:"error_code"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &envelope))
+	assert.Equal(t, "MANAGE_SCOPE_REQUIRED", envelope.ErrorCode)
+	assert.Contains(t, rr.Header().Get("WWW-Authenticate"), "insufficient_scope")
+	assert.Contains(t, rr.Header().Get("WWW-Authenticate"), `scope="authserver:manage"`)
+
+	require.Equal(t, []string{audit.EventAdministratorChangeRefused}, recorder.events)
+	assert.Equal(t, "target", recorder.details[0]["ceiling"])
+	assert.Equal(t, "user", recorder.details[0]["target_kind"])
+	assert.Equal(t, userID, recorder.details[0]["target_id"])
+	assert.Equal(t, userID, recorder.details[0]["user_id"])
+
+	perms, err := db.GetUserPermissionsByUserID(ctx, nil, userID)
+	require.NoError(t, err)
+	var hasManage bool
+	for _, p := range perms {
+		if p.PermissionID == managePermID {
+			hasManage = true
+			break
+		}
+	}
+	assert.True(t, hasManage, "the winning administrator grant must persist")
+
+	stored, err := db.GetUserByID(ctx, nil, userID)
+	require.NoError(t, err)
+	require.NotNil(t, stored)
+	assert.Equal(t, wantGivenName, stored.GivenName, "the refused profile write must leave GivenName untouched")
+	assert.Equal(t, wantFamilyName, stored.FamilyName, "the refused profile write must leave FamilyName untouched")
+}
+
+// A profile save for an ordinary user under authserver:manage-users is refused when a grant that
+// makes them an administrator commits first (#1135).
+//
+// MySQL, PostgreSQL and SQL Server: the profile save passes preflight validation and its
+// pre-transaction ceiling check while the user is still ordinary, then blocks on
+// AcquireManagePermissionRow behind the parked grant. Once the grant commits, the profile save
+// re-reads the user's grants under the lock, rolls back, and answers 403 MANAGE_SCOPE_REQUIRED
+// with nothing written.
+func TestProfileSave_RefusedWhenAdministratorGrantCommitsFirst_Concurrent(t *testing.T) {
+	skipWhereRemovalsCannotOverlap(t)
+	ctx := context.Background()
+	other := secondDatabase(t)
+	manage := managePermissionRow(t)
+	manageScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier
+	manageUsersScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageUsersPermissionIdentifier
+
+	user := newHolder(t, database, true)
+	origProfile := *user
+	origProfile.GivenName = "Original"
+	origProfile.FamilyName = "Holder"
+	require.NoError(t, database.SetUserProfile(ctx, nil, &origProfile, false))
+
+	userIDStr := strconv.FormatInt(user.ID, 10)
+	grantBody, err := json.Marshal(map[string]any{
+		"permissionIds":         []int64{manage.ID},
+		"expectedPermissionIds": []int64{},
+	})
+	require.NoError(t, err)
+	profileBody, err := json.Marshal(map[string]string{
+		"givenName":  "Overwritten",
+		"familyName": "ByNarrowScope",
+	})
+	require.NoError(t, err)
+
+	passedPreCheck := make(chan struct{})
+	grantParked := make(chan struct{})
+	parked := newBarrier(t, "the grant making the user an administrator")
+
+	profileAudit := &recoveryAuditRecorder{}
+	var profileReached func()
+	profileDB := &beforeTxHook{
+		Database: other,
+		hook: func() {
+			close(passedPreCheck)
+			<-grantParked
+			profileReached()
+		},
+	}
+
+	grantAudit := &recoveryAuditRecorder{}
+	grantDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		<-passedPreCheck
+		grantDone <- serveAdminAPI(ctx,
+			apihandlers.HandleUserPermissionsPut(&parkedAfterGrantInsert{Database: database, b: parked}, grantAudit),
+			http.MethodPut, "/api/v1/admin/users/"+userIDStr+"/permissions",
+			map[string]string{"id": userIDStr}, grantBody, "grant-admin", manageScope)
+	}()
+
+	profileDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		profileDone <- serveAdminAPI(ctx,
+			apihandlers.HandleUserProfilePut(profileDB, accountvalidation.NewProfileValidator(profileDB), profileAudit),
+			http.MethodPut, "/api/v1/admin/users/"+userIDStr+"/profile",
+			map[string]string{"id": userIDStr}, profileBody, "granular-caller", manageUsersScope)
+	}()
+
+	holder := parked.awaitParked(t)
+	second := goBlocked(t, "the profile save waiting for the administrators' lock", holder, func(reached func()) *httptest.ResponseRecorder {
+		profileReached = reached
+		close(grantParked)
+		return <-profileDone
+	})
+	second.requireBlocked(t)
+	second.requireStillWaiting(t)
+
+	parked.releaseParked()
+	grantRR := awaitWorker(t, "the grant making the user an administrator", grantDone)
+	require.Equal(t, http.StatusOK, grantRR.Code, grantRR.Body.String())
+
+	profileRR := second.await(t)
+	assertProfileRefusedAndUnchanged(t, ctx, database, user.ID, manage.ID, "Original", "Holder", profileRR, profileAudit)
+}
+
+// Sequential counterpart of the profile race for every engine, including SQLite whose pool has
+// one connection: the grant commits between the profile save's pre-transaction ceiling check and
+// its transaction, and the in-transaction re-read under AcquireManagePermissionRow refuses it.
+func TestProfileSave_RefusedWhenAdministratorGrantCommitsFirst_Sequential(t *testing.T) {
+	ctx := context.Background()
+	manage := managePermissionRow(t)
+	manageScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier
+	manageUsersScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageUsersPermissionIdentifier
+
+	user := newHolder(t, database, true)
+	origProfile := *user
+	origProfile.GivenName = "OriginalSeq"
+	origProfile.FamilyName = "HolderSeq"
+	require.NoError(t, database.SetUserProfile(ctx, nil, &origProfile, false))
+
+	userIDStr := strconv.FormatInt(user.ID, 10)
+	grantBody, err := json.Marshal(map[string]any{
+		"permissionIds":         []int64{manage.ID},
+		"expectedPermissionIds": []int64{},
+	})
+	require.NoError(t, err)
+	profileBody, err := json.Marshal(map[string]string{
+		"givenName":  "OverwrittenSeq",
+		"familyName": "ByNarrowScopeSeq",
+	})
+	require.NoError(t, err)
+
+	var grantRR *httptest.ResponseRecorder
+	profileDB := &beforeTxHook{
+		Database: database,
+		hook: func() {
+			grantRR = serveAdminAPI(ctx,
+				apihandlers.HandleUserPermissionsPut(database, &recoveryAuditRecorder{}),
+				http.MethodPut, "/api/v1/admin/users/"+userIDStr+"/permissions",
+				map[string]string{"id": userIDStr}, grantBody, "grant-admin", manageScope)
+		},
+	}
+
+	profileAudit := &recoveryAuditRecorder{}
+	profileRR := serveAdminAPI(ctx,
+		apihandlers.HandleUserProfilePut(profileDB, accountvalidation.NewProfileValidator(profileDB), profileAudit),
+		http.MethodPut, "/api/v1/admin/users/"+userIDStr+"/profile",
+		map[string]string{"id": userIDStr}, profileBody, "granular-caller", manageUsersScope)
+
+	require.True(t, profileDB.fired, "the profile save passed its pre-transaction check and reached its transaction")
+	require.NotNil(t, grantRR)
+	require.Equal(t, http.StatusOK, grantRR.Code, grantRR.Body.String())
+	assertProfileRefusedAndUnchanged(t, ctx, database, user.ID, manage.ID, "OriginalSeq", "HolderSeq", profileRR, profileAudit)
+}

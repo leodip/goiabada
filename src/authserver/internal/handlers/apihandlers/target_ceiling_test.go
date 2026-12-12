@@ -315,8 +315,8 @@ var userTargetWrites = []targetWrite{
 			return rr
 		},
 		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
-		writes:           []string{"SetUserProfile"},
-		expectFirstWrite: failingWrite("SetUserProfile", mock.Anything, (*sql.Tx)(nil), mock.Anything, mock.Anything),
+		writes:           []string{"RunInTransaction", "SetUserProfile"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "PUT /users/{id}/address",
@@ -328,8 +328,8 @@ var userTargetWrites = []targetWrite{
 			return rr
 		},
 		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
-		writes:           []string{"SetUserAddress"},
-		expectFirstWrite: failingWrite("SetUserAddress", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		writes:           []string{"RunInTransaction", "SetUserAddress"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "PUT /users/{id}/email",
@@ -360,12 +360,9 @@ var userTargetWrites = []targetWrite{
 			HandleUserEmailVerificationCodePost(database, auditLogger, testDataCipher).ServeHTTP(rr, r)
 			return rr
 		},
-		expectReads: func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
-		writes:      []string{"TryIssueEmailVerificationCode"},
-		expectFirstWrite: func(database *datamocks.Database) {
-			database.On("TryIssueEmailVerificationCode", mock.Anything, (*sql.Tx)(nil), targetUserID, "target@example.com",
-				mock.Anything, mock.Anything).Return(false, errFirstWriteFails).Once()
-		},
+		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
+		writes:           []string{"RunInTransaction", "TryIssueEmailVerificationCode"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "PUT /users/{id}/phone",
@@ -378,8 +375,8 @@ var userTargetWrites = []targetWrite{
 			return rr
 		},
 		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
-		writes:           []string{"SetUserPhone"},
-		expectFirstWrite: failingWrite("SetUserPhone", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		writes:           []string{"RunInTransaction", "SetUserPhone"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "PUT /users/{id}/password",
