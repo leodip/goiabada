@@ -6296,6 +6296,65 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '500':
           $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Settings]
+      summary: Replace new-user default roles and groups
+      description: |
+        Replace both sets of roles and groups given to every newly created user atomically, and
+        return the saved lists sorted by identifier. Existing accounts keep what they received
+        when either list changes.
+
+        Both `expectedRoleIds` and `expectedGroupIds` are required (`[]` when a list was empty).
+        Both are compared against current storage under the administrators' lock before checking
+        whether requested roles or groups exist: if either stored set changed meanwhile (including
+        removal when a selected role or group was deleted), the call answers `409 CONCURRENT_UPDATE`
+        and writes nothing.
+
+        When both expected sets match, an unknown requested role answers `400` with
+        `handler.new_user_defaults.role_not_found`, an unknown requested group answers `400` with
+        `handler.new_user_defaults.group_not_found`, and more than 1,000 submitted `groupIds`
+        (before deduplication) answers `400` with `handler.new_user_defaults.groups_too_many`.
+        Selecting any role holding an administrative permission on `authserver` answers `400` with
+        `handler.new_user_defaults.role_administrative`, and selecting any group holding an
+        administrative permission directly or through any of its roles answers `400` with
+        `handler.new_user_defaults.group_administrative`, even for `authserver:manage`.
+
+        A committed save records one `updated_new_user_defaults` audit event naming what was added
+        and removed in each list.
+
+        Requires a token with `authserver:manage`, both `authserver:manage-settings` and
+        `authserver:manage-users`, or both `authserver:manage-settings` and
+        `authserver:grant-permissions`.
+      operationId: updateSettingsNewUserDefaults
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSettingsNewUserDefaultsRequest'
+      responses:
+        '200':
+          description: Saved new-user default roles and groups
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsNewUserDefaultsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: |
+            Either stored default list changed after it was loaded (`CONCURRENT_UPDATE`). Nothing
+            was written; reload both lists and retry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 
   /api/public/settings:
     get:
@@ -12869,6 +12928,44 @@ components:
       required:
         - roles
         - groups
+
+    UpdateSettingsNewUserDefaultsRequest:
+      type: object
+      required:
+        - expectedRoleIds
+        - expectedGroupIds
+      properties:
+        roleIds:
+          type: array
+          description: >-
+            The complete set of role ids to assign to every newly created user. Repeated ids are
+            treated as one; omitted or null clears the role defaults.
+          items:
+            type: integer
+            format: int64
+        groupIds:
+          type: array
+          maxItems: 1000
+          description: >-
+            The complete set of group ids to assign to every newly created user. Repeated ids are
+            treated as one; omitted or null clears the group defaults. An array naming more than
+            1000 entries before deduplication is refused with
+            handler.new_user_defaults.groups_too_many.
+          items:
+            type: integer
+            format: int64
+        expectedRoleIds:
+          type: array
+          description: The default role ids as last read; [] if there were none.
+          items:
+            type: integer
+            format: int64
+        expectedGroupIds:
+          type: array
+          description: The default group ids as last read; [] if there were none.
+          items:
+            type: integer
+            format: int64
 
     UpdateSettingsGeneralRequest:
       type: object

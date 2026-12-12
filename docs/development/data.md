@@ -109,7 +109,12 @@ Preserve the row locks that make security decisions atomic:
   (covering direct rows in `new_user_default_roles` and roles held by groups in
   `new_user_default_groups`) or `IsGroupInNewUserDefaults` for every caller including
   `authserver:manage`, refusing to add an administrative permission or assign an administrative role
-  to a selected default (#1122 decisions 10 and 11). Account creation (`usercreation.Creator.CreateUser`
+  to a selected default (#1122 decisions 10 and 11). Saving new-user defaults
+  (`HandleSettingsNewUserDefaultsPut`) takes the same exclusive `AcquireManagePermissionRow` first,
+  compares both `expectedRoleIds` and `expectedGroupIds` against current storage before validating
+  requested targets, verifies non-administrative eligibility via `administrativeRoles` and
+  `administrativeGroups` under the lock for every caller including `authserver:manage`, and replaces
+  both join tables atomically (#1122 decisions 8, 9 and 11). Account creation (`usercreation.Creator.CreateUser`
   and `CreateUserInTransaction`) takes the shared administrators' lock,
   `AcquireManagePermissionRowForShare`, as the first statement of every transaction attempt — before
   activation's account-permission reads can fix a MySQL snapshot — and then inserts the user row,
@@ -124,7 +129,8 @@ Preserve the row locks that make security decisions atomic:
   RCSI), and a plain read on SQLite's single connection: concurrent
   account creations overlap on multi-connection engines while serializing against exclusive
   `AcquireManagePermissionRow` holders such as defaults saves and role or group deletions
-  (`manage_permission_lock_test.go`, `new_user_defaults_creation_race_test.go`). Keeping `AcquireManagePermissionRow` ahead of
+  (`manage_permission_lock_test.go`, `new_user_defaults_creation_race_test.go`,
+  `new_user_defaults_save_race_test.go`). Keeping `AcquireManagePermissionRow` ahead of
   the user's or client's row holds one lock
   order across these writes (matching the deletions and the disable above) and, on MySQL, leaves the
   snapshot unfixed until both locks are held (`ceiling_race_test.go`, `role_race_test.go`).
@@ -206,7 +212,10 @@ it needs on the transaction, returns each failure through `errs.Wrap` and writes
 a deadlock victim's body is rerun; then answers, audit events after the commit. A save replacing a
 whole list is the common case: a client's redirect URIs, sign-out redirect
 URIs, web origins and introspection resources, user, group, client, role and resource permissions, a
-user's and a client's groups, a user's, a group's and a client's roles, a legal document's apps, and a role's
+user's and a client's groups, a user's, a group's and a client's roles, new-user default roles and
+groups (`PUT /api/v1/admin/settings/new-user-defaults`, carrying both `expectedRoleIds` and
+`expectedGroupIds` and comparing both under `AcquireManagePermissionRow` before checking target
+existence), a legal document's apps, and a role's
 visible clients (when `PUT /api/v1/admin/roles/{id}` supplies visibility settings; omitting all
 three visibility fields leaves the stored list untouched). Each requires the list as its caller
 loaded it (`expectedRedirectURIs` and its siblings; absent or `null` is a 400, `[]` means an empty

@@ -115,7 +115,9 @@ No entry records a user's email address. An entry about one records `email_diges
 | Key | Meaning |
 |---|---|
 | `added_client_ids` | The row ids of the clients a save of a legal document's apps added. |
+| `added_groups` | The groups (`id` and `group_identifier`) added to new-user defaults by `updated_new_user_defaults`. |
 | `added_resource_ids` | The row ids of the resources a save of a client's introspection resources added. |
+| `added_roles` | The roles (`id` and `role_identifier`) added to new-user defaults by `updated_new_user_defaults`. |
 | `allowed` | Whether the client may now ask for the administrative scopes. |
 | `appearance` | A brand's appearance after the save: `auto`, `light` or `dark`. |
 | `applies_to` | A legal document's Applies to after the save: `all_apps`, or `selected_apps` for the apps it lists. |
@@ -143,6 +145,8 @@ No entry records a user's email address. An entry about one records `email_diges
 | `custom_css_bytes` | The size of a brand's custom CSS after the save, in bytes, left out when the brand has none. The CSS itself is not recorded. |
 | `custom_css_sha256` | The full lowercase SHA-256 hex digest of a brand's custom CSS as stored after the save, left out when the brand has none. The CSS itself is not recorded. |
 | `dark_logo_asset_id` | The row id of the brand asset in a brand's dark logo slot after the save, left out when the slot is empty. |
+| `default_groups` | The direct default groups (`id` and `group_identifier`) a new user received at account creation on `created_user`. |
+| `default_roles` | The direct default roles (`id` and `role_identifier`) a new user received at account creation on `created_user`. |
 | `dpop_bound_access_tokens` | Whether the client now requires DPoP for its token requests. |
 | `edited_fields` | Which fields of an email template the edit holds after the save, each of `subject`, `button_label` and `body` it changed from the built-in text. The text itself is not recorded. |
 | `email_digest` | The SHA-256 hex digest of the email address the entry is about, in lowercase and, except on a forgot-password request, trimmed: one typed into a form or named by a password grant, an account's current or pending address, or a test email's recipient. Left out on a `rate_limit_exceeded` entry with `reason` `limiter_full`, which reports the limiter as a whole rather than one address. |
@@ -207,7 +211,9 @@ No entry records a user's email address. An entry about one records `email_diges
 | `regular_font_asset_id` | The row id of the brand asset in a brand's regular font slot after the save, left out when the slot is empty. |
 | `remaining` | How many of a user's recovery codes are left unused after one signed in. |
 | `removed_client_ids` | The row ids of the clients a save of a legal document's apps removed. |
+| `removed_groups` | The groups (`id` and `group_identifier`) removed from new-user defaults by `updated_new_user_defaults`. |
 | `removed_resource_ids` | The row ids of the resources a save of a client's introspection resources removed. |
+| `removed_roles` | The roles (`id` and `role_identifier`) removed from new-user defaults by `updated_new_user_defaults`. |
 | `resource_id` | The resource's row id. |
 | `resource_identifier` | The identifier the resource is known by. |
 | `resource_ids` | The row ids of the resources a refused save of a client's introspection resources would have added: the `authserver` resource. |
@@ -499,6 +505,7 @@ These come from the Account API, which users reach through the admin console's a
 | Event | Meaning |
 |---|---|
 | `updated_general_settings` | An administrator saved the **General** settings. |
+| `updated_new_user_defaults` | An administrator saved the new-user default roles and groups. `added_roles`, `removed_roles`, `added_groups` and `removed_groups` list the IDs and identifiers of what was added and removed. |
 | `updated_sessions_settings` | An administrator changed the session settings: the idle timeout, the maximum lifetime, the most sessions one user can hold, whether users stay signed in after the browser closes, or the kept-signed-in lifetimes. The entry holds the old and the new values. |
 | `updated_tokens_settings` | An administrator changed the default token settings. The entry holds the old and the new values. |
 | `updated_smtp_settings` | An administrator changed the **Email** settings, including turning email on or off. |

@@ -176,6 +176,17 @@ type SettingsNewUserDefaultsResponse struct {
 	Groups []NewUserDefaultGroupResponse `json:"groups"`
 }
 
+// UpdateSettingsNewUserDefaultsRequest replaces both new-user default sets atomically (#1122
+// decision 8). ExpectedRoleIDs and ExpectedGroupIDs are both required on the wire ([] for an
+// empty original set; absent or null is refused 400), while omitted or null RoleIDs or GroupIDs
+// represent no desired entries of that kind.
+type UpdateSettingsNewUserDefaultsRequest struct {
+	RoleIDs          []int64 `json:"roleIds"`
+	GroupIDs         []int64 `json:"groupIds"`
+	ExpectedRoleIDs  []int64 `json:"expectedRoleIds"`
+	ExpectedGroupIDs []int64 `json:"expectedGroupIds"`
+}
+
 // SettingsEmailResponse represents the email/SMTP settings returned by the API
 type SettingsEmailResponse struct {
 	SMTPEnabled     bool   `json:"smtpEnabled"`

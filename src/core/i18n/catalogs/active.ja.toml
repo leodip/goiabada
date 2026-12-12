@@ -2959,6 +2959,11 @@
 "handler.settings_general.issuer_too_long" = "issuer が長すぎます。{{.max}} 文字以内で入力してください。"
 "handler.settings_general.password_policy_invalid" = "パスワードポリシーが無効です。"
 "handler.settings_general.account_deletion_enabled_required" = "ユーザーが自分のアカウントを削除できるようにするかどうかを選択してください。"
+"handler.new_user_defaults.groups_too_many" = "グループ ID が多すぎます。"
+"handler.new_user_defaults.role_not_found" = "選択されたロールの 1 つ以上が見つかりません。"
+"handler.new_user_defaults.group_not_found" = "選択されたグループの 1 つ以上が見つかりません。"
+"handler.new_user_defaults.role_administrative" = "管理権限を含むロールは新規ユーザーに付与できません。"
+"handler.new_user_defaults.group_administrative" = "直接またはロール経由で管理権限を含むグループは新規ユーザーに付与できません。"
 
 "handler.settings_sessions.idle_timeout_not_positive" = "アイドルタイムアウトは 0 より大きい値にしてください。"
 "handler.settings_sessions.max_lifetime_not_positive" = "最大有効期間は 0 より大きい値にしてください。"

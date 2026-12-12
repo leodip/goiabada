@@ -585,6 +585,9 @@ func (s *Server) initRoutes(branches appBranches) {
 			noCeiling("changes posture and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleSettingsGeneralPut(s.database, auditLogger, s.cfg.AuthServer.BaseURL))
 		admin.read("/settings/new-user-defaults", abilities.SettingsRead, apihandlers.HandleSettingsNewUserDefaultsGet(s.database))
+		admin.route(http.MethodPut, "/settings/new-user-defaults", abilities.NewUserDefaultsWrite,
+			noCeiling("refuses administrative roles and groups for every caller including authserver:manage under the administrators' lock (#1122 decisions 9 and 11)"),
+			apihandlers.HandleSettingsNewUserDefaultsPut(s.database, auditLogger))
 
 		// Settings - Email
 		admin.read("/settings/email", abilities.SettingsRead, apihandlers.HandleSettingsEmailGet())

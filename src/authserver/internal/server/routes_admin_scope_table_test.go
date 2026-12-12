@@ -801,6 +801,14 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings},
 		allEleven: true,
 	},
+	{
+		route: "PUT /api/v1/admin/settings/new-user-defaults",
+		alone: []string{scopeTableManage},
+		pairs: [][]string{
+			{scopeTableManageSettings, scopeTableManageUsers},
+			{scopeTableManageSettings, scopeTableGrantPermissions},
+		},
+	},
 
 	// Settings - Email and templates
 	{

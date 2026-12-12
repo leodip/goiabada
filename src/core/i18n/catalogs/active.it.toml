@@ -2968,6 +2968,11 @@
 "handler.settings_general.issuer_too_long" = "L'issuer è troppo lungo. Il massimo è {{.max}} caratteri."
 "handler.settings_general.password_policy_invalid" = "Criteri delle password non validi"
 "handler.settings_general.account_deletion_enabled_required" = "Scegli se gli utenti possono eliminare il proprio account."
+"handler.new_user_defaults.groups_too_many" = "Troppi ID gruppo"
+"handler.new_user_defaults.role_not_found" = "Uno o più ruoli selezionati non trovati."
+"handler.new_user_defaults.group_not_found" = "Uno o più gruppi selezionati non trovati."
+"handler.new_user_defaults.role_administrative" = "I ruoli che includono permessi amministrativi non possono essere assegnati ai nuovi utenti."
+"handler.new_user_defaults.group_administrative" = "I gruppi che includono permessi amministrativi, direttamente o tramite i propri ruoli, non possono essere assegnati ai nuovi utenti."
 
 "handler.settings_sessions.idle_timeout_not_positive" = "Il timeout di inattività deve essere maggiore di zero."
 "handler.settings_sessions.max_lifetime_not_positive" = "La durata massima deve essere maggiore di zero."

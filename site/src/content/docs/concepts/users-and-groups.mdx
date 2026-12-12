@@ -50,9 +50,21 @@ Each user has a **subject**, a random identifier the auth server gives them when
 
 The email address is the user's sign-in name. Two users can't share one, it's stored in lowercase, and it's at most 254 characters long, with at most 64 before the @, the longest that email can deliver to.
 
-Every new user gets the `authserver:manage-account` permission, which lets them manage their own account in the admin console's **Account** pages. Nothing else: a new user holds no other permission, has no role and is in no group.
+Every new user gets the `authserver:manage-account` permission, which lets them manage their own account in the admin console's **Account** pages, plus any roles and groups selected under **Admin**, **General**, **New users**. Both default lists start empty, so without them a new user holds no other permission, has no role and is in no group.
 
 The user's page has these tabs: **Details**, **Profile**, **Picture**, **Email**, **Phone**, **Address**, **Authentication**, **Connected clients**, **Legal documents**, **Sessions**, **Attributes**, **Permissions**, **Roles** and **Groups**. The profile, email, phone and address are what a client reads through [scopes](/concepts/scopes/). **Show audit events**, above the tabs, opens the [audit log](/concepts/audit-log/#see-what-happened) filtered to the events about the user and the ones they made. **Download data**, beside it, saves the user's data as one file: see [A request for a person's data](#a-request-for-a-persons-data).
+
+### New-user defaults
+
+To give every future user the same starting roles or group memberships, open **Admin**, **General**, **New users**, choose the roles and groups, and click **Save**. Changing either list needs `authserver:manage`, or `authserver:manage-settings` together with `authserver:manage-users` or `authserver:grant-permissions`.
+
+The same choices apply to self-registration, account activation (using the choices stored when the user activates the account) and users created through the admin console or the Admin API. Changing either list affects only users created afterward; existing accounts keep what they received.
+
+Roles and groups that hold any administrative permission on `authserver`, directly or through a group's roles, can't be chosen as defaults, even with `authserver:manage`. Goiabada also refuses to add an administrative permission or administrative role to a role or group that is currently a default.
+
+<Aside type="caution">
+Removing a role or group from **New users** doesn't take it away from users who already received it. Making that role or group administrative afterward would give every earlier recipient administrative access. Create a new role or group for administrative access instead.
+</Aside>
 
 ## Enabled and disabled
 

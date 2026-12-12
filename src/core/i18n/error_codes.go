@@ -383,6 +383,13 @@ const (
 	ErrCodeSettingsGeneralPasswordPolicyInvalid          = "handler.settings_general.password_policy_invalid"
 	ErrCodeSettingsGeneralAccountDeletionEnabledRequired = "handler.settings_general.account_deletion_enabled_required"
 
+	// New-user defaults (#1122 decisions 8 and 9).
+	ErrCodeNewUserDefaultsGroupsTooMany       = "handler.new_user_defaults.groups_too_many"
+	ErrCodeNewUserDefaultsRoleNotFound        = "handler.new_user_defaults.role_not_found"
+	ErrCodeNewUserDefaultsGroupNotFound       = "handler.new_user_defaults.group_not_found"
+	ErrCodeNewUserDefaultsRoleAdministrative  = "handler.new_user_defaults.role_administrative"
+	ErrCodeNewUserDefaultsGroupAdministrative = "handler.new_user_defaults.group_administrative"
+
 	ErrCodeSettingsSessionsIdleTimeoutNotPositive                  = "handler.settings_sessions.idle_timeout_not_positive"
 	ErrCodeSettingsSessionsMaxLifetimeNotPositive                  = "handler.settings_sessions.max_lifetime_not_positive"
 	ErrCodeSettingsSessionsIdleTimeoutTooLarge                     = "handler.settings_sessions.idle_timeout_too_large" // Args: {"max": int}
