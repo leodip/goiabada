@@ -71,6 +71,22 @@ func (s *ctxRecordingAPIClient) GetSettingsGeneral(ctx context.Context, _ string
 	return nil, s.record(ctx)
 }
 
+func (s *ctxRecordingAPIClient) GetSettingsNewUserDefaults(ctx context.Context, _ string) (*api.SettingsNewUserDefaultsResponse, error) {
+	return nil, s.record(ctx)
+}
+
+func (s *ctxRecordingAPIClient) UpdateSettingsNewUserDefaults(ctx context.Context, _ string, _ *api.UpdateSettingsNewUserDefaultsRequest) (*api.SettingsNewUserDefaultsResponse, error) {
+	return nil, s.record(ctx)
+}
+
+func (s *ctxRecordingAPIClient) GetRoles(ctx context.Context, _ string) ([]api.RoleListItemResponse, error) {
+	return nil, s.record(ctx)
+}
+
+func (s *ctxRecordingAPIClient) GetGroups(ctx context.Context, _ string) ([]api.GroupListItemResponse, error) {
+	return nil, s.record(ctx)
+}
+
 func (s *ctxRecordingAPIClient) UpdateSettingsGeneral(ctx context.Context, _ string, _ *api.UpdateSettingsGeneralRequest) (*api.SettingsGeneralResponse, error) {
 	return nil, s.record(ctx)
 }
@@ -248,6 +264,16 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
 					"appName": {"Goiabada"}, "issuer": {"https://auth.example.com"},
 					"passwordPolicy": {"low"},
+				})),
+		},
+		{
+			name: "HandleNewUserDefaultsPost",
+			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+				return HandleNewUserDefaultsPost(h, newSettingsTestStore(), c, consoleBaseURL)
+			},
+			request: handlertest.Request(http.MethodPost, "/admin/settings/new-user-defaults",
+				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
+					"roleId": {"1"},
 				})),
 		},
 		{

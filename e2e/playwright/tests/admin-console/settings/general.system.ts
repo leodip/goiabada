@@ -12,6 +12,7 @@ import {
   idFromListLink,
   saveAndExpectSaved,
   submitNewUser,
+  userUrl,
 } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
@@ -341,4 +342,75 @@ test("dynamic client registration opens the registration endpoint, and closes it
     }
   });
   expect((await discovery()).registration_endpoint).toBeUndefined();
+});
+
+test("new-user defaults on General save separately and grant the chosen role and group to a self-registered user", async ({
+  page,
+  browser,
+  roles,
+  groups,
+}) => {
+  const role = await roles.create();
+  const group = await groups.create();
+  const email = `${uniqueIdentifier("u")}@example.com`;
+  let createdUserId: number | undefined;
+
+  await withSettingsRestored(page, general, async () => {
+    try {
+      // Save the ordinary General form independently (its own Save button) to enable registration.
+      await fillSettingsForm(page, { selfRegistrationEnabled: true, selfRegistrationRequiresEmailVerification: false });
+      await saveSettings(page);
+
+      // Select the new role and group in the separate New users form and save it.
+      const defaultsForm = page.locator("#formNewUserDefaults");
+      await expect(defaultsForm.getByRole("heading", { name: "New users", level: 2 })).toBeVisible();
+      await expect(defaultsForm).toContainText(
+        "Each new user gets these when their account is created. Changing this list doesn't change the users you already have.",
+      );
+      await defaultsForm.locator(`#default-role-${role.id}`).check();
+      await defaultsForm.locator(`#default-group-${group.id}`).check();
+      await defaultsForm.locator("#btnSaveNewUserDefaults").click();
+      await expect(defaultsForm.getByText("New-user defaults saved.", { exact: true })).toBeVisible();
+      await expect(defaultsForm.locator(`#default-role-${role.id}`)).toBeChecked();
+      await expect(defaultsForm.locator(`#default-group-${group.id}`)).toBeChecked();
+
+      // Register in a fresh browser session and verify the account gets the chosen role and group.
+      const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+      try {
+        const register = await context.newPage();
+        await register.goto(registerUrl);
+        await register.locator("#email").fill(email);
+        await register.locator("#password").fill("a-good-password");
+        await register.locator("#passwordConfirmation").fill("a-good-password");
+        await register.getByRole("button", { name: "Create account", exact: true }).click();
+        await expect(register.getByRole("heading", { name: "Account created" })).toBeVisible();
+      } finally {
+        await context.close();
+      }
+
+      const users = `${env.adminUrl}/admin/users?query=${email.split("@")[0]}`;
+      createdUserId = await idFromListLink(page, users, email);
+      await page.goto(userUrl(createdUserId, "roles"));
+      await expect(page.locator("#rolesTable")).toContainText(role.identifier);
+      await page.goto(userUrl(createdUserId, "groups"));
+      await expect(page.locator("#groupsTable")).toContainText(group.identifier);
+    } finally {
+      // Restore new-user defaults separately: withSettingsRestored only captures the first form.
+      await page.goto(`${env.adminUrl}${general}`);
+      const defaultsForm = page.locator("#formNewUserDefaults");
+      const roleBox = defaultsForm.locator(`#default-role-${role.id}`);
+      const groupBox = defaultsForm.locator(`#default-group-${group.id}`);
+      const roleChecked = (await roleBox.count()) > 0 && (await roleBox.isChecked());
+      const groupChecked = (await groupBox.count()) > 0 && (await groupBox.isChecked());
+      if (roleChecked || groupChecked) {
+        if (roleChecked) await roleBox.uncheck();
+        if (groupChecked) await groupBox.uncheck();
+        await defaultsForm.locator("#btnSaveNewUserDefaults").click();
+        await expect(defaultsForm.getByText("New-user defaults saved.", { exact: true })).toBeVisible();
+      }
+      if (createdUserId !== undefined) {
+        await deleteUser(page, createdUserId);
+      }
+    }
+  });
 });

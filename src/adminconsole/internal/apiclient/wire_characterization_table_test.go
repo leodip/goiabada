@@ -69,6 +69,7 @@ var (
 	charUpdateEmailSettings    = &api.UpdateSettingsEmailRequest{SMTPHost: "smtp.example.com"}
 	charSendTestEmail          = &api.SendTestEmailRequest{To: "jane@example.com"}
 	charUpdateGeneralSettings  = &api.UpdateSettingsGeneralRequest{AppName: "Goiabada"}
+	charUpdateNewUserDefaults  = &api.UpdateSettingsNewUserDefaultsRequest{RoleIDs: []int64{4}, GroupIDs: []int64{7}, ExpectedRoleIDs: []int64{}, ExpectedGroupIDs: []int64{2}}
 	charUpdateSessionsSettings = &api.UpdateSettingsSessionsRequest{UserSessionIdleTimeoutInSeconds: 900}
 	charUpdateTokensSettings   = &api.UpdateSettingsTokensRequest{TokenExpirationInSeconds: 300}
 	charUpdateTurnstile        = &api.UpdateSettingsTurnstileRequest{TurnstileSiteKey: "1x00000000000000000000AA"}
@@ -1419,6 +1420,43 @@ func wireCharacterization() []wireCase {
 			verb: "PUT", path: "/api/v1/admin/settings/general", contentType: charJSON,
 			bodyOf:        charUpdateGeneralSettings,
 			successStatus: 200, reply: `{"appName":"Goiabada"}`, want: "Goiabada",
+		},
+
+		// --- settings_new_user_defaults.go ------------------------------------------------
+		{
+			name: "GetSettingsNewUserDefaults",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetSettingsNewUserDefaults(ctx, charAccessToken)
+				if err != nil {
+					return nil, err
+				}
+				return got, nil
+			},
+			verb: "GET", path: "/api/v1/admin/settings/new-user-defaults", contentType: charJSON,
+			successStatus: 200,
+			reply:         `{"roles":[{"id":4,"roleIdentifier":"customer"}],"groups":[{"id":7,"groupIdentifier":"everyone"}]}`,
+			want: &api.SettingsNewUserDefaultsResponse{
+				Roles:  []api.NewUserDefaultRoleResponse{{ID: 4, RoleIdentifier: "customer"}},
+				Groups: []api.NewUserDefaultGroupResponse{{ID: 7, GroupIdentifier: "everyone"}},
+			},
+		},
+		{
+			name: "UpdateSettingsNewUserDefaults",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.UpdateSettingsNewUserDefaults(ctx, charAccessToken, charUpdateNewUserDefaults)
+				if err != nil {
+					return nil, err
+				}
+				return got, nil
+			},
+			verb: "PUT", path: "/api/v1/admin/settings/new-user-defaults", contentType: charJSON,
+			bodyOf:        charUpdateNewUserDefaults,
+			successStatus: 200,
+			reply:         `{"roles":[{"id":4,"roleIdentifier":"customer"}],"groups":[{"id":7,"groupIdentifier":"everyone"}]}`,
+			want: &api.SettingsNewUserDefaultsResponse{
+				Roles:  []api.NewUserDefaultRoleResponse{{ID: 4, RoleIdentifier: "customer"}},
+				Groups: []api.NewUserDefaultGroupResponse{{ID: 7, GroupIdentifier: "everyone"}},
+			},
 		},
 
 		// --- settings_keys.go -------------------------------------------------------------

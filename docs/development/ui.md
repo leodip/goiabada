@@ -699,7 +699,11 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   top and the fields in a `form-grid`, each field's help visible under it, and Save in the
   `panel-footer`; a longer one (`admin_settings_general.html`) in sections, each a `panel-body`
   under a `panel-title`, and the settings a switch governs hidden while it is off rather than
-  disabled (`admin_settings_email.html`). An action on the whole page that changes what is stored
+  disabled (`admin_settings_email.html`). When a settings page also holds a section with a stricter
+  write ability (`admin_settings_general.html`'s **New users**, gated on `new-user-defaults.write`
+  and posting to `/admin/settings/new-user-defaults`), it sits in its own `panel` with its own
+  form, Save button and notices, while the primary form declares its own `action` so a redraw of
+  one form never redirects the other's submit. An action on the whole page that changes what is stored
   (`admin_settings_keys.html`, Rotate keys) is a form posted from `page-actions`, asked first in a
   `confirm_change` dialog, which answers with the page again. A choice among a few options
   (`admin_settings_branding_brand.html`, its appearance): `option-card`s in a fieldset with a legend; several of many
@@ -837,7 +841,12 @@ drawn from the same template as for a writer rather than a duplicate view:
   (and `globalSettings` on `GetClient`) from the API rather than re-deriving ceiling rules in the
   console. List and picker views that judge multiple groups (such as the groups list, the user's
   **Groups** tab and the role's **Add groups** search) read `GetGroups` so each row carries its
-  batch `callerCan` without per-row detail calls.
+  batch `callerCan` without per-row detail calls. **General → New users** renders the selected
+  role and group identifiers from `GetSettingsNewUserDefaults` (`settings.read`) alone for every
+  reader, and fetches `GetRoles` and `GetGroups` — filtering by `eligibleForNewUserDefaults`
+  independently of `callerCan` — only when the caller holds `new-user-defaults.write`, with
+  `roles.read` and `groups.read` declared in `Uses` on every route that can render or redraw
+  General (#1122 decisions 12 and 13).
 - **Saving without overwriting undrawn fields**: when a form omits a field the caller cannot
   change, the POST handler preserves the stored value (or sends only the fields the caller was
   shown) instead of letting an absent form value zero out the stored setting.

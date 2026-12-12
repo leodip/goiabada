@@ -283,6 +283,18 @@ func (s *generalSettingsAPI) GetSettingsGeneral(_ context.Context, _ string) (*a
 	return s.stored, nil
 }
 
+func (s *generalSettingsAPI) GetSettingsNewUserDefaults(_ context.Context, _ string) (*api.SettingsNewUserDefaultsResponse, error) {
+	return &api.SettingsNewUserDefaultsResponse{Roles: []api.NewUserDefaultRoleResponse{}, Groups: []api.NewUserDefaultGroupResponse{}}, nil
+}
+
+func (s *generalSettingsAPI) GetRoles(_ context.Context, _ string) ([]api.RoleListItemResponse, error) {
+	return []api.RoleListItemResponse{}, nil
+}
+
+func (s *generalSettingsAPI) GetGroups(_ context.Context, _ string) ([]api.GroupListItemResponse, error) {
+	return []api.GroupListItemResponse{}, nil
+}
+
 func (s *generalSettingsAPI) UpdateSettingsGeneral(_ context.Context, _ string,
 	_ *api.UpdateSettingsGeneralRequest) (*api.SettingsGeneralResponse, error) {
 	return nil, refusedSave("The app name is too long.")

@@ -54,6 +54,9 @@ func TestAdminSettingsHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *test
 		{"HandleGeneralPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleGeneralPost(h, nil, c, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/settings/general", handlertest.WithForm(url.Values{}))},
+		{"HandleNewUserDefaultsPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+			return HandleNewUserDefaultsPost(h, nil, c, consoleBaseURL)
+		}, handlertest.Request(http.MethodPost, "/admin/settings/new-user-defaults", handlertest.WithForm(url.Values{}))},
 		{"HandleKeysGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleKeysGet(h, nil, c)
 		}, handlertest.Request(http.MethodGet, "/admin/settings/keys")},

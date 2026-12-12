@@ -24,6 +24,18 @@ func (a *refusingGeneralAPI) GetSettingsGeneral(context.Context, string) (*api.S
 	return &api.SettingsGeneralResponse{AppName: "Goiabada", Issuer: "https://auth.example.test", PasswordPolicy: "low"}, nil
 }
 
+func (a *refusingGeneralAPI) GetSettingsNewUserDefaults(context.Context, string) (*api.SettingsNewUserDefaultsResponse, error) {
+	return &api.SettingsNewUserDefaultsResponse{Roles: []api.NewUserDefaultRoleResponse{}, Groups: []api.NewUserDefaultGroupResponse{}}, nil
+}
+
+func (a *refusingGeneralAPI) GetRoles(context.Context, string) ([]api.RoleListItemResponse, error) {
+	panic("unexpected call to GetRoles")
+}
+
+func (a *refusingGeneralAPI) GetGroups(context.Context, string) ([]api.GroupListItemResponse, error) {
+	panic("unexpected call to GetGroups")
+}
+
 func (a *refusingGeneralAPI) UpdateSettingsGeneral(context.Context, string, *api.UpdateSettingsGeneralRequest) (*api.SettingsGeneralResponse, error) {
 	return nil, a.updateErr
 }

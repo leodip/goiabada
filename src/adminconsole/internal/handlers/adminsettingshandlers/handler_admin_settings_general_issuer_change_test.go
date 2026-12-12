@@ -28,6 +28,18 @@ func (a issuerChangingAPI) GetSettingsGeneral(context.Context, string) (*api.Set
 	return &api.SettingsGeneralResponse{Issuer: a.before}, nil
 }
 
+func (a issuerChangingAPI) GetSettingsNewUserDefaults(context.Context, string) (*api.SettingsNewUserDefaultsResponse, error) {
+	panic("unexpected call to GetSettingsNewUserDefaults")
+}
+
+func (a issuerChangingAPI) GetRoles(context.Context, string) ([]api.RoleListItemResponse, error) {
+	panic("unexpected call to GetRoles")
+}
+
+func (a issuerChangingAPI) GetGroups(context.Context, string) ([]api.GroupListItemResponse, error) {
+	panic("unexpected call to GetGroups")
+}
+
 func (a issuerChangingAPI) UpdateSettingsGeneral(context.Context, string, *api.UpdateSettingsGeneralRequest) (*api.SettingsGeneralResponse, error) {
 	return &api.SettingsGeneralResponse{Issuer: a.after}, nil
 }
@@ -96,6 +108,18 @@ type issuerRecordingAPI struct {
 
 func (a *issuerRecordingAPI) GetSettingsGeneral(context.Context, string) (*api.SettingsGeneralResponse, error) {
 	return &api.SettingsGeneralResponse{Issuer: a.before}, nil
+}
+
+func (a *issuerRecordingAPI) GetSettingsNewUserDefaults(context.Context, string) (*api.SettingsNewUserDefaultsResponse, error) {
+	panic("unexpected call to GetSettingsNewUserDefaults")
+}
+
+func (a *issuerRecordingAPI) GetRoles(context.Context, string) ([]api.RoleListItemResponse, error) {
+	panic("unexpected call to GetRoles")
+}
+
+func (a *issuerRecordingAPI) GetGroups(context.Context, string) ([]api.GroupListItemResponse, error) {
+	panic("unexpected call to GetGroups")
 }
 
 func (a *issuerRecordingAPI) UpdateSettingsGeneral(_ context.Context, _ string, req *api.UpdateSettingsGeneralRequest) (*api.SettingsGeneralResponse, error) {
