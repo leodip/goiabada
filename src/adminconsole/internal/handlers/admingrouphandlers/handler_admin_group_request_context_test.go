@@ -82,7 +82,19 @@ func (s *groupCtxRecordingAPIClient) GetGroupMembers(ctx context.Context, _ stri
 	return nil, 0, s.record(ctx)
 }
 
+func (s *groupCtxRecordingAPIClient) GetGroupClientMembers(ctx context.Context, _ string, _ int64, _, _ int) ([]api.ClientResponse, int, error) {
+	return nil, 0, s.record(ctx)
+}
+
 func (s *groupCtxRecordingAPIClient) GetUser(ctx context.Context, _ string, _ int64) (*api.GetUserResponse, error) {
+	return nil, s.record(ctx)
+}
+
+func (s *groupCtxRecordingAPIClient) GetClient(ctx context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
+	return nil, s.record(ctx)
+}
+
+func (s *groupCtxRecordingAPIClient) GetAllClients(ctx context.Context, _ string) ([]api.ClientResponse, error) {
 	return nil, s.record(ctx)
 }
 
@@ -91,6 +103,14 @@ func (s *groupCtxRecordingAPIClient) AddUserToGroup(ctx context.Context, _ strin
 }
 
 func (s *groupCtxRecordingAPIClient) RemoveUserFromGroup(ctx context.Context, _ string, _ int64, _ int64) error {
+	return s.record(ctx)
+}
+
+func (s *groupCtxRecordingAPIClient) AddClientToGroup(ctx context.Context, _ string, _ int64, _ int64) error {
+	return s.record(ctx)
+}
+
+func (s *groupCtxRecordingAPIClient) RemoveClientFromGroup(ctx context.Context, _ string, _ int64, _ int64) error {
 	return s.record(ctx)
 }
 
@@ -232,6 +252,39 @@ func TestAdminGroupHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsConte
 			request: handlertest.Request(http.MethodPost, "/admin/groups/5/members/42/remove",
 				handlertest.WithAccessToken(),
 				handlertest.WithPathValue("groupId", "5"), handlertest.WithPathValue("userId", "42")),
+		},
+		{
+			name: "HandleClientMembersAddGet",
+			build: func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
+				return HandleClientMembersAddGet(h, c)
+			},
+			request: handlertest.Request(http.MethodGet, "/admin/groups/5/members/clients/add",
+				handlertest.WithAccessToken(), handlertest.WithPathValue("groupId", "5")),
+		},
+		{
+			name: "HandleClientMembersSearchGet",
+			build: func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
+				return HandleClientMembersSearchGet(h, c)
+			},
+			request: handlertest.Request(http.MethodGet, "/admin/groups/5/members/clients/search?query=sync",
+				handlertest.WithAccessToken(), handlertest.WithPathValue("groupId", "5")),
+		},
+		{
+			name: "HandleClientMembersAddPost",
+			build: func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
+				return HandleClientMembersAddPost(h, c)
+			},
+			request: handlertest.Request(http.MethodPost, "/admin/groups/5/members/clients/add?clientId=13",
+				handlertest.WithAccessToken(), handlertest.WithPathValue("groupId", "5")),
+		},
+		{
+			name: "HandleClientMembersRemovePost",
+			build: func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
+				return HandleClientMembersRemovePost(h, c)
+			},
+			request: handlertest.Request(http.MethodPost, "/admin/groups/5/members/clients/remove/13",
+				handlertest.WithAccessToken(),
+				handlertest.WithPathValue("groupId", "5"), handlertest.WithPathValue("clientId", "13")),
 		},
 		{
 			name: "HandlePermissionsPost",

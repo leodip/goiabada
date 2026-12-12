@@ -1065,6 +1065,36 @@ func wireCharacterization() []wireCase {
 			successStatus: 200, reply: `{}`,
 		},
 		{
+			name: "GetGroupClientMembers",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				clients, total, err := c.GetGroupClientMembers(ctx, charAccessToken, 5, 1, 10)
+				if err != nil {
+					return nil, err
+				}
+				return []any{clients[0].ID, total}, nil
+			},
+			verb: "GET", path: "/api/v1/admin/groups/5/client-members", query: "page=1&size=10",
+			successStatus: 200, reply: `{"members":[{"id":13}],"total":2}`,
+			want: []any{int64(13), 2},
+		},
+		{
+			name: "AddClientToGroup",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.AddClientToGroup(ctx, charAccessToken, 5, 13)
+			},
+			verb: "POST", path: "/api/v1/admin/groups/5/client-members", contentType: charJSON,
+			body:          `{"clientId":13}`,
+			successStatus: 201, reply: `{}`,
+		},
+		{
+			name: "RemoveClientFromGroup",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.RemoveClientFromGroup(ctx, charAccessToken, 5, 13)
+			},
+			verb: "DELETE", path: "/api/v1/admin/groups/5/client-members/13",
+			successStatus: 200, reply: `{}`,
+		},
+		{
 			name: "SearchUsersWithGroupAnnotation",
 			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
 				users, total, err := c.SearchUsersWithGroupAnnotation(ctx, charAccessToken, "jane doe", 5, 1, 10)

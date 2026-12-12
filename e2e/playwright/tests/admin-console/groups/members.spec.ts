@@ -1,8 +1,17 @@
-import { addGroupMember, cancelDialog, confirmDialog, deleteUser, groupUrl, rowWithCell } from "../../../lib/admin-console";
+import {
+  addGroupMember,
+  cancelDialog,
+  clientUrl,
+  confirmDialog,
+  deleteUser,
+  groupUrl,
+  rowWithCell,
+} from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 
-const empty = "No one is in this group yet.";
+const empty = "No users are in this group yet.";
+const clientsEmpty = "No clients are in this group yet.";
 
 test("a user is added from the search, shows as a member everywhere, and is removed", async ({ page, groups, users }) => {
   const group = await groups.create();
@@ -10,7 +19,8 @@ test("a user is added from the search, shows as a member everywhere, and is remo
 
   await page.goto(groupUrl(group.id, "members"));
   await expect(page.getByText(empty)).toBeVisible();
-  await page.getByRole("link", { name: "Add members", exact: true }).click();
+  await expect(page.getByText(clientsEmpty)).toBeVisible();
+  await page.getByRole("link", { name: "Add users", exact: true }).click();
   await expect(page).toHaveURL(`${env.adminUrl}/admin/groups/${group.id}/members/add`);
   await page.waitForLoadState();
   await expect(page.getByText("Type to search for users to add.")).toBeVisible();
@@ -41,10 +51,65 @@ test("a user is added from the search, shows as a member everywhere, and is remo
   await member.getByRole("button", { name: `Remove ${user.email}`, exact: true }).click();
   await confirmDialog(page, `Remove ${user.email} from the group?`);
   await expect(member.getByText("Removed", { exact: true })).toBeVisible();
-  await expect(page.locator("#row-actions-status")).toHaveText("Member removed.");
+  await expect(page.locator("#row-actions-status")).toHaveText("User removed from the group.");
   await page.reload();
   await expect(page.getByText(empty)).toBeVisible();
   await page.goto(`${env.adminUrl}/admin/users/${user.id}/groups`);
+  await expect(page.locator("#groupsTable")).not.toContainText(group.identifier);
+});
+
+test("a client is added and removed alongside a user without changing the user list or count", async ({ page, groups, users, clients }) => {
+  const group = await groups.create();
+  const user = await users.create();
+  const client = await clients.create({ authorizationCode: false, clientCredentials: true });
+  await addGroupMember(page, group.id, user.email);
+
+  await page.goto(groupUrl(group.id, "members"));
+  await expect(page.locator("#usersTable")).toContainText(user.email);
+  await expect(page.getByText(clientsEmpty)).toBeVisible();
+
+  await page.getByRole("link", { name: "Add clients", exact: true }).click();
+  await expect(page).toHaveURL(`${env.adminUrl}/admin/groups/${group.id}/members/clients/add`);
+  await expect(page.getByText("Type to search for clients to add.")).toBeVisible();
+  await page.locator("#search").pressSequentially(client.identifier);
+  const found = rowWithCell(page, client.identifier);
+  await found.getByRole("button", { name: `Add to group ${client.identifier}`, exact: true }).click();
+  await expect(found.getByText("In group", { exact: true })).toBeVisible();
+  await expect(page.locator("#row-actions-status")).toHaveText("Added to the group.");
+
+  // Searching again shows the client already in the group, with nothing to add.
+  await page.reload();
+  await page.locator("#search").pressSequentially(client.identifier);
+  await expect(rowWithCell(page, client.identifier).getByText("In group", { exact: true })).toBeVisible();
+  await expect(rowWithCell(page, client.identifier).getByRole("button", { name: /^Add to group/ })).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Back to members", exact: true }).click();
+  await expect(page).toHaveURL(groupUrl(group.id, "members"));
+  await expect(page.locator("#usersTable")).toContainText(user.email);
+  await expect(page.locator("#clientsTable").getByRole("link", { name: client.identifier, exact: true })).toBeVisible();
+
+  // The group list's Users column still counts only users, while the client's Groups tab lists the group.
+  await page.goto(`${env.adminUrl}/admin/groups`);
+  await expect(rowWithCell(page, group.identifier).getByRole("cell").nth(1)).toHaveText("1");
+  await page.goto(clientUrl(client.id, "groups"));
+  await expect(page.locator("#groupsTable")).toContainText(group.identifier);
+
+  // Cancelling keeps the client in place; confirming removes it while leaving the user intact.
+  await page.goto(groupUrl(group.id, "members"));
+  const clientRow = page.locator("#clientsTable tbody tr").filter({ has: page.getByText(client.identifier, { exact: true }) });
+  const removeBtn = clientRow.getByRole("button", { name: `Remove ${client.identifier}`, exact: true });
+  await removeBtn.click();
+  await cancelDialog(page, `Remove ${client.identifier} from the group?`);
+  await expect(removeBtn).toBeVisible();
+
+  await removeBtn.click();
+  await confirmDialog(page, `Remove ${client.identifier} from the group?`);
+  await expect(clientRow.getByText("Removed", { exact: true })).toBeVisible();
+  await expect(page.locator("#row-actions-status")).toHaveText("Client removed from the group.");
+  await page.reload();
+  await expect(page.getByText(clientsEmpty)).toBeVisible();
+  await expect(page.locator("#usersTable")).toContainText(user.email);
+  await page.goto(clientUrl(client.id, "groups"));
   await expect(page.locator("#groupsTable")).not.toContainText(group.identifier);
 });
 

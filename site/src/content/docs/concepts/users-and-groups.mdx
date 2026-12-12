@@ -7,7 +7,7 @@ import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components'
 
 This page helps you create users, put them in groups, and decide what a client learns about them.
 
-A user is a person who signs in. A group is a set of users: the permissions, [roles](/concepts/roles/) and attributes you give a group apply to every user in it, so you set them once instead of on each user.
+A user is a person who signs in. A group is a set of users and clients: the permissions and [roles](/concepts/roles/) you give a group apply to every user and client in it, and its attributes apply to every user in it, so you set them once instead of on each member.
 
 ## Create a user
 
@@ -38,7 +38,7 @@ Users can also create their own accounts from the sign-in page: see [Self-regist
 
 3. Leave **Include in the access token** and **Include in the ID token** on if clients should see that a user is in this group. Click **Create group**.
 
-4. Open the group's **Members** tab, click **Add members**, search for a user and click **Add to group**.
+4. Open the group's **Members** tab, click **Add users**, search for a user and click **Add to group**. To add a client, click **Add clients** in the **Clients** section instead.
 
 </Steps>
 
@@ -137,23 +137,25 @@ The **Authentication** tab also shows whether the user has two-factor authentica
 
 A group identifier is 3 to 38 characters long. It starts with a letter, ends with a letter or digit, and uses only letters, digits, `-` and `_`, with no `--` or `__`. A description is at most 100 characters.
 
-A user can be in any number of groups. They hold every permission each of their groups holds—directly or through the group's [roles](/concepts/roles/)—as well as their own permissions and roles. Deleting a group takes nobody's account with it: its members just lose what the group gave them.
+A user or client can be in any number of groups. Each holds every permission of its groups—directly or through a group's [roles](/concepts/roles/)—as well as its own permissions and roles. For a client, those permissions apply to its own tokens from the client credentials flow; see [Clients](/concepts/clients/#permissions). Deleting a group leaves its users and clients in place: they just lose what the group gave them.
 
-A group is listed in the `groups` claim when the client asks for the `groups` scope. **Include in the access token** puts it in the access token, and **Include in the ID token** puts it in the ID token and in the `/userinfo` answer. Turn either off for a group a client has no business seeing.
+For users, a group is listed in the `groups` claim when the client asks for the `groups` scope. **Include in the access token** puts it in the access token, and **Include in the ID token** puts it in the ID token and in the `/userinfo` answer. Turn either off for a group a client has no business seeing. Clients in the group don't get the group's name or attributes in their own tokens.
 
 ## Attributes
 
-An attribute is a key and a value you attach to a user or a group, such as `department` and `sales`. A client gets them in the `attributes` claim when it asks for the `attributes` scope.
+An attribute is a key and a value you attach to a user or a group, such as `department` and `sales`. A client gets them in the `attributes` claim when it asks for the `attributes` scope for a user.
 
 - A **key** is 1 to 38 characters long, with the same characters as a group identifier.
 - A **value** is at most 250 characters, and can't contain `<` or `>`.
 - **Include in the access token** and **Include in the ID token** work as they do for groups.
 
-A user's claim holds their own attributes and those of every group they're in. When a user and one of their groups both have an attribute with the same key, the group's value wins.
+A user's claim holds their own attributes and those of every group they're in. When a user and one of their groups both have an attribute with the same key, the group's value wins. Group attributes don't reach client credentials tokens.
 
 ## Administrators
 
-A user who holds one of the administrative permissions on the `authserver` resource—directly, through a role, or through a group—is an administrator. So a group holding one, directly or through a role, makes every member an administrator, and adding a user to it, removing one, or deleting it needs `authserver:manage`, just as granting the permission directly does.
+A user or client holding one of the administrative permissions on the `authserver` resource—directly, through a role, or through a group—is an administrator. So a group holding one, directly or through a role, makes every user and client in it an administrator, and adding or removing any member, or deleting the group, needs `authserver:manage`, just as granting the permission directly does.
+
+Once an ordinary group has a client member, changing its permissions or roles also needs `authserver:manage-clients`, and deleting it needs both `authserver:manage-users` and `authserver:manage-clients`.
 
 Goiabada also refuses any change that would leave no enabled user holding `authserver:manage`. [Administrators](/reference/api/administrators/) has the whole rule, including [the last administrator](/reference/api/administrators/#the-last-administrator).
 
@@ -164,7 +166,7 @@ Keep `authserver:manage` on at least two people you trust, so one can always let
 ## Next steps
 
 <CardGrid>
-  <LinkCard title="Roles" description="Bundle permissions into roles and give them to users and groups." href="/concepts/roles/" />
-  <LinkCard title="Resources and permissions" description="Decide what each user and group can do." href="/concepts/resources-and-permissions/" />
+  <LinkCard title="Roles" description="Bundle permissions into roles and give them to users, groups and clients." href="/concepts/roles/" />
+  <LinkCard title="Resources and permissions" description="Decide what each user, group and client can do." href="/concepts/resources-and-permissions/" />
   <LinkCard title="Scopes" description="Which of a user's details a client gets." href="/concepts/scopes/" />
 </CardGrid>

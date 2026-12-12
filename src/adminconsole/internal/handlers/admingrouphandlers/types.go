@@ -33,6 +33,27 @@ type PageResult struct {
 	Users    []api.UserResponse
 }
 
+type ClientsPageResult struct {
+	Page     int
+	PageSize int
+	Total    int
+	Clients  []api.ClientResponse
+}
+
+// ClientHolderResult is one client returned by the add-clients search, matching the keys
+// role-holder-search.js reads.
+type ClientHolderResult struct {
+	ID           int64  `json:"Id"`
+	Identifier   string `json:"Identifier"`
+	Description  string `json:"Description"`
+	AddedToGroup bool   `json:"AddedToGroup"`
+	CanChange    bool   `json:"CanChange"`
+}
+
+type ClientHolderSearchResult struct {
+	Holders []ClientHolderResult `json:"Holders"`
+}
+
 type PermissionsPostInput struct {
 	GroupID                int64   `json:"groupId"`
 	AssignedPermissionsIDs []int64 `json:"assignedPermissionsIds"`

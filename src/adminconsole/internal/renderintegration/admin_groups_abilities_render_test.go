@@ -144,7 +144,7 @@ func TestRender_AdminGroups_AbilitiesAndCallerCan(t *testing.T) {
 		assert.Contains(t, writerAllowed, `/admin/groups/7/attributes/remove/12`)
 	})
 
-	t.Run("members tab shows next-sign-in note and gates Add and Remove on groups.access.write and callerCan.change", func(t *testing.T) {
+	t.Run("members tab shows next-sign-in note, separates users and clients, and gates controls by each area's abilities and callerCan", func(t *testing.T) {
 		bind := func(change bool) map[string]interface{} {
 			return map[string]interface{}{
 				"groupId":         int64(7),
@@ -160,7 +160,26 @@ func TestRender_AdminGroups_AbilitiesAndCallerCan(t *testing.T) {
 						{ID: 4, Email: "admin@example.com", Subject: "sub-4"},
 					},
 				},
-				"paginator": pagination.New(2, 10, 1, 5),
+				"paginator":             pagination.New(2, 10, 1, 5),
+				"usersPaginatorLink":    "/admin/groups/7/members",
+				"clientMemberCount":     2,
+				"clientHolderCanChange": map[int64]bool{10: true, 11: false},
+				"clientsPageResult": struct {
+					Page     int
+					PageSize int
+					Total    int
+					Clients  []api.ClientResponse
+				}{
+					Page:     1,
+					PageSize: 10,
+					Total:    2,
+					Clients: []api.ClientResponse{
+						{ID: 10, ClientIdentifier: "warehouse-sync", Description: "Warehouse sync", Enabled: true},
+						{ID: 11, ClientIdentifier: "admin-tool", Description: "Admin tool", Enabled: true},
+					},
+				},
+				"clientsPaginator":     pagination.New(2, 10, 1, 5),
+				"clientsPaginatorLink": "/admin/groups/7/members",
 			}
 		}
 
@@ -173,6 +192,12 @@ func TestRender_AdminGroups_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, reader, `/admin/groups/7/members/remove/3`)
 		assert.NotContains(t, reader, `/admin/groups/7/members/remove/4`)
 		assert.NotContains(t, reader, manageOnlySentence)
+		assert.Contains(t, reader, `id="clientMembersCountOnly"`)
+		assert.Contains(t, reader, "2")
+		assert.NotContains(t, reader, `id="clientsTable"`)
+		assert.NotContains(t, reader, "warehouse-sync")
+		assert.NotContains(t, reader, `/admin/groups/7/members/clients/add`)
+		assert.NotContains(t, reader, `/admin/groups/7/members/clients/remove/10`)
 
 		grantAllowed := renderPageWithScope(t, renderer, "/admin/groups/7/members", "/layouts/menu_layout.html", "/admin_groups_members.html",
 			bind(true), nil, "openid authserver:grant-permissions", "en", settings)
@@ -182,6 +207,9 @@ func TestRender_AdminGroups_AbilitiesAndCallerCan(t *testing.T) {
 		assert.Contains(t, grantAllowed, `admin@example.com`)
 		assert.NotContains(t, grantAllowed, `/admin/groups/7/members/remove/4`)
 		assert.NotContains(t, grantAllowed, manageOnlySentence)
+		assert.Contains(t, grantAllowed, `id="clientMembersCountOnly"`)
+		assert.NotContains(t, grantAllowed, `id="clientsTable"`)
+		assert.NotContains(t, grantAllowed, `/admin/groups/7/members/clients/add`)
 
 		grantBlocked := renderPageWithScope(t, renderer, "/admin/groups/7/members", "/layouts/menu_layout.html", "/admin_groups_members.html",
 			bind(false), nil, "openid authserver:grant-permissions", "en", settings)
@@ -190,6 +218,33 @@ func TestRender_AdminGroups_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, grantBlocked, `/admin/groups/7/members/add`)
 		assert.NotContains(t, grantBlocked, `/admin/groups/7/members/remove/3`)
 		assert.NotContains(t, grantBlocked, `/admin/groups/7/members/remove/4`)
+
+		clientReader := renderPageWithScope(t, renderer, "/admin/groups/7/members", "/layouts/menu_layout.html", "/admin_groups_members.html",
+			bind(true), nil, "openid authserver:read-users authserver:read-clients", "en", settings)
+		assert.Contains(t, clientReader, `id="clientsTable"`)
+		assert.Contains(t, clientReader, `/admin/clients/10/settings`)
+		assert.Contains(t, clientReader, `warehouse-sync`)
+		assert.NotContains(t, clientReader, `id="clientMembersCountOnly"`)
+		assert.NotContains(t, clientReader, `/admin/groups/7/members/clients/add`)
+		assert.NotContains(t, clientReader, `/admin/groups/7/members/clients/remove/10`)
+		assert.NotContains(t, clientReader, manageOnlySentence)
+
+		clientWriterAllowed := renderPageWithScope(t, renderer, "/admin/groups/7/members", "/layouts/menu_layout.html", "/admin_groups_members.html",
+			bind(true), nil, "openid authserver:read-users authserver:manage-clients", "en", settings)
+		assert.NotContains(t, clientWriterAllowed, `/admin/groups/7/members/add`)
+		assert.NotContains(t, clientWriterAllowed, `/admin/groups/7/members/remove/3`)
+		assert.Contains(t, clientWriterAllowed, `/admin/groups/7/members/clients/add`)
+		assert.Contains(t, clientWriterAllowed, `/admin/groups/7/members/clients/remove/10`)
+		assert.NotContains(t, clientWriterAllowed, `/admin/groups/7/members/clients/remove/11`)
+		assert.Contains(t, clientWriterAllowed, `row-actions.js`)
+		assert.NotContains(t, clientWriterAllowed, manageOnlySentence)
+
+		clientWriterBlocked := renderPageWithScope(t, renderer, "/admin/groups/7/members", "/layouts/menu_layout.html", "/admin_groups_members.html",
+			bind(false), nil, "openid authserver:read-users authserver:manage-clients", "en", settings)
+		assert.Contains(t, clientWriterBlocked, manageOnlySentence)
+		assert.NotContains(t, clientWriterBlocked, `/admin/groups/7/members/clients/add`)
+		assert.NotContains(t, clientWriterBlocked, `/admin/groups/7/members/clients/remove/10`)
+		assert.NotContains(t, clientWriterBlocked, `row-actions.js`)
 	})
 
 	t.Run("members add page shows manage-only notice when callerCan.change is false", func(t *testing.T) {
@@ -202,6 +257,51 @@ func TestRender_AdminGroups_AbilitiesAndCallerCan(t *testing.T) {
 		assert.Contains(t, blocked, manageOnlySentence)
 		assert.NotContains(t, blocked, `id="userSearchForm"`)
 		assert.NotContains(t, blocked, `user-search.js`)
+	})
+
+	t.Run("client members add page renders search form when allowed and manage-only notice when callerCan.change is false", func(t *testing.T) {
+		allowed := renderPageWithScope(t, renderer, "/admin/groups/7/members/clients/add", "/layouts/menu_layout.html", "/admin_groups_members_clients_add.html",
+			map[string]interface{}{
+				"groupId":         int64(7),
+				"groupIdentifier": "warehouse",
+				"callerCan":       api.GroupCallerCanResponse{Change: true},
+			}, nil, "openid authserver:read-users authserver:manage-clients", "en", settings)
+		assert.Contains(t, allowed, `id="holderSearchForm"`)
+		assert.Contains(t, allowed, `data-search-url="/admin/groups/7/members/clients/search"`)
+		assert.Contains(t, allowed, `data-add-url="/admin/groups/7/members/clients/add?clientId={id}"`)
+		assert.Contains(t, allowed, `role-holder-search.js`)
+		assert.NotContains(t, allowed, manageOnlySentence)
+
+		blocked := renderPageWithScope(t, renderer, "/admin/groups/7/members/clients/add", "/layouts/menu_layout.html", "/admin_groups_members_clients_add.html",
+			map[string]interface{}{
+				"groupId":         int64(7),
+				"groupIdentifier": "admins",
+				"callerCan":       api.GroupCallerCanResponse{Change: false},
+			}, nil, "openid authserver:read-users authserver:manage-clients", "en", settings)
+		assert.Contains(t, blocked, manageOnlySentence)
+		assert.NotContains(t, blocked, `id="holderSearchForm"`)
+		assert.NotContains(t, blocked, `role-holder-search.js`)
+	})
+
+	t.Run("members tab paginates users and clients independently with distinct nav labels", func(t *testing.T) {
+		out := renderPageWithScope(t, renderer, "/admin/groups/7/members?page=2&clientsPage=2", "/layouts/menu_layout.html", "/admin_groups_members.html",
+			map[string]interface{}{
+				"groupId":              int64(7),
+				"groupIdentifier":      "staff",
+				"callerCan":            api.GroupCallerCanResponse{Change: true},
+				"pageResult":           admingrouphandlers.PageResult{Page: 2, PageSize: 10, Total: 25, Users: []api.UserResponse{{ID: 3, Email: "ada@example.com", Subject: "sub-3"}}},
+				"paginator":            pagination.New(25, 10, 2, 5),
+				"usersPaginatorLink":   "/admin/groups/7/members?clientsPage=2",
+				"clientMemberCount":    15,
+				"clientsPageResult":    admingrouphandlers.ClientsPageResult{Page: 2, PageSize: 10, Total: 15, Clients: []api.ClientResponse{{ID: 10, ClientIdentifier: "warehouse-sync", Enabled: true}}},
+				"clientsPaginator":     pagination.New(15, 10, 2, 5),
+				"clientsPaginatorLink": "/admin/groups/7/members?page=2",
+			}, nil, "openid authserver:read-users authserver:read-clients", "en", settings)
+
+		assert.Contains(t, out, `aria-label="Users pagination"`)
+		assert.Contains(t, out, `aria-label="Clients pagination"`)
+		assert.Contains(t, out, `/admin/groups/7/members?clientsPage=2&amp;page=3`)
+		assert.Contains(t, out, `/admin/groups/7/members?clientsPage=1&amp;page=2`)
 	})
 
 	t.Run("permissions tab shows next-sign-in note, hides Remove on administrative permissions for non-full-admin, and respects callerCan.changeHoldings", func(t *testing.T) {

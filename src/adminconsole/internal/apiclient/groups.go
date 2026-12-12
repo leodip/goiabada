@@ -159,6 +159,41 @@ func (c *AuthServerClient) RemoveUserFromGroup(ctx context.Context, accessToken 
 	return err
 }
 
+func (c *AuthServerClient) GetGroupClientMembers(ctx context.Context, accessToken string, groupID int64, page, size int) ([]api.ClientResponse, int, error) {
+	response, err := execute[api.GetGroupClientMembersResponse](ctx, c, accessToken, apiRequest{
+		method:        "GET",
+		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members?page=%d&size=%d", c.baseURL, groupID, page, size),
+		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsRead},
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return response.Members, response.Total, nil
+}
+
+func (c *AuthServerClient) AddClientToGroup(ctx context.Context, accessToken string, groupID int64, clientID int64) error {
+	_, err := c.do(ctx, accessToken, apiRequest{
+		method:        "POST",
+		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members", c.baseURL, groupID),
+		jsonBody:      api.AddGroupClientMemberRequest{ClientID: clientID},
+		contentType:   contentTypeJSON,
+		successStatus: http.StatusCreated,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
+	})
+	return err
+}
+
+func (c *AuthServerClient) RemoveClientFromGroup(ctx context.Context, accessToken string, groupID int64, clientID int64) error {
+	_, err := c.do(ctx, accessToken, apiRequest{
+		method:        "DELETE",
+		url:           fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members/%d", c.baseURL, groupID, clientID),
+		successStatus: http.StatusOK,
+		abilities:     []abilities.Ability{abilities.ClientsWrite},
+	})
+	return err
+}
+
 func (c *AuthServerClient) SearchUsersWithGroupAnnotation(ctx context.Context, accessToken, query string, groupID int64, page, size int) ([]api.UserWithGroupMembershipResponse, int, error) {
 	response, err := execute[api.SearchUsersWithGroupAnnotationResponse](ctx, c, accessToken, apiRequest{
 		method: "GET",

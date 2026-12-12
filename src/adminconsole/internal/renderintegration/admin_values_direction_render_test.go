@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminclienthandlers"
+	"github.com/leodip/goiabada/adminconsole/internal/handlers/admingrouphandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
@@ -91,6 +92,29 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 				`<span class="cell-secondary"><bdi>فريق العمليات (v2)</bdi></span>`,
 				`<li class="break-words"><bdi dir="ltr">orders-api:read</bdi></li>`,
 				`<a class="text-link" href="/admin/roles/9/details"><bdi dir="ltr">order-manager</bdi></a>`,
+			}, nil},
+		{"a group's members", "/admin/groups/5/members", "/admin_groups_members.html",
+			map[string]interface{}{
+				"groupId":         int64(5),
+				"groupIdentifier": "ops-team",
+				"callerCan":       api.GroupCallerCanResponse{Change: true},
+				"holderCanChange": map[int64]bool{9: true},
+				"pageResult": admingrouphandlers.PageResult{
+					Page: 1, PageSize: 10, Total: 1, Users: []api.UserResponse{raniaNamed},
+				},
+				"paginator":             pagination.New(1, 10, 1, 5),
+				"clientMemberCount":     1,
+				"clientHolderCanChange": map[int64]bool{7: true},
+				"clientsPageResult": admingrouphandlers.ClientsPageResult{
+					Page: 1, PageSize: 10, Total: 1,
+					Clients: []api.ClientResponse{{ID: 7, ClientIdentifier: "orders-sync", Description: "مزامنة الطلبات (v2)", Enabled: true}},
+				},
+				"clientsPaginator": pagination.New(1, 10, 1, 5),
+			},
+			[]string{
+				`<a class="text-link" href="/admin/users/9/details"><bdi dir="ltr">rania@example.com</bdi></a>`,
+				`<a class="text-link font-mono text-sm" href="/admin/clients/7/settings"><bdi dir="ltr">orders-sync</bdi></a>`,
+				`<span class="cell-secondary"><bdi>مزامنة الطلبات (v2)</bdi></span>`,
 			}, nil},
 		{"the users list", "/admin/users", "/admin_users.html",
 			map[string]interface{}{"pageResult": adminuserhandlers.PageResult{Users: []api.UserResponse{raniaNamed}, Total: 1, Page: 1, PageSize: 20},

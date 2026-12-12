@@ -420,12 +420,16 @@ func TestHandleDeletePost_StaleClientMemberInsufficientScopeStaysOnPage(t *testi
 }
 
 type abilitiesGroupMembersAPI struct {
-	group         api.GroupResponse
-	callerCan     api.GroupCallerCanResponse
-	members       []api.UserResponse
-	searchUsers   []api.UserWithGroupMembershipResponse
-	userCanChange map[int64]bool
-	getUserCalls  int
+	group           api.GroupResponse
+	callerCan       api.GroupCallerCanResponse
+	members         []api.UserResponse
+	clientMembers   []api.ClientResponse
+	searchUsers     []api.UserWithGroupMembershipResponse
+	userCanChange   map[int64]bool
+	clientCanChange map[int64]bool
+	getUserCalls    int
+	getClientsCalls int
+	getClientCalls  int
 }
 
 func (a *abilitiesGroupMembersAPI) GetGroup(context.Context, string, int64) (*api.GetGroupResponse, error) {
@@ -434,6 +438,11 @@ func (a *abilitiesGroupMembersAPI) GetGroup(context.Context, string, int64) (*ap
 
 func (a *abilitiesGroupMembersAPI) GetGroupMembers(context.Context, string, int64, int, int) ([]api.UserResponse, int, error) {
 	return a.members, len(a.members), nil
+}
+
+func (a *abilitiesGroupMembersAPI) GetGroupClientMembers(context.Context, string, int64, int, int) ([]api.ClientResponse, int, error) {
+	a.getClientsCalls++
+	return a.clientMembers, len(a.clientMembers), nil
 }
 
 func (a *abilitiesGroupMembersAPI) SearchUsersWithGroupAnnotation(context.Context, string, string, int64, int, int) ([]api.UserWithGroupMembershipResponse, int, error) {
@@ -445,6 +454,14 @@ func (a *abilitiesGroupMembersAPI) GetUser(_ context.Context, _ string, userID i
 	return &api.GetUserResponse{
 		User:      api.UserResponse{ID: userID},
 		CallerCan: api.UserCallerCanResponse{Change: a.userCanChange[userID]},
+	}, nil
+}
+
+func (a *abilitiesGroupMembersAPI) GetClient(_ context.Context, _ string, clientID int64) (*api.GetClientResponse, error) {
+	a.getClientCalls++
+	return &api.GetClientResponse{
+		Client:    api.ClientResponse{ID: clientID},
+		CallerCan: api.ClientCallerCanResponse{Change: a.clientCanChange[clientID]},
 	}, nil
 }
 
@@ -562,6 +579,108 @@ func TestHandleMembersGetAndSearch_UseAffectedHoldersCallerCan(t *testing.T) {
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
 		require.Len(t, out.Users, 1)
 		assert.True(t, out.Users[0].CanChange, "user addition remains allowed on an ordinary group with client members")
+	})
+
+	t.Run("members list skips client-members read without clients.read and binds count alone", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_groups_members.html").Once()
+
+		apiClient := &abilitiesGroupMembersAPI{
+			group:         api.GroupResponse{ID: 7, GroupIdentifier: "warehouse", ClientMemberCount: 4},
+			callerCan:     api.GroupCallerCanResponse{Change: true},
+			clientMembers: []api.ClientResponse{{ID: 10, ClientIdentifier: "warehouse-sync"}},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/groups/7/members",
+			jwtWithScope("openid authserver:read-users"),
+			handlertest.WithPathValue("groupId", "7"),
+		)
+
+		HandleMembersGet(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Zero(t, apiClient.getClientsCalls, "must not call GetGroupClientMembers without clients.read")
+		assert.Zero(t, apiClient.getClientCalls)
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, 4, bind["clientMemberCount"])
+		assert.Empty(t, bind["clientsPageResult"].(ClientsPageResult).Clients)
+	})
+
+	t.Run("members list checks each client's callerCan for manage-clients and skips GetClient for full-administrator", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_groups_members.html").Once()
+
+		apiClient := &abilitiesGroupMembersAPI{
+			group:     api.GroupResponse{ID: 7, GroupIdentifier: "warehouse", ClientMemberCount: 2},
+			callerCan: api.GroupCallerCanResponse{Change: true},
+			clientMembers: []api.ClientResponse{
+				{ID: 10, ClientIdentifier: "warehouse-sync"},
+				{ID: 11, ClientIdentifier: "admin-tool"},
+			},
+			clientCanChange: map[int64]bool{10: true, 11: false},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/groups/7/members",
+			jwtWithScope("openid authserver:read-users authserver:manage-clients"),
+			handlertest.WithPathValue("groupId", "7"),
+		)
+
+		HandleMembersGet(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Equal(t, 1, apiClient.getClientsCalls)
+		assert.Equal(t, 2, apiClient.getClientCalls)
+		got := handlertest.Bind(t, httpHelper)["clientHolderCanChange"].(map[int64]bool)
+		assert.True(t, got[10])
+		assert.False(t, got[11])
+
+		httpHelperFull := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelperFull)
+		handlertest.ExpectRender(httpHelperFull, "/layouts/menu_layout.html", "/admin_groups_members.html").Once()
+		apiClient.getClientCalls = 0
+		fullReq := handlertest.Request(http.MethodGet, "/admin/groups/7/members",
+			jwtWithScope("openid authserver:manage"),
+			handlertest.WithPathValue("groupId", "7"),
+		)
+
+		HandleMembersGet(httpHelperFull, apiClient).ServeHTTP(httptest.NewRecorder(), fullReq)
+
+		assert.Zero(t, apiClient.getClientCalls)
+		gotFull := handlertest.Bind(t, httpHelperFull)["clientHolderCanChange"].(map[int64]bool)
+		assert.True(t, gotFull[10])
+		assert.True(t, gotFull[11])
+	})
+
+	t.Run("members list skips per-client GetClient reads for read-clients without write or when callerCan.change is false", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			scope     string
+			canChange bool
+		}{
+			{"read-only client reader", "openid authserver:read-users authserver:read-clients", true},
+			{"manage-clients on administrative group", "openid authserver:read-users authserver:manage-clients", false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_groups_members.html").Once()
+
+				apiClient := &abilitiesGroupMembersAPI{
+					group:           api.GroupResponse{ID: 7, GroupIdentifier: "admins", ClientMemberCount: 1},
+					callerCan:       api.GroupCallerCanResponse{Change: tc.canChange},
+					clientMembers:   []api.ClientResponse{{ID: 10, ClientIdentifier: "warehouse-sync"}},
+					clientCanChange: map[int64]bool{10: true},
+				}
+				req := handlertest.Request(http.MethodGet, "/admin/groups/7/members",
+					jwtWithScope(tc.scope),
+					handlertest.WithPathValue("groupId", "7"),
+				)
+
+				HandleMembersGet(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+				assert.Equal(t, 1, apiClient.getClientsCalls)
+				assert.Zero(t, apiClient.getClientCalls)
+				assert.Empty(t, handlertest.Bind(t, httpHelper)["clientHolderCanChange"])
+			})
+		}
 	})
 }
 

@@ -1,8 +1,9 @@
-// role-holder-search.js is the behaviour of a page that finds groups or clients to give a role to:
+// role-holder-search.js is the behaviour of a page that finds groups or clients to give a role to,
+// or clients to add to a group:
 // the search field asks as the person types, after a pause, and Enter asks at once instead, the
-// form never submitting natively. The answer is drawn in the results table, each holder with a
-// Give role button posting to the form's data-add-url with the holder's id, which row-actions.js
-// runs, or with a tag where the holder holds the role directly already, which the answer's
+// form never submitting natively. The answer is drawn in the results table, each holder with an
+// add button posting to the form's data-add-url with the holder's id, which row-actions.js
+// runs, or with a tag where the holder already belongs, which the answer's
 // data-member-key field says.
 //
 // Only the latest request's answer is drawn, or its failure said, and only while the field still

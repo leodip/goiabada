@@ -80,6 +80,19 @@ func TestAdminGroupHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *testing
 			return HandleMembersRemoveUserPost(h, c)
 		}, handlertest.Request(http.MethodPost, "/admin/groups/3/members/remove/7", routed,
 			handlertest.WithPathValue("userId", "7"))},
+		{"HandleClientMembersAddGet", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
+			return HandleClientMembersAddGet(h, c)
+		}, handlertest.Request(http.MethodGet, "/admin/groups/3/members/clients/add", routed)},
+		{"HandleClientMembersSearchGet", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
+			return HandleClientMembersSearchGet(h, c)
+		}, handlertest.Request(http.MethodGet, "/admin/groups/3/members/clients/search?query=sync", routed)},
+		{"HandleClientMembersAddPost", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
+			return HandleClientMembersAddPost(h, c)
+		}, handlertest.Request(http.MethodPost, "/admin/groups/3/members/clients/add?clientId=13", routed)},
+		{"HandleClientMembersRemovePost", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
+			return HandleClientMembersRemovePost(h, c)
+		}, handlertest.Request(http.MethodPost, "/admin/groups/3/members/clients/remove/13", routed,
+			handlertest.WithPathValue("clientId", "13"))},
 		{"HandlePermissionsGet", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
 			return HandlePermissionsGet(h, nil, c)
 		}, handlertest.Request(http.MethodGet, "/admin/groups/3/permissions", routed)},

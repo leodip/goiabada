@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 import type { Page } from "@playwright/test";
 import {
   addGroupAttribute,
+  addGroupClientMember,
   addGroupMember,
   addIntrospectionResource,
   addPermissionRow,
@@ -1023,9 +1024,10 @@ test("the resources' pages", async ({ page, resources, groups, roles, users }) =
   ]);
 });
 
-test("the groups' pages", async ({ page, groups, users, resources, roles }) => {
+test("the groups' pages", async ({ page, groups, users, clients, resources, roles }) => {
   const group = await groups.create({ description: "Checked for accessibility" });
   const user = await users.create();
+  const client = await clients.create();
   const resource = await resources.create({ permissions: ["read"] });
   const role = await roles.create({ description: "Checked for accessibility" });
   const tab = (name: GroupTab) => groupUrl(group.id, name);
@@ -1074,17 +1076,22 @@ test("the groups' pages", async ({ page, groups, users, resources, roles }) => {
       await page.locator("#attributesTable button[data-action-url]").click();
     }),
     at(page, "a group's members, none yet", tab("members")),
-    at(page, "adding members to a group", `${tab("members")}/add`),
-    ...searchFinds(page, "adding members to a group", () => page.goto(`${tab("members")}/add`), user.email),
+    at(page, "adding users to a group", `${tab("members")}/add`),
+    ...searchFinds(page, "adding users to a group", () => page.goto(`${tab("members")}/add`), user.email),
+    at(page, "adding clients to a group", `${tab("members")}/clients/add`),
+    ...holderSearchFinds(page, "adding clients to a group", () => page.goto(`${tab("members")}/clients/add`), client.identifier),
     {
-      name: "a group's members",
+      name: "a group's members, with a user and a client",
       reach: async () => {
         await addGroupMember(page, group.id, user.email);
+        await addGroupClientMember(page, group.id, client.identifier);
         await page.goto(tab("members"));
         await expect(page.locator("#usersTable").getByRole("link", { name: user.email, exact: true })).toBeVisible();
+        await expect(page.locator("#clientsTable").getByRole("link", { name: client.identifier, exact: true })).toBeVisible();
       },
     },
-    asks(page, "a group's member, removing them asking first", () => page.locator("#usersTable button[data-action-url]").click()),
+    asks(page, "a group's user member, removing them asking first", () => page.locator("#usersTable button[data-action-url]").click()),
+    asks(page, "a group's client member, removing it asking first", () => page.locator("#clientsTable button[data-action-url]").click()),
     at(page, "a group's permissions, none yet", tab("permissions")),
     refused(page, "a group's permissions, Grant with nothing chosen", "permissionsSelect", () => page.locator("#grantPermissionBtn").click()),
     saved(page, "a group's permissions saved", async () => {
