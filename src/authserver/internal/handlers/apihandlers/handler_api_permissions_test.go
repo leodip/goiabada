@@ -205,7 +205,10 @@ func TestPermissionReadsOutsideResource_CarryNoRenameFields(t *testing.T) {
 			Run(func(args mock.Arguments) {
 				args.Get(2).(*record.User).Permissions = []record.Permission{renamedPerm}
 			}).Return(nil).Once()
-		database.On("GetResourceByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(&system, nil).Once()
+		database.On("PermissionsLoadResources", mock.Anything, (*sql.Tx)(nil), mock.Anything).
+			Run(func(args mock.Arguments) {
+				args.Get(2).([]record.Permission)[0].Resource = system
+			}).Return(nil).Once()
 
 		req := withPathValue(httptest.NewRequest(http.MethodGet, "/api/v1/admin/users/5/permissions", nil), "id", "5")
 		rr := httptest.NewRecorder()

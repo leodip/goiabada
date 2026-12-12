@@ -24,9 +24,9 @@ type userPermissionsDatabase interface {
 	CreateUserPermission(ctx context.Context, tx *sql.Tx, userPermission *record.UserPermission) error
 	DeleteUserPermission(ctx context.Context, tx *sql.Tx, userPermissionID int64) error
 	GetPermissionByID(ctx context.Context, tx *sql.Tx, permissionID int64) (*record.Permission, error)
-	GetResourceByID(ctx context.Context, tx *sql.Tx, resourceID int64) (*record.Resource, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	GetUserPermissionsByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserPermission, error)
+	PermissionsLoadResources(ctx context.Context, tx *sql.Tx, permissions []record.Permission) error
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 	UserLoadPermissions(ctx context.Context, tx *sql.Tx, user *record.User) error
 }
@@ -63,15 +63,10 @@ func HandleUserPermissionsGet(
 			return
 		}
 
-		// Load resource information for each permission
-		for i := range user.Permissions {
-			resource, err := database.GetResourceByID(r.Context(), nil, user.Permissions[i].ResourceID)
-			if err != nil {
-				writeInternalServerError(w, r, errs.Wrap(err, "failed to load resource information"), "user_id", user.ID, "resource_id", user.Permissions[i].ResourceID)
+		if len(user.Permissions) > 0 {
+			if err := database.PermissionsLoadResources(r.Context(), nil, user.Permissions); err != nil {
+				writeInternalServerError(w, r, errs.Wrap(err, "failed to load permission resources"), "user_id", user.ID)
 				return
-			}
-			if resource != nil {
-				user.Permissions[i].Resource = *resource
 			}
 		}
 
