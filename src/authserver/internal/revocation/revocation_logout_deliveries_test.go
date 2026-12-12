@@ -660,4 +660,24 @@ func TestLiveUnder(t *testing.T) {
 	assert.False(t, live(maxExpired))
 	assert.False(t, live(nil))
 	assert.False(t, LiveUnder(nil)(active))
+
+	// A session kept signed in is judged by the kept lifetimes, and only while the deployment lets
+	// each user choose.
+	keptSettings := func(mode record.KeepSignedIn) *record.Settings {
+		return &record.Settings{
+			KeepSignedIn:                     mode,
+			UserSessionIdleTimeoutInSeconds:  600,
+			UserSessionMaxLifetimeInSeconds:  3600,
+			KeepSignedInIdleTimeoutInSeconds: 7200,
+			KeepSignedInMaxLifetimeInSeconds: 86400,
+		}
+	}
+	keptIdle := &record.UserSession{
+		Started:      now.Add(-20 * time.Minute),
+		LastAccessed: now.Add(-15 * time.Minute),
+		KeepSignedIn: true,
+	}
+	assert.True(t, LiveUnder(keptSettings(record.KeepSignedInAsk))(keptIdle), "kept and idle 15 minutes, under a 2 hour kept idle timeout")
+	assert.False(t, LiveUnder(keptSettings(record.KeepSignedInNever))(keptIdle), "the kept lifetimes apply only when each user may choose")
+	assert.False(t, LiveUnder(keptSettings(record.KeepSignedInAsk))(idleExpired), "an unticked session keeps the regular idle timeout")
 }
