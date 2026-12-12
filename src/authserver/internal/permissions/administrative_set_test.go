@@ -16,35 +16,12 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 )
 
-// The seventeen administrative scopes, written out rather than read from the set, so a scope added
-// to it or dropped from it fails here (#402 decision 2, #499 decision 2, #1126 decision 3).
-var administrativeScopes = []string{
-	"authserver:manage",
-	"authserver:admin-read",
-	"authserver:manage-users",
-	"authserver:manage-clients",
-	"authserver:manage-settings",
-	"authserver:browser-sessions",
-	"authserver:read-users",
-	"authserver:read-clients",
-	"authserver:read-settings",
-	"authserver:read-audit-log",
-	"authserver:support-users",
-	"authserver:grant-permissions",
-	"authserver:manage-branding",
-	"authserver:manage-legal-documents",
-	"authserver:manage-resources",
-	"authserver:manage-keys",
-	"authserver:manage-roles",
-}
-
-func TestIsAdministrativeScope_TheSeventeenOnTheAuthServerResource(t *testing.T) {
-	for _, scope := range administrativeScopes {
+// The seventeen are pinned once, in core/builtin's TestAdministrativePermissionIdentifiers; the two
+// administrative rows here keep the resource:permission parsing covered.
+func TestIsAdministrativeScope_AnAuthServerAdministrativePermissionAndNothingElse(t *testing.T) {
+	for _, scope := range []string{"authserver:manage", "authserver:support-users"} {
 		assert.True(t, IsAdministrativeScope(scope), scope)
 	}
-}
-
-func TestIsAdministrativeScope_NothingElse(t *testing.T) {
 	for _, scope := range []string{
 		"authserver:manage-account",
 		"authserver:custom-report",
@@ -78,7 +55,7 @@ func TestIsAdministrativeScope_EveryOneIsBuiltIn(t *testing.T) {
 			count++
 		}
 	}
-	assert.Equal(t, len(administrativeScopes), count)
+	assert.Equal(t, 17, count)
 }
 
 // authServerRows is the authserver resource's permissions as the seed writes them, plus a custom

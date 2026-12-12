@@ -27,9 +27,9 @@ import (
 // rename pass (#1126 decision 15).
 //
 // This test stays serial (not waitInParallel) because it writes a temporary row into the shared
-// permission_renames table for read-users and cleans it up on exit; it pauses at most one second
-// to cross the whole Unix second of renamed_at so the real server issues replacement tokens with a
-// strictly later iat.
+// permission_renames table for read-users and cleans it up on exit. Rather than wait for the wall
+// clock to leave renamed_at's second, it moves renamed_at back a second, so the real server issues
+// replacement tokens with a strictly later iat at once.
 
 var insertPermissionRenameSQL = map[data.Dialect]string{
 	data.SQLite:   "INSERT INTO permission_renames (permission_id, old_permission_identifier, new_permission_identifier, renamed_at) VALUES (?, ?, ?, ?)",
@@ -159,14 +159,15 @@ func TestAccessToken_RenamedAuthServerPermissionRefusedBeforeCutoffAndAcceptedAf
 	assertAdminAPIRefusesInvalidToken(t, http.MethodGet, adminUsersURL, beforeClientToken, nil)
 	assertInactive(t, introspector.introspect(t, beforeClientToken))
 
-	// Cross the whole Unix second of renamedAt so the real server issues tokens with iat > renamedAt.
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().UTC().Unix() <= renamedAt.Unix() {
-		if time.Now().After(deadline) {
-			t.Fatalf("wall clock did not advance past renamed_at (%d) within deadline", renamedAt.Unix())
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	// Move renamed_at back a second, so tokens issued from now on have iat > renamedAt without
+	// waiting for the wall clock to leave the cutoff second.
+	_, err = engine.ExecSQL(ctx, nil, deletePermissionRenameSQL[engine.Dialect],
+		syntheticPermID, builtin.ReadUsersPermissionIdentifier, newIdent)
+	require.NoError(t, err)
+	renamedAt = renamedAt.Add(-time.Second)
+	_, err = engine.ExecSQL(ctx, nil, insertPermissionRenameSQL[engine.Dialect],
+		syntheticPermID, builtin.ReadUsersPermissionIdentifier, newIdent, renamedAt)
+	require.NoError(t, err)
 
 	// Issue new tokens after the rename and assert both are live.
 	tokenEndpoint := appConfig.AuthServer.BaseURL + "/auth/token/"

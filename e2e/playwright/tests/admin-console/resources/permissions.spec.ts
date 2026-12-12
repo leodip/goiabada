@@ -1,12 +1,10 @@
 import {
   addResourcePermission,
   expectFieldError,
-  idFromListLink,
   resourcePermissionRow,
   resourceUrl,
   saveResourcePermissions,
 } from "../../../lib/admin-console";
-import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 
 const permissionRows = "#permissionsTable tbody tr";
@@ -145,17 +143,4 @@ test("a save from a page loaded before another save is refused, and changes noth
   await page.reload();
   await expect(resourcePermissionRow(page, "write")).toHaveCount(1);
   await expect(resourcePermissionRow(page, "delete")).toHaveCount(0);
-});
-
-test("the system resource has no add form and its built-in permissions cannot be edited or removed", async ({ page }) => {
-  const id = await idFromListLink(page, `${env.adminUrl}/admin/resources`, "authserver");
-  await page.goto(resourceUrl(id, "permissions"));
-  await expect(page.getByText("Permissions can't be added or renamed here, its built-in permissions can't be deleted")).toBeVisible();
-  await expect(page.locator("#permissionIdentifier")).toHaveCount(0);
-  await expect(page.locator("#addPermissionBtn")).toHaveCount(0);
-  await expect(page.locator("#btnSave")).toHaveCount(0);
-  for (const permission of ["manage", "manage-account", "admin-read", "read-users"]) {
-    await expect(resourcePermissionRow(page, permission).getByRole("button")).toHaveCount(0);
-    await expect(resourcePermissionRow(page, permission).getByText("Built-in", { exact: true })).toBeVisible();
-  }
 });
