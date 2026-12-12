@@ -153,11 +153,13 @@ func TestWriteJSONError_GenericConditionEnvelopes(t *testing.T) {
 }
 
 // writeListSaveFailure is the one answer every list save gives a failed transaction. The two
-// conflicts a caller resolves by reading the list again, an outdated loaded list and a concurrent
-// duplicate the engine refused on a unique key, are 409 CONCURRENT_UPDATE and log nothing, since
-// nobody has to act on them; anything else is the one 500 with the caller's attributes on its record.
+// conflicts a caller resolves by reading the list again — errListChanged (an outdated loaded list,
+// including after a serialized concurrent save commits first) and data.ErrUniqueViolation (a
+// unique-key refusal on an unlocked list save such as resource permissions, or any unique-key
+// error reported on a locked list save) — are 409 CONCURRENT_UPDATE and log nothing, since nobody
+// has to act on them; anything else is the one 500 with the caller's attributes on its record.
 // Each conflict is matched through a wrap, which is how it arrives: the transaction body wraps what
-// the data layer returns, and the helper hands the body's error back (#428).
+// the data layer returns, and the helper hands the body's error back (#428, #1135).
 func TestWriteListSaveFailure(t *testing.T) {
 	tests := []struct {
 		name            string

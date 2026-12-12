@@ -376,7 +376,9 @@ func TestHandleClientGroupsPut_ReplaceAtomicConflictAndRerun(t *testing.T) {
 		database.AssertExpectations(t)
 	})
 
-	t.Run("unique-key conflict inside transaction answers 409 CONCURRENT_UPDATE and no audit", func(t *testing.T) {
+	// Concurrent Admin API saves serialize under AcquireManagePermissionRow and hit errListChanged
+	// on overlap; this case injects data.ErrUniqueViolation to verify writeListSaveFailure's mapping.
+	t.Run("injected unique-key conflict inside transaction answers 409 CONCURRENT_UPDATE and no audit", func(t *testing.T) {
 		t.Parallel()
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)

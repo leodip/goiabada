@@ -272,12 +272,14 @@ three visibility fields leaves the stored list untouched). Each requires the lis
 loaded it (`expectedRedirectURIs` and its siblings; absent or `null` is a 400, `[]` means an empty
 list was loaded), reads the stored rows on the transaction, and answers 409 `CONCURRENT_UPDATE` with
 nothing written when they differ from it as a set; otherwise it applies `replaceSet`'s plan, which
-deletes every row whose key is not wanted and every extra copy of one that is, so a duplicate left
-by an earlier write is repaired by the next save. A unique-key race answers the same 409, through the one
-failure writer `writeListSaveFailure` (on a role update, `UpdateRole`'s own unique-key race on
-`role_identifier` stays 400 `handler.role.identifier_in_use`, separate from a `roles_visible_clients`
-collision, and the list check runs under `AcquireManagePermissionRow` and the target ceiling
-recheck). List saves guarded by the administrators' lock (user, group, client and role permissions,
+deletes every row whose key is not wanted and every extra copy of one that is, so a historical
+duplicate left by an earlier version or seeded directly is repaired by the next save. A unique-key
+violation (`data.ErrUniqueViolation`) answers the same 409 through the one failure writer
+`writeListSaveFailure` — hit on an unlocked unique-key race such as resource permissions, and kept
+as a defensive conflict mapping for locked list saves (on a role update, `UpdateRole`'s own
+unique-key race on `role_identifier` against `CreateRole` stays 400 `handler.role.identifier_in_use`,
+separate from any `roles_visible_clients` unique-key failure, and the list check runs under
+`AcquireManagePermissionRow` and the target ceiling recheck). List saves guarded by the administrators' lock (user, group, client and role permissions,
 user and client groups, user, group and client roles, role visible clients, and a client's redirect
 URIs, sign-out redirect URIs, web origins and introspection resources) take
 `AcquireManagePermissionRow` first, so concurrent saves serialize and the second sees a stale

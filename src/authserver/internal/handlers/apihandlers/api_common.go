@@ -106,12 +106,18 @@ var errListChanged = errors.New("the stored list differs from the list the calle
 // writeListSaveFailure answers a failed save of a whole list, one answer for every such save.
 //
 // 409 CONCURRENT_UPDATE for the two conflicts a caller resolves by reading the list again and
-// retrying, per RFC 9110 section 15.5.10: errListChanged, where the caller's list is outdated, and
-// data.ErrUniqueViolation, where the engine refused an insert because another save added the same
-// value at the same moment. List saves take no row lock, so two overlapping saves merge item by
-// item, and on a table with a unique key the second to add a value is refused and its whole save
-// rolled back. The same sentinel and status as the email race, writeEmailTakenOrInternalServerError.
-// Every other failure is the one 500, with the caller's attributes (#428).
+// retrying, per RFC 9110 section 15.5.10: errListChanged, where the caller's loaded list is
+// outdated, and data.ErrUniqueViolation, where the engine refused an insert on a unique key. Most
+// list saves serialize under a lock — the administrators' lock (AcquireManagePermissionRow, plus
+// GetClientByIDForUpdate for client introspection resources) or the legal document's row
+// (AcquireLegalDocumentRow for legal document apps) — so an overlapping Admin API save waits for
+// the lock and then hits errListChanged when the stored list changed. Resource permissions take no
+// row lock, so overlapping saves merge item by item and can hit data.ErrUniqueViolation on
+// (permission_identifier, resource_id); mapping data.ErrUniqueViolation here handles that unlocked
+// race and keeps the same 409 response if a unique-key error ever reaches a locked list save (for
+// example from an out-of-band write or injected fault). The same sentinel and status as the email
+// race, writeEmailTakenOrInternalServerError. Every other failure is the one 500, with the
+// caller's attributes (#428, #1135).
 func writeListSaveFailure(w http.ResponseWriter, r *http.Request, err error, attrs ...any) {
 	if errors.Is(err, errListChanged) {
 		writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.ListSaveChangedSinceLoaded, nil), "CONCURRENT_UPDATE", http.StatusConflict)

@@ -282,12 +282,16 @@ func HandleResourcePermissionsPut(
 
 		// One transaction, so a failure part way through commits nothing and the 500 is true, where
 		// the autocommitted writes this replaced left the renames and creations before a failure in
-		// place under the 500 (#406). No row lock, as for every list save. The stored rows are read
-		// again on the transaction and compared with the list the caller loaded, entry by entry as
-		// stored, so a save from an outdated page is refused 409 rather than undo another save's
-		// rename, description or new permission. Opened through RunInTransaction, so a deadlock
-		// victim is rerun whole (#301); the plan is recomputed from each attempt's read and nothing
-		// is written to the response inside (#428).
+		// place under the 500 (#406). Unlike the administrators'-locked list saves and legal
+		// document apps, resource permissions take no row lock: two overlapping Admin API saves
+		// merge item by item, and a simultaneous creation or rename onto the same
+		// (permission_identifier, resource_id) hits the unique index, rolls back, and is answered
+		// 409 CONCURRENT_UPDATE by writeListSaveFailure. The stored rows are read again on the
+		// transaction and compared with the list the caller loaded, entry by entry as stored, so a
+		// save from an outdated page is refused 409 rather than undo another save's rename,
+		// description or new permission. Opened through RunInTransaction, so a deadlock victim is
+		// rerun whole (#301); the plan is recomputed from each attempt's read and nothing is
+		// written to the response inside (#428, #1135).
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			stored, loadErr := database.GetPermissionsByResourceID(r.Context(), tx, resource.ID)
 			if loadErr != nil {

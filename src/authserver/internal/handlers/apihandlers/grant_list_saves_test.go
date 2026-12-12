@@ -55,10 +55,8 @@ type grantSave struct {
 	// consolidatedEvent, when set, is the one event the save emits for the whole save in place of
 	// addedEvent and deletedEvent.
 	consolidatedEvent string
-	// locksAdministrators is a save that can revoke manage from a user, which takes the
-	// administrators' lock as its transaction's first statement (#402 decision 11). A client is
 	// locksAdministrators says the save takes the administrators' lock as its transaction's first
-	// statement (#402 decision 11, #1116 decision 15).
+	// statement (#402 decision 11, #1116 decision 15, #1135 decision 2).
 	locksAdministrators bool
 	ownerKey            string
 	handler             func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) http.HandlerFunc
@@ -326,11 +324,13 @@ func TestGrantListSaves_SaveTheExactPlanInOneTransaction(t *testing.T) {
 	}
 }
 
-// A permission stored twice is what an earlier save left behind: the user save stored a repeated
-// id as two rows, and two overlapping saves that both grant one permission do the same. Revoking it
-// deletes both copies, where the lookup this replaced deleted one and left the permission granted,
-// and audits one revocation. An extra copy of a permission that stays granted is deleted too, as a
-// repair, and audited as nothing, since nothing was withdrawn (#406, #428).
+// Historical duplicate grant rows (such as rows left by older versions before request
+// deduplication and the administrators' lock, or seeded directly; concurrent Admin API saves
+// serialize under AcquireManagePermissionRow) are repaired on the next save. Revoking the
+// permission deletes both copies, where the lookup this replaced deleted one and left the
+// permission granted, and audits one revocation. An extra copy of a permission that stays granted
+// is deleted too, as a repair, and audited as nothing, since nothing was withdrawn (#406, #428,
+// #1135).
 func TestGrantListSaves_AStoredDuplicateIsRemovedWithItsOriginal(t *testing.T) {
 	for _, save := range grantSaves {
 		t.Run(save.name, func(t *testing.T) {
