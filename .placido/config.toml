@@ -64,8 +64,8 @@ final = ["lint", "unit", "setup-wizard", "data-sqlite", "integration-sqlite"]  #
 last  = ["e2e"]   # last of all, once CI, the review comments and the follow-ups are done: the browser suite against an environment built from the branch
 fix   = ["vet", "unit", "lint"]  # a fix made after the review (a finding, a review comment, a follow-up) is tested before placido commits it
 
-# placido pr: reviewing contributors' pull requests. The reviewers are placido's
-# defaults (claude opus xhigh, then agy gemini-4-neon high); the gates default to the
+# placido pr: reviewing contributors' pull requests. The reviewers are codex
+# (gpt-6.3-astra high), then agy (gemini-4-neon high); the gates default to the
 # slice and final ones above. src/.devcontainer joins the host paths because
 # stack.sh builds its image and its compose files decide what the containers mount
 # from this machine. e2e joins them because the last gate, which the menu offers, runs
@@ -73,6 +73,10 @@ fix   = ["vet", "unit", "lint"]  # a fix made after the review (a finding, a rev
 # and installs the suite's packages here.
 [pr]
 host_paths = [".placido", ".claude", ".codex", ".agents", ".gemini", ".mcp.json", "src/.devcontainer", "e2e"]
+reviewers = [
+    { agent = "codex", model = "gpt-6.3-astra", effort = "high" },
+    { agent = "agy", model = "gemini-4-neon", effort = "high" },
+]
 
 # CodeRabbit reviews every pull request. Its check is one of the pull request's, so its
 # review is in once CI concludes, and placido waits for nothing more. (Codex's security
