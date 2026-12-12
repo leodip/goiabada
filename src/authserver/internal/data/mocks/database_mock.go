@@ -1458,6 +1458,152 @@ func (_c *Database_CountEnabledUsersHoldingPermission_Call) RunAndReturn(run fun
 	return _c
 }
 
+// CountGroupClientMembers provides a mock function for the type Database
+func (_mock *Database) CountGroupClientMembers(ctx context.Context, tx *sql.Tx, groupID int64) (int, error) {
+	ret := _mock.Called(ctx, tx, groupID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CountGroupClientMembers")
+	}
+
+	var r0 int
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (int, error)); ok {
+		return returnFunc(ctx, tx, groupID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) int); ok {
+		r0 = returnFunc(ctx, tx, groupID)
+	} else {
+		r0 = ret.Get(0).(int)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, groupID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_CountGroupClientMembers_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CountGroupClientMembers'
+type Database_CountGroupClientMembers_Call struct {
+	*mock.Call
+}
+
+// CountGroupClientMembers is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - groupID int64
+func (_e *Database_Expecter) CountGroupClientMembers(ctx any, tx any, groupID any) *Database_CountGroupClientMembers_Call {
+	return &Database_CountGroupClientMembers_Call{Call: _e.mock.On("CountGroupClientMembers", ctx, tx, groupID)}
+}
+
+func (_c *Database_CountGroupClientMembers_Call) Run(run func(ctx context.Context, tx *sql.Tx, groupID int64)) *Database_CountGroupClientMembers_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_CountGroupClientMembers_Call) Return(n int, err error) *Database_CountGroupClientMembers_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *Database_CountGroupClientMembers_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, groupID int64) (int, error)) *Database_CountGroupClientMembers_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CountGroupClientMembersByGroupIDs provides a mock function for the type Database
+func (_mock *Database) CountGroupClientMembersByGroupIDs(ctx context.Context, tx *sql.Tx, groupIDs []int64) (map[int64]int, error) {
+	ret := _mock.Called(ctx, tx, groupIDs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CountGroupClientMembersByGroupIDs")
+	}
+
+	var r0 map[int64]int
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) (map[int64]int, error)); ok {
+		return returnFunc(ctx, tx, groupIDs)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) map[int64]int); ok {
+		r0 = returnFunc(ctx, tx, groupIDs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[int64]int)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, []int64) error); ok {
+		r1 = returnFunc(ctx, tx, groupIDs)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_CountGroupClientMembersByGroupIDs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CountGroupClientMembersByGroupIDs'
+type Database_CountGroupClientMembersByGroupIDs_Call struct {
+	*mock.Call
+}
+
+// CountGroupClientMembersByGroupIDs is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - groupIDs []int64
+func (_e *Database_Expecter) CountGroupClientMembersByGroupIDs(ctx any, tx any, groupIDs any) *Database_CountGroupClientMembersByGroupIDs_Call {
+	return &Database_CountGroupClientMembersByGroupIDs_Call{Call: _e.mock.On("CountGroupClientMembersByGroupIDs", ctx, tx, groupIDs)}
+}
+
+func (_c *Database_CountGroupClientMembersByGroupIDs_Call) Run(run func(ctx context.Context, tx *sql.Tx, groupIDs []int64)) *Database_CountGroupClientMembersByGroupIDs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 []int64
+		if args[2] != nil {
+			arg2 = args[2].([]int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_CountGroupClientMembersByGroupIDs_Call) Return(int64ToInt map[int64]int, err error) *Database_CountGroupClientMembersByGroupIDs_Call {
+	_c.Call.Return(int64ToInt, err)
+	return _c
+}
+
+func (_c *Database_CountGroupClientMembersByGroupIDs_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, groupIDs []int64) (map[int64]int, error)) *Database_CountGroupClientMembersByGroupIDs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // CountGroupMembers provides a mock function for the type Database
 func (_mock *Database) CountGroupMembers(ctx context.Context, tx *sql.Tx, groupID int64) (int, error) {
 	ret := _mock.Called(ctx, tx, groupID)
@@ -2116,6 +2262,69 @@ func (_c *Database_CreateClient_Call) Return(err error) *Database_CreateClient_C
 }
 
 func (_c *Database_CreateClient_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, client *record.Client) error) *Database_CreateClient_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CreateClientGroup provides a mock function for the type Database
+func (_mock *Database) CreateClientGroup(ctx context.Context, tx *sql.Tx, clientGroup *record.ClientGroup) error {
+	ret := _mock.Called(ctx, tx, clientGroup)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateClientGroup")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *record.ClientGroup) error); ok {
+		r0 = returnFunc(ctx, tx, clientGroup)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_CreateClientGroup_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateClientGroup'
+type Database_CreateClientGroup_Call struct {
+	*mock.Call
+}
+
+// CreateClientGroup is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientGroup *record.ClientGroup
+func (_e *Database_Expecter) CreateClientGroup(ctx any, tx any, clientGroup any) *Database_CreateClientGroup_Call {
+	return &Database_CreateClientGroup_Call{Call: _e.mock.On("CreateClientGroup", ctx, tx, clientGroup)}
+}
+
+func (_c *Database_CreateClientGroup_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientGroup *record.ClientGroup)) *Database_CreateClientGroup_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 *record.ClientGroup
+		if args[2] != nil {
+			arg2 = args[2].(*record.ClientGroup)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_CreateClientGroup_Call) Return(err error) *Database_CreateClientGroup_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_CreateClientGroup_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientGroup *record.ClientGroup) error) *Database_CreateClientGroup_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -4798,6 +5007,69 @@ func (_c *Database_DeleteClient_Call) Return(err error) *Database_DeleteClient_C
 }
 
 func (_c *Database_DeleteClient_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientID int64) error) *Database_DeleteClient_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DeleteClientGroup provides a mock function for the type Database
+func (_mock *Database) DeleteClientGroup(ctx context.Context, tx *sql.Tx, clientGroupID int64) error {
+	ret := _mock.Called(ctx, tx, clientGroupID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteClientGroup")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) error); ok {
+		r0 = returnFunc(ctx, tx, clientGroupID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_DeleteClientGroup_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteClientGroup'
+type Database_DeleteClientGroup_Call struct {
+	*mock.Call
+}
+
+// DeleteClientGroup is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientGroupID int64
+func (_e *Database_Expecter) DeleteClientGroup(ctx any, tx any, clientGroupID any) *Database_DeleteClientGroup_Call {
+	return &Database_DeleteClientGroup_Call{Call: _e.mock.On("DeleteClientGroup", ctx, tx, clientGroupID)}
+}
+
+func (_c *Database_DeleteClientGroup_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientGroupID int64)) *Database_DeleteClientGroup_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_DeleteClientGroup_Call) Return(err error) *Database_DeleteClientGroup_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_DeleteClientGroup_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientGroupID int64) error) *Database_DeleteClientGroup_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -9647,6 +9919,308 @@ func (_c *Database_GetClientByIDForUpdate_Call) RunAndReturn(run func(ctx contex
 	return _c
 }
 
+// GetClientGroupByClientIDAndGroupID provides a mock function for the type Database
+func (_mock *Database) GetClientGroupByClientIDAndGroupID(ctx context.Context, tx *sql.Tx, clientID int64, groupID int64) (*record.ClientGroup, error) {
+	ret := _mock.Called(ctx, tx, clientID, groupID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetClientGroupByClientIDAndGroupID")
+	}
+
+	var r0 *record.ClientGroup
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int64) (*record.ClientGroup, error)); ok {
+		return returnFunc(ctx, tx, clientID, groupID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int64) *record.ClientGroup); ok {
+		r0 = returnFunc(ctx, tx, clientID, groupID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.ClientGroup)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, int64) error); ok {
+		r1 = returnFunc(ctx, tx, clientID, groupID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetClientGroupByClientIDAndGroupID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetClientGroupByClientIDAndGroupID'
+type Database_GetClientGroupByClientIDAndGroupID_Call struct {
+	*mock.Call
+}
+
+// GetClientGroupByClientIDAndGroupID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientID int64
+//   - groupID int64
+func (_e *Database_Expecter) GetClientGroupByClientIDAndGroupID(ctx any, tx any, clientID any, groupID any) *Database_GetClientGroupByClientIDAndGroupID_Call {
+	return &Database_GetClientGroupByClientIDAndGroupID_Call{Call: _e.mock.On("GetClientGroupByClientIDAndGroupID", ctx, tx, clientID, groupID)}
+}
+
+func (_c *Database_GetClientGroupByClientIDAndGroupID_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientID int64, groupID int64)) *Database_GetClientGroupByClientIDAndGroupID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int64
+		if args[3] != nil {
+			arg3 = args[3].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetClientGroupByClientIDAndGroupID_Call) Return(clientGroup *record.ClientGroup, err error) *Database_GetClientGroupByClientIDAndGroupID_Call {
+	_c.Call.Return(clientGroup, err)
+	return _c
+}
+
+func (_c *Database_GetClientGroupByClientIDAndGroupID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientID int64, groupID int64) (*record.ClientGroup, error)) *Database_GetClientGroupByClientIDAndGroupID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetClientGroupByID provides a mock function for the type Database
+func (_mock *Database) GetClientGroupByID(ctx context.Context, tx *sql.Tx, clientGroupID int64) (*record.ClientGroup, error) {
+	ret := _mock.Called(ctx, tx, clientGroupID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetClientGroupByID")
+	}
+
+	var r0 *record.ClientGroup
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (*record.ClientGroup, error)); ok {
+		return returnFunc(ctx, tx, clientGroupID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) *record.ClientGroup); ok {
+		r0 = returnFunc(ctx, tx, clientGroupID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.ClientGroup)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, clientGroupID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetClientGroupByID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetClientGroupByID'
+type Database_GetClientGroupByID_Call struct {
+	*mock.Call
+}
+
+// GetClientGroupByID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientGroupID int64
+func (_e *Database_Expecter) GetClientGroupByID(ctx any, tx any, clientGroupID any) *Database_GetClientGroupByID_Call {
+	return &Database_GetClientGroupByID_Call{Call: _e.mock.On("GetClientGroupByID", ctx, tx, clientGroupID)}
+}
+
+func (_c *Database_GetClientGroupByID_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientGroupID int64)) *Database_GetClientGroupByID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetClientGroupByID_Call) Return(clientGroup *record.ClientGroup, err error) *Database_GetClientGroupByID_Call {
+	_c.Call.Return(clientGroup, err)
+	return _c
+}
+
+func (_c *Database_GetClientGroupByID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientGroupID int64) (*record.ClientGroup, error)) *Database_GetClientGroupByID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetClientGroupsByClientID provides a mock function for the type Database
+func (_mock *Database) GetClientGroupsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientGroup, error) {
+	ret := _mock.Called(ctx, tx, clientID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetClientGroupsByClientID")
+	}
+
+	var r0 []record.ClientGroup
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) ([]record.ClientGroup, error)); ok {
+		return returnFunc(ctx, tx, clientID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) []record.ClientGroup); ok {
+		r0 = returnFunc(ctx, tx, clientID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.ClientGroup)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, clientID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetClientGroupsByClientID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetClientGroupsByClientID'
+type Database_GetClientGroupsByClientID_Call struct {
+	*mock.Call
+}
+
+// GetClientGroupsByClientID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientID int64
+func (_e *Database_Expecter) GetClientGroupsByClientID(ctx any, tx any, clientID any) *Database_GetClientGroupsByClientID_Call {
+	return &Database_GetClientGroupsByClientID_Call{Call: _e.mock.On("GetClientGroupsByClientID", ctx, tx, clientID)}
+}
+
+func (_c *Database_GetClientGroupsByClientID_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientID int64)) *Database_GetClientGroupsByClientID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetClientGroupsByClientID_Call) Return(clientGroups []record.ClientGroup, err error) *Database_GetClientGroupsByClientID_Call {
+	_c.Call.Return(clientGroups, err)
+	return _c
+}
+
+func (_c *Database_GetClientGroupsByClientID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientGroup, error)) *Database_GetClientGroupsByClientID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetClientGroupsByClientIDs provides a mock function for the type Database
+func (_mock *Database) GetClientGroupsByClientIDs(ctx context.Context, tx *sql.Tx, clientIDs []int64) ([]record.ClientGroup, error) {
+	ret := _mock.Called(ctx, tx, clientIDs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetClientGroupsByClientIDs")
+	}
+
+	var r0 []record.ClientGroup
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) ([]record.ClientGroup, error)); ok {
+		return returnFunc(ctx, tx, clientIDs)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) []record.ClientGroup); ok {
+		r0 = returnFunc(ctx, tx, clientIDs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.ClientGroup)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, []int64) error); ok {
+		r1 = returnFunc(ctx, tx, clientIDs)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetClientGroupsByClientIDs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetClientGroupsByClientIDs'
+type Database_GetClientGroupsByClientIDs_Call struct {
+	*mock.Call
+}
+
+// GetClientGroupsByClientIDs is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientIDs []int64
+func (_e *Database_Expecter) GetClientGroupsByClientIDs(ctx any, tx any, clientIDs any) *Database_GetClientGroupsByClientIDs_Call {
+	return &Database_GetClientGroupsByClientIDs_Call{Call: _e.mock.On("GetClientGroupsByClientIDs", ctx, tx, clientIDs)}
+}
+
+func (_c *Database_GetClientGroupsByClientIDs_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientIDs []int64)) *Database_GetClientGroupsByClientIDs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 []int64
+		if args[2] != nil {
+			arg2 = args[2].([]int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetClientGroupsByClientIDs_Call) Return(clientGroups []record.ClientGroup, err error) *Database_GetClientGroupsByClientIDs_Call {
+	_c.Call.Return(clientGroups, err)
+	return _c
+}
+
+func (_c *Database_GetClientGroupsByClientIDs_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientIDs []int64) ([]record.ClientGroup, error)) *Database_GetClientGroupsByClientIDs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetClientIntrospectionResourcesByClientID provides a mock function for the type Database
 func (_mock *Database) GetClientIntrospectionResourcesByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientIntrospectionResource, error) {
 	ret := _mock.Called(ctx, tx, clientID)
@@ -11813,6 +12387,98 @@ func (_c *Database_GetGroupByID_Call) Return(group *record.Group, err error) *Da
 }
 
 func (_c *Database_GetGroupByID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, groupID int64) (*record.Group, error)) *Database_GetGroupByID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetGroupClientMembersPaginated provides a mock function for the type Database
+func (_mock *Database) GetGroupClientMembersPaginated(ctx context.Context, tx *sql.Tx, groupID int64, page int, pageSize int) ([]record.Client, int, error) {
+	ret := _mock.Called(ctx, tx, groupID, page, pageSize)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetGroupClientMembersPaginated")
+	}
+
+	var r0 []record.Client
+	var r1 int
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) ([]record.Client, int, error)); ok {
+		return returnFunc(ctx, tx, groupID, page, pageSize)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int, int) []record.Client); ok {
+		r0 = returnFunc(ctx, tx, groupID, page, pageSize)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.Client)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, int, int) int); ok {
+		r1 = returnFunc(ctx, tx, groupID, page, pageSize)
+	} else {
+		r1 = ret.Get(1).(int)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, *sql.Tx, int64, int, int) error); ok {
+		r2 = returnFunc(ctx, tx, groupID, page, pageSize)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// Database_GetGroupClientMembersPaginated_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetGroupClientMembersPaginated'
+type Database_GetGroupClientMembersPaginated_Call struct {
+	*mock.Call
+}
+
+// GetGroupClientMembersPaginated is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - groupID int64
+//   - page int
+//   - pageSize int
+func (_e *Database_Expecter) GetGroupClientMembersPaginated(ctx any, tx any, groupID any, page any, pageSize any) *Database_GetGroupClientMembersPaginated_Call {
+	return &Database_GetGroupClientMembersPaginated_Call{Call: _e.mock.On("GetGroupClientMembersPaginated", ctx, tx, groupID, page, pageSize)}
+}
+
+func (_c *Database_GetGroupClientMembersPaginated_Call) Run(run func(ctx context.Context, tx *sql.Tx, groupID int64, page int, pageSize int)) *Database_GetGroupClientMembersPaginated_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int
+		if args[3] != nil {
+			arg3 = args[3].(int)
+		}
+		var arg4 int
+		if args[4] != nil {
+			arg4 = args[4].(int)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetGroupClientMembersPaginated_Call) Return(clients []record.Client, n int, err error) *Database_GetGroupClientMembersPaginated_Call {
+	_c.Call.Return(clients, n, err)
+	return _c
+}
+
+func (_c *Database_GetGroupClientMembersPaginated_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, groupID int64, page int, pageSize int) ([]record.Client, int, error)) *Database_GetGroupClientMembersPaginated_Call {
 	_c.Call.Return(run)
 	return _c
 }

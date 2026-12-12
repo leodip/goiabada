@@ -32,11 +32,13 @@ import (
 // RollbackFloor is the lowest schema version `migrate to` will step down to. It started at 44 when
 // `migrate to` was added (#268), moved to 104 when roles were added (#1116 decision 5), moved to
 // 106 when the finer administrative permissions and standard administrator roles upgrade was added
-// (#1126 decision 18), and moved to 107 when per-client role visibility was added (#1119 decision
-// 9). The floor does not move with the head, and no release is named beside it, because the binary
-// printing a refusal is not the release that set the floor.
+// (#1126 decision 18), moved to 107 when per-client role visibility was added (#1119 decision 9),
+// and moved to 108 when client group memberships were added (#1120 decision 2). The floor does not
+// move with the head, and no release is named beside it, because the binary printing a refusal is
+// not the release that set the floor.
 //
-// Rolling back past 107 would drop roles.visible_to_all_clients and roles_visible_clients, erasing
+// Rolling back past 108 would drop clients_groups, erasing client group memberships; rolling back
+// past 107 would drop roles.visible_to_all_clients and roles_visible_clients, erasing
 // visibility restrictions configured for roles; rolling back past 106 would reverse a one-way
 // upgrade that renames colliding operator permissions on authserver, clears grants carrying their
 // old scopes and adds the standard administrator roles; rolling back past 104 would drop the roles
@@ -49,8 +51,8 @@ import (
 // its notes. No .down.sql file is kept at or below this version; the runner itself does not read
 // this constant, but refuses any step down whose path crosses a version with no down file, while
 // `migrate to`, the migration source rules and the data tier's chain test all read it (#268,
-// #1069, #1116, #1126, #1119).
-const RollbackFloor = 107
+// #1069, #1116, #1126, #1119, #1120).
+const RollbackFloor = 108
 
 // Migrator applies one engine's migration set to one database.
 type Migrator struct {

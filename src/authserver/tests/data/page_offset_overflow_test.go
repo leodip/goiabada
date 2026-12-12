@@ -131,6 +131,22 @@ func TestPaginatedReads_AnOverflowingPageIsAnEmptyPage(t *testing.T) {
 			})
 	})
 
+	t.Run("GetGroupClientMembersPaginated", func(t *testing.T) {
+		group := createTestGroup(t)
+		t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, group.ID) })
+		for i := 0; i < 3; i++ {
+			client := createTestClient(t)
+			addClientToGroup(t, database, client.ID, group.ID)
+			t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+		}
+
+		assertEmptyPagePastTheEnd(t, "GetGroupClientMembersPaginated", 10,
+			func(page, pageSize int) (int, int, error) {
+				clients, total, err := database.GetGroupClientMembersPaginated(context.Background(), nil, group.ID, page, pageSize)
+				return len(clients), total, err
+			})
+	})
+
 	t.Run("GetUsersByPermissionIDPaginated", func(t *testing.T) {
 		resource := createTestResource(t)
 		t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, resource.ID) })

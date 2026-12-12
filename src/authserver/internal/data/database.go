@@ -691,6 +691,16 @@ type Database interface {
 	GetAllGroupsPaginated(ctx context.Context, tx *sql.Tx, page int, pageSize int) ([]record.Group, int, error)
 	GetGroupMembersPaginated(ctx context.Context, tx *sql.Tx, groupID int64, page int, pageSize int) ([]record.User, int, error)
 	CountGroupMembers(ctx context.Context, tx *sql.Tx, groupID int64) (int, error)
+	// GetGroupClientMembersPaginated answers one page of the clients belonging to groupID, ordered
+	// by client_identifier ascending and then id ascending, together with the total client count on
+	// the same transaction (#1120 decision 7).
+	GetGroupClientMembersPaginated(ctx context.Context, tx *sql.Tx, groupID int64, page int, pageSize int) ([]record.Client, int, error)
+	// CountGroupClientMembers answers how many clients belong to groupID (#1120 decision 7).
+	CountGroupClientMembers(ctx context.Context, tx *sql.Tx, groupID int64) (int, error)
+	// CountGroupClientMembersByGroupIDs answers, by group id, how many clients belong to each
+	// named group. Groups with no client members and unknown ids are absent; an empty list issues
+	// no statement (#1120 decisions 7 and 11).
+	CountGroupClientMembersByGroupIDs(ctx context.Context, tx *sql.Tx, groupIDs []int64) (map[int64]int, error)
 	DeleteGroup(ctx context.Context, tx *sql.Tx, groupID int64) error
 	GroupsLoadAttributes(ctx context.Context, tx *sql.Tx, groups []record.Group) error
 	GroupsLoadPermissions(ctx context.Context, tx *sql.Tx, groups []record.Group) error
@@ -1028,6 +1038,16 @@ type Database interface {
 	GetUserGroupsByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserGroup, error)
 	GetUserGroupsByUserIDs(ctx context.Context, tx *sql.Tx, userIDs []int64) ([]record.UserGroup, error)
 	DeleteUserGroup(ctx context.Context, tx *sql.Tx, userGroupID int64) error
+
+	// Client memberships in groups (#1120 decision 2). A client belongs to a group at most once,
+	// and a second row for the same pair is ErrUniqueViolation. Deleting either the client or the
+	// group removes the row.
+	CreateClientGroup(ctx context.Context, tx *sql.Tx, clientGroup *record.ClientGroup) error
+	GetClientGroupByID(ctx context.Context, tx *sql.Tx, clientGroupID int64) (*record.ClientGroup, error)
+	GetClientGroupByClientIDAndGroupID(ctx context.Context, tx *sql.Tx, clientID, groupID int64) (*record.ClientGroup, error)
+	GetClientGroupsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientGroup, error)
+	GetClientGroupsByClientIDs(ctx context.Context, tx *sql.Tx, clientIDs []int64) ([]record.ClientGroup, error)
+	DeleteClientGroup(ctx context.Context, tx *sql.Tx, clientGroupID int64) error
 
 	CreateGroupAttribute(ctx context.Context, tx *sql.Tx, groupAttribute *record.GroupAttribute) error
 	UpdateGroupAttribute(ctx context.Context, tx *sql.Tx, groupAttribute *record.GroupAttribute) error
