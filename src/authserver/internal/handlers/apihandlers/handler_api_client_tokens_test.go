@@ -53,6 +53,7 @@ func serveClientTokens(
 	var written *record.Client
 	if expectWrite {
 		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectAdministratorsLock(database, clientUpdateTx)
 		database.On("AcquireClientRow", mock.Anything, clientUpdateTx, targetClientID).Return(nil).Once()
 		database.On("GetClientByID", mock.Anything, clientUpdateTx, targetClientID).
 			Return(&record.Client{ID: targetClientID, ClientIdentifier: "tokens-client"}, nil).Once()

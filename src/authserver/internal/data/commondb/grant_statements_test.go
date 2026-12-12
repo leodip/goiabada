@@ -283,6 +283,13 @@ func grantStatements() []narrowWrite {
 				"SELECT <columns> FROM refresh_tokens INNER JOIN codes ON codes.id = refresh_tokens.code_id " +
 					"WHERE codes.session_identifier = 'sid-1'",
 			},
+			// MySQL's is a locking read, so a termination sweep sees tokens committed after an
+			// earlier ordinary read (such as an administrative policy check) fixed InnoDB's
+			// snapshot (#1135).
+			statementsOn: map[data.Dialect][]string{data.MySQL: {
+				"SELECT <columns> FROM refresh_tokens INNER JOIN codes ON codes.id = refresh_tokens.code_id " +
+					"WHERE codes.session_identifier = 'sid-1' FOR UPDATE",
+			}},
 		},
 		{
 			// A hinted sign-out's sweep: the departing client's tokens through codes on the session,

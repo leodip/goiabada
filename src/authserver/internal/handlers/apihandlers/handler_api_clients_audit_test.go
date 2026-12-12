@@ -37,10 +37,21 @@ type committedClientWrite struct {
 	expectFailingWrite func(database *datamocks.Database)
 }
 
-// expectUpdateNotOwningAuthenticationMode registers updateClientNotOwningAuthenticationMode's
-// transaction, committing.
+// expectUpdateNotOwningAuthenticationMode registers writeClientNotOwningAuthenticationMode's
+// transaction without the administrators' lock, committing (for OAuth2 flows under manage).
 func expectUpdateNotOwningAuthenticationMode(database *datamocks.Database) {
 	datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, targetClientID).Return(nil).Once()
+	database.On("GetClientByID", mock.Anything, clientUpdateTx, targetClientID).
+		Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
+	database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Once()
+}
+
+// expectLockedUpdateNotOwningAuthenticationMode registers updateClientNotOwningAuthenticationMode's
+// transaction, which takes AcquireManagePermissionRow ahead of AcquireClientRow for every caller.
+func expectLockedUpdateNotOwningAuthenticationMode(database *datamocks.Database) {
+	datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+	expectAdministratorsLock(database, clientUpdateTx)
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, targetClientID).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, targetClientID).
 		Return(&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}, nil).Once()
@@ -50,7 +61,7 @@ func expectUpdateNotOwningAuthenticationMode(database *datamocks.Database) {
 // expectClientSettingsSave registers the settings save's transaction, committing: the helper's, and
 // the identifier's write, which finds the row's own identifier.
 func expectClientSettingsSave(database *datamocks.Database) {
-	expectUpdateNotOwningAuthenticationMode(database)
+	expectLockedUpdateNotOwningAuthenticationMode(database)
 	database.On("SetClientIdentifier", mock.Anything, clientUpdateTx, targetClientID, "target-client").Return(false, nil).Once()
 }
 
@@ -136,7 +147,7 @@ var committedClientWrites = []committedClientWrite{
 			HandleClientTokensPut(database, auditLogger).ServeHTTP(rr, r)
 			return rr
 		},
-		expectWrite:        expectUpdateNotOwningAuthenticationMode,
+		expectWrite:        expectLockedUpdateNotOwningAuthenticationMode,
 		expectFailingWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 }

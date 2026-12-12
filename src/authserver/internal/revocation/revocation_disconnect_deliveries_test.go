@@ -282,3 +282,66 @@ func TestDisconnectClientTx_AFailedDeliveryReadFailsTheDisconnect(t *testing.T) 
 		})
 	}
 }
+
+// TestDisconnectClientWithHooksTx_BeforeDisconnectRunsBeforeDeliveryCollection verifies that on a
+// tellable client requiring sid, BeforeDisconnect runs ahead of every recipient read, and that a
+// no-change disconnect with BeforeDisconnect still suppresses LogoutDeliveries.
+func TestDisconnectClientWithHooksTx_BeforeDisconnectRunsBeforeDeliveryCollection(t *testing.T) {
+	t.Run("runs before sid-requiring recipient reads", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		var order []string
+		datamocks.ExpectRunInTransaction(db, revokeTx)
+		db.On("GetClientsByIDs", mock.Anything, revokeTx, []int64{disconnectClientID}).
+			Run(func(mock.Arguments) { order = append(order, "read client") }).
+			Return([]record.Client{tellableClient(true)}, nil).Once()
+		db.On("GetUserByID", mock.Anything, revokeTx, disconnectUserID).
+			Run(func(mock.Arguments) { order = append(order, "read user") }).
+			Return(&record.User{ID: disconnectUserID, Subject: disconnectSubject}, nil).Once()
+		db.On("GetUserSessionsByUserID", mock.Anything, revokeTx, disconnectUserID).
+			Run(func(mock.Arguments) { order = append(order, "read sessions") }).
+			Return(disconnectSessions(), nil).Once()
+		db.On("GetUserSessionClientsByUserSessionIDs", mock.Anything, revokeTx, []int64{2, 4, 5}).
+			Run(func(mock.Arguments) { order = append(order, "read session clients") }).
+			Return([]record.UserSessionClient{{UserSessionID: 2, ClientID: disconnectClientID}}, nil).Once()
+		expectOneTokenSwept(db)
+
+		result, err := DisconnectClientWithHooksTx(context.Background(), db, disconnectUserID, disconnectClientID, disconnectLive, DisconnectHooks{
+			BeforeDisconnect: func(tx *sql.Tx) error {
+				assert.Same(t, revokeTx, tx)
+				order = append(order, "before disconnect")
+				return nil
+			},
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"before disconnect", "read client", "read user", "read sessions", "read session clients"}, order)
+		assert.Equal(t, []backchannel.Delivery{{
+			ClientID: disconnectClientID, ClientIdentifier: "dcr_disconnected",
+			URI: "https://app.example/bc?x=1", IsPublic: true, CreatedViaDCR: true,
+			UserID: disconnectUserID, Subject: disconnectSubject, SessionIdentifier: disconnectLiveSid,
+		}}, result.LogoutDeliveries)
+	})
+
+	t.Run("nothing changed with tellable client still tells nobody", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		datamocks.ExpectRunInTransaction(db, revokeTx)
+		expectTellableClient(db, tellableClient(false))
+		db.On("RevokeUnusedCodesByUserIDAndClientID", mock.Anything, revokeTx, disconnectUserID, disconnectClientID).
+			Return(int64(0), nil).Once()
+		db.On("GetRefreshTokensByUserIDAndClientID", mock.Anything, revokeTx, disconnectUserID, disconnectClientID).
+			Return([]*record.RefreshToken{}, nil).Once()
+		beforeCalled := false
+
+		result, err := DisconnectClientWithHooksTx(context.Background(), db, disconnectUserID, disconnectClientID, disconnectLive, DisconnectHooks{
+			BeforeDisconnect: func(*sql.Tx) error {
+				beforeCalled = true
+				return nil
+			},
+		})
+
+		require.NoError(t, err)
+		assert.True(t, beforeCalled)
+		assert.False(t, result.Changed())
+		assert.Nil(t, result.LogoutDeliveries)
+	})
+}

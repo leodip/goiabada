@@ -2,6 +2,7 @@ package apihandlers
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -63,17 +64,25 @@ func requireGenderRefused(t *testing.T, rr *httptest.ResponseRecorder) {
 	assert.Equal(t, "Gender is invalid.", body["error_description"])
 }
 
+func expectUserWriteTx(database *datamocks.Database, tx *sql.Tx, locked *record.User) {
+	datamocks.ExpectRunInTransaction(database, tx)
+	expectAdministratorsLock(database, tx)
+	database.On("GetUserByIDForUpdate", mock.Anything, tx, locked.ID).Return(locked, nil).Once()
+}
+
 func TestHandleUserProfilePut_StoresTheGenderWordForEitherSpelling(t *testing.T) {
 	for _, tc := range genderAccepted {
 		t.Run("sent "+tc.sent, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx := &sql.Tx{}
 
 			// The row starts with a gender, so the empty row shows the PUT clearing it.
-			database.On("GetUserByID", mock.Anything, mock.Anything, profileTestUserID).
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), profileTestUserID).
 				Return(&record.User{ID: profileTestUserID, Subject: "sub-42", Gender: "other"}, nil).Once()
+			expectUserWriteTx(database, tx, &record.User{ID: profileTestUserID, Subject: "sub-42", Gender: "other"})
 			var stored *record.User
-			database.On("SetUserProfile", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+			database.On("SetUserProfile", mock.Anything, tx, mock.Anything, false).
 				Run(func(args mock.Arguments) { stored = args.Get(2).(*record.User) }).
 				Return(nil).Once()
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedUserProfile, mock.Anything).Return().Once()
@@ -89,6 +98,7 @@ func TestHandleUserProfilePut_StoresTheGenderWordForEitherSpelling(t *testing.T)
 			var body api.UpdateUserResponse
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 			assert.Equal(t, tc.stored, body.User.Gender)
+			database.AssertExpectations(t)
 		})
 	}
 }

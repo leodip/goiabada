@@ -260,9 +260,15 @@ func cloneClient(src *record.Client) *record.Client {
 // loaded is never mutated; only its ID and original IsPublic mode are read before the transaction,
 // and each attempt clones the locked row, applies section onto it, and returns the committed
 // attempt's client on success.
+//
+// Every caller (including authserver:manage) takes AcquireManagePermissionRow ahead of
+// AcquireClientRow on every attempt, returning errClientNotFound if the row disappeared; callers
+// below authserver:manage pass recheckTargetCeiling true to re-check the client target ceiling
+// against the locked row before any defaultACRLevel check, identifier validation or writes
+// (#1135 decisions 2, 3 and 5).
 func updateClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, loaded *record.Client,
 	section clientSectionSave, recheckTargetCeiling bool) (*record.Client, error) {
-	result, err := saveClientNotOwningAuthenticationMode(ctx, database, loaded, section, recheckTargetCeiling)
+	result, err := saveClientNotOwningAuthenticationMode(ctx, database, loaded, section, true, recheckTargetCeiling)
 	if err != nil {
 		return nil, err
 	}
@@ -301,24 +307,25 @@ type clientAuthenticationResult struct {
 // identifier already in the row, which is no change and revokes nothing. revocation.RevokeClientGrantsTx
 // opens the transaction, so the rename and its sweep commit together or not at all.
 func saveClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, loaded *record.Client,
-	section clientSectionSave, recheckTargetCeiling bool) (clientSaveResult, error) {
+	section clientSectionSave, lockManage, recheckTargetCeiling bool) (clientSaveResult, error) {
 	// Taken before the transaction: each attempt builds from the row locked in that attempt and
 	// decides Remember consent against the mode the request originally loaded.
 	clientID := loaded.ID
 	loadedPublic := loaded.IsPublic
 
-	// Opened through RunInTransaction, so a deadlock reruns the acquisition, the re-read and the
-	// write together (#301). Safe to rerun: each attempt clones the row locked in that attempt,
-	// applies immutable section inputs and ApplyPublicClientInvariants, and publishes its result
-	// only on completion. The settings save's transaction is opened through
-	// revocation.RevokeClientGrantsTx, which also reruns it once after a unique violation: a family
-	// record lost to a containment, or an identifier another client took between this save's check
-	// and its write, which the rerun's check then refuses as in use.
+	// Opened through RunInTransaction, so a deadlock reruns the lock acquisition, the re-read,
+	// any target-ceiling recheck and the write together (#301, #1135). Safe to rerun: each attempt
+	// clones the row locked in that attempt, applies immutable section inputs and
+	// ApplyPublicClientInvariants, and publishes its result only on completion. The settings save's
+	// transaction is opened through revocation.RevokeClientGrantsTx, which also reruns it once
+	// after a unique violation: a family record lost to a containment, or an identifier another
+	// client took between this save's check and its write, which the rerun's check then refuses as
+	// in use.
 	if section.settings == nil {
 		var saved *record.Client
 		err := database.RunInTransaction(ctx, func(tx *sql.Tx) error {
 			saved = nil
-			attempt, _, writeErr := writeClientNotOwningAuthenticationMode(ctx, database, tx, clientID, section, loadedPublic, recheckTargetCeiling)
+			attempt, _, writeErr := writeClientNotOwningAuthenticationMode(ctx, database, tx, clientID, section, loadedPublic, lockManage, recheckTargetCeiling)
 			if writeErr != nil {
 				return writeErr
 			}
@@ -337,7 +344,7 @@ func saveClientNotOwningAuthenticationMode(ctx context.Context, database clients
 		func(tx *sql.Tx) (bool, error) {
 			saved = nil
 			renamed = false
-			attempt, attemptRenamed, writeErr := writeClientNotOwningAuthenticationMode(ctx, database, tx, clientID, section, loadedPublic, recheckTargetCeiling)
+			attempt, attemptRenamed, writeErr := writeClientNotOwningAuthenticationMode(ctx, database, tx, clientID, section, loadedPublic, lockManage, recheckTargetCeiling)
 			if writeErr != nil {
 				return false, writeErr
 			}
@@ -358,12 +365,13 @@ func saveClientNotOwningAuthenticationMode(ctx context.Context, database clients
 // writeClientNotOwningAuthenticationMode is the body of updateClientNotOwningAuthenticationMode's
 // transaction, on tx. It locks the client row, builds a fresh attempt client from that locked row
 // and section's validated inputs, and returns it along with whether the settings save's identifier
-// write changed the identifier (false for every other save). When recheckTargetCeiling is true, it
-// takes AcquireManagePermissionRow ahead of AcquireClientRow and re-checks the client target
-// ceiling against the locked row (#1116 decision 15).
+// write changed the identifier (false for every other save). When lockManage is true, it takes
+// AcquireManagePermissionRow ahead of AcquireClientRow; when recheckTargetCeiling is true, it
+// re-checks the client target ceiling against the locked row (#1116 decision 15, #1135 decisions
+// 2 and 3).
 func writeClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, tx *sql.Tx,
-	clientID int64, section clientSectionSave, loadedPublic bool, recheckTargetCeiling bool) (*record.Client, bool, error) {
-	if recheckTargetCeiling {
+	clientID int64, section clientSectionSave, loadedPublic, lockManage, recheckTargetCeiling bool) (*record.Client, bool, error) {
+	if lockManage {
 		if _, err := database.AcquireManagePermissionRow(ctx, tx); err != nil {
 			return nil, false, errs.Wrap(err, "unable to take the administrators' lock")
 		}
@@ -377,7 +385,7 @@ func writeClientNotOwningAuthenticationMode(ctx context.Context, database client
 		return nil, false, err
 	}
 	if current == nil {
-		return nil, false, errs.New("client no longer exists")
+		return nil, false, errClientNotFound
 	}
 	if recheckTargetCeiling {
 		if err = checkClientTargetCeilingTx(ctx, database, tx, current); err != nil {
@@ -1187,10 +1195,12 @@ func HandleClientUpdatePut(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator client (#402 decision 1).
+		// Only authserver:manage writes to an administrator client (#402 decision 1). Re-checked
+		// inside the transaction under the administrators' lock (#1135 decisions 2 and 3).
 		if !clientTargetCeilingAllows(w, r, database, auditLogger, client) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		settings := &clientSettingsSave{
 			identifier:          updateReq.ClientIdentifier,
@@ -1209,7 +1219,14 @@ func HandleClientUpdatePut(
 			showWebsiteURL:      updateReq.ShowWebsiteURL,
 			defaultACRLevel:     defaultACRLevel,
 		}
-		saveResult, saveErr := saveClientNotOwningAuthenticationMode(r.Context(), database, client, clientSectionSave{settings: settings}, false)
+		saveResult, saveErr := saveClientNotOwningAuthenticationMode(r.Context(), database, client, clientSectionSave{settings: settings}, true, !holdsManage)
+		if handleAdministratorChangeRefused(w, r, auditLogger, saveErr) {
+			return
+		}
+		if errors.Is(saveErr, errClientNotFound) {
+			writeJSONError(w, "Client not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
 		if saveErr != nil {
 			var refusal *i18n.LocalizedError
 			if errors.As(saveErr, &refusal) {
@@ -1568,7 +1585,7 @@ func HandleClientOAuth2FlowsPut(
 		// became public in between would have its two rules skipped and be saved with client
 		// credentials on and PKCE off, which is the state this whole change exists to make
 		// unreachable (#245, final review finding 1).
-		saved, txErr := updateClientNotOwningAuthenticationMode(r.Context(), database, client, clientSectionSave{flows: flows}, !holdsManage)
+		saveResult, txErr := saveClientNotOwningAuthenticationMode(r.Context(), database, client, clientSectionSave{flows: flows}, !holdsManage, !holdsManage)
 		if handleAdministratorChangeRefused(w, r, auditLogger, txErr) {
 			return
 		}
@@ -1576,6 +1593,7 @@ func HandleClientOAuth2FlowsPut(
 			writeInternalServerError(w, r, errs.Wrap(txErr, "database error updating client OAuth2 flows"), "client_id", client.ID)
 			return
 		}
+		saved := saveResult.client
 
 		// The write's transaction has committed: it is recorded now, before the reads building the
 		// answer, whose failure answers 500 but does not undo the change.
@@ -1677,10 +1695,12 @@ func HandleClientRedirectURIsPut(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator client (#402 decision 1).
+		// Only authserver:manage writes to an administrator client (#402 decision 1). Re-checked
+		// inside the transaction under the administrators' lock (#1135 decisions 2-5).
 		if !clientTargetCeilingAllows(w, r, database, auditLogger, client) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		redirectURITrimmedKey := func(ru record.RedirectURI) string { return strings.TrimSpace(ru.URI) }
 		redirectURIExactKey := func(ru record.RedirectURI) string { return ru.URI }
@@ -1691,33 +1711,61 @@ func HandleClientRedirectURIsPut(
 		// changes or neither. Written autocommitted, as this was, a failed insert left the
 		// removals committed under the error (#264).
 		//
-		// No row lock: two overlapping saves of one list merge item by item, and a duplicate row
-		// the overlap leaves is removed with its original by the next save, since replaceSet
-		// deletes every copy of a key. Opened through RunInTransaction, so a deadlock victim is
-		// rerun whole (#301). The body is safe to rerun: it reads the stored rows on the
-		// transaction and plans from them on every attempt, and writes nothing to the response
-		// (#428).
+		// Takes AcquireManagePermissionRow first on every attempt for every caller, serializing
+		// concurrent saves so an otherwise permitted save whose expected list differs on reread
+		// returns 409 CONCURRENT_UPDATE. Reloads the client under that lock (returning 404 without
+		// audit if it disappeared) and re-checks the client target ceiling for callers below
+		// authserver:manage ahead of reading the stored list (#1135 decisions 2-5). replaceSet still
+		// deletes every extra copy of a wanted key, repairing any legacy duplicate rows (#428).
+		// Opened through RunInTransaction, so a deadlock victim is rerun whole (#301). The body is
+		// safe to rerun: it reads the stored rows on the transaction and recomputes its plan on
+		// every attempt, and writes nothing to the response (#428).
+		var savedClient *record.Client
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
-			if loadErr := database.ClientLoadRedirectURIs(r.Context(), tx, client); loadErr != nil {
+			savedClient = nil
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			current, readErr := database.GetClientByID(r.Context(), tx, client.ID)
+			if readErr != nil {
+				return errs.Wrap(readErr, "database error reloading client for redirect URIs update")
+			}
+			if current == nil {
+				return errClientNotFound
+			}
+			if !holdsManage {
+				if ceilingErr := checkClientTargetCeilingTx(r.Context(), database, tx, current); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
+			if loadErr := database.ClientLoadRedirectURIs(r.Context(), tx, current); loadErr != nil {
 				return errs.Wrap(loadErr, "database error loading client redirect URIs before update")
 			}
-			if !sameSet(client.RedirectURIs, redirectURITrimmedKey, expected) || !allStoredExact(client.RedirectURIs, redirectURIExactKey, carriedBackPass) {
+			if !sameSet(current.RedirectURIs, redirectURITrimmedKey, expected) || !allStoredExact(current.RedirectURIs, redirectURIExactKey, carriedBackPass) {
 				return errListChanged
 			}
 
-			insert, remove := replaceSet(client.RedirectURIs, redirectURIExactKey, redirectURIID, normalized)
+			insert, remove := replaceSet(current.RedirectURIs, redirectURIExactKey, redirectURIID, normalized)
 			for _, rid := range remove {
 				if deleteErr := database.DeleteRedirectURI(r.Context(), tx, rid); deleteErr != nil {
 					return errs.Wrapf(deleteErr, "database error deleting redirect URI %d", rid)
 				}
 			}
 			for _, uri := range insert {
-				if createErr := database.CreateRedirectURI(r.Context(), tx, &record.RedirectURI{ClientID: client.ID, URI: uri}); createErr != nil {
+				if createErr := database.CreateRedirectURI(r.Context(), tx, &record.RedirectURI{ClientID: current.ID, URI: uri}); createErr != nil {
 					return errs.Wrap(createErr, "database error creating redirect URI")
 				}
 			}
+			savedClient = current
 			return nil
 		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
+		if errors.Is(err, errClientNotFound) {
+			writeJSONError(w, "Client not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
 		if err != nil {
 			writeListSaveFailure(w, r, err, "client_id", client.ID)
 			return
@@ -1725,25 +1773,25 @@ func HandleClientRedirectURIsPut(
 
 		// Audit, once the save has committed.
 		auditLogger.Log(r.Context(), audit.EventUpdatedRedirectURIs, map[string]interface{}{
-			"client_id":      client.ID,
+			"client_id":      savedClient.ID,
 			"logged_in_user": callerSubject(r),
 		})
 
 		// Reload related fields for response consistency
-		if err := database.ClientLoadRedirectURIs(r.Context(), nil, client); err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client redirect URIs after update"), "client_id", client.ID)
+		if err := database.ClientLoadRedirectURIs(r.Context(), nil, savedClient); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client redirect URIs after update"), "client_id", savedClient.ID)
 			return
 		}
-		if err := database.ClientLoadPostLogoutRedirectURIs(r.Context(), nil, client); err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after update"), "client_id", client.ID)
+		if err := database.ClientLoadPostLogoutRedirectURIs(r.Context(), nil, savedClient); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after update"), "client_id", savedClient.ID)
 			return
 		}
-		if err := database.ClientLoadWebOrigins(r.Context(), nil, client); err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client web origins after redirect URIs update"), "client_id", client.ID)
+		if err := database.ClientLoadWebOrigins(r.Context(), nil, savedClient); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client web origins after redirect URIs update"), "client_id", savedClient.ID)
 			return
 		}
 
-		resp := api.UpdateClientResponse{Client: *apimapping.ToClientResponse(r.Context(), client)}
+		resp := api.UpdateClientResponse{Client: *apimapping.ToClientResponse(r.Context(), savedClient)}
 		writeJSON(w, r, http.StatusOK, resp)
 	}
 }
@@ -1876,10 +1924,12 @@ func HandleClientWebOriginsPut(
 			expected = append(expected, origin)
 		}
 
-		// Only authserver:manage writes to an administrator client (#402 decision 1).
+		// Only authserver:manage writes to an administrator client (#402 decision 1). Re-checked
+		// inside the transaction under the administrators' lock (#1135 decisions 2-5).
 		if !clientTargetCeilingAllows(w, r, database, auditLogger, client) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		// The stored value is already canonical, migration 000034 having repaired the rows
 		// written before this endpoint canonicalized, so it is keyed as it stands (#250).
@@ -1890,36 +1940,62 @@ func HandleClientWebOriginsPut(
 		// administrator removing a compromised origin and adding its replacement ends with both
 		// changes or neither (#250).
 		//
-		// No row lock, as for every list save: two overlapping saves of one list merge item by
-		// item. web_origins carries a unique key on (origin, client_id), so when both add the same
-		// origin the engine refuses the second insert, its whole save rolls back, and
-		// writeListSaveFailure answers it 409 CONCURRENT_UPDATE. This save took AcquireClientRow
-		// before its read until #428, which serialized the two instead; the twin redirect-URI save
-		// never did, and one pattern for both is the point. Opened through RunInTransaction, so a
-		// deadlock victim is rerun whole (#301). The body is safe to rerun: it reads the stored rows
-		// on the transaction and plans from them on every attempt, and writes nothing to the
-		// response (#428).
+		// Takes AcquireManagePermissionRow first on every attempt for every caller, serializing
+		// concurrent saves so an otherwise permitted save whose expected list differs on reread
+		// returns 409 CONCURRENT_UPDATE. Reloads the client under that lock (returning 404 without
+		// audit if it disappeared) and re-checks the client target ceiling for callers below
+		// authserver:manage ahead of reading the stored list (#1135 decisions 2-5). web_origins also
+		// carries a unique key on (origin, client_id); any data.ErrUniqueViolation is mapped to 409
+		// CONCURRENT_UPDATE by writeListSaveFailure. Opened through RunInTransaction, so a deadlock
+		// victim is rerun whole (#301). The body is safe to rerun: it reads the stored rows on the
+		// transaction and recomputes its plan on every attempt, and writes nothing to the response
+		// (#428).
+		var savedClient *record.Client
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
-			if loadErr := database.ClientLoadWebOrigins(r.Context(), tx, client); loadErr != nil {
+			savedClient = nil
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			current, readErr := database.GetClientByID(r.Context(), tx, client.ID)
+			if readErr != nil {
+				return errs.Wrap(readErr, "database error reloading client for web origins update")
+			}
+			if current == nil {
+				return errClientNotFound
+			}
+			if !holdsManage {
+				if ceilingErr := checkClientTargetCeilingTx(r.Context(), database, tx, current); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
+			if loadErr := database.ClientLoadWebOrigins(r.Context(), tx, current); loadErr != nil {
 				return errs.Wrap(loadErr, "database error loading client web origins before update")
 			}
-			if !sameSet(client.WebOrigins, webOriginKey, expected) {
+			if !sameSet(current.WebOrigins, webOriginKey, expected) {
 				return errListChanged
 			}
 
-			insert, remove := replaceSet(client.WebOrigins, webOriginKey, webOriginID, normalized)
+			insert, remove := replaceSet(current.WebOrigins, webOriginKey, webOriginID, normalized)
 			for _, wid := range remove {
 				if deleteErr := database.DeleteWebOrigin(r.Context(), tx, wid); deleteErr != nil {
 					return errs.Wrapf(deleteErr, "database error deleting web origin %d", wid)
 				}
 			}
 			for _, origin := range insert {
-				if createErr := database.CreateWebOrigin(r.Context(), tx, &record.WebOrigin{ClientID: client.ID, Origin: origin}); createErr != nil {
+				if createErr := database.CreateWebOrigin(r.Context(), tx, &record.WebOrigin{ClientID: current.ID, Origin: origin}); createErr != nil {
 					return errs.Wrapf(createErr, "database error creating web origin %s", origin)
 				}
 			}
+			savedClient = current
 			return nil
 		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
+		if errors.Is(err, errClientNotFound) {
+			writeJSONError(w, "Client not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
 		if err != nil {
 			writeListSaveFailure(w, r, err, "client_id", client.ID)
 			return
@@ -1927,25 +2003,25 @@ func HandleClientWebOriginsPut(
 
 		// Audit, once the save has committed.
 		auditLogger.Log(r.Context(), audit.EventUpdatedWebOrigins, map[string]interface{}{
-			"client_id":      client.ID,
+			"client_id":      savedClient.ID,
 			"logged_in_user": callerSubject(r),
 		})
 
 		// Reload related fields for response consistency
-		if err := database.ClientLoadRedirectURIs(r.Context(), nil, client); err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client redirect URIs after web origins update"), "client_id", client.ID)
+		if err := database.ClientLoadRedirectURIs(r.Context(), nil, savedClient); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client redirect URIs after web origins update"), "client_id", savedClient.ID)
 			return
 		}
-		if err := database.ClientLoadPostLogoutRedirectURIs(r.Context(), nil, client); err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after web origins update"), "client_id", client.ID)
+		if err := database.ClientLoadPostLogoutRedirectURIs(r.Context(), nil, savedClient); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after web origins update"), "client_id", savedClient.ID)
 			return
 		}
-		if err := database.ClientLoadWebOrigins(r.Context(), nil, client); err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client web origins after update"), "client_id", client.ID)
+		if err := database.ClientLoadWebOrigins(r.Context(), nil, savedClient); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client web origins after update"), "client_id", savedClient.ID)
 			return
 		}
 
-		resp := api.UpdateClientResponse{Client: *apimapping.ToClientResponse(r.Context(), client)}
+		resp := api.UpdateClientResponse{Client: *apimapping.ToClientResponse(r.Context(), savedClient)}
 		writeJSON(w, r, http.StatusOK, resp)
 	}
 }
@@ -2043,10 +2119,12 @@ func HandleClientTokensPut(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator client (#402 decision 1).
+		// Only authserver:manage writes to an administrator client (#402 decision 1). Re-checked
+		// inside the transaction under the administrators' lock (#1135 decisions 2 and 3).
 		if !clientTargetCeilingAllows(w, r, database, auditLogger, client) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		tokens := &clientTokensSave{
 			tokenExpirationInSeconds:                req.TokenExpirationInSeconds,
@@ -2056,8 +2134,15 @@ func HandleClientTokensPut(
 			includeOpenIDConnectClaimsInIDToken:     includeClaimsInIDToken.String(),
 		}
 
-		saved, err := updateClientNotOwningAuthenticationMode(r.Context(), database, client, clientSectionSave{tokens: tokens}, false)
+		saved, err := updateClientNotOwningAuthenticationMode(r.Context(), database, client, clientSectionSave{tokens: tokens}, !holdsManage)
 		if err != nil {
+			if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+				return
+			}
+			if errors.Is(err, errClientNotFound) {
+				writeJSONError(w, "Client not found", "NOT_FOUND", http.StatusNotFound)
+				return
+			}
 			writeInternalServerError(w, r, errs.Wrap(err, "database error updating client tokens"), "client_id", client.ID)
 			return
 		}

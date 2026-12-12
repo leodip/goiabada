@@ -63,9 +63,19 @@ func expectOrdinaryClient(database *datamocks.Database) {
 	database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return([]record.ClientGroup{}, nil).Once()
 }
 
-// expectTheRowUnderTheLock registers the acquisition of client 7's row on tx and the read after it,
-// answering row, each noted in order.
+// expectOrdinaryClientOn registers the reads the target ceiling makes on tx for a caller without
+// authserver:manage: client 7 holds no permission, role or group, so it is no administrator.
+func expectOrdinaryClientOn(database *datamocks.Database, tx *sql.Tx) {
+	database.On("GetClientPermissionsByClientID", mock.Anything, tx, int64(7)).Return([]record.ClientPermission{}, nil).Once()
+	database.On("GetClientRolesByClientID", mock.Anything, tx, int64(7)).Return([]record.ClientRole{}, nil).Once()
+	database.On("GetClientGroupsByClientID", mock.Anything, tx, int64(7)).Return([]record.ClientGroup{}, nil).Once()
+}
+
+// expectTheRowUnderTheLock registers the administrators' lock, acquisition of client 7's row on tx,
+// and the read after it, answering row, each noted in order.
 func expectTheRowUnderTheLock(database *datamocks.Database, row *record.Client, note func(string)) {
+	database.On("AcquireManagePermissionRow", mock.Anything, clientUpdateTx).
+		Run(func(mock.Arguments) { note("lock-manage") }).Return(permManage, nil).Once()
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).
 		Run(func(mock.Arguments) { note("acquire") }).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
@@ -107,7 +117,7 @@ func TestHandleClientBackchannelLogoutPut_WritesUnderTheClientsRowAndAuditsAfter
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	require.NoError(t, stub.BodyErr)
-	assert.Equal(t, []string{"begin", "acquire", "read", "write", "commit", "audit"}, order)
+	assert.Equal(t, []string{"begin", "lock-manage", "acquire", "read", "write", "commit", "audit"}, order)
 	assert.Equal(t, map[string]interface{}{"client_id": int64(7), "logged_in_user": grantCaller}, details)
 
 	var answer struct {
@@ -162,7 +172,7 @@ func TestHandleClientBackchannelLogoutPut_AClientMadePublicUnderTheRowIsRefusedH
 			for _, f := range tc.forbidden {
 				assert.NotContains(t, description, f)
 			}
-			assert.Equal(t, []string{"begin", "acquire", "read", "rollback"}, order)
+			assert.Equal(t, []string{"begin", "lock-manage", "acquire", "read", "rollback"}, order)
 			database.AssertNotCalled(t, "SetClientBackchannelLogout", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		})
@@ -282,6 +292,9 @@ func TestHandleClientBackchannelLogoutPut_OnlyManageSetsOrChangesTheURI(t *testi
 			}
 			datamocks.ExpectRunInTransaction(database, clientUpdateTx)
 			expectTheRowUnderTheLock(database, confidentialCodeFlowClient(tc.stored), func(string) {})
+			if tc.scope != manageScopeClaim {
+				expectOrdinaryClientOn(database, clientUpdateTx)
+			}
 			database.On("SetClientBackchannelLogout", mock.Anything, clientUpdateTx, int64(7), strings.TrimSpace(tc.wanted), true).Return(nil).Once()
 			expectTheAnswersLoads(database)
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientBackchannelLogout, mock.Anything).Return().Once()
@@ -323,6 +336,7 @@ func TestHandleClientBackchannelLogoutPut_AURIChangedUnderTheRowMeetsTheCeilingB
 			expectOrdinaryClient(database)
 			datamocks.ExpectRunInTransaction(database, clientUpdateTx, note)
 			expectTheRowUnderTheLock(database, confidentialCodeFlowClient(tc.changedMeanwhile), note)
+			expectOrdinaryClientOn(database, clientUpdateTx)
 			var records []loggedEvent
 			auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 				note("audit")
@@ -343,7 +357,7 @@ func TestHandleClientBackchannelLogoutPut_AURIChangedUnderTheRowMeetsTheCeilingB
 				"target_kind":    "client",
 				"target_id":      int64(7),
 			}, records[0].details)
-			assert.Equal(t, []string{"begin", "acquire", "read", "rollback", "audit"}, order, "recorded after the rollback")
+			assert.Equal(t, []string{"begin", "lock-manage", "acquire", "read", "rollback", "audit"}, order, "recorded after the rollback")
 			database.AssertNotCalled(t, "SetClientBackchannelLogout", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
@@ -355,6 +369,7 @@ func TestHandleClientBackchannelLogoutPut_AURIChangedUnderTheRowMeetsTheCeilingB
 		expectOrdinaryClient(database)
 		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
 		expectTheRowUnderTheLock(database, confidentialCodeFlowClient(changedMeanwhile), func(string) {})
+		expectOrdinaryClientOn(database, clientUpdateTx)
 		database.On("SetClientBackchannelLogout", mock.Anything, clientUpdateTx, int64(7), "", false).Return(nil).Once()
 		expectTheAnswersLoads(database)
 		auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientBackchannelLogout, mock.Anything).Return().Once()
@@ -686,6 +701,9 @@ func TestHandleClientBackchannelLogoutPut_SaveBackPassAndExactText(t *testing.T)
 			}
 			datamocks.ExpectRunInTransaction(database, clientUpdateTx)
 			expectTheRowUnderTheLock(database, confidentialCodeFlowClient(tc.stored), func(string) {})
+			if tc.scope != manageScopeClaim {
+				expectOrdinaryClientOn(database, clientUpdateTx)
+			}
 			database.On("SetClientBackchannelLogout", mock.Anything, clientUpdateTx, int64(7), tc.stored, true).Return(nil).Once()
 			expectTheAnswersLoads(database)
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientBackchannelLogout, mock.Anything).Return().Once()
@@ -789,7 +807,7 @@ func TestHandleClientBackchannelLogoutPut_RuleBreakingURICorrectedUnderTheLockIs
 			code, description := decodeErrorEnvelope(t, rr)
 			assert.Equal(t, "handler.client_backchannel_logout.uri_invalid_syntax", code)
 			assert.Equal(t, wantDesc, description)
-			assert.Equal(t, []string{"begin", "acquire", "read", "rollback"}, order)
+			assert.Equal(t, []string{"begin", "lock-manage", "acquire", "read", "rollback"}, order)
 			database.AssertNotCalled(t, "SetClientBackchannelLogout", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		})
@@ -812,6 +830,7 @@ func TestHandleClientBackchannelLogoutPut_KeepURIFieldResolvesUnderRowLock(t *te
 		expectOrdinaryClient(database)
 		stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx, note)
 		expectTheRowUnderTheLock(database, confidentialCodeFlowClient("https://concurrent.example.com/bcl"), note)
+		expectOrdinaryClientOn(database, clientUpdateTx)
 		database.On("SetClientBackchannelLogout", mock.Anything, clientUpdateTx, int64(7), "https://concurrent.example.com/bcl", true).
 			Run(func(mock.Arguments) { note("write") }).Return(nil).Once()
 		expectTheAnswersLoads(database)
@@ -823,7 +842,7 @@ func TestHandleClientBackchannelLogoutPut_KeepURIFieldResolvesUnderRowLock(t *te
 
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 		require.NoError(t, stub.BodyErr)
-		assert.Equal(t, []string{"begin", "acquire", "read", "write", "commit", "audit"}, order)
+		assert.Equal(t, []string{"begin", "lock-manage", "acquire", "read", "write", "commit", "audit"}, order)
 
 		var answer struct {
 			Client map[string]any `json:"client"`
@@ -842,6 +861,7 @@ func TestHandleClientBackchannelLogoutPut_KeepURIFieldResolvesUnderRowLock(t *te
 		expectOrdinaryClient(database)
 		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
 		expectTheRowUnderTheLock(database, confidentialCodeFlowClient(badSyntax), func(string) {})
+		expectOrdinaryClientOn(database, clientUpdateTx)
 		database.On("SetClientBackchannelLogout", mock.Anything, clientUpdateTx, int64(7), badSyntax, true).Return(nil).Once()
 		expectTheAnswersLoads(database)
 		auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientBackchannelLogout, mock.Anything).Return().Once()
@@ -860,6 +880,7 @@ func TestHandleClientBackchannelLogoutPut_KeepURIFieldResolvesUnderRowLock(t *te
 		expectOrdinaryClient(database)
 		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
 		expectTheRowUnderTheLock(database, confidentialCodeFlowClient("https://stored.example.com/bcl"), func(string) {})
+		expectOrdinaryClientOn(database, clientUpdateTx)
 		database.On("SetClientBackchannelLogout", mock.Anything, clientUpdateTx, int64(7), "https://stored.example.com/bcl", true).Return(nil).Once()
 		expectTheAnswersLoads(database)
 		auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientBackchannelLogout, mock.Anything).Return().Once()
@@ -913,6 +934,7 @@ func TestHandleClientBackchannelLogoutPut_KeepURIFieldResolvesUnderRowLock(t *te
 		madePublic := confidentialCodeFlowClient("http://app.internal:3000/bcl")
 		madePublic.IsPublic = true
 		expectTheRowUnderTheLock(database, madePublic, func(string) {})
+		expectOrdinaryClientOn(database, clientUpdateTx)
 
 		body := `{"keepBackchannelLogoutUri":true,"backchannelLogoutSessionRequired":true}`
 		rr := serveBackchannelLogoutSave(t, database, auditLogger, manageClientsScopeClaim, body)

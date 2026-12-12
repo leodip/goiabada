@@ -2,6 +2,7 @@ package apihandlers
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -34,6 +35,7 @@ type profilePageLanguageRoute struct {
 	name       string
 	handler    func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) http.Handler
 	expectRead func(database *datamocks.Database, stored *record.User)
+	expectTx   func(database *datamocks.Database, stored *record.User) *sql.Tx
 	request    func(t *testing.T, body []byte) *http.Request
 	event      string
 }
@@ -60,7 +62,12 @@ func profilePageLanguageRoutes() []profilePageLanguageRoute {
 				return HandleUserProfilePut(database, accountvalidation.NewProfileValidator(database), auditLogger)
 			},
 			expectRead: func(database *datamocks.Database, stored *record.User) {
-				database.On("GetUserByID", mock.Anything, mock.Anything, profileTestUserID).Return(stored, nil).Once()
+				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), profileTestUserID).Return(stored, nil).Once()
+			},
+			expectTx: func(database *datamocks.Database, stored *record.User) *sql.Tx {
+				tx := &sql.Tx{}
+				expectUserWriteTx(database, tx, stored)
+				return tx
 			},
 			request: func(t *testing.T, body []byte) *http.Request {
 				req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/users/42/profile", bytes.NewReader(body))
@@ -112,7 +119,11 @@ func TestProfilePuts_ApplyThePageLanguage(t *testing.T) {
 				auditLogger := handlersmocks.NewAuditLogger(t)
 
 				route.expectRead(database, pageLanguageStoredUser())
-				saved, withPageLanguage := expectProfileSave(database)
+				var tx *sql.Tx
+				if route.expectTx != nil {
+					tx = route.expectTx(database, pageLanguageStoredUser())
+				}
+				saved, withPageLanguage := expectProfileSaveOn(database, tx)
 				auditLogger.On("Log", mock.Anything, route.event, mock.Anything).Return().Once()
 
 				rr := httptest.NewRecorder()

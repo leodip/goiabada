@@ -1,6 +1,7 @@
 package apihandlers
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -35,19 +36,22 @@ func codeGenRequest() *http.Request {
 	return setTokenContextWithClaims(req, map[string]interface{}{"scope": "authserver:manage", "sub": adminSubject})
 }
 
-func expectCodeGenRead(database *datamocks.Database) {
-	database.On("GetUserByID", mock.Anything, mock.Anything, codeGenUserID).
-		Return(&record.User{ID: codeGenUserID, Subject: "sub-73", Email: codeGenAddress, EmailVerified: true, Enabled: true}, nil).Once()
+func expectCodeGenRead(database *datamocks.Database) *sql.Tx {
+	tx := &sql.Tx{}
+	user := &record.User{ID: codeGenUserID, Subject: "sub-73", Email: codeGenAddress, EmailVerified: true, Enabled: true}
+	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), codeGenUserID).Return(user, nil).Once()
+	expectUserWriteTx(database, tx, &record.User{ID: codeGenUserID, Subject: "sub-73", Email: codeGenAddress, EmailVerified: true, Enabled: true})
+	return tx
 }
 
 func TestHandleUserEmailVerificationCodePost_StoresTheCodeForTheAddressItRead(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
-	expectCodeGenRead(database)
+	tx := expectCodeGenRead(database)
 
 	var storedCode []byte
 	var storedAt time.Time
-	database.On("TryIssueEmailVerificationCode", mock.Anything, mock.Anything, codeGenUserID, codeGenAddress,
+	database.On("TryIssueEmailVerificationCode", mock.Anything, tx, codeGenUserID, codeGenAddress,
 		mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
 			storedCode = args.Get(4).([]byte)
@@ -61,6 +65,7 @@ func TestHandleUserEmailVerificationCodePost_StoresTheCodeForTheAddressItRead(t 
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	database.AssertNotCalled(t, "UpdateUser", mock.Anything, mock.Anything, mock.Anything)
+	database.AssertExpectations(t)
 
 	var resp api.GenerateUserEmailVerificationCodeResponse
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
@@ -83,14 +88,24 @@ func TestHandleUserEmailVerificationCodePost_StoresTheCodeForTheAddressItRead(t 
 func TestHandleUserEmailVerificationCodePost_TheAddressMovedUnderTheRequestAnswers409(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
-	expectCodeGenRead(database)
-	database.On("TryIssueEmailVerificationCode", mock.Anything, mock.Anything, codeGenUserID, codeGenAddress,
+	tx := &sql.Tx{}
+	const movedAddress = "moved@example.com"
+	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), codeGenUserID).
+		Return(&record.User{ID: codeGenUserID, Subject: "sub-73", Email: codeGenAddress, EmailVerified: true, Enabled: true}, nil).Once()
+	stub := datamocks.ExpectRunInTransaction(database, tx)
+	expectAdministratorsLock(database, tx)
+	database.On("GetUserByIDForUpdate", mock.Anything, tx, codeGenUserID).
+		Return(&record.User{ID: codeGenUserID, Subject: "sub-73", Email: movedAddress, EmailVerified: true, Enabled: true}, nil).Once()
+	// The conditional write must pass the original preflight address (codeGenAddress), never
+	// locked.Email (movedAddress), on tx so the database rejects a moved address.
+	database.On("TryIssueEmailVerificationCode", mock.Anything, tx, codeGenUserID, codeGenAddress,
 		mock.Anything, mock.Anything).Return(false, nil).Once()
 
 	rr := httptest.NewRecorder()
 	HandleUserEmailVerificationCodePost(database, auditLogger, testDataCipher).ServeHTTP(rr, codeGenRequest())
 
 	require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+	require.ErrorIs(t, stub.BodyErr, errEmailVerificationAccountChanged, "the transaction must roll back on a moved address")
 	var body map[string]any
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	assert.Equal(t, "CONCURRENT_UPDATE", body["error_code"])
@@ -100,13 +115,14 @@ func TestHandleUserEmailVerificationCodePost_TheAddressMovedUnderTheRequestAnswe
 
 	database.AssertNotCalled(t, "UpdateUser", mock.Anything, mock.Anything, mock.Anything)
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	database.AssertExpectations(t)
 }
 
 func TestHandleUserEmailVerificationCodePost_AWriteFailureAnswers500(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
-	expectCodeGenRead(database)
-	database.On("TryIssueEmailVerificationCode", mock.Anything, mock.Anything, codeGenUserID, codeGenAddress,
+	tx := expectCodeGenRead(database)
+	database.On("TryIssueEmailVerificationCode", mock.Anything, tx, codeGenUserID, codeGenAddress,
 		mock.Anything, mock.Anything).Return(false, errs.New("the connection was reset")).Once()
 
 	rr := httptest.NewRecorder()
@@ -114,4 +130,5 @@ func TestHandleUserEmailVerificationCodePost_AWriteFailureAnswers500(t *testing.
 
 	require.Equal(t, http.StatusInternalServerError, rr.Code)
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	database.AssertExpectations(t)
 }

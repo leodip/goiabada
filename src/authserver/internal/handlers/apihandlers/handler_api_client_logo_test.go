@@ -269,11 +269,15 @@ func TestHandleClientLogoPost_CreateNew(t *testing.T) {
 	req = setTokenContextWithClaims(req, map[string]interface{}{"scope": "authserver:manage", "sub": adminSub})
 	rr := httptest.NewRecorder()
 
-	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(client, nil)
-	database.On("GetClientLogoByClientID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(nil, nil)
-	database.On("CreateClientLogo", mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(cl *record.ClientLogo) bool {
+	tx := &sql.Tx{}
+	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(client, nil).Once()
+	datamocks.ExpectRunInTransaction(database, tx)
+	expectAdministratorsLock(database, tx)
+	database.On("GetClientByID", mock.Anything, tx, int64(123)).Return(client, nil).Once()
+	database.On("GetClientLogoByClientID", mock.Anything, tx, int64(123)).Return(nil, nil).Once()
+	database.On("CreateClientLogo", mock.Anything, tx, mock.MatchedBy(func(cl *record.ClientLogo) bool {
 		return cl.ClientID == int64(123) && cl.ContentType == "image/png"
-	})).Return(nil)
+	})).Return(nil).Once()
 
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientLogo, mock.MatchedBy(func(details map[string]interface{}) bool {
 		return details["client_id"] == client.ID && details["logged_in_user"] == adminSub
@@ -311,11 +315,15 @@ func TestHandleClientLogoPost_UpdateExisting(t *testing.T) {
 	req = setTokenContextWithClaims(req, map[string]interface{}{"scope": "authserver:manage", "sub": adminSub})
 	rr := httptest.NewRecorder()
 
-	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(client, nil)
-	database.On("GetClientLogoByClientID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(existingLogo, nil)
-	database.On("UpdateClientLogo", mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(cl *record.ClientLogo) bool {
+	tx := &sql.Tx{}
+	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(client, nil).Once()
+	datamocks.ExpectRunInTransaction(database, tx)
+	expectAdministratorsLock(database, tx)
+	database.On("GetClientByID", mock.Anything, tx, int64(123)).Return(client, nil).Once()
+	database.On("GetClientLogoByClientID", mock.Anything, tx, int64(123)).Return(existingLogo, nil).Once()
+	database.On("UpdateClientLogo", mock.Anything, tx, mock.MatchedBy(func(cl *record.ClientLogo) bool {
 		return cl.ID == existingLogo.ID && cl.ContentType == "image/png"
-	})).Return(nil)
+	})).Return(nil).Once()
 
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientLogo, mock.MatchedBy(func(details map[string]interface{}) bool {
 		return details["client_id"] == client.ID && details["logged_in_user"] == adminSub
@@ -412,8 +420,12 @@ func TestHandleClientLogoDelete_Success(t *testing.T) {
 	req = setTokenContextWithClaims(req, map[string]interface{}{"scope": "authserver:manage", "sub": adminSub})
 	rr := httptest.NewRecorder()
 
-	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(client, nil)
-	database.On("DeleteClientLogo", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(nil)
+	tx := &sql.Tx{}
+	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(client, nil).Once()
+	datamocks.ExpectRunInTransaction(database, tx)
+	expectAdministratorsLock(database, tx)
+	database.On("GetClientByID", mock.Anything, tx, int64(123)).Return(client, nil).Once()
+	database.On("DeleteClientLogo", mock.Anything, tx, int64(123)).Return(nil).Once()
 
 	auditLogger.On("Log", mock.Anything, audit.EventDeletedClientLogo, mock.MatchedBy(func(details map[string]interface{}) bool {
 		return details["client_id"] == client.ID && details["logged_in_user"] == adminSub
@@ -441,12 +453,19 @@ func TestHandleClientLogoDelete_DatabaseError(t *testing.T) {
 	req.SetPathValue("id", "123")
 	rr := httptest.NewRecorder()
 
-	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(client, nil)
+	tx := &sql.Tx{}
+	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(client, nil).Once()
 	// No token: the target ceiling reads what the client holds, and an ordinary client's write goes on.
 	database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return([]record.ClientPermission{}, nil).Once()
 	database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return([]record.ClientRole{}, nil).Once()
 	database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return([]record.ClientGroup{}, nil).Once()
-	database.On("DeleteClientLogo", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(assert.AnError)
+	datamocks.ExpectRunInTransaction(database, tx)
+	expectAdministratorsLock(database, tx)
+	database.On("GetClientByID", mock.Anything, tx, int64(123)).Return(client, nil).Once()
+	database.On("GetClientPermissionsByClientID", mock.Anything, tx, int64(123)).Return([]record.ClientPermission{}, nil).Once()
+	database.On("GetClientRolesByClientID", mock.Anything, tx, int64(123)).Return([]record.ClientRole{}, nil).Once()
+	database.On("GetClientGroupsByClientID", mock.Anything, tx, int64(123)).Return([]record.ClientGroup{}, nil).Once()
+	database.On("DeleteClientLogo", mock.Anything, tx, int64(123)).Return(assert.AnError).Once()
 
 	handler.ServeHTTP(rr, req)
 

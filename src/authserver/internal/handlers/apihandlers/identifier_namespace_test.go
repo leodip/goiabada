@@ -52,6 +52,7 @@ func TestIdentifierNamespaces_AFailedLookupInTheOtherNamespaceWritesNothing(t *t
 				database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).
 					Return(&record.Client{ID: 7, ClientIdentifier: "a-client", AuthorizationCodeEnabled: true}, nil).Once()
 				datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+				expectAdministratorsLock(database, clientUpdateTx)
 				database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 				database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
 					Return(&record.Client{ID: 7, ClientIdentifier: "a-client", AuthorizationCodeEnabled: true}, nil).Once()

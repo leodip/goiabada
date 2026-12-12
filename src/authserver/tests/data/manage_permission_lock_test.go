@@ -22,16 +22,23 @@ import (
 // seeded, and both identifiers are unique, so every test here shares the one row.
 func managePermissionRow(t *testing.T) *record.Permission {
 	t.Helper()
+	return managePermissionRowOn(t, database)
+}
+
+// managePermissionRowOn returns the authserver resource's manage permission in db, creating the
+// resource and the permission if absent, without seeding any unrelated rows or stored secrets.
+func managePermissionRowOn(t *testing.T, db data.Database) *record.Permission {
+	t.Helper()
 	ctx := context.Background()
 
-	resource, err := database.GetResourceByResourceIdentifier(ctx, nil, builtin.AuthServerResourceIdentifier)
+	resource, err := db.GetResourceByResourceIdentifier(ctx, nil, builtin.AuthServerResourceIdentifier)
 	require.NoError(t, err)
 	if resource == nil {
 		resource = &record.Resource{ResourceIdentifier: builtin.AuthServerResourceIdentifier, Description: "Authorization server (system-level)"}
-		require.NoError(t, database.CreateResource(ctx, nil, resource))
+		require.NoError(t, db.CreateResource(ctx, nil, resource))
 	}
 
-	permissions, err := database.GetPermissionsByResourceID(ctx, nil, resource.ID)
+	permissions, err := db.GetPermissionsByResourceID(ctx, nil, resource.ID)
 	require.NoError(t, err)
 	for i := range permissions {
 		if permissions[i].PermissionIdentifier == builtin.ManagePermissionIdentifier {
@@ -40,7 +47,7 @@ func managePermissionRow(t *testing.T) *record.Permission {
 	}
 
 	manage := &record.Permission{PermissionIdentifier: builtin.ManagePermissionIdentifier, Description: "Manage the authorization server", ResourceID: resource.ID}
-	require.NoError(t, database.CreatePermission(ctx, nil, manage))
+	require.NoError(t, db.CreatePermission(ctx, nil, manage))
 	return manage
 }
 

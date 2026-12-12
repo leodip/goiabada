@@ -46,6 +46,7 @@ func expectRenameWrites(database *datamocks.Database, changed bool, note ...func
 	database.On("GetClientByID", mock.Anything, mock.Anything, int64(7)).
 		Return(&record.Client{ID: 7, ClientIdentifier: "old-name"}, nil).Once()
 	stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx, note...)
+	expectAdministratorsLock(database, clientUpdateTx)
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
 		Return(&record.Client{ID: 7, ClientIdentifier: "old-name"}, nil).Once()
@@ -203,6 +204,7 @@ func TestHandleClientUpdatePut_RolledBackRenameDoesNotAuditRevocationOrLeakAttem
 
 		// Attempt 1 sees a public row with old-name, renames it, forces public invariants, and hits a unique conflict during revocation.
 		datamocks.ExpectRunInTransaction(database, firstTx)
+		database.On("AcquireManagePermissionRow", mock.Anything, sameClientTx(firstTx)).Return(permManage, nil).Once()
 		database.On("AcquireClientRow", mock.Anything, sameClientTx(firstTx), int64(7)).Return(nil).Once()
 		database.On("GetClientByID", mock.Anything, sameClientTx(firstTx), int64(7)).
 			Return(&record.Client{ID: 7, ClientIdentifier: "old-name", IsPublic: true, RememberConsent: false}, nil).Once()
@@ -221,6 +223,7 @@ func TestHandleClientUpdatePut_RolledBackRenameDoesNotAuditRevocationOrLeakAttem
 
 		// Attempt 2 sees a confidential row already renamed to new-name: no revocation runs and attempt 1's forced public state must not leak.
 		datamocks.ExpectRunInTransaction(database, secondTx)
+		database.On("AcquireManagePermissionRow", mock.Anything, sameClientTx(secondTx)).Return(permManage, nil).Once()
 		database.On("AcquireClientRow", mock.Anything, sameClientTx(secondTx), int64(7)).Return(nil).Once()
 		database.On("GetClientByID", mock.Anything, sameClientTx(secondTx), int64(7)).
 			Return(&record.Client{
@@ -287,6 +290,7 @@ func TestHandleClientUpdatePut_RolledBackRenameDoesNotAuditRevocationOrLeakAttem
 		require.NotSame(t, firstTx, secondTx)
 
 		datamocks.ExpectRunInTransaction(database, firstTx)
+		database.On("AcquireManagePermissionRow", mock.Anything, sameClientTx(firstTx)).Return(permManage, nil).Once()
 		database.On("AcquireClientRow", mock.Anything, sameClientTx(firstTx), int64(7)).Return(nil).Once()
 		database.On("GetClientByID", mock.Anything, sameClientTx(firstTx), int64(7)).
 			Return(&record.Client{ID: 7, ClientIdentifier: "old-name"}, nil).Once()
@@ -301,6 +305,7 @@ func TestHandleClientUpdatePut_RolledBackRenameDoesNotAuditRevocationOrLeakAttem
 			Return(false, data.ErrUniqueViolation).Once()
 
 		datamocks.ExpectRunInTransaction(database, secondTx)
+		database.On("AcquireManagePermissionRow", mock.Anything, sameClientTx(secondTx)).Return(permManage, nil).Once()
 		database.On("AcquireClientRow", mock.Anything, sameClientTx(secondTx), int64(7)).Return(nil).Once()
 		database.On("GetClientByID", mock.Anything, sameClientTx(secondTx), int64(7)).
 			Return(&record.Client{ID: 7, ClientIdentifier: "old-name"}, nil).Once()

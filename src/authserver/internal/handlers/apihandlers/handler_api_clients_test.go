@@ -82,6 +82,7 @@ func TestUpdateClientNotOwningAuthenticationMode_TakesTheModeFromTheRowNotTheCal
 
 	secret := []byte("the-secret-another-request-just-set")
 	datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+	expectAdministratorsLock(database, clientUpdateTx)
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
 		Return(&record.Client{ID: 7, ClientIdentifier: "client-7", IsPublic: false, ClientSecretEncrypted: secret}, nil).Once()
@@ -110,7 +111,8 @@ func TestUpdateClientNotOwningAuthenticationMode_TakesTheModeFromTheRowNotTheCal
 	// The read is inside the transaction that writes. Reading it before RunInTransaction, which
 	// the mock records at entry before the body runs, would leave exactly the gap this helper
 	// exists to close.
-	assert.Less(t, callIndex(t, database, "RunInTransaction"), callIndex(t, database, "GetClientByID"))
+	assert.Less(t, callIndex(t, database, "RunInTransaction"), callIndex(t, database, "AcquireManagePermissionRow"))
+	assert.Less(t, callIndex(t, database, "AcquireManagePermissionRow"), callIndex(t, database, "AcquireClientRow"))
 	assert.Less(t, callIndex(t, database, "GetClientByID"), callIndex(t, database, "UpdateClient"))
 
 	// And the row is taken BEFORE it is read, which is what makes the read atomic with the write
@@ -134,6 +136,7 @@ func TestUpdateClientNotOwningAuthenticationMode_ReappliesThePublicInvariantsAga
 	database := datamocks.NewDatabase(t)
 
 	datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+	expectAdministratorsLock(database, clientUpdateTx)
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 	// The row is public; the caller below thinks it is confidential.
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
@@ -182,6 +185,7 @@ func TestUpdateClientNotOwningAuthenticationMode_LeavesAConfidentialClientsFlows
 
 	pkceOff := false
 	datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+	expectAdministratorsLock(database, clientUpdateTx)
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
 		Return(&record.Client{
@@ -218,11 +222,12 @@ func TestUpdateClientNotOwningAuthenticationMode_ADisappearedClientIsAnErrorNotA
 	database := datamocks.NewDatabase(t)
 
 	stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+	expectAdministratorsLock(database, clientUpdateTx)
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).Return(nil, nil).Once()
 
 	saved, err := updateClientNotOwningAuthenticationMode(context.Background(), database, &record.Client{ID: 7}, clientSectionSave{tokens: &clientTokensSave{}}, false)
-	require.Error(t, err)
+	require.ErrorIs(t, err, errClientNotFound)
 	assert.Nil(t, saved)
 	assert.Equal(t, err, stub.BodyErr, "the body hands its error to the helper, which rolls back")
 	assertNotAttemptedOnClientDatabase(t, database, "UpdateClient")
@@ -237,6 +242,7 @@ func TestUpdateClientNotOwningAuthenticationMode_AFailedAcquisitionDoesNotWrite(
 	database := datamocks.NewDatabase(t)
 
 	stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+	expectAdministratorsLock(database, clientUpdateTx)
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).
 		Return(errors.New("deadlock found when trying to get lock")).Once()
 
@@ -289,6 +295,7 @@ func TestUpdateClientNotOwningAuthenticationMode_RememberConsent(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 
 			datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+			expectAdministratorsLock(database, clientUpdateTx)
 			database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 			database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
 				Return(&record.Client{ID: 7, ClientIdentifier: "a-client", IsPublic: tc.rowPublic, RememberConsent: tc.rowRemember}, nil).Once()
@@ -508,6 +515,7 @@ func TestUpdateClientNotOwningAuthenticationMode_AnswersRememberConsentFromTheRo
 	database := datamocks.NewDatabase(t)
 
 	datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+	expectAdministratorsLock(database, clientUpdateTx)
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
 		Return(&record.Client{ID: 7, IsPublic: true, RememberConsent: false}, nil).Once()
@@ -668,6 +676,7 @@ func TestHandleClientUpdatePut_AnswersTheMethodTheLockedRowHolds(t *testing.T) {
 		Return(&record.Client{ID: 7, ClientIdentifier: "target-client", CreatedViaDCR: true,
 			TokenEndpointAuthMethod: "client_secret_post"}, nil).Once()
 	datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+	expectAdministratorsLock(database, clientUpdateTx)
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
 		Return(&record.Client{ID: 7, ClientIdentifier: "target-client", IsPublic: true, CreatedViaDCR: true,
@@ -1854,6 +1863,7 @@ func TestClientSectionSaves_PreserveUnownedLockedFields(t *testing.T) {
 
 		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(loaded, nil).Once()
 		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectAdministratorsLock(database, clientUpdateTx)
 		database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 		database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).Return(locked, nil).Once()
 		database.On("SetClientIdentifier", mock.Anything, clientUpdateTx, int64(7), "app-client").Return(false, nil).Once()
@@ -2147,6 +2157,7 @@ func TestClientSectionSaves_PreserveUnownedLockedFields(t *testing.T) {
 
 		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(loaded, nil).Once()
 		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectAdministratorsLock(database, clientUpdateTx)
 		database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 		database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).Return(locked, nil).Once()
 		var written record.Client
@@ -2261,6 +2272,7 @@ func TestHandleClientTokensPut_RetryAfterPublicAttemptUsesSuccessfulLockedRow(t 
 		}).Once()
 
 	// Attempt 1 sees a public row (forcing PKCE on and client credentials off), then deadlocks.
+	database.On("AcquireManagePermissionRow", mock.Anything, sameClientTx(firstTx)).Return(permManage, nil).Once()
 	database.On("AcquireClientRow", mock.Anything, sameClientTx(firstTx), int64(7)).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, sameClientTx(firstTx), int64(7)).
 		Return(&record.Client{
@@ -2282,6 +2294,7 @@ func TestHandleClientTokensPut_RetryAfterPublicAttemptUsesSuccessfulLockedRow(t 
 
 	// Attempt 2 sees a confidential row with client credentials disabled and PKCE inherited (nil).
 	attempt2Secret := []byte("attempt-2-secret")
+	database.On("AcquireManagePermissionRow", mock.Anything, sameClientTx(secondTx)).Return(permManage, nil).Once()
 	database.On("AcquireClientRow", mock.Anything, sameClientTx(secondTx), int64(7)).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, sameClientTx(secondTx), int64(7)).
 		Return(&record.Client{
@@ -2389,6 +2402,7 @@ func TestHandleClientUpdatePut_DefaultACRRecheckedUnderLock(t *testing.T) {
 				DefaultACRLevel:          record.ACRLevel1,
 			}, nil).Once()
 		stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectAdministratorsLock(database, clientUpdateTx)
 		database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 		database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
 			Return(&record.Client{
@@ -2453,6 +2467,7 @@ func TestHandleClientUpdatePut_DefaultACRRecheckedUnderLock(t *testing.T) {
 					DefaultACRLevel:          record.ACRLevel1,
 				}, nil).Once()
 			datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+			expectAdministratorsLock(database, clientUpdateTx)
 			database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 			database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
 				Return(&record.Client{
@@ -2568,19 +2583,23 @@ func expectWebOriginsClient(database *datamocks.Database) {
 		Return(&record.Client{ID: 7, AuthorizationCodeEnabled: false}, nil).Once()
 }
 
-// expectStoredWebOrigins registers the read of the stored list on the save's transaction,
-// answering the rows given.
+// expectStoredWebOrigins registers the administrators' lock, the client reload and the read of the
+// stored list on the save's transaction, answering the rows given.
 func expectStoredWebOrigins(database *datamocks.Database, rows ...record.WebOrigin) {
+	expectAdministratorsLock(database, clientUpdateTx)
+	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
+		Return(&record.Client{ID: 7, AuthorizationCodeEnabled: false}, nil).Once()
 	database.On("ClientLoadWebOrigins", mock.Anything, clientUpdateTx, mock.Anything).
 		Run(func(args mock.Arguments) {
 			args.Get(2).(*record.Client).WebOrigins = append([]record.WebOrigin(nil), rows...)
 		}).Return(nil).Once()
 }
 
-// The save is one transaction: the stored list is read on the transaction the writes use, compared
-// with the list the caller loaded, and replaced by exactly replaceSet's plan, deletes then inserts,
-// on that transaction, with no row acquisition before the read (#428). A wanted value is stored in
-// its canonical form, the exact string a browser sends in an Origin header (#250). The audit event
+// The save is one transaction: it takes the administrators' lock first, reloads the client under
+// it, reads the stored list on the transaction the writes use, compares it with the list the
+// caller loaded, and replaces it by exactly replaceSet's plan, deletes then inserts, on that
+// transaction, with no client row acquisition (#428, #1135). A wanted value is stored in its
+// canonical form, the exact string a browser sends in an Origin header (#250). The audit event
 // follows the commit.
 func TestHandleClientWebOriginsPut_SavesTheExactPlanInOneTransaction(t *testing.T) {
 	database := datamocks.NewDatabase(t)
@@ -2679,6 +2698,9 @@ func TestHandleClientWebOriginsPut_AFailedLoadIsAnsweredAsALoadFailure(t *testin
 
 			expectWebOriginsClient(database)
 			stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+			expectAdministratorsLock(database, clientUpdateTx)
+			database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
+				Return(&record.Client{ID: 7, AuthorizationCodeEnabled: false}, nil).Once()
 			loadErr := errors.New("the read failed")
 			database.On("ClientLoadWebOrigins", mock.Anything, clientUpdateTx, mock.Anything).Return(loadErr).Once()
 
@@ -2728,7 +2750,10 @@ func TestHandleClientWebOriginsPut_ARerunAttemptAnswersOnce(t *testing.T) {
 		}
 	}).Once()
 
-	// Both attempts read the list afresh.
+	// Both attempts take the administrators' lock, reload the client, and read the list afresh.
+	database.On("AcquireManagePermissionRow", mock.Anything, clientUpdateTx).Return(permManage, nil).Twice()
+	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
+		Return(&record.Client{ID: 7, AuthorizationCodeEnabled: false}, nil).Twice()
 	database.On("ClientLoadWebOrigins", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Twice()
 	// The first insert is the deadlock victim; the second lands.
 	database.On("CreateWebOrigin", mock.Anything, clientUpdateTx, mock.Anything).Return(deadlock).Once()
@@ -2848,11 +2873,11 @@ func TestHandleClientWebOriginsPut_AnOriginAtTheBoundIsStored(t *testing.T) {
 	database.AssertExpectations(t)
 }
 
-// Two saves of one client's list that both add the same origin at the same moment: no row lock
-// serializes them, so both pass their reads, and web_origins' unique key on (origin, client_id)
-// refuses the second insert. That whole save rolls back and answers 409 CONCURRENT_UPDATE, the
-// conflict an administrator resolves by reloading, rather than a 500 that says nothing; nothing is
-// audited (#428).
+// Concurrent Admin API saves of a client's web origins serialize under AcquireManagePermissionRow,
+// so an otherwise permitted save whose expected set differs on reread hits errListChanged. This
+// test injects data.ErrUniqueViolation (web_origins' unique key on (origin, client_id)) to verify
+// that the save still rolls back and answers 409 CONCURRENT_UPDATE via writeListSaveFailure rather
+// than a 500, and nothing is audited (#428, #1135).
 func TestHandleClientWebOriginsPut_AUniqueKeyRaceIsAConflict(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
@@ -3088,9 +3113,12 @@ func expectRedirectURIsClient(database *datamocks.Database) {
 		Return(&record.Client{ID: 7, AuthorizationCodeEnabled: true}, nil).Once()
 }
 
-// expectStoredRedirectURIs registers the read of the stored list on the save's transaction,
-// answering the rows given.
+// expectStoredRedirectURIs registers the administrators' lock, the client reload and the read of
+// the stored list on the save's transaction, answering the rows given.
 func expectStoredRedirectURIs(database *datamocks.Database, rows ...record.RedirectURI) {
+	expectAdministratorsLock(database, clientUpdateTx)
+	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
+		Return(&record.Client{ID: 7, AuthorizationCodeEnabled: true}, nil).Once()
 	database.On("ClientLoadRedirectURIs", mock.Anything, clientUpdateTx, mock.Anything).
 		Run(func(args mock.Arguments) {
 			args.Get(2).(*record.Client).RedirectURIs = append([]record.RedirectURI(nil), rows...)
@@ -3207,6 +3235,9 @@ func TestHandleClientRedirectURIsPut_AFailedStoredReadIsOneFiveHundred(t *testin
 
 			expectRedirectURIsClient(database)
 			stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+			expectAdministratorsLock(database, clientUpdateTx)
+			database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
+				Return(&record.Client{ID: 7, AuthorizationCodeEnabled: true}, nil).Once()
 			readErr := errors.New("the read failed")
 			database.On("ClientLoadRedirectURIs", mock.Anything, clientUpdateTx, mock.Anything).Return(readErr).Once()
 
@@ -3246,6 +3277,9 @@ func TestHandleClientRedirectURIsPut_ARerunAttemptAnswersOnce(t *testing.T) {
 			require.Less(t, attempts, 3, "the second attempt was scripted to succeed")
 		}
 	}).Once()
+	database.On("AcquireManagePermissionRow", mock.Anything, clientUpdateTx).Return(permManage, nil).Twice()
+	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
+		Return(&record.Client{ID: 7, AuthorizationCodeEnabled: true}, nil).Twice()
 	database.On("ClientLoadRedirectURIs", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Twice()
 	database.On("CreateRedirectURI", mock.Anything, clientUpdateTx, mock.Anything).Return(deadlock).Once()
 	database.On("CreateRedirectURI", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Once()

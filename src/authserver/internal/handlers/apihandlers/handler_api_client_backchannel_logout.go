@@ -68,12 +68,16 @@ func resolveBackchannelLogoutURI(rawURI, stored string) (uri string, unchanged b
 //
 // Only an authserver:manage token sets a URI or changes the stored one, since an administrator's URI
 // reaches any address the auth server can (#784 decision 15); clearing it, or changing the flag
-// alone, stays open to authserver:manage-clients. The refusal is decided before the transaction
-// against the row as read, and the comparison is made again under the lock, as the decision
-// compares it: a save below authserver:manage carrying back a URI another save changed meanwhile
-// would set a URI the ceiling never judged, and is refused as the first comparison refuses, 403
-// MANAGE_SCOPE_REQUIRED and administrator_change_refused, once the transaction has rolled back. The
-// administrator-client ceiling comes first, as on every client save.
+// alone, stays open to authserver:manage-clients. The administrator-client ceiling comes first,
+// before and inside the transaction: every caller takes AcquireManagePermissionRow first and
+// AcquireClientRow second on every attempt, re-reads the client (answering 404 NOT_FOUND without
+// audit if it disappeared), and callers below authserver:manage re-check the target ceiling ahead
+// of the locked-row HTTP, URI-ceiling and RFC 3986 checks (#1135 decisions 2, 3, 4 and 5). For an
+// allowed target, the URI ceiling is decided before the transaction against the row as read, and
+// the comparison is made again under the lock, as the decision compares it: a save below
+// authserver:manage carrying back a URI another save changed meanwhile would set a URI the ceiling
+// never judged, and is refused as the first comparison refuses, 403 MANAGE_SCOPE_REQUIRED and
+// administrator_change_refused, once the transaction has rolled back.
 // updated_client_backchannel_logout is recorded once the save has committed.
 func HandleClientBackchannelLogoutPut(
 	database clientsDatabase,
@@ -144,18 +148,20 @@ func HandleClientBackchannelLogoutPut(
 		}
 
 		// Only authserver:manage writes to an administrator client (#402 decision 1), and only
-		// authserver:manage sets or changes the URI (#784 decision 15).
+		// authserver:manage sets or changes the URI (#784 decision 15). Both are re-checked inside
+		// the transaction under the administrators' and client row locks (#1135 decisions 2, 3 and 4).
 		if !clientTargetCeilingAllows(w, r, database, auditLogger, client) {
 			return
 		}
 		if !backchannelLogoutURICeilingAllows(w, r, auditLogger, client, uri) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 		canSetBackchannelLogoutURI := callerCanSetBackchannelLogoutURI(r)
 
-		// Opened through RunInTransaction, so a deadlock reruns the acquisition, the read and the
-		// write together; each attempt decides from the row read under its own lock and writes
-		// fixed values, and nothing reaches the response from inside it (#301).
+		// Opened through RunInTransaction, so a deadlock reruns the locks, the read, the ceiling
+		// rechecks and the write together; each attempt decides from the row read under its own
+		// locks and writes fixed values, and nothing reaches the response from inside it (#301).
 		var saved *record.Client
 		// httpRefusal is the refusal of an http URI the row under the lock no longer allows, and
 		// refusedRow/refusedURI the row and resolved URI the ceiling refused under the lock, each
@@ -164,7 +170,11 @@ func HandleClientBackchannelLogoutPut(
 		var refusedRow *record.Client
 		var refusedURI string
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			saved = nil
 			httpRefusal, refusedRow, refusedURI = nil, nil, ""
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
 			if acquireErr := database.AcquireClientRow(r.Context(), tx, client.ID); acquireErr != nil {
 				return acquireErr
 			}
@@ -173,7 +183,12 @@ func HandleClientBackchannelLogoutPut(
 				return readErr
 			}
 			if current == nil {
-				return errs.New("client no longer exists")
+				return errClientNotFound
+			}
+			if !holdsManage {
+				if ceilingErr := checkClientTargetCeilingTx(r.Context(), database, tx, current); ceilingErr != nil {
+					return ceilingErr
+				}
 			}
 			var uriUnderLock string
 			var unchangedUnderLock bool
@@ -210,7 +225,13 @@ func HandleClientBackchannelLogoutPut(
 			saved = current
 			return nil
 		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		switch {
+		case errors.Is(err, errClientNotFound):
+			writeJSONError(w, "Client not found", "NOT_FOUND", http.StatusNotFound)
+			return
 		case errors.Is(err, errBackchannelLogoutHTTPNotAllowed):
 			writeValidationError(w, r, httpRefusal)
 			return

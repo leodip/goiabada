@@ -429,8 +429,8 @@ func TestUserRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			name: "an email verification code whose account changed while it was sent",
 			serve: func(t *testing.T, acceptLanguage string) *httptest.ResponseRecorder {
 				database := datamocks.NewDatabase(t)
-				expectCodeGenRead(database)
-				database.On("TryIssueEmailVerificationCode", mock.Anything, mock.Anything, codeGenUserID, codeGenAddress,
+				tx := expectCodeGenRead(database)
+				database.On("TryIssueEmailVerificationCode", mock.Anything, tx, codeGenUserID, codeGenAddress,
 					mock.Anything, mock.Anything).Return(false, nil).Once()
 				rr := httptest.NewRecorder()
 				HandleUserEmailVerificationCodePost(database, handlersmocks.NewAuditLogger(t), testDataCipher).

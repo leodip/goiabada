@@ -315,8 +315,8 @@ var userTargetWrites = []targetWrite{
 			return rr
 		},
 		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
-		writes:           []string{"SetUserProfile"},
-		expectFirstWrite: failingWrite("SetUserProfile", mock.Anything, (*sql.Tx)(nil), mock.Anything, mock.Anything),
+		writes:           []string{"RunInTransaction", "SetUserProfile"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "PUT /users/{id}/address",
@@ -328,8 +328,8 @@ var userTargetWrites = []targetWrite{
 			return rr
 		},
 		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
-		writes:           []string{"SetUserAddress"},
-		expectFirstWrite: failingWrite("SetUserAddress", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		writes:           []string{"RunInTransaction", "SetUserAddress"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "PUT /users/{id}/email",
@@ -360,12 +360,9 @@ var userTargetWrites = []targetWrite{
 			HandleUserEmailVerificationCodePost(database, auditLogger, testDataCipher).ServeHTTP(rr, r)
 			return rr
 		},
-		expectReads: func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
-		writes:      []string{"TryIssueEmailVerificationCode"},
-		expectFirstWrite: func(database *datamocks.Database) {
-			database.On("TryIssueEmailVerificationCode", mock.Anything, (*sql.Tx)(nil), targetUserID, "target@example.com",
-				mock.Anything, mock.Anything).Return(false, errFirstWriteFails).Once()
-		},
+		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
+		writes:           []string{"RunInTransaction", "TryIssueEmailVerificationCode"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "PUT /users/{id}/phone",
@@ -378,8 +375,8 @@ var userTargetWrites = []targetWrite{
 			return rr
 		},
 		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
-		writes:           []string{"SetUserPhone"},
-		expectFirstWrite: failingWrite("SetUserPhone", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		writes:           []string{"RunInTransaction", "SetUserPhone"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "PUT /users/{id}/password",
@@ -424,12 +421,9 @@ var userTargetWrites = []targetWrite{
 			HandleUserProfilePicturePost(database, auditLogger, testBaseURL, testMaxUploadBytes).ServeHTTP(rr, r)
 			return rr
 		},
-		expectReads: func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
-		writes:      []string{"CreateUserProfilePicture", "UpdateUserProfilePicture"},
-		expectFirstWrite: func(database *datamocks.Database) {
-			database.On("GetUserProfilePictureByUserID", mock.Anything, (*sql.Tx)(nil), targetUserID).Return(nil, nil).Once()
-			database.On("CreateUserProfilePicture", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(errFirstWriteFails).Once()
-		},
+		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
+		writes:           []string{"RunInTransaction", "GetUserProfilePictureByUserID", "CreateUserProfilePicture", "UpdateUserProfilePicture"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "DELETE /users/{id}/profile-picture",
@@ -441,8 +435,8 @@ var userTargetWrites = []targetWrite{
 			return rr
 		},
 		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
-		writes:           []string{"DeleteUserProfilePicture"},
-		expectFirstWrite: failingWrite("DeleteUserProfilePicture", mock.Anything, (*sql.Tx)(nil), targetUserID),
+		writes:           []string{"RunInTransaction", "DeleteUserProfilePicture"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "DELETE /users/{id}",
@@ -467,8 +461,8 @@ var userTargetWrites = []targetWrite{
 			return rr
 		},
 		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
-		writes:           []string{"CreateUserAttribute"},
-		expectFirstWrite: failingWrite("CreateUserAttribute", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		writes:           []string{"RunInTransaction", "CreateUserAttribute"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "PUT /user-attributes/{id}",
@@ -483,8 +477,8 @@ var userTargetWrites = []targetWrite{
 			database.On("GetUserAttributeByID", mock.Anything, (*sql.Tx)(nil), targetAttributeID).
 				Return(&record.UserAttribute{ID: targetAttributeID, UserID: targetUserID, Key: "tier", Value: "gold"}, nil).Once()
 		},
-		writes:           []string{"UpdateUserAttribute"},
-		expectFirstWrite: failingWrite("UpdateUserAttribute", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		writes:           []string{"RunInTransaction", "UpdateUserAttribute"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "DELETE /user-attributes/{id}",
@@ -499,8 +493,8 @@ var userTargetWrites = []targetWrite{
 			database.On("GetUserAttributeByID", mock.Anything, (*sql.Tx)(nil), targetAttributeID).
 				Return(&record.UserAttribute{ID: targetAttributeID, UserID: targetUserID, Key: "tier"}, nil).Once()
 		},
-		writes:           []string{"DeleteUserAttribute"},
-		expectFirstWrite: failingWrite("DeleteUserAttribute", mock.Anything, (*sql.Tx)(nil), targetAttributeID),
+		writes:           []string{"RunInTransaction", "DeleteUserAttribute"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "DELETE /user-sessions/{id}",
@@ -670,8 +664,8 @@ var groupTargetWrites = []targetWrite{
 			expectTargetGroup(database)
 			database.On("GetGroupByGroupIdentifier", mock.Anything, (*sql.Tx)(nil), "renamed-group").Return(nil, nil).Once()
 		},
-		writes:           []string{"UpdateGroup"},
-		expectFirstWrite: failingWrite("UpdateGroup", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		writes:           []string{"RunInTransaction", "UpdateGroup"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "POST /group-attributes",
@@ -683,8 +677,8 @@ var groupTargetWrites = []targetWrite{
 			return rr
 		},
 		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetGroup(database) },
-		writes:           []string{"CreateGroupAttribute"},
-		expectFirstWrite: failingWrite("CreateGroupAttribute", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		writes:           []string{"RunInTransaction", "CreateGroupAttribute"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "PUT /group-attributes/{id}",
@@ -699,12 +693,8 @@ var groupTargetWrites = []targetWrite{
 			database.On("GetGroupAttributeByID", mock.Anything, (*sql.Tx)(nil), targetAttributeID).
 				Return(&record.GroupAttribute{ID: targetAttributeID, GroupID: targetGroupID, Key: "tier", Value: "gold"}, nil).Once()
 		},
-		writes: []string{"UpdateGroupAttribute"},
-		expectFirstWrite: func(database *datamocks.Database) {
-			// The group, read for the record after the ceiling.
-			expectTargetGroup(database)
-			failingWrite("UpdateGroupAttribute", mock.Anything, (*sql.Tx)(nil), mock.Anything)(database)
-		},
+		writes:           []string{"RunInTransaction", "GetGroupByID", "UpdateGroupAttribute"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "DELETE /group-attributes/{id}",
@@ -719,12 +709,8 @@ var groupTargetWrites = []targetWrite{
 			database.On("GetGroupAttributeByID", mock.Anything, (*sql.Tx)(nil), targetAttributeID).
 				Return(&record.GroupAttribute{ID: targetAttributeID, GroupID: targetGroupID, Key: "tier"}, nil).Once()
 		},
-		writes: []string{"DeleteGroupAttribute"},
-		expectFirstWrite: func(database *datamocks.Database) {
-			// The group, read for the record after the ceiling.
-			expectTargetGroup(database)
-			failingWrite("DeleteGroupAttribute", mock.Anything, (*sql.Tx)(nil), targetAttributeID)(database)
-		},
+		writes:           []string{"RunInTransaction", "GetGroupByID", "DeleteGroupAttribute"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "PUT /groups/{id}/permissions",

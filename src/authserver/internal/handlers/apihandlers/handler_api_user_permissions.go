@@ -157,21 +157,22 @@ func HandleUserPermissionsPut(
 		// One transaction, so a failure part way through commits nothing and the 500 is true: an
 		// administrator revoking one permission and granting another ends with both changes or
 		// neither, where the autocommitted writes this replaced could leave the revocation undone
-		// under a 500 (#406). No row lock, as for every list save: two overlapping saves of one
-		// user's grants merge item by item, and user_permissions has no unique key, so a grant the
-		// two both add is stored twice, which is harmless and collapsed by the next save's
-		// replaceSet. Opened through RunInTransaction, so a deadlock victim is rerun whole (#301).
-		// The body is safe to rerun: the plan is recomputed from the rows read on the transaction
-		// on every attempt, what is audited is assigned only by an attempt that reached its end,
-		// and nothing is written to the response inside it (#428).
+		// under a 500 (#406). Takes the administrators' lock first on every attempt, serializing
+		// concurrent Admin API saves of one user's grants so an otherwise permitted save whose
+		// expected set differs on reread returns 409 CONCURRENT_UPDATE with nothing written. Under
+		// the same lock, callers without authserver:manage re-check the user's target ceiling, and authserver:manage callers
+		// check the last-administrator guard so revoking manage cannot leave no enabled user
+		// holding it (#402 decisions 10 and 11). users_permissions has no unique key; replaceSet
+		// still collapses any historical duplicate rows (such as rows left by older versions
+		// before request deduplication and locking, or seeded directly). Opened through
+		// RunInTransaction, so a deadlock victim is rerun whole (#301). The body is safe to rerun:
+		// the plan is recomputed from the rows read on the transaction on every attempt, what is
+		// audited is assigned only by an attempt that reached its end, and nothing is written to
+		// the response inside it (#428, #1135).
 		//
 		// A permission deleted after the validation above read it fails the insert's foreign key,
 		// which undoes the whole save as one 500; the second lookup the add loop made to catch it
 		// went with the loop (#406).
-		//
-		// Revoking manage can remove the last administrator, so the transaction takes the
-		// administrators' lock first and the save is refused, rolled back, when it would leave no
-		// enabled user holding manage (#402 decisions 10 and 11).
 		var granted, revoked []int64
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			administrators, lockErr := lockAdministrators(r.Context(), database, tx)

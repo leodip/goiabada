@@ -3,13 +3,20 @@ package datatests
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/handlers/apihandlers"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -384,4 +391,100 @@ func TestClientBrand_AnAssignmentRacingADeletion(t *testing.T) {
 		require.ErrorIs(t, err, data.ErrBrandNotFound, "the assignment decides on the committed deletion")
 		assert.Equal(t, sql.NullInt64{}, clientBrandIDOf(t, h, client.ID), "the client keeps following the default")
 	})
+
+	// Through the actual Admin API handler, a narrower caller takes the administrators' lock, then
+	// the settings lock, then GetClientByIDForUpdate before any ordinary read (#1135 decision 12).
+	// On MySQL's REPEATABLE READ, taking an ordinary read before waiting on the settings lock would
+	// fix a stale snapshot that still sees the deleted brand and fail on the foreign key instead of
+	// answering 400 handler.client_brand.brand_not_found.
+	t.Run("a deletion in flight, then an Admin API assignment of the brand it deletes", func(t *testing.T) {
+		managePermissionRowOn(t, h.DB)
+		doomed := createIsolatedBrand(t, h, "Deleted then assigned via handler")
+		client := createIsolatedClient(t, h)
+
+		deletion, err := h.DB.BeginTransaction(ctx)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = deletion.Rollback() })
+		moved, err := h.DB.DeleteBrand(ctx, deletion, doomed.ID)
+		require.NoError(t, err)
+		require.Equal(t, 0, moved)
+
+		recorder := &recoveryAuditRecorder{}
+		handler := apihandlers.HandleClientBrandPut(h.DB, recorder)
+		body, err := json.Marshal(map[string]any{"brandId": doomed.ID})
+		require.NoError(t, err)
+		clientIDStr := strconv.FormatInt(client.ID, 10)
+		scope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageClientsPermissionIdentifier
+
+		assignment := goBlockedOn(t, "the handler brand assignment", h.SQL, deletion, func(reached func()) *httptest.ResponseRecorder {
+			reached()
+			return serveAdminAPI(ctx, handler, http.MethodPut,
+				"/api/v1/admin/clients/"+clientIDStr+"/brand",
+				map[string]string{"id": clientIDStr},
+				body, "brand-race-caller", scope)
+		})
+		assignment.requireBlocked(t)
+		assignment.requireStillWaiting(t)
+
+		require.NoError(t, h.DB.CommitTransaction(ctx, deletion))
+		rr := assignment.await(t)
+
+		require.Equal(t, http.StatusBadRequest, rr.Code, "expected missing-brand 400: %s", rr.Body.String())
+		var envelope struct {
+			ErrorCode string `json:"error_code"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &envelope))
+		assert.Equal(t, "handler.client_brand.brand_not_found", envelope.ErrorCode)
+		assert.Equal(t, sql.NullInt64{}, clientBrandIDOf(t, h, client.ID), "the client keeps following the default")
+		assert.Empty(t, recorder.events, "a refused assignment emits no audit event")
+	})
+}
+
+// A repeated brand assignment through the Admin API handler locks the client with
+// GetClientByIDForUpdate rather than AcquireClientRow, so the client's stored updated_at does not
+// advance and no updated_client_brand audit is recorded (#1135 decision 12).
+func TestClientBrand_RepeatedHandlerAssignmentKeepsUpdatedAt(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	h, _ := brandsIsolatedDB(t)
+	managePermissionRowOn(t, h.DB)
+	other := createIsolatedBrand(t, h, "Repeated Brand")
+	client := createIsolatedClient(t, h)
+	clientIDStr := strconv.FormatInt(client.ID, 10)
+	body, err := json.Marshal(map[string]any{"brandId": other.ID})
+	require.NoError(t, err)
+
+	firstAudit := &recoveryAuditRecorder{}
+	rr := serveAdminAPI(ctx, apihandlers.HandleClientBrandPut(h.DB, firstAudit), http.MethodPut,
+		"/api/v1/admin/clients/"+clientIDStr+"/brand",
+		map[string]string{"id": clientIDStr},
+		body, "brand-caller", builtin.AuthServerResourceIdentifier+":"+builtin.ManageClientsPermissionIdentifier)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Equal(t, brandID(other.ID), clientBrandIDOf(t, h, client.ID))
+	require.Equal(t, []string{audit.EventUpdatedClientBrand}, firstAudit.events)
+
+	// Backdate updated_at to a fixed past instant so any unintended UPDATE (such as
+	// AcquireClientRow) jumps it forward without sleeping on the real clock.
+	_, err = h.SQL.ExecContext(ctx, fmt.Sprintf("UPDATE clients SET updated_at = '2020-01-02 03:04:05' WHERE id = %d", client.ID))
+	require.NoError(t, err)
+	stamped := clientUpdatedAtOf(t, h, client.ID)
+
+	for _, scope := range []string{
+		builtin.AuthServerResourceIdentifier + ":" + builtin.ManageClientsPermissionIdentifier,
+		builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier,
+	} {
+		t.Run(scope, func(t *testing.T) {
+			repeatAudit := &recoveryAuditRecorder{}
+			rr := serveAdminAPI(ctx, apihandlers.HandleClientBrandPut(h.DB, repeatAudit), http.MethodPut,
+				"/api/v1/admin/clients/"+clientIDStr+"/brand",
+				map[string]string{"id": clientIDStr},
+				body, "brand-caller", scope)
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			assert.Equal(t, brandID(other.ID), clientBrandIDOf(t, h, client.ID))
+			assert.True(t, stamped.Equal(clientUpdatedAtOf(t, h, client.ID)),
+				"repeated brand assignment must not advance clients.updated_at (was %v, now %v)", stamped, clientUpdatedAtOf(t, h, client.ID))
+			assert.Empty(t, repeatAudit.events, "repeated brand assignment must emit no audit event")
+		})
+	}
 }

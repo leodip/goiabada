@@ -438,9 +438,22 @@ var clientTargetWrites = []clientTargetWrite{
 			HandleClientDPoPPut(database, auditLogger).ServeHTTP(rr, r)
 			return rr
 		},
-		writes:                            []string{"SetClientDPoPBoundAccessTokens"},
-		expectFirstWrite:                  failingWrite("SetClientDPoPBoundAccessTokens", mock.Anything, (*sql.Tx)(nil), targetClientID, true),
+		writes:                            []string{"RunInTransaction", "SetClientDPoPBoundAccessTokens"},
+		expectFirstWrite:                  failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 		refusedEarlierForTheConsoleClient: true,
+	},
+	{
+		name: "PUT /clients/{id}/backchannel-logout",
+		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string, client *record.Client) *httptest.ResponseRecorder {
+			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/backchannel-logout",
+				`{"backchannelLogoutUri":"","backchannelLogoutSessionRequired":true}`, scope)
+			r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
+			rr := httptest.NewRecorder()
+			HandleClientBackchannelLogoutPut(database, auditLogger).ServeHTTP(rr, r)
+			return rr
+		},
+		writes:           []string{"RunInTransaction", "SetClientBackchannelLogout"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "PUT /clients/{id}/brand",
@@ -515,11 +528,8 @@ var clientTargetWrites = []clientTargetWrite{
 			HandleClientLogoPost(database, auditLogger, testBaseURL, testMaxUploadBytes).ServeHTTP(rr, r)
 			return rr
 		},
-		writes: []string{"CreateClientLogo", "UpdateClientLogo"},
-		expectFirstWrite: func(database *datamocks.Database) {
-			database.On("GetClientLogoByClientID", mock.Anything, (*sql.Tx)(nil), targetClientID).Return(nil, nil).Once()
-			database.On("CreateClientLogo", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(errFirstWriteFails).Once()
-		},
+		writes:           []string{"RunInTransaction", "CreateClientLogo", "UpdateClientLogo"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "DELETE /clients/{id}/logo",
@@ -529,8 +539,24 @@ var clientTargetWrites = []clientTargetWrite{
 			HandleClientLogoDelete(database, auditLogger).ServeHTTP(rr, r)
 			return rr
 		},
-		writes:           []string{"DeleteClientLogo"},
-		expectFirstWrite: failingWrite("DeleteClientLogo", mock.Anything, (*sql.Tx)(nil), targetClientID),
+		writes:           []string{"RunInTransaction", "DeleteClientLogo"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
+	},
+	{
+		name: "PUT /clients/{id}/introspection-resources",
+		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string, client *record.Client) *httptest.ResponseRecorder {
+			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/introspection-resources",
+				`{"resourceIds":[3],"expectedResourceIds":[]}`, scope)
+			rr := httptest.NewRecorder()
+			HandleClientIntrospectionResourcesPut(database, auditLogger).ServeHTTP(rr, r)
+			return rr
+		},
+		expectReads: func(database *datamocks.Database, _ *record.Client) {
+			database.On("GetResourceByID", mock.Anything, (*sql.Tx)(nil), int64(3)).
+				Return(&record.Resource{ID: 3, ResourceIdentifier: "product-api"}, nil).Once()
+		},
+		writes:           []string{"RunInTransaction", "CreateClientIntrospectionResource", "DeleteClientIntrospectionResource"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "PUT /clients/{id}/groups joining an ordinary group",

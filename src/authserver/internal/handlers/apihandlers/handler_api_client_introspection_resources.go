@@ -21,14 +21,17 @@ import (
 // the route the clients scopes reach, with the administrative policy judging the save.
 
 // clientIntrospectionResourcesDatabase is what the introspection resource endpoints need: the
-// client's list and the resources it names, the client's row to hold while a save adds to it, and
-// what the administrative policy reads to judge a save.
+// client's list and the resources it names, the administrators' lock and locking client read, the
+// client's row timestamp write when adding resources, and what the administrative policy reads to
+// judge a save.
 type clientIntrospectionResourcesDatabase interface {
 	clientTargetPolicyDatabase
 	AcquireClientRow(ctx context.Context, tx *sql.Tx, clientID int64) error
+	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	CreateClientIntrospectionResource(ctx context.Context, tx *sql.Tx, link *record.ClientIntrospectionResource) error
 	DeleteClientIntrospectionResource(ctx context.Context, tx *sql.Tx, clientIntrospectionResourceID int64) error
 	GetClientByID(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
+	GetClientByIDForUpdate(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
 	GetClientIntrospectionResourcesByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientIntrospectionResource, error)
 	GetResourceByID(ctx context.Context, tx *sql.Tx, resourceID int64) (*record.Resource, error)
 	GetResourcesByIDs(ctx context.Context, tx *sql.Tx, resourceIDs []int64) ([]record.Resource, error)
@@ -149,29 +152,49 @@ func HandleClientIntrospectionResourcesPut(
 		}
 
 		// Only authserver:manage lists the authserver resource (#676 decision 14), and only it
-		// writes to an administrator client (#402 decision 1).
+		// writes to an administrator client (#402 decision 1). The target ceiling is re-checked
+		// inside the transaction under the administrators' lock (#1135 decisions 2-5 and 13).
 		if !introspectionResourceCeilingAllows(w, r, auditLogger, client, resources, request.ExpectedResourceIDs) {
 			return
 		}
 		if !clientTargetCeilingAllows(w, r, database, auditLogger, client) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		listedKey := func(link record.ClientIntrospectionResource) int64 { return link.ResourceID }
 		listedID := func(link record.ClientIntrospectionResource) int64 { return link.ID }
 
 		// One transaction, rerun whole after a deadlock (#301), with nothing written to the response
-		// inside it. No row lock for the list itself, as for every list save: overlapping saves merge
-		// item by item, and a resource both add meets the unique key, answered 409 (#428).
+		// inside it. Takes AcquireManagePermissionRow first and GetClientByIDForUpdate second before
+		// any ordinary read on every attempt for every caller, keeping MySQL's snapshot fresh across
+		// the wait, serializing overlapping saves, and returning 404 without audit if the client
+		// disappeared. Callers below authserver:manage re-check the client target ceiling ahead of
+		// reading the list so a promotion refusal takes priority over a stale expected list.
 		//
-		// A save that adds a resource does take the client's row, because whether the client is
-		// public is decided under that row: making it public takes the row first and clears the list
-		// in the same transaction. Read under it, a client made public since the check above refuses
-		// the save, and a client made public after this commits has its list cleared then, so no
-		// public client is left holding a list (#245, #676 decision 14).
+		// Making a client public takes the client's row and clears this list in the same
+		// transaction, so checking the locked client's IsPublic before inserting refuses any
+		// addition to a client made public meanwhile (#245, #676 decision 14). AcquireClientRow is
+		// retained under that lock only when inserting resources so clients.updated_at moves on
+		// additions and stays untouched on removals and no-ops (#1135 decision 13).
 		added, removed := []int64{}, []int64{}
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
-			stored, loadErr := database.GetClientIntrospectionResourcesByClientID(r.Context(), tx, client.ID)
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			current, readErr := database.GetClientByIDForUpdate(r.Context(), tx, client.ID)
+			if readErr != nil {
+				return errs.Wrap(readErr, "database error reading the client under its row lock")
+			}
+			if current == nil {
+				return errClientNotFound
+			}
+			if !holdsManage {
+				if ceilingErr := checkClientTargetCeilingTx(r.Context(), database, tx, current); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
+			stored, loadErr := database.GetClientIntrospectionResourcesByClientID(r.Context(), tx, current.ID)
 			if loadErr != nil {
 				return errs.Wrap(loadErr, "database error loading client introspection resources before update")
 			}
@@ -181,15 +204,11 @@ func HandleClientIntrospectionResourcesPut(
 
 			insert, remove := replaceSet(stored, listedKey, listedID, wanted)
 			if len(insert) > 0 {
-				if acquireErr := database.AcquireClientRow(r.Context(), tx, client.ID); acquireErr != nil {
-					return acquireErr
-				}
-				current, getErr := database.GetClientByID(r.Context(), tx, client.ID)
-				if getErr != nil {
-					return errs.Wrap(getErr, "database error reading the client under its row lock")
-				}
-				if current != nil && current.IsPublic {
+				if current.IsPublic {
 					return errClientIsPublic
+				}
+				if acquireErr := database.AcquireClientRow(r.Context(), tx, current.ID); acquireErr != nil {
+					return acquireErr
 				}
 			}
 			for _, rowID := range remove {
@@ -199,7 +218,7 @@ func HandleClientIntrospectionResourcesPut(
 			}
 			for _, resourceID := range insert {
 				if createErr := database.CreateClientIntrospectionResource(r.Context(), tx, &record.ClientIntrospectionResource{
-					ClientID:   client.ID,
+					ClientID:   current.ID,
 					ResourceID: resourceID,
 				}); createErr != nil {
 					return errs.Wrapf(createErr, "database error listing introspection resource %d", resourceID)
@@ -211,6 +230,13 @@ func HandleClientIntrospectionResourcesPut(
 			removed = append([]int64{}, revokedKeys(stored, listedKey, wanted)...)
 			return nil
 		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
+		if errors.Is(err, errClientNotFound) {
+			writeJSONError(w, "Client not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
 		if errors.Is(err, errClientIsPublic) {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientIntrospectionResourcesPublicClient, nil))
 			return

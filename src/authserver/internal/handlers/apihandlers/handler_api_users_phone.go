@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/phonecountries"
 )
@@ -47,12 +49,15 @@ func HandlePhoneCountriesGet() http.HandlerFunc {
 	}
 }
 
-// usersPhoneDatabase is what the administrator's user phone endpoint needs: the user row, and
-// the narrow write of its phone columns. It embeds what the administrative policy reads to judge
-// whether the user is an administrator.
+// usersPhoneDatabase is what the administrator's user phone endpoint needs: the user row, the
+// administrators' lock, a transaction, and the narrow write of its phone columns. It embeds what
+// the administrative policy reads to judge whether the user is an administrator.
 type usersPhoneDatabase interface {
 	userTargetPolicyDatabase
+	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
+	GetUserByIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
+	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 	SetUserPhone(ctx context.Context, tx *sql.Tx, user *record.User) error
 }
 
@@ -118,31 +123,62 @@ func HandleUserPhonePut(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator (#402 decision 1).
+		// Only authserver:manage writes to an administrator (#402 decision 1). Re-checked inside
+		// the transaction under the administrators' lock (#1135 decisions 2-5).
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
-		// Update user phone fields
-		if strings.TrimSpace(input.PhoneNumber) == "" {
-			user.PhoneNumberCountryUniqueID = ""
-			user.PhoneNumberCountryCallingCode = ""
-			user.PhoneNumber = ""
-			user.PhoneNumberVerified = false
-		} else {
-			user.PhoneNumberCountryUniqueID = input.PhoneCountryUniqueID
-			user.PhoneNumberCountryCallingCode = phoneCountry.CallingCode
-			user.PhoneNumber = input.PhoneNumber
-			user.PhoneNumberVerified = req.PhoneNumberVerified
+		var phoneCountryUniqueID, phoneCallingCode, phoneNumber string
+		var phoneVerified bool
+		if strings.TrimSpace(input.PhoneNumber) != "" {
+			phoneCountryUniqueID = input.PhoneCountryUniqueID
+			phoneCallingCode = phoneCountry.CallingCode
+			phoneNumber = input.PhoneNumber
+			phoneVerified = req.PhoneNumberVerified
 		}
 
-		if len(strings.TrimSpace(user.PhoneNumber)) == 0 {
-			user.PhoneNumberVerified = false
-		}
+		var savedUser *record.User
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			savedUser = nil
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			locked, lockedErr := database.GetUserByIDForUpdate(r.Context(), tx, user.ID)
+			if lockedErr != nil {
+				return errs.Wrap(lockedErr, "unable to read the user under its lock")
+			}
+			if locked == nil {
+				return errAccountGone
+			}
+			if !holdsManage {
+				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
 
-		// Only the phone columns: writing back the row read above would undo a disable, a
-		// password change or an OTP change made since (#471).
-		err = database.SetUserPhone(r.Context(), nil, user)
+			updated := *locked
+			updated.PhoneNumberCountryUniqueID = phoneCountryUniqueID
+			updated.PhoneNumberCountryCallingCode = phoneCallingCode
+			updated.PhoneNumber = phoneNumber
+			updated.PhoneNumberVerified = phoneVerified
+
+			// Only the phone columns: writing back the whole row would undo a disable, a password
+			// change or an OTP change made since (#471).
+			if writeErr := database.SetUserPhone(r.Context(), tx, &updated); writeErr != nil {
+				return writeErr
+			}
+			savedUser = &updated
+			return nil
+		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
+		if errors.Is(err, errAccountGone) {
+			writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
@@ -157,13 +193,13 @@ func HandleUserPhonePut(
 
 		// Log audit event
 		auditLogger.Log(r.Context(), audit.EventUpdatedUserPhone, map[string]interface{}{
-			"user_id":        user.ID,
+			"user_id":        savedUser.ID,
 			"logged_in_user": loggedInUser,
 		})
 
 		// Create response
 		response := api.UpdateUserResponse{
-			User: *apimapping.ToUserResponse(user),
+			User: *apimapping.ToUserResponse(savedUser),
 		}
 
 		// Set content type and encode response

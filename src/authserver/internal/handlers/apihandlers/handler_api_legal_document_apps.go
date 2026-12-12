@@ -105,9 +105,14 @@ func HandleLegalDocumentAppsPut(database legalDocumentAppsDatabase, auditLogger 
 		listedID := func(link record.LegalDocumentClient) int64 { return link.ID }
 
 		// One transaction, rerun whole after a deadlock (#301), with nothing written to the response
-		// inside it. The list itself is not locked, as for every list save: the stored list must be
-		// the one the caller loaded, and an app both add meets the unique key, answered 409 (#428).
-		// The document's row is taken, for its retirement.
+		// inside it. lockLegalDocument takes AcquireLegalDocumentRow as the transaction's first
+		// statement, serializing concurrent Admin API app saves and lifecycle writes (such as
+		// retirement) for the same document: a second overlapping save waits for the document's
+		// row, then reads the committed document and stored list and is refused as retired or with
+		// errListChanged (409 CONCURRENT_UPDATE) when the stored list differs from what it loaded.
+		// legal_documents_clients also carries a unique key on (legal_document_id, client_id); any
+		// data.ErrUniqueViolation (such as from an out-of-band write or injected fault) is mapped
+		// to 409 CONCURRENT_UPDATE by writeListSaveFailure (#428, #1135).
 		added, removed := []int64{}, []int64{}
 		err := database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			// The document's row, as every lifecycle write takes it, so a retirement cannot
