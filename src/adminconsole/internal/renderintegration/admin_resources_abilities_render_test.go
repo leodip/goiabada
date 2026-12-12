@@ -1,7 +1,6 @@
 package renderintegration
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -457,14 +456,24 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		assert.Contains(t, bothOut, `href="/admin/roles/12/permissions"`)
 		assert.Contains(t, bothOut, `href="/admin/roles/13/permissions"`)
 		assert.Contains(t, bothOut, `href="/admin/clients/21/permissions"`)
-		assert.Contains(t, bothOut, `Account is disabled and can&#39;t sign in.`)
-		assert.Contains(t, bothOut, `Client is disabled and can&#39;t get tokens.`)
-		assert.Equal(t, 1, strings.Count(bothOut, `Public clients can&#39;t use the client credentials flow.`))
-		assert.Equal(t, 1, strings.Count(bothOut, `Client credentials flow is off.`))
-		assert.Contains(t, bothOut, `href="/admin/resources/2/everyone-with-permission?clientsPage=1&amp;page=2&amp;permission=11"`)
-		assert.Contains(t, bothOut, `href="/admin/resources/2/everyone-with-permission?clientsPage=2&amp;page=1&amp;permission=11"`)
-		assert.Contains(t, bothOut, `aria-label="Users and groups pagination"`)
-		assert.Contains(t, bothOut, `aria-label="Clients pagination"`)
+		userRow := tableRowContaining(t, bothOut, `href="/admin/users/7/permissions"`)
+		assert.Contains(t, userRow, enEscapedText(t, "adminconsole.holders.reason.user_disabled"))
+		disabledPublicRow := tableRowContaining(t, bothOut, `href="/admin/clients/21/permissions"`)
+		assert.Contains(t, disabledPublicRow, enEscapedText(t, "adminconsole.holders.reason.client_disabled"))
+		assert.Contains(t, disabledPublicRow, enEscapedText(t, "adminconsole.holders.reason.client_public"))
+		assert.NotContains(t, disabledPublicRow, enEscapedText(t, "adminconsole.holders.reason.client_creds_off"))
+		disabledFlowOffRow := tableRowContaining(t, bothOut, `href="/admin/clients/22/permissions"`)
+		assert.Contains(t, disabledFlowOffRow, enEscapedText(t, "adminconsole.holders.reason.client_disabled"))
+		assert.Contains(t, disabledFlowOffRow, enEscapedText(t, "adminconsole.holders.reason.client_creds_off"))
+		assert.NotContains(t, disabledFlowOffRow, enEscapedText(t, "adminconsole.holders.reason.client_public"))
+		activeClientRow := tableRowContaining(t, bothOut, `href="/admin/clients/23/permissions"`)
+		assert.NotContains(t, activeClientRow, enEscapedText(t, "adminconsole.holders.reason.client_disabled"))
+		assert.NotContains(t, activeClientRow, enEscapedText(t, "adminconsole.holders.reason.client_public"))
+		assert.NotContains(t, activeClientRow, enEscapedText(t, "adminconsole.holders.reason.client_creds_off"))
+		assertDistinctPagerLabels(t, bothOut,
+			`href="/admin/resources/2/everyone-with-permission?clientsPage=1&amp;page=2&amp;permission=11"`,
+			`href="/admin/resources/2/everyone-with-permission?clientsPage=2&amp;page=1&amp;permission=11"`,
+		)
 		assert.NotContains(t, bothOut, `id="usersAndGroupsRestrictedNotice"`)
 		assert.NotContains(t, bothOut, `id="clientsRestrictedNotice"`)
 
@@ -495,7 +504,7 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		assert.Contains(t, clientsOnlyOut, `id="clientsTable"`)
 		assert.Contains(t, clientsOnlyOut, `href="/admin/clients/23/permissions"`)
 		assert.Contains(t, clientsOnlyOut, `href="/admin/roles/13/permissions"`)
-		assert.Contains(t, clientsOnlyOut, `<span class="font-mono text-sm cell-wrap"><bdi dir="ltr">fulfilment</bdi></span>`)
+		assert.Contains(t, clientsOnlyOut, `><bdi dir="ltr">fulfilment</bdi></span>`)
 
 		// Empty permitted parts show zero total and empty-state text.
 		emptyState := render.BuildHoldersPageState(true, true, baseURL, 1, 1, &api.GetHoldersResponse{
@@ -506,8 +515,10 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 			makeBind(emptyState), nil, "openid authserver:admin-read", "en", settings)
 		assert.Contains(t, emptyOut, `id="usersAndGroupsTotal">0</span>`)
 		assert.Contains(t, emptyOut, `id="clientsTotal">0</span>`)
-		assert.Contains(t, emptyOut, `No users or groups hold this permission.`)
-		assert.Contains(t, emptyOut, `No clients hold this permission.`)
+		assert.NotContains(t, emptyOut, `id="usersAndGroupsTable"`)
+		assert.NotContains(t, emptyOut, `id="clientsTable"`)
+		assert.Contains(t, emptyOut, enEscapedText(t, "adminconsole.admin_resources.everyone_with_permission.users_and_groups_empty"))
+		assert.Contains(t, emptyOut, enEscapedText(t, "adminconsole.admin_resources.everyone_with_permission.clients_empty"))
 
 		// Resource with no permissions omits write-only hint for readers and shows it for writers.
 		noPermsBind := map[string]interface{}{
@@ -518,11 +529,11 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		}
 		noPermsReader := renderPageWithScope(t, renderer, "/admin/resources/2/everyone-with-permission", "/layouts/menu_layout.html", "/admin_resources_everyone_with_permission.html",
 			noPermsBind, nil, "openid authserver:admin-read", "en", settings)
-		assert.Contains(t, noPermsReader, "This resource has no permissions yet.")
-		assert.NotContains(t, noPermsReader, "Add them on the Permissions tab.")
+		assert.Contains(t, noPermsReader, enEscapedText(t, "adminconsole.admin_resources.common.no_permissions_readonly"))
+		assert.NotContains(t, noPermsReader, enEscapedText(t, "adminconsole.admin_resources.everyone_with_permission.no_permissions"))
 
 		noPermsWriter := renderPageWithScope(t, renderer, "/admin/resources/2/everyone-with-permission", "/layouts/menu_layout.html", "/admin_resources_everyone_with_permission.html",
 			noPermsBind, nil, "openid authserver:manage-resources authserver:read-users", "en", settings)
-		assert.Contains(t, noPermsWriter, "Add them on the Permissions tab.")
+		assert.Contains(t, noPermsWriter, enEscapedText(t, "adminconsole.admin_resources.everyone_with_permission.no_permissions"))
 	})
 }

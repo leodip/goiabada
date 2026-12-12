@@ -8588,7 +8588,6 @@ components:
         present, a positive integer pages `clients`, and an empty or invalid value defaults to 1.
       schema:
         type: integer
-        default: 1
     SizeParam:
       name: size
       in: query

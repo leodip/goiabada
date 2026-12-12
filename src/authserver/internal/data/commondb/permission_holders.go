@@ -85,10 +85,8 @@ var countPermissionUserAndGroupHolders = statement{
 	mssql:    countPermissionUserAndGroupHoldersSQL("@p1", "@p2", "@p3", "@p4", "@p5", "@p6", `"groups"`),
 }
 
-func permissionUserRoutesSQL(p1, p2, p3, p4, groupsTable, nullID, nullText string) string {
-	return "SELECT routes.user_id, routes.route_kind, routes.role_id, routes.role_identifier, " +
-		"routes.group_id, routes.group_identifier FROM (" +
-		"SELECT users_permissions.user_id AS user_id, 'direct' AS route_kind, " +
+func permissionUserRoutesInnerSQL(p1, p2, p3, p4, groupsTable, nullID, nullText string) string {
+	return "SELECT users_permissions.user_id AS user_id, 'direct' AS route_kind, " +
 		nullID + " AS role_id, " + nullText + " AS role_identifier, " +
 		nullID + " AS group_id, " + nullText + " AS group_identifier " +
 		"FROM users_permissions WHERE users_permissions.permission_id = " + p1 + " " +
@@ -117,7 +115,13 @@ func permissionUserRoutesSQL(p1, p2, p3, p4, groupsTable, nullID, nullText strin
 		"INNER JOIN users_groups ON users_groups.group_id = groups_roles.group_id " +
 		"INNER JOIN roles ON roles.id = roles_permissions.role_id " +
 		"INNER JOIN " + groupsTable + " ON " + groupsTable + ".id = groups_roles.group_id " +
-		"WHERE roles_permissions.permission_id = " + p4 +
+		"WHERE roles_permissions.permission_id = " + p4
+}
+
+func permissionUserRoutesSQL(p1, p2, p3, p4, groupsTable, nullID, nullText string) string {
+	return "SELECT routes.user_id, routes.route_kind, routes.role_id, routes.role_identifier, " +
+		"routes.group_id, routes.group_identifier FROM (" +
+		permissionUserRoutesInnerSQL(p1, p2, p3, p4, groupsTable, nullID, nullText) +
 		") AS routes WHERE "
 }
 
@@ -128,9 +132,8 @@ var selectPermissionUserRoutesWhere = statement{
 	mssql:    permissionUserRoutesSQL("@p1", "@p2", "@p3", "@p4", `"groups"`, "CAST(NULL AS BIGINT)", "CAST(NULL AS NVARCHAR(40))"),
 }
 
-func permissionGroupRoutesSQL(p1, p2, nullID, nullText string) string {
-	return "SELECT routes.group_id, routes.route_kind, routes.role_id, routes.role_identifier FROM (" +
-		"SELECT groups_permissions.group_id AS group_id, 'direct' AS route_kind, " +
+func permissionGroupRoutesInnerSQL(p1, p2, nullID, nullText string) string {
+	return "SELECT groups_permissions.group_id AS group_id, 'direct' AS route_kind, " +
 		nullID + " AS role_id, " + nullText + " AS role_identifier " +
 		"FROM groups_permissions WHERE groups_permissions.permission_id = " + p1 + " " +
 		"UNION " +
@@ -139,7 +142,12 @@ func permissionGroupRoutesSQL(p1, p2, nullID, nullText string) string {
 		"FROM roles_permissions " +
 		"INNER JOIN groups_roles ON groups_roles.role_id = roles_permissions.role_id " +
 		"INNER JOIN roles ON roles.id = roles_permissions.role_id " +
-		"WHERE roles_permissions.permission_id = " + p2 +
+		"WHERE roles_permissions.permission_id = " + p2
+}
+
+func permissionGroupRoutesSQL(p1, p2, nullID, nullText string) string {
+	return "SELECT routes.group_id, routes.route_kind, routes.role_id, routes.role_identifier FROM (" +
+		permissionGroupRoutesInnerSQL(p1, p2, nullID, nullText) +
 		") AS routes WHERE "
 }
 
@@ -148,6 +156,26 @@ var selectPermissionGroupRoutesWhere = statement{
 	mysql:    permissionGroupRoutesSQL("?", "?", "NULL", "NULL"),
 	postgres: permissionGroupRoutesSQL("$1", "$2", "CAST(NULL AS BIGINT)", "CAST(NULL AS TEXT)"),
 	mssql:    permissionGroupRoutesSQL("@p1", "@p2", "CAST(NULL AS BIGINT)", "CAST(NULL AS NVARCHAR(40))"),
+}
+
+func permissionUserAndGroupRoutesSQL(p1, p2, p3, p4, p5, p6, groupsTable, nullID, nullText string) string {
+	return "SELECT routes.holder_kind, routes.holder_id, routes.route_kind, routes.role_id, routes.role_identifier, " +
+		"routes.group_id, routes.group_identifier FROM (" +
+		"SELECT 'user' AS holder_kind, user_routes.user_id AS holder_id, user_routes.route_kind, " +
+		"user_routes.role_id, user_routes.role_identifier, user_routes.group_id, user_routes.group_identifier " +
+		"FROM (" + permissionUserRoutesInnerSQL(p1, p2, p3, p4, groupsTable, nullID, nullText) + ") AS user_routes " +
+		"UNION ALL " +
+		"SELECT 'group' AS holder_kind, group_routes.group_id AS holder_id, group_routes.route_kind, " +
+		"group_routes.role_id, group_routes.role_identifier, " + nullID + " AS group_id, " + nullText + " AS group_identifier " +
+		"FROM (" + permissionGroupRoutesInnerSQL(p5, p6, nullID, nullText) + ") AS group_routes" +
+		") AS routes WHERE "
+}
+
+var selectPermissionUserAndGroupRoutesWhere = statement{
+	sqlite:   permissionUserAndGroupRoutesSQL("?", "?", "?", "?", "?", "?", `"groups"`, "NULL", "NULL"),
+	mysql:    permissionUserAndGroupRoutesSQL("?", "?", "?", "?", "?", "?", "`groups`", "NULL", "NULL"),
+	postgres: permissionUserAndGroupRoutesSQL("$1", "$2", "$3", "$4", "$5", "$6", `"groups"`, "CAST(NULL AS BIGINT)", "CAST(NULL AS TEXT)"),
+	mssql:    permissionUserAndGroupRoutesSQL("@p1", "@p2", "@p3", "@p4", "@p5", "@p6", `"groups"`, "CAST(NULL AS BIGINT)", "CAST(NULL AS NVARCHAR(40))"),
 }
 
 func permissionHeldClientsSQL(p1, p2, p3, p4 string) string {
@@ -279,6 +307,33 @@ func scanGroupPermissionRouteRow(row rowScanner, out *scannedHolderPermissionRou
 	return nil
 }
 
+type scannedMixedHolderPermissionRoute struct {
+	holderKind record.HolderKind
+	holderID   int64
+	route      record.PermissionRoute
+}
+
+func scanMixedHolderPermissionRouteRow(row rowScanner, out *scannedMixedHolderPermissionRoute) error {
+	var holderKind string
+	var routeKind string
+	var roleID sql.NullInt64
+	var roleIdentifier sql.NullString
+	var groupID sql.NullInt64
+	var groupIdentifier sql.NullString
+	if err := row.Scan(&holderKind, &out.holderID, &routeKind, &roleID, &roleIdentifier, &groupID, &groupIdentifier); err != nil {
+		return err
+	}
+	out.holderKind = record.HolderKind(holderKind)
+	out.route = record.PermissionRoute{
+		Kind:            record.PermissionRouteKind(routeKind),
+		RoleID:          roleID.Int64,
+		RoleIdentifier:  roleIdentifier.String,
+		GroupID:         groupID.Int64,
+		GroupIdentifier: groupIdentifier.String,
+	}
+	return nil
+}
+
 // GetPermissionUserAndGroupHoldersPaginated returns one page of distinct users and groups holding
 // permissionID with all of their distinct routes, plus the combined total user and group count
 // (#1121).
@@ -320,48 +375,70 @@ func (d *Database) GetPermissionUserAndGroupHoldersPaginated(ctx context.Context
 	}
 
 	routesByUser := make(map[int64][]record.PermissionRoute, len(userIDs))
-	if len(userIDs) > 0 {
-		err = forEachIDBatch(userIDs, func(batch []int64) error {
-			query := selectPermissionUserRoutesWhere.text(d.Dialect) +
-				inList(d.Dialect, "routes.user_id", 5, len(batch))
-			args := make([]any, 0, 4+len(batch))
-			args = append(args, permissionID, permissionID, permissionID, permissionID)
-			args = append(args, int64Args(batch)...)
-
-			scanned, qErr := queryAll(ctx, d, tx, nil, query, args, scanHolderPermissionRouteRow, "permission user holder route")
-			if qErr != nil {
-				return qErr
-			}
-			for _, row := range scanned {
-				routesByUser[row.holderID] = append(routesByUser[row.holderID], row.route)
-			}
-			return nil
-		})
-		if err != nil {
-			return nil, 0, err
-		}
-	}
-
 	routesByGroup := make(map[int64][]record.PermissionRoute, len(groupIDs))
-	if len(groupIDs) > 0 {
-		err = forEachIDBatch(groupIDs, func(batch []int64) error {
-			query := selectPermissionGroupRoutesWhere.text(d.Dialect) +
-				inList(d.Dialect, "routes.group_id", 3, len(batch))
-			args := make([]any, 0, 2+len(batch))
-			args = append(args, permissionID, permissionID)
-			args = append(args, int64Args(batch)...)
+	if len(userIDs) > 0 && len(groupIDs) > 0 && len(userIDs)+len(groupIDs) <= maxIDsPerStatement {
+		query := selectPermissionUserAndGroupRoutesWhere.text(d.Dialect) +
+			"(routes.holder_kind = 'user' AND " + inList(d.Dialect, "routes.holder_id", 7, len(userIDs)) + ") OR " +
+			"(routes.holder_kind = 'group' AND " + inList(d.Dialect, "routes.holder_id", 7+len(userIDs), len(groupIDs)) + ")"
+		args := make([]any, 0, 6+len(userIDs)+len(groupIDs))
+		args = append(args, permissionID, permissionID, permissionID, permissionID, permissionID, permissionID)
+		args = append(args, int64Args(userIDs)...)
+		args = append(args, int64Args(groupIDs)...)
 
-			scanned, qErr := queryAll(ctx, d, tx, nil, query, args, scanGroupPermissionRouteRow, "permission group holder route")
-			if qErr != nil {
-				return qErr
-			}
-			for _, row := range scanned {
+		scanned, qErr := queryAll(ctx, d, tx, nil, query, args, scanMixedHolderPermissionRouteRow, "permission user and group holder route")
+		if qErr != nil {
+			return nil, 0, qErr
+		}
+		for _, row := range scanned {
+			if row.holderKind == record.HolderKindUser {
+				routesByUser[row.holderID] = append(routesByUser[row.holderID], row.route)
+			} else {
 				routesByGroup[row.holderID] = append(routesByGroup[row.holderID], row.route)
 			}
-			return nil
-		})
-		if err != nil {
-			return nil, 0, err
+		}
+	} else {
+		if len(userIDs) > 0 {
+			err = forEachIDBatch(userIDs, func(batch []int64) error {
+				query := selectPermissionUserRoutesWhere.text(d.Dialect) +
+					inList(d.Dialect, "routes.user_id", 5, len(batch))
+				args := make([]any, 0, 4+len(batch))
+				args = append(args, permissionID, permissionID, permissionID, permissionID)
+				args = append(args, int64Args(batch)...)
+
+				scanned, qErr := queryAll(ctx, d, tx, nil, query, args, scanHolderPermissionRouteRow, "permission user holder route")
+				if qErr != nil {
+					return qErr
+				}
+				for _, row := range scanned {
+					routesByUser[row.holderID] = append(routesByUser[row.holderID], row.route)
+				}
+				return nil
+			})
+			if err != nil {
+				return nil, 0, err
+			}
+		}
+
+		if len(groupIDs) > 0 {
+			err = forEachIDBatch(groupIDs, func(batch []int64) error {
+				query := selectPermissionGroupRoutesWhere.text(d.Dialect) +
+					inList(d.Dialect, "routes.group_id", 3, len(batch))
+				args := make([]any, 0, 2+len(batch))
+				args = append(args, permissionID, permissionID)
+				args = append(args, int64Args(batch)...)
+
+				scanned, qErr := queryAll(ctx, d, tx, nil, query, args, scanGroupPermissionRouteRow, "permission group holder route")
+				if qErr != nil {
+					return qErr
+				}
+				for _, row := range scanned {
+					routesByGroup[row.holderID] = append(routesByGroup[row.holderID], row.route)
+				}
+				return nil
+			})
+			if err != nil {
+				return nil, 0, err
+			}
 		}
 	}
 

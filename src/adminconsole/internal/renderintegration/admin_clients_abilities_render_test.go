@@ -330,8 +330,8 @@ func TestRender_AdminClients_AbilitiesAndCallerCan(t *testing.T) {
 		emptyPage := renderPageWithScope(t, renderer, "/admin/clients/7/permissions", "/layouts/menu_layout.html", "/admin_clients_permissions.html",
 			emptyBind, nil, "openid authserver:manage-clients", "en", settings)
 		assert.NotContains(t, emptyPage, `id="effectivePermissionsTable"`)
-		assert.Contains(t, emptyPage, "This client holds no permissions.")
-		assert.Contains(t, emptyPage, "No permissions granted yet.")
+		assert.Contains(t, emptyPage, enEscapedText(t, "adminconsole.admin_clients.permissions.effective_empty"))
+		assert.Contains(t, emptyPage, `data-list-empty>`+enEscapedText(t, "adminconsole.admin_clients.permissions.none_yet"))
 	})
 
 	t.Run("Groups shows holdings read-only for reader, picker and Remove per changeClientMembers for manage-clients, and manage-only notice when blocked", func(t *testing.T) {

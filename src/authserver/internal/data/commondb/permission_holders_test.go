@@ -13,10 +13,10 @@ import (
 
 // GetPermissionUserAndGroupHoldersPaginated must fetch the page's distinct holders, the combined
 // user+group total, and all user and group routes (including role and group identifiers) in
-// set-based queries per page rather than issuing a lookup per holder row (#1121 decision 9).
+// one set-based query per page rather than issuing a lookup per holder row or per kind (#1121 decision 9).
 func TestGetPermissionUserAndGroupHoldersPaginated_SetBasedRetrievalOnAllEngines(t *testing.T) {
 	for _, dialect := range allDialects {
-		t.Run(string(dialect)+"/page with users and groups issues one set-based user routes query and one set-based group routes query", func(t *testing.T) {
+		t.Run(string(dialect)+"/page with users and groups issues one set-based routes query", func(t *testing.T) {
 			drv := &scriptedDriver{
 				rows: []*scriptedRows{
 					{
@@ -32,18 +32,13 @@ func TestGetPermissionUserAndGroupHoldersPaginated_SetBasedRetrievalOnAllEngines
 						values: [][]driver.Value{{int64(5)}},
 					},
 					{
-						cols: []string{"user_id", "route_kind", "role_id", "role_identifier", "group_id", "group_identifier"},
+						cols: []string{"holder_kind", "holder_id", "route_kind", "role_id", "role_identifier", "group_id", "group_identifier"},
 						values: [][]driver.Value{
-							{int64(7), "group_role", int64(20), "order-manager", int64(7), "fulfilment"},
-							{int64(7), "direct", nil, nil, nil, nil},
-							{int64(8), "group", nil, nil, int64(7), "fulfilment"},
-						},
-					},
-					{
-						cols: []string{"group_id", "route_kind", "role_id", "role_identifier"},
-						values: [][]driver.Value{
-							{int64(7), "role", int64(20), "order-manager"},
-							{int64(7), "direct", nil, nil},
+							{"user", int64(7), "group_role", int64(20), "order-manager", int64(7), "fulfilment"},
+							{"user", int64(7), "direct", nil, nil, nil, nil},
+							{"user", int64(8), "group", nil, nil, int64(7), "fulfilment"},
+							{"group", int64(7), "role", int64(20), "order-manager", nil, nil},
+							{"group", int64(7), "direct", nil, nil, nil, nil},
 						},
 					},
 				},
@@ -55,16 +50,14 @@ func TestGetPermissionUserAndGroupHoldersPaginated_SetBasedRetrievalOnAllEngines
 			assert.Equal(t, 5, total)
 			require.Len(t, holders, 3)
 
-			// Exactly 4 queries: page + count + one set-based user routes query + one set-based group routes query.
-			require.Equal(t, 4, drv.queryCount, "expected page, count, set-based user routes, and set-based group routes queries")
-			require.Len(t, drv.statements, 4)
-			userRoutesQuery := drv.statements[2]
-			assert.Contains(t, strings.ToUpper(userRoutesQuery), " IN (")
-			assert.Contains(t, userRoutesQuery, "role_identifier")
-			assert.Contains(t, userRoutesQuery, "group_identifier")
-			groupRoutesQuery := drv.statements[3]
-			assert.Contains(t, strings.ToUpper(groupRoutesQuery), " IN (")
-			assert.Contains(t, groupRoutesQuery, "role_identifier")
+			// Exactly 3 queries: page + count + one set-based routes query covering both users and groups.
+			require.Equal(t, 3, drv.queryCount, "expected page, count, and one combined set-based routes query")
+			require.Len(t, drv.statements, 3)
+			routesQuery := drv.statements[2]
+			assert.Contains(t, strings.ToUpper(routesQuery), "UNION ALL")
+			assert.Equal(t, 2, strings.Count(strings.ToUpper(routesQuery), " IN ("))
+			assert.Contains(t, routesQuery, "role_identifier")
+			assert.Contains(t, routesQuery, "group_identifier")
 
 			// User ID 7 and group ID 7 keep their own distinct routes without map collision.
 			assert.Equal(t, record.Holder{

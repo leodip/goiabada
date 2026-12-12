@@ -641,14 +641,24 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.Contains(t, bothOut, `href="/admin/users/7/roles"`)
 		assert.Contains(t, bothOut, `href="/admin/groups/40/roles"`)
 		assert.Contains(t, bothOut, `href="/admin/clients/21/roles"`)
-		assert.Contains(t, bothOut, `Account is disabled and can&#39;t sign in.`)
-		assert.Contains(t, bothOut, `Client is disabled and can&#39;t get tokens.`)
-		assert.Equal(t, 1, strings.Count(bothOut, `Public clients can&#39;t use the client credentials flow.`), "only the public client gets the public-client reason")
-		assert.Equal(t, 1, strings.Count(bothOut, `Client credentials flow is off.`), "public client must not also get the confidential flow-off reason")
-		assert.Contains(t, bothOut, `href="/admin/roles/4/holders?clientsPage=1&amp;page=2"`)
-		assert.Contains(t, bothOut, `href="/admin/roles/4/holders?clientsPage=2&amp;page=1"`)
-		assert.Contains(t, bothOut, `aria-label="Users and groups pagination"`)
-		assert.Contains(t, bothOut, `aria-label="Clients pagination"`)
+		userRow := tableRowContaining(t, bothOut, `href="/admin/users/7/roles"`)
+		assert.Contains(t, userRow, enEscapedText(t, "adminconsole.holders.reason.user_disabled"))
+		disabledPublicRow := tableRowContaining(t, bothOut, `href="/admin/clients/21/roles"`)
+		assert.Contains(t, disabledPublicRow, enEscapedText(t, "adminconsole.holders.reason.client_disabled"))
+		assert.Contains(t, disabledPublicRow, enEscapedText(t, "adminconsole.holders.reason.client_public"))
+		assert.NotContains(t, disabledPublicRow, enEscapedText(t, "adminconsole.holders.reason.client_creds_off"), "public client must not also get the confidential flow-off reason")
+		disabledFlowOffRow := tableRowContaining(t, bothOut, `href="/admin/clients/22/roles"`)
+		assert.Contains(t, disabledFlowOffRow, enEscapedText(t, "adminconsole.holders.reason.client_disabled"))
+		assert.Contains(t, disabledFlowOffRow, enEscapedText(t, "adminconsole.holders.reason.client_creds_off"))
+		assert.NotContains(t, disabledFlowOffRow, enEscapedText(t, "adminconsole.holders.reason.client_public"))
+		activeClientRow := tableRowContaining(t, bothOut, `href="/admin/clients/23/roles"`)
+		assert.NotContains(t, activeClientRow, enEscapedText(t, "adminconsole.holders.reason.client_disabled"))
+		assert.NotContains(t, activeClientRow, enEscapedText(t, "adminconsole.holders.reason.client_public"))
+		assert.NotContains(t, activeClientRow, enEscapedText(t, "adminconsole.holders.reason.client_creds_off"))
+		assertDistinctPagerLabels(t, bothOut,
+			`href="/admin/roles/4/holders?clientsPage=1&amp;page=2"`,
+			`href="/admin/roles/4/holders?clientsPage=2&amp;page=1"`,
+		)
 		assert.NotContains(t, bothOut, `id="usersAndGroupsRestrictedNotice"`)
 		assert.NotContains(t, bothOut, `id="clientsRestrictedNotice"`)
 
@@ -686,7 +696,7 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, clientsOnlyOut, `/admin/groups/`)
 		assert.Contains(t, clientsOnlyOut, `id="clientsTable"`)
 		assert.Contains(t, clientsOnlyOut, `href="/admin/clients/23/roles"`)
-		assert.Contains(t, clientsOnlyOut, `<span class="font-mono text-sm cell-wrap"><bdi dir="ltr">fulfilment</bdi></span>`)
+		assert.Contains(t, clientsOnlyOut, `><bdi dir="ltr">fulfilment</bdi></span>`)
 
 		// Empty permitted parts show zero total and empty-state text.
 		emptyState := render.BuildHoldersPageState(true, true, "/admin/roles/4/holders", 1, 1, &api.GetHoldersResponse{
@@ -701,7 +711,46 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 			}, nil, "openid authserver:admin-read", "en", settings)
 		assert.Contains(t, emptyOut, `id="usersAndGroupsTotal">0</span>`)
 		assert.Contains(t, emptyOut, `id="clientsTotal">0</span>`)
-		assert.Contains(t, emptyOut, `No users or groups hold this role.`)
-		assert.Contains(t, emptyOut, `No clients hold this role.`)
+		assert.NotContains(t, emptyOut, `id="usersAndGroupsTable"`)
+		assert.NotContains(t, emptyOut, `id="clientsTable"`)
+		assert.Contains(t, emptyOut, enEscapedText(t, "adminconsole.admin_roles.holders.users_and_groups_empty"))
+		assert.Contains(t, emptyOut, enEscapedText(t, "adminconsole.admin_roles.holders.clients_empty"))
 	})
+}
+
+var (
+	renderTableRowRe = regexp.MustCompile(`(?s)<tr\b[^>]*>.*?</tr>`)
+	renderNavRe      = regexp.MustCompile(`(?s)<nav\b[^>]*aria-label="([^"]*)"[^>]*>.*?</nav>`)
+)
+
+func enEscapedText(t *testing.T, key string) string {
+	t.Helper()
+	return html.EscapeString(i18n.T(i18n.WithLocale(t.Context(), false, "en"), key))
+}
+
+func tableRowContaining(t *testing.T, htmlDoc, needle string) string {
+	t.Helper()
+	for _, row := range renderTableRowRe.FindAllString(htmlDoc, -1) {
+		if strings.Contains(row, needle) {
+			return row
+		}
+	}
+	t.Fatalf("no <tr> containing %q", needle)
+	return ""
+}
+
+func assertDistinctPagerLabels(t *testing.T, htmlDoc, firstHref, secondHref string) {
+	t.Helper()
+	var firstLabel, secondLabel string
+	for _, m := range renderNavRe.FindAllStringSubmatch(htmlDoc, -1) {
+		if strings.Contains(m[0], firstHref) {
+			firstLabel = m[1]
+		}
+		if strings.Contains(m[0], secondHref) {
+			secondLabel = m[1]
+		}
+	}
+	require.NotEmpty(t, firstLabel, "expected pager <nav> with non-empty aria-label containing %s", firstHref)
+	require.NotEmpty(t, secondLabel, "expected pager <nav> with non-empty aria-label containing %s", secondHref)
+	assert.NotEqual(t, firstLabel, secondLabel, "each pager must carry a distinct accessible label")
 }
