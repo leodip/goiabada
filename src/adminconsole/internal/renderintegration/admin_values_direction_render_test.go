@@ -146,6 +146,41 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 				`"><bdi dir="ltr">203.0.113.7</bdi></td>`,
 			},
 			[]string{`"><bdi dir="ltr">[^<]*2026[^<]*</bdi><span class="cell-secondary cell-since">`}},
+		{"a user's permissions", "/admin/users/9/permissions", "/admin_users_permissions.html",
+			map[string]interface{}{
+				"user":      &rania,
+				"callerCan": api.UserCallerCanResponse{Change: true},
+				"effectivePermissions": &api.GetEffectivePermissionsResponse{
+					Permissions: []api.EffectivePermissionResponse{{
+						ID:                   101,
+						PermissionIdentifier: "refund",
+						Description:          "استرداد الطلبات (v2)",
+						ResourceID:           10,
+						ResourceIdentifier:   "orders-api",
+						Routes: []api.PermissionRouteResponse{
+							{Kind: api.PermissionRouteKindDirect},
+							{Kind: api.PermissionRouteKindGroupRole, RoleID: 20, RoleIdentifier: "order-manager", GroupID: 30, GroupIdentifier: "fulfilment"},
+						},
+					}},
+					Total: 1, Page: 1, Size: 10,
+				},
+				"effectivePaginator":     pagination.New(1, 10, 1, 5),
+				"effectivePaginatorLink": "/admin/users/9/permissions",
+				"granted": []struct {
+					ID               int64
+					Scope            string
+					IsAdministrative bool
+				}{{ID: 101, Scope: "orders-api:refund"}},
+				"resources": []render.Choice{},
+				"page":      "1",
+				"query":     "",
+			},
+			[]string{
+				`<span class="font-mono text-sm"><bdi dir="ltr">orders-api:refund</bdi></span>`,
+				`<span class="cell-secondary"><bdi>استرداد الطلبات (v2)</bdi></span>`,
+				`<a class="text-link font-mono text-sm cell-wrap" href="/admin/roles/20/permissions"><bdi dir="ltr">order-manager</bdi></a>`,
+				`<a class="text-link font-mono text-sm cell-wrap" href="/admin/groups/30/roles"><bdi dir="ltr">fulfilment</bdi></a>`,
+			}, nil},
 		{"the signing keys", "/admin/settings/keys", "/admin_settings_keys.html",
 			map[string]interface{}{"keys": []adminsettingshandlers.SettingsKey{{ID: 1, CreatedAt: &at, State: "current",
 				KeyIdentifier: "c0ffee-1", Type: "RSA", Algorithm: "RS256"}}},

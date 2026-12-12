@@ -1,0 +1,33 @@
+{{define "permission_routes"}}
+{{- /* (args routes ctx): draws every distinct route through which a user, client or group holds a
+     permission or role, gating each link on the destination's ability (#1121). */ -}}
+{{- $routes := index . 0 }}
+{{- $ctx := index . 1 }}
+{{- $canViewRole := Can $ctx "roles.read" }}
+{{- $canViewGroup := Can $ctx "groups.read" }}
+<ul class="space-y-2">
+  {{- range $routes }}
+  <li class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+    {{- if eq .Kind "direct" }}
+    <span class="tag tag-positive">{{ T $ctx "adminconsole.permission_routes.direct" }}</span>
+    {{- else if eq .Kind "role" }}
+    <span class="tag tag-note">{{ T $ctx "adminconsole.permission_routes.role" }}</span>
+    {{- if $canViewRole }}<a class="text-link font-mono text-sm cell-wrap" href="/admin/roles/{{ .RoleID }}/permissions"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></a>{{ else }}<span class="font-mono text-sm cell-wrap"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></span>{{ end }}
+    {{- else if eq .Kind "group" }}
+    <span class="tag">{{ T $ctx "adminconsole.permission_routes.group" }}</span>
+    {{- if $canViewGroup }}<a class="text-link font-mono text-sm cell-wrap" href="/admin/groups/{{ .GroupID }}/permissions"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></a>{{ else }}<span class="font-mono text-sm cell-wrap"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></span>{{ end }}
+    {{- else if eq .Kind "group_role" }}
+    <span class="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0">
+      <span class="tag tag-note">{{ T $ctx "adminconsole.permission_routes.role" }}</span>
+      {{- if $canViewRole }}<a class="text-link font-mono text-sm cell-wrap" href="/admin/roles/{{ .RoleID }}/permissions"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></a>{{ else }}<span class="font-mono text-sm cell-wrap"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></span>{{ end }}
+    </span>
+    <span class="text-ink-muted" aria-hidden="true">·</span>
+    <span class="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0">
+      <span class="tag">{{ T $ctx "adminconsole.permission_routes.group" }}</span>
+      {{- if $canViewGroup }}<a class="text-link font-mono text-sm cell-wrap" href="/admin/groups/{{ .GroupID }}/roles"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></a>{{ else }}<span class="font-mono text-sm cell-wrap"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></span>{{ end }}
+    </span>
+    {{- end }}
+  </li>
+  {{- end }}
+</ul>
+{{end}}

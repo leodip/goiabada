@@ -124,6 +124,9 @@ type abilitiesPermissionsAPI struct {
 	user            api.UserResponse
 	callerCan       api.UserCallerCanResponse
 	perms           []api.PermissionResponse
+	effectiveResp   *api.GetEffectivePermissionsResponse
+	effectiveErr    error
+	effectivePages  []int
 	lookupResources []api.LookupResourceResponse
 	lookupCalls     int
 }
@@ -134,6 +137,25 @@ func (a *abilitiesPermissionsAPI) GetUser(context.Context, string, int64) (*api.
 
 func (a *abilitiesPermissionsAPI) GetUserPermissions(context.Context, string, int64) (*api.UserResponse, []api.PermissionResponse, error) {
 	return &a.user, a.perms, nil
+}
+
+func (a *abilitiesPermissionsAPI) GetUserEffectivePermissions(_ context.Context, _ string, _ int64, page, size int) (*api.GetEffectivePermissionsResponse, error) {
+	a.effectivePages = append(a.effectivePages, page)
+	if a.effectiveErr != nil {
+		return nil, a.effectiveErr
+	}
+	if a.effectiveResp != nil {
+		resp := *a.effectiveResp
+		resp.Page = page
+		resp.Size = size
+		return &resp, nil
+	}
+	return &api.GetEffectivePermissionsResponse{
+		Permissions: []api.EffectivePermissionResponse{},
+		Total:       0,
+		Page:        page,
+		Size:        size,
+	}, nil
 }
 
 func (a *abilitiesPermissionsAPI) GetLookupResources(context.Context, string) ([]api.LookupResourceResponse, error) {

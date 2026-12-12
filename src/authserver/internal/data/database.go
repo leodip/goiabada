@@ -681,6 +681,12 @@ type Database interface {
 	// groups (the groups' own permissions or the groups' roles), in one indexed read. Read on tx,
 	// it sees what the transaction itself has written (#969 decision 5, #1116 decision 7).
 	GetUserPermissionScopes(ctx context.Context, tx *sql.Tx, userID int64) ([]string, error)
+	// GetUserEffectivePermissionsPaginated returns one page of the distinct permissions userID
+	// holds directly, through any of their roles, or through any of their groups (the groups' own
+	// permissions or the groups' roles), ordered by resource identifier, permission identifier and
+	// permission id, each carrying all of its distinct routes, together with the total distinct
+	// permission count (#1121).
+	GetUserEffectivePermissionsPaginated(ctx context.Context, tx *sql.Tx, userID int64, page int, pageSize int) ([]record.EffectivePermission, int, error)
 
 	CreateGroup(ctx context.Context, tx *sql.Tx, group *record.Group) error
 	UpdateGroup(ctx context.Context, tx *sql.Tx, group *record.Group) error

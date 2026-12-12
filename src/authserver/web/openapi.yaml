@@ -878,6 +878,42 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/admin/users/{id}/effective-permissions:
+    get:
+      tags: [Permissions]
+      summary: List a user's effective permissions
+      description: |
+        Get every distinct permission a user holds — directly, through a direct role, through a
+        group's own permission, or through a group's role — together with every distinct route
+        by which the user holds it, paged by distinct permission with `page` (default `1`) and
+        `size` (default `10`, maximum `200`). Invalid `page` or `size` values fall back to their
+        defaults independently.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
+      operationId: getUserEffectivePermissions
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: Paged effective permissions for the user with all routes for each entry
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetEffectivePermissionsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   # =============================================================================
   # ADMIN API - USER ATTRIBUTES
   # =============================================================================
@@ -11225,6 +11261,75 @@ components:
         - description
         - resourceId
         - resource
+
+    PermissionRouteResponse:
+      type: object
+      description: >-
+        One distinct route through which a user, client or group holds a permission or role.
+        `direct` carries no intermediary fields; `role` carries `roleId` and `roleIdentifier`;
+        `group` carries `groupId` and `groupIdentifier`; `group_role` carries both.
+      properties:
+        kind:
+          type: string
+          enum: [direct, role, group, group_role]
+        roleId:
+          type: integer
+          format: int64
+        roleIdentifier:
+          type: string
+        groupId:
+          type: integer
+          format: int64
+        groupIdentifier:
+          type: string
+      required:
+        - kind
+
+    EffectivePermissionResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        permissionIdentifier:
+          type: string
+        description:
+          type: string
+        resourceId:
+          type: integer
+          format: int64
+        resourceIdentifier:
+          type: string
+        routes:
+          type: array
+          items:
+            $ref: '#/components/schemas/PermissionRouteResponse'
+      required:
+        - id
+        - permissionIdentifier
+        - description
+        - resourceId
+        - resourceIdentifier
+        - routes
+
+    GetEffectivePermissionsResponse:
+      type: object
+      properties:
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/EffectivePermissionResponse'
+        total:
+          type: integer
+        page:
+          type: integer
+        size:
+          type: integer
+      required:
+        - permissions
+        - total
+        - page
+        - size
 
     GetResourcesResponse:
       type: object

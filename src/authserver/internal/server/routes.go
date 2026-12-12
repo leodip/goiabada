@@ -456,6 +456,7 @@ func (s *Server) initRoutes(branches appBranches) {
 
 		// User permissions routes
 		admin.read("/users/{id}/permissions", abilities.UsersAccessRead, apihandlers.HandleUserPermissionsGet(s.database))
+		admin.read("/users/{id}/effective-permissions", abilities.UsersAccessRead, apihandlers.HandleUserEffectivePermissionsGet(s.database))
 		admin.route(http.MethodPut, "/users/{id}/permissions", abilities.UsersAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleUserPermissionsPut(s.database, auditLogger))
 
 		// Group permissions routes

@@ -126,6 +126,7 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 
 	// permissions.go
 	"GetUserPermissions":                  {abilities.UsersAccessRead},
+	"GetUserEffectivePermissions":         {abilities.UsersAccessRead},
 	"UpdateUserPermissions":               {abilities.UsersAccessWrite},
 	"GetPermissionsByResource":            {abilities.ResourcesRead},
 	"UpdateResourcePermissions":           {abilities.ResourcesWrite},
