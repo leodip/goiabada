@@ -38,10 +38,10 @@
     <div class="check-list">
       {{ range $i, $s := .scopes }}
       <label class="check-row" for="consent{{ $i }}">
-        <input type="checkbox" id="consent{{ $i }}" name="consent{{ $i }}" checked>
+        <input type="checkbox" id="consent{{ $i }}" name="consent{{ $i }}" checked aria-labelledby="consent{{ $i }}-label" aria-describedby="consent{{ $i }}-scope">
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ .Description }}</span>
-          <span class="code-hint" dir="ltr">{{ .Scope }}</span>
+          <span class="choice-label" id="consent{{ $i }}-label">{{ .Description }}</span>
+          <span class="code-hint" id="consent{{ $i }}-scope" dir="ltr">{{ .Scope }}</span>
         </span>
       </label>
       {{ end }}
