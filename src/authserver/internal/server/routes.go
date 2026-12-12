@@ -430,13 +430,16 @@ func (s *Server) initRoutes(branches appBranches) {
 			noCeiling("creates a group, which holds no permission: a new group is never an administrator"),
 			apihandlers.HandleGroupCreatePost(s.database, identifierValidator, auditLogger))
 		admin.read("/groups/{id}", abilities.GroupsRead, apihandlers.HandleGroupGet(s.database))
+		admin.read("/groups/{id}/holdings", abilities.GroupsHoldingsRead, apihandlers.HandleGroupHoldingsGet(s.database))
 		admin.route(http.MethodPut, "/groups/{id}", abilities.GroupsWrite, withCeilings(ceilingTarget), apihandlers.HandleGroupUpdatePut(s.database, identifierValidator, auditLogger))
 		admin.route(http.MethodDelete, "/groups/{id}", abilities.GroupsWrite, withCeilings(ceilingGrant), apihandlers.HandleGroupDelete(s.database, auditLogger))
 		admin.read("/groups/{id}/members", abilities.GroupsRead, apihandlers.HandleGroupMembersGet(s.database))
 		admin.route(http.MethodPost, "/groups/{id}/members", abilities.GroupsAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleGroupMemberAddPost(s.database, auditLogger))
 		admin.route(http.MethodDelete, "/groups/{id}/members/{userId}", abilities.GroupsAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleGroupMemberDelete(s.database, auditLogger))
+		admin.read("/groups/{id}/client-members", abilities.ClientsRead, apihandlers.HandleGroupClientMembersGet(s.database))
 		admin.read("/users/{id}/groups", abilities.UsersAccessRead, apihandlers.HandleUserGroupsGet(s.database))
 		admin.route(http.MethodPut, "/users/{id}/groups", abilities.UsersAccessWrite, withCeilings(ceilingGrant, ceilingTarget), apihandlers.HandleUserGroupsPut(s.database, auditLogger))
+		admin.read("/clients/{id}/groups", abilities.ClientsRead, apihandlers.HandleClientGroupsGet(s.database))
 
 		// Group search
 		admin.read("/groups/search", abilities.GroupsRead, apihandlers.HandleGroupsSearchGet(s.database))
@@ -675,6 +678,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.read("/lookups/resources/{id}/permissions", abilities.LookupPermissions, apihandlers.HandleLookupResourcePermissionsGet(s.database))
 		admin.read("/lookups/clients", abilities.LookupClients, apihandlers.HandleLookupClientsGet(s.database))
 		admin.read("/lookups/brands", abilities.LookupBrands, apihandlers.HandleLookupBrandsGet(s.database))
+		admin.read("/lookups/groups", abilities.LookupGroups, apihandlers.HandleLookupGroupsGet(s.database))
 	})
 
 	// Account API routes (self-service)

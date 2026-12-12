@@ -369,3 +369,10 @@ type GetClientIntrospectionResourcesResponse struct {
 	Client    ClientResponse     `json:"client"`
 	Resources []ResourceResponse `json:"resources"`
 }
+
+// GetClientGroupsResponse is a client and the groups it belongs to in their narrow identity shape
+// (id, groupIdentifier, description). Groups is never null: a client in no groups answers [].
+type GetClientGroupsResponse struct {
+	Client ClientResponse        `json:"client"`
+	Groups []LookupGroupResponse `json:"groups"`
+}

@@ -623,3 +623,217 @@ func TestNarrowPermissions_GroupsWithClientMembersScopeMatrix(t *testing.T) {
 		_ = dResp.Body.Close()
 	})
 }
+
+// TestNarrowPermissions_ClientGroupPreviewsAndReads verifies the limited group discovery, holdings
+// preview, client-groups read, and paged group client-members read with real tokens (#1120
+// decisions 7, 8 and 10):
+//   - manage-clients alone reads lookups/groups, clients/{id}/groups, groups/{id}/holdings, and
+//     groups/{id}/client-members, and is refused full group, permissions, roles, attributes, and
+//     user members reads;
+//   - read-clients alone reads groups/{id}/holdings, clients/{id}/groups, and
+//     groups/{id}/client-members, and is refused lookups/groups and full group reads;
+//   - manage-users alone reads lookups/groups and groups/{id}/holdings, and is refused
+//     clients/{id}/groups and groups/{id}/client-members.
+func TestNarrowPermissions_ClientGroupPreviewsAndReads(t *testing.T) {
+	ctx := context.Background()
+	baseURL := appConfig.AuthServer.BaseURL
+
+	ordinaryRes := createResource(t)
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, ordinaryRes.ID) })
+	ordinaryPerm := createPermission(t, ordinaryRes.ID)
+	ordinaryRole := createTestRoleWithPermissions(t, ordinaryPerm.ID)
+
+	readUsersPermID := authServerPermissionID(t, builtin.ReadUsersPermissionIdentifier)
+	adminRole := createTestRoleWithPermissions(t, readUsersPermID)
+
+	ordinaryGroup := &record.Group{
+		GroupIdentifier:      "preview-ord-" + fake.LetterN(8),
+		Description:          "Ordinary preview group",
+		IncludeInIDToken:     true,
+		IncludeInAccessToken: true,
+	}
+	require.NoError(t, database.CreateGroup(ctx, nil, ordinaryGroup))
+	t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, ordinaryGroup.ID) })
+	createTestGroupPermission(t, ordinaryGroup.ID, ordinaryPerm.ID)
+	require.NoError(t, database.CreateGroupRole(ctx, nil, &record.GroupRole{
+		GroupID: ordinaryGroup.ID,
+		RoleID:  ordinaryRole.ID,
+	}))
+
+	adminGroup := &record.Group{
+		GroupIdentifier: "preview-adm-" + fake.LetterN(8),
+		Description:     "Administrative preview group",
+	}
+	require.NoError(t, database.CreateGroup(ctx, nil, adminGroup))
+	t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, adminGroup.ID) })
+	require.NoError(t, database.CreateGroupRole(ctx, nil, &record.GroupRole{
+		GroupID: adminGroup.ID,
+		RoleID:  adminRole.ID,
+	}))
+
+	secretEnc, err := dataCipher.Encrypt("client-secret-not-leaked")
+	require.NoError(t, err)
+	memberClient := &record.Client{
+		ClientIdentifier:         "preview-member-svc-" + fake.LetterN(8),
+		Description:              "Service in group",
+		Enabled:                  true,
+		IsPublic:                 false,
+		ClientCredentialsEnabled: true,
+		ClientSecretEncrypted:    secretEnc,
+	}
+	require.NoError(t, database.CreateClient(ctx, nil, memberClient))
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, memberClient.ID) })
+
+	require.NoError(t, database.CreateClientGroup(ctx, nil, &record.ClientGroup{
+		ClientID: memberClient.ID,
+		GroupID:  ordinaryGroup.ID,
+	}))
+
+	assertRefused := func(t *testing.T, resp *http.Response) {
+		t.Helper()
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusForbidden, resp.StatusCode)
+		var errResp api.ErrorResponse
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
+		assert.Equal(t, "INSUFFICIENT_SCOPE", errResp.ErrorCode)
+		assert.Contains(t, resp.Header.Get("WWW-Authenticate"), `error="insufficient_scope"`)
+	}
+
+	assertNarrowGroupKeys := func(t *testing.T, entry map[string]any) {
+		t.Helper()
+		keys := make([]string, 0, len(entry))
+		for k := range entry {
+			keys = append(keys, k)
+		}
+		assert.ElementsMatch(t, []string{"id", "groupIdentifier", "description"}, keys,
+			"narrow group representation must not leak settings, timestamps or counts")
+	}
+
+	t.Run("manage-clients alone", func(t *testing.T) {
+		token, _ := createClientWithGranularScopes(t, builtin.ManageClientsPermissionIdentifier)
+
+		// Allowed: lookups/groups (whole, sorted, narrow).
+		lookupResp := makeAPIRequest(t, http.MethodGet, baseURL+"/api/v1/admin/lookups/groups", token, nil)
+		defer func() { _ = lookupResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, lookupResp.StatusCode)
+		var lookupBody struct {
+			Groups []map[string]any `json:"groups"`
+		}
+		require.NoError(t, json.NewDecoder(lookupResp.Body).Decode(&lookupBody))
+		var foundOrd, foundAdm bool
+		for i, g := range lookupBody.Groups {
+			assertNarrowGroupKeys(t, g)
+			if i > 0 {
+				assert.LessOrEqual(t, lookupBody.Groups[i-1]["groupIdentifier"], g["groupIdentifier"])
+			}
+			if g["groupIdentifier"] == ordinaryGroup.GroupIdentifier {
+				foundOrd = true
+			}
+			if g["groupIdentifier"] == adminGroup.GroupIdentifier {
+				foundAdm = true
+			}
+		}
+		assert.True(t, foundOrd)
+		assert.True(t, foundAdm)
+
+		// Allowed: clients/{id}/groups (narrow group entries).
+		cgResp := makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/clients/%d/groups", baseURL, memberClient.ID), token, nil)
+		defer func() { _ = cgResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, cgResp.StatusCode)
+		var cgBody struct {
+			Client map[string]any   `json:"client"`
+			Groups []map[string]any `json:"groups"`
+		}
+		require.NoError(t, json.NewDecoder(cgResp.Body).Decode(&cgBody))
+		assert.Equal(t, memberClient.ClientIdentifier, cgBody.Client["clientIdentifier"])
+		require.Len(t, cgBody.Groups, 1)
+		assertNarrowGroupKeys(t, cgBody.Groups[0])
+		assert.Equal(t, ordinaryGroup.GroupIdentifier, cgBody.Groups[0]["groupIdentifier"])
+
+		// Allowed: groups/{id}/holdings for ordinary group (changeClientMembers true) and admin group (false).
+		ordHoldResp := makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d/holdings", baseURL, ordinaryGroup.ID), token, nil)
+		defer func() { _ = ordHoldResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, ordHoldResp.StatusCode)
+		var ordHold struct {
+			Group       map[string]any   `json:"group"`
+			Permissions []map[string]any `json:"permissions"`
+			Roles       []map[string]any `json:"roles"`
+			CallerCan   map[string]bool  `json:"callerCan"`
+		}
+		require.NoError(t, json.NewDecoder(ordHoldResp.Body).Decode(&ordHold))
+		assertNarrowGroupKeys(t, ordHold.Group)
+		assert.Equal(t, ordinaryGroup.GroupIdentifier, ordHold.Group["groupIdentifier"])
+		require.Len(t, ordHold.Permissions, 1)
+		assert.Equal(t, ordinaryPerm.PermissionIdentifier, ordHold.Permissions[0]["permissionIdentifier"])
+		require.Len(t, ordHold.Roles, 1)
+		assert.Equal(t, ordinaryRole.RoleIdentifier, ordHold.Roles[0]["roleIdentifier"])
+		assert.Equal(t, map[string]bool{"changeClientMembers": true}, ordHold.CallerCan)
+
+		admHoldResp := makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d/holdings", baseURL, adminGroup.ID), token, nil)
+		defer func() { _ = admHoldResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, admHoldResp.StatusCode)
+		var admHold struct {
+			CallerCan map[string]bool `json:"callerCan"`
+		}
+		require.NoError(t, json.NewDecoder(admHoldResp.Body).Decode(&admHold))
+		assert.Equal(t, map[string]bool{"changeClientMembers": false}, admHold.CallerCan)
+
+		// Allowed: groups/{id}/client-members (no secrets).
+		cmResp := makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members", baseURL, ordinaryGroup.ID), token, nil)
+		defer func() { _ = cmResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, cmResp.StatusCode)
+		var cmBody struct {
+			Members []map[string]any `json:"members"`
+			Total   int              `json:"total"`
+		}
+		require.NoError(t, json.NewDecoder(cmResp.Body).Decode(&cmBody))
+		assert.Equal(t, 1, cmBody.Total)
+		require.Len(t, cmBody.Members, 1)
+		assert.Equal(t, memberClient.ClientIdentifier, cmBody.Members[0]["clientIdentifier"])
+		assert.NotContains(t, cmBody.Members[0], "clientSecret")
+
+		// Denied: full group, permissions, roles, attributes, and user members reads.
+		assertRefused(t, makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d", baseURL, ordinaryGroup.ID), token, nil))
+		assertRefused(t, makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d/permissions", baseURL, ordinaryGroup.ID), token, nil))
+		assertRefused(t, makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d/roles", baseURL, ordinaryGroup.ID), token, nil))
+		assertRefused(t, makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d/attributes", baseURL, ordinaryGroup.ID), token, nil))
+		assertRefused(t, makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d/members", baseURL, ordinaryGroup.ID), token, nil))
+	})
+
+	t.Run("read-clients alone", func(t *testing.T) {
+		token, _ := createClientWithGranularScopes(t, builtin.ReadClientsPermissionIdentifier)
+
+		// Allowed: holdings, client groups, and group client-members.
+		holdResp := makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d/holdings", baseURL, ordinaryGroup.ID), token, nil)
+		_ = holdResp.Body.Close()
+		assert.Equal(t, http.StatusOK, holdResp.StatusCode)
+
+		cgResp := makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/clients/%d/groups", baseURL, memberClient.ID), token, nil)
+		_ = cgResp.Body.Close()
+		assert.Equal(t, http.StatusOK, cgResp.StatusCode)
+
+		cmResp := makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members", baseURL, ordinaryGroup.ID), token, nil)
+		_ = cmResp.Body.Close()
+		assert.Equal(t, http.StatusOK, cmResp.StatusCode)
+
+		// Denied: lookups/groups and full group reads.
+		assertRefused(t, makeAPIRequest(t, http.MethodGet, baseURL+"/api/v1/admin/lookups/groups", token, nil))
+		assertRefused(t, makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d", baseURL, ordinaryGroup.ID), token, nil))
+		assertRefused(t, makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d/members", baseURL, ordinaryGroup.ID), token, nil))
+	})
+
+	t.Run("manage-users alone cannot read client memberships", func(t *testing.T) {
+		token, _ := createClientWithGranularScopes(t, builtin.ManageUsersPermissionIdentifier)
+
+		lookupResp := makeAPIRequest(t, http.MethodGet, baseURL+"/api/v1/admin/lookups/groups", token, nil)
+		_ = lookupResp.Body.Close()
+		assert.Equal(t, http.StatusOK, lookupResp.StatusCode)
+
+		holdResp := makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d/holdings", baseURL, ordinaryGroup.ID), token, nil)
+		_ = holdResp.Body.Close()
+		assert.Equal(t, http.StatusOK, holdResp.StatusCode)
+
+		assertRefused(t, makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/clients/%d/groups", baseURL, memberClient.ID), token, nil))
+		assertRefused(t, makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d/client-members", baseURL, ordinaryGroup.ID), token, nil))
+	})
+}

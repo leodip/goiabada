@@ -1210,6 +1210,16 @@ func groupCallerCan(r *http.Request, database administrativeGroupPolicyDatabase,
 	return buildGroupCallerCan(r, change, clientCount), nil
 }
 
+// groupHoldingsCallerCan builds GET /groups/{id}/holdings's single client-membership decision from
+// the shared group administrative ceiling predicate (#1120 decision 10).
+func groupHoldingsCallerCan(r *http.Request, database administrativeGroupPolicyDatabase, groupID int64) (api.GroupHoldingsCallerCanResponse, error) {
+	change, _, err := callerCanChangeGroup(r, database, groupID)
+	if err != nil {
+		return api.GroupHoldingsCallerCanResponse{}, err
+	}
+	return api.GroupHoldingsCallerCanResponse{ChangeClientMembers: change}, nil
+}
+
 // groupsCallerCan builds callerCan for a batch of groups together, agreeing with groupCallerCan
 // for every group while reading group permissions and roles once for the whole list. An
 // authserver:manage caller reads nothing extra and gets all actions true for every group (#1127

@@ -510,6 +510,27 @@ func TestWireJSON_GroupFamily(t *testing.T) {
 			literal: `{` + wireGroupResponseFields + `,"callerCan":{"change":true,"changeHoldings":false,"delete":false}}`,
 		},
 		{
+			name:    "LookupGroupResponse carries only narrow identity fields",
+			value:   ToLookupGroupResponse(&group),
+			literal: `{"id":2,"groupIdentifier":"admins","description":"administrators"}`,
+		},
+		{
+			name:    "GetLookupGroupsResponse empty slice marshals as empty array",
+			value:   api.GetLookupGroupsResponse{Groups: ToLookupGroupResponses(nil)},
+			literal: `{"groups":[]}`,
+		},
+		{
+			name: "GetGroupHoldingsResponse carries narrow group identity and single callerCan flag",
+			value: api.GetGroupHoldingsResponse{
+				Group:       *ToLookupGroupResponse(&group),
+				Permissions: []api.PermissionResponse{},
+				Roles:       []api.RoleResponse{},
+				CallerCan:   api.GroupHoldingsCallerCanResponse{ChangeClientMembers: true},
+			},
+			literal: `{"group":{"id":2,"groupIdentifier":"admins","description":"administrators"},` +
+				`"permissions":[],"roles":[],"callerCan":{"changeClientMembers":true}}`,
+		},
+		{
 			name: "GroupAttributeResponse",
 			value: ToGroupAttributeResponse(&record.GroupAttribute{
 				ID:               41,

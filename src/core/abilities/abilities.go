@@ -30,6 +30,7 @@ const (
 	UsersWrite           Ability = "users.write"
 	UsersExport          Ability = "users.export"
 	GroupsRead           Ability = "groups.read"
+	GroupsHoldingsRead   Ability = "groups.holdings.read"
 	GroupsAttributesRead Ability = "groups.attributes.read"
 	GroupsAccessWrite    Ability = "groups.access.write"
 	GroupsWrite          Ability = "groups.write"
@@ -55,6 +56,7 @@ const (
 	LookupPermissions    Ability = "lookup.permissions"
 	LookupClients        Ability = "lookup.clients"
 	LookupBrands         Ability = "lookup.brands"
+	LookupGroups         Ability = "lookup.groups"
 	FullAdministrator    Ability = "full-administrator"
 )
 
@@ -161,6 +163,15 @@ var (
 			{scopeManageUsers},
 			{scopeManage},
 			{scopeReadUsers},
+			{scopeGrantPermissions},
+		},
+		GroupsHoldingsRead: {
+			{scopeAdminRead},
+			{scopeManageUsers},
+			{scopeManageClients},
+			{scopeManage},
+			{scopeReadUsers},
+			{scopeReadClients},
 			{scopeGrantPermissions},
 		},
 		GroupsAttributesRead: {
@@ -321,6 +332,14 @@ var (
 			{scopeManageClients},
 			{scopeReadClients},
 			{scopeManage},
+		},
+		LookupGroups: {
+			{scopeAdminRead},
+			{scopeManageUsers},
+			{scopeManageClients},
+			{scopeManage},
+			{scopeReadUsers},
+			{scopeGrantPermissions},
 		},
 		FullAdministrator: {
 			{scopeManage},

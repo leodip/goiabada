@@ -1646,12 +1646,48 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/admin/groups/{id}/holdings:
+    get:
+      tags: [Groups]
+      summary: Preview group holdings
+      description: |
+        Get a group's narrow identity (`id`, `groupIdentifier`, and `description`), its own
+        permissions, its assigned roles, and `callerCan.changeClientMembers` without exposing group
+        settings, attributes, or member counts. Combine `callerCan.changeClientMembers` with the
+        client's `callerCan.change` and a client-write scope (`authserver:manage-clients` or
+        `authserver:manage`) to know whether moving that client on this group is allowed.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage-clients`, `authserver:manage`, `authserver:read-users`,
+        `authserver:read-clients`, or `authserver:grant-permissions`.
+      operationId: getGroupHoldings
+      parameters:
+        - $ref: '#/components/parameters/GroupIdParam'
+      responses:
+        '200':
+          description: Limited group holdings preview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetGroupHoldingsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/admin/groups/{id}/members:
     get:
       tags: [Group Members]
       summary: List group members
       description: |
-        Get members of a group with pagination
+        Get user members of a group with pagination. Client members are listed separately at
+        `GET /api/v1/admin/groups/{id}/client-members`.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
@@ -1748,6 +1784,40 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/LastAdministrator'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/groups/{id}/client-members:
+    get:
+      tags: [Group Members]
+      summary: List group client members
+      description: |
+        Get clients belonging to a group with pagination, ordered by `clientIdentifier` and `id`.
+        Returned clients never include secrets. User members stay on
+        `GET /api/v1/admin/groups/{id}/members`.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
+        `authserver:manage`, or `authserver:read-clients`.
+      operationId: getGroupClientMembers
+      parameters:
+        - $ref: '#/components/parameters/GroupIdParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+      responses:
+        '200':
+          description: Group client members
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetGroupClientMembersResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -2823,6 +2893,39 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/clients/{id}/groups:
+    get:
+      tags: [Clients]
+      summary: Get client groups
+      description: |
+        Get a client and the groups it belongs to in their narrow identity shape (`id`,
+        `groupIdentifier`, and `description`), sorted by `groupIdentifier`. A client's group
+        permissions and group roles count toward its own tokens only while its client credentials
+        flow is on and the client is confidential.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-clients`,
+        `authserver:manage`, or `authserver:read-clients`.
+      operationId: getClientGroups
+      parameters:
+        - $ref: '#/components/parameters/ClientIdParam'
+      responses:
+        '200':
+          description: Client groups
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetClientGroupsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -6711,6 +6814,33 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/admin/lookups/groups:
+    get:
+      tags: [Lookups]
+      summary: Look up groups
+      description: |
+        Get all groups with only their ID, identifier, and description, sorted by
+        `groupIdentifier`. Answered whole without pagination, for callers that need group choices
+        without opening the full groups read.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage-clients`, `authserver:manage`, `authserver:read-users`, or
+        `authserver:grant-permissions`.
+      operationId: getLookupGroups
+      responses:
+        '200':
+          description: Names-only list of groups, sorted by groupIdentifier
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetLookupGroupsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   # =============================================================================
   # ACCOUNT API
   # =============================================================================
@@ -9775,6 +9905,77 @@ components:
       required:
         - group
         - callerCan
+
+    GroupHoldingsCallerCanResponse:
+      type: object
+      description: >-
+        Single client-membership decision returned beside the limited holdings preview on
+        `GET /api/v1/admin/groups/{id}/holdings`. False only when the administrative policy would
+        refuse moving clients on this group with `MANAGE_SCOPE_REQUIRED`; it does not check
+        whether the token holds a write scope. Combine it with the client's `callerCan.change` and
+        `authserver:manage-clients` (or `authserver:manage`).
+      properties:
+        changeClientMembers:
+          type: boolean
+          description: >-
+            Whether the administrative policy lets the caller add or remove clients on this group.
+            False when the group holds an administrative permission (directly or through its roles)
+            and the token lacks `authserver:manage`.
+      required:
+        - changeClientMembers
+
+    GetGroupHoldingsResponse:
+      type: object
+      properties:
+        group:
+          $ref: '#/components/schemas/LookupGroupResponse'
+        permissions:
+          type: array
+          items:
+            $ref: '#/components/schemas/PermissionResponse'
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoleResponse'
+        callerCan:
+          $ref: '#/components/schemas/GroupHoldingsCallerCanResponse'
+      required:
+        - group
+        - permissions
+        - roles
+        - callerCan
+
+    GetGroupClientMembersResponse:
+      type: object
+      properties:
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClientResponse'
+        total:
+          type: integer
+        page:
+          type: integer
+        size:
+          type: integer
+      required:
+        - members
+        - total
+        - page
+        - size
+
+    GetClientGroupsResponse:
+      type: object
+      properties:
+        client:
+          $ref: '#/components/schemas/ClientResponse'
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/LookupGroupResponse'
+      required:
+        - client
+        - groups
 
     CreateGroupRequest:
       type: object
@@ -13894,3 +14095,28 @@ components:
             $ref: '#/components/schemas/LookupBrandResponse'
       required:
         - brands
+
+    LookupGroupResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        groupIdentifier:
+          type: string
+        description:
+          type: string
+      required:
+        - id
+        - groupIdentifier
+        - description
+
+    GetLookupGroupsResponse:
+      type: object
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/LookupGroupResponse'
+      required:
+        - groups

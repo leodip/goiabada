@@ -288,6 +288,11 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		allEleven: true,
 	},
 	{
+		route:     "GET /api/v1/admin/groups/{id}/holdings",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManageClients, scopeTableManage, scopeTableReadUsers, scopeTableReadClients, scopeTableGrantPermissions},
+		allEleven: true,
+	},
+	{
 		route: "PUT /api/v1/admin/groups/{id}",
 		alone: []string{scopeTableManageUsers, scopeTableManage},
 	},
@@ -311,6 +316,11 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		allEleven: true,
 	},
 	{
+		route:     "GET /api/v1/admin/groups/{id}/client-members",
+		alone:     []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage, scopeTableReadClients},
+		allEleven: true,
+	},
+	{
 		route:     "GET /api/v1/admin/users/{id}/groups",
 		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableGrantPermissions},
 		allEleven: true,
@@ -318,6 +328,11 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 	{
 		route:     "PUT /api/v1/admin/users/{id}/groups",
 		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableGrantPermissions},
+		allEleven: true,
+	},
+	{
+		route:     "GET /api/v1/admin/clients/{id}/groups",
+		alone:     []string{scopeTableAdminRead, scopeTableManageClients, scopeTableManage, scopeTableReadClients},
 		allEleven: true,
 	},
 	{
@@ -928,6 +943,11 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 	{
 		route:     "GET /api/v1/admin/lookups/brands",
 		alone:     []string{scopeTableAdminRead, scopeTableManageClients, scopeTableReadClients, scopeTableManage},
+		allEleven: true,
+	},
+	{
+		route:     "GET /api/v1/admin/lookups/groups",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManageClients, scopeTableManage, scopeTableReadUsers, scopeTableGrantPermissions},
 		allEleven: true,
 	},
 }

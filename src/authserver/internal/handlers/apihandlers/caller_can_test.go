@@ -269,6 +269,82 @@ func TestHandleGroupGet_CallerCan(t *testing.T) {
 	})
 }
 
+func TestHandleGroupHoldingsGet_CallerCan(t *testing.T) {
+	t.Parallel()
+
+	wantKeys := []string{"changeClientMembers"}
+
+	stubEmptyHoldings := func(database *datamocks.Database) {
+		database.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), targetGroupID).
+			Return(&record.Group{ID: targetGroupID, GroupIdentifier: "team", Description: "Team"}, nil).Once()
+		database.On("GroupLoadPermissions", mock.Anything, (*sql.Tx)(nil), mock.AnythingOfType("*record.Group")).
+			Return(nil).Once()
+		database.On("GetGroupRolesByGroupID", mock.Anything, (*sql.Tx)(nil), targetGroupID).
+			Return(([]record.GroupRole)(nil), nil).Once()
+	}
+
+	t.Run("manage token gets changeClientMembers true without reading policy tables", func(t *testing.T) {
+		t.Parallel()
+		database := datamocks.NewDatabase(t)
+		stubEmptyHoldings(database)
+
+		req := targetRequest(http.MethodGet, "/api/v1/admin/groups/57/holdings", "", "authserver:manage", map[string]string{"id": strconv.FormatInt(targetGroupID, 10)})
+		rr := httptest.NewRecorder()
+		HandleGroupHoldingsGet(database).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		got := decodeCallerCan(t, rr.Body.Bytes(), wantKeys)
+		assert.Equal(t, map[string]bool{"changeClientMembers": true}, got)
+		database.AssertExpectations(t)
+	})
+
+	nonManageCases := []struct {
+		name      string
+		scope     string
+		holding   targetHolding
+		wantAllow bool
+	}{
+		{name: "manage-clients on ordinary group", scope: "authserver:manage-clients", holding: ordinaryTargetGroup, wantAllow: true},
+		{name: "manage-clients on administrative group directly", scope: "authserver:manage-clients", holding: administrativeTargetGroup, wantAllow: false},
+		{name: "manage-clients on administrative group through a role", scope: "authserver:manage-clients", holding: administrativeTargetGroupThroughARole, wantAllow: false},
+		{name: "read-clients on ordinary group", scope: "authserver:read-clients", holding: ordinaryTargetGroup, wantAllow: true},
+		{name: "read-clients on administrative group directly", scope: "authserver:read-clients", holding: administrativeTargetGroup, wantAllow: false},
+	}
+
+	for _, tc := range nonManageCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			database := datamocks.NewDatabase(t)
+			stubEmptyHoldings(database)
+			expectGroupHolding(database, tc.holding)
+
+			req := targetRequest(http.MethodGet, "/api/v1/admin/groups/57/holdings", "", tc.scope, map[string]string{"id": strconv.FormatInt(targetGroupID, 10)})
+			rr := httptest.NewRecorder()
+			HandleGroupHoldingsGet(database).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			got := decodeCallerCan(t, rr.Body.Bytes(), wantKeys)
+			assert.Equal(t, map[string]bool{"changeClientMembers": tc.wantAllow}, got)
+			database.AssertExpectations(t)
+		})
+	}
+
+	t.Run("policy read failure answers 500", func(t *testing.T) {
+		t.Parallel()
+		database := datamocks.NewDatabase(t)
+		stubEmptyHoldings(database)
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
+			Return(([]record.GroupPermission)(nil), errors.New("db down")).Once()
+
+		req := targetRequest(http.MethodGet, "/api/v1/admin/groups/57/holdings", "", "authserver:manage-clients", map[string]string{"id": strconv.FormatInt(targetGroupID, 10)})
+		rr := httptest.NewRecorder()
+		HandleGroupHoldingsGet(database).ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusInternalServerError, rr.Code)
+		database.AssertExpectations(t)
+	})
+}
+
 func TestHandleRoleGet_CallerCan(t *testing.T) {
 	t.Parallel()
 

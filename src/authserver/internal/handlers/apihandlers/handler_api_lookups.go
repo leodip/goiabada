@@ -1,6 +1,7 @@
 package apihandlers
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"net/http"
@@ -29,6 +30,10 @@ type lookupClientsDatabase interface {
 type lookupBrandsDatabase interface {
 	GetAllBrands(ctx context.Context, tx *sql.Tx) ([]record.Brand, error)
 	GetDefaultBrand(ctx context.Context, tx *sql.Tx) (*record.Brand, error)
+}
+
+type lookupGroupsDatabase interface {
+	GetAllGroups(ctx context.Context, tx *sql.Tx) ([]record.Group, error)
 }
 
 // HandleLookupResourcesGet - GET /api/v1/admin/lookups/resources
@@ -123,5 +128,26 @@ func HandleLookupBrandsGet(database lookupBrandsDatabase) http.HandlerFunc {
 		})
 
 		writeJSON(w, r, http.StatusOK, api.GetLookupBrandsResponse{Brands: items})
+	}
+}
+
+// HandleLookupGroupsGet - GET /api/v1/admin/lookups/groups
+func HandleLookupGroupsGet(database lookupGroupsDatabase) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		groups, err := database.GetAllGroups(r.Context(), nil)
+		if err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error getting all groups"))
+			return
+		}
+
+		items := apimapping.ToLookupGroupResponses(groups)
+		slices.SortFunc(items, func(a, b api.LookupGroupResponse) int {
+			if c := strings.Compare(a.GroupIdentifier, b.GroupIdentifier); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.ID, b.ID)
+		})
+
+		writeJSON(w, r, http.StatusOK, api.GetLookupGroupsResponse{Groups: items})
 	}
 }
