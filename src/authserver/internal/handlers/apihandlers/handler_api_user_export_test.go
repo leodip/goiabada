@@ -32,30 +32,31 @@ import (
 // userExportStore is the endpoint's port, implemented directly: one user's rows as the database
 // answers them, in the order given, which is not id order, and the read that fails, if any.
 type userExportStore struct {
-	users            map[int64]*record.User
-	attributes       []record.UserAttribute
-	groups           []record.Group
-	groupAttributes  map[int64][]record.GroupAttribute
-	groupPermissions map[int64][]record.Permission
-	groupRoles       map[int64][]record.GroupRole
-	memberCounts     map[int64]int
-	permissions      []record.Permission
-	userRoles        []record.UserRole
-	roles            map[int64]record.Role
-	rolePermissions  map[int64][]record.Permission
-	resources        map[int64]record.Resource
-	consents         []record.UserConsent
-	clients          map[int64]record.Client
-	sessions         []record.UserSession
-	sessionClients   map[int64][]record.UserSessionClient
-	acceptances      []record.LegalDocumentAcceptance
-	legalDocuments   []record.LegalDocument
-	legalVersions    map[int64]record.LegalDocumentVersion
-	picture          *record.UserProfilePicture
-	refreshTokens    []record.RefreshToken
-	codes            map[int64]record.Code
-	revokedFamilies  map[string]bool
-	auditLogs        []record.AuditLog
+	users              map[int64]*record.User
+	attributes         []record.UserAttribute
+	groups             []record.Group
+	groupAttributes    map[int64][]record.GroupAttribute
+	groupPermissions   map[int64][]record.Permission
+	groupRoles         map[int64][]record.GroupRole
+	memberCounts       map[int64]int
+	clientMemberCounts map[int64]int
+	permissions        []record.Permission
+	userRoles          []record.UserRole
+	roles              map[int64]record.Role
+	rolePermissions    map[int64][]record.Permission
+	resources          map[int64]record.Resource
+	consents           []record.UserConsent
+	clients            map[int64]record.Client
+	sessions           []record.UserSession
+	sessionClients     map[int64][]record.UserSessionClient
+	acceptances        []record.LegalDocumentAcceptance
+	legalDocuments     []record.LegalDocument
+	legalVersions      map[int64]record.LegalDocumentVersion
+	picture            *record.UserProfilePicture
+	refreshTokens      []record.RefreshToken
+	codes              map[int64]record.Code
+	revokedFamilies    map[string]bool
+	auditLogs          []record.AuditLog
 
 	// failing names the one read that answers err; "" for none, "*" for every read.
 	failing string
@@ -107,6 +108,19 @@ func (d *userExportStore) CountGroupMembers(_ context.Context, _ *sql.Tx, groupI
 		return 0, err
 	}
 	return d.memberCounts[groupID], nil
+}
+
+func (d *userExportStore) CountGroupClientMembersByGroupIDs(_ context.Context, _ *sql.Tx, groupIDs []int64) (map[int64]int, error) {
+	if err := d.read("CountGroupClientMembersByGroupIDs", 0); err != nil {
+		return nil, err
+	}
+	counts := make(map[int64]int, len(groupIDs))
+	for _, groupID := range groupIDs {
+		if count := d.clientMemberCounts[groupID]; count > 0 {
+			counts[groupID] = count
+		}
+	}
+	return counts, nil
 }
 
 func (d *userExportStore) GetGroupAttributesByGroupID(_ context.Context, _ *sql.Tx, groupID int64) ([]record.GroupAttribute, error) {
@@ -665,6 +679,7 @@ func exportEverythingDatabase(now time.Time) *userExportStore {
 		{ID: 5, CreatedAt: at("2025-01-10T09:00:00Z"), GroupIdentifier: "sales", Description: "Sales team", IncludeInAccessToken: true},
 	}
 	store.memberCounts = map[int64]int{5: 3, 8: 1}
+	store.clientMemberCounts = map[int64]int{5: 2}
 	store.groupAttributes = map[int64][]record.GroupAttribute{
 		5: {
 			{ID: 31, Key: "region", Value: "south", IncludeInIDToken: true, GroupID: 5},
@@ -775,7 +790,7 @@ const exportEverythingParts = `{
 	],
 	"groups": [
 		{"id": 5, "createdAt": "2025-01-10T09:00:00Z", "updatedAt": null, "groupIdentifier": "sales",
-			"description": "Sales team", "includeInIdToken": false, "includeInAccessToken": true, "memberCount": 3,
+			"description": "Sales team", "includeInIdToken": false, "includeInAccessToken": true, "memberCount": 3, "clientMemberCount": 2,
 			"attributes": [
 				{"id": 31, "createdAt": null, "updatedAt": null, "key": "region", "value": "south",
 					"includeInIdToken": true, "includeInAccessToken": false, "groupId": 5}
@@ -799,7 +814,7 @@ const exportEverythingParts = `{
 				]}
 			]},
 		{"id": 8, "createdAt": null, "updatedAt": null, "groupIdentifier": "auditors",
-			"description": "Auditors", "includeInIdToken": true, "includeInAccessToken": false, "memberCount": 1,
+			"description": "Auditors", "includeInIdToken": true, "includeInAccessToken": false, "memberCount": 1, "clientMemberCount": 0,
 			"attributes": [], "permissions": [], "roles": []}
 	],
 	"permissions": [
@@ -913,7 +928,7 @@ func TestHandleUserExportGet_ThePartsHoldNoSecret(t *testing.T) {
 // never a document with a part missing, and records nothing (decision 5).
 func TestHandleUserExportGet_AFailedReadOfAnyPartIsAFiveHundred(t *testing.T) {
 	for _, read := range []string{
-		"GetUserAttributesByUserID", "UserLoadGroups", "CountGroupMembers", "GetGroupAttributesByGroupID",
+		"GetUserAttributesByUserID", "UserLoadGroups", "CountGroupMembers", "CountGroupClientMembersByGroupIDs", "GetGroupAttributesByGroupID",
 		"GroupLoadPermissions", "GetGroupRolesByGroupIDs", "UserLoadPermissions", "GetUserRolesByUserID",
 		"GetRolesByIDs", "RolesLoadPermissions", "GetResourceByID", "GetConsentsByUserID",
 		"UserConsentsLoadClients", "GetUserSessionsByUserID", "UserSessionsLoadClients", "GetClientsByIDs",

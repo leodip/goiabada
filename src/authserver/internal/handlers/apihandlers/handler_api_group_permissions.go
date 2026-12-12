@@ -20,8 +20,9 @@ import (
 // the catalogue they are granted from, and what the administrative policy reads to judge a save.
 type groupPermissionsDatabase interface {
 	administrativeGroupPolicyDatabase
+	groupClientMembersPolicyDatabase
+	groupMemberCounter
 	lastAdministratorDatabase
-	CountGroupMembers(ctx context.Context, tx *sql.Tx, groupID int64) (int, error)
 	CreateGroupPermission(ctx context.Context, tx *sql.Tx, groupPermission *record.GroupPermission) error
 	DeleteGroupPermission(ctx context.Context, tx *sql.Tx, groupPermissionID int64) error
 	GetGroupByID(ctx context.Context, tx *sql.Tx, groupID int64) (*record.Group, error)
@@ -76,14 +77,14 @@ func HandleGroupPermissionsGet(
 			}
 		}
 
-		memberCounts, err := countGroupMembers(r.Context(), database, []record.Group{*group})
+		memberCounts, clientMemberCounts, err := countGroupMembers(r.Context(), database, []record.Group{*group})
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
 		}
 
 		response := api.GetGroupPermissionsResponse{
-			Group:       *apimapping.ToGroupResponse(group, memberCounts[group.ID]),
+			Group:       *apimapping.ToGroupResponse(group, memberCounts[group.ID], clientMemberCounts[group.ID]),
 			Permissions: apimapping.ToPermissionResponses(group.Permissions),
 		}
 
@@ -159,7 +160,11 @@ func HandleGroupPermissionsPut(
 		if !groupTargetCeilingAllows(w, r, database, auditLogger, group.ID) {
 			return
 		}
+		if !groupClientMembersScopeAllows(w, r, database, group.ID) {
+			return
+		}
 		holdsManage := callerHoldsManage(r)
+		holdsClientsWrite := callerHasClientsWrite(r)
 
 		grantKey := func(gp record.GroupPermission) int64 { return gp.PermissionID }
 		grantID := func(gp record.GroupPermission) int64 { return gp.ID }
@@ -179,8 +184,10 @@ func HandleGroupPermissionsPut(
 		// Revoking manage from a group takes it from every member at once and can remove the last
 		// administrator, so the transaction takes the administrators' lock first and the save is
 		// refused, rolled back, when it would leave no enabled user holding manage (#402 decisions
-		// 10 and 11).
+		// 10 and 11). Under the same lock, callers without authserver:manage re-check both the
+		// target ceiling and the client-members scope requirement (#1120 decision 9).
 		var granted, revoked []int64
+		var groupUserCount, groupClientCount int
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			administrators, lockErr := lockAdministrators(r.Context(), database, tx)
 			if lockErr != nil {
@@ -201,6 +208,11 @@ func HandleGroupPermissionsPut(
 				if ceilingErr := checkGroupTargetCeilingTx(r.Context(), database, tx, group.ID); ceilingErr != nil {
 					return ceilingErr
 				}
+				if !holdsClientsWrite {
+					if scopeErr := checkGroupClientMembersScopeTx(r.Context(), database, tx, group.ID); scopeErr != nil {
+						return scopeErr
+					}
+				}
 			} else {
 				if decideErr := administrators.decide(r.Context(), slices.Contains(attemptRevoked, administrators.manageID)); decideErr != nil {
 					return decideErr
@@ -219,15 +231,27 @@ func HandleGroupPermissionsPut(
 					return errs.Wrapf(createErr, "database error granting permission %d", permissionID)
 				}
 			}
+			var attemptUserCount, attemptClientCount int
 			if holdsManage {
 				if guardErr := administrators.leavesAnAdministrator(r.Context()); guardErr != nil {
 					return guardErr
 				}
+				if containsAnyAdministrative(insert, administrative) || containsAnyAdministrative(attemptRevoked, administrative) {
+					var countErr error
+					attemptUserCount, attemptClientCount, countErr = countGroupMembersTx(r.Context(), database, tx, group.ID)
+					if countErr != nil {
+						return countErr
+					}
+				}
 			}
 			granted, revoked = insert, attemptRevoked
+			groupUserCount, groupClientCount = attemptUserCount, attemptClientCount
 			return nil
 		})
 		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
+		if handleGroupClientMembersScopeRequired(w, r, err) {
 			return
 		}
 		if errors.Is(err, errLastAdministrator) {
@@ -255,7 +279,7 @@ func HandleGroupPermissionsPut(
 				"logged_in_user": callerSubject(r),
 			})
 		}
-		recordAdministrativePermissionChanges(r, auditLogger, administrative, targetKindGroup, group.ID, granted, revoked)
+		recordGroupAdministrativePermissionChanges(r, auditLogger, administrative, group.ID, granted, revoked, groupUserCount, groupClientCount)
 
 		// Return success response
 		response := api.SuccessResponse{Success: true}

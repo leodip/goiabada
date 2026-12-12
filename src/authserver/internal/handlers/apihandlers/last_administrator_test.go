@@ -160,9 +160,12 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 			membershipChanges[4].expectReads(database, administrativeGroupID, false)
 		},
 		expectDecision: func(database *datamocks.Database) {
-			expectDirectManageGroupPermissionsOn(database, guardTx, administrativeGroupID)
+			expectGroupPermissionsOn(database, guardTx, administrativeGroupID)
+			expectAuthServerPermissionsOn(database, guardTx)
 		},
 		expectWrite: func(database *datamocks.Database) {
+			database.On("CountGroupMembers", mock.Anything, guardTx, administrativeGroupID).Return(1, nil).Once()
+			database.On("CountGroupClientMembers", mock.Anything, guardTx, administrativeGroupID).Return(0, nil).Once()
 			database.On("DeleteGroup", mock.Anything, guardTx, administrativeGroupID).Return(nil).Once()
 		},
 		serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
@@ -344,8 +347,11 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 		},
 		expectDecision: func(database *datamocks.Database) {
 			expectGroupPermissionsOn(database, guardTx, administrativeRoleGroupID)
+			expectAuthServerPermissionsOn(database, guardTx)
 		},
 		expectWrite: func(database *datamocks.Database) {
+			database.On("CountGroupMembers", mock.Anything, guardTx, administrativeRoleGroupID).Return(1, nil).Once()
+			database.On("CountGroupClientMembers", mock.Anything, guardTx, administrativeRoleGroupID).Return(0, nil).Once()
 			database.On("DeleteGroup", mock.Anything, guardTx, administrativeRoleGroupID).Return(nil).Once()
 		},
 		serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
@@ -432,6 +438,7 @@ func TestLastAdministrator_OneOfTwoHoldersIsRemoved(t *testing.T) {
 	expectHoldersCounted(database, removal.tx, 2, 1)
 	removal.expectWrite(database)
 	auditLogger.On("Log", mock.Anything, audit.EventDeletedGroup, mock.Anything).Return().Once()
+	auditLogger.On("Log", mock.Anything, audit.EventAdministrativePermissionChanged, mock.Anything).Return().Once()
 
 	rr := removal.serve(database, auditLogger)
 

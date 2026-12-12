@@ -164,7 +164,7 @@ func TestHandleUserGet_CallerCan(t *testing.T) {
 func TestHandleGroupGet_CallerCan(t *testing.T) {
 	t.Parallel()
 
-	wantKeys := []string{"change"}
+	wantKeys := []string{"change", "changeHoldings", "delete"}
 
 	t.Run("manage token gets change true without reading policy tables", func(t *testing.T) {
 		t.Parallel()
@@ -173,6 +173,8 @@ func TestHandleGroupGet_CallerCan(t *testing.T) {
 			Return(&record.Group{ID: targetGroupID, GroupIdentifier: "admins"}, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, (*sql.Tx)(nil), targetGroupID).
 			Return(2, nil).Once()
+		database.On("CountGroupClientMembersByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
+			Return(map[int64]int{targetGroupID: 1}, nil).Once()
 
 		req := targetRequest(http.MethodGet, "/api/v1/admin/groups/57", "", "authserver:manage", map[string]string{"id": strconv.FormatInt(targetGroupID, 10)})
 		rr := httptest.NewRecorder()
@@ -180,7 +182,7 @@ func TestHandleGroupGet_CallerCan(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 		got := decodeCallerCan(t, rr.Body.Bytes(), wantKeys)
-		assert.Equal(t, map[string]bool{"change": true}, got)
+		assert.Equal(t, map[string]bool{"change": true, "changeHoldings": true, "delete": true}, got)
 		database.AssertExpectations(t)
 	})
 
@@ -202,6 +204,8 @@ func TestHandleGroupGet_CallerCan(t *testing.T) {
 				Return(&record.Group{ID: targetGroupID, GroupIdentifier: "team"}, nil).Once()
 			database.On("CountGroupMembers", mock.Anything, (*sql.Tx)(nil), targetGroupID).
 				Return(1, nil).Once()
+			database.On("CountGroupClientMembersByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
+				Return(map[int64]int{}, nil).Once()
 			expectGroupHolding(database, tc.holding)
 
 			req := targetRequest(http.MethodGet, "/api/v1/admin/groups/57", "", "authserver:read-users", map[string]string{"id": strconv.FormatInt(targetGroupID, 10)})
@@ -210,7 +214,7 @@ func TestHandleGroupGet_CallerCan(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			got := decodeCallerCan(t, rr.Body.Bytes(), wantKeys)
-			assert.Equal(t, map[string]bool{"change": tc.wantChange}, got)
+			assert.Equal(t, map[string]bool{"change": tc.wantChange, "changeHoldings": false, "delete": false}, got)
 			database.AssertExpectations(t)
 		})
 	}
@@ -222,6 +226,8 @@ func TestHandleGroupGet_CallerCan(t *testing.T) {
 			Return(&record.Group{ID: targetGroupID, GroupIdentifier: "team"}, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, (*sql.Tx)(nil), targetGroupID).
 			Return(1, nil).Once()
+		database.On("CountGroupClientMembersByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
+			Return(map[int64]int{}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
 			Return(([]record.GroupPermission)(nil), errors.New("db down")).Once()
 
@@ -240,6 +246,8 @@ func TestHandleGroupGet_CallerCan(t *testing.T) {
 			Return([]record.Group{{ID: targetGroupID, GroupIdentifier: "team"}}, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, (*sql.Tx)(nil), targetGroupID).
 			Return(1, nil).Once()
+		database.On("CountGroupClientMembersByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
+			Return(map[int64]int{}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
 			Return(([]record.GroupPermission)(nil), nil).Once()
 		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
@@ -256,7 +264,7 @@ func TestHandleGroupGet_CallerCan(t *testing.T) {
 		var items []json.RawMessage
 		require.NoError(t, json.Unmarshal(top["groups"], &items))
 		require.Len(t, items, 1)
-		assert.Equal(t, map[string]bool{"change": true}, decodeCallerCan(t, items[0], wantKeys))
+		assert.Equal(t, map[string]bool{"change": true, "changeHoldings": false, "delete": false}, decodeCallerCan(t, items[0], wantKeys))
 		database.AssertExpectations(t)
 	})
 }

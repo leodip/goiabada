@@ -368,7 +368,7 @@ func TestMappers_NilInputReturnsNil(t *testing.T) {
 	assert.Nil(t, ToUserSessionResponse(nil))
 	assert.Nil(t, ToUserConsentResponse(nil))
 	assert.Nil(t, ToUserConsentResponses(nil))
-	assert.Nil(t, ToGroupResponse(nil, 0))
+	assert.Nil(t, ToGroupResponse(nil, 0, 0))
 	assert.Nil(t, ToGroupAttributeResponse(nil))
 	assert.Nil(t, ToGroupAttributeResponses(nil))
 	assert.Nil(t, ToPermissionResponse(nil))
@@ -793,7 +793,7 @@ func TestToGroupResponse_MapsFieldsAndMemberCount(t *testing.T) {
 		IncludeInAccessToken: false,
 	}
 
-	resp := ToGroupResponse(group, 17)
+	resp := ToGroupResponse(group, 17, 4)
 
 	assert.Equal(t, int64(4), resp.ID)
 	assert.Equal(t, "admins", resp.GroupIdentifier)
@@ -801,6 +801,7 @@ func TestToGroupResponse_MapsFieldsAndMemberCount(t *testing.T) {
 	assert.True(t, resp.IncludeInIDToken)
 	assert.False(t, resp.IncludeInAccessToken)
 	assert.Equal(t, 17, resp.MemberCount, "member count comes from the argument, not the model")
+	assert.Equal(t, 4, resp.ClientMemberCount, "client member count comes from the argument, not the model")
 }
 
 func TestToGroupResponses_AppliesMemberCountsPerGroup(t *testing.T) {
@@ -810,26 +811,31 @@ func TestToGroupResponses_AppliesMemberCountsPerGroup(t *testing.T) {
 		{ID: 3, GroupIdentifier: "c"},
 	}
 	memberCounts := map[int64]int{1: 10, 3: 30}
+	clientCounts := map[int64]int{1: 2, 2: 5}
 
-	responses := ToGroupResponses(groups, memberCounts)
+	responses := ToGroupResponses(groups, memberCounts, clientCounts)
 
 	assert.Len(t, responses, 3)
 	assert.Equal(t, 10, responses[0].MemberCount)
+	assert.Equal(t, 2, responses[0].ClientMemberCount)
 	assert.Equal(t, 0, responses[1].MemberCount, "a group missing from the map gets zero")
+	assert.Equal(t, 5, responses[1].ClientMemberCount)
 	assert.Equal(t, 30, responses[2].MemberCount)
+	assert.Equal(t, 0, responses[2].ClientMemberCount, "a group missing from the client map gets zero")
 	assert.Equal(t, "a", responses[0].GroupIdentifier)
 	assert.Equal(t, "c", responses[2].GroupIdentifier)
 }
 
 func TestToGroupResponses_NilMemberCountsYieldsZeroes(t *testing.T) {
-	responses := ToGroupResponses([]record.Group{{ID: 1, GroupIdentifier: "a"}}, nil)
+	responses := ToGroupResponses([]record.Group{{ID: 1, GroupIdentifier: "a"}}, nil, nil)
 
 	assert.Len(t, responses, 1)
 	assert.Equal(t, 0, responses[0].MemberCount)
+	assert.Equal(t, 0, responses[0].ClientMemberCount)
 }
 
 func TestToGroupResponses_EmptySliceYieldsEmptySlice(t *testing.T) {
-	assert.Equal(t, []api.GroupResponse{}, ToGroupResponses([]record.Group{}, nil))
+	assert.Equal(t, []api.GroupResponse{}, ToGroupResponses([]record.Group{}, nil, nil))
 }
 
 // A group that has never been updated: the NULL reaches the wire as an absent updatedAt rather
@@ -847,7 +853,7 @@ func TestToGroupResponse_LeavesAnAbsentUpdatedAtNil(t *testing.T) {
 		CreatedAt:            sql.NullTime{Time: createdAt, Valid: true},
 	}
 
-	resp := ToGroupResponse(original, 5)
+	resp := ToGroupResponse(original, 5, 2)
 
 	assert.Equal(t, int64(4), resp.ID)
 	assert.Equal(t, "admins", resp.GroupIdentifier)
@@ -855,6 +861,7 @@ func TestToGroupResponse_LeavesAnAbsentUpdatedAtNil(t *testing.T) {
 	assert.True(t, resp.IncludeInIDToken)
 	assert.True(t, resp.IncludeInAccessToken)
 	assert.Equal(t, 5, resp.MemberCount)
+	assert.Equal(t, 2, resp.ClientMemberCount)
 	assert.Equal(t, &createdAt, resp.CreatedAt)
 	assert.Nil(t, resp.UpdatedAt)
 }
@@ -1153,7 +1160,7 @@ func TestMappers_CopyCreatedAtAndUpdatedAt(t *testing.T) {
 	})
 
 	t.Run("group", func(t *testing.T) {
-		resp := ToGroupResponse(&record.Group{ID: 1, CreatedAt: valid, UpdatedAt: validUpdated}, 0)
+		resp := ToGroupResponse(&record.Group{ID: 1, CreatedAt: valid, UpdatedAt: validUpdated}, 0, 0)
 		assert.Equal(t, &createdAt, resp.CreatedAt)
 		assert.Equal(t, &updatedAt, resp.UpdatedAt)
 	})

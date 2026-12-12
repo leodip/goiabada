@@ -53,11 +53,13 @@ func TestCountGroupMembers_CountsEveryGroup(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(5)).Return(2, nil).Once()
 	database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(6)).Return(0, nil).Once()
+	database.On("CountGroupClientMembersByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6}).Return(map[int64]int{5: 3}, nil).Once()
 
-	counts, err := countGroupMembers(context.Background(), database, []record.Group{{ID: 5}, {ID: 6}})
+	counts, clientCounts, err := countGroupMembers(context.Background(), database, []record.Group{{ID: 5}, {ID: 6}})
 
 	require.NoError(t, err)
 	assert.Equal(t, map[int64]int{5: 2, 6: 0}, counts)
+	assert.Equal(t, map[int64]int{5: 3, 6: 0}, clientCounts)
 }
 
 // The first failure ends the walk: no count is returned for any group, so a caller cannot publish
@@ -68,21 +70,36 @@ func TestCountGroupMembers_StopsAtTheFirstFailureAndNamesTheGroup(t *testing.T) 
 	database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(5)).Return(2, nil).Once()
 	database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(6)).Return(0, errCountFailed).Once()
 
-	counts, err := countGroupMembers(context.Background(), database, []record.Group{{ID: 5}, {ID: 6}, {ID: 7}})
+	counts, clientCounts, err := countGroupMembers(context.Background(), database, []record.Group{{ID: 5}, {ID: 6}, {ID: 7}})
 
 	require.ErrorIs(t, err, errCountFailed)
 	assert.Contains(t, err.Error(), "unable to count the members of group 6")
 	assert.Nil(t, counts)
+	assert.Nil(t, clientCounts)
 	database.AssertNotCalled(t, "CountGroupMembers", mock.Anything, mock.Anything, int64(7))
+	database.AssertNotCalled(t, "CountGroupClientMembersByGroupIDs", mock.Anything, mock.Anything, mock.Anything)
+}
+
+func TestCountGroupMembers_FailingClientCountReturnsNilMaps(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+	database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(5)).Return(2, nil).Once()
+	database.On("CountGroupClientMembersByGroupIDs", mock.Anything, mock.Anything, []int64{5}).Return((map[int64]int)(nil), errCountFailed).Once()
+
+	counts, clientCounts, err := countGroupMembers(context.Background(), database, []record.Group{{ID: 5}})
+
+	require.ErrorIs(t, err, errCountFailed)
+	assert.Nil(t, counts)
+	assert.Nil(t, clientCounts)
 }
 
 func TestCountGroupMembers_NoGroupsIsAnEmptyMap(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 
-	counts, err := countGroupMembers(context.Background(), database, nil)
+	counts, clientCounts, err := countGroupMembers(context.Background(), database, nil)
 
 	require.NoError(t, err)
 	assert.Empty(t, counts)
+	assert.Empty(t, clientCounts)
 }
 
 // groups/list-count: the list used to render the failed group with 0 members.
@@ -107,6 +124,7 @@ func TestHandleGroupsGet_PublishesEachGroupsOwnCount(t *testing.T) {
 		Return([]record.Group{{ID: 5, GroupIdentifier: "admins"}, {ID: 6, GroupIdentifier: "staff"}}, nil).Once()
 	database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(5)).Return(2, nil).Once()
 	database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(6)).Return(7, nil).Once()
+	database.On("CountGroupClientMembersByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6}).Return(map[int64]int{5: 3, 6: 0}, nil).Once()
 	database.On("GetGroupPermissionsByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6}).Return(([]record.GroupPermission)(nil), nil).Once()
 	database.On("GetGroupRolesByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6}).Return(([]record.GroupRole)(nil), nil).Once()
 
@@ -116,14 +134,17 @@ func TestHandleGroupsGet_PublishesEachGroupsOwnCount(t *testing.T) {
 	require.Equal(t, http.StatusOK, rr.Code)
 	var body struct {
 		Groups []struct {
-			ID          int64 `json:"id"`
-			MemberCount int   `json:"memberCount"`
+			ID                int64 `json:"id"`
+			MemberCount       int   `json:"memberCount"`
+			ClientMemberCount int   `json:"clientMemberCount"`
 		} `json:"groups"`
 	}
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	require.Len(t, body.Groups, 2)
 	assert.Equal(t, 2, body.Groups[0].MemberCount)
+	assert.Equal(t, 3, body.Groups[0].ClientMemberCount)
 	assert.Equal(t, 7, body.Groups[1].MemberCount)
+	assert.Equal(t, 0, body.Groups[1].ClientMemberCount)
 }
 
 // groups/get-count already answered 500; it now does so through the same helper.
@@ -147,12 +168,13 @@ func TestHandleGroupsGet_IncludesCallerCanInBatch(t *testing.T) {
 		{ID: 7, GroupIdentifier: "role-admins"},
 	}
 
-	t.Run("partial admin evaluates direct and role administrative permissions in batch", func(t *testing.T) {
+	t.Run("partial admin evaluates direct and role administrative permissions and client members in batch", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		database.On("GetAllGroups", mock.Anything, mock.Anything).Return(groups, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(5)).Return(2, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(6)).Return(1, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(7)).Return(1, nil).Once()
+		database.On("CountGroupClientMembersByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6, 7}).Return(map[int64]int{5: 2}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6, 7}).Return([]record.GroupPermission{
 			{GroupID: 6, PermissionID: 501},
 		}, nil).Once()
@@ -182,7 +204,9 @@ func TestHandleGroupsGet_IncludesCallerCanInBatch(t *testing.T) {
 			Groups []struct {
 				ID        int64 `json:"id"`
 				CallerCan *struct {
-					Change bool `json:"change"`
+					Change         bool `json:"change"`
+					ChangeHoldings bool `json:"changeHoldings"`
+					Delete         bool `json:"delete"`
 				} `json:"callerCan"`
 			} `json:"groups"`
 		}
@@ -191,9 +215,15 @@ func TestHandleGroupsGet_IncludesCallerCanInBatch(t *testing.T) {
 		require.NotNil(t, body.Groups[0].CallerCan)
 		require.NotNil(t, body.Groups[1].CallerCan)
 		require.NotNil(t, body.Groups[2].CallerCan)
-		assert.True(t, body.Groups[0].CallerCan.Change, "ordinary group should be changeable")
+		assert.True(t, body.Groups[0].CallerCan.Change, "ordinary group with clients stays changeable for user moves")
+		assert.False(t, body.Groups[0].CallerCan.ChangeHoldings, "ordinary group with clients requires manage-clients to change holdings")
+		assert.False(t, body.Groups[0].CallerCan.Delete, "grant-permissions cannot delete a group")
 		assert.False(t, body.Groups[1].CallerCan.Change, "group with direct administrative permission should not be changeable")
+		assert.False(t, body.Groups[1].CallerCan.ChangeHoldings)
+		assert.False(t, body.Groups[1].CallerCan.Delete)
 		assert.False(t, body.Groups[2].CallerCan.Change, "group with administrative role should not be changeable")
+		assert.False(t, body.Groups[2].CallerCan.ChangeHoldings)
+		assert.False(t, body.Groups[2].CallerCan.Delete)
 	})
 
 	t.Run("manage caller gets true for every group with zero policy queries", func(t *testing.T) {
@@ -202,6 +232,7 @@ func TestHandleGroupsGet_IncludesCallerCanInBatch(t *testing.T) {
 		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(5)).Return(2, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(6)).Return(1, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(7)).Return(1, nil).Once()
+		database.On("CountGroupClientMembersByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6, 7}).Return(map[int64]int{5: 2}, nil).Once()
 
 		req := setTokenContextWithClaims(apiRequestCarryingID("/api/v1/admin/groups"), map[string]interface{}{
 			"scope": manageScope,
@@ -214,7 +245,9 @@ func TestHandleGroupsGet_IncludesCallerCanInBatch(t *testing.T) {
 			Groups []struct {
 				ID        int64 `json:"id"`
 				CallerCan *struct {
-					Change bool `json:"change"`
+					Change         bool `json:"change"`
+					ChangeHoldings bool `json:"changeHoldings"`
+					Delete         bool `json:"delete"`
 				} `json:"callerCan"`
 			} `json:"groups"`
 		}
@@ -223,6 +256,8 @@ func TestHandleGroupsGet_IncludesCallerCanInBatch(t *testing.T) {
 		for _, g := range body.Groups {
 			require.NotNil(t, g.CallerCan)
 			assert.True(t, g.CallerCan.Change)
+			assert.True(t, g.CallerCan.ChangeHoldings)
+			assert.True(t, g.CallerCan.Delete)
 		}
 		database.AssertNotCalled(t, "GetGroupPermissionsByGroupIDs", mock.Anything, mock.Anything, mock.Anything)
 		database.AssertNotCalled(t, "GetGroupRolesByGroupIDs", mock.Anything, mock.Anything, mock.Anything)
@@ -234,6 +269,7 @@ func TestHandleGroupsGet_IncludesCallerCanInBatch(t *testing.T) {
 		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(5)).Return(2, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(6)).Return(1, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(7)).Return(1, nil).Once()
+		database.On("CountGroupClientMembersByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6, 7}).Return(map[int64]int{}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6, 7}).Return(([]record.GroupPermission)(nil), errs.New("db down")).Once()
 
 		req := setTokenContextWithClaims(apiRequestCarryingID("/api/v1/admin/groups"), map[string]interface{}{

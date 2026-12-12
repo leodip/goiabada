@@ -2603,6 +2603,7 @@
 "handler.list_save.changed_concurrently" = "La liste a été modifiée par un autre enregistrement au même moment. Rien n’a été enregistré : rechargez-la et refaites la modification."
 "handler.email.already_exists" = "Cette adresse e-mail est déjà enregistrée."
 "handler.administrators.last_administrator" = "Cette modification ne laisserait aucun utilisateur activé disposant de authserver:manage. Accordez d’abord cette permission à un autre utilisateur."
+"handler.group.client_members_scope_required" = "Ce groupe compte des clients parmi ses membres, cette opération nécessite donc également le scope authserver:manage-clients."
 "handler.image_upload.too_large" = "Fichier trop volumineux ou données de formulaire invalides."
 "handler.image_upload.no_file" = "Aucun fichier photo fourni."
 "handler.brand_asset.no_file" = "Aucun fichier fourni."

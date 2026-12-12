@@ -2650,6 +2650,7 @@
 "handler.list_save.changed_concurrently" = "सूची उसी समय किसी दूसरे सेव से बदल गई। कुछ भी सेव नहीं हुआ: सूची फिर से लोड करें और बदलाव दोबारा करें।"
 "handler.email.already_exists" = "यह ईमेल पता पहले से रजिस्टर है।"
 "handler.administrators.last_administrator" = "इस बदलाव के बाद authserver:manage वाला कोई चालू उपयोगकर्ता नहीं बचेगा। पहले यह अनुमति किसी दूसरे उपयोगकर्ता को दें।"
+"handler.group.client_members_scope_required" = "इस ग्रुप में क्लाइंट सदस्य हैं, इसलिए इस कार्रवाई के लिए authserver:manage-clients scope भी ज़रूरी है।"
 "handler.image_upload.too_large" = "फ़ाइल बहुत बड़ी है या फ़ॉर्म का डेटा अमान्य है।"
 "handler.image_upload.no_file" = "कोई फ़ोटो फ़ाइल नहीं दी गई।"
 "handler.brand_asset.no_file" = "कोई फ़ाइल नहीं दी गई।"

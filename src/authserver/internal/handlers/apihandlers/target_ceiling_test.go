@@ -739,6 +739,10 @@ var groupTargetWrites = []targetWrite{
 		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetGroup(database) },
 		writes:           []string{"RunInTransaction", "CreateGroupPermission", "DeleteGroupPermission"},
 		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
+		expectFirstGranularWrite: func(database *datamocks.Database) {
+			database.On("CountGroupClientMembers", mock.Anything, (*sql.Tx)(nil), targetGroupID).Return(0, nil).Once()
+			failingWrite("RunInTransaction", mock.Anything, mock.Anything)(database)
+		},
 	},
 	{
 		name: "PUT /groups/{id}/permissions granting an ordinary permission",
@@ -757,6 +761,10 @@ var groupTargetWrites = []targetWrite{
 		},
 		writes:           []string{"RunInTransaction", "CreateGroupPermission", "DeleteGroupPermission"},
 		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
+		expectFirstGranularWrite: func(database *datamocks.Database) {
+			database.On("CountGroupClientMembers", mock.Anything, (*sql.Tx)(nil), targetGroupID).Return(0, nil).Once()
+			failingWrite("RunInTransaction", mock.Anything, mock.Anything)(database)
+		},
 	},
 }
 

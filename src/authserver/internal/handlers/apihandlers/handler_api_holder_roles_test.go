@@ -107,6 +107,7 @@ func TestHandleGroupRolesGet(t *testing.T) {
 			holderRoleOrdinary1: {UserCount: 0, GroupCount: 1, ClientCount: 0},
 		}, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(5, nil).Once()
+		database.On("CountGroupClientMembersByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{7}).Return(map[int64]int{7: 2}, nil).Once()
 
 		rr := httptest.NewRecorder()
 		HandleGroupRolesGet(database).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodGet, "/api/v1/admin/groups/7/roles", nil, "authserver:admin-read", map[string]string{"id": "7"}))
@@ -116,6 +117,7 @@ func TestHandleGroupRolesGet(t *testing.T) {
 		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
 		assert.Equal(t, "ops", resp.Group.GroupIdentifier)
 		assert.Equal(t, 5, resp.Group.MemberCount)
+		assert.Equal(t, 2, resp.Group.ClientMemberCount)
 		require.Len(t, resp.Roles, 1)
 		assert.Equal(t, "ops-role", resp.Roles[0].RoleIdentifier)
 		assert.Equal(t, 1, resp.Roles[0].GroupCount)
@@ -520,6 +522,8 @@ func TestHandleGroupRolesPut(t *testing.T) {
 			{RoleID: holderRoleAdmin1, PermissionID: permAdminRead},
 		}, nil).Once()
 		expectAuthServerPermissionsOn(database, tx)
+		database.On("CountGroupMembers", mock.Anything, tx, int64(7)).Return(5, nil).Once()
+		database.On("CountGroupClientMembers", mock.Anything, tx, int64(7)).Return(2, nil).Once()
 
 		var events []string
 		var payloads []map[string]interface{}
@@ -542,6 +546,8 @@ func TestHandleGroupRolesPut(t *testing.T) {
 		assert.Nil(t, payloads[1]["user_id"])
 		assert.Equal(t, holderRoleAdmin1, payloads[1]["role_id"])
 		assert.Equal(t, []string{"authserver:admin-read"}, payloads[1]["permission_identifiers"])
+		assert.Equal(t, 5, payloads[1]["user_count"])
+		assert.Equal(t, 2, payloads[1]["client_count"])
 	})
 }
 

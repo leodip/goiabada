@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -19,12 +20,13 @@ import (
 	"github.com/leodip/goiabada/core/inputvalidation"
 )
 
-// groupsDatabase is what the group endpoints need: the group row and the member count that
-// decides whether it can go, and what the administrative policy reads to judge a deletion.
+// groupsDatabase is what the group endpoints need: the group row and the member counts that
+// decide whether it can go, and what the administrative policy reads to judge a deletion.
 type groupsDatabase interface {
 	administrativeGroupPolicyDatabase
+	groupClientMembersPolicyDatabase
+	groupMemberCounter
 	lastAdministratorDatabase
-	CountGroupMembers(ctx context.Context, tx *sql.Tx, groupID int64) (int, error)
 	CreateGroup(ctx context.Context, tx *sql.Tx, group *record.Group) error
 	DeleteGroup(ctx context.Context, tx *sql.Tx, groupID int64) error
 	GetAllGroups(ctx context.Context, tx *sql.Tx) ([]record.Group, error)
@@ -46,7 +48,7 @@ func HandleGroupsGet(
 			return
 		}
 
-		memberCounts, err := countGroupMembers(r.Context(), database, groups)
+		memberCounts, clientMemberCounts, err := countGroupMembers(r.Context(), database, groups)
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
@@ -58,14 +60,14 @@ func HandleGroupsGet(
 			for i := range groups {
 				groupIDs[i] = groups[i].ID
 			}
-			callerCans, err = groupsCallerCan(r, database, groupIDs)
+			callerCans, err = groupsCallerCan(r, database, groupIDs, clientMemberCounts)
 			if err != nil {
 				writeInternalServerError(w, r, err)
 				return
 			}
 		}
 
-		groupResponses := apimapping.ToGroupResponses(groups, memberCounts)
+		groupResponses := apimapping.ToGroupResponses(groups, memberCounts, clientMemberCounts)
 		items := make([]api.GroupListItemResponse, len(groupResponses))
 		for i, grpResp := range groupResponses {
 			items[i] = api.GroupListItemResponse{
@@ -156,7 +158,7 @@ func HandleGroupCreatePost(
 
 		// Return created group
 		response := api.CreateGroupResponse{
-			Group: *apimapping.ToGroupResponse(group, 0), // New group has 0 members
+			Group: *apimapping.ToGroupResponse(group, 0, 0), // New group has 0 members and 0 client members
 		}
 
 		writeJSON(w, r, http.StatusCreated, response)
@@ -191,20 +193,20 @@ func HandleGroupGet(
 			return
 		}
 
-		memberCounts, err := countGroupMembers(r.Context(), database, []record.Group{*group})
+		memberCounts, clientMemberCounts, err := countGroupMembers(r.Context(), database, []record.Group{*group})
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
 		}
 
-		callerCan, err := groupCallerCan(r, database, group.ID)
+		callerCan, err := groupCallerCan(r, database, group.ID, clientMemberCounts[group.ID])
 		if err != nil {
 			writeInternalServerError(w, r, err, "group_id", group.ID)
 			return
 		}
 
 		response := api.GetGroupResponse{
-			Group:     *apimapping.ToGroupResponse(group, memberCounts[group.ID]),
+			Group:     *apimapping.ToGroupResponse(group, memberCounts[group.ID], clientMemberCounts[group.ID]),
 			CallerCan: callerCan,
 		}
 
@@ -309,7 +311,7 @@ func HandleGroupUpdatePut(
 			"logged_in_user":   callerSubject(r),
 		})
 
-		memberCounts, err := countGroupMembers(r.Context(), database, []record.Group{*group})
+		memberCounts, clientMemberCounts, err := countGroupMembers(r.Context(), database, []record.Group{*group})
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
@@ -317,7 +319,7 @@ func HandleGroupUpdatePut(
 
 		// Return updated group
 		response := api.UpdateGroupResponse{
-			Group: *apimapping.ToGroupResponse(group, memberCounts[group.ID]),
+			Group: *apimapping.ToGroupResponse(group, memberCounts[group.ID], clientMemberCounts[group.ID]),
 		}
 
 		writeJSON(w, r, http.StatusOK, response)
@@ -357,20 +359,32 @@ func HandleGroupDelete(
 		// The grant ceiling, after the request's 404 and before the transaction: only
 		// authserver:manage deletes a group holding an administrative permission (#402). Such a
 		// group is an administrator, and the grant ceiling refuses exactly the groups the target
-		// ceiling would, so it is the one check here. Re-checked inside the transaction under the
-		// administrators' lock (#1116 decision 15).
+		// ceiling would, so it is the one check here. Once a group has any client member, deletion
+		// also requires authserver:manage-clients alongside authserver:manage-users (#1120 decision
+		// 6). Both are re-checked inside the transaction under the administrators' lock (#1116
+		// decision 15, #1120 decision 9).
 		if !groupDeletionCeilingAllows(w, r, database, auditLogger, group.ID) {
 			return
 		}
+		if !groupClientMembersScopeAllows(w, r, database, group.ID) {
+			return
+		}
 		holdsManage := callerHoldsManage(r)
+		holdsClientsWrite := callerHasClientsWrite(r)
 
 		// Delete the group. Deleting a group that gives manage takes it from every member at once
 		// and can remove the last administrator, so the deletion runs in a transaction that takes
-		// the administrators' lock first, re-checks the grant ceiling for callers below
-		// authserver:manage, decides from what the group holds as read under it, and is rolled back
-		// when it would leave no enabled user holding manage (#402 decisions 10 and 11, #1116
-		// decision 15).
+		// the administrators' lock first, re-checks the grant ceiling and client-members scope
+		// requirement for callers below authserver:manage, collects pre-deletion administrative
+		// facts and member counts for an administrative group, decides from what the group holds
+		// as read under the lock, and is rolled back when it would leave no enabled user holding
+		// manage (#402 decisions 10 and 11, #1116 decision 15, #1120 decisions 6, 9 and 15).
+		var deletedAdminGroup *administrativeGroup
+		var deletedUserCount, deletedClientCount int
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			var attemptAdminGroup *administrativeGroup
+			var attemptUserCount, attemptClientCount int
+
 			administrators, lockErr := lockAdministrators(r.Context(), database, tx)
 			if lockErr != nil {
 				return lockErr
@@ -379,24 +393,45 @@ func HandleGroupDelete(
 				if ceilingErr := checkGroupDeletionCeilingTx(r.Context(), database, tx, group.ID); ceilingErr != nil {
 					return ceilingErr
 				}
+				if !holdsClientsWrite {
+					if scopeErr := checkGroupClientMembersScopeTx(r.Context(), database, tx, group.ID); scopeErr != nil {
+						return scopeErr
+					}
+				}
 			} else {
-				givesManage, readErr := administrators.groupsGiveManage(r.Context(), []int64{group.ID})
+				adminGroups, readErr := administrativeGroups(r.Context(), database, tx, []int64{group.ID})
 				if readErr != nil {
 					return readErr
 				}
-				if decideErr := administrators.decide(r.Context(), givesManage); decideErr != nil {
-					return decideErr
+				if len(adminGroups) > 0 {
+					adminGroup := adminGroups[0]
+					attemptAdminGroup = &adminGroup
+					givesManage := slices.Contains(adminGroup.permissionIDs, administrators.manageID)
+					if decideErr := administrators.decide(r.Context(), givesManage); decideErr != nil {
+						return decideErr
+					}
+					attemptUserCount, attemptClientCount, readErr = countGroupMembersTx(r.Context(), database, tx, group.ID)
+					if readErr != nil {
+						return readErr
+					}
 				}
 			}
 			if deleteErr := database.DeleteGroup(r.Context(), tx, group.ID); deleteErr != nil {
 				return errs.Wrap(deleteErr, "database error deleting group")
 			}
 			if holdsManage {
-				return administrators.leavesAnAdministrator(r.Context())
+				if guardErr := administrators.leavesAnAdministrator(r.Context()); guardErr != nil {
+					return guardErr
+				}
 			}
+			deletedAdminGroup = attemptAdminGroup
+			deletedUserCount, deletedClientCount = attemptUserCount, attemptClientCount
 			return nil
 		})
 		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
+		if handleGroupClientMembersScopeRequired(w, r, err) {
 			return
 		}
 		if errors.Is(err, errLastAdministrator) {
@@ -414,6 +449,9 @@ func HandleGroupDelete(
 			"group_identifier": group.GroupIdentifier,
 			"logged_in_user":   callerSubject(r),
 		})
+		if deletedAdminGroup != nil {
+			recordGroupDeletionAdminChange(r, auditLogger, *deletedAdminGroup, deletedUserCount, deletedClientCount)
+		}
 
 		// Return success response
 		response := api.SuccessResponse{

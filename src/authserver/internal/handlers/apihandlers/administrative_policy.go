@@ -9,13 +9,16 @@ import (
 	"slices"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/errcode"
 	"github.com/leodip/goiabada/authserver/internal/middleware"
 	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/routing"
 )
 
@@ -46,8 +49,17 @@ import (
 // manageScope is the one scope the policy admits.
 const manageScope = builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier
 
+// manageClientsScope is the scope required alongside user/grant authority when changing holdings
+// on or deleting a group with client members (#1120 decision 6).
+const manageClientsScope = builtin.AuthServerResourceIdentifier + ":" + builtin.ManageClientsPermissionIdentifier
+
 // manageScopeRequiredDescription is the refusal's sentence, in the body and in the challenge.
 const manageScopeRequiredDescription = "This operation requires the authserver:manage scope."
+
+// groupClientMembersScopeRequiredDescription is the English refusal sentence for the
+// WWW-Authenticate challenge when a caller lacks authserver:manage-clients on a group with client
+// members (#1120 decision 6). The JSON body carries the localized catalog sentence.
+const groupClientMembersScopeRequiredDescription = "This group has client members, so this operation also requires the authserver:manage-clients scope."
 
 // The ceiling a refusal names. The grant ceiling is granting or revoking an administrative
 // permission, directly or by moving a user into or out of a group that holds one, deleting such a
@@ -138,10 +150,89 @@ type usersTargetPolicyDatabase interface {
 	GetUserRolesByUserIDs(ctx context.Context, tx *sql.Tx, userIDs []int64) ([]record.UserRole, error)
 }
 
+// groupClientMembersPolicyDatabase is what the client-members scope guard reads to check whether
+// a group has any client member (#1120 decisions 6 and 9).
+type groupClientMembersPolicyDatabase interface {
+	CountGroupClientMembers(ctx context.Context, tx *sql.Tx, groupID int64) (int, error)
+}
+
 // callerHoldsManage reports whether the request's validated token carries authserver:manage.
 func callerHoldsManage(r *http.Request) bool {
 	token, ok := reqctx.ValidatedTokenFrom(r.Context())
 	return ok && token.HasScope(manageScope)
+}
+
+// callerHasAbility reports whether the request's validated token satisfies ability from the shared
+// core/abilities table. A request with no validated token fails closed.
+func callerHasAbility(r *http.Request, ability abilities.Ability) bool {
+	token, ok := reqctx.ValidatedTokenFrom(r.Context())
+	if !ok {
+		return false
+	}
+	return abilities.SatisfiedBy(ability, token.HasScope)
+}
+
+// callerHasClientsWrite reports whether the request's validated token satisfies clients.write
+// (authserver:manage-clients or authserver:manage).
+func callerHasClientsWrite(r *http.Request) bool {
+	return callerHasAbility(r, abilities.ClientsWrite)
+}
+
+// refuseGroupClientMembersScope answers a write on an ordinary group with client members when the
+// caller lacks authserver:manage-clients (and authserver:manage): 403 INSUFFICIENT_SCOPE with an
+// RFC 6750 / RFC 9449 insufficient_scope challenge naming authserver:manage-clients and a
+// localized error_description explaining the client-member requirement (#1120 decision 6).
+func refuseGroupClientMembersScope(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("WWW-Authenticate", middleware.InsufficientScopeChallenge(r.Context(), groupClientMembersScopeRequiredDescription, manageClientsScope))
+	writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.GroupClientMembersScopeRequired, nil), "INSUFFICIENT_SCOPE", http.StatusForbidden)
+}
+
+// errGroupClientMembersScopeRequired carries a client-members scope refusal decided inside a
+// transaction under the administrators' lock (#1120 decision 9).
+var errGroupClientMembersScopeRequired = errors.New("manage-clients scope required for a group with client members")
+
+// handleGroupClientMembersScopeRequired answers err when it is an in-transaction client-members
+// scope refusal, reporting whether it handled it.
+func handleGroupClientMembersScopeRequired(w http.ResponseWriter, r *http.Request, err error) bool {
+	if !errors.Is(err, errGroupClientMembersScopeRequired) {
+		return false
+	}
+	refuseGroupClientMembersScope(w, r)
+	return true
+}
+
+// groupClientMembersScopeAllows requires clients.write (authserver:manage-clients or
+// authserver:manage) before changing holdings on or deleting a group with client members. It runs
+// after the administrative ceilings so an administrative group or grant still answers 403
+// MANAGE_SCOPE_REQUIRED. Re-checked inside the transaction under the administrators' lock
+// (#1120 decisions 6 and 9).
+func groupClientMembersScopeAllows(w http.ResponseWriter, r *http.Request, database groupClientMembersPolicyDatabase, groupID int64) bool {
+	if callerHasClientsWrite(r) {
+		return true
+	}
+	count, err := database.CountGroupClientMembers(r.Context(), nil, groupID)
+	if err != nil {
+		writeInternalServerError(w, r, errs.Wrap(err, "unable to count the group's client members for the scope check"), "group_id", groupID)
+		return false
+	}
+	if count == 0 {
+		return true
+	}
+	refuseGroupClientMembersScope(w, r)
+	return false
+}
+
+// checkGroupClientMembersScopeTx re-checks on tx, under the administrators' lock, whether groupID
+// has any client member (#1120 decision 9). Callers that already satisfy clients.write skip this.
+func checkGroupClientMembersScopeTx(ctx context.Context, database groupClientMembersPolicyDatabase, tx *sql.Tx, groupID int64) error {
+	count, err := database.CountGroupClientMembers(ctx, tx, groupID)
+	if err != nil {
+		return errs.Wrap(err, "unable to count the group's client members for the scope check")
+	}
+	if count == 0 {
+		return nil
+	}
+	return errGroupClientMembersScopeRequired
 }
 
 // administratorChangeRefusal is what one refusal records beside the caller and the route.
@@ -440,6 +531,77 @@ func holderRolesGrantCeilingAllows(w http.ResponseWriter, r *http.Request, datab
 		}
 	}
 	return roleAssignmentCeilingAllows(w, r, database, auditLogger, targetKind, targetID, judged)
+}
+
+// recordGroupRoleAssignmentAdminChanges writes, after a committed group role assignment change and
+// after its own records, one administrative_permission_changed record per administrative role given
+// (change granted) or taken (change revoked), naming the group, the role and the group's member
+// counts collected under the administrators' lock (#1116 decision 23, #1120 decision 15).
+func recordGroupRoleAssignmentAdminChanges(r *http.Request, auditLogger AuditLogger, groupID int64,
+	change string, roles []administrativeRole, userCount, clientCount int) {
+	for _, role := range roles {
+		auditLogger.Log(r.Context(), audit.EventAdministrativePermissionChanged, map[string]interface{}{
+			"change":                 change,
+			"target_kind":            targetKindGroup,
+			"target_id":              groupID,
+			"role_id":                role.id,
+			"permission_identifiers": role.identifiers,
+			"user_count":             userCount,
+			"client_count":           clientCount,
+			"logged_in_user":         callerSubject(r),
+		})
+	}
+}
+
+// recordGroupAdministrativePermissionChanges writes, after a committed group permission save and
+// after its own records, one administrative_permission_changed record per changed direction
+// (granted, revoked), carrying the group's user_count and client_count collected under the
+// administrators' lock (#402 decision 6, #1120 decision 15).
+func recordGroupAdministrativePermissionChanges(r *http.Request, auditLogger AuditLogger, administrative map[int64]string,
+	groupID int64, granted, revoked []int64, userCount, clientCount int) {
+	for _, direction := range []struct {
+		change        string
+		permissionIDs []int64
+	}{{changeGranted, granted}, {changeRevoked, revoked}} {
+		var identifiers []string
+		for _, permissionID := range direction.permissionIDs {
+			if identifier := administrative[permissionID]; identifier != "" {
+				identifiers = append(identifiers, identifier)
+			}
+		}
+		if len(identifiers) == 0 {
+			continue
+		}
+		auditLogger.Log(r.Context(), audit.EventAdministrativePermissionChanged, map[string]interface{}{
+			"change":                 direction.change,
+			"target_kind":            targetKindGroup,
+			"target_id":              groupID,
+			"permission_identifiers": identifiers,
+			"user_count":             userCount,
+			"client_count":           clientCount,
+			"logged_in_user":         callerSubject(r),
+		})
+	}
+}
+
+// recordGroupDeletionAdminChange writes, after deleted_group on a committed administrative group
+// deletion, one group-target administrative_permission_changed revocation naming the group's unique
+// administrative permission identifiers, any contributing role_ids, and its pre-deletion user and
+// client counts collected under the administrators' lock (#1120 decision 15).
+func recordGroupDeletionAdminChange(r *http.Request, auditLogger AuditLogger, group administrativeGroup, userCount, clientCount int) {
+	details := map[string]interface{}{
+		"change":                 changeRevoked,
+		"target_kind":            targetKindGroup,
+		"target_id":              group.id,
+		"permission_identifiers": group.identifiers,
+		"user_count":             userCount,
+		"client_count":           clientCount,
+		"logged_in_user":         callerSubject(r),
+	}
+	if len(group.roleIDs) > 0 {
+		details["role_ids"] = group.roleIDs
+	}
+	auditLogger.Log(r.Context(), audit.EventAdministrativePermissionChanged, details)
 }
 
 // recordRoleAssignmentAdminChanges writes, after a committed role assignment change and after its
@@ -1022,37 +1184,58 @@ func callerCanChangeGroup(r *http.Request, database administrativeGroupPolicyDat
 	return len(groups) == 0, groups, nil
 }
 
-// groupCallerCan builds GET /groups/{id}'s callerCan object from the group ceiling predicate (#1131
-// decision 9, assumption 5).
-func groupCallerCan(r *http.Request, database administrativeGroupPolicyDatabase, groupID int64) (api.GroupCallerCanResponse, error) {
+// buildGroupCallerCan computes the three distinct actions on a group from its administrative gate
+// (change) and client member count (#1120 decision 11).
+//   - change keeps the administrative target ceiling alone (settings, attributes and user moves).
+//   - changeHoldings requires groups.access.write, the administrative gate, and clients.write when
+//     any client belongs to the group.
+//   - delete requires groups.write, the administrative gate, and clients.write when any client
+//     belongs to the group.
+func buildGroupCallerCan(r *http.Request, change bool, clientCount int) api.GroupCallerCanResponse {
+	canClients := clientCount == 0 || callerHasClientsWrite(r)
+	return api.GroupCallerCanResponse{
+		Change:         change,
+		ChangeHoldings: change && canClients && callerHasAbility(r, abilities.GroupsAccessWrite),
+		Delete:         change && canClients && callerHasAbility(r, abilities.GroupsWrite),
+	}
+}
+
+// groupCallerCan builds GET /groups/{id}'s callerCan object from the group write predicates (#1131
+// decision 9, assumption 5, #1120 decision 11).
+func groupCallerCan(r *http.Request, database administrativeGroupPolicyDatabase, groupID int64, clientCount int) (api.GroupCallerCanResponse, error) {
 	change, _, err := callerCanChangeGroup(r, database, groupID)
 	if err != nil {
 		return api.GroupCallerCanResponse{}, err
 	}
-	return api.GroupCallerCanResponse{Change: change}, nil
+	return buildGroupCallerCan(r, change, clientCount), nil
 }
 
-// groupsCallerCan builds callerCan.change for a batch of groups together, agreeing with
-// groupCallerCan for every group while reading group permissions and roles once for the whole list.
-// An authserver:manage caller reads nothing extra and gets Change: true for every group (#1127 D1).
-func groupsCallerCan(r *http.Request, database administrativeGroupPolicyDatabase, groupIDs []int64) (map[int64]api.GroupCallerCanResponse, error) {
+// groupsCallerCan builds callerCan for a batch of groups together, agreeing with groupCallerCan
+// for every group while reading group permissions and roles once for the whole list. An
+// authserver:manage caller reads nothing extra and gets all actions true for every group (#1127
+// D1, #1120 decision 11).
+func groupsCallerCan(r *http.Request, database administrativeGroupPolicyDatabase, groupIDs []int64, clientCounts map[int64]int) (map[int64]api.GroupCallerCanResponse, error) {
 	uniqueGroupIDs := firstOccurrences(groupIDs)
 	result := make(map[int64]api.GroupCallerCanResponse, len(uniqueGroupIDs))
 	if len(uniqueGroupIDs) == 0 {
 		return result, nil
 	}
-	for _, groupID := range uniqueGroupIDs {
-		result[groupID] = api.GroupCallerCanResponse{Change: true}
-	}
 	if callerHoldsManage(r) {
+		for _, groupID := range uniqueGroupIDs {
+			result[groupID] = buildGroupCallerCan(r, true, clientCounts[groupID])
+		}
 		return result, nil
 	}
 	adminGroups, err := administrativeGroups(r.Context(), database, nil, uniqueGroupIDs)
 	if err != nil {
 		return nil, err
 	}
+	isAdmin := make(map[int64]bool, len(adminGroups))
 	for _, group := range adminGroups {
-		result[group.id] = api.GroupCallerCanResponse{Change: false}
+		isAdmin[group.id] = true
+	}
+	for _, groupID := range uniqueGroupIDs {
+		result[groupID] = buildGroupCallerCan(r, !isAdmin[groupID], clientCounts[groupID])
 	}
 	return result, nil
 }

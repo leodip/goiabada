@@ -2607,6 +2607,7 @@
 "handler.list_save.changed_concurrently" = "列表在同一时刻被另一次保存更改。未保存任何内容：请重新加载列表，然后再次进行更改。"
 "handler.email.already_exists" = "此电子邮件地址已被注册"
 "handler.administrators.last_administrator" = "此更改将导致没有任何已启用的用户拥有 authserver:manage。请先将其授予另一个用户。"
+"handler.group.client_members_scope_required" = "此群组包含客户端成员，因此此操作还需要 authserver:manage-clients scope。"
 "handler.image_upload.too_large" = "文件过大或表单数据无效"
 "handler.image_upload.no_file" = "未提供图片文件"
 "handler.brand_asset.no_file" = "未提供文件"

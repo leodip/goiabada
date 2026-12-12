@@ -222,7 +222,7 @@ func readUserExportGroupsAndRoles(ctx context.Context, database userExportDataba
 	if err := database.UserLoadGroups(ctx, nil, user); err != nil {
 		return nil, nil, errs.Wrap(err, "unable to read the user's groups for the export")
 	}
-	memberCounts, err := countGroupMembers(ctx, database, user.Groups)
+	memberCounts, clientMemberCounts, err := countGroupMembers(ctx, database, user.Groups)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -306,7 +306,7 @@ func readUserExportGroupsAndRoles(ctx context.Context, database userExportDataba
 			return nil, nil, err
 		}
 		groups = append(groups, userexport.Group{
-			GroupResponse: *apimapping.ToGroupResponse(group, memberCounts[group.ID]),
+			GroupResponse: *apimapping.ToGroupResponse(group, memberCounts[group.ID], clientMemberCounts[group.ID]),
 			Attributes:    apimapping.ToGroupAttributeResponses(attributes),
 			Permissions:   apimapping.ToPermissionResponses(group.Permissions),
 			Roles:         groupRolesByGroupID[group.ID],

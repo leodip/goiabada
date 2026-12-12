@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -69,13 +70,18 @@ func TestAdministrativePermissionChanged_GrantingAndRevokingAnAdministrativePerm
 
 			rows := administrativeChangeRows(t, manageToken, requestID)
 			require.Len(t, rows, 1, "one row for the grant")
-			assert.Equal(t, withUserIDForAUserTarget(map[string]any{
+			wantGranted := withUserIDForAUserTarget(map[string]any{
 				"change":                 "granted",
 				"target_kind":            target.kind,
 				"target_id":              float64(targetID),
 				"permission_identifiers": []any{"authserver:manage", "authserver:manage-clients"},
 				"logged_in_user":         manageClient.ClientIdentifier,
-			}, target.kind, targetID), rows[0])
+			}, target.kind, targetID)
+			if target.kind == "group" {
+				wantGranted["user_count"] = float64(0)
+				wantGranted["client_count"] = float64(0)
+			}
+			assert.Equal(t, wantGranted, rows[0])
 
 			// Revoking manage and keeping the rest.
 			resp, requestID = putPermissions(t, manageToken, target.path(targetID),
@@ -85,13 +91,18 @@ func TestAdministrativePermissionChanged_GrantingAndRevokingAnAdministrativePerm
 
 			rows = administrativeChangeRows(t, manageToken, requestID)
 			require.Len(t, rows, 1, "one row for the revocation")
-			assert.Equal(t, withUserIDForAUserTarget(map[string]any{
+			wantRevoked := withUserIDForAUserTarget(map[string]any{
 				"change":                 "revoked",
 				"target_kind":            target.kind,
 				"target_id":              float64(targetID),
 				"permission_identifiers": []any{"authserver:manage"},
 				"logged_in_user":         manageClient.ClientIdentifier,
-			}, target.kind, targetID), rows[0])
+			}, target.kind, targetID)
+			if target.kind == "group" {
+				wantRevoked["user_count"] = float64(0)
+				wantRevoked["client_count"] = float64(0)
+			}
+			assert.Equal(t, wantRevoked, rows[0])
 		})
 	}
 }
@@ -247,22 +258,71 @@ func TestAdministrativePermissionChanged_MovingAUserThroughAnAdministrativeGroup
 	}
 }
 
-// Deleting an administrative group keeps its own deleted_group row, and is not doubled.
-func TestAdministrativePermissionChanged_DeletingAnAdministrativeGroupIsNotDoubled(t *testing.T) {
+// Deleting an administrative group leaves deleted_group followed by one group-target
+// administrative_permission_changed revocation with pre-deletion member counts, even for a
+// users-only group (#1120 decision 15).
+func TestAdministrativePermissionChanged_DeletingAnAdministrativeGroupRecordsRevocation(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	manageToken, manageClient := createAdminClientWithToken(t)
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, manageClient.ID) })
 
-	userID := newMembershipUser(t)
-	groupID := newGroupHolding(t, authServerPermissionID(t, builtin.ManagePermissionIdentifier))
-	joinGroup(t, userID, groupID)
+	t.Run("users-only group with direct administrative permission", func(t *testing.T) {
+		userID := newMembershipUser(t)
+		groupID := newGroupHolding(t, authServerPermissionID(t, builtin.ManagePermissionIdentifier))
+		joinGroup(t, userID, groupID)
 
-	resp, requestID := sendAdmin(t, manageToken, http.MethodDelete, fmt.Sprintf("/api/v1/admin/groups/%d", groupID), nil)
-	body, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	require.Less(t, resp.StatusCode, 300, string(body))
-	require.False(t, groupExists(t, groupID))
+		resp, requestID := sendAdmin(t, manageToken, http.MethodDelete, fmt.Sprintf("/api/v1/admin/groups/%d", groupID), nil)
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		require.Less(t, resp.StatusCode, 300, string(body))
+		require.False(t, groupExists(t, groupID))
 
-	assert.Len(t, auditRows(t, manageToken, "deleted_group", requestID), 1)
-	assert.Empty(t, administrativeChangeRows(t, manageToken, requestID))
+		assert.Len(t, auditRows(t, manageToken, "deleted_group", requestID), 1)
+		rows := administrativeChangeRows(t, manageToken, requestID)
+		require.Len(t, rows, 1)
+		assert.Equal(t, map[string]any{
+			"change":                 "revoked",
+			"target_kind":            "group",
+			"target_id":              float64(groupID),
+			"permission_identifiers": []any{"authserver:manage"},
+			"user_count":             float64(1),
+			"client_count":           float64(0),
+			"logged_in_user":         manageClient.ClientIdentifier,
+		}, rows[0])
+	})
+
+	t.Run("mixed group holding administrative role reports counts and role_ids", func(t *testing.T) {
+		ctx := context.Background()
+		userID := newMembershipUser(t)
+		memberClient := &record.Client{ClientIdentifier: "del-audit-client-" + fake.LetterN(8), Enabled: true}
+		require.NoError(t, database.CreateClient(ctx, nil, memberClient))
+		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, memberClient.ID) })
+
+		adminRole := createTestRoleWithPermissions(t, authServerPermissionID(t, builtin.AdminReadPermissionIdentifier))
+		group := createTestGroup(t)
+		t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, group.ID) })
+		require.NoError(t, database.CreateGroupRole(ctx, nil, &record.GroupRole{GroupID: group.ID, RoleID: adminRole.ID}))
+		joinGroup(t, userID, group.ID)
+		require.NoError(t, database.CreateClientGroup(ctx, nil, &record.ClientGroup{ClientID: memberClient.ID, GroupID: group.ID}))
+
+		resp, requestID := sendAdmin(t, manageToken, http.MethodDelete, fmt.Sprintf("/api/v1/admin/groups/%d", group.ID), nil)
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		require.Less(t, resp.StatusCode, 300, string(body))
+		require.False(t, groupExists(t, group.ID))
+
+		assert.Len(t, auditRows(t, manageToken, "deleted_group", requestID), 1)
+		rows := administrativeChangeRows(t, manageToken, requestID)
+		require.Len(t, rows, 1)
+		assert.Equal(t, map[string]any{
+			"change":                 "revoked",
+			"target_kind":            "group",
+			"target_id":              float64(group.ID),
+			"permission_identifiers": []any{"authserver:admin-read"},
+			"role_ids":               []any{float64(adminRole.ID)},
+			"user_count":             float64(1),
+			"client_count":           float64(1),
+			"logged_in_user":         manageClient.ClientIdentifier,
+		}, rows[0])
+	})
 }

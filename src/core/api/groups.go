@@ -13,6 +13,7 @@ type GroupResponse struct {
 	IncludeInIDToken     bool       `json:"includeInIdToken"`
 	IncludeInAccessToken bool       `json:"includeInAccessToken"`
 	MemberCount          int        `json:"memberCount"`
+	ClientMemberCount    int        `json:"clientMemberCount"`
 }
 
 // GroupListItemResponse is one group in GET /api/v1/admin/groups, carrying callerCan beside the
@@ -38,10 +39,15 @@ type CreateGroupResponse struct {
 	Group GroupResponse `json:"group"`
 }
 
-// GroupCallerCanResponse reports which guarded actions on a group the administrative policy lets
-// the caller take, returned on GET /api/v1/admin/groups and GET /api/v1/admin/groups/{id} (#1131, #1127 D1).
+// GroupCallerCanResponse reports which guarded actions on a group the caller may take, returned on
+// GET /api/v1/admin/groups and GET /api/v1/admin/groups/{id} (#1131, #1127 D1, #1120 decision 11).
+// Change keeps the administrative target ceiling alone (settings, attributes and user moves).
+// ChangeHoldings and Delete combine that ceiling with the route's write ability and, when the group
+// has client members, authserver:manage-clients.
 type GroupCallerCanResponse struct {
-	Change bool `json:"change"`
+	Change         bool `json:"change"`
+	ChangeHoldings bool `json:"changeHoldings"`
+	Delete         bool `json:"delete"`
 }
 
 type GetGroupResponse struct {

@@ -342,7 +342,7 @@ func ToUserConnectedClientResponse(client *record.Client, consent *record.UserCo
 	return resp
 }
 
-func ToGroupResponse(group *record.Group, memberCount int) *api.GroupResponse {
+func ToGroupResponse(group *record.Group, memberCount, clientMemberCount int) *api.GroupResponse {
 	if group == nil {
 		return nil
 	}
@@ -354,6 +354,7 @@ func ToGroupResponse(group *record.Group, memberCount int) *api.GroupResponse {
 		IncludeInIDToken:     group.IncludeInIDToken,
 		IncludeInAccessToken: group.IncludeInAccessToken,
 		MemberCount:          memberCount,
+		ClientMemberCount:    clientMemberCount,
 	}
 
 	if group.CreatedAt.Valid {
@@ -366,7 +367,7 @@ func ToGroupResponse(group *record.Group, memberCount int) *api.GroupResponse {
 	return resp
 }
 
-func ToGroupResponses(groups []record.Group, memberCounts map[int64]int) []api.GroupResponse {
+func ToGroupResponses(groups []record.Group, memberCounts, clientMemberCounts map[int64]int) []api.GroupResponse {
 	if groups == nil {
 		return []api.GroupResponse{}
 	}
@@ -381,7 +382,11 @@ func ToGroupResponses(groups []record.Group, memberCounts map[int64]int) []api.G
 		if memberCounts != nil {
 			memberCount = memberCounts[group.ID]
 		}
-		resp := ToGroupResponse(&group, memberCount)
+		clientMemberCount := 0
+		if clientMemberCounts != nil {
+			clientMemberCount = clientMemberCounts[group.ID]
+		}
+		resp := ToGroupResponse(&group, memberCount, clientMemberCount)
 		if resp != nil {
 			responses = append(responses, *resp)
 		}

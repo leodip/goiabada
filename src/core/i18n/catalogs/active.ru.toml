@@ -2666,6 +2666,7 @@
 "handler.list_save.changed_concurrently" = "Список был изменен другим сохранением в тот же момент. Ничего не сохранено: загрузите список заново и внесите изменение еще раз."
 "handler.email.already_exists" = "Этот адрес электронной почты уже зарегистрирован"
 "handler.administrators.last_administrator" = "После этого изменения не останется ни одного включенного пользователя с authserver:manage. Сначала выдайте это разрешение другому пользователю."
+"handler.group.client_members_scope_required" = "В этой группе есть клиенты-участники, поэтому для этой операции также требуется scope authserver:manage-clients."
 "handler.image_upload.too_large" = "Файл слишком большой, или данные формы недопустимы"
 "handler.image_upload.no_file" = "Файл изображения не передан"
 "handler.brand_asset.no_file" = "Файл не передан"

@@ -35,8 +35,9 @@ type userRolesDatabase interface {
 
 type groupRolesDatabase interface {
 	administrativeGroupPolicyDatabase
+	groupClientMembersPolicyDatabase
+	groupMemberCounter
 	lastAdministratorDatabase
-	CountGroupMembers(ctx context.Context, tx *sql.Tx, groupID int64) (int, error)
 	CountHoldersPerRole(ctx context.Context, tx *sql.Tx) (map[int64]record.RoleHolderCounts, error)
 	CreateGroupRole(ctx context.Context, tx *sql.Tx, groupRole *record.GroupRole) error
 	DeleteGroupRole(ctx context.Context, tx *sql.Tx, groupRoleID int64) error
@@ -355,14 +356,14 @@ func HandleGroupRolesGet(database groupRolesDatabase) http.HandlerFunc {
 			writeInternalServerError(w, r, err, "group_id", group.ID)
 			return
 		}
-		memberCounts, err := countGroupMembers(r.Context(), database, []record.Group{*group})
+		memberCounts, clientMemberCounts, err := countGroupMembers(r.Context(), database, []record.Group{*group})
 		if err != nil {
 			writeInternalServerError(w, r, err, "group_id", group.ID)
 			return
 		}
 
 		writeJSON(w, r, http.StatusOK, api.GetGroupRolesResponse{
-			Group: *apimapping.ToGroupResponse(group, memberCounts[group.ID]),
+			Group: *apimapping.ToGroupResponse(group, memberCounts[group.ID], clientMemberCounts[group.ID]),
 			Roles: rolesResp,
 		})
 	}
@@ -430,13 +431,18 @@ func HandleGroupRolesPut(database groupRolesDatabase, auditLogger AuditLogger) h
 		if !groupTargetCeilingAllows(w, r, database, auditLogger, group.ID) {
 			return
 		}
+		if !groupClientMembersScopeAllows(w, r, database, group.ID) {
+			return
+		}
 		holdsManage := callerHoldsManage(r)
+		holdsClientsWrite := callerHasClientsWrite(r)
 
 		roleKey := func(gr record.GroupRole) int64 { return gr.RoleID }
 		rowID := func(gr record.GroupRole) int64 { return gr.ID }
 
 		var added, removed []int64
 		var grantedAdmin, revokedAdmin []administrativeRole
+		var groupUserCount, groupClientCount int
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			administrators, lockErr := lockAdministrators(r.Context(), database, tx)
 			if lockErr != nil {
@@ -459,6 +465,11 @@ func HandleGroupRolesPut(database groupRolesDatabase, auditLogger AuditLogger) h
 				}
 				if ceilingErr := checkGroupTargetCeilingTx(r.Context(), database, tx, group.ID); ceilingErr != nil {
 					return ceilingErr
+				}
+				if !holdsClientsWrite {
+					if scopeErr := checkGroupClientMembersScopeTx(r.Context(), database, tx, group.ID); scopeErr != nil {
+						return scopeErr
+					}
 				}
 			} else {
 				removesManage, guardReadErr := administrators.rolesGiveManage(r.Context(), attemptRemoved)
@@ -485,6 +496,7 @@ func HandleGroupRolesPut(database groupRolesDatabase, auditLogger AuditLogger) h
 			}
 
 			var attemptGranted, attemptRevoked []administrativeRole
+			var attemptUserCount, attemptClientCount int
 			if holdsManage {
 				if guardErr := administrators.leavesAnAdministrator(r.Context()); guardErr != nil {
 					return guardErr
@@ -494,12 +506,22 @@ func HandleGroupRolesPut(database groupRolesDatabase, auditLogger AuditLogger) h
 				if readErr != nil {
 					return readErr
 				}
+				if len(attemptGranted) > 0 || len(attemptRevoked) > 0 {
+					attemptUserCount, attemptClientCount, readErr = countGroupMembersTx(r.Context(), database, tx, group.ID)
+					if readErr != nil {
+						return readErr
+					}
+				}
 			}
 			added, removed = insert, attemptRemoved
 			grantedAdmin, revokedAdmin = attemptGranted, attemptRevoked
+			groupUserCount, groupClientCount = attemptUserCount, attemptClientCount
 			return nil
 		})
 		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
+		if handleGroupClientMembersScopeRequired(w, r, err) {
 			return
 		}
 		if errors.Is(err, errLastAdministrator) {
@@ -526,8 +548,8 @@ func HandleGroupRolesPut(database groupRolesDatabase, auditLogger AuditLogger) h
 				"logged_in_user": loggedInSubject,
 			})
 		}
-		recordRoleAssignmentAdminChanges(r, auditLogger, targetKindGroup, group.ID, changeGranted, grantedAdmin)
-		recordRoleAssignmentAdminChanges(r, auditLogger, targetKindGroup, group.ID, changeRevoked, revokedAdmin)
+		recordGroupRoleAssignmentAdminChanges(r, auditLogger, group.ID, changeGranted, grantedAdmin, groupUserCount, groupClientCount)
+		recordGroupRoleAssignmentAdminChanges(r, auditLogger, group.ID, changeRevoked, revokedAdmin, groupUserCount, groupClientCount)
 
 		writeJSON(w, r, http.StatusOK, api.SuccessResponse{Success: true})
 	}

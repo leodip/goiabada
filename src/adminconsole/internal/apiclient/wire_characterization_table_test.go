@@ -2248,11 +2248,11 @@ func wireCharacterization() []wireCase {
 				if err != nil {
 					return nil, err
 				}
-				return []any{got[0].ID, got[0].CallerCan.Change}, nil
+				return []any{got[0].ID, got[0].ClientMemberCount, got[0].CallerCan.Change, got[0].CallerCan.ChangeHoldings, got[0].CallerCan.Delete}, nil
 			},
 			verb: "GET", path: "/api/v1/admin/groups",
-			successStatus: 200, reply: `{"groups":[{"id":4,"callerCan":{"change":false}}]}`,
-			want: []any{int64(4), false},
+			successStatus: 200, reply: `{"groups":[{"id":4,"clientMemberCount":2,"callerCan":{"change":true,"changeHoldings":true,"delete":false}}]}`,
+			want: []any{int64(4), 2, true, true, false},
 		},
 		{
 			name: "GetGroup",
@@ -2261,11 +2261,11 @@ func wireCharacterization() []wireCase {
 				if err != nil {
 					return nil, err
 				}
-				return []any{got.Group.ID, got.CallerCan.Change}, nil
+				return []any{got.Group.ID, got.Group.ClientMemberCount, got.CallerCan.Change, got.CallerCan.ChangeHoldings, got.CallerCan.Delete}, nil
 			},
 			verb: "GET", path: "/api/v1/admin/groups/4",
-			successStatus: 200, reply: `{"group":{"id":4},"callerCan":{"change":true}}`,
-			want: []any{int64(4), true},
+			successStatus: 200, reply: `{"group":{"id":4,"clientMemberCount":1},"callerCan":{"change":true,"changeHoldings":false,"delete":false}}`,
+			want: []any{int64(4), 1, true, false, false},
 		},
 		{
 			name: "GetRoles",

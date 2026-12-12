@@ -94,6 +94,10 @@ func TestAdministrativePermissionChanged_APermissionSaveRecordsWhatItGrantsAndRe
 			save.expectStored(database, grantRow{id: 21, permissionID: permManageUsers}, grantRow{id: 22, permissionID: 4})
 			database.On(save.deleteMethod, mock.Anything, grantsTx, int64(21)).Return(nil).Once()
 			database.On(save.createMethod, mock.Anything, grantsTx, mock.Anything).Return(nil).Times(3)
+			if save.kind == targetKindGroup {
+				database.On("CountGroupMembers", mock.Anything, grantsTx, grantOwnerID).Return(4, nil).Once()
+				database.On("CountGroupClientMembers", mock.Anything, grantsTx, grantOwnerID).Return(2, nil).Once()
+			}
 			records := recordLoggedEvents(auditLogger)
 
 			// Grants manage, admin-read and an ordinary permission, keeps another, and revokes
@@ -105,22 +109,27 @@ func TestAdministrativePermissionChanged_APermissionSaveRecordsWhatItGrantsAndRe
 			database.AssertExpectations(t)
 			want := append(save.existingEvents(3, 1), "administrative_permission_changed", "administrative_permission_changed")
 			assert.Equal(t, want, eventNames(*records), "beside the save's own records, after them, one per direction")
-			assert.Equal(t, []map[string]interface{}{
-				withUserIDOfAUserTarget(map[string]interface{}{
-					"change":                 "granted",
-					"target_kind":            save.kind,
-					"target_id":              grantOwnerID,
-					"permission_identifiers": []string{"authserver:manage", "authserver:admin-read"},
-					"logged_in_user":         grantCaller,
-				}, save.kind, grantOwnerID),
-				withUserIDOfAUserTarget(map[string]interface{}{
-					"change":                 "revoked",
-					"target_kind":            save.kind,
-					"target_id":              grantOwnerID,
-					"permission_identifiers": []string{"authserver:manage-users"},
-					"logged_in_user":         grantCaller,
-				}, save.kind, grantOwnerID),
-			}, administrativeChanges(*records))
+			wantGranted := withUserIDOfAUserTarget(map[string]interface{}{
+				"change":                 "granted",
+				"target_kind":            save.kind,
+				"target_id":              grantOwnerID,
+				"permission_identifiers": []string{"authserver:manage", "authserver:admin-read"},
+				"logged_in_user":         grantCaller,
+			}, save.kind, grantOwnerID)
+			wantRevoked := withUserIDOfAUserTarget(map[string]interface{}{
+				"change":                 "revoked",
+				"target_kind":            save.kind,
+				"target_id":              grantOwnerID,
+				"permission_identifiers": []string{"authserver:manage-users"},
+				"logged_in_user":         grantCaller,
+			}, save.kind, grantOwnerID)
+			if save.kind == targetKindGroup {
+				wantGranted["user_count"] = 4
+				wantGranted["client_count"] = 2
+				wantRevoked["user_count"] = 4
+				wantRevoked["client_count"] = 2
+			}
+			assert.Equal(t, []map[string]interface{}{wantGranted, wantRevoked}, administrativeChanges(*records))
 		})
 	}
 }
@@ -319,9 +328,10 @@ func TestAdministrativePermissionChanged_MovingAUserThroughAGroupWithAnAdministr
 	}
 }
 
-// Deleting an administrative group keeps its own deleted_group record, and is not doubled by an
-// administrative_permission_changed one; an authserver:manage deletion reads nothing for the policy.
-func TestAdministrativePermissionChanged_DeletingAnAdministrativeGroupKeepsItsOwnRecordAlone(t *testing.T) {
+// Deleting an administrative group writes its own deleted_group record followed by one
+// group-target administrative_permission_changed revocation naming what the group held and its
+// pre-deletion user and client counts (#1120 decision 15).
+func TestAdministrativePermissionChanged_DeletingAnAdministrativeGroupRecordsRevocation(t *testing.T) {
 	var deletion membershipChange
 	for _, change := range membershipChanges {
 		if change.targetKind == targetKindGroup {
@@ -333,14 +343,31 @@ func TestAdministrativePermissionChanged_DeletingAnAdministrativeGroupKeepsItsOw
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 	deletion.expectReads(database, administrativeGroupID, false)
-	deletion.expectWrite(t, database, auditLogger, administrativeGroupID, false)
+	datamocks.ExpectRunInTransaction(database, guardTx)
+	expectAdministratorsLock(database, guardTx)
+	expectGroupPermissionsOn(database, guardTx, administrativeGroupID)
+	expectAuthServerPermissionsOn(database, guardTx)
+	database.On("CountEnabledUsersHoldingPermission", mock.Anything, guardTx, permManage).Return(2, nil).Once()
+	database.On("CountGroupMembers", mock.Anything, guardTx, administrativeGroupID).Return(3, nil).Once()
+	database.On("CountGroupClientMembers", mock.Anything, guardTx, administrativeGroupID).Return(1, nil).Once()
+	database.On("DeleteGroup", mock.Anything, guardTx, administrativeGroupID).Return(nil).Once()
+	database.On("CountEnabledUsersHoldingPermission", mock.Anything, guardTx, permManage).Return(1, nil).Once()
+	records := recordLoggedEvents(auditLogger)
 
 	rr := deletion.serve(database, auditLogger, administrativeGroupID, "authserver:manage")
 
 	require.Less(t, rr.Code, 300, rr.Body.String())
 	database.AssertExpectations(t)
-	auditLogger.AssertExpectations(t)
-	assertNoPolicyRead(t, database)
+	assert.Equal(t, []string{audit.EventDeletedGroup, audit.EventAdministrativePermissionChanged}, eventNames(*records))
+	assert.Equal(t, []map[string]interface{}{{
+		"change":                 "revoked",
+		"target_kind":            "group",
+		"target_id":              administrativeGroupID,
+		"permission_identifiers": []string{"authserver:manage"},
+		"user_count":             3,
+		"client_count":           1,
+		"logged_in_user":         grantCaller,
+	}}, administrativeChanges(*records))
 }
 
 // A save of a user's groups that joins an ordinary and an administrative group and leaves another

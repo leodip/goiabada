@@ -1458,8 +1458,9 @@ paths:
       tags: [Groups]
       summary: List groups
       description: |
-        Get all groups, each with `callerCan` reporting whether the administrative policy
-        lets the caller change or delete it.
+        Get all groups, each with its `memberCount` (users), `clientMemberCount` (clients), and
+        `callerCan` reporting whether the caller may change the group (`change`), change its
+        permissions or roles (`changeHoldings`), or delete it (`delete`).
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
@@ -1514,9 +1515,9 @@ paths:
       tags: [Groups]
       summary: Search groups annotated with a permission
       description: |
-        Get a page of groups, each annotated with whether it has the given
-        permission assigned. The annotation permission is required: without it
-        there is nothing to annotate and the request is refused.
+        Get a page of groups, each with its `memberCount` (users), `clientMemberCount` (clients),
+        and whether it has the given permission assigned. The annotation permission is required:
+        without it there is nothing to annotate and the request is refused.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
@@ -1554,8 +1555,8 @@ paths:
       tags: [Groups]
       summary: Get group
       description: |
-        Get group details by ID, along with `callerCan`, which reports whether the administrative
-        policy lets the caller change or delete this group.
+        Get group details by ID, including `memberCount` (users), `clientMemberCount` (clients),
+        and `callerCan` (`change`, `changeHoldings`, and `delete`).
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
@@ -1616,7 +1617,10 @@ paths:
       tags: [Groups]
       summary: Delete group
       description: |
-        Delete a group
+        Delete a group. Only `authserver:manage` may delete an administrative group (`403
+        MANAGE_SCOPE_REQUIRED`). When an ordinary group has any client member, deletion also
+        requires `authserver:manage-clients` (or `authserver:manage`), otherwise `403
+        INSUFFICIENT_SCOPE`.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteGroup
@@ -1780,7 +1784,11 @@ paths:
       tags: [Permissions]
       summary: Set group permissions
       description: |
-        Replace all permissions for a group
+        Replace all permissions for a group. Only `authserver:manage` may grant or revoke an
+        administrative permission or change permissions on an administrative group (`403
+        MANAGE_SCOPE_REQUIRED`). When an ordinary group has any client member, saving permissions
+        also requires `authserver:manage-clients` (or `authserver:manage`), otherwise `403
+        INSUFFICIENT_SCOPE`.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -2773,7 +2781,9 @@ paths:
       description: |
         Replace all roles assigned directly to a group. Only `authserver:manage` may give or take
         a role containing an administrative permission, or change any role on an administrative
-        group.
+        group (`403 MANAGE_SCOPE_REQUIRED`). When an ordinary group has any client member, saving
+        roles also requires `authserver:manage-clients` (or `authserver:manage`), otherwise `403
+        INSUFFICIENT_SCOPE`.
 
         Carry `expectedRoleIds` as last read (`[]` when none). If the stored set differs under the
         lock, the save is answered `409 CONCURRENT_UPDATE` with nothing written.
@@ -3044,8 +3054,10 @@ paths:
       summary: Give a role to a group
       description: |
         Assign a role directly to one group. Only `authserver:manage` may give a role containing
-        an administrative permission, or give any role to an administrative group. Returns `400`
-        if the group already holds the role.
+        an administrative permission, or give any role to an administrative group (`403
+        MANAGE_SCOPE_REQUIRED`). When an ordinary group has any client member, assigning a role
+        also requires `authserver:manage-clients` (or `authserver:manage`), otherwise `403
+        INSUFFICIENT_SCOPE`. Returns `400` if the group already holds the role.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -3082,8 +3094,10 @@ paths:
       summary: Take a role from a group
       description: |
         Remove a direct role assignment from one group. Only `authserver:manage` may take a role
-        containing an administrative permission, or take any role from an administrative group.
-        Returns `400` if the group does not hold the role.
+        containing an administrative permission, or take any role from an administrative group
+        (`403 MANAGE_SCOPE_REQUIRED`). When an ordinary group has any client member, removing a
+        role also requires `authserver:manage-clients` (or `authserver:manage`), otherwise `403
+        INSUFFICIENT_SCOPE`. Returns `400` if the group does not hold the role.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -9683,6 +9697,10 @@ components:
           type: boolean
         memberCount:
           type: integer
+          description: Number of user members in the group.
+        clientMemberCount:
+          type: integer
+          description: Number of client members in the group.
       required:
         - id
         - createdAt
@@ -9692,6 +9710,7 @@ components:
         - includeInIdToken
         - includeInAccessToken
         - memberCount
+        - clientMemberCount
 
     GroupListItemResponse:
       allOf:
@@ -9716,19 +9735,35 @@ components:
     GroupCallerCanResponse:
       type: object
       description: >-
-        Guarded actions on a group that the administrative policy lets the caller take. Each flag is
-        false only when the administrative policy would refuse this caller with
-        `MANAGE_SCOPE_REQUIRED`; it does not check whether the token holds a write scope. A token
-        with `authserver:manage` gets true.
+        Guarded actions on a group that the caller may take. `change` keeps the administrative
+        policy gate alone (without checking route write scopes) for settings, attributes and user
+        membership. `changeHoldings` and `delete` combine that administrative gate with the
+        required write scope and, when the group has client members, `authserver:manage-clients`.
+        A token with `authserver:manage` gets true for every flag.
       properties:
         change:
           type: boolean
           description: >-
-            Whether the administrative policy lets the caller change or delete this group. False
-            when the group holds an administrative permission (directly or through its roles) and
-            the token lacks `authserver:manage`.
+            Whether the administrative policy lets the caller change this group's settings,
+            attributes or user memberships. False when the group holds an administrative permission
+            (directly or through its roles) and the token lacks `authserver:manage`.
+        changeHoldings:
+          type: boolean
+          description: >-
+            Whether the caller may change this group's permissions or role assignments. Requires
+            `change`, a write scope (`authserver:manage-users`, `authserver:grant-permissions` or
+            `authserver:manage`), and `authserver:manage-clients` (or `authserver:manage`) when the
+            group has any client member.
+        delete:
+          type: boolean
+          description: >-
+            Whether the caller may delete this group. Requires `change`, a delete scope
+            (`authserver:manage-users` or `authserver:manage`), and `authserver:manage-clients` (or
+            `authserver:manage`) when the group has any client member.
       required:
         - change
+        - changeHoldings
+        - delete
 
     GetGroupResponse:
       type: object

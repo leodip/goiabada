@@ -225,6 +225,7 @@ func TestPermissionReadsOutsideResource_CarryNoRenameFields(t *testing.T) {
 			}).Return(nil).Once()
 		database.On("GetResourceByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(&system, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, (*sql.Tx)(nil), int64(6)).Return(0, nil).Once()
+		database.On("CountGroupClientMembersByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{6}).Return(map[int64]int{}, nil).Once()
 
 		req := withPathValue(httptest.NewRequest(http.MethodGet, "/api/v1/admin/groups/6/permissions", nil), "id", "6")
 		rr := httptest.NewRecorder()

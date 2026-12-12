@@ -2658,6 +2658,7 @@
 "handler.list_save.changed_concurrently" = "W tej samej chwili listę zmieniono innym zapisem. Niczego nie zapisano: wczytaj ją ponownie i wprowadź zmianę jeszcze raz."
 "handler.email.already_exists" = "Ten adres e-mail jest już zarejestrowany"
 "handler.administrators.last_administrator" = "Po tej zmianie żaden włączony użytkownik nie miałby authserver:manage. Najpierw nadaj to uprawnienie innemu użytkownikowi."
+"handler.group.client_members_scope_required" = "Ta grupa ma klientów jako członków, więc ta operacja wymaga również scope'u authserver:manage-clients."
 "handler.image_upload.too_large" = "Plik jest za duży albo dane formularza są nieprawidłowe"
 "handler.image_upload.no_file" = "Nie przesłano pliku ze zdjęciem"
 "handler.brand_asset.no_file" = "Nie przesłano pliku"

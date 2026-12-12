@@ -2598,6 +2598,7 @@
 "handler.list_save.changed_concurrently" = "同時に行われた別の保存によってリストが変更されました。何も保存されていません。再読み込みしてから、もう一度変更してください。"
 "handler.email.already_exists" = "このメールアドレスはすでに登録されています。"
 "handler.administrators.last_administrator" = "この変更を行うと、authserver:manage を持つ有効なユーザーがいなくなります。先に別のユーザーに付与してください。"
+"handler.group.client_members_scope_required" = "このグループにはクライアントがメンバーとして含まれているため、この操作には authserver:manage-clients の scope も必要です。"
 "handler.image_upload.too_large" = "ファイルが大きすぎるか、フォームデータが無効です。"
 "handler.image_upload.no_file" = "画像ファイルが指定されていません。"
 "handler.brand_asset.no_file" = "ファイルが指定されていません。"

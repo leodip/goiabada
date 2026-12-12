@@ -2744,6 +2744,7 @@
 "handler.list_save.changed_concurrently" = "تم تغيير القائمة بعملية حفظ أخرى في اللحظة نفسها. لم يتم حفظ أي شيء: يرجى إعادة تحميلها وإجراء التغيير مرة أخرى."
 "handler.email.already_exists" = "عنوان البريد الإلكتروني هذا مسجل بالفعل"
 "handler.administrators.last_administrator" = "لن يبقى بعد هذا التغيير أي مستخدم مفعل يملك authserver:manage. يرجى منحه لمستخدم آخر أولًا."
+"handler.group.client_members_scope_required" = "تحتوي هذه المجموعة على عملاء أعضاء، لذا تتطلب هذه العملية أيضًا الـ scope authserver:manage-clients."
 "handler.image_upload.too_large" = "الملف كبير جدًا أو بيانات النموذج غير صالحة"
 "handler.image_upload.no_file" = "لم يتم تقديم ملف صورة"
 "handler.brand_asset.no_file" = "لم يتم تقديم أي ملف"

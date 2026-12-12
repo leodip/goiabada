@@ -2600,6 +2600,7 @@
 "handler.list_save.changed_concurrently" = "The list was changed by another save at the same moment. Nothing was saved: reload it and make the change again."
 "handler.email.already_exists" = "This email address is already registered"
 "handler.administrators.last_administrator" = "This change would leave no enabled user holding authserver:manage. Grant it to another user first."
+"handler.group.client_members_scope_required" = "This group has client members, so this operation also requires the authserver:manage-clients scope."
 "handler.image_upload.too_large" = "File too large or invalid form data"
 "handler.image_upload.no_file" = "No picture file provided"
 "handler.brand_asset.no_file" = "No file provided"

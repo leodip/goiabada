@@ -256,8 +256,11 @@ func TestCeilingUnderLock_MovingMembersAndGroupDeletionRefusedUnderLock(t *testi
 				change.expectReads(database, ordinaryGroupID, true)
 				expectGroupPermissions(database, ordinaryGroupID)
 				expectAuthServerPermissions(database)
-				if change.targetKind == targetKindUser {
+				switch change.targetKind {
+				case targetKindUser:
 					expectHoldsNothing(database, ceilingMemberID)
+				case targetKindGroup:
+					database.On("CountGroupClientMembers", mock.Anything, (*sql.Tx)(nil), ordinaryGroupID).Return(0, nil).Once()
 				}
 
 				// Inside the transaction, under the administrators' lock, the group now holds authserver:manage.
@@ -426,6 +429,8 @@ func TestCeilingUnderLock_PermissionSavesRefusedWhenTargetBecomesAdministratorUn
 			Return([]record.GroupPermission{}, nil).Once()
 		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
 			Return([]record.GroupRole{}, nil).Once()
+		database.On("CountGroupClientMembers", mock.Anything, (*sql.Tx)(nil), targetGroupID).
+			Return(0, nil).Once()
 
 		// Inside the transaction, under the administrators' lock, direct grants are still []
 		// (matching expectedPermissionIds), while the group now holds an administrative role.
@@ -843,6 +848,7 @@ func TestCeilingUnderLock_RoleBasedTargetRefusalNamesCausingRoles(t *testing.T) 
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{9}).Return([]record.RolePermission{}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{7}).Return([]record.GroupPermission{}, nil).Once()
 		database.On("GetGroupRolesByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{7}).Return([]record.GroupRole{}, nil).Once()
+		database.On("CountGroupClientMembers", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(0, nil).Once()
 
 		stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
 		expectAdministratorsLock(database, ceilingLockTx)

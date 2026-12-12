@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
@@ -343,5 +345,281 @@ func TestNarrowPermissions_CeilingsAndExcludedRoutes(t *testing.T) {
 		var errResp api.ErrorResponse
 		require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
 		assert.Equal(t, "MANAGE_SCOPE_REQUIRED", errResp.ErrorCode)
+	})
+}
+
+func createClientWithGranularScopes(t *testing.T, permissionIdentifiers ...string) (string, *record.Client) {
+	t.Helper()
+	ctx := context.Background()
+	clientSecret := fake.Password(32)
+	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
+	require.NoError(t, err)
+
+	client := &record.Client{
+		ClientIdentifier:         "multi-scope-client-" + fake.LetterN(8),
+		Enabled:                  true,
+		ClientCredentialsEnabled: true,
+		IsPublic:                 false,
+		ClientSecretEncrypted:    clientSecretEncrypted,
+	}
+	require.NoError(t, database.CreateClient(ctx, nil, client))
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+
+	scopes := make([]string, 0, len(permissionIdentifiers))
+	for _, permIdent := range permissionIdentifiers {
+		permID := authServerPermissionID(t, permIdent)
+		require.NoError(t, database.CreateClientPermission(ctx, nil, &record.ClientPermission{
+			ClientID:     client.ID,
+			PermissionID: permID,
+		}))
+		scopes = append(scopes, builtin.AuthServerResourceIdentifier+":"+permIdent)
+	}
+
+	httpClient := createHTTPClient(t)
+	destURL := appConfig.AuthServer.BaseURL + "/auth/token/"
+	formData := url.Values{
+		"grant_type":    {"client_credentials"},
+		"client_id":     {client.ClientIdentifier},
+		"client_secret": {clientSecret},
+		"scope":         {strings.Join(scopes, " ")},
+	}
+	data := postToTokenEndpoint(t, httpClient, destURL, formData)
+	accessToken, ok := data["access_token"].(string)
+	require.True(t, ok)
+	require.NotEmpty(t, accessToken)
+	return accessToken, client
+}
+
+// TestNarrowPermissions_GroupsWithClientMembersScopeMatrix exercises real tokens against ordinary
+// groups with a stored client membership (plus a no-client control) across all five scope rows of
+// #1120 decision 6 and verifies distinct callerCan flags and clientMemberCount on group detail and
+// list reads (#1120 decisions 6, 7 and 11).
+func TestNarrowPermissions_GroupsWithClientMembersScopeMatrix(t *testing.T) {
+	ctx := context.Background()
+	baseURL := appConfig.AuthServer.BaseURL
+
+	ordinaryRes := createResource(t)
+	t.Cleanup(func() { _ = database.DeleteResource(context.Background(), nil, ordinaryRes.ID) })
+	ordinaryPerm := createPermission(t, ordinaryRes.ID)
+	ordinaryRole := createTestRoleWithPermissions(t, ordinaryPerm.ID)
+
+	memberClient := &record.Client{
+		ClientIdentifier: "group-member-svc-" + fake.LetterN(8),
+		Enabled:          true,
+	}
+	require.NoError(t, database.CreateClient(ctx, nil, memberClient))
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, memberClient.ID) })
+
+	ordinaryUser := &record.User{
+		Subject:   fake.UUID(),
+		Enabled:   true,
+		Email:     fake.Email(),
+		GivenName: "Ordinary",
+	}
+	require.NoError(t, database.CreateUser(ctx, nil, ordinaryUser))
+	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, ordinaryUser.ID) })
+
+	assertInsufficientScope := func(t *testing.T, resp *http.Response, expectClientsChallenge bool) {
+		t.Helper()
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusForbidden, resp.StatusCode)
+		var errResp api.ErrorResponse
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
+		assert.Equal(t, "INSUFFICIENT_SCOPE", errResp.ErrorCode)
+		assert.Contains(t, resp.Header.Get("WWW-Authenticate"), `error="insufficient_scope"`)
+		if expectClientsChallenge {
+			assert.Contains(t, resp.Header.Get("WWW-Authenticate"), `scope="authserver:manage-clients"`)
+			assert.Contains(t, errResp.ErrorDescription, "authserver:manage-clients")
+		}
+	}
+
+	newGroupWithClient := func(t *testing.T) *record.Group {
+		t.Helper()
+		g := createTestGroup(t)
+		t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, g.ID) })
+		require.NoError(t, database.CreateClientGroup(ctx, nil, &record.ClientGroup{
+			ClientID: memberClient.ID,
+			GroupID:  g.ID,
+		}))
+		return g
+	}
+
+	matrix := []struct {
+		name               string
+		scopes             []string
+		canReadGroup       bool
+		canChangeHoldings  bool
+		canDelete          bool
+		canMoveUsers       bool
+		clientsScopedBlock bool
+	}{
+		{
+			name:               "manage-users",
+			scopes:             []string{builtin.ManageUsersPermissionIdentifier},
+			canReadGroup:       true,
+			canChangeHoldings:  false,
+			canDelete:          false,
+			canMoveUsers:       true,
+			clientsScopedBlock: true,
+		},
+		{
+			name:              "manage-users + manage-clients",
+			scopes:            []string{builtin.ManageUsersPermissionIdentifier, builtin.ManageClientsPermissionIdentifier},
+			canReadGroup:      true,
+			canChangeHoldings: true,
+			canDelete:         true,
+			canMoveUsers:      true,
+		},
+		{
+			name:               "grant-permissions + read-users (Access manager)",
+			scopes:             []string{builtin.GrantPermissionsPermissionIdentifier, builtin.ReadUsersPermissionIdentifier},
+			canReadGroup:       true,
+			canChangeHoldings:  false,
+			canDelete:          false,
+			canMoveUsers:       true,
+			clientsScopedBlock: true,
+		},
+		{
+			name:              "grant-permissions + manage-clients",
+			scopes:            []string{builtin.GrantPermissionsPermissionIdentifier, builtin.ManageClientsPermissionIdentifier},
+			canReadGroup:      true,
+			canChangeHoldings: true,
+			canDelete:         false,
+			canMoveUsers:      true,
+		},
+		{
+			name:              "manage-clients",
+			scopes:            []string{builtin.ManageClientsPermissionIdentifier},
+			canReadGroup:      false,
+			canChangeHoldings: false,
+			canDelete:         false,
+			canMoveUsers:      false,
+		},
+	}
+
+	for _, tc := range matrix {
+		t.Run(tc.name, func(t *testing.T) {
+			token, _ := createClientWithGranularScopes(t, tc.scopes...)
+			group := newGroupWithClient(t)
+
+			// 1. Detail and list reads (callerCan + clientMemberCount).
+			detailResp := makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/groups/%d", baseURL, group.ID), token, nil)
+			if tc.canReadGroup {
+				require.Equal(t, http.StatusOK, detailResp.StatusCode)
+				var detail api.GetGroupResponse
+				require.NoError(t, json.NewDecoder(detailResp.Body).Decode(&detail))
+				_ = detailResp.Body.Close()
+				assert.Equal(t, 1, detail.Group.ClientMemberCount)
+				assert.True(t, detail.CallerCan.Change)
+				assert.Equal(t, tc.canChangeHoldings, detail.CallerCan.ChangeHoldings)
+				assert.Equal(t, tc.canDelete, detail.CallerCan.Delete)
+
+				listResp := makeAPIRequest(t, http.MethodGet, baseURL+"/api/v1/admin/groups", token, nil)
+				require.Equal(t, http.StatusOK, listResp.StatusCode)
+				var list api.GetGroupsResponse
+				require.NoError(t, json.NewDecoder(listResp.Body).Decode(&list))
+				_ = listResp.Body.Close()
+				var found *api.GroupListItemResponse
+				for i := range list.Groups {
+					if list.Groups[i].ID == group.ID {
+						found = &list.Groups[i]
+						break
+					}
+				}
+				require.NotNil(t, found)
+				assert.Equal(t, detail.CallerCan, found.CallerCan)
+				assert.Equal(t, 1, found.ClientMemberCount)
+			} else {
+				assertInsufficientScope(t, detailResp, false)
+			}
+
+			// 2. Group permissions write.
+			permResp := makeAPIRequest(t, http.MethodPut, fmt.Sprintf("%s/api/v1/admin/groups/%d/permissions", baseURL, group.ID), token, api.UpdateGroupPermissionsRequest{
+				PermissionIDs:         []int64{ordinaryPerm.ID},
+				ExpectedPermissionIDs: []int64{},
+			})
+			if tc.canChangeHoldings {
+				assert.Equal(t, http.StatusOK, permResp.StatusCode)
+				_ = permResp.Body.Close()
+			} else {
+				assertInsufficientScope(t, permResp, tc.clientsScopedBlock)
+			}
+
+			// 3. Role assignment from group side (PUT /groups/{id}/roles) and role side (POST + DELETE /roles/{id}/groups).
+			rolesPutResp := makeAPIRequest(t, http.MethodPut, fmt.Sprintf("%s/api/v1/admin/groups/%d/roles", baseURL, group.ID), token, api.UpdateGroupRolesRequest{
+				RoleIDs:         []int64{ordinaryRole.ID},
+				ExpectedRoleIDs: []int64{},
+			})
+			if tc.canChangeHoldings {
+				assert.Equal(t, http.StatusOK, rolesPutResp.StatusCode)
+				_ = rolesPutResp.Body.Close()
+				// Remove via role side, then re-add via role side.
+				roleDelResp := makeAPIRequest(t, http.MethodDelete, fmt.Sprintf("%s/api/v1/admin/roles/%d/groups/%d", baseURL, ordinaryRole.ID, group.ID), token, nil)
+				assert.Equal(t, http.StatusOK, roleDelResp.StatusCode)
+				_ = roleDelResp.Body.Close()
+				roleAddResp := makeAPIRequest(t, http.MethodPost, fmt.Sprintf("%s/api/v1/admin/roles/%d/groups", baseURL, ordinaryRole.ID), token, api.AddRoleGroupRequest{GroupID: group.ID})
+				assert.Equal(t, http.StatusCreated, roleAddResp.StatusCode)
+				_ = roleAddResp.Body.Close()
+			} else {
+				assertInsufficientScope(t, rolesPutResp, tc.clientsScopedBlock)
+				roleAddResp := makeAPIRequest(t, http.MethodPost, fmt.Sprintf("%s/api/v1/admin/roles/%d/groups", baseURL, ordinaryRole.ID), token, api.AddRoleGroupRequest{GroupID: group.ID})
+				assertInsufficientScope(t, roleAddResp, tc.clientsScopedBlock)
+			}
+
+			// 4. Moving ordinary users in the ordinary group with clients.
+			addUserResp := makeAPIRequest(t, http.MethodPost, fmt.Sprintf("%s/api/v1/admin/groups/%d/members", baseURL, group.ID), token, api.AddGroupMemberRequest{UserID: ordinaryUser.ID})
+			if tc.canMoveUsers {
+				require.Equal(t, http.StatusCreated, addUserResp.StatusCode)
+				_ = addUserResp.Body.Close()
+				remUserResp := makeAPIRequest(t, http.MethodDelete, fmt.Sprintf("%s/api/v1/admin/groups/%d/members/%d", baseURL, group.ID, ordinaryUser.ID), token, nil)
+				assert.Equal(t, http.StatusOK, remUserResp.StatusCode)
+				_ = remUserResp.Body.Close()
+			} else {
+				assertInsufficientScope(t, addUserResp, false)
+			}
+
+			// 5. Deleting the group with clients.
+			delResp := makeAPIRequest(t, http.MethodDelete, fmt.Sprintf("%s/api/v1/admin/groups/%d", baseURL, group.ID), token, nil)
+			if tc.canDelete {
+				assert.Equal(t, http.StatusOK, delResp.StatusCode)
+				_ = delResp.Body.Close()
+			} else {
+				// Only manage-users reaches the handler and meets the client-members scope check;
+				// grant-permissions and manage-clients are refused at the route gate.
+				expectClientsHeader := tc.clientsScopedBlock && tc.name == "manage-users"
+				assertInsufficientScope(t, delResp, expectClientsHeader)
+			}
+		})
+	}
+
+	t.Run("no-client control keeps existing rules for manage-users and grant-permissions", func(t *testing.T) {
+		manageUsersToken, _ := createClientWithGranularScopes(t, builtin.ManageUsersPermissionIdentifier)
+		grantToken, _ := createClientWithGranularScopes(t, builtin.GrantPermissionsPermissionIdentifier, builtin.ReadUsersPermissionIdentifier)
+
+		emptyGroup := createTestGroup(t)
+		t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, emptyGroup.ID) })
+
+		// grant-permissions + read-users can change permissions & roles on a no-client group,
+		// but still cannot delete it.
+		pResp := makeAPIRequest(t, http.MethodPut, fmt.Sprintf("%s/api/v1/admin/groups/%d/permissions", baseURL, emptyGroup.ID), grantToken, api.UpdateGroupPermissionsRequest{
+			PermissionIDs:         []int64{ordinaryPerm.ID},
+			ExpectedPermissionIDs: []int64{},
+		})
+		assert.Equal(t, http.StatusOK, pResp.StatusCode)
+		_ = pResp.Body.Close()
+
+		rResp := makeAPIRequest(t, http.MethodPut, fmt.Sprintf("%s/api/v1/admin/groups/%d/roles", baseURL, emptyGroup.ID), grantToken, api.UpdateGroupRolesRequest{
+			RoleIDs:         []int64{ordinaryRole.ID},
+			ExpectedRoleIDs: []int64{},
+		})
+		assert.Equal(t, http.StatusOK, rResp.StatusCode)
+		_ = rResp.Body.Close()
+
+		assertInsufficientScope(t, makeAPIRequest(t, http.MethodDelete, fmt.Sprintf("%s/api/v1/admin/groups/%d", baseURL, emptyGroup.ID), grantToken, nil), false)
+
+		// manage-users can delete a no-client group without manage-clients.
+		dResp := makeAPIRequest(t, http.MethodDelete, fmt.Sprintf("%s/api/v1/admin/groups/%d", baseURL, emptyGroup.ID), manageUsersToken, nil)
+		assert.Equal(t, http.StatusOK, dResp.StatusCode)
+		_ = dResp.Body.Close()
 	})
 }

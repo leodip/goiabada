@@ -325,16 +325,34 @@ var membershipChanges = []membershipChange{
 		},
 		writes: []string{"RunInTransaction", "DeleteGroup"},
 		expectWrite: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, group int64, granular bool) {
+			if granular {
+				database.On("CountGroupClientMembers", mock.Anything, (*sql.Tx)(nil), group).Return(0, nil).Once()
+			}
 			datamocks.ExpectRunInTransaction(database, guardTx)
 			expectAdministratorsLock(database, guardTx)
 			if granular {
 				expectGroupPermissionsOn(database, guardTx, group)
 				expectAuthServerPermissionsOn(database, guardTx)
+				database.On("CountGroupClientMembers", mock.Anything, guardTx, group).Return(0, nil).Once()
 			} else {
-				expectGuardOfGroup(database, guardTx, group)
+				expectGroupPermissionsOn(database, guardTx, group)
+				expectAuthServerPermissionsOn(database, guardTx)
+				if group == administrativeGroupID || group == administrativeRoleGroupID || group == adminReadGroupID {
+					if group == administrativeGroupID || group == administrativeRoleGroupID {
+						database.On("CountEnabledUsersHoldingPermission", mock.Anything, guardTx, permManage).Return(2, nil).Once()
+					}
+					database.On("CountGroupMembers", mock.Anything, guardTx, group).Return(1, nil).Once()
+					database.On("CountGroupClientMembers", mock.Anything, guardTx, group).Return(0, nil).Once()
+				}
 			}
 			database.On("DeleteGroup", mock.Anything, guardTx, group).Return(nil).Once()
+			if !granular && (group == administrativeGroupID || group == administrativeRoleGroupID) {
+				database.On("CountEnabledUsersHoldingPermission", mock.Anything, guardTx, permManage).Return(1, nil).Once()
+			}
 			expectAudit(auditLogger, audit.EventDeletedGroup)
+			if !granular && (group == administrativeGroupID || group == administrativeRoleGroupID || group == adminReadGroupID) {
+				expectAudit(auditLogger, audit.EventAdministrativePermissionChanged)
+			}
 		},
 		targetKind: targetKindGroup,
 	},

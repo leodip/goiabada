@@ -2588,6 +2588,7 @@
 "handler.list_save.changed_concurrently" = "Daftar diubah oleh penyimpanan lain pada saat yang sama. Tidak ada yang disimpan: muat ulang daftar dan lakukan perubahan lagi."
 "handler.email.already_exists" = "Alamat email ini sudah terdaftar"
 "handler.administrators.last_administrator" = "Perubahan ini akan membuat tidak ada pengguna aktif yang memiliki authserver:manage. Berikan izin itu kepada pengguna lain terlebih dahulu."
+"handler.group.client_members_scope_required" = "Grup ini memiliki anggota client, sehingga operasi ini juga memerlukan scope authserver:manage-clients."
 "handler.image_upload.too_large" = "File terlalu besar atau data formulir tidak valid"
 "handler.image_upload.no_file" = "Tidak ada file gambar yang diberikan"
 "handler.brand_asset.no_file" = "Tidak ada file yang diberikan"

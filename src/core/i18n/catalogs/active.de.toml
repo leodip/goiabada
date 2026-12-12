@@ -2602,6 +2602,7 @@
 "handler.list_save.changed_concurrently" = "Die Liste wurde gleichzeitig durch einen anderen Speichervorgang geändert. Es wurde nichts gespeichert. Laden Sie die Liste neu und nehmen Sie die Änderung erneut vor."
 "handler.email.already_exists" = "Diese E-Mail-Adresse ist bereits registriert."
 "handler.administrators.last_administrator" = "Nach dieser Änderung gäbe es kein aktiviertes Konto mit authserver:manage mehr. Erteilen Sie diese Berechtigung zuerst einem anderen Konto."
+"handler.group.client_members_scope_required" = "Diese Gruppe enthält Clients als Mitglieder, daher erfordert dieser Vorgang zusätzlich den Scope authserver:manage-clients."
 "handler.image_upload.too_large" = "Datei zu groß oder ungültige Formulardaten."
 "handler.image_upload.no_file" = "Keine Bilddatei angegeben."
 "handler.brand_asset.no_file" = "Keine Datei angegeben."

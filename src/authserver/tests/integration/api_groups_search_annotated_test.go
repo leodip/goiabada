@@ -34,10 +34,33 @@ func TestAPIGroupsSearch_Annotated_Success(t *testing.T) {
 	defer func() { _ = database.DeleteGroup(context.Background(), nil, g3.ID) }()
 
 	// Assign permission to g1 and g3
-	err := database.CreateGroupPermission(context.Background(), nil, &record.GroupPermission{GroupID: g1.ID, PermissionID: perm.ID})
+	ctx := context.Background()
+	err := database.CreateGroupPermission(ctx, nil, &record.GroupPermission{GroupID: g1.ID, PermissionID: perm.ID})
 	require.NoError(t, err)
-	err = database.CreateGroupPermission(context.Background(), nil, &record.GroupPermission{GroupID: g3.ID, PermissionID: perm.ID})
+	err = database.CreateGroupPermission(ctx, nil, &record.GroupPermission{GroupID: g3.ID, PermissionID: perm.ID})
 	require.NoError(t, err)
+
+	// Give the three groups distinct user and client counts:
+	// g1 (mixed): 2 users, 1 client; g2 (users-only): 1 user, 0 clients; g3 (clients-only): 0 users, 2 clients.
+	u1 := &record.User{Subject: fake.UUID(), Enabled: true, Email: fake.Email(), GivenName: "SearchOne"}
+	require.NoError(t, database.CreateUser(ctx, nil, u1))
+	defer func() { _ = database.DeleteUser(ctx, nil, u1.ID) }()
+	u2 := &record.User{Subject: fake.UUID(), Enabled: true, Email: fake.Email(), GivenName: "SearchTwo"}
+	require.NoError(t, database.CreateUser(ctx, nil, u2))
+	defer func() { _ = database.DeleteUser(ctx, nil, u2.ID) }()
+	c1 := &record.Client{ClientIdentifier: "search-c1-" + fake.LetterN(8), Enabled: true}
+	require.NoError(t, database.CreateClient(ctx, nil, c1))
+	defer func() { _ = database.DeleteClient(ctx, nil, c1.ID) }()
+	c2 := &record.Client{ClientIdentifier: "search-c2-" + fake.LetterN(8), Enabled: true}
+	require.NoError(t, database.CreateClient(ctx, nil, c2))
+	defer func() { _ = database.DeleteClient(ctx, nil, c2.ID) }()
+
+	require.NoError(t, database.CreateUserGroup(ctx, nil, &record.UserGroup{UserID: u1.ID, GroupID: g1.ID}))
+	require.NoError(t, database.CreateUserGroup(ctx, nil, &record.UserGroup{UserID: u2.ID, GroupID: g1.ID}))
+	require.NoError(t, database.CreateClientGroup(ctx, nil, &record.ClientGroup{ClientID: c1.ID, GroupID: g1.ID}))
+	require.NoError(t, database.CreateUserGroup(ctx, nil, &record.UserGroup{UserID: u1.ID, GroupID: g2.ID}))
+	require.NoError(t, database.CreateClientGroup(ctx, nil, &record.ClientGroup{ClientID: c1.ID, GroupID: g3.ID}))
+	require.NoError(t, database.CreateClientGroup(ctx, nil, &record.ClientGroup{ClientID: c2.ID, GroupID: g3.ID}))
 
 	// Query page 1 with a large size to increase chance our groups are returned
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/groups/search?annotatePermissionId=" + strconv.FormatInt(perm.ID, 10) + "&page=1&size=200"
@@ -54,19 +77,25 @@ func TestAPIGroupsSearch_Annotated_Success(t *testing.T) {
 	// Total should be at least the number of groups we created
 	assert.GreaterOrEqual(t, apiResp.Total, 3)
 
-	// Find our three groups by identifier and assert annotation
+	// Find our three groups by identifier and assert annotation and both member counts
 	var seenG1, seenG2, seenG3 bool
 	for _, gr := range apiResp.Groups {
 		switch gr.GroupIdentifier {
 		case g1.GroupIdentifier:
 			seenG1 = true
 			assert.True(t, gr.HasPermission, "g1 should be annotated with HasPermission=true")
+			assert.Equal(t, 2, gr.MemberCount, "g1 should report 2 user members")
+			assert.Equal(t, 1, gr.ClientMemberCount, "g1 should report 1 client member")
 		case g2.GroupIdentifier:
 			seenG2 = true
 			assert.False(t, gr.HasPermission, "g2 should be annotated with HasPermission=false")
+			assert.Equal(t, 1, gr.MemberCount, "g2 should report 1 user member")
+			assert.Equal(t, 0, gr.ClientMemberCount, "g2 should report 0 client members")
 		case g3.GroupIdentifier:
 			seenG3 = true
 			assert.True(t, gr.HasPermission, "g3 should be annotated with HasPermission=true")
+			assert.Equal(t, 0, gr.MemberCount, "g3 should report 0 user members")
+			assert.Equal(t, 2, gr.ClientMemberCount, "g3 should report 2 client members")
 		}
 	}
 	// At least one of our groups should appear in the first page

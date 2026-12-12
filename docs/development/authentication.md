@@ -1382,11 +1382,28 @@ have plain names, which section 2.2.2 allows.
       also governs moving a user into or out of such a group (`membershipCeilingAllows`,
       `userGroupsCeilingAllows`) and deleting it (`groupDeletionCeilingAllows`); when a group gives
       an administrative permission through roles, both `administrator_change_refused` and
-      `administrative_permission_changed` name those roles in `role_ids`;
+      `administrative_permission_changed` name those roles in `role_ids`. Group-target
+      `administrative_permission_changed` records also include `user_count` and `client_count`
+      collected under `AcquireManagePermissionRow`, and deleting an administrative group emits one
+      group-target revocation after `deleted_group` with its pre-deletion counts, unique
+      `permission_identifiers` and contributing `role_ids` (#1120 decision 10).
     - a client holding one directly, through any of its roles, or through any of its groups (the
       groups' own permissions or the groups' roles) (`clientIsAdministrator`), whether its client
       credentials flow is on or off and whether it is public, plus the admin console's own client
       and any client allowed to request the administrative scopes (#1120 decision 5).
+    - **Groups with client members** (`groupClientMembersScopeAllows`, `checkGroupClientMembersScopeTx`):
+      changing a group's permissions (`PUT /groups/{id}/permissions`), assigning or removing a role on
+      a group (`PUT /groups/{id}/roles`, `POST`/`DELETE /roles/{id}/groups`), or deleting a group
+      (`DELETE /groups/{id}`) also requires `authserver:manage-clients` (or `authserver:manage`)
+      when the group has any client member (#1120 decision 9). Administrative ceilings still run
+      first (`403 MANAGE_SCOPE_REQUIRED` with `administrator_change_refused`); an ordinary group
+      with client members refused for missing `authserver:manage-clients` answers `403
+      INSUFFICIENT_SCOPE` with a `WWW-Authenticate` challenge naming
+      `scope="authserver:manage-clients"`, a localized `error_description`
+      (`errcode.GroupClientMembersScopeRequired`), and no audit record. The check runs before the
+      transaction and again under `AcquireManagePermissionRow`. `GroupCallerCanResponse` surfaces
+      separate `change`, `changeHoldings` and `delete` flags on both group detail and group list
+      responses (#1120 decision 11).
   - **Last-administrator guard** (`apihandlers/last_administrator.go`): every write that can remove
     a holder of `authserver:manage` opens its transaction with `AcquireManagePermissionRow`, decides
     under that lock whether it removes a holder via `userHoldsManage` (direct grant, direct roles,
