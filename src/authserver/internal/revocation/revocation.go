@@ -708,6 +708,36 @@ type TerminationResult struct {
 // failure is indeterminate, and the bounded consequence is a termination with no audit record of
 // it, which is fail-closed on the security side and a gap on the forensic side.
 func TerminateUserSessionTx(ctx context.Context, db Database, userSession *record.UserSession, live bool) (TerminationResult, error) {
+	return terminateUserSessionTx(ctx, db, userSession, live, false, TerminationHooks{})
+}
+
+// TerminationHooks are the optional transaction callbacks of TerminateUserSessionWithHooksTx.
+// Each runs on every transaction attempt, including deadlock and unique-key retries, on that
+// attempt's transaction. Returning an error rolls the attempt back and reports the zero result.
+type TerminationHooks struct {
+	// BeforeSessionLock runs first on the transaction, before AcquireUserSessionRow.
+	BeforeSessionLock func(tx *sql.Tx) error
+	// AfterSessionLock runs immediately after AcquireUserSessionRow — which
+	// TerminateUserSessionWithHooksTx always takes, even without a subject or when the row is
+	// already gone — and before reading logout recipients or deleting the session and sweeping
+	// its grants.
+	AfterSessionLock func(tx *sql.Tx) error
+}
+
+// TerminateUserSessionWithHooksTx is TerminateUserSessionTx with transaction hooks for callers
+// that must serialize against a shared lock and re-check policy inside the same retrying
+// transaction (#1135 decision 6). It reads the user's subject outside the transaction when live
+// is true, runs hooks.BeforeSessionLock first on each attempt, always acquires the session row
+// even when there is no subject so MySQL's REPEATABLE READ snapshot is not fixed before the
+// session wait, then runs hooks.AfterSessionLock before reading logout recipients or performing
+// any destructive work. Both entry points share one sweep implementation.
+func TerminateUserSessionWithHooksTx(ctx context.Context, db Database, userSession *record.UserSession, live bool,
+	hooks TerminationHooks) (TerminationResult, error) {
+	return terminateUserSessionTx(ctx, db, userSession, live, true, hooks)
+}
+
+func terminateUserSessionTx(ctx context.Context, db Database, userSession *record.UserSession, live bool,
+	alwaysAcquireSessionRow bool, hooks TerminationHooks) (TerminationResult, error) {
 	// Both sweeps key on the session identifier and the delete keys on the id, so this takes the
 	// loaded row rather than two loose values: from one row they cannot describe two different
 	// sessions, and every call site already holds it: the two endpoints load it for their own
@@ -742,18 +772,36 @@ func TerminateUserSessionTx(ctx context.Context, db Database, userSession *recor
 	// found already written, and the counts it reports are the committing attempt's.
 	var result TerminationResult
 	err := data.RunInTransactionRetryingConflict(ctx, db, func(tx *sql.Tx) error {
-		// The apps to tell, under the session's row and before the deletion below takes their rows.
-		var deliveries []backchannel.Delivery
-		if subject != "" {
-			held, err := db.AcquireUserSessionRow(ctx, tx, userSession.SessionIdentifier)
+		result = TerminationResult{}
+
+		if hooks.BeforeSessionLock != nil {
+			if err := hooks.BeforeSessionLock(tx); err != nil {
+				return err
+			}
+		}
+
+		held := false
+		if alwaysAcquireSessionRow || subject != "" {
+			var err error
+			held, err = db.AcquireUserSessionRow(ctx, tx, userSession.SessionIdentifier)
 			if err != nil {
 				return err
 			}
-			if held {
-				deliveries, err = backchannel.SessionDeliveries(ctx, db, tx, userSession, subject)
-				if err != nil {
-					return err
-				}
+		}
+
+		if hooks.AfterSessionLock != nil {
+			if err := hooks.AfterSessionLock(tx); err != nil {
+				return err
+			}
+		}
+
+		// The apps to tell, under the session's row and before the deletion below takes their rows.
+		var deliveries []backchannel.Delivery
+		if subject != "" && held {
+			var err error
+			deliveries, err = backchannel.SessionDeliveries(ctx, db, tx, userSession, subject)
+			if err != nil {
+				return err
 			}
 		}
 
@@ -1151,19 +1199,53 @@ func RevokeOnAuthCodeReuseTx(ctx context.Context, db Database, code *record.Code
 // rolled-back revocation.
 func DisconnectClientTx(ctx context.Context, db Database, userID int64, clientID int64, live SessionLive,
 	deleteConsent func(tx *sql.Tx) (bool, error)) (DisconnectResult, error) {
+	return DisconnectClientWithHooksTx(ctx, db, userID, clientID, live, DisconnectHooks{
+		DeleteConsent: deleteConsent,
+	})
+}
+
+// DisconnectHooks are the optional transaction callbacks of DisconnectClientWithHooksTx.
+// Each runs on every transaction attempt, including deadlock and unique-key retries, on that
+// attempt's transaction. Returning an error rolls the attempt back and reports the zero result.
+type DisconnectHooks struct {
+	// BeforeDisconnect runs first on the transaction, before collecting logout recipients,
+	// deleting any stored consent, or sweeping codes and refresh tokens, even when DeleteConsent
+	// is nil.
+	BeforeDisconnect func(tx *sql.Tx) error
+	// DeleteConsent deletes the user's stored consent to the client after logout recipients are
+	// read and before codes and refresh tokens are swept, reporting whether it deleted a row.
+	// Nil skips consent deletion.
+	DeleteConsent func(tx *sql.Tx) (bool, error)
+}
+
+// DisconnectClientWithHooksTx is DisconnectClientTx with an additional BeforeDisconnect hook for
+// callers that must serialize against a shared lock and re-check policy inside the same retrying
+// transaction before reading logout recipients or mutating anything (#1135 decision 6). Both entry
+// points share this one sweep implementation.
+func DisconnectClientWithHooksTx(ctx context.Context, db Database, userID int64, clientID int64, live SessionLive,
+	hooks DisconnectHooks) (DisconnectResult, error) {
 
 	var result DisconnectResult
 	err := data.RunInTransactionRetryingConflict(ctx, db, func(tx *sql.Tx) error {
-		// The logout tokens, read before any write, so these reads wait for nothing while this
-		// transaction holds a row another transaction wants (see disconnectDeliveries).
+		result = DisconnectResult{}
+
+		if hooks.BeforeDisconnect != nil {
+			if err := hooks.BeforeDisconnect(tx); err != nil {
+				return err
+			}
+		}
+
+		// The logout tokens, read before the disconnect's own writes, so these reads wait for
+		// nothing while this transaction holds a row another transaction wants (see
+		// disconnectDeliveries).
 		deliveries, err := disconnectDeliveries(ctx, db, tx, userID, clientID, live)
 		if err != nil {
 			return err
 		}
 
 		consentDeleted := false
-		if deleteConsent != nil {
-			deleted, deleteErr := deleteConsent(tx)
+		if hooks.DeleteConsent != nil {
+			deleted, deleteErr := hooks.DeleteConsent(tx)
 			if deleteErr != nil {
 				return deleteErr
 			}
