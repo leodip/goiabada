@@ -110,9 +110,10 @@ var errListChanged = errors.New("the stored list differs from the list the calle
 // outdated, and data.ErrUniqueViolation, where the engine refused an insert on a unique key. Most
 // list saves serialize under a lock — the administrators' lock (AcquireManagePermissionRow, plus
 // GetClientByIDForUpdate for client introspection resources) or the legal document's row
-// (AcquireLegalDocumentRow for legal document apps) — so an overlapping Admin API save waits for
-// the lock and then hits errListChanged when the stored list changed. Resource permissions take no
-// row lock, so overlapping saves merge item by item and can hit data.ErrUniqueViolation on
+// (AcquireLegalDocumentRow for legal document apps) — so an otherwise permitted overlapping Admin
+// API save waits for the lock and hits errListChanged when its expected set differs on reread.
+// Resource permissions take no row lock, so overlapping saves merge item by item and can hit
+// data.ErrUniqueViolation when distinct rows are created or renamed onto the same
 // (permission_identifier, resource_id); mapping data.ErrUniqueViolation here handles that unlocked
 // race and keeps the same 409 response if a unique-key error ever reaches a locked list save (for
 // example from an out-of-band write or injected fault). The same sentinel and status as the email

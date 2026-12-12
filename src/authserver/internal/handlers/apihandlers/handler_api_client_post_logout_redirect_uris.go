@@ -102,9 +102,9 @@ func HandleClientPostLogoutRedirectURIsPut(
 		// One transaction, as the redirect URI save's: takes AcquireManagePermissionRow first on
 		// every attempt for every caller (serializing overlapping saves), reloads the client under
 		// that lock (returning 404 without audit if it disappeared), re-checks the client target
-		// ceiling for callers below authserver:manage ahead of reading the stored list, and plans
-		// from the stored rows on every attempt so a deadlock victim rerun whole writes the same
-		// plan and nothing reaches the response from inside it (#264, #301, #428, #1135).
+		// ceiling for callers below authserver:manage ahead of reading the stored list, and
+		// recomputes its plan from the stored rows on every attempt so a deadlock victim can be
+		// rerun whole while nothing reaches the response from inside it (#264, #301, #428, #1135).
 		var savedClient *record.Client
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			savedClient = nil

@@ -120,8 +120,9 @@ func TestHandleUserConsentsGet_LoadClientsFails_JSON500(t *testing.T) {
 // apiTerminateTx. A nil one would let an expectation match a write made outside any transaction.
 var consentWithdrawalTx = &sql.Tx{}
 
-// expectWithdrawnClientTellsNobody registers the withdrawal's first read, the consent's client 3,
-// which registered no back-channel logout URI, so the withdrawal tells nobody (#135 decision 3).
+// expectWithdrawnClientTellsNobody registers disconnectDeliveries' lookup of the consent's client 3
+// (after BeforeDisconnect's administrators' lock and any policy reads), which registered no
+// back-channel logout URI, so the withdrawal tells nobody (#135 decision 3).
 func expectWithdrawnClientTellsNobody(database *datamocks.Database) {
 	database.On("GetClientsByIDs", mock.Anything, consentWithdrawalTx, []int64{3}).
 		Return([]record.Client{{ID: 3, ClientIdentifier: "no-logout-uri"}}, nil)

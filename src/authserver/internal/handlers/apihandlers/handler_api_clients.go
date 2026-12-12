@@ -1584,14 +1584,14 @@ func HandleClientRedirectURIsPut(
 		// removals committed under the error (#264).
 		//
 		// Takes AcquireManagePermissionRow first on every attempt for every caller, serializing
-		// concurrent saves so the second sees a stale expected list and returns 409
-		// CONCURRENT_UPDATE. Reloads the client under that lock (returning 404 without audit if it
-		// disappeared) and re-checks the client target ceiling for callers below authserver:manage
-		// ahead of reading the stored list (#1135 decisions 2-5). replaceSet still deletes every
-		// extra copy of a wanted key, repairing any legacy duplicate rows (#428). Opened through
-		// RunInTransaction, so a deadlock victim is rerun whole (#301). The body is safe to rerun:
-		// it reads the stored rows on the transaction and plans from them on every attempt, and
-		// writes nothing to the response (#428).
+		// concurrent saves so an otherwise permitted save whose expected list differs on reread
+		// returns 409 CONCURRENT_UPDATE. Reloads the client under that lock (returning 404 without
+		// audit if it disappeared) and re-checks the client target ceiling for callers below
+		// authserver:manage ahead of reading the stored list (#1135 decisions 2-5). replaceSet still
+		// deletes every extra copy of a wanted key, repairing any legacy duplicate rows (#428).
+		// Opened through RunInTransaction, so a deadlock victim is rerun whole (#301). The body is
+		// safe to rerun: it reads the stored rows on the transaction and recomputes its plan on
+		// every attempt, and writes nothing to the response (#428).
 		var savedClient *record.Client
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			savedClient = nil
@@ -1813,14 +1813,15 @@ func HandleClientWebOriginsPut(
 		// changes or neither (#250).
 		//
 		// Takes AcquireManagePermissionRow first on every attempt for every caller, serializing
-		// concurrent saves so the second sees a stale expected list and returns 409
-		// CONCURRENT_UPDATE. Reloads the client under that lock (returning 404 without audit if it
-		// disappeared) and re-checks the client target ceiling for callers below authserver:manage
-		// ahead of reading the stored list (#1135 decisions 2-5). web_origins also carries a unique
-		// key on (origin, client_id); any data.ErrUniqueViolation is mapped to 409 CONCURRENT_UPDATE
-		// by writeListSaveFailure. Opened through RunInTransaction, so a deadlock victim is rerun
-		// whole (#301). The body is safe to rerun: it reads the stored rows on the transaction and
-		// plans from them on every attempt, and writes nothing to the response (#428).
+		// concurrent saves so an otherwise permitted save whose expected list differs on reread
+		// returns 409 CONCURRENT_UPDATE. Reloads the client under that lock (returning 404 without
+		// audit if it disappeared) and re-checks the client target ceiling for callers below
+		// authserver:manage ahead of reading the stored list (#1135 decisions 2-5). web_origins also
+		// carries a unique key on (origin, client_id); any data.ErrUniqueViolation is mapped to 409
+		// CONCURRENT_UPDATE by writeListSaveFailure. Opened through RunInTransaction, so a deadlock
+		// victim is rerun whole (#301). The body is safe to rerun: it reads the stored rows on the
+		// transaction and recomputes its plan on every attempt, and writes nothing to the response
+		// (#428).
 		var savedClient *record.Client
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			savedClient = nil

@@ -483,10 +483,12 @@ func TestCeilingUnderLock_PermissionSavesRefusedWhenTargetBecomesAdministratorUn
 	})
 }
 
-// Each user write that re-checks the target ceiling inside its transaction takes
-// AcquireManagePermissionRow first, then GetUserByIDForUpdate, then re-reads userIsAdministrator
-// on the transaction; if the user became an administrator meanwhile, the transaction rolls back
-// with nothing written and answers 403 MANAGE_SCOPE_REQUIRED with administrator_change_refused.
+// Each user write in this table (password, OTP, email, enabled, delete, profile, address, phone,
+// and email verification code) takes AcquireManagePermissionRow first, then GetUserByIDForUpdate,
+// then re-reads userIsAdministrator on the transaction; if the user became an administrator
+// meanwhile, the transaction rolls back with nothing written and answers 403 MANAGE_SCOPE_REQUIRED
+// with administrator_change_refused. User writes that do not lock the user row (attributes,
+// profile pictures, session termination and disconnects) are tested in their own tables.
 func TestCeilingUnderLock_UserWritesRefusedWhenUserBecomesAdministratorUnderLock(t *testing.T) {
 	cases := []struct {
 		name                 string
@@ -727,12 +729,14 @@ func TestCeilingUnderLock_UserWritesRefusedWhenUserBecomesAdministratorUnderLock
 	}
 }
 
-// Each client write that re-checks its ceiling inside its transaction takes
-// AcquireManagePermissionRow first, then AcquireClientRow, then reads the client row and re-checks
-// the ceiling; if the client became an administrator (by grant, role, group, or the
-// administrative-scopes switch) or, for rotating its secret, was listed for the authserver
-// resource's tokens, the transaction rolls back with nothing written and answers 403
-// MANAGE_SCOPE_REQUIRED.
+// Each client write in this table (settings, token settings, DPoP, back-channel logout,
+// authentication, OAuth2 flows, and delete) takes AcquireManagePermissionRow first, then
+// AcquireClientRow, then reads the client row and re-checks the ceiling; if the client became an
+// administrator (by grant, role, group, or the administrative-scopes switch) or, for rotating its
+// secret, was listed for the authserver resource's tokens, the transaction rolls back with nothing
+// written and answers 403 MANAGE_SCOPE_REQUIRED. Client writes that use GetClientByIDForUpdate
+// (brand assignment, introspection resources) or reload under AcquireManagePermissionRow without
+// AcquireClientRow (logos, permissions and the other lists) are tested in their own tables.
 func TestCeilingUnderLock_ClientWritesRefusedWhenClientBecomesAdministratorUnderLock(t *testing.T) {
 	cases := []struct {
 		name           string
@@ -4745,6 +4749,7 @@ func TestCeilingUnderLock_ClientLogosPermissionsAndLists(t *testing.T) {
 		expectPostCommit   func(database *datamocks.Database)
 		auditEvent         string
 		forbiddenOnRefusal []string
+		wantRefusalTxCalls []string
 		wantManageTxCalls  []string
 		wantGranularTail   []string
 	}
@@ -4840,8 +4845,21 @@ func TestCeilingUnderLock_ClientLogosPermissionsAndLists(t *testing.T) {
 			},
 			auditEvent:         audit.EventUpdatedClientPermissions,
 			forbiddenOnRefusal: []string{"CreateClientPermission", "DeleteClientPermission"},
-			wantManageTxCalls:  []string{"AcquireManagePermissionRow", "GetClientByID", "GetClientPermissionsByClientID", "CreateClientPermission"},
-			wantGranularTail:   []string{"GetClientPermissionsByClientID", "CreateClientPermission"},
+			// Direct grant of permManage commits meanwhile: expectedPermissionIds=[] is now stale too,
+			// yet checkClientTargetCeilingTx runs before the list-diff read so the caller receives
+			// 403 MANAGE_SCOPE_REQUIRED with an audit record instead of 409 CONCURRENT_UPDATE, and
+			// GetClientPermissionsByClientID is called only once on tx (never a second time for sameSet).
+			wantRefusalTxCalls: []string{
+				"AcquireManagePermissionRow",
+				"GetClientByID",
+				"GetClientPermissionsByClientID",
+				"GetClientRolesByClientID",
+				"GetClientGroupsByClientID",
+				"GetResourceByResourceIdentifier",
+				"GetPermissionsByResourceID",
+			},
+			wantManageTxCalls: []string{"AcquireManagePermissionRow", "GetClientByID", "GetClientPermissionsByClientID", "CreateClientPermission"},
+			wantGranularTail:  []string{"GetClientPermissionsByClientID", "CreateClientPermission"},
 		},
 		{
 			name:         "PUT /clients/{id}/redirect-uris",
@@ -5091,8 +5109,12 @@ func TestCeilingUnderLock_ClientLogosPermissionsAndLists(t *testing.T) {
 				assertManageScopeRequired(t, rr, rr.Code, code, description)
 				require.Error(t, stub.BodyErr, "the transaction must roll back")
 				txCalls := callsOn(database, ceilingLockTx)
-				require.GreaterOrEqual(t, len(txCalls), 2)
-				assert.Equal(t, []string{"AcquireManagePermissionRow", spec.reloadMethod}, txCalls[:2])
+				if len(spec.wantRefusalTxCalls) > 0 {
+					assert.Equal(t, spec.wantRefusalTxCalls, txCalls)
+				} else {
+					require.GreaterOrEqual(t, len(txCalls), 2)
+					assert.Equal(t, []string{"AcquireManagePermissionRow", spec.reloadMethod}, txCalls[:2])
+				}
 				assertNotAttemptedOnClientDatabase(t, database, spec.forbiddenOnRefusal...)
 				require.Len(t, *records, 1)
 				refusal := (*records)[0]
@@ -5113,51 +5135,6 @@ func TestCeilingUnderLock_ClientLogosPermissionsAndLists(t *testing.T) {
 	})
 
 	t.Run("target refusal takes priority over stale list conflict when promotion also changes the list", func(t *testing.T) {
-		t.Run("PUT /clients/{id}/permissions direct promotion makes expectedPermissionIds stale", func(t *testing.T) {
-			database := datamocks.NewDatabase(t)
-			auditLogger := handlersmocks.NewAuditLogger(t)
-
-			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
-				Return(baseClient(), nil).Once()
-			expectPermissionsExist(database, ordinaryPermID)
-			expectAuthServerPermissions(database)
-			expectClientOrdinaryBeforeTx(database, targetClientID, false)
-
-			stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
-			expectAdministratorsLock(database, ceilingLockTx)
-			database.On("GetClientByID", mock.Anything, ceilingLockTx, targetClientID).
-				Return(baseClient(), nil).Once()
-			// Direct grant of permManage commits meanwhile: expectedPermissionIds=[] is now stale too,
-			// yet checkClientTargetCeilingTx runs before the list-diff read so the caller receives
-			// 403 MANAGE_SCOPE_REQUIRED with an audit record instead of 409 CONCURRENT_UPDATE.
-			directManagePromotion.expectPolicyReads(database, ceilingLockTx)
-			records := recordLoggedEvents(auditLogger)
-
-			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58/permissions",
-				`{"permissionIds":[5],"expectedPermissionIds":[]}`, granularScopeOfClients)
-			rr := httptest.NewRecorder()
-			HandleClientPermissionsPut(database, auditLogger).ServeHTTP(rr, r)
-
-			code, description := decodeErrorEnvelope(t, rr)
-			assertManageScopeRequired(t, rr, rr.Code, code, description)
-			require.Error(t, stub.BodyErr)
-			// GetClientPermissionsByClientID is called only once on tx (by checkClientTargetCeilingTx),
-			// never a second time for sameSet.
-			assert.Equal(t, []string{
-				"AcquireManagePermissionRow",
-				"GetClientByID",
-				"GetClientPermissionsByClientID",
-				"GetClientRolesByClientID",
-				"GetClientGroupsByClientID",
-				"GetResourceByResourceIdentifier",
-				"GetPermissionsByResourceID",
-			}, callsOn(database, ceilingLockTx))
-			assertNotAttemptedOnClientDatabase(t, database, "CreateClientPermission", "DeleteClientPermission")
-			require.Len(t, *records, 1)
-			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
-			database.AssertExpectations(t)
-		})
-
 		t.Run("PUT /clients/{id}/introspection-resources promotion takes priority over stale list and public flip", func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)

@@ -477,10 +477,10 @@ A user, or an administrator acting for them, ends everything the user holds with
   answers 404 `NOT_FOUND` and writes no audit entry. Otherwise `disconnected_client` is written
   after the commit, with `deleted_own_user_consent` or `deleted_user_consent` beside it only when
   this call deleted the consent (#135 decisions 2 and 6)
-- Telling the client: after any administrative `BeforeDisconnect` hook, the transaction reads its
-  logout tokens before any write (`disconnectDeliveries`), and `DisconnectResult.LogoutDeliveries`
-  carries them only when the call changed something; the caller sends them after the commit. See
-  Back-channel logout below
+- Telling the client: after any administrative `BeforeDisconnect` lock and policy reads, the
+  transaction reads its logout tokens before its consent and grant writes (`disconnectDeliveries`),
+  and `DisconnectResult.LogoutDeliveries` carries them only when the call changed something; the
+  caller sends them after the commit. See Back-channel logout below
 - Gap: a code exchange that claimed its code before the commit and writes its first refresh token
   after it finishes, and its grant is live (#135 decision 11)
 - Not reached: implicit-flow access tokens, which belong to no grant for a disconnect to revoke
@@ -588,9 +588,9 @@ client's back-channel logout URI (#784).
     (and `revocation.DisconnectClientWithHooksTx`, after its `BeforeDisconnect` hook takes
     `AcquireManagePermissionRow` and re-checks the user target ceiling for callers below
     `authserver:manage`) reads the client, the user and, for `sid`, the sessions and their apps
-    with ordinary reads before its first write and takes no session row: it deletes nothing to
-    hold them for, and a read made after the sweep could wait, on SQL Server, for a termination
-    that waits for the tokens the sweep holds. The client's row on each session stays
+    with ordinary reads before its consent and grant writes and takes no session row: it deletes
+    nothing to hold them for, and a read made after the sweep could wait, on SQL Server, for a
+    termination that waits for the tokens the sweep holds. The client's row on each session stays
 - Two shapes (decision 3). A user-wide end (`LogoutNotice.UserWide`: disabling or deleting the
   user, a password reset, an administrator setting the password) sends one `sub`-only token to each
   app with a URI on any stored session of the user, valid or not, or holding an unrevoked, unexpired

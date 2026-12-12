@@ -284,7 +284,7 @@ func HandleResourcePermissionsPut(
 		// the autocommitted writes this replaced left the renames and creations before a failure in
 		// place under the 500 (#406). Unlike the administrators'-locked list saves and legal
 		// document apps, resource permissions take no row lock: two overlapping Admin API saves
-		// merge item by item, and a simultaneous creation or rename onto the same
+		// merge item by item, and a simultaneous creation or rename of distinct rows onto the same
 		// (permission_identifier, resource_id) hits the unique index, rolls back, and is answered
 		// 409 CONCURRENT_UPDATE by writeListSaveFailure. The stored rows are read again on the
 		// transaction and compared with the list the caller loaded, entry by entry as stored, so a

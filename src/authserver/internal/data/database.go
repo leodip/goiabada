@@ -1223,6 +1223,10 @@ type Database interface {
 	// is an error, for the reason RevokeRefreshTokenFamily states.
 	GetRefreshTokensByFirstRefreshTokenJTI(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) ([]*record.RefreshToken, error)
 	GetRefreshTokensByCodeID(ctx context.Context, tx *sql.Tx, codeID int64) ([]*record.RefreshToken, error)
+	// GetRefreshTokensBySessionIdentifier returns every refresh token whose originating
+	// authorization code carries sessionIdentifier (both session-bound and offline tokens). On
+	// MySQL it is a FOR UPDATE locking read over refresh_tokens and codes so a termination sweep
+	// sees tokens committed after an earlier ordinary read fixed InnoDB's snapshot (#1135).
 	GetRefreshTokensBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) ([]*record.RefreshToken, error)
 	// GetSessionBoundRefreshTokensBySessionIdentifierAndClientID returns the session-bound
 	// refresh tokens one client holds from one session, revoked ones included: the tokens of the

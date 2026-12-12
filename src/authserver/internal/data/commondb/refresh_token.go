@@ -181,11 +181,18 @@ var selectRefreshTokensByFirstRefreshTokenJTI = statement{
 	mssql:    "SELECT " + refreshTokenColumns.mssql + " FROM refresh_tokens WHERE first_refresh_token_jti = @p1",
 }
 
+// selectRefreshTokensBySessionIdentifier joins refresh_tokens to codes on codes.session_identifier.
+// MySQL's is a locking read (FOR UPDATE) so it answers the rows as last committed rather than from
+// an earlier REPEATABLE READ snapshot — for instance, after an administrative session termination's
+// policy check ran ordinary reads ahead of the sweep (#1135). Without an OF clause, InnoDB locks
+// both joined tables so neither is answered from an older snapshot. Both callers
+// (terminateUserSessionTx and RevokeUserAuthState) immediately update the returned refresh tokens
+// in the same transaction.
 var selectRefreshTokensBySessionIdentifier = statement{
 	sqlite: "SELECT " + refreshTokenColumns.sqlite + " FROM refresh_tokens INNER JOIN codes ON codes.id = refresh_tokens.code_id " +
 		"WHERE codes.session_identifier = ?",
 	mysql: "SELECT " + refreshTokenColumns.mysql + " FROM refresh_tokens INNER JOIN codes ON codes.id = refresh_tokens.code_id " +
-		"WHERE codes.session_identifier = ?",
+		"WHERE codes.session_identifier = ? FOR UPDATE",
 	postgres: "SELECT " + refreshTokenColumns.postgres + " FROM refresh_tokens INNER JOIN codes ON codes.id = refresh_tokens.code_id " +
 		"WHERE codes.session_identifier = $1",
 	mssql: "SELECT " + refreshTokenColumns.mssql + " FROM refresh_tokens INNER JOIN codes ON codes.id = refresh_tokens.code_id " +
@@ -681,9 +688,11 @@ func (d *Database) GetRefreshTokensByCodeID(ctx context.Context, tx *sql.Tx, cod
 // originating authorization code shares the given session identifier. This
 // catches both online refresh tokens (which carry session_identifier on the
 // refresh_tokens row) and offline refresh tokens (which do not, but whose
-// linked code does). An empty sessionIdentifier returns an empty slice with
-// no error: the join would otherwise match every code with an empty
-// session_identifier and over-revoke.
+// linked code does). On MySQL the query is a FOR UPDATE locking read over both
+// refresh_tokens and codes so a sweep sees tokens committed after an earlier
+// ordinary read fixed InnoDB's REPEATABLE READ snapshot (#1135). An empty
+// sessionIdentifier returns an empty slice with no error: the join would
+// otherwise match every code with an empty session_identifier and over-revoke.
 func (d *Database) GetRefreshTokensBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) ([]*record.RefreshToken, error) {
 
 	if sessionIdentifier == "" {

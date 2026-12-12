@@ -157,10 +157,10 @@ func HandleUserPermissionsPut(
 		// One transaction, so a failure part way through commits nothing and the 500 is true: an
 		// administrator revoking one permission and granting another ends with both changes or
 		// neither, where the autocommitted writes this replaced could leave the revocation undone
-		// under a 500 (#406). Takes the administrators' lock first on every attempt, so concurrent
-		// Admin API saves of one user's grants serialize and the second sees a stale expected set
-		// (409 CONCURRENT_UPDATE) with nothing written. Under the same lock, callers without
-		// authserver:manage re-check the user's target ceiling, and authserver:manage callers
+		// under a 500 (#406). Takes the administrators' lock first on every attempt, serializing
+		// concurrent Admin API saves of one user's grants so an otherwise permitted save whose
+		// expected set differs on reread returns 409 CONCURRENT_UPDATE with nothing written. Under
+		// the same lock, callers without authserver:manage re-check the user's target ceiling, and authserver:manage callers
 		// check the last-administrator guard so revoking manage cannot leave no enabled user
 		// holding it (#402 decisions 10 and 11). users_permissions has no unique key; replaceSet
 		// still collapses any historical duplicate rows (such as rows left by older versions

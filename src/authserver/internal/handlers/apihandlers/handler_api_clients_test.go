@@ -1025,11 +1025,11 @@ func TestHandleClientWebOriginsPut_AnOriginAtTheBoundIsStored(t *testing.T) {
 	database.AssertExpectations(t)
 }
 
-// Concurrent Admin API saves of a client's web origins serialize under AcquireManagePermissionRow
-// and hit errListChanged on overlap. This test injects data.ErrUniqueViolation (web_origins'
-// unique key on (origin, client_id)) to verify that the save still rolls back and answers 409
-// CONCURRENT_UPDATE via writeListSaveFailure rather than a 500, and nothing is audited (#428,
-// #1135).
+// Concurrent Admin API saves of a client's web origins serialize under AcquireManagePermissionRow,
+// so an otherwise permitted save whose expected set differs on reread hits errListChanged. This
+// test injects data.ErrUniqueViolation (web_origins' unique key on (origin, client_id)) to verify
+// that the save still rolls back and answers 409 CONCURRENT_UPDATE via writeListSaveFailure rather
+// than a 500, and nothing is audited (#428, #1135).
 func TestHandleClientWebOriginsPut_AUniqueKeyRaceIsAConflict(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)

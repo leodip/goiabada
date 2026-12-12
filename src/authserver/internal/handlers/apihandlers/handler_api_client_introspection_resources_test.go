@@ -83,7 +83,7 @@ func TestHandleClientIntrospectionResourcesPut_AClientMadePublicMeanwhileIsRefus
 
 // A save that only removes still takes AcquireManagePermissionRow and GetClientByIDForUpdate early,
 // but skips AcquireClientRow so clients.updated_at moves only on additions (#1135 decision 13).
-func TestHandleClientIntrospectionResourcesPut_ASaveAddingNothingTakesNoRow(t *testing.T) {
+func TestHandleClientIntrospectionResourcesPut_ASaveAddingNothingSkipsTheTimestampWrite(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).

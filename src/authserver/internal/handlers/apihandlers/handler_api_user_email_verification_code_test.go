@@ -88,7 +88,16 @@ func TestHandleUserEmailVerificationCodePost_StoresTheCodeForTheAddressItRead(t 
 func TestHandleUserEmailVerificationCodePost_TheAddressMovedUnderTheRequestAnswers409(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
-	tx := expectCodeGenRead(database)
+	tx := &sql.Tx{}
+	const movedAddress = "moved@example.com"
+	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), codeGenUserID).
+		Return(&record.User{ID: codeGenUserID, Subject: "sub-73", Email: codeGenAddress, EmailVerified: true, Enabled: true}, nil).Once()
+	stub := datamocks.ExpectRunInTransaction(database, tx)
+	expectAdministratorsLock(database, tx)
+	database.On("GetUserByIDForUpdate", mock.Anything, tx, codeGenUserID).
+		Return(&record.User{ID: codeGenUserID, Subject: "sub-73", Email: movedAddress, EmailVerified: true, Enabled: true}, nil).Once()
+	// The conditional write must pass the original preflight address (codeGenAddress), never
+	// locked.Email (movedAddress), on tx so the database rejects a moved address.
 	database.On("TryIssueEmailVerificationCode", mock.Anything, tx, codeGenUserID, codeGenAddress,
 		mock.Anything, mock.Anything).Return(false, nil).Once()
 
@@ -96,6 +105,7 @@ func TestHandleUserEmailVerificationCodePost_TheAddressMovedUnderTheRequestAnswe
 	HandleUserEmailVerificationCodePost(database, auditLogger, testDataCipher).ServeHTTP(rr, codeGenRequest())
 
 	require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+	require.ErrorIs(t, stub.BodyErr, errEmailVerificationAccountChanged, "the transaction must roll back on a moved address")
 	var body map[string]any
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	assert.Equal(t, "CONCURRENT_UPDATE", body["error_code"])

@@ -314,8 +314,9 @@ func TestHandleRolePermissionsPut_ConflictPrecedence(t *testing.T) {
 		database.AssertNotCalled(t, "CreateRolePermission", mock.Anything, mock.Anything, mock.Anything)
 	})
 
-	// Concurrent Admin API saves serialize under AcquireManagePermissionRow and hit errListChanged
-	// on overlap; this case injects data.ErrUniqueViolation to verify writeListSaveFailure's mapping.
+	// Concurrent Admin API saves serialize under AcquireManagePermissionRow, so an otherwise
+	// permitted save whose expected set differs on reread hits errListChanged; this case injects
+	// data.ErrUniqueViolation to verify writeListSaveFailure's mapping.
 	t.Run("injected unique violation on insert answers 409 CONCURRENT_UPDATE", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlermocks.NewAuditLogger(t)

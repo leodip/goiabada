@@ -75,7 +75,10 @@ Preserve the row locks that make security decisions atomic:
   neither slips past a termination's sweep before its commit (#139), and a sign-in adding an app
   to the session is either read by the termination or finds the session gone (#784). The
   termination reads the apps with `GetCommittedUserSessionClients`, which takes `FOR SHARE` on
-  MySQL, so it sees the app that sign-in added (see "MySQL snapshots" above).
+  MySQL, so it sees the app that sign-in added (see "MySQL snapshots" above). It enumerates the
+  session's refresh tokens with `GetRefreshTokensBySessionIdentifier`, which takes `FOR UPDATE` on
+  MySQL over `refresh_tokens` and `codes`, so an administrative termination whose policy check
+  fixed InnoDB's snapshot still sweeps an offline grant committed before the deletion (#1135).
   A credential change and a user's deletion that tell apps take each of the user's session rows
   this way, in id order, after the user's row: the deletion takes it with `GetUserByIDForUpdate`.
 - The response to a reused authorization code (`revocation.RevokeOnAuthCodeReuseTx`) takes no
@@ -271,9 +274,11 @@ visible clients (when `PUT /api/v1/admin/roles/{id}` supplies visibility setting
 three visibility fields leaves the stored list untouched). Each requires the list as its caller
 loaded it (`expectedRedirectURIs` and its siblings; absent or `null` is a 400, `[]` means an empty
 list was loaded), reads the stored rows on the transaction, and answers 409 `CONCURRENT_UPDATE` with
-nothing written when they differ from it as a set; otherwise it applies `replaceSet`'s plan, which
-deletes every row whose key is not wanted and every extra copy of one that is, so a historical
-duplicate left by an earlier version or seeded directly is repaired by the next save. A unique-key
+nothing written when they differ from it as a set; otherwise, the set-based list saves apply
+`replaceSet`'s plan, which deletes every row whose key is not wanted and every extra copy of one
+that is, so a historical duplicate left by an earlier version or seeded directly is repaired by the
+next save, while resource permissions (`handler_api_permissions.go`) build their own
+create/update/delete plan from the stored rows by ID. A unique-key
 violation (`data.ErrUniqueViolation`) answers the same 409 through the one failure writer
 `writeListSaveFailure` — hit on an unlocked unique-key race such as resource permissions, and kept
 as a defensive conflict mapping for locked list saves (on a role update, `UpdateRole`'s own
@@ -282,11 +287,14 @@ separate from any `roles_visible_clients` unique-key failure, and the list check
 `AcquireManagePermissionRow` and the target ceiling recheck). List saves guarded by the administrators' lock (user, group, client and role permissions,
 user and client groups, user, group and client roles, role visible clients, and a client's redirect
 URIs, sign-out redirect URIs, web origins and introspection resources) take
-`AcquireManagePermissionRow` first, so concurrent saves serialize and the second sees a stale
-expected set and returns `409 CONCURRENT_UPDATE` with nothing written, as the data tier's
-`list_save_test.go` shows for redirect URIs on MySQL, PostgreSQL and SQL Server (#1135 decision 2);
-a legal document's apps serialize under `AcquireLegalDocumentRow`, while resource permissions
-remain unlocked and merge item by item on overlap. A row lock is for one row read, decided on and written
+`AcquireManagePermissionRow` first, so concurrent saves serialize: an otherwise permitted save whose
+expected set differs on reread after an earlier save commits returns `409 CONCURRENT_UPDATE` with
+nothing written (a promotion committed first returns `403 MANAGE_SCOPE_REQUIRED` ahead of list
+comparison, and a first save that left the stored set unchanged or only repaired duplicates leaves
+the expected set current), as the data tier's
+`list_save_test.go` shows for redirect URIs on MySQL, PostgreSQL and SQL Server (#1135 decisions 2
+and 4); a legal document's apps serialize under `AcquireLegalDocumentRow`, while resource
+permissions remain unlocked and merge item by item on overlap. A row lock is for one row read, decided on and written
 back with a security consequence, which today means #245's public/confidential switch
 (`AcquireClientRow`), #710's change of a client's identifier (`AcquireClientRow`):
 `SetClientIdentifier`, the column's one writer after creation, reads the identifier with

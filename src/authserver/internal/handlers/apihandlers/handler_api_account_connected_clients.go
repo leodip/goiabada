@@ -124,9 +124,10 @@ func connectedClientsOf(ctx context.Context, database connectedClientsDatabase, 
 // deleteUserClientConsent builds the consent-deletion callback shared by self-service and
 // administrative connected-client disconnects. The consent is read inside the transaction with a
 // locking read so a consent given between the request's reads and its sweep is deleted with the
-// rest: on MySQL an ordinary read would answer the snapshot the transaction's earlier read of the
-// client fixed (#135 decision 1). The body can run again after a deadlock or conflict, so *consentID
-// is reset on each attempt.
+// rest: on MySQL an ordinary read would answer the snapshot fixed by the transaction's earlier
+// ordinary reads (the administrative target-policy check for narrower callers, or
+// disconnectDeliveries' read of the client) (#135 decision 1, #1135). The body can run again after
+// a deadlock or conflict, so *consentID is reset on each attempt.
 func deleteUserClientConsent(ctx context.Context, database connectedClientsDatabase, userID int64,
 	clientID int64, consentID *int64) func(tx *sql.Tx) (bool, error) {
 	return func(tx *sql.Tx) (bool, error) {

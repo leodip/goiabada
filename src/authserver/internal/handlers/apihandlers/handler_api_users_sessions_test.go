@@ -65,9 +65,10 @@ func toldDelivery(userSession *record.UserSession) backchannel.Delivery {
 		UserID: userSession.UserID, Subject: "subject-of-session-user", SessionIdentifier: userSession.SessionIdentifier}
 }
 
-// stubTerminationOpening registers what a termination of a live session does before its first
-// write: it reads the session's user's subject, opens the transaction, takes the session's row and
-// reads the apps on it, toldClient and one with no URI (#784 decision 1).
+// stubTerminationOpening registers what TerminateUserSessionWithHooksTx does for a live session
+// around its hooks before deleting the session and sweeping its grants: it reads the session's
+// user's subject outside the transaction, opens the transaction, takes the session's row and reads
+// the apps on it, toldClient and one with no URI (#784 decision 1, #1135 decision 6).
 func stubTerminationOpening(database *datamocks.Database, userSession *record.UserSession) *datamocks.RunInTransactionStub {
 	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), userSession.UserID).
 		Return(&record.User{ID: userSession.UserID, Subject: "subject-of-session-user"}, nil).Once()
@@ -251,7 +252,8 @@ func TestHandleUserSessionDelete_TerminationFailureIsA500(t *testing.T) {
 	userSession := liveSessionOf(100, "sid-terminated", 42)
 
 	database.On("GetUserSessionByID", mock.Anything, (*sql.Tx)(nil), int64(100)).Return(userSession, nil).Once()
-	// The deletion, which since #139 is the first write inside the termination transaction.
+	// Fail the session deletion inside the termination transaction (after
+	// AcquireManagePermissionRow, AcquireUserSessionRow, and the logout-recipient read).
 	expectAdministratorsLock(database, apiTerminateTx)
 	stub := stubTerminationOpening(database, userSession)
 	database.On("DeleteUserSession", mock.Anything, apiTerminateTx, userSession.ID).
