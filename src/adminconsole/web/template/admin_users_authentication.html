@@ -60,10 +60,10 @@
     {{ end }}
     <div class="check-list">
       <label class="check-row" for="otpEnabled">
-        <input type="checkbox" id="otpEnabled" name="otpEnabled" aria-describedby="{{ if .user.OTPAuthenticatorDisabled }}otpAuthenticatorDisabled {{ end }}otpEnabledHint"{{ if .otpEnabled }} checked{{ end }}
+        <input type="checkbox" id="otpEnabled" name="otpEnabled" aria-labelledby="otpEnabledLabel" aria-describedby="{{ if .user.OTPAuthenticatorDisabled }}otpAuthenticatorDisabled {{ end }}otpEnabledHint"{{ if .otpEnabled }} checked{{ end }}
           data-confirm="{{ T $.ctx "adminconsole.admin_users.authentication.otp_disable_warning" }}" data-confirm-when="unchecked" data-stored-checked="true">
         <span class="grid min-w-0 flex-1 gap-0.5">
-          <span class="choice-label">{{ T $.ctx "adminconsole.admin_users.authentication.otp_enabled_label" }}</span>
+          <span class="choice-label" id="otpEnabledLabel">{{ T $.ctx "adminconsole.admin_users.authentication.otp_enabled_label" }}</span>
           <span class="field-hint" id="otpEnabledHint">{{ T $.ctx "adminconsole.admin_users.authentication.otp_enabled_hint" }}</span>
         </span>
       </label>

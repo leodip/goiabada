@@ -236,27 +236,54 @@ func TestRender_AdminUserDeleteWithNoGroups(t *testing.T) {
 // of the kind otherwise.
 func TestRender_AdminUsersAuthentication_SaysWhenTheAuthenticatorIsDisabled(t *testing.T) {
 	const notice = `id="otpAuthenticatorDisabled"`
+	const disabledText = "The user's authenticator was disabled after 100 wrong one-time codes in a row, so every code is refused, the right one included. Someone who knew their password, or held one of their sessions, sent those codes, so treat the password as known. To let the user back in, set a new password and turn two-factor authentication off in the same save. They can then sign in with the new password and set up a new authenticator."
+	const otpHint = "Clear it to turn two-factor authentication off. Only the user can turn it on again, from their account."
+
 	for _, tc := range []struct {
-		name     string
-		disabled bool
+		name       string
+		disabled   bool
+		otpEnabled bool
 	}{
-		{name: "disabled", disabled: true},
-		{name: "working", disabled: false},
+		{name: "disabled and checked", disabled: true, otpEnabled: true},
+		{name: "disabled and unchecked", disabled: true, otpEnabled: false},
+		{name: "working and checked", disabled: false, otpEnabled: true},
+		{name: "working and unchecked", disabled: false, otpEnabled: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			out := renderMenuPageIn(t, "/admin_users_authentication.html", map[string]interface{}{
 				"user": &api.UserResponse{ID: 5, Email: "someone@example.com", OTPEnabled: true,
 					OTPAuthenticatorDisabled: tc.disabled},
 				"callerCan":         api.UserCallerCanResponse{Change: true},
-				"otpEnabled":        true,
+				"otpEnabled":        tc.otpEnabled,
 				"page":              "",
 				"query":             "",
 				"savedSuccessfully": false,
 			}, "en", true)
 
+			wantDescriptions := []checkRowDescription{{
+				id:    "otpEnabledHint",
+				class: "field-hint",
+				text:  otpHint,
+			}}
+			if tc.disabled {
+				wantDescriptions = append([]checkRowDescription{{
+					id:         "otpAuthenticatorDisabled",
+					class:      "notice-caution",
+					text:       disabledText,
+					outsideRow: true,
+				}}, wantDescriptions...)
+			}
+			assertCheckRow(t, out, checkRowWant{
+				inputID:     "otpEnabled",
+				name:        "otpEnabled",
+				checked:     tc.otpEnabled,
+				labelID:     "otpEnabledLabel",
+				labelText:   "Enabled",
+				describedBy: wantDescriptions,
+			})
+
 			if !tc.disabled {
 				assert.NotContains(t, out, notice)
-				assert.Contains(t, out, `aria-describedby="otpEnabledHint"`)
 				return
 			}
 			assert.Contains(t, out, notice)
@@ -265,8 +292,118 @@ func TestRender_AdminUsersAuthentication_SaysWhenTheAuthenticatorIsDisabled(t *t
 				"the password whoever sent the codes knew is replaced before the password alone signs in")
 			assert.NotContains(t, out, "Only someone who knew their password",
 				"a browser holding one of the user's sessions reaches the code form without the password")
-			assert.Contains(t, out, `aria-describedby="otpAuthenticatorDisabled otpEnabledHint"`,
-				"the switch that is the remedy is described by the notice")
+		})
+	}
+}
+
+func TestRender_AdminUsersCheckboxRowsNameOnlyTheirVisibleLabels(t *testing.T) {
+	t.Run("new user", func(t *testing.T) {
+		for _, checked := range []bool{true, false} {
+			out := renderMenuPageIn(t, "/admin_users_new.html", map[string]interface{}{
+				"emailVerified": checked,
+				"page":          "1",
+				"query":         "",
+			}, "en", true)
+
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "emailVerified",
+				name:      "emailVerified",
+				checked:   checked,
+				labelID:   "emailVerifiedLabel",
+				labelText: "Email verified",
+				describedBy: []checkRowDescription{{
+					id:    "emailVerifiedHint",
+					class: "field-hint",
+					text:  "Whether the user has shown they own this address. Clients receive it in the email_verified claim.",
+				}},
+			})
+		}
+	})
+
+	for _, tc := range []struct {
+		name         string
+		access, idOK bool
+	}{
+		{name: "access only", access: true, idOK: false},
+		{name: "id only", access: false, idOK: true},
+	} {
+		t.Run("user attribute add/"+tc.name, func(t *testing.T) {
+			out := renderMenuPageIn(t, "/admin_users_attributes_add.html", map[string]interface{}{
+				"user":                 &api.UserResponse{ID: 5, Email: "jane@example.com"},
+				"callerCan":            api.UserCallerCanResponse{Change: true},
+				"includeInAccessToken": tc.access,
+				"includeInIdToken":     tc.idOK,
+				"page":                 "1",
+				"query":                "",
+			}, "en", true)
+
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "includeInAccessToken",
+				name:      "includeInAccessToken",
+				checked:   tc.access,
+				labelID:   "includeInAccessTokenLabel",
+				labelText: "Include in the access token",
+				describedBy: []checkRowDescription{{
+					id:    "includeInAccessTokenHint",
+					class: "field-hint",
+					text:  "In the attributes claim of the access token, when a client asks for the attributes scope.",
+				}},
+			})
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "includeInIdToken",
+				name:      "includeInIdToken",
+				checked:   tc.idOK,
+				labelID:   "includeInIdTokenLabel",
+				labelText: "Include in the ID token",
+				describedBy: []checkRowDescription{{
+					id:    "includeInIdTokenHint",
+					class: "field-hint",
+					text:  "In the attributes claim of the ID token and of /userinfo, when a client asks for the attributes scope.",
+				}},
+			})
+		})
+
+		t.Run("user attribute edit/"+tc.name, func(t *testing.T) {
+			attr := api.UserAttributeResponse{
+				ID:                   7,
+				Key:                  "dept",
+				Value:                "engineering",
+				IncludeInAccessToken: tc.access,
+				IncludeInIDToken:     tc.idOK,
+			}
+			out := renderMenuPageIn(t, "/admin_users_attributes_edit.html", map[string]interface{}{
+				"user":            &api.UserResponse{ID: 5, Email: "jane@example.com"},
+				"callerCan":       api.UserCallerCanResponse{Change: true},
+				"storedAttribute": attr,
+				"attribute":       attr,
+				"page":            "1",
+				"query":           "",
+			}, "en", true)
+
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "includeInAccessToken",
+				name:      "includeInAccessToken",
+				checked:   tc.access,
+				labelID:   "includeInAccessTokenLabel",
+				labelText: "Include in the access token",
+				describedBy: []checkRowDescription{{
+					id:    "includeInAccessTokenHint",
+					class: "field-hint",
+					text:  "In the attributes claim of the access token, when a client asks for the attributes scope.",
+				}},
+			})
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "includeInIdToken",
+				name:      "includeInIdToken",
+				checked:   tc.idOK,
+				labelID:   "includeInIdTokenLabel",
+				labelText: "Include in the ID token",
+				describedBy: []checkRowDescription{{
+					id:    "includeInIdTokenHint",
+					class: "field-hint",
+					text:  "In the attributes claim of the ID token and of /userinfo, when a client asks for the attributes scope.",
+				}},
+			})
 		})
 	}
 }

@@ -78,3 +78,29 @@ func TestRender_AdminUsersEmail_PendingChange(t *testing.T) {
 		}
 	})
 }
+
+func TestRender_AdminUsersEmail_CheckboxRowNamesOnlyItsVisibleLabel(t *testing.T) {
+	for _, checked := range []bool{true, false} {
+		out := renderMenuPageIn(t, "/admin_users_email.html", map[string]interface{}{
+			"user":          &api.UserResponse{ID: 42, Email: "current@example.com", EmailVerified: checked},
+			"callerCan":     api.UserCallerCanResponse{Change: true},
+			"email":         "current@example.com",
+			"emailVerified": checked,
+			"page":          "1",
+			"query":         "",
+		}, "en", true)
+
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "emailVerified",
+			name:      "emailVerified",
+			checked:   checked,
+			labelID:   "emailVerifiedLabel",
+			labelText: "Email verified",
+			describedBy: []checkRowDescription{{
+				id:    "emailVerifiedHint",
+				class: "field-hint",
+				text:  "Whether the user has shown they own this address. Clients receive it in the email_verified claim.",
+			}},
+		})
+	}
+}

@@ -71,9 +71,9 @@
       <div class="check-list" id="appsList">
         {{ range .apps }}
         <label class="check-row" for="app-{{ .ID }}">
-          <input type="checkbox" id="app-{{ .ID }}" name="clientId" value="{{ .ID }}"{{ if .Selected }} checked{{ end }}{{ if .Description }} aria-describedby="app-{{ .ID }}-hint"{{ end }}>
+          <input type="checkbox" id="app-{{ .ID }}" name="clientId" value="{{ .ID }}" aria-labelledby="app-{{ .ID }}-label"{{ if .Selected }} checked{{ end }}{{ if .Description }} aria-describedby="app-{{ .ID }}-hint"{{ end }}>
           <span class="grid min-w-0 flex-1 gap-0.5">
-            <span class="choice-label font-mono"><bdi dir="ltr">{{ .Identifier }}</bdi></span>
+            <span class="choice-label font-mono" id="app-{{ .ID }}-label"><bdi dir="ltr">{{ .Identifier }}</bdi></span>
             {{ if .Description }}<span class="field-hint" id="app-{{ .ID }}-hint"><bdi>{{ .Description }}</bdi></span>{{ end }}
           </span>
         </label>
