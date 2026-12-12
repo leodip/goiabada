@@ -353,6 +353,7 @@ func TestChecker_AcceptsAndRefusesAnswers(t *testing.T) {
 		{name: "leading zero major", tag: "v01.15.0"},
 		{name: "leading zero minor", tag: "v1.05.0"},
 		{name: "leading zero patch", tag: "v1.15.00"},
+		{name: "empty segment", tag: "v1..0"},
 		{name: "build metadata", tag: "v1.15.0+build.1"},
 		{name: "prerelease suffix", tag: "v1.15.0-rc.1"},
 		{name: "markup suffix", tag: "v1.15.0<script>"},
@@ -603,6 +604,7 @@ func TestIsNewer(t *testing.T) {
 	}{
 		{name: "newer minor", running: "1.12.0", latest: "1.13.0", want: true},
 		{name: "numeric not string order", running: "1.9.0", latest: "1.10.0", want: true},
+		{name: "older major with longer minor and patch is not newer", running: "10.0.0", latest: "9.10.10", want: false},
 		{name: "newer patch", running: "1.13.0", latest: "1.13.1", want: true},
 		{name: "newer major", running: "1.13.0", latest: "2.0.0", want: true},
 		{name: "equal is not newer", running: "1.13.0", latest: "1.13.0", want: false},
