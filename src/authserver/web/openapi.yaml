@@ -1494,9 +1494,11 @@ paths:
       tags: [Groups]
       summary: List groups
       description: |
-        Get all groups, each with its `memberCount` (users), `clientMemberCount` (clients), and
+        Get all groups, each with its `memberCount` (users), `clientMemberCount` (clients),
         `callerCan` reporting whether the caller may change the group (`change`), change its
-        permissions or roles (`changeHoldings`), or delete it (`delete`).
+        permissions or roles (`changeHoldings`), or delete it (`delete`), and
+        `eligibleForNewUserDefaults` reporting whether the group can be chosen as a default for new
+        users.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage`, `authserver:read-users`, or `authserver:grant-permissions`.
@@ -2594,8 +2596,10 @@ paths:
       description: |
         Get all roles, each with its disclosure settings (`includeInIdToken`,
         `includeInAccessToken`, `visibleToAllClients`, `clientIds`), direct holder counts
-        (`userCount`, `groupCount`, `clientCount`), and `callerCan` reporting whether the
-        administrative policy lets the caller change or delete it.
+        (`userCount`, `groupCount`, `clientCount`), `callerCan` reporting whether the
+        administrative policy lets the caller change or delete it, and
+        `eligibleForNewUserDefaults` reporting whether the role can be chosen as a default for new
+        users.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage-clients`, `authserver:manage`, `authserver:read-users`,
@@ -10218,8 +10222,15 @@ components:
           properties:
             callerCan:
               $ref: '#/components/schemas/GroupCallerCanResponse'
+            eligibleForNewUserDefaults:
+              type: boolean
+              description: >-
+                Whether the group can be selected as a default for new users. False whenever the
+                group holds an administrative permission directly or through any of its roles,
+                regardless of the caller's scopes or whether clients belong to the group.
           required:
             - callerCan
+            - eligibleForNewUserDefaults
 
     GetGroupsResponse:
       type: object
@@ -10567,8 +10578,14 @@ components:
           properties:
             callerCan:
               $ref: '#/components/schemas/RoleCallerCanResponse'
+            eligibleForNewUserDefaults:
+              type: boolean
+              description: >-
+                Whether the role can be selected as a default for new users. False whenever the
+                role holds an administrative permission, regardless of the caller's scopes.
           required:
             - callerCan
+            - eligibleForNewUserDefaults
 
     GetRolesResponse:
       type: object

@@ -498,7 +498,7 @@ func TestWireJSON_GroupFamily(t *testing.T) {
 			literal: `{"group":{` + wireGroupResponseFields + `},"callerCan":{"change":true,"changeHoldings":true,"delete":false}}`,
 		},
 		{
-			name: "GroupListItemResponse with distinct callerCan actions",
+			name: "GroupListItemResponse with distinct callerCan actions and eligibility",
 			value: api.GroupListItemResponse{
 				GroupResponse: *ToGroupResponse(&group, 3, 2),
 				CallerCan: api.GroupCallerCanResponse{
@@ -506,8 +506,9 @@ func TestWireJSON_GroupFamily(t *testing.T) {
 					ChangeHoldings: false,
 					Delete:         false,
 				},
+				EligibleForNewUserDefaults: true,
 			},
-			literal: `{` + wireGroupResponseFields + `,"callerCan":{"change":true,"changeHoldings":false,"delete":false}}`,
+			literal: `{` + wireGroupResponseFields + `,"callerCan":{"change":true,"changeHoldings":false,"delete":false},"eligibleForNewUserDefaults":true}`,
 		},
 		{
 			name:    "LookupGroupResponse carries only narrow identity fields",
@@ -1033,10 +1034,11 @@ func TestWireJSON_RoleFamily(t *testing.T) {
 		{
 			name: "RoleListItemResponse",
 			value: api.RoleListItemResponse{
-				RoleResponse: *ToRoleResponse(restricted, record.RoleHolderCounts{UserCount: 4, GroupCount: 2, ClientCount: 1}, []int64{30, 10}),
-				CallerCan:    api.RoleCallerCanResponse{Change: false},
+				RoleResponse:               *ToRoleResponse(restricted, record.RoleHolderCounts{UserCount: 4, GroupCount: 2, ClientCount: 1}, []int64{30, 10}),
+				CallerCan:                  api.RoleCallerCanResponse{Change: false},
+				EligibleForNewUserDefaults: false,
 			},
-			literal: `{` + restrictedRoleFields + `,"callerCan":{"change":false}}`,
+			literal: `{` + restrictedRoleFields + `,"callerCan":{"change":false},"eligibleForNewUserDefaults":false}`,
 		},
 		{
 			name:    "SettingsNewUserDefaultsResponse, empty",
