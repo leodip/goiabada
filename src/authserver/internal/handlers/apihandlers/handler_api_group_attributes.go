@@ -17,16 +17,18 @@ import (
 	"github.com/leodip/goiabada/core/inputvalidation"
 )
 
-// groupAttributesDatabase is what the group attribute endpoints need: the group and the
-// attributes hanging off it.
+// groupAttributesDatabase is what the group attribute endpoints need: the group, the attributes
+// hanging off it, the administrators' lock, and a transaction.
 // It embeds what the administrative policy reads to judge whether the group is an administrator.
 type groupAttributesDatabase interface {
 	administrativeGroupPolicyDatabase
+	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	CreateGroupAttribute(ctx context.Context, tx *sql.Tx, groupAttribute *record.GroupAttribute) error
 	DeleteGroupAttribute(ctx context.Context, tx *sql.Tx, groupAttributeID int64) error
 	GetGroupAttributeByID(ctx context.Context, tx *sql.Tx, groupAttributeID int64) (*record.GroupAttribute, error)
 	GetGroupAttributesByGroupID(ctx context.Context, tx *sql.Tx, groupID int64) ([]record.GroupAttribute, error)
 	GetGroupByID(ctx context.Context, tx *sql.Tx, groupID int64) (*record.Group, error)
+	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 	UpdateGroupAttribute(ctx context.Context, tx *sql.Tx, groupAttribute *record.GroupAttribute) error
 }
 
@@ -179,29 +181,49 @@ func HandleGroupAttributeCreatePost(
 			return
 		}
 
-		// Create group attribute
-		groupAttribute := &record.GroupAttribute{
-			Key:                  createReq.Key,
-			Value:                createReq.Value,
-			IncludeInIDToken:     createReq.IncludeInIDToken,
-			IncludeInAccessToken: createReq.IncludeInAccessToken,
-			GroupID:              createReq.GroupID,
-		}
-
-		// Only authserver:manage writes to an administrative group (#402 decision 1).
+		// Only authserver:manage writes to an administrative group (#402 decision 1). Re-checked
+		// inside the transaction under the administrators' lock (#1135 decisions 2-4).
 		if !groupTargetCeilingAllows(w, r, database, auditLogger, group.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
-		err = database.CreateGroupAttribute(r.Context(), nil, groupAttribute)
+		var createdAttribute *record.GroupAttribute
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			createdAttribute = nil
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			if !holdsManage {
+				if ceilingErr := checkGroupTargetCeilingTx(r.Context(), database, tx, group.ID); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
+
+			groupAttribute := &record.GroupAttribute{
+				Key:                  createReq.Key,
+				Value:                createReq.Value,
+				IncludeInIDToken:     createReq.IncludeInIDToken,
+				IncludeInAccessToken: createReq.IncludeInAccessToken,
+				GroupID:              createReq.GroupID,
+			}
+			if writeErr := database.CreateGroupAttribute(r.Context(), tx, groupAttribute); writeErr != nil {
+				return errs.Wrap(writeErr, "database error creating group attribute")
+			}
+			createdAttribute = groupAttribute
+			return nil
+		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		if err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error creating group attribute"), "group_id", groupAttribute.GroupID, "key", groupAttribute.Key)
+			writeInternalServerError(w, r, err, "group_id", createReq.GroupID, "key", createReq.Key)
 			return
 		}
 
 		// Audit log
 		auditLogger.Log(r.Context(), audit.EventAddedGroupAttribute, map[string]interface{}{
-			"group_attribute_id": groupAttribute.ID,
+			"group_attribute_id": createdAttribute.ID,
 			"group_id":           group.ID,
 			"group_identifier":   group.GroupIdentifier,
 			"logged_in_user":     callerSubject(r),
@@ -209,7 +231,7 @@ func HandleGroupAttributeCreatePost(
 
 		// Return created attribute
 		response := api.CreateGroupAttributeResponse{
-			Attribute: *apimapping.ToGroupAttributeResponse(groupAttribute),
+			Attribute: *apimapping.ToGroupAttributeResponse(createdAttribute),
 		}
 
 		writeJSON(w, r, http.StatusCreated, response)
@@ -284,41 +306,66 @@ func HandleGroupAttributeUpdatePut(
 			return
 		}
 
-		// Only authserver:manage writes to an administrative group (#402 decision 1).
+		// Only authserver:manage writes to an administrative group (#402 decision 1). Re-checked
+		// inside the transaction under the administrators' lock by the owning group's ID (#1135 decisions 2-4).
 		if !groupTargetCeilingAllows(w, r, database, auditLogger, attribute.GroupID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
-		// Get group for audit log
-		group, err := database.GetGroupByID(r.Context(), nil, attribute.GroupID)
-		if err != nil {
-			writeInternalServerError(w, r, err)
+		var savedAttribute *record.GroupAttribute
+		var groupIdentifier string
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			savedAttribute = nil
+			groupIdentifier = ""
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			if !holdsManage {
+				if ceilingErr := checkGroupTargetCeilingTx(r.Context(), database, tx, attribute.GroupID); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
+
+			// Get group for audit log
+			group, readErr := database.GetGroupByID(r.Context(), tx, attribute.GroupID)
+			if readErr != nil {
+				return readErr
+			}
+
+			updated := *attribute
+			updated.Key = updateReq.Key
+			updated.Value = updateReq.Value
+			updated.IncludeInIDToken = updateReq.IncludeInIDToken
+			updated.IncludeInAccessToken = updateReq.IncludeInAccessToken
+			if writeErr := database.UpdateGroupAttribute(r.Context(), tx, &updated); writeErr != nil {
+				return errs.Wrap(writeErr, "database error updating group attribute")
+			}
+			savedAttribute = &updated
+			if group != nil {
+				groupIdentifier = group.GroupIdentifier
+			}
+			return nil
+		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
 			return
 		}
-
-		// Update attribute
-		attribute.Key = updateReq.Key
-		attribute.Value = updateReq.Value
-		attribute.IncludeInIDToken = updateReq.IncludeInIDToken
-		attribute.IncludeInAccessToken = updateReq.IncludeInAccessToken
-
-		err = database.UpdateGroupAttribute(r.Context(), nil, attribute)
 		if err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error updating group attribute"), "attribute_id", attribute.ID, "group_id", attribute.GroupID, "key", attribute.Key)
+			writeInternalServerError(w, r, err, "attribute_id", attribute.ID, "group_id", attribute.GroupID, "key", updateReq.Key)
 			return
 		}
 
 		// Audit log
 		auditLogger.Log(r.Context(), audit.EventUpdatedGroupAttribute, map[string]interface{}{
-			"group_attribute_id": attribute.ID,
-			"group_id":           attribute.GroupID,
-			"group_identifier":   group.GroupIdentifier,
+			"group_attribute_id": savedAttribute.ID,
+			"group_id":           savedAttribute.GroupID,
+			"group_identifier":   groupIdentifier,
 			"logged_in_user":     callerSubject(r),
 		})
 
 		// Return updated attribute
 		response := api.UpdateGroupAttributeResponse{
-			Attribute: *apimapping.ToGroupAttributeResponse(attribute),
+			Attribute: *apimapping.ToGroupAttributeResponse(savedAttribute),
 		}
 
 		writeJSON(w, r, http.StatusOK, response)
@@ -360,22 +407,44 @@ func HandleGroupAttributeDelete(
 			return
 		}
 
-		// Only authserver:manage writes to an administrative group (#402 decision 1).
+		// Only authserver:manage writes to an administrative group (#402 decision 1). Re-checked
+		// inside the transaction under the administrators' lock by the owning group's ID (#1135 decisions 2-4).
 		if !groupTargetCeilingAllows(w, r, database, auditLogger, attribute.GroupID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
-		// Get group for audit log
-		group, err := database.GetGroupByID(r.Context(), nil, attribute.GroupID)
-		if err != nil {
-			writeInternalServerError(w, r, err)
+		var groupIdentifier string
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			groupIdentifier = ""
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			if !holdsManage {
+				if ceilingErr := checkGroupTargetCeilingTx(r.Context(), database, tx, attribute.GroupID); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
+
+			// Get group for audit log
+			group, readErr := database.GetGroupByID(r.Context(), tx, attribute.GroupID)
+			if readErr != nil {
+				return readErr
+			}
+
+			if deleteErr := database.DeleteGroupAttribute(r.Context(), tx, id); deleteErr != nil {
+				return errs.Wrap(deleteErr, "database error deleting group attribute")
+			}
+			if group != nil {
+				groupIdentifier = group.GroupIdentifier
+			}
+			return nil
+		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
 			return
 		}
-
-		// Delete attribute
-		err = database.DeleteGroupAttribute(r.Context(), nil, id)
 		if err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error deleting group attribute"), "attribute_id", id, "group_id", attribute.GroupID, "key", attribute.Key)
+			writeInternalServerError(w, r, err, "attribute_id", id, "group_id", attribute.GroupID, "key", attribute.Key)
 			return
 		}
 
@@ -383,7 +452,7 @@ func HandleGroupAttributeDelete(
 		auditLogger.Log(r.Context(), audit.EventDeleteGroupAttribute, map[string]interface{}{
 			"group_attribute_id": id,
 			"group_id":           attribute.GroupID,
-			"group_identifier":   group.GroupIdentifier,
+			"group_identifier":   groupIdentifier,
 			"logged_in_user":     callerSubject(r),
 		})
 

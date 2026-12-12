@@ -664,8 +664,8 @@ var groupTargetWrites = []targetWrite{
 			expectTargetGroup(database)
 			database.On("GetGroupByGroupIdentifier", mock.Anything, (*sql.Tx)(nil), "renamed-group").Return(nil, nil).Once()
 		},
-		writes:           []string{"UpdateGroup"},
-		expectFirstWrite: failingWrite("UpdateGroup", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		writes:           []string{"RunInTransaction", "UpdateGroup"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "POST /group-attributes",
@@ -677,8 +677,8 @@ var groupTargetWrites = []targetWrite{
 			return rr
 		},
 		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetGroup(database) },
-		writes:           []string{"CreateGroupAttribute"},
-		expectFirstWrite: failingWrite("CreateGroupAttribute", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		writes:           []string{"RunInTransaction", "CreateGroupAttribute"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "PUT /group-attributes/{id}",
@@ -693,12 +693,8 @@ var groupTargetWrites = []targetWrite{
 			database.On("GetGroupAttributeByID", mock.Anything, (*sql.Tx)(nil), targetAttributeID).
 				Return(&record.GroupAttribute{ID: targetAttributeID, GroupID: targetGroupID, Key: "tier", Value: "gold"}, nil).Once()
 		},
-		writes: []string{"UpdateGroupAttribute"},
-		expectFirstWrite: func(database *datamocks.Database) {
-			// The group, read for the record after the ceiling.
-			expectTargetGroup(database)
-			failingWrite("UpdateGroupAttribute", mock.Anything, (*sql.Tx)(nil), mock.Anything)(database)
-		},
+		writes:           []string{"RunInTransaction", "GetGroupByID", "UpdateGroupAttribute"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "DELETE /group-attributes/{id}",
@@ -713,12 +709,8 @@ var groupTargetWrites = []targetWrite{
 			database.On("GetGroupAttributeByID", mock.Anything, (*sql.Tx)(nil), targetAttributeID).
 				Return(&record.GroupAttribute{ID: targetAttributeID, GroupID: targetGroupID, Key: "tier"}, nil).Once()
 		},
-		writes: []string{"DeleteGroupAttribute"},
-		expectFirstWrite: func(database *datamocks.Database) {
-			// The group, read for the record after the ceiling.
-			expectTargetGroup(database)
-			failingWrite("DeleteGroupAttribute", mock.Anything, (*sql.Tx)(nil), targetAttributeID)(database)
-		},
+		writes:           []string{"RunInTransaction", "GetGroupByID", "DeleteGroupAttribute"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "PUT /groups/{id}/permissions",

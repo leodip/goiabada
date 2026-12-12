@@ -2165,3 +2165,541 @@ func TestCeilingUnderLock_UserAttributesAndProfilePictures(t *testing.T) {
 		})
 	})
 }
+
+// Group details saves (identifier, description and token switches) and group attribute creation,
+// update and deletion take AcquireManagePermissionRow as their transaction's first statement for
+// every caller, including authserver:manage (#1135 decisions 2-4). Narrower callers re-check the
+// owning group's target ceiling on tx (including updates and deletes addressed by attribute ID);
+// authserver:manage skips target-policy reads. Lock, policy-read and audit-group-read failures
+// fail closed with 500, and deadlock retries re-run with attempt-local state.
+func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
+	expectGroupOrdinary := func(database *datamocks.Database, tx *sql.Tx, groupID int64) {
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, []int64{groupID}).Return([]record.GroupPermission{}, nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, tx, []int64{groupID}).Return([]record.GroupRole{}, nil).Once()
+	}
+	expectGroupAdminDirectlyOn := func(database *datamocks.Database, tx *sql.Tx, groupID int64) {
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, []int64{groupID}).
+			Return([]record.GroupPermission{{GroupID: groupID, PermissionID: permManage}}, nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, tx, []int64{groupID}).Return([]record.GroupRole{}, nil).Once()
+		expectAuthServerPermissionsOn(database, tx)
+	}
+	expectGroupAdminThroughRoleOn := func(database *datamocks.Database, tx *sql.Tx, groupID int64) {
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, []int64{groupID}).Return([]record.GroupPermission{}, nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, tx, []int64{groupID}).
+			Return([]record.GroupRole{{GroupID: groupID, RoleID: heldAdminRoleID}}, nil).Once()
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{heldAdminRoleID}).
+			Return([]record.RolePermission{{RoleID: heldAdminRoleID, PermissionID: permManageSettings}}, nil).Once()
+		expectAuthServerPermissionsOn(database, tx)
+	}
+
+	type groupWriteSpec struct {
+		name                 string
+		expectPreReads       func(database *datamocks.Database)
+		expectAdminUnderLock func(database *datamocks.Database)
+		wantRoleIDs          []int64
+		forbiddenTxCalls     []string
+		forbiddenCalls       []string
+		wantStatus           int
+		auditEvent           string
+		expectTxOps          func(database *datamocks.Database, tx *sql.Tx)
+		expectPostCommit     func(database *datamocks.Database)
+		wantManageTxCalls    []string
+		wantGranularTail     []string
+		assertBody           func(t *testing.T, rr *httptest.ResponseRecorder)
+		serve                func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder
+	}
+
+	specs := []groupWriteSpec{
+		{
+			name: "PUT /groups/{id}",
+			expectPreReads: func(database *datamocks.Database) {
+				database.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), targetGroupID).
+					Return(&record.Group{
+						ID:                   targetGroupID,
+						GroupIdentifier:      "target-group",
+						Description:          "Original",
+						IncludeInIDToken:     false,
+						IncludeInAccessToken: false,
+					}, nil).Once()
+				database.On("GetGroupByGroupIdentifier", mock.Anything, (*sql.Tx)(nil), "renamed-group").Return(nil, nil).Once()
+			},
+			forbiddenCalls: []string{"UpdateGroup"},
+			wantStatus:     http.StatusOK,
+			auditEvent:     audit.EventUpdatedGroup,
+			expectTxOps: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("UpdateGroup", mock.Anything, tx, mock.MatchedBy(func(g *record.Group) bool {
+					return g.ID == targetGroupID &&
+						g.GroupIdentifier == "renamed-group" &&
+						g.Description == "Updated description" &&
+						g.IncludeInIDToken &&
+						g.IncludeInAccessToken
+				})).Return(nil).Once()
+			},
+			expectPostCommit: func(database *datamocks.Database) {
+				database.On("CountGroupMembers", mock.Anything, (*sql.Tx)(nil), targetGroupID).Return(3, nil).Once()
+				database.On("CountGroupClientMembersByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
+					Return(map[int64]int{targetGroupID: 1}, nil).Once()
+			},
+			wantManageTxCalls: []string{"AcquireManagePermissionRow", "UpdateGroup"},
+			wantGranularTail:  []string{"UpdateGroup"},
+			assertBody: func(t *testing.T, rr *httptest.ResponseRecorder) {
+				var body api.UpdateGroupResponse
+				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+				assert.Equal(t, "renamed-group", body.Group.GroupIdentifier)
+				assert.Equal(t, "Updated description", body.Group.Description)
+				assert.True(t, body.Group.IncludeInIDToken)
+				assert.True(t, body.Group.IncludeInAccessToken)
+				assert.Equal(t, 3, body.Group.MemberCount)
+				assert.Equal(t, 1, body.Group.ClientMemberCount)
+			},
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodPut, "/api/v1/admin/groups/57",
+					`{"groupIdentifier":"renamed-group","description":"Updated description","includeInIdToken":true,"includeInAccessToken":true}`,
+					scope, map[string]string{"id": "57"})
+				rr := httptest.NewRecorder()
+				HandleGroupUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
+				return rr
+			},
+		},
+		{
+			name:           "POST /group-attributes",
+			expectPreReads: func(database *datamocks.Database) { expectTargetGroup(database) },
+			expectAdminUnderLock: func(database *datamocks.Database) {
+				expectGroupAdminThroughRoleOn(database, ceilingLockTx, targetGroupID)
+			},
+			wantRoleIDs:    []int64{heldAdminRoleID},
+			forbiddenCalls: []string{"CreateGroupAttribute"},
+			wantStatus:     http.StatusCreated,
+			auditEvent:     audit.EventAddedGroupAttribute,
+			expectTxOps: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("CreateGroupAttribute", mock.Anything, tx, mock.MatchedBy(func(attr *record.GroupAttribute) bool {
+					return attr.GroupID == targetGroupID && attr.Key == "tier" && attr.Value == "gold" &&
+						attr.IncludeInIDToken && !attr.IncludeInAccessToken
+				})).Run(func(args mock.Arguments) {
+					args.Get(2).(*record.GroupAttribute).ID = 701
+				}).Return(nil).Once()
+			},
+			wantManageTxCalls: []string{"AcquireManagePermissionRow", "CreateGroupAttribute"},
+			wantGranularTail:  []string{"CreateGroupAttribute"},
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodPost, "/api/v1/admin/group-attributes",
+					`{"groupId":57,"key":"tier","value":"gold","includeInIdToken":true,"includeInAccessToken":false}`,
+					scope, nil)
+				rr := httptest.NewRecorder()
+				HandleGroupAttributeCreatePost(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
+				return rr
+			},
+		},
+		{
+			name: "PUT /group-attributes/{id}",
+			expectPreReads: func(database *datamocks.Database) {
+				database.On("GetGroupAttributeByID", mock.Anything, (*sql.Tx)(nil), targetAttributeID).
+					Return(&record.GroupAttribute{ID: targetAttributeID, GroupID: targetGroupID, Key: "tier", Value: "gold"}, nil).Once()
+			},
+			forbiddenTxCalls: []string{"GetGroupByID", "UpdateGroupAttribute"},
+			forbiddenCalls:   []string{"UpdateGroupAttribute"},
+			wantStatus:       http.StatusOK,
+			auditEvent:       audit.EventUpdatedGroupAttribute,
+			expectTxOps: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("GetGroupByID", mock.Anything, tx, targetGroupID).
+					Return(&record.Group{ID: targetGroupID, GroupIdentifier: "target-group"}, nil).Once()
+				database.On("UpdateGroupAttribute", mock.Anything, tx, mock.MatchedBy(func(attr *record.GroupAttribute) bool {
+					return attr.ID == targetAttributeID && attr.GroupID == targetGroupID && attr.Key == "tier" && attr.Value == "platinum"
+				})).Return(nil).Once()
+			},
+			wantManageTxCalls: []string{"AcquireManagePermissionRow", "GetGroupByID", "UpdateGroupAttribute"},
+			wantGranularTail:  []string{"GetGroupByID", "UpdateGroupAttribute"},
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodPut, "/api/v1/admin/group-attributes/90",
+					`{"key":"tier","value":"platinum","includeInIdToken":true}`, scope, map[string]string{"id": "90"})
+				rr := httptest.NewRecorder()
+				HandleGroupAttributeUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
+				return rr
+			},
+		},
+		{
+			name: "DELETE /group-attributes/{id}",
+			expectPreReads: func(database *datamocks.Database) {
+				database.On("GetGroupAttributeByID", mock.Anything, (*sql.Tx)(nil), targetAttributeID).
+					Return(&record.GroupAttribute{ID: targetAttributeID, GroupID: targetGroupID, Key: "tier"}, nil).Once()
+			},
+			expectAdminUnderLock: func(database *datamocks.Database) {
+				expectGroupAdminThroughRoleOn(database, ceilingLockTx, targetGroupID)
+			},
+			wantRoleIDs:      []int64{heldAdminRoleID},
+			forbiddenTxCalls: []string{"GetGroupByID", "DeleteGroupAttribute"},
+			forbiddenCalls:   []string{"DeleteGroupAttribute"},
+			wantStatus:       http.StatusOK,
+			auditEvent:       audit.EventDeleteGroupAttribute,
+			expectTxOps: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("GetGroupByID", mock.Anything, tx, targetGroupID).
+					Return(&record.Group{ID: targetGroupID, GroupIdentifier: "target-group"}, nil).Once()
+				database.On("DeleteGroupAttribute", mock.Anything, tx, targetAttributeID).Return(nil).Once()
+			},
+			wantManageTxCalls: []string{"AcquireManagePermissionRow", "GetGroupByID", "DeleteGroupAttribute"},
+			wantGranularTail:  []string{"GetGroupByID", "DeleteGroupAttribute"},
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodDelete, "/api/v1/admin/group-attributes/90",
+					"", scope, map[string]string{"id": "90"})
+				rr := httptest.NewRecorder()
+				HandleGroupAttributeDelete(database, auditLogger).ServeHTTP(rr, r)
+				return rr
+			},
+		},
+	}
+
+	t.Run("refused under lock when group becomes administrator", func(t *testing.T) {
+		for _, spec := range specs {
+			t.Run(spec.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+
+				spec.expectPreReads(database)
+				expectGroupOrdinary(database, nil, targetGroupID)
+
+				stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				if spec.expectAdminUnderLock != nil {
+					spec.expectAdminUnderLock(database)
+				} else {
+					expectGroupAdminDirectlyOn(database, ceilingLockTx, targetGroupID)
+				}
+				records := recordLoggedEvents(auditLogger)
+
+				rr := spec.serve(t, database, auditLogger, granularScopeOfTarget)
+
+				code, description := decodeErrorEnvelope(t, rr)
+				assertManageScopeRequired(t, rr, rr.Code, code, description)
+				require.Error(t, stub.BodyErr, "the transaction must roll back")
+				assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, ceilingLockTx))
+				assertNotAttemptedOnClientDatabase(t, database, spec.forbiddenCalls...)
+				for _, m := range spec.forbiddenTxCalls {
+					assert.NotContains(t, callsOn(database, ceilingLockTx), m)
+				}
+				require.Len(t, *records, 1)
+				refusal := (*records)[0]
+				assert.Equal(t, audit.EventAdministratorChangeRefused, refusal.event)
+				assert.Equal(t, grantCaller, refusal.details["logged_in_user"])
+				assert.Contains(t, refusal.details, "method")
+				assert.Contains(t, refusal.details, "route")
+				assert.Equal(t, ceilingTarget, refusal.details["ceiling"])
+				assert.Equal(t, targetKindGroup, refusal.details["target_kind"])
+				assert.Equal(t, targetGroupID, refusal.details["target_id"])
+				assert.NotContains(t, refusal.details, "user_id")
+				if len(spec.wantRoleIDs) > 0 {
+					assert.Equal(t, spec.wantRoleIDs, refusal.details["role_ids"])
+				} else {
+					assert.NotContains(t, refusal.details, "role_ids")
+				}
+				database.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("authserver:manage takes lock on tx, skips policy reads, and commits on tx", func(t *testing.T) {
+		for _, spec := range specs {
+			t.Run(spec.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+
+				spec.expectPreReads(database)
+				datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				spec.expectTxOps(database, ceilingLockTx)
+				if spec.expectPostCommit != nil {
+					spec.expectPostCommit(database)
+				}
+				auditLogger.On("Log", mock.Anything, spec.auditEvent, mock.Anything).Return().Once()
+
+				rr := spec.serve(t, database, auditLogger, "authserver:manage")
+
+				require.Equal(t, spec.wantStatus, rr.Code, rr.Body.String())
+				if spec.assertBody != nil {
+					spec.assertBody(t, rr)
+				}
+				assert.Equal(t, spec.wantManageTxCalls, callsOn(database, ceilingLockTx))
+				assertNotAttemptedOnClientDatabase(t, database,
+					"GetGroupPermissionsByGroupIDs", "GetGroupRolesByGroupIDs", "GetRolePermissionsByRoleIDs", "CountGroupClientMembers")
+				database.AssertExpectations(t)
+				auditLogger.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("granular caller on ordinary group re-checks under lock and commits on tx", func(t *testing.T) {
+		for _, spec := range specs {
+			t.Run(spec.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+
+				spec.expectPreReads(database)
+				expectGroupOrdinary(database, nil, targetGroupID)
+				datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				expectGroupOrdinary(database, ceilingLockTx, targetGroupID)
+				spec.expectTxOps(database, ceilingLockTx)
+				if spec.expectPostCommit != nil {
+					spec.expectPostCommit(database)
+				}
+				auditLogger.On("Log", mock.Anything, spec.auditEvent, mock.Anything).Return().Once()
+
+				rr := spec.serve(t, database, auditLogger, granularScopeOfTarget)
+
+				require.Equal(t, spec.wantStatus, rr.Code, rr.Body.String())
+				if spec.assertBody != nil {
+					spec.assertBody(t, rr)
+				}
+				txCalls := callsOn(database, ceilingLockTx)
+				require.GreaterOrEqual(t, len(txCalls), 1+len(spec.wantGranularTail))
+				assert.Equal(t, "AcquireManagePermissionRow", txCalls[0])
+				assert.Equal(t, spec.wantGranularTail, txCalls[len(txCalls)-len(spec.wantGranularTail):])
+				assertNotAttemptedOnClientDatabase(t, database, "CountGroupClientMembers")
+				database.AssertExpectations(t)
+				auditLogger.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("lock, tx policy read and audit-group read failures fail closed with 500", func(t *testing.T) {
+		failures := []struct {
+			name   string
+			expect func(database *datamocks.Database)
+		}{
+			{
+				name: "AcquireManagePermissionRow fails",
+				expect: func(database *datamocks.Database) {
+					database.On("AcquireManagePermissionRow", mock.Anything, ceilingLockTx).
+						Return(int64(0), errors.New("lock timeout")).Once()
+				},
+			},
+			{
+				name: "tx policy read fails",
+				expect: func(database *datamocks.Database) {
+					expectAdministratorsLock(database, ceilingLockTx)
+					database.On("GetGroupPermissionsByGroupIDs", mock.Anything, ceilingLockTx, []int64{targetGroupID}).
+						Return(nil, errors.New("policy read failed")).Once()
+				},
+			},
+		}
+
+		for _, spec := range specs {
+			for _, f := range failures {
+				t.Run(spec.name+"/"+f.name, func(t *testing.T) {
+					database := datamocks.NewDatabase(t)
+					auditLogger := handlersmocks.NewAuditLogger(t)
+
+					spec.expectPreReads(database)
+					expectGroupOrdinary(database, nil, targetGroupID)
+					stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+					f.expect(database)
+
+					rr := spec.serve(t, database, auditLogger, granularScopeOfTarget)
+
+					require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+					require.Error(t, stub.BodyErr)
+					assertNotAttemptedOnClientDatabase(t, database, spec.forbiddenCalls...)
+					auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+					database.AssertExpectations(t)
+				})
+			}
+		}
+
+		for _, spec := range specs {
+			if spec.name != "PUT /group-attributes/{id}" && spec.name != "DELETE /group-attributes/{id}" {
+				continue
+			}
+			t.Run(spec.name+"/GetGroupByID fails on tx", func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+
+				spec.expectPreReads(database)
+				expectGroupOrdinary(database, nil, targetGroupID)
+				stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				expectGroupOrdinary(database, ceilingLockTx, targetGroupID)
+				database.On("GetGroupByID", mock.Anything, ceilingLockTx, targetGroupID).
+					Return((*record.Group)(nil), errors.New("group read failed")).Once()
+
+				rr := spec.serve(t, database, auditLogger, granularScopeOfTarget)
+
+				require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+				require.Error(t, stub.BodyErr)
+				assertNotAttemptedOnClientDatabase(t, database, spec.forbiddenCalls...)
+				auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+				database.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("deadlock retry refuses on promotion and re-runs with attempt-local state", func(t *testing.T) {
+		t.Run("group details retry refuses when group promoted on second attempt", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			expectTargetGroup(database)
+			database.On("GetGroupByGroupIdentifier", mock.Anything, (*sql.Tx)(nil), "renamed-group").Return(nil, nil).Once()
+			expectGroupOrdinary(database, nil, targetGroupID)
+			database.On("RunInTransaction", mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					fn := args.Get(1).(func(*sql.Tx) error)
+					require.NoError(t, fn(tx1))
+				}).
+				Return(func(_ context.Context, fn func(*sql.Tx) error) error {
+					return fn(tx2)
+				}).Once()
+
+			expectAdministratorsLock(database, tx1)
+			expectGroupOrdinary(database, tx1, targetGroupID)
+			database.On("UpdateGroup", mock.Anything, tx1, mock.Anything).Return(nil).Once()
+
+			expectAdministratorsLock(database, tx2)
+			expectGroupAdminThroughRoleOn(database, tx2, targetGroupID)
+			records := recordLoggedEvents(auditLogger)
+
+			r := targetRequest(http.MethodPut, "/api/v1/admin/groups/57",
+				`{"groupIdentifier":"renamed-group","description":"Updated","includeInIdToken":true,"includeInAccessToken":true}`,
+				granularScopeOfTarget, map[string]string{"id": "57"})
+			rr := httptest.NewRecorder()
+			HandleGroupUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
+
+			code, description := decodeErrorEnvelope(t, rr)
+			assertManageScopeRequired(t, rr, rr.Code, code, description)
+			require.Len(t, *records, 1)
+			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			assert.Equal(t, []int64{heldAdminRoleID}, (*records)[0].details["role_ids"])
+			assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, tx2))
+			assert.NotContains(t, callsOn(database, tx2), "UpdateGroup")
+			database.AssertExpectations(t)
+		})
+
+		t.Run("attribute create retry returns committed attempt ID", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			expectTargetGroup(database)
+			database.On("RunInTransaction", mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					fn := args.Get(1).(func(*sql.Tx) error)
+					require.NoError(t, fn(tx1))
+				}).
+				Return(func(_ context.Context, fn func(*sql.Tx) error) error {
+					return fn(tx2)
+				}).Once()
+
+			expectAdministratorsLock(database, tx1)
+			database.On("CreateGroupAttribute", mock.Anything, tx1, mock.Anything).
+				Run(func(args mock.Arguments) {
+					args.Get(2).(*record.GroupAttribute).ID = 701
+				}).Return(nil).Once()
+
+			expectAdministratorsLock(database, tx2)
+			database.On("CreateGroupAttribute", mock.Anything, tx2, mock.MatchedBy(func(attr *record.GroupAttribute) bool {
+				return attr.ID == 0 && attr.GroupID == targetGroupID && attr.Key == "tier" && attr.Value == "gold"
+			})).Run(func(args mock.Arguments) {
+				args.Get(2).(*record.GroupAttribute).ID = 702
+			}).Return(nil).Once()
+
+			auditLogger.On("Log", mock.Anything, audit.EventAddedGroupAttribute, mock.MatchedBy(func(details map[string]interface{}) bool {
+				return details["group_id"] == targetGroupID && details["group_attribute_id"] == int64(702)
+			})).Return().Once()
+
+			r := targetRequest(http.MethodPost, "/api/v1/admin/group-attributes",
+				`{"groupId":57,"key":"tier","value":"gold"}`, "authserver:manage", nil)
+			rr := httptest.NewRecorder()
+			HandleGroupAttributeCreatePost(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
+
+			require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
+			var body api.CreateGroupAttributeResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+			assert.Equal(t, int64(702), body.Attribute.ID)
+			database.AssertExpectations(t)
+			auditLogger.AssertExpectations(t)
+		})
+
+		t.Run("attribute update retry refuses when group promoted on second attempt", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			database.On("GetGroupAttributeByID", mock.Anything, (*sql.Tx)(nil), targetAttributeID).
+				Return(&record.GroupAttribute{ID: targetAttributeID, GroupID: targetGroupID, Key: "tier", Value: "gold"}, nil).Once()
+			expectGroupOrdinary(database, nil, targetGroupID)
+			database.On("RunInTransaction", mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					fn := args.Get(1).(func(*sql.Tx) error)
+					require.NoError(t, fn(tx1))
+				}).
+				Return(func(_ context.Context, fn func(*sql.Tx) error) error {
+					return fn(tx2)
+				}).Once()
+
+			expectAdministratorsLock(database, tx1)
+			expectGroupOrdinary(database, tx1, targetGroupID)
+			database.On("GetGroupByID", mock.Anything, tx1, targetGroupID).
+				Return(&record.Group{ID: targetGroupID, GroupIdentifier: "target-group"}, nil).Once()
+			database.On("UpdateGroupAttribute", mock.Anything, tx1, mock.Anything).Return(nil).Once()
+
+			expectAdministratorsLock(database, tx2)
+			expectGroupAdminDirectlyOn(database, tx2, targetGroupID)
+			records := recordLoggedEvents(auditLogger)
+
+			r := targetRequest(http.MethodPut, "/api/v1/admin/group-attributes/90",
+				`{"key":"tier","value":"platinum"}`, granularScopeOfTarget, map[string]string{"id": "90"})
+			rr := httptest.NewRecorder()
+			HandleGroupAttributeUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
+
+			code, description := decodeErrorEnvelope(t, rr)
+			assertManageScopeRequired(t, rr, rr.Code, code, description)
+			require.Len(t, *records, 1)
+			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, tx2))
+			assert.NotContains(t, callsOn(database, tx2), "GetGroupByID")
+			assert.NotContains(t, callsOn(database, tx2), "UpdateGroupAttribute")
+			database.AssertExpectations(t)
+		})
+
+		t.Run("attribute delete retry uses committed attempt group identifier", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			database.On("GetGroupAttributeByID", mock.Anything, (*sql.Tx)(nil), targetAttributeID).
+				Return(&record.GroupAttribute{ID: targetAttributeID, GroupID: targetGroupID, Key: "tier"}, nil).Once()
+			database.On("RunInTransaction", mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					fn := args.Get(1).(func(*sql.Tx) error)
+					require.NoError(t, fn(tx1))
+				}).
+				Return(func(_ context.Context, fn func(*sql.Tx) error) error {
+					return fn(tx2)
+				}).Once()
+
+			expectAdministratorsLock(database, tx1)
+			database.On("GetGroupByID", mock.Anything, tx1, targetGroupID).
+				Return(&record.Group{ID: targetGroupID, GroupIdentifier: "before-rename"}, nil).Once()
+			database.On("DeleteGroupAttribute", mock.Anything, tx1, targetAttributeID).Return(nil).Once()
+
+			expectAdministratorsLock(database, tx2)
+			database.On("GetGroupByID", mock.Anything, tx2, targetGroupID).
+				Return(&record.Group{ID: targetGroupID, GroupIdentifier: "after-rename"}, nil).Once()
+			database.On("DeleteGroupAttribute", mock.Anything, tx2, targetAttributeID).Return(nil).Once()
+
+			auditLogger.On("Log", mock.Anything, audit.EventDeleteGroupAttribute, mock.MatchedBy(func(details map[string]interface{}) bool {
+				return details["group_id"] == targetGroupID &&
+					details["group_attribute_id"] == targetAttributeID &&
+					details["group_identifier"] == "after-rename"
+			})).Return().Once()
+
+			r := targetRequest(http.MethodDelete, "/api/v1/admin/group-attributes/90",
+				"", "authserver:manage", map[string]string{"id": "90"})
+			rr := httptest.NewRecorder()
+			HandleGroupAttributeDelete(database, auditLogger).ServeHTTP(rr, r)
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			database.AssertExpectations(t)
+			auditLogger.AssertExpectations(t)
+		})
+	})
+}

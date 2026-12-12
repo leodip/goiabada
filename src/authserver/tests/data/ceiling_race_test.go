@@ -18,6 +18,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1038,4 +1039,186 @@ func TestProfileSave_RefusedWhenAdministratorGrantCommitsFirst_Sequential(t *tes
 	require.NotNil(t, grantRR)
 	require.Equal(t, http.StatusOK, grantRR.Code, grantRR.Body.String())
 	assertProfileRefusedAndUnchanged(t, ctx, database, user.ID, manage.ID, "OriginalSeq", "HolderSeq", profileRR, profileAudit)
+}
+
+func assertGroupDetailsRefusedAndUnchanged(t *testing.T, ctx context.Context, db data.Database, groupID, managePermID int64,
+	wantIdentifier, wantDescription string, wantIncludeIDToken, wantIncludeAccessToken bool,
+	rr *httptest.ResponseRecorder, recorder *recoveryAuditRecorder) {
+	t.Helper()
+	require.Equal(t, http.StatusForbidden, rr.Code, "expected 403 MANAGE_SCOPE_REQUIRED: %s", rr.Body.String())
+	var envelope struct {
+		ErrorCode string `json:"error_code"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &envelope))
+	assert.Equal(t, "MANAGE_SCOPE_REQUIRED", envelope.ErrorCode)
+	assert.Contains(t, rr.Header().Get("WWW-Authenticate"), "insufficient_scope")
+	assert.Contains(t, rr.Header().Get("WWW-Authenticate"), `scope="authserver:manage"`)
+
+	require.Equal(t, []string{audit.EventAdministratorChangeRefused}, recorder.events)
+	assert.Equal(t, "target", recorder.details[0]["ceiling"])
+	assert.Equal(t, "group", recorder.details[0]["target_kind"])
+	assert.Equal(t, groupID, recorder.details[0]["target_id"])
+	assert.NotContains(t, recorder.details[0], "user_id")
+
+	perms, err := db.GetGroupPermissionsByGroupID(ctx, nil, groupID)
+	require.NoError(t, err)
+	var hasManage bool
+	for _, p := range perms {
+		if p.PermissionID == managePermID {
+			hasManage = true
+			break
+		}
+	}
+	assert.True(t, hasManage, "the winning administrator grant must persist")
+
+	stored, err := db.GetGroupByID(ctx, nil, groupID)
+	require.NoError(t, err)
+	require.NotNil(t, stored)
+	assert.Equal(t, wantIdentifier, stored.GroupIdentifier, "the refused group details write must leave GroupIdentifier untouched")
+	assert.Equal(t, wantDescription, stored.Description, "the refused group details write must leave Description untouched")
+	assert.Equal(t, wantIncludeIDToken, stored.IncludeInIDToken, "the refused group details write must leave IncludeInIDToken untouched")
+	assert.Equal(t, wantIncludeAccessToken, stored.IncludeInAccessToken, "the refused group details write must leave IncludeInAccessToken untouched")
+}
+
+// A group details save for an ordinary group under authserver:manage-users is refused when a grant
+// that makes it an administrative group commits first (#1135).
+//
+// MySQL, PostgreSQL and SQL Server: the details save passes preflight validation and its
+// pre-transaction ceiling check while the group is still ordinary, then blocks on
+// AcquireManagePermissionRow behind the parked grant. Once the grant commits, the details save
+// re-reads the group's grants under the lock, rolls back, and answers 403 MANAGE_SCOPE_REQUIRED
+// with nothing written.
+func TestGroupDetailsSave_RefusedWhenAdministratorGrantCommitsFirst_Concurrent(t *testing.T) {
+	skipWhereRemovalsCannotOverlap(t)
+	ctx := context.Background()
+	other := secondDatabase(t)
+	manage := managePermissionRow(t)
+	manageScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier
+	manageUsersScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageUsersPermissionIdentifier
+
+	group := createTestGroup(t)
+	group.Description = "Original group description"
+	group.IncludeInIDToken = true
+	group.IncludeInAccessToken = false
+	require.NoError(t, database.UpdateGroup(ctx, nil, group))
+	origIdentifier := group.GroupIdentifier
+
+	groupIDStr := strconv.FormatInt(group.ID, 10)
+	grantBody, err := json.Marshal(map[string]any{
+		"permissionIds":         []int64{manage.ID},
+		"expectedPermissionIds": []int64{},
+	})
+	require.NoError(t, err)
+	updateBody, err := json.Marshal(map[string]any{
+		"groupIdentifier":      origIdentifier + "_overwritten",
+		"description":          "Overwritten by narrow scope",
+		"includeInIdToken":     false,
+		"includeInAccessToken": true,
+	})
+	require.NoError(t, err)
+
+	passedPreCheck := make(chan struct{})
+	grantParked := make(chan struct{})
+	parked := newBarrier(t, "the grant making the group an administrator")
+
+	groupAudit := &recoveryAuditRecorder{}
+	var groupReached func()
+	groupDB := &beforeTxHook{
+		Database: other,
+		hook: func() {
+			close(passedPreCheck)
+			<-grantParked
+			groupReached()
+		},
+	}
+
+	grantAudit := &recoveryAuditRecorder{}
+	grantDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		<-passedPreCheck
+		grantDone <- serveAdminAPI(ctx,
+			apihandlers.HandleGroupPermissionsPut(&parkedAfterGroupPermInsert{Database: database, b: parked}, grantAudit),
+			http.MethodPut, "/api/v1/admin/groups/"+groupIDStr+"/permissions",
+			map[string]string{"id": groupIDStr}, grantBody, "grant-admin", manageScope)
+	}()
+
+	groupDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		groupDone <- serveAdminAPI(ctx,
+			apihandlers.HandleGroupUpdatePut(groupDB, inputvalidation.NewIdentifierValidator(), groupAudit),
+			http.MethodPut, "/api/v1/admin/groups/"+groupIDStr,
+			map[string]string{"id": groupIDStr}, updateBody, "granular-caller", manageUsersScope)
+	}()
+
+	holder := parked.awaitParked(t)
+	second := goBlocked(t, "the group details save waiting for the administrators' lock", holder, func(reached func()) *httptest.ResponseRecorder {
+		groupReached = reached
+		close(grantParked)
+		return <-groupDone
+	})
+	second.requireBlocked(t)
+	second.requireStillWaiting(t)
+
+	parked.releaseParked()
+	grantRR := awaitWorker(t, "the grant making the group an administrator", grantDone)
+	require.Equal(t, http.StatusOK, grantRR.Code, grantRR.Body.String())
+
+	groupRR := second.await(t)
+	assertGroupDetailsRefusedAndUnchanged(t, ctx, database, group.ID, manage.ID,
+		origIdentifier, "Original group description", true, false, groupRR, groupAudit)
+}
+
+// Sequential counterpart of the group details race for every engine, including SQLite whose pool
+// has one connection: the grant commits between the group details save's pre-transaction ceiling
+// check and its transaction, and the in-transaction re-read under AcquireManagePermissionRow
+// refuses it.
+func TestGroupDetailsSave_RefusedWhenAdministratorGrantCommitsFirst_Sequential(t *testing.T) {
+	ctx := context.Background()
+	manage := managePermissionRow(t)
+	manageScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier
+	manageUsersScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageUsersPermissionIdentifier
+
+	group := createTestGroup(t)
+	group.Description = "Original seq description"
+	group.IncludeInIDToken = false
+	group.IncludeInAccessToken = true
+	require.NoError(t, database.UpdateGroup(ctx, nil, group))
+	origIdentifier := group.GroupIdentifier
+
+	groupIDStr := strconv.FormatInt(group.ID, 10)
+	grantBody, err := json.Marshal(map[string]any{
+		"permissionIds":         []int64{manage.ID},
+		"expectedPermissionIds": []int64{},
+	})
+	require.NoError(t, err)
+	updateBody, err := json.Marshal(map[string]any{
+		"groupIdentifier":      origIdentifier + "_overwritten_seq",
+		"description":          "Overwritten seq by narrow scope",
+		"includeInIdToken":     true,
+		"includeInAccessToken": false,
+	})
+	require.NoError(t, err)
+
+	var grantRR *httptest.ResponseRecorder
+	groupDB := &beforeTxHook{
+		Database: database,
+		hook: func() {
+			grantRR = serveAdminAPI(ctx,
+				apihandlers.HandleGroupPermissionsPut(database, &recoveryAuditRecorder{}),
+				http.MethodPut, "/api/v1/admin/groups/"+groupIDStr+"/permissions",
+				map[string]string{"id": groupIDStr}, grantBody, "grant-admin", manageScope)
+		},
+	}
+
+	groupAudit := &recoveryAuditRecorder{}
+	groupRR := serveAdminAPI(ctx,
+		apihandlers.HandleGroupUpdatePut(groupDB, inputvalidation.NewIdentifierValidator(), groupAudit),
+		http.MethodPut, "/api/v1/admin/groups/"+groupIDStr,
+		map[string]string{"id": groupIDStr}, updateBody, "granular-caller", manageUsersScope)
+
+	require.True(t, groupDB.fired, "the group details save passed its pre-transaction check and reached its transaction")
+	require.NotNil(t, grantRR)
+	require.Equal(t, http.StatusOK, grantRR.Code, grantRR.Body.String())
+	assertGroupDetailsRefusedAndUnchanged(t, ctx, database, group.ID, manage.ID,
+		origIdentifier, "Original seq description", false, true, groupRR, groupAudit)
 }

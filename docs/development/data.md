@@ -94,11 +94,12 @@ Preserve the row locks that make security decisions atomic:
   (`HandleRoleUserAddPost`, `HandleRoleGroupAddPost`, `HandleRoleClientAddPost`) check existing
   assignment and insert under that lock so two overlapping adds serialize. Admin API writes that
   re-read their administrative ceilings or client-member scope guard inside their transaction for
-  callers below `authserver:manage` — saving a group's permissions, giving or taking roles, changing
-  or deleting a role, moving user or client group members (both routes), deleting a group, a user's
-  password, OTP removal, email, enabled switch, deletion, profile, address, phone, email
-  verification code issuance, attribute creation, update and deletion, and profile picture upload
-  and removal, and a client's authentication, OAuth2 flows and deletion — take
+  callers below `authserver:manage` — saving a group's details, permissions, and attribute
+  creation, update and deletion, giving or taking roles, changing or deleting a role, moving user
+  or client group members (both routes), deleting a group, a user's password, OTP removal, email,
+  enabled switch, deletion, profile, address, phone, email verification code issuance, attribute
+  creation, update and deletion, and profile picture upload and removal, and a client's
+  authentication, OAuth2 flows and deletion — take
   `AcquireManagePermissionRow` first, then take the user's row (`GetUserByIDForUpdate`) or the
   client's row (`AcquireClientRow`) where the write touches that row, before any ordinary read, and
   then re-read what their ceilings and client-member count guard depend on (#1120 decision 9: a
@@ -108,11 +109,12 @@ Preserve the row locks that make security decisions atomic:
   profile, address, phone and email verification code issuance, every caller (including
   `authserver:manage`) takes `AcquireManagePermissionRow` then `GetUserByIDForUpdate` on every
   attempt, skipping only the target-policy reads for `authserver:manage`; for a user's attributes
-  (create, update and delete) and profile picture upload and removal, every caller (including
-  `authserver:manage`) takes `AcquireManagePermissionRow` first with no user-row lock, checks user
-  holdings by the owning user's ID on child-addressed attribute updates and deletes, decides
-  picture creation or replacement on the same transaction, and skips target-policy reads for
-  `authserver:manage` (#1135 decisions 2 and 3).
+  (create, update and delete), profile picture upload and removal, a group's details (identifier,
+  description and token switches) and a group's attributes (create, update and delete), every
+  caller (including `authserver:manage`) takes `AcquireManagePermissionRow` first with no extra
+  parent-row lock, checks user or group holdings by the owning target's ID on child-addressed
+  attribute updates and deletes, decides picture creation or replacement on the same transaction,
+  and skips target-policy reads for `authserver:manage` (#1135 decisions 2 and 3).
   Keeping `AcquireManagePermissionRow` ahead of the user's or client's row holds one lock order
   across these writes (matching the deletions and the disable above) and, on MySQL, leaves the
   snapshot unfixed until both locks are held (`ceiling_race_test.go`, `role_race_test.go`).
