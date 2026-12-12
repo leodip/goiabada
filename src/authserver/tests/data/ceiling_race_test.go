@@ -1222,3 +1222,207 @@ func TestGroupDetailsSave_RefusedWhenAdministratorGrantCommitsFirst_Sequential(t
 	assertGroupDetailsRefusedAndUnchanged(t, ctx, database, group.ID, manage.ID,
 		origIdentifier, "Original seq description", false, true, groupRR, groupAudit)
 }
+
+// parkedAfterClientPermInsert parks HandleClientPermissionsPut inside its transaction after
+// inserting a client permission and before committing, still holding AcquireManagePermissionRow.
+type parkedAfterClientPermInsert struct {
+	data.Database
+	b *barrier
+}
+
+func (d *parkedAfterClientPermInsert) CreateClientPermission(ctx context.Context, tx *sql.Tx, cp *record.ClientPermission) error {
+	err := d.Database.CreateClientPermission(ctx, tx, cp)
+	if err == nil && tx != nil {
+		d.b.arriveBefore(tx)
+	}
+	return err
+}
+
+func assertClientTokensRefusedAndUnchanged(t *testing.T, ctx context.Context, db data.Database, clientID, managePermID int64,
+	wantTokenExp, wantIdleTimeout, wantMaxLifetime int, wantAccessClaims, wantIDClaims string,
+	rr *httptest.ResponseRecorder, recorder *recoveryAuditRecorder) {
+	t.Helper()
+	require.Equal(t, http.StatusForbidden, rr.Code, "expected 403 MANAGE_SCOPE_REQUIRED: %s", rr.Body.String())
+	var envelope struct {
+		ErrorCode string `json:"error_code"`
+	}
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &envelope))
+	assert.Equal(t, "MANAGE_SCOPE_REQUIRED", envelope.ErrorCode)
+	assert.Contains(t, rr.Header().Get("WWW-Authenticate"), "insufficient_scope")
+	assert.Contains(t, rr.Header().Get("WWW-Authenticate"), `scope="authserver:manage"`)
+
+	require.Equal(t, []string{audit.EventAdministratorChangeRefused}, recorder.events)
+	assert.Equal(t, "target", recorder.details[0]["ceiling"])
+	assert.Equal(t, "client", recorder.details[0]["target_kind"])
+	assert.Equal(t, clientID, recorder.details[0]["target_id"])
+	assert.NotContains(t, recorder.details[0], "user_id")
+
+	perms, err := db.GetClientPermissionsByClientID(ctx, nil, clientID)
+	require.NoError(t, err)
+	var hasManage bool
+	for _, p := range perms {
+		if p.PermissionID == managePermID {
+			hasManage = true
+			break
+		}
+	}
+	assert.True(t, hasManage, "the winning administrator grant must persist")
+
+	stored, err := db.GetClientByID(ctx, nil, clientID)
+	require.NoError(t, err)
+	require.NotNil(t, stored)
+	assert.Equal(t, wantTokenExp, stored.TokenExpirationInSeconds, "the refused token-settings write must leave TokenExpirationInSeconds untouched")
+	assert.Equal(t, wantIdleTimeout, stored.RefreshTokenOfflineIdleTimeoutInSeconds, "the refused token-settings write must leave RefreshTokenOfflineIdleTimeoutInSeconds untouched")
+	assert.Equal(t, wantMaxLifetime, stored.RefreshTokenOfflineMaxLifetimeInSeconds, "the refused token-settings write must leave RefreshTokenOfflineMaxLifetimeInSeconds untouched")
+	assert.Equal(t, wantAccessClaims, stored.IncludeOpenIDConnectClaimsInAccessToken, "the refused token-settings write must leave IncludeOpenIDConnectClaimsInAccessToken untouched")
+	assert.Equal(t, wantIDClaims, stored.IncludeOpenIDConnectClaimsInIDToken, "the refused token-settings write must leave IncludeOpenIDConnectClaimsInIDToken untouched")
+}
+
+// A client token-settings save for an ordinary client under authserver:manage-clients is refused
+// when a grant that makes the client an administrator commits first (#1135).
+//
+// MySQL, PostgreSQL and SQL Server: the token-settings save passes preflight validation and its
+// pre-transaction ceiling check while the client is still ordinary, then blocks on
+// AcquireManagePermissionRow behind the parked grant. Once the grant commits, the token-settings
+// save acquires the client row, re-reads the client and its grants under the lock, rolls back,
+// and answers 403 MANAGE_SCOPE_REQUIRED with nothing written.
+func TestClientTokensSave_RefusedWhenAdministratorGrantCommitsFirst_Concurrent(t *testing.T) {
+	skipWhereRemovalsCannotOverlap(t)
+	ctx := context.Background()
+	other := secondDatabase(t)
+	manage := managePermissionRow(t)
+	manageScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier
+	manageClientsScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageClientsPermissionIdentifier
+
+	client := createTestClient(t)
+	client.TokenExpirationInSeconds = 300
+	client.RefreshTokenOfflineIdleTimeoutInSeconds = 1800
+	client.RefreshTokenOfflineMaxLifetimeInSeconds = 7200
+	client.IncludeOpenIDConnectClaimsInAccessToken = record.ThreeStateSettingOff.String()
+	client.IncludeOpenIDConnectClaimsInIDToken = record.ThreeStateSettingDefault.String()
+	require.NoError(t, database.UpdateClient(ctx, nil, client))
+
+	clientIDStr := strconv.FormatInt(client.ID, 10)
+	grantBody, err := json.Marshal(map[string]any{
+		"permissionIds":         []int64{manage.ID},
+		"expectedPermissionIds": []int64{},
+	})
+	require.NoError(t, err)
+	tokensBody, err := json.Marshal(map[string]any{
+		"tokenExpirationInSeconds":                900,
+		"refreshTokenOfflineIdleTimeoutInSeconds": 3600,
+		"refreshTokenOfflineMaxLifetimeInSeconds": 14400,
+		"includeOpenIDConnectClaimsInAccessToken": record.ThreeStateSettingOn.String(),
+		"includeOpenIDConnectClaimsInIdToken":     record.ThreeStateSettingOn.String(),
+	})
+	require.NoError(t, err)
+
+	passedPreCheck := make(chan struct{})
+	grantParked := make(chan struct{})
+	parked := newBarrier(t, "the grant making the client an administrator")
+
+	tokensAudit := &recoveryAuditRecorder{}
+	var tokensReached func()
+	tokensDB := &beforeTxHook{
+		Database: other,
+		hook: func() {
+			close(passedPreCheck)
+			<-grantParked
+			tokensReached()
+		},
+	}
+
+	grantAudit := &recoveryAuditRecorder{}
+	grantDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		<-passedPreCheck
+		grantDone <- serveAdminAPI(ctx,
+			apihandlers.HandleClientPermissionsPut(&parkedAfterClientPermInsert{Database: database, b: parked}, grantAudit),
+			http.MethodPut, "/api/v1/admin/clients/"+clientIDStr+"/permissions",
+			map[string]string{"id": clientIDStr}, grantBody, "grant-admin", manageScope)
+	}()
+
+	tokensDone := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		tokensDone <- serveAdminAPI(ctx,
+			apihandlers.HandleClientTokensPut(tokensDB, tokensAudit),
+			http.MethodPut, "/api/v1/admin/clients/"+clientIDStr+"/tokens",
+			map[string]string{"id": clientIDStr}, tokensBody, "granular-caller", manageClientsScope)
+	}()
+
+	holder := parked.awaitParked(t)
+	second := goBlocked(t, "the client token-settings save waiting for the administrators' lock", holder, func(reached func()) *httptest.ResponseRecorder {
+		tokensReached = reached
+		close(grantParked)
+		return <-tokensDone
+	})
+	second.requireBlocked(t)
+	second.requireStillWaiting(t)
+
+	parked.releaseParked()
+	grantRR := awaitWorker(t, "the grant making the client an administrator", grantDone)
+	require.Equal(t, http.StatusOK, grantRR.Code, grantRR.Body.String())
+
+	tokensRR := second.await(t)
+	assertClientTokensRefusedAndUnchanged(t, ctx, database, client.ID, manage.ID,
+		300, 1800, 7200, record.ThreeStateSettingOff.String(), record.ThreeStateSettingDefault.String(),
+		tokensRR, tokensAudit)
+}
+
+// Sequential counterpart of the client token-settings race for every engine, including SQLite whose
+// pool has one connection: the grant commits between the token-settings save's pre-transaction
+// ceiling check and its transaction, and the in-transaction re-read under
+// AcquireManagePermissionRow refuses it.
+func TestClientTokensSave_RefusedWhenAdministratorGrantCommitsFirst_Sequential(t *testing.T) {
+	ctx := context.Background()
+	manage := managePermissionRow(t)
+	manageScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManagePermissionIdentifier
+	manageClientsScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageClientsPermissionIdentifier
+
+	client := createTestClient(t)
+	client.TokenExpirationInSeconds = 600
+	client.RefreshTokenOfflineIdleTimeoutInSeconds = 1200
+	client.RefreshTokenOfflineMaxLifetimeInSeconds = 3600
+	client.IncludeOpenIDConnectClaimsInAccessToken = record.ThreeStateSettingDefault.String()
+	client.IncludeOpenIDConnectClaimsInIDToken = record.ThreeStateSettingOff.String()
+	require.NoError(t, database.UpdateClient(ctx, nil, client))
+
+	clientIDStr := strconv.FormatInt(client.ID, 10)
+	grantBody, err := json.Marshal(map[string]any{
+		"permissionIds":         []int64{manage.ID},
+		"expectedPermissionIds": []int64{},
+	})
+	require.NoError(t, err)
+	tokensBody, err := json.Marshal(map[string]any{
+		"tokenExpirationInSeconds":                1200,
+		"refreshTokenOfflineIdleTimeoutInSeconds": 2400,
+		"refreshTokenOfflineMaxLifetimeInSeconds": 7200,
+		"includeOpenIDConnectClaimsInAccessToken": record.ThreeStateSettingOn.String(),
+		"includeOpenIDConnectClaimsInIdToken":     record.ThreeStateSettingOn.String(),
+	})
+	require.NoError(t, err)
+
+	var grantRR *httptest.ResponseRecorder
+	tokensDB := &beforeTxHook{
+		Database: database,
+		hook: func() {
+			grantRR = serveAdminAPI(ctx,
+				apihandlers.HandleClientPermissionsPut(database, &recoveryAuditRecorder{}),
+				http.MethodPut, "/api/v1/admin/clients/"+clientIDStr+"/permissions",
+				map[string]string{"id": clientIDStr}, grantBody, "grant-admin", manageScope)
+		},
+	}
+
+	tokensAudit := &recoveryAuditRecorder{}
+	tokensRR := serveAdminAPI(ctx,
+		apihandlers.HandleClientTokensPut(tokensDB, tokensAudit),
+		http.MethodPut, "/api/v1/admin/clients/"+clientIDStr+"/tokens",
+		map[string]string{"id": clientIDStr}, tokensBody, "granular-caller", manageClientsScope)
+
+	require.True(t, tokensDB.fired, "the token-settings save passed its pre-transaction check and reached its transaction")
+	require.NotNil(t, grantRR)
+	require.Equal(t, http.StatusOK, grantRR.Code, grantRR.Body.String())
+	assertClientTokensRefusedAndUnchanged(t, ctx, database, client.ID, manage.ID,
+		600, 1200, 3600, record.ThreeStateSettingDefault.String(), record.ThreeStateSettingOff.String(),
+		tokensRR, tokensAudit)
+}

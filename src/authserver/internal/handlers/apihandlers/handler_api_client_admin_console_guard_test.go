@@ -216,6 +216,7 @@ func TestAdminConsoleClient_OtherChangesAndRepairsStayAccepted(t *testing.T) {
 		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
 			Return(disabled, nil).Once()
 		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectAdministratorsLock(database, clientUpdateTx)
 		database.On("AcquireClientRow", mock.Anything, clientUpdateTx, targetClientID).Return(nil).Once()
 		rowCopy := healthyConsoleClient()
 		rowCopy.Enabled = false
@@ -537,6 +538,7 @@ func TestAdminConsoleClient_StaleSaveCrossingRecoveryTakesUnownedSwitchesFromLoc
 		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
 			Return(staleBrokenConsole(), nil).Once()
 		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectAdministratorsLock(database, clientUpdateTx)
 		database.On("AcquireClientRow", mock.Anything, clientUpdateTx, targetClientID).Return(nil).Once()
 		database.On("GetClientByID", mock.Anything, clientUpdateTx, targetClientID).
 			Return(healthyConsoleClient(), nil).Once()
@@ -573,6 +575,7 @@ func TestAdminConsoleClient_StaleSaveCrossingRecoveryTakesUnownedSwitchesFromLoc
 		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).
 			Return(staleBrokenConsole(), nil).Once()
 		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectAdministratorsLock(database, clientUpdateTx)
 		database.On("AcquireClientRow", mock.Anything, clientUpdateTx, targetClientID).Return(nil).Once()
 		recoveredFlows := healthyConsoleClient()
 		recoveredFlows.Enabled = false
@@ -649,6 +652,7 @@ func TestAdminConsoleClient_StaleSaveCrossingRecoveryTakesUnownedSwitchesFromLoc
 		}
 		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).Return(loaded, nil).Once()
 		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectAdministratorsLock(database, clientUpdateTx)
 		database.On("AcquireClientRow", mock.Anything, clientUpdateTx, targetClientID).Return(nil).Once()
 		database.On("GetClientByID", mock.Anything, clientUpdateTx, targetClientID).Return(row, nil).Once()
 		var written *record.Client

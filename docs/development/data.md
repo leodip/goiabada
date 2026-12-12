@@ -107,7 +107,7 @@ Preserve the row locks that make security decisions atomic:
   enabled switch, deletion, profile, address, phone, email verification code issuance, attribute
   creation, update and deletion, profile picture upload and removal, session termination, consent
   withdrawal and connected-client removal, and a client's
-  authentication, OAuth2 flows and deletion — take
+  settings, token settings, authentication, OAuth2 flows and deletion — take
   `AcquireManagePermissionRow` first, then take the user's row (`GetUserByIDForUpdate`) or the
   client's row (`AcquireClientRow`) where the write touches that row, before any ordinary read, and
   then re-read what their ceilings and client-member count guard depend on (#1120 decision 9: a
@@ -122,7 +122,14 @@ Preserve the row locks that make security decisions atomic:
   caller (including `authserver:manage`) takes `AcquireManagePermissionRow` first with no extra
   parent-row lock, checks user or group holdings by the owning target's ID on child-addressed
   attribute updates and deletes, decides picture creation or replacement on the same transaction,
-  and skips target-policy reads for `authserver:manage` (#1135 decisions 2 and 3). For
+  and skips target-policy reads for `authserver:manage` (#1135 decisions 2 and 3). For a client's
+  settings (`PUT /api/v1/admin/clients/{id}`) and token settings
+  (`PUT /api/v1/admin/clients/{id}/tokens`), every caller (including `authserver:manage`) takes
+  `AcquireManagePermissionRow` first and `AcquireClientRow` second on every attempt inside the
+  shared client writer (and rename transaction for settings), re-reads the client under those locks
+  (returning `404 NOT_FOUND` without audit if it disappeared), and re-checks the client's target
+  ceiling for callers below `authserver:manage` ahead of any identifier checks or writes while
+  `authserver:manage` skips target-policy reads (#1135 decisions 2, 3 and 5). For
   administrative session termination (`HandleUserSessionDelete` via
   `revocation.TerminateUserSessionWithHooksTx`), every caller reads the user's subject outside as
   today, then on every attempt takes `AcquireManagePermissionRow` first, `AcquireUserSessionRow`

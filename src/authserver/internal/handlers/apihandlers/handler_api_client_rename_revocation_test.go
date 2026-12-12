@@ -41,6 +41,7 @@ func expectRenameWrites(database *datamocks.Database, changed bool, note ...func
 	database.On("GetClientByID", mock.Anything, mock.Anything, int64(7)).
 		Return(&record.Client{ID: 7, ClientIdentifier: "old-name"}, nil).Once()
 	stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx, note...)
+	expectAdministratorsLock(database, clientUpdateTx)
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
 		Return(&record.Client{ID: 7, ClientIdentifier: "old-name"}, nil).Once()

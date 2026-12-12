@@ -155,8 +155,13 @@ type clientSettingsSave struct {
 // AuthorizationCodeEnabled, ClientCredentialsEnabled) that this save does not own — as named by
 // owned — are also copied from the row re-read under the lock, so a save loaded before a recovery
 // cannot write broken values back (#1033 decision 1).
-func updateClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, client *record.Client, settings *clientSettingsSave, owned consoleClientOwnedSwitches) error {
-	_, err := saveClientNotOwningAuthenticationMode(ctx, database, client, settings, owned)
+//
+// Every caller (including authserver:manage) takes AcquireManagePermissionRow ahead of
+// AcquireClientRow on every attempt, returning errClientNotFound if the row disappeared; callers
+// below authserver:manage pass recheckTargetCeiling true to re-check the client target ceiling
+// against the locked row before any identifier validation or writes (#1135 decisions 2, 3 and 5).
+func updateClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, client *record.Client, settings *clientSettingsSave, owned consoleClientOwnedSwitches, recheckTargetCeiling bool) error {
+	_, err := saveClientNotOwningAuthenticationMode(ctx, database, client, settings, owned, recheckTargetCeiling)
 	return err
 }
 
@@ -180,49 +185,70 @@ type clientRename struct {
 // decided by SetClientPublic's (#245): a rename another save committed meanwhile leaves this save's
 // identifier already in the row, which is no change and revokes nothing. revocation.RevokeClientGrantsTx
 // opens the transaction, so the rename and its sweep commit together or not at all.
-func saveClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, client *record.Client, settings *clientSettingsSave, owned consoleClientOwnedSwitches) (clientRename, error) {
-	// Taken before the transaction: the body overwrites client.IsPublic with the row's mode, and a
-	// rerun after a deadlock must still decide against the mode the request loaded.
-	loadedPublic := client.IsPublic
+func saveClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, client *record.Client, settings *clientSettingsSave, owned consoleClientOwnedSwitches, recheckTargetCeiling bool) (clientRename, error) {
+	// Taken before the transaction: each attempt works on a fresh copy of base so a deadlock or
+	// conflict rerun still decides against the snapshot the request loaded and never carries
+	// mutations or rename state from a rolled-back attempt into the next one (#1135 decision 3).
+	base := *client
+	loadedPublic := base.IsPublic
 
-	// Opened through RunInTransaction, so a deadlock reruns the acquisition, the re-read and the
-	// write together (#301). Safe to rerun: the two columns are copied from the row re-read under
-	// this attempt's own lock, ApplyPublicClientInvariants is idempotent on the result, and the
-	// identifier and Remember consent are decided again from that row and written as fixed values.
-	// The settings save's transaction is opened through revocation.RevokeClientGrantsTx, which also
-	// reruns it once after a unique violation: a family record lost to a containment, or an
-	// identifier another client took between this save's check and its write, which the rerun's
-	// check then refuses as in use.
+	// Opened through RunInTransaction, so a deadlock reruns the lock acquisition, the re-read,
+	// any target-ceiling recheck and the write together (#301, #1135). Safe to rerun: the two
+	// columns are copied from the row re-read under this attempt's own lock,
+	// ApplyPublicClientInvariants runs on a fresh copy of base, and the identifier and Remember
+	// consent are decided again from that row and written as fixed values. The settings save's
+	// transaction is opened through revocation.RevokeClientGrantsTx, which also reruns it once
+	// after a unique violation: a family record lost to a containment, or an identifier another
+	// client took between this save's check and its write, which the rerun's check then refuses as
+	// in use.
 	if settings == nil {
-		return clientRename{}, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
-			_, err := writeClientNotOwningAuthenticationMode(ctx, database, tx, client, nil, loadedPublic, owned, false)
-			return err
+		var committed record.Client
+		err := database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+			candidate := base
+			if _, err := writeClientNotOwningAuthenticationMode(ctx, database, tx, &candidate, nil, loadedPublic, owned, true, recheckTargetCeiling); err != nil {
+				return err
+			}
+			committed = candidate
+			return nil
 		})
+		if err != nil {
+			return clientRename{}, err
+		}
+		*client = committed
+		return clientRename{}, nil
 	}
 
+	var committed record.Client
 	var rename clientRename
-	result, err := revocation.RevokeClientGrantsTx(ctx, database, client.ID, revocation.ReasonClientIdentifierChanged,
+	result, err := revocation.RevokeClientGrantsTx(ctx, database, base.ID, revocation.ReasonClientIdentifierChanged,
 		func(tx *sql.Tx) (bool, error) {
-			renamed, err := writeClientNotOwningAuthenticationMode(ctx, database, tx, client, settings, loadedPublic, owned, false)
+			candidate := base
+			renamed, err := writeClientNotOwningAuthenticationMode(ctx, database, tx, &candidate, settings, loadedPublic, owned, true, recheckTargetCeiling)
+			if err != nil {
+				return false, err
+			}
+			committed = candidate
 			rename.renamed = renamed
-			return renamed, err
+			return renamed, nil
 		})
 	if err != nil {
 		return clientRename{}, err
 	}
+	*client = committed
 	rename.result = result
 	return rename, nil
 }
 
 // writeClientNotOwningAuthenticationMode is the body of updateClientNotOwningAuthenticationMode's
 // transaction, on tx. It answers whether the settings save's identifier write changed the
-// identifier, false for every other save. When recheckTargetCeiling is true, it takes
-// AcquireManagePermissionRow ahead of AcquireClientRow and re-checks the client target ceiling
-// against the locked row (#1116 decision 15).
+// identifier, false for every other save. When lockManage is true, it takes
+// AcquireManagePermissionRow ahead of AcquireClientRow; when recheckTargetCeiling is true, it
+// re-checks the client target ceiling against the locked row (#1116 decision 15, #1135 decisions
+// 2 and 3).
 func writeClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, tx *sql.Tx,
 	client *record.Client, settings *clientSettingsSave, loadedPublic bool, owned consoleClientOwnedSwitches,
-	recheckTargetCeiling bool) (bool, error) {
-	if recheckTargetCeiling {
+	lockManage, recheckTargetCeiling bool) (bool, error) {
+	if lockManage {
 		if _, err := database.AcquireManagePermissionRow(ctx, tx); err != nil {
 			return false, errs.Wrap(err, "unable to take the administrators' lock")
 		}
@@ -236,7 +262,7 @@ func writeClientNotOwningAuthenticationMode(ctx context.Context, database client
 		return false, err
 	}
 	if current == nil {
-		return false, errs.New("client no longer exists")
+		return false, errClientNotFound
 	}
 	if recheckTargetCeiling {
 		if err = checkClientTargetCeilingTx(ctx, database, tx, current); err != nil {
@@ -939,17 +965,26 @@ func HandleClientUpdatePut(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator client (#402 decision 1).
+		// Only authserver:manage writes to an administrator client (#402 decision 1). Re-checked
+		// inside the transaction under the administrators' lock (#1135 decisions 2 and 3).
 		if !clientTargetCeilingAllows(w, r, database, auditLogger, client) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		settings := &clientSettingsSave{
 			identifier:          updateReq.ClientIdentifier,
 			identifierValidator: identifierValidator,
 			rememberConsent:     updateReq.RememberConsent,
 		}
-		rename, saveErr := saveClientNotOwningAuthenticationMode(r.Context(), database, client, settings, consoleClientOwnedSwitches{enabled: true})
+		rename, saveErr := saveClientNotOwningAuthenticationMode(r.Context(), database, client, settings, consoleClientOwnedSwitches{enabled: true}, !holdsManage)
+		if handleAdministratorChangeRefused(w, r, auditLogger, saveErr) {
+			return
+		}
+		if errors.Is(saveErr, errClientNotFound) {
+			writeJSONError(w, "Client not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
 		if saveErr != nil {
 			var refusal *i18n.LocalizedError
 			if errors.As(saveErr, &refusal) {
@@ -1421,7 +1456,7 @@ func HandleClientOAuth2FlowsPut(
 		loadedPublic := client.IsPublic
 		txErr := database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			_, writeErr := writeClientNotOwningAuthenticationMode(r.Context(), database, tx, client, nil,
-				loadedPublic, consoleClientOwnedSwitches{flows: true}, !holdsManage)
+				loadedPublic, consoleClientOwnedSwitches{flows: true}, !holdsManage, !holdsManage)
 			return writeErr
 		})
 		if handleAdministratorChangeRefused(w, r, auditLogger, txErr) {
@@ -1905,12 +1940,21 @@ func HandleClientTokensPut(
 		client.IncludeOpenIDConnectClaimsInAccessToken = includeClaimsInAccessToken.String()
 		client.IncludeOpenIDConnectClaimsInIDToken = includeClaimsInIDToken.String()
 
-		// Only authserver:manage writes to an administrator client (#402 decision 1).
+		// Only authserver:manage writes to an administrator client (#402 decision 1). Re-checked
+		// inside the transaction under the administrators' lock (#1135 decisions 2 and 3).
 		if !clientTargetCeilingAllows(w, r, database, auditLogger, client) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
-		if err := updateClientNotOwningAuthenticationMode(r.Context(), database, client, nil, consoleClientOwnedSwitches{}); err != nil {
+		if err := updateClientNotOwningAuthenticationMode(r.Context(), database, client, nil, consoleClientOwnedSwitches{}, !holdsManage); err != nil {
+			if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+				return
+			}
+			if errors.Is(err, errClientNotFound) {
+				writeJSONError(w, "Client not found", "NOT_FOUND", http.StatusNotFound)
+				return
+			}
 			writeInternalServerError(w, r, errs.Wrap(err, "database error updating client tokens"), "client_id", client.ID)
 			return
 		}

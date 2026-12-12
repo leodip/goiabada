@@ -42,6 +42,7 @@ func settingsPutRequest(body string) *http.Request {
 func expectSettingsSaveRow(database *datamocks.Database, loaded, row *record.Client) *datamocks.RunInTransactionStub {
 	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(loaded, nil).Once()
 	stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+	expectAdministratorsLock(database, clientUpdateTx)
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).Return(row, nil).Once()
 	return stub
@@ -243,13 +244,14 @@ func TestUpdateClientNotOwningAuthenticationMode_TheOtherSavesNeverWriteTheIdent
 	database := datamocks.NewDatabase(t)
 
 	datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+	expectAdministratorsLock(database, clientUpdateTx)
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
 		Return(&record.Client{ID: 7, ClientIdentifier: "renamed-meanwhile"}, nil).Once()
 	database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Once()
 
 	stale := &record.Client{ID: 7, ClientIdentifier: "loaded-name"}
-	require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, stale, nil, consoleClientOwnedSwitches{}))
+	require.NoError(t, updateClientNotOwningAuthenticationMode(context.Background(), database, stale, nil, consoleClientOwnedSwitches{}, false))
 
 	assert.Equal(t, "renamed-meanwhile", stale.ClientIdentifier, "the answer takes the row's identifier")
 	assertNotAttemptedOnClientDatabase(t, database, "SetClientIdentifier", "GetClientByClientIdentifier")
