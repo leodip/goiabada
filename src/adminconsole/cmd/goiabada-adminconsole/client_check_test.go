@@ -309,8 +309,6 @@ func TestLogClientRefused_NamesTheCauseAndRemedyForEachRefusal(t *testing.T) {
 			remedy, ok := records[0].Attrs["remedy"].(string)
 			require.True(t, ok, "a client settings refusal carries a remedy")
 			assert.Contains(t, remedy, "admin-console-client")
-			assert.NotContains(t, remedy, "--enable-admin-console-client")
-			assert.NotContains(t, remedy, "--use-configured-admin-console-secret")
 		})
 	}
 

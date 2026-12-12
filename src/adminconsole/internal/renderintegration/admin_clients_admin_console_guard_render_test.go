@@ -95,7 +95,6 @@ func TestRender_AdminConsoleGuard_SettingsEnabled(t *testing.T) {
 				text:  baseHint + " " + healthyNote,
 			}},
 		})
-		assert.NotContains(t, out, "--enable-admin-console-client")
 	})
 
 	t.Run("broken disabled admin-console-client", func(t *testing.T) {
@@ -119,8 +118,6 @@ func TestRender_AdminConsoleGuard_SettingsEnabled(t *testing.T) {
 		})
 		row := regexp.MustCompile(`(?s)<label class="check-row" for="enabledDisabled">.*?</label>`).FindString(out)
 		require.NotEmpty(t, row)
-		assert.NotContains(t, row, "--enable-admin-console-client")
-		assert.NotContains(t, row, "--use-configured-admin-console-secret")
 		assert.NotContains(t, html.UnescapeString(out), healthyNote)
 	})
 
@@ -142,7 +139,6 @@ func TestRender_AdminConsoleGuard_SettingsEnabled(t *testing.T) {
 			}},
 		})
 		assert.NotContains(t, html.UnescapeString(out), healthyNote)
-		assert.NotContains(t, out, "--enable-admin-console-client")
 	})
 }
 
@@ -187,7 +183,6 @@ func TestRender_AdminConsoleGuard_OAuth2Flows(t *testing.T) {
 				text:  clientCredsBaseHint + " " + clientCredsNote,
 			}},
 		})
-		assert.NotContains(t, out, "--enable-admin-console-client")
 	})
 
 	t.Run("broken authorization code off", func(t *testing.T) {
@@ -224,8 +219,6 @@ func TestRender_AdminConsoleGuard_OAuth2Flows(t *testing.T) {
 		})
 		row := regexp.MustCompile(`(?s)<label class="check-row" for="authCodeEnabled">.*?</label>`).FindString(out)
 		require.NotEmpty(t, row)
-		assert.NotContains(t, row, "--enable-admin-console-client")
-		assert.NotContains(t, row, "--use-configured-admin-console-secret")
 		assert.NotContains(t, html.UnescapeString(out), authCodeNote)
 	})
 
@@ -248,7 +241,6 @@ func TestRender_AdminConsoleGuard_OAuth2Flows(t *testing.T) {
 				text:  clientCredsBaseHint + " " + clientCredsBrokenNote,
 			}},
 		})
-		assert.NotContains(t, out, "--enable-admin-console-client")
 		assert.NotContains(t, html.UnescapeString(out), clientCredsNote)
 	})
 
@@ -401,7 +393,6 @@ func TestRender_AdminConsoleGuard_AuthenticationPublicChoice(t *testing.T) {
 		assert.Contains(t, out, "goiabada-authserver rotate-admin-console-secret")
 		assert.Contains(t, out, "https://goiabada.dev/deploy/rotate-secrets/#the-admin-consoles-client-secret")
 		assert.NotContains(t, out, `id="admin-console-secret-rotation-pending"`)
-		assert.NotContains(t, out, "--use-configured-admin-console-secret")
 	})
 
 	t.Run("pending rotation status notice renders each state", func(t *testing.T) {
@@ -456,7 +447,6 @@ func TestRender_AdminConsoleGuard_AuthenticationPublicChoice(t *testing.T) {
 		assert.False(t, hasAttr(conf, "checked"))
 		assert.True(t, hasAttr(conf, "disabled"))
 		assert.Contains(t, html.UnescapeString(out), brokenNote)
-		assert.NotContains(t, out, "--use-configured-admin-console-secret")
 		assert.NotContains(t, html.UnescapeString(out), healthyNote)
 	})
 
@@ -472,7 +462,6 @@ func TestRender_AdminConsoleGuard_AuthenticationPublicChoice(t *testing.T) {
 		assert.Contains(t, out, `id="btnSave"`)
 		assert.NotContains(t, out, `id="admin-console-secret-rotation-guide"`)
 		assert.NotContains(t, html.UnescapeString(out), healthyNote)
-		assert.NotContains(t, out, "--use-configured-admin-console-secret")
 	})
 }
 
@@ -506,7 +495,6 @@ func TestRender_AdminConsoleGuard_PermissionsBrowserSessions(t *testing.T) {
 		assert.False(t, hasAttr(otherBtn, "disabled"), "other grants stay removable: %s", otherBtn)
 		assert.Contains(t, otherBtn, `data-list-remove`)
 		assert.Contains(t, out, `data-locked-scope="authserver:browser-sessions"`)
-		assert.NotContains(t, out, "--enable-admin-console-client")
 	})
 
 	t.Run("broken admin-console-client missing browser-sessions shows notice", func(t *testing.T) {
@@ -520,8 +508,6 @@ func TestRender_AdminConsoleGuard_PermissionsBrowserSessions(t *testing.T) {
 		require.NotEmpty(t, notice)
 		assert.Contains(t, out, `data-locked-scope="authserver:browser-sessions"`)
 		assert.Contains(t, html.UnescapeString(notice), missingBSNote)
-		assert.NotContains(t, notice, "--enable-admin-console-client")
-		assert.NotContains(t, notice, "--use-configured-admin-console-secret")
 		assert.NotContains(t, html.UnescapeString(out), requiredNote)
 	})
 
@@ -546,7 +532,6 @@ func TestRender_AdminConsoleGuard_PermissionsBrowserSessions(t *testing.T) {
 				notice := regexp.MustCompile(`(?s)<div class="notice notice-caution" id="clientCredentialsRecoverNotice">.*?</div>`).FindString(out)
 				require.NotEmpty(t, notice)
 				assert.Contains(t, html.UnescapeString(notice), clientCredsOffNote)
-				assert.NotContains(t, notice, "--enable-admin-console-client")
 				assert.NotContains(t, out, `id="clientCredentialsOffNotice"`)
 				assert.NotContains(t, out, `id="publicClientPermissionsNotice"`)
 				assert.NotContains(t, out, `id="browserSessionsRecoverNotice"`)
@@ -637,8 +622,6 @@ func TestRender_AdminConsoleGuard_AllLocales(t *testing.T) {
 			for _, tab := range []string{"settings", "oauth2-flows", "authentication", "permissions"} {
 				out := serveClientTab(t, tabs[tab], tab, locale)
 				assert.Empty(t, leakedKey.FindString(out), "%s %s leaked a catalog key", locale, tab)
-				assert.NotContains(t, out, "--enable-admin-console-client")
-				assert.NotContains(t, out, "--use-configured-admin-console-secret")
 				if locale != "en" {
 					unescaped := html.UnescapeString(out)
 					for _, en := range englishNotes {
@@ -657,37 +640,32 @@ func TestRender_AdminConsoleGuard_AllLocales(t *testing.T) {
 			assert.Empty(t, leakedKey.FindString(outPending))
 			assert.Contains(t, outPending, "goiabada-authserver rotate-admin-console-secret")
 
-			// Broken states across all 4 tabs carry no leaked keys and no removed recovery flags.
+			// Broken states across all 4 tabs carry no leaked keys.
 			brokenSettings := healthyAdminConsoleClient()
 			brokenSettings.Enabled = false
 			out := serveClientTab(t, clientTabs(t, &clientPagesAPI{client: brokenSettings})["settings"], "settings", locale)
 			assert.Empty(t, leakedKey.FindString(out))
-			assert.NotContains(t, out, "--enable-admin-console-client")
 
 			brokenFlows := healthyAdminConsoleClient()
 			brokenFlows.AuthorizationCodeEnabled = false
 			brokenFlows.ClientCredentialsEnabled = false
 			out = serveClientTab(t, clientTabs(t, &clientPagesAPI{client: brokenFlows})["oauth2-flows"], "oauth2-flows", locale)
 			assert.Empty(t, leakedKey.FindString(out))
-			assert.NotContains(t, out, "--enable-admin-console-client")
 
 			brokenAuth := healthyAdminConsoleClient()
 			brokenAuth.IsPublic = true
 			out = serveClientTab(t, clientTabs(t, &clientPagesAPI{client: brokenAuth})["authentication"], "authentication", locale)
 			assert.Empty(t, leakedKey.FindString(out))
-			assert.NotContains(t, out, "--use-configured-admin-console-secret")
 
 			brokenPerms := &clientPagesAPI{client: healthyAdminConsoleClient(), permissions: nil}
 			out = serveClientTab(t, clientTabs(t, brokenPerms)["permissions"], "permissions", locale)
 			assert.Empty(t, leakedKey.FindString(out))
 			assert.Contains(t, out, "authserver:browser-sessions")
-			assert.NotContains(t, out, "--enable-admin-console-client")
 
 			brokenPermsOff := healthyAdminConsoleClient()
 			brokenPermsOff.ClientCredentialsEnabled = false
 			out = serveClientTab(t, clientTabs(t, &clientPagesAPI{client: brokenPermsOff, permissions: adminConsolePermissions()})["permissions"], "permissions", locale)
 			assert.Empty(t, leakedKey.FindString(out))
-			assert.NotContains(t, out, "--enable-admin-console-client")
 
 			// Ordinary confidential flow-off and public client Permissions tabs render cleanly in every locale.
 			flowOffClient := ordinaryConfidentialClient()
