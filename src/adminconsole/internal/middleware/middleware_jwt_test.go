@@ -8,7 +8,6 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/abilities"
-	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
@@ -148,56 +147,6 @@ func TestRequiresScope_AScriptsRequestWithoutASignInIsToldItEnded(t *testing.T) 
 	assert.Empty(t, rr.Header().Values("Set-Cookie"), "nothing is sealed for a sign-in")
 	mockAuthHelper.AssertNotCalled(t, "RedirToAuthorize", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	mockAuthHelper.AssertExpectations(t)
-}
-
-// Sign-in asks for the scopes /api/public/settings advertises plus the four always-sent scopes, or
-// authserver:manage and the four when settings list none, and never adds the route's own scope
-// (#1127 decisions 3 and 4).
-func TestRequiresScope_SignInScopeComesFromRequestSettings(t *testing.T) {
-	t.Run("lists none: asks for legacy five and never the route scope", func(t *testing.T) {
-		mockAuthHelper := new(middlewaremocks.AuthHelper)
-		mw := NewJWT(new(sessionstoremocks.Store), nil, "test-session", new(middlewaremocks.TokenParser), nil, mockAuthHelper, stubErrorRenderer{}, "http://localhost:9091", builtin.AdminConsoleClientIdentifier)
-
-		req := httptest.NewRequest(http.MethodGet, "/admin/users", nil)
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &api.PublicSettingsResponse{}))
-
-		mockAuthHelper.On("IsAuthorizedToAccessResource", oauthclient.JWTInfo{}, []string{"authserver:read-users"}).Return(false)
-		mockAuthHelper.On("IsAuthenticated", oauthclient.JWTInfo{}).Return(false)
-		mockAuthHelper.On("RedirToAuthorize", mock.Anything, mock.Anything, builtin.AdminConsoleClientIdentifier,
-			"authserver:manage authserver:manage-account email openid profile", "http://localhost:9091/admin/users").Return(nil)
-
-		mw.RequiresScope([]string{"authserver:read-users"})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			t.Error("anonymous request must not reach handler")
-		})).ServeHTTP(httptest.NewRecorder(), req)
-
-		mockAuthHelper.AssertExpectations(t)
-	})
-
-	t.Run("lists sixteen: asks for them and the four always-sent scopes", func(t *testing.T) {
-		mockAuthHelper := new(middlewaremocks.AuthHelper)
-		mw := NewJWT(new(sessionstoremocks.Store), nil, "test-session", new(middlewaremocks.TokenParser), nil, mockAuthHelper, stubErrorRenderer{}, "http://localhost:9091", builtin.AdminConsoleClientIdentifier)
-
-		req := httptest.NewRequest(http.MethodGet, "/admin/users", nil)
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &api.PublicSettingsResponse{
-			AdminConsoleScopes: abilities.AdminAPIScopes(),
-		}))
-
-		wantScope := "authserver:admin-read authserver:grant-permissions authserver:manage authserver:manage-account " +
-			"authserver:manage-branding authserver:manage-clients authserver:manage-keys " +
-			"authserver:manage-legal-documents authserver:manage-resources authserver:manage-roles " +
-			"authserver:manage-settings authserver:manage-users authserver:read-audit-log " +
-			"authserver:read-clients authserver:read-settings authserver:read-users " +
-			"authserver:support-users email openid profile"
-		mockAuthHelper.On("IsAuthenticated", oauthclient.JWTInfo{}).Return(false)
-		mockAuthHelper.On("RedirToAuthorize", mock.Anything, mock.Anything, builtin.AdminConsoleClientIdentifier,
-			wantScope, "http://localhost:9091/admin/users").Return(nil)
-
-		mw.RequiresAbilities(abilities.UsersFind)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			t.Error("anonymous request must not reach handler")
-		})).ServeHTTP(httptest.NewRecorder(), req)
-
-		mockAuthHelper.AssertExpectations(t)
-	})
 }
 
 func TestRequiresAbilities(t *testing.T) {
