@@ -608,6 +608,42 @@ func clientGroupMapping() mappingCase {
 	}
 }
 
+// newUserDefaultRoleMapping has no update: a new-user default role link is created and deleted,
+// never rewritten.
+func newUserDefaultRoleMapping() mappingCase {
+	return mappingCase{
+		name:   "new user default role",
+		table:  "new_user_default_roles",
+		record: reflect.TypeOf(record.NewUserDefaultRole{}),
+		reads: map[string]func(ctx context.Context, d *Database) (any, error){
+			"GetNewUserDefaultRolesBySettingsID": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetNewUserDefaultRolesBySettingsID(ctx, nil, 1))
+			},
+		},
+		insert: func(ctx context.Context, d *Database, rec any) error {
+			return d.CreateNewUserDefaultRole(ctx, nil, rec.(*record.NewUserDefaultRole))
+		},
+	}
+}
+
+// newUserDefaultGroupMapping has no update: a new-user default group link is created and deleted,
+// never rewritten.
+func newUserDefaultGroupMapping() mappingCase {
+	return mappingCase{
+		name:   "new user default group",
+		table:  "new_user_default_groups",
+		record: reflect.TypeOf(record.NewUserDefaultGroup{}),
+		reads: map[string]func(ctx context.Context, d *Database) (any, error){
+			"GetNewUserDefaultGroupsBySettingsID": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetNewUserDefaultGroupsBySettingsID(ctx, nil, 1))
+			},
+		},
+		insert: func(ctx context.Context, d *Database, rec any) error {
+			return d.CreateNewUserDefaultGroup(ctx, nil, rec.(*record.NewUserDefaultGroup))
+		},
+	}
+}
+
 // anyOf answers one record of a read returning a map, or an error naming an empty one.
 func anyOf[K comparable, T any](m map[K]T, err error) (any, error) {
 	if err != nil {
@@ -1345,6 +1381,7 @@ func TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine(t *testing.T) {
 		legalDocumentAcceptanceMapping(),
 		groupMapping(), groupAttributeMapping(), groupPermissionMapping(), userGroupMapping(), clientGroupMapping(),
 		roleMapping(), rolePermissionMapping(), userRoleMapping(), clientRoleMapping(), groupRoleMapping(), roleVisibleClientMapping(),
+		newUserDefaultRoleMapping(), newUserDefaultGroupMapping(),
 		userMapping(), userAttributeMapping(), userPermissionMapping(), userProfilePictureMapping(),
 		codeMapping(), refreshTokenMapping(), parkedRequestMapping(), adminConsoleSecretRotationMapping(),
 		userSessionMapping(), userSessionClientMapping(), browserSessionMapping(), userConsentMapping(),

@@ -614,6 +614,17 @@ type Database interface {
 	// schedule on the wall clock instead of one process's uptime.
 	TryClaimCleanupRun(ctx context.Context, tx *sql.Tx, now time.Time, claimableBefore time.Time) (bool, error)
 
+	// New-user default roles and groups (#1122 decisions 3 and 8).
+	CreateNewUserDefaultRole(ctx context.Context, tx *sql.Tx, link *record.NewUserDefaultRole) error
+	GetNewUserDefaultRolesBySettingsID(ctx context.Context, tx *sql.Tx, settingsID int64) ([]record.NewUserDefaultRole, error)
+	DeleteNewUserDefaultRole(ctx context.Context, tx *sql.Tx, id int64) error
+	CreateNewUserDefaultGroup(ctx context.Context, tx *sql.Tx, link *record.NewUserDefaultGroup) error
+	GetNewUserDefaultGroupsBySettingsID(ctx context.Context, tx *sql.Tx, settingsID int64) ([]record.NewUserDefaultGroup, error)
+	DeleteNewUserDefaultGroup(ctx context.Context, tx *sql.Tx, id int64) error
+	// GetNewUserDefaults reads both default sets and their live target identifiers in one
+	// statement so callers observe a coherent pair sorted by identifier ascending (#1122 decision 8).
+	GetNewUserDefaults(ctx context.Context, tx *sql.Tx, settingsID int64) (record.NewUserDefaults, error)
+
 	// Brands (#810). A brand is a name, an appearance, a theme and a kit (#813); one is the default,
 	// the brand the settings row's DefaultBrandID points at. CreateBrand and UpdateBrand refuse a
 	// name another brand holds with ErrUniqueViolation, and the engine refuses a slot naming no

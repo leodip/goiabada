@@ -1,0 +1,265 @@
+package commondb
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/errs"
+)
+
+// New-user default roles and groups (#1122 decisions 3 and 8). Each link row is created and
+// deleted, never rewritten, so there is no whole-row UPDATE.
+
+var newUserDefaultRoleColumns = columnList{
+	sqlite:   "id, created_at, updated_at, settings_id, role_id",
+	mysql:    "id, created_at, updated_at, settings_id, role_id",
+	postgres: "id, created_at, updated_at, settings_id, role_id",
+	mssql:    "id, created_at, updated_at, settings_id, role_id",
+}
+
+func scanNewUserDefaultRole(row rowScanner, link *record.NewUserDefaultRole) error {
+	return row.Scan(
+		&link.ID,
+		&link.CreatedAt,
+		&link.UpdatedAt,
+		&link.SettingsID,
+		&link.RoleID,
+	)
+}
+
+var insertNewUserDefaultRole = statement{
+	sqlite:   "INSERT INTO new_user_default_roles (created_at, updated_at, settings_id, role_id) VALUES (?, ?, ?, ?)",
+	mysql:    "INSERT INTO new_user_default_roles (created_at, updated_at, settings_id, role_id) VALUES (?, ?, ?, ?)",
+	postgres: "INSERT INTO new_user_default_roles (created_at, updated_at, settings_id, role_id) VALUES ($1, $2, $3, $4) RETURNING id",
+	mssql:    "INSERT INTO new_user_default_roles (created_at, updated_at, settings_id, role_id) OUTPUT INSERTED.id VALUES (@p1, @p2, @p3, @p4)",
+}
+
+var selectNewUserDefaultRolesBySettingsID = statement{
+	sqlite:   "SELECT " + newUserDefaultRoleColumns.sqlite + " FROM new_user_default_roles WHERE settings_id = ? ORDER BY id",
+	mysql:    "SELECT " + newUserDefaultRoleColumns.mysql + " FROM new_user_default_roles WHERE settings_id = ? ORDER BY id",
+	postgres: "SELECT " + newUserDefaultRoleColumns.postgres + " FROM new_user_default_roles WHERE settings_id = $1 ORDER BY id",
+	mssql:    "SELECT " + newUserDefaultRoleColumns.mssql + " FROM new_user_default_roles WHERE settings_id = @p1 ORDER BY id",
+}
+
+var deleteNewUserDefaultRole = statement{
+	sqlite:   "DELETE FROM new_user_default_roles WHERE id = ?",
+	mysql:    "DELETE FROM new_user_default_roles WHERE id = ?",
+	postgres: "DELETE FROM new_user_default_roles WHERE id = $1",
+	mssql:    "DELETE FROM new_user_default_roles WHERE id = @p1",
+}
+
+var newUserDefaultGroupColumns = columnList{
+	sqlite:   "id, created_at, updated_at, settings_id, group_id",
+	mysql:    "id, created_at, updated_at, settings_id, group_id",
+	postgres: "id, created_at, updated_at, settings_id, group_id",
+	mssql:    "id, created_at, updated_at, settings_id, group_id",
+}
+
+func scanNewUserDefaultGroup(row rowScanner, link *record.NewUserDefaultGroup) error {
+	return row.Scan(
+		&link.ID,
+		&link.CreatedAt,
+		&link.UpdatedAt,
+		&link.SettingsID,
+		&link.GroupID,
+	)
+}
+
+var insertNewUserDefaultGroup = statement{
+	sqlite:   "INSERT INTO new_user_default_groups (created_at, updated_at, settings_id, group_id) VALUES (?, ?, ?, ?)",
+	mysql:    "INSERT INTO new_user_default_groups (created_at, updated_at, settings_id, group_id) VALUES (?, ?, ?, ?)",
+	postgres: "INSERT INTO new_user_default_groups (created_at, updated_at, settings_id, group_id) VALUES ($1, $2, $3, $4) RETURNING id",
+	mssql:    "INSERT INTO new_user_default_groups (created_at, updated_at, settings_id, group_id) OUTPUT INSERTED.id VALUES (@p1, @p2, @p3, @p4)",
+}
+
+var selectNewUserDefaultGroupsBySettingsID = statement{
+	sqlite:   "SELECT " + newUserDefaultGroupColumns.sqlite + " FROM new_user_default_groups WHERE settings_id = ? ORDER BY id",
+	mysql:    "SELECT " + newUserDefaultGroupColumns.mysql + " FROM new_user_default_groups WHERE settings_id = ? ORDER BY id",
+	postgres: "SELECT " + newUserDefaultGroupColumns.postgres + " FROM new_user_default_groups WHERE settings_id = $1 ORDER BY id",
+	mssql:    "SELECT " + newUserDefaultGroupColumns.mssql + " FROM new_user_default_groups WHERE settings_id = @p1 ORDER BY id",
+}
+
+var deleteNewUserDefaultGroup = statement{
+	sqlite:   "DELETE FROM new_user_default_groups WHERE id = ?",
+	mysql:    "DELETE FROM new_user_default_groups WHERE id = ?",
+	postgres: "DELETE FROM new_user_default_groups WHERE id = $1",
+	mssql:    "DELETE FROM new_user_default_groups WHERE id = @p1",
+}
+
+// selectNewUserDefaults reads both default sets and their live target identifiers in one statement
+// so GET /api/v1/admin/settings/new-user-defaults observes a coherent pair (#1122 decision 8).
+var selectNewUserDefaults = statement{
+	sqlite: "SELECT 'role' AS kind, roles.id AS target_id, roles.role_identifier AS identifier " +
+		"FROM new_user_default_roles " +
+		"INNER JOIN roles ON roles.id = new_user_default_roles.role_id " +
+		"WHERE new_user_default_roles.settings_id = ? " +
+		"UNION ALL " +
+		`SELECT 'group' AS kind, "groups".id AS target_id, "groups".group_identifier AS identifier ` +
+		"FROM new_user_default_groups " +
+		`INNER JOIN "groups" ON "groups".id = new_user_default_groups.group_id ` +
+		"WHERE new_user_default_groups.settings_id = ?",
+	mysql: "SELECT 'role' AS kind, roles.id AS target_id, roles.role_identifier AS identifier " +
+		"FROM new_user_default_roles " +
+		"INNER JOIN roles ON roles.id = new_user_default_roles.role_id " +
+		"WHERE new_user_default_roles.settings_id = ? " +
+		"UNION ALL " +
+		"SELECT 'group' AS kind, `groups`.id AS target_id, `groups`.group_identifier AS identifier " +
+		"FROM new_user_default_groups " +
+		"INNER JOIN `groups` ON `groups`.id = new_user_default_groups.group_id " +
+		"WHERE new_user_default_groups.settings_id = ?",
+	postgres: "SELECT 'role' AS kind, roles.id AS target_id, roles.role_identifier AS identifier " +
+		"FROM new_user_default_roles " +
+		"INNER JOIN roles ON roles.id = new_user_default_roles.role_id " +
+		"WHERE new_user_default_roles.settings_id = $1 " +
+		"UNION ALL " +
+		`SELECT 'group' AS kind, "groups".id AS target_id, "groups".group_identifier AS identifier ` +
+		"FROM new_user_default_groups " +
+		`INNER JOIN "groups" ON "groups".id = new_user_default_groups.group_id ` +
+		"WHERE new_user_default_groups.settings_id = $2",
+	mssql: "SELECT 'role' AS kind, roles.id AS target_id, roles.role_identifier AS identifier " +
+		"FROM new_user_default_roles " +
+		"INNER JOIN roles ON roles.id = new_user_default_roles.role_id " +
+		"WHERE new_user_default_roles.settings_id = @p1 " +
+		"UNION ALL " +
+		`SELECT 'group' AS kind, "groups".id AS target_id, "groups".group_identifier AS identifier ` +
+		"FROM new_user_default_groups " +
+		`INNER JOIN "groups" ON "groups".id = new_user_default_groups.group_id ` +
+		"WHERE new_user_default_groups.settings_id = @p2",
+}
+
+func (d *Database) CreateNewUserDefaultRole(ctx context.Context, tx *sql.Tx, link *record.NewUserDefaultRole) error {
+	if link.SettingsID == 0 {
+		return errs.New("can't create newUserDefaultRole with settings_id 0")
+	}
+	if link.RoleID == 0 {
+		return errs.New("can't create newUserDefaultRole with role_id 0")
+	}
+
+	now := time.Now().UTC()
+	originalCreatedAt := link.CreatedAt
+	originalUpdatedAt := link.UpdatedAt
+	link.CreatedAt = sql.NullTime{Time: now, Valid: true}
+	link.UpdatedAt = sql.NullTime{Time: now, Valid: true}
+
+	id, err := d.insert(ctx, tx, insertNewUserDefaultRole, "newUserDefaultRole",
+		link.CreatedAt, link.UpdatedAt, link.SettingsID, link.RoleID)
+	if err != nil {
+		link.CreatedAt = originalCreatedAt
+		link.UpdatedAt = originalUpdatedAt
+		return err
+	}
+
+	link.ID = id
+	return nil
+}
+
+func (d *Database) GetNewUserDefaultRolesBySettingsID(ctx context.Context, tx *sql.Tx, settingsID int64) ([]record.NewUserDefaultRole, error) {
+	return queryAll(ctx, d, tx, nil, selectNewUserDefaultRolesBySettingsID.text(d.Dialect), []any{settingsID},
+		scanNewUserDefaultRole, "newUserDefaultRole")
+}
+
+func (d *Database) DeleteNewUserDefaultRole(ctx context.Context, tx *sql.Tx, id int64) error {
+	_, err := d.ExecSQL(ctx, tx, deleteNewUserDefaultRole.text(d.Dialect), id)
+	if err != nil {
+		return errs.Wrap(err, "unable to delete newUserDefaultRole")
+	}
+	return nil
+}
+
+func (d *Database) CreateNewUserDefaultGroup(ctx context.Context, tx *sql.Tx, link *record.NewUserDefaultGroup) error {
+	if link.SettingsID == 0 {
+		return errs.New("can't create newUserDefaultGroup with settings_id 0")
+	}
+	if link.GroupID == 0 {
+		return errs.New("can't create newUserDefaultGroup with group_id 0")
+	}
+
+	now := time.Now().UTC()
+	originalCreatedAt := link.CreatedAt
+	originalUpdatedAt := link.UpdatedAt
+	link.CreatedAt = sql.NullTime{Time: now, Valid: true}
+	link.UpdatedAt = sql.NullTime{Time: now, Valid: true}
+
+	id, err := d.insert(ctx, tx, insertNewUserDefaultGroup, "newUserDefaultGroup",
+		link.CreatedAt, link.UpdatedAt, link.SettingsID, link.GroupID)
+	if err != nil {
+		link.CreatedAt = originalCreatedAt
+		link.UpdatedAt = originalUpdatedAt
+		return err
+	}
+
+	link.ID = id
+	return nil
+}
+
+func (d *Database) GetNewUserDefaultGroupsBySettingsID(ctx context.Context, tx *sql.Tx, settingsID int64) ([]record.NewUserDefaultGroup, error) {
+	return queryAll(ctx, d, tx, nil, selectNewUserDefaultGroupsBySettingsID.text(d.Dialect), []any{settingsID},
+		scanNewUserDefaultGroup, "newUserDefaultGroup")
+}
+
+func (d *Database) DeleteNewUserDefaultGroup(ctx context.Context, tx *sql.Tx, id int64) error {
+	_, err := d.ExecSQL(ctx, tx, deleteNewUserDefaultGroup.text(d.Dialect), id)
+	if err != nil {
+		return errs.Wrap(err, "unable to delete newUserDefaultGroup")
+	}
+	return nil
+}
+
+func (d *Database) GetNewUserDefaults(ctx context.Context, tx *sql.Tx, settingsID int64) (record.NewUserDefaults, error) {
+	result := record.NewUserDefaults{
+		Roles:  []record.NewUserDefaultRoleItem{},
+		Groups: []record.NewUserDefaultGroupItem{},
+	}
+
+	rows, err := d.QuerySQL(ctx, tx, selectNewUserDefaults.text(d.Dialect), settingsID, settingsID)
+	if err != nil {
+		return record.NewUserDefaults{}, errs.Wrap(err, "unable to read new user defaults")
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var kind string
+		var targetID int64
+		var identifier string
+		if scanErr := rows.Scan(&kind, &targetID, &identifier); scanErr != nil {
+			return record.NewUserDefaults{}, errs.Wrap(scanErr, "unable to scan new user default")
+		}
+		switch kind {
+		case "role":
+			result.Roles = append(result.Roles, record.NewUserDefaultRoleItem{
+				ID:             targetID,
+				RoleIdentifier: identifier,
+			})
+		case "group":
+			result.Groups = append(result.Groups, record.NewUserDefaultGroupItem{
+				ID:              targetID,
+				GroupIdentifier: identifier,
+			})
+		default:
+			return record.NewUserDefaults{}, errs.Errorf("unexpected new user default kind %q", kind)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return record.NewUserDefaults{}, errs.Wrap(err, "unable to read new user defaults")
+	}
+
+	slices.SortFunc(result.Roles, func(a, b record.NewUserDefaultRoleItem) int {
+		if c := strings.Compare(a.RoleIdentifier, b.RoleIdentifier); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	slices.SortFunc(result.Groups, func(a, b record.NewUserDefaultGroupItem) int {
+		if c := strings.Compare(a.GroupIdentifier, b.GroupIdentifier); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	return result, nil
+}

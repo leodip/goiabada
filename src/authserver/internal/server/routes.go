@@ -584,6 +584,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.route(http.MethodPut, "/settings/general", abilities.SettingsWrite,
 			noCeiling("changes posture and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleSettingsGeneralPut(s.database, auditLogger, s.cfg.AuthServer.BaseURL))
+		admin.read("/settings/new-user-defaults", abilities.SettingsRead, apihandlers.HandleSettingsNewUserDefaultsGet(s.database))
 
 		// Settings - Email
 		admin.read("/settings/email", abilities.SettingsRead, apihandlers.HandleSettingsEmailGet())

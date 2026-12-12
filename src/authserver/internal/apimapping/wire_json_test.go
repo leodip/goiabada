@@ -1039,6 +1039,26 @@ func TestWireJSON_RoleFamily(t *testing.T) {
 			literal: `{` + restrictedRoleFields + `,"callerCan":{"change":false}}`,
 		},
 		{
+			name:    "SettingsNewUserDefaultsResponse, empty",
+			value:   ToSettingsNewUserDefaultsResponse(record.NewUserDefaults{}),
+			literal: `{"roles":[],"groups":[]}`,
+		},
+		{
+			name: "SettingsNewUserDefaultsResponse, populated sorted by identifier",
+			value: ToSettingsNewUserDefaultsResponse(record.NewUserDefaults{
+				Roles: []record.NewUserDefaultRoleItem{
+					{ID: 20, RoleIdentifier: "member"},
+					{ID: 10, RoleIdentifier: "customer"},
+				},
+				Groups: []record.NewUserDefaultGroupItem{
+					{ID: 40, GroupIdentifier: "users"},
+					{ID: 30, GroupIdentifier: "everyone"},
+				},
+			}),
+			literal: `{"roles":[{"id":10,"roleIdentifier":"customer"},{"id":20,"roleIdentifier":"member"}],` +
+				`"groups":[{"id":30,"groupIdentifier":"everyone"},{"id":40,"groupIdentifier":"users"}]}`,
+		},
+		{
 			name: "GetHoldersResponse with both parts, flags, and routes",
 			value: api.GetHoldersResponse{
 				UsersAndGroups: &api.HolderPartResponse{

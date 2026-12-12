@@ -6253,6 +6253,31 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/admin/settings/new-user-defaults:
+    get:
+      tags: [Settings]
+      summary: Get new-user default roles and groups
+      description: |
+        Return the roles and groups selected for every newly created user, each as its ID and
+        identifier, sorted by identifier. Both arrays are empty when no defaults are configured.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, or `authserver:read-settings`.
+      operationId: getSettingsNewUserDefaults
+      responses:
+        '200':
+          description: Selected new-user default roles and groups
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsNewUserDefaultsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/public/settings:
     get:
       tags: [Settings]
@@ -12770,6 +12795,48 @@ components:
         - implicitFlowEnabled
         - resourceOwnerPasswordCredentialsEnabled
         - accountDeletionEnabled
+
+    NewUserDefaultRoleResponse:
+      type: object
+      description: One role selected for every newly created user.
+      properties:
+        id:
+          type: integer
+          format: int64
+        roleIdentifier:
+          type: string
+      required:
+        - id
+        - roleIdentifier
+
+    NewUserDefaultGroupResponse:
+      type: object
+      description: One group selected for every newly created user.
+      properties:
+        id:
+          type: integer
+          format: int64
+        groupIdentifier:
+          type: string
+      required:
+        - id
+        - groupIdentifier
+
+    SettingsNewUserDefaultsResponse:
+      type: object
+      description: Roles and groups given to every newly created user.
+      properties:
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/NewUserDefaultRoleResponse'
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/NewUserDefaultGroupResponse'
+      required:
+        - roles
+        - groups
 
     UpdateSettingsGeneralRequest:
       type: object

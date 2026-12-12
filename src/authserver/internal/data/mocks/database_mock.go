@@ -3274,6 +3274,132 @@ func (_c *Database_CreateLegalDocumentVersion_Call) RunAndReturn(run func(ctx co
 	return _c
 }
 
+// CreateNewUserDefaultGroup provides a mock function for the type Database
+func (_mock *Database) CreateNewUserDefaultGroup(ctx context.Context, tx *sql.Tx, link *record.NewUserDefaultGroup) error {
+	ret := _mock.Called(ctx, tx, link)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateNewUserDefaultGroup")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *record.NewUserDefaultGroup) error); ok {
+		r0 = returnFunc(ctx, tx, link)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_CreateNewUserDefaultGroup_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateNewUserDefaultGroup'
+type Database_CreateNewUserDefaultGroup_Call struct {
+	*mock.Call
+}
+
+// CreateNewUserDefaultGroup is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - link *record.NewUserDefaultGroup
+func (_e *Database_Expecter) CreateNewUserDefaultGroup(ctx any, tx any, link any) *Database_CreateNewUserDefaultGroup_Call {
+	return &Database_CreateNewUserDefaultGroup_Call{Call: _e.mock.On("CreateNewUserDefaultGroup", ctx, tx, link)}
+}
+
+func (_c *Database_CreateNewUserDefaultGroup_Call) Run(run func(ctx context.Context, tx *sql.Tx, link *record.NewUserDefaultGroup)) *Database_CreateNewUserDefaultGroup_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 *record.NewUserDefaultGroup
+		if args[2] != nil {
+			arg2 = args[2].(*record.NewUserDefaultGroup)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_CreateNewUserDefaultGroup_Call) Return(err error) *Database_CreateNewUserDefaultGroup_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_CreateNewUserDefaultGroup_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, link *record.NewUserDefaultGroup) error) *Database_CreateNewUserDefaultGroup_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// CreateNewUserDefaultRole provides a mock function for the type Database
+func (_mock *Database) CreateNewUserDefaultRole(ctx context.Context, tx *sql.Tx, link *record.NewUserDefaultRole) error {
+	ret := _mock.Called(ctx, tx, link)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateNewUserDefaultRole")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *record.NewUserDefaultRole) error); ok {
+		r0 = returnFunc(ctx, tx, link)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_CreateNewUserDefaultRole_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateNewUserDefaultRole'
+type Database_CreateNewUserDefaultRole_Call struct {
+	*mock.Call
+}
+
+// CreateNewUserDefaultRole is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - link *record.NewUserDefaultRole
+func (_e *Database_Expecter) CreateNewUserDefaultRole(ctx any, tx any, link any) *Database_CreateNewUserDefaultRole_Call {
+	return &Database_CreateNewUserDefaultRole_Call{Call: _e.mock.On("CreateNewUserDefaultRole", ctx, tx, link)}
+}
+
+func (_c *Database_CreateNewUserDefaultRole_Call) Run(run func(ctx context.Context, tx *sql.Tx, link *record.NewUserDefaultRole)) *Database_CreateNewUserDefaultRole_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 *record.NewUserDefaultRole
+		if args[2] != nil {
+			arg2 = args[2].(*record.NewUserDefaultRole)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_CreateNewUserDefaultRole_Call) Return(err error) *Database_CreateNewUserDefaultRole_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_CreateNewUserDefaultRole_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, link *record.NewUserDefaultRole) error) *Database_CreateNewUserDefaultRole_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // CreateParkedRequest provides a mock function for the type Database
 func (_mock *Database) CreateParkedRequest(ctx context.Context, tx *sql.Tx, parkedRequest *record.ParkedRequest) error {
 	ret := _mock.Called(ctx, tx, parkedRequest)
@@ -6603,6 +6729,132 @@ func (_c *Database_DeleteLegalDocumentClient_Call) Return(err error) *Database_D
 }
 
 func (_c *Database_DeleteLegalDocumentClient_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, legalDocumentClientID int64) error) *Database_DeleteLegalDocumentClient_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DeleteNewUserDefaultGroup provides a mock function for the type Database
+func (_mock *Database) DeleteNewUserDefaultGroup(ctx context.Context, tx *sql.Tx, id int64) error {
+	ret := _mock.Called(ctx, tx, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteNewUserDefaultGroup")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) error); ok {
+		r0 = returnFunc(ctx, tx, id)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_DeleteNewUserDefaultGroup_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteNewUserDefaultGroup'
+type Database_DeleteNewUserDefaultGroup_Call struct {
+	*mock.Call
+}
+
+// DeleteNewUserDefaultGroup is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - id int64
+func (_e *Database_Expecter) DeleteNewUserDefaultGroup(ctx any, tx any, id any) *Database_DeleteNewUserDefaultGroup_Call {
+	return &Database_DeleteNewUserDefaultGroup_Call{Call: _e.mock.On("DeleteNewUserDefaultGroup", ctx, tx, id)}
+}
+
+func (_c *Database_DeleteNewUserDefaultGroup_Call) Run(run func(ctx context.Context, tx *sql.Tx, id int64)) *Database_DeleteNewUserDefaultGroup_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_DeleteNewUserDefaultGroup_Call) Return(err error) *Database_DeleteNewUserDefaultGroup_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_DeleteNewUserDefaultGroup_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, id int64) error) *Database_DeleteNewUserDefaultGroup_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DeleteNewUserDefaultRole provides a mock function for the type Database
+func (_mock *Database) DeleteNewUserDefaultRole(ctx context.Context, tx *sql.Tx, id int64) error {
+	ret := _mock.Called(ctx, tx, id)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteNewUserDefaultRole")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) error); ok {
+		r0 = returnFunc(ctx, tx, id)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_DeleteNewUserDefaultRole_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteNewUserDefaultRole'
+type Database_DeleteNewUserDefaultRole_Call struct {
+	*mock.Call
+}
+
+// DeleteNewUserDefaultRole is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - id int64
+func (_e *Database_Expecter) DeleteNewUserDefaultRole(ctx any, tx any, id any) *Database_DeleteNewUserDefaultRole_Call {
+	return &Database_DeleteNewUserDefaultRole_Call{Call: _e.mock.On("DeleteNewUserDefaultRole", ctx, tx, id)}
+}
+
+func (_c *Database_DeleteNewUserDefaultRole_Call) Run(run func(ctx context.Context, tx *sql.Tx, id int64)) *Database_DeleteNewUserDefaultRole_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_DeleteNewUserDefaultRole_Call) Return(err error) *Database_DeleteNewUserDefaultRole_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_DeleteNewUserDefaultRole_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, id int64) error) *Database_DeleteNewUserDefaultRole_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -14235,6 +14487,226 @@ func (_c *Database_GetLiveGrantsByUserID_Call) Return(liveGrants []record.LiveGr
 }
 
 func (_c *Database_GetLiveGrantsByUserID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, now time.Time) ([]record.LiveGrant, error)) *Database_GetLiveGrantsByUserID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetNewUserDefaultGroupsBySettingsID provides a mock function for the type Database
+func (_mock *Database) GetNewUserDefaultGroupsBySettingsID(ctx context.Context, tx *sql.Tx, settingsID int64) ([]record.NewUserDefaultGroup, error) {
+	ret := _mock.Called(ctx, tx, settingsID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetNewUserDefaultGroupsBySettingsID")
+	}
+
+	var r0 []record.NewUserDefaultGroup
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) ([]record.NewUserDefaultGroup, error)); ok {
+		return returnFunc(ctx, tx, settingsID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) []record.NewUserDefaultGroup); ok {
+		r0 = returnFunc(ctx, tx, settingsID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.NewUserDefaultGroup)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, settingsID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetNewUserDefaultGroupsBySettingsID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetNewUserDefaultGroupsBySettingsID'
+type Database_GetNewUserDefaultGroupsBySettingsID_Call struct {
+	*mock.Call
+}
+
+// GetNewUserDefaultGroupsBySettingsID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - settingsID int64
+func (_e *Database_Expecter) GetNewUserDefaultGroupsBySettingsID(ctx any, tx any, settingsID any) *Database_GetNewUserDefaultGroupsBySettingsID_Call {
+	return &Database_GetNewUserDefaultGroupsBySettingsID_Call{Call: _e.mock.On("GetNewUserDefaultGroupsBySettingsID", ctx, tx, settingsID)}
+}
+
+func (_c *Database_GetNewUserDefaultGroupsBySettingsID_Call) Run(run func(ctx context.Context, tx *sql.Tx, settingsID int64)) *Database_GetNewUserDefaultGroupsBySettingsID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetNewUserDefaultGroupsBySettingsID_Call) Return(newUserDefaultGroups []record.NewUserDefaultGroup, err error) *Database_GetNewUserDefaultGroupsBySettingsID_Call {
+	_c.Call.Return(newUserDefaultGroups, err)
+	return _c
+}
+
+func (_c *Database_GetNewUserDefaultGroupsBySettingsID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, settingsID int64) ([]record.NewUserDefaultGroup, error)) *Database_GetNewUserDefaultGroupsBySettingsID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetNewUserDefaultRolesBySettingsID provides a mock function for the type Database
+func (_mock *Database) GetNewUserDefaultRolesBySettingsID(ctx context.Context, tx *sql.Tx, settingsID int64) ([]record.NewUserDefaultRole, error) {
+	ret := _mock.Called(ctx, tx, settingsID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetNewUserDefaultRolesBySettingsID")
+	}
+
+	var r0 []record.NewUserDefaultRole
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) ([]record.NewUserDefaultRole, error)); ok {
+		return returnFunc(ctx, tx, settingsID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) []record.NewUserDefaultRole); ok {
+		r0 = returnFunc(ctx, tx, settingsID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.NewUserDefaultRole)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, settingsID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetNewUserDefaultRolesBySettingsID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetNewUserDefaultRolesBySettingsID'
+type Database_GetNewUserDefaultRolesBySettingsID_Call struct {
+	*mock.Call
+}
+
+// GetNewUserDefaultRolesBySettingsID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - settingsID int64
+func (_e *Database_Expecter) GetNewUserDefaultRolesBySettingsID(ctx any, tx any, settingsID any) *Database_GetNewUserDefaultRolesBySettingsID_Call {
+	return &Database_GetNewUserDefaultRolesBySettingsID_Call{Call: _e.mock.On("GetNewUserDefaultRolesBySettingsID", ctx, tx, settingsID)}
+}
+
+func (_c *Database_GetNewUserDefaultRolesBySettingsID_Call) Run(run func(ctx context.Context, tx *sql.Tx, settingsID int64)) *Database_GetNewUserDefaultRolesBySettingsID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetNewUserDefaultRolesBySettingsID_Call) Return(newUserDefaultRoles []record.NewUserDefaultRole, err error) *Database_GetNewUserDefaultRolesBySettingsID_Call {
+	_c.Call.Return(newUserDefaultRoles, err)
+	return _c
+}
+
+func (_c *Database_GetNewUserDefaultRolesBySettingsID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, settingsID int64) ([]record.NewUserDefaultRole, error)) *Database_GetNewUserDefaultRolesBySettingsID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetNewUserDefaults provides a mock function for the type Database
+func (_mock *Database) GetNewUserDefaults(ctx context.Context, tx *sql.Tx, settingsID int64) (record.NewUserDefaults, error) {
+	ret := _mock.Called(ctx, tx, settingsID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetNewUserDefaults")
+	}
+
+	var r0 record.NewUserDefaults
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (record.NewUserDefaults, error)); ok {
+		return returnFunc(ctx, tx, settingsID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) record.NewUserDefaults); ok {
+		r0 = returnFunc(ctx, tx, settingsID)
+	} else {
+		r0 = ret.Get(0).(record.NewUserDefaults)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, settingsID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetNewUserDefaults_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetNewUserDefaults'
+type Database_GetNewUserDefaults_Call struct {
+	*mock.Call
+}
+
+// GetNewUserDefaults is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - settingsID int64
+func (_e *Database_Expecter) GetNewUserDefaults(ctx any, tx any, settingsID any) *Database_GetNewUserDefaults_Call {
+	return &Database_GetNewUserDefaults_Call{Call: _e.mock.On("GetNewUserDefaults", ctx, tx, settingsID)}
+}
+
+func (_c *Database_GetNewUserDefaults_Call) Run(run func(ctx context.Context, tx *sql.Tx, settingsID int64)) *Database_GetNewUserDefaults_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetNewUserDefaults_Call) Return(newUserDefaults record.NewUserDefaults, err error) *Database_GetNewUserDefaults_Call {
+	_c.Call.Return(newUserDefaults, err)
+	return _c
+}
+
+func (_c *Database_GetNewUserDefaults_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, settingsID int64) (record.NewUserDefaults, error)) *Database_GetNewUserDefaults_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -300,11 +300,12 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		{builtin.ManagePermissionIdentifier, "Full administration, including administrators and administrative permissions"},
 		// Granular admin API scopes. Each description states what the scope cannot reach, since
 		// the console shows it where an operator picks a permission to grant; migration 000058
-		// writes the same wording on an installation seeded before it (#402).
+		// (and 000109 for manage-settings) writes the same wording on an installation seeded
+		// before it (#402, #1122).
 		{builtin.AdminReadPermissionIdentifier, "Read-only access to all admin API endpoints"},
 		{builtin.ManageUsersPermissionIdentifier, "Manage users and groups that are not administrators, and their non-administrative permissions"},
 		{builtin.ManageClientsPermissionIdentifier, "Manage OAuth2 clients that are not administrators"},
-		{builtin.ManageSettingsPermissionIdentifier, "Manage system settings, except email and audit logging, and signing keys"},
+		{builtin.ManageSettingsPermissionIdentifier, "Manage system settings and signing keys, except email, audit logging and new-user defaults"},
 		{builtin.BrowserSessionsPermissionIdentifier, "Read and write admin console browser sessions"},
 		// Narrower administrative permissions (#1126 decisions 2 and 6), each description at most
 		// 100 characters so saving the authserver resource's permissions back unchanged passes.
