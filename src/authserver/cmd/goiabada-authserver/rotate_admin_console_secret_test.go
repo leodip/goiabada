@@ -4,16 +4,20 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/config"
+	"github.com/leodip/goiabada/authserver/internal/data/datafactory"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -138,6 +142,74 @@ func TestRunRotateAdminConsoleSecret_OutputContainsNoSecrets(t *testing.T) {
 		assert.NotContains(t, stdout.String(), stagedSecret)
 	})
 
+	// Each action runs the operation it names: prepare stages a rotation, complete refuses one no
+	// fresh sign-in has verified, and cancel discards an unused one, each without touching the client.
+	expectRotationTx := func(db *datamocks.Database, tx *sql.Tx, rotation *record.AdminConsoleSecretRotation) {
+		db.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), builtin.AdminConsoleClientIdentifier).
+			Return(&record.Client{ID: 1, ClientIdentifier: builtin.AdminConsoleClientIdentifier}, nil).Once()
+		datamocks.ExpectRunInTransaction(db, tx)
+		db.On("GetClientByIDForUpdate", mock.Anything, tx, int64(1)).
+			Return(&record.Client{ID: 1, ClientIdentifier: builtin.AdminConsoleClientIdentifier, ClientSecretEncrypted: sealedCurrent}, nil).Once()
+		db.On("GetAdminConsoleSecretRotationByClientIDForUpdate", mock.Anything, tx, int64(1)).Return(rotation, nil).Once()
+	}
+	unused := func() *record.AdminConsoleSecretRotation {
+		return &record.AdminConsoleSecretRotation{
+			ID:                    1,
+			ClientID:              1,
+			StagedSecretEncrypted: sealedStaged,
+			StartedAt:             time.Date(2026, 12, 8, 22, 0, 0, 0, time.UTC),
+		}
+	}
+
+	t.Run("prepare stages the replacement secret", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		aud := handlersmocks.NewAuditLogger(t)
+		tx := &sql.Tx{}
+		expectRotationTx(db, tx, nil)
+		db.On("CreateAdminConsoleSecretRotation", mock.Anything, tx, mock.MatchedBy(func(r *record.AdminConsoleSecretRotation) bool {
+			return r.ClientID == 1
+		})).Return(nil).Once()
+		aud.On("Log", mock.Anything, audit.EventPreparedAdminConsoleClientSecretRotation, mock.Anything).Return().Once()
+
+		var stdout, stderr bytes.Buffer
+		code := runRotateAdminConsoleSecret(context.Background(),
+			rotateAdminConsoleSecretInvocation{action: rotateActionPrepare, replacementSecret: stagedSecret}, db, head, aud, cipher, &stdout, &stderr)
+		assert.Equal(t, migrateExitOK, code, stderr.String())
+		assert.Contains(t, stdout.String(), "staged replacement client secret")
+		assert.NotContains(t, stdout.String()+stderr.String(), stagedSecret)
+		assert.NotContains(t, stdout.String()+stderr.String(), currentSecret)
+	})
+
+	t.Run("complete with no fresh sign-in is refused and keeps the current secret", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		aud := handlersmocks.NewAuditLogger(t)
+		expectRotationTx(db, &sql.Tx{}, unused())
+
+		var stdout, stderr bytes.Buffer
+		code := runRotateAdminConsoleSecret(context.Background(),
+			rotateAdminConsoleSecretInvocation{action: rotateActionComplete}, db, head, aud, cipher, &stdout, &stderr)
+		assert.Equal(t, migrateExitError, code)
+		assert.Contains(t, stderr.String(), "no fresh admin sign-in")
+		db.AssertNotCalled(t, "UpdateClient", mock.Anything, mock.Anything, mock.Anything)
+		aud.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("cancel discards an unused rotation and keeps the current secret", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		aud := handlersmocks.NewAuditLogger(t)
+		tx := &sql.Tx{}
+		expectRotationTx(db, tx, unused())
+		db.On("DeleteAdminConsoleSecretRotationByClientID", mock.Anything, tx, int64(1)).Return(nil).Once()
+		aud.On("Log", mock.Anything, audit.EventCancelledAdminConsoleClientSecretRotation, mock.Anything).Return().Once()
+
+		var stdout, stderr bytes.Buffer
+		code := runRotateAdminConsoleSecret(context.Background(),
+			rotateAdminConsoleSecretInvocation{action: rotateActionCancel}, db, head, aud, cipher, &stdout, &stderr)
+		assert.Equal(t, migrateExitOK, code, stderr.String())
+		assert.Contains(t, stdout.String(), "cancelled")
+		db.AssertNotCalled(t, "UpdateClient", mock.Anything, mock.Anything, mock.Anything)
+	})
+
 	t.Run("schema behind head is refused", func(t *testing.T) {
 		db := datamocks.NewDatabase(t)
 		aud := handlersmocks.NewAuditLogger(t)
@@ -162,3 +234,34 @@ func (s *stubSchemaReader) Version(context.Context) (int, bool, error) {
 }
 
 func (s *stubSchemaReader) Head() int { return s.head }
+
+// TestRotateAdminConsoleSecretCommand_NeverCreatesTheDatabase: on every server engine the opener is
+// handed a configuration that does not create the database, whatever the base or a --db-create
+// after the action asks, so a mistyped name is refused as missing, as reencrypt refuses it.
+func TestRotateAdminConsoleSecretCommand_NeverCreatesTheDatabase(t *testing.T) {
+	for _, engine := range []string{"mysql", "postgres", "mssql"} {
+		t.Run(engine, func(t *testing.T) {
+			logs := logtest.CaptureSlog(t)
+			base := config.DatabaseConfig{Type: engine, Host: "localhost", Port: 5432,
+				Name: "goiabada_typo", Create: true}
+
+			var stdout, stderr bytes.Buffer
+			inv, ok := readRotateAdminConsoleSecretCommand([]string{"status", "--db-create=true"}, base, "", strings.NewReader(""), &stderr)
+			require.True(t, ok, "stderr: %s", stderr.String())
+
+			var opened []config.DatabaseConfig
+			open := func(_ context.Context, c *config.DatabaseConfig, _ bool) (datafactory.Migratable, error) {
+				opened = append(opened, *c)
+				return nil, errors.New(`database "goiabada_typo" does not exist`)
+			}
+			code := runRotateAdminConsoleSecretCommand(inv, open, recoverDataKey{}, &stdout, &stderr)
+
+			require.Equal(t, migrateExitError, code)
+			require.Len(t, opened, 1)
+			assert.False(t, opened[0].Create, "rotate-admin-console-secret asked the opener to create the database")
+			assert.Contains(t, stderr.String(), `unable to open the database: database "goiabada_typo" does not exist`)
+			require.Len(t, logs.Records(), 1, "logs: %s", logs.Text())
+			assert.Equal(t, "GOIABADA_DB_CREATE", logs.Records()[0].Attrs["setting"])
+		})
+	}
+}
