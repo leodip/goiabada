@@ -532,8 +532,12 @@ func TestEncodeJSON(t *testing.T) {
 	data := map[string]string{"key": "value"}
 	httpHelper.EncodeJSON(w, req, data)
 
-	assert.Equal(t, "application/json", w.Header().Get("Content-Type"))
-	assert.Equal(t, http.StatusOK, w.Code)
+	res := w.Result()
+	defer func() { _ = res.Body.Close() }()
+
+	assert.Equal(t, "application/json", res.Header.Get("Content-Type"))
+	assertNoStore(t, res.Header)
+	assert.Equal(t, http.StatusOK, res.StatusCode)
 
 	var response map[string]string
 	err := json.Unmarshal(w.Body.Bytes(), &response)
