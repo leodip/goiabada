@@ -242,26 +242,29 @@ const (
 	// Groups, their members and attributes, and a user's attributes. A group's and a user's attribute
 	// key is the console's own handler.attribute.key_required above, and the value bound is one
 	// sentence for both, whose codes differ (VALIDATION_ERROR and VALUE_TOO_LONG).
-	ErrCodeGroupIdentifierRequired        = "handler.group.identifier_required"
-	ErrCodeGroupDescriptionTooLong        = "handler.group.description_too_long" // Args: {"max": int}
-	ErrCodeGroupIdentifierInUse           = "handler.group.identifier_in_use"
-	ErrCodeGroupMemberAlreadyMember       = "handler.group_member.already_member"
-	ErrCodeGroupMemberNotMember           = "handler.group_member.not_member"
-	ErrCodeGroupClientMemberAlreadyMember = "handler.group_client_member.already_member"
-	ErrCodeGroupClientMemberNotMember     = "handler.group_client_member.not_member"
-	ErrCodeGroupAttributeGroupIDRequired  = "handler.group_attribute.group_id_required"
-	ErrCodeAttributeValueTooLong          = "handler.attribute.value_too_long" // Args: {"max": int}
+	ErrCodeGroupIdentifierRequired                     = "handler.group.identifier_required"
+	ErrCodeGroupDescriptionTooLong                     = "handler.group.description_too_long" // Args: {"max": int}
+	ErrCodeGroupIdentifierInUse                        = "handler.group.identifier_in_use"
+	ErrCodeGroupMemberAlreadyMember                    = "handler.group_member.already_member"
+	ErrCodeGroupMemberNotMember                        = "handler.group_member.not_member"
+	ErrCodeGroupClientMemberAlreadyMember              = "handler.group_client_member.already_member"
+	ErrCodeGroupClientMemberNotMember                  = "handler.group_client_member.not_member"
+	ErrCodeGroupAttributeGroupIDRequired               = "handler.group_attribute.group_id_required"
+	ErrCodeGroupNewUserDefaultAdministrativePermission = "handler.group.new_user_default_administrative_permission"
+	ErrCodeGroupNewUserDefaultAdministrativeRole       = "handler.group.new_user_default_administrative_role"
+	ErrCodeAttributeValueTooLong                       = "handler.attribute.value_too_long" // Args: {"max": int}
 
-	// Roles (#1116 decisions 3 and 20).
-	ErrCodeRoleIdentifierRequired = "handler.role.identifier_required"
-	ErrCodeRoleDescriptionTooLong = "handler.role.description_too_long" // Args: {"max": int}
-	ErrCodeRoleIdentifierInUse    = "handler.role.identifier_in_use"
-	ErrCodeRoleUserAlreadyHolds   = "handler.role_user.already_holds"
-	ErrCodeRoleUserNotHolder      = "handler.role_user.not_holder"
-	ErrCodeRoleGroupAlreadyHolds  = "handler.role_group.already_holds"
-	ErrCodeRoleGroupNotHolder     = "handler.role_group.not_holder"
-	ErrCodeRoleClientAlreadyHolds = "handler.role_client.already_holds"
-	ErrCodeRoleClientNotHolder    = "handler.role_client.not_holder"
+	// Roles (#1116 decisions 3 and 20, #1122 decision 10).
+	ErrCodeRoleIdentifierRequired                     = "handler.role.identifier_required"
+	ErrCodeRoleDescriptionTooLong                     = "handler.role.description_too_long" // Args: {"max": int}
+	ErrCodeRoleIdentifierInUse                        = "handler.role.identifier_in_use"
+	ErrCodeRoleNewUserDefaultAdministrativePermission = "handler.role.new_user_default_administrative_permission"
+	ErrCodeRoleUserAlreadyHolds                       = "handler.role_user.already_holds"
+	ErrCodeRoleUserNotHolder                          = "handler.role_user.not_holder"
+	ErrCodeRoleGroupAlreadyHolds                      = "handler.role_group.already_holds"
+	ErrCodeRoleGroupNotHolder                         = "handler.role_group.not_holder"
+	ErrCodeRoleClientAlreadyHolds                     = "handler.role_client.already_holds"
+	ErrCodeRoleClientNotHolder                        = "handler.role_client.not_holder"
 
 	// Users, a user's groups, and the email verification code an administrator generates. The
 	// account's own send says the code's sentence too.

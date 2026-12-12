@@ -103,7 +103,14 @@ Preserve the row locks that make security decisions atomic:
   depend on (#1120 decision 9: a client join beating a users-only group permission save refuses the
   permission save `403 INSUFFICIENT_SCOPE`; the reverse order allows an authorized join after an
   ordinary grant and refuses a granular join `403 MANAGE_SCOPE_REQUIRED` after an administrative
-  grant). Keeping `AcquireManagePermissionRow` ahead of the user's or client's row holds one lock
+  grant). Under the same `AcquireManagePermissionRow` lock, role and group permission saves
+  (`HandleRolePermissionsPut`, `HandleGroupPermissionsPut`) and both directions of group role
+  assignment (`HandleGroupRolesPut`, `HandleRoleGroupAddPost`) also check `IsRoleInNewUserDefaults`
+  (covering direct rows in `new_user_default_roles` and roles held by groups in
+  `new_user_default_groups`) or `IsGroupInNewUserDefaults` for every caller including
+  `authserver:manage`, refusing to add an administrative permission or assign an administrative role
+  to a selected default (#1122 decisions 10 and 11). Keeping `AcquireManagePermissionRow` ahead of
+  the user's or client's row holds one lock
   order across these writes (matching the deletions and the disable above) and, on MySQL, leaves the
   snapshot unfixed until both locks are held (`ceiling_race_test.go`, `role_race_test.go`).
 - A disconnect (`revocation.DisconnectClientTx`) reads the client and the user's sessions before it

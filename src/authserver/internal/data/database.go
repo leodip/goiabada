@@ -624,6 +624,11 @@ type Database interface {
 	// GetNewUserDefaults reads both default sets and their live target identifiers in one
 	// statement so callers observe a coherent pair sorted by identifier ascending (#1122 decision 8).
 	GetNewUserDefaults(ctx context.Context, tx *sql.Tx, settingsID int64) (record.NewUserDefaults, error)
+	// IsGroupInNewUserDefaults reports whether groupID is currently selected in new_user_default_groups (#1122 decision 10).
+	IsGroupInNewUserDefaults(ctx context.Context, tx *sql.Tx, groupID int64) (bool, error)
+	// IsRoleInNewUserDefaults reports whether roleID is currently selected in new_user_default_roles
+	// or held by any group selected in new_user_default_groups (#1122 decision 10).
+	IsRoleInNewUserDefaults(ctx context.Context, tx *sql.Tx, roleID int64) (bool, error)
 
 	// Brands (#810). A brand is a name, an appearance, a theme and a kit (#813); one is the default,
 	// the brand the settings row's DefaultBrandID points at. CreateBrand and UpdateBrand refuse a

@@ -263,3 +263,64 @@ func (d *Database) GetNewUserDefaults(ctx context.Context, tx *sql.Tx, settingsI
 
 	return result, nil
 }
+
+var selectIsGroupInNewUserDefaults = statement{
+	sqlite:   "SELECT 1 FROM new_user_default_groups WHERE group_id = ? LIMIT 1",
+	mysql:    "SELECT 1 FROM new_user_default_groups WHERE group_id = ? LIMIT 1",
+	postgres: "SELECT 1 FROM new_user_default_groups WHERE group_id = $1 LIMIT 1",
+	mssql:    "SELECT TOP 1 1 FROM new_user_default_groups WHERE group_id = @p1",
+}
+
+// selectIsRoleInNewUserDefaults reports whether a role is reached by the new-user default policy,
+// either selected directly in new_user_default_roles or held by a group selected in
+// new_user_default_groups (#1122 decision 10).
+var selectIsRoleInNewUserDefaults = statement{
+	sqlite: "SELECT 1 WHERE EXISTS (SELECT 1 FROM new_user_default_roles WHERE role_id = ?) " +
+		"OR EXISTS (SELECT 1 FROM new_user_default_groups INNER JOIN groups_roles ON groups_roles.group_id = new_user_default_groups.group_id WHERE groups_roles.role_id = ?)",
+	mysql: "SELECT 1 FROM DUAL WHERE EXISTS (SELECT 1 FROM new_user_default_roles WHERE role_id = ?) " +
+		"OR EXISTS (SELECT 1 FROM new_user_default_groups INNER JOIN groups_roles ON groups_roles.group_id = new_user_default_groups.group_id WHERE groups_roles.role_id = ?)",
+	postgres: "SELECT 1 WHERE EXISTS (SELECT 1 FROM new_user_default_roles WHERE role_id = $1) " +
+		"OR EXISTS (SELECT 1 FROM new_user_default_groups INNER JOIN groups_roles ON groups_roles.group_id = new_user_default_groups.group_id WHERE groups_roles.role_id = $2)",
+	mssql: "SELECT 1 WHERE EXISTS (SELECT 1 FROM new_user_default_roles WHERE role_id = @p1) " +
+		"OR EXISTS (SELECT 1 FROM new_user_default_groups INNER JOIN groups_roles ON groups_roles.group_id = new_user_default_groups.group_id WHERE groups_roles.role_id = @p2)",
+}
+
+func (d *Database) IsGroupInNewUserDefaults(ctx context.Context, tx *sql.Tx, groupID int64) (bool, error) {
+	rows, err := d.QuerySQL(ctx, tx, selectIsGroupInNewUserDefaults.text(d.Dialect), groupID)
+	if err != nil {
+		return false, errs.Wrap(err, "unable to check whether group is in new user defaults")
+	}
+	defer func() { _ = rows.Close() }()
+
+	if rows.Next() {
+		var hit int
+		if err := rows.Scan(&hit); err != nil {
+			return false, errs.Wrap(err, "unable to scan new user default group check")
+		}
+		return true, nil
+	}
+	if err := rows.Err(); err != nil {
+		return false, errs.Wrap(err, "unable to read new user default group check")
+	}
+	return false, nil
+}
+
+func (d *Database) IsRoleInNewUserDefaults(ctx context.Context, tx *sql.Tx, roleID int64) (bool, error) {
+	rows, err := d.QuerySQL(ctx, tx, selectIsRoleInNewUserDefaults.text(d.Dialect), roleID, roleID)
+	if err != nil {
+		return false, errs.Wrap(err, "unable to check whether role is in new user defaults")
+	}
+	defer func() { _ = rows.Close() }()
+
+	if rows.Next() {
+		var hit int
+		if err := rows.Scan(&hit); err != nil {
+			return false, errs.Wrap(err, "unable to scan new user default role check")
+		}
+		return true, nil
+	}
+	if err := rows.Err(); err != nil {
+		return false, errs.Wrap(err, "unable to read new user default role check")
+	}
+	return false, nil
+}

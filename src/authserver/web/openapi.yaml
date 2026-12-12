@@ -1971,7 +1971,9 @@ paths:
         administrative permission or change permissions on an administrative group (`403
         MANAGE_SCOPE_REQUIRED`). When an ordinary group has any client member, saving permissions
         also requires `authserver:manage-clients` (or `authserver:manage`), otherwise `403
-        INSUFFICIENT_SCOPE`.
+        INSUFFICIENT_SCOPE`. Adding an administrative permission to a group selected in new-user
+        defaults is refused with `400` (`handler.group.new_user_default_administrative_permission`)
+        even for `authserver:manage`; create a new group for administrative access instead.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -2842,7 +2844,11 @@ paths:
       summary: Set role permissions
       description: |
         Replace all permissions contained in a role. Only `authserver:manage` may add or remove
-        an administrative permission, or change any permission on a role that contains one.
+        an administrative permission, or change any permission on a role that contains one. Adding
+        an administrative permission to a role selected in new-user defaults or held by a group
+        selected in new-user defaults is refused with `400`
+        (`handler.role.new_user_default_administrative_permission`) even for `authserver:manage`;
+        create a new role for administrative access instead.
 
         Carry `expectedPermissionIds` as last read, the three direct holder counts
         (`expectedUserCount`, `expectedGroupCount`, `expectedClientCount`), and—when adding an
@@ -3086,7 +3092,10 @@ paths:
         a role containing an administrative permission, or change any role on an administrative
         group (`403 MANAGE_SCOPE_REQUIRED`). When an ordinary group has any client member, saving
         roles also requires `authserver:manage-clients` (or `authserver:manage`), otherwise `403
-        INSUFFICIENT_SCOPE`.
+        INSUFFICIENT_SCOPE`. Assigning a role containing an administrative permission to a group
+        selected in new-user defaults is refused with `400`
+        (`handler.group.new_user_default_administrative_role`) even for `authserver:manage`; create
+        a new group for administrative access instead.
 
         Carry `expectedRoleIds` as last read (`[]` when none). If the stored set differs under the
         lock, the save is answered `409 CONCURRENT_UPDATE` with nothing written.
@@ -3439,7 +3448,11 @@ paths:
         an administrative permission, or give any role to an administrative group (`403
         MANAGE_SCOPE_REQUIRED`). When an ordinary group has any client member, assigning a role
         also requires `authserver:manage-clients` (or `authserver:manage`), otherwise `403
-        INSUFFICIENT_SCOPE`. Returns `400` if the group already holds the role.
+        INSUFFICIENT_SCOPE`. Assigning a role containing an administrative permission to a group
+        selected in new-user defaults is refused with `400`
+        (`handler.group.new_user_default_administrative_role`) even for `authserver:manage`; create
+        a new group for administrative access instead. Returns `400` if the group already holds the
+        role.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.

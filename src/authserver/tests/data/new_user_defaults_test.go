@@ -196,3 +196,135 @@ func TestNewUserDefaults_CRUDAndRead(t *testing.T) {
 		}, sawInsideTx.Roles)
 	})
 }
+
+func TestNewUserDefaults_InDefaultsChecks(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	h := migratedIsolatedDB(t)
+	settingsID := seedSettings(t, h)
+
+	createRole := func(identifier string) *record.Role {
+		t.Helper()
+		r := &record.Role{
+			RoleIdentifier:      identifier,
+			Description:         "Role " + identifier,
+			VisibleToAllClients: true,
+		}
+		require.NoError(t, h.DB.CreateRole(ctx, nil, r))
+		return r
+	}
+	createGroup := func(identifier string) *record.Group {
+		t.Helper()
+		g := &record.Group{
+			GroupIdentifier: identifier,
+			Description:     "Group " + identifier,
+		}
+		require.NoError(t, h.DB.CreateGroup(ctx, nil, g))
+		return g
+	}
+
+	directDefaultRole := createRole("direct-default-" + fake.UUID()[:8])
+	indirectDefaultRole := createRole("indirect-default-" + fake.UUID()[:8])
+	otherGroupRole := createRole("other-group-role-" + fake.UUID()[:8])
+	unrelatedRole := createRole("unrelated-role-" + fake.UUID()[:8])
+
+	defaultGroup := createGroup("default-group-" + fake.UUID()[:8])
+	ordinaryGroup := createGroup("ordinary-group-" + fake.UUID()[:8])
+
+	defaultRoleLink := &record.NewUserDefaultRole{SettingsID: settingsID, RoleID: directDefaultRole.ID}
+	require.NoError(t, h.DB.CreateNewUserDefaultRole(ctx, nil, defaultRoleLink))
+	defaultGroupLink := &record.NewUserDefaultGroup{SettingsID: settingsID, GroupID: defaultGroup.ID}
+	require.NoError(t, h.DB.CreateNewUserDefaultGroup(ctx, nil, defaultGroupLink))
+
+	indirectGroupRole := &record.GroupRole{GroupID: defaultGroup.ID, RoleID: indirectDefaultRole.ID}
+	require.NoError(t, h.DB.CreateGroupRole(ctx, nil, indirectGroupRole))
+	require.NoError(t, h.DB.CreateGroupRole(ctx, nil, &record.GroupRole{GroupID: ordinaryGroup.ID, RoleID: otherGroupRole.ID}))
+
+	t.Run("detects selected groups and direct or indirect default roles", func(t *testing.T) {
+		inDefaults, err := h.DB.IsGroupInNewUserDefaults(ctx, nil, defaultGroup.ID)
+		require.NoError(t, err)
+		assert.True(t, inDefaults)
+
+		inDefaults, err = h.DB.IsGroupInNewUserDefaults(ctx, nil, ordinaryGroup.ID)
+		require.NoError(t, err)
+		assert.False(t, inDefaults)
+
+		inDefaults, err = h.DB.IsRoleInNewUserDefaults(ctx, nil, directDefaultRole.ID)
+		require.NoError(t, err)
+		assert.True(t, inDefaults)
+
+		inDefaults, err = h.DB.IsRoleInNewUserDefaults(ctx, nil, indirectDefaultRole.ID)
+		require.NoError(t, err)
+		assert.True(t, inDefaults)
+
+		inDefaults, err = h.DB.IsRoleInNewUserDefaults(ctx, nil, otherGroupRole.ID)
+		require.NoError(t, err)
+		assert.False(t, inDefaults)
+
+		inDefaults, err = h.DB.IsRoleInNewUserDefaults(ctx, nil, unrelatedRole.ID)
+		require.NoError(t, err)
+		assert.False(t, inDefaults)
+	})
+
+	t.Run("former defaults are no longer reported once removed from defaults or group", func(t *testing.T) {
+		require.NoError(t, h.DB.DeleteNewUserDefaultRole(ctx, nil, defaultRoleLink.ID))
+		inDefaults, err := h.DB.IsRoleInNewUserDefaults(ctx, nil, directDefaultRole.ID)
+		require.NoError(t, err)
+		assert.False(t, inDefaults)
+
+		require.NoError(t, h.DB.DeleteGroupRole(ctx, nil, indirectGroupRole.ID))
+		inDefaults, err = h.DB.IsRoleInNewUserDefaults(ctx, nil, indirectDefaultRole.ID)
+		require.NoError(t, err)
+		assert.False(t, inDefaults)
+
+		// Re-attach the role to the default group, then remove the group from defaults.
+		reattached := &record.GroupRole{GroupID: defaultGroup.ID, RoleID: indirectDefaultRole.ID}
+		require.NoError(t, h.DB.CreateGroupRole(ctx, nil, reattached))
+		inDefaults, err = h.DB.IsRoleInNewUserDefaults(ctx, nil, indirectDefaultRole.ID)
+		require.NoError(t, err)
+		assert.True(t, inDefaults)
+
+		require.NoError(t, h.DB.DeleteNewUserDefaultGroup(ctx, nil, defaultGroupLink.ID))
+		inDefaults, err = h.DB.IsGroupInNewUserDefaults(ctx, nil, defaultGroup.ID)
+		require.NoError(t, err)
+		assert.False(t, inDefaults)
+
+		inDefaults, err = h.DB.IsRoleInNewUserDefaults(ctx, nil, indirectDefaultRole.ID)
+		require.NoError(t, err)
+		assert.False(t, inDefaults)
+	})
+
+	t.Run("reads inside a transaction see uncommitted links", func(t *testing.T) {
+		var sawRole, sawGroup, sawIndirect bool
+		err := h.DB.RunInTransaction(ctx, func(tx *sql.Tx) error {
+			if err := h.DB.CreateNewUserDefaultRole(ctx, tx, &record.NewUserDefaultRole{
+				SettingsID: settingsID,
+				RoleID:     unrelatedRole.ID,
+			}); err != nil {
+				return err
+			}
+			if err := h.DB.CreateNewUserDefaultGroup(ctx, tx, &record.NewUserDefaultGroup{
+				SettingsID: settingsID,
+				GroupID:    ordinaryGroup.ID,
+			}); err != nil {
+				return err
+			}
+			var checkErr error
+			if sawRole, checkErr = h.DB.IsRoleInNewUserDefaults(ctx, tx, unrelatedRole.ID); checkErr != nil {
+				return checkErr
+			}
+			if sawGroup, checkErr = h.DB.IsGroupInNewUserDefaults(ctx, tx, ordinaryGroup.ID); checkErr != nil {
+				return checkErr
+			}
+			if sawIndirect, checkErr = h.DB.IsRoleInNewUserDefaults(ctx, tx, otherGroupRole.ID); checkErr != nil {
+				return checkErr
+			}
+			return nil
+		})
+		require.NoError(t, err)
+		assert.True(t, sawRole)
+		assert.True(t, sawGroup)
+		assert.True(t, sawIndirect)
+	})
+}

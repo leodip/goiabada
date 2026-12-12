@@ -21892,6 +21892,78 @@ func (_c *Database_IsEmpty_Call) RunAndReturn(run func(ctx context.Context) (boo
 	return _c
 }
 
+// IsGroupInNewUserDefaults provides a mock function for the type Database
+func (_mock *Database) IsGroupInNewUserDefaults(ctx context.Context, tx *sql.Tx, groupID int64) (bool, error) {
+	ret := _mock.Called(ctx, tx, groupID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for IsGroupInNewUserDefaults")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (bool, error)); ok {
+		return returnFunc(ctx, tx, groupID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) bool); ok {
+		r0 = returnFunc(ctx, tx, groupID)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, groupID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_IsGroupInNewUserDefaults_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'IsGroupInNewUserDefaults'
+type Database_IsGroupInNewUserDefaults_Call struct {
+	*mock.Call
+}
+
+// IsGroupInNewUserDefaults is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - groupID int64
+func (_e *Database_Expecter) IsGroupInNewUserDefaults(ctx any, tx any, groupID any) *Database_IsGroupInNewUserDefaults_Call {
+	return &Database_IsGroupInNewUserDefaults_Call{Call: _e.mock.On("IsGroupInNewUserDefaults", ctx, tx, groupID)}
+}
+
+func (_c *Database_IsGroupInNewUserDefaults_Call) Run(run func(ctx context.Context, tx *sql.Tx, groupID int64)) *Database_IsGroupInNewUserDefaults_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_IsGroupInNewUserDefaults_Call) Return(b bool, err error) *Database_IsGroupInNewUserDefaults_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *Database_IsGroupInNewUserDefaults_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, groupID int64) (bool, error)) *Database_IsGroupInNewUserDefaults_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // IsRefreshTokenFamilyRevoked provides a mock function for the type Database
 func (_mock *Database) IsRefreshTokenFamilyRevoked(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error) {
 	ret := _mock.Called(ctx, tx, firstRefreshTokenJTI)
@@ -21960,6 +22032,78 @@ func (_c *Database_IsRefreshTokenFamilyRevoked_Call) Return(b bool, err error) *
 }
 
 func (_c *Database_IsRefreshTokenFamilyRevoked_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) (bool, error)) *Database_IsRefreshTokenFamilyRevoked_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// IsRoleInNewUserDefaults provides a mock function for the type Database
+func (_mock *Database) IsRoleInNewUserDefaults(ctx context.Context, tx *sql.Tx, roleID int64) (bool, error) {
+	ret := _mock.Called(ctx, tx, roleID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for IsRoleInNewUserDefaults")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (bool, error)); ok {
+		return returnFunc(ctx, tx, roleID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) bool); ok {
+		r0 = returnFunc(ctx, tx, roleID)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, roleID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_IsRoleInNewUserDefaults_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'IsRoleInNewUserDefaults'
+type Database_IsRoleInNewUserDefaults_Call struct {
+	*mock.Call
+}
+
+// IsRoleInNewUserDefaults is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleID int64
+func (_e *Database_Expecter) IsRoleInNewUserDefaults(ctx any, tx any, roleID any) *Database_IsRoleInNewUserDefaults_Call {
+	return &Database_IsRoleInNewUserDefaults_Call{Call: _e.mock.On("IsRoleInNewUserDefaults", ctx, tx, roleID)}
+}
+
+func (_c *Database_IsRoleInNewUserDefaults_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleID int64)) *Database_IsRoleInNewUserDefaults_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_IsRoleInNewUserDefaults_Call) Return(b bool, err error) *Database_IsRoleInNewUserDefaults_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *Database_IsRoleInNewUserDefaults_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleID int64) (bool, error)) *Database_IsRoleInNewUserDefaults_Call {
 	_c.Call.Return(run)
 	return _c
 }

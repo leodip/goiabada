@@ -15,10 +15,14 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/i18n"
 )
 
+var errRoleNewUserDefaultAdministrativePermission = errors.New("cannot add an administrative permission to a role given to new users")
+
 // rolePermissionsDatabase is what the role permission endpoints need: the role, its permissions,
-// holder counts, reach, and what the administrative policy and last-administrator guard read.
+// holder counts, reach, and what the administrative policy, new-user default guard and
+// last-administrator guard read.
 type rolePermissionsDatabase interface {
 	administrativeRolePolicyDatabase
 	lastAdministratorDatabase
@@ -29,6 +33,7 @@ type rolePermissionsDatabase interface {
 	GetRoleByID(ctx context.Context, tx *sql.Tx, roleID int64) (*record.Role, error)
 	GetRoleReach(ctx context.Context, tx *sql.Tx, roleID int64) (record.RoleReach, error)
 	GetRoleVisibleClientsByRoleID(ctx context.Context, tx *sql.Tx, roleID int64) ([]record.RoleVisibleClient, error)
+	IsRoleInNewUserDefaults(ctx context.Context, tx *sql.Tx, roleID int64) (bool, error)
 	PermissionsLoadResources(ctx context.Context, tx *sql.Tx, permissions []record.Permission) error
 	RoleLoadPermissions(ctx context.Context, tx *sql.Tx, role *record.Role) error
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
@@ -247,6 +252,16 @@ func HandleRolePermissionsPut(
 				if roleReachFingerprint(reach) != expectedFingerprint {
 					return errRoleReachChanged
 				}
+				// Even authserver:manage cannot promote a role reached by new-user defaults
+				// (directly or through a default group) under the administrators' lock (#1122
+				// decisions 10 and 11).
+				inDefaults, defaultErr := database.IsRoleInNewUserDefaults(r.Context(), tx, currentRole.ID)
+				if defaultErr != nil {
+					return errs.Wrap(defaultErr, "database error checking new-user default roles under lock")
+				}
+				if inDefaults {
+					return errRoleNewUserDefaultAdministrativePermission
+				}
 			}
 
 			if decideErr := administrators.decide(r.Context(), slices.Contains(attemptRevoked, administrators.manageID)); decideErr != nil {
@@ -285,6 +300,10 @@ func HandleRolePermissionsPut(
 		}
 		if errors.Is(err, errRoleReachChanged) {
 			writeRoleReachChanged(w, r)
+			return
+		}
+		if errors.Is(err, errRoleNewUserDefaultAdministrativePermission) {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeRoleNewUserDefaultAdministrativePermission, nil))
 			return
 		}
 		if errors.Is(err, errLastAdministrator) {
