@@ -329,6 +329,7 @@ test("renaming a role on Details asks to confirm, keeps drafts on cancel and ret
   await page.locator("#btnSave").click();
   await confirmDialog(page, renameWarning);
   await expectFieldRefusal(page, "description", "The description cannot contain the characters < or >.");
+  await page.waitForLoadState();
   await expect(page.getByRole("heading", { level: 1, name: role.identifier, exact: true })).toBeVisible();
   await expect(page.locator("#roleIdentifier")).toHaveValue(renamed);
   await expect(page.locator("#includeInAccessToken")).not.toBeChecked();

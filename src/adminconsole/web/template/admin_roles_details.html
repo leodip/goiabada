@@ -17,9 +17,9 @@
 {{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
      field-error directly under that field and named first in its aria-describedby, with the field
      marked invalid and focused (#845). A refusal naming no field stays in #role-error at the top.
-     The displayed visible-client list goes back with the save in expectedClientId so a save from
-     an outdated page is refused with 409 CONCURRENT_UPDATE. Renaming the role asks first, against
-     the role as stored. */}}
+     The displayed visible-client list goes back with the save in expectedClientId so a visibility
+     replacement against a changed list is refused with 409 CONCURRENT_UPDATE. Renaming the role
+     asks first, against the role as stored. */}}
 <form class="panel" method="post" novalidate data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_roles.modal.save_title" }}">
   <input type="hidden" name="expectedIncludeInAccessToken" value="{{ if .expectedIncludeInAccessToken }}true{{ else }}false{{ end }}">
   <input type="hidden" name="expectedIncludeInIdToken" value="{{ if .expectedIncludeInIdToken }}true{{ else }}false{{ end }}">
