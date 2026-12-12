@@ -652,6 +652,34 @@ func TestHandleClientRolesPut(t *testing.T) {
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	})
 
+	t.Run("granular token refused giving an administrative role to a client via grant ceiling", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlermocks.NewAuditLogger(t)
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(15)).Return(&record.Client{ID: 15, ClientIdentifier: "svc"}, nil).Once()
+		database.On("GetRolesByIDs", mock.Anything, (*sql.Tx)(nil), []int64{holderRoleAdmin1}).Return([]record.Role{{ID: holderRoleAdmin1}}, nil).Once()
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, (*sql.Tx)(nil), []int64{holderRoleAdmin1}).Return([]record.RolePermission{
+			{RoleID: holderRoleAdmin1, PermissionID: permAdminRead},
+		}, nil).Once()
+		expectAuthServerPermissions(database)
+
+		var details map[string]interface{}
+		auditLogger.On("Log", mock.Anything, audit.EventAdministratorChangeRefused, mock.Anything).Run(func(args mock.Arguments) {
+			details = args.Get(2).(map[string]interface{})
+		}).Once()
+
+		rr := httptest.NewRecorder()
+		HandleClientRolesPut(database, auditLogger).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/clients/15/roles",
+			api.UpdateClientRolesRequest{RoleIDs: []int64{holderRoleAdmin1}, ExpectedRoleIDs: []int64{}}, "authserver:manage-clients", map[string]string{"id": "15"}))
+
+		assertRoleManageScopeRequired(t, rr)
+		assert.Equal(t, "grant", details["ceiling"])
+		assert.Equal(t, "client", details["target_kind"])
+		assert.Equal(t, int64(15), details["target_id"])
+		assert.Equal(t, []int64{holderRoleAdmin1}, details["role_ids"])
+		assert.Equal(t, []int64{permAdminRead}, details["permission_ids"])
+		database.AssertNotCalled(t, "CreateClientRole", mock.Anything, mock.Anything, mock.Anything)
+	})
+
 	t.Run("granular token refused inside tx when client gained administrative scopes allowance under lock", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlermocks.NewAuditLogger(t)
