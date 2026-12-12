@@ -249,3 +249,46 @@ func TestCookieValues_TheCookie(t *testing.T) {
 		})
 	}
 }
+
+// A sealed values cookie carries its own issued-at timestamp and stops opening once
+// PreAuthLifetime has elapsed, even if a caller replays the cookie past its Max-Age (#951).
+func TestCookieValues_ExpiresAfterPreAuthLifetime(t *testing.T) {
+	currentTime := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	store := newTestStore(newFakeBackend(), false)
+	store.now = func() time.Time { return currentTime }
+
+	sealed, err := store.SealCookieValues(valuesTestName, valuesTestValues())
+	require.NoError(t, err)
+
+	// One nanosecond before PreAuthLifetime elapses, the handshake still opens.
+	currentTime = currentTime.Add(PreAuthLifetime - time.Nanosecond)
+	opened, err := store.OpenCookieValues(valuesTestName, sealed)
+	require.NoError(t, err)
+	assert.Equal(t, valuesTestValues(), opened)
+
+	// At the exact PreAuthLifetime boundary, the handshake is expired and refused.
+	currentTime = currentTime.Add(time.Nanosecond)
+	opened, err = store.OpenCookieValues(valuesTestName, sealed)
+	require.Error(t, err)
+	assert.Nil(t, opened)
+
+	// Well past PreAuthLifetime, replay continues to be refused.
+	currentTime = currentTime.Add(time.Hour)
+	opened, err = store.OpenCookieValues(valuesTestName, sealed)
+	require.Error(t, err)
+	assert.Nil(t, opened)
+}
+
+// A payload sealed without an issuedAt timestamp (such as a legacy un-timestamped map) is refused.
+func TestCookieValues_RefusesPayloadWithoutIssuedAt(t *testing.T) {
+	store := newTestStore(newFakeBackend(), false)
+	legacyPlaintext, err := json.Marshal(valuesTestValues())
+	require.NoError(t, err)
+
+	legacySealed, err := seal(store.random, store.current.values, valuesTestName, legacyPlaintext)
+	require.NoError(t, err)
+
+	opened, err := store.OpenCookieValues(valuesTestName, legacySealed)
+	require.Error(t, err)
+	assert.Nil(t, opened)
+}

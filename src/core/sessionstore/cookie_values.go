@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/leodip/goiabada/core/errs"
 )
@@ -40,11 +41,23 @@ var ErrCookieValuesTooLong = errors.New("the sealed cookie values are too long")
 // then costs at most two in the encoding (\" and \\), a byte of invalid UTF-8 three (its
 // replacement rune), and only a control character, which no request target carries, six
 // (\u0001). A seal past the bound is still refused, with ErrCookieValuesTooLong.
+// cookieValuesEnvelope is the plaintext sealed inside a values cookie. Carrying IssuedAt inside the
+// authenticated payload enforces PreAuthLifetime on OpenCookieValues even when a caller replays a
+// cookie past its Max-Age (#951).
+type cookieValuesEnvelope struct {
+	IssuedAt int64             `json:"issuedAt"`
+	Values   map[string]string `json:"values"`
+}
+
 func (s *ServerSideStore) SealCookieValues(name string, values map[string]string) (string, error) {
 	var buf bytes.Buffer
 	encoder := json.NewEncoder(&buf)
 	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(values); err != nil {
+	envelope := cookieValuesEnvelope{
+		IssuedAt: s.now().UnixNano(),
+		Values:   values,
+	}
+	if err := encoder.Encode(envelope); err != nil {
 		return "", errs.Wrap(err, "unable to encode the cookie values")
 	}
 	plaintext := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
@@ -75,11 +88,21 @@ func (s *ServerSideStore) OpenCookieValues(name, value string) (map[string]strin
 		return nil, err
 	}
 
-	values := make(map[string]string)
-	if err := json.Unmarshal(plaintext, &values); err != nil {
+	var envelope cookieValuesEnvelope
+	if err := json.Unmarshal(plaintext, &envelope); err != nil {
 		return nil, errs.Wrap(err, "unable to decode the cookie values")
 	}
-	return values, nil
+	if envelope.IssuedAt <= 0 {
+		return nil, errs.New("the sealed cookie values carry no issued-at timestamp")
+	}
+	expiresAt := time.Unix(0, envelope.IssuedAt).Add(PreAuthLifetime)
+	if !expiresAt.After(s.now()) {
+		return nil, errs.New("the sealed cookie values have expired")
+	}
+	if envelope.Values == nil {
+		return make(map[string]string), nil
+	}
+	return envelope.Values, nil
 }
 
 // ValuesCookie is the cookie that carries a sealed value under the logical name: this store's
