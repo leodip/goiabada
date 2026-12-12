@@ -1,15 +1,18 @@
 package datatests
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/handlers/apihandlers"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -325,5 +328,245 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 		assert.Equal(t, "initial-desc", stored.Description, "refused settings save must not update description")
 		assert.True(t, stored.Enabled, "refused settings save must not update enabled")
 		assert.Equal(t, record.ACRLevel1, stored.DefaultACRLevel, "refused settings save must not change default ACR")
+	})
+
+	t.Run("delayed confidential authentication save preserves committed settings, flows and tokens", func(t *testing.T) {
+		client := seedClient(t)
+		cipher, err := encryption.NewDataCipher(bytes.Repeat([]byte("k"), 32))
+		require.NoError(t, err)
+
+		authDB := &beforeTransactionHookDB{
+			Database: database,
+			beforeTx: func() {
+				rrSettings := putClientSection(t, database, client.ID, "", api.UpdateClientSettingsRequest{
+					ClientIdentifier: client.ClientIdentifier,
+					Description:      "auth-conf-settings",
+					WebsiteURL:       "https://conf.example",
+					DisplayName:      "Conf App",
+					Enabled:          false,
+					ConsentRequired:  true,
+					ShowDisplayName:  true,
+					DefaultACRLevel:  string(record.ACRLevel2Mandatory),
+				}, func(db data.Database) http.HandlerFunc {
+					return apihandlers.HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), &countingAuditLogger{})
+				})
+				decodeClientResponse(t, rrSettings)
+
+				rrFlows := putClientSection(t, database, client.ID, "/oauth2-flows", api.UpdateClientOAuth2FlowsRequest{
+					AuthorizationCodeEnabled:                false,
+					ClientCredentialsEnabled:                true,
+					PKCERequired:                            boolPtr(false),
+					ImplicitGrantEnabled:                    boolPtr(true),
+					ResourceOwnerPasswordCredentialsEnabled: boolPtr(true),
+				}, func(db data.Database) http.HandlerFunc {
+					return apihandlers.HandleClientOAuth2FlowsPut(db, &countingAuditLogger{})
+				})
+				decodeClientResponse(t, rrFlows)
+
+				rrTokens := putClientSection(t, database, client.ID, "/tokens", api.UpdateClientTokensRequest{
+					TokenExpirationInSeconds:                1200,
+					RefreshTokenOfflineIdleTimeoutInSeconds: 3600,
+					RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
+					IncludeOpenIDConnectClaimsInAccessToken: record.ThreeStateSettingOn.String(),
+					IncludeOpenIDConnectClaimsInIDToken:     record.ThreeStateSettingOff.String(),
+				}, func(db data.Database) http.HandlerFunc {
+					return apihandlers.HandleClientTokensPut(db, &countingAuditLogger{})
+				})
+				decodeClientResponse(t, rrTokens)
+			},
+		}
+
+		newSecret := strings.Repeat("Cf7", 20)
+		rr := putClientSection(t, authDB, client.ID, "/authentication", api.UpdateClientAuthenticationRequest{
+			IsPublic:     false,
+			ClientSecret: newSecret,
+		}, func(db data.Database) http.HandlerFunc {
+			return apihandlers.HandleClientAuthenticationPut(db, &countingAuditLogger{}, cipher)
+		})
+		authResp := decodeClientResponse(t, rr)
+		require.True(t, authDB.fired)
+
+		assert.False(t, authResp.IsPublic)
+		assert.True(t, authResp.RememberConsent)
+		assert.Equal(t, "auth-conf-settings", authResp.Description)
+		assert.Equal(t, "https://conf.example", authResp.WebsiteURL)
+		assert.Equal(t, "Conf App", authResp.DisplayName)
+		assert.False(t, authResp.Enabled)
+		assert.True(t, authResp.ConsentRequired)
+		assert.True(t, authResp.ShowDisplayName)
+		assert.Equal(t, string(record.ACRLevel2Mandatory), authResp.DefaultACRLevel)
+		assert.False(t, authResp.AuthorizationCodeEnabled)
+		assert.True(t, authResp.ClientCredentialsEnabled)
+		require.NotNil(t, authResp.PKCERequired)
+		assert.False(t, *authResp.PKCERequired)
+		require.NotNil(t, authResp.ImplicitGrantEnabled)
+		assert.True(t, *authResp.ImplicitGrantEnabled)
+		require.NotNil(t, authResp.ResourceOwnerPasswordCredentialsEnabled)
+		assert.True(t, *authResp.ResourceOwnerPasswordCredentialsEnabled)
+		assert.Equal(t, 1200, authResp.TokenExpirationInSeconds)
+		assert.Equal(t, 3600, authResp.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, 86400, authResp.RefreshTokenOfflineMaxLifetimeInSeconds)
+		assert.Equal(t, record.ThreeStateSettingOn.String(), authResp.IncludeOpenIDConnectClaimsInAccessToken)
+		assert.Equal(t, record.ThreeStateSettingOff.String(), authResp.IncludeOpenIDConnectClaimsInIDToken)
+
+		stored, err := database.GetClientByID(ctx, nil, client.ID)
+		require.NoError(t, err)
+		require.NotNil(t, stored)
+		assert.False(t, stored.IsPublic)
+		assert.True(t, stored.RememberConsent)
+		decrypted, err := cipher.Decrypt(stored.ClientSecretEncrypted)
+		require.NoError(t, err)
+		assert.Equal(t, newSecret, decrypted)
+		assert.Equal(t, "auth-conf-settings", stored.Description)
+		assert.Equal(t, "https://conf.example", stored.WebsiteURL)
+		assert.Equal(t, "Conf App", stored.DisplayName)
+		assert.False(t, stored.Enabled)
+		assert.True(t, stored.ConsentRequired)
+		assert.True(t, stored.ShowDisplayName)
+		assert.Equal(t, record.ACRLevel2Mandatory, stored.DefaultACRLevel)
+		assert.False(t, stored.AuthorizationCodeEnabled)
+		assert.True(t, stored.ClientCredentialsEnabled)
+		require.NotNil(t, stored.PKCERequired)
+		assert.False(t, *stored.PKCERequired)
+		require.NotNil(t, stored.ImplicitGrantEnabled)
+		assert.True(t, *stored.ImplicitGrantEnabled)
+		require.NotNil(t, stored.ResourceOwnerPasswordCredentialsEnabled)
+		assert.True(t, *stored.ResourceOwnerPasswordCredentialsEnabled)
+		assert.Equal(t, 1200, stored.TokenExpirationInSeconds)
+		assert.Equal(t, 3600, stored.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, 86400, stored.RefreshTokenOfflineMaxLifetimeInSeconds)
+		assert.Equal(t, record.ThreeStateSettingOn.String(), stored.IncludeOpenIDConnectClaimsInAccessToken)
+		assert.Equal(t, record.ThreeStateSettingOff.String(), stored.IncludeOpenIDConnectClaimsInIDToken)
+	})
+
+	t.Run("delayed public authentication save preserves committed settings, non-overridden flows and tokens while enforcing public invariants", func(t *testing.T) {
+		client := &record.Client{
+			ClientIdentifier:                        "ov-pub-" + fake.LetterN(10),
+			Description:                             "initial-desc",
+			WebsiteURL:                              "https://initial.example",
+			DisplayName:                             "Initial App",
+			Enabled:                                 true,
+			ConsentRequired:                         false,
+			RememberConsent:                         true,
+			IsPublic:                                false,
+			ClientSecretEncrypted:                   []byte("initial-encrypted-secret"),
+			TokenEndpointAuthMethod:                 "client_secret_post",
+			DefaultACRLevel:                         record.ACRLevel1,
+			AuthorizationCodeEnabled:                true,
+			ClientCredentialsEnabled:                true,
+			PKCERequired:                            boolPtr(false),
+			ImplicitGrantEnabled:                    boolPtr(false),
+			ResourceOwnerPasswordCredentialsEnabled: boolPtr(false),
+			TokenExpirationInSeconds:                300,
+			RefreshTokenOfflineIdleTimeoutInSeconds: 1800,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 7200,
+			IncludeOpenIDConnectClaimsInAccessToken: record.ThreeStateSettingDefault.String(),
+			IncludeOpenIDConnectClaimsInIDToken:     record.ThreeStateSettingDefault.String(),
+		}
+		require.NoError(t, database.CreateClient(ctx, nil, client))
+
+		cipher, err := encryption.NewDataCipher(bytes.Repeat([]byte("k"), 32))
+		require.NoError(t, err)
+
+		authDB := &beforeTransactionHookDB{
+			Database: database,
+			beforeTx: func() {
+				rrSettings := putClientSection(t, database, client.ID, "", api.UpdateClientSettingsRequest{
+					ClientIdentifier: client.ClientIdentifier,
+					Description:      "auth-pub-settings",
+					WebsiteURL:       "https://pub.example",
+					DisplayName:      "Pub App",
+					Enabled:          false,
+					ConsentRequired:  true,
+					ShowDisplayName:  true,
+					DefaultACRLevel:  string(record.ACRLevel2Mandatory),
+				}, func(db data.Database) http.HandlerFunc {
+					return apihandlers.HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), &countingAuditLogger{})
+				})
+				decodeClientResponse(t, rrSettings)
+
+				rrFlows := putClientSection(t, database, client.ID, "/oauth2-flows", api.UpdateClientOAuth2FlowsRequest{
+					AuthorizationCodeEnabled:                true,
+					ClientCredentialsEnabled:                true,
+					PKCERequired:                            boolPtr(false),
+					ImplicitGrantEnabled:                    boolPtr(true),
+					ResourceOwnerPasswordCredentialsEnabled: boolPtr(true),
+				}, func(db data.Database) http.HandlerFunc {
+					return apihandlers.HandleClientOAuth2FlowsPut(db, &countingAuditLogger{})
+				})
+				decodeClientResponse(t, rrFlows)
+
+				rrTokens := putClientSection(t, database, client.ID, "/tokens", api.UpdateClientTokensRequest{
+					TokenExpirationInSeconds:                1500,
+					RefreshTokenOfflineIdleTimeoutInSeconds: 4500,
+					RefreshTokenOfflineMaxLifetimeInSeconds: 90000,
+					IncludeOpenIDConnectClaimsInAccessToken: record.ThreeStateSettingOff.String(),
+					IncludeOpenIDConnectClaimsInIDToken:     record.ThreeStateSettingOn.String(),
+				}, func(db data.Database) http.HandlerFunc {
+					return apihandlers.HandleClientTokensPut(db, &countingAuditLogger{})
+				})
+				decodeClientResponse(t, rrTokens)
+			},
+		}
+
+		rr := putClientSection(t, authDB, client.ID, "/authentication", api.UpdateClientAuthenticationRequest{
+			IsPublic: true,
+		}, func(db data.Database) http.HandlerFunc {
+			return apihandlers.HandleClientAuthenticationPut(db, &countingAuditLogger{}, cipher)
+		})
+		authResp := decodeClientResponse(t, rr)
+		require.True(t, authDB.fired)
+
+		assert.True(t, authResp.IsPublic)
+		assert.False(t, authResp.RememberConsent)
+		assert.Empty(t, authResp.TokenEndpointAuthMethod)
+		assert.False(t, authResp.ClientCredentialsEnabled)
+		require.NotNil(t, authResp.PKCERequired)
+		assert.True(t, *authResp.PKCERequired)
+		assert.Equal(t, "auth-pub-settings", authResp.Description)
+		assert.Equal(t, "https://pub.example", authResp.WebsiteURL)
+		assert.Equal(t, "Pub App", authResp.DisplayName)
+		assert.False(t, authResp.Enabled)
+		assert.True(t, authResp.ConsentRequired)
+		assert.True(t, authResp.ShowDisplayName)
+		assert.Equal(t, string(record.ACRLevel2Mandatory), authResp.DefaultACRLevel)
+		assert.True(t, authResp.AuthorizationCodeEnabled)
+		require.NotNil(t, authResp.ImplicitGrantEnabled)
+		assert.True(t, *authResp.ImplicitGrantEnabled)
+		require.NotNil(t, authResp.ResourceOwnerPasswordCredentialsEnabled)
+		assert.True(t, *authResp.ResourceOwnerPasswordCredentialsEnabled)
+		assert.Equal(t, 1500, authResp.TokenExpirationInSeconds)
+		assert.Equal(t, 4500, authResp.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, 90000, authResp.RefreshTokenOfflineMaxLifetimeInSeconds)
+		assert.Equal(t, record.ThreeStateSettingOff.String(), authResp.IncludeOpenIDConnectClaimsInAccessToken)
+		assert.Equal(t, record.ThreeStateSettingOn.String(), authResp.IncludeOpenIDConnectClaimsInIDToken)
+
+		stored, err := database.GetClientByID(ctx, nil, client.ID)
+		require.NoError(t, err)
+		require.NotNil(t, stored)
+		assert.True(t, stored.IsPublic)
+		assert.Nil(t, stored.ClientSecretEncrypted)
+		assert.False(t, stored.RememberConsent)
+		assert.Empty(t, stored.TokenEndpointAuthMethod)
+		assert.False(t, stored.ClientCredentialsEnabled)
+		require.NotNil(t, stored.PKCERequired)
+		assert.True(t, *stored.PKCERequired)
+		assert.Equal(t, "auth-pub-settings", stored.Description)
+		assert.Equal(t, "https://pub.example", stored.WebsiteURL)
+		assert.Equal(t, "Pub App", stored.DisplayName)
+		assert.False(t, stored.Enabled)
+		assert.True(t, stored.ConsentRequired)
+		assert.True(t, stored.ShowDisplayName)
+		assert.Equal(t, record.ACRLevel2Mandatory, stored.DefaultACRLevel)
+		assert.True(t, stored.AuthorizationCodeEnabled)
+		require.NotNil(t, stored.ImplicitGrantEnabled)
+		assert.True(t, *stored.ImplicitGrantEnabled)
+		require.NotNil(t, stored.ResourceOwnerPasswordCredentialsEnabled)
+		assert.True(t, *stored.ResourceOwnerPasswordCredentialsEnabled)
+		assert.Equal(t, 1500, stored.TokenExpirationInSeconds)
+		assert.Equal(t, 4500, stored.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, 90000, stored.RefreshTokenOfflineMaxLifetimeInSeconds)
+		assert.Equal(t, record.ThreeStateSettingOff.String(), stored.IncludeOpenIDConnectClaimsInAccessToken)
+		assert.Equal(t, record.ThreeStateSettingOn.String(), stored.IncludeOpenIDConnectClaimsInIDToken)
 	})
 }

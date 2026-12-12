@@ -301,40 +301,59 @@ introspection resources takes the client's row (`AcquireClientRow`) and refuses 
 finds public, because making a client public takes that row first and clears the list in the same
 transaction (#676).
 
-**Client section saves under the client row lock (#1157).** The three non-authentication client
-section saves — general settings (`HandleClientUpdatePut`), OAuth2 flows
-(`HandleClientOAuth2FlowsPut`) and tokens (`HandleClientTokensPut`) — all persist through
-`UpdateClient` via `saveClientNotOwningAuthenticationMode` without overwriting concurrent edits
-committed in other sections:
+**Client section saves under the client row lock (#1157).** All four client section saves —
+general settings (`HandleClientUpdatePut`), OAuth2 flows (`HandleClientOAuth2FlowsPut`), tokens
+(`HandleClientTokensPut`) via `saveClientNotOwningAuthenticationMode`, and authentication
+(`HandleClientAuthenticationPut`) via `saveClientAuthentication` — persist through `UpdateClient`
+without overwriting concurrent edits committed in other sections:
 
 - **Lock order:** Under `RunInTransaction` (or `revocation.RevokeClientGrantsTx` for general
-  settings), OAuth2 flows for callers below `authserver:manage` takes `AcquireManagePermissionRow`
-  before `AcquireClientRow`; every save acquires `AcquireClientRow` before any ordinary transaction
-  read so MySQL snapshots stay unfixed until the row is held, then loads the locked row with
-  `GetClientByID` and runs any required in-transaction ceiling check.
+  settings and public authentication saves), OAuth2 flows and authentication for callers below
+  `authserver:manage` take `AcquireManagePermissionRow` before `AcquireClientRow`. General settings,
+  OAuth2 flows, tokens and confidential authentication acquire `AcquireClientRow` before any
+  ordinary transaction read so MySQL snapshots stay unfixed until the row is held, then load the
+  locked row with `GetClientByID` and run any required in-transaction ceiling check
+  (`checkClientTargetCeilingTx` for OAuth2 flows; `checkClientCredentialsCeilingTx` for confidential
+  authentication). Public authentication for callers below `authserver:manage` takes
+  `AcquireManagePermissionRow` then `AcquireClientRow`, reads the locked row and runs
+  `checkClientTargetCeilingTx` before `SetClientPublic`; every public authentication save then runs
+  `SetClientPublic` (which acquires the client row before any ordinary read and classifies the
+  confidential-to-public transition, clearing `remember_consent` and `token_endpoint_auth_method`
+  only on an actual transition) and `DeleteClientIntrospectionResourcesByClientID`, and reads the
+  locked row with `GetClientByID` after `SetClientPublic` and before `UpdateClient`.
 - **Per-attempt build and field ownership:** Each attempt clones the locked row and applies only
   the section's immutable validated inputs (`clientSettingsSave` for identifier, description,
   website/privacy/terms URLs, display name, enabled, consent required, optional Remember consent,
   four display switches and applicable `defaultAcrLevel`; `clientOAuth2FlowsSave` for authorization
   code, client credentials and nullable PKCE, implicit and ROPC overrides; `clientTokensSave` for
-  token lifetime, offline idle/max lifetimes and both claim-inclusion settings), then applies
-  `ApplyPublicClientInvariants()` against the locked row's mode before `UpdateClient`. Unowned
-  columns — including `dont-update` columns such as `brand_id`, `dpop_bound_access_tokens`,
-  back-channel logout settings and `token_endpoint_auth_method` — come from the locked row and are
-  returned in the response. Two concurrent saves to the same section remain last-writer-wins.
-- **Settings checks and narrow writes:** On general settings, a submitted nonblank
-  `defaultAcrLevel` is rechecked against the locked row's `AuthorizationCodeEnabled` before
-  identifier checks or writes and rolls back with `400 handler.client.default_acr_not_applicable`
-  when off (an omitted or whitespace-only level keeps the locked row's level). Identifier checks
-  and `SetClientIdentifier` (which alone decides whether to revoke grants in the same transaction)
-  and `SetClientRememberConsent` (decided against the locked mode and the originally loaded mode)
-  run before `UpdateClient`, so `UpdateClient` sets the final `updated_at` returned in the reply.
+  token lifetime, offline idle/max lifetimes and both claim-inclusion settings;
+  `clientAuthenticationSave` for public/confidential mode and newly encrypted secret, or clearing
+  the secret when public), then applies `ApplyPublicClientInvariants()` against the resulting mode
+  before `UpdateClient`. Secrets come only from the locked row (on non-authentication saves) or the
+  newly encrypted input (on confidential authentication saves), are cleared on public saves
+  (including already-public saves), and stay out of the reply. Unowned columns — including
+  `dont-update` columns such as `brand_id`, `dpop_bound_access_tokens`, back-channel logout
+  settings and `token_endpoint_auth_method` — come from the locked row and are returned in the
+  response. Two concurrent saves to the same section remain last-writer-wins.
+- **Section checks and narrow writes:** On general settings, a submitted nonblank `defaultAcrLevel`
+  is rechecked against the locked row's `AuthorizationCodeEnabled` before identifier checks or
+  writes and rolls back with `400 handler.client.default_acr_not_applicable` when off (an omitted
+  or whitespace-only level keeps the locked row's level). Identifier checks, `SetClientIdentifier`
+  (which alone decides whether to revoke grants in the same transaction) and
+  `SetClientRememberConsent` (decided against the locked mode and the originally loaded mode) run
+  before `UpdateClient`. On confidential authentication, `SetClientRememberConsent(..., true)` runs
+  under the lock before `UpdateClient`; on public authentication, `SetClientPublic` (which alone
+  decides whether to revoke grants in the same transaction) and
+  `DeleteClientIntrospectionResourcesByClientID` run before reading the locked row and calling
+  `UpdateClient`. In every case `UpdateClient` is the final write setting `updated_at`, so the row
+  holds the timestamp returned in the reply.
 - **Retry isolation:** Deadlock and unique-violation retries rebuild from immutable section inputs
-  onto each attempt's freshly locked row and publish the committed client, rename flag and
-  revocation outcome only on completion, so an aborted attempt leaks no fields, forced public
-  invariants, timestamps or revocation audits into a retry. `client_section_overlap_test.go` proves
-  deterministic cross-section overlap and the locked ACR refusal on all four engines, beside
-  `client_test.go`'s `TestAcquireClientRow_MakesALaterReadSeeAConcurrentCommit`.
+  onto each attempt's freshly locked row and publish the committed client, rename or
+  public-transition flag and revocation outcome only on completion, so an aborted attempt leaks no
+  fields, forced public invariants, timestamps or revocation audits into a retry.
+  `client_section_overlap_test.go` proves deterministic cross-section overlap across all four
+  sections and the locked ACR refusal on all four engines, beside `client_test.go`'s
+  `TestAcquireClientRow_MakesALaterReadSeeAConcurrentCommit`.
 
 ## Stored secrets and the re-encryption sweep
 

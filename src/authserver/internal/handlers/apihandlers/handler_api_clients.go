@@ -424,24 +424,25 @@ func writeClientNotOwningAuthenticationMode(ctx context.Context, database client
 }
 
 // saveClientAuthentication runs the authentication save transaction (public or confidential) from
-// immutable validated inputs, cloning loaded on every attempt and publishing only the committing
-// attempt's result so a rolled-back attempt leaks neither fields nor transition flags into a retry.
-func saveClientAuthentication(ctx context.Context, database clientsDatabase, loaded *record.Client,
+// immutable validated inputs, cloning the client row locked in each attempt and publishing only
+// the committing attempt's result so concurrent edits in other sections survive and a rolled-back
+// attempt leaks neither fields nor transition flags into a retry (#1157).
+func saveClientAuthentication(ctx context.Context, database clientsDatabase, clientID int64,
 	auth clientAuthenticationSave, recheckCeiling bool) (clientAuthenticationResult, error) {
 	if auth.isPublic {
 		var saved *record.Client
 		var becamePublic bool
-		result, err := revocation.RevokeClientGrantsTx(ctx, database, loaded.ID, revocation.ReasonClientBecamePublic, func(tx *sql.Tx) (bool, error) {
+		result, err := revocation.RevokeClientGrantsTx(ctx, database, clientID, revocation.ReasonClientBecamePublic, func(tx *sql.Tx) (bool, error) {
 			saved = nil
 			becamePublic = false
 			if recheckCeiling {
 				if _, lockErr := database.AcquireManagePermissionRow(ctx, tx); lockErr != nil {
 					return false, errs.Wrap(lockErr, "unable to take the administrators' lock")
 				}
-				if acquireErr := database.AcquireClientRow(ctx, tx, loaded.ID); acquireErr != nil {
+				if acquireErr := database.AcquireClientRow(ctx, tx, clientID); acquireErr != nil {
 					return false, acquireErr
 				}
-				locked, readErr := database.GetClientByID(ctx, tx, loaded.ID)
+				locked, readErr := database.GetClientByID(ctx, tx, clientID)
 				if readErr != nil {
 					return false, readErr
 				}
@@ -452,7 +453,7 @@ func saveClientAuthentication(ctx context.Context, database clientsDatabase, loa
 					return false, ceilingErr
 				}
 			}
-			attemptBecamePublic, err := database.SetClientPublic(ctx, tx, loaded.ID)
+			attemptBecamePublic, err := database.SetClientPublic(ctx, tx, clientID)
 			if err != nil {
 				return false, err
 			}
@@ -461,10 +462,23 @@ func saveClientAuthentication(ctx context.Context, database clientsDatabase, loa
 			// reads the client under that row, so none can leave a public client holding one
 			// (#676 decision 14). Run on every save to public, as the list of a client already
 			// public is empty, and clearing an empty list writes nothing.
-			if err := database.DeleteClientIntrospectionResourcesByClientID(ctx, tx, loaded.ID); err != nil {
+			if err := database.DeleteClientIntrospectionResourcesByClientID(ctx, tx, clientID); err != nil {
 				return false, err
 			}
-			attempt := cloneClient(loaded)
+			// Read the locked row after SetClientPublic and before UpdateClient. SetClientPublic
+			// acquired the row and turned Remember consent off and cleared token_endpoint_auth_method
+			// only if it actually made the client public (#708 decision 5, #711 decision 5). Cloning
+			// this locked row preserves those transition results together with newer settings,
+			// non-overridden flows, tokens, client_identifier and other dont-update columns (#710
+			// decision 4, #1157).
+			current, readErr := database.GetClientByID(ctx, tx, clientID)
+			if readErr != nil {
+				return false, readErr
+			}
+			if current == nil {
+				return false, errs.New("client no longer exists")
+			}
+			attempt := cloneClient(current)
 			auth.apply(attempt)
 			// Client credentials off and PKCE required, from the one definition every writer
 			// that can persist those two columns shares (#245).
@@ -472,24 +486,6 @@ func saveClientAuthentication(ctx context.Context, database clientsDatabase, loa
 			if err := database.UpdateClient(ctx, tx, attempt); err != nil {
 				return false, err
 			}
-			// SetClientPublic turned Remember consent off if it made the client public, and
-			// left it as it was otherwise; UpdateClient never writes it. The answer reads it
-			// from the row under the lock rather than from the copy loaded at the top of the
-			// request, which may predate another save's switch (#711 decision 5). The same holds
-			// for the token_endpoint_auth_method a self-registered client is held to, which
-			// SetClientPublic cleared and UpdateClient never writes (#708 decision 5).
-			current, readErr := database.GetClientByID(ctx, tx, loaded.ID)
-			if readErr != nil {
-				return false, readErr
-			}
-			if current == nil {
-				return false, errs.New("client no longer exists")
-			}
-			attempt.RememberConsent = current.RememberConsent
-			attempt.TokenEndpointAuthMethod = current.TokenEndpointAuthMethod
-			// This save never writes the identifier, and a rename committed since the load is
-			// what the client is now called (#710 decision 4).
-			attempt.ClientIdentifier = current.ClientIdentifier
 			saved = attempt
 			becamePublic = attemptBecamePublic
 			return attemptBecamePublic, nil
@@ -508,14 +504,18 @@ func saveClientAuthentication(ctx context.Context, database clientsDatabase, loa
 	// a confidential save, writes Remember consent on. In the transaction that writes the
 	// mode, because UpdateClient leaves the column out: written apart, a switch to public
 	// committed between the two would be left with Remember consent on (#711 decision 4).
+	// SetClientRememberConsent runs before UpdateClient so UpdateClient is the last write
+	// setting updated_at and the row holds the exact timestamp returned in the reply (#1157
+	// decision 6).
 	//
 	// For callers below authserver:manage, AcquireManagePermissionRow comes ahead of
 	// AcquireClientRow and the credentials ceiling is re-checked against the locked row
-	// (#1116 decision 15). AcquireClientRow takes the row lock so the re-read runs under
-	// this transaction's own lock: TokenEndpointAuthMethod and ClientIdentifier (which
-	// UpdateClient never writes) are taken from the locked row for the answer (#708
-	// decision 5, #710 decision 4). Safe to rerun after a deadlock: the acquisition,
-	// re-read and fixed-value writes rerun together on a fresh attempt copy.
+	// (#1116 decision 15). AcquireClientRow takes the row lock before any ordinary read so
+	// MySQL snapshots stay unfixed until the row is held; cloning that locked row preserves
+	// newer settings, flows, tokens and dont-update columns such as TokenEndpointAuthMethod
+	// and ClientIdentifier (#708 decision 5, #710 decision 4, #1157). Safe to rerun after a
+	// deadlock: the acquisition, re-read and fixed-value writes rerun together on a fresh
+	// attempt copy.
 	var saved *record.Client
 	err := database.RunInTransaction(ctx, func(tx *sql.Tx) error {
 		saved = nil
@@ -524,10 +524,10 @@ func saveClientAuthentication(ctx context.Context, database clientsDatabase, loa
 				return errs.Wrap(lockErr, "unable to take the administrators' lock")
 			}
 		}
-		if err := database.AcquireClientRow(ctx, tx, loaded.ID); err != nil {
+		if err := database.AcquireClientRow(ctx, tx, clientID); err != nil {
 			return err
 		}
-		current, err := database.GetClientByID(ctx, tx, loaded.ID)
+		current, err := database.GetClientByID(ctx, tx, clientID)
 		if err != nil {
 			return err
 		}
@@ -539,17 +539,16 @@ func saveClientAuthentication(ctx context.Context, database clientsDatabase, loa
 				return ceilingErr
 			}
 		}
-		attempt := cloneClient(loaded)
+		attempt := cloneClient(current)
 		auth.apply(attempt)
-		attempt.TokenEndpointAuthMethod = current.TokenEndpointAuthMethod
-		attempt.ClientIdentifier = current.ClientIdentifier
-		if err := database.UpdateClient(ctx, tx, attempt); err != nil {
-			return err
-		}
-		if err := database.SetClientRememberConsent(ctx, tx, loaded.ID, true); err != nil {
+		attempt.ApplyPublicClientInvariants()
+		if err := database.SetClientRememberConsent(ctx, tx, attempt.ID, true); err != nil {
 			return err
 		}
 		attempt.RememberConsent = true
+		if err := database.UpdateClient(ctx, tx, attempt); err != nil {
+			return err
+		}
 		saved = attempt
 		return nil
 	})
@@ -1352,7 +1351,7 @@ func HandleClientAuthenticationPut(
 		// secret was required. SetClientPublic answers it with the statements that perform the
 		// change, which is the only way the answer and the change cannot disagree (#245, final
 		// review finding 1, decision 17).
-		authResult, err := saveClientAuthentication(r.Context(), database, client, authSave, !holdsManage)
+		authResult, err := saveClientAuthentication(r.Context(), database, client.ID, authSave, !holdsManage)
 		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
 			return
 		}
