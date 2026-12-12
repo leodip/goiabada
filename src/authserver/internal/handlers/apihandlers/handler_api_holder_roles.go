@@ -448,6 +448,13 @@ func HandleGroupRolesPut(database groupRolesDatabase, auditLogger AuditLogger) h
 			if lockErr != nil {
 				return lockErr
 			}
+			currentGroup, readErr := database.GetGroupByID(r.Context(), tx, group.ID)
+			if readErr != nil {
+				return errs.Wrap(readErr, "database error reloading group under lock")
+			}
+			if currentGroup == nil {
+				return errGroupNotFound
+			}
 			stored, loadErr := database.GetGroupRolesByGroupID(r.Context(), tx, group.ID)
 			if loadErr != nil {
 				return errs.Wrap(loadErr, "database error loading group roles before update")
@@ -522,6 +529,10 @@ func HandleGroupRolesPut(database groupRolesDatabase, auditLogger AuditLogger) h
 			return
 		}
 		if handleGroupClientMembersScopeRequired(w, r, err) {
+			return
+		}
+		if errors.Is(err, errGroupNotFound) {
+			writeJSONError(w, "Group not found", "NOT_FOUND", http.StatusNotFound)
 			return
 		}
 		if errors.Is(err, errLastAdministrator) {

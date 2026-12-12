@@ -189,13 +189,13 @@ func HandleUserGroupsPut(
 
 		// One transaction, so a failure part way through commits nothing and the 500 is true, where
 		// the autocommitted writes this replaced could leave a membership added, and audited, under
-		// a 500 (#406's shape, on the one list save no issue named). No row lock, as for every list
-		// save: two overlapping saves of one user's groups merge item by item, and users_groups has
-		// no unique key, so a membership the two both add is stored twice, which is harmless and
-		// collapsed by the next save's replaceSet. Opened through RunInTransaction, so a deadlock
-		// victim is rerun whole (#301). The body is safe to rerun: the plan is recomputed from the
-		// rows read on the transaction on every attempt, what is audited is assigned only by an
-		// attempt that reached its end, and nothing is written to the response inside it (#428).
+		// a 500 (#406's shape, on the one list save no issue named). The administrators' lock below
+		// serializes concurrent saves so a stale expected set answers 409 CONCURRENT_UPDATE, while
+		// replaceSet still collapses any pre-existing duplicate rows on users_groups. Opened
+		// through RunInTransaction, so a deadlock victim is rerun whole (#301). The body is safe to
+		// rerun: the plan is recomputed from the rows read on the transaction on every attempt,
+		// what is audited is assigned only by an attempt that reached its end, and nothing is
+		// written to the response inside it (#428).
 		//
 		// What the groups added and removed hold is read on the transaction too, after the writes,
 		// so the administrative_permission_changed records are written from what the committed

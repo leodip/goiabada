@@ -1562,7 +1562,7 @@
 "adminconsole.admin_users.roles.removed" = "Rôle retiré. Enregistrez pour conserver la modification."
 
 "adminconsole.admin_users.groups.field.group" = "Groupe"
-"adminconsole.admin_users.groups.lead" = "Les membres d’un groupe disposent des permissions du groupe et de ses rôles, et reçoivent ses attributs."
+"adminconsole.admin_users.groups.lead" = "Les utilisateurs d’un groupe disposent des permissions du groupe et de ses rôles, et reçoivent ses attributs."
 "adminconsole.admin_users.groups.select_group" = "Choisir un groupe"
 "adminconsole.admin_users.groups.grant_button" = "Ajouter au groupe"
 "adminconsole.admin_users.groups.col_membership" = "Groupes"
@@ -1851,7 +1851,7 @@
 "adminconsole.admin_roles.permissions_confirm.permissions_not_found" = "Ces permissions n’existent plus et ont été retirées de vos changements : {{.permissions}}. Vérifiez les changements restants avant de confirmer."
 "adminconsole.admin_roles.permissions_confirm.chosen_permission_not_found" = "Une permission sélectionnée n’existe plus et a été retirée de vos changements. Vérifiez les changements restants avant de confirmer."
 
-"adminconsole.admin_roles.users.intro" = "Utilisateurs qui détiennent ce rôle directement. Les membres d’un groupe qui détient ce rôle ne figurent pas ici."
+"adminconsole.admin_roles.users.intro" = "Utilisateurs qui détiennent ce rôle directement."
 "adminconsole.admin_roles.users.add_button" = "Ajouter des utilisateurs"
 "adminconsole.admin_roles.users.col_user" = "Utilisateur"
 "adminconsole.admin_roles.users.col_subject" = "Subject"

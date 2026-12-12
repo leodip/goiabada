@@ -267,9 +267,13 @@ func TestHandleClientGroupsPut_ReplaceAtomicConflictAndRerun(t *testing.T) {
 
 		datamocks.ExpectRunInTransaction(database, clientGroupsTx)
 		expectAdministratorsLock(database, clientGroupsTx)
+		database.On("GetClientByID", mock.Anything, clientGroupsTx, clientGroupsOwnerID).Return(client, nil).Once()
 		database.On("GetClientGroupsByClientID", mock.Anything, clientGroupsTx, clientGroupsOwnerID).Return([]record.ClientGroup{
 			{ID: 101, ClientID: clientGroupsOwnerID, GroupID: 10},
 			{ID: 102, ClientID: clientGroupsOwnerID, GroupID: 20},
+		}, nil).Once()
+		database.On("GetGroupsByIDs", mock.Anything, clientGroupsTx, []int64{30}).Return([]record.Group{
+			{ID: 30, GroupIdentifier: "zebra", Description: "Zebra"},
 		}, nil).Once()
 		database.On("DeleteClientGroup", mock.Anything, clientGroupsTx, int64(102)).Return(nil).Once()
 		database.On("CreateClientGroup", mock.Anything, clientGroupsTx, mock.MatchedBy(func(cg *record.ClientGroup) bool {
@@ -330,6 +334,7 @@ func TestHandleClientGroupsPut_ReplaceAtomicConflictAndRerun(t *testing.T) {
 
 		datamocks.ExpectRunInTransaction(database, clientGroupsTx)
 		expectAdministratorsLock(database, clientGroupsTx)
+		database.On("GetClientByID", mock.Anything, clientGroupsTx, clientGroupsOwnerID).Return(client, nil).Once()
 		database.On("GetClientGroupsByClientID", mock.Anything, clientGroupsTx, clientGroupsOwnerID).Return([]record.ClientGroup{
 			{ID: 101, ClientID: clientGroupsOwnerID, GroupID: 10},
 		}, nil).Once()
@@ -356,6 +361,7 @@ func TestHandleClientGroupsPut_ReplaceAtomicConflictAndRerun(t *testing.T) {
 
 		stub := datamocks.ExpectRunInTransaction(database, clientGroupsTx)
 		expectAdministratorsLock(database, clientGroupsTx)
+		database.On("GetClientByID", mock.Anything, clientGroupsTx, clientGroupsOwnerID).Return(client, nil).Once()
 		database.On("GetClientGroupsByClientID", mock.Anything, clientGroupsTx, clientGroupsOwnerID).Return([]record.ClientGroup{
 			{ID: 102, ClientID: clientGroupsOwnerID, GroupID: 20},
 		}, nil).Once()
@@ -380,7 +386,9 @@ func TestHandleClientGroupsPut_ReplaceAtomicConflictAndRerun(t *testing.T) {
 
 		stub := datamocks.ExpectRunInTransaction(database, clientGroupsTx)
 		expectAdministratorsLock(database, clientGroupsTx)
+		database.On("GetClientByID", mock.Anything, clientGroupsTx, clientGroupsOwnerID).Return(client, nil).Once()
 		database.On("GetClientGroupsByClientID", mock.Anything, clientGroupsTx, clientGroupsOwnerID).Return([]record.ClientGroup{}, nil).Once()
+		database.On("GetGroupsByIDs", mock.Anything, clientGroupsTx, []int64{10}).Return([]record.Group{{ID: 10, GroupIdentifier: "ops"}}, nil).Once()
 		database.On("CreateClientGroup", mock.Anything, clientGroupsTx, mock.Anything).Return(data.ErrUniqueViolation).Once()
 
 		rr := serveClientGroupsPut(database, auditLogger, `{"groupIds":[10],"expectedGroupIds":[]}`, "authserver:manage")
@@ -410,16 +418,20 @@ func TestHandleClientGroupsPut_ReplaceAtomicConflictAndRerun(t *testing.T) {
 
 		// Attempt 1 fails mid-way after inserting; attempt 2 commits cleanly.
 		expectAdministratorsLock(database, firstTx)
+		database.On("GetClientByID", mock.Anything, firstTx, clientGroupsOwnerID).Return(client, nil).Once()
 		database.On("GetClientGroupsByClientID", mock.Anything, firstTx, clientGroupsOwnerID).Return([]record.ClientGroup{
 			{ID: 102, ClientID: clientGroupsOwnerID, GroupID: 20},
 		}, nil).Once()
+		database.On("GetGroupsByIDs", mock.Anything, firstTx, []int64{30}).Return([]record.Group{{ID: 30, GroupIdentifier: "zebra"}}, nil).Once()
 		database.On("DeleteClientGroup", mock.Anything, firstTx, int64(102)).Return(nil).Once()
 		database.On("CreateClientGroup", mock.Anything, firstTx, mock.Anything).Return(errors.New("deadlock")).Once()
 
 		expectAdministratorsLock(database, secondTx)
+		database.On("GetClientByID", mock.Anything, secondTx, clientGroupsOwnerID).Return(client, nil).Once()
 		database.On("GetClientGroupsByClientID", mock.Anything, secondTx, clientGroupsOwnerID).Return([]record.ClientGroup{
 			{ID: 102, ClientID: clientGroupsOwnerID, GroupID: 20},
 		}, nil).Once()
+		database.On("GetGroupsByIDs", mock.Anything, secondTx, []int64{30}).Return([]record.Group{{ID: 30, GroupIdentifier: "zebra"}}, nil).Once()
 		database.On("DeleteClientGroup", mock.Anything, secondTx, int64(102)).Return(nil).Once()
 		database.On("CreateClientGroup", mock.Anything, secondTx, mock.Anything).Return(nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, secondTx, []int64{30, 20}).Return([]record.GroupPermission{}, nil).Once()
@@ -435,6 +447,51 @@ func TestHandleClientGroupsPut_ReplaceAtomicConflictAndRerun(t *testing.T) {
 		rr := serveClientGroupsPut(database, auditLogger, `{"groupIds":[30],"expectedGroupIds":[20]}`, "authserver:manage")
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 		assert.Equal(t, []string{audit.EventClientAddedToGroup, audit.EventClientRemovedFromGroup}, eventNames(*records), "one event per change, not per attempt")
+		database.AssertExpectations(t)
+	})
+
+	t.Run("client deleted before lock returns 404 NOT_FOUND for full manage without events", func(t *testing.T) {
+		t.Parallel()
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		client := &record.Client{ID: clientGroupsOwnerID, ClientIdentifier: "svc"}
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), clientGroupsOwnerID).Return(client, nil).Once()
+
+		stub := datamocks.ExpectRunInTransaction(database, clientGroupsTx)
+		expectAdministratorsLock(database, clientGroupsTx)
+		database.On("GetClientByID", mock.Anything, clientGroupsTx, clientGroupsOwnerID).Return(nil, nil).Once()
+
+		rr := serveClientGroupsPut(database, auditLogger, `{"groupIds":[],"expectedGroupIds":[]}`, "authserver:manage")
+		assert.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
+		code, _ := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "NOT_FOUND", code)
+		require.ErrorIs(t, stub.BodyErr, errClientNotFound)
+		assertNotAttemptedOnClientDatabase(t, database, "CreateClientGroup", "DeleteClientGroup")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertExpectations(t)
+	})
+
+	t.Run("requested group deleted before lock returns 400 validation error without mutating rows or emitting events", func(t *testing.T) {
+		t.Parallel()
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		client := &record.Client{ID: clientGroupsOwnerID, ClientIdentifier: "svc"}
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), clientGroupsOwnerID).Return(client, nil).Once()
+		database.On("GetGroupsByIDs", mock.Anything, (*sql.Tx)(nil), []int64{30}).Return([]record.Group{{ID: 30, GroupIdentifier: "zebra"}}, nil).Once()
+
+		stub := datamocks.ExpectRunInTransaction(database, clientGroupsTx)
+		expectAdministratorsLock(database, clientGroupsTx)
+		database.On("GetClientByID", mock.Anything, clientGroupsTx, clientGroupsOwnerID).Return(client, nil).Once()
+		database.On("GetClientGroupsByClientID", mock.Anything, clientGroupsTx, clientGroupsOwnerID).Return([]record.ClientGroup{}, nil).Once()
+		database.On("GetGroupsByIDs", mock.Anything, clientGroupsTx, []int64{30}).Return([]record.Group{}, nil).Once()
+
+		rr := serveClientGroupsPut(database, auditLogger, `{"groupIds":[30],"expectedGroupIds":[]}`, "authserver:manage")
+		assert.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		code, _ := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, i18n.ErrCodeClientGroupsNotFound, code)
+		require.ErrorIs(t, stub.BodyErr, errClientGroupsNotFound)
+		assertNotAttemptedOnClientDatabase(t, database, "CreateClientGroup", "DeleteClientGroup")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		database.AssertExpectations(t)
 	})
 }

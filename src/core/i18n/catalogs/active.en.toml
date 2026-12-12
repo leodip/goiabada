@@ -1559,7 +1559,7 @@
 "adminconsole.admin_users.roles.removed" = "Role removed. Save to keep the change."
 
 "adminconsole.admin_users.groups.field.group" = "Group"
-"adminconsole.admin_users.groups.lead" = "Everyone in a group holds the permissions of the group and its roles, and receives its attributes."
+"adminconsole.admin_users.groups.lead" = "Users in a group hold the permissions of the group and its roles, and receive its attributes."
 "adminconsole.admin_users.groups.select_group" = "Choose a group"
 "adminconsole.admin_users.groups.grant_button" = "Add to group"
 "adminconsole.admin_users.groups.col_membership" = "Groups"
@@ -1848,7 +1848,7 @@
 "adminconsole.admin_roles.permissions_confirm.permissions_not_found" = "These permissions no longer exist and were removed from your changes: {{.permissions}}. Review the remaining changes before confirming."
 "adminconsole.admin_roles.permissions_confirm.chosen_permission_not_found" = "A chosen permission no longer exists and was removed from your changes. Review the remaining changes before confirming."
 
-"adminconsole.admin_roles.users.intro" = "Users who hold this role directly. Members of a group that holds this role aren't listed here."
+"adminconsole.admin_roles.users.intro" = "Users who hold this role directly."
 "adminconsole.admin_roles.users.add_button" = "Add users"
 "adminconsole.admin_roles.users.col_user" = "User"
 "adminconsole.admin_roles.users.col_subject" = "Subject"

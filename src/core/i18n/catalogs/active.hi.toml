@@ -1609,7 +1609,7 @@
 "adminconsole.admin_users.roles.removed" = "रोल हटाया गया। बदलाव रखने के लिए सेव करें।"
 
 "adminconsole.admin_users.groups.field.group" = "ग्रुप"
-"adminconsole.admin_users.groups.lead" = "ग्रुप के हर सदस्य के पास ग्रुप और उसके रोल की अनुमतियां होती हैं, और उसे ग्रुप के एट्रिब्यूट मिलते हैं।"
+"adminconsole.admin_users.groups.lead" = "किसी ग्रुप के उपयोगकर्ताओं के पास ग्रुप और उसके रोल की अनुमतियां होती हैं, और उन्हें ग्रुप के एट्रिब्यूट मिलते हैं।"
 "adminconsole.admin_users.groups.select_group" = "ग्रुप चुनें"
 "adminconsole.admin_users.groups.grant_button" = "ग्रुप में जोड़ें"
 "adminconsole.admin_users.groups.col_membership" = "ग्रुप"
@@ -1898,7 +1898,7 @@
 "adminconsole.admin_roles.permissions_confirm.permissions_not_found" = "ये अनुमतियां अब मौजूद नहीं हैं और इन्हें आपके बदलावों से हटा दिया गया है: {{.permissions}}। पुष्टि करने से पहले शेष बदलावों की समीक्षा करें।"
 "adminconsole.admin_roles.permissions_confirm.chosen_permission_not_found" = "चुनी गई एक अनुमति अब मौजूद नहीं है और उसे आपके बदलावों से हटा दिया गया है। पुष्टि करने से पहले शेष बदलावों की समीक्षा करें।"
 
-"adminconsole.admin_roles.users.intro" = "वे उपयोगकर्ता जिनके पास यह रोल सीधे है। इस रोल वाले किसी ग्रुप के सदस्य यहां सूचीबद्ध नहीं हैं।"
+"adminconsole.admin_roles.users.intro" = "वे उपयोगकर्ता जिनके पास यह रोल सीधे है।"
 "adminconsole.admin_roles.users.add_button" = "उपयोगकर्ता जोड़ें"
 "adminconsole.admin_roles.users.col_user" = "उपयोगकर्ता"
 "adminconsole.admin_roles.users.col_subject" = "Subject"

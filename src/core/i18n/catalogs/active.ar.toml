@@ -1659,7 +1659,7 @@
 "adminconsole.admin_users.roles.removed" = "تمت إزالة الدور. يرجى الحفظ للإبقاء على التغيير."
 
 "adminconsole.admin_users.groups.field.group" = "المجموعة"
-"adminconsole.admin_users.groups.lead" = "يحمل كل عضو في المجموعة أذونات المجموعة وأذونات أدوارها، ويتلقى سماتها."
+"adminconsole.admin_users.groups.lead" = "يحمل المستخدمون في المجموعة أذونات المجموعة وأذونات أدوارها، ويتلقون سماتها."
 "adminconsole.admin_users.groups.select_group" = "اختيار مجموعة"
 "adminconsole.admin_users.groups.grant_button" = "إضافة إلى المجموعة"
 "adminconsole.admin_users.groups.col_membership" = "المجموعات"
@@ -1976,7 +1976,7 @@
 "adminconsole.admin_roles.permissions_confirm.permissions_not_found" = "لم تعد هذه الأذونات موجودة وتمت إزالتها من تغييراتك: {{.permissions}}. يرجى مراجعة التغييرات المتبقية قبل التأكيد."
 "adminconsole.admin_roles.permissions_confirm.chosen_permission_not_found" = "لم يعد أحد الأذونات المختارة موجودًا وتمت إزالته من تغييراتك. يرجى مراجعة التغييرات المتبقية قبل التأكيد."
 
-"adminconsole.admin_roles.users.intro" = "المستخدمون الذين يحملون هذا الدور مباشرة. لا يظهر هنا أعضاء المجموعات التي تحمل هذا الدور."
+"adminconsole.admin_roles.users.intro" = "المستخدمون الذين يحملون هذا الدور مباشرة."
 "adminconsole.admin_roles.users.add_button" = "إضافة مستخدمين"
 "adminconsole.admin_roles.users.col_user" = "المستخدم"
 "adminconsole.admin_roles.users.col_subject" = "Subject"

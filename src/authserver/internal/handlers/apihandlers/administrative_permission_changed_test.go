@@ -345,6 +345,8 @@ func TestAdministrativePermissionChanged_DeletingAnAdministrativeGroupRecordsRev
 	deletion.expectReads(database, administrativeGroupID, false)
 	datamocks.ExpectRunInTransaction(database, guardTx)
 	expectAdministratorsLock(database, guardTx)
+	database.On("GetGroupByID", mock.Anything, guardTx, administrativeGroupID).
+		Return(&record.Group{ID: administrativeGroupID, GroupIdentifier: "group"}, nil).Once()
 	expectGroupPermissionsOn(database, guardTx, administrativeGroupID)
 	expectAuthServerPermissionsOn(database, guardTx)
 	database.On("CountEnabledUsersHoldingPermission", mock.Anything, guardTx, permManage).Return(2, nil).Once()
@@ -474,10 +476,18 @@ func TestAdministrativePermissionChanged_AClientGroupsSaveRecordsEachAdministrat
 
 	datamocks.ExpectRunInTransaction(database, clientGroupsTx)
 	expectAdministratorsLock(database, clientGroupsTx)
+	database.On("GetClientByID", mock.Anything, clientGroupsTx, ceilingClientMemberID).
+		Return(&record.Client{ID: ceilingClientMemberID, ClientIdentifier: "svc-58"}, nil).Once()
 	database.On("GetClientGroupsByClientID", mock.Anything, clientGroupsTx, ceilingClientMemberID).Return([]record.ClientGroup{
 		{ID: 30, ClientID: ceilingClientMemberID, GroupID: keptAdminGroupID},
 		{ID: ceilingMembershipRowID, ClientID: ceilingClientMemberID, GroupID: adminReadGroupID},
 	}, nil).Once()
+	database.On("GetGroupsByIDs", mock.Anything, clientGroupsTx, []int64{ordinaryGroupID, administrativeGroupID, administrativeRoleGroupID}).
+		Return([]record.Group{
+			{ID: ordinaryGroupID, GroupIdentifier: "ord"},
+			{ID: administrativeGroupID, GroupIdentifier: "adm-direct"},
+			{ID: administrativeRoleGroupID, GroupIdentifier: "adm-role"},
+		}, nil).Once()
 	database.On("DeleteClientGroup", mock.Anything, clientGroupsTx, ceilingMembershipRowID).Return(nil).Once()
 	database.On("CreateClientGroup", mock.Anything, clientGroupsTx, mock.Anything).Return(nil).Times(3)
 	expectGroupPermissionsOn(database, clientGroupsTx, ordinaryGroupID, administrativeGroupID, administrativeRoleGroupID, adminReadGroupID)
@@ -548,8 +558,12 @@ func TestAdministrativePermissionChanged_AFailedReadInTheClientGroupsSaveCommits
 		Return([]record.Group{{ID: administrativeGroupID}}, nil).Once()
 	stub := datamocks.ExpectRunInTransaction(database, clientGroupsTx)
 	expectAdministratorsLock(database, clientGroupsTx)
+	database.On("GetClientByID", mock.Anything, clientGroupsTx, ceilingClientMemberID).
+		Return(&record.Client{ID: ceilingClientMemberID, ClientIdentifier: "svc-58"}, nil).Once()
 	database.On("GetClientGroupsByClientID", mock.Anything, clientGroupsTx, ceilingClientMemberID).
 		Return([]record.ClientGroup{}, nil).Once()
+	database.On("GetGroupsByIDs", mock.Anything, clientGroupsTx, []int64{administrativeGroupID}).
+		Return([]record.Group{{ID: administrativeGroupID}}, nil).Once()
 	database.On("CreateClientGroup", mock.Anything, clientGroupsTx, mock.Anything).Return(nil).Once()
 	readErr := errors.New("the read failed")
 	database.On("GetGroupPermissionsByGroupIDs", mock.Anything, clientGroupsTx, []int64{administrativeGroupID}).Return(nil, readErr).Once()

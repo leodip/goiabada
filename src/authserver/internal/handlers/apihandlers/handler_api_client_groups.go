@@ -19,6 +19,8 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
+var errClientGroupsNotFound = errors.New("client groups not found")
+
 // clientGroupsReadDatabase is what GET /api/v1/admin/clients/{id}/groups needs: the client, its
 // group memberships, and those groups' identity rows (#1120 decision 7).
 type clientGroupsReadDatabase interface {
@@ -183,6 +185,7 @@ func HandleClientGroupsPut(database clientGroupsDatabase, auditLogger AuditLogge
 		// Clients never count toward the last enabled user holding authserver:manage (#1120 decision 5),
 		// so the transaction takes AcquireManagePermissionRow directly to serialize with group
 		// permission/role saves, group deletion and concurrent membership writes (#1120 decision 9).
+		var savedClient *record.Client
 		var added, removed []int64
 		var joined, left []administrativeGroup
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
@@ -190,16 +193,12 @@ func HandleClientGroupsPut(database clientGroupsDatabase, auditLogger AuditLogge
 				return errs.Wrap(lockErr, "unable to take the administrators' lock")
 			}
 
-			var currentClient *record.Client
-			if !holdsManage {
-				var readErr error
-				currentClient, readErr = database.GetClientByID(r.Context(), tx, client.ID)
-				if readErr != nil {
-					return errs.Wrap(readErr, "database error reloading client under lock")
-				}
-				if currentClient == nil {
-					return errClientNotFound
-				}
+			currentClient, readErr := database.GetClientByID(r.Context(), tx, client.ID)
+			if readErr != nil {
+				return errs.Wrap(readErr, "database error reloading client under lock")
+			}
+			if currentClient == nil {
+				return errClientNotFound
 			}
 
 			stored, loadErr := database.GetClientGroupsByClientID(r.Context(), tx, client.ID)
@@ -212,6 +211,15 @@ func HandleClientGroupsPut(database clientGroupsDatabase, auditLogger AuditLogge
 
 			insert, remove := replaceSet(stored, membershipKey, membershipID, wanted)
 			attemptRemoved := revokedKeys(stored, membershipKey, wanted)
+			if len(insert) > 0 {
+				existing, getGroupsErr := database.GetGroupsByIDs(r.Context(), tx, insert)
+				if getGroupsErr != nil {
+					return errs.Wrap(getGroupsErr, "database error verifying groups under lock")
+				}
+				if len(existing) != len(insert) {
+					return errClientGroupsNotFound
+				}
+			}
 			if !holdsManage {
 				changed := append(append([]int64{}, insert...), attemptRemoved...)
 				if ceilingErr := checkClientMembershipCeilingTx(r.Context(), database, tx, client.ID, changed); ceilingErr != nil {
@@ -252,6 +260,7 @@ func HandleClientGroupsPut(database clientGroupsDatabase, auditLogger AuditLogge
 					}
 				}
 			}
+			savedClient = currentClient
 			added, removed = insert, attemptRemoved
 			joined, left = attemptJoined, attemptLeft
 			return nil
@@ -261,6 +270,10 @@ func HandleClientGroupsPut(database clientGroupsDatabase, auditLogger AuditLogge
 		}
 		if errors.Is(err, errClientNotFound) {
 			writeJSONError(w, "Client not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, errClientGroupsNotFound) {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientGroupsNotFound, nil))
 			return
 		}
 		if err != nil {
@@ -295,7 +308,7 @@ func HandleClientGroupsPut(database clientGroupsDatabase, auditLogger AuditLogge
 		}
 
 		writeJSON(w, r, http.StatusOK, api.GetClientGroupsResponse{
-			Client: *apimapping.ToClientResponse(r.Context(), client),
+			Client: *apimapping.ToClientResponse(r.Context(), savedClient),
 			Groups: groupResponses,
 		})
 	}

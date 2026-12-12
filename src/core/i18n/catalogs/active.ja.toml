@@ -1572,7 +1572,7 @@
 "adminconsole.admin_users.roles.removed" = "ロールを削除しました。変更を確定するには保存してください。"
 
 "adminconsole.admin_users.groups.field.group" = "グループ"
-"adminconsole.admin_users.groups.lead" = "グループのメンバー全員が、グループとそのロールの権限を持ち、グループの属性を受け取ります。"
+"adminconsole.admin_users.groups.lead" = "グループのユーザーは、グループとそのロールの権限を持ち、グループの属性を受け取ります。"
 "adminconsole.admin_users.groups.select_group" = "グループを選択"
 "adminconsole.admin_users.groups.grant_button" = "グループに追加"
 "adminconsole.admin_users.groups.col_membership" = "グループ"
@@ -1854,7 +1854,7 @@
 "adminconsole.admin_roles.permissions_confirm.permissions_not_found" = "次の権限はもう存在しないため、変更から除外しました：{{.permissions}}。確定する前に残りの変更を確認してください。"
 "adminconsole.admin_roles.permissions_confirm.chosen_permission_not_found" = "選択した権限はもう存在しないため、変更から除外しました。確定する前に残りの変更を確認してください。"
 
-"adminconsole.admin_roles.users.intro" = "このロールを直接持っているユーザーです。このロールを持つグループのメンバーはここには表示されません。"
+"adminconsole.admin_roles.users.intro" = "このロールを直接持っているユーザーです。"
 "adminconsole.admin_roles.users.add_button" = "ユーザーを追加"
 "adminconsole.admin_roles.users.col_user" = "ユーザー"
 "adminconsole.admin_roles.users.col_subject" = "Subject"

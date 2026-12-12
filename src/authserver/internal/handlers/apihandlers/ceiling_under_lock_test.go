@@ -279,6 +279,9 @@ func TestCeilingUnderLock_MovingMembersAndGroupDeletionRefusedUnderLock(t *testi
 				case "DELETE /groups/{id}/members/{userId}":
 					database.On("GetUserGroupByUserIDAndGroupID", mock.Anything, ceilingLockTx, ceilingMemberID, ordinaryGroupID).
 						Return(&record.UserGroup{ID: ceilingMembershipRowID, UserID: ceilingMemberID, GroupID: ordinaryGroupID}, nil).Once()
+				case "DELETE /groups/{id}":
+					database.On("GetGroupByID", mock.Anything, ceilingLockTx, ordinaryGroupID).
+						Return(&record.Group{ID: ordinaryGroupID, GroupIdentifier: "group"}, nil).Once()
 				}
 				database.On("GetGroupPermissionsByGroupIDs", mock.Anything, ceilingLockTx, []int64{ordinaryGroupID}).
 					Return([]record.GroupPermission{{GroupID: ordinaryGroupID, PermissionID: permManage}}, nil).Once()
@@ -436,6 +439,8 @@ func TestCeilingUnderLock_PermissionSavesRefusedWhenTargetBecomesAdministratorUn
 		// (matching expectedPermissionIds), while the group now holds an administrative role.
 		stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
 		expectAdministratorsLock(database, ceilingLockTx)
+		database.On("GetGroupByID", mock.Anything, ceilingLockTx, targetGroupID).
+			Return(&record.Group{ID: targetGroupID, GroupIdentifier: "target-group"}, nil).Once()
 		database.On("GetGroupPermissionsByGroupID", mock.Anything, ceilingLockTx, targetGroupID).
 			Return([]record.GroupPermission{}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, ceilingLockTx, []int64{targetGroupID}).
@@ -985,6 +990,8 @@ func TestCeilingUnderLock_ClientMembershipRoutes(t *testing.T) {
 						Return(&record.Client{ID: ceilingClientMemberID, ClientIdentifier: "svc-58"}, nil).Once()
 					database.On("GetClientGroupsByClientID", mock.Anything, ceilingLockTx, ceilingClientMemberID).
 						Return([]record.ClientGroup{}, nil).Once()
+					database.On("GetGroupsByIDs", mock.Anything, ceilingLockTx, []int64{ordinaryGroupID}).
+						Return([]record.Group{{ID: ordinaryGroupID, GroupIdentifier: "g"}}, nil).Once()
 				case "PUT /clients/{id}/groups leaving":
 					database.On("GetClientByID", mock.Anything, ceilingLockTx, ceilingClientMemberID).
 						Return(&record.Client{ID: ceilingClientMemberID, ClientIdentifier: "svc-58"}, nil).Once()
@@ -1050,6 +1057,8 @@ func TestCeilingUnderLock_ClientMembershipRoutes(t *testing.T) {
 					database.On("GetClientByID", mock.Anything, ceilingLockTx, ceilingClientMemberID).Return(allowedClient, nil).Once()
 					database.On("GetClientGroupsByClientID", mock.Anything, ceilingLockTx, ceilingClientMemberID).
 						Return([]record.ClientGroup{}, nil).Once()
+					database.On("GetGroupsByIDs", mock.Anything, ceilingLockTx, []int64{ordinaryGroupID}).
+						Return([]record.Group{{ID: ordinaryGroupID, GroupIdentifier: "g"}}, nil).Once()
 				case "PUT /clients/{id}/groups leaving":
 					database.On("GetClientByID", mock.Anything, ceilingLockTx, ceilingClientMemberID).Return(allowedClient, nil).Once()
 					database.On("GetClientGroupsByClientID", mock.Anything, ceilingLockTx, ceilingClientMemberID).

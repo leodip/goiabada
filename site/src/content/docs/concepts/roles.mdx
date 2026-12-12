@@ -45,7 +45,7 @@ A role's page has five tabs: **Details**, **Permissions**, **Users**, **Groups**
 - **Groups** pass every role they hold to every user and client in the group. Give a role to a group when people or services share a job, so adding or removing them on the group's **Members** tab updates what they hold.
 - **Clients** get scopes from their roles only in tokens they request for themselves through the client credentials flow. A token a client gets for a user carries the user's permissions, never the client's. You can give roles to a client whatever the **Client credentials** switch says; its roles add scopes to its own tokens only while it's confidential and **Client credentials** is on.
 
-A role's **Users**, **Groups** and **Clients** tabs list direct holders only—members of a group that holds the role aren't listed on **Users** or **Clients**. Giving or removing a role from those tabs acts on one holder at a time. A user's, a group's or a client's **Roles** tab saves that holder's whole list of direct roles at once.
+A role's **Users**, **Groups** and **Clients** tabs list direct holders only—belonging to a group that holds the role doesn't add a user or client to **Users** or **Clients**. Giving or removing a role from those tabs acts on one holder at a time. A user's, a group's or a client's **Roles** tab saves that holder's whole list of direct roles at once.
 
 To find which roles contain a permission, open the resource and check its **Roles with permission** tab.
 

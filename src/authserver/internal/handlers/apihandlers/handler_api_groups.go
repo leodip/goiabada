@@ -380,6 +380,7 @@ func HandleGroupDelete(
 		// as read under the lock, and is rolled back when it would leave no enabled user holding
 		// manage (#402 decisions 10 and 11, #1116 decision 15, #1120 decisions 6, 9 and 15).
 		var deletedAdminGroup *administrativeGroup
+		var deletedGroupIdentifier string
 		var deletedUserCount, deletedClientCount int
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			var attemptAdminGroup *administrativeGroup
@@ -388,6 +389,13 @@ func HandleGroupDelete(
 			administrators, lockErr := lockAdministrators(r.Context(), database, tx)
 			if lockErr != nil {
 				return lockErr
+			}
+			currentGroup, readErr := database.GetGroupByID(r.Context(), tx, group.ID)
+			if readErr != nil {
+				return errs.Wrap(readErr, "database error reloading group under lock")
+			}
+			if currentGroup == nil {
+				return errGroupNotFound
 			}
 			if !holdsManage {
 				if ceilingErr := checkGroupDeletionCeilingTx(r.Context(), database, tx, group.ID); ceilingErr != nil {
@@ -425,6 +433,7 @@ func HandleGroupDelete(
 				}
 			}
 			deletedAdminGroup = attemptAdminGroup
+			deletedGroupIdentifier = currentGroup.GroupIdentifier
 			deletedUserCount, deletedClientCount = attemptUserCount, attemptClientCount
 			return nil
 		})
@@ -432,6 +441,10 @@ func HandleGroupDelete(
 			return
 		}
 		if handleGroupClientMembersScopeRequired(w, r, err) {
+			return
+		}
+		if errors.Is(err, errGroupNotFound) {
+			writeJSONError(w, "Group not found", "NOT_FOUND", http.StatusNotFound)
 			return
 		}
 		if errors.Is(err, errLastAdministrator) {
@@ -446,7 +459,7 @@ func HandleGroupDelete(
 		// Audit log
 		auditLogger.Log(r.Context(), audit.EventDeletedGroup, map[string]interface{}{
 			"group_id":         group.ID,
-			"group_identifier": group.GroupIdentifier,
+			"group_identifier": deletedGroupIdentifier,
 			"logged_in_user":   callerSubject(r),
 		})
 		if deletedAdminGroup != nil {

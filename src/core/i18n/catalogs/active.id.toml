@@ -1558,7 +1558,7 @@
 "adminconsole.admin_users.roles.removed" = "Peran dihapus. Simpan untuk mempertahankan perubahan."
 
 "adminconsole.admin_users.groups.field.group" = "Grup"
-"adminconsole.admin_users.groups.lead" = "Setiap anggota grup memegang izin grup tersebut dan peran-perannya, serta menerima atributnya."
+"adminconsole.admin_users.groups.lead" = "Pengguna di dalam grup memegang izin grup tersebut dan peran-perannya, serta menerima atributnya."
 "adminconsole.admin_users.groups.select_group" = "Pilih grup"
 "adminconsole.admin_users.groups.grant_button" = "Tambahkan ke grup"
 "adminconsole.admin_users.groups.col_membership" = "Grup"
@@ -1840,7 +1840,7 @@
 "adminconsole.admin_roles.permissions_confirm.permissions_not_found" = "Izin berikut sudah tidak ada dan telah dihapus dari perubahan Anda: {{.permissions}}. Tinjau perubahan lainnya sebelum mengonfirmasi."
 "adminconsole.admin_roles.permissions_confirm.chosen_permission_not_found" = "Izin yang dipilih sudah tidak ada dan telah dihapus dari perubahan Anda. Tinjau perubahan lainnya sebelum mengonfirmasi."
 
-"adminconsole.admin_roles.users.intro" = "Pengguna yang memegang peran ini secara langsung. Anggota grup yang memegang peran ini tidak ditampilkan di sini."
+"adminconsole.admin_roles.users.intro" = "Pengguna yang memegang peran ini secara langsung."
 "adminconsole.admin_roles.users.add_button" = "Tambah pengguna"
 "adminconsole.admin_roles.users.col_user" = "Pengguna"
 "adminconsole.admin_roles.users.col_subject" = "Subject"

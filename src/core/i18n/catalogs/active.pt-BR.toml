@@ -1503,7 +1503,7 @@
 "adminconsole.admin_users.roles.removed" = "Função removida. Salve para manter a alteração."
 
 "adminconsole.admin_users.groups.field.group" = "Grupo"
-"adminconsole.admin_users.groups.lead" = "Todos em um grupo têm as permissões do grupo e das funções dele, e recebem seus atributos."
+"adminconsole.admin_users.groups.lead" = "Os usuários em um grupo têm as permissões do grupo e das funções dele, e recebem seus atributos."
 "adminconsole.admin_users.groups.select_group" = "Escolha um grupo"
 "adminconsole.admin_users.groups.grant_button" = "Adicionar ao grupo"
 "adminconsole.admin_users.groups.col_membership" = "Grupos"
@@ -1790,7 +1790,7 @@
 "adminconsole.admin_roles.permissions_confirm.permissions_not_found" = "Estas permissões não existem mais e foram removidas das suas alterações: {{.permissions}}. Revise as alterações restantes antes de confirmar."
 "adminconsole.admin_roles.permissions_confirm.chosen_permission_not_found" = "Uma permissão escolhida não existe mais e foi removida das suas alterações. Revise as alterações restantes antes de confirmar."
 
-"adminconsole.admin_roles.users.intro" = "Usuários que possuem esta função diretamente. Membros de um grupo que possui esta função não aparecem aqui."
+"adminconsole.admin_roles.users.intro" = "Usuários que possuem esta função diretamente."
 "adminconsole.admin_roles.users.add_button" = "Adicionar usuários"
 "adminconsole.admin_roles.users.col_user" = "Usuário"
 "adminconsole.admin_roles.users.col_subject" = "Subject"

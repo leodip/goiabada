@@ -1577,7 +1577,7 @@
 "adminconsole.admin_users.roles.removed" = "已移除角色。请保存以保留此更改。"
 
 "adminconsole.admin_users.groups.field.group" = "群组"
-"adminconsole.admin_users.groups.lead" = "群组中的每个人都拥有该群组及其角色的权限，并获得其属性。"
+"adminconsole.admin_users.groups.lead" = "群组中的用户拥有该群组及其角色的权限，并获得其属性。"
 "adminconsole.admin_users.groups.select_group" = "选择群组"
 "adminconsole.admin_users.groups.grant_button" = "添加到群组"
 "adminconsole.admin_users.groups.col_membership" = "群组"
@@ -1859,7 +1859,7 @@
 "adminconsole.admin_roles.permissions_confirm.permissions_not_found" = "以下权限已不存在，已从您的更改中移除：{{.permissions}}。确认前请检查剩余更改。"
 "adminconsole.admin_roles.permissions_confirm.chosen_permission_not_found" = "所选权限已不存在，已从您的更改中移除。确认前请检查剩余更改。"
 
-"adminconsole.admin_roles.users.intro" = "直接持有此角色的用户。持有此角色的群组成员不会列在此处。"
+"adminconsole.admin_roles.users.intro" = "直接持有此角色的用户。"
 "adminconsole.admin_roles.users.add_button" = "添加用户"
 "adminconsole.admin_roles.users.col_user" = "用户"
 "adminconsole.admin_roles.users.col_subject" = "Subject"

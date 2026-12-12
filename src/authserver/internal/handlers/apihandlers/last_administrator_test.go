@@ -108,6 +108,8 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 			expectAuthServerPermissions(database)
 		},
 		expectDecision: func(database *datamocks.Database) {
+			database.On("GetGroupByID", mock.Anything, grantsTx, grantOwnerID).
+				Return(&record.Group{ID: grantOwnerID, GroupIdentifier: "a-group"}, nil).Once()
 			database.On("GetGroupPermissionsByGroupID", mock.Anything, grantsTx, grantOwnerID).
 				Return([]record.GroupPermission{{ID: 21, GroupID: grantOwnerID, PermissionID: permManage}}, nil).Once()
 		},
@@ -160,6 +162,8 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 			membershipChanges[4].expectReads(database, administrativeGroupID, false)
 		},
 		expectDecision: func(database *datamocks.Database) {
+			database.On("GetGroupByID", mock.Anything, guardTx, administrativeGroupID).
+				Return(&record.Group{ID: administrativeGroupID, GroupIdentifier: "group"}, nil).Once()
 			expectGroupPermissionsOn(database, guardTx, administrativeGroupID)
 			expectAuthServerPermissionsOn(database, guardTx)
 		},
@@ -346,6 +350,8 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 			membershipChanges[4].expectReads(database, administrativeRoleGroupID, false)
 		},
 		expectDecision: func(database *datamocks.Database) {
+			database.On("GetGroupByID", mock.Anything, guardTx, administrativeRoleGroupID).
+				Return(&record.Group{ID: administrativeRoleGroupID, GroupIdentifier: "group"}, nil).Once()
 			expectGroupPermissionsOn(database, guardTx, administrativeRoleGroupID)
 			expectAuthServerPermissionsOn(database, guardTx)
 		},

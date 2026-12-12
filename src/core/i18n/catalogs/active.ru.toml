@@ -1603,7 +1603,7 @@
 "adminconsole.admin_users.roles.removed" = "Роль удалена. Сохраните, чтобы применить изменение."
 
 "adminconsole.admin_users.groups.field.group" = "Группа"
-"adminconsole.admin_users.groups.lead" = "Каждый участник группы получает разрешения самой группы и ее ролей, а также ее атрибуты."
+"adminconsole.admin_users.groups.lead" = "Пользователи в группе получают разрешения самой группы и ее ролей, а также ее атрибуты."
 "adminconsole.admin_users.groups.select_group" = "Выберите группу"
 "adminconsole.admin_users.groups.grant_button" = "Добавить в группу"
 "adminconsole.admin_users.groups.col_membership" = "Группы"
@@ -1906,7 +1906,7 @@
 "adminconsole.admin_roles.permissions_confirm.permissions_not_found" = "Эти разрешения больше не существуют и удалены из ваших изменений: {{.permissions}}. Проверьте оставшиеся изменения перед подтверждением."
 "adminconsole.admin_roles.permissions_confirm.chosen_permission_not_found" = "Выбранное разрешение больше не существует и удалено из ваших изменений. Проверьте оставшиеся изменения перед подтверждением."
 
-"adminconsole.admin_roles.users.intro" = "Пользователи, которые имеют эту роль напрямую. Участники групп с этой ролью здесь не отображаются."
+"adminconsole.admin_roles.users.intro" = "Пользователи, которые имеют эту роль напрямую."
 "adminconsole.admin_roles.users.add_button" = "Добавить пользователей"
 "adminconsole.admin_roles.users.col_user" = "Пользователь"
 "adminconsole.admin_roles.users.col_subject" = "Subject"

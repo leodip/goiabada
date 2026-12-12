@@ -485,6 +485,7 @@ func TestHandleGroupRolesPut(t *testing.T) {
 		tx := &sql.Tx{}
 		datamocks.ExpectRunInTransaction(database, tx)
 		database.On("AcquireManagePermissionRow", mock.Anything, tx).Return(permManage, nil).Once()
+		database.On("GetGroupByID", mock.Anything, tx, int64(7)).Return(&record.Group{ID: 7}, nil).Once()
 		database.On("GetGroupRolesByGroupID", mock.Anything, tx, int64(7)).Return([]record.GroupRole{
 			{ID: 88, GroupID: 7, RoleID: holderRoleAdmin1},
 		}, nil).Once()
@@ -514,6 +515,7 @@ func TestHandleGroupRolesPut(t *testing.T) {
 		tx := &sql.Tx{}
 		datamocks.ExpectRunInTransaction(database, tx)
 		database.On("AcquireManagePermissionRow", mock.Anything, tx).Return(permManage, nil).Once()
+		database.On("GetGroupByID", mock.Anything, tx, int64(7)).Return(&record.Group{ID: 7}, nil).Once()
 		database.On("GetGroupRolesByGroupID", mock.Anything, tx, int64(7)).Return([]record.GroupRole{}, nil).Once()
 		database.On("CreateGroupRole", mock.Anything, tx, mock.MatchedBy(func(gr *record.GroupRole) bool {
 			return gr.GroupID == 7 && gr.RoleID == holderRoleAdmin1

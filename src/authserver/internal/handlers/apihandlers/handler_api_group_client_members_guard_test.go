@@ -287,6 +287,8 @@ func TestGroupClientMembersGuard_RefusesUnderLockWhenClientJoinsConcurrently(t *
 		tx := &sql.Tx{}
 		stub := datamocks.ExpectRunInTransaction(database, tx)
 		expectAdministratorsLock(database, tx)
+		database.On("GetGroupByID", mock.Anything, tx, groupID).
+			Return(&record.Group{ID: groupID, GroupIdentifier: "ops"}, nil).Once()
 		database.On("GetGroupPermissionsByGroupID", mock.Anything, tx, groupID).
 			Return(([]record.GroupPermission)(nil), nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, []int64{groupID}).
@@ -331,6 +333,8 @@ func TestGroupClientMembersGuard_RefusesUnderLockWhenClientJoinsConcurrently(t *
 		tx := &sql.Tx{}
 		stub := datamocks.ExpectRunInTransaction(database, tx)
 		expectAdministratorsLock(database, tx)
+		database.On("GetGroupByID", mock.Anything, tx, groupID).
+			Return(&record.Group{ID: groupID, GroupIdentifier: "ops"}, nil).Once()
 		database.On("GetGroupRolesByGroupID", mock.Anything, tx, groupID).
 			Return(([]record.GroupRole)(nil), nil).Once()
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{roleID}).
@@ -468,6 +472,8 @@ func TestGroupClientMembersGuard_RefusesUnderLockWhenClientJoinsConcurrently(t *
 		tx := &sql.Tx{}
 		stub := datamocks.ExpectRunInTransaction(database, tx)
 		expectAdministratorsLock(database, tx)
+		database.On("GetGroupByID", mock.Anything, tx, groupID).
+			Return(&record.Group{ID: groupID, GroupIdentifier: "ops"}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, []int64{groupID}).
 			Return(([]record.GroupPermission)(nil), nil).Once()
 		database.On("GetGroupRolesByGroupIDs", mock.Anything, tx, []int64{groupID}).
@@ -509,6 +515,8 @@ func TestGroupClientMembersGuard_RechecksOnTransactionRetry(t *testing.T) {
 
 	tx1, tx2 := &sql.Tx{}, &sql.Tx{}
 	expectAdministratorsLock(database, tx1)
+	database.On("GetGroupByID", mock.Anything, tx1, groupID).
+		Return(&record.Group{ID: groupID, GroupIdentifier: "ops"}, nil).Once()
 	database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx1, []int64{groupID}).
 		Return(([]record.GroupPermission)(nil), nil).Once()
 	database.On("GetGroupRolesByGroupIDs", mock.Anything, tx1, []int64{groupID}).
@@ -518,6 +526,8 @@ func TestGroupClientMembersGuard_RechecksOnTransactionRetry(t *testing.T) {
 	database.On("DeleteGroup", mock.Anything, tx1, groupID).Return(nil).Once()
 
 	expectAdministratorsLock(database, tx2)
+	database.On("GetGroupByID", mock.Anything, tx2, groupID).
+		Return(&record.Group{ID: groupID, GroupIdentifier: "ops"}, nil).Once()
 	database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx2, []int64{groupID}).
 		Return(([]record.GroupPermission)(nil), nil).Once()
 	database.On("GetGroupRolesByGroupIDs", mock.Anything, tx2, []int64{groupID}).
@@ -558,6 +568,8 @@ func TestGroupAdministrativeAudit_RerunEmitsCommittedAttemptCountsOnce(t *testin
 
 	tx1, tx2 := &sql.Tx{}, &sql.Tx{}
 	expectAdministratorsLock(database, tx1)
+	database.On("GetGroupByID", mock.Anything, tx1, groupID).
+		Return(&record.Group{ID: groupID, GroupIdentifier: "ops-admins"}, nil).Once()
 	database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx1, []int64{groupID}).
 		Return([]record.GroupPermission{{GroupID: groupID, PermissionID: permAdminRead}}, nil).Once()
 	database.On("GetGroupRolesByGroupIDs", mock.Anything, tx1, []int64{groupID}).
@@ -568,6 +580,8 @@ func TestGroupAdministrativeAudit_RerunEmitsCommittedAttemptCountsOnce(t *testin
 	database.On("DeleteGroup", mock.Anything, tx1, groupID).Return(nil).Once()
 
 	expectAdministratorsLock(database, tx2)
+	database.On("GetGroupByID", mock.Anything, tx2, groupID).
+		Return(&record.Group{ID: groupID, GroupIdentifier: "ops-admins"}, nil).Once()
 	database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx2, []int64{groupID}).
 		Return([]record.GroupPermission{{GroupID: groupID, PermissionID: permAdminRead}}, nil).Once()
 	database.On("GetGroupRolesByGroupIDs", mock.Anything, tx2, []int64{groupID}).
@@ -851,6 +865,8 @@ func TestGroupAdministrativeAudit_CountsAndDeletionRevocation(t *testing.T) {
 		tx := &sql.Tx{}
 		datamocks.ExpectRunInTransaction(database, tx)
 		expectAdministratorsLock(database, tx)
+		database.On("GetGroupByID", mock.Anything, tx, groupID).
+			Return(&record.Group{ID: groupID, GroupIdentifier: "ops-admins"}, nil).Once()
 		// Group holds manage directly AND manage + admin-read via role 99: unique identifiers must
 		// list each once, with role_ids: [99].
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, []int64{groupID}).
@@ -902,6 +918,8 @@ func TestGroupAdministrativeAudit_CountsAndDeletionRevocation(t *testing.T) {
 		tx := &sql.Tx{}
 		datamocks.ExpectRunInTransaction(database, tx)
 		expectAdministratorsLock(database, tx)
+		database.On("GetGroupByID", mock.Anything, tx, groupID).
+			Return(&record.Group{ID: groupID, GroupIdentifier: "readers"}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, []int64{groupID}).
 			Return([]record.GroupPermission{{GroupID: groupID, PermissionID: permAdminRead}}, nil).Once()
 		database.On("GetGroupRolesByGroupIDs", mock.Anything, tx, []int64{groupID}).
@@ -943,6 +961,8 @@ func TestGroupAdministrativeAudit_CountsAndDeletionRevocation(t *testing.T) {
 		tx := &sql.Tx{}
 		stub := datamocks.ExpectRunInTransaction(database, tx)
 		expectAdministratorsLock(database, tx)
+		database.On("GetGroupByID", mock.Anything, tx, groupID).
+			Return(&record.Group{ID: groupID, GroupIdentifier: "readers"}, nil).Once()
 		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, []int64{groupID}).
 			Return([]record.GroupPermission{{GroupID: groupID, PermissionID: permAdminRead}}, nil).Once()
 		database.On("GetGroupRolesByGroupIDs", mock.Anything, tx, []int64{groupID}).
@@ -959,6 +979,119 @@ func TestGroupAdministrativeAudit_CountsAndDeletionRevocation(t *testing.T) {
 		require.Error(t, stub.BodyErr)
 		database.AssertNotCalled(t, "DeleteGroup", mock.Anything, mock.Anything, mock.Anything)
 		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertExpectations(t)
+	})
+}
+
+func TestGroupWrites_GroupDeletedBeforeLockReturns404WithoutEvents(t *testing.T) {
+	t.Parallel()
+
+	const groupID = int64(57)
+
+	t.Run("DELETE /groups/{id} returns 404 without events when group vanished before lock", func(t *testing.T) {
+		t.Parallel()
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		database.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), groupID).
+			Return(&record.Group{ID: groupID, GroupIdentifier: "vanishing"}, nil).Once()
+
+		tx := &sql.Tx{}
+		stub := datamocks.ExpectRunInTransaction(database, tx)
+		expectAdministratorsLock(database, tx)
+		database.On("GetGroupByID", mock.Anything, tx, groupID).Return(nil, nil).Once()
+
+		r := targetRequest(http.MethodDelete, "/api/v1/admin/groups/57", "", manageScope, map[string]string{"id": "57"})
+		rr := httptest.NewRecorder()
+		HandleGroupDelete(database, auditLogger).ServeHTTP(rr, r)
+
+		assert.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
+		code, _ := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "NOT_FOUND", code)
+		require.ErrorIs(t, stub.BodyErr, errGroupNotFound)
+		database.AssertNotCalled(t, "DeleteGroup", mock.Anything, mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertExpectations(t)
+	})
+
+	t.Run("PUT /groups/{id}/permissions returns 404 without events when group vanished before lock", func(t *testing.T) {
+		t.Parallel()
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		database.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), groupID).
+			Return(&record.Group{ID: groupID, GroupIdentifier: "vanishing"}, nil).Once()
+
+		tx := &sql.Tx{}
+		stub := datamocks.ExpectRunInTransaction(database, tx)
+		expectAdministratorsLock(database, tx)
+		database.On("GetGroupByID", mock.Anything, tx, groupID).Return(nil, nil).Once()
+
+		r := targetRequest(http.MethodPut, "/api/v1/admin/groups/57/permissions",
+			`{"permissionIds":[],"expectedPermissionIds":[]}`, manageScope, map[string]string{"id": "57"})
+		rr := httptest.NewRecorder()
+		HandleGroupPermissionsPut(database, auditLogger).ServeHTTP(rr, r)
+
+		assert.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
+		code, _ := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "NOT_FOUND", code)
+		require.ErrorIs(t, stub.BodyErr, errGroupNotFound)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertExpectations(t)
+	})
+
+	t.Run("PUT /groups/{id}/roles returns 404 without events when group vanished before lock", func(t *testing.T) {
+		t.Parallel()
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		database.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), groupID).
+			Return(&record.Group{ID: groupID, GroupIdentifier: "vanishing"}, nil).Once()
+
+		tx := &sql.Tx{}
+		stub := datamocks.ExpectRunInTransaction(database, tx)
+		expectAdministratorsLock(database, tx)
+		database.On("GetGroupByID", mock.Anything, tx, groupID).Return(nil, nil).Once()
+
+		r := newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/groups/57/roles",
+			api.UpdateGroupRolesRequest{RoleIDs: []int64{}, ExpectedRoleIDs: []int64{}}, manageScope, map[string]string{"id": "57"})
+		rr := httptest.NewRecorder()
+		HandleGroupRolesPut(database, auditLogger).ServeHTTP(rr, r)
+
+		assert.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
+		code, _ := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "NOT_FOUND", code)
+		require.ErrorIs(t, stub.BodyErr, errGroupNotFound)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertExpectations(t)
+	})
+
+	t.Run("DELETE /groups/{id} uses locked group identifier in deletion log", func(t *testing.T) {
+		t.Parallel()
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		database.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), groupID).
+			Return(&record.Group{ID: groupID, GroupIdentifier: "old-name"}, nil).Once()
+
+		tx := &sql.Tx{}
+		datamocks.ExpectRunInTransaction(database, tx)
+		expectAdministratorsLock(database, tx)
+		database.On("GetGroupByID", mock.Anything, tx, groupID).
+			Return(&record.Group{ID: groupID, GroupIdentifier: "renamed-under-lock"}, nil).Once()
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, tx, []int64{groupID}).Return(([]record.GroupPermission)(nil), nil).Once()
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, tx, []int64{groupID}).Return(([]record.GroupRole)(nil), nil).Once()
+		database.On("DeleteGroup", mock.Anything, tx, groupID).Return(nil).Once()
+		records := recordLoggedEvents(auditLogger)
+
+		r := targetRequest(http.MethodDelete, "/api/v1/admin/groups/57", "", manageScope, map[string]string{"id": "57"})
+		rr := httptest.NewRecorder()
+		HandleGroupDelete(database, auditLogger).ServeHTTP(rr, r)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		require.Len(t, *records, 1)
+		assert.Equal(t, audit.EventDeletedGroup, (*records)[0].event)
+		assert.Equal(t, "renamed-under-lock", (*records)[0].details["group_identifier"])
 		database.AssertExpectations(t)
 	})
 }

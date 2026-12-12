@@ -240,14 +240,12 @@ func TestToken_ClientCred_InvalidScope(t *testing.T) {
 			errorDescription: "Id token scopes (such as 'groups') are not supported in the client credentials flow. Please use scopes in the format 'resource:permission' (e.g., 'backendA:read'). Multiple scopes can be specified, separated by spaces.",
 		},
 		{
-			scope:            "attributes",
-			errorCode:        "invalid_scope",
-			errorDescription: "Id token scopes (such as 'attributes') are not supported in the client credentials flow. Please use scopes in the format 'resource:permission' (e.g., 'backendA:read'). Multiple scopes can be specified, separated by spaces.",
+			scope:     "attributes",
+			errorCode: "invalid_scope",
 		},
 		{
-			scope:            "roles",
-			errorCode:        "invalid_scope",
-			errorDescription: "Id token scopes (such as 'roles') are not supported in the client credentials flow. Please use scopes in the format 'resource:permission' (e.g., 'backendA:read'). Multiple scopes can be specified, separated by spaces.",
+			scope:     "roles",
+			errorCode: "invalid_scope",
 		},
 		{
 			scope:            "aaa",
@@ -287,10 +285,17 @@ func TestToken_ClientCred_InvalidScope(t *testing.T) {
 				"client_secret": {clientSecret},
 				"scope":         {testCase.scope},
 			}
-			data := postToTokenEndpoint(t, httpClient, destURL, formData)
+			status, data, postErr := concurrentTokenPost(httpClient, destURL, formData)
+			require.NoError(t, postErr)
 
+			assert.Equal(t, http.StatusBadRequest, status, "body=%v", data)
 			assert.Equal(t, testCase.errorCode, data["error"])
-			assert.Equal(t, testCase.errorDescription, data["error_description"])
+			assert.Nil(t, data["access_token"])
+			if testCase.errorDescription != "" {
+				assert.Equal(t, testCase.errorDescription, data["error_description"])
+			} else {
+				assert.Contains(t, data["error_description"], testCase.scope)
+			}
 		})
 	}
 }

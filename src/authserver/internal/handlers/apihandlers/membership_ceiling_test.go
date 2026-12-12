@@ -330,6 +330,7 @@ var membershipChanges = []membershipChange{
 			}
 			datamocks.ExpectRunInTransaction(database, guardTx)
 			expectAdministratorsLock(database, guardTx)
+			database.On("GetGroupByID", mock.Anything, guardTx, group).Return(&record.Group{ID: group, GroupIdentifier: "group"}, nil).Once()
 			if granular {
 				expectGroupPermissionsOn(database, guardTx, group)
 				expectAuthServerPermissionsOn(database, guardTx)
@@ -698,12 +699,12 @@ var clientMembershipChanges = []clientMembershipChange{
 		expectWrite: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, group int64, granular bool) {
 			datamocks.ExpectRunInTransaction(database, clientGroupsTx)
 			expectAdministratorsLock(database, clientGroupsTx)
-			if granular {
-				database.On("GetClientByID", mock.Anything, clientGroupsTx, ceilingClientMemberID).
-					Return(&record.Client{ID: ceilingClientMemberID, ClientIdentifier: "svc-58"}, nil).Once()
-			}
+			database.On("GetClientByID", mock.Anything, clientGroupsTx, ceilingClientMemberID).
+				Return(&record.Client{ID: ceilingClientMemberID, ClientIdentifier: "svc-58"}, nil).Once()
 			database.On("GetClientGroupsByClientID", mock.Anything, clientGroupsTx, ceilingClientMemberID).
 				Return([]record.ClientGroup{}, nil).Once()
+			database.On("GetGroupsByIDs", mock.Anything, clientGroupsTx, []int64{group}).
+				Return([]record.Group{{ID: group, GroupIdentifier: "g"}}, nil).Once()
 			if granular {
 				expectGroupPermissionsOn(database, clientGroupsTx, group)
 				expectAuthServerPermissionsOn(database, clientGroupsTx)
@@ -744,10 +745,8 @@ var clientMembershipChanges = []clientMembershipChange{
 		expectWrite: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, group int64, granular bool) {
 			datamocks.ExpectRunInTransaction(database, clientGroupsTx)
 			expectAdministratorsLock(database, clientGroupsTx)
-			if granular {
-				database.On("GetClientByID", mock.Anything, clientGroupsTx, ceilingClientMemberID).
-					Return(&record.Client{ID: ceilingClientMemberID, ClientIdentifier: "svc-58"}, nil).Once()
-			}
+			database.On("GetClientByID", mock.Anything, clientGroupsTx, ceilingClientMemberID).
+				Return(&record.Client{ID: ceilingClientMemberID, ClientIdentifier: "svc-58"}, nil).Once()
 			database.On("GetClientGroupsByClientID", mock.Anything, clientGroupsTx, ceilingClientMemberID).
 				Return([]record.ClientGroup{{ID: ceilingMembershipRowID, ClientID: ceilingClientMemberID, GroupID: group}}, nil).Once()
 			if granular {

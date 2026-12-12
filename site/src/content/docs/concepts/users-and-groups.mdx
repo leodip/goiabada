@@ -149,13 +149,13 @@ An attribute is a key and a value you attach to a user or a group, such as `depa
 - A **value** is at most 250 characters, and can't contain `<` or `>`.
 - **Include in the access token** and **Include in the ID token** work as they do for groups.
 
-A user's claim holds their own attributes and those of every group they're in. When a user and one of their groups both have an attribute with the same key, the group's value wins. Group attributes don't reach client credentials tokens.
+A user's claim holds their own included attributes and the included attributes of every group they're in. When both have an included attribute with the same key, the group's value wins. Group attributes don't reach client credentials tokens.
 
 ## Administrators
 
 A user or client holding one of the administrative permissions on the `authserver` resource—directly, through a role, or through a group—is an administrator. So a group holding one, directly or through a role, makes every user and client in it an administrator, and adding or removing any member, or deleting the group, needs `authserver:manage`, just as granting the permission directly does.
 
-Once an ordinary group has a client member, changing its permissions or roles also needs `authserver:manage-clients`, and deleting it needs both `authserver:manage-users` and `authserver:manage-clients`.
+Once an ordinary group has a client member, granular administrators changing its permissions or roles also need `authserver:manage-clients`, and deleting it needs both `authserver:manage-users` and `authserver:manage-clients` (full administrators with `authserver:manage` keep access; see [Administrators](/reference/api/administrators/)).
 
 Goiabada also refuses any change that would leave no enabled user holding `authserver:manage`. [Administrators](/reference/api/administrators/) has the whole rule, including [the last administrator](/reference/api/administrators/#the-last-administrator).
 

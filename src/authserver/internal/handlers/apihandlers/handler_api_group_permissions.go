@@ -170,8 +170,7 @@ func HandleGroupPermissionsPut(
 		grantID := func(gp record.GroupPermission) int64 { return gp.ID }
 
 		// One transaction, as the user permission save: a failure part way through commits
-		// nothing, overlapping saves merge item by item with no row lock (group_permissions has no
-		// unique key, so a grant both add is stored twice and collapsed by the next save), and a
+		// nothing, replaceSet collapses any pre-existing duplicate rows on group_permissions, and a
 		// deadlock victim is rerun whole with the plan recomputed from the rows read on the
 		// transaction (#301, #406, #428).
 		//
@@ -192,6 +191,14 @@ func HandleGroupPermissionsPut(
 			administrators, lockErr := lockAdministrators(r.Context(), database, tx)
 			if lockErr != nil {
 				return lockErr
+			}
+
+			currentGroup, readErr := database.GetGroupByID(r.Context(), tx, group.ID)
+			if readErr != nil {
+				return errs.Wrap(readErr, "database error reloading group under lock")
+			}
+			if currentGroup == nil {
+				return errGroupNotFound
 			}
 
 			stored, loadErr := database.GetGroupPermissionsByGroupID(r.Context(), tx, group.ID)
@@ -252,6 +259,10 @@ func HandleGroupPermissionsPut(
 			return
 		}
 		if handleGroupClientMembersScopeRequired(w, r, err) {
+			return
+		}
+		if errors.Is(err, errGroupNotFound) {
+			writeJSONError(w, "Group not found", "NOT_FOUND", http.StatusNotFound)
 			return
 		}
 		if errors.Is(err, errLastAdministrator) {

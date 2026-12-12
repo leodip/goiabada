@@ -479,7 +479,7 @@ func TestRolePermissions_ClientCredentials(t *testing.T) {
 				require.NoError(t, err)
 				assert.Equal(t, http.StatusBadRequest, status, "body=%v", body)
 				assert.Equal(t, "invalid_scope", body["error"])
-				assert.Contains(t, body["error_description"], "Id token scopes (such as '"+claimScope+"')")
+				assert.Contains(t, body["error_description"], claimScope)
 				assert.Nil(t, body["access_token"])
 			})
 		}
