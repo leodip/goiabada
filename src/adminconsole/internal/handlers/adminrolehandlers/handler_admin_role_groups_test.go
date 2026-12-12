@@ -30,6 +30,7 @@ type roleGroupsPagingFakeAPI struct {
 	total          int
 	asked          []int
 	groupCanChange map[int64]bool
+	groupCallerCan map[int64]api.GroupCallerCanResponse
 	getGroupCalls  int
 }
 
@@ -51,11 +52,16 @@ func (f *roleGroupsPagingFakeAPI) GetRoleGroups(_ context.Context, _ string, _ i
 
 func (f *roleGroupsPagingFakeAPI) GetGroup(_ context.Context, _ string, groupID int64) (*api.GetGroupResponse, error) {
 	f.getGroupCalls++
+	if f.groupCallerCan != nil {
+		if cc, ok := f.groupCallerCan[groupID]; ok {
+			return &api.GetGroupResponse{Group: api.GroupResponse{ID: groupID}, CallerCan: cc}, nil
+		}
+	}
 	change := true
 	if f.groupCanChange != nil {
 		change = f.groupCanChange[groupID]
 	}
-	return &api.GetGroupResponse{Group: api.GroupResponse{ID: groupID}, CallerCan: api.GroupCallerCanResponse{Change: change}}, nil
+	return &api.GetGroupResponse{Group: api.GroupResponse{ID: groupID}, CallerCan: api.GroupCallerCanResponse{Change: change, ChangeHoldings: change}}, nil
 }
 
 func roleGroupsOnPage(total, page, pageSize int) []api.GroupResponse {
@@ -275,6 +281,7 @@ type roleGroupsAddFakeAPI struct {
 	roleHoldersErr  error
 	holderPageCalls []holderPageCall
 	groupCanChange  map[int64]bool
+	groupCallerCan  map[int64]api.GroupCallerCanResponse
 	addCalls        int
 	addRoleID       int64
 	addGroupID      int64
@@ -299,20 +306,25 @@ func (f *roleGroupsAddFakeAPI) GetRoleByID(_ context.Context, _ string, roleID i
 	return &api.RoleResponse{ID: roleID, RoleIdentifier: "order-managers", Description: "Manage orders"}, nil
 }
 
-func (f *roleGroupsAddFakeAPI) GetAllGroups(_ context.Context, _ string) ([]api.GroupResponse, error) {
+func (f *roleGroupsAddFakeAPI) GetGroups(_ context.Context, _ string) ([]api.GroupListItemResponse, error) {
 	f.allGroupsCalls++
 	if f.allGroupsErr != nil {
 		return nil, f.allGroupsErr
 	}
-	return f.allGroups, nil
-}
-
-func (f *roleGroupsAddFakeAPI) GetGroup(_ context.Context, _ string, groupID int64) (*api.GetGroupResponse, error) {
-	change := true
-	if f.groupCanChange != nil {
-		change = f.groupCanChange[groupID]
+	items := make([]api.GroupListItemResponse, len(f.allGroups))
+	for i, g := range f.allGroups {
+		cc := api.GroupCallerCanResponse{Change: true, ChangeHoldings: true, Delete: true}
+		if f.groupCallerCan != nil {
+			if custom, ok := f.groupCallerCan[g.ID]; ok {
+				cc = custom
+			}
+		} else if f.groupCanChange != nil {
+			change := f.groupCanChange[g.ID]
+			cc = api.GroupCallerCanResponse{Change: change, ChangeHoldings: change}
+		}
+		items[i] = api.GroupListItemResponse{GroupResponse: g, CallerCan: cc}
 	}
-	return &api.GetGroupResponse{Group: api.GroupResponse{ID: groupID}, CallerCan: api.GroupCallerCanResponse{Change: change}}, nil
+	return items, nil
 }
 
 func (f *roleGroupsAddFakeAPI) GetRoleGroups(_ context.Context, _ string, _ int64, page, size int) ([]api.GroupResponse, int, error) {
@@ -530,6 +542,31 @@ func TestHandleGroupsGetAndSearch_UseHolderCallerCanForNonFullAdmin(t *testing.T
 		assert.False(t, got[2])
 	})
 
+	t.Run("groups tab marks group with client members non-changeable when callerCan.changeHoldings is false", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_groups.html").Once()
+
+		apiClient := &roleGroupsPagingFakeAPI{
+			total: 2,
+			groupCallerCan: map[int64]api.GroupCallerCanResponse{
+				1: {Change: true, ChangeHoldings: true},
+				2: {Change: true, ChangeHoldings: false},
+			},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/roles/4/groups",
+			jwtWithScope("openid authserver:grant-permissions"),
+			handlertest.WithPathValue("roleId", "4"))
+
+		HandleGroupsGet(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		bind := handlertest.Bind(t, httpHelper)
+		got := bind["holderCanChange"].(map[int64]bool)
+		assert.True(t, got[1])
+		assert.False(t, got[2])
+		assert.Equal(t, true, bind["hasClientBlockedGroups"])
+	})
+
 	t.Run("groups search marks ordinary candidate changeable and protected candidate non-changeable", func(t *testing.T) {
 		apiClient := &roleGroupsAddFakeAPI{
 			allGroups: []api.GroupResponse{
@@ -537,6 +574,32 @@ func TestHandleGroupsGetAndSearch_UseHolderCallerCanForNonFullAdmin(t *testing.T
 				{ID: 12, GroupIdentifier: "ops-admins"},
 			},
 			groupCanChange: map[int64]bool{11: true, 12: false},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/roles/4/groups/search?query=ops",
+			jwtWithScope("openid authserver:grant-permissions"),
+			handlertest.WithPathValue("roleId", "4"))
+		rec := httptest.NewRecorder()
+
+		HandleGroupsSearchGet(render.New(fstest.MapFS{}, nil), apiClient).ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		var got HolderSearchResult
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+		require.Len(t, got.Holders, 2)
+		assert.True(t, got.Holders[0].CanChange)
+		assert.False(t, got.Holders[1].CanChange)
+	})
+
+	t.Run("groups search marks group with client members non-changeable when callerCan.changeHoldings is false", func(t *testing.T) {
+		apiClient := &roleGroupsAddFakeAPI{
+			allGroups: []api.GroupResponse{
+				{ID: 11, GroupIdentifier: "ops-team"},
+				{ID: 12, GroupIdentifier: "ops-warehouse", ClientMemberCount: 1},
+			},
+			groupCallerCan: map[int64]api.GroupCallerCanResponse{
+				11: {Change: true, ChangeHoldings: true},
+				12: {Change: true, ChangeHoldings: false},
+			},
 		}
 		req := handlertest.Request(http.MethodGet, "/admin/roles/4/groups/search?query=ops",
 			jwtWithScope("openid authserver:grant-permissions"),

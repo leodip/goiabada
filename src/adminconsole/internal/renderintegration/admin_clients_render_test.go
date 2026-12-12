@@ -420,7 +420,7 @@ func TestRender_ListRemoveButtonsAreNamedForTheirRow(t *testing.T) {
 				GroupID         int64
 				GroupIdentifier string
 			}{GroupID: 5, GroupIdentifier: "admins"},
-			"callerCan": api.GroupCallerCanResponse{Change: true},
+			"callerCan": api.GroupCallerCanResponse{Change: true, ChangeHoldings: true},
 			"granted":   []permission{{ID: 3, Scope: "some-resource:read"}},
 			"resources": []render.Choice{}},
 			"some-resource:read", "pages/permission-list.js"},
@@ -438,7 +438,7 @@ func TestRender_ListRemoveButtonsAreNamedForTheirRow(t *testing.T) {
 				GroupID         int64
 				GroupIdentifier string
 			}{GroupID: 5, GroupIdentifier: "admins"},
-			"callerCan": api.GroupCallerCanResponse{Change: true},
+			"callerCan": api.GroupCallerCanResponse{Change: true, ChangeHoldings: true},
 			"roles": []struct {
 				ID             int64
 				RoleIdentifier string

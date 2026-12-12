@@ -464,6 +464,14 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.Contains(t, writerAllowed, `/admin/roles/4/groups/remove/11`)
 		assert.Contains(t, writerAllowed, `admins`)
 		assert.NotContains(t, writerAllowed, `/admin/roles/4/groups/remove/12`)
+		assert.NotContains(t, writerAllowed, "authserver:manage-clients")
+
+		withClientBlocked := bind(true)
+		withClientBlocked["hasClientBlockedGroups"] = true
+		writerWithClientBlocked := renderPageWithScope(t, renderer, "/admin/roles/4/groups", "/layouts/menu_layout.html", "/admin_roles_groups.html",
+			withClientBlocked, nil, "openid authserver:grant-permissions", "en", settings)
+		assert.Contains(t, writerWithClientBlocked, "authserver:manage-clients")
+		assert.NotContains(t, writerWithClientBlocked, manageOnlySentence)
 
 		writerBlocked := renderPageWithScope(t, renderer, "/admin/roles/4/groups", "/layouts/menu_layout.html", "/admin_roles_groups.html",
 			bind(false), nil, "openid authserver:grant-permissions", "en", settings)

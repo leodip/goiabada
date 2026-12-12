@@ -2,12 +2,10 @@ package adminrolehandlers
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
-	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/abilities"
@@ -24,12 +22,11 @@ type roleGroupsAddGetAPI interface {
 	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
 }
 
-// roleGroupsSearchAPI is what the add-groups search GET needs: the role with callerCan, the full
-// list of groups, the role's paged direct group holders (to mark holders), and each candidate
-// group's callerCan.
+// roleGroupsSearchAPI is what the add-groups search GET needs: the role with callerCan, all
+// groups with each candidate's callerCan, and the role's paged direct group holders (to mark
+// holders).
 type roleGroupsSearchAPI interface {
-	GetAllGroups(ctx context.Context, accessToken string) ([]api.GroupResponse, error)
-	GetGroup(ctx context.Context, accessToken string, groupID int64) (*api.GetGroupResponse, error)
+	GetGroups(ctx context.Context, accessToken string) ([]api.GroupListItemResponse, error)
 	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
 	GetRoleGroups(ctx context.Context, accessToken string, roleID int64, page, size int) ([]api.GroupResponse, int, error)
 }
@@ -133,7 +130,7 @@ func HandleGroupsSearchGet(
 			return
 		}
 
-		allGroups, err := apiClient.GetAllGroups(r.Context(), accessToken)
+		allGroups, err := apiClient.GetGroups(r.Context(), accessToken)
 		if err != nil {
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
@@ -167,19 +164,8 @@ func HandleGroupsSearchGet(
 			holdsRole := directHolders[g.ID]
 			canChange := false
 			if !holdsRole && roleResp.CallerCan.Change {
-				if fullAdmin {
+				if fullAdmin || g.CallerCan.ChangeHoldings {
 					canChange = true
-				} else {
-					groupResp, groupErr := apiClient.GetGroup(r.Context(), accessToken, g.ID)
-					if groupErr != nil {
-						var apiErr *apiclient.APIError
-						if !errors.As(groupErr, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
-							render.HandleAPIErrorJSON(httpHelper, w, r, groupErr)
-							return
-						}
-					} else if groupResp != nil && groupResp.CallerCan.Change {
-						canChange = true
-					}
 				}
 			}
 			holders = append(holders, HolderResult{
@@ -247,9 +233,9 @@ func HandleGroupsAddPost(
 	}
 }
 
-func filterGroups(groups []api.GroupResponse, query string) []api.GroupResponse {
+func filterGroups(groups []api.GroupListItemResponse, query string) []api.GroupListItemResponse {
 	needle := strings.ToLower(query)
-	matched := make([]api.GroupResponse, 0)
+	matched := make([]api.GroupListItemResponse, 0)
 	for _, g := range groups {
 		if strings.Contains(strings.ToLower(g.GroupIdentifier), needle) ||
 			strings.Contains(strings.ToLower(g.Description), needle) {

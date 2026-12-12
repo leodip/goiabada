@@ -824,11 +824,20 @@ drawn from the same template as for a writer rather than a duplicate view:
   caller holds the general write ability for a section but the Admin API reports `callerCan.change`
   is false on a specific record (for example, an administrator account a narrower administrator
   cannot change), draw the page read-only with a notice explaining why it cannot be changed.
+  Groups carry three distinct `callerCan` actions (#1120 decision 11): `callerCan.change` gates
+  settings, attributes and user membership (including the user's **Groups** picker);
+  `callerCan.changeHoldings` gates group **Permissions**, group **Roles**, the role's **Groups**
+  controls and the resource's **Groups with permission** controls; and `callerCan.delete` gates the
+  group list's **Delete** link and the delete page. When `callerCan.change` is true while
+  `callerCan.changeHoldings` or `callerCan.delete` is false, draw the `group_client_members_notice`
+  partial naming `authserver:manage-clients` rather than `manage_only_notice`.
 - **Reading `callerCan` beside related reads**: sub-resource tabs (such as a user's attributes,
   sessions, groups, roles or permissions) read the parent record's envelope (`GetUser`, `GetGroup`,
   `GetRole`, `GetClient`, `GetBrand`) beside the sub-resource read so they receive `callerCan`
   (and `globalSettings` on `GetClient`) from the API rather than re-deriving ceiling rules in the
-  console.
+  console. List and picker views that judge multiple groups (such as the groups list, the user's
+  **Groups** tab and the role's **Add groups** search) read `GetGroups` so each row carries its
+  batch `callerCan` without per-row detail calls.
 - **Saving without overwriting undrawn fields**: when a form omits a field the caller cannot
   change, the POST handler preserves the stored value (or sends only the fields the caller was
   shown) instead of letting an absent form value zero out the stored setting.

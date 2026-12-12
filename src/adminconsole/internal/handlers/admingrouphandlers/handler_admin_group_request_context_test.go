@@ -50,6 +50,10 @@ func (s *groupCtxRecordingAPIClient) GetLookupResources(ctx context.Context, _ s
 	return nil, s.record(ctx)
 }
 
+func (s *groupCtxRecordingAPIClient) GetGroups(ctx context.Context, _ string) ([]api.GroupListItemResponse, error) {
+	return nil, s.record(ctx)
+}
+
 func (s *groupCtxRecordingAPIClient) GetAllGroups(ctx context.Context, _ string) ([]api.GroupResponse, error) {
 	return nil, s.record(ctx)
 }

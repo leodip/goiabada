@@ -30,7 +30,7 @@ func TestRender_AdminGroupsPermissions_SendsTheLoadedList(t *testing.T) {
 			GroupID         int64
 			GroupIdentifier string
 		}{GroupID: 5, GroupIdentifier: "admins"},
-		"callerCan": api.GroupCallerCanResponse{Change: true},
+		"callerCan": api.GroupCallerCanResponse{Change: true, ChangeHoldings: true},
 		"granted": []struct {
 			ID               int64
 			Scope            string
@@ -56,18 +56,24 @@ func TestRender_AdminGroupsPermissions_SendsTheLoadedList(t *testing.T) {
 // member count, and the two booleans that decide which token a membership reaches, drawn as tags.
 func TestRender_AdminGroups(t *testing.T) {
 	out := renderMenuPage(t, "/admin_groups.html", map[string]interface{}{
-		"groups": []api.GroupResponse{
-			{ID: 2, GroupIdentifier: "admins", Description: "Administradores",
-				IncludeInIDToken: true, IncludeInAccessToken: false, MemberCount: 17},
-			{ID: 3, GroupIdentifier: "site-viewers", MemberCount: 0},
+		"groups": []api.GroupListItemResponse{
+			{
+				GroupResponse: api.GroupResponse{ID: 2, GroupIdentifier: "admins", Description: "Administradores",
+					IncludeInIDToken: true, IncludeInAccessToken: false, MemberCount: 17},
+				CallerCan: api.GroupCallerCanResponse{Change: true, ChangeHoldings: true, Delete: true},
+			},
+			{
+				GroupResponse: api.GroupResponse{ID: 3, GroupIdentifier: "site-viewers", MemberCount: 0},
+				CallerCan:     api.GroupCallerCanResponse{Change: true, ChangeHoldings: true, Delete: true},
+			},
 		},
 	})
 
 	assert.Contains(t, out, "admins")
 	assert.Contains(t, out, "Administradores")
 	assert.Contains(t, out, "site-viewers")
-	assert.Regexp(t, `data-label="Membros">17</td>`, out,
-		"the member count column is what GetGroupByID's second return used to carry")
+	assert.Regexp(t, `data-label="Usuários">17</td>`, out,
+		"the user count column is what GetGroupByID's second return used to carry")
 
 	// The token cell, both arms: the first row's ID token tag and no access token tag, and the
 	// second row's word for neither. A row that rendered neither arm would still leave the other
@@ -81,16 +87,19 @@ func TestRender_AdminGroups(t *testing.T) {
 // return value the apiclient answered beside the group.
 func TestRender_AdminGroupDelete(t *testing.T) {
 	out := renderMenuPage(t, "/admin_groups_delete.html", map[string]interface{}{
-		"group":        &api.GroupResponse{ID: 2, GroupIdentifier: "admins", Description: "Administradores"},
-		"callerCan":    api.GroupCallerCanResponse{Change: true},
-		"countOfUsers": 17,
+		"group":          &api.GroupResponse{ID: 2, GroupIdentifier: "admins", Description: "Administradores"},
+		"callerCan":      api.GroupCallerCanResponse{Change: true, ChangeHoldings: true, Delete: true},
+		"countOfUsers":   17,
+		"countOfClients": 3,
 	})
 
 	assert.Contains(t, out, "admins")
 	assert.Contains(t, out, "Administradores")
-	assert.Contains(t, out, "<dt>Membros</dt>")
+	assert.Contains(t, out, "<dt>Usuários</dt>")
 	assert.Regexp(t, `<dd>17 <a`, out,
-		"the count the administrator is about to orphan has to be on the page")
+		"the user count the administrator is about to orphan has to be on the page")
+	assert.Contains(t, out, "<dt>Clientes</dt>") //nolint:misspell // the pt-BR catalog's text: "Clientes" is Portuguese, not a misspelling of "Clients"
+	assert.Contains(t, out, "<dd>3</dd>")
 }
 
 // The attributes page, both arms: a group with attributes and a group with none. The empty arm is
@@ -428,7 +437,7 @@ func (a *resourceGroupsWithPermissionRenderAPI) GetResourceByID(_ context.Contex
 }
 
 func (a *resourceGroupsWithPermissionRenderAPI) GetGroup(_ context.Context, _ string, groupID int64) (*api.GetGroupResponse, error) {
-	return &api.GetGroupResponse{Group: api.GroupResponse{ID: groupID}, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
+	return &api.GetGroupResponse{Group: api.GroupResponse{ID: groupID}, CallerCan: api.GroupCallerCanResponse{Change: true, ChangeHoldings: true}}, nil
 }
 
 func (a *resourceGroupsWithPermissionRenderAPI) SearchGroupsWithPermissionAnnotation(_ context.Context, _ string, _ int64, _, _ int) ([]api.GroupWithPermissionResponse, int, error) {

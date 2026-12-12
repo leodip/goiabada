@@ -1,7 +1,7 @@
 {{define "title"}}{{ T $.ctx "adminconsole.group_tabs.permissions" }} – {{ Isolate $.ctx .group.GroupIdentifier }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
 {{define "head"}}
-{{- if and (Can $.ctx "groups.access.write") .callerCan.Change }}
+{{- if and (Can $.ctx "groups.access.write") .callerCan.ChangeHoldings }}
 <script src="{{ asset "/static/pages/permission-list.js" }}" defer></script>
 {{- end }}
 {{end}}
@@ -11,8 +11,9 @@
 
 {{- $hasWrite := Can $.ctx "groups.access.write" }}
 {{- $canChoose := Can $.ctx "lookup.permissions" }}
-{{- $canEdit := and $hasWrite .callerCan.Change }}
+{{- $canEdit := and $hasWrite .callerCan.ChangeHoldings }}
 {{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
+{{- $blockedByClients := and $hasWrite .callerCan.Change (not .callerCan.ChangeHoldings) }}
 {{- $fullAdmin := Can $.ctx "full-administrator" }}
 
 {{ if $canEdit }}
@@ -88,6 +89,7 @@
 <div class="panel">
   <div class="panel-body stacked">
     {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+    {{ if $blockedByClients }}{{ template "group_client_members_notice" (args $.ctx "adminconsole.admin_groups.client_members_holdings_notice") }}{{ end }}
     <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_groups.permissions.lead" }}{{ SentenceSeparator $.ctx }}{{ T $.ctx "adminconsole.admin_common.next_sign_in_note" }}</p>
     {{ if .granted }}
     <div class="table-scroll" role="region" aria-labelledby="permissionListTitle" tabindex="0">

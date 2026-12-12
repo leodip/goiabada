@@ -33,7 +33,7 @@ func TestInitRoutes_GroupsRoutesOpenForDeclaredAbilities(t *testing.T) {
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"group":{"id":7,"groupIdentifier":"staff","description":"Staff"}}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/groups/7":
-			_, _ = w.Write([]byte(`{"group":{"id":7,"groupIdentifier":"staff","description":"Staff"},"callerCan":{"change":true}}`))
+			_, _ = w.Write([]byte(`{"group":{"id":7,"groupIdentifier":"staff","description":"Staff"},"callerCan":{"change":true,"changeHoldings":true,"delete":true}}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/groups/7":
 			_, _ = w.Write([]byte(`{"group":{"id":7,"groupIdentifier":"staff","description":"Updated"}}`))
 		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/admin/groups/7":

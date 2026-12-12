@@ -9,9 +9,9 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// groupsAPI is what the groups list needs: the one read it renders.
+// groupsAPI is what the groups list needs: the groups together with each row's callerCan.
 type groupsAPI interface {
-	GetAllGroups(ctx context.Context, accessToken string) ([]api.GroupResponse, error)
+	GetGroups(ctx context.Context, accessToken string) ([]api.GroupListItemResponse, error)
 }
 
 func HandleListGet(
@@ -28,7 +28,7 @@ func HandleListGet(
 			return
 		}
 
-		groups, err := apiClient.GetAllGroups(r.Context(), jwtInfo.TokenResponse.AccessToken)
+		groups, err := apiClient.GetGroups(r.Context(), jwtInfo.TokenResponse.AccessToken)
 		if err != nil {
 			render.HandleAPIError(httpHelper, w, r, err)
 			return

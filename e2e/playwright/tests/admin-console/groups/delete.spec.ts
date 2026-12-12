@@ -16,11 +16,12 @@ test("deleting needs the identifier typed, and leaves its members' users in plac
   await expect(page).toHaveTitle(new RegExp(`^Delete group – ${group.identifier} – `));
   await expect(detail(page, "Group identifier")).toHaveText(group.identifier);
   await expect(detail(page, "Description")).toHaveText("To be deleted");
-  await expect(detail(page, "Members")).toHaveText(/^1\b/);
-  await expect(detail(page, "Members").getByRole("link", { name: "View members" })).toHaveAttribute(
+  await expect(detail(page, "Users")).toHaveText(/^1\b/);
+  await expect(detail(page, "Users").getByRole("link", { name: "View members" })).toHaveAttribute(
     "href",
     `/admin/groups/${group.id}/members`,
   );
+  await expect(detail(page, "Clients")).toHaveText("0");
 
   const input = page.getByLabel("To confirm, type the group identifier");
   const deleteButton = page.getByRole("button", { name: "Delete group", exact: true });

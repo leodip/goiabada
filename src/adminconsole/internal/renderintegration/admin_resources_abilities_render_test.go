@@ -302,6 +302,14 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		assert.NotContains(t, granter, `id="remove-8"`)
 		assert.Contains(t, granter, `row-actions.js`)
 		assert.NotContains(t, granter, manageOnlySentence)
+		assert.NotContains(t, granter, "authserver:manage-clients")
+
+		withClientBlocked := bind(false)
+		withClientBlocked["hasClientBlockedGroups"] = true
+		granterWithClientBlocked := renderPageWithScope(t, renderer, "/admin/resources/2/groups-with-permission", "/layouts/menu_layout.html", "/admin_resources_groups_with_permission.html",
+			withClientBlocked, nil, "openid authserver:read-settings authserver:grant-permissions", "en", settings)
+		assert.Contains(t, granterWithClientBlocked, "authserver:manage-clients")
+		assert.NotContains(t, granterWithClientBlocked, manageOnlySentence)
 
 		granterOnAdminPerm := renderPageWithScope(t, renderer, "/admin/resources/2/groups-with-permission", "/layouts/menu_layout.html", "/admin_resources_groups_with_permission.html",
 			bind(true), nil, "openid authserver:read-settings authserver:grant-permissions", "en", settings)

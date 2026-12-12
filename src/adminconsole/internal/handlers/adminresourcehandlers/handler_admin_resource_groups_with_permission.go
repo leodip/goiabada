@@ -163,6 +163,7 @@ func HandleGroupsWithPermissionGet(
 
 		isAdminPerm := builtin.IsAdministrativePermission(resource.ResourceIdentifier, selectedPermissionIdentifier)
 		holderCanChange := make(map[int64]bool, len(groupInfoArr))
+		hasClientBlockedGroups := false
 		if selectedPermission > 0 && loaded.jwtInfo.HasAbility(abilities.GroupsAccessWrite) && (!isAdminPerm || loaded.jwtInfo.HasAbility(abilities.FullAdministrator)) {
 			if loaded.jwtInfo.HasAbility(abilities.FullAdministrator) {
 				for _, g := range groupInfoArr {
@@ -179,8 +180,12 @@ func HandleGroupsWithPermissionGet(
 						render.HandleAPIError(httpHelper, w, r, groupErr)
 						return
 					}
-					if groupResp != nil && groupResp.CallerCan.Change {
-						holderCanChange[g.ID] = true
+					if groupResp != nil {
+						if groupResp.CallerCan.ChangeHoldings {
+							holderCanChange[g.ID] = true
+						} else if groupResp.CallerCan.Change {
+							hasClientBlockedGroups = true
+						}
 					}
 				}
 			}
@@ -200,6 +205,7 @@ func HandleGroupsWithPermissionGet(
 			"selectedPermissionIdentifier":       selectedPermissionIdentifier,
 			"selectedPermissionIsAdministrative": isAdminPerm,
 			"holderCanChange":                    holderCanChange,
+			"hasClientBlockedGroups":             hasClientBlockedGroups,
 			"pageResult":                         pageResult,
 			"paginator":                          p,
 		}
