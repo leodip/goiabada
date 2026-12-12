@@ -88,6 +88,8 @@ This is every `UPPER_SNAKE` code the two APIs answer.
 
 An operation that replaces a whole list, such as a client's redirect URIs, its sign-out redirect URIs, a user's groups or a client's groups, also takes the list as you last read it, in a field named `expected` and the list's name, such as `expectedRedirectURIs` or `expectedGroupIds`. When the stored list is no longer that one, because someone else saved it in between, the save is answered `409` with `CONCURRENT_UPDATE` and changes nothing. Read the list again, apply your change to it, and save again.
 
+`PUT /api/v1/admin/settings/new-user-defaults` replaces both lists together, taking both `expectedRoleIds` and `expectedGroupIds`. Once the request body passes shape and size checks (including the 1,000-entry `groupIds` limit), it compares both expected sets before checking whether requested roles or groups exist, so a stale set still answers `409 CONCURRENT_UPDATE` even when a requested role or group was deleted meanwhile. When both expected sets match, an unknown requested role answers `400` with `handler.new_user_defaults.role_not_found`, and an unknown requested group answers `400` with `handler.new_user_defaults.group_not_found`.
+
 ## Next steps
 
 <CardGrid>

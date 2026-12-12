@@ -738,27 +738,37 @@ func roleCallerCan(r *http.Request, database administrativeRolePolicyDatabase, r
 	return api.RoleCallerCanResponse{Change: change}, nil
 }
 
-// rolesCallerCan builds callerCan.change for a batch of roles together, agreeing with roleCallerCan
-// for every role while reading role permissions once for the whole list. An authserver:manage
-// caller reads nothing extra and gets Change: true for every role (#1127 D1).
-func rolesCallerCan(r *http.Request, database roleAssignmentPolicyDatabase, roleIDs []int64) (map[int64]api.RoleCallerCanResponse, error) {
+type roleListDecision struct {
+	callerCan                  api.RoleCallerCanResponse
+	eligibleForNewUserDefaults bool
+}
+
+// rolesListDecisions builds callerCan.change and eligibleForNewUserDefaults for a batch of roles
+// together, agreeing with roleCallerCan for every role while reading role permissions once for the
+// whole list. An authserver:manage caller still gets Change: true for every role, while
+// eligibleForNewUserDefaults reflects the administrative policy for every caller (#1127 D1, #1122
+// decision 12).
+func rolesListDecisions(r *http.Request, database roleAssignmentPolicyDatabase, roleIDs []int64) (map[int64]roleListDecision, error) {
 	uniqueRoleIDs := firstOccurrences(roleIDs)
-	result := make(map[int64]api.RoleCallerCanResponse, len(uniqueRoleIDs))
+	result := make(map[int64]roleListDecision, len(uniqueRoleIDs))
 	if len(uniqueRoleIDs) == 0 {
-		return result, nil
-	}
-	for _, roleID := range uniqueRoleIDs {
-		result[roleID] = api.RoleCallerCanResponse{Change: true}
-	}
-	if callerHoldsManage(r) {
 		return result, nil
 	}
 	adminRoles, err := administrativeRoles(r.Context(), database, nil, uniqueRoleIDs)
 	if err != nil {
 		return nil, err
 	}
+	isAdmin := make(map[int64]bool, len(adminRoles))
 	for _, role := range adminRoles {
-		result[role.id] = api.RoleCallerCanResponse{Change: false}
+		isAdmin[role.id] = true
+	}
+	isFullAdmin := callerHoldsManage(r)
+	for _, roleID := range uniqueRoleIDs {
+		eligible := !isAdmin[roleID]
+		result[roleID] = roleListDecision{
+			callerCan:                  api.RoleCallerCanResponse{Change: isFullAdmin || eligible},
+			eligibleForNewUserDefaults: eligible,
+		}
 	}
 	return result, nil
 }
@@ -1332,20 +1342,20 @@ func groupHoldingsCallerCan(r *http.Request, database administrativeGroupPolicyD
 	return api.GroupHoldingsCallerCanResponse{ChangeClientMembers: change}, nil
 }
 
-// groupsCallerCan builds callerCan for a batch of groups together, agreeing with groupCallerCan
-// for every group while reading group permissions and roles once for the whole list. An
-// authserver:manage caller reads nothing extra and gets all actions true for every group (#1127
-// D1, #1120 decision 11).
-func groupsCallerCan(r *http.Request, database administrativeGroupPolicyDatabase, groupIDs []int64, clientCounts map[int64]int) (map[int64]api.GroupCallerCanResponse, error) {
+type groupListDecision struct {
+	callerCan                  api.GroupCallerCanResponse
+	eligibleForNewUserDefaults bool
+}
+
+// groupsListDecisions builds callerCan and eligibleForNewUserDefaults for a batch of groups
+// together, agreeing with groupCallerCan for every group while reading group permissions and roles
+// once for the whole list. An authserver:manage caller still gets all callerCan actions true for
+// every group, while eligibleForNewUserDefaults reflects the administrative policy for every caller
+// independently of client membership (#1127 D1, #1120 decision 11, #1122 decision 12).
+func groupsListDecisions(r *http.Request, database administrativeGroupPolicyDatabase, groupIDs []int64, clientCounts map[int64]int) (map[int64]groupListDecision, error) {
 	uniqueGroupIDs := firstOccurrences(groupIDs)
-	result := make(map[int64]api.GroupCallerCanResponse, len(uniqueGroupIDs))
+	result := make(map[int64]groupListDecision, len(uniqueGroupIDs))
 	if len(uniqueGroupIDs) == 0 {
-		return result, nil
-	}
-	if callerHoldsManage(r) {
-		for _, groupID := range uniqueGroupIDs {
-			result[groupID] = buildGroupCallerCan(r, true, clientCounts[groupID])
-		}
 		return result, nil
 	}
 	adminGroups, err := administrativeGroups(r.Context(), database, nil, uniqueGroupIDs)
@@ -1356,8 +1366,13 @@ func groupsCallerCan(r *http.Request, database administrativeGroupPolicyDatabase
 	for _, group := range adminGroups {
 		isAdmin[group.id] = true
 	}
+	isFullAdmin := callerHoldsManage(r)
 	for _, groupID := range uniqueGroupIDs {
-		result[groupID] = buildGroupCallerCan(r, !isAdmin[groupID], clientCounts[groupID])
+		eligible := !isAdmin[groupID]
+		result[groupID] = groupListDecision{
+			callerCan:                  buildGroupCallerCan(r, isFullAdmin || eligible, clientCounts[groupID]),
+			eligibleForNewUserDefaults: eligible,
+		}
 	}
 	return result, nil
 }

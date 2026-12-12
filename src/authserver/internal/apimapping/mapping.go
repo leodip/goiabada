@@ -567,6 +567,45 @@ func ToRoleVisibleClientResponses(clients []record.Client) []api.RoleVisibleClie
 	return responses
 }
 
+// ToSettingsNewUserDefaultsResponse projects the stored new-user default roles and groups to the
+// narrow ID-and-identifier lists returned by /api/v1/admin/settings/new-user-defaults, sorted by
+// identifier ascending (breaking ties by id) (#1122 decision 8). Always returns non-nil slices so
+// empty selections marshal as [].
+func ToSettingsNewUserDefaultsResponse(defaults record.NewUserDefaults) api.SettingsNewUserDefaultsResponse {
+	roles := make([]api.NewUserDefaultRoleResponse, 0, len(defaults.Roles))
+	for _, r := range defaults.Roles {
+		roles = append(roles, api.NewUserDefaultRoleResponse{
+			ID:             r.ID,
+			RoleIdentifier: r.RoleIdentifier,
+		})
+	}
+	slices.SortFunc(roles, func(a, b api.NewUserDefaultRoleResponse) int {
+		if c := strings.Compare(a.RoleIdentifier, b.RoleIdentifier); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	groups := make([]api.NewUserDefaultGroupResponse, 0, len(defaults.Groups))
+	for _, g := range defaults.Groups {
+		groups = append(groups, api.NewUserDefaultGroupResponse{
+			ID:              g.ID,
+			GroupIdentifier: g.GroupIdentifier,
+		})
+	}
+	slices.SortFunc(groups, func(a, b api.NewUserDefaultGroupResponse) int {
+		if c := strings.Compare(a.GroupIdentifier, b.GroupIdentifier); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	return api.SettingsNewUserDefaultsResponse{
+		Roles:  roles,
+		Groups: groups,
+	}
+}
+
 func ToGroupAttributeResponse(attr *record.GroupAttribute) *api.GroupAttributeResponse {
 	if attr == nil {
 		return nil

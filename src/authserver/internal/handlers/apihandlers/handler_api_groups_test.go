@@ -134,17 +134,20 @@ func TestHandleGroupsGet_PublishesEachGroupsOwnCount(t *testing.T) {
 	require.Equal(t, http.StatusOK, rr.Code)
 	var body struct {
 		Groups []struct {
-			ID                int64 `json:"id"`
-			MemberCount       int   `json:"memberCount"`
-			ClientMemberCount int   `json:"clientMemberCount"`
+			ID                         int64 `json:"id"`
+			MemberCount                int   `json:"memberCount"`
+			ClientMemberCount          int   `json:"clientMemberCount"`
+			EligibleForNewUserDefaults bool  `json:"eligibleForNewUserDefaults"`
 		} `json:"groups"`
 	}
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	require.Len(t, body.Groups, 2)
 	assert.Equal(t, 2, body.Groups[0].MemberCount)
 	assert.Equal(t, 3, body.Groups[0].ClientMemberCount)
+	assert.True(t, body.Groups[0].EligibleForNewUserDefaults)
 	assert.Equal(t, 7, body.Groups[1].MemberCount)
 	assert.Equal(t, 0, body.Groups[1].ClientMemberCount)
+	assert.True(t, body.Groups[1].EligibleForNewUserDefaults)
 }
 
 // groups/get-count already answered 500; it now does so through the same helper.
@@ -166,32 +169,44 @@ func TestHandleGroupsGet_IncludesCallerCanInBatch(t *testing.T) {
 		{ID: 5, GroupIdentifier: "staff"},
 		{ID: 6, GroupIdentifier: "direct-admins"},
 		{ID: 7, GroupIdentifier: "role-admins"},
+		{ID: 8, GroupIdentifier: "ordinary-role-group"},
 	}
+	groupIDs := []int64{5, 6, 7, 8}
 
-	t.Run("partial admin evaluates direct and role administrative permissions and client members in batch", func(t *testing.T) {
-		database := datamocks.NewDatabase(t)
+	stubBatchPolicy := func(database *datamocks.Database) {
 		database.On("GetAllGroups", mock.Anything, mock.Anything).Return(groups, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(5)).Return(2, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(6)).Return(1, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(7)).Return(1, nil).Once()
-		database.On("CountGroupClientMembersByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6, 7}).Return(map[int64]int{5: 2}, nil).Once()
-		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6, 7}).Return([]record.GroupPermission{
+		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(8)).Return(0, nil).Once()
+		database.On("CountGroupClientMembersByGroupIDs", mock.Anything, mock.Anything, groupIDs).Return(map[int64]int{5: 2}, nil).Once()
+		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, mock.Anything, groupIDs).Return([]record.GroupPermission{
+			{GroupID: 5, PermissionID: 500},
 			{GroupID: 6, PermissionID: 501},
 		}, nil).Once()
-		database.On("GetGroupRolesByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6, 7}).Return([]record.GroupRole{
+		database.On("GetGroupRolesByGroupIDs", mock.Anything, mock.Anything, groupIDs).Return([]record.GroupRole{
 			{GroupID: 7, RoleID: 99},
+			{GroupID: 8, RoleID: 100},
 		}, nil).Once()
-		database.On("GetRolePermissionsByRoleIDs", mock.Anything, mock.Anything, []int64{99}).Return([]record.RolePermission{
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, mock.Anything, []int64{99, 100}).Return([]record.RolePermission{
 			{RoleID: 99, PermissionID: 502},
+			{RoleID: 100, PermissionID: 500},
+			{RoleID: 100, PermissionID: 777},
 		}, nil).Once()
 		database.On("GetResourceByResourceIdentifier", mock.Anything, mock.Anything, "authserver").Return(&record.Resource{
 			ID:                 1,
 			ResourceIdentifier: "authserver",
 		}, nil).Once()
 		database.On("GetPermissionsByResourceID", mock.Anything, mock.Anything, int64(1)).Return([]record.Permission{
+			{ID: 500, ResourceID: 1, PermissionIdentifier: "manage-account"},
 			{ID: 501, ResourceID: 1, PermissionIdentifier: "read-settings"},
 			{ID: 502, ResourceID: 1, PermissionIdentifier: "manage-roles"},
 		}, nil).Once()
+	}
+
+	t.Run("partial admin evaluates direct and role administrative permissions, client members and eligibility in batch", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		stubBatchPolicy(database)
 
 		req := setTokenContextWithClaims(apiRequestCarryingID("/api/v1/admin/groups"), map[string]interface{}{
 			"scope": "authserver:grant-permissions",
@@ -208,31 +223,43 @@ func TestHandleGroupsGet_IncludesCallerCanInBatch(t *testing.T) {
 					ChangeHoldings bool `json:"changeHoldings"`
 					Delete         bool `json:"delete"`
 				} `json:"callerCan"`
+				EligibleForNewUserDefaults *bool `json:"eligibleForNewUserDefaults"`
 			} `json:"groups"`
 		}
 		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
-		require.Len(t, body.Groups, 3)
-		require.NotNil(t, body.Groups[0].CallerCan)
-		require.NotNil(t, body.Groups[1].CallerCan)
-		require.NotNil(t, body.Groups[2].CallerCan)
+		require.Len(t, body.Groups, 4)
+		for i := range body.Groups {
+			require.NotNil(t, body.Groups[i].CallerCan)
+			require.NotNil(t, body.Groups[i].EligibleForNewUserDefaults)
+		}
 		assert.True(t, body.Groups[0].CallerCan.Change, "ordinary group with clients stays changeable for user moves")
 		assert.False(t, body.Groups[0].CallerCan.ChangeHoldings, "ordinary group with clients requires manage-clients to change holdings")
 		assert.False(t, body.Groups[0].CallerCan.Delete, "grant-permissions cannot delete a group")
+		assert.True(t, *body.Groups[0].EligibleForNewUserDefaults, "ordinary group with client members and manage-account stays eligible")
+
 		assert.False(t, body.Groups[1].CallerCan.Change, "group with direct administrative permission should not be changeable")
 		assert.False(t, body.Groups[1].CallerCan.ChangeHoldings)
 		assert.False(t, body.Groups[1].CallerCan.Delete)
+		assert.False(t, *body.Groups[1].EligibleForNewUserDefaults, "group with direct administrative permission should not be eligible")
+
 		assert.False(t, body.Groups[2].CallerCan.Change, "group with administrative role should not be changeable")
 		assert.False(t, body.Groups[2].CallerCan.ChangeHoldings)
 		assert.False(t, body.Groups[2].CallerCan.Delete)
+		assert.False(t, *body.Groups[2].EligibleForNewUserDefaults, "group with administrative role should not be eligible")
+
+		assert.True(t, body.Groups[3].CallerCan.Change, "group with ordinary role should be changeable")
+		assert.True(t, body.Groups[3].CallerCan.ChangeHoldings, "group without client members allows grant-permissions to change holdings")
+		assert.False(t, body.Groups[3].CallerCan.Delete, "grant-permissions cannot delete a group")
+		assert.True(t, *body.Groups[3].EligibleForNewUserDefaults, "group with ordinary role should be eligible")
+
+		database.AssertNotCalled(t, "GetGroupPermissionsByGroupID", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetGroupRolesByGroupID", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetRolePermissionsByRoleID", mock.Anything, mock.Anything, mock.Anything)
 	})
 
-	t.Run("manage caller gets true for every group with zero policy queries", func(t *testing.T) {
+	t.Run("manage caller gets callerCan true for every group while classifying eligibility in batch", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
-		database.On("GetAllGroups", mock.Anything, mock.Anything).Return(groups, nil).Once()
-		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(5)).Return(2, nil).Once()
-		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(6)).Return(1, nil).Once()
-		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(7)).Return(1, nil).Once()
-		database.On("CountGroupClientMembersByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6, 7}).Return(map[int64]int{5: 2}, nil).Once()
+		stubBatchPolicy(database)
 
 		req := setTokenContextWithClaims(apiRequestCarryingID("/api/v1/admin/groups"), map[string]interface{}{
 			"scope": manageScope,
@@ -249,35 +276,46 @@ func TestHandleGroupsGet_IncludesCallerCanInBatch(t *testing.T) {
 					ChangeHoldings bool `json:"changeHoldings"`
 					Delete         bool `json:"delete"`
 				} `json:"callerCan"`
+				EligibleForNewUserDefaults *bool `json:"eligibleForNewUserDefaults"`
 			} `json:"groups"`
 		}
 		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
-		require.Len(t, body.Groups, 3)
+		require.Len(t, body.Groups, 4)
 		for _, g := range body.Groups {
 			require.NotNil(t, g.CallerCan)
+			require.NotNil(t, g.EligibleForNewUserDefaults)
 			assert.True(t, g.CallerCan.Change)
 			assert.True(t, g.CallerCan.ChangeHoldings)
 			assert.True(t, g.CallerCan.Delete)
 		}
-		database.AssertNotCalled(t, "GetGroupPermissionsByGroupIDs", mock.Anything, mock.Anything, mock.Anything)
-		database.AssertNotCalled(t, "GetGroupRolesByGroupIDs", mock.Anything, mock.Anything, mock.Anything)
+		assert.True(t, *body.Groups[0].EligibleForNewUserDefaults, "ordinary group with client members stays eligible")
+		assert.False(t, *body.Groups[1].EligibleForNewUserDefaults, "directly administrative group is ineligible even for manage")
+		assert.False(t, *body.Groups[2].EligibleForNewUserDefaults, "indirectly administrative group is ineligible even for manage")
+		assert.True(t, *body.Groups[3].EligibleForNewUserDefaults, "ordinary group with ordinary role stays eligible")
+
+		database.AssertNotCalled(t, "GetGroupPermissionsByGroupID", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetGroupRolesByGroupID", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "GetRolePermissionsByRoleID", mock.Anything, mock.Anything, mock.Anything)
 	})
 
-	t.Run("policy read failure returns 500", func(t *testing.T) {
-		database := datamocks.NewDatabase(t)
-		database.On("GetAllGroups", mock.Anything, mock.Anything).Return(groups, nil).Once()
-		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(5)).Return(2, nil).Once()
-		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(6)).Return(1, nil).Once()
-		database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(7)).Return(1, nil).Once()
-		database.On("CountGroupClientMembersByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6, 7}).Return(map[int64]int{}, nil).Once()
-		database.On("GetGroupPermissionsByGroupIDs", mock.Anything, mock.Anything, []int64{5, 6, 7}).Return(([]record.GroupPermission)(nil), errs.New("db down")).Once()
+	for _, scope := range []string{"authserver:grant-permissions", manageScope} {
+		t.Run("policy read failure returns 500 for "+scope, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.On("GetAllGroups", mock.Anything, mock.Anything).Return(groups, nil).Once()
+			database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(5)).Return(2, nil).Once()
+			database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(6)).Return(1, nil).Once()
+			database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(7)).Return(1, nil).Once()
+			database.On("CountGroupMembers", mock.Anything, mock.Anything, int64(8)).Return(0, nil).Once()
+			database.On("CountGroupClientMembersByGroupIDs", mock.Anything, mock.Anything, groupIDs).Return(map[int64]int{}, nil).Once()
+			database.On("GetGroupPermissionsByGroupIDs", mock.Anything, mock.Anything, groupIDs).Return(([]record.GroupPermission)(nil), errs.New("db down")).Once()
 
-		req := setTokenContextWithClaims(apiRequestCarryingID("/api/v1/admin/groups"), map[string]interface{}{
-			"scope": "authserver:grant-permissions",
+			req := setTokenContextWithClaims(apiRequestCarryingID("/api/v1/admin/groups"), map[string]interface{}{
+				"scope": scope,
+			})
+			rr := httptest.NewRecorder()
+			HandleGroupsGet(database).ServeHTTP(rr, req)
+
+			assert.Equal(t, http.StatusInternalServerError, rr.Code)
 		})
-		rr := httptest.NewRecorder()
-		HandleGroupsGet(database).ServeHTTP(rr, req)
-
-		assert.Equal(t, http.StatusInternalServerError, rr.Code)
-	})
+	}
 }

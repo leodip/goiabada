@@ -13,6 +13,8 @@ import (
 	handlermocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -527,6 +529,7 @@ func TestHandleGroupRolesPut(t *testing.T) {
 			{RoleID: holderRoleAdmin1, PermissionID: permAdminRead},
 		}, nil).Once()
 		expectAuthServerPermissionsOn(database, tx)
+		database.On("IsGroupInNewUserDefaults", mock.Anything, tx, int64(7)).Return(false, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, tx, int64(7)).Return(5, nil).Once()
 		database.On("CountGroupClientMembers", mock.Anything, tx, int64(7)).Return(2, nil).Once()
 
@@ -553,6 +556,63 @@ func TestHandleGroupRolesPut(t *testing.T) {
 		assert.Equal(t, []string{"authserver:admin-read"}, payloads[1]["permission_identifiers"])
 		assert.Equal(t, 5, payloads[1]["user_count"])
 		assert.Equal(t, 2, payloads[1]["client_count"])
+	})
+
+	t.Run("manage caller refused giving administrative role to a new-user default group under lock", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlermocks.NewAuditLogger(t)
+		database.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Group{ID: 7}, nil).Once()
+		database.On("GetRolesByIDs", mock.Anything, (*sql.Tx)(nil), []int64{holderRoleAdmin1}).Return([]record.Role{{ID: holderRoleAdmin1}}, nil).Once()
+
+		tx := &sql.Tx{}
+		datamocks.ExpectRunInTransaction(database, tx)
+		database.On("AcquireManagePermissionRow", mock.Anything, tx).Return(permManage, nil).Once()
+		database.On("GetGroupByID", mock.Anything, tx, int64(7)).Return(&record.Group{ID: 7}, nil).Once()
+		database.On("GetGroupRolesByGroupID", mock.Anything, tx, int64(7)).Return([]record.GroupRole{}, nil).Once()
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{holderRoleAdmin1}).Return([]record.RolePermission{
+			{RoleID: holderRoleAdmin1, PermissionID: permAdminRead},
+		}, nil).Once()
+		expectAuthServerPermissionsOn(database, tx)
+		database.On("IsGroupInNewUserDefaults", mock.Anything, tx, int64(7)).Return(true, nil).Once()
+
+		rr := httptest.NewRecorder()
+		HandleGroupRolesPut(database, auditLogger).ServeHTTP(rr, inRequestLanguage(newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/groups/7/roles",
+			api.UpdateGroupRolesRequest{RoleIDs: []int64{holderRoleAdmin1}, ExpectedRoleIDs: []int64{}}, roleTestManageScope, map[string]string{"id": "7"}), "pt-BR"))
+
+		require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		var errResp api.ErrorResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+		assert.Equal(t, i18n.ErrCodeGroupNewUserDefaultAdministrativeRole, errResp.ErrorCode)
+		assert.Contains(t, errResp.ErrorDescription, "novos usuários")
+		database.AssertNotCalled(t, "CreateGroupRole", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "DeleteGroupRole", mock.Anything, mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("database error checking new-user default group under lock answers 500", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlermocks.NewAuditLogger(t)
+		database.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(&record.Group{ID: 7}, nil).Once()
+		database.On("GetRolesByIDs", mock.Anything, (*sql.Tx)(nil), []int64{holderRoleAdmin1}).Return([]record.Role{{ID: holderRoleAdmin1}}, nil).Once()
+
+		tx := &sql.Tx{}
+		datamocks.ExpectRunInTransaction(database, tx)
+		database.On("AcquireManagePermissionRow", mock.Anything, tx).Return(permManage, nil).Once()
+		database.On("GetGroupByID", mock.Anything, tx, int64(7)).Return(&record.Group{ID: 7}, nil).Once()
+		database.On("GetGroupRolesByGroupID", mock.Anything, tx, int64(7)).Return([]record.GroupRole{}, nil).Once()
+		database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{holderRoleAdmin1}).Return([]record.RolePermission{
+			{RoleID: holderRoleAdmin1, PermissionID: permAdminRead},
+		}, nil).Once()
+		expectAuthServerPermissionsOn(database, tx)
+		database.On("IsGroupInNewUserDefaults", mock.Anything, tx, int64(7)).Return(false, errs.New("db failure")).Once()
+
+		rr := httptest.NewRecorder()
+		HandleGroupRolesPut(database, auditLogger).ServeHTTP(rr, newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/groups/7/roles",
+			api.UpdateGroupRolesRequest{RoleIDs: []int64{holderRoleAdmin1}, ExpectedRoleIDs: []int64{}}, roleTestManageScope, map[string]string{"id": "7"}))
+
+		require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+		database.AssertNotCalled(t, "CreateGroupRole", mock.Anything, mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	})
 }
 

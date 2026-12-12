@@ -891,7 +891,13 @@ func TestHandleActivatePost_HappyPath(t *testing.T) {
 			created = args.Get(2).(*usercreation.Input)
 			steps = append(steps, "create account")
 		}).
-		Return(&record.User{ID: 3, Email: activateTestEmail}, nil).Once()
+		Return(&usercreation.Result{
+			User: &record.User{ID: 3, Email: activateTestEmail},
+			Defaults: record.NewUserDefaults{
+				Roles:  []record.NewUserDefaultRoleItem{{ID: 11, RoleIdentifier: "customer"}},
+				Groups: []record.NewUserDefaultGroupItem{{ID: 21, GroupIdentifier: "everyone"}},
+			},
+		}, nil).Once()
 
 	var createdDetails, activatedDetails map[string]interface{}
 	auditLogger.On("Log", mock.Anything, audit.EventCreatedUser, mock.Anything).Run(func(args mock.Arguments) {
@@ -917,13 +923,22 @@ func TestHandleActivatePost_HappyPath(t *testing.T) {
 	assert.Equal(t, []string{"begin", "create account", "consume", "commit",
 		audit.EventCreatedUser, audit.EventActivatedAccount}, steps)
 	// Both entries name the new account by its id and its address by the digest, never the
-	// address itself (#779 decision 1).
-	wantDetails := map[string]interface{}{
+	// address itself (#779 decision 1). created_user carries the committed direct default grants;
+	// activated_account keeps its own distinct payload (#1122 decision 6).
+	assert.Equal(t, map[string]interface{}{
 		"user_id":      int64(3),
 		"email_digest": lowercaseAddressDigest("user+tag@example.com"),
-	}
-	assert.Equal(t, wantDetails, createdDetails)
-	assert.Equal(t, wantDetails, activatedDetails)
+		"default_roles": []map[string]interface{}{
+			{"id": int64(11), "role_identifier": "customer"},
+		},
+		"default_groups": []map[string]interface{}{
+			{"id": int64(21), "group_identifier": "everyone"},
+		},
+	}, createdDetails)
+	assert.Equal(t, map[string]interface{}{
+		"user_id":      int64(3),
+		"email_digest": lowercaseAddressDigest("user+tag@example.com"),
+	}, activatedDetails)
 	database.AssertNotCalled(t, "DeletePreRegistration", mock.Anything, mock.Anything, mock.Anything)
 
 	// The account gets the password typed into this form, whoever registered the address: the
@@ -1217,7 +1232,7 @@ func TestHandleActivatePost_AFailureCommitsNothing(t *testing.T) {
 				codeHash string) *datamocks.RunInTransactionStub {
 				stub := datamocks.ExpectRunInTransaction(database, activationTx)
 				userCreator.On("CreateUserInTransaction", mock.Anything, activationTx, mock.Anything).
-					Return(&record.User{ID: 3, Email: activateTestEmail}, nil).Once()
+					Return(&usercreation.Result{User: &record.User{ID: 3, Email: activateTestEmail}}, nil).Once()
 				database.On("DeletePreRegistrationHoldingCode", mock.Anything, activationTx, int64(7), codeHash).
 					Return(false, errs.New("connection reset")).Once()
 				return stub
@@ -1230,7 +1245,7 @@ func TestHandleActivatePost_AFailureCommitsNothing(t *testing.T) {
 				codeHash string) *datamocks.RunInTransactionStub {
 				stub := datamocks.ExpectRunInTransactionThenFail(database, activationTx, errs.New("commit refused"))
 				userCreator.On("CreateUserInTransaction", mock.Anything, activationTx, mock.Anything).
-					Return(&record.User{ID: 3, Email: activateTestEmail}, nil).Once()
+					Return(&usercreation.Result{User: &record.User{ID: 3, Email: activateTestEmail}}, nil).Once()
 				database.On("DeletePreRegistrationHoldingCode", mock.Anything, activationTx, int64(7), codeHash).Return(true, nil).Once()
 				return stub
 			},
@@ -1296,7 +1311,7 @@ func TestHandleActivatePost_DeletedMeanwhile(t *testing.T) {
 	passwordValidator.On("ValidatePassword", record.PasswordPolicyMedium, chosenPassword, mock.Anything).Return(nil).Once()
 	stub := datamocks.ExpectRunInTransaction(database, activationTx)
 	userCreator.On("CreateUserInTransaction", mock.Anything, activationTx, mock.Anything).
-		Return(&record.User{ID: 3, Email: activateTestEmail}, nil).Once()
+		Return(&usercreation.Result{User: &record.User{ID: 3, Email: activateTestEmail}}, nil).Once()
 	database.On("DeletePreRegistrationHoldingCode", mock.Anything, activationTx, int64(7), codeHash).Return(false, nil).Once()
 	expectRenderedLinkExpiredAt(pageRenderer, http.StatusBadRequest)
 	expectAuditFailedActivationCode(auditLogger, "code_no_longer_outstanding", 0)
@@ -1368,7 +1383,7 @@ func TestHandleActivatePost_LinkMarkerCleanupFailureNamesUserID(t *testing.T) {
 	datamocks.ExpectRunInTransaction(database, activationTx)
 	database.On("DeletePreRegistrationHoldingCode", mock.Anything, activationTx, int64(7), codeHash).Return(true, nil).Once()
 	userCreator.On("CreateUserInTransaction", mock.Anything, activationTx, mock.Anything).
-		Return(&record.User{ID: 3, Email: activateTestEmail}, nil).Once()
+		Return(&usercreation.Result{User: &record.User{ID: 3, Email: activateTestEmail}}, nil).Once()
 	auditLogger.On("Log", mock.Anything, audit.EventCreatedUser, mock.Anything).Return().Once()
 	auditLogger.On("Log", mock.Anything, audit.EventActivatedAccount, mock.Anything).Return().Once()
 	pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html",

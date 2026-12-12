@@ -47,6 +47,7 @@ type roleGroupsDatabase interface {
 	GetGroupRoleByGroupIDAndRoleID(ctx context.Context, tx *sql.Tx, groupID, roleID int64) (*record.GroupRole, error)
 	GetRoleByID(ctx context.Context, tx *sql.Tx, roleID int64) (*record.Role, error)
 	GetRoleGroupsPaginated(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.Group, int, error)
+	IsGroupInNewUserDefaults(ctx context.Context, tx *sql.Tx, groupID int64) (bool, error)
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 }
 
@@ -564,6 +565,23 @@ func HandleRoleGroupAddPost(database roleGroupsDatabase, auditLogger AuditLogger
 						return scopeErr
 					}
 				}
+			} else {
+				// Even authserver:manage cannot assign an administrative role to a group in
+				// new-user defaults under the administrators' lock (#1122 decisions 10 and 11).
+				roles, readErr := administrativeRoles(r.Context(), database, tx, []int64{role.ID})
+				if readErr != nil {
+					return readErr
+				}
+				attemptAdminRoles = roles
+				if len(attemptAdminRoles) > 0 {
+					inDefaults, defaultErr := database.IsGroupInNewUserDefaults(r.Context(), tx, group.ID)
+					if defaultErr != nil {
+						return errs.Wrap(defaultErr, "database error checking new-user default groups under lock")
+					}
+					if inDefaults {
+						return errGroupNewUserDefaultAdministrativeRole
+					}
+				}
 			}
 			if createErr := database.CreateGroupRole(r.Context(), tx, &record.GroupRole{
 				GroupID: group.ID,
@@ -574,17 +592,11 @@ func HandleRoleGroupAddPost(database roleGroupsDatabase, auditLogger AuditLogger
 				}
 				return errs.Wrap(createErr, "database error creating group role")
 			}
-			if holdsManage {
-				roles, readErr := administrativeRoles(r.Context(), database, tx, []int64{role.ID})
-				if readErr != nil {
-					return readErr
-				}
-				attemptAdminRoles = roles
-				if len(attemptAdminRoles) > 0 {
-					attemptUserCount, attemptClientCount, readErr = countGroupMembersTx(r.Context(), database, tx, group.ID)
-					if readErr != nil {
-						return readErr
-					}
+			if holdsManage && len(attemptAdminRoles) > 0 {
+				var countErr error
+				attemptUserCount, attemptClientCount, countErr = countGroupMembersTx(r.Context(), database, tx, group.ID)
+				if countErr != nil {
+					return countErr
 				}
 			}
 			adminRoles = attemptAdminRoles
@@ -601,6 +613,10 @@ func HandleRoleGroupAddPost(database roleGroupsDatabase, auditLogger AuditLogger
 		}
 		if errors.Is(err, errRoleAlreadyAssigned) {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeRoleGroupAlreadyHolds, nil))
+			return
+		}
+		if errors.Is(err, errGroupNewUserDefaultAdministrativeRole) {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeGroupNewUserDefaultAdministrativeRole, nil))
 			return
 		}
 		if handleAdministratorChangeRefused(w, r, auditLogger, err) {

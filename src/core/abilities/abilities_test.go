@@ -304,6 +304,41 @@ func TestFromScope_SingleAndCombinedScopeSets(t *testing.T) {
 		}
 	})
 
+	t.Run("new-user-defaults.write requires manage or manage-settings paired with manage-users or grant-permissions", func(t *testing.T) {
+		assert.Equal(t, "new-user-defaults.write", NewUserDefaultsWrite.String())
+		require.True(t, IsValid(NewUserDefaultsWrite), "new-user-defaults.write must be a declared ability")
+
+		for _, scope := range []string{
+			"authserver:manage",
+			"authserver:manage-settings authserver:manage-users",
+			"authserver:manage-settings authserver:grant-permissions",
+		} {
+			assert.True(t, FromScope(scope).Has(NewUserDefaultsWrite), "scope %q must hold new-user-defaults.write", scope)
+		}
+
+		for _, scope := range []string{
+			"authserver:admin-read",
+			"authserver:read-settings",
+			"authserver:manage-settings",
+			"authserver:manage-users",
+			"authserver:grant-permissions",
+			"authserver:read-users",
+			"authserver:manage-roles",
+			"authserver:manage-clients",
+			"authserver:manage-account",
+			"authserver:browser-sessions",
+			"authserver:read-settings authserver:manage-users",
+			"authserver:read-settings authserver:grant-permissions",
+			"authserver:manage-settings authserver:read-users",
+			"authserver:manage-settings authserver:manage-roles",
+			"authserver:manage-settings authserver:manage-clients",
+			"authserver:manage-users authserver:grant-permissions",
+			"authserver:admin-read authserver:manage-users",
+		} {
+			assert.False(t, FromScope(scope).Has(NewUserDefaultsWrite), "scope %q must not hold new-user-defaults.write", scope)
+		}
+	})
+
 	t.Run("authserver:manage holds every declared ability", func(t *testing.T) {
 		held := FromScope("authserver:manage")
 		for ability := range abilityScopeSets {

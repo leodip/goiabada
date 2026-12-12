@@ -243,3 +243,178 @@ func TestAcquireManagePermissionRow_TheFirstOrdinaryReadAfterItSeesWhatCommitted
 	require.Len(t, sessions, 1, "the session another connection committed after the lock returned")
 	assert.Equal(t, committed.ID, sessions[0].ID)
 }
+
+// AcquireManagePermissionRowForShare's contract: it answers the authserver resource's manage
+// permission id (ignoring decoys), writes nothing, requires a transaction, and refuses cancelled
+// contexts (#1122 decision 5).
+func TestAcquireManagePermissionRowForShare(t *testing.T) {
+	ctx := context.Background()
+	manage := managePermissionRow(t)
+
+	otherResource := createTestResource(t)
+	decoyManage := &record.Permission{PermissionIdentifier: builtin.ManagePermissionIdentifier, Description: "Not the administrators'", ResourceID: otherResource.ID}
+	require.NoError(t, database.CreatePermission(ctx, nil, decoyManage))
+	authServer, err := database.GetResourceByResourceIdentifier(ctx, nil, builtin.AuthServerResourceIdentifier)
+	require.NoError(t, err)
+	require.NotNil(t, authServer)
+	decoySibling := createTestPermission(t, authServer)
+
+	before, err := database.GetPermissionByID(ctx, nil, manage.ID)
+	require.NoError(t, err)
+	require.NotNil(t, before)
+
+	tx := beginTx(t)
+	id, err := database.AcquireManagePermissionRowForShare(ctx, tx)
+	require.NoError(t, err)
+	require.NoError(t, database.CommitTransaction(ctx, tx))
+
+	assert.Equal(t, manage.ID, id, "the authserver resource's manage permission, not the decoys %d and %d", decoyManage.ID, decoySibling.ID)
+
+	after, err := database.GetPermissionByID(ctx, nil, manage.ID)
+	require.NoError(t, err)
+	require.NotNil(t, after)
+	assert.Equal(t, before.PermissionIdentifier, after.PermissionIdentifier)
+	assert.Equal(t, before.Description, after.Description)
+	assert.Equal(t, before.ResourceID, after.ResourceID)
+	assert.True(t, before.UpdatedAt.Time.Equal(after.UpdatedAt.Time),
+		"taking the shared lock writes nothing: updated_at is %v and was %v", after.UpdatedAt.Time, before.UpdatedAt.Time)
+
+	t.Run("without a transaction the shared lock would release immediately", func(t *testing.T) {
+		_, err := database.AcquireManagePermissionRowForShare(ctx, nil)
+		assert.Error(t, err)
+	})
+
+	t.Run("an already cancelled context is refused", func(t *testing.T) {
+		tx := beginTx(t)
+		_, err := database.AcquireManagePermissionRowForShare(cancelled(), tx)
+		require.Error(t, err)
+		assert.ErrorIs(t, err, context.Canceled)
+	})
+}
+
+func TestAcquireManagePermissionRowForShare_RefusesWhereThereIsNoManagePermission(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	h := migratedIsolatedDB(t)
+
+	tx, err := h.DB.BeginTransaction(ctx)
+	require.NoError(t, err)
+	_, err = h.DB.AcquireManagePermissionRowForShare(ctx, tx)
+	require.Error(t, err, "no authserver resource")
+	require.NoError(t, h.DB.RollbackTransaction(ctx, tx))
+
+	resource := &record.Resource{ResourceIdentifier: builtin.AuthServerResourceIdentifier, Description: "Authorization server (system-level)"}
+	require.NoError(t, h.DB.CreateResource(ctx, nil, resource))
+	require.NoError(t, h.DB.CreatePermission(ctx, nil, &record.Permission{PermissionIdentifier: builtin.AdminReadPermissionIdentifier, Description: "Read", ResourceID: resource.ID}))
+	other := &record.Resource{ResourceIdentifier: "lock-share-decoy", Description: "Another resource"}
+	require.NoError(t, h.DB.CreateResource(ctx, nil, other))
+	require.NoError(t, h.DB.CreatePermission(ctx, nil, &record.Permission{PermissionIdentifier: builtin.ManagePermissionIdentifier, Description: "Not the administrators'", ResourceID: other.ID}))
+
+	tx, err = h.DB.BeginTransaction(ctx)
+	require.NoError(t, err)
+	_, err = h.DB.AcquireManagePermissionRowForShare(ctx, tx)
+	require.Error(t, err, "an authserver resource without manage, beside another resource's manage")
+	require.NoError(t, h.DB.RollbackTransaction(ctx, tx))
+}
+
+// Two account creations holding the shared administrators' lock do not wait for each other on
+// multi-connection engines (#1122 decision 5).
+func TestAcquireManagePermissionRowForShare_TwoHoldersDoNotWaitForEachOther(t *testing.T) {
+	skipWhereRemovalsCannotOverlap(t)
+	ctx := context.Background()
+	other := secondDatabase(t)
+	manage := managePermissionRow(t)
+
+	first := beginTx(t)
+	firstID, err := database.AcquireManagePermissionRowForShare(ctx, first)
+	require.NoError(t, err)
+	assert.Equal(t, manage.ID, firstID)
+
+	second, err := other.BeginTransaction(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = other.RollbackTransaction(context.Background(), second) })
+
+	bounded, cancel := context.WithTimeout(ctx, blockedCeiling)
+	defer cancel()
+	secondID, err := other.AcquireManagePermissionRowForShare(bounded, second)
+	require.NoError(t, err, "the second shared lock answers while the first transaction holds its lock")
+	assert.Equal(t, manage.ID, secondID)
+}
+
+// The shared administrators' lock serializes with the exclusive administrators' lock in both
+// directions, and a read taken after waiting for an exclusive holder sees what that holder
+// committed (#1122 decision 5).
+func TestAcquireManagePermissionRowForShare_SerializesWithExclusiveAcquisition(t *testing.T) {
+	skipWhereRemovalsCannotOverlap(t)
+
+	t.Run("shared holder blocks exclusive waiter until commit", func(t *testing.T) {
+		other := secondDatabase(t)
+		manage := managePermissionRow(t)
+
+		holder := beginTx(t)
+		_, err := database.AcquireManagePermissionRowForShare(context.Background(), holder)
+		require.NoError(t, err)
+
+		waiter := goBlocked(t, "an exclusive acquisition waiting for a shared holder", holder, func(reached func()) error {
+			tx, err := other.BeginTransaction(context.Background())
+			if err != nil {
+				reached()
+				return err
+			}
+			defer func() { _ = other.RollbackTransaction(context.Background(), tx) }()
+			reached()
+			id, err := other.AcquireManagePermissionRow(context.Background(), tx)
+			if err != nil {
+				return err
+			}
+			if id != manage.ID {
+				t.Errorf("exclusive acquisition answered permission %d, want %d", id, manage.ID)
+			}
+			return nil
+		})
+		waiter.requireBlocked(t)
+		waiter.requireStillWaiting(t)
+
+		require.NoError(t, database.CommitTransaction(context.Background(), holder))
+		require.NoError(t, waiter.await(t))
+	})
+
+	t.Run("exclusive holder blocks shared waiter until commit and waiter sees committed write", func(t *testing.T) {
+		other := secondDatabase(t)
+		manage := managePermissionRow(t)
+		user := createTestUserOn(t, database)
+
+		holder := beginTx(t)
+		_, err := database.AcquireManagePermissionRow(context.Background(), holder)
+		require.NoError(t, err)
+		require.NoError(t, database.CreateUserPermission(context.Background(), holder,
+			&record.UserPermission{UserID: user.ID, PermissionID: manage.ID}))
+
+		type seen struct {
+			holdsManage bool
+			err         error
+		}
+		waiter := goBlocked(t, "a shared acquisition waiting for an exclusive holder", holder, func(reached func()) seen {
+			tx, err := other.BeginTransaction(context.Background())
+			if err != nil {
+				reached()
+				return seen{err: err}
+			}
+			defer func() { _ = other.RollbackTransaction(context.Background(), tx) }()
+			reached()
+			if _, err = other.AcquireManagePermissionRowForShare(context.Background(), tx); err != nil {
+				return seen{err: err}
+			}
+			granted, err := other.GetUserPermissionByUserIDAndPermissionID(context.Background(), tx, user.ID, manage.ID)
+			return seen{holdsManage: granted != nil, err: err}
+		})
+		waiter.requireBlocked(t)
+		waiter.requireStillWaiting(t)
+
+		require.NoError(t, database.CommitTransaction(context.Background(), holder))
+		result := waiter.await(t)
+		require.NoError(t, result.err)
+		assert.True(t, result.holdsManage, "a read after waiting on the shared lock sees what the exclusive holder committed")
+	})
+}

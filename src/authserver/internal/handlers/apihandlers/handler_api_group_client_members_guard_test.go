@@ -644,6 +644,7 @@ func TestGroupAdministrativeAudit_RoleHoldersCarryMemberCounts(t *testing.T) {
 		database.On("GetRolePermissionsByRoleIDs", mock.Anything, tx, []int64{roleID}).
 			Return([]record.RolePermission{{RoleID: roleID, PermissionID: permAdminRead}}, nil).Once()
 		expectAuthServerPermissionsOn(database, tx)
+		database.On("IsGroupInNewUserDefaults", mock.Anything, tx, groupID).Return(false, nil).Once()
 		database.On("CountGroupMembers", mock.Anything, tx, groupID).Return(6, nil).Once()
 		database.On("CountGroupClientMembers", mock.Anything, tx, groupID).Return(4, nil).Once()
 

@@ -396,7 +396,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.route(http.MethodPost, "/users/{id}/profile-picture", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserProfilePicturePost(s.database, auditLogger, baseURL, maxUploadBytes))
 		admin.route(http.MethodDelete, "/users/{id}/profile-picture", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserProfilePictureDelete(s.database, auditLogger))
 		admin.route(http.MethodPost, "/users/create", abilities.UsersWrite,
-			noCeiling("creates a user, granted only manage-account, which is not administrative: a new user is never an administrator"),
+			noCeiling("creates a user granted manage-account and the configured new-user default roles and groups, none of which can be administrative: a new user is never an administrator"),
 			apihandlers.HandleUserCreatePost(httpHelper, s.database, userCreator, emailValidator, profileValidator, passwordValidator, auditLogger, emailSender, s.dataCipher, baseURL))
 		admin.route(http.MethodDelete, "/users/{id}", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserDelete(s.database, auditLogger, notifier, logoutTokens))
 		admin.read("/users/{id}/export", abilities.UsersExport, apihandlers.HandleUserExportGet(s.database, auditLogger, baseURL))
@@ -584,6 +584,10 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.route(http.MethodPut, "/settings/general", abilities.SettingsWrite,
 			noCeiling("changes posture and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleSettingsGeneralPut(s.database, auditLogger, s.cfg.AuthServer.BaseURL))
+		admin.read("/settings/new-user-defaults", abilities.SettingsRead, apihandlers.HandleSettingsNewUserDefaultsGet(s.database))
+		admin.route(http.MethodPut, "/settings/new-user-defaults", abilities.NewUserDefaultsWrite,
+			noCeiling("refuses administrative roles and groups for every caller including authserver:manage under the administrators' lock (#1122 decisions 9 and 11)"),
+			apihandlers.HandleSettingsNewUserDefaultsPut(s.database, auditLogger))
 
 		// Settings - Email
 		admin.read("/settings/email", abilities.SettingsRead, apihandlers.HandleSettingsEmailGet())

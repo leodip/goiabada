@@ -55,13 +55,13 @@ func HandleGroupsGet(
 			return
 		}
 
-		var callerCans map[int64]api.GroupCallerCanResponse
+		var decisions map[int64]groupListDecision
 		if len(groups) > 0 {
 			groupIDs := make([]int64, len(groups))
 			for i := range groups {
 				groupIDs[i] = groups[i].ID
 			}
-			callerCans, err = groupsCallerCan(r, database, groupIDs, clientMemberCounts)
+			decisions, err = groupsListDecisions(r, database, groupIDs, clientMemberCounts)
 			if err != nil {
 				writeInternalServerError(w, r, err)
 				return
@@ -71,9 +71,11 @@ func HandleGroupsGet(
 		groupResponses := apimapping.ToGroupResponses(groups, memberCounts, clientMemberCounts)
 		items := make([]api.GroupListItemResponse, len(groupResponses))
 		for i, grpResp := range groupResponses {
+			decision := decisions[grpResp.ID]
 			items[i] = api.GroupListItemResponse{
-				GroupResponse: grpResp,
-				CallerCan:     callerCans[grpResp.ID],
+				GroupResponse:              grpResp,
+				CallerCan:                  decision.callerCan,
+				EligibleForNewUserDefaults: decision.eligibleForNewUserDefaults,
 			}
 		}
 

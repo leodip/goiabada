@@ -82,8 +82,8 @@ func TestAuthServerClient_GetAllGroupsDecodesEachRowsMemberCount(t *testing.T) {
 }
 
 func TestAuthServerClient_GetGroupsDecodesEachRowsCallerCan(t *testing.T) {
-	client, recorded := serves(t, `{"groups":[{`+groupBodyFields+`,"callerCan":{"change":false,"changeHoldings":false,"delete":false}},`+
-		`{"id":5,"groupIdentifier":"site-viewers","description":"Viewers","memberCount":3,"clientMemberCount":2,"callerCan":{"change":true,"changeHoldings":true,"delete":false}}]}`)
+	client, recorded := serves(t, `{"groups":[{`+groupBodyFields+`,"callerCan":{"change":true,"changeHoldings":true,"delete":true},"eligibleForNewUserDefaults":false},`+
+		`{"id":5,"groupIdentifier":"site-viewers","description":"Viewers","memberCount":3,"clientMemberCount":2,"callerCan":{"change":true,"changeHoldings":false,"delete":false},"eligibleForNewUserDefaults":true}]}`)
 
 	groups, err := client.GetGroups(context.Background(), "an-access-token")
 	require.NoError(t, err)
@@ -93,13 +93,15 @@ func TestAuthServerClient_GetGroupsDecodesEachRowsCallerCan(t *testing.T) {
 
 	require.Len(t, groups, 2)
 	assert.Equal(t, "admins", groups[0].GroupIdentifier)
-	assert.False(t, groups[0].CallerCan.Change)
-	assert.False(t, groups[0].CallerCan.ChangeHoldings)
-	assert.False(t, groups[0].CallerCan.Delete)
+	assert.True(t, groups[0].CallerCan.Change)
+	assert.True(t, groups[0].CallerCan.ChangeHoldings)
+	assert.True(t, groups[0].CallerCan.Delete)
+	assert.False(t, groups[0].EligibleForNewUserDefaults)
 	assert.Equal(t, "site-viewers", groups[1].GroupIdentifier)
 	assert.True(t, groups[1].CallerCan.Change)
-	assert.True(t, groups[1].CallerCan.ChangeHoldings)
+	assert.False(t, groups[1].CallerCan.ChangeHoldings)
 	assert.False(t, groups[1].CallerCan.Delete)
+	assert.True(t, groups[1].EligibleForNewUserDefaults)
 	assert.Equal(t, 2, groups[1].ClientMemberCount)
 }
 

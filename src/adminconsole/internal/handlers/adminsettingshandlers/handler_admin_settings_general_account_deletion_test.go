@@ -29,6 +29,18 @@ func (a *accountDeletionAPI) GetSettingsGeneral(context.Context, string) (*api.S
 		PasswordPolicy: "low", AccountDeletionEnabled: a.stored}, nil
 }
 
+func (a *accountDeletionAPI) GetSettingsNewUserDefaults(context.Context, string) (*api.SettingsNewUserDefaultsResponse, error) {
+	return &api.SettingsNewUserDefaultsResponse{Roles: []api.NewUserDefaultRoleResponse{}, Groups: []api.NewUserDefaultGroupResponse{}}, nil
+}
+
+func (a *accountDeletionAPI) GetRoles(context.Context, string) ([]api.RoleListItemResponse, error) {
+	panic("unexpected call to GetRoles")
+}
+
+func (a *accountDeletionAPI) GetGroups(context.Context, string) ([]api.GroupListItemResponse, error) {
+	panic("unexpected call to GetGroups")
+}
+
 func (a *accountDeletionAPI) UpdateSettingsGeneral(_ context.Context, _ string, req *api.UpdateSettingsGeneralRequest) (*api.SettingsGeneralResponse, error) {
 	a.sent = req
 	if a.updateErr != nil {

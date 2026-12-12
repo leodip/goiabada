@@ -508,10 +508,10 @@ func HandleActivatePost(
 		}
 
 		// The body is safe to rerun after a deadlock: the inserts and the delete are rolled back
-		// with the attempt, and createdUser is assigned only once the body has done everything.
-		var createdUser *record.User
+		// with the attempt, and created is assigned only once the body has done everything.
+		var created *usercreation.Result
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
-			user, createUserErr := userCreator.CreateUserInTransaction(r.Context(), tx, &usercreation.Input{
+			result, createUserErr := userCreator.CreateUserInTransaction(r.Context(), tx, &usercreation.Input{
 				Email:         preRegistration.Email,
 				EmailVerified: true,
 				PasswordHash:  passwordHash,
@@ -533,7 +533,7 @@ func HandleActivatePost(
 				return errs.WithStack(errActivationNoLongerOutstanding)
 			}
 
-			createdUser = user
+			created = result
 			return nil
 		})
 		if errors.Is(err, errActivationNoLongerOutstanding) {
@@ -549,14 +549,14 @@ func HandleActivatePost(
 			pageRenderer.InternalServerError(w, r, err)
 			return
 		}
+		createdUser := created.User
 
 		// The account is named by its id and its address only by its digest, so the entries keep
-		// no address once the account is deleted (#779 decision 1).
+		// no address once the account is deleted (#779 decision 1). created_user also records the
+		// direct default roles and group memberships granted inside the transaction; activated_account
+		// keeps its own distinct payload (#1122 decision 6).
 		emailDigest := hashutil.HashString(createdUser.Email)
-		auditLogger.Log(r.Context(), audit.EventCreatedUser, map[string]interface{}{
-			"user_id":      createdUser.ID,
-			"email_digest": emailDigest,
-		})
+		auditLogger.Log(r.Context(), audit.EventCreatedUser, created.AuditDetails())
 		auditLogger.Log(r.Context(), audit.EventActivatedAccount, map[string]interface{}{
 			"user_id":      createdUser.ID,
 			"email_digest": emailDigest,

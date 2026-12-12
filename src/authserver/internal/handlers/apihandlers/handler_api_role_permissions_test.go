@@ -14,6 +14,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -422,6 +423,7 @@ func TestHandleRolePermissionsPut_LastAdminAndAudit(t *testing.T) {
 		}, nil).Once()
 		database.On("CountRoleHolders", mock.Anything, tx, int64(9)).Return(record.RoleHolderCounts{UserCount: 1, GroupCount: 0, ClientCount: 1}, nil).Once()
 		database.On("GetRoleReach", mock.Anything, tx, int64(9)).Return(reach, nil).Once()
+		database.On("IsRoleInNewUserDefaults", mock.Anything, tx, int64(9)).Return(false, nil).Once()
 		database.On("DeleteRolePermission", mock.Anything, tx, int64(55)).Return(nil).Once()
 		database.On("CreateRolePermission", mock.Anything, tx, &record.RolePermission{RoleID: 9, PermissionID: permManageUsers}).Return(nil).Once()
 
@@ -465,5 +467,93 @@ func TestHandleRolePermissionsPut_LastAdminAndAudit(t *testing.T) {
 		assert.Equal(t, 1, adminRecords[1]["user_count"])
 		assert.Equal(t, 0, adminRecords[1]["group_count"])
 		assert.Equal(t, 1, adminRecords[1]["client_count"])
+	})
+}
+
+func TestHandleRolePermissionsPut_NewUserDefaultsGuard(t *testing.T) {
+	readEmptyReachFingerprint := func(t *testing.T, roleID int64) string {
+		t.Helper()
+		reachDB := datamocks.NewDatabase(t)
+		reachDB.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), roleID).Return(&record.Role{ID: roleID, RoleIdentifier: "customer"}, nil).Once()
+		reachDB.On("GetRoleReach", mock.Anything, (*sql.Tx)(nil), roleID).Return(record.RoleReach{}, nil).Once()
+		reachRR := httptest.NewRecorder()
+		HandleRoleReachGet(reachDB).ServeHTTP(reachRR, newRoleAPIRequest(t, http.MethodGet, "/api/v1/admin/roles/9/reach", nil, roleTestManageScope, map[string]string{"id": "9"}))
+		require.Equal(t, http.StatusOK, reachRR.Code, reachRR.Body.String())
+		var reachResp api.GetRoleReachResponse
+		require.NoError(t, json.Unmarshal(reachRR.Body.Bytes(), &reachResp))
+		return reachResp.Fingerprint
+	}
+
+	t.Run("refuses authserver:manage adding administrative permission to a new-user default role under lock", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlermocks.NewAuditLogger(t)
+		tx := &sql.Tx{}
+		fp := readEmptyReachFingerprint(t, 9)
+
+		database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(9)).Return(&record.Role{ID: 9, RoleIdentifier: "customer"}, nil).Once()
+		database.On("GetPermissionByID", mock.Anything, (*sql.Tx)(nil), permAdminRead).Return(&record.Permission{ID: permAdminRead}, nil).Once()
+		expectAuthServerPermissions(database)
+
+		datamocks.ExpectRunInTransaction(database, tx)
+		expectAdministratorsLock(database, tx)
+		database.On("GetRoleByID", mock.Anything, tx, int64(9)).Return(&record.Role{ID: 9, RoleIdentifier: "customer"}, nil).Once()
+		database.On("GetRolePermissionsByRoleID", mock.Anything, tx, int64(9)).Return([]record.RolePermission{}, nil).Once()
+		database.On("CountRoleHolders", mock.Anything, tx, int64(9)).Return(record.RoleHolderCounts{}, nil).Once()
+		database.On("GetRoleReach", mock.Anything, tx, int64(9)).Return(record.RoleReach{}, nil).Once()
+		database.On("IsRoleInNewUserDefaults", mock.Anything, tx, int64(9)).Return(true, nil).Once()
+
+		req := inRequestLanguage(newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/roles/9/permissions", api.UpdateRolePermissionsRequest{
+			PermissionIDs:            []int64{permAdminRead},
+			ExpectedPermissionIDs:    []int64{},
+			ExpectedUserCount:        intPtr(0),
+			ExpectedGroupCount:       intPtr(0),
+			ExpectedClientCount:      intPtr(0),
+			ExpectedReachFingerprint: fp,
+		}, roleTestManageScope, map[string]string{"id": "9"}), "pt-BR")
+		rr := httptest.NewRecorder()
+		HandleRolePermissionsPut(database, auditLogger).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		var errResp api.ErrorResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+		assert.Equal(t, i18n.ErrCodeRoleNewUserDefaultAdministrativePermission, errResp.ErrorCode)
+		assert.Contains(t, errResp.ErrorDescription, "novos usuários")
+		database.AssertNotCalled(t, "CreateRolePermission", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "DeleteRolePermission", mock.Anything, mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("database error checking new-user default role under lock answers 500", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlermocks.NewAuditLogger(t)
+		tx := &sql.Tx{}
+		fp := readEmptyReachFingerprint(t, 9)
+
+		database.On("GetRoleByID", mock.Anything, (*sql.Tx)(nil), int64(9)).Return(&record.Role{ID: 9, RoleIdentifier: "customer"}, nil).Once()
+		database.On("GetPermissionByID", mock.Anything, (*sql.Tx)(nil), permAdminRead).Return(&record.Permission{ID: permAdminRead}, nil).Once()
+		expectAuthServerPermissions(database)
+
+		datamocks.ExpectRunInTransaction(database, tx)
+		expectAdministratorsLock(database, tx)
+		database.On("GetRoleByID", mock.Anything, tx, int64(9)).Return(&record.Role{ID: 9, RoleIdentifier: "customer"}, nil).Once()
+		database.On("GetRolePermissionsByRoleID", mock.Anything, tx, int64(9)).Return([]record.RolePermission{}, nil).Once()
+		database.On("CountRoleHolders", mock.Anything, tx, int64(9)).Return(record.RoleHolderCounts{}, nil).Once()
+		database.On("GetRoleReach", mock.Anything, tx, int64(9)).Return(record.RoleReach{}, nil).Once()
+		database.On("IsRoleInNewUserDefaults", mock.Anything, tx, int64(9)).Return(false, errs.New("db failure")).Once()
+
+		req := newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/roles/9/permissions", api.UpdateRolePermissionsRequest{
+			PermissionIDs:            []int64{permAdminRead},
+			ExpectedPermissionIDs:    []int64{},
+			ExpectedUserCount:        intPtr(0),
+			ExpectedGroupCount:       intPtr(0),
+			ExpectedClientCount:      intPtr(0),
+			ExpectedReachFingerprint: fp,
+		}, roleTestManageScope, map[string]string{"id": "9"})
+		rr := httptest.NewRecorder()
+		HandleRolePermissionsPut(database, auditLogger).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+		database.AssertNotCalled(t, "CreateRolePermission", mock.Anything, mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	})
 }

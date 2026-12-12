@@ -20,6 +20,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/usercreation"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -71,7 +72,13 @@ func TestHandleUserCreatePost_AuditsTheCreatedUsersIDAndAddressDigest(t *testing
 
 	database.On("GetUserByEmail", mock.Anything, mock.Anything, "newuser@example.com").Return(nil, nil).Once()
 	userCreator.On("CreateUser", mock.Anything, mock.Anything).
-		Return(&record.User{ID: 41, Email: "newuser@example.com"}, nil).Once()
+		Return(&usercreation.Result{
+			User: &record.User{ID: 41, Email: "newuser@example.com"},
+			Defaults: record.NewUserDefaults{
+				Roles:  []record.NewUserDefaultRoleItem{{ID: 15, RoleIdentifier: "customer"}},
+				Groups: []record.NewUserDefaultGroupItem{{ID: 25, GroupIdentifier: "everyone"}},
+			},
+		}, nil).Once()
 	details := captureAuditDetails(auditLogger, audit.EventCreatedUser)
 
 	rr := httptest.NewRecorder()
@@ -82,6 +89,12 @@ func TestHandleUserCreatePost_AuditsTheCreatedUsersIDAndAddressDigest(t *testing
 		"user_id":        int64(41),
 		"email_digest":   lowercaseAddressDigest("newuser@example.com"),
 		"logged_in_user": adminSubject,
+		"default_roles": []map[string]interface{}{
+			{"id": int64(15), "role_identifier": "customer"},
+		},
+		"default_groups": []map[string]interface{}{
+			{"id": int64(25), "group_identifier": "everyone"},
+		},
 	}, *details)
 }
 

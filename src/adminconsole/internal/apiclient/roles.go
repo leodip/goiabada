@@ -9,7 +9,8 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// GetRoles retrieves all roles together with each role's callerCan permissions (#1127 D1).
+// GetRoles retrieves all roles together with each role's callerCan permissions and new-user default
+// eligibility (#1127 D1, #1122 decision 12).
 func (c *AuthServerClient) GetRoles(ctx context.Context, accessToken string) ([]api.RoleListItemResponse, error) {
 	response, err := execute[api.GetRolesResponse](ctx, c, accessToken, apiRequest{
 		method:        "GET",

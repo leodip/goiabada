@@ -709,7 +709,7 @@ func TestHandleUserCreatePost_InsertsTheUserHoldingItsResetCode(t *testing.T) {
 			require.True(t, rendered, "the setup email must be rendered before the user is created")
 			input = args.Get(1).(*usercreation.Input)
 		}).
-		Return(createdUser, nil)
+		Return(&usercreation.Result{User: createdUser}, nil)
 	auditLogger.On("Log", mock.Anything, audit.EventCreatedUser, mock.Anything).Return()
 	var emailed emailtemplate.Values
 	var renderLocale string
@@ -802,7 +802,7 @@ func TestHandleUserCreatePost_ASetupEmailThatFailsToSendAnswersTheUser(t *testin
 	var input *usercreation.Input
 	userCreator.On("CreateUser", mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) { input = args.Get(1).(*usercreation.Input) }).
-		Return(&record.User{ID: 7, Subject: "3f2a1c4e-5b6d-4e8f-9a0b-1c2d3e4f5a6b", Email: "newuser@example.com", Enabled: true}, nil).Once()
+		Return(&usercreation.Result{User: &record.User{ID: 7, Subject: "3f2a1c4e-5b6d-4e8f-9a0b-1c2d3e4f5a6b", Email: "newuser@example.com", Enabled: true}}, nil).Once()
 	auditLogger.On("Log", mock.Anything, audit.EventCreatedUser, mock.Anything).Return().Once()
 	pageRenderer.On("RenderEmail", mock.Anything, emailtemplate.NewUserSetup, mock.Anything).
 		Return(emailtemplate.Message{Subject: "TestApp - create a password for your new account", HTML: "<p>x</p>"}, nil).Once()
@@ -923,7 +923,7 @@ func TestHandleUserCreatePost_APasswordCreateInsertsNoResetCode(t *testing.T) {
 	var input *usercreation.Input
 	userCreator.On("CreateUser", mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) { input = args.Get(1).(*usercreation.Input) }).
-		Return(&record.User{ID: 7, Email: "newuser@example.com"}, nil)
+		Return(&usercreation.Result{User: &record.User{ID: 7, Email: "newuser@example.com"}}, nil)
 	auditLogger.On("Log", mock.Anything, audit.EventCreatedUser, mock.Anything).Return()
 
 	rr := httptest.NewRecorder()
@@ -1170,7 +1170,7 @@ func TestHandleUserCreatePost_SetPasswordTypeMatrix(t *testing.T) {
 						input := args.Get(1).(*usercreation.Input)
 						gotPasswordHash = input.PasswordHash
 						gotResetCodeHash = input.ForgotPasswordCodeHash
-					}).Return(createdUser, nil)
+					}).Return(&usercreation.Result{User: createdUser}, nil)
 				auditLogger.On("Log", mock.Anything, audit.EventCreatedUser, mock.Anything).Return()
 			}
 			if tc.wantEmail {
