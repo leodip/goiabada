@@ -1574,7 +1574,7 @@
 "adminconsole.admin_users.permissions.added" = "已授予权限。请保存以保留此更改。"
 "adminconsole.admin_users.permissions.removed" = "已移除权限。请保存以保留此更改。"
 "adminconsole.admin_users.permissions.effective_heading" = "所有权限"
-"adminconsole.admin_users.permissions.effective_lead" = "此用户直接持有、通过角色持有或通过群主持有的每项权限及其来源。"
+"adminconsole.admin_users.permissions.effective_lead" = "此用户直接持有、通过角色持有或通过群组持有的每项权限及其来源。"
 "adminconsole.admin_users.permissions.disabled_user_notice" = "此用户已停用，在重新启用前无法登录。"
 "adminconsole.admin_users.permissions.col_permission" = "权限"
 "adminconsole.admin_users.permissions.col_sources" = "来源"
