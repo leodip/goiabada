@@ -17,9 +17,15 @@ package commondb
 const maxIDsPerStatement = 1000
 
 // forEachIDBatch calls fn once per batch of ids that one statement may carry, and is how every
-// id-list lookup in this package issues its query. It exists so the budget above has one home:
-// a constant per file is a budget nobody can change in one place, and twelve lookups went on
-// expanding without one until the thirteenth crashed and was fixed alone (#373).
+// single-kind id-list lookup in this package issues its query. It exists so the budget above has
+// one home: a constant per file is a budget nobody can change in one place, and twelve lookups
+// went on expanding without one until the thirteenth crashed and was fixed alone (#373).
+//
+// A mixed-kind lookup that must keep colliding numeric ids distinct per kind (such as
+// GetPermissionUserAndGroupHoldersPaginated) cannot pass both slices through this integer-only
+// helper because deduplicating across kinds would drop one side; instead it checks the combined
+// length of its already-distinct per-kind lists against maxIDsPerStatement to bind both IN lists
+// in one statement, and falls back to forEachIDBatch per kind above that budget (#1121).
 //
 // The ids are deduplicated first, and that is correctness rather than economy. One IN list
 // answers a repeated id once; split across two statements, the same id on either side of the

@@ -376,6 +376,10 @@ func (d *Database) GetPermissionUserAndGroupHoldersPaginated(ctx context.Context
 
 	routesByUser := make(map[int64][]record.PermissionRoute, len(userIDs))
 	routesByGroup := make(map[int64][]record.PermissionRoute, len(groupIDs))
+	// Bind user and group IDs separately so colliding numeric IDs across kinds stay distinct
+	// rather than being deduplicated by the integer-only forEachIDBatch. Both slices come from
+	// the DISTINCT UNION page and share the maxIDsPerStatement budget here, falling back to
+	// forEachIDBatch per kind if a direct caller ever exceeds it (#1121).
 	if len(userIDs) > 0 && len(groupIDs) > 0 && len(userIDs)+len(groupIDs) <= maxIDsPerStatement {
 		query := selectPermissionUserAndGroupRoutesWhere.text(d.Dialect) +
 			"(routes.holder_kind = 'user' AND " + inList(d.Dialect, "routes.holder_id", 7, len(userIDs)) + ") OR " +
